@@ -25,6 +25,7 @@ pub(crate) const GATE: Gate = Gate {
 const TEMPLATE: &str = include_str!("../../proofs/reference-tabs/ReferenceTabs.lean");
 const AUDIT: &str = include_str!("../../proofs/reference-tabs/audit.tsv");
 const TRANSLATOR: &str = include_str!("reference_tab_proof.rs");
+const WRITER: &str = include_str!("write.rs");
 const DEFAULTS: &str = "def production (_ : Language) (_ : Exposure) (_ _ : Int) : Int := 0\ndef intermediates (_ : Exposure) (_ _ : Int) : List Int := []\ndef nativeClamp (value : Int) : Int := value";
 const RUBY_DEFAULTS: &str = "def ocamlRubySolid (_ _ : Int) : Bool := false\ndef ocamlRubyWeight (_ : Bool) (_ : Int) : Int := 0\ndef ocamlRubyOuter (_ _ : Bool) : Bool := false\ndef ocamlAnnotation (_ : Mode) (_ : Frame) : AnnotationTransform := .identity\ndef ocamlAttachmentOrder (_ _ : Int) : Int := 0";
 const ATTACHMENT_DEFAULT: &str = "def ocamlAttachmentOrder (_ _ : Int) : Int := 0";
@@ -90,13 +91,16 @@ const PARALLEL_THEOREMS: [&str; 7] = [
     "ReferenceTabs.racket_parallel_origin",
 ];
 const PARALLEL_CONTROL_COUNT: usize = 8;
-const REMOVED: [&str; 10] = [
+const REMOVED: [&str; 13] = [
     "OCAMLPARAM",
     "OCAMLLIB",
     "CAMLLIB",
     "DUNE_BUILD_DIR",
     "PLTCOLLECTS",
     "PLTADDONDIR",
+    "PLTCOMPILEDROOTS",
+    "PLT_ZO_PATH",
+    "PLT_COMPILED_FILE_CHECK",
     "LEAN_PATH",
     "LEAN_SRC_PATH",
     "LAKE_PACKAGES_DIR",
@@ -182,6 +186,7 @@ fn snapshot(root: &Path, destination: &Path) -> io::Result<String> {
             "proofs/lean/Audit.lean",
             "xtask/src/reference_tab_proof.rs",
             "xtask/src/process.rs",
+            "xtask/src/write.rs",
         ]
         .map(PathBuf::from),
     );
@@ -195,6 +200,7 @@ fn snapshot(root: &Path, destination: &Path) -> io::Result<String> {
             || (path == Path::new("proofs/reference-tabs/audit.tsv") && source != AUDIT.as_bytes())
             || (path == Path::new("xtask/src/reference_tab_proof.rs")
                 && source != TRANSLATOR.as_bytes())
+            || (path == Path::new("xtask/src/write.rs") && source != WRITER.as_bytes())
         {
             return Err(invalid("compiled proof inputs are stale; rebuild xtask"));
         }
@@ -332,6 +338,15 @@ fn prepare(root: &Path) -> io::Result<()> {
             "frontend.cmo",
             "-o",
             "frontend",
+        ],
+    )?;
+    checked(
+        root,
+        "raco",
+        &[
+            "make",
+            "engines/racket/proof/frontend.rkt",
+            "engines/racket/proof/parallel-frontend.rkt",
         ],
     )?;
     checked(root, "./frontend", &["graph"])?;
@@ -864,6 +879,13 @@ fn audit_inventory_for(report: &str, expected: &[&str]) -> io::Result<()> {
 }
 
 fn rebuild(root: &Path) -> io::Result<()> {
+    rebuild_ocaml(root)?;
+    write::age_compiled_files(&root.join("engines/racket/compiled"))?;
+    checked(root, "raco", &["make", "engines/racket/main.rkt"])?;
+    Ok(())
+}
+
+fn rebuild_ocaml(root: &Path) -> io::Result<()> {
     checked(
         root,
         "dune",
@@ -882,6 +904,26 @@ fn rebuild(root: &Path) -> io::Result<()> {
         ],
     )?;
     Ok(())
+}
+
+fn prepare_source_refusal(root: &Path) -> io::Result<()> {
+    rebuild_ocaml(root)?;
+    write::age_compiled_files(&root.join("engines/racket/compiled"))?;
+    let output = command(root, "raco", &["make", "engines/racket/main.rkt"])?;
+    if output.succeeded() {
+        return Ok(());
+    }
+    let diagnostics = format!("{}{}", output.stdout_text()?, output.stderr_text()?);
+    if output.code == Some(1) && diagnostics.contains("Type Checker:") {
+        eprintln!(
+            "reference-tab-proof source refusal: typed production compile refusal:\n{diagnostics}"
+        );
+        return Ok(());
+    }
+    Err(invalid(format!(
+        "raco make failed ({:?}): {diagnostics}",
+        output.code
+    )))
 }
 
 const SOURCE_REFUSALS: [(&str, &str, &str, &str); 55] = [
@@ -1413,6 +1455,10 @@ const MUTATIONS: [(&str, &str, &str, usize, &str, &str); 24] = [
 ];
 
 fn source_refusals(root: &Path) -> io::Result<()> {
+    eprintln!(
+        "reference-tab-proof source refusals: starting {} source controls",
+        SOURCE_REFUSALS.len()
+    );
     let helper = root.join(OCAML);
     let helper_source = fs::read_to_string(&helper)?;
     write::file(&helper, format!("{helper_source}\n").as_bytes())?;
@@ -1424,14 +1470,22 @@ fn source_refusals(root: &Path) -> io::Result<()> {
         return Err(stale);
     }
     write::file(&helper, helper_source.as_bytes())?;
-    for (path, before, after, expected) in SOURCE_REFUSALS {
+    for (control, index) in SOURCE_REFUSALS.iter().zip(1..=SOURCE_REFUSALS.len()) {
+        let (path, before, after, expected) = *control;
+        eprintln!(
+            "reference-tab-proof source refusal {}/{}: path={} expected={}",
+            index,
+            SOURCE_REFUSALS.len(),
+            path,
+            expected
+        );
         let path = root.join(path);
         let original = fs::read_to_string(&path)?;
         if !original.contains(before) {
             return Err(invalid("source refusal input absent"));
         }
         write::file(&path, original.replacen(before, after, 1).as_bytes())?;
-        rebuild(root)?;
+        prepare_source_refusal(root)?;
         let rejected = match native(root) {
             Ok(_) => return Err(invalid("unsupported native source was admitted")),
             Err(error) => error,
@@ -1443,7 +1497,13 @@ fn source_refusals(root: &Path) -> io::Result<()> {
         }
         write::file(&path, original.as_bytes())?;
         rebuild(root)?;
+        eprintln!(
+            "reference-tab-proof source refusal {}/{}: restored",
+            index,
+            SOURCE_REFUSALS.len()
+        );
     }
+    eprintln!("reference-tab-proof source refusals: complete");
     Ok(())
 }
 
@@ -1462,7 +1522,19 @@ fn theorem_failure(source: &str, diagnostics: &str, theorem: &str) -> bool {
 }
 
 fn negative_controls(root: &Path, admitted: &str) -> io::Result<()> {
-    for (path, before, after, occurrences, theorem, diagnostic) in MUTATIONS {
+    eprintln!(
+        "reference-tab-proof negative controls: starting {} mutations",
+        MUTATIONS.len()
+    );
+    for (control, index) in MUTATIONS.iter().zip(1..=MUTATIONS.len()) {
+        let (path, before, after, occurrences, theorem, diagnostic) = *control;
+        eprintln!(
+            "reference-tab-proof negative control {}/{}: path={} theorem={}",
+            index,
+            MUTATIONS.len(),
+            path,
+            theorem
+        );
         let path = root.join(path);
         let original = fs::read_to_string(&path)?;
         if original.matches(before).count() != occurrences {
@@ -1494,7 +1566,13 @@ fn negative_controls(root: &Path, admitted: &str) -> io::Result<()> {
             return Err(invalid("restored native AST differs"));
         }
         prove(root, &restored)?;
+        eprintln!(
+            "reference-tab-proof negative control {}/{}: restored and reproved",
+            index,
+            MUTATIONS.len()
+        );
     }
+    eprintln!("reference-tab-proof negative controls: complete");
     Ok(())
 }
 

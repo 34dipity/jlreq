@@ -427,12 +427,15 @@
        [_ (refuse "binding shape differs")])]
     [_ (refuse "binding count differs")]))
 
+(: shared-base-namespace Namespace)
+(define shared-base-namespace (make-base-namespace))
+
 (: expanded (-> Path-String Node))
 (define (expanded path)
   (define absolute (path->complete-path path))
   (parameterize ([read-accept-reader #t]
                  [current-load-relative-directory (path-only absolute)]
-                 [current-namespace (make-base-namespace)])
+                 [current-namespace shared-base-namespace])
     (expand (call-with-input-file absolute (lambda ([port : Input-Port]) (read-syntax absolute port))))))
 
 (: scalar-bound (-> Node Void))

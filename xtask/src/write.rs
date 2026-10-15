@@ -49,6 +49,38 @@ pub(crate) fn emptied_directory(directory: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Reset modification times of owned Racket bytecode artifacts to the Unix epoch.
+pub(crate) fn age_compiled_files(directory: &Path) -> io::Result<()> {
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    for entry in entries {
+        let entry = entry?;
+        if !matches!(
+            entry
+                .path()
+                .extension()
+                .and_then(|extension| extension.to_str()),
+            Some("zo" | "dep")
+        ) {
+            continue;
+        }
+        if !entry.file_type()?.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "compiled artifact is not a regular file",
+            ));
+        }
+        fs::File::options()
+            .write(true)
+            .open(entry.path())?
+            .set_times(fs::FileTimes::new().set_modified(std::time::SystemTime::UNIX_EPOCH))?;
+    }
+    Ok(())
+}
+
 /// A fresh directory under the system temporary directory, removed when dropped.
 #[derive(Debug)]
 pub struct Scratch(PathBuf);
@@ -374,9 +406,36 @@ fn regular_source(root: &Path, relative: &str) -> io::Result<Vec<u8>> {
     fs::read(path)
 }
 
+#[cfg(all(test, unix))]
+const NANOSECONDS_PER_SECOND: i128 = 1_000_000_000;
+
+#[cfg(all(test, unix))]
+fn file_timestamp(path: &Path) -> io::Result<i128> {
+    use std::os::unix::fs::MetadataExt as _;
+    let metadata = fs::metadata(path)?;
+    i128::from(metadata.mtime())
+        .checked_mul(NANOSECONDS_PER_SECOND)
+        .and_then(|seconds| seconds.checked_add(i128::from(metadata.mtime_nsec())))
+        .ok_or_else(|| io::Error::other("file timestamp exceeds the test representation"))
+}
+
+#[cfg(all(test, unix))]
+const FILE_TIMESTAMP_EPOCH: i128 = 0;
+
+#[cfg(all(test, windows))]
+fn file_timestamp(path: &Path) -> io::Result<i128> {
+    use std::os::windows::fs::MetadataExt as _;
+    Ok(i128::from(fs::metadata(path)?.last_write_time()))
+}
+
+#[cfg(all(test, windows))]
+const FILE_TIMESTAMP_EPOCH: i128 = 116_444_736_000_000_000;
+
 #[cfg(test)]
 mod snapshot_tests {
-    use super::{Scratch, SourceSnapshot, file, snapshot_paths};
+    use super::{
+        Scratch, SourceSnapshot, age_compiled_files, file, file_timestamp, snapshot_paths,
+    };
     use std::io;
 
     #[test]
@@ -415,6 +474,36 @@ mod snapshot_tests {
             snapshot_paths(&paths.map(str::to_owned))? == ["Cargo.toml"],
             "private non-proof inputs were copied",
         )
+    }
+
+    #[test]
+    fn compiled_artifact_aging_preserves_bytes_and_ignores_absent_cache() -> io::Result<()> {
+        let root = Scratch::empty("compiled-artifact-aging")?;
+        let compiled = root.path().join("compiled");
+        let artifact = compiled.join("module.zo");
+        file(&artifact, b"compiled bytes")?;
+        file(&compiled.join("module.dep"), b"dependency bytes")?;
+        let unrelated = compiled.join("unrelated.txt");
+        file(&unrelated, b"leave timestamp alone")?;
+        let unrelated_timestamp = file_timestamp(&unrelated)?;
+        age_compiled_files(&compiled)?;
+        check(
+            std::fs::read(&artifact)? == b"compiled bytes",
+            "compiled bytes changed",
+        )?;
+        check(
+            file_timestamp(&artifact)? == super::FILE_TIMESTAMP_EPOCH,
+            "compiled artifact timestamp was not aged",
+        )?;
+        check(
+            file_timestamp(&compiled.join("module.dep"))? == super::FILE_TIMESTAMP_EPOCH,
+            "dependency timestamp was not aged",
+        )?;
+        check(
+            file_timestamp(&unrelated)? == unrelated_timestamp,
+            "unrelated timestamp changed",
+        )?;
+        age_compiled_files(&root.path().join("absent"))
     }
 
     #[test]
