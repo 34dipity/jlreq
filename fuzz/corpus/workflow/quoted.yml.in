@@ -1,0 +1,19 @@
+# Unicode content and preserved source annotations.
+jobs:
+  unicode:
+    if: "日本語"
+    strategy:
+      matrix:
+        locale:
+          - ja
+          - en
+    steps:
+      - name: "日本語"
+        run: "cargo test" # preserved
+      - run: >-
+          first
+          second
+  inline:
+    needs: [unicode]
+    steps:
+      - uses: "action/with-quotes@revision" # version

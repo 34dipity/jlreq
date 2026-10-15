@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use core::fmt;
@@ -36,6 +37,10 @@ pub enum OptionKind {
     TabStop,
     /// A ruby size, as a fraction of the base em.
     RubyScale,
+    /// A narrowed or flattened character, as fractions of the declared size.
+    GlyphScale,
+    /// The synthetic skew angle a system font match requires, which a renderer can draw only strictly inside a right angle either way (`docs/decisions/synthetic-skew.md`).
+    SyntheticSkew,
 }
 
 /// A finite resource bounded by [`crate::ResourceLimits`].
@@ -103,6 +108,20 @@ pub enum LayoutError {
         /// Required or observed amount.
         observed: usize,
     },
+    /// The shaping backend refused the requested Unicode buffer reservation.
+    ShapingBufferReservation {
+        /// Unicode codepoints requested for the shaping run.
+        requested_codepoints: usize,
+    },
+    /// A replay bundle was not the shape `jlreq.replay/1` states.
+    InvalidReplay {
+        /// Stable machine-readable code.
+        code: &'static str,
+        /// Stable explanatory text.
+        message: &'static str,
+    },
+    /// A composition policy could not be assembled from its published names.
+    InvalidStyle(jlreq_core::StyleError),
     /// Validated high-level data could not be represented by the core input model.
     CoreInput(jlreq_core::InputError),
     /// The deterministic core composer exhausted a declared budget.
@@ -118,7 +137,7 @@ impl LayoutError {
         Self::InvalidOption { option, message }
     }
 
-    pub(crate) fn invalid_document(
+    pub(crate) const fn invalid_document(
         code: &'static str,
         range: Option<Range<usize>>,
         message: &'static str,
@@ -128,6 +147,10 @@ impl LayoutError {
             range,
             message,
         }
+    }
+
+    pub(crate) const fn invalid_replay(code: &'static str, message: &'static str) -> Self {
+        Self::InvalidReplay { code, message }
     }
 
     pub(crate) const fn invalid_font_request(code: &'static str, message: &'static str) -> Self {
@@ -149,7 +172,10 @@ impl LayoutError {
             Self::InvalidFont { .. } => "font.invalid",
             Self::NoFonts => "font.none-registered",
             Self::InvalidOption { .. } => "layout.invalid-option",
-            Self::InvalidDocument { code, .. } | Self::InvalidFontRequest { code, .. } => code,
+            Self::InvalidDocument { code, .. }
+            | Self::InvalidFontRequest { code, .. }
+            | Self::InvalidReplay { code, .. } => code,
+            Self::InvalidStyle(error) => error.code(),
             Self::ResourceLimit { resource, .. } => match resource {
                 Resource::InputBytes => "limit.input-bytes",
                 Resource::Fonts => "limit.fonts",
@@ -160,7 +186,8 @@ impl LayoutError {
                 Resource::Constructs => "limit.constructs",
                 Resource::CoreOperations => "limit.core-operations",
             },
-            Self::CoreInput(error) => error.code(),
+            Self::ShapingBufferReservation { .. } => "shaping.buffer-reservation",
+            Self::CoreInput(error) => error.code().as_str(),
             Self::CoreComposition(error) => error.code(),
         }
     }
@@ -171,22 +198,35 @@ impl LayoutError {
         match self {
             Self::InvalidDocument { range, .. } => range.clone(),
             Self::CoreInput(error) => error.range(),
-            _ => None,
+            Self::InvalidFont { .. }
+            | Self::NoFonts
+            | Self::InvalidOption { .. }
+            | Self::InvalidFontRequest { .. }
+            | Self::ResourceLimit { .. }
+            | Self::ShapingBufferReservation { .. }
+            | Self::InvalidReplay { .. }
+            | Self::InvalidStyle(_)
+            | Self::CoreComposition(_) => None,
         }
     }
 
     /// Stable explanatory text, when the variant carries one.
     ///
-    /// The text is intended for people; programs should match on
-    /// [`code`](Self::code) instead.
+    /// The text is intended for people; programs should match on [`code`](Self::code) instead.
     #[must_use]
     pub const fn message(&self) -> Option<&'static str> {
         match self {
             Self::InvalidOption { message, .. }
             | Self::InvalidDocument { message, .. }
-            | Self::InvalidFontRequest { message, .. } => Some(message),
+            | Self::InvalidFontRequest { message, .. }
+            | Self::InvalidReplay { message, .. } => Some(message),
+            Self::InvalidStyle(error) => Some(error.message()),
             Self::CoreInput(error) => Some(error.message()),
-            _ => None,
+            Self::InvalidFont { .. }
+            | Self::NoFonts
+            | Self::ResourceLimit { .. }
+            | Self::ShapingBufferReservation { .. }
+            | Self::CoreComposition(_) => None,
         }
     }
 }
@@ -219,9 +259,10 @@ impl fmt::Display for LayoutError {
                     write!(formatter, "{message} ({code})")
                 }
             },
-            Self::InvalidFontRequest { code, message } => {
+            Self::InvalidFontRequest { code, message } | Self::InvalidReplay { code, message } => {
                 write!(formatter, "{message} ({code})")
             },
+            Self::InvalidStyle(error) => formatter.write_str(error.message()),
             Self::ResourceLimit {
                 resource,
                 limit,
@@ -229,6 +270,12 @@ impl fmt::Display for LayoutError {
             } => write!(
                 formatter,
                 "{resource:?} limit exceeded: limit {limit}, observed {observed}"
+            ),
+            Self::ShapingBufferReservation {
+                requested_codepoints,
+            } => write!(
+                formatter,
+                "shaping backend refused reservation for {requested_codepoints} Unicode codepoints"
             ),
             Self::CoreInput(error) => error.fmt(formatter),
             Self::CoreComposition(error) => error.fmt(formatter),
@@ -241,8 +288,22 @@ impl std::error::Error for LayoutError {
         match self {
             Self::CoreInput(error) => Some(error),
             Self::CoreComposition(error) => Some(error),
-            _ => None,
+            Self::InvalidFont { .. }
+            | Self::NoFonts
+            | Self::InvalidOption { .. }
+            | Self::InvalidDocument { .. }
+            | Self::InvalidFontRequest { .. }
+            | Self::ResourceLimit { .. }
+            | Self::ShapingBufferReservation { .. }
+            | Self::InvalidReplay { .. }
+            | Self::InvalidStyle(_) => None,
         }
+    }
+}
+
+impl From<jlreq_core::StyleError> for LayoutError {
+    fn from(error: jlreq_core::StyleError) -> Self {
+        Self::InvalidStyle(error)
     }
 }
 
@@ -260,7 +321,7 @@ impl From<jlreq_core::ComposeError> for LayoutError {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{LayoutError, OptionKind};
     use std::error::Error as _;
 
     fn core_input_error() -> jlreq_core::InputError {
@@ -268,7 +329,10 @@ mod tests {
             "é",
             jlreq_core::Size::square(64).unwrap(),
             jlreq_core::Frame::FullEm,
-            [jlreq_core::Cluster::new(1..2, 64)],
+            [jlreq_core::Cluster::new(
+                1..2,
+                jlreq_core::InlineExtent::from_units(64),
+            )],
         )
         .expect_err("the cluster starts inside a UTF-8 scalar")
     }
@@ -278,10 +342,16 @@ mod tests {
             "A",
             jlreq_core::Size::square(64).unwrap(),
             jlreq_core::Frame::FullEm,
-            [jlreq_core::Cluster::new(0..1, 64)],
+            [jlreq_core::Cluster::new(
+                0..1,
+                jlreq_core::InlineExtent::from_units(64),
+            )],
         )
         .unwrap();
-        let paragraph = jlreq_core::Paragraph::builder(shaped, 64).build().unwrap();
+        let paragraph =
+            jlreq_core::Paragraph::builder(shaped, jlreq_core::InlineExtent::from_units(64))
+                .build()
+                .unwrap();
         jlreq_core::Composer::with_limits(
             jlreq_core::CompositionLimits::default().with_max_clusters(0),
         )
@@ -312,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn messages_and_display_carry_the_explanation_code_and_range() {
+    fn document_and_font_errors_display_their_code_range_and_explanation() {
         let ranged = LayoutError::invalid_document(
             "document.invalid-span-range",
             Some(2..5),
@@ -340,7 +410,10 @@ mod tests {
         assert_eq!(font.message(), Some("the id is foreign"));
         assert!(font.source().is_none());
         assert_eq!(font.to_string(), "the id is foreign (font.unknown-id)");
+    }
 
+    #[test]
+    fn option_and_core_errors_display_their_explanations() {
         let option = LayoutError::invalid_option(OptionKind::Point, "value must be finite");
         assert_eq!(option.message(), Some("value must be finite"));
         assert_eq!(option.to_string(), "invalid Point: value must be finite");

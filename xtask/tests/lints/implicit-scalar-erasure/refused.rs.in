@@ -1,0 +1,47 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::borrow::Borrow;
+use std::ops::Deref;
+use std::ops::DerefMut as Reach;
+
+struct Mark;
+
+struct Name(String);
+
+struct Weight {
+    grams: Mark,
+}
+
+impl Deref for Name { //~ implicit-scalar-erasure
+    type Target = String;
+
+    fn deref(&self) -> &String {
+        &self.0
+    }
+}
+
+impl Reach for Name { //~ implicit-scalar-erasure
+    fn deref_mut(&mut self) -> &mut String {
+        &mut self.0
+    }
+}
+
+impl AsRef<str> for Name { //~ implicit-scalar-erasure
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl Borrow<Mark> for Weight { //~ implicit-scalar-erasure
+    fn borrow(&self) -> &Mark {
+        &self.grams
+    }
+}
+
+impl From<Name> for String { //~ implicit-scalar-erasure
+    fn from(name: Name) -> Self {
+        name.0
+    }
+}

@@ -5,27 +5,56 @@
 
 set -eu
 
-if [ "$#" -ne 5 ]; then
-    echo "usage: census-all.sh CENSUS RUST OCAML RACKET COMMITTED-SUMMARY" >&2
+usage() {
+    echo "usage: census-all.sh PROBE COMMITTED-SUMMARY LABEL=EXECUTABLE LABEL=EXECUTABLE [LABEL=EXECUTABLE ...]" >&2
     exit 2
+}
+
+if [ "$#" -lt 4 ]; then
+    usage
 fi
 
 probe=$1
-rust_engine=$2
-ocaml_engine=$3
-racket_engine=$4
-committed_summary=$5
+committed_summary=$2
+shift 2
 output_dir=target/census
 generated_summary=$output_dir/conformance-summary.md
 rows=$output_dir/conformance-summary.rows
+
+answers_name() {
+    printf '%s' "${1%%=*}" | tr '[:upper:]' '[:lower:]'
+}
+
+seen=' '
+for engine in "$@"; do
+    case $engine in
+        *=?*) ;;
+        *) usage ;;
+    esac
+    label=${engine%%=*}
+    case $label in
+        '' | *[!A-Za-z0-9]*)
+            echo "census-all: \"$label\" is not a label; a label is letters and digits" >&2
+            exit 2
+            ;;
+    esac
+    name=$(answers_name "$engine")
+    case $seen in
+        *" $name "*)
+            echo "census-all: two engines are labeled $label" >&2
+            exit 2
+            ;;
+    esac
+    seen="$seen$name "
+done
 
 mkdir -p "$output_dir"
 : > "$rows"
 
 kinds=$("$probe" kinds)
 kind_count=$(printf '%s\n' "$kinds" | sed '/^$/d' | wc -l | tr -d ' ')
-if [ "$kind_count" -ne 10 ]; then
-    echo "census registry has $kind_count kinds; release protocol v1 requires exactly 10" >&2
+if [ "$kind_count" -ne 14 ]; then
+    echo "census registry has $kind_count kinds; release protocol v1 requires exactly 14" >&2
     exit 1
 fi
 
@@ -36,66 +65,109 @@ for kind in $kinds; do
     count=$(wc -l < "$requests" | tr -d ' ')
     total=$((total + count))
 
-    for engine_name in rust ocaml racket; do
-        case $engine_name in
-            rust) engine=$rust_engine ;;
-            ocaml) engine=$ocaml_engine ;;
-            racket) engine=$racket_engine ;;
-        esac
-        raw=$output_dir/$kind.$engine_name.raw
-        canonical=$output_dir/$kind.$engine_name.canonical
-        normalized=$output_dir/$kind.$engine_name.ndjson
-        "$engine" < "$requests" > "$raw"
+    for engine in "$@"; do
+        label=${engine%%=*}
+        executable=${engine#*=}
+        name=$(answers_name "$engine")
+        raw=$output_dir/$kind.$name.raw
+        canonical=$output_dir/$kind.$name.canonical
+        normalized=$output_dir/$kind.$name.ndjson
+        "$executable" < "$requests" > "$raw"
         response_count=$(wc -l < "$raw" | tr -d ' ')
         if [ "$response_count" -ne "$count" ]; then
-            echo "$engine_name returned $response_count of $count responses for $kind" >&2
+            echo "$label returned $response_count of $count responses for $kind" >&2
             exit 1
         fi
         "$probe" normalize < "$raw" > "$canonical"
         LC_ALL=C sort "$canonical" > "$normalized"
     done
 
-    if ! cmp -s "$output_dir/$kind.rust.ndjson" "$output_dir/$kind.ocaml.ndjson"; then
-        echo "census $kind differs between Rust and OCaml" >&2
-        exit 1
-    fi
-    if ! cmp -s "$output_dir/$kind.rust.ndjson" "$output_dir/$kind.racket.ndjson"; then
-        echo "census $kind differs between Rust and Racket" >&2
-        exit 1
-    fi
-    if ! cmp -s "$output_dir/$kind.ocaml.ndjson" "$output_dir/$kind.racket.ndjson"; then
-        echo "census $kind differs between OCaml and Racket" >&2
+    cells=''
+    differing=0
+    first_index=0
+    for first in "$@"; do
+        first_index=$((first_index + 1))
+        second_index=0
+        for second in "$@"; do
+            second_index=$((second_index + 1))
+            if [ "$second_index" -le "$first_index" ]; then
+                continue
+            fi
+            first_name=$(answers_name "$first")
+            second_name=$(answers_name "$second")
+            first_answers=$output_dir/$kind.$first_name.ndjson
+            second_answers=$output_dir/$kind.$second_name.ndjson
+            if cmp -s "$first_answers" "$second_answers"; then
+                cells="$cells 0 |"
+            else
+                difference=$output_dir/$kind.$first_name-$second_name.diff
+                if diff "$first_answers" "$second_answers" > "$difference"; then
+                    echo "census $kind: diff reported equality after cmp failed for $first_answers and $second_answers" >&2
+                    exit 1
+                else
+                    diff_status=$?
+                    if [ "$diff_status" -ne 1 ]; then
+                        echo "census $kind: diff failed with status $diff_status for $first_answers and $second_answers" >&2
+                        exit "$diff_status"
+                    fi
+                fi
+                echo "census $kind differs between ${first%%=*} and ${second%%=*} -- $difference" >&2
+                differing=$((differing + 1))
+            fi
+        done
+    done
+    if [ "$differing" -ne 0 ]; then
         exit 1
     fi
 
-    # Backticks are literal Markdown, not shell substitutions.
     # shellcheck disable=SC2016
-    printf '| `%s` | %s | 0 | 0 | 0 |\n' "$kind" "$count" >> "$rows"
+    printf '| `%s` | %s |%s\n' "$kind" "$count" "$cells" >> "$rows"
     echo "census $kind: $count cases, zero differences"
 done
 
-if [ "$total" -lt 122199 ]; then
-    echo "census generated $total cases; expected at least 122199" >&2
+if [ "$total" -lt 328013 ]; then
+    echo "census generated $total cases; expected at least 328013" >&2
     exit 1
 fi
 
+header='| Census | Cases |'
+separator='| --- | ---: |'
+totals="| **Total** | **$total** |"
+pairs=0
+first_index=0
+for first in "$@"; do
+    first_index=$((first_index + 1))
+    second_index=0
+    for second in "$@"; do
+        second_index=$((second_index + 1))
+        if [ "$second_index" -le "$first_index" ]; then
+            continue
+        fi
+        header="$header ${first%%=*} ↔ ${second%%=*} |"
+        separator="$separator ---: |"
+        totals="$totals **0** |"
+        pairs=$((pairs + 1))
+    done
+done
+
 {
     # REUSE-IgnoreStart
-    # These are HTML comments emitted into the generated Markdown, not this script's license.
-    echo '<!-- SPDX-FileCopyrightText: 2026 jlreq contributors -->'
-    echo '<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->'
+    echo '<!--'
+    echo 'SPDX-FileCopyrightText: 2026 jlreq contributors'
+    echo
+    echo 'SPDX-License-Identifier: MIT OR Apache-2.0'
+    echo '-->'
     # REUSE-IgnoreEnd
     echo '<!-- Generated by engines/census-all.sh; do not edit by hand. -->'
     echo '# Conformance census summary'
     echo
-    # Backticks are literal Markdown, not shell substitutions.
     # shellcheck disable=SC2016
     echo 'Protocol `jlreq.conformance/1`, specification `jlreq-2020-08-11+unicode-17.0.0`.'
     echo
-    echo '| Census | Cases | Rust ↔ OCaml | Rust ↔ Racket | OCaml ↔ Racket |'
-    echo '| --- | ---: | ---: | ---: | ---: |'
+    echo "$header"
+    echo "$separator"
     cat "$rows"
-    printf '| **Total** | **%s** | **0** | **0** | **0** |\n' "$total"
+    echo "$totals"
 } > "$generated_summary"
 
 if ! cmp -s "$generated_summary" "$committed_summary"; then
@@ -103,4 +175,4 @@ if ! cmp -s "$generated_summary" "$committed_summary"; then
     exit 1
 fi
 
-echo "census-all: $kind_count kinds, $total cases, zero three-engine differences"
+echo "census-all: $kind_count kinds, $total cases, $# engines, zero differences in all $pairs pairs"

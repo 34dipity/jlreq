@@ -1,0 +1,1989 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Kernel proofs over restricted production AST fragments read by the native GHC frontend.
+
+use std::collections::BTreeMap;
+use std::ffi::OsStr;
+use std::fmt::Write as _;
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use crate::generate::sha256;
+use crate::shared::Gate;
+use crate::{process, shared, write};
+
+pub(crate) const GATE: Gate = Gate {
+    name: "haskell-proof",
+    purpose: "the explicitly selected source-bound Haskell proof scope holds",
+    reference: "engines/haskell/proof/README.md",
+    run,
+};
+
+const MODULES: [&str; 10] = [
+    "Arithmetic",
+    "Constructs",
+    "Core",
+    "Embed",
+    "Main",
+    "Model",
+    "Normalize",
+    "Protocol",
+    "Spacing",
+    "Spec",
+];
+const KINDS: [&str; 9] = [
+    "Ruby",
+    "TateChuYoko",
+    "Warichu",
+    "Formula",
+    "EmphasisDots",
+    "Furiwake",
+    "Jidori",
+    "ReferenceMark",
+    "Script",
+];
+const COST_BASELINE: &str = "engines/haskell/proof/LineCostBefore.hs";
+const COST_BASELINE_SHA: &str = "4a26ebedffe39712c840f9882b299fea18c08ef3b16dd84505cc38afc960652d";
+const THEOREMS: [&str; 41] = [
+    "HaskellClassification.adjacent_correct",
+    "HaskellClassification.annotation_first_exact",
+    "HaskellClassification.annotation_first_prefix",
+    "HaskellClassification.annotation_leaf_exact",
+    "HaskellClassification.annotation_orientation",
+    "HaskellClassification.block_offset_balance",
+    "HaskellClassification.block_offset_exact",
+    "HaskellClassification.center_fixed",
+    "HaskellClassification.center_minimal",
+    "HaskellClassification.center_nonnegative",
+    "HaskellClassification.center_ordinary",
+    "HaskellClassification.classification",
+    "HaskellClassification.cluster_key_exact",
+    "HaskellClassification.construct_class_exact",
+    "HaskellClassification.construct_coverage_exact",
+    "HaskellClassification.distinct_positions",
+    "HaskellClassification.end_fixed",
+    "HaskellClassification.end_minimal",
+    "HaskellClassification.end_nonnegative",
+    "HaskellClassification.gap_exact",
+    "HaskellClassification.gap_nonnegative",
+    "HaskellClassification.gap_shift",
+    "HaskellClassification.layout_cost_context_shared",
+    "HaskellClassification.line_cost_shared",
+    "HaskellClassification.payload_erasure",
+    "HaskellClassification.prepared_source_equivalent",
+    "HaskellClassification.residual_completion",
+    "HaskellClassification.residual_exact",
+    "HaskellClassification.residual_minimal",
+    "HaskellClassification.residual_nonnegative",
+    "HaskellClassification.ruby_slot_exact",
+    "HaskellClassification.ruby_solid_exact",
+    "HaskellClassification.sorted_adjacent_nodup",
+    "HaskellClassification.sorted_checker_nodup",
+    "HaskellClassification.source_slice_compatible",
+    "HaskellClassification.tcy_extent_least",
+    "HaskellClassification.tcy_extent_nonnegative",
+    "HaskellClassification.tcy_extent_upper_bound",
+    "HaskellClassification.trim_balanced",
+    "HaskellClassification.trim_before_exact",
+    "HaskellClassification.trim_conservation",
+];
+const REMOVED: [&str; 8] = [
+    "GHC_ENVIRONMENT",
+    "GHC_PACKAGE_PATH",
+    "GHC_FLAGS",
+    "GHC_OPTIONS",
+    "LEAN_PATH",
+    "LEAN_SRC_PATH",
+    "LAKE_PACKAGES_DIR",
+    "ELAN_TOOLCHAIN",
+];
+const FRONTEND: &str = "engines/haskell/proof/Main.hs";
+const CLASSIFIER: &str = "engines/haskell/src/Model.hs";
+const CONSTRUCTS: &str = "engines/haskell/src/Constructs.hs";
+const TEMPLATE: &str = include_str!("../../engines/haskell/proof/Classification.lean");
+const PRODUCTION_DEFAULTS: &str = "def production (_ : Kind) : Expression := .constant false\ndef productionGap : Gap := .unclamped\ndef productionResidual : Gap := .unclamped\ndef productionEnd (_ _ _ _ _ : Int) : Int := 0\ndef productionCenter (_ _ _ _ _ : Int) : Int := 0";
+const RUNTIME_DEFAULTS: &str = "def productionTrimBefore (_ : Int) : Int := 0\ndef productionTrimAfter (_ : Int) : Int := 0\ndef productionBlockOffset (_ _ : Int) : Int := 0\ndef productionAdjacent : List Int → Bool\n  | [] => false\n  | [_] => false\n  | _ :: second :: rest => productionAdjacent (second :: rest)\ndef productionDistinct (sorter : List Int → List Int) (values : List Int) : Bool :=\n  productionAdjacent (sorter values)";
+const KEY_DEFAULT: &str = "def productionKey (_ : KeyFrame) (_ : Int) (_ : Bool) : Bool := false";
+const RUBY_DEFAULT: &str = "def productionRubySolid (_ _ : Int) : Bool := false\ndef productionRubyWeight (_ _ _ : Int) : Int := 0\ndef productionAnnotation (_ : Mode) (_ : KeyFrame) : AnnotationTransform := .identity";
+const TCY_DEFAULT: &str = "def productionTcyExtent : List Int → Int\n  | [] => 0\n  | _ :: rest => productionTcyExtent rest";
+const CLASS_DEFAULT: &str = "def productionAnnotationClass (_ : ClassConstruct) : Option Int := none\ndef productionTcyKind (_ : ClassConstruct) : Bool := false\ndef productionFormulaKind (_ : ClassConstruct) : Bool := false\ndef productionFirstAnnotation : List ClassConstruct → Option Int\n  | [] => none\n  | _ :: rest => productionFirstAnnotation rest\ndef productionConstructClass (_ : Mode) (ordinary : Int) (_ : Option Int)\n    (_ : List ClassConstruct) : Int := ordinary\ndef productionContains (_ _ _ _ : Int) : Bool := false";
+const CLASS_CONSTRUCTS: [&str; 11] = [
+    "RubyMono",
+    "RubyGroup",
+    "RubyJukugo",
+    "TateChuYoko",
+    "Warichu",
+    "Formula",
+    "EmphasisDots",
+    "Furiwake",
+    "Jidori",
+    "ReferenceMark",
+    "Script",
+];
+const SOURCE_DEFAULTS: &str = "def productionPrepareSource {Text Bytes Offset : Type} (ops : SourceOperations Text Bytes Offset) (text : Text) : PreparedBytes Bytes := PreparedBytes.mk (ops.encode text)\ndef productionPreparedSlice {Text Bytes Offset : Type} (ops : SourceOperations Text Bytes Offset) (source : PreparedBytes Bytes) (range : SourceRange Offset) : Text := ops.decode (ops.drop range.start source.bytes)\ndef productionSourceSlice {Text Bytes Offset : Type} (ops : SourceOperations Text Bytes Offset) (text : Text) (range : SourceRange Offset) : Text := ops.decode (ops.drop range.start (ops.encode text))";
+const NORMALIZE: &str = "engines/haskell/src/Normalize.hs";
+const SOURCE_WRAPPER: &str = "sourceSlice txt range = preparedSlice (prepareSource txt) range";
+const HISTORICAL_SOURCE: &str = "sourceSlice txt (Range a b) = Encoding.decodeUtf8 (BS.take (b-a) (BS.drop a (Encoding.encodeUtf8 txt)))";
+const AUDIT: &str = include_str!("../../engines/haskell/proof/audit.tsv");
+const BUILD: &str = "ghc --make -O1 -Wall -Wcompat -Werror -Wincomplete-uni-patterns -Wincomplete-record-updates -Wmissing-export-lists -odir target/haskell/engine -hidir target/haskell/engine -iengines/haskell/src -o {{haskell_engine}} engines/haskell/app/Main.hs";
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.into())
+}
+
+fn command(
+    directory: &Path,
+    executable: &Path,
+    arguments: &[&OsStr],
+) -> io::Result<process::Finished> {
+    process::verifier(directory, executable.as_os_str(), arguments, &REMOVED)
+}
+
+fn checked(directory: &Path, executable: &str, arguments: &[&str]) -> io::Result<String> {
+    let arguments: Vec<_> = arguments.iter().map(OsStr::new).collect();
+    let output = command(directory, Path::new(executable), &arguments)?;
+    require_success(&output, executable)?;
+    Ok(output.stdout_text()?.to_owned())
+}
+
+fn require_success(output: &process::Finished, stage: &str) -> io::Result<()> {
+    if output.succeeded() {
+        Ok(())
+    } else {
+        Err(invalid(format!(
+            "{stage} failed ({:?}): {}{}",
+            output.code,
+            output.stdout_text()?,
+            output.stderr_text()?
+        )))
+    }
+}
+
+fn module_path(name: &str) -> String {
+    let directory = if name == "Main" { "app" } else { "src" };
+    format!("engines/haskell/{directory}/{name}.hs")
+}
+
+fn pragmas(source: &str) -> io::Result<()> {
+    for part in source.split("{-#").skip(1) {
+        let (pragma, _) = part
+            .split_once("#-}")
+            .ok_or_else(|| invalid("unterminated pragma"))?;
+        let normalized = pragma.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !matches!(
+            normalized.as_str(),
+            "LANGUAGE OverloadedStrings" | "LANGUAGE TemplateHaskell"
+        ) {
+            return Err(invalid(format!(
+                "unsupported production pragma: {normalized}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn build_identity(root: &Path) -> io::Result<()> {
+    let recipe = fs::read_to_string(root.join("Justfile"))?;
+    let (_, rest) = recipe
+        .split_once("haskell-build: _target-dir\n")
+        .ok_or_else(|| invalid("production Haskell build recipe is absent"))?;
+    let block = rest
+        .split("\n\n")
+        .next()
+        .ok_or_else(|| invalid("build recipe is empty"))?;
+    if block.lines().map(str::trim).collect::<Vec<_>>() != ["mkdir -p target/haskell/engine", BUILD]
+    {
+        return Err(invalid(
+            "production Haskell compiler entrypoint or flags differ",
+        ));
+    }
+    let manifest = fs::read_to_string(root.join("engines/haskell/jlreq-engine-haskell.cabal"))?;
+    let (_, strict) = manifest
+        .split_once("common strict\n")
+        .ok_or_else(|| invalid("production Cabal compiler settings are absent"))?;
+    let settings = "  default-language: Haskell2010\n  ghc-options: -Wall -Wcompat -Werror -Wincomplete-uni-patterns -Wincomplete-record-updates -Wmissing-export-lists\n  build-depends: base ==4.22.*, bytestring ==0.12.*, containers ==0.8.*, directory ==1.3.*, filepath ==1.5.*, process ==1.6.*, template-haskell ==2.24.*, text ==2.1.*";
+    if strict.split("\n\n").next() != Some(settings) {
+        return Err(invalid("production Cabal compiler settings differ"));
+    }
+    let (_, executable) = manifest
+        .split_once("executable jlreq-engine-haskell\n")
+        .ok_or_else(|| invalid("production Cabal executable is absent"))?;
+    let expected = "  import: strict\n  hs-source-dirs: app, src\n  main-is: Main.hs\n  other-modules: Arithmetic, Constructs, Core, Embed, Model, Normalize, Protocol, Spacing, Spec";
+    if executable.split("\n\n").next() != Some(expected) {
+        return Err(invalid("production Cabal module graph differs"));
+    }
+    Ok(())
+}
+
+fn snapshot(root: &Path, destination: &Path) -> io::Result<String> {
+    build_identity(root)?;
+    let mut paths: Vec<String> = MODULES.iter().map(|name| module_path(name)).collect();
+    paths.push(FRONTEND.into());
+    paths.extend(
+        [
+            "appendix-a",
+            "folding",
+            "ideographs",
+            "scripts",
+            "questions",
+        ]
+        .map(|name| format!("spec/derived/{name}.tsv")),
+    );
+    paths.extend(
+        ["table1", "table2", "table3", "table4", "table5", "table6"]
+            .map(|name| format!("spec/captured/{name}.en.tsv")),
+    );
+    paths.extend(
+        [
+            "Justfile",
+            "engines/haskell/jlreq-engine-haskell.cabal",
+            "engines/haskell/proof/Classification.lean",
+            "engines/haskell/proof/audit.tsv",
+            "proofs/lean/Audit.lean",
+            "proofs/lean/lean-toolchain",
+            "xtask/src/haskell_proof.rs",
+            "xtask/src/process.rs",
+            COST_BASELINE,
+        ]
+        .map(str::to_owned),
+    );
+    let mut identity = String::new();
+    for path in paths {
+        let source = fs::read(root.join(&path))?;
+        if path == COST_BASELINE && sha256(&source) != COST_BASELINE_SHA {
+            return Err(invalid("authenticated historical Core source differs"));
+        }
+        if path == "engines/haskell/proof/Classification.lean" && source != TEMPLATE.as_bytes() {
+            return Err(invalid("compiled Lean template is stale; rebuild xtask"));
+        }
+        if path == "engines/haskell/proof/audit.tsv" && source != AUDIT.as_bytes() {
+            return Err(invalid(
+                "compiled theorem inventory is stale; rebuild xtask",
+            ));
+        }
+        if path.starts_with("engines/haskell/src/") || path == module_path("Main") {
+            pragmas(std::str::from_utf8(&source).map_err(|error| invalid(error.to_string()))?)?;
+        }
+        if path == module_path("Embed")
+            && sha256(&source) != "550ab6203487a73135d3ae76caa662cd0df8ed807ff957099587d9d98e4368f8"
+        {
+            return Err(invalid("trusted literal embedder differs"));
+        }
+        writeln!(&mut identity, "{path}\t{}", sha256(&source)).map_err(io::Error::other)?;
+        write::file(&destination.join(path), &source)?;
+    }
+    Ok(sha256(identity.as_bytes()))
+}
+
+struct NativeFragments<'a> {
+    branches: BTreeMap<&'a str, &'a str>,
+    arithmetic: BTreeMap<&'a str, &'a str>,
+    reserved: BTreeMap<&'a str, &'a str>,
+    runtime: BTreeMap<&'a str, &'a str>,
+}
+
+fn parse_native(report: &str) -> io::Result<NativeFragments<'_>> {
+    let mut branches = BTreeMap::new();
+    let mut arithmetic = BTreeMap::new();
+    let mut reserved = BTreeMap::new();
+    let mut runtime = BTreeMap::new();
+    for line in report.lines() {
+        let (kind, term) = line
+            .split_once('\t')
+            .ok_or_else(|| invalid("malformed native AST report"))?;
+        if matches!(
+            kind,
+            "Normalize.middleDotTrimBefore"
+                | "Normalize.middleDotTrimAfter"
+                | "Constructs.centeredBlockOffset"
+                | "adjacentEmpty"
+                | "adjacentSingleton"
+                | "adjacentStep"
+                | "distinctPositions"
+                | "rubySolid"
+                | "rubyWeight"
+                | "costSharing"
+                | "tcyConsumers"
+                | "tcyEmpty"
+                | "tcyStep"
+                | "classConsumers"
+        ) || kind.starts_with("key.")
+            || kind.starts_with("annotation.")
+            || kind.starts_with("source.")
+            || kind.starts_with("class.")
+        {
+            if term.is_empty() || runtime.insert(kind, term).is_some() {
+                return Err(invalid("empty or duplicate native runtime fragment"));
+            }
+            continue;
+        }
+        if matches!(kind, "reservedEndGap" | "reservedCenterGap") {
+            if term.is_empty() || reserved.insert(kind, term).is_some() {
+                return Err(invalid("empty or duplicate native AST reservation"));
+            }
+            continue;
+        }
+        if matches!(kind, "tabGap" | "extentResidual") {
+            if !matches!(term, "clamped" | "unclamped") || arithmetic.insert(kind, term).is_some() {
+                return Err(invalid("unknown or duplicate native AST arithmetic"));
+            }
+            continue;
+        }
+        if !KINDS.contains(&kind)
+            || !matches!(term, "true" | "false" | "vertical")
+            || branches.insert(kind, term).is_some()
+        {
+            return Err(invalid("unknown or duplicate native AST branch"));
+        }
+    }
+    if branches.len() != KINDS.len() {
+        return Err(invalid("native AST branch inventory is incomplete"));
+    }
+    if runtime.get("costSharing") != Some(&"checked") {
+        return Err(invalid("native complete cost-sharing bridge is absent"));
+    }
+    if runtime.get("tcyConsumers") != Some(&"checked") {
+        return Err(invalid(
+            "native TCY metric and consumed group bridge is absent",
+        ));
+    }
+    if runtime.get("classConsumers") != Some(&"checked") {
+        return Err(invalid(
+            "native annotation class and ordered declaration bridge is absent",
+        ));
+    }
+    Ok(NativeFragments {
+        branches,
+        arithmetic,
+        reserved,
+        runtime,
+    })
+}
+
+fn translate(report: &str) -> io::Result<String> {
+    let NativeFragments {
+        branches,
+        arithmetic,
+        reserved,
+        runtime,
+    } = parse_native(report)?;
+    let mut definition = String::from("def production : Kind → Expression\n");
+    for (kind, term) in branches {
+        let expression = if term == "vertical" {
+            ".vertical".into()
+        } else {
+            format!(".constant {term}")
+        };
+        writeln!(&mut definition, "  | .{kind} => {expression}").map_err(io::Error::other)?;
+    }
+    for (function, translated) in [
+        ("tabGap", "productionGap"),
+        ("extentResidual", "productionResidual"),
+    ] {
+        let shape = arithmetic
+            .get(function)
+            .ok_or_else(|| invalid("native AST arithmetic inventory is incomplete"))?;
+        writeln!(&mut definition, "\ndef {translated} : Gap := .{shape}")
+            .map_err(io::Error::other)?;
+    }
+    for (function, translated) in [
+        ("reservedEndGap", "productionEnd"),
+        ("reservedCenterGap", "productionCenter"),
+    ] {
+        let expression = reserved
+            .get(function)
+            .ok_or_else(|| invalid("native AST reservation inventory is incomplete"))?;
+        writeln!(
+            &mut definition,
+            "\ndef {translated} (position cursor inner outer reserve : Int) : Int := {expression}"
+        )
+        .map_err(io::Error::other)?;
+    }
+    if TEMPLATE.matches(PRODUCTION_DEFAULTS).count() != 1 {
+        return Err(invalid("Lean production insertion point differs"));
+    }
+    let source = TEMPLATE.replace(PRODUCTION_DEFAULTS, &definition);
+    let source = source.replace(RUNTIME_DEFAULTS, &runtime_definitions(&runtime)?);
+    let source = source.replace(KEY_DEFAULT, &key_definition(&runtime)?);
+    let source = source.replace(RUBY_DEFAULT, &ruby_definitions(&runtime)?);
+    let source = source.replace(TCY_DEFAULT, &tcy_definition(&runtime)?);
+    let source = source.replace(CLASS_DEFAULT, &class_definitions(&runtime)?);
+    Ok(source.replace(SOURCE_DEFAULTS, &source_definitions(&runtime)?))
+}
+
+fn class_definitions(terms: &BTreeMap<&str, &str>) -> io::Result<String> {
+    if TEMPLATE.matches(CLASS_DEFAULT).count() != 1 {
+        return Err(invalid("native annotation class insertion point differs"));
+    }
+    let mut expected = Vec::new();
+    let mut output = String::new();
+    for (native, production, result) in [
+        ("annotationClass", "productionAnnotationClass", "Option Int"),
+        ("isTateChuYoko", "productionTcyKind", "Bool"),
+        ("isFormula", "productionFormulaKind", "Bool"),
+    ] {
+        writeln!(&mut output, "def {production} : ClassConstruct → {result}")
+            .map_err(io::Error::other)?;
+        for kind in CLASS_CONSTRUCTS {
+            let key = format!("class.{native}.{kind}");
+            let term = terms
+                .get(key.as_str())
+                .ok_or_else(|| invalid("native annotation leaf inventory is incomplete"))?;
+            if result == "Bool" {
+                if !matches!(*term, "true" | "false") {
+                    return Err(invalid("native annotation Boolean fragment differs"));
+                }
+            } else {
+                class_option(term)?;
+            }
+            writeln!(&mut output, "  | .{kind} => {term}").map_err(io::Error::other)?;
+            expected.push(key);
+        }
+    }
+    for key in [
+        "class.firstEmpty",
+        "class.firstSome",
+        "class.firstNone",
+        "class.assembly",
+        "class.coverage",
+    ] {
+        expected.push(key.to_owned());
+    }
+    let actual: Vec<_> = terms
+        .keys()
+        .filter(|key| key.starts_with("class."))
+        .map(|key| (*key).to_owned())
+        .collect();
+    expected.sort();
+    if actual != expected {
+        return Err(invalid(
+            "native annotation class fragment inventory differs",
+        ));
+    }
+    let empty = terms["class.firstEmpty"];
+    class_option(empty)?;
+    let some = terms["class.firstSome"];
+    let none = terms["class.firstNone"];
+    if ![some, none].iter().all(|term| {
+        matches!(
+            *term,
+            "some value"
+                | "productionFirstAnnotation rest"
+                | "some ((productionFirstAnnotation rest).getD value)"
+        )
+    }) {
+        return Err(invalid("native annotation recursive fragment differs"));
+    }
+    writeln!(&mut output, "def productionFirstAnnotation : List ClassConstruct → Option Int\n  | [] => {empty}\n  | construct :: rest => match productionAnnotationClass construct with\n    | some value => {some}\n    | none => {none}\ndef productionConstructClass (mode : Mode) (ordinary : Int) (math : Option Int)\n    (constructs : List ClassConstruct) : Int := {}\ndef productionContains (start finish innerStart innerFinish : Int) : Bool := {}", terms["class.assembly"], terms["class.coverage"])
+        .map_err(io::Error::other)?;
+    Ok(output.trim_end().to_owned())
+}
+
+fn class_option(term: &str) -> io::Result<()> {
+    let accepted = match term.strip_prefix("some ") {
+        Some(number) => match number.parse::<u32>() {
+            Ok(value) => i32::try_from(value).is_ok(),
+            Err(_) => false,
+        },
+        None => term == "none",
+    };
+    if accepted {
+        Ok(())
+    } else {
+        Err(invalid("native annotation optional Int fragment differs"))
+    }
+}
+
+fn tcy_definition(terms: &BTreeMap<&str, &str>) -> io::Result<String> {
+    if TEMPLATE.matches(TCY_DEFAULT).count() != 1 {
+        return Err(invalid("native TCY aggregate insertion point differs"));
+    }
+    let empty = terms
+        .get("tcyEmpty")
+        .ok_or_else(|| invalid("native TCY empty fragment absent"))?;
+    let step = terms
+        .get("tcyStep")
+        .ok_or_else(|| invalid("native TCY recursive fragment absent"))?;
+    Ok(format!(
+        "def productionTcyExtent : List Int → Int\n  | [] => {empty}\n  | block :: rest => {step}"
+    ))
+}
+
+fn source_definitions(terms: &BTreeMap<&str, &str>) -> io::Result<String> {
+    const FUNCTIONS: [(&str, &str, &str, &str); 3] = [
+        (
+            "prepareSource",
+            "productionPrepareSource",
+            "(text : Text)",
+            "PreparedBytes Bytes",
+        ),
+        (
+            "preparedSlice",
+            "productionPreparedSlice",
+            "(source : PreparedBytes Bytes) (range : SourceRange Offset)",
+            "Text",
+        ),
+        (
+            "sourceSlice",
+            "productionSourceSlice",
+            "(text : Text) (range : SourceRange Offset)",
+            "Text",
+        ),
+    ];
+    if TEMPLATE.matches(SOURCE_DEFAULTS).count() != 1
+        || terms
+            .keys()
+            .filter(|name| name.starts_with("source."))
+            .count()
+            != FUNCTIONS.len()
+    {
+        return Err(invalid(
+            "native source fragment inventory or insertion point differs",
+        ));
+    }
+    let mut definitions = String::new();
+    for (function, translated, arguments, result) in FUNCTIONS {
+        let key = format!("source.{function}");
+        let expression = terms
+            .get(key.as_str())
+            .ok_or_else(|| invalid("native source fragment absent"))?;
+        writeln!(&mut definitions, "def {translated} {{Text Bytes Offset : Type}} (ops : SourceOperations Text Bytes Offset) {arguments} : {result} := {expression}").map_err(io::Error::other)?;
+    }
+    Ok(definitions)
+}
+
+fn ruby_definitions(terms: &BTreeMap<&str, &str>) -> io::Result<String> {
+    const ORIENTATIONS: usize = 6;
+    let solid = terms
+        .get("rubySolid")
+        .ok_or_else(|| invalid("native ruby predicate absent"))?;
+    let weight = terms
+        .get("rubyWeight")
+        .ok_or_else(|| invalid("native ruby weight absent"))?;
+    let mut definition = format!(
+        "def productionRubySolid (before after : Int) : Bool := {solid}\ndef productionRubyWeight (before after weight : Int) : Int := {weight}\ndef productionAnnotation : Mode → KeyFrame → AnnotationTransform\n"
+    );
+    for mode in ["horizontal", "vertical"] {
+        for frame in ["full", "proportional", "half"] {
+            let key = format!("annotation.{mode}.{frame}");
+            let term = terms
+                .get(key.as_str())
+                .ok_or_else(|| invalid("native annotation branch absent"))?;
+            if !matches!(*term, ".identity" | ".clockwise") {
+                return Err(invalid("native annotation result differs"));
+            }
+            writeln!(&mut definition, "  | .{mode}, .{frame} => {term}")
+                .map_err(io::Error::other)?;
+        }
+    }
+    if TEMPLATE.matches(RUBY_DEFAULT).count() != 1
+        || terms
+            .keys()
+            .filter(|name| name.starts_with("annotation."))
+            .count()
+            != ORIENTATIONS
+    {
+        return Err(invalid(
+            "native annotation inventory or insertion point differs",
+        ));
+    }
+    Ok(definition)
+}
+
+fn key_definition(terms: &BTreeMap<&str, &str>) -> io::Result<String> {
+    const FRAME_COUNT: usize = 3;
+    const MEMBERSHIP_COUNT: usize = 2;
+    let mut definition = String::from("def productionKey : KeyFrame → Int → Bool → Bool\n");
+    for frame in ["full", "proportional", "half"] {
+        for listed in ["false", "true"] {
+            let name = format!("key.{frame}.{listed}");
+            let term = terms
+                .get(name.as_str())
+                .ok_or_else(|| invalid("native key fragment absent"))?;
+            writeln!(&mut definition, "  | .{frame}, count, {listed} => {term}")
+                .map_err(io::Error::other)?;
+        }
+    }
+    if TEMPLATE.matches(KEY_DEFAULT).count() != 1
+        || terms.keys().filter(|name| name.starts_with("key.")).count()
+            != FRAME_COUNT * MEMBERSHIP_COUNT
+    {
+        return Err(invalid("native key inventory or insertion point differs"));
+    }
+    Ok(definition)
+}
+
+fn runtime_definitions(terms: &BTreeMap<&str, &str>) -> io::Result<String> {
+    let term = |name| {
+        terms
+            .get(name)
+            .copied()
+            .ok_or_else(|| invalid("native runtime fragment absent"))
+    };
+    let mut definitions = String::new();
+    for (name, function, parameters) in [
+        (
+            "Normalize.middleDotTrimBefore",
+            "productionTrimBefore",
+            "surplus",
+        ),
+        (
+            "Normalize.middleDotTrimAfter",
+            "productionTrimAfter",
+            "surplus",
+        ),
+        (
+            "Constructs.centeredBlockOffset",
+            "productionBlockOffset",
+            "lineDepth blockDepth",
+        ),
+    ] {
+        writeln!(
+            &mut definitions,
+            "def {function} ({parameters} : Int) : Int := {}",
+            term(name)?
+        )
+        .map_err(io::Error::other)?;
+    }
+    writeln!(&mut definitions, "def productionAdjacent : List Int → Bool\n  | [] => {}\n  | [_] => {}\n  | first :: second :: rest => {}", term("adjacentEmpty")?, term("adjacentSingleton")?, term("adjacentStep")?).map_err(io::Error::other)?;
+    let input = match term("distinctPositions")? {
+        "sorted" => "(sorter values)",
+        "input" => "values",
+        _ => return Err(invalid("unknown native sorting composition")),
+    };
+    writeln!(&mut definitions, "def productionDistinct (sorter : List Int → List Int) (values : List Int) : Bool :=\n  productionAdjacent {input}").map_err(io::Error::other)?;
+    if TEMPLATE.matches(RUNTIME_DEFAULTS).count() != 1 {
+        return Err(invalid("Lean runtime insertion point differs"));
+    }
+    Ok(definitions)
+}
+
+fn frontend(root: &Path) -> io::Result<String> {
+    let output = extract(root)?;
+    require_success(&output, "native GHC AST frontend")?;
+    translate(output.stdout_text()?)
+}
+
+fn extract(root: &Path) -> io::Result<process::Finished> {
+    let libdir = checked(root, "ghc", &["--print-libdir"])?;
+    let executable = root.join("frontend");
+    command(
+        root,
+        &executable,
+        &[OsStr::new(libdir.trim()), OsStr::new("load")],
+    )
+}
+
+const REJECTIONS: [(&str, &str, &str, &str); 85] = [
+    (
+        CLASSIFIER,
+        "data RubyKind = Mono | Group | Jukugo deriving (Eq, Show)",
+        "data RubyKind = Mono | Group | Jukugo | ExtraRubyKind deriving (Eq, Show)",
+        "RubyKind domain differs",
+    ),
+    (
+        NORMALIZE,
+        "{ atomIndex :: !Int, atomRange :: !Range, atomText :: !Text\n  , atomSize :: !Size, atomFrame :: !Frame, atomRole :: !Role\n  , atomClass :: !Int",
+        "{ atomClass :: !Int, atomRange :: !Range, atomText :: !Text\n  , atomSize :: !Size, atomFrame :: !Frame, atomRole :: !Role\n  , atomIndex :: !Int",
+        "prepared atom native field layout differs",
+    ),
+    (
+        NORMALIZE,
+        "class' = constructClass (requestWritingMode request) ordinary (mathClass txt) (map snd constructs)",
+        "class' = constructClass VerticalRl ordinary (mathClass txt) (map snd constructs)",
+        "annotation consumed class must use actual mode, ordinary class, math text and memberships",
+    ),
+    (
+        NORMALIZE,
+        "class' = constructClass (requestWritingMode request) ordinary (mathClass txt) (map snd constructs)",
+        "class' = constructClass (requestWritingMode request) ordinary (mathClass \"+\") (map snd constructs)",
+        "annotation consumed class must use actual mode, ordinary class, math text and memberships",
+    ),
+    (
+        NORMALIZE,
+        "class' = constructClass (requestWritingMode request) ordinary (mathClass txt) (map snd constructs)",
+        "class' = constructClass (requestWritingMode request) ordinary (mathClass txt) (map snd (reverse constructs))",
+        "annotation consumed class must use actual mode, ordinary class, math text and memberships",
+    ),
+    (
+        NORMALIZE,
+        "class' = constructClass (requestWritingMode request) ordinary (mathClass txt) (map snd constructs)",
+        "class' = const ordinary (constructClass (requestWritingMode request) ordinary (mathClass txt) (map snd constructs))",
+        "annotation consumed class must use actual mode, ordinary class, math text and memberships",
+    ),
+    (
+        NORMALIZE,
+        "ordinary = classify (requestStyle request) (requestWritingMode request) frame size role txt",
+        "ordinary = classify (requestStyle request) (requestWritingMode request) frame size role \"\"",
+        "annotation ordinary fallback must classify the actual Atom inputs",
+    ),
+    (
+        NORMALIZE,
+        "zip [0..] (requestConstructs request)",
+        "zip [0..] (reverse (requestConstructs request))",
+        "annotation memberships must traverse actual request declarations in order",
+    ),
+    (
+        NORMALIZE,
+        "constructRange k `contains` r",
+        "r `contains` constructRange k",
+        "annotation memberships must retain actual covering construct ranges",
+    ),
+    (
+        NORMALIZE,
+        "constructs = [(i,k) |",
+        "constructs = [(0,k) |",
+        "annotation memberships must preserve the actual declaration and index pair",
+    ),
+    (
+        NORMALIZE,
+        "normalize request = zipWith atom [0..] (shapedClusters shape)",
+        "normalize request = const [] $ zipWith atom [0..] (shapedClusters shape)",
+        "annotation class must be consumed by the actual normalized cluster loop",
+    ),
+    (
+        NORMALIZE,
+        "else case firstAnnotationClass constructs of",
+        "else case firstAnnotationClass (reverse constructs) of",
+        "annotation assembly operation is outside the native scalar fragment",
+    ),
+    (
+        NORMALIZE,
+        "firstAnnotationClass (construct:rest) = case annotationClass construct of",
+        "firstAnnotationClass (construct:rest) = case annotationClass (Formula (Range 0 0)) of",
+        "annotation search must classify its actual head construct",
+    ),
+    (
+        NORMALIZE,
+        "Nothing -> firstAnnotationClass rest",
+        "Nothing -> firstAnnotationClass (construct:rest)",
+        "annotation search result must preserve its selected head class or actual tail recursion",
+    ),
+    (
+        NORMALIZE,
+        "Just value -> Just value",
+        "Just value -> Just 0",
+        "annotation search result must preserve its selected head class or actual tail recursion",
+    ),
+    (
+        NORMALIZE,
+        "role = clusterRole c",
+        "role = TextRole",
+        "annotation ordinary role must use the actual cluster role",
+    ),
+    (
+        CLASSIFIER,
+        "rangeStart :: !Int, rangeEnd :: !Int",
+        "rangeEnd :: !Int, rangeStart :: !Int",
+        "source range offsets must retain builtin Int",
+    ),
+    (
+        CLASSIFIER,
+        "Ruby r _ _ _ -> r",
+        "Ruby r _ _ _ -> Range 0 0",
+        "annotation range projection must return its actual first range field",
+    ),
+    (
+        CLASSIFIER,
+        "sizeInline :: !Unit, sizeBlock :: !Unit",
+        "sizeBlock :: !Unit, sizeInline :: !Unit",
+        "TCY Size native axis layout or Integer domain differs",
+    ),
+    (
+        "engines/haskell/src/Protocol.hs",
+        "Size <$> required \"inline\" positive fields <*> required \"block\" positive fields",
+        "Size <$> required \"block\" positive fields <*> required \"inline\" positive fields",
+        "TCY protocol Size must consume its actual inline and block wire fields",
+    ),
+    (
+        CONSTRUCTS,
+        "tateChuYokoExtent (atom:rest) = max (sizeBlock (atomSize atom))",
+        "tateChuYokoExtent (atom:rest) = max (sizeInline (atomSize atom))",
+        "TCY aggregate must read the actual member effective block size",
+    ),
+    (
+        CONSTRUCTS,
+        "(tateChuYokoExtent rest)",
+        "(tateChuYokoExtent [])",
+        "TCY aggregate recursion must consume the strict actual tail",
+    ),
+    (
+        CONSTRUCTS,
+        "tateChuYokoExtent atoms,max baseHeight",
+        "sizeInline (shapedSize (requestText req)),max baseHeight",
+        "TCY returned width must consume its actual members' aggregate",
+    ),
+    (
+        CONSTRUCTS,
+        "tateChuYokoExtent atoms,max baseHeight",
+        "tateChuYokoExtent (take 1 atoms),max baseHeight",
+        "TCY returned width must consume its actual members' aggregate",
+    ),
+    (
+        CONSTRUCTS,
+        "TateChuYoko {} -> (zipWith tcy atoms (tailSums (map atomRaw atoms)),tateChuYokoExtent atoms,max baseHeight (sum (map atomRaw atoms)),Nothing)",
+        "TateChuYoko {} -> let _unusedWidth = tateChuYokoExtent atoms in (zipWith tcy atoms (tailSums (map atomRaw atoms)),1000,max baseHeight (sum (map atomRaw atoms)),Nothing)",
+        "TCY geometry must be a complete tuple",
+    ),
+    (
+        CONSTRUCTS,
+        "Piece members ps w h a lastAtom",
+        "Piece members ps (w+1) h a lastAtom",
+        "TCY returned Piece fields must consume actual geometry names",
+    ),
+    (
+        CONSTRUCTS,
+        "offLineConstruct (requestWritingMode req) k ||",
+        "offLineConstruct VerticalRl k ||",
+        "TCY structure mode must come from its actual request",
+    ),
+    (
+        CONSTRUCTS,
+        "span (any ((==index) . fst) . atomConstructs) allAtoms",
+        "span (any ((/=index) . fst) . atomConstructs) allAtoms",
+        "TCY member span must test its actual construct index",
+    ),
+    (
+        CONSTRUCTS,
+        "x { atomConstructs = filter ((/=index) . fst) (atomConstructs x) }",
+        "x { atomConstructs = filter ((/=index) . fst) (atomConstructs x),atomSize=Size 1000 1000 }",
+        "TCY member stripping must preserve every effective metric field",
+    ),
+    (
+        NORMALIZE,
+        "size = fromMaybe (shapedSize shape) (clusterSize c)",
+        "size = shapedSize shape",
+        "TCY member metrics must retain actual cluster size overrides",
+    ),
+    (
+        CONSTRUCTS,
+        "pieceWidth :: !Unit, pieceHeight :: !Unit",
+        "pieceHeight :: !Unit, pieceWidth :: !Unit",
+        "TCY Piece native field layout differs",
+    ),
+    (
+        CONSTRUCTS,
+        "case filter (structural . snd) cs of",
+        "case cs of",
+        "TCY group filter must consume actual construct membership",
+    ),
+    (
+        CONSTRUCTS,
+        "Just (foldl (\\outer candidate -> if constructRange (snd candidate) `contains` constructRange (snd outer) then candidate else outer) c rest)",
+        "Just (0,snd c)",
+        "TCY outer group must select from the actual filtered memberships",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "atoms = normalize req",
+        "atoms = normalize (req { requestText = (requestText req) { shapedSource = Text.reverse (shapedSource (requestText req)) } })",
+        "layout must share its unique outer normalization of the same request",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "lineCost req atoms selected geometry e (candidateKind c) widow",
+        "lineCost (req { requestWidowMinimum = Nothing }) atoms selected geometry e (candidateKind c) widow",
+        "actual layout cost call must receive the same request and full shared atoms",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "lineCost req allAtoms atoms geometry end kind widow = (overrun,",
+        "lineCost req allAtoms atoms geometry end kind widow = allAtoms `seq` (overrun,",
+        "complete lineCost Core differs from the authenticated let lift",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "in (totalV,totalR,s,Kept totalV totalR",
+        "in (totalV,totalR,e,Kept totalV totalR",
+        "complete layout Core differs beyond the authenticated shared argument",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "let members = filter (contains r . atomRange) allAtoms",
+        "let members = filter (contains r . atomRange) atoms",
+        "complete lineCost Core differs from the authenticated let lift",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "find ((==end) . rangeStart . atomRange) allAtoms",
+        "find ((==end) . rangeStart . atomRange) atoms",
+        "complete lineCost Core differs from the authenticated let lift",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "if kind == Discretionary && not final then 5184000 else 0",
+        "if kind == Discretionary && not final then 5184001 else 0",
+        "complete lineCost Core differs from the authenticated let lift",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "lineCost req atoms selected geometry e (candidateKind c) widow",
+        "lineCost req selected selected geometry e (candidateKind c) widow",
+        "actual layout cost call must receive the same request and full shared atoms",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "lineCost req atoms selected geometry e (candidateKind c) widow",
+        "lineCost req atoms atoms geometry e (candidateKind c) widow",
+        "complete layout Core differs beyond the authenticated shared argument",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "totalR = costBound (keptBadness prefix+r)",
+        "totalR = costBound (keptBadness prefix)\n                              _unusedCost = r",
+        "complete layout Core differs beyond the authenticated shared argument",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "placementInline = clamp32 (placementInline p+origin)",
+        "placementInline = clamp32 (placementInline p)",
+        "Core source outside the authenticated cost and layout functions changed",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "texts = map (preparedSlice source . clusterRange) (shapedClusters shape)",
+        "texts = []\n    _texts = map (preparedSlice source . clusterRange) (shapedClusters shape)",
+        "pair validation must map its actual shaped clusters",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "source = prepareSource (shapedSource shape)",
+        "source = prepareSource Text.empty",
+        "prepared source must encode the actual shaped owner",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "zip texts (drop 1 texts)",
+        "zip texts (drop 2 texts)",
+        "pair validation must compare immediate text neighbors",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "shapedPairSplit shape = any splits (zip texts (drop 1 texts))",
+        "shapedPairSplit shape = False",
+        "pair validation must return its actual predicate",
+    ),
+    (
+        "engines/haskell/src/Core.hs",
+        "Map.member (Text.pack [left,right]) listings",
+        "Map.member (Text.pack [left,left]) listings",
+        "pair predicate must inspect the actual boundary key",
+    ),
+    (
+        CONSTRUCTS,
+        "source = prepareSource (shapedSource (requestText req))",
+        "source = prepareSource Text.empty",
+        "ruby prepared cache must encode its actual shaped owner",
+    ),
+    (
+        CONSTRUCTS,
+        "let source = prepareSource (shapedSource shape)\n                       in concatMap",
+        "let source = prepareSource (shapedSource (requestText req))\n                       in concatMap",
+        "ruby prepared cache must encode its actual shaped owner",
+    ),
+    (
+        CONSTRUCTS,
+        "concatMap (ruby i kind shape source)",
+        "concatMap (ruby i kind shape (prepareSource Text.empty))",
+        "ruby run callback must receive its actual reading cache and run producer",
+    ),
+    (
+        CONSTRUCTS,
+        "let source = prepareSource (shapedSource shape)\n                       in concatMap (ruby i kind shape source)",
+        "concatMap (ruby i kind shape (prepareSource (shapedSource shape)))",
+        "ruby reading cache must be bound outside the actual run callback",
+    ),
+    (
+        CONSTRUCTS,
+        "internal = rubyWeights (if jis then 2 else 1) (map (rubyTextClass req shape source) cs)",
+        "internal = []\n                  _internal = rubyWeights (if jis then 2 else 1) (map (rubyTextClass req shape source) cs)",
+        "ruby slot production call differs",
+    ),
+    (
+        CONSTRUCTS,
+        "internal = rubyWeights (if jis then 2 else 1) (map (rubyTextClass req (requestText req) source) (annotationClusters (requestText req) (rubyBase r)))",
+        "internal = []\n        _internal = rubyWeights (if jis then 2 else 1) (map (rubyTextClass req (requestText req) source) (annotationClusters (requestText req) (rubyBase r)))",
+        "ruby slot production call differs",
+    ),
+    (
+        CONSTRUCTS,
+        "(fromMaybe (shapedFrame shape) (clusterFrame cluster)) (fromMaybe (shapedSize shape) (clusterSize cluster)) TextRole",
+        "(shapedFrame shape) (fromMaybe (shapedSize shape) (clusterSize cluster)) TextRole",
+        "ruby classification must use ordinary TextRole and effective cluster metrics",
+    ),
+    (
+        CONSTRUCTS,
+        "preparedSlice source (clusterRange cluster)",
+        "preparedSlice source (Range 0 1)",
+        "ruby classification must read the actual neighboring source cluster",
+    ),
+    (
+        "engines/haskell/src/Protocol.hs",
+        "ensure (clusterKeyAdmitted (fromMaybe (shapedFrame text) (clusterFrame one)) (toInteger (Text.length piece)) (Map.member piece listings)) \"A non-proportional cluster may cover only one Appendix A key.\"",
+        "let _validation = ensure (clusterKeyAdmitted (fromMaybe (shapedFrame text) (clusterFrame one)) (toInteger (Text.length piece)) (Map.member piece listings)) \"A non-proportional cluster may cover only one Appendix A key.\"\n      pure ()",
+        "cluster key production call differs",
+    ),
+    (
+        "engines/haskell/src/Protocol.hs",
+        "mapM_ validateKey (shapedClusters text)",
+        "let _validation = mapM_ validateKey (shapedClusters text)\n  pure ()",
+        "prepared key callback must traverse the actual shaped clusters",
+    ),
+    (
+        NORMALIZE,
+        "txt = preparedSlice source r",
+        "txt = \"\"\n        _prepared = preparedSlice source r",
+        "prepared atom source call differs",
+    ),
+    (
+        "engines/haskell/src/Protocol.hs",
+        "preparedSlice source r == Text.singleton '\\t'",
+        "let _prepared=preparedSlice source r,True",
+        "prepared tab predicate must consume the sliced text",
+    ),
+    (
+        NORMALIZE,
+        "Atom (..), PreparedSource,",
+        "Atom (..), PreparedSource (..),",
+        "prepared source representation or constructor export differs",
+    ),
+    (
+        "engines/haskell/src/Protocol.hs",
+        "source = prepareSource (shapedSource text)\n    validateKey",
+        "source = prepareSource Text.empty\n    validateKey",
+        "prepared source must encode the actual shaped owner",
+    ),
+    (
+        "engines/haskell/src/Protocol.hs",
+        "preparedSlice source (clusterRange one)",
+        "preparedSlice source (Range 0 1)",
+        "cluster key must inspect the actual prepared source and cluster range",
+    ),
+    (
+        "engines/haskell/src/Protocol.hs",
+        "mapM_ validateKey (shapedClusters text)",
+        "mapM_ validateKey []",
+        "prepared key callback must traverse the actual shaped clusters",
+    ),
+    (
+        NORMALIZE,
+        "txt = preparedSlice source r",
+        "txt = preparedSlice source (Range 0 1)",
+        "prepared atom source call differs",
+    ),
+    (
+        "engines/haskell/src/Protocol.hs",
+        "preparedSlice source r ==",
+        "preparedSlice source (Range 0 1) ==",
+        "prepared tab source call differs",
+    ),
+    (
+        CONSTRUCTS,
+        "TextRole (preparedSlice source (clusterRange cluster))",
+        "(clusterRole cluster) (preparedSlice source (clusterRange cluster))",
+        "ruby classification must use ordinary TextRole and effective cluster metrics",
+    ),
+    (
+        CONSTRUCTS,
+        "TextRole (preparedSlice source (clusterRange cluster))",
+        "TextRole \"a\"",
+        "ruby classification must read the actual neighboring source cluster",
+    ),
+    (
+        CONSTRUCTS,
+        "zipWith boundary classes (drop 1 classes)",
+        "zipWith boundary classes (drop 2 classes)",
+        "ruby weights must pair each class with its immediate successor",
+    ),
+    (
+        CONSTRUCTS,
+        "annotationTransform (requestWritingMode req) (fromMaybe (shapedFrame shape) (clusterFrame c))",
+        "annotationTransform (requestWritingMode req) (shapedFrame shape)",
+        "annotation transform must use paragraph mode and the actual cluster effective frame",
+    ),
+    (
+        CLASSIFIER,
+        "Identity | RotateClockwise | TateChuYokoTransform",
+        "Identity | RotateClockwise | TateChuYokoTransform | ExtraTransform",
+        "Transform domain differs",
+    ),
+    (
+        "engines/haskell/src/Model.hs",
+        "data WritingMode = HorizontalTb | VerticalRl deriving (Eq, Show)",
+        "data WritingMode = HorizontalTb | VerticalRl deriving (Show)\ninstance Eq WritingMode where\n  (==) _ _ = True",
+        "WritingMode domain or derived equality differs",
+    ),
+    (
+        "engines/haskell/src/Model.hs",
+        "type Unit = Integer",
+        "type Unit = Int",
+        "Model.Unit must resolve to builtin Integer",
+    ),
+    (
+        "engines/haskell/src/Model.hs",
+        "HorizontalTb | VerticalRl",
+        "HorizontalTb | VerticalRl | ExtraMode",
+        "WritingMode domain or derived equality differs",
+    ),
+    (
+        "engines/haskell/src/Model.hs",
+        "| Script !Range !ShapedText",
+        "| Script !Range !ShapedText | ExtraConstruct",
+        "Construct domain differs",
+    ),
+    (
+        CLASSIFIER,
+        "Warichu {} -> True",
+        "Warichu payload -> True",
+        "classifier patterns must ignore every payload",
+    ),
+    (
+        CLASSIFIER,
+        "Warichu {} -> True",
+        "Warichu {} -> not False",
+        "expression is outside the classifier fragment",
+    ),
+    (
+        CLASSIFIER,
+        "Script {} -> False",
+        "Script {} -> False\n  where\n    (==) _ _ = True",
+        "local bindings are outside the classifier fragment",
+    ),
+    (
+        "engines/haskell/src/Protocol.hs",
+        "adjacentDifferent (b:rest)",
+        "adjacentDifferent (a:b:rest)",
+        "adjacent recursive argument must be the strict list tail",
+    ),
+    (
+        "engines/haskell/src/Protocol.hs",
+        "adjacentDifferent (sort positions)",
+        "adjacentDifferent (reverse positions)",
+        "distinct checker must use the standard sort over its input",
+    ),
+    (
+        "engines/haskell/src/Normalize.hs",
+        "surplus = max 0 (raw-half)",
+        "surplus = min 0 (raw-half)",
+        "middle-dot surplus must be clamped nonnegative",
+    ),
+    (
+        "engines/haskell/src/Protocol.hs",
+        "Map.member piece listings",
+        "False",
+        "cluster key membership must use the same text and actual Appendix A listings",
+    ),
+    (
+        CLASSIFIER,
+        "FullEm | Proportional | HalfEm",
+        "FullEm | Proportional | HalfEm | ExtraFrame",
+        "Frame domain or derived equality differs",
+    ),
+    (
+        "engines/haskell/src/Protocol.hs",
+        "positions = map tabPosition (requestTabStops request)",
+        "positions = [0]",
+        "duplicate validation must map actual tab positions",
+    ),
+];
+
+fn source_rejections(root: &Path) -> io::Result<()> {
+    for (file, before, after, expected) in REJECTIONS {
+        let path = root.join(file);
+        let original = fs::read_to_string(&path)?;
+        if original.matches(before).count() != 1 {
+            return Err(invalid("source-rejection control is absent or ambiguous"));
+        }
+        write::file(&path, original.replace(before, after).as_bytes())?;
+        let output = extract(root)?;
+        if output.succeeded() || !output.stderr_text()?.contains(expected) {
+            return Err(invalid(format!(
+                "native source control did not reject {expected}: {}{}",
+                output.stdout_text()?,
+                output.stderr_text()?
+            )));
+        }
+        write::file(&path, original.as_bytes())?;
+    }
+    Ok(())
+}
+
+fn prepare(root: &Path) -> io::Result<()> {
+    if checked(root, "ghc", &["--numeric-version"])?.trim() != "9.14.1" {
+        return Err(invalid("expected GHC 9.14.1"));
+    }
+    checked(
+        root,
+        "ghc",
+        &[
+            "-package-env",
+            "-",
+            "-package",
+            "ghc",
+            "-Wall",
+            "-Werror",
+            "-Wincomplete-uni-patterns",
+            "-Wincomplete-record-updates",
+            "-Wmissing-export-lists",
+            "-outputdir",
+            "frontend-build",
+            "-o",
+            "frontend",
+            FRONTEND,
+        ],
+    )?;
+    let toolchain = fs::read_to_string(root.join("proofs/lean/lean-toolchain"))?;
+    if toolchain.trim() != "leanprover/lean4:v4.34.1" {
+        return Err(invalid("expected Lean 4.34.1"));
+    }
+    write::file(&root.join("lean-toolchain"), toolchain.as_bytes())?;
+    write::file(&root.join("lakefile.toml"), b"name = \"haskell_classification\"\nversion = \"0.1.0\"\n[leanOptions]\nautoImplicit = false\nrelaxedAutoImplicit = false\nwarningAsError = true\n[[lean_lib]]\nname = \"HaskellClassification\"\n")?;
+    if !checked(root, "lake", &["env", "lean", "--version"])?.starts_with("Lean (version 4.34.1,") {
+        return Err(invalid("the running Lean verifier is not 4.34.1"));
+    }
+    let audit = fs::read_to_string(root.join("proofs/lean/Audit.lean"))?;
+    if audit.matches("\nimport Jlreq\n").count() != 1 {
+        return Err(invalid("shared Lean audit import differs"));
+    }
+    write::file(
+        &root.join("Audit.lean"),
+        audit
+            .replace("\nimport Jlreq\n", "\nimport HaskellClassification\n")
+            .as_bytes(),
+    )
+}
+
+fn audit_inventory(report: &str) -> io::Result<()> {
+    let names: Vec<_> = report
+        .lines()
+        .map(|line| line.split('\t').next().unwrap_or_default())
+        .collect();
+    if names != THEOREMS {
+        return Err(invalid("Lean theorem inventory differs"));
+    }
+    let expected = AUDIT.lines().filter(|line| !line.starts_with('#'));
+    let observed = report.lines().map(|line| line.trim_end_matches('\t'));
+    if !observed.eq(expected) {
+        return Err(invalid("Lean theorem types, axioms or witnesses differ"));
+    }
+    Ok(())
+}
+
+fn prove(root: &Path, source: &str) -> io::Result<()> {
+    write::file(&root.join("HaskellClassification.lean"), source.as_bytes())?;
+    checked(root, "lake", &["build", "HaskellClassification"])?;
+    checked(
+        root,
+        "lake",
+        &["env", "leanchecker", "HaskellClassification"],
+    )?;
+    let audit = checked(
+        root,
+        "lake",
+        &[
+            "env",
+            "lean",
+            "--run",
+            "Audit.lean",
+            "HaskellClassification",
+        ],
+    )?;
+    audit_inventory(&audit).map_err(|error| invalid(format!("{error}\n{audit}")))
+}
+
+struct Counterexample {
+    path: &'static str,
+    source: (&'static str, &'static str),
+    generated: (&'static str, &'static str),
+    diagnostics: &'static [&'static str],
+    theorem: &'static str,
+}
+
+const COUNTEREXAMPLES: [Counterexample; 20] = [
+    Counterexample {
+        path: NORMALIZE,
+        theorem: "annotation_leaf_exact",
+        source: ("Ruby _ Jukugo _ _ -> Just 23", "Ruby _ Mono _ _ -> Just 23"),
+        generated: (
+            "| .RubyMono => some 22\n  | .RubyGroup => some 22\n  | .RubyJukugo => some 23",
+            "| .RubyMono => some 23\n  | .RubyGroup => some 22\n  | .RubyJukugo => some 22",
+        ),
+        diagnostics: &["Tactic `decide` proved that the proposition", "is false"],
+    },
+    Counterexample {
+        path: NORMALIZE,
+        theorem: "annotation_first_exact",
+        source: (
+            "Just value -> Just value",
+            "Just value -> Just (fromMaybe value (firstAnnotationClass rest))",
+        ),
+        generated: (
+            "| some value => some value",
+            "| some value => some ((productionFirstAnnotation rest).getD value)",
+        ),
+        diagnostics: &["Tactic `rfl` failed"],
+    },
+    Counterexample {
+        path: NORMALIZE,
+        theorem: "construct_class_exact",
+        source: (
+            "any isTateChuYoko constructs then 30",
+            "any isTateChuYoko constructs then 29",
+        ),
+        generated: (
+            "(constructs.any productionTcyKind)) then 30",
+            "(constructs.any productionTcyKind)) then 29",
+        ),
+        diagnostics: &["unsolved goals"],
+    },
+    Counterexample {
+        path: NORMALIZE,
+        theorem: "construct_coverage_exact",
+        source: ("a <= c && d <= b", "a < c && d <= b"),
+        generated: (
+            "decide (start <= innerStart)",
+            "decide (start < innerStart)",
+        ),
+        diagnostics: &["Tactic `rfl` failed"],
+    },
+    Counterexample {
+        path: CONSTRUCTS,
+        theorem: "tcy_extent_upper_bound",
+        source: (
+            "tateChuYokoExtent (atom:rest) = max",
+            "tateChuYokoExtent (atom:rest) = min",
+        ),
+        generated: (
+            "max block (productionTcyExtent rest)",
+            "min block (productionTcyExtent rest)",
+        ),
+        diagnostics: &["omega"],
+    },
+    Counterexample {
+        path: NORMALIZE,
+        theorem: "prepared_source_equivalent",
+        source: ("BS.take (b-a)", "BS.take b"),
+        generated: (
+            "(ops.take (ops.difference range.finish range.start) (ops.drop range.start source.bytes))",
+            "(ops.take range.finish (ops.drop range.start source.bytes))",
+        ),
+        diagnostics: &["Tactic `rfl` failed"],
+    },
+    Counterexample {
+        path: NORMALIZE,
+        theorem: "prepared_source_equivalent",
+        source: ("BS.drop a bytes", "BS.drop b bytes"),
+        generated: (
+            "(ops.take (ops.difference range.finish range.start) (ops.drop range.start source.bytes))",
+            "(ops.take (ops.difference range.finish range.start) (ops.drop range.finish source.bytes))",
+        ),
+        diagnostics: &["Tactic `rfl` failed"],
+    },
+    Counterexample {
+        path: CONSTRUCTS,
+        theorem: "ruby_solid_exact",
+        source: ("before == 27 && after == 27", "before == 28 && after == 27"),
+        generated: (
+            "decide (before = (27 : Int))",
+            "decide (before = (28 : Int))",
+        ),
+        diagnostics: &["Tactic `rfl` failed"],
+    },
+    Counterexample {
+        path: CONSTRUCTS,
+        theorem: "ruby_slot_exact",
+        source: (
+            "if rubySolidBoundary before after then 0 else weight",
+            "if rubySolidBoundary before after then 1 else weight",
+        ),
+        generated: (
+            "if productionRubySolid before after then 0 else weight",
+            "if productionRubySolid before after then 1 else weight",
+        ),
+        diagnostics: &["unsolved goals"],
+    },
+    Counterexample {
+        path: CONSTRUCTS,
+        theorem: "annotation_orientation",
+        source: (
+            "then RotateClockwise else Identity",
+            "then Identity else Identity",
+        ),
+        generated: (
+            "| .vertical, .proportional => .clockwise",
+            "| .vertical, .proportional => .identity",
+        ),
+        diagnostics: &["Tactic `rfl` failed"],
+    },
+    Counterexample {
+        path: CLASSIFIER,
+        theorem: "classification",
+        source: ("Warichu {} -> True", "Warichu {} -> False"),
+        generated: (".Warichu => .constant true", ".Warichu => .constant false"),
+        diagnostics: &[
+            "Tactic `rfl` failed",
+            "case Warichu.horizontal",
+            "case Warichu.vertical",
+        ],
+    },
+    Counterexample {
+        path: CONSTRUCTS,
+        theorem: "gap_exact",
+        source: ("max 0 (position-cursor-field)", "position-cursor-field"),
+        generated: (
+            "productionGap : Gap := .clamped",
+            "productionGap : Gap := .unclamped",
+        ),
+        diagnostics: &[
+            "Tactic `rfl` failed",
+            "gapEvaluate productionGap position cursor field",
+            "omega could not prove",
+        ],
+    },
+    Counterexample {
+        path: CONSTRUCTS,
+        theorem: "residual_exact",
+        source: ("max 0 (target-measured)", "target-measured"),
+        generated: (
+            "productionResidual : Gap := .clamped",
+            "productionResidual : Gap := .unclamped",
+        ),
+        diagnostics: &[
+            "Tactic `rfl` failed",
+            "omega could not prove",
+            "residualEvaluate productionResidual",
+        ],
+    },
+    Counterexample {
+        path: CONSTRUCTS,
+        theorem: "end_fixed",
+        source: (
+            "if position-cursor-outerWidth <= reserve then 0 else tabGap position cursor (innerWidth+outerWidth)",
+            "0",
+        ),
+        generated: (
+            "(if ((position - cursor) - outer) ≤ reserve then (0 : Int) else (gapEvaluate productionGap position cursor (inner + outer)))",
+            "(0 : Int)",
+        ),
+        diagnostics: &["omega could not prove", "position", "cursor", "reserve"],
+    },
+    Counterexample {
+        path: CONSTRUCTS,
+        theorem: "center_fixed",
+        source: (
+            "let ordinary = tabGap position cursor ((innerWidth+outerWidth) `quot` 2)\n  in if ordinary+innerWidth >= reserve then ordinary else max 0 (2*(position-cursor)-reserve-outerWidth)",
+            "0",
+        ),
+        generated: (
+            "(if ((gapEvaluate productionGap position cursor (Int.tdiv (inner + outer) (2 : Int))) + inner) ≥ reserve then (gapEvaluate productionGap position cursor (Int.tdiv (inner + outer) (2 : Int))) else (max (0 : Int) ((((2 : Int) * (position - cursor)) - reserve) - outer)))",
+            "(0 : Int)",
+        ),
+        diagnostics: &["omega could not prove", "position", "cursor", "reserve"],
+    },
+    Counterexample {
+        path: "engines/haskell/src/Protocol.hs",
+        theorem: "adjacent_correct",
+        source: ("a /= b && adjacentDifferent", "a == b && adjacentDifferent"),
+        generated: ("decide (first ≠ second)", "decide (first = second)"),
+        diagnostics: &["first = second ↔ first ≠ second", "and_congr Iff.rfl"],
+    },
+    Counterexample {
+        path: "engines/haskell/src/Protocol.hs",
+        theorem: "distinct_positions",
+        source: (
+            "adjacentDifferent (sort positions)",
+            "adjacentDifferent positions",
+        ),
+        generated: (
+            "productionAdjacent (sorter values)",
+            "productionAdjacent values",
+        ),
+        diagnostics: &["Tactic `rewrite` failed"],
+    },
+    Counterexample {
+        path: "engines/haskell/src/Normalize.hs",
+        theorem: "trim_conservation",
+        source: (
+            "surplus-middleDotTrimBefore surplus",
+            "middleDotTrimBefore surplus",
+        ),
+        generated: (
+            "(surplus - (productionTrimBefore surplus))",
+            "(productionTrimBefore surplus)",
+        ),
+        diagnostics: &["omega could not prove"],
+    },
+    Counterexample {
+        path: CONSTRUCTS,
+        theorem: "block_offset_exact",
+        source: ("(lineDepth-blockDepth) `quot` 2", "0"),
+        generated: ("(Int.tdiv (lineDepth - blockDepth) (2 : Int))", "(0 : Int)"),
+        diagnostics: &["Tactic `rfl` failed"],
+    },
+    Counterexample {
+        path: "engines/haskell/src/Protocol.hs",
+        theorem: "cluster_key_exact",
+        source: ("scalarCount == 2", "scalarCount == 3"),
+        generated: ("decide (count = (2 : Int))", "decide (count = (3 : Int))"),
+        diagnostics: &["Tactic `rfl` failed"],
+    },
+];
+
+fn theorem_failure(source: &str, diagnostics: &str, theorem: &str) -> bool {
+    let opening = format!("theorem {theorem} ");
+    source
+        .lines()
+        .zip(1..)
+        .skip_while(|(line, _)| !line.starts_with(&opening))
+        .take_while(|(line, _)| !line.is_empty())
+        .any(|(_, number)| {
+            let prefix = format!("HaskellClassification.lean:{number}:");
+            diagnostics.lines().any(|line| line.starts_with(&prefix))
+        })
+}
+
+fn negative_control(root: &Path, admitted: &str, case: &Counterexample) -> io::Result<()> {
+    let path = root.join(case.path);
+    let original = fs::read_to_string(&path)?;
+    let (before, after) = case.source;
+    if original.matches(before).count() != 1 {
+        return Err(invalid(
+            "negative-control source branch is absent or ambiguous",
+        ));
+    }
+    write::file(&path, original.replace(before, after).as_bytes())?;
+    let broken = frontend(root)?;
+    if broken != admitted.replace(case.generated.0, case.generated.1) {
+        return Err(invalid("negative control changed a different AST branch"));
+    }
+    write::file(&root.join("HaskellClassification.lean"), broken.as_bytes())?;
+    let output = command(
+        root,
+        Path::new("lake"),
+        &[
+            OsStr::new("env"),
+            OsStr::new("lean"),
+            OsStr::new("HaskellClassification.lean"),
+        ],
+    )?;
+    let diagnostics = output.stdout_text()?;
+    if output.code != Some(1)
+        || !theorem_failure(&broken, diagnostics, case.theorem)
+        || !case
+            .diagnostics
+            .iter()
+            .all(|expected| diagnostics.contains(expected))
+        || !output.stderr.is_empty()
+    {
+        return Err(invalid(format!(
+            "false-branch theorem was not rejected for its false conclusion: {}{}",
+            output.stdout_text()?,
+            output.stderr_text()?
+        )));
+    }
+    write::file(&path, original.as_bytes())?;
+    let restored = frontend(root)?;
+    if restored != admitted {
+        return Err(invalid("restored AST differs from the admitted classifier"));
+    }
+    prove(root, &restored)
+}
+
+fn historical_source_refinement(root: &Path, admitted: &str) -> io::Result<()> {
+    const WRAPPER: &str = "(productionPreparedSlice ops (productionPrepareSource ops text) range)";
+    const HISTORICAL: &str = "(ops.decode (ops.take (ops.difference range.finish range.start) (ops.drop range.start (ops.encode text))))";
+    let path = root.join(NORMALIZE);
+    let original = fs::read_to_string(&path)?;
+    if original.matches(SOURCE_WRAPPER).count() != 1 || admitted.matches(WRAPPER).count() != 1 {
+        return Err(invalid(
+            "historical source compatibility control is absent or ambiguous",
+        ));
+    }
+    write::file(
+        &path,
+        original
+            .replace(SOURCE_WRAPPER, HISTORICAL_SOURCE)
+            .as_bytes(),
+    )?;
+    let historical = frontend(root)?;
+    if historical != admitted.replace(WRAPPER, HISTORICAL) {
+        return Err(invalid("historical native source expression differs"));
+    }
+    prove(root, &historical)?;
+    write::file(&path, original.as_bytes())?;
+    let restored = frontend(root)?;
+    if restored != admitted {
+        return Err(invalid("restored source wrapper differs"));
+    }
+    prove(root, &restored)
+}
+
+fn cost_alpha_refinement(root: &Path, admitted: &str) -> io::Result<()> {
+    const RENAMINGS: [(&str, &str); 3] = [
+        (
+            "lineCost req allAtoms atoms geometry end kind widow =",
+            "lineCost req fullAtoms atoms geometry end kind widow =",
+        ),
+        (
+            "let members = filter (contains r . atomRange) allAtoms",
+            "let members = filter (contains r . atomRange) fullAtoms",
+        ),
+        (
+            "find ((==end) . rangeStart . atomRange) allAtoms",
+            "find ((==end) . rangeStart . atomRange) fullAtoms",
+        ),
+    ];
+    let path = root.join("engines/haskell/src/Core.hs");
+    let original = fs::read_to_string(&path)?;
+    let mut renamed = original.clone();
+    for (before, after) in RENAMINGS {
+        if renamed.matches(before).count() != 1 {
+            return Err(invalid(
+                "cost alpha-renaming control is absent or ambiguous",
+            ));
+        }
+        renamed = renamed.replace(before, after);
+    }
+    write::file(&path, renamed.as_bytes())?;
+    if frontend(root)? != admitted {
+        return Err(invalid("native cost alpha renaming changed the refinement"));
+    }
+    write::file(&path, original.as_bytes())?;
+    if frontend(root)? != admitted {
+        return Err(invalid("restored native cost refinement differs"));
+    }
+    Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ProofMode {
+    Canonical,
+    PriorityControls,
+}
+
+fn proof_mode(arguments: &[String]) -> io::Result<ProofMode> {
+    match arguments {
+        [] => Ok(ProofMode::Canonical),
+        [flag] if flag == "--priority-controls" => Ok(ProofMode::PriorityControls),
+        _ => Err(invalid(
+            "haskell-proof accepts only no arguments or --priority-controls",
+        )),
+    }
+}
+
+const PRIORITY_CONTROLS: [&str; 4] = [
+    "annotation_leaf_exact",
+    "annotation_first_exact",
+    "construct_class_exact",
+    "construct_coverage_exact",
+];
+
+fn run(arguments: &[String]) -> io::Result<Vec<String>> {
+    let mode = proof_mode(arguments)?;
+    let root = shared::workspace_root()?;
+    let scratch = write::Scratch::empty("haskell-classification")?;
+    let digest = snapshot(&root, scratch.path())?;
+    prepare(scratch.path())?;
+    if mode == ProofMode::Canonical {
+        source_rejections(scratch.path())?;
+    }
+    let source = frontend(scratch.path())?;
+    prove(scratch.path(), &source)?;
+    if mode == ProofMode::Canonical {
+        cost_alpha_refinement(scratch.path(), &source)?;
+        historical_source_refinement(scratch.path(), &source)?;
+    }
+    let controls: Vec<_> = COUNTEREXAMPLES
+        .iter()
+        .filter(|case| mode == ProofMode::Canonical || PRIORITY_CONTROLS.contains(&case.theorem))
+        .collect();
+    if mode == ProofMode::PriorityControls
+        && !controls
+            .iter()
+            .map(|case| case.theorem)
+            .eq(PRIORITY_CONTROLS)
+    {
+        return Err(invalid(
+            "annotation preflight actual control inventory differs",
+        ));
+    }
+    for case in controls {
+        negative_control(scratch.path(), &source, case)
+            .map_err(|error| invalid(format!("{} actual source control: {error}", case.theorem)))?;
+    }
+    let current = write::Scratch::empty("haskell-classification-current")?;
+    if snapshot(&root, current.path())? != digest {
+        return Err(invalid(
+            "production or verifier sources changed during proof",
+        ));
+    }
+    if mode == ProofMode::PriorityControls {
+        println!(
+            "haskell-proof priority preflight only: {} positive kernel-checked theorems, {} actual source theorem refusals and restored proofs; source sha256 {digest}; canonical source refusals, historical refinements and remaining controls were not run",
+            THEOREMS.len(),
+            PRIORITY_CONTROLS.len()
+        );
+        return Ok(Vec::new());
+    }
+    println!(
+        "haskell-proof: {} native modules, {} constructor branches, Integer tab arithmetic, TCY member extent, annotation priority and prepared source compatibility, {} kernel-checked theorems, {} source refusals, {} broken-implementation refusals and restored proofs, historical source refinement and restoration; source sha256 {digest}",
+        MODULES.len(),
+        KINDS.len(),
+        THEOREMS.len(),
+        REJECTIONS.len(),
+        COUNTEREXAMPLES.len()
+    );
+    Ok(Vec::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        AUDIT, CLASS_CONSTRUCTS, KINDS, ProofMode, audit_inventory, build_identity, pragmas,
+        proof_mode, source_definitions, theorem_failure, translate,
+    };
+    use crate::{shared, write};
+    use std::collections::BTreeMap;
+    use std::fmt::Write as _;
+    use std::fs;
+
+    #[test]
+    fn proof_scope_arguments_are_explicit_and_closed() {
+        assert_eq!(
+            proof_mode(&[]).expect("canonical mode"),
+            ProofMode::Canonical
+        );
+        assert_eq!(
+            proof_mode(&["--priority-controls".to_owned()]).expect("priority preflight mode"),
+            ProofMode::PriorityControls
+        );
+        for arguments in [
+            vec!["unknown".to_owned()],
+            vec!["--priority-controls".to_owned(), "extra".to_owned()],
+            vec![
+                "--priority-controls".to_owned(),
+                "--priority-controls".to_owned(),
+            ],
+        ] {
+            assert_eq!(
+                proof_mode(&arguments)
+                    .expect_err("unknown or compound scopes fail before preparation")
+                    .to_string(),
+                "haskell-proof accepts only no arguments or --priority-controls"
+            );
+        }
+    }
+
+    #[test]
+    fn prepared_source_inventory_requires_exactly_three_native_functions() {
+        let complete = BTreeMap::from([
+            (
+                "source.prepareSource",
+                "(PreparedBytes.mk (ops.encode text))",
+            ),
+            ("source.preparedSlice", "(ops.decode source.bytes)"),
+            ("source.sourceSlice", "(ops.decode (ops.encode text))"),
+        ]);
+        source_definitions(&complete).expect("three native function fragments");
+        let mut missing = complete.clone();
+        missing.remove("source.sourceSlice");
+        assert_eq!(
+            source_definitions(&missing)
+                .expect_err("missing wrapper")
+                .to_string(),
+            "native source fragment inventory or insertion point differs"
+        );
+        let mut substituted = complete;
+        substituted.remove("source.preparedSlice");
+        substituted.insert("source.unknown", "text");
+        assert_eq!(
+            source_definitions(&substituted)
+                .expect_err("unknown helper")
+                .to_string(),
+            "native source fragment absent"
+        );
+    }
+
+    #[test]
+    fn negative_control_requires_its_named_theorem_failure() {
+        let source =
+            "theorem first : True := by\n  trivial\n\ntheorem second : False := by\n  omega\n";
+        let diagnostics = "HaskellClassification.lean:5:2: error: omega could not prove the goal";
+        assert!(theorem_failure(source, diagnostics, "second"));
+        assert!(!theorem_failure(source, diagnostics, "first"));
+        assert!(!theorem_failure(source, diagnostics, "absent"));
+        assert!(!theorem_failure(source, "frontend failed", "second"));
+    }
+
+    fn native_inventory_rows() -> String {
+        let mut rows = KINDS.map(|kind| format!("{kind}\tfalse\n")).join("");
+        rows.push_str("tabGap\tclamped\n");
+        rows.push_str("extentResidual\tclamped\n");
+        rows.push_str("reservedEndGap\t(0 : Int)\n");
+        rows.push_str("reservedCenterGap\t(0 : Int)\n");
+        rows.push_str("Normalize.middleDotTrimBefore\t(0 : Int)\nNormalize.middleDotTrimAfter\t(0 : Int)\nConstructs.centeredBlockOffset\t(0 : Int)\nadjacentEmpty\ttrue\nadjacentSingleton\ttrue\nadjacentStep\ttrue\ndistinctPositions\tsorted\n");
+        rows.push_str("key.full.false\tfalse\nkey.full.true\tfalse\nkey.half.false\tfalse\nkey.half.true\tfalse\nkey.proportional.false\tfalse\nkey.proportional.true\tfalse\n");
+        rows.push_str("rubySolid\tfalse\nrubyWeight\t0\nannotation.horizontal.full\t.identity\nannotation.horizontal.half\t.identity\nannotation.horizontal.proportional\t.identity\nannotation.vertical.full\t.identity\nannotation.vertical.half\t.identity\nannotation.vertical.proportional\t.clockwise\n");
+        rows.push_str("source.prepareSource\t(PreparedBytes.mk (ops.encode text))\nsource.preparedSlice\t(ops.decode source.bytes)\nsource.sourceSlice\t(ops.decode (ops.encode text))\n");
+        rows.push_str("costSharing\tchecked\ntcyConsumers\tchecked\ntcyEmpty\t0\ntcyStep\tmax block (productionTcyExtent rest)\n");
+        for kind in CLASS_CONSTRUCTS {
+            write!(&mut rows, "class.annotationClass.{kind}\tnone\nclass.isTateChuYoko.{kind}\tfalse\nclass.isFormula.{kind}\tfalse\n")
+                .expect("native annotation fixture formatting");
+        }
+        rows.push_str("class.firstEmpty\tnone\nclass.firstSome\tsome value\nclass.firstNone\tproductionFirstAnnotation rest\nclass.assembly\tordinary\nclass.coverage\tfalse\nclassConsumers\tchecked\n");
+        rows
+    }
+
+    #[test]
+    fn native_inventory_is_complete_unique_and_closed() {
+        let rows = native_inventory_rows();
+        assert!(
+            translate(&rows)
+                .expect("complete branches")
+                .contains(".Warichu => .constant false")
+        );
+        for bad in [
+            String::new(),
+            format!("{rows}Ruby\ttrue\n"),
+            rows.replace("Ruby\tfalse", "Ruby\terror"),
+            rows.replace("Ruby\tfalse\n", ""),
+        ] {
+            let error = translate(&bad).expect_err("invalid inventory must fail");
+            assert!(error.to_string().contains("AST"));
+        }
+        for missing_bridge in [
+            rows.replace("costSharing\tchecked\n", ""),
+            rows.replace("costSharing\tchecked", "costSharing\tunchecked"),
+        ] {
+            let missing_bridge_error = translate(&missing_bridge)
+                .expect_err("the complete native cost bridge is mandatory");
+            assert_eq!(
+                missing_bridge_error.to_string(),
+                "native complete cost-sharing bridge is absent"
+            );
+        }
+        for missing_tcy in [
+            rows.replace("tcyConsumers\tchecked\n", ""),
+            rows.replace("tcyConsumers\tchecked", "tcyConsumers\tunchecked"),
+        ] {
+            assert_eq!(
+                translate(&missing_tcy)
+                    .expect_err("the actual TCY consumer bridge is mandatory")
+                    .to_string(),
+                "native TCY metric and consumed group bridge is absent"
+            );
+        }
+        for missing_class in [
+            rows.replace("classConsumers\tchecked\n", ""),
+            rows.replace("classConsumers\tchecked", "classConsumers\tunchecked"),
+        ] {
+            assert_eq!(
+                translate(&missing_class)
+                    .expect_err("the actual annotation consumer bridge is mandatory")
+                    .to_string(),
+                "native annotation class and ordered declaration bridge is absent"
+            );
+        }
+        for invalid_class in [
+            rows.replace("class.annotationClass.RubyMono\tnone\n", ""),
+            format!("{rows}class.unknown\tnone\n"),
+            rows.replace("class.firstSome\tsome value", "class.firstSome\tsome 0"),
+            rows.replace(
+                "class.annotationClass.RubyMono\tnone",
+                "class.annotationClass.RubyMono\tsome -1",
+            ),
+            rows.replace(
+                "class.annotationClass.RubyMono\tnone",
+                "class.annotationClass.RubyMono\tsome 2147483648",
+            ),
+            rows.replace(
+                "class.annotationClass.RubyMono\tnone",
+                "class.annotationClass.RubyMono\tsome 4294967296",
+            ),
+            rows.replace(
+                "class.annotationClass.RubyMono\tnone",
+                "class.annotationClass.RubyMono\tsome invalid",
+            ),
+        ] {
+            assert!(
+                translate(&invalid_class)
+                    .expect_err("annotation fragments are complete and closed")
+                    .to_string()
+                    .contains("annotation")
+            );
+        }
+    }
+
+    #[test]
+    fn compiler_semantic_overrides_are_rejected() {
+        for source in [
+            "{-# LANGUAGE CPP #-}",
+            "{-# OPTIONS_GHC -fplugin=Other #-}",
+            "{-# LANGUAGE RebindableSyntax #-}",
+            "{-# ANN module something #-}",
+        ] {
+            let error = pragmas(source).expect_err("semantic override must fail");
+            assert!(error.to_string().contains("unsupported production pragma"));
+        }
+        pragmas("{-# LANGUAGE OverloadedStrings #-}\n{-# LANGUAGE TemplateHaskell #-}")
+            .expect("existing extensions");
+    }
+
+    #[test]
+    fn theorem_inventory_cannot_be_empty_or_partial() {
+        let error = audit_inventory("").expect_err("empty theorem inventory must fail");
+        assert_eq!(error.to_string(), "Lean theorem inventory differs");
+        let partial = audit_inventory("HaskellClassification.classification\t\n")
+            .expect_err("partial theorem inventory must fail");
+        assert_eq!(partial.to_string(), "Lean theorem inventory differs");
+        let original = AUDIT
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .map(|line| format!("{line}\t"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        audit_inventory(&original).expect("frozen theorem inventory");
+        let changed = audit_inventory(&original.replace("@Eq.{1} Bool", "@Eq.{1} Int"))
+            .expect_err("changed theorem type must fail");
+        assert_eq!(
+            changed.to_string(),
+            "Lean theorem types, axioms or witnesses differ"
+        );
+    }
+
+    #[test]
+    fn changed_compiler_entrypoint_cannot_verify_the_old_source() {
+        let root = shared::workspace_root().expect("workspace root");
+        let scratch = write::Scratch::empty("haskell-proof-entrypoint").expect("fixture");
+        let recipe = fs::read_to_string(root.join("Justfile")).expect("actual recipe");
+        let manifest = fs::read(root.join("engines/haskell/jlreq-engine-haskell.cabal"))
+            .expect("actual manifest");
+        write::file(&scratch.path().join("Justfile"), recipe.as_bytes()).expect("recipe fixture");
+        write::file(
+            &scratch
+                .path()
+                .join("engines/haskell/jlreq-engine-haskell.cabal"),
+            &manifest,
+        )
+        .expect("manifest fixture");
+        build_identity(scratch.path()).expect("actual production entrypoint");
+        write::file(
+            &scratch.path().join("Justfile"),
+            recipe
+                .replace(
+                    "engines/haskell/app/Main.hs",
+                    "engines/haskell/app/Other.hs",
+                )
+                .as_bytes(),
+        )
+        .expect("changed entrypoint");
+        let error = build_identity(scratch.path()).expect_err("unverified entrypoint must fail");
+        assert_eq!(
+            error.to_string(),
+            "production Haskell compiler entrypoint or flags differ"
+        );
+    }
+}

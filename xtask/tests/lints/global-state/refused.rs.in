@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::cell::RefCell;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicU64;
+
+static NEXT: AtomicU64 = AtomicU64::new(1); //~ global-state
+static mut COUNT: u32 = 0; //~ global-state
+static CACHE: Mutex<Vec<u8>> = Mutex::new(Vec::new()); //~ global-state
+
+thread_local! {
+    static SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) }; //~ global-state
+}

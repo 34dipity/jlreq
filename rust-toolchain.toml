@@ -2,12 +2,14 @@
 #
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# The inner-loop toolchain (mirrors what CI installs). CI jobs that pin a different
-# channel (the msrv job, a beta run) override this with RUSTUP_TOOLCHAIN, which takes
-# precedence over this file. The no_std layout core is cross-built for
-# `thumbv7em-none-eabi`; add that target with `rustup target add` (CI does).
+# The inner-loop toolchain, pinned to one release rather than following `stable`.
+# A new compiler brings new lints and new codegen, and the behavior lock (crates/jlreq/tests/behavior_lock.rs) is evidence that a change moved nothing only if the compiler under it did not move either.
+# So a toolchain bump is a commit of its own, and it changes three places together: the channel here, `rust` in mise.toml, and the `toolchain:` input of every stable job in .github/workflows/.
+# mise.toml has to name the release as well, because mise exports RUSTUP_TOOLCHAIN for its own `rust` entry and rustup ranks that variable above this file; under `mise exec` it is that entry which picks the compiler, and this file picks it everywhere else.
+# Jobs that need another compiler name it where they run it, which rustup also ranks above this file: the nightly jobs run `cargo +nightly`, and cargo-msrv in the msrv job runs each release it tries as `rustup run <release>`.
+# The no_std layout core is cross-built for `thumbv7em-none-eabi`; add that target with `rustup target add` (CI does).
 
 [toolchain]
-channel = "stable"
+channel = "1.98.1"
 components = ["rustfmt", "clippy"]
 profile = "minimal"

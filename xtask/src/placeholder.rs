@@ -4,20 +4,16 @@
 
 //! The `placeholder` gate.
 //!
-//! Rejects `todo!`, `unimplemented!`, `#[allow(` and `#[expect(` in the sources of the
-//! layout core. The hole it closes is measured rather than theoretical: a function body of
-//! `todo!()` draws no diagnostic from rustc or Clippy under this workspace's configuration,
-//! so an unwritten answer compiles, formats, lints and ships. Every other gate here asks
-//! whether the code says the right thing; this one asks whether it says anything at all.
+//! Rejects `todo!`, `unimplemented!`, `#[allow(` and `#[expect(` in the sources of the layout core.
+//! The hole it closes is measured rather than theoretical: a function body of `todo!()` draws no diagnostic from rustc or Clippy under this workspace's configuration,
+//! so an unwritten answer compiles, formats, lints and ships.
+//! Every other gate here asks whether the code says the right thing; this one asks whether it says anything at all.
 //!
-//! The second half is the first non-negotiable rule in `CONTRIBUTING.md` — no `allow` and no
-//! `ignore` — which until now was held by review alone. A suppression is caught wherever the
-//! attribute path is written, `cfg_attr` included, because what matters is the silenced
-//! finding rather than its spelling.
+//! The second half is the first non-negotiable rule in `CONTRIBUTING.md` — no `allow` and no `ignore` — which until now was held by review alone.
+//! A suppression is caught wherever the attribute path is written, `cfg_attr` included, because what matters is the silenced finding rather than its spelling.
 //!
-//! Comments and literals are blanked before the scan, so prose naming a forbidden construct
-//! is not one and a string holding `"todo!()"` is data. Blanking keeps the line breaks, so a
-//! finding names the line it is written on.
+//! Comments and literals are blanked before the scan, so prose naming a forbidden construct is not one and a string holding `"todo!()"` is data.
+//! Blanking keeps the line breaks, so a finding names the line it is written on.
 //!
 //! See `docs/design/api-spine.md` and `CONTRIBUTING.md`.
 
@@ -37,11 +33,10 @@ pub(crate) const GATE: Gate = Gate {
     run,
 };
 
-/// Scan every core source and gather the findings. Takes no arguments.
+/// Scan every core source and gather the findings.
+/// Takes no arguments.
 ///
-/// The census is printed rather than returned because a gate reports what it examined, not
-/// only what it objected to: a scan that reached no files must not be readable as a scan
-/// that found nothing wrong.
+/// The census is printed rather than returned because a gate reports what it examined, not only what it objected to: a scan that reached no files must not be readable as a scan that found nothing wrong.
 fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
     let survey = survey()?;
     println!(
@@ -65,8 +60,7 @@ const SUPPRESSED: &str = "every gate is strict on purpose; make the code pass in
 
 /// One construct the layout core may not contain.
 ///
-/// The same shape serves both halves of the gate: a macro name looked for ahead of a
-/// delimiter, and an attribute path looked for inside an attribute.
+/// The same shape serves both halves of the gate: a macro name looked for ahead of a delimiter, and an attribute path looked for inside an attribute.
 #[derive(Debug)]
 struct Forbidden {
     /// The identifier to look for, matched as a whole token.
@@ -129,8 +123,7 @@ struct Survey {
 
 /// Read every core source and record both the extent of the scan and its findings.
 ///
-/// Build output is skipped: a crate-local `target` directory holds generated sources that
-/// nobody can fix, and a finding a contributor cannot act on is worse than no finding.
+/// Build output is skipped: a crate-local `target` directory holds generated sources that nobody can fix, and a finding a contributor cannot act on is worse than no finding.
 fn survey() -> io::Result<Survey> {
     let core = shared::core_crates()?;
     let mut survey = Survey {
@@ -145,7 +138,7 @@ fn survey() -> io::Result<Survey> {
                 continue;
             }
             survey.files = survey.files.saturating_add(1);
-            let name = shared::relative_name(&source, &each.directory);
+            let name = shared::repository_path(&source, &each.directory)?;
             for finding in findings(&fs::read_to_string(&source)?) {
                 survey.violations.push(message(&each.name, &name, &finding));
             }
@@ -156,8 +149,7 @@ fn survey() -> io::Result<Survey> {
 
 /// Word one finding as the line the gate prints.
 ///
-/// Written once, and here rather than inline, so that the sentence a contributor reads is
-/// a thing this module tests rather than a thing it happens to produce.
+/// Written once, and here rather than inline, so that the sentence a contributor reads is a thing this module tests rather than a thing it happens to produce.
 fn message(crate_name: &str, source: &str, finding: &Finding) -> String {
     format!(
         "{crate_name}: {source}:{line} has {construct}; {because}",
@@ -178,8 +170,7 @@ fn findings(source: &str) -> Vec<Finding> {
 
 /// Find the placeholder macros: a whole-token name, `!`, and an opening delimiter.
 ///
-/// The delimiter is what separates `todo!()` from a variable compared with `todo != 0`, and
-/// requiring the `!` to touch the name is what separates it from a variable named `todo`.
+/// The delimiter is what separates `todo!()` from a variable compared with `todo != 0`, and requiring the `!` to touch the name is what separates it from a variable named `todo`.
 fn placeholder_findings(code: &str) -> Vec<Finding> {
     let mut found = Vec::new();
     for forbidden in PLACEHOLDERS {
@@ -201,9 +192,7 @@ fn placeholder_findings(code: &str) -> Vec<Finding> {
 
 /// Find the suppression attributes, at any depth inside an attribute.
 ///
-/// Searching the whole body of the attribute rather than only its head is what makes
-/// `#[cfg_attr(test, allow(dead_code))]` a finding, and confining the search to an
-/// attribute body is what keeps `value.expect("present")` from being one.
+/// Searching the whole body of the attribute rather than only its head is what makes `#[cfg_attr(test, allow(dead_code))]` a finding, and confining the search to an attribute body is what keeps `value.expect("present")` from being one.
 fn suppression_findings(code: &str) -> Vec<Finding> {
     let mut found = Vec::new();
     for (hash, _) in code.match_indices('#') {
@@ -235,8 +224,7 @@ fn suppression_findings(code: &str) -> Vec<Finding> {
 
 /// The byte offset of every occurrence of `needle` in `code` that is a whole token.
 ///
-/// A token boundary on both sides, so `todo_later` and `retodo` are their own names, while
-/// `core::todo` still names the macro.
+/// A token boundary on both sides, so `todo_later` and `retodo` are their own names, while `core::todo` still names the macro.
 fn token_occurrences(code: &str, needle: &str) -> Vec<usize> {
     code.match_indices(needle)
         .filter(|(offset, _)| {
@@ -261,8 +249,7 @@ fn is_macro_invocation(after: &str) -> bool {
 
 /// The offset of the `[` opening an attribute that starts at the `#` at `hash`.
 ///
-/// Accepts the inner form `#![..]` as well as the outer one, because an inner attribute at
-/// the crate root is the widest suppression there is.
+/// Accepts the inner form `#![..]` as well as the outer one, because an inner attribute at the crate root is the widest suppression there is.
 fn attribute_body_start(code: &str, hash: usize) -> Option<usize> {
     let after = code.get(hash.saturating_add(1)..)?.trim_start();
     let after = after.strip_prefix('!').unwrap_or(after).trim_start();
@@ -306,14 +293,10 @@ fn is_identifier_char(character: char) -> bool {
 
 /// The source with every comment, string literal and character literal blanked out.
 ///
-/// Blanked rather than removed, and with the line breaks kept, so that an offset in the
-/// result falls on the line it falls on in the file and two tokens either side of a
-/// stripped comment do not join into a third.
+/// Blanked rather than removed, and with the line breaks kept, so that an offset in the result falls on the line it falls on in the file and two tokens either side of a stripped comment do not join into a third.
 ///
 /// This is stricter than `shared::code_only`, which strips `//` comments only.
-/// `docs/design/api-spine.md` records the same gap as work for the `purity` gate, where an
-/// unstripped literal hides a violation; here it would invent one, so the stricter scan is
-/// written locally rather than waited for.
+/// `docs/design/api-spine.md` records the same gap as work for the `purity` gate, where an unstripped literal hides a violation; here it would invent one, so the stricter scan is written locally rather than waited for.
 fn without_prose(source: &str) -> String {
     let characters: Vec<char> = source.chars().collect();
     let mut kept = String::with_capacity(source.len());
@@ -330,8 +313,6 @@ fn without_prose(source: &str) -> String {
             _ => None,
         };
         if let Some(end) = prose {
-            // Clamped so that a malformed literal running past the end of the file ends
-            // the scan rather than repeating it forever.
             let end = end.clamp(index.saturating_add(1), characters.len());
             blank(&characters, index, end, &mut kept);
             index = end;
@@ -367,9 +348,15 @@ fn line_comment(characters: &[char], index: usize) -> usize {
     end
 }
 
+const COMMENT_DELIMITER_CHARACTERS: usize = 2;
+const ESCAPED_CHARACTER_CHARACTERS: usize = 2;
+const CHARACTER_LITERAL_CHARACTERS: usize = 3;
+const ESCAPED_CHARACTER_CLOSING_START: usize = 3;
+const RAW_STRING_PREFIX_CHARACTERS: usize = 2;
+
 /// The end of a `/* */` comment, which Rust allows to nest.
 fn block_comment(characters: &[char], index: usize) -> usize {
-    let mut end = index.saturating_add(2);
+    let mut end = index.saturating_add(COMMENT_DELIMITER_CHARACTERS);
     let mut depth: usize = 1;
     while depth > 0 {
         let Some(&character) = characters.get(end) else {
@@ -378,11 +365,11 @@ fn block_comment(characters: &[char], index: usize) -> usize {
         match (character, at(characters, end, 1)) {
             ('/', Some('*')) => {
                 depth = depth.saturating_add(1);
-                end = end.saturating_add(2);
+                end = end.saturating_add(COMMENT_DELIMITER_CHARACTERS);
             },
             ('*', Some('/')) => {
                 depth = depth.saturating_sub(1);
-                end = end.saturating_add(2);
+                end = end.saturating_add(COMMENT_DELIMITER_CHARACTERS);
             },
             _ => end = end.saturating_add(1),
         }
@@ -395,7 +382,7 @@ fn string_literal(characters: &[char], index: usize) -> usize {
     let mut end = index.saturating_add(1);
     while let Some(&character) = characters.get(end) {
         match character {
-            '\\' => end = end.saturating_add(2),
+            '\\' => end = end.saturating_add(ESCAPED_CHARACTER_CHARACTERS),
             '"' => return end.saturating_add(1),
             _ => end = end.saturating_add(1),
         }
@@ -405,9 +392,8 @@ fn string_literal(characters: &[char], index: usize) -> usize {
 
 /// How far past the quote an escaped character literal can close.
 ///
-/// `'\u{10FFFF}'` is the longest one Rust admits, and its closing quote is eleven characters
-/// past the opening one. Bounding the search is what keeps a lifetime followed much later by
-/// a quote from swallowing the code between them.
+/// `'\u{10FFFF}'` is the longest one Rust admits, and its closing quote is eleven characters past the opening one.
+/// Bounding the search is what keeps a lifetime followed much later by a quote from swallowing the code between them.
 const ESCAPE_LIMIT: usize = 11;
 
 /// The end of a `'` character literal, or `None` when the quote opens a lifetime.
@@ -415,20 +401,18 @@ const ESCAPE_LIMIT: usize = 11;
 /// The distinction earns its place: `'"'` is a character literal holding a quotation mark,
 /// and reading it as the start of a string would blank the rest of the file.
 ///
-/// The search for the closing quote of an escaped literal starts three past the opening
-/// one, because the shortest escape occupies two characters and the quote in `'\''` is the
-/// escaped one rather than the terminator.
+/// The search for the closing quote of an escaped literal starts three past the opening one, because the shortest escape occupies two characters and the quote in `'\''` is the escaped one rather than the terminator.
 fn character_literal(characters: &[char], index: usize) -> Option<usize> {
     if at(characters, index, 1) == Some('\\') {
-        for step in 3..=ESCAPE_LIMIT {
+        for step in ESCAPED_CHARACTER_CLOSING_START..=ESCAPE_LIMIT {
             if at(characters, index, step) == Some('\'') {
                 return Some(index.saturating_add(step).saturating_add(1));
             }
         }
         return None;
     }
-    if at(characters, index, 2) == Some('\'') {
-        return Some(index.saturating_add(3));
+    if at(characters, index, CHARACTER_LITERAL_CHARACTERS - 1) == Some('\'') {
+        return Some(index.saturating_add(CHARACTER_LITERAL_CHARACTERS));
     }
     None
 }
@@ -445,7 +429,9 @@ fn raw_string(characters: &[char], index: usize) -> Option<usize> {
     if at(characters, index, hashes.saturating_add(1)) != Some('"') {
         return None;
     }
-    let mut end = index.saturating_add(hashes).saturating_add(2);
+    let mut end = index
+        .saturating_add(hashes)
+        .saturating_add(RAW_STRING_PREFIX_CHARACTERS);
     while let Some(&character) = characters.get(end) {
         if character == '"' && closes_raw_string(characters, end.saturating_add(1), hashes) {
             return Some(end.saturating_add(1).saturating_add(hashes));

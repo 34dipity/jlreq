@@ -1,0 +1,159 @@
+-- SPDX-FileCopyrightText: 2026 jlreq contributors
+--
+-- SPDX-License-Identifier: MIT OR Apache-2.0
+{-# LANGUAGE OverloadedStrings #-}
+module Spacing (Gap (..), solid, naturalGap, spacing, sourceEnd, reduceGaps, expandGaps) where
+
+import Data.Maybe (fromMaybe)
+import Data.Text (Text)
+import qualified Data.Text as Text
+import Text.Read (readMaybe)
+import Arithmetic
+import Model
+import Normalize
+import Spec
+
+data Gap = Gap { gapNatural :: !Unit, gapReductions :: ![(Int,Unit,Bool)], gapExpansion :: !Int, gapCeiling :: !Unit, gapWeight :: !Unit, gapResidual :: !Bool } deriving (Eq,Show)
+
+solid :: Unit -> Gap
+solid em = Gap 0 [] 0 0 em False
+
+fraction :: Text -> Unit
+fraction x = case x of
+  "1/8" -> 90
+  "1/4" -> 180
+  "1/2" -> 360
+  "3/4" -> 540
+  "1" -> 720
+  _ -> 0
+
+tokenSpace :: Unit -> Unit -> Text -> Unit
+tokenSpace before after token = sum (map component (Text.splitOn " + " token))
+  where
+    component :: Text -> Unit
+    component t = case Text.words t of
+      [amount,"be"] -> parts before (fraction amount)
+      [amount,"af"] -> parts after (fraction amount)
+      [amount,"be","hang"] -> parts before (fraction amount)
+      [amount,"af","hang"] -> parts after (fraction amount)
+      _ -> 0
+
+sameComplex :: Atom -> Atom -> Bool
+sameComplex a b = case sharedConstruct a b of
+  Just (EmphasisDots {}) -> False
+  Just (Ruby _ Mono _ runs) -> any (\r -> rubyBase r `contains` atomRange a && rubyBase r `contains` atomRange b) runs
+  Just (Ruby {}) -> True
+  Just (Script {}) -> True
+  Just (ReferenceMark {}) -> True
+  Just (TateChuYoko {}) -> True
+  Just (Jidori {}) -> True
+  _ -> False
+
+naturalGap :: Request -> Atom -> Maybe Atom -> Unit
+naturalGap req a next
+  | lineTabAtom req a || maybe False (lineTabAtom req) next = 0
+  | Just b <- next, sameComplex a b = 0
+  | ca == 30 || cb == 30 = if ca `elem` [2,6,7] || cb == 1 then if ca == 30 then parts eb 360 else parts ea 360 else 0
+  | Just b <- next, mathBoundary a b = if displayFormula && (ca == 17 || cb == 17) && not (ca `elem` [17,18] && cb `elem` [17,18]) then parts (if ca == 17 then ea else eb) 180 else 0
+  | Just b <- next, verticalDigitMark a || verticalDigitMark b = 0
+  | specialMiddle a || maybe False specialMiddle next = 0
+  | ca == 4 && atomRole a == SentenceTerminator = if cb == 31 || cb == 14 then 0 else ea
+  | cb == 31 && ca `elem` [2,6,7] && setting st "spacing.line_end_punctuation" == "solid" = 0
+  | cb == 31 && ca `elem` [2,7] && setting st "spacing.line_end_full_stop_comma" == "jis" = 0
+  | setting st "spacing.sentence_medial_dividing_mark" == "quarter-em" = tableAmount + medial
+  | otherwise = tableAmount
+  where
+    st = requestStyle req
+    ca = atomClass a
+    cb = maybe 31 atomClass next
+    ea = sizeInline (atomSize a)
+    eb = maybe ea (sizeInline . atomSize) next
+    tableAmount = tokenSpace ea eb (cell 1 ca cb)
+    medial = (if ca == 4 && atomRole a == SentenceMedial && cb /= 31 then parts ea 180 else 0) + (if maybe False (\b -> atomClass b == 4 && atomRole b == SentenceMedial) next then parts eb 180 else 0)
+    displayFormula = any (\k -> case k of Formula r -> r == Range 0 (sourceEnd req); _ -> False) (requestConstructs req)
+    mathBoundary :: Atom -> Atom -> Bool
+    mathBoundary x y = case sharedConstruct x y of Just Formula {} -> True; _ -> False
+    verticalDigitMark :: Atom -> Bool
+    verticalDigitMark x = requestWritingMode req == VerticalRl && (atomClass x == 5 && atomRole x == DecimalPoint || atomClass x == 7 && atomRole x == DigitGroupSeparator)
+    specialMiddle :: Atom -> Bool
+    specialMiddle x = atomClass x == 5 && atomRole x `elem` [UnitSymbol,GroupedNumeral,FormulaRole]
+
+sourceEnd :: Request -> Int
+sourceEnd req = foldl (\_ c -> rangeEnd (clusterRange c)) 0 (shapedClusters (requestText req))
+
+spacing :: Request -> Atom -> Maybe Atom -> Gap
+spacing req a next
+  | lineTabAtom req a || maybe False (lineTabAtom req) next = solid em
+  | Just b <- next, sameComplex a b = solid em
+  | otherwise = Gap natural (wordReduction ++ reductions) expansion expansionLimit em (expansionToken == "residual")
+  where
+    st = requestStyle req
+    ca = atomClass a
+    cb = maybe 31 atomClass next
+    em = if "af" `Text.isInfixOf` spaceToken && not ("be" `Text.isInfixOf` spaceToken) then maybe beforeEm (sizeInline . atomSize) next else beforeEm
+    beforeEm = sizeInline (atomSize a)
+    spaceToken = cell 1 ca cb
+    natural = naturalGap req a next
+    wordReduction = [(1,max 0 (atomOwn a-parts em 180),False) | isWordSpace a]
+    table = case setting st "adjustment.reduction_table" of "table-4" -> 4; "table-5" -> 5; _ -> 3
+    token = cell table ca cb
+    stage = case reverse (Text.words token) of s:_ -> fromMaybe 0 (readMaybe (Text.unpack s)); _ -> 0
+    reductions
+      | ca == 7 && cb == 5 && table == 3 = [(4,min natural (parts (maybe em (sizeInline . atomSize) next) 180),False),(5,min natural (parts em 360),False)]
+      | Text.isInfixOf "=" token = [(stage,natural,True)]
+      | Text.isInfixOf "-" token && stage > 0 = [(stage,max 0 (natural-floorAmount),False)]
+      | otherwise = []
+    floorAmount = case Text.splitOn "-" (Text.takeWhile (/=' ') token) of
+      [_,f] -> parts em (fraction f)
+      _ -> natural
+    expansionToken = cell 6 ca cb
+    blocked = cb == 31 || maybe False (\b -> ca == 8 && cb == 8 && sameKind st a b || ca == 27 && cb == 13 && atomRole a == QuantitySymbol) next
+    expansion
+      | blocked = 0
+      | isWordSpace a = 1
+      | expansionToken == "residual" = 4
+      | expansionToken == "0-1/4 stage 3" = 3
+      | expansionToken == "1/4-1/2 stage 2" && table /= 5 && expansionLimit > 0 = 2
+      | ca == 27 && cb == 27 && setting st "adjustment.expansion_order" == "implementation" = 4
+      | otherwise = 0
+    expansionLimit
+      | isWordSpace a = max 0 (parts em 360-atomOwn a)
+      | expansionToken == "0-1/4 stage 3" = parts em 180
+      | expansionToken == "1/4-1/2 stage 2" = max 0 (parts em maxParts - natural)
+      | otherwise = 2147483647
+    maxParts
+      | (ca,cb) `elem` [(19,27),(27,19)] = case setting st "adjustment.japanese_latin_expansion_ceiling" of "third-em" -> 240; "rigid" -> 180; _ -> 360
+      | otherwise = 360
+
+reduceGaps :: Style -> Unit -> [Gap] -> [Unit]
+reduceGaps st excess gaps = snd (foldl stage (excess,replicate (length gaps) 0) [1..6])
+  where
+    stage :: (Unit,[Unit]) -> Int -> (Unit,[Unit])
+    stage (left,values) n
+      | left <= 0 = (left,values)
+      | otherwise = (max 0 (left-sum taken),zipWith (+) values taken)
+      where
+        caps = [sum [cap | (order,cap,_) <- gapReductions g, order == n] | g <- gaps]
+        discrete = [any (\(order,_,d) -> order == n && d) (gapReductions g) | g <- gaps]
+        taken = if or discrete then discreteTake left (zip caps discrete) else distribute trailing left (zip (map gapWeight gaps) caps)
+    trailing = setting st "adjustment.remainder" == "trailing"
+    discreteTake :: Unit -> [(Unit,Bool)] -> [Unit]
+    discreteTake left xs | trailing = reverse (go left (reverse xs))
+                         | otherwise = go left xs
+    go :: Unit -> [(Unit,Bool)] -> [Unit]
+    go _ [] = []
+    go n ((cap,_):xs) = let amount = if n > 0 then cap else 0 in amount : go (n-amount) xs
+
+expandGaps :: Style -> Unit -> [Gap] -> [Unit]
+expandGaps st shortfall gaps = finish (foldl stage (shortfall,replicate (length gaps) 0) [1..3])
+  where
+    trailing = setting st "adjustment.remainder" == "trailing"
+    stage :: (Unit,[Unit]) -> Int -> (Unit,[Unit])
+    stage (left,values) n = (left-sum taken,zipWith (+) values taken)
+      where taken = distribute trailing left [(gapWeight g,if gapExpansion g == n then gapCeiling g else 0) | g <- gaps]
+    finish :: (Unit,[Unit]) -> [Unit]
+    finish (left,values)
+      | left <= 0 = values
+      | otherwise = zipWith (+) values (distribute trailing left [(gapWeight g,if active g then 4611686018427387903 else 0) | g <- gaps])
+      where
+        active g = gapExpansion g `elem` [2,3,4] || gapExpansion g == 1 && gapResidual g

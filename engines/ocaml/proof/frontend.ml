@@ -1,0 +1,964 @@
+(* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
+(* SPDX-License-Identifier: MIT OR Apache-2.0 *)
+
+module Native_ast = struct
+[@@@warning "-4"]
+
+open Asttypes
+open Typedtree
+open Cmt_format
+open Cmi_format
+open Data_types
+
+let refuse message = failwith message
+
+let builtin expected typ =
+  match (Types.get_desc typ) with
+  | Types.Tconstr (path, [], _) when Path.same path expected -> ()
+  | _ -> refuse "non-builtin scalar type"
+
+let variable pattern =
+  match pattern.pat_desc with
+  | Tpat_var (identity, _, _) -> identity
+  | _ -> refuse "non-variable argument"
+
+let lookup identity environment =
+  match List.find_opt (fun (bound, _) -> Ident.same identity bound) environment with
+  | Some (_, value) -> value
+  | None -> refuse "unbound arithmetic identifier"
+
+let standard path name =
+  match path with
+  | Path.Pdot (Path.Pident owner, member) ->
+    Ident.persistent owner && Ident.name owner = "Stdlib" && member = name
+  | _ -> false
+
+let rec expression trace environment value =
+  if value.exp_attributes <> [] then refuse "arithmetic attributes are unsupported";
+  let result = match value.exp_desc with
+  | Texp_ident (Path.Pident identity, _, _) -> lookup identity environment
+  | Texp_constant (Const_int number) when List.mem number [0; 1; 2; 3] ->
+    builtin Predef.path_int value.exp_type;
+    Printf.sprintf "(%d : Int)" number
+  | Texp_apply ({ exp_desc = Texp_ident (operator, _, _); _ },
+      [(Nolabel, Arg left); (Nolabel, Arg right)]) ->
+    let a = expression trace environment left and b = expression trace environment right in
+    if standard operator "<=" then Printf.sprintf "(%s ≤ %s)" a b
+    else if standard operator "<" then Printf.sprintf "(%s < %s)" a b
+    else if standard operator "-" then Printf.sprintf "(%s - %s)" a b
+    else if standard operator "+" then Printf.sprintf "(%s + %s)" a b
+    else if standard operator "min" then Printf.sprintf "(min %s %s)" a b
+    else if standard operator "*" then
+      (match left.exp_desc with
+       | Texp_constant (Const_int (2 | 3)) -> Printf.sprintf "(%s * %s)" a b
+       | _ -> refuse "multiplication requires a bounded literal")
+    else refuse "unresolved standard operator"
+  | Texp_ifthenelse (condition, yes, Some no) ->
+    Printf.sprintf "(if %s then %s else %s)"
+      (expression trace environment condition) (expression trace environment yes) (expression trace environment no)
+  | _ -> refuse "expression outside reservation fragment"
+  in
+  (match Types.get_desc value.exp_type with
+   | Types.Tconstr (path, [], _) when Path.same path Predef.path_int -> trace := result :: !trace
+   | Types.Tconstr (path, [], _) when Path.same path Predef.path_bool -> ()
+   | _ -> refuse "non-builtin arithmetic type");
+  result
+
+let domain declaration =
+  if declaration.typ_name.txt <> "exposure" || declaration.typ_params <> []
+     || declaration.typ_manifest <> None || declaration.typ_private <> Public
+     || declaration.typ_attributes <> [] then refuse "exposure declaration differs";
+  match declaration.typ_kind with
+  | Ttype_variant [unaffected; whole; half] ->
+    let plain expected constructor =
+      if constructor.cd_name.txt <> expected || constructor.cd_args <> Cstr_tuple []
+         || constructor.cd_res <> None || constructor.cd_attributes <> [] then
+        refuse "exposure constructor differs"
+    in
+    plain "Unaffected" unaffected;
+    plain "Whole" whole;
+    if half.cd_name.txt <> "Half" || half.cd_res <> None || half.cd_attributes <> [] then
+      refuse "Half constructor differs";
+    (match half.cd_args with
+     | Cstr_tuple [payload] -> builtin Predef.path_bool payload.ctyp_type
+     | _ -> refuse "Half payload differs")
+  | _ -> refuse "exposure domain differs"
+
+let body exposure_type binding =
+  if Ident.name (variable binding.vb_pat) <> "reservation" || binding.vb_attributes <> [] then
+    refuse "reservation binding differs";
+  match binding.vb_expr.exp_desc with
+  | Texp_function ([required; gap; exposure], Tfunction_body value) ->
+    let parameter expected parameter =
+      if parameter.fp_arg_label <> expected || parameter.fp_newtypes <> [] then
+        refuse "reservation parameters differ";
+      match parameter.fp_kind with
+      | Tparam_pat pattern -> variable pattern, pattern.pat_type
+      | _ -> refuse "default argument unsupported"
+    in
+    let required_id, required_type = parameter (Labelled "required") required in
+    let gap_id, gap_type = parameter (Labelled "gap") gap in
+    let exposure_id, actual_exposure = parameter Nolabel exposure in
+    builtin exposure_type actual_exposure;
+    builtin Predef.path_int required_type;
+    builtin Predef.path_int gap_type;
+    builtin Predef.path_int value.exp_type;
+    let environment = [required_id, "required"; gap_id, "gap"] in
+    (match value.exp_desc with
+     | Texp_ifthenelse (condition, yes,
+         Some {exp_desc = Texp_match ({exp_desc = Texp_ident (Path.Pident scrutinee, _, _); _}, cases, [], Total); _})
+       when Ident.same scrutinee exposure_id ->
+       let seen = ref [] in
+       List.iter (fun case ->
+         if case.c_guard <> None then refuse "guarded exposure branch";
+         match case.c_lhs.pat_desc with
+         | Tpat_value wrapped ->
+           let pattern = (wrapped :> pattern) in
+           (match pattern.pat_desc with
+            | Tpat_construct (_, constructor, arguments, None) ->
+              let emit name environment =
+                seen := name :: !seen;
+                let trace = ref [] in
+                let condition = expression trace environment condition
+                and yes = expression trace environment yes
+                and branch = expression trace environment case.c_rhs in
+                let result = Printf.sprintf "(if %s then %s else %s)" condition yes branch in
+                Printf.printf "%s\t%s\n" name result;
+                Printf.printf "trace.%s\t[%s]\n" name (String.concat ", " (result :: !trace))
+              in
+              (match constructor.cstr_name, arguments with
+               | "Unaffected", [] -> emit "unaffected" environment
+               | "Whole", [] -> emit "whole" environment
+               | "Half", [odd] ->
+                 let identity = variable odd in
+                 emit "even" ((identity, "false") :: environment);
+                 emit "odd" ((identity, "true") :: environment)
+               | _ -> refuse "exposure branch differs")
+            | _ -> refuse "exposure pattern differs")
+         | _ -> refuse "exception pattern unsupported") cases;
+       if List.sort String.compare !seen <> ["even"; "odd"; "unaffected"; "whole"] then
+         refuse "exposure branches incomplete or duplicated"
+     | _ -> refuse "reservation branching differs")
+  | _ -> refuse "reservation function differs"
+
+let annotation annotation source =
+    let info = Cmt_format.read_cmt annotation in
+    if info.cmt_sourcefile <> Some source then refuse "CMT source entrypoint differs";
+    if info.cmt_source_digest <> Some (Digest.BLAKE128.file source) then refuse "CMT source digest differs";
+    if Array.exists (fun argument -> List.mem argument ["-pp"; "-ppx"; "-nostdlib"; "-nopervasives"]) info.cmt_args then
+      refuse "compiler semantic override unsupported";
+    info
+
+let implementation (info : Cmt_format.cmt_infos) = match info.cmt_annots with
+  | Implementation structure -> structure
+  | _ -> refuse "expected complete native implementation"
+
+let exported annotation name =
+  let cmi = Cmi_format.read_cmi (Filename.chop_extension annotation ^ ".cmi") in
+  match List.filter_map (function
+    | Types.Sig_value (identity, description, _) when Ident.name identity = name -> Some description.Types.val_uid
+    | _ -> None) cmi.cmi_sign with
+  | [identity] -> identity
+  | _ -> refuse "exported value absent or ambiguous"
+
+let called identity value = match value.exp_desc with
+  | Texp_ident (_, _, description) -> Uid.equal identity description.Types.val_uid
+  | _ -> false
+
+let dependency owner target source binding =
+  let identity = exported owner binding in
+  let count = ref 0 in
+  let visitor = { Tast_iterator.default_iterator with Tast_iterator.expr = (fun self value ->
+    (match value.exp_desc with
+     | Texp_apply (callee, _) when called identity callee -> incr count
+     | _ -> ());
+    Tast_iterator.default_iterator.Tast_iterator.expr self value) } in
+  visitor.Tast_iterator.structure visitor (implementation (annotation target source));
+  if !count <> 1 then refuse "production module call graph differs"
+
+let expression_variable value = match value.exp_desc with
+  | Texp_ident (Path.Pident identity, _, _) -> identity
+  | _ -> refuse "caller argument must refer to its checked binding"
+
+let rec resolved path names = match path, names with
+  | Path.Pident identity, [name] -> Ident.persistent identity && Ident.name identity = name
+  | Path.Pdot (owner, member), names ->
+    (match List.rev names with last :: rest -> last = member && resolved owner (List.rev rest) | [] -> false)
+  | _ -> false
+
+let application names value = match value.exp_desc with
+  | Texp_apply ({exp_desc = Texp_ident (path, _, _); _}, arguments) when resolved path names ->
+    List.map (function (Nolabel, Arg value) -> value | _ -> refuse "primitive labels differ") arguments
+  | _ -> refuse "resolved primitive differs"
+
+let clamp_contract info =
+  let bindings = List.concat_map (fun item -> match item.str_desc with
+    | Tstr_value (Nonrecursive, values) -> values
+    | _ -> []) (implementation info).str_items in
+  let named name = match List.filter (fun binding -> match binding.vb_pat.pat_desc with
+    | Tpat_var (_, actual, _) -> actual.txt = name
+    | _ -> false) bindings with
+    | [binding] -> variable binding.vb_pat, binding.vb_expr
+    | _ -> refuse "clamp dependency absent or ambiguous"
+  in
+  let references identity value = Ident.same identity (expression_variable value) in
+  let constant name expected =
+    let identity, value = named name in
+    (match value.exp_desc with
+     | Texp_constant (Const_int actual) when actual = expected -> ()
+     | _ -> refuse "i32 limit differs");
+    identity
+  in
+  let low = constant "i32_min" (-2147483648) and high = constant "i32_max" 2147483647 in
+  let widened name identity =
+    let widened_id, value = named name in
+    (match application ["Stdlib"; "Int64"; "of_int"] value with
+     | [argument] when references identity argument -> ()
+     | _ -> refuse "i32 limit widening differs");
+    widened_id
+  in
+  let low64 = widened "i32_min_64" low and high64 = widened "i32_max_64" high in
+  let _, clamp = named "clamp_i32" in
+  match clamp.exp_desc with
+  | Texp_function ([{fp_kind = Tparam_pat pattern; fp_arg_label = Nolabel; _}], Tfunction_body body) ->
+    let parameter = variable pattern in
+    let comparison operator limit condition =
+      match application ["Stdlib"; operator] condition with
+      | [comparison; {exp_desc = Texp_constant (Const_int 0); _}] ->
+        (match application ["Stdlib"; "Int64"; "compare"] comparison with
+         | [value; bound] when references parameter value && references limit bound -> ()
+         | _ -> refuse "clamp comparison operands differ")
+      | _ -> refuse "clamp comparison differs"
+    in
+    (match body.exp_desc with
+     | Texp_ifthenelse (below, minimum, Some {exp_desc = Texp_ifthenelse (above, maximum, Some inside); _}) ->
+       comparison "<" low64 below;
+       comparison ">" high64 above;
+       if not (references low minimum && references high maximum) then refuse "clamp limits differ";
+       (match application ["Stdlib"; "Int64"; "to_int"] inside with
+        | [value] when references parameter value ->
+          Printf.printf "clamp\t(if value < (-2147483648 : Int) then (-2147483648 : Int) else (if value > (2147483647 : Int) then (2147483647 : Int) else value))\n"
+        | _ -> refuse "clamp conversion differs")
+     | _ -> refuse "clamp branches differ")
+  | _ -> refuse "clamp function differs"
+
+let caller helper_path caller_path caller_source num_path num_source =
+  let helper = exported helper_path "reservation" in
+  let clamp = exported num_path "clamp_i32" in
+  let info = annotation caller_path caller_source in
+  clamp_contract (annotation num_path num_source);
+  let bindings = ref [] and calls = ref [] and references = ref 0 in
+  let visitor = { Tast_iterator.default_iterator with
+    Tast_iterator.value_binding = (fun self binding ->
+      (match binding.vb_pat.pat_desc with
+       | Tpat_var (identity, _, _) -> bindings := (identity, binding.vb_expr) :: !bindings
+       | _ -> ());
+      Tast_iterator.default_iterator.Tast_iterator.value_binding self binding);
+    Tast_iterator.expr = (fun self value ->
+      if called helper value then incr references;
+      (match value.exp_desc with
+       | Texp_apply (callee, arguments) when called helper callee -> calls := arguments :: !calls
+       | _ -> ());
+      Tast_iterator.default_iterator.Tast_iterator.expr self value)
+  } in
+  visitor.Tast_iterator.structure visitor (implementation info);
+  let definition value =
+    let identity = expression_variable value in
+    match List.filter (fun (bound, _) -> Ident.same identity bound) !bindings with
+    | [(_, expression)] -> expression
+    | _ -> refuse "caller binding absent or ambiguous"
+  in
+  let clamped value = match value.exp_desc with
+    | Texp_apply (callee, [(Nolabel, Arg input)]) when called clamp callee -> input
+    | _ -> refuse "caller must use the actual Num.clamp_i32"
+  in
+  let maximum_zero value zero = match value.exp_desc with
+    | Texp_apply ({exp_desc = Texp_ident (path, _, _); _},
+        [(Nolabel, Arg {exp_desc = Texp_constant actual; _}); (Nolabel, Arg input)])
+      when standard path "max" && actual = zero -> input
+    | _ -> refuse "caller nonnegative clamp differs"
+  in
+  match !references, !calls with
+  | 1, [[(Labelled "required", Arg required); (Labelled "gap", Arg gap); (Nolabel, Arg _)]] ->
+    ignore (maximum_zero (clamped (definition required)) (Const_int64 0L));
+    let converted = clamped (maximum_zero (definition gap) (Const_int 0)) in
+    (match application ["Stdlib"; "Int64"; "of_int"] converted with
+     | [_] -> ()
+     | _ -> refuse "caller int63 to int64 conversion differs")
+  | _ -> refuse "actual reservation call inventory differs"
+
+let type_domain annotation_path name expected =
+  let cmi = Cmi_format.read_cmi (Filename.chop_extension annotation_path ^ ".cmi") in
+  let declaration = match List.filter_map (function
+    | Types.Sig_type (identity, declaration, _, _) when Ident.name identity = name -> Some declaration
+    | _ -> None) cmi.cmi_sign with
+    | [declaration] -> declaration
+    | _ -> refuse "ruby type domain absent or ambiguous"
+  in
+  if declaration.Types.type_params <> [] || declaration.Types.type_manifest <> None
+     || declaration.Types.type_private <> Public then refuse "ruby type domain differs";
+  let constructors = match declaration.Types.type_kind with
+    | Types.Type_variant (constructors, _) -> constructors
+    | _ -> refuse "ruby type must be a closed variant"
+  in
+  if List.map (fun constructor -> Ident.name constructor.Types.cd_id) constructors <> expected then
+    refuse "ruby constructor inventory differs";
+  let names = List.map (fun constructor ->
+    if constructor.Types.cd_args <> Types.Cstr_tuple [] || constructor.Types.cd_res <> None then
+      refuse "ruby constructors must ignore payloads";
+    Ident.name constructor.Types.cd_id, constructor.Types.cd_uid) constructors in
+  declaration.Types.type_uid, names
+
+let custom_type expected value = match Types.get_desc value.exp_type with
+  | Types.Tconstr (path, [], _) ->
+    let declaration = Env.find_type path (Envaux.env_of_only_summary value.exp_env) in
+    if not (Uid.equal expected declaration.Types.type_uid) then refuse "ruby resolved type identity differs"
+  | _ -> refuse "ruby resolved type differs"
+
+let scalar_function binding arity =
+  if binding.vb_attributes <> [] || binding.vb_expr.exp_attributes <> [] then
+    refuse "ruby helper attributes unsupported";
+  match binding.vb_expr.exp_desc with
+  | Texp_function (parameters, Tfunction_body body) when List.length parameters = arity ->
+    let parameters = List.map (fun parameter ->
+      if parameter.fp_arg_label <> Nolabel || parameter.fp_newtypes <> [] then refuse "ruby parameter differs";
+      match parameter.fp_kind with
+      | Tparam_pat pattern -> variable pattern, pattern.pat_type
+      | _ -> refuse "ruby default parameter unsupported") parameters in
+    parameters, body
+  | _ -> refuse "ruby helper function differs"
+
+let rec ruby_expression constructors environment value =
+  if value.exp_attributes <> [] then refuse "ruby expression attributes unsupported";
+  let recur = ruby_expression constructors environment in
+  match value.exp_desc with
+  | Texp_ident (Path.Pident identity, _, _) -> lookup identity environment
+  | Texp_constant (Const_int number) when List.mem number [0; 1; 24; 27; 28] ->
+    builtin Predef.path_int value.exp_type;
+    Printf.sprintf "(%d : Int)" number
+  | Texp_construct (_, constructor, []) ->
+    (match List.find_opt (fun (identity, _) -> Uid.equal identity constructor.cstr_uid) constructors with
+     | Some (_, name) -> name
+     | None -> refuse "ruby constructor identity differs")
+  | Texp_apply ({exp_desc=Texp_ident (operator, _, _); _}, [(Nolabel, Arg argument)])
+      when standard operator "not" ->
+    builtin Predef.path_bool value.exp_type;
+    Printf.sprintf "(!%s)" (recur argument)
+  | Texp_apply ({exp_desc=Texp_ident (operator, _, _); _}, [(Nolabel, Arg left); (Nolabel, Arg right)]) ->
+    builtin Predef.path_bool value.exp_type;
+    let a = recur left and b = recur right in
+    if standard operator "=" then Printf.sprintf "decide (%s = %s)" a b
+    else if standard operator "&&" then Printf.sprintf "(%s && %s)" a b
+    else if standard operator "||" then Printf.sprintf "(%s || %s)" a b
+    else refuse "ruby operator must resolve to standard equality or Boolean logic"
+  | Texp_ifthenelse (condition, yes, Some no) ->
+    builtin Predef.path_bool condition.exp_type;
+    Printf.sprintf "(if %s then %s else %s)" (recur condition) (recur yes) (recur no)
+  | _ -> refuse "ruby expression outside native fragment"
+
+let record_domain annotation_path name =
+  let cmi = Cmi_format.read_cmi (Filename.chop_extension annotation_path ^ ".cmi") in
+  match List.filter_map (function
+    | Types.Sig_type (identity, declaration, _, _) when Ident.name identity = name -> Some declaration
+    | _ -> None) cmi.cmi_sign with
+  | [declaration] when declaration.Types.type_params = []
+      && declaration.Types.type_manifest = None && declaration.Types.type_private = Public ->
+    (match declaration.Types.type_kind with
+     | Types.Type_record (fields, _) -> declaration.Types.type_uid, fields
+     | _ -> refuse "attachment type must be an actual record")
+  | _ -> refuse "attachment record domain differs"
+
+let record_label fields name =
+  match List.filter (fun field -> Ident.name field.Types.ld_id = name) fields with
+  | [field] -> field
+  | _ -> refuse "attachment field absent or ambiguous"
+
+let attachment_comparator layout binding =
+  let record, fields = record_domain layout "attachment" in
+  let ordinal = record_label fields "attachment_construct" in
+  builtin Predef.path_int ordinal.Types.ld_type;
+  let parameters, body = scalar_function binding 2 in
+  let names = List.map2 (fun (identity, typ) name ->
+    (match Types.get_desc typ with
+     | Types.Tconstr (path, [], _) ->
+       let declaration = Env.find_type path (Envaux.env_of_only_summary body.exp_env) in
+       if not (Uid.equal record declaration.Types.type_uid) then
+         refuse "attachment comparator parameter must be Layout.attachment"
+     | _ -> refuse "attachment comparator parameter differs");
+    identity, name) parameters ["left"; "right"] in
+  let rec expression value =
+    if value.exp_attributes <> [] then refuse "attachment comparator attributes unsupported";
+    match value.exp_desc with
+    | Texp_field ({exp_desc=Texp_ident (Path.Pident identity, _, _); _}, _, field)
+        when Uid.equal ordinal.Types.ld_uid field.lbl_uid ->
+      builtin Predef.path_int value.exp_type;
+      lookup identity names
+    | Texp_constant (Const_int number) when List.mem number [-1; 0; 1] ->
+      builtin Predef.path_int value.exp_type;
+      Printf.sprintf "(%d : Int)" number
+    | Texp_apply ({exp_desc=Texp_ident (operator, _, _); _},
+        [(Nolabel, Arg left); (Nolabel, Arg right)]) ->
+      builtin Predef.path_bool value.exp_type;
+      let relation = if standard operator "<" then "<"
+        else if standard operator ">" then ">"
+        else if standard operator "=" then "="
+        else refuse "attachment comparator requires native integer comparison" in
+      Printf.sprintf "(%s %s %s)" (expression left) relation (expression right)
+    | Texp_ifthenelse (condition, yes, Some no) ->
+      builtin Predef.path_bool condition.exp_type;
+      builtin Predef.path_int value.exp_type;
+      Printf.sprintf "(if %s then %s else %s)"
+        (expression condition) (expression yes) (expression no)
+    | _ -> refuse "attachment comparator outside native fragment"
+  in
+  builtin Predef.path_int body.exp_type;
+  Printf.printf "attachment_order\t%s\n" (expression body)
+
+let ruby_helpers helper_path helper_source model_path model_source layout_path layout_source =
+  ignore (annotation model_path model_source);
+  ignore (annotation layout_path layout_source);
+  let mode, modes = type_domain model_path "writing_mode" ["Horizontal_tb"; "Vertical_rl"]
+  and frame, frames = type_domain model_path "frame" ["Full_em"; "Half_em"; "Proportional"]
+  and transform, transforms = type_domain layout_path "transform" ["Identity"; "Rotate_clockwise"; "Tate_chu_yoko"] in
+  let names values names = List.map2 (fun (_, identity) name -> identity, name) values names in
+  let constructors = names modes ["Mode.horizontal"; "Mode.vertical"]
+    @ names frames ["Frame.full"; "Frame.half"; "Frame.proportional"]
+    @ names transforms ["AnnotationTransform.identity"; "AnnotationTransform.clockwise"; "AnnotationTransform.tcy"] in
+  let structure = implementation (annotation helper_path helper_source) in
+  let bindings = List.map (fun item -> match item.str_desc with
+    | Tstr_value (Nonrecursive, [binding]) -> Ident.name (variable binding.vb_pat), binding
+    | _ -> refuse "closed ruby helper module differs") structure.str_items in
+  if List.sort String.compare (List.map fst bindings) <>
+      ["annotation_transform"; "attachment_order"; "interior_weight"; "outer_fallback"; "solid_boundary"] then
+    refuse "ruby helper inventory differs";
+  attachment_comparator layout_path (List.assoc "attachment_order" bindings);
+  let function_body name parameters result =
+    let binding = List.assoc name bindings in
+    let arguments, body = scalar_function binding (List.length parameters) in
+    List.iter2 (fun (_, typ) (_, expected) -> builtin expected typ) arguments parameters;
+    builtin result body.exp_type;
+    ruby_expression constructors (List.map2 (fun (identity, _) (name, _) -> identity, name) arguments parameters) body
+  in
+  List.iter (fun (name, parameters, result) ->
+    Printf.printf "%s\t%s\n" name (function_body name parameters result))
+    ["solid_boundary", ["before", Predef.path_int; "after", Predef.path_int], Predef.path_bool;
+     "interior_weight", ["solid", Predef.path_bool; "weight", Predef.path_int], Predef.path_int;
+     "outer_fallback", ["solid", Predef.path_bool; "openSite", Predef.path_bool], Predef.path_bool];
+  let parameters, body = scalar_function (List.assoc "annotation_transform" bindings) 2 in
+  let check expected typ = match Types.get_desc typ with
+    | Types.Tconstr (path, [], _) ->
+      let declaration = Env.find_type path (Envaux.env_of_only_summary body.exp_env) in
+      if not (Uid.equal expected declaration.Types.type_uid) then refuse "annotation parameter type differs"
+    | _ -> refuse "annotation parameter type differs"
+  in
+  (match parameters with
+   | [(mode_id, mode_type); (frame_id, frame_type)] ->
+     check mode mode_type;
+     check frame frame_type;
+     custom_type transform body;
+     Printf.printf "annotation_transform\t%s\n"
+       (ruby_expression constructors [mode_id, "mode"; frame_id, "frame"] body)
+   | _ -> refuse "annotation parameter inventory differs")
+
+let native_bindings info =
+  List.concat_map (fun item -> match item.str_desc with
+    | Tstr_value (_, bindings) -> bindings
+    | _ -> []) (implementation info).str_items
+
+let named_binding bindings name =
+  match List.filter (fun binding -> match binding.vb_pat.pat_desc with
+    | Tpat_var (identity, _, _) -> Ident.name identity = name
+    | _ -> false) bindings with
+  | [binding] -> binding
+  | _ -> refuse "ruby caller binding absent or ambiguous"
+
+let function_parts binding = match binding.vb_expr.exp_desc with
+  | Texp_function (parameters, Tfunction_body body) ->
+    let arguments = List.map (fun parameter -> match parameter.fp_kind with
+      | Tparam_pat pattern -> variable pattern
+      | _ -> refuse "ruby caller default parameter unsupported") parameters in
+    arguments, body
+  | _ -> refuse "ruby caller function differs"
+
+let references identity value = match value.exp_desc with
+  | Texp_ident (Path.Pident actual, _, _) -> Ident.same identity actual
+  | _ -> false
+
+let record_field name owner value = match value.exp_desc with
+  | Texp_field (record, _, label) -> label.lbl_name = name && references owner record
+  | _ -> false
+
+let direct_call identity arguments value = match value.exp_desc with
+  | Texp_apply (callee, actual) when called identity callee ->
+    let actual = List.map (function (_, Arg argument) -> argument | _ -> refuse "partial ruby caller") actual in
+    List.length actual = List.length arguments && List.for_all2 references arguments actual
+  | _ -> false
+
+let labeled name arguments = match List.filter_map (function
+  | (Labelled label, Arg value) when label = name -> Some value
+  | _ -> None) arguments with
+  | [value] -> value
+  | _ -> refuse "ruby classifier label absent or ambiguous"
+
+let raw_class_contract pipeline model_path spec_path style_path =
+  let bindings = native_bindings pipeline in
+  let binding = named_binding bindings "ruby_text_class" in
+  let arguments, body = function_parts binding in
+  let piece = exported model_path "cluster_piece" and frame = exported model_path "cluster_frame"
+  and classify = exported spec_path "class_of" in
+  let _, roles = type_domain model_path "role"
+    ["Text"; "Decimal_point"; "Digit_group_separator"; "Sentence_medial";
+     "Sentence_terminator"; "Grouped_numeral"; "Unit_symbol"; "Quantity_symbol";
+     "Formula"; "Warichu_bracket"] in
+  let ordinary = List.assoc "Text" roles in
+  match arguments, body.exp_desc with
+  | [text; style; mode; index], Texp_let (Nonrecursive, [cluster_binding], body) ->
+    let cluster = variable cluster_binding.vb_pat in
+    (match application ["Stdlib"; "Array"; "get"] cluster_binding.vb_expr with
+     | [array; position] when record_field "clusters" text array && references index position -> ()
+     | _ -> refuse "ruby classification must read the actual indexed cluster");
+    (match body.exp_desc with
+     | Texp_apply (callee, arguments) when called classify callee ->
+       if List.length arguments <> 7 then refuse "ruby classifier argument inventory differs";
+       if not (direct_call piece [text;cluster] (labeled "piece" arguments)
+               && direct_call frame [text;cluster] (labeled "frame" arguments)
+               && references mode (labeled "writing_mode" arguments)) then
+         refuse "ruby classifier must use actual source, effective frame, and mode";
+       (match (labeled "role" arguments).exp_desc with
+        | Texp_construct (_, some, [{exp_desc=Texp_construct (_, role, []); _}])
+          when some.cstr_name = "Some" && Uid.equal ordinary role.cstr_uid -> ()
+        | _ -> refuse "ruby classifier must use ordinary Text role");
+       List.iter (fun (argument, accessor, expected) ->
+         let identity = exported style_path accessor in
+         match application ["Stdlib"; "="] (labeled argument arguments) with
+         | [input; {exp_desc=Texp_constant (Const_string (actual, _, _)); _}]
+           when actual = expected && direct_call identity [style] input -> ()
+         | _ -> refuse "ruby classifier style policy differs")
+         ["unlisted_is_ideographic", "unlisted_code_point", "ideographic";
+          "highest_ambiguous_class", "ambiguous_context", "highest-class";
+          "grouped_numeral_requires_role", "grouped_numeral_qualification", "by-role"]
+     | _ -> refuse "ruby classifier must call the actual Spec.class_of")
+  | _ -> refuse "ruby raw classifier binding differs"
+
+let raw_piece_contract model =
+  let arguments, body = function_parts (named_binding (native_bindings model) "cluster_piece") in
+  match arguments, application ["Stdlib"; "String"; "sub"] body with
+  | [text;cluster], [source;first;length] when record_field "source" text source && record_field "first" cluster first ->
+    (match application ["Stdlib"; "-"] length with
+     | [last;start] when record_field "last" cluster last && record_field "first" cluster start -> ()
+     | _ -> refuse "ruby raw piece must preserve the actual cluster source interval")
+  | _ -> refuse "ruby raw piece must preserve the actual cluster source interval"
+
+let frame_precedence model =
+  let arguments, body = function_parts (named_binding (native_bindings model) "cluster_frame") in
+  match arguments, body.exp_desc with
+  | [text;cluster], Texp_match (input, cases, [], Total) when record_field "frame_override" cluster input ->
+    let names = List.map (fun case ->
+      if case.c_guard <> None then refuse "effective frame guards unsupported";
+      match case.c_lhs.pat_desc with
+      | Tpat_value wrapped ->
+        let pattern = (wrapped :> pattern) in
+        (match pattern.pat_desc with
+         | Tpat_construct (_, constructor, [], None) when constructor.cstr_name = "None"
+           && record_field "frame" text case.c_rhs -> "None"
+         | Tpat_construct (_, constructor, [value], None) when constructor.cstr_name = "Some"
+           && references (variable value) case.c_rhs -> "Some"
+         | _ -> refuse "effective frame must prefer the actual cluster override")
+      | _ -> refuse "effective frame exception pattern unsupported") cases in
+    if List.sort String.compare names <> ["None"; "Some"] then refuse "effective frame cases differ"
+  | _ -> refuse "effective frame producer differs"
+
+let ruby_pair_contract pipeline helper_path =
+  let bindings = native_bindings pipeline in
+  let raw = (named_binding bindings "ruby_text_class").vb_pat |> variable in
+  let arguments, body = function_parts (named_binding bindings "ruby_solid_pairs") in
+  let literal expected value = match value.exp_desc with
+    | Texp_constant (Const_int actual) -> expected = actual
+    | _ -> false
+  in
+  match arguments, application ["Stdlib"; "Array"; "init"] body with
+  | [text;style;mode;first;last], [length; callback] ->
+    (match application ["Stdlib"; "max"] length with
+     | [zero; count] when literal 0 zero ->
+       (match application ["Stdlib"; "-"] count with
+        | [difference; one] when literal 1 one ->
+          (match application ["Stdlib"; "-"] difference with
+           | [upper; lower] when references last upper && references first lower -> ()
+           | _ -> refuse "ruby pair interval differs")
+        | _ -> refuse "ruby pair count must omit the final unpaired cluster")
+     | _ -> refuse "ruby pair count must be nonnegative");
+    (match callback.exp_desc with
+     | Texp_function ([{fp_kind=Tparam_pat offset; _}], Tfunction_body {exp_desc=Texp_let (Nonrecursive,[index_binding], pair); _}) ->
+       let index = variable index_binding.vb_pat in
+       (match application ["Stdlib"; "+"] index_binding.vb_expr with
+        | [origin; step] when references first origin && references (variable offset) step -> ()
+        | _ -> refuse "ruby pair index must start at the actual interval");
+       (match pair.exp_desc with
+        | Texp_apply (callee, [(Nolabel,Arg left);(Nolabel,Arg right)]) when called (exported helper_path "solid_boundary") callee ->
+          let classified expected value = match value.exp_desc with
+            | Texp_apply ({exp_desc=Texp_ident (Path.Pident name,_,_); _},
+                [(Nolabel,Arg a);(Nolabel,Arg b);(Nolabel,Arg c);(Nolabel,Arg position)])
+                when Ident.same name raw && references text a && references style b && references mode c -> expected position
+            | _ -> false
+          in
+          if not (classified (references index) left && classified (fun value ->
+            match value.exp_desc with
+            | Texp_apply ({exp_desc=Texp_ident (operator,_,_);_},[(Nolabel,Arg before);(Nolabel,Arg one)])
+              when standard operator "+" -> references index before && literal 1 one
+            | _ -> false) right) then refuse "ruby solid predicate must classify immediate neighbors"
+        | _ -> refuse "ruby pair must call the actual solid predicate")
+     | _ -> refuse "ruby pair callback differs")
+  | _ -> refuse "ruby pair producer differs"
+
+let inspect_expression body =
+  let bindings = ref [] and records = ref [] in
+  let visitor = { Tast_iterator.default_iterator with
+    Tast_iterator.value_binding = (fun self binding ->
+      bindings := binding :: !bindings;
+      Tast_iterator.default_iterator.Tast_iterator.value_binding self binding);
+    Tast_iterator.expr = (fun self value ->
+      (match value.exp_desc with Texp_record {fields; _} -> records := fields :: !records | _ -> ());
+      Tast_iterator.default_iterator.Tast_iterator.expr self value)
+  } in
+  visitor.Tast_iterator.expr visitor body;
+  !bindings, !records
+
+let applications body =
+  let calls = ref [] in
+  let visitor = { Tast_iterator.default_iterator with Tast_iterator.expr = (fun self value ->
+    (match value.exp_desc with
+     | Texp_apply (callee, arguments) -> calls := (callee,arguments) :: !calls
+     | _ -> ());
+    Tast_iterator.default_iterator.Tast_iterator.expr self value) } in
+  visitor.Tast_iterator.expr visitor body;
+  !calls
+
+let local_call identity value = match value.exp_desc with
+  | Texp_ident (Path.Pident actual,_,_) -> Ident.same identity actual
+  | _ -> false
+
+let positional arguments = List.map (function
+  | (Nolabel,Arg argument) -> argument
+  | _ -> refuse "ruby call labels differ") arguments
+
+let emitted_slots calls helper is_protected =
+  let selectors = List.filter_map (fun (callee,arguments) -> match callee.exp_desc with
+    | Texp_ident (path,_,_) when resolved path ["Stdlib";"Array";"init"] || resolved path ["Stdlib";"Array";"mapi"] ->
+      (match positional arguments with
+       | [first;second] ->
+      let callback = if resolved path ["Stdlib";"Array";"init"] then second else first in
+      (match callback.exp_desc with
+       | Texp_function (parameters,Tfunction_body {exp_desc=Texp_apply (select,[(Nolabel,Arg pair);(Nolabel,Arg weight)]);_})
+         when called helper select -> Some (path,parameters,pair,weight)
+       | _ -> None)
+       | _ -> refuse "ruby array producer argument count differs")
+    | _ -> None) calls in
+  if List.length selectors <> 4 then refuse "ruby emitted slot producers differ";
+  List.iter (fun (path,parameters,pair,weight) ->
+    let parameters = List.map (fun parameter -> match parameter.fp_kind with
+      | Tparam_pat pattern -> variable pattern
+      | _ -> refuse "ruby emitted slot parameter differs") parameters in
+    let index = match parameters with first :: _ -> first | [] -> refuse "ruby emitted slot index absent" in
+    (match application ["Stdlib";"Array";"get"] pair with
+     | [array;position] when is_protected array && references index position -> ()
+     | _ -> refuse "ruby emitted slot must use its own protected pair index");
+    match parameters with
+    | [_;share] when resolved path ["Stdlib";"Array";"mapi"] && references share weight -> ()
+    | [_] when resolved path ["Stdlib";"Array";"init"] ->
+      (match application ["Stdlib";"Array";"get"] weight with
+       | [_shares;offset] -> (match application ["Stdlib";"+"] offset with
+           | [position;{exp_desc=Texp_constant (Const_int 1);_}] when references index position -> ()
+           | _ -> refuse "ruby emitted slot share index differs")
+       | _ -> refuse "ruby emitted slot must preserve its allocated share")
+    | _ -> refuse "ruby emitted slot callback differs") selectors
+
+let ruby_slot_callers pipeline helper =
+  let top = native_bindings pipeline in
+  let pair_id = variable (named_binding top "ruby_solid_pairs").vb_pat in
+  let parameters, body = function_parts (named_binding top "place_ruby_span") in
+  let parameter name = match List.filter (fun identity -> Ident.name identity = name) parameters with
+    | [identity] -> identity
+    | _ -> refuse "ruby placement parameter differs"
+  in
+  let paragraph = parameter "paragraph" and text = parameter "text" and style = parameter "style" in
+  let bindings, _ = inspect_expression body in
+  let pairs = List.filter_map (fun binding -> match binding.vb_expr.exp_desc with
+    | Texp_apply (callee, arguments) when local_call pair_id callee ->
+      (match positional arguments with
+       | [source;policy;mode;first;last] when references style policy && record_field "writing_mode" paragraph mode ->
+         let annotation = references text source && references (parameter "ann_first") first && references (parameter "ann_last") last
+         and base = record_field "text" paragraph source && references (parameter "base_first") first && references (parameter "base_last") last in
+         if not (annotation || base) then refuse "ruby protected pairs must use actual span inputs";
+         Some (variable binding.vb_pat,annotation)
+       | _ -> refuse "ruby protected pair call differs")
+    | _ -> None) bindings in
+  if List.sort Bool.compare (List.map snd pairs) <> [false;true] then refuse "ruby protected pair producers differ";
+  let is_protected value = List.exists (fun (identity,_) -> references identity value) pairs in
+  let weight_binding = named_binding bindings "weights" in
+  let weights_id = variable weight_binding.vb_pat in
+  let weight_parameters, weight_body = function_parts weight_binding in
+  (match weight_parameters, application ["Stdlib"; "Array"; "to_list"] weight_body with
+   | [protected;weight], [mapped] ->
+     (match application ["Stdlib"; "Array"; "map"] mapped with
+      | [{exp_desc=Texp_function ([{fp_kind=Tparam_pat pair; _}],Tfunction_body selected); _};array]
+        when references protected array && direct_call (exported helper "interior_weight") [variable pair;weight] selected -> ()
+      | _ -> refuse "ruby weights must map the actual protected pair flags")
+   | _ -> refuse "ruby weight producer differs");
+  let calls = applications body in
+  emitted_slots calls (exported helper "interior_weight") is_protected;
+  let weight_calls = List.filter_map (fun (callee,arguments) ->
+    if local_call weights_id callee then Some (positional arguments) else None) calls in
+  if List.length weight_calls <> 4 || not (List.for_all (function
+      | [protected;_] -> is_protected protected
+      | _ -> false) weight_calls) then refuse "ruby distributions must use their actual protected pairs";
+  let direct_weights = List.filter_map (fun (callee,arguments) ->
+    if called (exported helper "interior_weight") callee then Some (positional arguments) else None) calls in
+  let indexed = List.filter (function
+    | [protected;_] -> (match protected.exp_desc with Texp_apply _ -> true | _ -> false)
+    | _ -> false) direct_weights in
+  if List.length direct_weights <> 5 || List.length indexed <> 4 then refuse "ruby emitted weight call inventory differs";
+  List.iter (function
+    | [protected;_] -> (match application ["Stdlib"; "Array"; "get"] protected with
+        | [array;_] when is_protected array -> ()
+        | _ -> refuse "ruby emitted gaps must use the actual protected pair array")
+    | _ -> refuse "ruby emitted weight arguments differ") indexed;
+  let no_open = named_binding bindings "no_open" in
+  let no_open_id = variable no_open.vb_pat in
+  let parameters, body = function_parts no_open in
+  (match parameters, body.exp_desc with
+   | [protected], Texp_apply (callee, [(Nolabel,Arg any);(Nolabel,Arg open_site)]) when called (exported helper "outer_fallback") callee ->
+     (match application ["Stdlib"; "Array"; "exists"] any with
+      | [{exp_desc=Texp_ident (identity,_,_);_};array] when resolved identity ["Stdlib"; "Fun"; "id"] && references protected array -> ()
+      | _ -> refuse "ruby fallback must observe a real protected pair");
+     (match application ["Stdlib"; "Array"; "exists"] open_site with
+      | [{exp_desc=Texp_function ([{fp_kind=Tparam_pat pair;_}],Tfunction_body opposite);_};array] when references protected array ->
+        (match application ["Stdlib"; "not"] opposite with
+         | [value] when references (variable pair) value -> ()
+         | _ -> refuse "ruby fallback must detect unprotected slots")
+      | _ -> refuse "ruby fallback must inspect the same protected pairs")
+   | _ -> refuse "ruby outer fallback caller differs");
+  let fallback_calls = List.filter_map (fun (callee,arguments) -> if local_call no_open_id callee then Some (positional arguments) else None) calls in
+  if List.length fallback_calls <> 2 || not (List.for_all (function [value] -> is_protected value | _ -> false) fallback_calls) then
+    refuse "ruby fallback must use actual base and annotation pairs"
+
+let record_value name fields =
+  match Array.to_list fields |> List.filter_map (fun (label, definition) ->
+    if label.lbl_name = name then match definition with Overridden (_, value) -> Some value | Kept _ -> None
+    else None) with
+  | [value] -> value
+  | _ -> refuse "annotation output field absent or ambiguous"
+
+let cluster_owner body bindings text cluster =
+  let indexed = List.exists (fun binding ->
+    match binding.vb_pat.pat_desc, binding.vb_expr.exp_desc with
+    | Tpat_var (identity,_,_), Texp_apply ({exp_desc=Texp_ident (get,_,_);_},
+        [(Nolabel,Arg array);(Nolabel,Arg _)]) when Ident.same identity cluster
+          && resolved get ["Stdlib";"Array";"get"] -> record_field "clusters" text array
+    | _ -> false) bindings in
+  let iterated = List.exists (fun (callee,arguments) -> match callee.exp_desc, arguments with
+    | Texp_ident (iterate,_,_), [(Nolabel,Arg callback);(Nolabel,Arg array)]
+      when resolved iterate ["Stdlib";"Array";"iter"] && record_field "clusters" text array ->
+      (match callback.exp_desc with
+       | Texp_function ([{fp_kind=Tparam_pat pattern;_}],_) -> Ident.same (variable pattern) cluster
+       | _ -> false)
+    | _ -> false) (applications body) in
+  if not (indexed || iterated) then refuse "annotation frame text must own the actual output cluster"
+
+let annotation_callers pipeline helper model_path =
+  let top = native_bindings pipeline in
+  let orientation = named_binding top "annotation_orientation" in
+  let orientation_id = variable orientation.vb_pat in
+  let parameters, body = function_parts orientation in
+  (match parameters, body.exp_desc with
+   | [paragraph;frame], Texp_tuple [(None, mode); (None, transform)] when record_field "writing_mode" paragraph mode ->
+     (match transform.exp_desc with
+      | Texp_apply (callee, [(Nolabel,Arg mode);(Nolabel,Arg actual_frame)])
+        when called (exported helper "annotation_transform") callee
+          && record_field "writing_mode" paragraph mode && references frame actual_frame -> ()
+      | _ -> refuse "annotation helper must use actual paragraph mode and frame")
+   | _ -> refuse "annotation orientation producer differs");
+  List.iter (fun name ->
+    let parameters, body = function_parts (named_binding top name) in
+    let paragraph = match parameters with first :: _ -> first | [] -> refuse "annotation caller lacks paragraph" in
+    let bindings, records = inspect_expression body in
+    let paired = List.filter_map (fun binding -> match binding.vb_pat.pat_desc, binding.vb_expr.exp_desc with
+      | Tpat_tuple [(None,mode);(None,transform)], Texp_apply ({exp_desc=Texp_ident (Path.Pident callee,_,_); _},
+          [(Nolabel,Arg owner);(Nolabel,Arg frame)]) when Ident.same callee orientation_id && references paragraph owner ->
+        Some (variable mode, variable transform, expression_variable frame)
+      | _ -> None) bindings in
+    match paired, records with
+    | [(mode,transform,frame)], [fields] ->
+      if not (references mode (record_value "attachment_writing_mode" fields)
+              && references transform (record_value "attachment_transform" fields)) then
+        refuse "annotation output must carry the actual orientation result";
+      let binding = match List.filter (fun binding -> match binding.vb_pat.pat_desc with
+        | Tpat_var (identity,_,_) -> Ident.same identity frame
+        | _ -> false) bindings with
+        | [binding] -> binding
+        | _ -> refuse "annotation effective frame binding differs"
+      in
+      (match binding.vb_expr.exp_desc with
+       | Texp_apply (callee, [(Nolabel,Arg text);(Nolabel,Arg cluster)]) when called (exported model_path "cluster_frame") callee ->
+         let cluster = expression_variable cluster in
+         cluster_owner body bindings (expression_variable text) cluster;
+         (match (record_value "attachment_range" fields).exp_desc with
+          | Texp_tuple [(None,first);(None,last)] when record_field "first" cluster first && record_field "last" cluster last -> ()
+          | _ -> refuse "annotation frame must belong to the actual output cluster")
+       | _ -> refuse "annotation frame must use actual override precedence")
+    | _ -> refuse "annotation output and orientation call inventory differs")
+    ["ornamented_attachments"; "ruby_attachments"]
+
+let attachment_output_contract helper layout pipeline =
+  let top = native_bindings pipeline in
+  let parameters, body = function_parts (named_binding top "place_line") in
+  let paragraph, line_start, line_end, block_origin = match parameters with
+    | [paragraph; _style; line_start; line_end; _line_index; block_origin; _is_last] ->
+      paragraph, line_start, line_end, block_origin
+    | _ -> refuse "attachment placement parameter inventory differs"
+  in
+  let rec pattern_ids pattern = match pattern.pat_desc with
+    | Tpat_var (identity, _, _) -> [identity]
+    | Tpat_tuple members -> List.concat_map (fun (_, member) -> pattern_ids member) members
+    | Tpat_any -> []
+    | _ -> refuse "attachment placement binding pattern unsupported"
+  in
+  let rec outer_ids value = match value.exp_desc with
+    | Texp_let (Nonrecursive, bindings, body) ->
+      List.concat_map (fun binding -> pattern_ids binding.vb_pat) bindings @ outer_ids body
+    | Texp_sequence (_, body) -> outer_ids body
+    | _ -> []
+  in
+  let outer = outer_ids body in
+  let local name = match List.filter (fun identity -> Ident.name identity = name) outer with
+    | [identity] -> identity
+    | _ -> refuse "attachment placement local owner absent or ambiguous"
+  in
+  let spans = local "spans" and inlines = local "inlines" and advances = local "advances" in
+  let bindings, _ = inspect_expression body in
+  let definition value =
+    let identity = expression_variable value in
+    match List.filter (fun binding -> match binding.vb_pat.pat_desc with
+      | Tpat_var (bound, _, _) -> Ident.same identity bound
+      | _ -> false) bindings with
+    | [binding] -> binding.vb_expr
+    | _ -> refuse "attachment output owner absent or ambiguous"
+  in
+  let rec returned value = match value.exp_desc with
+    | Texp_let (Nonrecursive, _, body) | Texp_sequence (_, body) -> returned body
+    | _ -> value
+  in
+  let line = match (returned body).exp_desc with
+    | Texp_record {fields; extended_expression=None; _} -> definition (record_value "line" fields)
+    | _ -> refuse "attachment output must belong to the returned line"
+  in
+  let line_type, line_fields = record_domain layout "line" in
+  custom_type line_type line;
+  let output_label = record_label line_fields "attachments" in
+  let sorted = match line.exp_desc with
+    | Texp_record {fields; extended_expression=None; _} ->
+      (match Array.to_list fields |> List.filter_map (fun (label, field) ->
+        if Uid.equal output_label.Types.ld_uid label.lbl_uid then
+          match field with Overridden (_, value) -> Some value | Kept _ -> None
+        else None) with
+       | [value] -> value
+       | _ -> refuse "returned line attachment field identity differs")
+    | _ -> refuse "attachment output must be the actual line record"
+  in
+  let comparator = exported helper "attachment_order" in
+  let input = match sorted.exp_desc with
+    | Texp_apply ({exp_desc=Texp_ident (path, _, _); _},
+        [(Nolabel, Arg order); (Nolabel, Arg input)])
+        when resolved path ["Stdlib"; "List"; "stable_sort"] && called comparator order -> input
+    | _ -> refuse "returned attachments must use the actual stable comparator"
+  in
+  let shifted = definition input in
+  let raw = match shifted.exp_desc with
+    | Texp_ifthenelse (_, original, Some transformed) ->
+      let original_id = expression_variable original in
+      (match application ["Stdlib"; "List"; "map"] transformed with
+       | [{exp_desc=Texp_function ([{fp_kind=Tparam_pat pattern; _}], Tfunction_body update); _}; source]
+           when references original_id source ->
+         (match update.exp_desc with
+          | Texp_record {fields; extended_expression=Some owner; _}
+              when references (variable pattern) owner ->
+            let changed = Array.to_list fields |> List.filter_map (fun (label, field) ->
+              match field with Overridden (_, _) -> Some label.lbl_name | Kept _ -> None) in
+            if changed <> ["attachment_block"] then refuse "attachment shift must preserve other placement fields"
+          | _ -> refuse "attachment shift must preserve its actual element")
+       | _ -> refuse "attachment shift must map the same original annotations");
+      definition original
+    | _ -> refuse "attachment sort must consume the actual shifted annotations"
+  in
+  let append value = application ["Stdlib"; "@"] value in
+  let producers = match append raw with
+    | [ruby; tail] -> (match append tail with [emphasis; ornament] -> [ruby; emphasis; ornament]
+        | _ -> refuse "attachment source concatenation differs")
+    | _ -> refuse "attachment source concatenation differs"
+  in
+  List.iter2 (fun (name, expected) value ->
+    let identity = variable (named_binding top name).vb_pat in
+    match value.exp_desc with
+    | Texp_apply (callee, arguments) when local_call identity callee ->
+      if List.length expected <> List.length arguments
+         || not (List.for_all2 (fun (label, owner) (actual_label, argument) ->
+           label = actual_label && match argument with
+           | Arg value -> references owner value
+           | _ -> false) expected arguments) then
+        refuse "attachment producers must use actual paragraph, spans, line bounds, and placement arrays"
+    | _ -> refuse "attachment sort must retain all three actual annotation producers")
+    ["ruby_attachments", [Nolabel, paragraph; Nolabel, spans; Labelled "line_start", line_start;
+       Labelled "block_origin", block_origin; Nolabel, inlines];
+     "emphasis_attachments", [Nolabel, paragraph; Labelled "line_start", line_start;
+       Labelled "line_end", line_end; Labelled "block_origin", block_origin; Nolabel, inlines; Nolabel, advances];
+     "ornamented_attachments", [Nolabel, paragraph; Labelled "line_start", line_start;
+       Labelled "line_end", line_end; Labelled "block_origin", block_origin; Nolabel, inlines; Nolabel, advances]] producers
+
+let ruby_callers helper model_path model_source pipeline pipeline_source spec style =
+  let model = annotation model_path model_source in
+  let pipeline = annotation pipeline pipeline_source in
+  raw_class_contract pipeline model_path spec style;
+  raw_piece_contract model;
+  frame_precedence model;
+  ruby_pair_contract pipeline helper;
+  ruby_slot_callers pipeline helper;
+  annotation_callers pipeline helper model_path
+
+let main () =
+  if Sys.ocaml_version <> "5.5.0" || Sys.int_size <> 63 then refuse "expected OCaml 5.5.0 int63";
+  match Array.to_list Sys.argv with
+  | [_; "attachment-order"; helper; source; layout; layout_source] ->
+    Load_path.init ~auto_include:Load_path.no_auto_include
+      ~visible:[Filename.dirname helper; Filename.dirname layout; Config.standard_library] ~hidden:[];
+    ignore (annotation layout layout_source);
+    let bindings = native_bindings (annotation helper source) in
+    attachment_comparator layout (named_binding bindings "attachment_order")
+  | [_; "ruby"; helper; source; model; model_source; layout; layout_source;
+      pipeline; pipeline_source; spec; style] ->
+    Load_path.init ~auto_include:Load_path.no_auto_include
+      ~visible:[Filename.dirname helper; Config.standard_library] ~hidden:[];
+    ruby_callers helper model model_source pipeline pipeline_source spec style;
+    attachment_output_contract helper layout (annotation pipeline pipeline_source);
+    ruby_helpers helper source model model_source layout layout_source
+  | [_; "graph"] ->
+    dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"
+      "build/default/engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt"
+      "engines/ocaml/proto/protocol.ml" "compose";
+    dependency "build/default/engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt"
+      "build/default/engines/ocaml/bin/.jlreq_ocaml_engine.eobjs/byte/dune__exe__Jlreq_ocaml_engine.cmt"
+      "engines/ocaml/bin/jlreq_ocaml_engine.ml" "answer"
+  | [_; helper; source; caller_path; caller_source; num_path; num_source] ->
+    let info = annotation helper source in
+    caller helper caller_path caller_source num_path num_source;
+    (match info.cmt_annots with
+     | Implementation {str_items = [
+         {str_desc = Tstr_type (_, [declaration]); _};
+         {str_desc = Tstr_value (Nonrecursive, [binding]); _}]; _} ->
+       domain declaration;
+       body (Path.Pident declaration.typ_id) binding
+     | _ -> refuse "closed production module differs")
+  | _ -> refuse "usage: frontend CMT SOURCE CALLER_CMT CALLER_SOURCE NUM_CMT NUM_SOURCE"
+
+end
+
+let () = Native_ast.main ()

@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! A source holding only what the policy keeps.
+//!
+//! Documentation may say // or /* without opening anything, because rustc reads it as one token.
+
+/** Documentation written as a block, with a // inside it. */
+const BLOCK: u8 = 1;
+
+/// Comment markers inside every kind of string literal.
+fn strings() -> [&'static str; 5] {
+    [
+        "// inside a string",
+        "/* inside a string */",
+        r"// inside a raw string",
+        r#"a raw string holding "/* quotes */" and // slashes"#,
+        "an escaped quote \" // is still inside the string",
+    ]
+}
+
+/// A quote written as a character literal, which opens no string, and a lifetime, which is no literal at all.
+fn characters<'a>(text: &'a str) -> (&'a str, [char; 3]) {
+    (text, ['"', '/', '*'])
+}
+
+/// A byte string and a C string.
+const BYTES: (&[u8], &core::ffi::CStr) = (b"// bytes", c"/* c */");
+
+mod inner {
+    /*! Inner documentation, written as a block. */
+}

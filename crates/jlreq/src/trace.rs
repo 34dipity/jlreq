@@ -1,18 +1,13 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Why a document came out as it did.
 //!
-//! [`jlreq_core::trace`] answers that question for the composition of one paragraph. This
-//! module answers it for everything the facade does around that composition — how the text
-//! was cut into paragraphs, how graphemes were itemized into shaping runs, **which face was
-//! asked to cover a grapheme and how many were tried before it**, and how many break
-//! opportunities reached the composer — and it carries every core event through, tagged
-//! with the paragraph it came from, so one document has one trace.
+//! [`jlreq_core::trace`] answers that question for the composition of one paragraph.
+//! This module answers it for everything the facade does around that composition — how the text was cut into paragraphs, how graphemes were itemized into shaping runs, **which face was asked to cover a grapheme and how many were tried before it**, and how many break opportunities reached the composer — and it carries every core event through, tagged with the paragraph it came from, so one document has one trace.
 //!
-//! `docs/adr/0028-the-trace-is-not-a-diagnostic.md` records why this is a channel of its
-//! own rather than an extension of [`TextLayout`](crate::TextLayout) or
-//! [`Diagnostic`](crate::Diagnostic), and `docs/design/tracing.md` reads the format.
+//! `docs/adr/0028-the-trace-is-not-a-diagnostic.md` records why this is a channel of its own rather than an extension of [`TextLayout`](crate::TextLayout) or [`Diagnostic`](crate::Diagnostic), and `docs/design/tracing.md` reads the format.
 //!
 //! ```no_run
 //! use jlreq::trace::DocumentTrace;
@@ -21,7 +16,8 @@
 //! #     -> Result<(), jlreq::LayoutError> {
 //! let options = LayoutOptions::try_new(240.0, 16.0)?;
 //! let mut trace = DocumentTrace::new();
-//! let layout = engine.layout_traced("一行目\n二行目", fonts, options, &mut trace)?;
+//! let context = jlreq::LayoutContext::new(fonts, options);
+//! let layout = engine.layout_traced("一行目\n二行目", context, &mut trace)?;
 //!
 //! // One decision per line, already formatted.
 //! print!("{trace}");
@@ -39,13 +35,13 @@ use std::fmt;
 use std::ops::Range;
 
 use jlreq_core::trace::{Event as CoreEvent, Trace as CoreTrace};
+use jlreq_core::{InlineExtent, InlineOffset};
 
 use crate::{Alignment, BaseDirection, Widow, WritingMode};
 
 /// The width the kind column is padded to.
 ///
-/// It matches [`jlreq_core::trace`]'s own column exactly, so an absorbed core line and a
-/// facade line put their fields in the same place and a diff of the two channels aligns.
+/// It matches [`jlreq_core::trace`]'s own column exactly, so an absorbed core line and a facade line put their fields in the same place and a diff of the two channels aligns.
 const KIND_WIDTH: usize = 24;
 
 /// The identifier a reader can use to tell one rendering generation from another.
@@ -54,9 +50,8 @@ const FORMAT: &str = "jlreq.trace/1 document";
 /// The families of facade decision a [`DocumentTrace`] may record.
 ///
 /// A set, not an enumeration: build one by combining constants with [`Categories::with`].
-/// Unlike the core's, no family here grows faster than the input — the facade records one
-/// event per paragraph, per shaping run, and per *distinct* face decision — so
-/// [`Categories::ALL`] is also the default. The core categories are chosen separately,
+/// Unlike the core's, no family here grows faster than the input — the facade records one event per paragraph, per shaping run, and per *distinct* face decision — so [`Categories::ALL`] is also the default.
+/// The core categories are chosen separately,
 /// because two of those genuinely are superlinear.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Categories(u32);
@@ -76,19 +71,12 @@ impl Categories {
     pub const BREAKS: Self = Self(0x0010);
     /// The core's own composition events, tagged with the paragraph they came from.
     ///
-    /// **Selecting or clearing this changes nothing.** Which core events exist
-    /// is decided by the core's own category set — the second argument to
-    /// [`DocumentTrace::with_categories`] and
-    /// [`DocumentTrace::set_core_categories`] — and those events are folded in
-    /// whole rather than filtered again here, because two switches for one
-    /// thing is one switch too many. The bit is kept because the set is public
-    /// and its width is part of the API; the recorded traces select core events
-    /// through the core set and leave this clear.
+    /// **Selecting or clearing this changes nothing.** Which core events exist is decided by the core's own category set — the second argument to [`DocumentTrace::with_categories`] and [`DocumentTrace::set_core_categories`] — and those events are folded in whole rather than filtered again here, because two switches for one thing is one switch too many.
+    /// The bit is kept because the set is public and its width is part of the API; the recorded traces select core events through the core set and leave this clear.
     pub const CORE: Self = Self(0x0020);
     /// How the composer's logical placements became physical cells.
     ///
-    /// The core says where it put each cluster; this says what the facade then
-    /// did with that, which is a separate arithmetic and had its own defects.
+    /// The core says where it put each cluster; this says what the facade then did with that, which is a separate arithmetic and had its own defects.
     pub const PLACEMENT: Self = Self(0x0040);
     /// Every family this release names.
     pub const ALL: Self = Self(0x007f);
@@ -127,11 +115,9 @@ impl Categories {
 /// Where in the document a facade decision belongs.
 ///
 /// Byte offsets are always into the document's own text, never into a paragraph's slice —
-/// including for an absorbed core event, whose paragraph-local offsets are shifted here as
-/// it is taken in. The rendered core line keeps the core's own frame; `para.segment` states
-/// each paragraph's document range so the two are always reconcilable.
+/// including for an absorbed core event, whose paragraph-local offsets are shifted here as it is taken in.
+/// The rendered core line keeps the core's own frame; `para.segment` states each paragraph's document range so the two are always reconcilable.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Site {
     paragraph: Option<usize>,
     bytes: Range<usize>,
@@ -167,9 +153,7 @@ impl Site {
 
 /// Which script class the facade assigned a run, as a stable token.
 ///
-/// The classification is the facade's own coarse partition — it selects the shaping
-/// direction and nothing else — so it is reported as what it is rather than as a Unicode
-/// script property the library does not claim to resolve.
+/// The classification is the facade's own coarse partition — it selects the shaping direction and nothing else — so it is reported as what it is rather than as a Unicode script property the library does not claim to resolve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Script {
@@ -214,9 +198,9 @@ pub enum Fact {
         /// The base direction handed to UAX #9.
         base_direction: BaseDirection,
         /// The document's default measure, in caller units.
-        line_extent: i32,
+        line_extent: InlineExtent,
         /// The document's default em size, in caller units.
-        font_size: i32,
+        font_size: InlineExtent,
     },
     /// A paragraph of the document, and the style that resolved for it.
     ParagraphSegment {
@@ -225,11 +209,11 @@ pub enum Fact {
         /// Whether the paragraph holds no text at all.
         blank: bool,
         /// The measure this paragraph was composed against, in caller units.
-        line_extent: i32,
+        line_extent: InlineExtent,
         /// The alignment that resolved for it.
         alignment: Alignment,
         /// The first-line indent that resolved for it, in caller units.
-        first_line_indent: i32,
+        first_line_indent: InlineExtent,
         /// The final-line policy that resolved for it.
         widow: Widow,
     },
@@ -257,7 +241,7 @@ pub enum Fact {
         /// The bidi level the run's first grapheme resolved to.
         level: u8,
         /// The face the run was shaped with.
-        face: u32,
+        face: usize,
         /// Raw glyphs the shaper returned.
         glyphs: usize,
         /// Whether this run belongs to a construct's annotation.
@@ -266,7 +250,7 @@ pub enum Fact {
     /// A face was found that covers a grapheme completely.
     FaceChosen {
         /// The chosen face.
-        face: u32,
+        face: usize,
         /// The family that face declares.
         family: String,
         /// Its one-based position in the candidate order.
@@ -277,7 +261,7 @@ pub enum Fact {
     /// No candidate covered a grapheme, so the primary face's `.notdef` was kept.
     FaceFallback {
         /// The primary face, which was retained.
-        face: u32,
+        face: usize,
         /// The family that face declares.
         family: String,
         /// How many candidates were tried and rejected.
@@ -299,28 +283,25 @@ pub enum Fact {
         /// Cells the line's placements produced, after bidi reordering.
         cells: usize,
         /// Where the visual cursor started, in caller units.
-        cursor: i32,
+        cursor: InlineOffset,
         /// The inline extent the composer reported, in caller units.
-        inline_extent: i32,
+        inline_extent: InlineExtent,
         /// Where the last cell ended, in caller units.
-        content_end: i32,
+        content_end: InlineOffset,
     },
     /// One cell's step, in the order the cells are visited.
     ///
-    /// `advance` is what the composer charged the cell and `step` is how far the
-    /// cursor actually moved. The two differ on purpose — a conditional space at
-    /// a class boundary is billed to both sides, and a tate-chu-yoko run's halves
-    /// share one coordinate — and both defects this channel was added for were a
-    /// disagreement between them that nothing recorded.
+    /// `advance` is what the composer charged the cell and `step` is how far the cursor actually moved.
+    /// The two differ on purpose — a conditional space at a class boundary is billed to both sides, and a tate-chu-yoko run's halves share one coordinate — and both defects this channel was added for were a disagreement between them that nothing recorded.
     CellStepped {
         /// The cell's position in the visual order.
         ordinal: usize,
         /// The inline coordinate the composer placed it at, in caller units.
-        inline: i32,
+        inline: InlineOffset,
         /// The advance the composer charged it, in caller units.
-        advance: i32,
+        advance: InlineExtent,
         /// How far the cursor moved past it, in caller units.
-        step: i32,
+        step: InlineExtent,
     },
     /// One decision the core recorded while composing a paragraph.
     Core {
@@ -332,13 +313,12 @@ pub enum Fact {
 impl Fact {
     /// The stable name of this kind of decision.
     ///
-    /// The namespace is deliberately disjoint from the product error-code namespaces in
-    /// `docs/error-codes.md`; a trace name is a reading aid, not a compatibility key. A
-    /// core fact reports the core's own name unchanged, because the line is the core's.
+    /// The namespace is deliberately disjoint from the product error-code namespaces in `docs/error-codes.md`; a trace name is a reading aid, not a compatibility key.
+    /// A core fact reports the core's own name unchanged, because the line is the core's.
     ///
     /// There is no wildcard arm: a new [`Fact`] does not compile until it is named.
     #[must_use]
-    pub fn kind(&self) -> &'static str {
+    pub const fn kind(&self) -> &'static str {
         match *self {
             Self::TextSegmented { .. } => "text.segmented",
             Self::ParagraphSegment { .. } => "para.segment",
@@ -372,7 +352,6 @@ impl Fact {
 
 /// One recorded decision, and where it belongs.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Event {
     site: Site,
     fact: Fact,
@@ -393,7 +372,7 @@ impl Event {
 
     /// The stable name of this kind of decision.
     #[must_use]
-    pub fn kind(&self) -> &'static str {
+    pub const fn kind(&self) -> &'static str {
         self.fact.kind()
     }
 
@@ -406,10 +385,8 @@ impl Event {
 
 /// A recorded sequence of document layout decisions.
 ///
-/// Two category sets, because the two channels have different cost profiles: the facade's
-/// families are all linear in the input, and two of the core's are not.
+/// Two category sets, because the two channels have different cost profiles: the facade's families are all linear in the input, and two of the core's are not.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct DocumentTrace {
     events: Vec<Event>,
     categories: Categories,
@@ -421,9 +398,7 @@ pub struct DocumentTrace {
 impl DocumentTrace {
     /// The default event ceiling.
     ///
-    /// A document trace absorbs a core trace per paragraph, so the ceiling is a whole
-    /// document's budget rather than a paragraph's, and the core is handed whatever
-    /// remains of it before each paragraph.
+    /// A document trace absorbs a core trace per paragraph, so the ceiling is a whole document's budget rather than a paragraph's, and the core is handed whatever remains of it before each paragraph.
     pub const DEFAULT_MAX_EVENTS: usize = 1_000_000;
 
     /// A trace recording every facade family and [`jlreq_core::trace::Categories::DEFAULT`].
@@ -476,8 +451,12 @@ impl DocumentTrace {
     }
 
     /// Set the event ceiling.
-    pub const fn set_max_events(&mut self, limit: usize) {
+    pub fn set_max_events(&mut self, limit: usize) {
         self.limit = limit;
+        if self.events.len() > limit {
+            self.events.truncate(limit);
+            self.truncated = true;
+        }
     }
 
     /// The recorded decisions, in the order the engine reached them.
@@ -507,8 +486,7 @@ impl DocumentTrace {
 
     /// A sink that records nothing and allocates nothing.
     ///
-    /// This is what [`LayoutEngine::layout`](crate::LayoutEngine::layout) passes, so the
-    /// traced and untraced entry points run one body rather than two.
+    /// This is what [`LayoutEngine::layout`](crate::LayoutEngine::layout) passes, so the traced and untraced entry points run one body rather than two.
     pub(crate) const fn off() -> Self {
         Self {
             events: Vec::new(),
@@ -539,25 +517,18 @@ impl DocumentTrace {
     }
 
     /// How many more events this trace will hold.
-    pub(crate) fn remaining(&self) -> usize {
+    pub(crate) const fn remaining(&self) -> usize {
         self.limit.saturating_sub(self.events.len())
     }
 
     /// Take one paragraph's core trace in, shifting every site into document coordinates.
     ///
-    /// Called before the composer's result is unwrapped, so a paragraph that refused still
-    /// leaves behind the reasoning that led to the refusal — which is the case a reader
-    /// most needs it for.
+    /// Called before the composer's result is unwrapped, so a paragraph that refused still leaves behind the reasoning that led to the refusal — which is the case a reader most needs it for.
     pub(crate) fn absorb(&mut self, paragraph: usize, offset: usize, core: &mut CoreTrace) {
         if core.is_truncated() {
             self.truncated = true;
         }
-        // Deliberately `push` rather than `record`: what the core produces is
-        // chosen by the core's own category set, which `core_trace` already
-        // handed it, and asking a second time here would mean two switches for
-        // one thing. `Categories::CORE` is the one that does nothing —
-        // documented on the constant, and the `breaks` golden is a corpus entry
-        // whose facade set omits it while carrying core events on purpose.
+
         for event in core.take_events() {
             let bytes = event.site().bytes();
             let site = Site::in_paragraph(
@@ -691,172 +662,212 @@ fn write_head(site: &Site, fact: &Fact, formatter: &mut fmt::Formatter<'_>) -> f
 ///
 /// There is no wildcard arm: a new [`Fact`] does not compile until it is rendered.
 ///
-/// A core fact renders as the core's own line, unchanged and un-prefixed. The core pads its
-/// kind to the same width, so the two channels put their fields in the same column, and a
-/// line that appears in both a core golden and a document golden reads identically in each.
+/// A core fact renders as the core's own line, unchanged and un-prefixed.
+/// The core pads its kind to the same width, so the two channels put their fields in the same column, and a line that appears in both a core golden and a document golden reads identically in each.
 fn write_body(site: &Site, fact: &Fact, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    match *fact {
-        Fact::Core { ref event } => write!(formatter, "{event}"),
-        Fact::TextSegmented {
-            paragraphs,
-            bytes,
-            writing_mode: mode,
-            base_direction: base,
-            line_extent,
-            font_size,
-        } => {
-            write_head(site, fact, formatter)?;
-            write!(
-                formatter,
-                "paragraphs={paragraphs} bytes={bytes} mode={mode} base={base} \
-                 extent={line_extent} size={font_size}",
-                mode = writing_mode(mode),
-                base = base_direction(base),
-            )
+    match fact {
+        Fact::Core { event } => write!(formatter, "{event}"),
+        Fact::TextSegmented { .. } | Fact::ParagraphSegment { .. } => {
+            write_paragraph_fields(site, fact, formatter)
         },
-        Fact::ParagraphSegment {
-            index,
-            blank,
-            line_extent,
-            alignment: align,
-            first_line_indent,
-            widow: policy,
-        } => {
-            write_head(site, fact, formatter)?;
-            write!(
-                formatter,
-                "index={index} blank={blank} extent={line_extent} \
-                 align={align} indent={first_line_indent} widow={policy}",
-                blank = flag(blank),
-                align = alignment(align),
-                policy = widow(policy),
-            )
+        Fact::TextItemized { .. } | Fact::ShapingRun { .. } => {
+            write_itemization_fields(site, fact, formatter)
         },
-        Fact::TextItemized {
-            graphemes,
-            runs,
-            clusters,
-            base_level,
-            mixed_levels,
-            annotation,
-        } => {
-            write_head(site, fact, formatter)?;
-            write!(
-                formatter,
-                "graphemes={graphemes} runs={runs} clusters={clusters} \
-                 base-level={base_level} mixed={mixed_levels} annotation={annotation}",
-                mixed_levels = flag(mixed_levels),
-                annotation = flag(annotation),
-            )
+        Fact::FaceChosen { .. } | Fact::FaceFallback { .. } => {
+            write_face_fields(site, fact, formatter)
         },
-        Fact::ShapingRun {
-            script: class,
-            direction: way,
-            level,
-            face,
-            glyphs,
-            annotation,
-        } => {
-            write_head(site, fact, formatter)?;
-            write!(
-                formatter,
-                "script={class} direction={way} level={level} face={face} \
-                 glyphs={glyphs} annotation={annotation}",
-                class = script(class),
-                way = direction(way),
-                annotation = flag(annotation),
-            )
-        },
-        Fact::FaceChosen {
-            face,
-            ref family,
-            position,
-            candidates,
-        } => {
-            write_head(site, fact, formatter)?;
-            write!(
-                formatter,
-                "face={face} family={family} position={position} \
-                 candidates={candidates}"
-            )
-        },
-        Fact::FaceFallback {
-            face,
-            ref family,
-            candidates,
-        } => {
-            write_head(site, fact, formatter)?;
-            write!(
-                formatter,
-                "face={face} family={family} candidates={candidates}"
-            )
-        },
-        Fact::BreaksCollected {
-            allowed,
-            discretionary,
-            mandatory,
-        } => {
-            write_head(site, fact, formatter)?;
-            write!(
-                formatter,
-                "allowed={allowed} discretionary={discretionary} \
-                 mandatory={mandatory}"
-            )
-        },
-        Fact::LinePlaced {
-            line,
-            cells,
-            cursor,
-            inline_extent,
-            content_end,
-        } => {
-            write_head(site, fact, formatter)?;
-            write!(
-                formatter,
-                "line={line} cells={cells} cursor={cursor} \
-                 extent={inline_extent} content={content_end}"
-            )
-        },
-        Fact::CellStepped {
-            ordinal,
-            inline,
-            advance,
-            step,
-        } => {
-            write_head(site, fact, formatter)?;
-            write!(
-                formatter,
-                "ordinal={ordinal} inline={inline} advance={advance} step={step}"
-            )
+        Fact::BreaksCollected { .. } | Fact::LinePlaced { .. } | Fact::CellStepped { .. } => {
+            write_placement_fields(site, fact, formatter)
         },
     }
 }
 
+fn write_paragraph_fields(
+    site: &Site,
+    fact: &Fact,
+    formatter: &mut fmt::Formatter<'_>,
+) -> fmt::Result {
+    write_head(site, fact, formatter)?;
+    if let Fact::TextSegmented {
+        paragraphs,
+        bytes,
+        writing_mode: mode,
+        base_direction: base,
+        line_extent,
+        font_size,
+    } = *fact
+    {
+        return write!(
+            formatter,
+            "paragraphs={paragraphs} bytes={bytes} mode={mode} base={base} \
+                 extent={line_extent} size={font_size}",
+            mode = writing_mode(mode),
+            base = base_direction(base),
+        );
+    }
+    if let Fact::ParagraphSegment {
+        index,
+        blank,
+        line_extent,
+        alignment: align,
+        first_line_indent,
+        widow: policy,
+    } = *fact
+    {
+        return write!(
+            formatter,
+            "index={index} blank={blank} extent={line_extent} \
+                 align={align} indent={first_line_indent} widow={policy}",
+            blank = flag(blank),
+            align = alignment(align),
+            policy = widow(policy),
+        );
+    }
+    Err(fmt::Error)
+}
+
+fn write_itemization_fields(
+    site: &Site,
+    fact: &Fact,
+    formatter: &mut fmt::Formatter<'_>,
+) -> fmt::Result {
+    write_head(site, fact, formatter)?;
+    if let Fact::TextItemized {
+        graphemes,
+        runs,
+        clusters,
+        base_level,
+        mixed_levels,
+        annotation,
+    } = *fact
+    {
+        return write!(
+            formatter,
+            "graphemes={graphemes} runs={runs} clusters={clusters} \
+                 base-level={base_level} mixed={mixed_levels} annotation={annotation}",
+            mixed_levels = flag(mixed_levels),
+            annotation = flag(annotation),
+        );
+    }
+    if let Fact::ShapingRun {
+        script: class,
+        direction: way,
+        level,
+        face,
+        glyphs,
+        annotation,
+    } = *fact
+    {
+        return write!(
+            formatter,
+            "script={class} direction={way} level={level} face={face} \
+                 glyphs={glyphs} annotation={annotation}",
+            class = script(class),
+            way = direction(way),
+            annotation = flag(annotation),
+        );
+    }
+    Err(fmt::Error)
+}
+
+fn write_face_fields(site: &Site, fact: &Fact, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write_head(site, fact, formatter)?;
+    if let Fact::FaceChosen {
+        face,
+        ref family,
+        position,
+        candidates,
+    } = *fact
+    {
+        return write!(
+            formatter,
+            "face={face} family={family} position={position} \
+                 candidates={candidates}"
+        );
+    }
+    if let Fact::FaceFallback {
+        face,
+        ref family,
+        candidates,
+    } = *fact
+    {
+        return write!(
+            formatter,
+            "face={face} family={family} candidates={candidates}"
+        );
+    }
+    Err(fmt::Error)
+}
+
+fn write_placement_fields(
+    site: &Site,
+    fact: &Fact,
+    formatter: &mut fmt::Formatter<'_>,
+) -> fmt::Result {
+    write_head(site, fact, formatter)?;
+    if let Fact::BreaksCollected {
+        allowed,
+        discretionary,
+        mandatory,
+    } = *fact
+    {
+        return write!(
+            formatter,
+            "allowed={allowed} discretionary={discretionary} \
+                 mandatory={mandatory}"
+        );
+    }
+    if let Fact::LinePlaced {
+        line,
+        cells,
+        cursor,
+        inline_extent,
+        content_end,
+    } = *fact
+    {
+        return write!(
+            formatter,
+            "line={line} cells={cells} cursor={cursor} \
+                 extent={inline_extent} content={content_end}"
+        );
+    }
+    if let Fact::CellStepped {
+        ordinal,
+        inline,
+        advance,
+        step,
+    } = *fact
+    {
+        return write!(
+            formatter,
+            "ordinal={ordinal} inline={inline} advance={advance} step={step}"
+        );
+    }
+    Err(fmt::Error)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use jlreq_core::{InlineExtent, InlineOffset};
+
+    use super::{
+        Alignment, BaseDirection, Categories, CoreEvent, CoreTrace, DocumentTrace, Event, Fact,
+        RunDirection, Script, Site, Widow, WritingMode,
+    };
 
     fn site() -> Site {
         Site::in_paragraph(0, 3..9)
     }
 
-    /// One of every variant, so the tables below have something to be complete about.
     pub(super) fn every_fact() -> Vec<Fact> {
-        vec![
-            Fact::TextSegmented {
-                paragraphs: 2,
-                bytes: 24,
-                writing_mode: WritingMode::VerticalRl,
-                base_direction: BaseDirection::Auto,
-                line_extent: 20_000,
-                font_size: 1_000,
-            },
+        let facts = vec![
+            text_segmented_fact(),
             Fact::ParagraphSegment {
                 index: 0,
                 blank: false,
-                line_extent: 20_000,
+                line_extent: InlineExtent::from_units(20_000),
                 alignment: Alignment::Justify,
-                first_line_indent: 1_000,
+                first_line_indent: InlineExtent::from_units(1_000),
                 widow: Widow::MinimumClusters(2),
             },
             Fact::TextItemized {
@@ -894,24 +905,57 @@ mod tests {
             Fact::LinePlaced {
                 line: 0,
                 cells: 9,
-                cursor: 0,
-                inline_extent: 11_520,
-                content_end: 11_520,
+                cursor: InlineOffset::zero(),
+                inline_extent: InlineExtent::from_units(11_520),
+                content_end: InlineOffset::from_units(11_520),
             },
             Fact::CellStepped {
                 ordinal: 2,
-                inline: 2_048,
-                advance: 1_280,
-                step: 1_152,
+                inline: InlineOffset::from_units(2_048),
+                advance: InlineExtent::from_units(1_280),
+                step: InlineExtent::from_units(1_152),
             },
             Fact::Core {
                 event: core_event(),
             },
-        ]
+        ];
+        assert_complete(&facts);
+        facts
     }
 
-    /// A real core event, taken from a real composition rather than fabricated, because
-    /// the core's constructors are its own and this channel must render what it is given.
+    fn text_segmented_fact() -> Fact {
+        Fact::TextSegmented {
+            paragraphs: 2,
+            bytes: 24,
+            writing_mode: WritingMode::VerticalRl,
+            base_direction: BaseDirection::Auto,
+            line_extent: InlineExtent::from_units(20_000),
+            font_size: InlineExtent::from_units(1_000),
+        }
+    }
+
+    fn assert_complete(facts: &[Fact]) {
+        let mut seen = [false; 10];
+        for fact in facts {
+            let index = match fact {
+                Fact::TextSegmented { .. } => 0,
+                Fact::ParagraphSegment { .. } => 1,
+                Fact::TextItemized { .. } => 2,
+                Fact::ShapingRun { .. } => 3,
+                Fact::FaceChosen { .. } => 4,
+                Fact::FaceFallback { .. } => 5,
+                Fact::BreaksCollected { .. } => 6,
+                Fact::Core { .. } => 7,
+                Fact::LinePlaced { .. } => 8,
+                Fact::CellStepped { .. } => 9,
+            };
+            assert!(!seen[index], "duplicate fact fixture");
+            seen[index] = true;
+        }
+        assert!(seen.into_iter().all(core::convert::identity));
+    }
+
+    /// A real core event, taken from a real composition rather than fabricated, because the core's constructors are its own and this channel must render what it is given.
     fn core_event() -> CoreEvent {
         let mut trace = CoreTrace::new();
         compose_fixture(&mut trace);
@@ -922,12 +966,14 @@ mod tests {
             .expect("core records a prepare event for any paragraph")
     }
 
-    /// A real two-cluster composition, so the absorbed events are what the core actually
-    /// emits rather than values this module invented to render.
+    /// A real two-cluster composition, so the absorbed events are what the core actually emits rather than values this module invented to render.
     fn compose_fixture(trace: &mut CoreTrace) {
         let source = "日本";
         let clusters = source.char_indices().map(|(start, character)| {
-            jlreq_core::Cluster::new(start..start.saturating_add(character.len_utf8()), 1_000)
+            jlreq_core::Cluster::new(
+                start..start.saturating_add(character.len_utf8()),
+                InlineExtent::from_units(1_000),
+            )
         });
         let text = jlreq_core::ShapedText::new(
             source,
@@ -936,32 +982,11 @@ mod tests {
             clusters,
         )
         .expect("two ordinary clusters shape");
-        let paragraph = jlreq_core::Paragraph::builder(text, 2_000)
+        let paragraph = jlreq_core::Paragraph::builder(text, InlineExtent::from_units(2_000))
             .build()
             .expect("a two-cluster paragraph builds");
         let composed = jlreq_core::compose_traced(&paragraph, &jlreq_core::Style::default(), trace);
         assert!(composed.is_ok(), "the fixture paragraph composes");
-    }
-
-    #[test]
-    fn the_fixture_holds_one_of_every_variant() {
-        let mut seen = [false; 10];
-        for fact in every_fact() {
-            let index = match fact {
-                Fact::TextSegmented { .. } => 0,
-                Fact::ParagraphSegment { .. } => 1,
-                Fact::TextItemized { .. } => 2,
-                Fact::ShapingRun { .. } => 3,
-                Fact::FaceChosen { .. } => 4,
-                Fact::FaceFallback { .. } => 5,
-                Fact::BreaksCollected { .. } => 6,
-                Fact::LinePlaced { .. } => 8,
-                Fact::CellStepped { .. } => 9,
-                Fact::Core { .. } => 7,
-            };
-            seen[index] = true;
-        }
-        assert!(seen.iter().all(|hit| *hit), "a variant is unrepresented");
     }
 
     #[test]
@@ -1028,13 +1053,6 @@ mod tests {
         assert_eq!(kinds, ["face.chosen", "face.fallback"]);
     }
 
-    /// Core events answer to the *core's* category set and to nothing else.
-    ///
-    /// `Categories::CORE` looks like a second switch for them and is not: they
-    /// reach the document through `absorb`, which folds them in whole. The
-    /// `breaks` golden depends on it — its facade set is `0x0011`, with this
-    /// bit clear, and it carries `search.chosen` — so the constant's doc says
-    /// the bit is inert and this says the same thing where it can fail.
     #[test]
     fn the_core_set_alone_decides_which_core_events_arrive() {
         for facade in [Categories::ALL, Categories::ALL.without(Categories::CORE)] {
@@ -1052,7 +1070,6 @@ mod tests {
             );
         }
 
-        // And the core's set is the one that decides: cleared, nothing arrives.
         let mut document =
             DocumentTrace::with_categories(Categories::ALL, jlreq_core::trace::Categories::NONE);
         let mut core = document.core_trace();
@@ -1135,18 +1152,11 @@ mod tests {
         let header = rendered.lines().next().unwrap_or_default();
         assert_eq!(
             header,
-            "jlreq.trace/1 document events=1 facade=0x007f core=0x07fb truncated=0"
+            "jlreq.trace/1 document events=1 facade=0x007f core=0x3e7fb truncated=0"
         );
         assert!(rendered.contains("0000 P00 text.breaks"), "{rendered}");
     }
 
-    /// The set algebra and the three settings a caller configures a trace with.
-    ///
-    /// Every one of these survived mutation: `with` still passed with `|` moved
-    /// to `^`, which is the same answer for disjoint sets and the wrong one the
-    /// moment a family is in both; and the setters still passed when replaced
-    /// by nothing at all, because the corpus configures a trace once and never
-    /// reconfigures one.
     #[test]
     fn a_family_already_in_a_set_survives_being_added_again() {
         let breaks = Categories::NONE.with(Categories::BREAKS);
@@ -1175,7 +1185,13 @@ mod tests {
 
         trace.set_max_events(7);
         assert_eq!(trace.max_events(), 7);
+        trace.set_categories(Categories::ALL);
+        for fact in every_fact().into_iter().take(1) {
+            trace.record(site(), fact);
+        }
         trace.set_max_events(0);
         assert_eq!(trace.max_events(), 0);
+        assert!(trace.events().is_empty());
+        assert!(trace.is_truncated());
     }
 }

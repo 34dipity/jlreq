@@ -1,0 +1,13 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::sync::mpsc;
+
+fn pipe() -> (mpsc::Sender<u8>, mpsc::Receiver<u8>) {
+    mpsc::channel() //~ unbounded-channel
+}
+
+fn typed() -> (mpsc::Sender<u8>, mpsc::Receiver<u8>) {
+    std::sync::mpsc::channel::<u8>() //~ unbounded-channel
+}

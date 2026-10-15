@@ -1,0 +1,2 @@
+pub const UNICODE: &str = "日本語\u{1f642}";
+pub fn r#match() -> char { '界' }

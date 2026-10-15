@@ -1,0 +1,24 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//@ path: crates/jlreq/src/fixture.rs
+
+struct Metrics {
+    ascent: f32,
+}
+
+fn font_size(size: i32) -> f32 {
+    crate::units::to_f32(size)
+}
+
+fn ascent(metrics: &Metrics) -> f32 {
+    metrics.ascent
+}
+
+#[cfg(test)]
+mod tests {
+    fn sized() -> f32 {
+        16.0
+    }
+}

@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use serde_json::{Value, json};
+
+fn written(value: &Value) -> serde_json::Result<String> {
+    serde_json::to_string(value)
+}
+
+fn built() -> Value {
+    json!({ "id": "case" })
+}
+
+fn typed(value: Value) -> serde_json::Result<u32> {
+    serde_json::from_value(value)
+}
+
+fn number(text: &str) -> Result<u32, std::num::ParseIntError> {
+    text.parse::<u32>()
+}

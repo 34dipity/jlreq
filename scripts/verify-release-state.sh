@@ -1,5 +1,6 @@
 #!/bin/sh
 # SPDX-FileCopyrightText: 2026 jlreq contributors
+#
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 set -eu
@@ -11,7 +12,7 @@ test -f docs/public-api.toml
 test ! -e docs/api-1.0.toml
 test -f docs/generated/conformance-summary.md
 test -f docs/error-codes.md
-test -f docs/mutation-ledger.toml
+test -f .rust-mutants.toml
 test -f .github/workflows/release.yml
 test -f .github/workflows/release-check.yml
 test -f .github/REPOSITORY-SETTINGS.md

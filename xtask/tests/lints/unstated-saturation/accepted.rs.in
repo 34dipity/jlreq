@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::num::TryFromIntError;
+
+enum Overflow {
+    Total,
+}
+
+fn total(first: u32, second: u32) -> Result<u32, Overflow> {
+    first.checked_add(second).ok_or(Overflow::Total)
+}
+
+fn line(index: usize) -> Result<u32, TryFromIntError> {
+    u32::try_from(index)
+}
+
+fn position(values: &[u8], wanted: u8) -> usize {
+    values.iter().position(|value| *value == wanted).unwrap_or(values.len())
+}

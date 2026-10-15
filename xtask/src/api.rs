@@ -4,85 +4,49 @@
 
 //! The `api` gate.
 //!
-//! Holds the released 0.1.0 surface exactly to `docs/public-api.toml`, including the
-//! bidirectional mapping from all 22 specification questions to dedicated Style enums.
-//! The retired pre-0.1 crate surfaces are deliberately outside this gate. Their structural
-//! parser remains unit-tested for repository archaeology, but is inactive unless somebody
-//! restores the deleted `docs/api-frozen.toml` control.
+//! Holds the released 0.1.0 surface exactly to `docs/public-api.toml`, including the bidirectional mapping from all 23 specification questions to dedicated Style enums.
+//! The retired pre-0.1 crate surfaces are deliberately outside this gate.
+//! Their structural parser remains unit-tested for repository archaeology, but is inactive unless somebody restores the deleted `docs/api-frozen.toml` control.
 //!
-//! That historical parser checked four things, each against its control file rather than against a list kept
-//! here, so that relaxing any of them is a reviewed edit to a code-owned file, and a fifth
-//! is checked about the gate itself:
+//! That historical parser checked four things, each against its control file rather than against a list kept here, so that relaxing any of them is a reviewed edit to a code-owned file, and a fifth is checked about the gate itself:
 //!
-//! - every public type is `#[non_exhaustive]` unless `[[exempt]]` names it — and an
-//!   `[[exempt]]` entry whose type turns out to be `#[non_exhaustive]` after all is a
-//!   relaxation nobody needs, reported so the list cannot rot into permission for a
-//!   decision the code has already reversed;
-//! - every `[[frozen]]` projection still exists, is public, is inherent to the type it
-//!   projects, takes a receiver, and answers with a set that cannot grow — `bool`, or a
-//!   type `[[exempt]]` records the specification as closing. A projection whose answer set
-//!   grows is exactly the outcome ADR 0012 forbids, and it is the part of that decision a
-//!   signature can be read for;
+//! - every public type is `#[non_exhaustive]` unless `[[exempt]]` names it — and an `[[exempt]]` entry whose type turns out to be `#[non_exhaustive]` after all is a relaxation nobody needs, reported so the list cannot rot into permission for a decision the code has already reversed;
+//! - every `[[frozen]]` projection still exists, is public, is inherent to the type it projects, takes a receiver, and answers with a set that cannot grow — `bool`, or a type `[[exempt]]` records the specification as closing.
+//!   A projection whose answer set grows is exactly the outcome ADR 0012 forbids, and it is the part of that decision a signature can be read for;
 //! - every `#[non_exhaustive]` type an adopter has to pass in can still be obtained;
 //! - no `[[forbidden]]` shape appears, matched against declared item identifiers only;
-//! - nothing in the published surface is a name this reader failed to resolve, because a
-//!   gate blind to part of what it governs must say so rather than pass.
+//! - nothing in the published surface is a name this reader failed to resolve, because a gate blind to part of what it governs must say so rather than pass.
 //!
 //! # The two pinned definitions, and one stated widening
 //!
-//! *Input position* and *named constructor* are pinned in `docs/design/api-spine.md`
-//! rather than settled by whatever the code turns out to do. A public type is in an input
-//! position when it appears in the parameter list of a public function anywhere in the
-//! workspace other than as the receiver, including inside a reference, a slice, a range,
-//! an `Option` or a `Result`. A named constructor is an associated function returning
-//! `Self`, `Result<Self, _>` or `Option<Self>`.
+//! *Input position* and *named constructor* are pinned in `docs/design/api-spine.md` rather than settled by whatever the code turns out to do.
+//! A public type is in an input position when it appears in the parameter list of a public function anywhere in the workspace other than as the receiver, including inside a reference, a slice, a range,
+//! an `Option` or a `Result`.
+//! A named constructor is an associated function returning `Self`, `Result<Self, _>` or `Option<Self>`.
 //!
-//! This gate reads "associated function" as one *without* a receiver, because the same
-//! decision puts consuming builder methods in a separate category, and a builder needing a
-//! `Self` to start from is not how a caller obtains the first one.
+//! This gate reads "associated function" as one *without* a receiver, because the same decision puts consuming builder methods in a separate category, and a builder needing a `Self` to start from is not how a caller obtains the first one.
 //!
-//! It then checks something wider than the pinned sentence, and says so here and in its own
-//! output rather than taking the widening silently. ADR 0012 states the purpose of this
-//! check as "otherwise the type is unconstructible and the compatibility regime has quietly
-//! made the API unusable", and three types of the published design are unconstructible
-//! under the sentence while being perfectly obtainable in fact: `Policy` is named
-//! (`Policy::JLREQ`), `Question` is enumerated (`Question::ALL`, `Question::KINSOKU_LEVEL`),
-//! and `Choice` is reached through `Question::permits`. None of the three may gain a
-//! constructor — a public `Question::new(u16)` would hand a caller an ordinal with no row in
-//! the generated policy space — so the sentence applied to the letter fails on the design it
-//! protects, which is the one thing ADR 0012 says a gate must not do.
+//! It then checks something wider than the pinned sentence, and says so here and in its own output rather than taking the widening silently.
+//! ADR 0012 states the purpose of this check as "otherwise the type is unconstructible and the compatibility regime has quietly made the API unusable", and three types of the published design are unconstructible under the sentence while being perfectly obtainable in fact: `Policy` is named (`Policy::JLREQ`), `Question` is enumerated (`Question::ALL`, `Question::KINSOKU_LEVEL`),
+//! and `Choice` is reached through `Question::permits`.
+//! None of the three may gain a constructor — a public `Question::new(u16)` would hand a caller an ordinal with no row in the generated policy space — so the sentence applied to the letter fails on the design it protects, which is the one thing ADR 0012 says a gate must not do.
 //!
-//! So the gate asks the question the decision asks: starting from nothing, can a caller
-//! outside the crate get one? A type is obtainable when some public item of its own crate
-//! hands it over and the caller can reach that item — an associated constant, a function
-//! with no receiver, or a method on a type that is itself obtainable — iterated to a
-//! fixed point. Every named constructor satisfies it, a builder method alone does not, and
-//! a sealed input with no public producer anywhere still fails, which is the failure the
-//! check exists for. The API spine's sentence is what should gain the clause; until it
-//! does, this note and the gate's own output carry it.
+//! So the gate asks the question the decision asks: starting from nothing, can a caller outside the crate get one?
+//! A type is obtainable when some public item of its own crate hands it over and the caller can reach that item — an associated constant, a function with no receiver, or a method on a type that is itself obtainable — iterated to a fixed point.
+//! Every named constructor satisfies it, a builder method alone does not, and a sealed input with no public producer anywhere still fails, which is the failure the check exists for.
+//! The API spine's sentence is what should gain the clause; until it does, this note and the gate's own output carry it.
 //!
-//! The requirement itself falls only on the types `#[non_exhaustive]` genuinely seals: a
-//! struct or a union, whose literal a caller outside the crate cannot write, and an enum
-//! every variant of which is itself `#[non_exhaustive]`. A plain `#[non_exhaustive]` enum
-//! leaves every variant nameable, so the failure the check exists to prevent cannot occur
-//! there, and demanding a constructor for `Frame` or `Role` would be the same gate failing
-//! on the same design.
+//! The requirement itself falls only on the types `#[non_exhaustive]` genuinely seals: a struct or a union, whose literal a caller outside the crate cannot write, and an enum every variant of which is itself `#[non_exhaustive]`.
+//! A plain `#[non_exhaustive]` enum leaves every variant nameable, so the failure the check exists to prevent cannot occur there, and demanding a constructor for `Frame` or `Role` would be the same gate failing on the same design.
 //!
 //! # How the surface is read
 //!
-//! Hand-rolled, for the reason stated on `purity`'s manifest scan: the tool that enforces
-//! "the layout core declares no outside dependencies" declares none itself. Sources are
-//! stripped of comments and of string and character literals — so prose naming a forbidden
-//! word is not a finding — then read as items: types with their attributes, functions with
-//! their parameter and result types, associated constants with their declared type, and
-//! macro-generated surfaces, whose expansions are instantiated at each invocation.
+//! Hand-rolled: this reader was written while `xtask` had no dependencies, before `crate::syntax` brought it a Rust parser, and it still reads the source text itself.
+//! Sources are stripped of comments and of string and character literals — so prose naming a forbidden word is not a finding — then read as items: types with their attributes, functions with their parameter and result types, associated constants with their declared type, and macro-generated surfaces, whose expansions are instantiated at each invocation.
 //!
-//! Visibility is read literally: a type is public when it is declared `pub`, whether or not
-//! a `pub use` re-exports it. That is the outer bound and it fails closed — a `pub` type is
-//! one export line away from an adopter's hands, so holding it to the frozen shape now is
-//! what keeps the shape from being decided by that line. The 0.1.0 surface governed by the
-//! active path covers the `jlreq` facade plus the `jlreq_core` root and style namespace, compared
-//! exactly with `docs/public-api.toml`.
+//! Visibility is read literally: a type is public when it is declared `pub`, whether or not a `pub use` re-exports it.
+//! That is the outer bound and it fails closed — a `pub` type is one export line away from an adopter's hands, so holding it to the frozen shape now is what keeps the shape from being decided by that line.
+//! The 0.1.0 surface governed by the active path covers the `jlreq` facade plus the `jlreq_core` root and style namespace, compared exactly with `docs/public-api.toml`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -90,6 +54,9 @@ use std::io;
 use std::path::Path;
 
 use crate::shared::{self, Gate};
+
+mod answers;
+mod source;
 
 /// The `api` gate, as the dispatcher sees it.
 pub(crate) const GATE: Gate = Gate {
@@ -102,8 +69,8 @@ pub(crate) const GATE: Gate = Gate {
     run,
 };
 
-/// Read the control file and the workspace, report what was examined, and check it. Takes
-/// no arguments.
+/// Read the control file and the workspace, report what was examined, and check it.
+/// Takes no arguments.
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     if let Some(first) = arguments.first() {
         return Err(io::Error::new(
@@ -113,9 +80,10 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     }
     let root = shared::workspace_root()?;
     let mut violations = Vec::new();
-    // Keep the historical parser executable only for repository archaeology: the 0.1.0
-    // workspace does not ship this file, so it is never part of the release contract.
-    if root.join("docs").join("api-frozen.toml").is_file() {
+
+    if fs::metadata(root.join("docs").join("api-frozen.toml"))
+        .is_ok_and(|metadata| metadata.is_file())
+    {
         let control = Control::read(&root)?;
         let surface = Surface::read(&root)?;
         control.resolve_against(&surface)?;
@@ -130,15 +98,13 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
             violations.extend(check_closed_choices(&control, &derived));
         }
     }
-    check_policy_space(&root, &mut violations)?;
-    check_zero_one_zero_allowlist(&root, &mut violations)?;
+    let mut sources = source::Sources::read(&root)?;
+    check_policy_space(&root, &mut sources, &mut violations)?;
+    check_zero_one_zero_allowlist(&root, &mut sources, &mut violations)?;
+    check_sealed_traits(&root, &mut sources, &mut violations)?;
     println!("api: checked both public Rust libraries against docs/public-api.toml");
     Ok(violations)
 }
-
-// -------------------------------------------------------------------------------------
-// The jlreq 0.1.0 allowlist
-// -------------------------------------------------------------------------------------
 
 /// One public module whose directly exported item names are frozen for 0.1.0.
 #[derive(Debug)]
@@ -210,7 +176,10 @@ fn style_choice_mappings(root: &Path) -> io::Result<Vec<StyleChoiceMapping>> {
             .ok_or_else(|| malformed(format!("the style choice `{question}` has no `type`")))?;
         let count = entry
             .single("count")
-            .and_then(|value| value.parse().ok())
+            .and_then(|value| match value.parse() {
+                Ok(count) => Some(count),
+                Err(_) => None,
+            })
             .or_else(|| entry.count("count"))
             .ok_or_else(|| {
                 malformed(format!(
@@ -317,22 +286,14 @@ fn check_allowed_items(allowed: &AllowedModule, source: &str) -> Vec<String> {
 }
 
 /// Hold both public Rust crates to the root and style-module names frozen for 0.1.0.
-fn check_zero_one_zero_allowlist(root: &Path, violations: &mut Vec<String>) -> io::Result<()> {
+fn check_zero_one_zero_allowlist(
+    root: &Path,
+    sources: &mut source::Sources,
+    violations: &mut Vec<String>,
+) -> io::Result<()> {
     let modules = allowed_modules(root)?;
     for module in &modules {
-        let Some((crate_directory, relative)) = public_module_source(&module.path) else {
-            return Err(malformed(format!(
-                "docs/public-api.toml names `{path}`; public Rust crates are `jlreq` and `jlreq_core`",
-                path = module.path
-            )));
-        };
-        let source_path = root
-            .join("crates")
-            .join(crate_directory)
-            .join("src")
-            .join(relative);
-        let source = fs::read_to_string(source_path)?;
-        violations.extend(check_allowed_items(module, &source));
+        violations.extend(check_allowed_items(module, sources.module(&module.path)?));
     }
     println!(
         "api: docs/public-api.toml freezes {items} item name(s) across {modules} public module(s).",
@@ -345,28 +306,97 @@ fn check_zero_one_zero_allowlist(root: &Path, violations: &mut Vec<String>) -> i
     Ok(())
 }
 
-fn public_module_source(path: &str) -> Option<(&'static str, String)> {
-    const CRATES: [(&str, &str); 2] = [("jlreq", "jlreq"), ("jlreq_core", "jlreq-core")];
-    CRATES.iter().find_map(|(rust_path, directory)| {
-        if path == *rust_path {
-            return Some((*directory, "lib.rs".to_owned()));
+fn check_sealed_traits(
+    root: &Path,
+    sources: &mut source::Sources,
+    violations: &mut Vec<String>,
+) -> io::Result<()> {
+    let contract = fs::read_to_string(root.join("docs/public-api.toml"))?;
+    let sealed = top_level_list(&contract, "sealed");
+    if sealed.is_empty() {
+        violations.push("docs/public-api.toml lists no sealed traits".to_owned());
+        return Ok(());
+    }
+    for path in sealed {
+        let Some((module, name)) = path.rsplit_once("::") else {
+            violations.push(format!("`{path}` is not a trait path"));
+            continue;
+        };
+        let file = crate::syntax::parse_file(sources.module(module)?).map_err(io::Error::other)?;
+        let Some(item) = file.items.iter().find_map(|item| {
+            let syn::Item::Trait(item) = item else {
+                return None;
+            };
+            (item.ident == name).then_some(item)
+        }) else {
+            violations.push(format!("docs/public-api.toml seals missing trait `{path}`"));
+            continue;
+        };
+        if !matches!(item.vis, syn::Visibility::Public(_)) {
+            violations.push(format!(
+                "docs/public-api.toml seals non-public trait `{path}`"
+            ));
+        } else if !has_private_supertrait(item, &file.items) {
+            violations.push(format!("`{path}` has no private supertrait"));
         }
-        let relative = path.strip_prefix(*rust_path)?.strip_prefix("::")?;
-        (!relative.is_empty()).then(|| (*directory, format!("{}.rs", relative.replace("::", "/"))))
+    }
+    Ok(())
+}
+
+fn has_private_supertrait(item: &syn::ItemTrait, siblings: &[syn::Item]) -> bool {
+    item.supertraits.iter().any(|bound| {
+        let syn::TypeParamBound::Trait(bound) = bound else {
+            return false;
+        };
+        let Some(first) = bound.path.segments.first() else {
+            return false;
+        };
+        if bound.path.segments.len() == 1 {
+            return siblings.iter().any(|sibling| {
+                matches!(sibling, syn::Item::Trait(candidate)
+                    if candidate.ident == first.ident
+                        && !matches!(candidate.vis, syn::Visibility::Public(_)))
+            });
+        }
+        siblings.iter().any(|sibling| {
+            matches!(sibling, syn::Item::Mod(candidate)
+                if candidate.ident == first.ident
+                    && !matches!(candidate.vis, syn::Visibility::Public(_)))
+        })
     })
 }
 
-// -------------------------------------------------------------------------------------
-// The control file
-// -------------------------------------------------------------------------------------
+fn top_level_list(text: &str, wanted: &str) -> Vec<String> {
+    let mut values = Vec::new();
+    let mut open = false;
+    for raw in text.lines() {
+        let line = without_comment(raw).trim();
+        if line.starts_with("[[") {
+            break;
+        }
+        if open {
+            values.extend(quoted(line).into_iter().map(str::to_owned));
+            open = !outside_strings(line).contains(']');
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() != wanted {
+            continue;
+        }
+        values.extend(quoted(value).into_iter().map(str::to_owned));
+        let bare = outside_strings(value);
+        open = bare.contains('[') && !bare.contains(']');
+    }
+    values
+}
 
 /// One `[[table]]` entry of `docs/api-frozen.toml`.
 ///
-/// A value is kept as the string literals it contains, in order, which is what four of the
-/// five tables this gate reads are made of. The fifth, `[[closed_choices]]`, states a
-/// `count` that holds no string literal, so a bare integer is kept beside the strings —
-/// without it the one table whose whole content is a number would read as empty and the
-/// check over it would pass over nothing.
+/// A value is kept as the string literals it contains, in order, which is what four of the five tables this gate reads are made of.
+/// The fifth, `[[closed_choices]]`, states a `count` that holds no string literal, so a bare integer is kept beside the strings —
+/// without it the one table whose whole content is a number would read as empty and the check over it would pass over nothing.
 #[derive(Debug, Default)]
 struct Entry {
     /// The table name, without its brackets.
@@ -457,9 +487,7 @@ struct Forbidden {
 impl Control {
     /// Read and validate `docs/api-frozen.toml`.
     ///
-    /// A missing file, an unreadable entry, or a table with no entries at all is an error
-    /// rather than a pass: an empty `[[forbidden]]` table would switch a guard off in
-    /// silence, which is the one failure mode a control may not have.
+    /// A missing file, an unreadable entry, or a table with no entries at all is an error rather than a pass: an empty `[[forbidden]]` table would switch a guard off in silence, which is the one failure mode a control may not have.
     fn read(root: &Path) -> io::Result<Self> {
         let path = root.join("docs").join("api-frozen.toml");
         let text = fs::read_to_string(&path)?;
@@ -488,8 +516,7 @@ impl Control {
 
     /// Every crate the control file names must be a workspace member.
     ///
-    /// An entry naming a crate that is not one is an error rather than a no-op, so the
-    /// file cannot rot into a guard over nothing.
+    /// An entry naming a crate that is not one is an error rather than a no-op, so the file cannot rot into a guard over nothing.
     fn resolve_against(&self, surface: &Surface) -> io::Result<()> {
         for path in self.frozen.iter().map(|(each, _)| each) {
             surface
@@ -601,9 +628,8 @@ fn forbidden_entries(entries: &[Entry]) -> io::Result<Vec<Forbidden>> {
 
 /// The `[[closed_choices]]` entries: a question path and the size its answer set is fixed at.
 ///
-/// The comment in the control file calls a count that may never grow a control only if it is
-/// written down before the data that could grow it, which is exactly the position this table
-/// was in until the policy space was derived. It is read now, so the sentence is true.
+/// The comment in the control file calls a count that may never grow a control only if it is written down before the data that could grow it, which is exactly the position this table was in until the policy space was derived.
+/// It is read now, so the sentence is true.
 fn closed_choice_entries(entries: &[Entry]) -> io::Result<Vec<ClosedChoices>> {
     let mut closed = Vec::new();
     for entry in entries
@@ -651,10 +677,8 @@ fn named_type(entry: &Entry, table: &str) -> io::Result<TypePath> {
 
 /// Read a TOML document as a list of array-table entries.
 ///
-/// Hand-rolled for the reason the module states, and it understands exactly the shape this
-/// repository writes: `[[table]]` headers, `key = "value"` and `key = [...]` on one line or
-/// several. Bracket counting is done after the string literals are removed, so a bracket
-/// inside a quoted sentence does not open an array.
+/// Hand-rolled for the reason the module states, and it understands exactly the shape this repository writes: `[[table]]` headers, `key = "value"` and `key = [...]` on one line or several.
+/// Bracket counting is done after the string literals are removed, so a bracket inside a quoted sentence does not open an array.
 fn entries_of(text: &str) -> Vec<Entry> {
     let mut entries: Vec<Entry> = Vec::new();
     let mut open: Option<String> = None;
@@ -753,10 +777,6 @@ fn outside_strings(line: &str) -> String {
     }
     bare
 }
-
-// -------------------------------------------------------------------------------------
-// The workspace surface
-// -------------------------------------------------------------------------------------
 
 /// Whether ADR 0012's promise covers a crate, which its own manifest decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -858,11 +878,9 @@ impl Surface {
 
     /// Every type name appearing in an input position anywhere in the workspace.
     ///
-    /// The receiver is excluded at parse time and `Self` is resolved to the type it is
-    /// written in, so a method taking `rhs: Self` puts its own type in an input position,
-    /// which it does. Names are matched without their crate, because a parameter is written
-    /// with the name and two crates are free to declare the same one; that can only add an
-    /// obligation, never drop one.
+    /// The receiver is excluded at parse time and `Self` is resolved to the type it is written in, so a method taking `rhs: Self` puts its own type in an input position,
+    /// which it does.
+    /// Names are matched without their crate, because a parameter is written with the name and two crates are free to declare the same one; that can only add an obligation, never drop one.
     fn input_positions(&self) -> BTreeSet<&str> {
         let mut names = BTreeSet::new();
         for member in &self.members {
@@ -895,7 +913,7 @@ fn read_member(directory: &Path, listed: &str) -> io::Result<Member> {
     let sources = shared::rust_sources(&directory.join("src"))?;
     let mut declarations = Vec::new();
     for source in &sources {
-        let file = shared::relative_name(source, directory).replace('\\', "/");
+        let file = shared::repository_path(source, directory)?;
         let text = fs::read_to_string(source)?;
         declarations.extend(declarations_of(&text, &file));
     }
@@ -910,9 +928,7 @@ fn read_member(directory: &Path, listed: &str) -> io::Result<Member> {
 
 /// Read the member paths out of the workspace manifest.
 ///
-/// The same one-form scan `shared` performs for the layout core, repeated here because
-/// this gate needs every member and not only the core ones, and because a gate module owns
-/// its own reading rather than widening what another gate shares.
+/// The same one-form scan `shared` performs for the layout core, repeated here because this gate needs every member and not only the core ones, and because a gate module owns its own reading rather than widening what another gate shares.
 fn workspace_members(manifest: &str) -> Vec<String> {
     let mut members = Vec::new();
     let mut inside_workspace = false;
@@ -984,10 +1000,6 @@ fn package_value<'m>(manifest: &'m str, key: &str) -> Option<&'m str> {
     None
 }
 
-// -------------------------------------------------------------------------------------
-// Reading a source file
-// -------------------------------------------------------------------------------------
-
 /// What kind of item a declaration is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -1030,31 +1042,27 @@ enum Visibility {
 }
 
 /// Whether a type carries `#[non_exhaustive]`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Openness {
     /// No `#[non_exhaustive]`: the caller may match it exhaustively and build it.
-    #[default]
     Exhaustive,
     /// `#[non_exhaustive]`: jlreq may still add detail here.
     Open,
 }
 
 /// Whether `#[non_exhaustive]` leaves a caller any way to name a value.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Construction {
-    /// A value can still be named from outside: any exhaustive type, and an open enum
-    /// whose variants are not themselves open.
-    #[default]
+    /// A value can still be named from outside: any exhaustive type, and an open enum whose variants are not themselves open.
     Nameable,
     /// Nothing outside the crate can name a value, so an entry point is required.
     Sealed,
 }
 
 /// Whether an item is gated to test builds.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Gating {
     /// Compiled always.
-    #[default]
     Always,
     /// `#[cfg(test)]`: not part of any surface.
     TestOnly,
@@ -1070,10 +1078,9 @@ enum Association {
 }
 
 /// Whether a function takes a receiver.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Receiver {
     /// An associated function: no `self`.
-    #[default]
     Absent,
     /// A method.
     Present,
@@ -1090,10 +1097,8 @@ struct Owner {
 
 /// A function's parameter and result types, with `Self` resolved.
 ///
-/// A constant or a static carries its declared type in `result` and nothing in
-/// `parameters`, because the question asked of both is the same one: what type does this
-/// item hand the caller.
-#[derive(Debug, Clone, Default)]
+/// A constant or a static carries its declared type in `result` and nothing in `parameters`, because the question asked of both is the same one: what type does this item hand the caller.
+#[derive(Debug, Clone)]
 struct Signature {
     /// Whether a receiver was written.
     receiver: Receiver,
@@ -1101,6 +1106,16 @@ struct Signature {
     parameters: Vec<Vec<String>>,
     /// The result type's tokens; empty when there is none.
     result: Vec<String>,
+}
+
+impl Signature {
+    const fn empty() -> Self {
+        Self {
+            receiver: Receiver::Absent,
+            parameters: Vec::new(),
+            result: Vec::new(),
+        }
+    }
 }
 
 /// Where a declaration is written.
@@ -1181,24 +1196,17 @@ struct MacroRules {
 struct Scope {
     /// The type an associated item belongs to.
     owner: Option<Owner>,
-    /// The visibility an item takes when it states none: a trait's items are as public as
-    /// the trait, and everything else is private until it says otherwise.
+    /// The visibility an item takes when it states none: a trait's items are as public as the trait, and everything else is private until it says otherwise.
     default_visibility: Visibility,
     /// The file being read.
     file: String,
 }
 
-// -------------------------------------------------------------------------------------
-// Stripping and tokenizing
-// -------------------------------------------------------------------------------------
-
 /// Replace every comment, string literal and character literal with spaces.
 ///
-/// Line structure survives exactly — each removed character becomes a space and every
-/// newline stays — so a finding still names the line it is on. Nested block comments, raw
-/// strings and byte strings are all handled, and a lifetime is not mistaken for a
-/// character literal. `shared::code_only` strips only `//`, which is enough for a token
-/// scan and not enough for a parse.
+/// Line structure survives exactly — each removed character becomes a space and every newline stays — so a finding still names the line it is on.
+/// Nested block comments, raw strings and byte strings are all handled, and a lifetime is not mistaken for a character literal.
+/// `shared::code_only` strips only `//`, which is enough for a token scan and not enough for a parse.
 fn code_only(source: &str) -> String {
     let characters: Vec<char> = source.chars().collect();
     let mut cleaned = String::with_capacity(source.len());
@@ -1374,8 +1382,7 @@ struct Token {
 /// Split cleaned source into tokens.
 ///
 /// `::`, `->` and `=>` are single tokens because the parse reads them as one thing;
-/// everything else that is not a name is one character, which keeps bracket counting
-/// honest.
+/// everything else that is not a name is one character, which keeps bracket counting honest.
 fn tokenize(cleaned: &str) -> Vec<Token> {
     let characters: Vec<char> = cleaned.chars().collect();
     let mut tokens = Vec::new();
@@ -1414,10 +1421,8 @@ fn is_name(token: &str) -> bool {
 
 /// Whether a token can name a declared item.
 ///
-/// A `macro_rules!` expansion writes the name it declares as a metavariable — `impl $type`
-/// — and the invocation binds it. Reading `$type` as a name here is what lets the
-/// expansion be instantiated later; a token that is still a metavariable when a check runs
-/// would mean an invocation was never matched to its definition, and no check accepts one.
+/// A `macro_rules!` expansion writes the name it declares as a metavariable — `impl $type` — and the invocation binds it.
+/// Reading `$type` as a name here is what lets the expansion be instantiated later; a token that is still a metavariable when a check runs would mean an invocation was never matched to its definition, and no check accepts one.
 fn is_item_name(token: &str) -> bool {
     is_name(token) || token.starts_with('$')
 }
@@ -1453,10 +1458,6 @@ fn read_punctuation(characters: &[char], start: usize) -> (String, usize) {
         None => (characters.get(start).copied().into_iter().collect(), next),
     }
 }
-
-// -------------------------------------------------------------------------------------
-// Parsing items
-// -------------------------------------------------------------------------------------
 
 /// A position in a token stream that only moves forward.
 #[derive(Debug, Clone, Copy)]
@@ -1513,8 +1514,8 @@ impl<'t> Cursor<'t> {
         Some(name)
     }
 
-    /// Read a balanced group starting at the opening delimiter, returning what is inside
-    /// it. Nothing is read when the opening delimiter is not next.
+    /// Read a balanced group starting at the opening delimiter, returning what is inside it.
+    /// Nothing is read when the opening delimiter is not next.
     fn take_group(&mut self, open: &str, close: &str) -> Vec<Token> {
         let mut inside = Vec::new();
         if !self.eat(open) {
@@ -1535,14 +1536,9 @@ impl<'t> Cursor<'t> {
         inside
     }
 
-    /// Read up to, but not including, the next token with one of these texts that is not
-    /// nested inside a delimiter.
+    /// Read up to, but not including, the next token with one of these texts that is not nested inside a delimiter.
     ///
-    /// The nesting matters: the result type of
-    /// `const fn identifiers() -> [RuleId; RULES.len()]` contains a semicolon, and a scan
-    /// that stopped at it would read the rest of the file as the inside of an array and
-    /// lose every declaration after it — which is exactly what an earlier draft of this
-    /// gate did, silently, while reporting that it had examined the crate.
+    /// The nesting matters: the result type of `const fn identifiers() -> [RuleId; RULES.len()]` contains a semicolon, and a scan that stopped at it would read the rest of the file as the inside of an array and lose every declaration after it — which is exactly what an earlier draft of this gate did, silently, while reporting that it had examined the crate.
     fn take_until(&mut self, stops: &[&str]) -> Vec<Token> {
         let mut taken = Vec::new();
         let mut depth = 0_usize;
@@ -1586,7 +1582,7 @@ impl<'t> Cursor<'t> {
 }
 
 /// The attributes written on the item about to be read.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Attributes {
     /// Whether `#[non_exhaustive]` is among them.
     openness: Openness,
@@ -1594,9 +1590,18 @@ struct Attributes {
     gating: Gating,
 }
 
+impl Attributes {
+    const fn none() -> Self {
+        Self {
+            openness: Openness::Exhaustive,
+            gating: Gating::Always,
+        }
+    }
+}
+
 /// Read every item of one block, stopping after the closing brace or at the last token.
-fn parse_block(cursor: &mut Cursor, scope: &Scope, found: &mut Found) {
-    let mut attributes = Attributes::default();
+fn parse_block(cursor: &mut Cursor<'_>, scope: &Scope, found: &mut Found) {
+    let mut attributes = Attributes::none();
     while let Some(token) = cursor.peek() {
         match token.text.as_str() {
             "}" => {
@@ -1609,19 +1614,19 @@ fn parse_block(cursor: &mut Cursor, scope: &Scope, found: &mut Found) {
             },
             ";" => {
                 cursor.take();
-                attributes = Attributes::default();
+                attributes = Attributes::none();
                 continue;
             },
             _ => {},
         }
         let visibility = read_visibility(cursor, scope.default_visibility);
-        parse_item(cursor, &attributes, visibility, scope, found);
-        attributes = Attributes::default();
+        parse_item(cursor, &attributes, (visibility, scope), found);
+        attributes = Attributes::none();
     }
 }
 
 /// Read one `#[..]` attribute and record the two that matter.
-fn read_attribute(cursor: &mut Cursor, attributes: &mut Attributes) {
+fn read_attribute(cursor: &mut Cursor<'_>, attributes: &mut Attributes) {
     cursor.eat("#");
     cursor.eat("!");
     let inside = cursor.take_group("[", "]");
@@ -1635,7 +1640,7 @@ fn read_attribute(cursor: &mut Cursor, attributes: &mut Attributes) {
 }
 
 /// Read the visibility an item states, falling back to its block's.
-fn read_visibility(cursor: &mut Cursor, default: Visibility) -> Visibility {
+fn read_visibility(cursor: &mut Cursor<'_>, default: Visibility) -> Visibility {
     if !cursor.eat("pub") {
         return default;
     }
@@ -1646,14 +1651,15 @@ fn read_visibility(cursor: &mut Cursor, default: Visibility) -> Visibility {
     Visibility::Public
 }
 
-/// Read one item, whatever kind it is. Always consumes at least one token.
+/// Read one item, whatever kind it is.
+/// Always consumes at least one token.
 fn parse_item(
-    cursor: &mut Cursor,
+    cursor: &mut Cursor<'_>,
     attributes: &Attributes,
-    visibility: Visibility,
-    scope: &Scope,
+    context: (Visibility, &Scope),
     found: &mut Found,
 ) {
+    let (visibility, scope) = context;
     let Some(token) = cursor.peek() else {
         return;
     };
@@ -1661,21 +1667,36 @@ fn parse_item(
     match token.text.as_str() {
         "const" if cursor.peek_second().is_some_and(|next| next.text == "fn") => {
             cursor.take();
-            parse_item(cursor, attributes, visibility, scope, found);
+            parse_item(cursor, attributes, context, found);
         },
         "unsafe" | "async" | "extern" | "default" => {
             cursor.take();
-            parse_item(cursor, attributes, visibility, scope, found);
+            parse_item(cursor, attributes, context, found);
         },
-        "use" => parse_use(cursor, visibility, scope, line, found),
-        "mod" => parse_module(cursor, attributes, visibility, scope, line, found),
-        "struct" | "union" => parse_struct(cursor, attributes, visibility, scope, line, found),
-        "enum" => parse_enum(cursor, attributes, visibility, scope, line, found),
-        "trait" => parse_trait(cursor, visibility, scope, line, found),
+        "use" => parse_use(cursor, ItemSite::new(visibility, scope, line), found),
+        "mod" => parse_module(
+            cursor,
+            attributes,
+            ItemSite::new(visibility, scope, line),
+            found,
+        ),
+        "struct" | "union" => parse_struct(
+            cursor,
+            attributes,
+            ItemSite::new(visibility, scope, line),
+            found,
+        ),
+        "enum" => parse_enum(
+            cursor,
+            attributes,
+            ItemSite::new(visibility, scope, line),
+            found,
+        ),
+        "trait" => parse_trait(cursor, ItemSite::new(visibility, scope, line), found),
         "impl" => parse_impl(cursor, scope, found),
-        "fn" => parse_function(cursor, visibility, scope, line, found),
-        "const" | "static" => parse_constant(cursor, visibility, scope, line, found),
-        "type" => parse_alias(cursor, visibility, scope, line, found),
+        "fn" => parse_function(cursor, ItemSite::new(visibility, scope, line), found),
+        "const" | "static" => parse_constant(cursor, ItemSite::new(visibility, scope, line), found),
+        "type" => parse_alias(cursor, ItemSite::new(visibility, scope, line), found),
         "macro_rules" => parse_macro_rules(cursor, scope, found),
         _ if cursor.peek_second().is_some_and(|next| next.text == "!") => {
             parse_invocation(cursor, scope, line, found);
@@ -1686,14 +1707,30 @@ fn parse_item(
     }
 }
 
-/// Build one declaration in the current scope.
-fn declare(
-    kind: Kind,
-    name: String,
+#[derive(Clone, Copy)]
+struct ItemSite<'a> {
     visibility: Visibility,
-    scope: &Scope,
+    scope: &'a Scope,
     line: usize,
-) -> Declaration {
+}
+
+impl<'a> ItemSite<'a> {
+    const fn new(visibility: Visibility, scope: &'a Scope, line: usize) -> Self {
+        Self {
+            visibility,
+            scope,
+            line,
+        }
+    }
+}
+
+/// Build one declaration in the current scope.
+fn declare(kind: Kind, name: String, site: ItemSite<'_>) -> Declaration {
+    let ItemSite {
+        visibility,
+        scope,
+        line,
+    } = site;
     Declaration {
         kind,
         name,
@@ -1701,7 +1738,7 @@ fn declare(
         openness: Openness::Exhaustive,
         construction: Construction::Nameable,
         owner: scope.owner.clone(),
-        signature: Signature::default(),
+        signature: Signature::empty(),
         origin: Origin {
             file: scope.file.clone(),
             line,
@@ -1710,23 +1747,15 @@ fn declare(
 }
 
 /// Read a `use` item, recording what a `pub use` publishes.
-fn parse_use(
-    cursor: &mut Cursor,
-    visibility: Visibility,
-    scope: &Scope,
-    line: usize,
-    found: &mut Found,
-) {
+fn parse_use(cursor: &mut Cursor<'_>, site: ItemSite<'_>, found: &mut Found) {
     cursor.take();
     let path = cursor.take_until(&[";"]);
     cursor.eat(";");
-    if visibility != Visibility::Public {
+    if site.visibility != Visibility::Public {
         return;
     }
     for name in reexported_names(&path) {
-        found
-            .declarations
-            .push(declare(Kind::Reexport, name, visibility, scope, line));
+        found.declarations.push(declare(Kind::Reexport, name, site));
     }
 }
 
@@ -1760,20 +1789,16 @@ fn reexported_names(path: &[Token]) -> Vec<String> {
 
 /// Read a `mod` item, and its body when it has one that is not test-only.
 fn parse_module(
-    cursor: &mut Cursor,
+    cursor: &mut Cursor<'_>,
     attributes: &Attributes,
-    visibility: Visibility,
-    scope: &Scope,
-    line: usize,
+    site: ItemSite<'_>,
     found: &mut Found,
 ) {
     cursor.take();
     let Some(name) = cursor.take_name() else {
         return;
     };
-    found
-        .declarations
-        .push(declare(Kind::Module, name, visibility, scope, line));
+    found.declarations.push(declare(Kind::Module, name, site));
     if cursor.eat(";") {
         return;
     }
@@ -1785,7 +1810,7 @@ fn parse_module(
         let inner = Scope {
             owner: None,
             default_visibility: Visibility::Restricted,
-            file: scope.file.clone(),
+            file: site.scope.file.clone(),
         };
         parse_block(cursor, &inner, found);
     }
@@ -1793,11 +1818,9 @@ fn parse_module(
 
 /// Read a `struct` or `union` item.
 fn parse_struct(
-    cursor: &mut Cursor,
+    cursor: &mut Cursor<'_>,
     attributes: &Attributes,
-    visibility: Visibility,
-    scope: &Scope,
-    line: usize,
+    site: ItemSite<'_>,
     found: &mut Found,
 ) {
     let kind = if cursor.at("union") {
@@ -1809,7 +1832,7 @@ fn parse_struct(
     let Some(name) = cursor.take_name() else {
         return;
     };
-    let mut declaration = declare(kind, name, visibility, scope, line);
+    let mut declaration = declare(kind, name, site);
     declaration.openness = attributes.openness;
     declaration.construction = match attributes.openness {
         Openness::Open => Construction::Sealed,
@@ -1828,18 +1851,16 @@ fn parse_struct(
 
 /// Read an `enum` item, including whether its variants are themselves sealed.
 fn parse_enum(
-    cursor: &mut Cursor,
+    cursor: &mut Cursor<'_>,
     attributes: &Attributes,
-    visibility: Visibility,
-    scope: &Scope,
-    line: usize,
+    site: ItemSite<'_>,
     found: &mut Found,
 ) {
     cursor.take();
     let Some(name) = cursor.take_name() else {
         return;
     };
-    let mut declaration = declare(Kind::Enum, name, visibility, scope, line);
+    let mut declaration = declare(Kind::Enum, name, site);
     declaration.openness = attributes.openness;
     skip_type_header(cursor);
     let body = cursor.take_group("{", "}");
@@ -1852,14 +1873,12 @@ fn parse_enum(
 
 /// Whether an enum body has variants and every one carries `#[non_exhaustive]`.
 ///
-/// That is the only shape in which `#[non_exhaustive]` leaves a caller no way to name a
-/// value of an enum; on any other, naming a variant still works and the constructor
-/// requirement would be a demand the language does not make.
+/// That is the only shape in which `#[non_exhaustive]` leaves a caller no way to name a value of an enum; on any other, naming a variant still works and the constructor requirement would be a demand the language does not make.
 fn variants_are_sealed(body: &[Token]) -> bool {
     let mut cursor = Cursor::new(body);
     let mut variants = 0_usize;
     let mut sealed = 0_usize;
-    let mut attributes = Attributes::default();
+    let mut attributes = Attributes::none();
     while let Some(token) = cursor.peek() {
         if token.text == "#" {
             read_attribute(&mut cursor, &mut attributes);
@@ -1870,7 +1889,7 @@ fn variants_are_sealed(body: &[Token]) -> bool {
             if attributes.openness == Openness::Open {
                 sealed = sealed.saturating_add(1);
             }
-            attributes = Attributes::default();
+            attributes = Attributes::none();
             cursor.take();
             skip_variant_body(&mut cursor);
             continue;
@@ -1881,7 +1900,7 @@ fn variants_are_sealed(body: &[Token]) -> bool {
 }
 
 /// Skip one variant's fields, discriminant and separator.
-fn skip_variant_body(cursor: &mut Cursor) {
+fn skip_variant_body(cursor: &mut Cursor<'_>) {
     if cursor.at("(") {
         cursor.take_group("(", ")");
     } else if cursor.at("{") {
@@ -1894,7 +1913,7 @@ fn skip_variant_body(cursor: &mut Cursor) {
 }
 
 /// Skip a type's generic parameters and where clause, up to its body.
-fn skip_type_header(cursor: &mut Cursor) {
+fn skip_type_header(cursor: &mut Cursor<'_>) {
     if cursor.at("<") {
         cursor.take_group("<", ">");
     }
@@ -1904,26 +1923,18 @@ fn skip_type_header(cursor: &mut Cursor) {
 }
 
 /// Read a `trait` item; its members are as public as the trait itself.
-fn parse_trait(
-    cursor: &mut Cursor,
-    visibility: Visibility,
-    scope: &Scope,
-    line: usize,
-    found: &mut Found,
-) {
+fn parse_trait(cursor: &mut Cursor<'_>, site: ItemSite<'_>, found: &mut Found) {
     cursor.take();
     let Some(name) = cursor.take_name() else {
         return;
     };
-    found
-        .declarations
-        .push(declare(Kind::Trait, name, visibility, scope, line));
+    found.declarations.push(declare(Kind::Trait, name, site));
     cursor.take_until(&["{", ";"]);
     if cursor.eat("{") {
         let inner = Scope {
             owner: None,
-            default_visibility: visibility,
-            file: scope.file.clone(),
+            default_visibility: site.visibility,
+            file: site.scope.file.clone(),
         };
         parse_block(cursor, &inner, found);
     } else {
@@ -1932,7 +1943,7 @@ fn parse_trait(
 }
 
 /// Read an `impl` block and everything associated with it.
-fn parse_impl(cursor: &mut Cursor, scope: &Scope, found: &mut Found) {
+fn parse_impl(cursor: &mut Cursor<'_>, scope: &Scope, found: &mut Found) {
     cursor.take();
     if cursor.at("<") {
         cursor.take_group("<", ">");
@@ -1978,13 +1989,7 @@ fn impl_owner(head: &[Token]) -> Option<Owner> {
 }
 
 /// Read a `fn` item, keeping its parameter and result types.
-fn parse_function(
-    cursor: &mut Cursor,
-    visibility: Visibility,
-    scope: &Scope,
-    line: usize,
-    found: &mut Found,
-) {
+fn parse_function(cursor: &mut Cursor<'_>, site: ItemSite<'_>, found: &mut Found) {
     cursor.take();
     let Some(name) = cursor.take_name() else {
         return;
@@ -2006,19 +2011,13 @@ fn parse_function(
     } else {
         cursor.eat(";");
     }
-    let mut declaration = declare(Kind::Function, name, visibility, scope, line);
-    declaration.signature = signature_of(&parameters, &result, scope.owner.as_ref());
+    let mut declaration = declare(Kind::Function, name, site);
+    declaration.signature = signature_of(&parameters, &result, site.scope.owner.as_ref());
     found.declarations.push(declaration);
 }
 
 /// Read a `const` or `static` item, keeping its declared type.
-fn parse_constant(
-    cursor: &mut Cursor,
-    visibility: Visibility,
-    scope: &Scope,
-    line: usize,
-    found: &mut Found,
-) {
+fn parse_constant(cursor: &mut Cursor<'_>, site: ItemSite<'_>, found: &mut Found) {
     let kind = if cursor.at("static") {
         Kind::Static
     } else {
@@ -2035,35 +2034,25 @@ fn parse_constant(
         Vec::new()
     };
     cursor.skip_statement();
-    let mut declaration = declare(kind, name, visibility, scope, line);
-    declaration.signature.result = resolve(&declared, scope.owner.as_ref());
+    let mut declaration = declare(kind, name, site);
+    declaration.signature.result = resolve(&declared, site.scope.owner.as_ref());
     found.declarations.push(declaration);
 }
 
 /// Read a `type` alias.
-fn parse_alias(
-    cursor: &mut Cursor,
-    visibility: Visibility,
-    scope: &Scope,
-    line: usize,
-    found: &mut Found,
-) {
+fn parse_alias(cursor: &mut Cursor<'_>, site: ItemSite<'_>, found: &mut Found) {
     cursor.take();
     let Some(name) = cursor.take_name() else {
         return;
     };
     cursor.skip_statement();
-    found
-        .declarations
-        .push(declare(Kind::Alias, name, visibility, scope, line));
+    found.declarations.push(declare(Kind::Alias, name, site));
 }
 
 /// Split a parameter list and a result into a signature, resolving `Self`.
 fn signature_of(parameters: &[Token], result: &[Token], owner: Option<&Owner>) -> Signature {
-    let mut signature = Signature {
-        result: resolve(result, owner),
-        ..Signature::default()
-    };
+    let mut signature = Signature::empty();
+    signature.result = resolve(result, owner);
     for parameter in split_top_level(parameters, ",") {
         match parameter_type(&parameter) {
             Some(declared) => signature.parameters.push(resolve(&declared, owner)),
@@ -2117,17 +2106,11 @@ fn split_top_level(tokens: &[Token], separator: &str) -> Vec<Vec<Token>> {
     parts
 }
 
-// -------------------------------------------------------------------------------------
-// Parsing the two macro surfaces
-// -------------------------------------------------------------------------------------
-
 /// Read a `macro_rules!` definition, keeping the items its expansion declares.
 ///
-/// `jlreq-unit` generates the axis channel and the closed arithmetic this way rather than
-/// writing six copies, so a gate that could not see through the expansion would report
-/// `InlineExtent::new` missing while it is right there. Each rule's pattern gives the
-/// metavariables in order; each invocation binds them positionally.
-fn parse_macro_rules(cursor: &mut Cursor, scope: &Scope, found: &mut Found) {
+/// `jlreq-unit` generates the axis channel and the closed arithmetic this way rather than writing six copies, so a gate that could not see through the expansion would report `InlineExtent::new` missing while it is right there.
+/// Each rule's pattern gives the metavariables in order; each invocation binds them positionally.
+fn parse_macro_rules(cursor: &mut Cursor<'_>, scope: &Scope, found: &mut Found) {
     cursor.take();
     cursor.eat("!");
     let Some(name) = cursor.take_name() else {
@@ -2170,7 +2153,7 @@ fn metavariables(pattern: &[Token]) -> Vec<String> {
 }
 
 /// Read a macro invocation at item position, instantiating what the macro declares.
-fn parse_invocation(cursor: &mut Cursor, scope: &Scope, line: usize, found: &mut Found) {
+fn parse_invocation(cursor: &mut Cursor<'_>, scope: &Scope, line: usize, found: &mut Found) {
     let Some(name) = cursor.take_name() else {
         return;
     };
@@ -2247,16 +2230,10 @@ fn instantiate(
     }
 }
 
-// -------------------------------------------------------------------------------------
-// The checks
-// -------------------------------------------------------------------------------------
-
 /// Nothing in the published surface is a name this gate failed to read.
 ///
-/// A declaration whose name is still a `macro_rules!` metavariable is an expansion no
-/// invocation bound, which means the gate is blind to whatever that macro declares. Blind
-/// and passing is the one outcome a control may not have, so it is reported here rather
-/// than skipped.
+/// A declaration whose name is still a `macro_rules!` metavariable is an expansion no invocation bound, which means the gate is blind to whatever that macro declares.
+/// Blind and passing is the one outcome a control may not have, so it is reported here rather than skipped.
 fn check_readability(surface: &Surface, violations: &mut Vec<String>) {
     for member in surface.published() {
         for declaration in &member.declarations {
@@ -2371,11 +2348,9 @@ fn check_construction(surface: &Surface, violations: &mut Vec<String>) {
 
 /// The crate's own types a caller outside it can get hold of, starting from nothing.
 ///
-/// A public item hands a type over when its result names it. The caller can reach that item
-/// when it needs no receiver, or when the receiver's type is itself obtainable — so the set
-/// is the fixed point of that step, which terminates because it only grows and the crate
-/// declares finitely many types. Every named constructor is in it by construction; a
-/// consuming builder alone is not, because reaching it already requires the value.
+/// A public item hands a type over when its result names it.
+/// The caller can reach that item when it needs no receiver, or when the receiver's type is itself obtainable — so the set is the fixed point of that step, which terminates because it only grows and the crate declares finitely many types.
+/// Every named constructor is in it by construction; a consuming builder alone is not, because reaching it already requires the value.
 fn obtainable_types(member: &Member) -> BTreeSet<&str> {
     let declared: BTreeSet<&str> = member
         .declarations
@@ -2434,8 +2409,7 @@ fn handed_over<'m>(declaration: &'m Declaration, declared: &BTreeSet<&'m str>) -
 
 /// Whether a result is `target`, `Option<target>`, or `Result<target, _>`.
 ///
-/// The target is compared after `Self` has been resolved, so `-> Self` and `-> InlineExtent`
-/// are the same answer written two ways.
+/// The target is compared after `Self` has been resolved, so `-> Self` and `-> InlineExtent` are the same answer written two ways.
 fn results_in(result: &[String], target: &str) -> bool {
     let inner = match result {
         [single] => return single == target,
@@ -2525,7 +2499,7 @@ fn check_forbidden_signatures(control: &Control, surface: &Surface, violations: 
 fn parse_signature_spec(text: &str) -> Option<(Vec<String>, String)> {
     let (parameters, result) = text.split_once("->")?;
     let inside = parameters.trim().strip_prefix('(')?.strip_suffix(')')?;
-    let parameters = inside
+    let parameter_types = inside
         .split(',')
         .map(|each| {
             tokenize(each)
@@ -2535,16 +2509,13 @@ fn parse_signature_spec(text: &str) -> Option<(Vec<String>, String)> {
         })
         .filter(|each: &String| !each.is_empty())
         .collect();
-    Some((parameters, result.split_whitespace().collect()))
+    Some((parameter_types, result.split_whitespace().collect()))
 }
 
 /// Whether a signature is the forbidden shape.
 ///
-/// The parameter list must match exactly, so a function taking more than the code point is
-/// not caught — it is asking a different question. The result matches `Class` and the two
-/// wrappers around one class, because an adopter reaching for the function ADR 0008
-/// forbids reaches for all three; a function answering with a *set* of classes is the
-/// honest shape and is deliberately not matched.
+/// The parameter list must match exactly, so a function taking more than the code point is not caught — it is asking a different question.
+/// The result matches `Class` and the two wrappers around one class, because an adopter reaching for the function ADR 0008 forbids reaches for all three; a function answering with a *set* of classes is the honest shape and is deliberately not matched.
 fn matches_spec(signature: &Signature, parameters: &[String], result: &str) -> bool {
     let declared: Vec<String> = signature
         .parameters
@@ -2554,15 +2525,9 @@ fn matches_spec(signature: &Signature, parameters: &[String], result: &str) -> b
     declared == parameters && results_in(&signature.result, result)
 }
 
-// -------------------------------------------------------------------------------------
-// The report
-// -------------------------------------------------------------------------------------
-
 /// Print what was examined, and what the frozen file lists that does not exist yet.
 ///
-/// The absent half is the point: it makes this gate a milestone view of the frozen API
-/// while the milestones are still arriving, and it is stated as reporting rather than as
-/// passing, because a listed type nobody has written is not a type that conforms.
+/// The absent half is the point: it makes this gate a milestone view of the frozen API while the milestones are still arriving, and it is stated as reporting rather than as passing, because a listed type nobody has written is not a type that conforms.
 fn report(control: &Control, surface: &Surface) {
     let published: Vec<&Member> = surface.published().collect();
     let files: usize = published.iter().map(|member| member.files).sum();
@@ -2603,28 +2568,25 @@ fn report(control: &Control, surface: &Surface) {
     );
 }
 
-// -------------------------------------------------------------------------------------
-// The policy space
-// -------------------------------------------------------------------------------------
-
 /// The derived policy space those constants are generated from.
 const POLICY_SPACE: &str = "spec/derived/questions.tsv";
 
 /// Hold the derived policy space equal to the dedicated typed enums 0.1.0 publishes.
 ///
-/// `docs/public-api.toml` maps every derived question path to one public enum and its closed
-/// choice count. The subtraction runs in both directions, so an unmapped specification row,
+/// `docs/public-api.toml` maps every derived question path to one public enum and its closed choice count.
+/// The subtraction runs in both directions, so an unmapped specification row,
 /// an invented public setting, or a changed answer count is a failure.
 ///
-/// The `[[closed_choices]]` table is checked here too, because it is a claim about the same
-/// data: a question whose answer set the specification closes may not be derived with more
-/// answers than the specification closes it at. `docs/api-frozen.toml` says a count that may
-/// never grow is only a control if it is written down before the data that could grow it,
+/// The `[[closed_choices]]` table is checked here too, because it is a claim about the same data: a question whose answer set the specification closes may not be derived with more answers than the specification closes it at.
+/// `docs/api-frozen.toml` says a count that may never grow is only a control if it is written down before the data that could grow it,
 /// which is what makes reading it now — rather than when the emitter lands — the point.
 ///
-/// Neither file being absent is treated as a pass: the census says which side was missing and
-/// what could therefore not be subtracted.
-fn check_policy_space(root: &Path, violations: &mut Vec<String>) -> io::Result<()> {
+/// Neither file being absent is treated as a pass: the census says which side was missing and what could therefore not be subtracted.
+fn check_policy_space(
+    root: &Path,
+    sources: &mut source::Sources,
+    violations: &mut Vec<String>,
+) -> io::Result<()> {
     let mappings = style_choice_mappings(root)?;
     let modules = allowed_modules(root)?;
     let style_items = modules
@@ -2644,8 +2606,12 @@ fn check_policy_space(root: &Path, violations: &mut Vec<String>) -> io::Result<(
         &derived,
         style_items,
     ));
+    violations.extend(check_published_answer_names(
+        sources.module(STYLE_MODULE)?,
+        &derived,
+    ));
     println!(
-        "api: docs/public-api.toml maps {mappings} typed Style choice(s) onto {rows} generated JLReq question(s).",
+        "api: docs/public-api.toml maps {mappings} typed Style choice(s) onto {rows} generated JLReq question(s), and `Style::answers` and `StyleBuilder::answer` publish every answer's own name.",
         mappings = mappings.len(),
         rows = derived.len()
     );
@@ -2661,6 +2627,141 @@ struct DerivedQuestion {
     constant: String,
     /// How many answers it permits.
     answers: usize,
+    /// Every answer's published name, in the order the inventory records them.
+    permits: Vec<String>,
+}
+
+/// Where the published names of every policy answer are written in Rust.
+const STYLE_MODULE: &str = "jlreq_core::style";
+
+/// Hold `Style::answers` and `StyleBuilder::answer` to the generated inventory.
+///
+/// The two are a published round trip — a style written down in the specification's own vocabulary and read back — and a round trip is only as good as the names on both ends.
+/// A third copy of those names already exists in `jlreq-conformance`'s protocol reader, and this repository has been bitten once by a reading that lived in one implementation and nowhere else, so the names are held to `spec/derived/questions.tsv` rather than to each other.
+fn check_published_answer_names(source: &str, derived: &[DerivedQuestion]) -> Vec<String> {
+    let mut violations = Vec::new();
+    let writer = published_answers(source, "pub const fn answers(&self)", Direction::Writes);
+    let reader = published_answers(source, "pub fn answer(mut self,", Direction::Reads);
+    for (label, table) in [
+        ("Style::answers", &writer),
+        ("StyleBuilder::answer", &reader),
+    ] {
+        if table.is_empty() {
+            violations.push(format!(
+                "{STYLE_MODULE}: `{label}` publishes no question names; this check cannot \
+                 state that they agree with {POLICY_SPACE}"
+            ));
+            continue;
+        }
+        for question in derived {
+            let Some(answers) = table.get(&question.path) else {
+                violations.push(format!(
+                    "{STYLE_MODULE}: `{label}` names no answer for `{path}`, which \
+                     {POLICY_SPACE} records",
+                    path = question.path
+                ));
+                continue;
+            };
+            if answers != &question.permits {
+                violations.push(format!(
+                    "{STYLE_MODULE}: `{label}` answers `{path}` with {answers:?}; \
+                     {POLICY_SPACE} records {permits:?}",
+                    path = question.path,
+                    permits = question.permits
+                ));
+            }
+        }
+        for path in table.keys() {
+            if !derived.iter().any(|question| &question.path == path) {
+                violations.push(format!(
+                    "{STYLE_MODULE}: `{label}` names `{path}`, which {POLICY_SPACE} does not \
+                     record"
+                ));
+            }
+        }
+    }
+    if !writer.is_empty() && !reader.is_empty() && writer != reader {
+        violations.push(format!(
+            "{STYLE_MODULE}: `Style::answers` and `StyleBuilder::answer` are not inverses \
+             over the same names"
+        ));
+    }
+    violations
+}
+
+/// Which of the two directions a published answer table is written in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    /// `Style::answers`: the answer is the value of a match arm, `Variant => "name"`.
+    Writes,
+    /// `StyleBuilder::answer`: the answer is the pattern of one, `"name" => Variant`.
+    Reads,
+}
+
+/// Expand source-bound Style answer helpers for the writer and reader gate projections.
+#[must_use]
+pub fn expand_style_answer_helpers(source: &str) -> [String; 2] {
+    [
+        answers::expand(source, Direction::Writes),
+        answers::expand(source, Direction::Reads),
+    ]
+}
+
+/// Read one of the two published answer tables out of the module that writes it.
+///
+/// Textual on purpose: `xtask` depends on none of the crates it checks and so cannot link the one that writes this table, so the table is read the way every other check in this file reads a declaration — and deliberately without assuming where `rustfmt` puts a line break, because a check a reformatting can switch off is not a check.
+///
+/// A question is a quoted name holding a `.`, which no answer name does.
+/// An answer is the quoted half of a match arm, on whichever side of `=>` this direction puts it.
+fn published_answers(
+    original: &str,
+    signature: &str,
+    direction: Direction,
+) -> BTreeMap<String, Vec<String>> {
+    let expanded = answers::expand(original, direction);
+    let source = expanded.as_str();
+    let mut table = BTreeMap::new();
+    let Some(at) = source.find(signature) else {
+        return table;
+    };
+    let body = source.get(at..).unwrap_or_default();
+    let end = body.find("\n    }").unwrap_or(body.len());
+    let body = body.get(..end).unwrap_or_default();
+    let mut current: Option<String> = None;
+    for line in body.lines() {
+        let trimmed = line.trim();
+        let arrow = trimmed.find("=>");
+        if let Some(name) = first_quoted(trimmed) {
+            if name.contains('.') && (arrow.is_none() || direction == Direction::Reads) {
+                current = Some(name.clone());
+                table.entry(name).or_default();
+                continue;
+            }
+        }
+        let Some(arrow) = arrow else {
+            continue;
+        };
+        let half = match direction {
+            Direction::Writes => trimmed.get(arrow..),
+            Direction::Reads => trimmed.get(..arrow),
+        };
+        let Some(name) = half.and_then(first_quoted) else {
+            continue;
+        };
+        if let Some(question) = current.as_ref() {
+            if let Some(found) = table.get_mut(question) {
+                found.push(name);
+            }
+        }
+    }
+    table
+}
+
+/// The first double-quoted string on a line, if it has one.
+fn first_quoted(line: &str) -> Option<String> {
+    let mut pieces = line.split('"');
+    pieces.next()?;
+    pieces.next().map(str::to_owned)
 }
 
 /// Every `[[closed_choices]]` claim, held against the answer set that was derived.
@@ -2695,11 +2796,10 @@ fn check_closed_choices(control: &Control, derived: &[DerivedQuestion]) -> Vec<S
 
 /// The policy space `xtask derive` wrote, in the three columns this gate reads.
 ///
-/// Read as a table rather than through `jlreq-spec`, because this program declares no
-/// dependencies; `generate --check` is what holds the file and the emitted Rust in step.
+/// Read as a table rather than through `jlreq-spec`, because this program depends on none of the crates it checks; `generate --check` is what holds the file and the emitted Rust in step.
 fn derived_questions(root: &Path) -> io::Result<Option<Vec<DerivedQuestion>>> {
     let path = root.join(POLICY_SPACE);
-    if !path.is_file() {
+    if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
         return Ok(None);
     }
     let text = fs::read_to_string(&path)?;
@@ -2722,7 +2822,7 @@ fn derived_questions(root: &Path) -> io::Result<Option<Vec<DerivedQuestion>>> {
     let mut found = Vec::new();
     for row in rows {
         let fields: Vec<&str> = row.split('\t').collect();
-        let (Some(path), Some(constant), Some(permits)) = (
+        let (Some(question), Some(constant), Some(permits)) = (
             fields.get(path_at),
             fields.get(constant_at),
             fields.get(permits_at),
@@ -2732,9 +2832,10 @@ fn derived_questions(root: &Path) -> io::Result<Option<Vec<DerivedQuestion>>> {
             )));
         };
         found.push(DerivedQuestion {
-            path: (*path).to_owned(),
+            path: (*question).to_owned(),
             constant: (*constant).to_owned(),
             answers: permits.split_whitespace().count(),
+            permits: permits.split_whitespace().map(str::to_owned).collect(),
         });
     }
     Ok(Some(found))
@@ -2774,11 +2875,213 @@ mod tests {
         Openness, Receiver, StyleChoiceMapping, Surface, TypePath, Visibility,
         answers_a_closed_set, check_allowed_items, check_closed_choices, check_construction,
         check_exhaustiveness, check_forbidden_names, check_forbidden_signatures, check_projections,
-        check_readability, check_style_choice_mappings, code_only, declarations_of, entries_of,
-        obtainable_types, parse_signature_spec, public_module_source, reexported_names, results_in,
-        tokenize,
+        check_published_answer_names, check_readability, check_style_choice_mappings, code_only,
+        declarations_of, entries_of, obtainable_types, parse_signature_spec, reexported_names,
+        results_in, tokenize,
     };
     use std::collections::BTreeSet;
+
+    fn redirected_fixture(
+        label: &str,
+        root_override: bool,
+    ) -> std::io::Result<crate::write::Scratch> {
+        let manifest = if root_override {
+            "[package]\nname='jlreq'\nversion='0.1.0'\nedition='2024'\n[lib]\npath='src/actual.rs'\n"
+        } else {
+            "[package]\nname='jlreq'\nversion='0.1.0'\nedition='2024'\n"
+        };
+        let library = if root_override {
+            "pub struct Existing;\n"
+        } else {
+            "#[path=\"actual.rs\"] pub mod trace;\n"
+        };
+        let catalogue = if root_override {
+            "[[module]]\npath = \"jlreq\"\nitems = [\"Existing\"]\n"
+        } else {
+            "[[module]]\npath = \"jlreq\"\nitems = [\"trace\"]\n[[module]]\npath = \"jlreq::trace\"\nitems = [\"Existing\"]\n"
+        };
+        crate::write::Scratch::new(
+            label,
+            &[
+                (
+                    "Cargo.toml",
+                    "[workspace]\nmembers=['crates/jlreq','crates/jlreq-core']\nresolver='3'\n",
+                ),
+                ("crates/jlreq/Cargo.toml", manifest),
+                (
+                    "crates/jlreq-core/Cargo.toml",
+                    "[package]\nname='jlreq-core'\nversion='0.1.0'\nedition='2024'\n",
+                ),
+                ("crates/jlreq-core/src/lib.rs", "pub struct Core;\n"),
+                ("crates/jlreq/src/lib.rs", library),
+                ("crates/jlreq/src/trace.rs", "pub struct Existing;\n"),
+                (
+                    "crates/jlreq/src/actual.rs",
+                    "pub struct Existing;\npub const UNCATALOGED: bool = true;\n",
+                ),
+                ("docs/public-api.toml", catalogue),
+            ],
+        )
+    }
+
+    fn check_redirected_fixture(label: &str, root_override: bool) -> std::io::Result<()> {
+        let fixture = redirected_fixture(label, root_override)?;
+        let output = crate::process::cargo(
+            fixture.path(),
+            &["check", "--workspace", "--offline"].map(std::ffi::OsStr::new),
+            &[],
+        )?;
+        if !output.succeeded() {
+            return Err(std::io::Error::other(output.stderr_text()?.to_owned()));
+        }
+        let mut violations = Vec::new();
+        let mut sources = super::source::Sources::read(fixture.path())?;
+        super::check_zero_one_zero_allowlist(fixture.path(), &mut sources, &mut violations)?;
+        if !violations
+            .iter()
+            .any(|message| message.contains("UNCATALOGED"))
+        {
+            return Err(std::io::Error::other(format!(
+                "missing actual API refusal: {violations:?}"
+            )));
+        }
+        crate::write::file(
+            &fixture.path().join("crates/jlreq/src/actual.rs"),
+            b"pub struct Existing;\n",
+        )?;
+        let mut restored_sources = super::source::Sources::read(fixture.path())?;
+        let mut restored_violations = Vec::new();
+        super::check_zero_one_zero_allowlist(
+            fixture.path(),
+            &mut restored_sources,
+            &mut restored_violations,
+        )?;
+        if !restored_violations.is_empty() {
+            return Err(std::io::Error::other(format!(
+                "restored API rejected: {restored_violations:?}"
+            )));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn cargo_library_entrypoint_cannot_leave_a_passing_decoy() -> std::io::Result<()> {
+        check_redirected_fixture("api-root-decoy", true)
+    }
+
+    #[test]
+    fn native_module_path_cannot_leave_a_passing_decoy() -> std::io::Result<()> {
+        check_redirected_fixture("api-module-decoy", false)
+    }
+
+    fn redirected_contract_fixture() -> std::io::Result<crate::write::Scratch> {
+        let fixture = redirected_fixture("api-contract-decoy", false)?;
+        let style = concat!(
+            "pub enum KinsokuLevel { Loose, Strict }\n",
+            "pub struct Style { kinsoku_level: KinsokuLevel }\n",
+            "pub struct E;\nimpl Style {\n",
+            "pub const fn answers(&self) -> [(&'static str, &'static str); 1] {\n",
+            "[(\"kinsoku.level\", match self.kinsoku_level {\n",
+            "KinsokuLevel::Loose => \"loose\",\n",
+            "KinsokuLevel::Strict => \"strict\",\n",
+            "})]\n}\n",
+            "pub fn answer(mut self, question: &str, answer: &str) -> Result<Self, E> {\n",
+            "match question {\n\"kinsoku.level\" => {\n",
+            "self.kinsoku_level = match answer {\n",
+            "\"loose\" => KinsokuLevel::Loose,\n",
+            "\"strict\" => KinsokuLevel::Strict,\n",
+            "_ => return Err(E),\n};\n},\n_ => return Err(E),\n}\nOk(self)\n}\n}\n",
+        );
+        for (path, contents) in [
+            (
+                "crates/jlreq-core/src/lib.rs",
+                "#[path=\"real_axis.rs\"] pub mod axis; #[path=\"real_style.rs\"] pub mod style;",
+            ),
+            (
+                "crates/jlreq-core/src/axis.rs",
+                "mod private { pub trait Sealed {} } pub trait Axis: private::Sealed {}",
+            ),
+            ("crates/jlreq-core/src/real_axis.rs", "pub trait Axis {}"),
+            ("crates/jlreq-core/src/style.rs", style),
+            (
+                "docs/public-api.toml",
+                "sealed = [\"jlreq_core::axis::Axis\"]\n[[module]]\npath=\"jlreq_core::style\"\nitems=[\"KinsokuLevel\",\"Style\"]\n[[style_choice]]\nquestion=\"kinsoku.level\"\ntype=\"KinsokuLevel\"\ncount=2\n",
+            ),
+            (
+                "spec/derived/questions.tsv",
+                concat!(
+                    "question\tconstant\tpermits\n",
+                    "kinsoku.level\t",
+                    "KINSOKU_LEVEL\tloose strict\n",
+                ),
+            ),
+        ] {
+            crate::write::file(&fixture.path().join(path), contents.as_bytes())?;
+        }
+        crate::write::file(
+            &fixture.path().join("crates/jlreq-core/src/real_style.rs"),
+            style.replace("\"strict\"", "\"renamed\"").as_bytes(),
+        )?;
+        Ok(fixture)
+    }
+
+    #[test]
+    fn sealed_traits_and_style_answers_read_the_same_actual_modules() -> std::io::Result<()> {
+        let fixture = redirected_contract_fixture()?;
+        let output = crate::process::cargo(
+            fixture.path(),
+            &["check", "--workspace", "--offline"].map(std::ffi::OsStr::new),
+            &[],
+        )?;
+        if !output.succeeded() {
+            return Err(std::io::Error::other(output.stderr_text()?.to_owned()));
+        }
+        let mut sources = super::source::Sources::read(fixture.path())?;
+        let mut violations = Vec::new();
+        super::check_sealed_traits(fixture.path(), &mut sources, &mut violations)?;
+        super::check_policy_space(fixture.path(), &mut sources, &mut violations)?;
+        for diagnostic in ["Axis` has no private supertrait", "renamed"] {
+            if !violations
+                .iter()
+                .any(|message| message.contains(diagnostic))
+            {
+                return Err(std::io::Error::other(format!(
+                    "missing {diagnostic}: {violations:?}"
+                )));
+            }
+        }
+        for name in ["axis", "style"] {
+            let contents = std::fs::read(
+                fixture
+                    .path()
+                    .join(format!("crates/jlreq-core/src/{name}.rs")),
+            )?;
+            crate::write::file(
+                &fixture
+                    .path()
+                    .join(format!("crates/jlreq-core/src/real_{name}.rs")),
+                &contents,
+            )?;
+        }
+        let mut restored_sources = super::source::Sources::read(fixture.path())?;
+        let mut restored_violations = Vec::new();
+        super::check_sealed_traits(
+            fixture.path(),
+            &mut restored_sources,
+            &mut restored_violations,
+        )?;
+        super::check_policy_space(
+            fixture.path(),
+            &mut restored_sources,
+            &mut restored_violations,
+        )?;
+        if !restored_violations.is_empty() {
+            return Err(std::io::Error::other(format!(
+                "restored contracts rejected: {restored_violations:?}"
+            )));
+        }
+        Ok(())
+    }
 
     /// Read one fixture source as if it were a crate's only file.
     fn read(source: &str) -> Vec<super::Declaration> {
@@ -2816,18 +3119,82 @@ mod tests {
             path: "kinsoku.level".to_owned(),
             constant: "KINSOKU_LEVEL".to_owned(),
             answers: 4,
+            permits: ["very-loose", "loose", "strict", "very-strict"]
+                .map(str::to_owned)
+                .to_vec(),
         }];
-        let style_items = ["KinsokuLevel".to_owned()].into_iter().collect();
+        let style_items = std::iter::once("KinsokuLevel".to_owned()).collect();
         assert!(check_style_choice_mappings(&mappings, &recorded, &style_items).is_empty());
 
         let grown = vec![DerivedQuestion {
             path: "kinsoku.level".to_owned(),
             constant: "KINSOKU_LEVEL".to_owned(),
             answers: 5,
+            permits: ["very-loose", "loose", "strict", "very-strict", "loosest"]
+                .map(str::to_owned)
+                .to_vec(),
         }];
         let violations = check_style_choice_mappings(&mappings, &grown, &style_items);
         assert_eq!(violations.len(), 1, "found {violations:?}");
         assert!(violations[0].contains("KinsokuLevel"));
+    }
+
+    #[test]
+    fn the_published_answer_names_are_read_from_both_directions_and_compared() {
+        let derived = vec![DerivedQuestion {
+            path: "kinsoku.level".to_owned(),
+            constant: "KINSOKU_LEVEL".to_owned(),
+            answers: 2,
+            permits: ["loose", "strict"].map(str::to_owned).to_vec(),
+        }];
+        let sound = concat!(
+            "    pub const fn answers(&self) -> [(&'static str, &'static str); 1] {\n",
+            "        [\n",
+            "            (\"kinsoku.level\", match self.kinsoku_level {\n",
+            "                KinsokuLevel::Loose => \"loose\",\n",
+            "                KinsokuLevel::Strict => \"strict\",\n",
+            "            }),\n",
+            "        ]\n",
+            "    }\n",
+            "    pub fn answer(mut self, question: &str, answer: &str) -> Result<Self, E> {\n",
+            "        match question {\n",
+            "            \"kinsoku.level\" => {\n",
+            "                self.style.kinsoku_level = match answer {\n",
+            "                    \"loose\" => KinsokuLevel::Loose,\n",
+            "                    \"strict\" => KinsokuLevel::Strict,\n",
+            "                    _ => return Err(E),\n",
+            "                };\n",
+            "            },\n",
+            "            _ => return Err(E),\n",
+            "        }\n",
+            "        Ok(self)\n",
+            "    }\n",
+        );
+        assert!(
+            check_published_answer_names(sound, &derived).is_empty(),
+            "{:?}",
+            check_published_answer_names(sound, &derived)
+        );
+
+        {
+            let drifted = sound.replace("=> \"strict\",", "=> \"stricter\",");
+            let violations = check_published_answer_names(&drifted, &derived);
+            assert_eq!(violations.len(), 2, "found {violations:?}");
+            assert!(violations.iter().any(|line| line.contains("stricter")));
+            assert!(violations.iter().any(|line| line.contains("inverses")));
+        }
+
+        {
+            let renamed = sound.replace("kinsoku.level", "kinsoku.levels");
+            let violations = check_published_answer_names(&renamed, &derived);
+            assert_eq!(violations.len(), 4, "found {violations:?}");
+        }
+
+        {
+            let violations = check_published_answer_names("", &derived);
+            assert_eq!(violations.len(), 2, "found {violations:?}");
+            assert!(violations.iter().all(|line| line.contains("publishes no")));
+        }
     }
 
     /// One member holding exactly this fixture, published under this crate name.
@@ -2855,8 +3222,8 @@ mod tests {
         }
     }
 
-    /// A compact historical fixture for the parser checks below. The retired control file
-    /// is intentionally not part of the repository or the production gate.
+    /// A compact historical fixture for the parser checks below.
+    /// The retired control file is intentionally not part of the repository or the production gate.
     fn control() -> Control {
         Control {
             frozen: vec![(
@@ -2888,24 +3255,7 @@ mod tests {
 
     #[test]
     fn the_gate_takes_no_arguments() {
-        assert!(super::run(&["--check".to_owned()]).is_err());
-    }
-
-    #[test]
-    fn public_module_paths_remove_exactly_one_crate_prefix() {
-        assert_eq!(
-            public_module_source("jlreq"),
-            Some(("jlreq", "lib.rs".to_owned()))
-        );
-        assert_eq!(
-            public_module_source("jlreq_core::style"),
-            Some(("jlreq-core", "style.rs".to_owned()))
-        );
-        assert_eq!(
-            public_module_source("jlreq::jlreq::style"),
-            Some(("jlreq", "jlreq/style.rs".to_owned()))
-        );
-        assert_eq!(public_module_source("other::style"), None);
+        super::run(&["--check".to_owned()]).unwrap_err();
     }
 
     #[test]
@@ -3371,12 +3721,10 @@ mod tests {
     fn a_control_file_missing_a_table_cannot_be_read() {
         assert!(TypePath::parse("jlreq_spec::Provenance").is_some());
         assert!(TypePath::parse("Provenance").is_none());
-        assert!(super::frozen_entries(&entries_of("[[frozen]]\ntype = \"a::B\"\n")).is_err());
-        assert!(super::exempt_entries(&entries_of("[[exempt]]\ntype = \"a::B\"\n")).is_err());
-        assert!(
-            super::forbidden_entries(&entries_of("[[forbidden]]\nitem_names = [\"font\"]\n"))
-                .is_err()
-        );
+        super::frozen_entries(&entries_of("[[frozen]]\ntype = \"a::B\"\n")).unwrap_err();
+        super::exempt_entries(&entries_of("[[exempt]]\ntype = \"a::B\"\n")).unwrap_err();
+        super::forbidden_entries(&entries_of("[[forbidden]]\nitem_names = [\"font\"]\n"))
+            .unwrap_err();
     }
 
     #[test]
@@ -3396,7 +3744,7 @@ mod tests {
 
     #[test]
     fn a_closed_answer_is_a_boolean_or_a_type_the_specification_closes() {
-        let closed: BTreeSet<&str> = ["Class"].into_iter().collect();
+        let closed: BTreeSet<&str> = std::iter::once("Class").collect();
         assert!(answers_a_closed_set(&["bool".to_owned()], &closed));
         assert!(answers_a_closed_set(&["Class".to_owned()], &closed));
         assert!(!answers_a_closed_set(&["Reason".to_owned()], &closed));
@@ -3427,6 +3775,7 @@ mod tests {
                 path: "kinsoku.level".to_owned(),
                 constant: "KINSOKU_LEVEL".to_owned(),
                 answers,
+                permits: (0..answers).map(|at| format!("answer-{at}")).collect(),
             }]
         };
         let control = Control {

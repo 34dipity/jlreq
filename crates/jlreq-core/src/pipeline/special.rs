@@ -2,13 +2,39 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-fn furawake_segment(
+use alloc::vec::Vec;
+use core::ops::Range;
+
+use crate::axis::{Block, BlockExtent, ExactBlockExtent, Inline, WideExtent, WideOffset};
+use crate::construct::{ConstructKind, is_math_operator, is_math_symbol};
+use crate::layout::{ClusterPlacement, PlacementOrigin};
+use crate::model::{ClusterRole, WritingMode};
+use crate::paragraph::Paragraph;
+
+use super::adjustment::{
+    cluster_own_advance, effective_cluster_body_advance, nested_cluster_body_advance,
+};
+use super::composition::{
+    FuriwakeBodyInput, FuriwakeSegment, WarichuSegment, construct_block_start,
+};
+use super::cost::{
+    FORMULA_BEFORE_OPERATOR_CHARGE, FORMULA_BEFORE_OTHER_CHARGE, WARICHU_IMBALANCE_CHARGE,
+    component_sum, repeated_charge,
+};
+use super::placement::{PlacedBody, local_orientation};
+use super::ruby::{boundary_space_after, is_western_word_space};
+use super::search::{cluster_index_at_or_after, tate_chu_yoko_cluster_range};
+
+pub(super) fn furiwake_segment(
     paragraph: &Paragraph,
-    range: Range<usize>,
-    columns: u16,
-    line_gap: i32,
+    input: FuriwakeBodyInput,
     line_end: usize,
-) -> FurawakeSegment {
+) -> FuriwakeSegment {
+    let FuriwakeBodyInput {
+        source: range,
+        columns,
+        line_gap,
+    } = input;
     let mut lanes = Vec::with_capacity(usize::from(columns));
     let start_offset = paragraph.text.clusters()[range.start].range().start;
     let end_offset = paragraph.text.clusters()[range.end.saturating_sub(1)]
@@ -32,78 +58,94 @@ fn furawake_segment(
         .iter()
         .map(|lane| construct_lane_block_extent(paragraph, lane))
         .collect();
-    let block_extent = block_extents
+    let lane_extent = block_extents
         .iter()
         .copied()
-        .fold(0_i32, i32::saturating_add)
-        .saturating_add(
-            line_gap
-                .saturating_mul(i32::try_from(lanes.len().saturating_sub(1)).unwrap_or(i32::MAX)),
-        );
+        .map(ExactBlockExtent::from_extent)
+        .fold(ExactBlockExtent::zero(), ExactBlockExtent::saturating_add);
+    let gaps =
+        ExactBlockExtent::from_extent(line_gap).saturating_mul_usize(lanes.len().saturating_sub(1));
+    let block_extent = lane_extent.saturating_add(gaps).narrow();
     let outer_space = if range.end < line_end {
         boundary_space_after(paragraph, range.end.saturating_sub(1))
     } else {
-        0
+        0_i32
     };
     let advance = widths
         .iter()
         .copied()
         .max()
-        .unwrap_or(0)
+        .unwrap_or(0_i32)
         .saturating_add(outer_space);
-    FurawakeSegment {
+    FuriwakeSegment {
         range,
         lanes,
         block_extents,
         line_gap,
-        advance,
+        advance: WideExtent::<Inline>::from_wide(i64::from(advance)).narrow(),
         block_extent,
     }
 }
 
-fn construct_lane_width(paragraph: &Paragraph, lane: &Range<usize>) -> i32 {
+pub(super) fn construct_lane_width(paragraph: &Paragraph, lane: &Range<usize>) -> i32 {
     lane.clone().fold(0_i32, |sum, ordinal| {
         let logical_end = tate_chu_yoko_cluster_range(paragraph, ordinal)
             .map_or_else(|| ordinal.saturating_add(1), |group| group.end);
         let boundary = if logical_end < lane.end {
             boundary_space_after(paragraph, ordinal)
         } else {
-            0
+            0_i32
         };
         sum.saturating_add(nested_cluster_body_advance(paragraph, ordinal))
             .saturating_add(boundary)
     })
 }
 
-fn construct_lane_block_extent(paragraph: &Paragraph, lane: &Range<usize>) -> i32 {
+fn construct_lane_block_extent(paragraph: &Paragraph, lane: &Range<usize>) -> BlockExtent {
     paragraph.text.clusters()[lane.clone()]
         .iter()
         .map(|cluster| {
             cluster
                 .size_override()
-                .unwrap_or(paragraph.text.size())
+                .unwrap_or_else(|| paragraph.text.size())
                 .block()
         })
         .max()
-        .unwrap_or(0)
+        .unwrap_or(BlockExtent::zero())
 }
 
-fn place_furawake_segment(
-    paragraph: &Paragraph,
-    segment: &FurawakeSegment,
-    inline: i64,
-    block_origin: i32,
-    line_extent: i32,
-    placed: &mut Vec<ClusterPlacement>,
+#[derive(Clone, Copy)]
+pub(super) struct ConstructPlacement<'a> {
+    pub(super) paragraph: &'a Paragraph,
+    pub(super) inline: WideOffset<Inline>,
+    pub(super) line_extent: BlockExtent,
+}
+
+#[derive(Clone, Copy)]
+struct ConstructOrigin {
+    inline: WideOffset<Inline>,
+    block: WideOffset<Block>,
+}
+
+#[derive(Clone, Copy)]
+struct MemberGeometry {
+    origin: ConstructOrigin,
+    advance: WideExtent<Inline>,
+}
+
+pub(super) fn place_furiwake_segment(
+    input: ConstructPlacement<'_>,
+    segment: &FuriwakeSegment,
+    placed: &mut PlacedBody,
 ) {
-    // Centered in the line, not in the paragraph em: the line reserves one em
-    // per column, so centering against one em put every lane half the surplus
-    // early and the first lane onto the line above.
-    let mut block = construct_block_start(paragraph, block_origin, line_extent, segment.block_extent);
+    let ConstructPlacement {
+        paragraph,
+        inline,
+        line_extent,
+    } = input;
+    let mut block = construct_block_start(paragraph, line_extent, segment.block_extent);
     if paragraph.writing_mode == WritingMode::VerticalRl {
-        // A lane names its cell's block-start edge, which runs backwards here,
-        // so the first lane is the far one and its edge is the segment's end.
-        block = block.saturating_add(i64::from(segment.block_extent));
+        block = block.advanced_by(WideExtent::from_extent(segment.block_extent));
     }
     for (lane_index, lane) in segment.lanes.iter().enumerate() {
         let mut cursor = inline;
@@ -113,19 +155,32 @@ fn place_furawake_segment(
             let boundary = if logical_end < lane.end {
                 boundary_space_after(paragraph, ordinal)
             } else {
-                0
+                0_i32
             };
-            let advance = nested_cluster_body_advance(paragraph, ordinal).saturating_add(boundary);
-            place_construct_member(paragraph, ordinal, cursor, block, advance, placed);
-            cursor = cursor.saturating_add(i64::from(advance));
+            let advance_units =
+                nested_cluster_body_advance(paragraph, ordinal).saturating_add(boundary);
+            let advance = WideExtent::<Inline>::from_wide(i64::from(advance_units));
+            place_construct_member(
+                paragraph,
+                ordinal,
+                MemberGeometry {
+                    origin: ConstructOrigin {
+                        inline: cursor,
+                        block,
+                    },
+                    advance,
+                },
+                placed,
+            );
+            cursor = cursor.advanced_by(advance);
         }
-        let step = segment.block_extents[lane_index].saturating_add(segment.line_gap);
+        let step = segment.block_extents[lane_index].clamped_add(segment.line_gap);
         match paragraph.writing_mode {
             WritingMode::HorizontalTb => {
-                block = block.saturating_add(i64::from(step));
+                block = block.advanced_by(WideExtent::from_extent(step));
             },
             WritingMode::VerticalRl => {
-                block = block.saturating_sub(i64::from(step));
+                block = block.retreated_by(WideExtent::from_extent(step));
             },
         }
     }
@@ -134,21 +189,27 @@ fn place_furawake_segment(
 fn place_construct_member(
     paragraph: &Paragraph,
     ordinal: usize,
-    inline: i64,
-    block: i64,
-    advance: i32,
-    placed: &mut Vec<ClusterPlacement>,
+    geometry: MemberGeometry,
+    placed: &mut PlacedBody,
 ) {
+    let MemberGeometry {
+        origin: ConstructOrigin { inline, block },
+        advance,
+    } = geometry;
     let cluster = &paragraph.text.clusters()[ordinal];
-    let size = cluster.size_override().unwrap_or(paragraph.text.size());
-    let frame = cluster.frame_override().unwrap_or(paragraph.text.frame());
+    let size = cluster
+        .size_override()
+        .unwrap_or_else(|| paragraph.text.size());
+    let frame = cluster
+        .frame_override()
+        .unwrap_or_else(|| paragraph.text.frame());
     let (writing_mode, transform) = local_orientation(paragraph, ordinal, frame);
-    placed.push(ClusterPlacement {
+    placed.push(inline, |inline| ClusterPlacement {
         origin: PlacementOrigin::Cluster(ordinal),
         range: cluster.range(),
-        inline: clamp_i32(inline),
-        block: clamp_i32(block),
-        advance,
+        inline,
+        block: block.narrow(),
+        advance: advance.narrow(),
         size,
         frame,
         writing_mode,
@@ -156,7 +217,7 @@ fn place_construct_member(
     });
 }
 
-fn warichu_segment(
+pub(super) fn warichu_segment(
     paragraph: &Paragraph,
     full_range: Range<usize>,
     line_start: usize,
@@ -187,13 +248,13 @@ fn warichu_segment(
     let first_width = warichu_lane_width(paragraph, &first_lane);
     let second_width = warichu_lane_width(paragraph, &second_lane);
     let leading_width =
-        leading_bracket.map_or(0, |ordinal| paragraph.text.clusters()[ordinal].advance());
+        leading_bracket.map_or(0_i32, |ordinal| cluster_own_advance(paragraph, ordinal));
     let trailing_width =
-        trailing_bracket.map_or(0, |ordinal| paragraph.text.clusters()[ordinal].advance());
+        trailing_bracket.map_or(0_i32, |ordinal| cluster_own_advance(paragraph, ordinal));
     let outer_space = if range.end < line_end {
         boundary_space_after(paragraph, range.end.saturating_sub(1))
     } else {
-        0
+        0_i32
     };
     let advance = leading_width
         .saturating_add(first_width.max(second_width))
@@ -205,13 +266,13 @@ fn warichu_segment(
         first_lane,
         second_lane,
         trailing_bracket,
-        first_width,
-        second_width,
-        advance,
+        first_width: WideExtent::<Inline>::from_wide(i64::from(first_width)).narrow(),
+        second_width: WideExtent::<Inline>::from_wide(i64::from(second_width)).narrow(),
+        advance: WideExtent::<Inline>::from_wide(i64::from(advance)).narrow(),
     }
 }
 
-fn choose_warichu_split(paragraph: &Paragraph, interior: Range<usize>) -> usize {
+pub(super) fn choose_warichu_split(paragraph: &Paragraph, interior: Range<usize>) -> usize {
     if interior.end.saturating_sub(interior.start) < 2 {
         return interior.end;
     }
@@ -254,7 +315,11 @@ fn warichu_lane_width(paragraph: &Paragraph, lane: &Range<usize>) -> i32 {
     })
 }
 
-fn warichu_member_advance(paragraph: &Paragraph, ordinal: usize, lane: &Range<usize>) -> i32 {
+pub(super) fn warichu_member_advance(
+    paragraph: &Paragraph,
+    ordinal: usize,
+    lane: &Range<usize>,
+) -> i32 {
     if is_western_word_space(paragraph, ordinal)
         && (ordinal == lane.start || ordinal.saturating_add(1) == lane.end)
     {
@@ -264,72 +329,94 @@ fn warichu_member_advance(paragraph: &Paragraph, ordinal: usize, lane: &Range<us
         .map_or_else(|| ordinal.saturating_add(1), |group| group.end);
     debug_assert!(logical_end <= lane.end);
     let boundary = if logical_end == lane.end {
-        0
+        0_i32
     } else {
         boundary_space_after(paragraph, ordinal)
     };
     effective_cluster_body_advance(paragraph, ordinal).saturating_add(boundary)
 }
 
-fn place_warichu_segment(
-    paragraph: &Paragraph,
+pub(super) fn place_warichu_segment(
+    input: ConstructPlacement<'_>,
     segment: &WarichuSegment,
-    cursor: i64,
-    block_origin: i32,
-    line_extent: i32,
-    placed: &mut Vec<ClusterPlacement>,
+    placed: &mut PlacedBody,
 ) {
+    let ConstructPlacement {
+        paragraph,
+        inline: cursor,
+        line_extent,
+    } = input;
     let leading_width = segment
         .leading_bracket
-        .map_or(0, |ordinal| paragraph.text.clusters()[ordinal].advance());
+        .map_or(0_i32, |ordinal| cluster_own_advance(paragraph, ordinal));
     if let Some(ordinal) = segment.leading_bracket {
-        place_warichu_member(
+        place_construct_member(
             paragraph,
             ordinal,
-            cursor,
-            i64::from(block_origin),
-            paragraph.text.clusters()[ordinal].advance(),
+            MemberGeometry {
+                origin: ConstructOrigin {
+                    inline: cursor,
+                    block: WideOffset::zero(),
+                },
+                advance: WideExtent::<Inline>::from_wide(i64::from(cluster_own_advance(
+                    paragraph, ordinal,
+                ))),
+            },
             placed,
         );
     }
 
-    let lane_inline = cursor.saturating_add(i64::from(leading_width));
+    let lane_inline = cursor.advanced_by(WideExtent::from_wide(i64::from(leading_width)));
     let first_block_extent = warichu_lane_block_extent(paragraph, &segment.first_lane);
     let second_block_extent = warichu_lane_block_extent(paragraph, &segment.second_lane);
-    let total_block_extent = first_block_extent.saturating_add(second_block_extent);
-    let mut first_block =
-        construct_block_start(paragraph, block_origin, line_extent, total_block_extent);
+    let total_block_extent = first_block_extent.clamped_add(second_block_extent);
+    let mut first_block = construct_block_start(paragraph, line_extent, total_block_extent);
     if paragraph.writing_mode == WritingMode::VerticalRl {
-        first_block = first_block.saturating_add(i64::from(total_block_extent));
+        first_block = first_block.advanced_by(WideExtent::from_extent(total_block_extent));
     }
     let second_block = match paragraph.writing_mode {
-        WritingMode::HorizontalTb => first_block.saturating_add(i64::from(first_block_extent)),
-        WritingMode::VerticalRl => first_block.saturating_sub(i64::from(first_block_extent)),
+        WritingMode::HorizontalTb => {
+            first_block.advanced_by(WideExtent::from_extent(first_block_extent))
+        },
+        WritingMode::VerticalRl => {
+            first_block.retreated_by(WideExtent::from_extent(first_block_extent))
+        },
     };
     place_warichu_lane(
         paragraph,
         &segment.first_lane,
-        lane_inline,
-        first_block,
+        ConstructOrigin {
+            inline: lane_inline,
+            block: first_block,
+        },
         placed,
     );
     place_warichu_lane(
         paragraph,
         &segment.second_lane,
-        lane_inline,
-        second_block,
+        ConstructOrigin {
+            inline: lane_inline,
+            block: second_block,
+        },
         placed,
     );
 
     if let Some(ordinal) = segment.trailing_bracket {
-        let inline =
-            lane_inline.saturating_add(i64::from(segment.first_width.max(segment.second_width)));
-        place_warichu_member(
+        let inline = lane_inline.advanced_by(WideExtent::from_extent(
+            segment.first_width.max(segment.second_width),
+        ));
+        place_construct_member(
             paragraph,
             ordinal,
-            inline,
-            i64::from(block_origin),
-            paragraph.text.clusters()[ordinal].advance(),
+            MemberGeometry {
+                origin: ConstructOrigin {
+                    inline,
+                    block: WideOffset::zero(),
+                },
+                advance: WideExtent::<Inline>::from_wide(i64::from(cluster_own_advance(
+                    paragraph, ordinal,
+                ))),
+            },
             placed,
         );
     }
@@ -338,62 +425,50 @@ fn place_warichu_segment(
 fn place_warichu_lane(
     paragraph: &Paragraph,
     lane: &Range<usize>,
-    inline: i64,
-    block: i64,
-    placed: &mut Vec<ClusterPlacement>,
+    origin: ConstructOrigin,
+    placed: &mut PlacedBody,
 ) {
+    let ConstructOrigin { inline, block } = origin;
     let mut cursor = inline;
     for ordinal in lane.clone() {
-        let advance = warichu_member_advance(paragraph, ordinal, lane);
-        place_warichu_member(paragraph, ordinal, cursor, block, advance, placed);
-        cursor = cursor.saturating_add(i64::from(advance));
+        let advance_units = warichu_member_advance(paragraph, ordinal, lane);
+        let advance = WideExtent::<Inline>::from_wide(i64::from(advance_units));
+        place_construct_member(
+            paragraph,
+            ordinal,
+            MemberGeometry {
+                origin: ConstructOrigin {
+                    inline: cursor,
+                    block,
+                },
+                advance,
+            },
+            placed,
+        );
+        cursor = cursor.advanced_by(advance);
     }
 }
 
-fn place_warichu_member(
-    paragraph: &Paragraph,
-    ordinal: usize,
-    inline: i64,
-    block: i64,
-    advance: i32,
-    placed: &mut Vec<ClusterPlacement>,
-) {
-    let cluster = &paragraph.text.clusters()[ordinal];
-    let size = cluster.size_override().unwrap_or(paragraph.text.size());
-    let frame = cluster.frame_override().unwrap_or(paragraph.text.frame());
-    let (writing_mode, transform) = local_orientation(paragraph, ordinal, frame);
-    placed.push(ClusterPlacement {
-        origin: PlacementOrigin::Cluster(ordinal),
-        range: cluster.range(),
-        inline: clamp_i32(inline),
-        block: clamp_i32(block),
-        advance,
-        size,
-        frame,
-        writing_mode,
-        transform,
-    });
-}
-
-fn warichu_lane_block_extent(paragraph: &Paragraph, lane: &Range<usize>) -> i32 {
+fn warichu_lane_block_extent(paragraph: &Paragraph, lane: &Range<usize>) -> BlockExtent {
     paragraph.text.clusters()[lane.clone()]
         .iter()
         .map(|cluster| {
             cluster
                 .size_override()
-                .unwrap_or(paragraph.text.size())
+                .unwrap_or_else(|| paragraph.text.size())
                 .block()
         })
         .max()
-        .unwrap_or(0)
+        .unwrap_or(BlockExtent::zero())
 }
 
-fn warichu_break_penalty(paragraph: &Paragraph, offset: usize) -> i64 {
+/// What a break at `offset` costs for dividing warichu (割注): for each warichu whose range holds the offset strictly inside it, [`WARICHU_IMBALANCE_CHARGE`] for each cluster by which one part outnumbers the other.
+pub(super) fn warichu_break_penalty(paragraph: &Paragraph, offset: usize) -> u64 {
     let boundary = cluster_index_at_or_after(paragraph, offset);
     let Some(cluster) = boundary.checked_sub(1) else {
         return 0;
     };
-    let mut penalty = 0_i64;
+    let mut penalty = 0_u64;
     paragraph.visit_constructs_containing(cluster, |_, construct| {
         let ConstructKind::Warichu(range) = construct.structure() else {
             return;
@@ -406,16 +481,19 @@ fn warichu_break_penalty(paragraph: &Paragraph, offset: usize) -> i64 {
         let end = cluster_index_at_or_after(paragraph, range.end);
         let before = split.saturating_sub(start);
         let after = end.saturating_sub(split);
-        penalty = penalty.saturating_add(
-            i64::try_from(before.abs_diff(after))
-                .unwrap_or(i64::MAX)
-                .saturating_mul(1_000_000),
+        penalty = component_sum(
+            penalty,
+            repeated_charge(before.abs_diff(after), WARICHU_IMBALANCE_CHARGE),
         );
     });
     penalty
 }
 
-fn formula_break_penalty(paragraph: &Paragraph, offset: usize) -> i64 {
+/// What a break at `offset` costs inside §3.7.4's independent formula line, a formula spanning the paragraph's whole source: nothing before a math symbol (cl-17), [`FORMULA_BEFORE_OPERATOR_CHARGE`] before a math operator (cl-18), and [`FORMULA_BEFORE_OTHER_CHARGE`] before anything else.
+///
+/// What stands after the break is the cluster that begins at `offset`, and it is a math symbol or a math operator by the test that sets a cluster of a formula one em wide and spaces it as one: its source text is a single scalar value Appendix A lists in the class, looked up as classification looks a key up.
+/// A cluster of more than one scalar value is neither, whatever its first scalar is (docs/decisions/line-break-cost.md).
+pub(super) fn formula_break_penalty(paragraph: &Paragraph, offset: usize) -> u64 {
     let boundary = cluster_index_at_or_after(paragraph, offset);
     let is_independent_formula = boundary.checked_sub(1).is_some_and(|ordinal| {
         paragraph
@@ -434,98 +512,106 @@ fn formula_break_penalty(paragraph: &Paragraph, offset: usize) -> i64 {
     if !is_independent_formula {
         return 0;
     }
-    let after = paragraph.text.source()[offset..].chars().next();
+    let after = paragraph
+        .text
+        .clusters()
+        .get(boundary)
+        .and_then(|cluster| single_cluster_character(paragraph, cluster));
     if after.is_some_and(is_math_symbol) {
         0
     } else if after.is_some_and(is_math_operator) {
-        100_000_000
+        FORMULA_BEFORE_OPERATOR_CHARGE
     } else {
-        200_000_000
+        FORMULA_BEFORE_OTHER_CHARGE
     }
 }
 
-fn single_cluster_character(paragraph: &Paragraph, cluster: &crate::Cluster) -> Option<char> {
+pub(super) fn single_cluster_character(
+    paragraph: &Paragraph,
+    cluster: &crate::Cluster,
+) -> Option<char> {
     let mut characters = paragraph.text.source()[cluster.range()].chars();
     let character = characters.next()?;
     characters.next().is_none().then_some(character)
 }
 
-fn half_inline_size(paragraph: &Paragraph, cluster: &crate::Cluster) -> i32 {
+pub(super) fn half_inline_size(paragraph: &Paragraph, cluster: &crate::Cluster) -> i32 {
     let size = cluster
         .size_override()
-        .unwrap_or(paragraph.text.size())
-        .inline();
-    (size / 2).saturating_add(size % 2)
+        .unwrap_or_else(|| paragraph.text.size());
+    size.half_rounded_up().inline_units()
 }
 
-fn quarter_inline_size(paragraph: &Paragraph, cluster: &crate::Cluster) -> i32 {
+pub(super) fn quarter_inline_size(paragraph: &Paragraph, cluster: &crate::Cluster) -> i32 {
     let size = cluster
         .size_override()
-        .unwrap_or(paragraph.text.size())
-        .inline();
-    (size / 4).saturating_add(i32::from(size % 4 != 0))
+        .unwrap_or_else(|| paragraph.text.size());
+    size.half_rounded_up().half_rounded_up().inline_units()
 }
 
-fn is_opening_bracket(character: char) -> bool {
+pub(super) fn is_opening_bracket(character: char) -> bool {
     crate::spec::single_has_class(character, crate::spec::OPENING_BRACKET)
 }
 
-fn is_closing_bracket(character: char) -> bool {
+pub(super) fn is_closing_bracket(character: char) -> bool {
     crate::spec::single_has_class(character, crate::spec::CLOSING_BRACKET)
 }
 
-fn is_full_stop(character: char) -> bool {
+pub(super) fn is_full_stop(character: char) -> bool {
     crate::spec::single_has_class(character, crate::spec::FULL_STOP)
 }
 
-fn is_comma(character: char) -> bool {
+pub(super) fn is_comma(character: char) -> bool {
     crate::spec::single_has_class(character, crate::spec::COMMA)
 }
 
-fn is_middle_dot(character: char) -> bool {
+pub(super) fn is_middle_dot(character: char) -> bool {
     crate::spec::single_has_class(character, crate::spec::MIDDLE_DOT)
 }
 
 /// Place a tate-chu-yoko group's members side by side across the column.
 ///
-/// §3.2.5 sets the string solid from left to right and then aligns it to the
-/// center of the vertical line. The line is the block extent, not the
-/// paragraph's em: centering on `block_origin` put the run half its own width
-/// before the line began, which lands inside the line only when the run is
-/// exactly two members wide.
-fn place_tate_chu_yoko_group(
-    paragraph: &Paragraph,
+/// §3.2.5 sets the string solid from left to right and then aligns it to the center of the vertical line.
+/// The line is the block extent, not the paragraph's em: centering on the line's block origin put the run half its own width before the line began, which lands inside the line only when the run is exactly two members wide.
+/// Every block coordinate this places is an offset from the line's block origin, as [`construct_block_start`] answers it.
+pub(super) fn place_tate_chu_yoko_group(
+    input: ConstructPlacement<'_>,
     members: Range<usize>,
-    inline: i64,
-    block_origin: i32,
-    line_extent: i32,
-    horizontal_width: i32,
-    placed: &mut Vec<ClusterPlacement>,
+    horizontal_width: BlockExtent,
+    placed: &mut PlacedBody,
 ) {
-    let mut edge = construct_block_start(paragraph, block_origin, line_extent, horizontal_width);
+    let ConstructPlacement {
+        paragraph,
+        inline,
+        line_extent,
+    } = input;
+    let mut edge = construct_block_start(paragraph, line_extent, horizontal_width);
     for ordinal in members {
         let cluster = &paragraph.text.clusters()[ordinal];
-        let size = cluster.size_override().unwrap_or(paragraph.text.size());
-        let frame = cluster.frame_override().unwrap_or(paragraph.text.frame());
+        let size = cluster
+            .size_override()
+            .unwrap_or_else(|| paragraph.text.size());
+        let frame = cluster
+            .frame_override()
+            .unwrap_or_else(|| paragraph.text.frame());
         let (writing_mode, transform) = local_orientation(paragraph, ordinal, frame);
-        let advance = i64::from(cluster.advance());
-        // A cluster names the block-start edge of its own cell, and which
-        // physical edge that is depends on the writing mode.
+        let advance = WideExtent::<Block>::from_wide(i64::from(cluster.advance_units()));
+
         let block = match paragraph.writing_mode {
             WritingMode::HorizontalTb => edge,
-            WritingMode::VerticalRl => edge.saturating_add(advance),
+            WritingMode::VerticalRl => edge.advanced_by(advance),
         };
-        placed.push(ClusterPlacement {
+        placed.push(inline, |inline| ClusterPlacement {
             origin: PlacementOrigin::Cluster(ordinal),
             range: cluster.range(),
-            inline: clamp_i32(inline),
-            block: clamp_i32(block),
+            inline,
+            block: block.narrow(),
             advance: cluster.advance(),
             size,
             frame,
             writing_mode,
             transform,
         });
-        edge = edge.saturating_add(advance);
+        edge = edge.advanced_by(advance);
     }
 }

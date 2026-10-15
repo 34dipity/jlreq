@@ -2,6 +2,27 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+#[cfg(kani)]
+mod kani_laws;
+
+pub(crate) fn charged_search_transitions(
+    observed: usize,
+    amount: usize,
+    limit: usize,
+) -> Result<usize, ComposeError> {
+    let next = observed.checked_add(amount).ok_or_else(|| {
+        ComposeError::new(CompositionResource::SearchTransitions, limit, usize::MAX)
+    })?;
+    if next > limit {
+        return Err(ComposeError::new(
+            CompositionResource::SearchTransitions,
+            limit,
+            next,
+        ));
+    }
+    Ok(next)
+}
+
 /// A finite resource consumed while composing a paragraph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -42,7 +63,6 @@ impl CompositionResource {
 
 /// Deterministic resource limits for one composition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub struct CompositionLimits {
     clusters: usize,
     break_candidates: usize,
@@ -102,6 +122,20 @@ impl CompositionLimits {
         self.search_transitions
     }
 
+    /// Add actual search work to a shared budget with this limit.
+    ///
+    /// # Errors
+    ///
+    /// [`ComposeError::ResourceLimit`] when the exact sum exceeds the inclusive limit or overflows.
+    /// The refusal reports the sum clamped to [`usize::MAX`] on overflow.
+    pub fn charge_search_transitions(
+        self,
+        observed: usize,
+        amount: usize,
+    ) -> Result<usize, ComposeError> {
+        charged_search_transitions(observed, amount, self.search_transitions)
+    }
+
     /// Return limits with a different shaped-cluster maximum.
     #[must_use]
     pub const fn with_max_clusters(mut self, maximum: usize) -> Self {
@@ -144,67 +178,105 @@ impl Default for CompositionLimits {
     }
 }
 
-/// Composition stopped before producing a layout because a declared resource limit was hit.
-///
-/// No partial or approximate layout is returned. The same [`crate::Composer`] can be reused
-/// immediately after this error.
+/// A failed composition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct ComposeError {
-    resource: CompositionResource,
-    limit: usize,
-    observed: usize,
+pub enum ComposeError {
+    /// A declared resource limit was exceeded.
+    #[non_exhaustive]
+    ResourceLimit {
+        /// The exhausted resource.
+        resource: CompositionResource,
+        /// The configured inclusive limit.
+        limit: usize,
+        /// The required or observed amount, clamped to `usize::MAX` on counter overflow.
+        observed: usize,
+    },
+    /// An internal invariant failed.
+    Invariant(InvariantId),
+}
+
+/// A stable composition invariant identifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+#[repr(usize)]
+pub enum InvariantId {
+    /// The search graph has no origin node.
+    SearchOriginMissing,
+    /// A shaped cluster does not name a nonempty UTF-8 source range.
+    ClusterSourceInvalid,
+    /// A required inline reservation exceeds the supported wide coordinate range.
+    InlineReservationOverflow,
+}
+
+impl InvariantId {
+    /// Return the stable identifier.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SearchOriginMissing => "search.origin-missing",
+            Self::ClusterSourceInvalid => "text.cluster-source-invalid",
+            Self::InlineReservationOverflow => "geometry.inline-reservation-overflow",
+        }
+    }
 }
 
 impl ComposeError {
     pub(crate) const fn new(resource: CompositionResource, limit: usize, observed: usize) -> Self {
-        Self {
+        Self::ResourceLimit {
             resource,
             limit,
             observed,
         }
     }
 
+    pub(crate) const fn invariant(id: InvariantId) -> Self {
+        Self::Invariant(id)
+    }
+
     /// A stable, language-independent error code.
     #[must_use]
     pub const fn code(self) -> &'static str {
-        self.resource.error_code()
+        match self {
+            Self::ResourceLimit { resource, .. } => resource.error_code(),
+            Self::Invariant(_) => "compose.invariant",
+        }
     }
 
-    /// The resource whose limit was exceeded.
+    /// Return the resource limit failure, if any.
     #[must_use]
-    pub const fn resource(self) -> CompositionResource {
-        self.resource
-    }
-
-    /// The configured inclusive maximum.
-    #[must_use]
-    pub const fn limit(self) -> usize {
-        self.limit
-    }
-
-    /// The amount required or observed when composition stopped.
-    #[must_use]
-    pub const fn observed(self) -> usize {
-        self.observed
+    pub const fn resource_limit(self) -> Option<(CompositionResource, usize, usize)> {
+        match self {
+            Self::ResourceLimit {
+                resource,
+                limit,
+                observed,
+            } => Some((resource, limit, observed)),
+            Self::Invariant(_) => None,
+        }
     }
 }
 
 /// Say which limit stopped composition **and by how much**.
 ///
-/// The two numbers are the whole of the actionable content: a caller reading "too many
-/// break candidates" cannot tell whether to raise the limit by ten or by ten thousand.
-/// [`LayoutError::ResourceLimit`](https://docs.rs/jlreq) already states both, and the two
-/// error types are read side by side.
+/// The two numbers are the whole of the actionable content: a caller reading "too many break candidates" cannot tell whether to raise the limit by ten or by ten thousand.
+/// [`LayoutError::ResourceLimit`](https://docs.rs/jlreq) already states both, and the two error types are read side by side.
 impl core::fmt::Display for ComposeError {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(
-            formatter,
-            "{description}: limit {limit}, observed {observed}",
-            description = self.resource.description(),
-            limit = self.limit,
-            observed = self.observed,
-        )
+        match self {
+            Self::ResourceLimit {
+                resource,
+                limit,
+                observed,
+            } => write!(
+                formatter,
+                "{description}: limit {limit}, observed {observed}",
+                description = resource.description(),
+            ),
+            Self::Invariant(id) => {
+                write!(formatter, "composition invariant failed: {}", id.as_str())
+            },
+        }
     }
 }
 
@@ -212,8 +284,48 @@ impl core::error::Error for ComposeError {}
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        ComposeError, CompositionLimits, CompositionResource, InvariantId,
+        charged_search_transitions,
+    };
     use alloc::format;
+
+    #[test]
+    fn transition_charges_preserve_exact_limits_and_reject_overflow() {
+        for (observed, amount, limit, expected) in [
+            (0, 0, 0, Ok(0)),
+            (0, 1, 1, Ok(1)),
+            (1, 0, 1, Ok(1)),
+            (usize::MAX, 0, usize::MAX, Ok(usize::MAX)),
+            (1, 1, 1, Err((1, 2))),
+            (1, 0, 0, Err((0, 1))),
+            (usize::MAX, 1, usize::MAX, Err((usize::MAX, usize::MAX))),
+            (
+                usize::MAX,
+                usize::MAX,
+                usize::MAX,
+                Err((usize::MAX, usize::MAX)),
+            ),
+        ] {
+            let expected = expected.map_err(|(refused_limit, refused_observed)| {
+                ComposeError::new(
+                    CompositionResource::SearchTransitions,
+                    refused_limit,
+                    refused_observed,
+                )
+            });
+            assert_eq!(
+                charged_search_transitions(observed, amount, limit),
+                expected
+            );
+            assert_eq!(
+                CompositionLimits::DEFAULT
+                    .with_max_search_transitions(limit)
+                    .charge_search_transitions(observed, amount),
+                expected,
+            );
+        }
+    }
 
     #[test]
     fn every_resource_has_a_stable_code_description_and_display() {
@@ -248,15 +360,34 @@ mod tests {
             let error = ComposeError::new(resource, 13, 17);
             assert_eq!(error.code(), code);
             assert_eq!(resource.description(), message);
-            // The rendered message states the numbers, because a caller reading only the
-            // description cannot tell whether to raise the limit by ten or ten thousand.
             assert_eq!(
                 format!("{error}"),
                 format!("{message}: limit 13, observed 17")
             );
-            assert_eq!(error.resource(), resource);
-            assert_eq!(error.limit(), 13);
-            assert_eq!(error.observed(), 17);
+            assert_eq!(error.resource_limit(), Some((resource, 13, 17)));
         }
+    }
+
+    #[test]
+    fn invariant_has_no_resource_fields() {
+        for (id, identifier) in [
+            (InvariantId::SearchOriginMissing, "search.origin-missing"),
+            (
+                InvariantId::ClusterSourceInvalid,
+                "text.cluster-source-invalid",
+            ),
+        ] {
+            let error = ComposeError::invariant(id);
+            let copied = error;
+            assert_eq!(copied, error);
+            assert_eq!(id.as_str(), identifier);
+            assert_eq!(error.code(), "compose.invariant");
+            assert_eq!(error.resource_limit(), None);
+            assert_eq!(
+                format!("{error}"),
+                format!("composition invariant failed: {identifier}")
+            );
+        }
+        assert_eq!(size_of::<InvariantId>(), size_of::<usize>());
     }
 }

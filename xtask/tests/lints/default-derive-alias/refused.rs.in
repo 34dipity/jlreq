@@ -1,0 +1,18 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::default::Default as Zero; //~ default-derive-alias
+use core::default::{Default as Initial}; //~ default-derive-alias
+use Zero as Neutral; //~ default-derive-alias
+
+#[derive(Debug, Zero)]
+struct Counts {
+    lines: u8,
+}
+
+macro_rules! imports {
+    () => {
+        use core::default::Default as Blank; //~ default-derive-alias
+    };
+}

@@ -2,13 +2,19 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+//! Feed malformed and valid caller-owned input to the validated paragraph model.
+//!
+//! The input chooses one of a few short sources, an em size that may be anything, clusters that either cover the source one character each or have arbitrary ranges, advances and frames, and then breaks, constructs and tab stops at arbitrary offsets, an arbitrary indent, alignment, widow rule and writing mode.
+//! Building a shaped text and then a paragraph from any of that must answer a value or a typed refusal, never a panic, and an accepted paragraph must answer every accessor.
+
 #![no_main]
 
 use std::hint::black_box;
+use std::num::NonZeroUsize;
 
 use jlreq_core::{
-    Alignment, Break, Cluster, Construct, Frame, Paragraph, Ruby, RubyKind, RubyRun, ShapedText,
-    Size, Style, TabAlignment, TabStop, Widow, WritingMode,
+    Alignment, BlockExtent, Break, Cluster, Construct, Frame, InlineExtent, Paragraph, Ruby,
+    RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop, Widow, WritingMode,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -24,8 +30,21 @@ const SOURCES: &[&str] = &[
     "１２Ａ",
 ];
 
+/// The item at `index`, counting round `items` again as often as `index` requires, and `None` when there are no items.
+fn cyclic<T: Copy>(items: &[T], index: usize) -> Option<T> {
+    NonZeroUsize::new(items.len())
+        .and_then(|count| items.get(index % count))
+        .copied()
+}
+
+/// How many offsets a range end or a break is drawn from: every offset of a source `length` bytes long, its end, and one past its end.
+fn offset_count(length: usize) -> NonZeroUsize {
+    NonZeroUsize::MIN.saturating_add(length).saturating_add(1)
+}
+
+/// The byte under the cursor, reading the input round again as often as needed, and 0 for an empty input; the cursor moves on by one.
 fn take(data: &[u8], cursor: &mut usize) -> u8 {
-    let value = data[*cursor % data.len()];
+    let value = cyclic(data, *cursor).unwrap_or_default();
     *cursor = cursor.saturating_add(1);
     value
 }
@@ -63,7 +82,7 @@ fn valid_clusters(source: &str, data: &[u8], cursor: &mut usize) -> Vec<Cluster>
         .map(|(start, character)| {
             Cluster::new(
                 start..start.saturating_add(character.len_utf8()),
-                valid_advance(data, cursor),
+                InlineExtent::from_units(valid_advance(data, cursor)),
             )
         })
         .collect()
@@ -71,12 +90,16 @@ fn valid_clusters(source: &str, data: &[u8], cursor: &mut usize) -> Vec<Cluster>
 
 fn raw_clusters(source: &str, data: &[u8], cursor: &mut usize) -> Vec<Cluster> {
     let count = usize::from(take(data, cursor) % 8);
-    let modulus = source.len().saturating_add(2);
+    let modulus = offset_count(source.len());
     (0..count)
         .map(|_| {
             let start = usize::from(take(data, cursor)) % modulus;
             let end = usize::from(take(data, cursor)) % modulus;
-            Cluster::new(start..end, take_i32(data, cursor)).with_frame(frame(take(data, cursor)))
+            Cluster::new(
+                start..end,
+                InlineExtent::from_units(take_i32(data, cursor)),
+            )
+            .with_frame(frame(take(data, cursor)))
         })
         .collect()
 }
@@ -87,13 +110,16 @@ fn annotation() -> Option<ShapedText> {
         "注",
         size,
         Frame::FullEm,
-        [Cluster::new(0.."注".len(), 500)],
+        [Cluster::new(
+            0.."注".len(),
+            InlineExtent::from_units(500),
+        )],
     )
     .ok()
 }
 
 fn arbitrary_range(source_len: usize, data: &[u8], cursor: &mut usize) -> std::ops::Range<usize> {
-    let modulus = source_len.saturating_add(2);
+    let modulus = offset_count(source_len);
     let start = usize::from(take(data, cursor)) % modulus;
     let end = usize::from(take(data, cursor)) % modulus;
     start..end
@@ -118,10 +144,10 @@ fn construct(source_len: usize, data: &[u8], cursor: &mut usize) -> Option<Const
         1 => Some(Construct::tate_chu_yoko(range)),
         2 => Some(Construct::emphasis_dots(range, '・')),
         3 => Some(Construct::warichu(range)),
-        4 => Some(Construct::furawake(
+        4 => Some(Construct::furiwake(
             range,
             u16::from(take(data, cursor)),
-            take_i32(data, cursor),
+            BlockExtent::from_units(take_i32(data, cursor)),
         )),
         5 => Some(Construct::jidori(range, u16::from(take(data, cursor)))),
         6 => Some(Construct::reference_mark(range, annotation()?)),
@@ -147,9 +173,14 @@ fuzz_target!(|data: &[u8]| {
     }
 
     let mut cursor = 0;
-    let source = SOURCES[usize::from(take(data, &mut cursor)) % SOURCES.len()];
+    let Some(source) = cyclic(SOURCES, usize::from(take(data, &mut cursor))) else {
+        return;
+    };
     let selected_size = match take(data, &mut cursor) % 4 {
-        0 => Size::new(take_i32(data, &mut cursor), take_i32(data, &mut cursor)),
+        0 => Size::new(
+            InlineExtent::from_units(take_i32(data, &mut cursor)),
+            BlockExtent::from_units(take_i32(data, &mut cursor)),
+        ),
         1 => Size::square(1),
         2 => Size::square(1_000),
         _ => Size::square(i32::MAX),
@@ -177,7 +208,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let mut breaks = Vec::new();
     for _ in 0..usize::from(take(data, &mut cursor) % 7) {
-        let offset = usize::from(take(data, &mut cursor)) % source.len().saturating_add(2);
+        let offset = usize::from(take(data, &mut cursor)) % offset_count(source.len());
         breaks.push(match take(data, &mut cursor) % 3 {
             0 => Break::allowed(offset),
             1 => Break::mandatory(offset),
@@ -200,7 +231,10 @@ fuzz_target!(|data: &[u8]| {
             2 => TabAlignment::End,
             _ => TabAlignment::Character('.'),
         };
-        if let Ok(stop) = TabStop::new(take_i32(data, &mut cursor), alignment) {
+        if let Ok(stop) = TabStop::new(
+            InlineExtent::from_units(take_i32(data, &mut cursor)),
+            alignment,
+        ) {
             tab_stops.push(stop);
         }
     }
@@ -217,11 +251,11 @@ fuzz_target!(|data: &[u8]| {
         WritingMode::VerticalRl
     };
     let widow = Widow::MinimumClusters(u16::from(take(data, &mut cursor)));
-    let paragraph = Paragraph::builder(text, extent)
+    let paragraph = Paragraph::builder(text, InlineExtent::from_units(extent))
         .breaks(breaks)
         .constructs(constructs)
         .tab_stops(tab_stops)
-        .first_line_indent(take_i32(data, &mut cursor))
+        .first_line_indent(InlineExtent::from_units(take_i32(data, &mut cursor)))
         .alignment(alignment)
         .widow(widow)
         .writing_mode(writing_mode)

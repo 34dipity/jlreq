@@ -1,0 +1,518 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! That the workflows install what the rest of the tree pins, at the versions it pins them, and that the one status a merge waits for is not passed by a job that never ran.
+//!
+//! A version is written in several places here: `rust-toolchain.toml` and `mise.toml` for a developer, and an action's inputs for a runner.
+//! A bot that bumps an action bumps one of those places, and nothing said the others had to follow, so CI could check the tree with one release of a tool while every developer checked it with another.
+//!
+//! Every check here reads configuration as text and starts no process.
+
+mod check_support;
+
+use check_support::{ensure, ensure_eq};
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use xtask::workflow::{self, Step, Workflow};
+
+#[derive(Debug)]
+enum TestError {
+    Io(io::Error),
+    Violation(String),
+}
+
+impl From<io::Error> for TestError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<String> for TestError {
+    fn from(error: String) -> Self {
+        Self::Violation(error)
+    }
+}
+
+impl From<&str> for TestError {
+    fn from(error: &str) -> Self {
+        Self::Violation(error.to_owned())
+    }
+}
+
+impl fmt::Display for TestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => error.fmt(formatter),
+            Self::Violation(error) => formatter.write_str(error),
+        }
+    }
+}
+
+impl std::error::Error for TestError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Violation(_) => None,
+        }
+    }
+}
+
+/// The workflow whose jobs a merge is held to.
+const CI: &str = ".github/workflows/ci.yml";
+
+/// The project aggregate whose success the required status bridge preserves.
+const AGGREGATOR: &str = "ci-required";
+
+/// The one toolchain a workflow may install besides the pinned release.
+///
+/// cargo-fuzz needs it for its sanitizer flags, and every job that installs it runs it by name as `cargo +nightly`, which rustup ranks above `rust-toolchain.toml`.
+const NIGHTLY: &str = "nightly";
+
+/// Names `taiki-e/install-action` gives a tool that are not the name `mise.toml` pins it under.
+const INSTALLER_NAMES: [(&str, &str); 3] = [
+    ("nextest", "cargo:cargo-nextest"),
+    ("taplo-cli", "taplo"),
+    ("typos-cli", "typos"),
+];
+
+/// Tools `mise.toml` pins that no workflow installs, each with why none needs to.
+///
+/// `rust` is not among them: every stable job installs it, and `every_stable_toolchain_is_the_release_rust_toolchain_toml_pins` holds that pin.
+const LOCAL_ONLY: [(&str, &str); 2] = [
+    (
+        "cargo-binstall",
+        "it is how mise installs the `cargo:` tools, which a workflow installs through `taiki-e/install-action` instead",
+    ),
+    (
+        "lefthook",
+        "it installs the git hooks, and a runner runs none",
+    ),
+];
+
+/// The keys a workflow pins a toolchain outside mise under, which no file but the workflows pins: a reference engine's, and elan, which installs the Lean release `proofs/lean/lean-toolchain` names.
+const ENGINE_PINS: [&str; 5] = [
+    "ocaml-compiler",
+    "RACKET_VERSION",
+    "ELAN_VERSION",
+    "ghc-version",
+    "cabal-version",
+];
+
+/// The directory above this crate's own, which is the repository root.
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+/// One file of the repository, named by its path from the root.
+fn read(name: &str) -> Result<String, TestError> {
+    fs::read_to_string(root().join(name)).map_err(|error| format!("{name}: {error}").into())
+}
+
+/// Every workflow, as its file name and its text, in name order.
+fn workflows() -> Result<Vec<(String, String)>, TestError> {
+    Ok(workflow::sources(&root())?)
+}
+
+/// Every key of one table of a TOML file whose value is a quoted string, with that string.
+///
+/// A hand-written reader rather than a TOML dependency: `xtask` holds its dependencies to two, and these files state each pin on one line.
+fn table(text: &str, name: &str) -> BTreeMap<String, String> {
+    let header = format!("[{name}]");
+    let mut inside = false;
+    let mut found = BTreeMap::new();
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == header;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim();
+        if let Some(quoted) = value
+            .strip_prefix('"')
+            .and_then(|rest| rest.strip_suffix('"'))
+        {
+            found.insert(key.trim().trim_matches('"').to_owned(), quoted.to_owned());
+        }
+    }
+    found
+}
+
+/// Every tool `mise.toml` pins, by the name it pins it under.
+fn mise() -> Result<BTreeMap<String, String>, TestError> {
+    let tools = table(&read("mise.toml")?, "tools");
+    if tools.len() < 5 {
+        return Err(format!("mise.toml pins {tools:?}, which is not the file this reads").into());
+    }
+    Ok(tools)
+}
+
+/// Whether `reference` names one commit of an action: `owner/repository[/path]@` and forty lowercase hexadecimal digits.
+fn pinned(reference: &str) -> bool {
+    reference.split_once('@').is_some_and(|(action, commit)| {
+        action.split('/').filter(|part| !part.is_empty()).count() >= 2
+            && commit.len() == 40
+            && commit
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    })
+}
+
+#[test]
+fn a_reference_names_one_commit_or_it_is_not_pinned() {
+    assert!(pinned(
+        "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+    ));
+    assert!(pinned(
+        "github/codeql-action/init@db488ddef3bf6cb639b32c2e9a7c0a7ea8271d28"
+    ));
+    assert!(!pinned("actions/checkout@v7"), "a tag moves");
+    assert!(!pinned("actions/checkout@main"), "a branch moves");
+    assert!(
+        !pinned("actions/checkout"),
+        "an action named with no reference follows its default branch"
+    );
+    assert!(
+        !pinned("actions/checkout@3D3C42E5AAC5BA805825DA76410C181273BA90B1"),
+        "Git writes a commit in lowercase"
+    );
+    assert!(
+        !pinned("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b"),
+        "an abbreviated commit is a prefix another commit can share"
+    );
+}
+
+#[test]
+fn every_checkout_discards_its_credentials() -> Result<(), TestError> {
+    let mut checked = 0_usize;
+    let mut persisted = Vec::new();
+    for (file, source) in workflows()? {
+        let workflow = Workflow::parse(&source);
+        for job in workflow.jobs() {
+            for step in job.using("actions/checkout@") {
+                checked = checked.saturating_add(1);
+                if !step.discards_checkout_credentials() {
+                    persisted.push(format!("{file}: {}", job.name()));
+                }
+            }
+        }
+    }
+    if checked <= 30 {
+        return Err(format!(
+            "the workflows use checkout {checked} time(s), which is not the pipeline this reads"
+        )
+        .into());
+    }
+    if persisted.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "checkout leaves a credential available to later steps; set `persist-credentials: false`: {persisted:#?}"
+        )
+        .into())
+    }
+}
+
+#[test]
+fn every_action_a_workflow_uses_is_pinned_to_one_commit_and_says_which_release()
+-> Result<(), TestError> {
+    let mut used = 0_usize;
+    let mut loose = Vec::new();
+    let mut commits: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (file, source) in workflows()? {
+        for (offset, line) in source.lines().enumerate() {
+            let (_, text) = workflow::keyed(line);
+            let Some(rest) = text.strip_prefix("uses:") else {
+                continue;
+            };
+            let (reference, release) = rest.split_once(" #").unwrap_or((rest, ""));
+            let reference = reference.trim();
+            if reference.starts_with("./") {
+                continue;
+            }
+            used = used.saturating_add(1);
+            let place = format!("{file}:{}", offset.saturating_add(1));
+            if !pinned(reference) || release.trim().is_empty() {
+                loose.push(format!("{place}: {reference}"));
+                continue;
+            }
+            if let Some((action, commit)) = reference.split_once('@') {
+                let repository: Vec<&str> = action.split('/').take(2).collect();
+                commits
+                    .entry(repository.join("/"))
+                    .or_default()
+                    .insert(commit.to_owned());
+            }
+        }
+    }
+    ensure!(
+        used > 50,
+        "the workflows use {used} action(s), which is not the pipeline this reads"
+    );
+    ensure!(
+        loose.is_empty(),
+        "an action is used by a tag, a branch or an abbreviated commit, any of which can come to name other code without this tree changing, or by a commit with no comment saying which release it is; pin the full commit and name its release in a trailing comment: {loose:#?}"
+    );
+    let split: Vec<(&String, &BTreeSet<String>)> = commits
+        .iter()
+        .filter(|(_, pinned)| pinned.len() > 1)
+        .collect();
+    ensure!(
+        split.is_empty(),
+        "one action is pinned to several commits across the workflows, which is what a bump that reached one file and not another leaves behind: {split:#?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn every_stable_toolchain_is_the_release_rust_toolchain_toml_pins() -> Result<(), TestError> {
+    let channel = table(&read("rust-toolchain.toml")?, "toolchain")
+        .remove("channel")
+        .ok_or("rust-toolchain.toml names no channel")?;
+    ensure!(
+        channel.split('.').count() == 3,
+        "rust-toolchain.toml pins `{channel}`, which is not one release"
+    );
+    ensure_eq!(
+        mise()?.get("rust"),
+        Some(&channel),
+        "mise.toml's `rust` is what picks the compiler under `mise exec`, because mise exports RUSTUP_TOOLCHAIN and rustup ranks that above rust-toolchain.toml"
+    );
+    let mut installed = 0_usize;
+    let mut adrift = Vec::new();
+    for (file, source) in workflows()? {
+        let workflow = Workflow::parse(&source);
+        for job in workflow.jobs() {
+            for step in job.using("dtolnay/rust-toolchain@") {
+                installed = installed.saturating_add(1);
+                let toolchain = step.value("toolchain");
+                if toolchain.as_deref() != Some(channel.as_str())
+                    && toolchain.as_deref() != Some(NIGHTLY)
+                    && !(matches!(job.name(), "miri" | "acceptance")
+                        && toolchain.as_deref() == Some(xtask::MIRI_TOOLCHAIN)
+                        && step.value("components").as_deref() == Some("miri"))
+                {
+                    adrift.push(format!("{file}: {}: {toolchain:?}", job.name()));
+                }
+            }
+        }
+    }
+    ensure!(
+        installed > 20,
+        "the workflows install a toolchain {installed} time(s), which is not the pipeline this reads"
+    );
+    ensure!(
+        adrift.is_empty(),
+        "a job installs a toolchain other than `{channel}` or `{NIGHTLY}`, or leaves the action to pick one, so CI compiles with a release no developer has; give its `toolchain:` input the release rust-toolchain.toml pins: {adrift:#?}"
+    );
+    Ok(())
+}
+
+/// The name `mise.toml` pins a tool under, given the name `taiki-e/install-action` knows it by.
+fn pinned_as(tools: &BTreeMap<String, String>, installed: &str) -> String {
+    if let Some((_, pin)) = INSTALLER_NAMES.iter().find(|(name, _)| *name == installed) {
+        return (*pin).to_owned();
+    }
+    let crate_name = format!("cargo:{installed}");
+    if tools.contains_key(&crate_name) {
+        crate_name
+    } else {
+        installed.to_owned()
+    }
+}
+
+/// The tool an action is, when it is one `mise.toml` pins, and the release its trailing comment names.
+///
+/// `crate-ci/typos` is the tool `typos` itself, at the release its pinned commit is, so the comment is the version a runner checks the tree with.
+fn tool_action(
+    tools: &BTreeMap<String, String>,
+    step: &Step<'_>,
+) -> Option<(String, Option<String>)> {
+    let (reference, release) = step.annotated_value("uses")?;
+    let (action, _) = reference.split_once('@')?;
+    let tool = action.split('/').nth(1)?;
+    tools.contains_key(tool).then(|| {
+        let version = release
+            .and_then(|release| release.strip_prefix('v'))
+            .map(str::to_owned);
+        (tool.to_owned(), version)
+    })
+}
+
+/// Every version a workflow installs a tool at: the file, the name `mise.toml` pins it under, and the version or `None` for a tool given none.
+fn installs(
+    tools: &BTreeMap<String, String>,
+) -> Result<Vec<(String, String, Option<String>)>, TestError> {
+    let mut found = Vec::new();
+    for (file, source) in workflows()? {
+        let workflow = Workflow::parse(&source);
+        for job in workflow.jobs() {
+            for step in job.steps() {
+                if let Some((tool, version)) = tool_action(tools, step) {
+                    found.push((file.clone(), tool, version));
+                }
+            }
+            for step in job.using("taiki-e/install-action@") {
+                let listed = step.value("tool").unwrap_or_default();
+                for entry in listed
+                    .split([',', '\n'])
+                    .map(str::trim)
+                    .filter(|entry| !entry.is_empty())
+                {
+                    let (name, version) = match entry.split_once('@') {
+                        Some((name, version)) => (name, Some(version.to_owned())),
+                        None => (entry, None),
+                    };
+                    found.push((file.clone(), pinned_as(tools, name), version));
+                }
+            }
+            for step in job.using("astral-sh/setup-uv@") {
+                found.push((file.clone(), "uv".to_owned(), step.value("version")));
+            }
+            for step in job.steps() {
+                if let Some(version) = step.value("ACTIONLINT_VERSION") {
+                    found.push((file.clone(), "actionlint".to_owned(), Some(version)));
+                }
+                if let Some(version) = step.value("Z3_VERSION") {
+                    found.push((
+                        file.clone(),
+                        "github:Z3Prover/z3".to_owned(),
+                        Some(format!("z3-{version}")),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
+#[test]
+fn every_tool_a_workflow_installs_is_the_version_mise_pins() -> Result<(), TestError> {
+    let tools = mise()?;
+    let installs = installs(&tools)?;
+    ensure!(
+        installs.len() > 30,
+        "the workflows install {} tool(s), which is not the pipeline this reads",
+        installs.len()
+    );
+    let adrift: Vec<String> = installs
+        .iter()
+        .filter(|(_, name, version)| version.is_none() || tools.get(name) != version.as_ref())
+        .map(|(file, name, version)| {
+            format!(
+                "{file}: {name} at {version:?}, where mise.toml pins {:?}",
+                tools.get(name)
+            )
+        })
+        .collect();
+    ensure!(
+        adrift.is_empty(),
+        "a workflow installs a tool at a version mise.toml does not pin, or at none, so CI answers with a release no developer runs; install the pinned one: {adrift:#?}"
+    );
+
+    let named: BTreeSet<&str> = installs.iter().map(|(_, name, _)| name.as_str()).collect();
+    let unaccounted: Vec<&String> = tools
+        .keys()
+        .filter(|name| *name != "rust")
+        .filter(|name| !named.contains(name.as_str()))
+        .filter(|name| !LOCAL_ONLY.iter().any(|(local, _)| local == name))
+        .collect();
+    ensure!(
+        unaccounted.is_empty(),
+        "mise.toml pins a tool no workflow installs; install it where CI needs it, or say in `LOCAL_ONLY` why CI does not: {unaccounted:?}"
+    );
+    for (local, why) in LOCAL_ONLY {
+        ensure!(
+            tools.contains_key(local),
+            "`LOCAL_ONLY` names `{local}`, which mise.toml no longer pins"
+        );
+        ensure!(
+            !named.contains(local),
+            "`LOCAL_ONLY` says no workflow installs `{local}` ({why}), and one does now"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn every_engine_toolchain_is_one_version_in_every_workflow() -> Result<(), TestError> {
+    let sources = workflows()?;
+    for key in ENGINE_PINS {
+        let label = format!("{key}:");
+        let mut versions: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (file, source) in &sources {
+            for (offset, line) in source.lines().enumerate() {
+                let (_, text) = workflow::keyed(line);
+                if let Some(version) = text.strip_prefix(&label) {
+                    versions
+                        .entry(version.trim().trim_matches('"').to_owned())
+                        .or_default()
+                        .push(format!("{file}:{}", offset.saturating_add(1)));
+                }
+            }
+        }
+        ensure_eq!(
+            versions.len(),
+            1,
+            "`{key}` is the one place a toolchain outside mise is pinned, and the workflows give it {versions:#?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn ci_required_passes_a_skipped_job_only_when_that_job_says_when_it_runs() -> Result<(), TestError>
+{
+    let workflow = read(CI)?;
+    let workflow = Workflow::parse(&workflow);
+    let jobs = workflow.jobs();
+    let aggregator = jobs
+        .iter()
+        .find(|job| job.name() == AGGREGATOR)
+        .ok_or_else(|| format!("{CI} has no `{AGGREGATOR}` job"))?;
+    ensure_eq!(
+        aggregator.condition().as_deref(),
+        Some("always()"),
+        "without `if: always()` a failed job skips `{AGGREGATOR}` instead of failing it, and branch protection reads a skipped check as a pass"
+    );
+    let conditional: BTreeSet<String> = jobs
+        .iter()
+        .filter(|job| aggregator.needs().contains(&job.name()) && job.condition().is_some())
+        .map(|job| job.name().to_owned())
+        .collect();
+    let step = aggregator
+        .steps()
+        .iter()
+        .find(|step| step.value("CONDITIONAL").is_some())
+        .ok_or_else(|| format!("`{AGGREGATOR}` names no CONDITIONAL jobs"))?;
+    let excused: BTreeSet<String> = step
+        .value("CONDITIONAL")
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    ensure_eq!(
+        excused,
+        conditional,
+        "`{AGGREGATOR}` may pass a skipped job only when that job's own `if:` is what skipped it; any other skip is a job that did not run, and a merge it passes is a merge nothing checked"
+    );
+    let script = step.value("run").unwrap_or_default();
+    ensure!(
+        script.contains("$CONDITIONAL")
+            && script.contains("= success")
+            && !script.contains("failure")
+            && !script.contains("cancelled"),
+        "`{AGGREGATOR}` must name what passes — success, and a skip for a CONDITIONAL job — rather than what fails, because a list of failing results lets every result it does not list through: {script}"
+    );
+    Ok(())
+}

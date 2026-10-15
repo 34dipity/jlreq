@@ -6,129 +6,99 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Reading: which of §3.2.5 and the matrices states the space beside a tate-chu-yoko run
 
-- Applies to: the cl-30 placement round in
-  [`pipeline`](../../crates/jlreq-core/src/pipeline.rs), and the same round in
-  [`engines/ocaml/lib/pipeline.ml`](../../engines/ocaml/lib/pipeline.ml)
-- Standing: `Adjudicated` for the first silence — §3.2.5's own prose and the table its own
-  sentence points at do not state the same rule, which is the `contradictory` permission
-  `xtask/src/policy.rs` maps onto that standing — and `Unstated` for the other two, which no
-  sentence reaches at all.
-- JLReq: §3.2.5, §3.6, §B.1, §B.2, §3.8.3, §3.8.4
-- Observed by: `just census tate-chu-yoko` (4,761 requests) for the cl-30 coordinates, and
-  `just census tabs` (31,211 requests) for the cell after a tab sign
+- Applies to: the cl-30 placement and adjustment rounds in [`pipeline`](../../crates/jlreq-core/src/pipeline.rs), [`engines/ocaml/lib/pipeline.ml`](../../engines/ocaml/lib/pipeline.ml), and [`engines/racket/compose.rkt`](../../engines/racket/compose.rkt)
+- Standing: `Adjudicated` for the first silence — §3.2.5's own prose and the table its own sentence points at do not state the same rule, which is the `contradictory` permission `xtask/src/policy.rs` maps onto that standing — and `Unstated` for the relation to the two adjustment ladders and to §3.6
+- JLReq: §3.2.5, §3.6, §B.1, §B.2, §3.8.2, §3.8.3, §3.8.4, ADR-0021
+- Observed by: `just census tate-chu-yoko` for the cl-30 coordinates and `just census tabs` for boundaries beside a tab sign of the line
 
 ## The silence
 
 §3.2.5 states the spacing beside a tate-chu-yoko run in its own words, in four amounts:
 
-> In principle, when tate-chu-yoko is set after a comma (cl-07) or closing bracket (cl-02),
-> or before an opening bracket (cl-01), half em spacing is added. In addition, when
-> tate-chu-yoko is set after a full stop (cl-06) in the middle of a line, half em spacing
-> is added. […] When tate-chu-yoko is set before full stops, commas or closing brackets, or
-> after opening brackets, the inter-character spacing is set solid.
+> In principle, when tate-chu-yoko is set after a comma (cl-07) or closing bracket (cl-02), or before an opening bracket (cl-01), half em spacing is added.
+> In addition, when tate-chu-yoko is set after a full stop (cl-06) in the middle of a line, half em spacing is added.
+> […] When tate-chu-yoko is set before full stops, commas or closing brackets, or after opening brackets, the inter-character spacing is set solid.
 
-and then hands the subject to Appendix B, saying that the details are
+It then hands the subject to Appendix B, saying that the details are “described as a complete table in §B.”
 
-> described as a complete table in §B.
+Table 1's cl-30 row and column state those four and six more: a quarter em against a middle dot (cl-05) in both directions, and against cl-21, cl-24, cl-25 and cl-27 in both directions.
+The prose does not say “and nothing else,” and the sentence pointing at the table does not say “except for what is stated above.”
 
-Table 1's cl-30 row and column state those four **and six more**: a quarter em against a
-middle dot (cl-05) in both directions, and against cl-21, cl-24, cl-25 and cl-27 in both
-directions. Two statements of one rule that are not equivalent, and §3.2.5 does not say
-which of them is the exception — the prose does not say "and nothing else", and the
-sentence pointing at the table does not say "except for what is stated above".
+The second silence is narrower.
+§3.8.3's reduction ladder reads Tables 3 through 5 and §3.8.4's expansion ladder reads Table 6, and the matrices speak at cl-30 coordinates where §3.2.5's prose placed no space at all.
+Table 3 states `1/4-0 stage 4` at `(cl-30, cl-05)`, while Table 6 states `1/4-1/2 stage 2` at `(cl-30, cl-27)`.
+Neither section says whether “an opportunity” permits reduction below a natural zero or permits expansion from it.
 
-The second silence is narrower and no sentence reaches it. §3.8.3's reduction ladder reads
-Table 3 and §3.8.4's expansion ladder reads Table 6, and both matrices state amounts at
-cl-30 coordinates where §3.2.5's prose put **no space at all**: Table 3 states `1/4-0
-stage 4` at `(cl-30, cl-05)` and Table 6 states `1/4-1/2 stage 2` at `(cl-30, cl-27)`.
-Whether a ladder may take back or add to a space that was never set is a question about the
-relation between §3.2.5 and Appendix E, and neither states it.
-
-The same question is asked wherever a *different* section spends an amount Table 1 states,
-and §3.6 is the other place it happens. A tab sign takes the distance from where it stands
-to its stop, and the Table 1 amount after the character before it is inside that distance:
-§3.6 has made the amount the sign's. Whether the reduction and expansion ladders still see
-a cell there — measuring their room in an amount another section has already spent — is the
-cl-30 question again with a different section on the other side of it, and §3.6 says as
-little about Appendices D and E as §3.2.5 does.
+§3.6 exposes the same missing relation in another shape.
+A tab sign supplies the distance that puts its target string at a stop, but the matrices have only character-class coordinates and do not say whether either boundary touching the sign remains an independent inter-character adjustment site.
 
 ## The reading
 
-**§3.2.5's prose is the whole of the spacing beside a run, and the sentence pointing at
-Appendix B is not.** The four amounts the section states are set. The six further amounts
-Table 1's cl-30 row and column state are not.
+**§3.2.5's prose is the whole of the natural spacing beside a run.**
 
-**The reduction and expansion ladders read their matrices at face value at the same
-coordinates.** Table 3's `1/4-0 stage 4` at `(cl-30, cl-05)` and Table 6's `1/4-1/2 stage
-2` at `(cl-30, cl-27)` both apply, even though §3.2.5 set no space there for §3.8.3 to take
-back. The observable consequence is that a run on a line that had to give space back ends
-up a quarter em *inside* the character before it.
+The four amounts the section states are set, and the six additional amounts in Table 1's cl-30 row and column are not.
 
-The expansion **ceiling**, by contrast, is measured against the space §3.2.5 actually set
-and not against Table 1's. The `tate-chu-yoko` census pins that distinction at 156 of its
-requests.
+**Reduction is bounded by the spacing the line actually set.**
 
-**A ladder reads the cell after a tab sign as transcribed too.** §3.6 spends the amount —
-it is inside the distance the sign takes to its stop — and Appendices D and E go on
-measuring their room in it, exactly as they go on reading the six cl-30 cells §3.2.5
-withdrew. The reading is one reading at both coordinates: a matrix cell is read at the
-coordinate it is addressed by, whatever section has spent the amount it names.
+Tables 3 through 5 still decide the floor, stage and discrete character of a real term, but the capacity at the boundary is no greater than its current natural spacing.
+At `(cl-30, cl-05)`, §3.2.5 set the boundary solid, so Table 3 supplies no space to give back and the capacity is zero.
+A reduction never turns a zero gap negative and never places the two visible items on top of each other.
 
-A third coordinate has the same shape and is not published here, because the question it
-raises is about §B.2 note 13 rather than about a ladder: a Western word space the line
-collapsed, whose Table 1 cells the ladders also go on reading. It is recorded in
-[engines/racket/README.md](../../engines/racket/README.md) until the collapse itself is
-settled.
+**Expansion remains a fact about the boundary and may open a naturally solid boundary.**
+
+Table 6's `1/4-1/2 stage 2` at `(cl-30, cl-27)` applies from the zero that §3.2.5 set, with its ceiling measured against that actual zero.
+This asymmetry is deliberate: Appendix D shrinks an existing term, while Appendix E states an opportunity at a coordinate independently of whether Table 1 put a term there.
+
+**A boundary touching a tab sign of the line is not a character adjacency and is a site of neither ladder.**
+
+The sign is the spacing mechanism that supplies the whole distance to the stop, not a visible character beside which Table 1 also places a gap.
+Table 1 therefore contributes no separate natural amount on either side of a line's tab sign, and Tables 3 through 6 contribute no reduction or expansion site there.
+Adjustment at genuine character boundaries inside either target string is unaffected.
+
+“Of the line” has the same geometric meaning as in [tab-line-correspondence](tab-line-correspondence.md).
+A U+0009 inside a vertical tate-chu-yoko, a warichu or a furiwake is stacked off the outer line and is not its tab sign, so its shaped advance and the ordinary character adjacencies around the containing structure remain.
+A U+0009 inside a jidori does occupy a position along the line and is its tab sign.
+The jidori still occupies exactly its declared number of cells: because no Table 1 amount was placed at a boundary touching the sign, no such amount is subtracted from the room the jidori distributes.
+
+The boundary after a Western word space that collapses at a line edge is a neighboring but different question.
+It remains published in [line-edge-word-space](line-edge-word-space.md), with the line-head safety consequence in [nothing-before-the-line-head](nothing-before-the-line-head.md).
 
 ## Why
 
-**A section that states four amounts in its own words has decided them.** §3.2.5 is not a
-summary of Table 1's cl-30 row; it is a rule with its own conditions — "in the middle of a
-line" for cl-06 is a condition Table 1 has no column for — and its four amounts are stated
-with the modal force JLReq uses for rules it means. The sentence pointing at Appendix B
-says where the *complete* table lives, which is true of every section of §3: Appendix B is
-where a reader goes for a coordinate §3 did not name. Reading it as an override would make
-§3.2.5's own four sentences redundant, and a specification that states a rule twice is
-better read as stating it once and pointing at the general table than as contradicting
-itself.
+**A section that states four amounts in its own words has decided them.**
 
-**A ladder is a reading of a matrix, and a matrix cell is not conditional on the section
-that placed the space.** Tables 3 and 6 are addressed by class pair alone (ADR 0021): a
-cell names two classes and no neighbor, no section and no provenance for the space it
-governs. An engine that skipped a cl-30 cell because §3.2.5 rather than Table 1 decided the
-boundary would be reading a condition into the matrix that the matrix does not carry, and
-would have to answer the same question at every other coordinate where a section states an
-amount in its own words. Taking the cells at face value is the reading that needs no such
-rule.
+§3.2.5 is not merely a summary of Table 1's cl-30 row, because it carries a condition the matrix cannot express: the half em after a full stop applies only in the middle of a line.
+Treating its prose as the specific rule and the Appendix B sentence as a pointer preserves that condition and gives every sentence work to do.
 
-**The ceiling is a different kind of quantity from a cell.** A cell states an amount; a
-ceiling states how far a *placed* space may grow. Measuring the ceiling against a space
-Table 1 states but §3.2.5 did not place would cap a quantity that is not there. That is why
-the two halves of this reading are not inconsistent: the cells are read from the matrix, and
-the ceiling is read against the line.
+**§3.8.2 describes reduction as shrinking spacing that has been secured.**
 
-**A second section spending the amount changes nothing about the cell, which is the point.**
-§3.6 and §3.2.5 do different things to the same kind of quantity — one withdraws it, the
-other absorbs it into a distance of its own — and if the ladders had to know which, they
-would need a coordinate for *why* an amount is where it is. Tables 3 through 6 carry two
-classes and nothing else. Reading a cell at a tab boundary is therefore not a second
-decision beside the cl-30 one; it is the same decision reached again wherever another
-section spends a Table 1 amount, and reaching it twice by one argument is what makes it a
-reading of the matrices rather than a rule about tate-chu-yoko.
+Its Japanese calls reduction the processing that shrinks the prescribed amount of space, and ADR-0021 records the same model: a reduction belongs to a stated term because there is nothing to reduce where no amount was stated.
+The matrices can determine how far an amount may shrink without manufacturing the amount they are supposed to shrink.
+
+The former face-value reading produced geometry that cannot be an ideal typesetting result.
+A naturally solid tate-chu-yoko boundary could be reduced by a quarter em, putting the run inside its neighbor, even though no hanging or overlap rule permits that result.
+A range whose lower end is zero describes the smallest remaining gap, not permission to continue below zero.
+
+**Expansion has a different carrier.**
+
+Table 6 has one cell per class pair and no preceding/trailing owner, and 296 of its opportunities occur where Table 1 is solid, as ADR-0021 measures.
+Suppressing a cl-30 expansion merely because the natural gap is zero would revive the carrier defect that ADR corrected.
+The coherent rule is therefore to start from the actual gap and grow toward Table 6's ceiling.
+
+**A tab stop is an exact layout position.**
+
+§3.6 defines a tab sign of the line through the position of its target string, while Appendix A gives U+0009 no character class at all.
+Inventing a character class for the sign solely to address a matrix cell creates a second gap inside the distance §3.6 already owns, and changing that gap after the stop was resolved moves the target away from its declared position.
+Treating the sign as the spacing mechanism itself leaves one carrier for one distance and keeps the public stop exact.
+Whether a U+0009 is such a sign follows the coordinate test already published for its containing structure; spelling the scope this way preserves the geometry of text a structure stacks away from the outer line and the exact extent of a jidori on it.
 
 ## What would change it
 
-A revision of §3.2.5 that says either "and no other spacing is added" or "the amounts in §B
-apply in addition" settles the first reading in one sentence, and is the change most likely
-to arrive, because the divergence is visible to any reader who compares the section with the
-table. Evidence that publishers set the six further amounts in practice — a document that
-puts a quarter em between a tate-chu-yoko run and a middle dot — would be recorded as a
-`disagreements` entry on a conformance case for `(cl-30, cl-05)` rather than as a change to
-this reading, because both outputs would then be attested and neither would be a defect.
+A revision of §3.2.5 that says either “and no other spacing is added” or “the amounts in §B apply in addition” would settle the first reading directly.
+Evidence that publishers set one of the six additional natural amounts in practice would be recorded as a conformance disagreement rather than silently changing the selected reading.
 
-A revision of §3.8.3 or §3.8.4 that scopes a ladder to the boundaries the sections of §3
-actually set would settle the second, and would take a `neighbor` or a `provenance`
-coordinate that Tables 3 through 6 do not have today. The same revision settles the tab
-coordinate, and would have to name §3.6 as well as §3.2.5 to do it — which is the clearest
-statement of why the two are one reading: a change that answered only one of them would
-leave the matrices addressed two ways.
+A revision of §3.8.3 saying that a matrix cell may create a negative gap would reverse the reduction reading, although it would also need to explain how that differs from overlap.
+A revision of §3.8.4 tying its opportunities only to terms already present in Table 1 would reverse the expansion reading and ADR-0021 together.
+
+A definition of a tab sign of the line as a character with a named Appendix A class, or a sentence making inter-character adjustment part of the distance on either side of the sign, would reopen the tab boundary.
+Until then, the target position §3.6 states is the observable contract and the sign owns the complete distance that realizes it.

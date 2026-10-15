@@ -1,0 +1,757 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! That the recipes a person runs are the recipes the pipeline runs, and that what is written in two places says one thing in both.
+//!
+//! The `Justfile` is where a gate is defined, and `.github/workflows/ci.yml` promises that every job runs the recipe a developer runs, so that the two cannot drift.
+//! Nothing held either half of that promise.
+//! A job could run a command no recipe runs, which a developer cannot answer before pushing, and an aggregate could name a recipe no job runs, which `just ci` then offers as something CI enforces while nothing does.
+//!
+//! Every check here reads configuration as text and starts no process, so none of them waits on a build.
+
+mod check_support;
+
+use check_support::{ensure, ensure_eq};
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::str::FromStr as _;
+
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
+use xtask::workflow::{self, Job, Workflow};
+
+#[derive(Debug)]
+enum TestError {
+    Io(io::Error),
+    Violation(String),
+}
+
+impl From<io::Error> for TestError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<String> for TestError {
+    fn from(error: String) -> Self {
+        Self::Violation(error)
+    }
+}
+
+impl fmt::Display for TestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => error.fmt(formatter),
+            Self::Violation(error) => formatter.write_str(error),
+        }
+    }
+}
+
+impl std::error::Error for TestError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Violation(_) => None,
+        }
+    }
+}
+
+/// The workflow whose jobs a merge is held to.
+const CI: &str = ".github/workflows/ci.yml";
+
+/// The project aggregate whose `needs` list names the checks the required status bridge preserves.
+const AGGREGATOR: &str = "ci-required";
+
+/// The recipes that run other recipes and nothing of their own, which a developer runs in place of the pipeline.
+///
+/// `CONTRIBUTING.md` calls `just ci` everything CI runs, and `just check` the fast half of it.
+const AGGREGATES: [&str; 3] = ["ci", "check", "design"];
+
+/// The prefix a CI step may put before `just`.
+///
+/// `ocaml/setup-ocaml` puts `opam` on the search path and deliberately not the switch's own `bin` directory, and `opam exec --` is what adds it for the one command after it.
+const WRAPPER: &str = "opam exec -- ";
+
+/// The commands a required job may run that are not a recipe, by how the script begins, each with what it puts in place.
+///
+/// A job that runs anything but a recipe runs a gate a developer cannot run before pushing, unless all it does is install a tool a recipe after it uses.
+/// These are the ones that do only that.
+const INSTALLS: [(&str, &str); 4] = [
+    (
+        "raco pkg install ",
+        "the Racket collections the engine is built and tested with, which the minimal distribution leaves out",
+    ),
+    (
+        "asset=\"actionlint_",
+        "actionlint, from the release asset whose published digest the step checks, which no installer here verifies",
+    ),
+    (
+        "asset=\"elan-",
+        "elan, from the release asset whose published digest the step checks, which installs the Lean release proofs/lean/lean-toolchain names the first time `lake` runs",
+    ),
+    (
+        "asset=\"z3-",
+        "Z3, from its official release archive with the published SHA256 digest checked before extraction",
+    ),
+];
+
+/// Recipes an aggregate names that no required job runs, each with the recipes a required job runs in its place and why those answer for it.
+///
+/// A recipe named here is one a push hears about from CI only through what stands in for it, if at all, so each entry is a decision rather than an omission.
+/// An entry a required job has come to run itself is refused as stale, and so is one no aggregate names any more.
+const STOOD_IN_FOR: [(&str, &[&str], &str); 5] = [
+    (
+        "conform-engines",
+        &["haskell-gate", "ocaml-gate", "racket-gate"],
+        "it runs each engine's gate where that engine's toolchain is installed and skips it loudly where it is not, and CI installs each toolchain and runs its gate",
+    ),
+    (
+        "fuzz-check",
+        &["fuzz-check-linux-ci"],
+        "on Linux, where the fuzz job runs, it runs the same harnesses for the same thirty seconds; it differs only on Windows, where it compiles the harnesses instead of running them",
+    ),
+    (
+        "lean",
+        &["lean-gate"],
+        "it runs `lean-gate` where `lake` is on PATH and skips it loudly where it is not, and CI installs elan and runs `lean-gate`, which never skips",
+    ),
+    (
+        "lean-selftest",
+        &["lean-selftest-gate"],
+        "it runs `lean-selftest-gate` where `lake` is on PATH and skips it loudly where it is not, and CI installs elan and runs `lean-selftest-gate`, which never skips",
+    ),
+    (
+        "verify",
+        &["test-ci"],
+        "every suite it names is a test target of a workspace member, and `test-ci` runs every test target of every member",
+    ),
+];
+
+/// The directory above this crate's own, which is the repository root.
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
+}
+
+/// One file of the repository, named by its path from the root.
+fn read(name: &str) -> Result<String, TestError> {
+    fs::read_to_string(root().join(name)).map_err(|error| format!("{name}: {error}").into())
+}
+
+/// One recipe of the `Justfile`.
+#[derive(Debug)]
+struct Recipe {
+    /// The recipes its header names after the colon, which `just` runs before its body.
+    dependencies: Vec<String>,
+    /// Every line of its body that is not a comment, trimmed.
+    body: Vec<String>,
+}
+
+impl Recipe {
+    /// The recipes it runs: those it depends on, then those its body starts with `just`.
+    fn runs(&self) -> Vec<String> {
+        let mut found = self.dependencies.clone();
+        found.extend(self.body.iter().flat_map(|line| invoked(line)));
+        found
+    }
+}
+
+/// Every recipe of a `Justfile`, by name.
+///
+/// A line at the left margin opens a recipe when it has a colon outside quotes that is not the colon of `:=`, and the indented lines after it are its body.
+/// Anything else at the margin — an assignment, a setting, an attribute, a comment — closes the recipe before it and opens none.
+fn recipes(justfile: &str) -> BTreeMap<String, Recipe> {
+    let mut found: BTreeMap<String, Recipe> = BTreeMap::new();
+    let mut open: Option<String> = None;
+    for line in justfile.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        if line.starts_with([' ', '\t']) {
+            let command = line.trim();
+            if command.starts_with('#') {
+                continue;
+            }
+            if let Some(recipe) = open.as_ref().and_then(|name| found.get_mut(name)) {
+                recipe.body.push(command.to_owned());
+            }
+            continue;
+        }
+        open = None;
+        if line.starts_with(['#', '[']) || line.contains(":=") {
+            continue;
+        }
+        if let Some((name, dependencies)) = header(line) {
+            found.insert(
+                name.clone(),
+                Recipe {
+                    dependencies,
+                    body: Vec::new(),
+                },
+            );
+            open = Some(name);
+        }
+    }
+    found
+}
+
+/// The name and the dependencies of a recipe header, or `None` for a line that is not one.
+fn header(line: &str) -> Option<(String, Vec<String>)> {
+    let mut quote: Option<char> = None;
+    let mut colon = None;
+    for (at, character) in line.char_indices() {
+        if let Some(open) = quote {
+            if open == character {
+                quote = None;
+            }
+        } else if character == '"' || character == '\'' {
+            quote = Some(character);
+        } else if character == ':' {
+            colon = Some(at);
+            break;
+        }
+    }
+    let at = colon?;
+    let signature = line.get(..at)?;
+    let rest = line.get(at.saturating_add(1)..)?;
+    let name = signature.split_whitespace().next()?.trim_start_matches('@');
+    let mut dependencies = Vec::new();
+    let mut arguments = false;
+    for word in rest.split_whitespace() {
+        if arguments {
+            arguments = !word.ends_with(')');
+            continue;
+        }
+        if word == "&&" {
+            continue;
+        }
+        if let Some(called) = word.strip_prefix('(') {
+            arguments = !called.ends_with(')');
+            dependencies.push(called.trim_end_matches(')').to_owned());
+            continue;
+        }
+        dependencies.push(word.to_owned());
+    }
+    Some((name.to_owned(), dependencies))
+}
+
+/// Every recipe `text` runs as `just <recipe>`, in the order it names them.
+///
+/// `just` counts only as a word of its own followed by a recipe's name, so neither `adjust ` nor `just@1.50.0` is a run, and neither is `just --list`.
+fn invoked(text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for (at, _) in text.match_indices("just ") {
+        let before = text.get(..at).and_then(|head| head.chars().next_back());
+        if before.is_some_and(|character| {
+            character.is_ascii_alphanumeric() || "_-./@".contains(character)
+        }) {
+            continue;
+        }
+        let after = text
+            .get(at.saturating_add("just ".len())..)
+            .unwrap_or_default();
+        let name: String = after
+            .chars()
+            .take_while(|character| {
+                character.is_ascii_alphanumeric() || *character == '-' || *character == '_'
+            })
+            .collect();
+        if !name.is_empty() && !name.starts_with('-') {
+            found.push(name);
+        }
+    }
+    found
+}
+
+/// Every recipe `roots` reach, themselves included, through dependencies and through `just` in a body.
+fn reachable(
+    recipes: &BTreeMap<String, Recipe>,
+    roots: impl IntoIterator<Item = String>,
+) -> BTreeSet<String> {
+    let mut seen = BTreeSet::new();
+    let mut pending: Vec<String> = roots.into_iter().collect();
+    while let Some(name) = pending.pop() {
+        if let Some(recipe) = recipes.get(&name) {
+            if !seen.contains(&name) {
+                pending.extend(recipe.runs());
+            }
+        }
+        seen.insert(name);
+    }
+    seen
+}
+
+/// Every workflow, as its file name and its text, in name order.
+fn workflows() -> Result<Vec<(String, String)>, TestError> {
+    Ok(workflow::sources(&root())?)
+}
+
+/// The jobs `ci-required` waits for, which are the jobs a merge is held to.
+fn required(jobs: &[Job<'_>]) -> Result<BTreeSet<String>, TestError> {
+    let aggregator = jobs
+        .iter()
+        .find(|job| job.name() == AGGREGATOR)
+        .ok_or_else(|| format!("{CI} has no `{AGGREGATOR}` job"))?;
+    let needs: BTreeSet<String> = aggregator
+        .needs()
+        .iter()
+        .copied()
+        .map(str::to_owned)
+        .collect();
+    if needs.is_empty() {
+        return Err(format!("`{AGGREGATOR}` names no job it waits for").into());
+    }
+    Ok(needs)
+}
+
+/// Whether `script` runs at least one recipe and does nothing else.
+fn runs_only_recipes(script: &str) -> bool {
+    let commands: Vec<&str> = script
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    !commands.is_empty()
+        && commands.iter().all(|line| {
+            line.strip_prefix(WRAPPER)
+                .unwrap_or(line)
+                .starts_with("just ")
+        })
+}
+
+#[test]
+fn every_recipe_a_workflow_runs_is_one_the_justfile_declares() -> Result<(), TestError> {
+    let recipes = recipes(&read("Justfile")?);
+    let mut asked = 0_usize;
+    let mut unknown = Vec::new();
+    for (file, source) in workflows()? {
+        let workflow = Workflow::parse(&source);
+        for job in workflow.jobs() {
+            for name in job.scripts().flat_map(|script| invoked(&script)) {
+                asked = asked.saturating_add(1);
+                if !recipes.contains_key(&name) {
+                    unknown.push(format!("{file}: {}: just {name}", job.name()));
+                }
+            }
+        }
+    }
+    ensure!(
+        asked > 20,
+        "the workflows run {asked} recipe(s), which is not the pipeline this reads"
+    );
+    ensure!(
+        unknown.is_empty(),
+        "a workflow runs a recipe the Justfile does not declare, so the job fails for a reason that is not the gate it names: {unknown:#?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn every_required_job_runs_a_recipe_and_nothing_but_an_installer_besides() -> Result<(), TestError>
+{
+    let source = read(CI)?;
+    let workflow = Workflow::parse(&source);
+    let jobs = workflow.jobs();
+    let required = required(jobs)?;
+    let mut idle = Vec::new();
+    let mut unanswerable = Vec::new();
+    let mut installed = BTreeSet::new();
+    for job in jobs.iter().filter(|job| required.contains(job.name())) {
+        let mut ran = false;
+        for script in job.scripts() {
+            if runs_only_recipes(&script) {
+                ran = true;
+                continue;
+            }
+            match INSTALLS.iter().find(|(start, _)| script.starts_with(start)) {
+                Some((start, _)) => {
+                    installed.insert(*start);
+                },
+                None => unanswerable.push(format!("{}: {script}", job.name())),
+            }
+        }
+        if !ran {
+            idle.push(job.name().to_owned());
+        }
+    }
+    ensure!(
+        idle.is_empty(),
+        "a required job runs no recipe, so what it gates is defined in the workflow alone and a developer has no command that answers it before pushing: {idle:?}"
+    );
+    ensure!(
+        unanswerable.is_empty(),
+        "a required job runs a command that is neither a recipe nor one of the installers `INSTALLS` names; put the command in a recipe and run the recipe: {unanswerable:#?}"
+    );
+    let stale: Vec<&str> = INSTALLS
+        .iter()
+        .map(|(start, _)| *start)
+        .filter(|start| !installed.contains(start))
+        .collect();
+    ensure!(
+        stale.is_empty(),
+        "`INSTALLS` excuses a command no required job runs any more: {stale:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn every_recipe_an_aggregate_names_is_one_a_required_job_runs() -> Result<(), TestError> {
+    let recipes = recipes(&read("Justfile")?);
+    let source = read(CI)?;
+    let workflow = Workflow::parse(&source);
+    let jobs = workflow.jobs();
+    let required = required(jobs)?;
+    let ran = reachable(
+        &recipes,
+        jobs.iter()
+            .filter(|job| required.contains(job.name()))
+            .flat_map(Job::scripts)
+            .flat_map(|script| invoked(&script)),
+    );
+    let mut named = BTreeSet::new();
+    for aggregate in AGGREGATES {
+        let recipe = recipes
+            .get(aggregate)
+            .ok_or_else(|| format!("the Justfile has no `{aggregate}` recipe"))?;
+        named.extend(recipe.runs());
+    }
+    ensure!(
+        named.len() > 20 && ran.len() > 20,
+        "the aggregates name {} recipe(s) and the required jobs run {}, which is not the Justfile and the pipeline this reads",
+        named.len(),
+        ran.len()
+    );
+    let unrun: Vec<&String> = named
+        .iter()
+        .filter(|recipe| !ran.contains(*recipe))
+        .filter(|recipe| !STOOD_IN_FOR.iter().any(|(name, ..)| name == recipe))
+        .collect();
+    ensure!(
+        unrun.is_empty(),
+        "an aggregate names a recipe no required job runs, so `just ci` promises a gate CI does not enforce; run it from a job, or say in `STOOD_IN_FOR` what answers for it: {unrun:?}"
+    );
+    for (recipe, stand_ins, why) in STOOD_IN_FOR {
+        ensure!(
+            named.contains(recipe),
+            "`STOOD_IN_FOR` excuses `{recipe}`, which no aggregate names any more"
+        );
+        ensure!(
+            !ran.contains(recipe),
+            "`STOOD_IN_FOR` excuses `{recipe}` ({why}), and a required job runs it now"
+        );
+        let absent: Vec<&&str> = stand_ins
+            .iter()
+            .filter(|stand_in| !ran.contains(**stand_in))
+            .collect();
+        ensure!(
+            absent.is_empty(),
+            "`{recipe}` is answered by {stand_ins:?} ({why}), and no required job runs {absent:?}"
+        );
+    }
+    Ok(())
+}
+
+/// Whether one recipe's own body passes when a command it needs is missing: it asks for the command with `command -v` and says SKIPPED.
+///
+/// That is what a developer's `just ci` needs where a toolchain is not installed, and what a required job must never run: a job that installed the toolchain wrongly would pass having run nothing.
+fn skips_without_a_command(recipe: &Recipe) -> bool {
+    recipe.body.iter().any(|line| line.contains("command -v"))
+        && recipe.body.iter().any(|line| line.contains("SKIPPED"))
+}
+
+#[test]
+fn no_required_job_runs_a_recipe_that_passes_without_its_toolchain() -> Result<(), TestError> {
+    let recipes = recipes(&read("Justfile")?);
+    let skipping: BTreeSet<&String> = recipes
+        .iter()
+        .filter(|(_, recipe)| skips_without_a_command(recipe))
+        .map(|(name, _)| name)
+        .collect();
+    let known = ["_conform-engines", "_lean", "_lean-selftest"];
+    if !known
+        .iter()
+        .all(|name| skipping.iter().any(|found| found == name))
+    {
+        return Err(format!(
+            "the recipes that skip without their toolchain are {skipping:?}, which is not the Justfile this reads"
+        )
+        .into());
+    }
+    let source = read(CI)?;
+    let workflow = Workflow::parse(&source);
+    let jobs = workflow.jobs();
+    let required = required(jobs)?;
+    let mut hollow = Vec::new();
+    for job in jobs.iter().filter(|job| required.contains(job.name())) {
+        let ran = reachable(&recipes, job.scripts().flat_map(|script| invoked(&script)));
+        hollow.extend(
+            ran.iter()
+                .filter(|name| skipping.contains(name))
+                .map(|name| format!("{}: {name}", job.name())),
+        );
+    }
+    if hollow.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "a required job runs a recipe that says SKIPPED and passes when the command it needs is missing, so the job would pass having run nothing; run the gate recipe it wraps, which fails instead: {hollow:#?}"
+        )
+        .into())
+    }
+}
+
+fn bracketed_values(source: &str, prefix: &str) -> Result<BTreeSet<String>, TestError> {
+    let line = source
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(prefix))
+        .ok_or_else(|| format!("no `{prefix}` list"))?;
+    let values = line
+        .strip_prefix('[')
+        .and_then(|line| line.strip_suffix(']'))
+        .ok_or_else(|| format!("`{prefix}` is not an inline list"))?;
+    Ok(values
+        .split(',')
+        .map(|value| value.trim().trim_matches('"').to_owned())
+        .collect())
+}
+
+fn recipe_arguments(recipe: &Recipe, command: &str) -> BTreeSet<String> {
+    recipe
+        .body
+        .iter()
+        .filter_map(|line| line.strip_prefix(command))
+        .filter_map(|arguments| arguments.split_whitespace().next())
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn mutation_scope_and_shards_agree_everywhere() {
+    let result = check_mutation_scope_and_shards();
+    assert!(result.is_ok(), "{result:?}");
+}
+
+fn check_mutation_scope_and_shards() -> Result<(), TestError> {
+    let packages = bracketed_values(&read(".rust-mutants.toml")?, "packages = ")?;
+    let products = BTreeSet::from([
+        "jlreq".to_owned(),
+        "jlreq-conformance".to_owned(),
+        "jlreq-core".to_owned(),
+    ]);
+    if packages != products {
+        return Err(format!("mutation packages are {packages:?}").into());
+    }
+
+    let justfile = read("Justfile")?;
+    let recipes = recipes(&justfile);
+    for name in ["_mutants", "_mutants-smoke"] {
+        let recipe = recipes
+            .get(name)
+            .ok_or_else(|| format!("no `{name}` recipe"))?;
+        if !recipe.body.iter().any(|line| {
+            line.starts_with("RUSTFLAGS=")
+                && line.contains("--cfg jlreq_lean_vectors")
+                && line.contains("rust-mutants run")
+        }) {
+            return Err(format!("`{name}` does not compile the Lean vector tests").into());
+        }
+    }
+    for (recipe, command) in [
+        ("mutants", "just _mutants "),
+        ("mutants-smoke", "just _mutants-smoke "),
+    ] {
+        let recipe = recipes
+            .get(recipe)
+            .ok_or_else(|| format!("no `{recipe}` recipe"))?;
+        let arguments = recipe_arguments(recipe, command);
+        if arguments != packages {
+            return Err(format!("mutation recipe arguments are {arguments:?}").into());
+        }
+    }
+
+    let shards = BTreeSet::from([
+        "1".to_owned(),
+        "2".to_owned(),
+        "3".to_owned(),
+        "4".to_owned(),
+    ]);
+    for path in [CI, ".github/workflows/mutants.yml"] {
+        let workflow = read(path)?;
+        if bracketed_values(&workflow, "package: ")? != packages {
+            return Err(format!("{path}: mutation packages differ").into());
+        }
+        if bracketed_values(&workflow, "shard: ")? != shards {
+            return Err(format!("{path}: mutation shards differ").into());
+        }
+        if !workflow.contains("${{ matrix.shard }}/4") {
+            return Err(format!("{path}: mutation shard denominator is absent").into());
+        }
+    }
+    Ok(())
+}
+
+/// Every `.rs` file under `directory`, leaving out build output, hidden directories such as `.git`, and whatever a link points at.
+fn rust_sources(directory: &Path, found: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        let kind = entry.file_type()?;
+        let name = entry.file_name();
+        let hidden = name
+            .to_str()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "a path is not UTF-8"))?
+            .starts_with('.');
+        if kind.is_dir() && name != "target" && !hidden {
+            rust_sources(&path, found)?;
+        } else if kind.is_file() && path.extension().is_some_and(|extension| extension == "rs") {
+            found.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// The one-based line of every `expect` attribute in `source` that gives no reason.
+///
+/// The source is lexed the way rustc lexes it, so an attribute written in a comment or a string is not one, and one written in a macro body is.
+fn unexplained(source: &str) -> Result<Vec<usize>, TestError> {
+    let tokens = TokenStream::from_str(source).map_err(|error| error.to_string())?;
+    let mut found = Vec::new();
+    attributes(tokens, &mut found);
+    found.sort_unstable();
+    Ok(found)
+}
+
+/// Walk `tokens` and every group inside them, reading each `#[…]` and `#![…]` as an attribute.
+fn attributes(tokens: TokenStream, found: &mut Vec<usize>) {
+    let trees: Vec<TokenTree> = tokens.into_iter().collect();
+    let mark = |back: usize, wanted: char| {
+        back.checked_sub(1)
+            .and_then(|at| trees.get(at))
+            .is_some_and(
+                |tree| matches!(tree, TokenTree::Punct(punct) if punct.as_char() == wanted),
+            )
+    };
+    for (at, tree) in trees.iter().enumerate() {
+        let TokenTree::Group(group) = tree else {
+            continue;
+        };
+        let attribute = group.delimiter() == Delimiter::Bracket
+            && (mark(at, '#') || (mark(at, '!') && mark(at.saturating_sub(1), '#')));
+        if attribute {
+            expectations(group.stream(), found);
+        }
+        attributes(group.stream(), found);
+    }
+}
+
+/// Within one attribute, every `expect(…)` at its head or inside a `cfg_attr(…)` that gives no reason.
+fn expectations(tokens: TokenStream, found: &mut Vec<usize>) {
+    let trees: Vec<TokenTree> = tokens.into_iter().collect();
+    for (at, tree) in trees.iter().enumerate() {
+        let TokenTree::Ident(ident) = tree else {
+            continue;
+        };
+        let leads = at
+            .checked_sub(1)
+            .and_then(|before| trees.get(before))
+            .is_none_or(
+                |before| matches!(before, TokenTree::Punct(punct) if punct.as_char() == ','),
+            );
+        if !leads {
+            continue;
+        }
+        let list = match trees.get(at.saturating_add(1)) {
+            Some(TokenTree::Group(group)) if group.delimiter() == Delimiter::Parenthesis => {
+                Some(group.stream())
+            },
+            _ => None,
+        };
+        if *ident == "cfg_attr" {
+            if let Some(list) = list {
+                expectations(list, found);
+            }
+        } else if *ident == "expect" && !list.is_some_and(gives_a_reason) {
+            found.push(ident.span().start().line);
+        }
+    }
+}
+
+/// Whether an `expect` attribute's list says `reason = "…"` with something between the quotes.
+fn gives_a_reason(list: TokenStream) -> bool {
+    let trees: Vec<TokenTree> = list.into_iter().collect();
+    trees.windows(3).any(|window| match window {
+        [
+            TokenTree::Ident(key),
+            TokenTree::Punct(equals),
+            TokenTree::Literal(text),
+        ] => *key == "reason" && equals.as_char() == '=' && text.to_string() != "\"\"",
+        _ => false,
+    })
+}
+
+#[test]
+fn an_expect_attribute_is_read_wherever_rustc_reads_one() -> Result<(), TestError> {
+    ensure_eq!(unexplained("#[expect(dead_code)]\nfn f() {}\n")?, [1]);
+    ensure!(
+        unexplained("#[expect(dead_code, reason = \"read by the next phase\")]\nfn f() {}\n")?
+            .is_empty()
+    );
+    ensure_eq!(
+        unexplained("#[expect(dead_code, reason = \"\")]\nfn f() {}\n")?,
+        [1],
+        "an empty reason is no reason"
+    );
+    ensure_eq!(
+        unexplained("//! A crate.\n\n#![cfg_attr(test, expect(clippy::panic))]\n")?,
+        [3]
+    );
+    ensure_eq!(
+        unexplained("fn f() {\n    #[expect(unused)]\n    let x = 1;\n}\n")?,
+        [2]
+    );
+    ensure_eq!(
+        unexplained("macro_rules! m {\n    () => { #[expect(unused)] fn g() {} };\n}\n")?,
+        [2]
+    );
+    ensure!(
+        unexplained("// #[expect(unused)]\nconst S: &str = \"#[expect(unused)]\";\n")?.is_empty(),
+        "a comment and a string are not attributes"
+    );
+    ensure!(
+        unexplained("#[allow(clippy::expect_used)]\nfn f() { x.expect(\"y\"); }\n")?.is_empty(),
+        "a lint named for `expect` and a call to it are not the attribute"
+    );
+    Ok(())
+}
+
+#[test]
+fn every_expect_attribute_in_the_tree_says_why() -> Result<(), TestError> {
+    let mut sources = Vec::new();
+    rust_sources(&root(), &mut sources)?;
+    sources.sort();
+    ensure!(
+        sources.len() > 100,
+        "found {} Rust source(s), which is not this tree",
+        sources.len()
+    );
+    let mut silent = Vec::new();
+    for path in &sources {
+        let source = fs::read_to_string(path)?;
+        let lines = unexplained(&source).map_err(|error| format!("{}: {error}", path.display()))?;
+        let name = match path.strip_prefix(root()) {
+            Ok(stripped) => stripped,
+            Err(_) => path,
+        }
+        .display()
+        .to_string();
+        silent.extend(lines.into_iter().map(|line| format!("{name}:{line}")));
+    }
+    ensure!(
+        silent.is_empty(),
+        "an `expect` attribute says a lint fires here on purpose, and one without `reason = \"…\"` leaves the next reader to guess which purpose; say it: {silent:#?}"
+    );
+    Ok(())
+}

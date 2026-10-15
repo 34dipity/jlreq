@@ -2,22 +2,91 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use std::io::BufRead;
+use std::{fmt, io::BufRead};
+
+#[cfg(kani)]
+mod kani_laws;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChunkLimit {
+    Total,
+    Message,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LineLimits {
+    pub(crate) message_bytes: usize,
+    pub(crate) total_bytes: usize,
+}
+
+#[derive(Debug)]
+pub(crate) struct LineBuffer<'a> {
+    pub(crate) line: &'a mut Vec<u8>,
+    pub(crate) total: &'a mut usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ChunkCounts {
+    line: usize,
+    total: usize,
+    content: usize,
+    consumed: usize,
+}
+
+fn account_chunk(counts: ChunkCounts, limits: LineLimits) -> Result<usize, ChunkLimit> {
+    let total = counts
+        .total
+        .checked_add(counts.consumed)
+        .ok_or(ChunkLimit::Total)?;
+    if total > limits.total_bytes {
+        return Err(ChunkLimit::Total);
+    }
+    let line = counts
+        .line
+        .checked_add(counts.content)
+        .ok_or(ChunkLimit::Message)?;
+    if line > limits.message_bytes {
+        return Err(ChunkLimit::Message);
+    }
+    Ok(total)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ReadError(String);
+
+impl From<String> for ReadError {
+    fn from(message: String) -> Self {
+        Self(message)
+    }
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
 
 /// Read one bounded NDJSON line into reusable storage.
 ///
-/// The returned boolean is false only when the reader reaches EOF before
-/// producing another line. The byte counters include a consumed newline, as
-/// required by the conformance protocol's stream limits.
+/// The returned boolean is false only when the reader reaches EOF before producing another line.
+/// The byte counters include a consumed newline, as required by the conformance protocol's stream limits.
 pub(crate) fn read_limited_line(
     reader: &mut dyn BufRead,
-    line: &mut Vec<u8>,
-    max_message_bytes: usize,
-    max_total_bytes: usize,
-    total: &mut usize,
+    buffer: LineBuffer<'_>,
+    limits: LineLimits,
     stream_name: &str,
-) -> Result<bool, String> {
-    line.clear();
+) -> Result<bool, ReadError> {
+    buffer.line.clear();
+    append_limited_line(reader, buffer, limits, stream_name)
+}
+
+pub(crate) fn append_limited_line(
+    reader: &mut dyn BufRead,
+    buffer: LineBuffer<'_>,
+    limits: LineLimits,
+    stream_name: &str,
+) -> Result<bool, ReadError> {
+    let LineBuffer { line, total } = buffer;
     loop {
         let available = reader
             .fill_buf()
@@ -28,17 +97,29 @@ pub(crate) fn read_limited_line(
         let newline = available.iter().position(|byte| *byte == b'\n');
         let content = newline.unwrap_or(available.len());
         let consumed = content.saturating_add(usize::from(newline.is_some()));
-        *total = total.saturating_add(consumed);
-        if *total > max_total_bytes {
-            return Err(format!(
-                "{stream_name} exceeds the {max_total_bytes} byte total limit"
-            ));
-        }
-        if line.len().saturating_add(content) > max_message_bytes {
-            return Err(format!(
-                "{stream_name} message exceeds the {max_message_bytes} byte line limit"
-            ));
-        }
+        *total = account_chunk(
+            ChunkCounts {
+                line: line.len(),
+                total: *total,
+                content,
+                consumed,
+            },
+            limits,
+        )
+        .map_err(|limit| match limit {
+            ChunkLimit::Total => {
+                format!(
+                    "{stream_name} exceeds the {} byte total limit",
+                    limits.total_bytes
+                )
+            },
+            ChunkLimit::Message => {
+                format!(
+                    "{stream_name} message exceeds the {} byte line limit",
+                    limits.message_bytes
+                )
+            },
+        })?;
         line.extend_from_slice(&available[..content]);
         reader.consume(consumed);
         if newline.is_some() {

@@ -1,29 +1,30 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use std::ops::Range;
 
-use crate::units::{non_negative, positive};
+use crate::units::{Positive26_6, non_negative, positive};
 use crate::{
-    Alignment, FontStyle, FontVariation, LayoutError, OpenTypeFeature, OptionKind, TabStop, Widow,
+    Alignment, FontStyle, FontVariation, GlyphScale, LayoutError, OpenTypeFeature, OptionKind,
+    RubyScale, TabStop, Widow,
 };
 
 const SPAN_RANGE_MESSAGE: &str =
     "a span range must be non-empty, inside the text, and on character boundaries";
 const CONSTRUCT_RANGE_MESSAGE: &str =
     "a construct range must be non-empty, inside the text, and on character boundaries";
+const MIN_FURIWAKE_COLUMNS: u16 = 2;
 
 /// Conservative semantic classification that cannot always be inferred from text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum TextRole {
     /// Ordinary prose; conservative inference stays enabled.
-    #[default]
     Text,
     /// Ordinary prose with inference suppressed.
     ///
-    /// Use this to state "classify nothing here" — for example, an `!` that
-    /// must not be read as a dividing punctuation mark.
+    /// Use this to state "classify nothing here" — for example, an `!` that must not be read as a dividing punctuation mark.
     Plain,
     /// A numeral treated as one grouped Japanese numeral.
     GroupedNumeral,
@@ -46,6 +47,20 @@ pub enum TextRole {
 }
 
 impl TextRole {
+    test_unit_variants!(pub(crate) const ALL = [
+        Text,
+        Plain,
+        GroupedNumeral,
+        UnitSymbol,
+        QuantitySymbol,
+        Formula,
+        WarichuBracket,
+        DecimalPoint,
+        DigitGroupSeparator,
+        SentenceMedial,
+        SentenceTerminator,
+    ]);
+
     pub(crate) const fn core(self) -> jlreq_core::ClusterRole {
         match self {
             Self::Text | Self::Plain => jlreq_core::ClusterRole::Text,
@@ -64,15 +79,12 @@ impl TextRole {
 
 /// The metrics virtual body (仮想ボディ) asserted for a span's clusters.
 ///
-/// The frame drives JLReq spacing classification. `Auto` keeps the built-in
-/// heuristic — full-em for single Japanese or emoji characters, proportional
-/// otherwise — and the explicit values override it, including for scripts the
-/// heuristic does not recognize.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+/// The frame drives JLReq spacing classification.
+/// `Auto` keeps the built-in heuristic — full-em for single Japanese or emoji characters, proportional otherwise — and the explicit values override it, including for scripts the heuristic does not recognize.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MetricsFrame {
     /// Use the built-in per-character heuristic.
-    #[default]
     Auto,
     /// Treat every cluster as a full-em body.
     FullEm,
@@ -82,33 +94,38 @@ pub enum MetricsFrame {
     HalfEm,
 }
 
-/// Typed style applied to a UTF-8 byte range.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
+impl MetricsFrame {
+    test_unit_variants!(pub(crate) const ALL = [Auto, FullEm, Proportional, HalfEm]);
+}
+
+/// Span-scoped layout selections.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpanStyle {
     pub(crate) families: Vec<String>,
     pub(crate) font_style: FontStyle,
-    pub(crate) font_size: Option<i32>,
+    pub(crate) font_size: Option<Positive26_6>,
     pub(crate) language: Option<String>,
     pub(crate) features: Vec<OpenTypeFeature>,
     pub(crate) variations: Vec<FontVariation>,
     pub(crate) role: TextRole,
     pub(crate) frame: MetricsFrame,
+    pub(crate) scale: GlyphScale,
 }
 
 impl SpanStyle {
-    /// Default span, inheriting size/language and using library fallback order.
+    /// No explicit span overrides.
     #[must_use]
-    pub const fn new() -> Self {
+    pub const fn plain() -> Self {
         Self {
             families: Vec::new(),
-            font_style: FontStyle::new(400, 100, crate::FontSlant::Normal),
+            font_style: FontStyle::NORMAL,
             font_size: None,
             language: None,
             features: Vec::new(),
             variations: Vec::new(),
             role: TextRole::Text,
             frame: MetricsFrame::Auto,
+            scale: GlyphScale::NONE,
         }
     }
 
@@ -119,7 +136,8 @@ impl SpanStyle {
         self
     }
 
-    /// Replace every preferred family. An empty iterator clears them.
+    /// Replace every preferred family.
+    /// An empty iterator clears them.
     #[must_use]
     pub fn with_families<I, S>(mut self, families: I) -> Self
     where
@@ -138,12 +156,21 @@ impl SpanStyle {
     }
 
     /// Override the main font size for this span.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when `value` is not a positive 26.6 fixed-point value.
     pub fn with_font_size(mut self, value: f32) -> Result<Self, LayoutError> {
         self.font_size = Some(positive(value, OptionKind::SpanFontSize)?);
         Ok(self)
     }
 
     /// Override shaping language for this span.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when `value` is empty or longer than 63 bytes.
+    /// The same error refuses any byte outside ASCII alphanumerics and the hyphen.
     pub fn with_language(mut self, value: impl Into<String>) -> Result<Self, LayoutError> {
         let value = value.into();
         if value.is_empty()
@@ -168,7 +195,8 @@ impl SpanStyle {
         self
     }
 
-    /// Replace every span-specific OpenType feature. An empty iterator clears them.
+    /// Replace every span-specific OpenType feature.
+    /// An empty iterator clears them.
     #[must_use]
     pub fn with_features<I>(mut self, values: I) -> Self
     where
@@ -185,7 +213,8 @@ impl SpanStyle {
         self
     }
 
-    /// Replace every span-specific variable-font axis value. An empty iterator clears them.
+    /// Replace every span-specific variable-font axis value.
+    /// An empty iterator clears them.
     #[must_use]
     pub fn with_variations<I>(mut self, values: I) -> Self
     where
@@ -209,6 +238,16 @@ impl SpanStyle {
         self
     }
 
+    /// Narrow or flatten this span's characters against the size they are declared at.
+    ///
+    /// JLReq describes no such processing; see [`GlyphScale`] for what this is and what it is not.
+    /// [`GlyphScale::NONE`], the default, leaves the face as it states itself.
+    #[must_use]
+    pub const fn with_scale(mut self, value: GlyphScale) -> Self {
+        self.scale = value;
+        self
+    }
+
     /// Preferred families ahead of normal fallback, in request order.
     #[must_use]
     pub fn families(&self) -> &[String] {
@@ -224,7 +263,7 @@ impl SpanStyle {
     /// Span font-size override after 26.6 quantization, when one is set.
     #[must_use]
     pub fn font_size(&self) -> Option<f32> {
-        self.font_size.map(crate::units::to_f32)
+        self.font_size.map(Positive26_6::to_f32)
     }
 
     /// Span shaping-language override, when one is set.
@@ -256,24 +295,19 @@ impl SpanStyle {
     pub const fn frame(&self) -> MetricsFrame {
         self.frame
     }
-}
 
-impl Default for SpanStyle {
-    fn default() -> Self {
-        Self::new()
+    /// The narrowing or flattening this span declared.
+    #[must_use]
+    pub const fn scale(&self) -> GlyphScale {
+        self.scale
     }
 }
 
-/// Paragraph-scoped overrides applied to every paragraph a range contains.
-///
-/// Each control is optional; an unset control inherits the document-wide
-/// value from [`crate::LayoutOptions`]. This is what makes indented body
-/// text, a narrower quotation measure, or a centered heading possible inside
-/// one document.
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
+/// Paragraph-scoped overrides.
+/// Unset controls inherit [`crate::LayoutOptions`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ParagraphStyle {
-    pub(crate) line_extent: Option<i32>,
+    pub(crate) line_extent: Option<Positive26_6>,
     pub(crate) alignment: Option<Alignment>,
     pub(crate) style: Option<jlreq_core::Style>,
     pub(crate) first_line_indent: Option<i32>,
@@ -282,20 +316,17 @@ pub struct ParagraphStyle {
 }
 
 impl ParagraphStyle {
-    /// A style that overrides nothing.
+    /// No paragraph overrides.
     #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            line_extent: None,
-            alignment: None,
-            style: None,
-            first_line_indent: None,
-            widow: None,
-            tab_stops: None,
-        }
+    pub fn new() -> Self {
+        Self::default()
     }
 
     /// Override the available inline length for these paragraphs.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when `value` is not a positive 26.6 fixed-point value.
     pub fn with_line_extent(mut self, value: f32) -> Result<Self, LayoutError> {
         self.line_extent = Some(positive(value, OptionKind::LineExtent)?);
         Ok(self)
@@ -310,12 +341,16 @@ impl ParagraphStyle {
 
     /// Override the complete low-level JLReq policy profile for these paragraphs.
     #[must_use]
-    pub fn with_style(mut self, value: jlreq_core::Style) -> Self {
+    pub const fn with_style(mut self, value: jlreq_core::Style) -> Self {
         self.style = Some(value);
         self
     }
 
     /// Override the non-negative first-line indent (字下げ) for these paragraphs.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when `value` is not a non-negative 26.6 fixed-point value.
     pub fn with_first_line_indent(mut self, value: f32) -> Result<Self, LayoutError> {
         self.first_line_indent = Some(non_negative(value, OptionKind::FirstLineIndent)?);
         Ok(self)
@@ -330,8 +365,7 @@ impl ParagraphStyle {
 
     /// Override the explicit tab stops for these paragraphs.
     ///
-    /// An empty iterator overrides with "no explicit stops", restoring the
-    /// evenly spaced ladder even when the document-wide options declare stops.
+    /// An empty iterator overrides with "no explicit stops", restoring the evenly spaced ladder even when the document-wide options declare stops.
     #[must_use]
     pub fn with_tab_stops<I>(mut self, values: I) -> Self
     where
@@ -344,7 +378,7 @@ impl ParagraphStyle {
     /// Overridden inline length after 26.6 quantization, when set.
     #[must_use]
     pub fn line_extent(&self) -> Option<f32> {
-        self.line_extent.map(crate::units::to_f32)
+        self.line_extent.map(Positive26_6::to_f32)
     }
 
     /// Overridden line alignment, when set.
@@ -378,12 +412,6 @@ impl ParagraphStyle {
     }
 }
 
-impl Default for ParagraphStyle {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Relationship between ruby base and annotation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -397,12 +425,51 @@ pub enum RubyKind {
 }
 
 impl RubyKind {
+    test_unit_variants!(pub(crate) const ALL = [Mono, Group, Jukugo]);
+
     pub(crate) const fn core(self) -> jlreq_core::RubyKind {
         match self {
             Self::Mono => jlreq_core::RubyKind::Mono,
             Self::Group => jlreq_core::RubyKind::Group,
             Self::Jukugo => jlreq_core::RubyKind::Jukugo,
         }
+    }
+}
+
+/// Association and size controls for one ruby annotation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RubyOptions {
+    kind: RubyKind,
+    runs: Vec<RubyRun>,
+    scale: Option<RubyScale>,
+}
+
+impl RubyOptions {
+    /// Select a ruby kind with automatic associations and the document's scale.
+    #[must_use]
+    pub const fn new(kind: RubyKind) -> Self {
+        Self {
+            kind,
+            runs: Vec::new(),
+            scale: None,
+        }
+    }
+
+    /// Declare the associations between the base and reading.
+    #[must_use]
+    pub fn with_runs<I>(mut self, runs: I) -> Self
+    where
+        I: IntoIterator<Item = RubyRun>,
+    {
+        self.runs = runs.into_iter().collect();
+        self
+    }
+
+    /// Override the document's scale for this reading.
+    #[must_use]
+    pub const fn with_scale(mut self, scale: RubyScale) -> Self {
+        self.scale = Some(scale);
+        self
     }
 }
 
@@ -440,12 +507,13 @@ pub enum ScriptPosition {
     /// Superscript-side placement: above the line in horizontal writing,
     /// right of the line in vertical writing.
     Superscript,
-    /// Subscript-side placement: below the line in horizontal writing, left
-    /// of the line in vertical writing.
+    /// Subscript-side placement: below the line in horizontal writing, left of the line in vertical writing.
     Subscript,
 }
 
 impl ScriptPosition {
+    test_unit_variants!(pub(crate) const ALL = [Superscript, Subscript]);
+
     pub(crate) const fn core(self) -> jlreq_core::ScriptPosition {
         match self {
             Self::Superscript => jlreq_core::ScriptPosition::Superscript,
@@ -461,6 +529,7 @@ pub(crate) enum DocumentConstruct {
         base: Range<usize>,
         annotation: String,
         runs: Vec<RubyRun>,
+        scale: Option<RubyScale>,
     },
     TateChuYoko(Range<usize>),
     Emphasis {
@@ -468,7 +537,7 @@ pub(crate) enum DocumentConstruct {
         mark: char,
     },
     Warichu(Range<usize>),
-    Furawake {
+    Furiwake {
         range: Range<usize>,
         columns: u16,
         line_gap: i32,
@@ -497,7 +566,7 @@ impl DocumentConstruct {
             | Self::Warichu(range)
             | Self::Formula(range)
             | Self::Emphasis { range, .. }
-            | Self::Furawake { range, .. }
+            | Self::Furiwake { range, .. }
             | Self::Jidori { range, .. }
             | Self::ReferenceMark { range, .. }
             | Self::Script { range, .. } => range.clone(),
@@ -511,11 +580,13 @@ impl DocumentConstruct {
                 base,
                 annotation,
                 runs,
+                scale,
             } => InlineConstruct::Ruby {
                 kind: *kind,
                 base: base.clone(),
                 annotation,
                 runs,
+                scale: *scale,
             },
             Self::TateChuYoko(range) => InlineConstruct::TateChuYoko {
                 range: range.clone(),
@@ -527,11 +598,11 @@ impl DocumentConstruct {
             Self::Warichu(range) => InlineConstruct::Warichu {
                 range: range.clone(),
             },
-            Self::Furawake {
+            Self::Furiwake {
                 range,
                 columns,
                 line_gap,
-            } => InlineConstruct::Furawake {
+            } => InlineConstruct::Furiwake {
                 range: range.clone(),
                 columns: *columns,
                 line_gap: crate::units::to_f32(*line_gap),
@@ -562,8 +633,7 @@ impl DocumentConstruct {
 
 /// One typed inline construct read back from a [`Document`].
 ///
-/// Values borrow from the document and mirror what the corresponding
-/// [`DocumentBuilder`] call accepted, so a document can be inspected,
+/// Values borrow from the document and mirror what the corresponding [`DocumentBuilder`] call accepted, so a document can be inspected,
 /// diffed, or serialized by its consumer.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -578,6 +648,9 @@ pub enum InlineConstruct<'a> {
         annotation: &'a str,
         /// Explicit runs; empty when associations are derived automatically.
         runs: &'a [RubyRun],
+        /// The size this reading is set at, where this run declared one of its own.
+        /// `None` means the document-wide [`crate::LayoutOptions::ruby_scale`] answers.
+        scale: Option<RubyScale>,
     },
     /// A range kept horizontal in vertical text (縦中横).
     TateChuYoko {
@@ -597,7 +670,7 @@ pub enum InlineConstruct<'a> {
         range: Range<usize>,
     },
     /// A range distributed over aligned sublines (振分け).
-    Furawake {
+    Furiwake {
         /// UTF-8 range in the document text.
         range: Range<usize>,
         /// Number of sublines.
@@ -619,7 +692,7 @@ pub enum InlineConstruct<'a> {
         /// The mark string.
         mark: &'a str,
     },
-    /// Attached superscript or subscript text (添字).
+    /// Attached superscript or subscript text (添え字).
     Script {
         /// UTF-8 range in the document text.
         range: Range<usize>,
@@ -646,7 +719,7 @@ impl InlineConstruct<'_> {
             Self::TateChuYoko { range }
             | Self::EmphasisDots { range, .. }
             | Self::Warichu { range }
-            | Self::Furawake { range, .. }
+            | Self::Furiwake { range, .. }
             | Self::Jidori { range, .. }
             | Self::ReferenceMark { range, .. }
             | Self::Script { range, .. }
@@ -657,7 +730,6 @@ impl InlineConstruct<'_> {
 
 /// Validated styled text and typed inline constructs.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct Document {
     pub(crate) text: String,
     pub(crate) spans: Vec<(Range<usize>, SpanStyle)>,
@@ -697,8 +769,7 @@ impl Document {
 
     /// Typed inline constructs, ascending by range.
     ///
-    /// The iteration order matches the construct ordinals reported by
-    /// [`crate::AnnotationSource::construct`].
+    /// The iteration order matches the construct ordinals reported by [`crate::AnnotationSource::construct`].
     pub fn constructs(&self) -> impl Iterator<Item = InlineConstruct<'_>> {
         self.constructs.iter().map(DocumentConstruct::view)
     }
@@ -756,6 +827,12 @@ impl DocumentBuilder {
     }
 
     /// Add a non-overlapping span style.
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-span-range` when `range` is empty or outside the text.
+    /// The same code refuses a `range` endpoint that is not a character boundary.
+    /// `document.overlapping-spans` when `range` overlaps a span already added.
     pub fn span(
         &mut self,
         range: Range<usize>,
@@ -784,10 +861,14 @@ impl DocumentBuilder {
 
     /// Add a non-overlapping paragraph style over a byte range.
     ///
-    /// The overrides apply to every paragraph the range fully contains. A
-    /// range that cuts a paragraph in half is rejected at layout with
-    /// `document.paragraph-style-splits-paragraph`, because half a paragraph
-    /// cannot take its own measure or alignment.
+    /// The overrides apply to every paragraph the range fully contains.
+    /// A range that cuts a paragraph in half is rejected at layout with `document.paragraph-style-splits-paragraph`, because half a paragraph cannot take its own measure or alignment.
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-paragraph-style-range` when `range` is empty or outside the text.
+    /// The same code refuses a `range` endpoint that is not a character boundary.
+    /// `document.overlapping-paragraph-styles` when `range` overlaps one already added.
     pub fn paragraph_style(
         &mut self,
         range: Range<usize>,
@@ -819,6 +900,12 @@ impl DocumentBuilder {
     }
 
     /// Require a break at a UTF-8 boundary inside a paragraph.
+    /// Layout preserves this boundary when shaping would otherwise form a ligature.
+    /// A position inside one grapheme cluster is refused at layout with `document.invalid-break`.
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-break` when `offset` is not a character boundary inside the text.
     pub fn mandatory_break(&mut self, offset: usize) -> Result<&mut Self, LayoutError> {
         self.validate_offset(offset, "document.invalid-break")?;
         self.mandatory_breaks.push(offset);
@@ -827,13 +914,12 @@ impl DocumentBuilder {
 
     /// Offer a penalized break candidate at a UTF-8 boundary.
     ///
-    /// A discretionary candidate is never required and carries a cost when
-    /// taken, so it works in both directions: it adds a candidate at a
-    /// boundary the automatic rules did not offer (where JLReq legality
-    /// permits one), and it discourages — without prohibiting — a break the
-    /// automatic rules did offer. JLReq legality still governs either way; a
-    /// position the classification forbids (such as inside a Latin word)
-    /// stays unbreakable.
+    /// A discretionary candidate is never required and carries a cost when taken, so it works in both directions: it adds a candidate at a boundary the automatic rules did not offer (where JLReq legality permits one), and it discourages — without prohibiting — a break the automatic rules did offer.
+    /// JLReq legality still governs either way; a position the classification forbids (such as inside a Latin word) stays unbreakable.
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-break` when `offset` is not a character boundary inside the text.
     pub fn discretionary_break(&mut self, offset: usize) -> Result<&mut Self, LayoutError> {
         self.validate_offset(offset, "document.invalid-break")?;
         self.discretionary_breaks.push(offset);
@@ -841,6 +927,10 @@ impl DocumentBuilder {
     }
 
     /// Remove an otherwise automatic UAX #14 opportunity.
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-break` when `offset` is not a character boundary inside the text.
     pub fn prohibit_break(&mut self, offset: usize) -> Result<&mut Self, LayoutError> {
         self.validate_offset(offset, "document.invalid-break")?;
         self.prohibited_breaks.push(offset);
@@ -848,16 +938,18 @@ impl DocumentBuilder {
     }
 
     /// Add ruby with explicit or automatically derived associations.
-    pub fn ruby<I>(
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-construct-range` when `base` is empty or outside the text.
+    /// The same code refuses a `base` endpoint that is not a character boundary.
+    /// `document.empty-ruby-annotation` when `annotation` holds no character.
+    pub fn ruby(
         &mut self,
-        kind: RubyKind,
         base: Range<usize>,
         annotation: impl Into<String>,
-        runs: I,
-    ) -> Result<&mut Self, LayoutError>
-    where
-        I: IntoIterator<Item = RubyRun>,
-    {
+        options: RubyOptions,
+    ) -> Result<&mut Self, LayoutError> {
         self.validate_non_empty_range(
             &base,
             "document.invalid-construct-range",
@@ -872,47 +964,70 @@ impl DocumentBuilder {
             ));
         }
         self.constructs.push(DocumentConstruct::Ruby {
-            kind,
+            kind: options.kind,
             base,
             annotation,
-            runs: runs.into_iter().collect(),
+            runs: options.runs,
+            scale: options.scale,
         });
         Ok(self)
     }
 
     /// Add automatically associated group ruby.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`ruby`](Self::ruby) with this construct's kind.
     pub fn group_ruby(
         &mut self,
         base: Range<usize>,
         annotation: impl Into<String>,
     ) -> Result<&mut Self, LayoutError> {
-        self.ruby(RubyKind::Group, base, annotation, [])
+        self.ruby(base, annotation, RubyOptions::new(RubyKind::Group))
     }
 
     /// Add automatically partitioned mono ruby.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`ruby`](Self::ruby) with this construct's kind.
     pub fn mono_ruby(
         &mut self,
         base: Range<usize>,
         annotation: impl Into<String>,
     ) -> Result<&mut Self, LayoutError> {
-        self.ruby(RubyKind::Mono, base, annotation, [])
+        self.ruby(base, annotation, RubyOptions::new(RubyKind::Mono))
     }
 
     /// Add automatically associated jukugo ruby.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`ruby`](Self::ruby) with this construct's kind.
     pub fn jukugo_ruby(
         &mut self,
         base: Range<usize>,
         annotation: impl Into<String>,
     ) -> Result<&mut Self, LayoutError> {
-        self.ruby(RubyKind::Jukugo, base, annotation, [])
+        self.ruby(base, annotation, RubyOptions::new(RubyKind::Jukugo))
     }
 
     /// Keep a range horizontal in vertical text.
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-construct-range` when `range` is empty or outside the text.
+    /// The same code refuses a `range` endpoint that is not a character boundary.
     pub fn tate_chu_yoko(&mut self, range: Range<usize>) -> Result<&mut Self, LayoutError> {
         self.push_range_construct(range, DocumentConstruct::TateChuYoko)
     }
 
     /// Repeat an emphasis mark alongside every base cluster.
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-construct-range` when `range` is empty or outside the text.
+    /// The same code refuses a `range` endpoint that is not a character boundary.
     pub fn emphasis_dots(
         &mut self,
         range: Range<usize>,
@@ -930,39 +1045,38 @@ impl DocumentBuilder {
 
     /// Add an inline cutting note (割注).
     ///
-    /// The note is indivisible unless you say otherwise. Automatic break
-    /// opportunities are suppressed inside every construct's range, so a note
-    /// too long for the measure stays on one line and reports
-    /// `layout.overfull` rather than wrapping into it.
+    /// The note is indivisible unless you say otherwise.
+    /// Automatic break opportunities are suppressed inside the note's range, so a note too long for the measure stays on one line and reports `layout.overfull` rather than wrapping into it.
     ///
-    /// JLReq §3.4.3 does allow a long note to straddle main lines, and this is
-    /// how you ask for it: put a
-    /// [`discretionary_break`](Self::discretionary_break) at the cluster
-    /// boundary the note may split at. Layout then balances each resulting
-    /// segment on its own, keeps the opening and closing brackets with the
-    /// outer segments, and emits every shaped cluster exactly once. Several
-    /// breaks offer several places to split; the line search picks among them.
+    /// JLReq §3.4.3 does allow a long note to straddle main lines, and this is how you ask for it: put a [`discretionary_break`](Self::discretionary_break) at the cluster boundary the note may split at.
+    /// Layout then balances each resulting segment on its own, keeps the opening and closing brackets with the outer segments, and emits every shaped cluster exactly once.
+    /// Several breaks offer several places to split; the line search picks among them.
     ///
-    /// The reason it is not automatic is that a split inside a note is a
-    /// typographic decision about that note — §3.4.3 states the case with two
-    /// figures and no rule — and the facade has no basis for making it. See
-    /// `docs/decisions/stacked-structure-geometry.md`.
+    /// The reason it is not automatic is that a split inside a note is a typographic decision about that note — §3.4.3 states the case with two figures and no rule — and the facade has no basis for making it.
+    /// See `docs/decisions/stacked-structure-geometry.md`.
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-construct-range` when `range` is empty or outside the text.
+    /// The same code refuses a `range` endpoint that is not a character boundary.
     pub fn warichu(&mut self, range: Range<usize>) -> Result<&mut Self, LayoutError> {
         self.push_range_construct(range, DocumentConstruct::Warichu)
     }
 
     /// Distribute a range over aligned sublines (振分け).
     ///
-    /// When no [`mandatory_break`](Self::mandatory_break) falls strictly
-    /// inside the range, layout balances the range's shaped clusters across
-    /// the requested columns automatically, earlier columns taking the
-    /// remainder. Supplying any break inside the range takes over completely:
-    /// exactly `columns - 1` splits are then required, and layout reports
-    /// `input.furawake-split-count` otherwise. Automatic balancing needs at
-    /// least one cluster per column and every synthesized split to be a legal
-    /// break point (a split cannot fall inside an indivisible nested
-    /// construct); outside those bounds, supply the splits explicitly.
-    pub fn furawake(
+    /// When no [`mandatory_break`](Self::mandatory_break) falls strictly inside the range, layout balances the range's shaped clusters across the requested columns automatically, earlier columns taking the remainder.
+    /// Supplying any break inside the range takes over completely:
+    /// exactly `columns - 1` splits are then required, and layout reports `input.furiwake-split-count` otherwise.
+    /// Automatic balancing needs at least one cluster per column and every synthesized split to be a legal break point (a split cannot fall inside an indivisible nested construct); outside those bounds, supply the splits explicitly.
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-construct-range` when `range` is empty or outside the text.
+    /// The same code refuses a `range` endpoint that is not a character boundary.
+    /// `document.invalid-furiwake-columns` when `columns` is below two.
+    /// [`LayoutError::InvalidOption`] when `line_gap` is negative or unrepresentable in 26.6.
+    pub fn furiwake(
         &mut self,
         range: Range<usize>,
         columns: u16,
@@ -973,22 +1087,53 @@ impl DocumentBuilder {
             "document.invalid-construct-range",
             CONSTRUCT_RANGE_MESSAGE,
         )?;
-        if columns < 2 {
+        if columns < MIN_FURIWAKE_COLUMNS {
             return Err(LayoutError::invalid_document(
-                "document.invalid-furawake-columns",
+                "document.invalid-furiwake-columns",
                 Some(range),
-                "furawake requires at least two columns",
+                "furiwake requires at least two columns",
             ));
         }
-        self.constructs.push(DocumentConstruct::Furawake {
+        let line_gap = non_negative(line_gap, OptionKind::ConstructGeometry)?;
+        self.furiwake_in_units(range, columns, line_gap)
+    }
+
+    /// The same construct from a gap already in 26.6 units.
+    ///
+    /// `replay` reads the integer the crate holds rather than the decimal a caller passed, and the public `furiwake` above is this with that decimal validated first.
+    pub(crate) fn furiwake_in_units(
+        &mut self,
+        range: Range<usize>,
+        columns: u16,
+        line_gap: i32,
+    ) -> Result<&mut Self, LayoutError> {
+        self.validate_non_empty_range(
+            &range,
+            "document.invalid-construct-range",
+            CONSTRUCT_RANGE_MESSAGE,
+        )?;
+        if columns < MIN_FURIWAKE_COLUMNS {
+            return Err(LayoutError::invalid_document(
+                "document.invalid-furiwake-columns",
+                Some(range),
+                "furiwake requires at least two columns",
+            ));
+        }
+        self.constructs.push(DocumentConstruct::Furiwake {
             range,
             columns,
-            line_gap: non_negative(line_gap, OptionKind::ConstructGeometry)?,
+            line_gap,
         });
         Ok(self)
     }
 
     /// Fit a range in a fixed number of full-em cells (字取り).
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-construct-range` when `range` is empty or outside the text.
+    /// The same code refuses a `range` endpoint that is not a character boundary.
+    /// `document.invalid-jidori-cells` when `cells` is zero.
     pub fn jidori(&mut self, range: Range<usize>, cells: u16) -> Result<&mut Self, LayoutError> {
         self.validate_non_empty_range(
             &range,
@@ -1008,6 +1153,12 @@ impl DocumentBuilder {
     }
 
     /// Attach an automatically shaped reference mark (合印).
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-construct-range` when `range` is empty or outside the text.
+    /// The same code refuses a `range` endpoint that is not a character boundary.
+    /// `document.empty-reference-mark` when `mark` holds no character.
     pub fn reference_mark(
         &mut self,
         range: Range<usize>,
@@ -1032,6 +1183,12 @@ impl DocumentBuilder {
     }
 
     /// Attach automatically shaped superscript or subscript text.
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-construct-range` when `range` is empty or outside the text.
+    /// The same code refuses a `range` endpoint that is not a character boundary.
+    /// `document.empty-script-annotation` when `annotation` holds no character.
     pub fn script(
         &mut self,
         range: Range<usize>,
@@ -1060,11 +1217,24 @@ impl DocumentBuilder {
     }
 
     /// Mark a pre-existing range as mathematical content.
+    ///
+    /// # Errors
+    ///
+    /// `document.invalid-construct-range` when `range` is empty or outside the text.
+    /// The same code refuses a `range` endpoint that is not a character boundary.
     pub fn formula(&mut self, range: Range<usize>) -> Result<&mut Self, LayoutError> {
         self.push_range_construct(range, DocumentConstruct::Formula)
     }
 
     /// Validate cross-field relationships and finish the document atomically.
+    ///
+    /// # Errors
+    ///
+    /// `document.conflicting-break` when one offset is both a requested and a prohibited break.
+    /// Explicit ruby runs answer three further codes.
+    /// `document.group-ruby-run-count` when group ruby carries more than one explicit run.
+    /// `document.invalid-ruby-run` when a run does not advance on character boundaries.
+    /// `document.incomplete-ruby-runs` when the runs stop short of the base or annotation end.
     pub fn build(mut self) -> Result<Document, LayoutError> {
         self.spans.sort_by_key(|(range, _)| range.start);
         self.paragraph_styles.sort_by_key(|(range, _)| range.start);
@@ -1096,9 +1266,15 @@ impl DocumentBuilder {
                 base,
                 annotation,
                 runs,
+                ..
             } = construct
             {
-                validate_ruby_runs(&self.text, *kind, base, annotation, runs)?;
+                validate_ruby_runs(
+                    &self.text,
+                    base,
+                    annotation,
+                    RubyRunInput { kind: *kind, runs },
+                )?;
             }
         }
         Ok(Document {
@@ -1169,13 +1345,19 @@ fn paragraph_style_insertion_point(
     styles.partition_point(|(other, _)| other.start < start)
 }
 
+#[derive(Clone, Copy)]
+struct RubyRunInput<'a> {
+    kind: RubyKind,
+    runs: &'a [RubyRun],
+}
+
 fn validate_ruby_runs(
     text: &str,
-    kind: RubyKind,
     base: &Range<usize>,
     annotation: &str,
-    runs: &[RubyRun],
+    input: RubyRunInput<'_>,
 ) -> Result<(), LayoutError> {
+    let RubyRunInput { kind, runs } = input;
     if runs.is_empty() {
         return Ok(());
     }
@@ -1219,23 +1401,29 @@ fn validate_ruby_runs(
     Ok(())
 }
 
-fn ranges_overlap(left: &Range<usize>, right: &Range<usize>) -> bool {
+const fn ranges_overlap(left: &Range<usize>, right: &Range<usize>) -> bool {
     left.start < right.end && right.start < left.end
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::ops::Range;
+
+    use super::{
+        DocumentBuilder, FontStyle, FontVariation, InlineConstruct, OpenTypeFeature,
+        ParagraphStyle, Positive26_6, RubyKind, RubyRun, RubyRunInput, ScriptPosition, SpanStyle,
+        TextRole, paragraph_style_insertion_point, ranges_overlap, span_insertion_point,
+        validate_ruby_runs,
+    };
     use crate::{FontSlant, OpenTypeTag};
 
     fn ruby_error(
         text: &str,
-        kind: RubyKind,
         base: Range<usize>,
         annotation: &str,
-        runs: &[RubyRun],
+        input: RubyRunInput<'_>,
     ) -> &'static str {
-        validate_ruby_runs(text, kind, &base, annotation, runs)
+        validate_ruby_runs(text, &base, annotation, input)
             .expect_err("the run must be rejected")
             .code()
     }
@@ -1246,7 +1434,7 @@ mod tests {
         let variation =
             FontVariation::try_new(OpenTypeTag::try_new("wght").unwrap(), 525.0).unwrap();
         let font_style = FontStyle::new(525, 90, FontSlant::Italic);
-        let style = SpanStyle::new()
+        let style = SpanStyle::plain()
             .with_family("first")
             .with_family("second")
             .with_font_style(font_style)
@@ -1259,7 +1447,10 @@ mod tests {
             .with_role(TextRole::Formula);
 
         assert_eq!(style.families(), ["first", "second"]);
-        assert_eq!(style.font_size, Some(17 * 64 + 16));
+        assert_eq!(
+            style.font_size.map(Positive26_6::raw),
+            Some(17_i32 * 64_i32 + 16_i32)
+        );
         assert_eq!(style.font_style(), font_style);
         assert_eq!(style.font_size(), Some(17.25));
         assert_eq!(style.language(), Some("ja-Latn-JP"));
@@ -1267,16 +1458,7 @@ mod tests {
         assert_eq!(style.variations(), [variation]);
         assert_eq!(style.role(), TextRole::Formula);
 
-        let defaults = SpanStyle::new();
-        assert!(defaults.families().is_empty());
-        assert_eq!(defaults.font_size(), None);
-        assert_eq!(defaults.language(), None);
-        assert!(defaults.features().is_empty());
-        assert!(defaults.variations().is_empty());
-        assert_eq!(defaults.role(), TextRole::Text);
-
         let replaced = style
-            .clone()
             .with_families(["third"])
             .with_features([feature, feature])
             .with_variations([variation, variation]);
@@ -1290,32 +1472,49 @@ mod tests {
         assert!(cleared.families().is_empty());
         assert!(cleared.features().is_empty());
         assert!(cleared.variations().is_empty());
-
-        assert!(SpanStyle::new().with_language("a".repeat(63)).is_ok());
-        assert!(SpanStyle::new().with_language("a".repeat(64)).is_err());
-        assert!(SpanStyle::new().with_language("a".repeat(65)).is_err());
-        assert!(SpanStyle::new().with_language("").is_err());
-        assert!(SpanStyle::new().with_language("ja_JP").is_err());
     }
 
     #[test]
-    fn documents_read_back_spans_constructs_and_breaks() {
-        let text = "漢字12 注記 割注 振分 字取 * H2O x+y";
+    fn language_tags_reject_invalid_boundaries() {
+        SpanStyle::plain().with_language("a".repeat(63)).unwrap();
+        SpanStyle::plain()
+            .with_language("a".repeat(64))
+            .unwrap_err();
+        SpanStyle::plain()
+            .with_language("a".repeat(65))
+            .unwrap_err();
+        SpanStyle::plain().with_language("").unwrap_err();
+        SpanStyle::plain().with_language("ja_JP").unwrap_err();
+    }
+
+    #[test]
+    fn plain_spans_have_no_authored_overrides() {
+        let defaults = SpanStyle::plain();
+        assert!(defaults.families().is_empty());
+        assert_eq!(defaults.font_size(), None);
+        assert_eq!(defaults.language(), None);
+        assert!(defaults.features().is_empty());
+        assert!(defaults.variations().is_empty());
+        assert_eq!(defaults.role(), TextRole::Text);
+    }
+    #[test]
+    fn documents_read_back_spans_and_breaks() {
+        let text = "漢字12 注記 割注 振分け 字取り * H2O x+y";
         let mut builder = DocumentBuilder::new(text);
         builder
-            .span(0..6, SpanStyle::new().with_family("Main"))
+            .span(0..6, SpanStyle::plain().with_family("Main"))
             .unwrap();
         builder.group_ruby(0..6, "かんじ").unwrap();
         builder.tate_chu_yoko(6..8).unwrap();
         builder.emphasis_dots(9..15, '・').unwrap();
         builder.warichu(16..22).unwrap();
-        builder.furawake(23..29, 2, 1.5).unwrap();
-        builder.jidori(30..36, 4).unwrap();
-        builder.reference_mark(37..38, "※").unwrap();
+        builder.furiwake(23..32, 2, 1.5).unwrap();
+        builder.jidori(33..42, 4).unwrap();
+        builder.reference_mark(43..44, "※").unwrap();
         builder
-            .script(39..42, "2", ScriptPosition::Subscript)
+            .script(45..48, "2", ScriptPosition::Subscript)
             .unwrap();
-        builder.formula(43..46).unwrap();
+        builder.formula(49..52).unwrap();
         builder.mandatory_break(26).unwrap();
         builder.prohibit_break(3).unwrap();
         let document = builder.build().unwrap();
@@ -1328,7 +1527,29 @@ mod tests {
         assert_eq!(spans.len(), 1);
         assert_eq!(spans[0].0, 0..6);
         assert_eq!(spans[0].1.families(), ["Main"]);
+    }
 
+    #[test]
+    fn documents_read_back_ruby_and_lane_constructs() {
+        let text = "漢字12 注記 割注 振分け 字取り * H2O x+y";
+        let mut builder = DocumentBuilder::new(text);
+        builder
+            .span(0..6, SpanStyle::plain().with_family("Main"))
+            .unwrap();
+        builder.group_ruby(0..6, "かんじ").unwrap();
+        builder.tate_chu_yoko(6..8).unwrap();
+        builder.emphasis_dots(9..15, '・').unwrap();
+        builder.warichu(16..22).unwrap();
+        builder.furiwake(23..32, 2, 1.5).unwrap();
+        builder.jidori(33..42, 4).unwrap();
+        builder.reference_mark(43..44, "※").unwrap();
+        builder
+            .script(45..48, "2", ScriptPosition::Subscript)
+            .unwrap();
+        builder.formula(49..52).unwrap();
+        builder.mandatory_break(26).unwrap();
+        builder.prohibit_break(3).unwrap();
+        let document = builder.build().unwrap();
         assert_eq!(document.construct_count(), 9);
         let constructs: Vec<_> = document.constructs().collect();
         assert_eq!(constructs.len(), 9);
@@ -1339,6 +1560,7 @@ mod tests {
                 base: 0..6,
                 annotation: "かんじ",
                 runs: &[],
+                scale: None,
             }
         );
         assert_eq!(constructs[1], InlineConstruct::TateChuYoko { range: 6..8 });
@@ -1352,35 +1574,59 @@ mod tests {
         assert_eq!(constructs[3], InlineConstruct::Warichu { range: 16..22 });
         assert_eq!(
             constructs[4],
-            InlineConstruct::Furawake {
-                range: 23..29,
+            InlineConstruct::Furiwake {
+                range: 23..32,
                 columns: 2,
                 line_gap: 1.5,
             }
         );
+    }
+
+    #[test]
+    fn documents_read_back_marks_scripts_and_construct_ranges() {
+        let text = "漢字12 注記 割注 振分け 字取り * H2O x+y";
+        let mut builder = DocumentBuilder::new(text);
+        builder
+            .span(0..6, SpanStyle::plain().with_family("Main"))
+            .unwrap();
+        builder.group_ruby(0..6, "かんじ").unwrap();
+        builder.tate_chu_yoko(6..8).unwrap();
+        builder.emphasis_dots(9..15, '・').unwrap();
+        builder.warichu(16..22).unwrap();
+        builder.furiwake(23..32, 2, 1.5).unwrap();
+        builder.jidori(33..42, 4).unwrap();
+        builder.reference_mark(43..44, "※").unwrap();
+        builder
+            .script(45..48, "2", ScriptPosition::Subscript)
+            .unwrap();
+        builder.formula(49..52).unwrap();
+        builder.mandatory_break(26).unwrap();
+        builder.prohibit_break(3).unwrap();
+        let document = builder.build().unwrap();
+        let constructs: Vec<_> = document.constructs().collect();
         assert_eq!(
             constructs[5],
             InlineConstruct::Jidori {
-                range: 30..36,
+                range: 33..42,
                 cells: 4,
             }
         );
         assert_eq!(
             constructs[6],
             InlineConstruct::ReferenceMark {
-                range: 37..38,
+                range: 43..44,
                 mark: "※",
             }
         );
         assert_eq!(
             constructs[7],
             InlineConstruct::Script {
-                range: 39..42,
+                range: 45..48,
                 annotation: "2",
                 position: ScriptPosition::Subscript,
             }
         );
-        assert_eq!(constructs[8], InlineConstruct::Formula { range: 43..46 });
+        assert_eq!(constructs[8], InlineConstruct::Formula { range: 49..52 });
 
         for (ordinal, construct) in document.constructs().enumerate() {
             assert_eq!(document.construct(ordinal), Some(construct.clone()));
@@ -1390,15 +1636,31 @@ mod tests {
         }
         assert_eq!(document.construct(9), None);
         assert_eq!(constructs[0].range(), 0..6);
-        assert_eq!(constructs[8].range(), 43..46);
+        assert_eq!(constructs[8].range(), 49..52);
     }
-
     #[test]
     fn ruby_run_validation_reports_each_malformed_component() {
         let complete = vec![RubyRun::new(0..2, 0..2), RubyRun::new(2..4, 2..4)];
-        assert!(validate_ruby_runs("abcd", RubyKind::Mono, &(0..4), "wxyz", &complete).is_ok());
+        validate_ruby_runs(
+            "abcd",
+            &(0..4),
+            "wxyz",
+            RubyRunInput {
+                kind: RubyKind::Mono,
+                runs: &complete,
+            },
+        )
+        .unwrap();
         assert_eq!(
-            ruby_error("abcd", RubyKind::Group, 0..4, "wxyz", &complete),
+            ruby_error(
+                "abcd",
+                0..4,
+                "wxyz",
+                RubyRunInput {
+                    kind: RubyKind::Group,
+                    runs: &complete
+                }
+            ),
             "document.group-ruby-run-count"
         );
 
@@ -1416,7 +1678,15 @@ mod tests {
         ];
         for (text, base, annotation, run) in invalid_cases {
             assert_eq!(
-                ruby_error(text, RubyKind::Mono, base, annotation, &[run]),
+                ruby_error(
+                    text,
+                    base,
+                    annotation,
+                    RubyRunInput {
+                        kind: RubyKind::Mono,
+                        runs: &[run]
+                    }
+                ),
                 "document.invalid-ruby-run"
             );
         }
@@ -1424,20 +1694,24 @@ mod tests {
         assert_eq!(
             ruby_error(
                 "abcd",
-                RubyKind::Mono,
                 0..4,
                 "x",
-                &[RubyRun::new(0..2, 0..1)],
+                RubyRunInput {
+                    kind: RubyKind::Mono,
+                    runs: &[RubyRun::new(0..2, 0..1)]
+                },
             ),
             "document.incomplete-ruby-runs"
         );
         assert_eq!(
             ruby_error(
                 "ab",
-                RubyKind::Mono,
                 0..2,
                 "xy",
-                &[RubyRun::new(0..2, 0..1)],
+                RubyRunInput {
+                    kind: RubyKind::Mono,
+                    runs: &[RubyRun::new(0..2, 0..1)]
+                },
             ),
             "document.incomplete-ruby-runs"
         );
@@ -1452,7 +1726,7 @@ mod tests {
 
     #[test]
     fn span_insertion_uses_the_lower_bound_for_every_ordering_case() {
-        let spans = [(1..2, SpanStyle::default()), (3..4, SpanStyle::default())];
+        let spans = [(1..2, SpanStyle::plain()), (3..4, SpanStyle::plain())];
         assert_eq!(span_insertion_point(&spans, 0), 0);
         assert_eq!(span_insertion_point(&spans, 2), 1);
         assert_eq!(span_insertion_point(&spans, 3), 1);
@@ -1476,12 +1750,8 @@ mod tests {
 
     #[test]
     fn paragraph_style_overlap_is_detected_against_both_neighbors() {
-        // The insertion point locates the two styles a new range can touch, so
-        // an overlap must be caught against a later style as reliably as
-        // against the first one.
         let text = "0123456789";
-        // The middle style is neither first nor last, so a candidate touching
-        // it is only found by looking at the located neighbors.
+
         for candidate in [3..5, 5..6, 6..8, 4..7] {
             let mut builder = DocumentBuilder::new(text);
             builder
@@ -1503,8 +1773,6 @@ mod tests {
             );
         }
 
-        // Ranges that only touch at an edge remain acceptable, in both
-        // insertion directions.
         let mut builder = DocumentBuilder::new(text);
         builder
             .paragraph_style(4..6, ParagraphStyle::new())

@@ -1,11 +1,7 @@
 # SPDX-FileCopyrightText: 2026 jlreq contributors
+#
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# Weekly/manual runs cover all three handwritten Rust products in four shards. Pull-request smoke
-# mutation belongs to CI so its result feeds the single required aggregation gate there.
-# Generated tables and five exact, proof-backed equivalent mutants are the only configured
-# exclusions and are pinned in docs/mutation-ledger.toml; a missed or timed-out mutant fails
-# the workflow.
 name: Mutants
 
 on:
@@ -22,34 +18,62 @@ concurrency:
 
 jobs:
   full:
-    name: full (${{ matrix.crate }}, shard ${{ matrix.shard.display }}/4)
+    name: full (${{ matrix.package }}, shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        crate: [jlreq, jlreq-core, jlreq-conformance]
-        shard:
-          - index: 0
-            display: 1
-          - index: 1
-            display: 2
-          - index: 2
-            display: 3
-          - index: 3
-            display: 4
+        package: [jlreq, jlreq-core, jlreq-conformance]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
+          components: llvm-tools-preview
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
-          tool: just@1.50.0,cargo-mutants@27.1.0,nextest@0.9.140
+          tool: just@1.50.0
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      - run: just mutants '${{ matrix.crate }}' '${{ matrix.shard.index }}/4'
+      - run: just mutation-setup
+      - run: just _mutants '${{ matrix.package }}' '${{ matrix.shard }}/4' '${{ github.run_id }}-${{ matrix.package }}-${{ matrix.shard }}of4'
+        continue-on-error: true
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: mutants-${{ matrix.crate }}-${{ matrix.shard.display }}-of-4
-          path: mutants.out/
+          name: mutants-${{ matrix.package }}-${{ matrix.shard }}-of-4
+          path: reports/mutation/
           if-no-files-found: error
+          retention-days: 14
+
+  result:
+    name: result
+    needs: full
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: just@1.50.0
+      - run: just _mutation-install
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          pattern: mutants-*-of-4
+          path: reports/mutation/
+          merge-multiple: true
+      - run: just mutants-merge '${{ github.run_id }}-*of4'
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutation-report
+          path: mutation-report.json
+          if-no-files-found: ignore
           retention-days: 14

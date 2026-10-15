@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+name = "ocaml"
+label = "OCaml"
+language = "OCaml"
+reads = "ja"
+reads_site = "engines/ocaml/lib/specdata/dune"
+cross_checks = ["en"]
+cross_check_site = "engines/ocaml/test/dune"
+toolchain = "dune"
+build = "ocaml-build"
+test = "ocaml-test"
+gate = "ocaml-gate"
+census = "census"
+executable = "target/dune/default/engines/ocaml/bin/jlreq_ocaml_engine.exe"
+ci_job = "conform-ocaml"

@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+name = "haskell"
+label = "Haskell"
+language = "Haskell"
+reads = "en"
+reads_site = "engines/haskell/src/Spec.hs"
+cross_checks = ["ja"]
+cross_check_site = "engines/haskell/test/SpecCheck.hs"
+toolchain = "ghc"
+build = "haskell-build"
+test = "haskell-test"
+gate = "haskell-gate"
+census = "census-haskell"
+executable = "target/haskell/jlreq-engine-haskell"
+ci_job = "conform-haskell"

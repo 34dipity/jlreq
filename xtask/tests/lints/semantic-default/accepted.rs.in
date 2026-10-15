@@ -1,0 +1,42 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//@ path: crates/jlreq-core/src/style.rs
+
+struct Style {
+    reading: Reading,
+}
+
+enum Reading {
+    Jlreq2020,
+}
+
+impl Style {
+    const fn jlreq_2020() -> Self {
+        Self {
+            reading: Reading::Jlreq2020,
+        }
+    }
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Self::jlreq_2020()
+    }
+}
+
+struct Layout {
+    lines: u8,
+}
+
+impl Layout {
+    const fn empty() -> Self {
+        Self { lines: 0 }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Counts {
+    lines: u8,
+}

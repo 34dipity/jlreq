@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//@ path: crates/jlreq-core/src/axis.rs
+
+struct InlineOffset(i32);
+
+impl InlineOffset {
+    const fn from_units(units: i32) -> Self {
+        Self(units)
+    }
+
+    const fn units(&self) -> i32 {
+        self.0
+    }
+}
+
+fn shift(offset: &InlineOffset) -> InlineOffset {
+    InlineOffset::from_units(offset.units())
+}

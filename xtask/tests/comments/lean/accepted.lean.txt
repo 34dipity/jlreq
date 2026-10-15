@@ -1,0 +1,21 @@
+-- SPDX-FileCopyrightText: 2026 jlreq contributors
+--
+-- SPDX-License-Identifier: MIT OR Apache-2.0
+
+/-! A module holding only what the policy keeps.
+
+It may say -- and hold a /- nested comment -/ without opening anything. -/
+
+/-- Comment markers inside every kind of literal. -/
+def literals : List String :=
+  ["-- inside a string", "/- inside a string -/", r#"a raw string holding "-- quotes" and /-"#,
+    s!"{"-- inside an interpolation"}"]
+
+/-- A quote written as a character literal, which opens no string. -/
+def quote : Char := '"'
+
+/-- A name in guillemets may hold anything. -/
+def «a -- name» : Nat := 1
+
+/-- A quote after a name is part of the name. -/
+theorem trivial' : True := trivial

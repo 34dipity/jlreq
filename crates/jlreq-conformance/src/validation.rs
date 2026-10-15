@@ -2,11 +2,119 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Structural validation for protocol-v1 request and response bodies.
+//! Structural validation for protocol-v1 envelopes, requests, and responses.
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use serde_json::{Map, Value};
+
+pub(crate) const PROTOCOL: &str = "jlreq.conformance/1";
+pub(crate) const SPEC: &str = jlreq_core::SPECIFICATION;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ValidationError(String);
+
+impl From<String> for ValidationError {
+    fn from(message: String) -> Self {
+        Self(message)
+    }
+}
+
+impl From<&str> for ValidationError {
+    fn from(message: &str) -> Self {
+        Self(message.to_owned())
+    }
+}
+
+impl fmt::Display for ValidationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), ValidationError> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| "each message must be a JSON object".to_owned())?;
+    only_fields(
+        object,
+        &[
+            "protocol", "spec", "id", "rules", "request", "response", "expected",
+        ],
+        "envelope",
+    )?;
+    required_string(object, "protocol", PROTOCOL)?;
+    required_string(object, "spec", SPEC)?;
+    non_empty_string(object.get("id"), "id")?;
+    let has_request = object.contains_key("request");
+    let has_response = object.contains_key("response");
+    let has_expected = object.contains_key("expected");
+    if has_response && has_expected {
+        return Err("an engine response cannot contain expected".into());
+    }
+    if has_expected && !has_request {
+        return Err("expected is valid only beside a suite request".into());
+    }
+    match (has_expected, object.get("rules")) {
+        (true, Some(rules)) => validate_rules(rules)?,
+        (true, None) => return Err("a suite case needs non-empty rules metadata".into()),
+        (false, Some(_)) => return Err("rules metadata is valid only in a suite case".into()),
+        (false, None) => {},
+    }
+    if has_request && has_response {
+        return Err("a protocol message needs exactly one of request or response".into());
+    }
+    if case {
+        if !object.get("request").is_some_and(Value::is_object)
+            || !object.get("expected").is_some_and(Value::is_object)
+        {
+            return Err("a suite case needs object-valued request and expected fields".into());
+        }
+        validate_request(required(object, "request")?)?;
+        validate_response(required(object, "expected")?)?;
+    } else if has_request == has_response {
+        return Err("a protocol message needs exactly one of request or response".into());
+    } else if let Some(request) = object.get("request") {
+        validate_request(request)?;
+        if let Some(expected) = object.get("expected") {
+            validate_response(expected)?;
+        }
+    } else if let Some(response) = object.get("response") {
+        validate_response(response)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_rules(value: &Value) -> Result<(), ValidationError> {
+    let rules = array(value, "suite rules")?;
+    if rules.is_empty() {
+        return Err("suite rules must not be empty".into());
+    }
+    let mut seen = BTreeSet::new();
+    for rule in rules {
+        let rule = rule
+            .as_str()
+            .filter(|rule| !rule.is_empty())
+            .ok_or_else(|| "each suite rule must be a non-empty string".to_owned())?;
+        if !seen.insert(rule) {
+            return Err(format!("suite rule {rule:?} is repeated").into());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn required_string(
+    object: &Map<String, Value>,
+    name: &str,
+    expected: &str,
+) -> Result<(), ValidationError> {
+    match object.get(name).and_then(Value::as_str) {
+        Some(actual) if actual == expected => Ok(()),
+        Some(actual) => Err(format!("{name} is {actual:?}, expected {expected:?}").into()),
+        None => Err(format!("{name} is required and must be a string").into()),
+    }
+}
 
 const REQUEST_FIELDS: &[&str] = &[
     "source",
@@ -55,6 +163,7 @@ const STYLE_CHOICES: &[(&str, &[&str])] = &[
         "kinsoku.grouped_numeral_before_western",
         &["breakable", "unbreakable"],
     ),
+    ("spacing.inseparable_kind", &["mark-family", "member"]),
     (
         "spacing.sentence_medial_dividing_mark",
         &["solid", "quarter-em"],
@@ -92,20 +201,20 @@ const PROFILES: &[&str] = &[
     "jis-reading-2020",
 ];
 
-pub(crate) fn validate_request(value: &Value) -> Result<(), String> {
+pub(crate) fn validate_request(value: &Value) -> Result<(), ValidationError> {
     let request = object(value, "request")?;
     only_fields(request, REQUEST_FIELDS, "request")?;
     validate_shaped_text(request, "request")?;
-    positive_i32(request.get("line_extent"), "line_extent")?;
+    let line_extent = positive_i32(request.get("line_extent"), "line_extent")?;
 
     let source = string(request.get("source"), "source")?;
-    if let Some(value) = request.get("breaks") {
-        for entry in array(value, "breaks")? {
+    if let Some(breaks) = request.get("breaks") {
+        for entry in array(breaks, "breaks")? {
             let entry = object(entry, "break")?;
             only_fields(entry, &["offset", "kind"], "break")?;
             let offset = offset(entry.get("offset"), "break offset")?;
             if offset == 0 || offset >= source.len() || !source.is_char_boundary(offset) {
-                return Err("break offset must be an internal UTF-8 boundary".to_owned());
+                return Err("break offset must be an internal UTF-8 boundary".into());
             }
             enum_string(
                 entry.get("kind"),
@@ -114,40 +223,60 @@ pub(crate) fn validate_request(value: &Value) -> Result<(), String> {
             )?;
         }
     }
-    if let Some(value) = request.get("constructs") {
-        for entry in array(value, "constructs")? {
+    if let Some(constructs) = request.get("constructs") {
+        for entry in array(constructs, "constructs")? {
             validate_construct(entry, source)?;
         }
     }
-    if let Some(value) = request.get("tab_stops") {
-        for entry in array(value, "tab_stops")? {
+    if let Some(tab_stops) = request.get("tab_stops") {
+        for entry in array(tab_stops, "tab_stops")? {
             validate_tab_stop(entry)?;
         }
     }
-    if let Some(value) = request.get("first_line_indent") {
-        i32_value(Some(value), "first_line_indent")?;
+    if let Some(first_line_indent) = request.get("first_line_indent") {
+        let indent = non_negative_i32(Some(first_line_indent), "first_line_indent")?;
+        if indent >= line_extent {
+            return Err("first_line_indent must be smaller than line_extent".into());
+        }
     }
-    if let Some(value) = request.get("alignment") {
+    if let Some(alignment) = request.get("alignment") {
         enum_string(
-            Some(value),
+            Some(alignment),
             "alignment",
             &["start", "center", "end", "justify"],
         )?;
     }
-    if let Some(value) = request.get("widow_minimum_clusters") {
-        positive_u16(Some(value), "widow_minimum_clusters")?;
+    if let Some(widow_minimum_clusters) = request.get("widow_minimum_clusters") {
+        positive_u16(Some(widow_minimum_clusters), "widow_minimum_clusters")?;
     }
-    if let Some(value) = request.get("writing_mode") {
-        writing_mode(Some(value))?;
+    if let Some(writing_mode_value) = request.get("writing_mode") {
+        writing_mode(Some(writing_mode_value))?;
     }
-    if let Some(value) = request.get("style") {
-        validate_style(value)?;
+    if let Some(style) = request.get("style") {
+        validate_style(style)?;
     }
     Ok(())
 }
 
-pub(crate) fn validate_response(value: &Value) -> Result<(), String> {
+/// The codes a `refusal` response may carry: the refusals a published reading makes the answer to a request, which `docs/decisions/construct-break-refusal.md` is the one of.
+const REFUSAL_CODES: &[&str] = &["input.break-inside-construct"];
+
+/// A response body: a layout, which is its `lines` and `diagnostics`, or a `refusal` and nothing beside it.
+///
+/// A refusal holds one of [`REFUSAL_CODES`] and the byte range it refuses, which is empty when it names one offset.
+pub(crate) fn validate_response(value: &Value) -> Result<(), ValidationError> {
     let response = object(value, "response")?;
+    if let Some(body) = response.get("refusal") {
+        only_fields(response, &["refusal"], "refusal response")?;
+        let refusal = object(body, "refusal")?;
+        only_fields(refusal, &["code", "range"], "refusal")?;
+        enum_string(refusal.get("code"), "refusal code", REFUSAL_CODES)?;
+        let (start, end) = offset_pair(required(refusal, "range")?, "refusal range")?;
+        if start > end {
+            return Err("refusal range must be ordered".into());
+        }
+        return Ok(());
+    }
     only_fields(response, &["lines", "diagnostics"], "response")?;
     for line in array(required(response, "lines")?, "lines")? {
         validate_line(line)?;
@@ -158,14 +287,14 @@ pub(crate) fn validate_response(value: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_shaped_text(shaped: &Map<String, Value>, name: &str) -> Result<(), String> {
+fn validate_shaped_text(shaped: &Map<String, Value>, name: &str) -> Result<(), ValidationError> {
     let source = string(shaped.get("source"), &format!("{name} source"))?;
     validate_size(required(shaped, "size")?)?;
     frame(shaped.get("frame"))?;
     let clusters = array(required(shaped, "clusters")?, "clusters")?;
     let mut expected_start = 0_usize;
-    for value in clusters {
-        let cluster = object(value, "cluster")?;
+    for entry in clusters {
+        let cluster = object(entry, "cluster")?;
         only_fields(
             cluster,
             &["range", "advance", "size", "frame", "role"],
@@ -173,10 +302,10 @@ fn validate_shaped_text(shaped: &Map<String, Value>, name: &str) -> Result<(), S
         )?;
         let (start, end) = range(required(cluster, "range")?, "cluster range")?;
         if start != expected_start || end > source.len() {
-            return Err("cluster ranges must cover the source exactly in order".to_owned());
+            return Err("cluster ranges must cover the source exactly in order".into());
         }
         if !source.is_char_boundary(start) || !source.is_char_boundary(end) {
-            return Err("cluster range must use UTF-8 boundaries".to_owned());
+            return Err("cluster range must use UTF-8 boundaries".into());
         }
         non_negative_i32(cluster.get("advance"), "cluster advance")?;
         if let Some(value) = cluster.get("size") {
@@ -206,18 +335,18 @@ fn validate_shaped_text(shaped: &Map<String, Value>, name: &str) -> Result<(), S
         expected_start = end;
     }
     if expected_start != source.len() {
-        return Err("cluster ranges must cover the source exactly in order".to_owned());
+        return Err("cluster ranges must cover the source exactly in order".into());
     }
     Ok(())
 }
 
-fn validate_annotation(value: &Value, name: &str) -> Result<(), String> {
+fn validate_annotation(value: &Value, name: &str) -> Result<(), ValidationError> {
     let annotation = object(value, name)?;
     only_fields(annotation, SHAPED_TEXT_FIELDS, name)?;
     validate_shaped_text(annotation, name)
 }
 
-fn validate_construct(value: &Value, source: &str) -> Result<(), String> {
+fn validate_construct(value: &Value, source: &str) -> Result<(), ValidationError> {
     let construct = object(value, "construct")?;
     let kind = string(construct.get("kind"), "construct kind")?;
     let base_fields = &["kind", "range"];
@@ -247,15 +376,15 @@ fn validate_construct(value: &Value, source: &str) -> Result<(), String> {
             validate_source_range(construct, source, "construct range")?;
             one_char(construct.get("mark"), "emphasis mark")?;
         },
-        "furawake" => {
+        "furiwake" => {
             only_fields(
                 construct,
                 &["kind", "range", "columns", "line_gap"],
-                "furawake construct",
+                "furiwake construct",
             )?;
             validate_source_range(construct, source, "construct range")?;
-            positive_u16(construct.get("columns"), "furawake columns")?;
-            non_negative_i32(construct.get("line_gap"), "furawake line gap")?;
+            positive_u16(construct.get("columns"), "furiwake columns")?;
+            non_negative_i32(construct.get("line_gap"), "furiwake line gap")?;
         },
         "jidori" => {
             only_fields(construct, &["kind", "range", "cells"], "jidori construct")?;
@@ -275,7 +404,7 @@ fn validate_construct(value: &Value, source: &str) -> Result<(), String> {
             only_fields(construct, base_fields, "construct")?;
             validate_source_range(construct, source, "construct range")?;
         },
-        _ => return Err(format!("unknown construct kind {kind:?}")),
+        _ => return Err(format!("unknown construct kind {kind:?}").into()),
     }
     Ok(())
 }
@@ -284,15 +413,15 @@ fn validate_source_range(
     object: &Map<String, Value>,
     source: &str,
     name: &str,
-) -> Result<(), String> {
+) -> Result<(), ValidationError> {
     let (start, end) = range(required(object, "range")?, name)?;
     if end > source.len() || !source.is_char_boundary(start) || !source.is_char_boundary(end) {
-        return Err(format!("{name} must be a source UTF-8 range"));
+        return Err(format!("{name} must be a source UTF-8 range").into());
     }
     Ok(())
 }
 
-fn validate_tab_stop(value: &Value) -> Result<(), String> {
+fn validate_tab_stop(value: &Value) -> Result<(), ValidationError> {
     let stop = object(value, "tab stop")?;
     only_fields(stop, &["position", "alignment", "character"], "tab stop")?;
     non_negative_i32(stop.get("position"), "tab position")?;
@@ -305,14 +434,14 @@ fn validate_tab_stop(value: &Value) -> Result<(), String> {
         ("character", Some(character)) => {
             one_char(Some(character), "tab character")?;
         },
-        ("character", None) => return Err("character-aligned tab needs character".to_owned()),
-        (_, Some(_)) => return Err("only a character-aligned tab accepts character".to_owned()),
+        ("character", None) => return Err("character-aligned tab needs character".into()),
+        (_, Some(_)) => return Err("only a character-aligned tab accepts character".into()),
         (_, None) => {},
     }
     Ok(())
 }
 
-fn validate_style(value: &Value) -> Result<(), String> {
+fn validate_style(value: &Value) -> Result<(), ValidationError> {
     if value.is_string() {
         enum_string(Some(value), "style profile", PROFILES)?;
         return Ok(());
@@ -323,24 +452,24 @@ fn validate_style(value: &Value) -> Result<(), String> {
         .map(|(name, _)| *name)
         .chain(std::iter::once("profile"))
         .collect();
-    for (name, value) in style {
+    for (name, setting) in style {
         if !names.contains(name.as_str()) {
-            return Err(format!("unknown style setting {name:?}"));
+            return Err(format!("unknown style setting {name:?}").into());
         }
         if name == "profile" {
-            enum_string(Some(value), "style profile", PROFILES)?;
+            enum_string(Some(setting), "style profile", PROFILES)?;
             continue;
         }
         let choices = STYLE_CHOICES
             .iter()
             .find_map(|(candidate, choices)| (*candidate == name).then_some(*choices))
             .ok_or_else(|| format!("unknown style setting {name:?}"))?;
-        enum_string(Some(value), name, choices)?;
+        enum_string(Some(setting), name, choices)?;
     }
     Ok(())
 }
 
-fn validate_line(value: &Value) -> Result<(), String> {
+fn validate_line(value: &Value) -> Result<(), ValidationError> {
     let line = object(value, "line")?;
     only_fields(
         line,
@@ -352,6 +481,7 @@ fn validate_line(value: &Value) -> Result<(), String> {
             "block_extent",
             "clusters",
             "attachments",
+            "trims",
         ],
         "line",
     )?;
@@ -366,10 +496,33 @@ fn validate_line(value: &Value) -> Result<(), String> {
     for attachment in array(required(line, "attachments")?, "line attachments")? {
         validate_attachment(attachment)?;
     }
+    for trim in array(required(line, "trims")?, "line trims")? {
+        validate_trim(trim)?;
+    }
     Ok(())
 }
 
-fn validate_placement(value: &Value) -> Result<(), String> {
+/// One conditional space a line took out of a caller's advance (§3.1.2, ADR 0017).
+///
+/// Every field is checked the way every other integer that crosses this protocol is: the amount is a non-negative `i32` in the caller's own units, and the side is one of the two §3.1.2 states.
+/// `rule` is the sentence the amount rests on, which `xtask conform`'s own `check_trims` holds to §3.1.2 or a Table 1 cell of that amount with that referent.
+fn validate_trim(value: &Value) -> Result<(), ValidationError> {
+    let trim = object(value, "trim")?;
+    only_fields(trim, &["cluster", "amount", "side", "rule"], "trim")?;
+    offset(trim.get("cluster"), "trim cluster")?;
+    non_negative_i32(trim.get("amount"), "trim amount")?;
+    let side = string(trim.get("side"), "trim side")?;
+    if side != "before" && side != "after" {
+        return Err(format!("unknown trim side {side:?}").into());
+    }
+    let rule = string(trim.get("rule"), "trim rule")?;
+    if rule.is_empty() {
+        return Err("trim rule is empty".into());
+    }
+    Ok(())
+}
+
+fn validate_placement(value: &Value) -> Result<(), ValidationError> {
     let placement = object(value, "cluster placement")?;
     only_fields(
         placement,
@@ -388,7 +541,7 @@ fn validate_placement(value: &Value) -> Result<(), String> {
     )?;
     let origin = object(required(placement, "origin")?, "placement origin")?;
     if origin.len() != 1 || !(origin.contains_key("cluster") || origin.contains_key("construct")) {
-        return Err("placement origin needs exactly one cluster or construct ordinal".to_owned());
+        return Err("placement origin needs exactly one cluster or construct ordinal".into());
     }
     let ordinal = origin.get("cluster").or_else(|| origin.get("construct"));
     offset(ordinal, "placement origin ordinal")?;
@@ -403,7 +556,7 @@ fn validate_placement(value: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_attachment(value: &Value) -> Result<(), String> {
+fn validate_attachment(value: &Value) -> Result<(), ValidationError> {
     let attachment = object(value, "attachment")?;
     only_fields(
         attachment,
@@ -427,7 +580,7 @@ fn validate_attachment(value: &Value) -> Result<(), String> {
     } else {
         let (start, end) = offset_pair(required(attachment, "range")?, "attachment range")?;
         if start != end {
-            return Err("a repeated-symbol attachment has an empty shaped range".to_owned());
+            return Err("a repeated-symbol attachment has an empty shaped range".into());
         }
         one_char(Some(symbol), "attachment symbol")?;
     }
@@ -440,7 +593,7 @@ fn validate_attachment(value: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_diagnostic(value: &Value) -> Result<(), String> {
+fn validate_diagnostic(value: &Value) -> Result<(), ValidationError> {
     let diagnostic = object(value, "diagnostic")?;
     only_fields(
         diagnostic,
@@ -454,17 +607,17 @@ fn validate_diagnostic(value: &Value) -> Result<(), String> {
         &["info", "warning", "error"],
     )?;
     match diagnostic.get("range") {
-        Some(value) if value.is_null() => {},
-        Some(value) => {
-            range(value, "diagnostic range")?;
+        Some(range_value) if range_value.is_null() => {},
+        Some(range_value) => {
+            range(range_value, "diagnostic range")?;
         },
-        None => return Err("diagnostic range is required (and may be null)".to_owned()),
+        None => return Err("diagnostic range is required (and may be null)".into()),
     }
     non_empty_string(diagnostic.get("jlreq"), "diagnostic jlreq reference")?;
     Ok(())
 }
 
-fn validate_size(value: &Value) -> Result<(), String> {
+fn validate_size(value: &Value) -> Result<(), ValidationError> {
     let size = object(value, "size")?;
     only_fields(size, &["inline", "block"], "size")?;
     positive_i32(size.get("inline"), "size inline")?;
@@ -472,15 +625,15 @@ fn validate_size(value: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn frame(value: Option<&Value>) -> Result<&str, String> {
+fn frame(value: Option<&Value>) -> Result<&str, ValidationError> {
     enum_string(value, "frame", &["full-em", "proportional", "half-em"])
 }
 
-fn writing_mode(value: Option<&Value>) -> Result<&str, String> {
+fn writing_mode(value: Option<&Value>) -> Result<&str, ValidationError> {
     enum_string(value, "writing_mode", &["horizontal-tb", "vertical-rl"])
 }
 
-fn transform(value: Option<&Value>) -> Result<&str, String> {
+fn transform(value: Option<&Value>) -> Result<&str, ValidationError> {
     enum_string(
         value,
         "transform",
@@ -488,63 +641,67 @@ fn transform(value: Option<&Value>) -> Result<&str, String> {
     )
 }
 
-fn range(value: &Value, name: &str) -> Result<(usize, usize), String> {
+fn range(value: &Value, name: &str) -> Result<(usize, usize), ValidationError> {
     let (start, end) = offset_pair(value, name)?;
     if start >= end {
-        return Err(format!("{name} must be non-empty and ordered"));
+        return Err(format!("{name} must be non-empty and ordered").into());
     }
     Ok((start, end))
 }
 
-fn offset_pair(value: &Value, name: &str) -> Result<(usize, usize), String> {
+fn offset_pair(value: &Value, name: &str) -> Result<(usize, usize), ValidationError> {
     let values = array(value, name)?;
     if values.len() != 2 {
-        return Err(format!("{name} must contain exactly two offsets"));
+        return Err(format!("{name} must contain exactly two offsets").into());
     }
     let start = offset(values.first(), &format!("{name} start"))?;
     let end = offset(values.get(1), &format!("{name} end"))?;
     Ok((start, end))
 }
 
-fn only_fields(object: &Map<String, Value>, allowed: &[&str], name: &str) -> Result<(), String> {
+fn only_fields(
+    object: &Map<String, Value>,
+    allowed: &[&str],
+    name: &str,
+) -> Result<(), ValidationError> {
     if let Some(field) = object
         .keys()
         .find(|field| !allowed.contains(&field.as_str()))
     {
-        return Err(format!("unknown {name} field {field:?}"));
+        return Err(format!("unknown {name} field {field:?}").into());
     }
     Ok(())
 }
 
-fn required<'a>(object: &'a Map<String, Value>, name: &str) -> Result<&'a Value, String> {
-    object
+fn required<'a>(object: &'a Map<String, Value>, name: &str) -> Result<&'a Value, ValidationError> {
+    Ok(object
         .get(name)
-        .ok_or_else(|| format!("{name} is required"))
+        .ok_or_else(|| format!("{name} is required"))?)
 }
 
-fn object<'a>(value: &'a Value, name: &str) -> Result<&'a Map<String, Value>, String> {
-    value
+fn object<'a>(value: &'a Value, name: &str) -> Result<&'a Map<String, Value>, ValidationError> {
+    Ok(value
         .as_object()
-        .ok_or_else(|| format!("{name} must be an object"))
+        .ok_or_else(|| format!("{name} must be an object"))?)
 }
 
-fn array<'a>(value: &'a Value, name: &str) -> Result<&'a [Value], String> {
-    value
+fn array<'a>(value: &'a Value, name: &str) -> Result<&'a [Value], ValidationError> {
+    Ok(value
         .as_array()
         .map(Vec::as_slice)
-        .ok_or_else(|| format!("{name} must be an array"))
+        .ok_or_else(|| format!("{name} must be an array"))?)
 }
 
-fn string<'a>(value: Option<&'a Value>, name: &str) -> Result<&'a str, String> {
-    value
+fn string<'a>(value: Option<&'a Value>, name: &str) -> Result<&'a str, ValidationError> {
+    Ok(value
         .and_then(Value::as_str)
-        .ok_or_else(|| format!("{name} must be a string"))
+        .ok_or_else(|| format!("{name} must be a string"))?)
 }
 
-fn non_empty_string<'a>(value: Option<&'a Value>, name: &str) -> Result<&'a str, String> {
+fn non_empty_string<'a>(value: Option<&'a Value>, name: &str) -> Result<&'a str, ValidationError> {
     let value = string(value, name)?;
     if value.is_empty() {
-        Err(format!("{name} must not be empty"))
+        Err(format!("{name} must not be empty").into())
     } else {
         Ok(value)
     }
@@ -554,67 +711,73 @@ fn enum_string<'a>(
     value: Option<&'a Value>,
     name: &str,
     choices: &[&str],
-) -> Result<&'a str, String> {
+) -> Result<&'a str, ValidationError> {
     let value = string(value, name)?;
     if choices.contains(&value) {
         Ok(value)
     } else {
-        Err(format!("unknown {name} {value:?}"))
+        Err(format!("unknown {name} {value:?}").into())
     }
 }
 
-fn i32_value(value: Option<&Value>, name: &str) -> Result<i32, String> {
+fn i32_value(value: Option<&Value>, name: &str) -> Result<i32, ValidationError> {
     let value = value
         .and_then(Value::as_i64)
         .ok_or_else(|| format!("{name} must be an integer"))?;
-    i32::try_from(value).map_err(|_| format!("{name} is outside i32"))
+    Ok(i32::try_from(value).map_err(|error| format!("{name} is outside i32: {error}"))?)
 }
 
-fn non_negative_i32(value: Option<&Value>, name: &str) -> Result<i32, String> {
+fn non_negative_i32(value: Option<&Value>, name: &str) -> Result<i32, ValidationError> {
     let value = i32_value(value, name)?;
     if value < 0 {
-        Err(format!("{name} must not be negative"))
+        Err(format!("{name} must not be negative").into())
     } else {
         Ok(value)
     }
 }
 
-fn positive_i32(value: Option<&Value>, name: &str) -> Result<i32, String> {
+fn positive_i32(value: Option<&Value>, name: &str) -> Result<i32, ValidationError> {
     let value = i32_value(value, name)?;
     if value <= 0 {
-        Err(format!("{name} must be positive"))
+        Err(format!("{name} must be positive").into())
     } else {
         Ok(value)
     }
 }
 
-fn positive_u16(value: Option<&Value>, name: &str) -> Result<u16, String> {
+fn positive_u16(value: Option<&Value>, name: &str) -> Result<u16, ValidationError> {
     let value = value
         .and_then(Value::as_u64)
-        .and_then(|value| u16::try_from(value).ok())
+        .and_then(|value| match u16::try_from(value) {
+            Ok(narrowed) => Some(narrowed),
+            Err(_) => None,
+        })
         .ok_or_else(|| format!("{name} must be a u16 integer"))?;
     if value == 0 {
-        Err(format!("{name} must be positive"))
+        Err(format!("{name} must be positive").into())
     } else {
         Ok(value)
     }
 }
 
-fn offset(value: Option<&Value>, name: &str) -> Result<usize, String> {
-    value
+fn offset(value: Option<&Value>, name: &str) -> Result<usize, ValidationError> {
+    Ok(value
         .and_then(Value::as_u64)
-        .and_then(|value| usize::try_from(value).ok())
-        .ok_or_else(|| format!("{name} must be a non-negative platform-sized integer"))
+        .and_then(|value| match usize::try_from(value) {
+            Ok(narrowed) => Some(narrowed),
+            Err(_) => None,
+        })
+        .ok_or_else(|| format!("{name} must be a non-negative platform-sized integer"))?)
 }
 
-fn one_char(value: Option<&Value>, name: &str) -> Result<char, String> {
+fn one_char(value: Option<&Value>, name: &str) -> Result<char, ValidationError> {
     let value = string(value, name)?;
     let mut characters = value.chars();
     let character = characters
         .next()
         .ok_or_else(|| format!("{name} must not be empty"))?;
     if characters.next().is_some() {
-        Err(format!("{name} must contain one Unicode scalar"))
+        Err(format!("{name} must contain one Unicode scalar").into())
     } else {
         Ok(character)
     }
@@ -622,7 +785,13 @@ fn one_char(value: Option<&Value>, name: &str) -> Result<char, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        Value, frame, i32_value, non_empty_string, non_negative_i32, offset, one_char, only_fields,
+        positive_i32, positive_u16, transform, validate_annotation, validate_attachment,
+        validate_construct, validate_diagnostic, validate_line, validate_placement,
+        validate_request, validate_response, validate_size, validate_source_range,
+        validate_tab_stop, validate_trim, writing_mode,
+    };
     use serde_json::json;
 
     fn valid_request(source: &str, clusters: &Value) -> Value {
@@ -657,8 +826,56 @@ mod tests {
             "inline_extent": 500,
             "block_extent": 1000,
             "clusters": [valid_placement()],
-            "attachments": []
+            "attachments": [],
+            "trims": []
         })
+    }
+
+    /// A line that reports §3.1.2's conditional space taken out of a caller's advance.
+    fn valid_trim() -> Value {
+        json!({"cluster": 0, "amount": 500, "side": "after", "rule": "3.1.2"})
+    }
+
+    #[test]
+    fn a_trim_states_its_cluster_amount_side_and_rule() {
+        validate_trim(&valid_trim()).unwrap();
+
+        {
+            let mut trim = valid_trim();
+            trim["side"] = json!("beside");
+            assert!(
+                validate_trim(&trim).is_err(),
+                "a third side is not one §3.1.2 states"
+            );
+        }
+
+        {
+            let mut trim = valid_trim();
+            trim["amount"] = json!(-1);
+            assert!(
+                validate_trim(&trim).is_err(),
+                "a trim never gives width back"
+            );
+        }
+
+        {
+            let mut trim = valid_trim();
+            trim["rule"] = json!("");
+            assert!(
+                validate_trim(&trim).is_err(),
+                "a trim cites the sentence it rests on"
+            );
+        }
+
+        {
+            let mut trim = valid_trim();
+            trim["extra"] = json!(true);
+            assert!(validate_trim(&trim).is_err(), "the field set is closed");
+        }
+
+        let mut line = valid_line();
+        line["trims"] = json!([valid_trim()]);
+        validate_line(&line).unwrap();
     }
 
     #[test]
@@ -681,18 +898,18 @@ mod tests {
 
     #[test]
     fn scalar_helpers_reject_each_boundary_class() {
-        assert!(frame(Some(&json!("other"))).is_err());
-        assert!(writing_mode(Some(&json!("sideways"))).is_err());
-        assert!(transform(Some(&json!("mirror"))).is_err());
-        assert!(non_empty_string(Some(&json!("")), "name").is_err());
-        assert!(i32_value(Some(&json!(2_147_483_648_i64)), "number").is_err());
-        assert!(non_negative_i32(Some(&json!(-1)), "number").is_err());
-        assert!(positive_i32(Some(&json!(0)), "number").is_err());
-        assert!(positive_i32(Some(&json!(-1)), "number").is_err());
-        assert!(positive_u16(Some(&json!(0)), "number").is_err());
-        assert!(positive_u16(Some(&json!(65_536)), "number").is_err());
-        assert!(one_char(Some(&json!("")), "character").is_err());
-        assert!(one_char(Some(&json!("ab")), "character").is_err());
+        frame(Some(&json!("other"))).unwrap_err();
+        writing_mode(Some(&json!("sideways"))).unwrap_err();
+        transform(Some(&json!("mirror"))).unwrap_err();
+        non_empty_string(Some(&json!("")), "name").unwrap_err();
+        i32_value(Some(&json!(2_147_483_648_i64)), "number").unwrap_err();
+        non_negative_i32(Some(&json!(-1)), "number").unwrap_err();
+        positive_i32(Some(&json!(0)), "number").unwrap_err();
+        positive_i32(Some(&json!(-1)), "number").unwrap_err();
+        positive_u16(Some(&json!(0)), "number").unwrap_err();
+        positive_u16(Some(&json!(65_536)), "number").unwrap_err();
+        one_char(Some(&json!("")), "character").unwrap_err();
+        one_char(Some(&json!("ab")), "character").unwrap_err();
     }
 
     #[test]
@@ -707,6 +924,28 @@ mod tests {
         let mut request = valid_request("é", &json!([{"range": [0, 2], "advance": 500}]));
         request["breaks"] = json!([{"offset": 1, "kind": "allowed"}]);
         assert!(validate_request(&request).is_err());
+    }
+
+    #[test]
+    fn first_line_indent_is_a_non_negative_extent_smaller_than_the_line() {
+        let mut request = valid_request("a", &json!([{"range": [0, 1], "advance": 500}]));
+        request["first_line_indent"] = json!(-1);
+        assert!(
+            validate_request(&request).is_err(),
+            "a negative value is an offset, not an indent"
+        );
+
+        request["first_line_indent"] = json!(2_000);
+        assert!(
+            validate_request(&request).is_err(),
+            "an indent leaves a positive first-line measure"
+        );
+
+        request["first_line_indent"] = json!(1_999);
+        assert!(
+            validate_request(&request).is_ok(),
+            "the largest useful indent is admitted"
+        );
     }
 
     #[test]
@@ -819,9 +1058,9 @@ mod tests {
             "range": null,
             "jlreq": "3.1"
         });
-        assert!(validate_diagnostic(&diagnostic).is_ok());
+        validate_diagnostic(&diagnostic).unwrap();
         diagnostic["range"] = json!([0, 1]);
-        assert!(validate_diagnostic(&diagnostic).is_ok());
+        validate_diagnostic(&diagnostic).unwrap();
         diagnostic["range"] = json!([0, 0]);
         assert!(validate_diagnostic(&diagnostic).is_err());
     }
@@ -831,12 +1070,40 @@ mod tests {
         let value = json!({"known": true, "unknown": false});
         assert!(only_fields(value.as_object().expect("field object"), &["known"], "test").is_err());
 
-        assert!(
-            validate_response(&json!({
-                "lines": [valid_line()],
-                "diagnostics": []
-            }))
-            .is_ok()
+        validate_response(&json!({
+            "lines": [valid_line()],
+            "diagnostics": []
+        }))
+        .unwrap();
+    }
+
+    /// A refusal response is a code the protocol carries in band and an ordered range, and nothing beside them.
+    #[test]
+    fn a_refusal_response_is_closed_over_its_code_and_range() {
+        let refusal = |code: &str, range: Value| json!({"refusal": {"code": code, "range": range}});
+        assert_eq!(
+            validate_response(&refusal("input.break-inside-construct", json!([4, 4]))),
+            Ok(())
+        );
+        assert_eq!(
+            validate_response(&refusal("input.duplicate-break", json!([4, 4]))),
+            Err("unknown refusal code \"input.duplicate-break\"".into())
+        );
+        assert_eq!(
+            validate_response(&refusal("input.break-inside-construct", json!([5, 4]))),
+            Err("refusal range must be ordered".into())
+        );
+        let mut beside_lines = refusal("input.break-inside-construct", json!([4, 4]));
+        beside_lines["lines"] = json!([]);
+        assert_eq!(
+            validate_response(&beside_lines),
+            Err("unknown refusal response field \"lines\"".into())
+        );
+        let mut with_a_message = refusal("input.break-inside-construct", json!([4, 4]));
+        with_a_message["refusal"]["message"] = json!("indivisible");
+        assert_eq!(
+            validate_response(&with_a_message),
+            Err("unknown refusal field \"message\"".into())
         );
     }
 }

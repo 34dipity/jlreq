@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+enum Side {
+    Over,
+    Under,
+}
+
+enum Mode {
+    Horizontal,
+    Vertical,
+}
+
+impl Mode {
+    const fn horizontal() -> Self {
+        Self::Horizontal
+    }
+}
+
+impl From<Side> for Mode {
+    fn from(side: Side) -> Self {
+        match side {
+            Side::Over => Self::Horizontal,
+            Side::Under => Self::Vertical,
+        }
+    }
+}
+
+struct Walk;
+
+impl Iterator for Walk {
+    type Item = ();
+
+    fn next(&mut self) -> Option<()> {
+        None
+    }
+}
+
+fn observe((): ()) {}

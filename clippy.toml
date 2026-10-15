@@ -3,26 +3,26 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Clippy thresholds used by CI.
+# The configuration this one is moving to is xtask/strict/clippy.toml, and a setting is written here once `cargo run -p xtask -- strict-clippy` counts nothing against the lints it governs.
 avoid-breaking-exported-api = false
 cognitive-complexity-threshold = 15
-too-many-arguments-threshold = 7
+too-many-arguments-threshold = 4
 type-complexity-threshold = 250
-too-many-lines-threshold = 250
-# Public style/profile values intentionally travel by shared reference. Keep the
-# pass-by-value suggestion for genuinely scalar carriers only.
+too-many-lines-threshold = 80
+max-fn-params-bools = 1
+# Public style/profile values intentionally travel by shared reference.
+# Keep the pass-by-value suggestion for genuinely scalar carriers only.
 trivial-copy-size-limit = 16
-pass-by-value-size-limit = 256
+pass-by-value-size-limit = 128
 # `jlreq_inline::RubyStyle` names JLReq's own three attachment styles — mono-ruby,
-# group-ruby, jukugo-ruby — and the shared "Ruby" postfix is `docs/design/api-spine.md`'s
-# own pinned vocabulary, not a naming accident this lint exists to catch. The default
-# threshold (3) fires on any three-variant enum sharing an affix; raising it by one exempts
-# only enums this small, which is the whole of what this crate's own construct-style
-# enumerations are.
+# group-ruby, jukugo-ruby — and the shared "Ruby" postfix is `docs/design/api-spine.md`'s own pinned vocabulary, not a naming accident this lint exists to catch.
+# The default threshold (3) fires on any three-variant enum sharing an affix; raising it by one exempts only enums this small, which is the whole of what this crate's own construct-style enumerations are.
 enum-variant-name-threshold = 4
+enum-variant-size-threshold = 256
 
-# Domain vocabulary that `clippy::doc_markdown` would otherwise ask us to wrap in
-# backticks. These are proper nouns in prose, not code identifiers. `..` extends
-# Clippy's default list rather than replacing it.
+# Domain vocabulary that `clippy::doc_markdown` would otherwise ask us to wrap in backticks.
+# These are proper nouns in prose, not code identifiers.
+# `..` extends Clippy's default list rather than replacing it.
 doc-valid-idents = [
   "JLReq",
   "CLReq",
@@ -47,8 +47,10 @@ disallowed-macros = [
 disallowed-types = [
   { path = "once_cell::sync::Lazy", reason = "use std::sync::LazyLock (stable since 1.80)", allow-invalid = true },
   { path = "once_cell::sync::OnceCell", reason = "use std::sync::OnceLock (stable since 1.70)", allow-invalid = true },
-  # Line composition must be reproducible: identical input yields byte-identical
-  # output on every platform, so iteration order can never be incidental.
+  # Line composition must be reproducible: identical input yields byte-identical output on every platform, so iteration order can never be incidental.
   { path = "std::collections::HashMap", reason = "non-deterministic iteration; use BTreeMap or a sorted Vec" },
   { path = "std::collections::HashSet", reason = "non-deterministic iteration; use BTreeSet or a sorted Vec" },
+  { path = "std::hash::RandomState", reason = "a hasher seeded per process makes any order or digest built on it differ from run to run" },
+  { path = "std::collections::hash_map::RandomState", reason = "a hasher seeded per process makes any order or digest built on it differ from run to run" },
+  { path = "std::hash::DefaultHasher", reason = "its algorithm is unspecified and may change between releases, so a value hashed with it is not reproducible" },
 ]

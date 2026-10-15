@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+#![doc = include_str!("../README.md")]
+
+mod declared;
+
+mod inline {
+    mod nested;
+}
+
+const TABLE: &[u8] = include_bytes!("table.bin");
+
+#[doc = "An `include!(\"x.rs\")` written as text is not a redirect."]
+fn documented() {}

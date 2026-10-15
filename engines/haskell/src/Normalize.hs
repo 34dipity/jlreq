@@ -1,0 +1,171 @@
+-- SPDX-FileCopyrightText: 2026 jlreq contributors
+--
+-- SPDX-License-Identifier: MIT OR Apache-2.0
+{-# LANGUAGE OverloadedStrings #-}
+module Normalize
+  ( Atom (..), PreparedSource, prepareSource, preparedSlice
+  , contains, inside, sourceSlice, normalize, sameKind
+  , reclassified, sharedConstruct, canSplitConstruct, breakLegal, isWordSpace
+  , lineTabAtom, middleDotTrimBefore, middleDotTrimAfter
+  ) where
+
+import qualified Data.ByteString as BS
+import Data.List (find)
+import Data.Maybe (fromMaybe)
+import Data.Text (Text)
+import qualified Data.Text as Text
+import qualified Data.Text.Encoding as Encoding
+import Arithmetic
+import Model
+import Spec
+
+data Atom = Atom
+  { atomIndex :: !Int, atomRange :: !Range, atomText :: !Text
+  , atomSize :: !Size, atomFrame :: !Frame, atomRole :: !Role
+  , atomClass :: !Int, atomOwn :: !Unit, atomRaw :: !Unit
+  , atomTrims :: ![Trim], atomConstructs :: ![(Int,Construct)]
+  } deriving (Eq,Show)
+
+contains :: Range -> Range -> Bool
+contains (Range a b) (Range c d) = a <= c && d <= b
+
+inside :: Int -> Range -> Bool
+inside x (Range a b) = a < x && x < b
+
+newtype PreparedSource = PreparedSource BS.ByteString
+
+prepareSource :: Text -> PreparedSource
+prepareSource txt = PreparedSource (Encoding.encodeUtf8 txt)
+
+preparedSlice :: PreparedSource -> Range -> Text
+preparedSlice (PreparedSource bytes) (Range a b) = Encoding.decodeUtf8 (BS.take (b-a) (BS.drop a bytes))
+
+sourceSlice :: Text -> Range -> Text
+sourceSlice txt range = preparedSlice (prepareSource txt) range
+
+isWordSpace :: Atom -> Bool
+isWordSpace a = atomText a == " " && atomFrame a == Proportional && atomRole a == TextRole
+
+lineTabAtom :: Request -> Atom -> Bool
+lineTabAtom req atom = atomText atom == "\t" && not (offLineAt req (rangeStart (atomRange atom)))
+
+middleDotTrimBefore :: Unit -> Unit
+middleDotTrimBefore surplus = surplus `quot` 2
+
+middleDotTrimAfter :: Unit -> Unit
+middleDotTrimAfter surplus = surplus-middleDotTrimBefore surplus
+
+annotationClass :: Construct -> Maybe Int
+annotationClass construct = case construct of
+  Ruby _ Jukugo _ _ -> Just 23
+  Ruby {} -> Just 22
+  EmphasisDots {} -> Just 21
+  Script {} -> Just 21
+  ReferenceMark {} -> Just 20
+  _ -> Nothing
+
+firstAnnotationClass :: [Construct] -> Maybe Int
+firstAnnotationClass [] = Nothing
+firstAnnotationClass (construct:rest) = case annotationClass construct of
+  Just value -> Just value
+  Nothing -> firstAnnotationClass rest
+
+isTateChuYoko :: Construct -> Bool
+isTateChuYoko construct = case construct of
+  TateChuYoko {} -> True
+  _ -> False
+
+isFormula :: Construct -> Bool
+isFormula construct = case construct of
+  Formula {} -> True
+  _ -> False
+
+constructClass :: WritingMode -> Int -> Maybe Int -> [Construct] -> Int
+constructClass mode ordinary math constructs =
+  if mode == VerticalRl && any isTateChuYoko constructs then 30
+  else case firstAnnotationClass constructs of
+    Just value -> value
+    Nothing -> if any isFormula constructs then fromMaybe ordinary math else ordinary
+
+normalize :: Request -> [Atom]
+normalize request = zipWith atom [0..] (shapedClusters shape)
+  where
+    shape = requestText request
+    source = prepareSource (shapedSource shape)
+    atom :: Int -> Cluster -> Atom
+    atom index c = Atom index r txt size frame role class' own raw trims constructs
+      where
+        r = clusterRange c
+        txt = preparedSlice source r
+        size = fromMaybe (shapedSize shape) (clusterSize c)
+        frame = fromMaybe (shapedFrame shape) (clusterFrame c)
+        role = clusterRole c
+        constructs = [(i,k) | (i,k) <- zip [0..] (requestConstructs request), constructRange k `contains` r]
+        ordinary = classify (requestStyle request) (requestWritingMode request) frame size role txt
+        class' = constructClass (requestWritingMode request) ordinary (mathClass txt) (map snd constructs)
+        raw = clusterAdvance c
+        half = parts (sizeInline size) 360
+        surplus = max 0 (raw-half)
+        own | class' `elem` [17,18] = sizeInline size
+            | class' `elem` [1,2,5,6,7] && frame == FullEm = min raw half
+            | otherwise = raw
+        trims
+          | frame /= FullEm || surplus == 0 = []
+          | class' == 1 = [Trim index surplus Before "3.1.2"]
+          | class' `elem` [2,6,7] = [Trim index surplus After "3.1.2"]
+          | class' == 5 = [Trim index amount side "3.1.2" | (amount,side) <- [(middleDotTrimBefore surplus,Before),(middleDotTrimAfter surplus,After)],amount > 0]
+          | otherwise = []
+
+sameKind :: Style -> Atom -> Atom -> Bool
+sameKind st a b = atomText a == atomText b || setting st "spacing.inseparable_kind" == "mark-family" && all (`elem` ["〳","〴","〵"]) [atomText a,atomText b]
+
+reclassified :: Style -> Atom -> Int
+reclassified st a
+  | setting st "kinsoku.level" == "very-strict" = n
+  | n == 9 && atomText a == "々" && setting st "kinsoku.iteration_mark_at_line_head" /= "prohibited" = 19
+  | setting st "kinsoku.relaxation_mechanism" == "matrix" = n
+  | n == 10 = 16
+  | n == 11 = if atomText a < "゠" then 15 else 16
+  | otherwise = n
+  where n = atomClass a
+
+sharedConstruct :: Atom -> Atom -> Maybe Construct
+sharedConstruct a b = snd <$> find (\(i,_) -> any ((==i) . fst) (atomConstructs b)) (atomConstructs a)
+
+canSplitConstruct :: [Atom] -> Construct -> Int -> Bool
+canSplitConstruct atoms k offset = case k of
+  EmphasisDots {} -> True
+  Warichu {} -> True
+  Furiwake {} -> False
+  Ruby _ Group _ _ -> False
+  Ruby _ _ _ runs -> any ((==offset) . rangeEnd . rubyBase) runs
+  Formula {} -> any (\a -> (rangeStart (atomRange a) == offset || rangeEnd (atomRange a) == offset) && mathClass (atomText a) /= Nothing) atoms
+  _ -> False
+
+breakLegal :: Style -> Atom -> Atom -> Bool
+breakLegal st a b
+  | Just Formula {} <- sharedConstruct a b, mathClass (atomText a) /= Nothing || mathClass (atomText b) /= Nothing = True
+  | ca `elem` [1,28] || cb `elem` [2,6,7,29] = False
+  | level == "very-loose" && atomText a == atomText b = True
+  | relaxed a || relaxed b || relaxedPair = True
+  | ca == 8 && cb == 8 = not (sameKind st a b || (atomText a `elem` ["〳","〴"] && atomText b == "〵"))
+  | ca == 24 && cb == 27 = setting st "kinsoku.grouped_numeral_before_western" == "breakable"
+  | ca == 27 && cb == 13 && (atomRole a == QuantitySymbol || european (atomText a)) = False
+  | ca == cb && ca `elem` [21,22,23,30] = case sharedConstruct a b of
+      Nothing -> True
+      Just k -> canSplitConstruct [a,b] k (rangeEnd (atomRange a))
+  | otherwise = cell 2 (reclassified st a) (reclassified st b) == "blank"
+  where
+    ca = atomClass a
+    cb = atomClass b
+    level = setting st "kinsoku.level"
+    european :: Text -> Bool
+    european t = Text.length t == 1 && Text.all (\c -> c >= '0' && c <= '9') (listedKey t)
+    relaxed :: Atom -> Bool
+    relaxed x
+      | level == "very-strict" = False
+      | level == "very-loose" && atomClass x `elem` [3,4,5,9,12,13] = True
+      | level == "loose" && (atomClass x == 3 || atomClass x == 5 && listedKey (atomText x) == "・" || atomClass x == 13 && listedKey (atomText x) == "%") = True
+      | setting st "kinsoku.relaxation_mechanism" == "matrix" = atomClass x `elem` [10,11] || atomClass x == 9 && atomText x == "々" && setting st "kinsoku.iteration_mark_at_line_head" /= "prohibited"
+      | otherwise = False
+    relaxedPair = ca == 8 && cb == 8 && (level == "very-loose" && sameKind st a b || level == "loose" && atomText a == atomText b && atomText a `elem` ["…","‥"])

@@ -1,0 +1,17 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use core::cfg;
+
+const README: &str = include_str!("../README.md");
+
+macro_rules! documented {
+    ($(#[$meta:meta])* $name:ident, $text:literal) => {
+        #[doc = $text]
+        #[doc = concat!("Generated as `", stringify!($name), "`.")]
+        #[derive(Clone, $crate::Marker)]
+        #[cfg(feature = "fonts")]
+        fn $name() {}
+    };
+}

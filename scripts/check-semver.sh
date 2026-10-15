@@ -1,6 +1,6 @@
 #!/bin/sh
-
 # SPDX-FileCopyrightText: 2026 jlreq contributors
+#
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 set -eu
@@ -53,20 +53,13 @@ case "$current_version" in
         ;;
 esac
 
-# This local, network-free control is always enforced, including before the first version
-# exists in a registry. It detects missing and extra exports and policy-choice drift.
 cargo run --quiet -p xtask -- api
 
-# Before 0.1.0 is published there is no external semantic-versioning baseline. A caller can
-# supply a source baseline to exercise the complete check in tests or release engineering.
 if [ -n "${JLREQ_SEMVER_BASELINE_ROOT:-}" ]; then
     if [ ! -d "$JLREQ_SEMVER_BASELINE_ROOT" ] && [ ! -f "$JLREQ_SEMVER_BASELINE_ROOT" ]; then
         echo "semver: baseline root does not exist: $JLREQ_SEMVER_BASELINE_ROOT" >&2
         exit 2
     fi
-    # The current tree's documentation warnings are already denied by `just doc`. Do not
-    # make a later compiler's new warning in an immutable registry baseline masquerade as
-    # a semantic-versioning failure.
     for package in jlreq-core jlreq; do
         RUSTDOCFLAGS='' cargo semver-checks check-release \
             --manifest-path "crates/$package/Cargo.toml" \
@@ -83,9 +76,6 @@ if [ "$current_version" = "$baseline_version" ]; then
     exit 0
 fi
 
-# For later 0.1.x candidates cargo-semver-checks resolves the latest normal, non-yanked
-# crates.io version. Comparing with the latest release also protects API added in an
-# intermediate patch release, not only the original 0.1.0 surface.
 for package in jlreq-core jlreq; do
     RUSTDOCFLAGS='' cargo semver-checks check-release \
         --manifest-path "crates/$package/Cargo.toml" \

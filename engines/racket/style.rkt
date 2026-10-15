@@ -1,49 +1,32 @@
-#lang racket/base
+#lang typed/racket/base
 ;; SPDX-FileCopyrightText: 2026 jlreq contributors
+;;
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
-;; The twenty-two places JLReq permits more than one answer.
-;;
-;; `spec/derived/questions.tsv` is the whole of this module's knowledge: which
-;; questions exist, what each permits, what each of the five dated profiles answers,
-;; and which pairs of answers the specification refuses to hold at once. Nothing
-;; below hard-codes a question name or an answer, so a revision that adds a question
-;; arrives here by regenerating that file.
-;;
-;; Resolution
-;;
-;; A request states either a profile name or an object; the object may name a
-;; profile and may state any of the dotted settings beside it. An unstated question
-;; takes the profile's answer, and a request that states no style at all takes
-;; `jlreq-2020`, which is the profile the document's own preferences add up to.
-;;
-;; Exclusions
-;;
-;; The `excludes` column carries the pairs that cannot both hold. There is one
-;; today: §C.3's `very-strict` level excludes both
-;; `kinsoku.grouped_numeral_before_western: breakable` and
-;; `kinsoku.relaxation_mechanism: reclassify`, which are what `jlreq-2020` answers.
-;; A request that reaches such a pair is refused rather than answered: the two
-;; settings describe different paragraphs and picking one of them silently would
-;; publish a layout the caller did not ask for. It is refused whether the second
-;; answer was stated or came from the profile, because the profile's answer is as
-;; much a part of the resolved style as a stated one.
 
-(require racket/string (prefix-in tables: "tables.rkt") "tsv.rkt" "model.rkt")
+(require racket/match
+         racket/string
+         (prefix-in tables: "tables.rkt")
+         "json.rkt"
+         "tsv.rkt"
+         "model.rkt")
 
-(provide resolve-style
+(provide Style
+         resolve-style
          answer
          answer-is?
          style-questions)
 
-;; ----------------------------------------------------------------------------
-;; The question table
-;; ----------------------------------------------------------------------------
 
-;; One question: what it permits, what each profile answers, what it excludes.
-(struct question (name permits profiles excludes) #:transparent)
+(define-type Style (Immutable-HashTable String String))
+(struct exclusion ([when-answer : String] [other : String] [forbidden : String]) #:transparent)
+(struct question ([name : String]
+                  [permits : (Listof String)]
+                  [profiles : (Listof (Pairof String String))]
+                  [excludes : (Listof exclusion)])
+  #:transparent)
 
-;; The profile column of `questions.tsv` each protocol name reads.
+(: profile-columns (Listof (Pairof String String)))
 (define profile-columns
   '(("jlreq-2020" . "jlreq")
     ("jis-reading-2020" . "jis_reading")
@@ -51,9 +34,12 @@
     ("magazine-2020" . "magazine")
     ("newspaper-2020" . "newspaper")))
 
+(: words (-> String String (Listof String)))
 (define (words text separator)
-  (filter (lambda (piece) (not (string=? piece ""))) (string-split text separator #:trim? #t)))
+  (filter (lambda ([piece : String]) (not (string=? piece "")))
+          (string-split text separator #:trim? #t)))
 
+(: style-questions (Listof question))
 (define style-questions
   (let* ([file tables:questions]
          [name-column (tsv-column file "question")]
@@ -62,32 +48,29 @@
     (for/list ([row (in-list (tsv-rows file))])
       (question (string-trim (tsv-field row name-column))
                 (words (tsv-field row permits-column) " ")
-                (for/list ([pair (in-list profile-columns)])
+                (for/list : (Listof (Pairof String String)) ([pair (in-list profile-columns)])
                   (cons (car pair) (string-trim (tsv-field-of file row (cdr pair)))))
-                (for/list ([rule (in-list (words (tsv-field row excludes-column) ";"))])
-                  (define pieces (string-split rule "|" #:trim? #f))
-                  (unless (>= (length pieces) 3)
-                    (fail-input "the Style questions state the exclusion `~a`" rule))
-                  (list (car pieces) (cadr pieces) (caddr pieces)))))))
+                (for/list : (Listof exclusion)
+                  ([rule : String (in-list (words (tsv-field row excludes-column) ";"))])
+                  (match (string-split rule "|" #:trim? #f)
+                    [(list when-answer other forbidden _) (exclusion when-answer other forbidden)]
+                    [_ (fail-input "the Style questions state the exclusion `~a`" rule)]))))))
 
+(: question-index (Immutable-HashTable String question))
 (define question-index
-  (let ([table (make-hash)])
-    (for ([one (in-list style-questions)])
-      (hash-set! table (question-name one) one))
-    table))
+  (for/hash : (Immutable-HashTable String question) ([one : question (in-list style-questions)])
+    (values (question-name one) one)))
 
+(: question-named (-> String question))
 (define (question-named name)
   (or (hash-ref question-index name #f)
       (fail-input "`~a` is not one of the Style questions" name)))
 
-;; ----------------------------------------------------------------------------
-;; Reading the request's own answer
-;; ----------------------------------------------------------------------------
 
-;; The profile every unstated question falls back to when the request names none.
+(: default-profile String)
 (define default-profile "jlreq-2020")
 
-;; A resolved style is a hash from question name to answer, both strings.
+(: resolve-style (-> StyleInput Style))
 (define (resolve-style stated)
   (define-values (profile settings)
     (cond
@@ -96,40 +79,49 @@
        (unless (assoc stated profile-columns)
          (fail-input "`~a` is not one of the Style profiles" stated))
        (values stated '())]
-      [(hash? stated)
-       (define named (hash-ref stated 'profile #f))
-       (when (and named (not (string? named)))
-         (fail-input "the style names a profile that is not a string"))
-       (when (and named (not (assoc named profile-columns)))
+      [(json-object? stated)
+       (define named : String
+         (if (hash-has-key? stated 'profile)
+             (let ([value (hash-ref stated 'profile)])
+               (unless (string? value)
+                 (fail-input "the style names a profile that is not a string"))
+               value)
+             default-profile))
+       (unless (assoc named profile-columns)
          (fail-input "`~a` is not one of the Style profiles" named))
-       (values (or named default-profile)
-               (for/list ([(key value) (in-hash stated)] #:unless (eq? key 'profile))
+       (values named
+               (for/list : (Listof (Pairof String Json))
+                 ([(key value) (in-hash stated)] #:unless (eq? key 'profile))
                  (cons (symbol->string key) value)))]
       [else (fail-input "style is neither a profile name nor an object")]))
-  (define answers (make-hash))
-  (for ([one (in-list style-questions)])
-    (hash-set! answers (question-name one) (cdr (assoc profile (question-profiles one)))))
-  (for ([pair (in-list settings)])
-    (define one (question-named (car pair)))
-    (define value (cdr pair))
-    (unless (string? value)
-      (fail-input "the style answers `~a` with something that is not a string" (car pair)))
-    (unless (member value (question-permits one))
-      (fail-input "the style answers `~a` with `~a`, which the specification does not permit"
-                  (car pair)
-                  value))
-    (hash-set! answers (car pair) value))
+  (define defaults : Style
+    (for/hash : Style ([one : question (in-list style-questions)])
+      (define found (assoc profile (question-profiles one)))
+      (unless found
+        (fail-input "Style question `~a` has no answer for `~a`" (question-name one) profile))
+      (values (question-name one) (cdr found))))
+  (define answers : Style
+    (for/fold ([answers : Style defaults]) ([pair (in-list settings)])
+      (define one (question-named (car pair)))
+      (define value (cdr pair))
+      (unless (string? value)
+        (fail-input "the style answers `~a` with something that is not a string" (car pair)))
+      (unless (member value (question-permits one))
+        (fail-input "the style answers `~a` with `~a`, which the specification does not permit"
+                    (car pair)
+                    value))
+      (hash-set answers (car pair) value)))
   (check-exclusions answers)
   answers)
 
-;; Refuse a resolved style that holds both halves of an excluded pair.
+(: check-exclusions (-> Style Void))
 (define (check-exclusions answers)
   (for ([one (in-list style-questions)])
     (define chosen (hash-ref answers (question-name one)))
     (for ([rule (in-list (question-excludes one))])
-      (define when-answer (car rule))
-      (define other (cadr rule))
-      (define forbidden (caddr rule))
+      (define when-answer (exclusion-when-answer rule))
+      (define other (exclusion-other rule))
+      (define forbidden (exclusion-forbidden rule))
       (when (and (string=? chosen when-answer)
                  (string=? (hash-ref answers other) forbidden))
         (fail-input "`~a: ~a` excludes `~a: ~a`, and this style holds both"
@@ -138,9 +130,10 @@
                     other
                     forbidden)))))
 
-;; The answer to one question.
+(: answer (-> Style String String))
 (define (answer style name)
   (hash-ref style name (lambda () (fail-input "`~a` is not one of the Style questions" name))))
 
+(: answer-is? (-> Style String String Boolean))
 (define (answer-is? style name value)
   (string=? (answer style name) value))

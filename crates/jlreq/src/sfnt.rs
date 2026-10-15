@@ -1,13 +1,11 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Minimal, total readers for the SFNT tables the facade consumes directly.
 //!
-//! HarfRust exposes raw table bytes but not parsed `name` or metrics views, so
-//! these readers exist to keep the dependency surface closed. Every read is
-//! bounds-checked and every arithmetic step is explicit: font bytes are
-//! attacker-controlled threat-model input, so a malformed table must yield
-//! `None`, never a panic.
+//! HarfRust exposes raw table bytes but not parsed `name` or metrics views, so these readers exist to keep the dependency surface closed.
+//! Every read is bounds-checked and every arithmetic step is explicit: font bytes are attacker-controlled threat-model input, so a malformed table must yield `None`, never a panic.
 
 /// Windows platform identifier in the `name` table.
 const PLATFORM_WINDOWS: u16 = 3;
@@ -21,11 +19,15 @@ const LANGUAGE_WINDOWS_ENGLISH_US: u16 = 0x0409;
 const NAME_TYPOGRAPHIC_FAMILY: u16 = 16;
 /// Legacy family name identifier.
 const NAME_FAMILY: u16 = 1;
+const NAME_TABLE_HEADER_BYTES: usize = 6;
+const NAME_RECORD_BYTES: usize = 12;
 
 fn read_u16(data: &[u8], offset: usize) -> Option<u16> {
-    let high = *data.get(offset)?;
-    let low = *data.get(offset.checked_add(1)?)?;
-    Some(u16::from_be_bytes([high, low]))
+    let tail = data.get(offset..)?;
+    let [high, low, ..] = tail else {
+        return None;
+    };
+    Some(u16::from_be_bytes([*high, *low]))
 }
 
 fn read_i16(data: &[u8], offset: usize) -> Option<i16> {
@@ -41,21 +43,24 @@ fn decode_utf16_be(bytes: &[u8]) -> Option<String> {
         .0
         .iter()
         .map(|pair| u16::from_be_bytes(*pair));
-    char::decode_utf16(units)
-        .collect::<Result<String, _>>()
-        .ok()
-}
-
-fn decode_ascii(bytes: &[u8]) -> Option<String> {
-    if bytes.iter().all(u8::is_ascii) {
-        String::from_utf8(bytes.to_vec()).ok()
-    } else {
-        None
+    match char::decode_utf16(units).collect::<Result<String, _>>() {
+        Ok(decoded) => Some(decoded),
+        Err(_) => None,
     }
 }
 
-/// How preferable one `name` record is; lower ranks win.
-fn record_rank(name_id: u16, platform: u16, language: u16) -> Option<(u8, u8)> {
+fn decode_ascii(bytes: &[u8]) -> Option<String> {
+    let mut decoded = String::with_capacity(bytes.len());
+    for &byte in bytes {
+        if !byte.is_ascii() {
+            return None;
+        }
+        decoded.push(char::from(byte));
+    }
+    Some(decoded)
+}
+
+const fn record_rank(name_id: u16, platform: u16, language: u16) -> Option<(u8, u8)> {
     let name_rank = match name_id {
         NAME_TYPOGRAPHIC_FAMILY => 0,
         NAME_FAMILY => 1,
@@ -71,49 +76,94 @@ fn record_rank(name_id: u16, platform: u16, language: u16) -> Option<(u8, u8)> {
     Some((name_rank, platform_rank))
 }
 
-/// Extract a family name from raw `name` table bytes.
-///
-/// Preference order: typographic family (ID 16) over legacy family (ID 1);
-/// within one ID, Windows US-English, then any Windows language, then the
-/// Unicode platform (all UTF-16BE), then Macintosh Roman restricted to ASCII.
-/// Empty and whitespace-only candidates are rejected.
-pub(crate) fn family_from_name_table(data: &[u8]) -> Option<String> {
-    let count = read_u16(data, 2)?;
-    let storage_offset = usize::from(read_u16(data, 4)?);
-    let mut best: Option<((u8, u8), String)> = None;
-    for index in 0..usize::from(count) {
-        let record = index.checked_mul(12)?.checked_add(6)?;
-        let platform = read_u16(data, record)?;
-        let encoding = read_u16(data, record.checked_add(2)?)?;
-        let language = read_u16(data, record.checked_add(4)?)?;
-        let name_id = read_u16(data, record.checked_add(6)?)?;
-        let length = usize::from(read_u16(data, record.checked_add(8)?)?);
-        let offset = usize::from(read_u16(data, record.checked_add(10)?)?);
-        let Some(rank) = record_rank(name_id, platform, language) else {
-            continue;
-        };
-        if best.as_ref().is_some_and(|(kept, _)| *kept <= rank) {
-            continue;
+#[derive(Debug, Clone, Copy)]
+struct NameRecord {
+    platform: u16,
+    encoding: u16,
+    language: u16,
+    name_id: u16,
+    length: u16,
+    offset: u16,
+}
+
+impl NameRecord {
+    const fn read(bytes: [u8; 12]) -> Self {
+        let [p0, p1, e0, e1, l0, l1, n0, n1, z0, z1, o0, o1] = bytes;
+        Self {
+            platform: u16::from_be_bytes([p0, p1]),
+            encoding: u16::from_be_bytes([e0, e1]),
+            language: u16::from_be_bytes([l0, l1]),
+            name_id: u16::from_be_bytes([n0, n1]),
+            length: u16::from_be_bytes([z0, z1]),
+            offset: u16::from_be_bytes([o0, o1]),
         }
-        let start = storage_offset.checked_add(offset)?;
-        let end = start.checked_add(length)?;
-        let Some(bytes) = data.get(start..end) else {
-            continue;
+    }
+}
+
+struct NameTable<'a> {
+    records: &'a [[u8; 12]],
+    storage: &'a [u8],
+}
+
+impl<'a> NameTable<'a> {
+    fn read(data: &'a [u8]) -> Option<Self> {
+        let [
+            _,
+            _,
+            count_high,
+            count_low,
+            offset_high,
+            offset_low,
+            body @ ..,
+        ] = data
+        else {
+            return None;
         };
-        let decoded = match platform {
+        let count = usize::from(u16::from_be_bytes([*count_high, *count_low]));
+        let absolute_offset = usize::from(u16::from_be_bytes([*offset_high, *offset_low]));
+        absolute_offset
+            .checked_sub(NAME_TABLE_HEADER_BYTES)
+            .and_then(|offset| {
+                let (before_storage, storage) = body.split_at_checked(offset)?;
+                let records = before_storage
+                    .as_chunks::<NAME_RECORD_BYTES>()
+                    .0
+                    .get(..count)?;
+                Some(Self { records, storage })
+            })
+    }
+
+    fn bytes(&self, record: NameRecord) -> Option<&'a [u8]> {
+        self.storage
+            .get(usize::from(record.offset)..)?
+            .get(..usize::from(record.length))
+    }
+}
+
+fn select_name<T>(data: &[u8], mut decode: impl FnMut(u16, u16, &[u8]) -> Option<T>) -> Option<T> {
+    let table = NameTable::read(data)?;
+    table
+        .records
+        .iter()
+        .filter_map(|bytes| {
+            let record = NameRecord::read(*bytes);
+            let rank = record_rank(record.name_id, record.platform, record.language)?;
+            let candidate = decode(record.platform, record.encoding, table.bytes(record)?)?;
+            Some((rank, candidate))
+        })
+        .min_by_key(|(rank, _)| *rank)
+        .map(|(_, family)| family)
+}
+
+pub(crate) fn family_from_name_table(data: &[u8]) -> Option<String> {
+    select_name(data, |platform, encoding, bytes| {
+        let candidate = match platform {
             PLATFORM_WINDOWS | PLATFORM_UNICODE => decode_utf16_be(bytes),
             PLATFORM_MACINTOSH if encoding == 0 => decode_ascii(bytes),
             _ => None,
-        };
-        let Some(candidate) = decoded else {
-            continue;
-        };
-        if candidate.trim().is_empty() {
-            continue;
-        }
-        best = Some((rank, candidate));
-    }
-    best.map(|(_, family)| family)
+        }?;
+        (!candidate.trim().is_empty()).then_some(candidate)
+    })
 }
 
 /// Em-relative design metrics assembled from `head`, `hhea`, `OS/2`, and `post`.
@@ -131,11 +181,9 @@ pub(crate) struct RawMetrics {
 
 /// Assemble design metrics from raw table bytes.
 ///
-/// `head` and `hhea` are required; `OS/2` typographic values replace the
-/// `hhea` ascent/descent/line-gap when present, and `OS/2` version 2 or later
-/// additionally supplies x-height and cap height. `post` supplies the
-/// underline geometry. A zero `unitsPerEm` is rejected because every consumer
-/// divides by it.
+/// `head` and `hhea` are required; `OS/2` typographic values replace the `hhea` ascent/descent/line-gap when present, and `OS/2` version 2 or later additionally supplies x-height and cap height.
+/// `post` supplies the underline geometry.
+/// A zero `unitsPerEm` is rejected because every consumer divides by it.
 pub(crate) fn metrics_from_tables(
     head: Option<&[u8]>,
     hhea: Option<&[u8]>,
@@ -180,9 +228,16 @@ pub(crate) fn metrics_from_tables(
     Some(metrics)
 }
 
+#[cfg(kani)]
+mod kani_laws;
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        LANGUAGE_WINDOWS_ENGLISH_US, NAME_FAMILY, NAME_TYPOGRAPHIC_FAMILY, PLATFORM_MACINTOSH,
+        PLATFORM_UNICODE, PLATFORM_WINDOWS, RawMetrics, decode_ascii, decode_utf16_be,
+        family_from_name_table, metrics_from_tables, read_u16, record_rank,
+    };
 
     fn name_table(records: &[(u16, u16, u16, u16, &[u8])]) -> Vec<u8> {
         let mut header = Vec::new();
@@ -210,6 +265,16 @@ mod tests {
 
     fn utf16(text: &str) -> Vec<u8> {
         text.encode_utf16().flat_map(u16::to_be_bytes).collect()
+    }
+
+    #[test]
+    fn primitive_readers_reject_every_incomplete_value() {
+        assert_eq!(read_u16(&[], 0_usize), None);
+        assert_eq!(read_u16(&[1_u8], 0_usize), None);
+        assert_eq!(read_u16(&[0_u8, 1_u8], usize::MAX), None);
+        assert_eq!(read_u16(&[0_u8, 1_u8], 0_usize), Some(1_u16));
+        assert_eq!(decode_utf16_be(b"odd"), None);
+        assert_eq!(decode_ascii(&[0x80_u8]), None);
     }
 
     #[test]
@@ -251,8 +316,6 @@ mod tests {
             Some("Unicode Typographic")
         );
 
-        // US-English outranks another Windows language for the same name ID,
-        // even when the other language is recorded first.
         let languages = name_table(&[
             (3, 1, 0x0411, 16, &utf16("日本語名")),
             (3, 1, 0x0409, 16, &utf16("English Name")),
@@ -285,54 +348,40 @@ mod tests {
         assert_eq!(record_rank(NAME_FAMILY, 7, 0), None);
     }
 
-    #[test]
-    fn family_rejects_every_malformed_or_unusable_record() {
+    fn assert_malformed_name_tables_are_refused() {
         assert_eq!(family_from_name_table(&[]), None);
         assert_eq!(family_from_name_table(&[0, 0, 0]), None);
 
-        // Record count larger than the table.
         let mut truncated = name_table(&[(3, 1, 0x0409, 16, &utf16("Family"))]);
         truncated[3] = 9;
         assert_eq!(family_from_name_table(&truncated), None);
 
-        // String storage out of bounds.
         let mut out_of_bounds = name_table(&[(3, 1, 0x0409, 16, &utf16("Family"))]);
         let length_offset = 6 + 8;
         out_of_bounds[length_offset] = 0xff;
         assert_eq!(family_from_name_table(&out_of_bounds), None);
 
-        // Odd UTF-16 payload, whitespace-only, unpaired surrogate, non-ASCII
-        // Mac Roman, unknown platform, and irrelevant name IDs.
-        assert_eq!(
-            family_from_name_table(&name_table(&[(3, 1, 0x0409, 16, b"odd")])),
-            None
-        );
-        assert_eq!(
-            family_from_name_table(&name_table(&[(3, 1, 0x0409, 16, &utf16("  \t "))])),
-            None
-        );
-        assert_eq!(
-            family_from_name_table(&name_table(&[(3, 1, 0x0409, 16, &[0xd8, 0x00])])),
-            None
-        );
-        assert_eq!(
-            family_from_name_table(&name_table(&[(1, 0, 0, 16, &[0x83, 0x41])])),
-            None
-        );
-        assert_eq!(
-            family_from_name_table(&name_table(&[(1, 1, 0, 16, b"Mac Kanji")])),
-            None
-        );
-        assert_eq!(
-            family_from_name_table(&name_table(&[(7, 0, 0, 16, b"Custom")])),
-            None
-        );
-        assert_eq!(
-            family_from_name_table(&name_table(&[(3, 1, 0x0409, 2, &utf16("Subfamily"))])),
-            None
-        );
+        let valid = name_table(&[(3, 1, 0x0409, 16, &utf16("Complete"))]);
+        for end in 0..valid.len() {
+            assert_eq!(family_from_name_table(&valid[..end]), None, "{end}");
+        }
+    }
 
-        // A later, lower-ranked record must not replace an earlier winner.
+    fn assert_unusable_name_records_are_refused() {
+        for table in [
+            name_table(&[(3, 1, 0x0409, 16, b"odd")]),
+            name_table(&[(3, 1, 0x0409, 16, &utf16("  \t "))]),
+            name_table(&[(3, 1, 0x0409, 16, &[0xd8, 0x00])]),
+            name_table(&[(1, 0, 0, 16, &[0x83, 0x41])]),
+            name_table(&[(1, 1, 0, 16, b"Mac Kanji")]),
+            name_table(&[(7, 0, 0, 16, b"Custom")]),
+            name_table(&[(3, 1, 0x0409, 2, &utf16("Subfamily"))]),
+        ] {
+            assert_eq!(family_from_name_table(&table), None);
+        }
+    }
+
+    fn assert_name_fallbacks() {
         let keeps_winner = name_table(&[
             (3, 1, 0x0409, 16, &utf16("Winner")),
             (3, 1, 0x0409, 16, &utf16("Duplicate")),
@@ -342,6 +391,31 @@ mod tests {
             family_from_name_table(&keeps_winner).as_deref(),
             Some("Winner")
         );
+
+        let skipped_then_valid = name_table(&[
+            (7, 0, 0, 16, b"Ignored"),
+            (3, 1, 0x0409, 16, &utf16("Used")),
+        ]);
+        assert_eq!(
+            family_from_name_table(&skipped_then_valid).as_deref(),
+            Some("Used")
+        );
+
+        let undecodable_then_valid = name_table(&[
+            (3, 1, 0x0409, 16, &[0xd8, 0x00]),
+            (3, 1, 0x0409, 16, &utf16("Fallback")),
+        ]);
+        assert_eq!(
+            family_from_name_table(&undecodable_then_valid).as_deref(),
+            Some("Fallback")
+        );
+    }
+
+    #[test]
+    fn family_rejects_every_malformed_or_unusable_record() {
+        assert_malformed_name_tables_are_refused();
+        assert_unusable_name_records_are_refused();
+        assert_name_fallbacks();
     }
 
     fn head_table(units_per_em: u16) -> Vec<u8> {
@@ -378,14 +452,8 @@ mod tests {
         post
     }
 
-    #[test]
-    fn metrics_prefer_os2_typo_values_and_require_head_and_hhea() {
-        let head = head_table(1000);
-        let hhea = hhea_table(800, -200, 90);
-        let os2 = os2_table(4, (760, -240, 0), Some((520, 700)));
-        let post = post_table(-100, 50);
-
-        let full = metrics_from_tables(Some(&head), Some(&hhea), Some(&os2), Some(&post)).unwrap();
+    fn assert_full_metrics(head: &[u8], hhea: &[u8], os2: &[u8], post: &[u8]) {
+        let full = metrics_from_tables(Some(head), Some(hhea), Some(os2), Some(post)).unwrap();
         assert_eq!(
             full,
             RawMetrics {
@@ -399,8 +467,10 @@ mod tests {
                 underline_thickness: Some(50),
             }
         );
+    }
 
-        let hhea_only = metrics_from_tables(Some(&head), Some(&hhea), None, None).unwrap();
+    fn assert_optional_metric_tables(head: &[u8], hhea: &[u8], post: &[u8]) {
+        let hhea_only = metrics_from_tables(Some(head), Some(hhea), None, None).unwrap();
         assert_eq!(
             hhea_only,
             RawMetrics {
@@ -416,34 +486,67 @@ mod tests {
         );
 
         let old_os2 = os2_table(1, (750, -250, 10), Some((999, 999)));
-        let v1 = metrics_from_tables(Some(&head), Some(&hhea), Some(&old_os2), None).unwrap();
+        let v1 = metrics_from_tables(Some(head), Some(hhea), Some(&old_os2), None).unwrap();
         assert_eq!((v1.ascent, v1.descent, v1.line_gap), (750, -250, 10));
         assert_eq!((v1.x_height, v1.cap_height), (None, None));
 
-        // A short OS/2 leaves the hhea values in place instead of failing.
+        let v2 = metrics_from_tables(
+            Some(head),
+            Some(hhea),
+            Some(&os2_table(2, (750, -250, 10), Some((510, 690)))),
+            None,
+        )
+        .unwrap();
+        assert_eq!((v2.x_height, v2.cap_height), (Some(510), Some(690)));
+
         let short_os2 = os2_table(4, (760, -240, 0), None)[..60].to_vec();
-        let short = metrics_from_tables(Some(&head), Some(&hhea), Some(&short_os2), None).unwrap();
+        let short = metrics_from_tables(Some(head), Some(hhea), Some(&short_os2), None).unwrap();
         assert_eq!((short.ascent, short.descent), (800, -200));
 
-        assert_eq!(metrics_from_tables(None, Some(&hhea), None, None), None);
-        assert_eq!(metrics_from_tables(Some(&head), None, None, None), None);
-        assert_eq!(
-            metrics_from_tables(Some(&head_table(0)), Some(&hhea), None, None),
-            None
-        );
-        assert_eq!(
-            metrics_from_tables(Some(&head[..10]), Some(&hhea), None, None),
-            None
-        );
-        assert_eq!(
-            metrics_from_tables(Some(&head), Some(&hhea[..6]), None, None),
-            None
-        );
-
-        // A truncated post table simply omits underline geometry.
-        let no_post =
-            metrics_from_tables(Some(&head), Some(&hhea), None, Some(&post[..6])).unwrap();
+        let no_post = metrics_from_tables(Some(head), Some(hhea), None, Some(&post[..6])).unwrap();
         assert_eq!(no_post.underline_position, None);
         assert_eq!(no_post.underline_thickness, None);
+    }
+
+    fn assert_required_metric_tables(head: &[u8], hhea: &[u8]) {
+        assert_eq!(metrics_from_tables(None, Some(hhea), None, None), None);
+        assert_eq!(metrics_from_tables(Some(head), None, None, None), None);
+        assert_eq!(
+            metrics_from_tables(Some(&head_table(0)), Some(hhea), None, None),
+            None
+        );
+        assert_eq!(
+            metrics_from_tables(Some(&head[..10]), Some(hhea), None, None),
+            None
+        );
+        assert_eq!(
+            metrics_from_tables(Some(head), Some(&hhea[..6]), None, None),
+            None
+        );
+        for end in 0..20_usize {
+            assert_eq!(
+                metrics_from_tables(Some(&head[..end]), Some(hhea), None, None),
+                None,
+                "head {end}"
+            );
+        }
+        for end in 0..10_usize {
+            assert_eq!(
+                metrics_from_tables(Some(head), Some(&hhea[..end]), None, None),
+                None,
+                "hhea {end}"
+            );
+        }
+    }
+
+    #[test]
+    fn metrics_prefer_os2_typo_values_and_require_head_and_hhea() {
+        let head = head_table(1000);
+        let hhea = hhea_table(800, -200, 90);
+        let os2 = os2_table(4, (760, -240, 0), Some((520, 700)));
+        let post = post_table(-100, 50);
+        assert_full_metrics(&head, &hhea, &os2, &post);
+        assert_optional_metric_tables(&head, &hhea, &post);
+        assert_required_metric_tables(&head, &hhea);
     }
 }

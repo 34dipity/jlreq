@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+#![allow(missing_docs)] //~ allow-attribute
+
+#[allow(dead_code)] //~ allow-attribute
+fn unused() {}
+
+#[cfg_attr(test, allow(clippy::too_many_lines))] //~ allow-attribute
+fn long() {}
+
+#[r#allow(dead_code)] //~ allow-attribute
+fn raw() {}
+
+#[cfg_attr(test, r#allow(dead_code))] //~ allow-attribute
+fn raw_conditional() {}
+
+mod quiet {
+    #![allow(unused_imports)] //~ allow-attribute
+}
+
+macro_rules! generated {
+    () => {
+        #[allow(dead_code)] //~ allow-attribute
+        fn expanded() {}
+    };
+}

@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::borrow::Cow;
+use std::string::String as Text; //~ string-alias
+
+type Name = String; //~ string-alias
+
+type Label<'a> = &'a str; //~ string-alias
+
+type Frozen = Box<str>; //~ string-alias
+
+type Either<'a> = Cow<'a, str>; //~ string-alias
+
+type Again = Name; //~ string-alias

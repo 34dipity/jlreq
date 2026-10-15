@@ -1,0 +1,749 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Every code this crate publishes is produced by some input.
+//!
+//! The facade half of the catalogue `crates/jlreq-core/tests/error_reachability.rs` states for the core: `document.`, `font.`, `limit.`, and `layout.invalid-option`, plus the two line diagnostics as the facade republishes them.
+//!
+//! `just repository` holds `docs/error-codes.md` and the string literals to each other in both directions, which catches a code that is documented and absent or present and undocumented.
+//! It cannot catch a code that is both and that no input reaches — a promise to handle a case that cannot happen, and a guard that can be weakened into a no-op without a single gate noticing.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use crate as jlreq;
+
+use jlreq::{
+    Diagnostic, DocumentBuilder, FontLibrary, FontStyle, LayoutError, LayoutOptions, MetricsFrame,
+    ResourceLimits, RubyKind, RubyRun, SpanStyle, Style,
+};
+
+/// The namespaces this crate owns.
+const OWNED: [&str; 6] = ["document", "font", "limit", "layout", "shaping", "bidi"];
+
+#[derive(Debug)]
+enum WitnessError {
+    Io(std::io::Error),
+    Layout(LayoutError),
+    Violation(String),
+}
+
+impl From<std::io::Error> for WitnessError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<LayoutError> for WitnessError {
+    fn from(error: LayoutError) -> Self {
+        Self::Layout(error)
+    }
+}
+
+impl From<String> for WitnessError {
+    fn from(error: String) -> Self {
+        Self::Violation(error)
+    }
+}
+
+impl From<&str> for WitnessError {
+    fn from(error: &str) -> Self {
+        Self::Violation(error.to_owned())
+    }
+}
+
+impl fmt::Display for WitnessError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(error) => error.fmt(formatter),
+            Self::Layout(error) => error.fmt(formatter),
+            Self::Violation(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl Error for WitnessError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::Layout(error) => Some(error),
+            Self::Violation(_) => None,
+        }
+    }
+}
+
+/// Codes no test can reach, each with the reason and what would change it.
+///
+/// The list is deliberately tiny and every entry names a condition outside a test process rather than an input nobody bothered to write.
+/// An entry added for any other reason is the gate being narrowed instead of the code being witnessed.
+const UNWITNESSED: [(&str, &str); 1] = [(
+    "font.system-family-not-found",
+    "reached only through the opt-in `system-fonts` feature, which queries the machine's \
+     own installed faces and therefore answers differently on every machine",
+)];
+
+fn workspace_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+        .unwrap_or_default()
+}
+
+/// Whether the repository's own error-code reference is reachable from here.
+///
+/// It is not when this crate is a published `.crate` archive: `scripts/verify-crates.sh` extracts each package and runs its whole suite, and `docs/error-codes.md` lives at the workspace root, outside every package.
+/// The subject of this test is that document, so where the document is absent there is nothing to check.
+///
+/// That is not a silence anything can hide behind.
+/// `xtask repository` fails if the document and the product's own string literals name different sets, and it runs in the repository where the document always exists — so in the only place this check can be lost, a different gate has already failed.
+fn reference_is_present() -> Result<bool, WitnessError> {
+    reference_metadata(fs::metadata(workspace_root().join("docs/error-codes.md")))
+}
+
+fn reference_metadata(metadata: std::io::Result<fs::Metadata>) -> Result<bool, WitnessError> {
+    match metadata {
+        Ok(metadata) => Ok(metadata.is_file()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(WitnessError::Io(error)),
+    }
+}
+
+#[test]
+fn reference_lookup_refuses_every_injected_non_missing_io_fault() -> Result<(), WitnessError> {
+    for kind in [
+        std::io::ErrorKind::PermissionDenied,
+        std::io::ErrorKind::Interrupted,
+        std::io::ErrorKind::Other,
+    ] {
+        let refused = reference_metadata(Err(std::io::Error::from(kind)));
+        match refused {
+            Err(WitnessError::Io(error)) if error.kind() == kind => {},
+            unexpected => {
+                return Err(WitnessError::Violation(format!(
+                    "reference lookup erased {kind:?}: {unexpected:?}"
+                )));
+            },
+        }
+    }
+    match reference_metadata(Err(std::io::Error::from(std::io::ErrorKind::NotFound))) {
+        Ok(false) => Ok(()),
+        unexpected => Err(WitnessError::Violation(format!(
+            "an absent packaged reference was not distinguished: {unexpected:?}"
+        ))),
+    }
+}
+
+fn documented() -> Result<BTreeSet<String>, WitnessError> {
+    let table = fs::read_to_string(workspace_root().join("docs/error-codes.md"))?;
+    Ok(table
+        .lines()
+        .filter_map(|line| line.strip_prefix("| `"))
+        .filter_map(|rest| rest.split_once('`'))
+        .map(|(code, _)| code.to_owned())
+        .filter(|code| {
+            code.split_once('.')
+                .is_some_and(|(namespace, _)| OWNED.contains(&namespace))
+        })
+        .filter(|code| {
+            !matches!(
+                code.as_str(),
+                "layout.overfull" | "layout.widow" | "layout.frame-contradicts-advance"
+            )
+        })
+        .collect())
+}
+
+fn fixture() -> Result<FontLibrary, LayoutError> {
+    let mut fonts = FontLibrary::new();
+    fonts.register_face(
+        Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF),
+        crate::FontFaceOptions::new("Noto Sans JP", FontStyle::NORMAL).with_index(0),
+    )?;
+    Ok(fonts)
+}
+
+#[cfg(test)]
+fn options() -> Result<LayoutOptions, LayoutError> {
+    LayoutOptions::try_new(8_000.0, 32.0)
+}
+
+/// A range clippy will not read as a literal, because the point of these is that they are empty or reversed and a literal one is a lint rather than a fixture.
+fn malformed(start: usize, end: usize) -> std::ops::Range<usize> {
+    std::ops::Range { start, end }
+}
+
+/// The code one attempt produced, or `None` where it succeeded.
+fn code_of<T>(result: Result<T, LayoutError>) -> Option<String> {
+    match result {
+        Ok(_) => None,
+        Err(error) => Some(error.code().to_owned()),
+    }
+}
+
+/// One witness per code, each the smallest input that reaches it.
+/// One code, and what the input meant to reach it actually produced.
+type Attempt = (&'static str, Option<String>);
+
+const BASE_SOURCE: &str = "日本語組版";
+const FIRST_BASE_END: usize = "日".len();
+const SECOND_BASE_END: usize = "日本".len();
+const THIRD_BASE_END: usize = "日本語".len();
+const FOURTH_BASE_END: usize = "日本語組".len();
+const READING: &str = "るび";
+const FIRST_READING_END: usize = "る".len();
+const UTF8_CONTINUATION_OFFSET: usize = 1;
+const UNPREPARED_EMPHASIS_UNITS: i32 = 1;
+const CROSS_PARAGRAPH_END: usize = "日本\n語".len();
+const GRAPHEME_BASE_END: usize = "か".len();
+const INVALID_LINE_EXTENT_UNITS: i32 = -64;
+const REFUSAL_FONT_SIZE_UNITS: i32 = 2_048;
+
+#[cfg(test)]
+fn witnesses() -> Result<Vec<Attempt>, WitnessError> {
+    let fonts = fixture()?;
+    let mut found: Vec<Attempt> = Vec::new();
+    buffer_witnesses(&mut found)?;
+    range_witnesses(&mut found)?;
+    construct_parameter_witnesses(&mut found);
+    ruby_run_witnesses(&mut found)?;
+    paragraph_witnesses(&mut found, &fonts)?;
+    font_witnesses(&mut found)?;
+    resource_witnesses(&mut found, &fonts)?;
+    Ok(found)
+}
+
+fn buffer_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
+    let mut engine = super::LayoutEngine::new();
+    found.push((
+        "shaping.buffer-reservation",
+        code_of(super::take_reserved_unicode_buffer(
+            &mut engine.unicode_buffer,
+            usize::MAX,
+        )),
+    ));
+    found.push((
+        "bidi.invalid-state",
+        code_of(
+            crate::engine::bidi::ParagraphLevels::from_native(
+                unicode_bidi::ParagraphBidiInfo::new("日", None),
+            )
+            .line(UTF8_CONTINUATION_OFFSET..FIRST_BASE_END)
+            .map(|_| ()),
+        ),
+    ));
+    let missing_emphasis = crate::engine::preparation::AttachmentShape {
+        global_ordinal: 0,
+        base: 0..FIRST_BASE_END,
+        text: crate::engine::preparation::AttachmentText::Emphasis(BTreeMap::new()),
+    };
+    found.push((
+        "shaping.emphasis-size",
+        code_of(missing_emphasis.prepared_for(
+            jlreq::core::Size::square(UNPREPARED_EMPHASIS_UNITS).map_err(LayoutError::from)?,
+            &(0..FIRST_BASE_END),
+        )),
+    ));
+
+    Ok(())
+}
+
+fn range_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
+    let mut builder = DocumentBuilder::new(BASE_SOURCE);
+    found.push((
+        "document.invalid-span-range",
+        code_of(
+            builder
+                .span(
+                    malformed(FIRST_BASE_END, FIRST_BASE_END),
+                    SpanStyle::plain(),
+                )
+                .map(|_| ()),
+        ),
+    ));
+    builder.span(0..FIRST_BASE_END, SpanStyle::plain())?;
+    found.push((
+        "document.overlapping-spans",
+        code_of(
+            builder
+                .span(0..SECOND_BASE_END, SpanStyle::plain())
+                .map(|_| ()),
+        ),
+    ));
+    found.push((
+        "document.invalid-paragraph-style-range",
+        code_of(
+            builder
+                .paragraph_style(
+                    malformed(THIRD_BASE_END, FIRST_BASE_END),
+                    jlreq::ParagraphStyle::new(),
+                )
+                .map(|_| ()),
+        ),
+    ));
+    builder.paragraph_style(0..SECOND_BASE_END, jlreq::ParagraphStyle::new())?;
+    found.push((
+        "document.overlapping-paragraph-styles",
+        code_of(
+            builder
+                .paragraph_style(FIRST_BASE_END..THIRD_BASE_END, jlreq::ParagraphStyle::new())
+                .map(|_| ()),
+        ),
+    ));
+    found.push((
+        "document.invalid-break",
+        code_of(
+            builder
+                .mandatory_break(UTF8_CONTINUATION_OFFSET)
+                .map(|_| ()),
+        ),
+    ));
+    found.push((
+        "document.invalid-construct-range",
+        code_of(
+            builder
+                .emphasis_dots(malformed(FIRST_BASE_END, FIRST_BASE_END), '\u{fe45}')
+                .map(|_| ()),
+        ),
+    ));
+    Ok(())
+}
+
+fn construct_parameter_witnesses(found: &mut Vec<Attempt>) {
+    let mut builder = DocumentBuilder::new(BASE_SOURCE);
+    found.push((
+        "document.empty-ruby-annotation",
+        code_of(
+            builder
+                .ruby(
+                    0..FIRST_BASE_END,
+                    "",
+                    crate::RubyOptions::new(RubyKind::Mono),
+                )
+                .map(|_| ()),
+        ),
+    ));
+    found.push((
+        "document.invalid-furiwake-columns",
+        code_of(
+            builder
+                .furiwake(
+                    0..SECOND_BASE_END,
+                    0,
+                    crate::units::Fixed26_6::ZERO.to_f32(),
+                )
+                .map(|_| ()),
+        ),
+    ));
+    found.push((
+        "document.invalid-jidori-cells",
+        code_of(builder.jidori(0..SECOND_BASE_END, 0).map(|_| ())),
+    ));
+    found.push((
+        "document.empty-reference-mark",
+        code_of(builder.reference_mark(0..FIRST_BASE_END, "").map(|_| ())),
+    ));
+    found.push((
+        "document.empty-script-annotation",
+        code_of(
+            builder
+                .script(0..FIRST_BASE_END, "", jlreq::ScriptPosition::Superscript)
+                .map(|_| ()),
+        ),
+    ));
+}
+
+fn ruby_run_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
+    let mut group = DocumentBuilder::new(BASE_SOURCE);
+    group.ruby(
+        SECOND_BASE_END..FOURTH_BASE_END,
+        READING,
+        crate::RubyOptions::new(RubyKind::Group).with_runs([
+            RubyRun::new(SECOND_BASE_END..THIRD_BASE_END, 0..FIRST_READING_END),
+            RubyRun::new(
+                THIRD_BASE_END..FOURTH_BASE_END,
+                FIRST_READING_END..READING.len(),
+            ),
+        ]),
+    )?;
+    found.push((
+        "document.group-ruby-run-count",
+        code_of(group.build().map(|_| ())),
+    ));
+
+    let mut stray = DocumentBuilder::new(BASE_SOURCE);
+    stray.ruby(
+        SECOND_BASE_END..FOURTH_BASE_END,
+        READING,
+        crate::RubyOptions::new(RubyKind::Mono).with_runs([RubyRun::new(
+            THIRD_BASE_END..FOURTH_BASE_END,
+            0..FIRST_READING_END,
+        )]),
+    )?;
+    found.push((
+        "document.invalid-ruby-run",
+        code_of(stray.build().map(|_| ())),
+    ));
+
+    let mut partial = DocumentBuilder::new(BASE_SOURCE);
+    partial.ruby(
+        SECOND_BASE_END..FOURTH_BASE_END,
+        READING,
+        crate::RubyOptions::new(RubyKind::Mono).with_runs([RubyRun::new(
+            SECOND_BASE_END..THIRD_BASE_END,
+            0..FIRST_READING_END,
+        )]),
+    )?;
+    found.push((
+        "document.incomplete-ruby-runs",
+        code_of(partial.build().map(|_| ())),
+    ));
+
+    let mut conflicting = DocumentBuilder::new("日本語");
+    conflicting.mandatory_break(FIRST_BASE_END)?;
+    conflicting.prohibit_break(FIRST_BASE_END)?;
+    found.push((
+        "document.conflicting-break",
+        code_of(conflicting.build().map(|_| ())),
+    ));
+
+    Ok(())
+}
+
+fn paragraph_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), WitnessError> {
+    let mut crossing = DocumentBuilder::new("日本\n語組");
+    crossing.emphasis_dots(0..CROSS_PARAGRAPH_END, '\u{fe45}')?;
+    found.push((
+        "document.construct-crosses-paragraph",
+        code_of(jlreq::layout_document(&crossing.build()?, fonts, options()?).map(|_| ())),
+    ));
+
+    let mut split_paragraph = DocumentBuilder::new("日本\n語組");
+    split_paragraph.paragraph_style(0..CROSS_PARAGRAPH_END, jlreq::ParagraphStyle::new())?;
+    found.push((
+        "document.paragraph-style-splits-paragraph",
+        code_of(jlreq::layout_document(&split_paragraph.build()?, fonts, options()?).map(|_| ())),
+    ));
+
+    let mut mono = DocumentBuilder::new("日本語");
+    mono.ruby(
+        0..SECOND_BASE_END,
+        "る",
+        crate::RubyOptions::new(RubyKind::Mono),
+    )?;
+    found.push((
+        "document.mono-ruby-cluster-count",
+        code_of(jlreq::layout_document(&mono.build()?, fonts, options()?).map(|_| ())),
+    ));
+
+    let mut grapheme = DocumentBuilder::new("か\u{3099}き");
+    grapheme.span(
+        0..GRAPHEME_BASE_END,
+        SpanStyle::plain().with_frame(MetricsFrame::HalfEm),
+    )?;
+    found.push((
+        "document.span-splits-grapheme",
+        code_of(jlreq::layout_document(&grapheme.build()?, fonts, options()?).map(|_| ())),
+    ));
+
+    Ok(())
+}
+
+fn font_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
+    found.push((
+        "font.invalid",
+        code_of(
+            FontLibrary::new()
+                .register_face(
+                    Arc::<[u8]>::from(&b"not a font"[..]),
+                    crate::FontFaceOptions::new("x", FontStyle::NORMAL).with_index(0),
+                )
+                .map(|_| ()),
+        ),
+    ));
+    found.push((
+        "font.none-registered",
+        code_of(jlreq::layout("日本語", &FontLibrary::new(), options()?).map(|_| ())),
+    ));
+
+    let mut foreign = FontLibrary::new();
+    let stranger = foreign.register_face(
+        Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF),
+        crate::FontFaceOptions::new("Noto Sans JP", FontStyle::NORMAL).with_index(0),
+    )?;
+    let mut borrowing = fixture()?;
+    found.push((
+        "font.unknown-id",
+        code_of(borrowing.set_fallback_order([&stranger])),
+    ));
+    found.push((
+        "layout.invalid-option",
+        code_of(
+            LayoutOptions::try_new(
+                crate::units::to_f32(INVALID_LINE_EXTENT_UNITS),
+                crate::units::to_f32(REFUSAL_FONT_SIZE_UNITS),
+            )
+            .map(|_| ()),
+        ),
+    ));
+
+    Ok(())
+}
+
+fn resource_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), WitnessError> {
+    for (code, limits) in [
+        (
+            "limit.input-bytes",
+            ResourceLimits::default().with_max_input_bytes(0),
+        ),
+        ("limit.fonts", ResourceLimits::default().with_max_fonts(0)),
+        (
+            "limit.font-bytes",
+            ResourceLimits::default().with_max_font_bytes(0),
+        ),
+        (
+            "limit.paragraphs",
+            ResourceLimits::default().with_max_paragraphs(0),
+        ),
+        ("limit.runs", ResourceLimits::default().with_max_runs(0)),
+        ("limit.glyphs", ResourceLimits::default().with_max_glyphs(0)),
+        (
+            "limit.constructs",
+            ResourceLimits::default().with_max_constructs(0),
+        ),
+        (
+            "limit.core-operations",
+            ResourceLimits::default().with_max_core_operations(0),
+        ),
+    ] {
+        let mut document = DocumentBuilder::new(BASE_SOURCE);
+        document.emphasis_dots(0..FIRST_BASE_END, '\u{fe45}')?;
+        found.push((
+            code,
+            code_of(
+                jlreq::layout_document(&document.build()?, fonts, options()?.with_limits(limits))
+                    .map(|_| ()),
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Every diagnostic a successful layout or flow reports, from the inputs that reach each code.
+///
+/// A measure narrower than one character, with nowhere to break, reaches `layout.overfull`; a glyph no registered face covers reaches `font.missing-glyph`; and a family nothing declares, asked for by a span rather than by the options, reaches `font.unknown-family`.
+/// The block axis is reached by a page shorter than one line and by a plan that runs out of pages, on a measure one character wide so that nine characters are nine lines.
+#[cfg(test)]
+fn reported() -> Result<Vec<Diagnostic>, LayoutError> {
+    let fonts = fixture()?;
+    let mut found = Vec::new();
+    let narrow = LayoutOptions::try_new(8.0, 32.0)?;
+    found.extend_from_slice(jlreq::layout("日本語", &fonts, narrow)?.diagnostics());
+    found.extend_from_slice(jlreq::layout("\u{10FFFD}", &fonts, options()?)?.diagnostics());
+    let mut named = DocumentBuilder::new("日本語");
+    named.span(0..9, SpanStyle::plain().with_family("No Such Family"))?;
+    found.extend_from_slice(
+        jlreq::layout_document(&named.build()?, &fonts, options()?)?.diagnostics(),
+    );
+    let tall = LayoutOptions::try_new(16.0, 16.0)?;
+    let layout = jlreq::layout("日本語一二三四五六", &fonts, tall)?;
+    for plan in [
+        jlreq::RegionPlan::try_new(1.0)?.build()?,
+        jlreq::RegionPlan::try_new(16.0)?.count(1).build()?,
+    ] {
+        found.extend_from_slice(layout.flow(&plan)?.diagnostics());
+    }
+    Ok(found)
+}
+
+/// The codes that arrive as diagnostics on a successful layout rather than as errors.
+fn diagnosed() -> Result<BTreeSet<String>, LayoutError> {
+    Ok(reported()?
+        .iter()
+        .map(|diagnostic| diagnostic.code().to_owned())
+        .collect())
+}
+
+/// Every diagnostic row `docs/error-codes.md` publishes, as its code and its JLReq cell.
+///
+/// The column belongs to the diagnostics table alone, so a row of any other table, which has two cells rather than three, is not read.
+fn published_rows(table: &str) -> Vec<(String, String)> {
+    table
+        .lines()
+        .filter(|line| line.starts_with("| `"))
+        .filter_map(|line| {
+            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            let [_, code, cell, _, _] = cells.as_slice() else {
+                return None;
+            };
+            Some((code.trim_matches('`').to_owned(), (*cell).to_owned()))
+        })
+        .collect()
+}
+
+/// Every diagnostic a caller reads cites the address `docs/error-codes.md` publishes for its code.
+///
+/// The core holds each of its own codes to the section that states its rule (`crates/jlreq-core/tests/trace_addresses.rs`).
+/// This holds the facade to the same table: an address it substituted for the core's, or dropped on the way, or gave a font code of its own, fails here.
+#[test]
+fn every_diagnostic_cites_the_address_the_reference_publishes() -> Result<(), WitnessError> {
+    if !reference_is_present()? {
+        return Ok(());
+    }
+    let mut published = BTreeMap::new();
+    for (code, cell) in published_rows(&fs::read_to_string(
+        workspace_root().join("docs/error-codes.md"),
+    )?) {
+        let address = match cell.as_str() {
+            "none" => None,
+            cited => Some(
+                cited
+                    .strip_prefix('§')
+                    .ok_or_else(|| format!("`{code}` states `{cited}`, not `§x.y` or `none`"))?
+                    .to_owned(),
+            ),
+        };
+        published.insert(code, address);
+    }
+    let reported = reported()?;
+    let wrong: Vec<String> = reported
+        .iter()
+        .filter(|diagnostic| {
+            published.get(diagnostic.code()) != Some(&diagnostic.jlreq().map(str::to_owned))
+        })
+        .map(|diagnostic| {
+            format!(
+                "`{code}` cites {cited:?}, and docs/error-codes.md publishes {stated:?}",
+                code = diagnostic.code(),
+                cited = diagnostic.jlreq(),
+                stated = published.get(diagnostic.code())
+            )
+        })
+        .collect();
+    if !wrong.is_empty() {
+        return Err(format!(
+            "{count} diagnostic(s) cite an address the reference does not publish:\n{report}",
+            count = wrong.len(),
+            report = wrong.join("\n")
+        )
+        .into());
+    }
+    let codes: BTreeSet<&str> = reported.iter().map(Diagnostic::code).collect();
+    let wanted = BTreeSet::from([
+        "font.missing-glyph",
+        "font.unknown-family",
+        "layout.overfull",
+        "layout.region-overfull",
+        "layout.regions-exhausted",
+    ]);
+    if codes != wanted {
+        return Err(format!(
+            "the fixture reaches {codes:?}, where it is to reach every diagnostic the facade \
+             reports itself or republishes from a flow, and one a composition reports: {wanted:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// A core style error reaching a caller keeps its code and its message.
+///
+/// `LayoutError::InvalidStyle` is the one variant no facade call produces: `LayoutOptions` takes a `Style` that is already built, so the wrapper exists for the caller who builds one inside a function of their own that returns a `LayoutError`.
+/// That makes the `From` conversion the whole of its public surface, and it means the arm in `message()` had no witness — a mutant deleting it fell through to `None` and every test still passed.
+#[test]
+fn a_style_error_keeps_its_code_and_message_through_the_facade() -> Result<(), WitnessError> {
+    let Err(refused) = Style::builder().answer("classification.no-such-question", "anything")
+    else {
+        return Err("an unpublished question must be refused".into());
+    };
+    let code = refused.code();
+    let message = refused.message();
+    if code != "style.unknown-question" || message.is_empty() {
+        return Err(WitnessError::Violation(
+            "the style error lost its code or message".into(),
+        ));
+    }
+
+    let carried = LayoutError::from(refused);
+    if carried.code() != code
+        || carried.message() != Some(message)
+        || !carried.to_string().contains(message)
+    {
+        return Err(WitnessError::Violation(format!(
+            "the facade lost the style error: {carried}"
+        )));
+    }
+    Ok(())
+}
+
+#[test]
+fn every_published_code_is_produced_by_some_input() -> Result<(), WitnessError> {
+    if !reference_is_present()? {
+        return Ok(());
+    }
+    let witnesses = witnesses()?;
+    let mut wrong = Vec::new();
+    let mut reached = BTreeSet::new();
+    for (code, produced) in &witnesses {
+        match produced {
+            Some(produced) if produced == code => {
+                reached.insert(produced.clone());
+            },
+            Some(produced) => {
+                reached.insert(produced.clone());
+                wrong.push(format!("`{code}` produced `{produced}` instead"));
+            },
+            None => wrong.push(format!("`{code}` produced no error at all")),
+        }
+    }
+    if !wrong.is_empty() {
+        return Err(WitnessError::Violation(format!(
+            "{count} witness(es) no longer reach their code:\n{report}",
+            count = wrong.len(),
+            report = wrong.join("\n")
+        )));
+    }
+    reached.extend(diagnosed()?);
+
+    let documented = documented()?;
+    let exempt: BTreeSet<String> = UNWITNESSED
+        .iter()
+        .map(|(code, _)| (*code).to_owned())
+        .collect();
+    let unreachable: Vec<&String> = documented
+        .difference(&reached)
+        .filter(|code| !exempt.contains(*code))
+        .collect();
+    if !unreachable.is_empty() {
+        return Err(WitnessError::Violation(format!(
+            "{count} published code(s) have no input that produces them: {report}. A code that \
+         nothing reaches is a promise to handle a case that cannot happen; either write the \
+         witness or name it in UNWITNESSED with the reason.",
+            count = unreachable.len(),
+            report = unreachable
+                .iter()
+                .map(|code| code.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
+
+    for (code, reason) in UNWITNESSED {
+        if !documented.contains(code) {
+            return Err(WitnessError::Violation(format!(
+                "`{code}` is exempted ({reason}) but docs/error-codes.md does not publish it"
+            )));
+        }
+        if reached.contains(code) {
+            return Err(WitnessError::Violation(format!(
+                "`{code}` is exempted ({reason}) and something reached it; delete the exemption"
+            )));
+        }
+    }
+    Ok(())
+}

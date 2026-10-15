@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//@ path: crates/jlreq-core/src/fixture.rs
+
+struct InlineExtent(i32);
+
+struct BlockOffset(i64);
+
+struct Line {
+    inline_extent: InlineExtent,
+    block_origin: BlockOffset,
+    clusters: usize,
+}
+
+fn place(line: &Line, inline: &InlineExtent) -> usize {
+    line.clusters
+}
+
+fn cluster_count(line: &Line) -> usize {
+    line.clusters
+}

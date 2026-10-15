@@ -1,0 +1,504 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Every item of the product sources that builds a unit value from a bare integer or reads one back out, outside the axis module (docs/adr/0011-typed-axes-and-direction-as-a-datum.md, docs/design/strictness.md).
+# The raw-value pair is `from_units` and `.units()`, and crates/jlreq-core/src/axis.rs, the module the axis types are to be declared in, is the one place it is free.
+# `cargo run -p xtask -- lints` refuses the pair in crates/jlreq-core/src and crates/jlreq/src anywhere else but in the items listed here, and holds each row to the number of uses its item makes.
+#
+# A row is one item: its `file`, and its `item`, the path of the items around the uses joined by `::`.
+# `uses` is how many times the item uses the pair, and the gate refuses one more and one fewer alike.
+# `reason` says why the quantity is a bare integer at that place.
+# The total of `uses` is also xtask/ceilings/scalar-sites.txt, so a new site is a number changing in a file of its own.
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/adjustment/center_growth.rs"
+item = "CenterGrowth::spacing_for"
+uses = 1
+reason = "The source-bound native inverse law connects the typed physical spacing budget to the existing integer line-fit and allocation interface."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/adjustment/center_growth.rs"
+item = "CenterGrowth::floor_spacing_for"
+uses = 1
+reason = "The checked native budget binds the typed Center floor response to the integer allocation interface."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/adjustment/expansion_plan.rs"
+item = "PrefixExpansion::capacity"
+uses = 1
+reason = "The source-bound strict selector law exposes the typed aggregate prefix quota to the existing integer allocator."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/adjustment/expansion_plan.rs"
+item = "site_capacity_sum"
+uses = 1
+reason = "The checked native allocation decision compares an axis-typed accumulated site capacity at the existing integer budget boundary."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/adjustment/expansion_plan.rs"
+item = "ExpansionPlan::allocation_for"
+uses = 1
+reason = "The source-bound allocation law observes the typed remaining floor budget as the integer amount consumed by the existing distribution interface."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori/kani_laws.rs"
+item = "unit_contributions_preserve_nonnegative_wide_totals"
+uses = 2
+reason = "The independent i128 oracle imports a native cluster addition and observes the actual wide accumulated contribution."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori/kani_laws.rs"
+item = "frozen_unit_demands_join_by_maximum_and_charge_only_the_increment"
+uses = 1
+reason = "The independent i128 oracle observes the actual wide difference between the previous and joined demands."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori/kani_laws.rs"
+item = "shared_unit_fields_match"
+uses = 2
+reason = "The independent i128 clamp oracle compares actual narrow charge and reservation fields while preserving their complete frames."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori/kani_laws.rs"
+item = "extra_fixture"
+uses = 2
+reason = "The independent native oracle supplies arbitrary integer arrays as typed inline advances and reservations."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori/kani_laws.rs"
+item = "extra_fields_match"
+uses = 2
+reason = "The independent i64 clamp oracle compares both actual typed destination arrays."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori/kani_laws.rs"
+item = "consumed_extra_application_is_atomic_and_preserves_native_clamps"
+uses = 1
+reason = "An arbitrary native addition enters the production helper as a typed inline extent."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori/kani_laws.rs"
+item = "consumed_source_span_preserves_validity_and_ordered_wide_geometry"
+uses = 2
+reason = "The source-bound law constructs and observes native narrow advances and wide spans against an independent staged i128 clamp oracle."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition/joint.rs"
+item = "initial_state"
+uses = 1
+reason = "The immutable ordinary seed imports the existing integer advance interface into typed inline extents."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition/joint.rs"
+item = "render"
+uses = 1
+reason = "Resolved typed advances enter the existing body renderer's integer input."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition/joint.rs"
+item = "retained_space"
+uses = 1
+reason = "The existing Table 1 interface supplies an integer nominal space; actual geometry stays typed."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition/joint.rs"
+item = "leading_bound"
+uses = 1
+reason = "The existing line-head policy uses caller units for its indent and em cap."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition/joint.rs"
+item = "occupied_width"
+uses = 1
+reason = "The checked wide cursor enters the existing line-fit and hanging policy's integer interface."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition/joint/kani_laws.rs"
+item = "independent_growth"
+uses = 2
+reason = "The independent i128 oracle reads actual wide pressure before checking its exact native sum and refusal."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition/joint/kani_laws.rs"
+item = "joint_clearance_and_pressure_keep_native_bounds_and_refusals"
+uses = 4
+reason = "The independent i128 oracle compares actual typed inline deficits and retained space with native integer semantics."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement.rs"
+item = "record_actual_ruby_span"
+uses = 3
+reason = "Saved actual wide extents enter the existing Ruby trace wire fields."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement.rs"
+item = "actual_ruby_overhang"
+uses = 4
+reason = "Typed actual overlap and policy caps enter the existing RubyOverhang trace wire fields."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement/kani_laws.rs"
+item = "saved_ruby_overhang_uses_actual_hulls_and_policy_caps"
+uses = 2
+reason = "Arbitrary native policy caps enter typed inputs for the independent actual-hull trace oracle."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement/kani_laws.rs"
+item = "wide_tab_pressure_preserves_ordered_distance_and_zero_charge"
+uses = 4
+reason = "The independent i128 oracle compares the actual scalar adapter's native reservation and resolved advance."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "build_phonetic_jukugo_plan"
+uses = 1
+reason = "The legacy adapter stores the new actual solver's typed absolute starts in its existing integer run representation."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
+item = "phonetic_site"
+uses = 1
+reason = "The independent oracle reads an actual typed inline site as a native integer."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
+item = "phonetic_oracle_run"
+uses = 1
+reason = "The independent i128 oracle imports the actual run's typed reading extent."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
+item = "phonetic_outcome_matches_oracle"
+uses = 1
+reason = "The independent i128 oracle compares the actual refusal's typed inline deficit."
+
+[[site]]
+file = "crates/jlreq-core/src/model.rs"
+item = "Size::square"
+uses = 2
+reason = "The square constructor assigns one isotropic caller value to both axes."
+
+[[site]]
+file = "crates/jlreq-core/src/model.rs"
+item = "Size::inline_units"
+uses = 1
+reason = "The untyped pipeline bridge is removed as each pipeline module adopts axis types."
+
+[[site]]
+file = "crates/jlreq-core/src/model.rs"
+item = "Size::block_units"
+uses = 1
+reason = "The untyped pipeline bridge is removed as each pipeline module adopts axis types."
+
+[[site]]
+file = "crates/jlreq-core/src/model.rs"
+item = "Cluster::advance_units"
+uses = 1
+reason = "The untyped pipeline bridge is removed as each pipeline module adopts axis types."
+
+[[site]]
+file = "crates/jlreq-core/src/paragraph.rs"
+item = "TabStop::position_units"
+uses = 1
+reason = "The tab pipeline bridge remains until its exact arithmetic adopts axis types."
+
+[[site]]
+file = "crates/jlreq-core/src/paragraph.rs"
+item = "Paragraph::line_extent_units"
+uses = 1
+reason = "The composition pipeline bridge remains until its exact arithmetic adopts axis types."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition.rs"
+item = "segment_units"
+uses = 1
+reason = "Typed structure advances return to the untyped adjustment pipeline at one boundary."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition.rs"
+item = "Composer::finish_placed_line"
+uses = 1
+reason = "The final planned wide cursor enters the existing hanging-width calculation."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition.rs"
+item = "natural_line_body"
+uses = 1
+reason = "The naturally resolved typed advances enter the existing line-fit and shortfall policy."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition.rs"
+item = "Composer::finish_line_body"
+uses = 2
+reason = "The resolved advances enter the existing renderer scratch buffer, and its actual wide cursor enters the shared candidate-width and hanging calculation."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement.rs"
+item = "line_head_indent"
+uses = 1
+reason = "The typed line-head calculation returns to the untyped placement pipeline at one boundary."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement.rs"
+item = "measure_line"
+uses = 1
+reason = "The typed resolved width enters the legacy line-search cost calculation."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement.rs"
+item = "render_tab_field"
+uses = 1
+reason = "The typed field advances enter the actual body renderer's existing integer input; alignment uses the renderer's wide source sites and cursor."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement.rs"
+item = "record_resolved_tabs"
+uses = 2
+reason = "Actual wide source sites enter the existing trace wire fields for the tab's start and destination."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori.rs"
+item = "plan_line"
+uses = 1
+reason = "The line plan imports ordinary cluster advances from the legacy adjustment calculation."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori.rs"
+item = "add_plan"
+uses = 1
+reason = "The existing jidori plan stores its per-cluster additions as caller-unit integers."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori.rs"
+item = "add_frozen_plan"
+uses = 1
+reason = "The existing per-cluster Jidori additions enter a typed contribution before complete consumed-unit demand aggregation."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori.rs"
+item = "run_extent"
+uses = 1
+reason = "The ordinary terminal body enters the typed correction against the immutable supplied baseline."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori.rs"
+item = "natural_extent_from_body"
+uses = 1
+reason = "The existing serial terminal body metric enters the supplied actual-source span; parallel terminal charges come from the immutable typed baseline."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori.rs"
+item = "render_natural_source_body"
+uses = 1
+reason = "An integer view of the immutable typed baseline enters the actual body renderer's existing input without recomputing Jidori additions."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori/kani_laws.rs"
+item = "terminal_member_correction_preserves_ordered_native_clamps"
+uses = 4
+reason = "The production-importing law constructs all native terminal extents and observes both ordered clamps against an independent widened oracle."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition/kani_laws.rs"
+item = "body_pressure_requires_one_wide_nonnegative_consumed_head"
+uses = 1
+reason = "The bounded three-member law observes the actual wide unit-head contribution without narrowing it to a reported coordinate."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
+item = "ruby_neighbor_policy_oracle"
+uses = 3
+reason = "The independent widened policy oracle reads the supplied typed body, spacing, and Ruby em."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
+item = "ruby_neighbor_allowance_preserves_native_policy_and_spacing"
+uses = 4
+reason = "The production-importing neighbor law constructs arbitrary native metrics and observes the typed policy result."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori.rs"
+item = "plan_tabbed_run"
+uses = 2
+reason = "The existing jidori trace stores natural width as an integer, and equal distribution uses an integer quotient."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori.rs"
+item = "reserve_tail"
+uses = 4
+reason = "The source-proved tail equation consumes exact integer extents and parity; its result and legacy trace additions cross the typed layout boundary."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/jidori.rs"
+item = "apply_tail_reservation"
+uses = 2
+reason = "The typed reservation is recorded in the existing integer extra-after metadata while its advance and meaning retain separate checked slots."
+
+[[site]]
+file = "crates/jlreq/src/replay.rs"
+item = "Reader::read_option"
+uses = 1
+reason = "A replay bundle records the line extent and the font size in the 26.6 units the crate holds, and reading them back must not send them through a lossy decimal on the way in."
+
+[[site]]
+file = "crates/jlreq/src/engine/preparation/kani_laws.rs"
+item = "emphasis_metrics_preserve_the_reserved_ceil_half_on_both_axes"
+uses = 4
+reason = "The harness quantifies all signed base extents and observes both typed output axes to compare the actual reservation with the i64 ceil-half equation."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
+item = "ruby_spacing_slots_use_the_actual_text_class_before_role_overrides"
+uses = 4
+reason = "The classification-caller harness constructs four reviewed cluster advances from explicit 26.6 fixture integers; its lookup and caller-refinement proof remains unfinished."
+
+[[site]]
+file = "crates/jlreq/src/engine/bidi/kani_laws.rs"
+item = "annotation_anchor_starts_are_the_coordinate_minima"
+uses = 10
+reason = "The source-bound coordinate-minimum law constructs arbitrary signed offsets and observes the selected offsets to compare the actual typed helper with the integer minima."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/adjustment.rs"
+item = "SourceMemberBody::inline_extent"
+uses = 2
+reason = "A turned source member projects its block extent onto the enclosing inline axis; the source-bound projection law checks this axis exchange."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/adjustment.rs"
+item = "source_member_body_advance"
+uses = 1
+reason = "The existing frame-trim calculation supplies integer inline units to the typed source-member projection."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/adjustment.rs"
+item = "jidori_plan_from_natural"
+uses = 1
+reason = "The supplied typed natural extent enters the unchanged integer Jidori distribution and trace calculation."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/adjustment.rs"
+item = "jidori_plan"
+uses = 1
+reason = "Legacy callers import ordinary integer advances as the immutable typed baseline used by the shared actual-source measurement."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "base_distribution_plan_from_extent"
+uses = 1
+reason = "The supplied actual body extent enters the existing integer surplus apportionment without reading unresolved tab metrics."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/adjustment/kani_laws.rs"
+item = "source_member_projection_preserves_body_metrics"
+uses = 7
+reason = "The source-bound harness constructs arbitrary signed extents and observes the shaped, formula, turned, and zero line-tab projections against independent integer oracles."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement/kani_laws.rs"
+item = "resolved_tab_distance_preserves_ordered_clamps_and_reservation"
+uses = 3
+reason = "The production-importing harness supplies arbitrary native cursor, target, and reservation values and observes the typed result against the exact ordered saturation equation and reservation bound."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "ruby_reading_plan"
+uses = 3
+reason = "The existing integer apportionment API consumes typed surplus and returns leading and interior shares to the shared typed reading plan."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "ruby_base_width"
+uses = 1
+reason = "The typed natural body envelope returns to existing integer base-distribution callers."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "parallel_ruby_body"
+uses = 2
+reason = "The existing TCY head advance and boundary separation supply the actual enclosing unit charge in integer inline units."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "ruby_base_geometry"
+uses = 1
+reason = "Existing boundary spacing supplies integer inline units to the typed body walk."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "serial_ruby_base_geometry"
+uses = 1
+reason = "The selected-line charge supplies integer inline units to the separate typed serial owner interval."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "ruby_span_overhang"
+uses = 4
+reason = "Typed parallel and serial owner clearances enter the existing integer overhang record at their respective boundaries."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
+item = "serial_owner_matches_oracle"
+uses = 2
+reason = "The production-importing proof supplies arbitrary native selected-line charge and observes the typed owner against the exact saturated integer oracle."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
+item = "serial_owner_clearance_preserves_charge_and_remainder"
+uses = 2
+reason = "The production-importing proof observes serial clearance against independent native-integer remainder and owner-excess oracles."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "ruby_neighbor_overhang_allowance"
+uses = 2
+reason = "The legacy integer Ruby em and allowance cross the typed neighbor-budget adapter."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "ruby_neighbor_overhang_with_space"
+uses = 1
+reason = "The nominal Table 1 spacing enters the typed policy when no resolved retained spacing is supplied."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
+item = "ruby_body_envelopes_and_owner_clearance_are_exact"
+uses = 3
+reason = "The production-importing harness observes typed envelope and clearance results against arbitrary-integer saturation oracles."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
+item = "ruby_reading_offsets_keep_center_leading_and_distributed_modes"
+uses = 3
+reason = "The production-importing harness constructs an arbitrary distributed share and observes typed offsets against exact integer alignment equations."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "raw_phonetic_bases"
+uses = 1
+reason = "The retained typed body enters the existing integer phonetic cursor without changing the ordered clamp stages."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "RubyBodyContext::extent"
+uses = 1
+reason = "The existing Table 1 boundary function supplies integer inline units to the retained typed body fold."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/member/kani_laws.rs"
+item = "actual_retention"
+uses = 1
+reason = "The production-importing harness supplies an arbitrary signed native body to the typed retention decision."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/member/kani_laws.rs"
+item = "retention_matches"
+uses = 1
+reason = "The independent retention oracle observes the actual typed body in native integer units."
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/member/kani_laws.rs"
+item = "retained_serial_measure_preserves_body_then_boundary_wide_clamps"
+uses = 3
+reason = "The production-importing harness constructs signed body and boundary extents and compares the actual result with an independent i128 oracle for both ordered wide clamps."

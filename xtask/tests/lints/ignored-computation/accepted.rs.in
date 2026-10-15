@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::io::{self, Write};
+
+fn flush(out: &mut impl Write) -> io::Result<()> {
+    out.flush()
+}
+
+fn unused(value: u8) {
+    let _ = value;
+}
+
+fn pair() -> (u8, u8) {
+    (1, 2)
+}
+
+fn second() -> u8 {
+    let (_, second) = pair();
+    second
+}

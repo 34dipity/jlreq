@@ -1,0 +1,475 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use core::fmt::{self, Debug};
+use core::marker::PhantomData;
+
+#[cfg(kani)]
+mod kani_laws;
+
+mod sealed {
+    pub(crate) trait Sealed {}
+}
+
+/// A logical layout axis.
+pub trait Axis: sealed::Sealed + Copy + Eq + Ord + Debug {}
+
+/// The inline axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub struct Inline;
+
+impl sealed::Sealed for Inline {}
+impl Axis for Inline {}
+
+/// The block axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub struct Block;
+
+impl sealed::Sealed for Block {}
+impl Axis for Block {}
+
+/// A signed position on one logical axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Offset<A: Axis> {
+    units: i32,
+    axis: PhantomData<A>,
+}
+
+impl<A: Axis> Offset<A> {
+    /// Build an offset from caller units.
+    #[must_use]
+    pub const fn from_units(units: i32) -> Self {
+        Self {
+            units,
+            axis: PhantomData,
+        }
+    }
+
+    /// Read the caller units.
+    #[must_use]
+    pub const fn units(self) -> i32 {
+        self.units
+    }
+
+    /// The origin.
+    #[must_use]
+    pub const fn zero() -> Self {
+        Self::from_units(0)
+    }
+
+    /// Advance by an extent, saturating at the integer boundary.
+    #[must_use]
+    pub const fn advanced_by(self, extent: Extent<A>) -> Self {
+        Self::from_units(self.units.saturating_add(extent.units))
+    }
+
+    /// Retreat by an extent, saturating at the integer boundary.
+    #[must_use]
+    pub const fn retreated_by(self, extent: Extent<A>) -> Self {
+        Self::from_units(self.units.saturating_sub(extent.units))
+    }
+
+    /// Translate by another offset, saturating at the integer boundary.
+    #[must_use]
+    pub const fn translated_by(self, offset: Self) -> Self {
+        Self::from_units(self.units.saturating_add(offset.units))
+    }
+
+    /// Measure from this offset to another.
+    #[must_use]
+    pub const fn extent_to(self, other: Self) -> Extent<A> {
+        Extent::from_units(other.units.saturating_sub(self.units))
+    }
+}
+
+impl<A: Axis> fmt::Display for Offset<A> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.units, formatter)
+    }
+}
+
+/// A signed length on one logical axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Extent<A: Axis> {
+    units: i32,
+    axis: PhantomData<A>,
+}
+
+impl<A: Axis> Extent<A> {
+    /// Build an extent from caller units.
+    #[must_use]
+    pub const fn from_units(units: i32) -> Self {
+        Self {
+            units,
+            axis: PhantomData,
+        }
+    }
+
+    /// Read the caller units.
+    #[must_use]
+    pub const fn units(self) -> i32 {
+        self.units
+    }
+
+    /// A zero extent.
+    #[must_use]
+    pub const fn zero() -> Self {
+        Self::from_units(0)
+    }
+
+    /// Whether the extent is positive.
+    #[must_use]
+    pub const fn is_positive(self) -> bool {
+        self.units > 0
+    }
+
+    /// Whether the extent is negative.
+    #[must_use]
+    pub const fn is_negative(self) -> bool {
+        self.units < 0
+    }
+
+    /// The sign of the extent.
+    #[must_use]
+    pub const fn signum(self) -> i32 {
+        self.units.signum()
+    }
+
+    /// Add two extents, saturating at the integer boundary.
+    #[must_use]
+    pub const fn clamped_add(self, other: Self) -> Self {
+        Self::from_units(self.units.saturating_add(other.units))
+    }
+
+    /// Subtract two extents, saturating at the integer boundary.
+    #[must_use]
+    pub const fn saturating_sub(self, other: Self) -> Self {
+        Self::from_units(self.units.saturating_sub(other.units))
+    }
+
+    /// Subtract two extents when the result fits.
+    #[must_use]
+    pub const fn checked_sub(self, other: Self) -> Option<Self> {
+        match self.units.checked_sub(other.units) {
+            Some(units) => Some(Self::from_units(units)),
+            None => None,
+        }
+    }
+
+    /// Return the greater extent.
+    #[must_use]
+    pub const fn max(self, other: Self) -> Self {
+        if self.units >= other.units {
+            self
+        } else {
+            other
+        }
+    }
+
+    /// Return the lesser extent.
+    #[must_use]
+    pub const fn min(self, other: Self) -> Self {
+        if self.units <= other.units {
+            self
+        } else {
+            other
+        }
+    }
+
+    /// Halve a non-negative extent, rounding upward.
+    #[must_use]
+    pub const fn half_rounded_up(self) -> Self {
+        const HALVES_PER_WHOLE: i32 = 2;
+        let half = match self.units.checked_div(HALVES_PER_WHOLE) {
+            Some(value) => value,
+            None => 0_i32,
+        };
+        let remainder = match self.units.checked_rem(HALVES_PER_WHOLE) {
+            Some(value) => value,
+            None => 0_i32,
+        };
+        Self::from_units(half.saturating_add(remainder))
+    }
+
+    /// Quarter a non-negative extent, rounding upward.
+    #[must_use]
+    pub const fn quarter_rounded_up(self) -> Self {
+        const QUARTERS_PER_WHOLE: i32 = 4;
+        let quarter = match self.units.checked_div(QUARTERS_PER_WHOLE) {
+            Some(value) => value,
+            None => 0_i32,
+        };
+        let remainder = match self.units.checked_rem(QUARTERS_PER_WHOLE) {
+            Some(value) => value,
+            None => 0_i32,
+        };
+        let rounded = if remainder == 0_i32 { 0_i32 } else { 1_i32 };
+        Self::from_units(quarter.saturating_add(rounded))
+    }
+}
+
+impl<A: Axis> fmt::Display for Extent<A> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.units, formatter)
+    }
+}
+
+/// An exact length on one logical axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ExactExtent<A: Axis> {
+    units: i128,
+    axis: PhantomData<A>,
+}
+
+impl<A: Axis> ExactExtent<A> {
+    /// Build an exact extent from caller units.
+    #[must_use]
+    pub const fn from_units(units: i128) -> Self {
+        Self {
+            units,
+            axis: PhantomData,
+        }
+    }
+
+    /// Read the caller units.
+    #[must_use]
+    pub const fn units(self) -> i128 {
+        self.units
+    }
+
+    /// Widen an ordinary extent without losing units.
+    #[must_use]
+    pub fn from_extent(extent: Extent<A>) -> Self {
+        Self::from_units(i128::from(extent.units))
+    }
+
+    pub(crate) fn from_wide(extent: WideExtent<A>) -> Self {
+        Self::from_units(i128::from(extent.units))
+    }
+
+    pub(crate) const fn zero() -> Self {
+        Self::from_units(0_i128)
+    }
+
+    pub(crate) const fn saturating_add(self, other: Self) -> Self {
+        Self::from_units(self.units.saturating_add(other.units))
+    }
+
+    pub(crate) const fn saturating_sub(self, other: Self) -> Self {
+        Self::from_units(self.units.saturating_sub(other.units))
+    }
+
+    /// Multiply by a count, saturating at the exact integer boundary.
+    #[must_use]
+    pub fn saturating_mul_usize(self, factor: usize) -> Self {
+        let factor = match i128::try_from(factor) {
+            Ok(factor) => factor,
+            Err(_) => i128::MAX,
+        };
+        Self::from_units(self.units.saturating_mul(factor))
+    }
+
+    pub(crate) fn squared_nonnegative_difference(self, other: Self) -> u128 {
+        let difference = self.units.saturating_sub(other.units).max(0_i128);
+        let difference = difference.unsigned_abs();
+        difference.saturating_mul(difference)
+    }
+
+    /// Clamp to the ordinary extent representation.
+    #[must_use]
+    pub fn narrow(self) -> Extent<A> {
+        let units = match i32::try_from(self.units) {
+            Ok(units) => units,
+            Err(_) if self.units.is_negative() => i32::MIN,
+            Err(_) => i32::MAX,
+        };
+        Extent::from_units(units)
+    }
+}
+
+impl<A: Axis> fmt::Display for ExactExtent<A> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.units, formatter)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct WideOffset<A: Axis> {
+    units: i64,
+    axis: PhantomData<A>,
+}
+
+impl<A: Axis> WideOffset<A> {
+    pub(crate) const fn from_wide(units: i64) -> Self {
+        Self {
+            units,
+            axis: PhantomData,
+        }
+    }
+
+    pub(crate) fn from_offset(offset: Offset<A>) -> Self {
+        Self::from_wide(i64::from(offset.units))
+    }
+
+    pub(crate) const fn zero() -> Self {
+        Self::from_wide(0_i64)
+    }
+
+    pub(crate) const fn advanced_by(self, extent: WideExtent<A>) -> Self {
+        Self::from_wide(self.units.saturating_add(extent.units))
+    }
+
+    pub(crate) const fn retreated_by(self, extent: WideExtent<A>) -> Self {
+        Self::from_wide(self.units.saturating_sub(extent.units))
+    }
+
+    pub(crate) fn translated_by(self, offset: Offset<A>) -> Self {
+        Self::from_wide(self.units.saturating_add(i64::from(offset.units)))
+    }
+
+    pub(crate) const fn saturating_neg(self) -> Self {
+        Self::from_wide(self.units.saturating_neg())
+    }
+
+    pub(crate) const fn extent_to(self, other: Self) -> WideExtent<A> {
+        WideExtent::from_wide(other.units.saturating_sub(self.units))
+    }
+
+    pub(crate) fn narrow(self) -> Offset<A> {
+        Offset::from_units(narrow(self.units))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct WideExtent<A: Axis> {
+    units: i64,
+    axis: PhantomData<A>,
+}
+
+impl<A: Axis> WideExtent<A> {
+    pub(crate) const fn from_wide(units: i64) -> Self {
+        Self {
+            units,
+            axis: PhantomData,
+        }
+    }
+
+    pub(crate) fn from_extent(extent: Extent<A>) -> Self {
+        Self::from_wide(i64::from(extent.units))
+    }
+
+    pub(crate) const fn zero() -> Self {
+        Self::from_wide(0_i64)
+    }
+
+    pub(crate) const fn units(self) -> i64 {
+        self.units
+    }
+
+    pub(crate) const fn saturating_add(self, other: Self) -> Self {
+        self.clamped_add(other)
+    }
+
+    pub(crate) const fn saturating_sub(self, other: Self) -> Self {
+        self.clamped_sub(other)
+    }
+
+    pub(crate) const fn clamped_add(self, other: Self) -> Self {
+        Self::from_wide(self.units.saturating_add(other.units))
+    }
+
+    pub(crate) const fn checked_add(self, other: Self) -> Option<Self> {
+        match self.units.checked_add(other.units) {
+            Some(units) => Some(Self::from_wide(units)),
+            None => None,
+        }
+    }
+
+    pub(crate) const fn clamped_sub(self, other: Self) -> Self {
+        Self::from_wide(self.units.saturating_sub(other.units))
+    }
+
+    pub(crate) const fn saturating_neg(self) -> Self {
+        Self::from_wide(self.units.saturating_neg())
+    }
+
+    pub(crate) const fn max(self, other: Self) -> Self {
+        if self.units >= other.units {
+            self
+        } else {
+            other
+        }
+    }
+
+    pub(crate) fn half_trunc(self) -> Self {
+        const HALVES_PER_WHOLE: i64 = 2;
+        Self::from_wide(self.units.checked_div(HALVES_PER_WHOLE).unwrap_or_default())
+    }
+
+    pub(crate) fn narrow(self) -> Extent<A> {
+        Extent::from_units(narrow(self.units))
+    }
+}
+
+pub(crate) fn narrow(value: i64) -> i32 {
+    match i32::try_from(value) {
+        Ok(narrowed) => narrowed,
+        Err(_) if value.is_negative() => i32::MIN,
+        Err(_) => i32::MAX,
+    }
+}
+
+/// An inline-axis offset.
+pub type InlineOffset = Offset<Inline>;
+
+/// A block-axis offset.
+pub type BlockOffset = Offset<Block>;
+
+/// An inline-axis extent.
+pub type InlineExtent = Extent<Inline>;
+
+/// A block-axis extent.
+pub type BlockExtent = Extent<Block>;
+
+/// An exact block-axis extent.
+pub type ExactBlockExtent = ExactExtent<Block>;
+
+#[cfg(kani)]
+pub(crate) const fn inline_extent(units: i32) -> InlineExtent {
+    InlineExtent::from_units(units)
+}
+
+#[cfg(kani)]
+pub(crate) const fn block_extent(units: i32) -> BlockExtent {
+    BlockExtent::from_units(units)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BlockExtent, BlockOffset, InlineExtent, InlineOffset};
+
+    #[test]
+    fn named_operations_preserve_axis_and_units() {
+        let start = InlineOffset::from_units(7_i32);
+        let end = start.advanced_by(InlineExtent::from_units(5_i32));
+        assert_eq!(end.units(), 12_i32);
+        assert_eq!(start.extent_to(end).units(), 5_i32);
+        assert_eq!(
+            end.retreated_by(InlineExtent::from_units(2_i32)).units(),
+            10_i32
+        );
+        assert_eq!(
+            InlineExtent::from_units(5_i32).half_rounded_up().units(),
+            3_i32
+        );
+        assert_eq!(
+            InlineExtent::from_units(5_i32).quarter_rounded_up().units(),
+            2_i32
+        );
+        assert_eq!(BlockOffset::zero().units(), 0_i32);
+        assert_eq!(BlockExtent::zero().units(), 0_i32);
+    }
+}

@@ -1,61 +1,49 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 (** The specification tables, built from the embedded TSV text.
 
-    This module turns {!Jlreq_specdata} into the lookup structures the rest of the
-    engine reads, and then -- before the engine has read a single byte of stdin --
-    checks that what it built is the size and shape the specification says it is.
+    This module turns {!Jlreq_specdata} into the lookup structures the rest of the engine reads, and then -- before the engine has read a single byte of stdin -- checks that what it built is the size and shape the specification says it is.
     {!self_check} is called from [main] and a failure exits 2.
 
-    The census is not decoration. Every number below was measured against the files
-    in [spec/] and is a claim about the specification, so a change in [spec/] that
-    silently drops rows stops the engine at startup instead of producing a subtly
-    wrong layout eighty-nine times. It is also the only defense this engine has
-    against the embedding rule in [lib/specdata/dune] pasting the wrong file: a
-    truncated [cat] would still compile.
+    The census is not decoration.
+    Every number below was measured against [spec/], so a change that silently drops rows stops the engine at startup.
+    It is also the only defense this engine has against the embedding rule in [lib/specdata/dune] pasting the wrong file: a truncated [cat] would still compile.
 
     {1 Amounts}
 
-    Every spacing amount is an exact multiple of 1/720 em, which is the unit the
-    six matrices are transcribed in ([amounts-are-multiples-of-the-unit], ADR 0007).
-    A quarter em is 180, a half em is 360, a full em is 720. Nothing here is a
-    fraction at run time.
+    Every spacing amount is an exact multiple of 1/720 em, which is the unit the six matrices are transcribed in ([amounts-are-multiples-of-the-unit], ADR 0007).
+    A quarter em is 180, a half em is 360, a full em is 720.
+    Nothing here is a fraction at run time.
 
     {1 Locale}
 
-    The captured matrices are read from the {b Japanese} transcriptions. The Rust
-    engine reads the English ones. Two engines agreeing is only evidence when they
-    were not fed the same keystrokes, and [test/] compares the two transcriptions
-    directly so that the divergences the capture preambles record stay visible. *)
+    The captured matrices are read from the {b Japanese} transcriptions.
+    The Rust engine reads the English ones.
+    Two engines agreeing is only evidence when they were not fed the same keystrokes, and [test/] compares the two transcriptions directly so that the divergences the capture preambles record stay visible. *)
 
 exception Invalid of string
+
 (** Raised by the builders and by {!self_check}. *)
 
 let fail format = Printf.ksprintf (fun message -> raise (Invalid message)) format
 
-(* ----------------------------------------------------------------------------- *)
-(* Amounts and class identifiers *)
-(* ----------------------------------------------------------------------------- *)
 
 (** The denominator every captured amount is exact in. *)
 let unit_per_em = 720
 
-(** The largest amount any matrix cell states. One em; nothing in Appendices B
-    through E exceeds it. *)
+(** The largest amount any matrix cell states.
+    One em; nothing in Appendices B through E exceeds it. *)
 let max_amount = unit_per_em
 
 (** A character class as a number.
 
-    [0] is the line edge -- [line-head] on the row axis of Tables 1 and 3 through
-    5, [line-end] on their column axis. A character class is [1] through [30].
+    [0] is the line edge -- [line-head] on the row axis of Tables 1 and 3 through 5, [line-end] on their column axis.
+    A character class is [1] through [30].
 
-    §3.9.2 closes the set at thirty, but only twenty-eight of them have adjacency
-    behavior: cl-17 (a ruby annotation) and cl-18 (a warichu) are structures
-    rather than neighbors, so Appendix A enumerates them and no matrix axis
-    carries them. The two predicates below keep that distinction, because reading
-    [cl-17] out of Appendix A is correct and reading it off a matrix axis is a
-    corrupt transcription. *)
+    §3.9.2 closes the set at thirty, but only twenty-eight of them have adjacency behavior: cl-17 (a ruby annotation) and cl-18 (a warichu) are structures rather than neighbors, so Appendix A enumerates them and no matrix axis carries them.
+    The two predicates below keep that distinction, because reading [cl-17] out of Appendix A is correct and reading it off a matrix axis is a corrupt transcription. *)
 type klass = int
 
 (** Whether [value] is one of the thirty classes §3.9.2 names. *)
@@ -86,15 +74,14 @@ let row_label (value : klass) : string =
 let column_label (value : klass) : string =
   if value = 0 then "line-end" else Printf.sprintf "cl-%02d" value
 
-(** One matrix coordinate as a single integer, so a pair can key a [Hashtbl]
-    without allocating. Both components are below 64. *)
+(** One matrix coordinate as a single integer, so a pair can key a [Hashtbl] without allocating.
+    Both components are below 64. *)
 let coordinate (before : klass) (after : klass) : int = (before * 64) + after
 
 (** A legend amount in 1/720 em.
 
-    The legends write amounts as fractions of an em -- [1/4], [1/2], [3/4], [1/8] --
-    and [0] for solid. A fraction that is not exact in 1/720 em is a violation of
-    [amounts-are-multiples-of-the-unit] and is refused. *)
+    The legends write amounts as fractions of an em -- [1/4], [1/2], [3/4], [1/8] -- and [0] for solid.
+    A fraction that is not exact in 1/720 em is a violation of [amounts-are-multiples-of-the-unit] and is refused. *)
 let amount_of_token (token : string) : int =
   let whole text =
     match int_of_string_opt text with
@@ -119,9 +106,6 @@ let amount_of_token (token : string) : int =
     fail "`%s` is %d/%d em, outside [0, 1] em" token value unit_per_em;
   value
 
-(* ----------------------------------------------------------------------------- *)
-(* Matrix cells *)
-(* ----------------------------------------------------------------------------- *)
 
 type side = Before | After
 
@@ -133,25 +117,24 @@ type term = {
 
 (** A legend token.
 
-    The vocabulary is the one the six legends publish, in the fraction notation
-    rather than either language's words:
+    The vocabulary is the one the six legends publish, in the fraction notation rather than either language's words:
 
     {v
     any table     ×                   the adjacency is prohibited
-                  blank               an empty cell
+                 blank               an empty cell
     Table 1       1/4 be + 1/4 af     amounts, each from one neighbor's em
-                  1/2 be hang         ruby may extend over that space (§B.1)
-                  ruby hang           ruby may extend over the character itself
+                 1/2 be hang         ruby may extend over that space (§B.1)
+                 ruby hang           ruby may extend over the character itself
     Table 2       not                 a break is prohibited at all four levels
-                  not 3,4             prohibited at §C.3 levels 3 and 4 only
+                 not 3,4             prohibited at §C.3 levels 3 and 4 only
     Tables 3-6    1/2-0 stage 4       movable to a limit, at a priority stage
-                  1/2=0 stage 2       two-valued: the amount or the limit (§3.1.9)
-                  1/4 stage 3         rigid, optionally at a stage
-                  residual            §3.8.4 step (d), Table 6 only
+                 1/2=0 stage 2       two-valued: the amount or the limit (§3.1.9)
+                 1/4 stage 3         rigid, optionally at a stage
+                 residual            §3.8.4 step (d), Table 6 only
     v}
 
-    A hyphen and an en dash are the same separator. A token outside this vocabulary
-    is refused rather than ignored. *)
+    A hyphen and an en dash are the same separator.
+    A token outside this vocabulary is refused rather than ignored. *)
 type cell =
   | Blank
   | Prohibited  (** [×] *)
@@ -168,9 +151,8 @@ type cell =
       stage : int;
     }
 
-(** How many priority stages a ladder may hold. §3.8.3's reduction ladder runs to
-    six and §3.8.4's expansion ladder to four; the bound is deliberately loose and
-    exists to catch a misread ordinal, not to encode the ladders. *)
+(** How many priority stages a ladder may hold.
+    §3.8.3's reduction ladder runs to six and §3.8.4's expansion ladder to four; the bound is deliberately loose and exists to catch a misread ordinal, not to encode the ladders. *)
 let max_stage = 9
 
 let starts_with ~prefix text =
@@ -204,8 +186,7 @@ let words (text : string) : string list =
 
 (** The offset and width of the first amount/limit separator in [head], if any.
 
-    [-] and [=] are one byte; U+2013 EN DASH and U+2014 EM DASH are three, and the
-    legends use them interchangeably with the hyphen. *)
+    [-] and [=] are one byte; U+2013 EN DASH and U+2014 EM DASH are three, and the legends use them interchangeably with the hyphen. *)
 let find_separator (head : string) : (int * int * bool) option =
   let length = String.length head in
   let rec search index =
@@ -236,8 +217,7 @@ let split_stage (token : string) : string * int option =
       | None -> fail "`%s` does not state an ordinal after `stage`" token)
     | _ -> (token, None)
 
-(** One Table 1 term: an amount, the neighbor it is taken from, and whether ruby
-    may hang over it. *)
+(** One Table 1 term: an amount, the neighbor it is taken from, and whether ruby may hang over it. *)
 let term_of_token (token : string) : term =
   match words token with
   | [ amount; side ] | [ amount; side; "hang" ] ->
@@ -253,7 +233,7 @@ let term_of_token (token : string) : term =
 (** A legend token as a {!cell}. *)
 let cell_of_token (token : string) : cell =
   if String.equal token "blank" then Blank
-  else if String.equal token "\xc3\x97" (* U+00D7 MULTIPLICATION SIGN *) then Prohibited
+  else if String.equal token "\xc3\x97" then Prohibited
   else if String.equal token "ruby hang" then Ruby_hang
   else if String.equal token "residual" then Residual
   else if String.equal token "not" then No_break []
@@ -290,9 +270,6 @@ let cell_of_token (token : string) : cell =
       in
       Movable { amount; limit; two_valued; stage }
 
-(* ----------------------------------------------------------------------------- *)
-(* The six matrices *)
-(* ----------------------------------------------------------------------------- *)
 
 type matrix = {
   number : int;
@@ -334,32 +311,16 @@ let matrix_of_tsv (number : int) (text : string) : matrix =
       remember row_axis before;
       remember column_axis after)
     file.Tsv.rows;
-  (* The axes are sorted rather than kept in discovery order. The two locale
-     transcriptions walk the same matrix differently -- the Japanese files of
-     Tables 1 and 5 run column-major and start Table 5 at `line-head` -- and the
-     order rows happen to appear in is a property of the typing session, not of
-     the specification. Sorting makes the axis the same datum on both sides, so
-     `test_tables.ml` can compare them. *)
   let axis values = Array.of_list (List.sort compare values) in
   { number; row_axis = axis !row_axis; column_axis = axis !column_axis; cells; notes }
-
-(** The cell at a coordinate, or [Blank] where the matrix has no such coordinate.
-
-    Tables 2 and 6 carry no line-edge axis ([line-edge-axes-only-where-they-exist]),
-    so asking them about class [0] is a question with no cell rather than an error. *)
 let cell (table : matrix) (before : klass) (after : klass) : cell =
   match Hashtbl.find_opt table.cells (coordinate before after) with
   | Some found -> found
   | None -> Blank
-
-(** Whether the matrix states a cell at this coordinate at all. *)
 let states (table : matrix) (before : klass) (after : klass) : bool =
   Hashtbl.mem table.cells (coordinate before after)
-
-(** The appendix note qualifying a cell, if it cites one. *)
 let note (table : matrix) (before : klass) (after : klass) : string option =
   Hashtbl.find_opt table.notes (coordinate before after)
-
 let table1 = matrix_of_tsv 1 Jlreq_specdata.Spec_data.table1
 let table2 = matrix_of_tsv 2 Jlreq_specdata.Spec_data.table2
 let table3 = matrix_of_tsv 3 Jlreq_specdata.Spec_data.table3
@@ -367,11 +328,6 @@ let table4 = matrix_of_tsv 4 Jlreq_specdata.Spec_data.table4
 let table5 = matrix_of_tsv 5 Jlreq_specdata.Spec_data.table5
 let table6 = matrix_of_tsv 6 Jlreq_specdata.Spec_data.table6
 let matrices = [| table1; table2; table3; table4; table5; table6 |]
-
-(* ----------------------------------------------------------------------------- *)
-(* Appendix A *)
-(* ----------------------------------------------------------------------------- *)
-
 type listing = {
   listing_class : klass;
   listing_key : int array;  (** The code point sequence the row is keyed by. *)
@@ -379,8 +335,6 @@ type listing = {
   remark_en : string;
   remark_ja : string;
 }
-
-(** [304B 309A] as scalars. *)
 let key_of_text (text : string) : int array =
   let pieces = words text in
   if pieces = [] then fail "`%s` is not a code point sequence" text;
@@ -392,7 +346,6 @@ let key_of_text (text : string) : int array =
            -> value
          | _ -> fail "`%s` is not a Unicode scalar value" piece)
        pieces)
-
 let appendix_a : listing list =
   let file = Tsv.parse Jlreq_specdata.Spec_data.appendix_a in
   let class_column = Tsv.column file "class"
@@ -410,12 +363,6 @@ let appendix_a : listing list =
         remark_ja = Tsv.field row ja_column;
       })
     file.Tsv.rows
-
-(** Appendix A keyed by [(class, key)].
-
-    §A.19 lists [216B] twice -- the row is duplicated in the published document --
-    so the map is one entry shorter than the file is rows. The duplicate is
-    identical in both appearances and is recorded here rather than resolved. *)
 let appendix_a_listing : (string, listing) Hashtbl.t =
   let table = Hashtbl.create 2048 in
   List.iter
@@ -424,8 +371,6 @@ let appendix_a_listing : (string, listing) Hashtbl.t =
       if not (Hashtbl.mem table key) then Hashtbl.add table key row)
     appendix_a;
   table
-
-(** Every key Appendix A lists, without regard to which class listed it. *)
 let appendix_a_keys : (string, unit) Hashtbl.t =
   let table = Hashtbl.create 2048 in
   List.iter
@@ -433,13 +378,6 @@ let appendix_a_keys : (string, unit) Hashtbl.t =
        Hashtbl.add table row.listing_key_text ())
     appendix_a;
   table
-
-(** The distinct Remarks cells, as [(English, Japanese)] pairs.
-
-    Appendix A's Remarks column is a closed vocabulary: fourteen distinct pairs
-    over 1687 rows, the empty pair among them. A cell outside the vocabulary is a
-    revision of the specification, and this engine would rather stop than guess at
-    it. *)
 let appendix_a_remarks : (string * string) list =
   let seen = Hashtbl.create 32 in
   let out = ref [] in
@@ -452,14 +390,7 @@ let appendix_a_remarks : (string * string) list =
       end)
     appendix_a;
   List.rev !out
-
-(* ----------------------------------------------------------------------------- *)
-(* The derived Unicode tables *)
-(* ----------------------------------------------------------------------------- *)
-
 type fold = { fold_source : int; fold_target : int; fold_frame : string }
-
-(** The Wide and Narrow compatibility decompositions, and nothing else. *)
 let folding : fold list =
   let file = Tsv.parse Jlreq_specdata.Spec_data.folding in
   let source_column = Tsv.column file "source"
@@ -482,14 +413,12 @@ let folding : fold list =
         fold_frame;
       })
     file.Tsv.rows
-
 let folding_map : (int, fold) Hashtbl.t =
   let table = Hashtbl.create 512 in
   List.iter (fun entry -> Hashtbl.replace table entry.fold_source entry) folding;
   table
 
 type range = { first : int; last : int }
-
 let range_list (text : string) : range list =
   let file = Tsv.parse text in
   let first_column = Tsv.column file "first" and last_column = Tsv.column file "last" in
@@ -504,14 +433,10 @@ let range_list (text : string) : range list =
       if first > last then fail "range %04X..%04X runs backwards" first last;
       { first; last })
     file.Tsv.rows
-
-(** [Unified_Ideograph]: the members of cl-19 that §A.19 deliberately does not list. *)
 let ideographs : range list = range_list Jlreq_specdata.Spec_data.ideographs
-
 type script_range = { script : string; script_first : int; script_last : int }
 
-(** [Script=Hiragana] and [Script=Katakana], which §C.2 note 3's small-kana fallback
-    reads. *)
+(** [Script=Hiragana] and [Script=Katakana], which §C.2 note 3's small-kana fallback reads. *)
 let scripts : script_range list =
   let file = Tsv.parse Jlreq_specdata.Spec_data.scripts in
   let script_column = Tsv.column file "script"
@@ -533,18 +458,12 @@ let scripts : script_range list =
         fail "script range %04X..%04X runs backwards" script_first script_last;
       { script; script_first; script_last })
     file.Tsv.rows
-
-(* ----------------------------------------------------------------------------- *)
-(* The class roster and the Style questions *)
-(* ----------------------------------------------------------------------------- *)
-
 type class_entry = {
   entry_class : klass;
   name_en : string;
   name_ja : string;
   enumeration : string;  (** The Appendix A section listing it, where one does. *)
 }
-
 let classes : class_entry list =
   let file = Tsv.parse Jlreq_specdata.Spec_data.classes in
   let class_column = Tsv.column file "class"
@@ -560,28 +479,13 @@ let classes : class_entry list =
         enumeration = Tsv.field row enumeration_column;
       })
     file.Tsv.rows
-
-(** Every place JLReq permits more than one answer.
-
-    Layer M0 keeps the rows as text: the Style resolution these encode is M1's
-    work, and a half-built decoder here would be a guess with a type. *)
 let questions : Tsv.t = Tsv.parse Jlreq_specdata.Spec_data.questions
-
-(* ----------------------------------------------------------------------------- *)
-(* The startup census *)
-(* ----------------------------------------------------------------------------- *)
 
 let expect what expected actual =
   if expected <> actual then
     fail "%s: the specification has %d, this build read %d" what expected actual
-
-(** Check that what was built is the size and shape [spec/] states.
-
-    Called from [main] before the first request is read. A failure is a build
-    fault, not a request fault, so the engine exits 2 without having answered
-    anything. *)
 let self_check () : unit =
-  (* Appendix A. *)
+
   expect "Appendix A rows" 1687 (List.length appendix_a);
   expect "Appendix A listings" 1686 (Hashtbl.length appendix_a_listing);
   expect "Appendix A distinct keys" 1133 (Hashtbl.length appendix_a_keys);
@@ -592,17 +496,13 @@ let self_check () : unit =
         fail "Appendix A lists class %d, which is not a character class" row.listing_class;
       if Array.length row.listing_key = 0 then fail "an Appendix A row has an empty key")
     appendix_a;
-
-  (* The derived Unicode tables. *)
   expect "folding entries" 226 (List.length folding);
   expect "Unified_Ideograph ranges" 16 (List.length ideographs);
   expect "Hiragana and Katakana ranges" 22 (List.length scripts);
 
-  (* The class roster and the Style questions. *)
   expect "character classes" 30 (List.length classes);
-  expect "Style questions" 22 (Tsv.row_count questions);
+  expect "Style questions" 23 (Tsv.row_count questions);
 
-  (* The six matrices. *)
   Array.iter
     (fun table ->
       let axis = if table.number = 2 || table.number = 6 then 28 else 29 in
@@ -626,12 +526,10 @@ let self_check () : unit =
           if not (is_axis_class value) then
             fail "Table %d has a column axis entry of %d" table.number value)
         table.column_axis;
-      (* Tables 2 and 6 carry no line-edge axis. *)
       let has_edge = Array.exists (fun value -> value = 0) in
       let edge_expected = table.number <> 2 && table.number <> 6 in
       if has_edge table.row_axis <> edge_expected || has_edge table.column_axis <> edge_expected then
         fail "Table %d disagrees with `line-edge-axes-only-where-they-exist`" table.number;
-      (* Every axis pair is stated exactly once, so the matrix is complete. *)
       Array.iter
         (fun before ->
           Array.iter
@@ -641,7 +539,6 @@ let self_check () : unit =
                   (column_label after))
             table.column_axis)
         table.row_axis;
-      (* Every amount is in [0, 1] em; every stage ordinal is in its ladder. *)
       let check_amount value =
         if value < 0 || value > max_amount then
           fail "Table %d states %d/%d em" table.number value unit_per_em
@@ -665,8 +562,6 @@ let self_check () : unit =
               fail "Table %d states stage %d" table.number stage)
         table.cells)
     matrices;
-
-  (* `residual` is Table 6's alone, and `not` is Table 2's alone. *)
   Array.iter
     (fun table ->
       Hashtbl.iter
@@ -679,6 +574,7 @@ let self_check () : unit =
             fail "Table %d states `not`, which is Table 2's" table.number
           | Spacing _ when table.number <> 1 ->
             fail "Table %d states a Table 1 spacing token" table.number
-          | _ -> ())
+          | Blank | Prohibited | Ruby_hang | Residual | No_break _ | Spacing _ | Rigid _
+          | Movable _ -> ())
         table.cells)
     matrices

@@ -1,0 +1,8 @@
+pub struct Pair<T, U>(pub T, pub U);
+impl<T, U> Pair<T, U> {
+    pub fn borrow(&self) -> (&T, &U) { (&self.0, &self.1) }
+}
+mod nested {
+    macro_rules! grouped { ($value:expr) => { [($value), { $value }] }; }
+    fn tokens() { let _ = grouped!(3); }
+}

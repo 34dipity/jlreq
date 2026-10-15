@@ -1,0 +1,135 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The lint regime this workspace is moving to, written in the form Cargo.toml's [workspace.lints] takes, followed by the lints two crate roots hold on top of it.
+# `cargo run -p xtask -- strict-clippy` lints the workspace under this table and xtask/strict/clippy.toml, and counts what it finds into docs/strictness/clippy.toml.
+# A setting moves into Cargo.toml, clippy.toml or its crate root once nothing it governs is counted any more, and the gate fails until it has.
+# Why a lint the regime allows is allowed is written in docs/design/strictness.md.
+
+[workspace.lints.rust]
+unused = { level = "deny", priority = -1 }
+future_incompatible = { level = "deny", priority = -1 }
+rust_2018_idioms = { level = "deny", priority = -1 }
+keyword_idents = { level = "deny", priority = -1 }
+unsafe_code = "forbid"
+non_ascii_idents = "deny"
+unexpected_cfgs = { level = "deny", check-cfg = [
+  "cfg(docsrs)",
+  "cfg(kani)",
+  "cfg(jlreq_lean_vectors)",
+] }
+missing_docs = "deny"
+missing_debug_implementations = "deny"
+missing_copy_implementations = "deny"
+unreachable_pub = "deny"
+unnameable_types = "deny"
+private_bounds = "allow"
+unused_qualifications = "deny"
+elided_lifetimes_in_paths = "deny"
+unused_lifetimes = "deny"
+single_use_lifetimes = "deny"
+redundant_lifetimes = "deny"
+trivial_casts = "deny"
+trivial_numeric_casts = "deny"
+let_underscore_drop = "deny"
+meta_variable_misuse = "deny"
+unit_bindings = "deny"
+variant_size_differences = "deny"
+ambiguous_negative_literals = "deny"
+unused_import_braces = "deny"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+bare_urls = "deny"
+invalid_html_tags = "deny"
+invalid_codeblock_attributes = "deny"
+invalid_rust_codeblocks = "deny"
+unescaped_backticks = "deny"
+redundant_explicit_links = "deny"
+missing_crate_level_docs = "deny"
+
+[workspace.lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+allow_attributes_without_reason = "deny"
+allow_attributes = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+dbg_macro = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+as_conversions = "deny"
+clone_on_ref_ptr = "deny"
+lossy_float_literal = "deny"
+rc_buffer = "deny"
+verbose_file_reads = "deny"
+str_to_string = "deny"
+mem_forget = "deny"
+arithmetic_side_effects = "deny"
+cognitive_complexity = "deny"
+let_underscore_must_use = "deny"
+map_err_ignore = "deny"
+panic_in_result_fn = "deny"
+unwrap_in_result = "deny"
+try_err = "deny"
+unused_result_ok = "deny"
+create_dir = "deny"
+error_impl_error = "deny"
+mutex_atomic = "deny"
+mutex_integer = "deny"
+rc_mutex = "deny"
+string_add = "deny"
+assertions_on_result_states = "deny"
+exit = "deny"
+disallowed_methods = "deny"
+disallowed_types = "deny"
+wildcard_enum_match_arm = "deny"
+fallible_impl_from = "deny"
+shadow_unrelated = "deny"
+float_cmp_const = "deny"
+rest_pat_in_fully_bound_structs = "deny"
+partial_pub_fields = "deny"
+format_push_string = "deny"
+iter_over_hash_type = "deny"
+get_unwrap = "deny"
+unneeded_field_pattern = "deny"
+module_name_repetitions = "allow"
+multiple_crate_versions = "allow"
+redundant_pub_crate = "allow"
+option_if_let_else = "allow"
+manual_unwrap_or = "allow"
+manual_unwrap_or_default = "allow"
+manual_ok_err = "allow"
+single_match_else = "allow"
+manual_let_else = "allow"
+
+# The facade's crate root, on top of the workspace table.
+[roots."crates/jlreq/src/lib.rs".clippy]
+integer_division = "deny"
+modulo_arithmetic = "deny"
+default_numeric_fallback = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+
+[roots."crates/jlreq-core/src/lib.rs".clippy]
+integer_division = "forbid"
+modulo_arithmetic = "forbid"
+default_numeric_fallback = "forbid"
+print_stdout = "forbid"
+print_stderr = "forbid"
+float_arithmetic = "forbid"
+float_cmp = "forbid"
+indexing_slicing = "forbid"
+string_slice = "forbid"
+std_instead_of_core = "forbid"
+std_instead_of_alloc = "forbid"
+allow_attributes = "forbid"
+disallowed_methods = "forbid"
+disallowed_types = "forbid"

@@ -4,26 +4,29 @@
 
 //! Why the composer reached the layout it reached.
 //!
-//! A [`Layout`](crate::Layout) states the answer and a [`Diagnostic`](crate::Diagnostic)
-//! states the few conditions a program is expected to branch on. Neither states the work:
-//! the break candidates that were weighed and rejected, the mojikumi (文字組み) table cell
-//! that produced an amount, the rung of the adjustment ladder that absorbed a line's
-//! surplus. That intermediate state is discarded when the layout is built, and it is
-//! exactly what a reader needs when the output is legal but unexpected.
+//! A [`Layout`](crate::Layout) states the answer and a [`Diagnostic`](crate::Diagnostic) states the few conditions a program is expected to branch on.
+//! Neither states the work:
+//! the break candidates that were weighed and rejected, the mojikumi (文字組み) table cell that produced an amount, the rung of the adjustment ladder that absorbed a line's surplus.
+//! That intermediate state is discarded when the layout is built, and it is exactly what a reader needs when the output is legal but unexpected.
 //!
-//! A [`Trace`] records it. Recording is opted into per call — [`compose`](crate::compose)
-//! and [`Composer::compose`](crate::Composer::compose) run the same code with a sink that
-//! is off — so there is one implementation rather than a traced one and a plain one.
+//! A [`Trace`] records it.
+//! Recording is opted into per call — [`compose`](crate::compose) and [`Composer::compose`](crate::Composer::compose) run the same code with a sink that is off — so there is one implementation rather than a traced one and a plain one.
 //!
-//! The trace is not part of the compatibility contract. Event shapes, their order, and
-//! their rendering may change in any release; `docs/adr/0028` states why that is the right
-//! trade for this channel and why an event is not a second carrier of a diagnostic's fact.
+//! The trace is not part of the compatibility contract.
+//! Event shapes, their order, and their rendering may change in any release; `docs/adr/0028` states why that is the right trade for this channel and why an event is not a second carrier of a diagnostic's fact.
 
 use alloc::vec::Vec;
 use core::ops::Range;
 
 mod render;
 
+#[cfg(kani)]
+mod kani_laws;
+
+use crate::axis::{BlockExtent, BlockOffset, ExactBlockExtent, InlineExtent, InlineOffset};
+use crate::construct::RubyKind;
+pub use crate::generated::RuleAddress;
+use crate::generated::rule_address;
 use crate::layout::CoordinateTransform;
 use crate::model::WritingMode;
 use crate::paragraph::Alignment;
@@ -31,8 +34,7 @@ use crate::paragraph::Alignment;
 /// Which families of decision a [`Trace`] records.
 ///
 /// The two quadratic families — every considered break pair, and every placed cluster —
-/// are outside [`Categories::DEFAULT`], because a paragraph large enough to be worth
-/// investigating produces more of them than anyone can read.
+/// are outside [`Categories::DEFAULT`], because a paragraph large enough to be worth investigating produces more of them than anyone can read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Categories(u32);
 
@@ -43,7 +45,8 @@ impl Categories {
     pub const PREPARE: Self = Self(0x0001);
     /// The outcome of the line-breaking search.
     pub const SEARCH: Self = Self(0x0002);
-    /// Every break pair the search weighed. Quadratic in the candidate count.
+    /// Every break pair the search weighed.
+    /// Quadratic in the candidate count.
     pub const SEARCH_CANDIDATES: Self = Self(0x0004);
     /// Kinsoku (禁則) legality at a boundary.
     pub const KINSOKU: Self = Self(0x0008);
@@ -57,17 +60,33 @@ impl Categories {
     pub const HANGING: Self = Self(0x0080);
     /// Ruby (ルビ) distribution and overhang.
     pub const RUBY: Self = Self(0x0100);
-    /// Warichu (割注), furawake (振分け), jidori (字取り), and tate-chu-yoko (縦中横).
+    /// Warichu (割注), furiwake (振分け), jidori (字取り), and tate-chu-yoko (縦中横).
     pub const STRUCTURE: Self = Self(0x0200);
     /// Line geometry as it is finished.
     pub const PLACE: Self = Self(0x0400);
-    /// Every placed cluster. Linear in the cluster count.
+    /// Every placed cluster.
+    /// Linear in the cluster count.
     pub const PLACE_CLUSTERS: Self = Self(0x0800);
+    /// How each cluster's character class was decided.
+    /// Linear in the cluster count.
+    pub const CLASSIFY: Self = Self(0x1000);
+    /// Tab (タブ) stop resolution.
+    pub const TABS: Self = Self(0x2000);
+    /// Widow (ウィドウ) adjustment of a paragraph's last line.
+    pub const WIDOW: Self = Self(0x4000);
+    /// Emphasis dots (圏点), reference marks (合印) and scripts (上付き・下付き).
+    pub const ORNAMENT: Self = Self(0x8000);
+    /// Jidori (字取り), where a run is set to a stated number of cells.
+    pub const JIDORI: Self = Self(0x1_0000);
+    /// The conditional space §3.1.2 puts inside a full-em advance.
+    pub const TRIM: Self = Self(0x2_0000);
 
     /// Every family whose event count stays proportional to lines times sites.
-    pub const DEFAULT: Self = Self(0x07fb);
-    /// Every family, including the two quadratic ones.
-    pub const ALL: Self = Self(0x0fff);
+    ///
+    /// The three per-input families are outside it — every considered break pair, every placed cluster, every classified cluster — because a paragraph large enough to be worth investigating produces more of them than anyone can read.
+    pub const DEFAULT: Self = Self(0x3_e7fb);
+    /// Every family, including the three per-input ones.
+    pub const ALL: Self = Self(0x3_ffff);
 
     /// The union of two sets.
     #[must_use]
@@ -102,14 +121,11 @@ impl Categories {
 
 /// Which stage of composition is speaking.
 ///
-/// The ladder and ruby helpers are reached from three places: preparation builds
-/// paragraph-wide prefix sums and calls them with a boundary of zero for every cluster,
-/// the search calls them to measure a candidate line, and placement calls them for the
-/// line it is actually setting. Only the last has the frame of reference a site event
-/// claims, so the phase decides which families may speak.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// The ladder and ruby helpers are reached from three places: preparation builds paragraph-wide prefix sums and calls them with a boundary of zero for every cluster,
+/// the search calls them to measure a candidate line, and placement calls them for the line it is actually setting.
+/// Only the last has the frame of reference a site event claims, so the phase decides which families may speak.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Phase {
-    #[default]
     Prepare,
     Search,
     Placement,
@@ -117,10 +133,8 @@ pub(crate) enum Phase {
 
 /// Where in the caller's input a decision belongs.
 ///
-/// Cluster ordinals index the shaped-text slice; bytes are UTF-8 offsets into the
-/// paragraph's own source, as every core position is.
+/// Cluster ordinals index the shaped-text slice; bytes are UTF-8 offsets into the paragraph's own source, as every core position is.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Site {
     pub(crate) line: Option<u32>,
     pub(crate) clusters: Range<usize>,
@@ -163,21 +177,17 @@ impl Site {
     }
 }
 
-/// A JLReq 2020 rule address in the grammar `docs/adr/0013` fixes.
+/// What the line-break search charges a line, or an arrangement of lines, as the pair it compares.
 ///
-/// A section is written `3.8.3`, an appendix note `C.2#5`, and a table cell
-/// `B.1@cl-05,cl-05`. This is the same inventory [`Diagnostic::jlreq`](crate::Diagnostic)
-/// names; the enum exists because a trace addresses cells, which no shipped diagnostic
-/// does, and a reader should not have to parse a string to tell the three apart.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// `docs/decisions/line-break-cost.md` states how each component is computed.
+/// The derived order is the search's own: the arrangement that runs less far past the measure is the cheaper whatever the rest of it costs, and `rest` decides only between two arrangements that run equally far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 #[non_exhaustive]
-pub enum RuleAddress {
-    /// A numbered section of the specification body.
-    Section(&'static str),
-    /// A numbered note under an appendix heading.
-    Note(&'static str, u16),
-    /// One cell of an appendix matrix, keyed by the class pair that selects it.
-    Cell(&'static str, u8, u8),
+pub struct SearchCost {
+    /// How far the lines run past the measure, added up, in the paragraph's own length unit.
+    pub overrun: u64,
+    /// Everything else the lines are charged: how far each falls short of the measure, squared and weighted, and the charges for a discretionary break, a divided warichu (割注), a divided formula and a widow, in units of 1/518,400 of a squared em.
+    pub rest: u64,
 }
 
 /// One recorded decision.
@@ -195,7 +205,7 @@ pub enum Fact {
         /// Whether every cluster is ordinary enough for the indexed fast measurement.
         fast_measure: bool,
         /// The measure, in caller units.
-        line_extent: i32,
+        line_extent: InlineExtent,
         /// The paragraph's writing mode.
         writing_mode: WritingMode,
         /// The paragraph's alignment.
@@ -203,9 +213,8 @@ pub enum Fact {
     },
     /// One break pair the search weighed, and what it cost.
     ///
-    /// The natural and the reduced width are both here, so the reduction capacity the
-    /// search assumed for this line is their difference. That is why the ladder stays
-    /// quiet while the search runs: it would be restating a subtraction.
+    /// The natural and the reduced width are both here, so the reduction capacity the search assumed for this line is their difference.
+    /// That is why the ladder stays quiet while the search runs: it would be restating a subtraction.
     SearchCandidate {
         /// The break candidate the trial line starts at.
         start_candidate: usize,
@@ -219,20 +228,22 @@ pub enum Fact {
         available: i64,
         /// Measure minus reduced width; negative when the line does not fit.
         delta: i64,
-        /// The badness of that difference.
-        badness: i64,
-        /// The surcharge for breaking at an author's discretionary opportunity.
-        discretionary: i64,
-        /// The surcharge for breaking inside a warichu (割注).
-        warichu: i64,
-        /// The surcharge for breaking inside a formula.
-        formula: i64,
-        /// The surcharge for leaving too little on the final line.
-        widow: i64,
-        /// The total charged for this line alone.
-        edge_cost: u128,
-        /// The best known cost of reaching the end of this trial line.
-        total_cost: u128,
+        /// How far the line falls short of the measure, in parts, 720 to the paragraph's em, rounded; zero when it does not fall short.
+        shortfall: u64,
+        /// What that shortfall costs: its square, weighted for a line that is not the last.
+        badness: u64,
+        /// The charge for breaking at an author's discretionary opportunity.
+        discretionary: u64,
+        /// The charge for breaking inside a warichu (割注).
+        warichu: u64,
+        /// The charge for breaking inside a formula.
+        formula: u64,
+        /// The charge for leaving too little on the final line.
+        widow: u64,
+        /// What this line alone costs: its overrun, and its badness plus its charges.
+        edge_cost: SearchCost,
+        /// What reaching the end of this trial line through this start costs, whether or not the pair is kept.
+        total_cost: SearchCost,
         /// Whether this trial line would end the paragraph.
         is_last: bool,
         /// Whether this pair became the best known way to reach its end.
@@ -249,12 +260,12 @@ pub enum Fact {
         start_candidate: usize,
         /// The break candidate the trial line ends at.
         end_candidate: usize,
-        /// The narrowest this line could be made.
+        /// The narrowest this line, or a line from any start still to be weighed for this end, could be made: the floor `docs/decisions/line-break-cost.md` prunes on.
         minimum_width: i64,
         /// The measure.
         available: i64,
         /// The best known cost of reaching this end.
-        best_cost: u128,
+        best_cost: SearchCost,
     },
     /// The search was refused before it finished, having charged its whole budget.
     SearchRefused {
@@ -272,7 +283,7 @@ pub enum Fact {
         /// The break candidate the line ends at.
         end_candidate: usize,
         /// The cost the search charged for this line alone.
-        edge_cost: u128,
+        edge_cost: SearchCost,
     },
     /// How much a line has to give or take, and how it was allowed to.
     LineFit {
@@ -295,10 +306,8 @@ pub enum Fact {
     },
     /// The mojikumi (文字組み) spacing at one boundary, and where it came from.
     ///
-    /// `applied` is the amount composition used. `before_term` and `after_term` are the two
-    /// halves of the Table 1 cell that the class pair selects; when their sum differs from
-    /// `applied`, a construct — a tate-chu-yoko (縦中横) or a formula — stated the spacing
-    /// instead, and the difference is the whole explanation.
+    /// `applied` is the amount composition used.
+    /// `before_term` and `after_term` are the two halves of the Table 1 cell that the class pair selects; when their sum differs from `applied`, a construct — a tate-chu-yoko (縦中横) or a formula — stated the spacing instead, and the difference is the whole explanation.
     BoundarySpace {
         /// The class of the cluster before the boundary.
         before_class: u8,
@@ -389,60 +398,195 @@ pub enum Fact {
         /// What was hung.
         amount: i64,
     },
+    /// How one cluster's character class was decided.
+    ///
+    /// A class is a function of an *occurrence* ([ADR 0008](https://github.com/P4suta/jlreq/blob/main/docs/adr/0008-classification-is-a-function-of-an-occurrence.md)),
+    /// so the same code point can be two classes in one paragraph: the frame the caller declared narrows five of them, and a cluster inside a construct is reclassified to that construct's own class whatever it would otherwise be.
+    /// Every published reading about classification — the ambiguous context, the unlisted code point, the compatibility ideograph, the qualified grouped numeral — is answered here and nowhere else, and the answer was unreadable from outside until this event.
+    ClusterClassified {
+        /// The cluster.
+        ordinal: usize,
+        /// The class it composes under.
+        class: u8,
+        /// The class its own code point carries, where a construct overrode it.
+        listed: Option<u8>,
+        /// The construct that overrode it, where one did.
+        construct: Option<usize>,
+    },
+    /// §3.1.2's conditional space, found inside an advance the caller supplied.
+    FrameTrimmed {
+        /// The cluster.
+        ordinal: usize,
+        /// The advance the caller gave.
+        supplied: i32,
+        /// The half em §3.1.2 calls the character's intrinsic width.
+        intrinsic: i32,
+        /// What was taken off the leading side.
+        before: i32,
+        /// What was taken off the trailing side.
+        after: i32,
+    },
+    /// A ruby (ルビ) run, and the arithmetic its placement starts from.
+    RubyPlanned {
+        /// The construct.
+        construct: usize,
+        /// Which of §3.3's three positionings governs it.
+        kind: RubyKind,
+        /// Clusters of base text the reading annotates.
+        base_clusters: usize,
+        /// Clusters of reading.
+        annotation_clusters: usize,
+        /// How wide the base text is on this line.
+        base_width: i64,
+        /// How wide the reading is.
+        annotation_width: i64,
+        /// Base width less reading width, floored at zero: the room the reading is distributed inside when it is the shorter of the two.
+        surplus: i64,
+    },
+    /// What §3.3.8 let a reading hang over its neighbors, and what it took.
+    RubyOverhang {
+        /// The construct.
+        construct: usize,
+        /// The most §3.3.8 permits before the base text.
+        before_allowance: i32,
+        /// The most it permits after.
+        after_allowance: i32,
+        /// What the reading actually hangs before the base text.
+        before_taken: i32,
+        /// What it actually hangs after.
+        after_taken: i32,
+    },
+    /// A tab (タブ) that carried the line's cursor to a stop.
+    TabResolved {
+        /// The cluster holding the tab character.
+        ordinal: usize,
+        /// The stop it reached, in the caller's own declaration order.
+        stop: Option<usize>,
+        /// Where the cursor stood.
+        from: i64,
+        /// Where the stop put it.
+        to: i64,
+        /// The advance the tab was charged, which is the distance between them.
+        advance: InlineExtent,
+    },
+    /// §3.5.4's widow adjustment, and whether the second arrangement was taken.
+    ///
+    /// The section states an *intent* rather than a constraint, and its own figures buy a short last line off by shortening the line above it.
+    /// So the paragraph is arranged once without the minimum and, where the last line falls short, again with it — and the second arrangement is taken only where it reaches the minimum with the same number of lines.
+    /// This event is both passes in one line.
+    WidowPass {
+        /// The minimum the caller asked for.
+        minimum: usize,
+        /// What the first arrangement left on the last line.
+        natural_clusters: usize,
+        /// Lines in the first arrangement.
+        natural_lines: usize,
+        /// What the second arrangement leaves there.
+        bought_clusters: usize,
+        /// Lines in the second arrangement.
+        bought_lines: usize,
+        /// Whether the second arrangement was taken.
+        bought: bool,
+    },
+    /// Emphasis dots (圏点) set beside a run.
+    Emphasis {
+        /// The construct.
+        construct: usize,
+        /// Marks placed, one per ornamented character complex.
+        marks: usize,
+        /// The size each mark is set at.
+        size: InlineExtent,
+    },
+    /// A reference mark (合印) set beside its text.
+    ReferenceMark {
+        /// The construct.
+        construct: usize,
+        /// The mark's inline extent.
+        advance: InlineExtent,
+        /// The size it is set at.
+        size: InlineExtent,
+    },
+    /// A superscript or subscript (上付き・下付き) set beside its text.
+    Script {
+        /// The construct.
+        construct: usize,
+        /// Whether it stands on the mirrored side of the line.
+        mirrored: bool,
+        /// The script's inline extent.
+        advance: InlineExtent,
+        /// The size it is set at.
+        size: InlineExtent,
+    },
+    /// Jidori (字取り): a run set to a stated number of the paragraph's own cells.
+    Jidori {
+        /// The construct.
+        construct: usize,
+        /// The cells the caller asked the run to occupy.
+        cells: u16,
+        /// What the run occupies before any space is inserted.
+        natural: i64,
+        /// What the cells come to.
+        target: i64,
+        /// Target less natural, floored at zero.
+        surplus: i64,
+        /// Boundaries the surplus was spread across.
+        /// Zero means it all fell after the run's last character, because no interior boundary may open.
+        sites: usize,
+    },
     /// A warichu (割注) block, and how its two sublines were cut.
     Warichu {
         /// The inline extent of the first subline.
-        first_width: i32,
+        first_width: InlineExtent,
         /// The inline extent of the second.
-        second_width: i32,
+        second_width: InlineExtent,
         /// What the block occupies on the line.
-        advance: i32,
+        advance: InlineExtent,
     },
-    /// A furawake (振分け) block, and the lanes its text was split across.
-    Furawake {
+    /// A furiwake (振分け) block, and the lanes its text was split across.
+    Furiwake {
         /// The declared column count.
         columns: u16,
         /// The lanes the text actually filled.
         lanes: usize,
         /// The gap set between lanes.
-        line_gap: i32,
+        line_gap: BlockExtent,
         /// What the block occupies on the line.
-        advance: i32,
+        advance: InlineExtent,
         /// The block-axis demand the block makes of the line.
-        block_extent: i32,
+        block_extent: BlockExtent,
     },
     /// A tate-chu-yoko (縦中横) group set upright inside vertical writing.
     TateChuYoko {
         /// Clusters in the group.
         members: usize,
         /// What the group would occupy set horizontally.
-        horizontal_width: i64,
+        horizontal_width: ExactBlockExtent,
         /// The block-axis demand it makes of the line.
-        block_extent: i32,
+        block_extent: BlockExtent,
     },
     /// One placed cluster.
     ClusterPlaced {
         /// The shaped-text ordinal.
         ordinal: usize,
         /// The logical inline coordinate.
-        inline: i32,
+        inline: InlineOffset,
         /// The logical block coordinate.
-        block: i32,
+        block: BlockOffset,
         /// The placed inline advance.
-        advance: i32,
+        advance: InlineExtent,
         /// The local transform needed before drawing.
         transform: CoordinateTransform,
     },
     /// One line's finished geometry.
     LineFinished {
         /// The line's logical inline origin.
-        inline_origin: i32,
+        inline_origin: InlineOffset,
         /// The line's logical block origin.
-        block_origin: i32,
+        block_origin: BlockOffset,
         /// The occupied inline extent, excluding hanging punctuation.
-        inline_extent: i32,
+        inline_extent: InlineExtent,
         /// The line's block-axis demand.
-        block_extent: i32,
+        block_extent: BlockExtent,
         /// Base cluster placements emitted.
         clusters: usize,
         /// Ruby, emphasis, reference-mark, and script attachments emitted.
@@ -453,8 +597,7 @@ pub enum Fact {
 impl Fact {
     /// The stable dotted name of this kind of decision.
     ///
-    /// The namespace is deliberately disjoint from the product error-code namespaces in
-    /// `docs/error-codes.md`, so a trace name can never be read as a compatibility key.
+    /// The namespace is deliberately disjoint from the product error-code namespaces in `docs/error-codes.md`, so a trace name can never be read as a compatibility key.
     #[must_use]
     pub const fn kind(&self) -> &'static str {
         match *self {
@@ -472,8 +615,18 @@ impl Fact {
             Self::ExpansionStage { .. } => "expand.stage",
             Self::ExpansionResidual { .. } => "expand.residual",
             Self::Hanging { .. } => "hang.line-end",
+            Self::ClusterClassified { .. } => "classify.cluster",
+            Self::FrameTrimmed { .. } => "trim.frame",
+            Self::RubyPlanned { .. } => "ruby.plan",
+            Self::RubyOverhang { .. } => "ruby.overhang",
+            Self::TabResolved { .. } => "tab.stop",
+            Self::WidowPass { .. } => "widow.pass",
+            Self::Emphasis { .. } => "ornament.emphasis",
+            Self::ReferenceMark { .. } => "ornament.reference-mark",
+            Self::Script { .. } => "ornament.script",
+            Self::Jidori { .. } => "jidori.run",
             Self::Warichu { .. } => "warichu.block",
-            Self::Furawake { .. } => "furawake.block",
+            Self::Furiwake { .. } => "furiwake.block",
             Self::TateChuYoko { .. } => "tcy.group",
             Self::ClusterPlaced { .. } => "place.cluster",
             Self::LineFinished { .. } => "line.finished",
@@ -497,7 +650,16 @@ impl Fact {
             | Self::ExpansionStage { .. }
             | Self::ExpansionResidual { .. } => Categories::EXPAND,
             Self::Hanging { .. } => Categories::HANGING,
-            Self::Warichu { .. } | Self::Furawake { .. } | Self::TateChuYoko { .. } => {
+            Self::ClusterClassified { .. } => Categories::CLASSIFY,
+            Self::FrameTrimmed { .. } => Categories::TRIM,
+            Self::RubyPlanned { .. } | Self::RubyOverhang { .. } => Categories::RUBY,
+            Self::TabResolved { .. } => Categories::TABS,
+            Self::WidowPass { .. } => Categories::WIDOW,
+            Self::Emphasis { .. } | Self::ReferenceMark { .. } | Self::Script { .. } => {
+                Categories::ORNAMENT
+            },
+            Self::Jidori { .. } => Categories::JIDORI,
+            Self::Warichu { .. } | Self::Furiwake { .. } | Self::TateChuYoko { .. } => {
                 Categories::STRUCTURE
             },
             Self::ClusterPlaced { .. } => Categories::PLACE_CLUSTERS,
@@ -506,42 +668,58 @@ impl Fact {
 
     /// The rule that states this decision, where one does.
     ///
-    /// Bookkeeping about the engine's own work has no address, and says so rather than
-    /// borrowing a nearby one.
+    /// Bookkeeping about the engine's own work has no address, and says so rather than borrowing a nearby one.
     #[must_use]
     pub const fn jlreq(&self) -> Option<RuleAddress> {
         match *self {
             Self::ParagraphPrepared { .. }
             | Self::SearchRefused { .. }
+            | Self::LineChosen { .. }
             | Self::ClusterPlaced { .. } => None,
-            Self::SearchCandidate { .. } | Self::SearchBoundStop { .. } => {
-                Some(RuleAddress::Section("3.8.1"))
-            },
-            Self::SearchCandidateRefused { .. } => Some(RuleAddress::Section("3.1.9")),
-            Self::LineChosen { .. } => Some(RuleAddress::Section("3.1.1")),
-            Self::LineFit { .. } | Self::LineFinished { .. } => Some(RuleAddress::Section("3.8.1")),
+            Self::SearchCandidate { .. }
+            | Self::SearchBoundStop { .. }
+            | Self::LineFit { .. }
+            | Self::LineFinished { .. } => Some(rule_address::SECTION_3_8_1),
+            Self::SearchCandidateRefused { .. } => Some(rule_address::SECTION_C),
             Self::BoundarySpace {
                 before_class,
                 after_class,
                 ..
-            } => Some(RuleAddress::Cell("B.1", before_class, after_class)),
-            Self::ReductionSite { .. }
-            | Self::ReductionStage { .. }
-            | Self::ExpansionSite { .. }
+            } => Some(rule_address::table_cell(
+                rule_address::TABLE_1,
+                before_class,
+                after_class,
+            )),
+            Self::ReductionSite { .. } | Self::ReductionStage { .. } => {
+                Some(rule_address::SECTION_3_8_3)
+            },
+            Self::ExpansionSite { .. }
             | Self::ExpansionStage { .. }
-            | Self::ExpansionResidual { .. } => Some(RuleAddress::Section("3.8.3")),
-            Self::Hanging { .. } => Some(RuleAddress::Section("2.5.1")),
-            // Both stack their text off the line onto sublines beside it, which is one
-            // paragraph of the specification rather than two.
-            Self::Warichu { .. } | Self::Furawake { .. } => Some(RuleAddress::Section("3.3.2")),
-            Self::TateChuYoko { .. } => Some(RuleAddress::Section("3.2.4")),
+            | Self::ExpansionResidual { .. } => Some(rule_address::SECTION_3_8_4),
+            Self::Hanging { .. } => Some(rule_address::SECTION_2_5_1),
+            Self::Warichu { .. } => Some(rule_address::SECTION_3_4_1),
+            Self::Furiwake { .. } => Some(rule_address::SECTION_3_7_2),
+            Self::TateChuYoko { .. } => Some(rule_address::SECTION_3_2_5),
+            Self::ClusterClassified { .. } => Some(rule_address::SECTION_3_9_2),
+            Self::FrameTrimmed { .. } => Some(rule_address::SECTION_3_1_2),
+            Self::RubyPlanned { kind, .. } => Some(match kind {
+                RubyKind::Mono => rule_address::SECTION_3_3_5,
+                RubyKind::Group => rule_address::SECTION_3_3_6,
+                RubyKind::Jukugo => rule_address::SECTION_3_3_7,
+            }),
+            Self::RubyOverhang { .. } => Some(rule_address::SECTION_3_3_8),
+            Self::TabResolved { .. } => Some(rule_address::SECTION_3_6_2),
+            Self::WidowPass { .. } => Some(rule_address::SECTION_3_5_4),
+            Self::Emphasis { .. } => Some(rule_address::SECTION_3_3_9),
+            Self::ReferenceMark { .. } => Some(rule_address::SECTION_4_2_3),
+            Self::Script { .. } => Some(rule_address::SECTION_3_7_1),
+            Self::Jidori { .. } => Some(rule_address::SECTION_3_7_3),
         }
     }
 }
 
 /// One decision and where it belongs.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Event {
     pub(crate) site: Site,
     pub(crate) fact: Fact,
@@ -581,7 +759,6 @@ impl Event {
 
 /// A recorded sequence of composition decisions.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Trace {
     events: Vec<Event>,
     categories: Categories,
@@ -593,8 +770,7 @@ pub struct Trace {
 impl Trace {
     /// The default event ceiling.
     ///
-    /// Large enough for a chapter, small enough that a pathological paragraph cannot turn
-    /// a debugging aid into an allocation failure.
+    /// Large enough for a chapter, small enough that a pathological paragraph cannot turn a debugging aid into an allocation failure.
     pub const DEFAULT_MAX_EVENTS: usize = 100_000;
 
     /// A trace recording [`Categories::DEFAULT`].
@@ -633,8 +809,12 @@ impl Trace {
     }
 
     /// Set the event ceiling.
-    pub const fn set_max_events(&mut self, limit: usize) {
+    pub fn set_max_events(&mut self, limit: usize) {
         self.limit = limit;
+        if self.events.len() > limit {
+            self.events.truncate(limit);
+            self.truncated = true;
+        }
     }
 
     /// The recorded decisions, in the order the composer reached them.
@@ -691,23 +871,21 @@ impl Trace {
         self.phase = phase;
     }
 
-    /// Outside placement the ladder helpers measure rather than set, so a site event from
-    /// them would name a boundary that is not a line's. The search's own candidate events
-    /// carry both the natural and the reduced width, so the capacity the search assumed
-    /// remains readable as their difference.
+    /// Outside placement the ladder helpers measure rather than set, so a site event from them would name a boundary that is not a line's.
+    /// The search's own candidate events carry both the natural and the reduced width, so the capacity the search assumed remains readable as their difference.
     const fn phase_admits(&self, category: Categories) -> bool {
         match self.phase {
-            // Kinsoku legality is settled per boundary while the indexes are built, and a
-            // boundary is what it names, so preparation may speak for it. The ladder may
-            // not: preparation reaches those helpers with a boundary of zero for every
-            // cluster, because it is summing a paragraph rather than setting a line.
             Phase::Prepare => {
-                category.contains(Categories::PREPARE) || category.contains(Categories::KINSOKU)
+                category.contains(Categories::PREPARE)
+                    || category.contains(Categories::KINSOKU)
+                    || category.contains(Categories::CLASSIFY)
             },
+
             Phase::Search => {
                 category.contains(Categories::SEARCH)
                     || category.contains(Categories::SEARCH_CANDIDATES)
                     || category.contains(Categories::KINSOKU)
+                    || category.contains(Categories::WIDOW)
             },
             Phase::Placement => true,
         }
@@ -722,7 +900,9 @@ impl Default for Trace {
 
 #[cfg(test)]
 mod tests {
-    use super::{Categories, Fact, Phase, Site, Trace};
+    use super::{Categories, Fact, Phase, RubyKind, SearchCost, Site, Trace};
+    use crate::axis::{BlockExtent, BlockOffset, ExactBlockExtent, InlineExtent, InlineOffset};
+    use crate::generated::rule_address;
     use crate::model::WritingMode;
     use crate::paragraph::Alignment;
 
@@ -732,7 +912,7 @@ mod tests {
             candidates: 2,
             constructs: 0,
             fast_measure: true,
-            line_extent: 4_000,
+            line_extent: InlineExtent::from_units(4_000),
             writing_mode: WritingMode::HorizontalTb,
             alignment: Alignment::Justify,
         }
@@ -743,15 +923,76 @@ mod tests {
             line: 0,
             start_candidate: 0,
             end_candidate: 2,
-            edge_cost: 17,
+            edge_cost: SearchCost {
+                overrun: 0,
+                rest: 17,
+            },
         }
     }
 
-    /// One instance of every variant, so a new one cannot be added without being named
-    /// here, in `kind`, in `category`, and in `jlreq`.
-    pub(super) fn every_fact() -> [Fact; 19] {
+    /// One instance of every variant, so a new one cannot be added without being named here, in `kind`, in `category`, and in `jlreq`.
+    pub(super) fn every_fact() -> [Fact; 29] {
+        let [
+            search_candidate,
+            search_candidate_refused,
+            search_bound_stop,
+            search_refused,
+        ] = search_fact_fixtures();
+        let [line_fit, boundary_space] = line_fit_fact_fixtures();
+        let [
+            reduction_site,
+            reduction_stage,
+            expansion_site,
+            expansion_stage,
+            expansion_residual,
+            hanging,
+        ] = adjustment_fact_fixtures();
+        let [
+            warichu,
+            furiwake,
+            tate_chu_yoko,
+            cluster_placed,
+            line_finished,
+        ] = placement_fact_fixtures();
+        let [cluster_classified, frame_trimmed] = input_fact_fixtures();
+        let [ruby_planned, ruby_overhang] = ruby_fact_fixtures();
+        let [tab_resolved, widow_pass] = flow_fact_fixtures();
+        let [emphasis, reference_mark, script, jidori] = inline_fact_fixtures();
         [
             prepared(),
+            search_candidate,
+            search_candidate_refused,
+            search_bound_stop,
+            search_refused,
+            chosen(),
+            line_fit,
+            boundary_space,
+            reduction_site,
+            reduction_stage,
+            expansion_site,
+            expansion_stage,
+            expansion_residual,
+            hanging,
+            warichu,
+            furiwake,
+            tate_chu_yoko,
+            cluster_placed,
+            line_finished,
+            cluster_classified,
+            frame_trimmed,
+            ruby_planned,
+            ruby_overhang,
+            tab_resolved,
+            widow_pass,
+            emphasis,
+            reference_mark,
+            script,
+            jidori,
+        ]
+    }
+
+    fn search_fact_fixtures() -> [Fact; 4] {
+        [
             Fact::SearchCandidate {
                 start_candidate: 0,
                 end_candidate: 2,
@@ -759,13 +1000,20 @@ mod tests {
                 reduced_width: 3_900,
                 available: 4_000,
                 delta: 100,
+                shortfall: 2,
                 badness: 3,
-                discretionary: 100_000,
+                discretionary: 5_184_000,
                 warichu: 5,
                 formula: 7,
                 widow: 11,
-                edge_cost: 100_026,
-                total_cost: 100_026,
+                edge_cost: SearchCost {
+                    overrun: 0,
+                    rest: 5_184_026,
+                },
+                total_cost: SearchCost {
+                    overrun: 0,
+                    rest: 5_184_026,
+                },
                 is_last: false,
                 accepted: true,
             },
@@ -775,13 +1023,20 @@ mod tests {
                 end_candidate: 4,
                 minimum_width: 4_200,
                 available: 4_000,
-                best_cost: 19,
+                best_cost: SearchCost {
+                    overrun: 0,
+                    rest: 19,
+                },
             },
             Fact::SearchRefused {
                 charged: 64,
                 limit: 64,
             },
-            chosen(),
+        ]
+    }
+
+    fn line_fit_fact_fixtures() -> [Fact; 2] {
+        [
             Fact::LineFit {
                 is_last: true,
                 content_width: 3_900,
@@ -803,6 +1058,11 @@ mod tests {
                 after_term: 250,
                 applied: 250,
             },
+        ]
+    }
+
+    fn adjustment_fact_fixtures() -> [Fact; 6] {
+        [
             Fact::ReductionSite {
                 boundary: 2,
                 weight: 1_000,
@@ -841,37 +1101,130 @@ mod tests {
                 available: 4_000,
                 amount: 250,
             },
+        ]
+    }
+
+    fn placement_fact_fixtures() -> [Fact; 5] {
+        [
             Fact::Warichu {
-                first_width: 1_500,
-                second_width: 1_500,
-                advance: 1_500,
+                first_width: InlineExtent::from_units(1_500),
+                second_width: InlineExtent::from_units(1_500),
+                advance: InlineExtent::from_units(1_500),
             },
-            Fact::Furawake {
+            Fact::Furiwake {
                 columns: 3,
                 lanes: 3,
-                line_gap: 100,
-                advance: 2_000,
-                block_extent: 3_200,
+                line_gap: BlockExtent::from_units(100),
+                advance: InlineExtent::from_units(2_000),
+                block_extent: BlockExtent::from_units(3_200),
             },
             Fact::TateChuYoko {
                 members: 2,
-                horizontal_width: 1_400,
-                block_extent: 1_400,
+                horizontal_width: ExactBlockExtent::from_units(1_400),
+                block_extent: BlockExtent::from_units(1_400),
             },
             Fact::ClusterPlaced {
                 ordinal: 5,
-                inline: 4_000,
-                block: 1_000,
-                advance: 1_000,
+                inline: InlineOffset::from_units(4_000),
+                block: BlockOffset::from_units(1_000),
+                advance: InlineExtent::from_units(1_000),
                 transform: crate::layout::CoordinateTransform::RotateClockwise,
             },
             Fact::LineFinished {
-                inline_origin: 0,
-                block_origin: 1_000,
-                inline_extent: 4_000,
-                block_extent: 1_000,
+                inline_origin: InlineOffset::zero(),
+                block_origin: BlockOffset::from_units(1_000),
+                inline_extent: InlineExtent::from_units(4_000),
+                block_extent: BlockExtent::from_units(1_000),
                 clusters: 4,
                 attachments: 1,
+            },
+        ]
+    }
+
+    fn input_fact_fixtures() -> [Fact; 2] {
+        [
+            Fact::ClusterClassified {
+                ordinal: 2,
+                class: 22,
+                listed: Some(19),
+                construct: Some(0),
+            },
+            Fact::FrameTrimmed {
+                ordinal: 3,
+                supplied: 1_000,
+                intrinsic: 500,
+                before: 0,
+                after: 500,
+            },
+        ]
+    }
+
+    fn ruby_fact_fixtures() -> [Fact; 2] {
+        [
+            Fact::RubyPlanned {
+                construct: 0,
+                kind: RubyKind::Mono,
+                base_clusters: 2,
+                annotation_clusters: 4,
+                base_width: 2_000,
+                annotation_width: 2_000,
+                surplus: 0,
+            },
+            Fact::RubyOverhang {
+                construct: 0,
+                before_allowance: 500,
+                after_allowance: 250,
+                before_taken: 250,
+                after_taken: 250,
+            },
+        ]
+    }
+
+    fn flow_fact_fixtures() -> [Fact; 2] {
+        [
+            Fact::TabResolved {
+                ordinal: 4,
+                stop: Some(1),
+                from: 1_000,
+                to: 4_000,
+                advance: InlineExtent::from_units(3_000),
+            },
+            Fact::WidowPass {
+                minimum: 2,
+                natural_clusters: 1,
+                natural_lines: 3,
+                bought_clusters: 2,
+                bought_lines: 3,
+                bought: true,
+            },
+        ]
+    }
+
+    fn inline_fact_fixtures() -> [Fact; 4] {
+        [
+            Fact::Emphasis {
+                construct: 1,
+                marks: 3,
+                size: InlineExtent::from_units(500),
+            },
+            Fact::ReferenceMark {
+                construct: 2,
+                advance: InlineExtent::from_units(500),
+                size: InlineExtent::from_units(500),
+            },
+            Fact::Script {
+                construct: 3,
+                mirrored: true,
+                advance: InlineExtent::from_units(500),
+                size: InlineExtent::from_units(500),
+            },
+            Fact::Jidori {
+                construct: 4,
+                cells: 5,
+                natural: 3_000,
+                target: 5_000,
+                surplus: 2_000,
+                sites: 2,
             },
         ]
     }
@@ -897,26 +1250,26 @@ mod tests {
     }
 
     #[test]
-    fn the_default_set_omits_exactly_the_two_quadratic_families() {
+    fn the_default_set_omits_exactly_the_per_input_families() {
         assert!(!Categories::DEFAULT.contains(Categories::SEARCH_CANDIDATES));
         assert!(!Categories::DEFAULT.contains(Categories::PLACE_CLUSTERS));
+        assert!(!Categories::DEFAULT.contains(Categories::CLASSIFY));
         assert_eq!(
             Categories::DEFAULT,
             Categories::ALL
                 .without(Categories::SEARCH_CANDIDATES)
                 .without(Categories::PLACE_CLUSTERS)
+                .without(Categories::CLASSIFY)
         );
     }
 
     /// The fixture must hold one of every variant, and the compiler must say so.
     ///
-    /// The match below has no wildcard arm, so a new [`Fact`] does not compile until it is
-    /// given an index here; the assertion then fails until the fixture actually holds one.
-    /// Without this the fixture could silently stop covering a variant, and the rendering
-    /// and namespace tests that read it would quietly narrow.
+    /// The match below has no wildcard arm, so a new [`Fact`] does not compile until it is given an index here; the assertion then fails until the fixture actually holds one.
+    /// Without this the fixture could silently stop covering a variant, and the rendering and namespace tests that read it would quietly narrow.
     #[test]
     fn the_fixture_holds_one_of_every_variant() {
-        let mut seen = [false; 19];
+        let mut seen = [false; 29];
         for fact in every_fact() {
             let index = match fact {
                 Fact::ParagraphPrepared { .. } => 0,
@@ -934,10 +1287,20 @@ mod tests {
                 Fact::ExpansionResidual { .. } => 12,
                 Fact::Hanging { .. } => 13,
                 Fact::Warichu { .. } => 14,
-                Fact::Furawake { .. } => 15,
+                Fact::Furiwake { .. } => 15,
                 Fact::TateChuYoko { .. } => 16,
                 Fact::ClusterPlaced { .. } => 17,
                 Fact::LineFinished { .. } => 18,
+                Fact::ClusterClassified { .. } => 19,
+                Fact::FrameTrimmed { .. } => 20,
+                Fact::RubyPlanned { .. } => 21,
+                Fact::RubyOverhang { .. } => 22,
+                Fact::TabResolved { .. } => 23,
+                Fact::WidowPass { .. } => 24,
+                Fact::Emphasis { .. } => 25,
+                Fact::ReferenceMark { .. } => 26,
+                Fact::Script { .. } => 27,
+                Fact::Jidori { .. } => 28,
             };
             seen[index] = true;
         }
@@ -956,6 +1319,77 @@ mod tests {
         }
     }
 
+    /// Every kind cites the rule that states its decision, or no rule for engine bookkeeping.
+    ///
+    /// `xtask vocabulary` proves that a cited address exists.
+    /// This table proves the stronger claim that it is the right existing address, including the dynamic Table 1 cell and the ruby kind represented by this fixture.
+    #[test]
+    fn every_fact_cites_the_rule_that_states_its_decision() {
+        let section = Some;
+        let expected = [
+            None,
+            section(rule_address::SECTION_3_8_1),
+            section(rule_address::SECTION_C),
+            section(rule_address::SECTION_3_8_1),
+            None,
+            None,
+            section(rule_address::SECTION_3_8_1),
+            section(rule_address::table_cell(rule_address::TABLE_1, 1, 27)),
+            section(rule_address::SECTION_3_8_3),
+            section(rule_address::SECTION_3_8_3),
+            section(rule_address::SECTION_3_8_4),
+            section(rule_address::SECTION_3_8_4),
+            section(rule_address::SECTION_3_8_4),
+            section(rule_address::SECTION_2_5_1),
+            section(rule_address::SECTION_3_4_1),
+            section(rule_address::SECTION_3_7_2),
+            section(rule_address::SECTION_3_2_5),
+            None,
+            section(rule_address::SECTION_3_8_1),
+            section(rule_address::SECTION_3_9_2),
+            section(rule_address::SECTION_3_1_2),
+            section(rule_address::SECTION_3_3_5),
+            section(rule_address::SECTION_3_3_8),
+            section(rule_address::SECTION_3_6_2),
+            section(rule_address::SECTION_3_5_4),
+            section(rule_address::SECTION_3_3_9),
+            section(rule_address::SECTION_4_2_3),
+            section(rule_address::SECTION_3_7_1),
+            section(rule_address::SECTION_3_7_3),
+        ];
+
+        for (fact, address) in every_fact().iter().zip(expected) {
+            assert_eq!(
+                fact.jlreq(),
+                address,
+                "{} cites the wrong rule",
+                fact.kind()
+            );
+        }
+    }
+
+    /// §3.3 states a positioning per ruby kind, and each one cites its own.
+    ///
+    /// The kind lives in the event rather than in the variant, so without this the three could silently collapse to one address and nothing would notice.
+    #[test]
+    fn each_ruby_kind_cites_its_own_positioning() {
+        let cited = |kind| {
+            Fact::RubyPlanned {
+                construct: 0,
+                kind,
+                base_clusters: 2,
+                annotation_clusters: 4,
+                base_width: 2_000,
+                annotation_width: 2_000,
+                surplus: 0,
+            }
+            .jlreq()
+        };
+        assert_eq!(cited(RubyKind::Mono), Some(rule_address::SECTION_3_3_5));
+        assert_eq!(cited(RubyKind::Group), Some(rule_address::SECTION_3_3_6));
+        assert_eq!(cited(RubyKind::Jukugo), Some(rule_address::SECTION_3_3_7));
+    }
+
     #[test]
     fn kinds_are_unique() {
         let facts = every_fact();
@@ -968,9 +1402,6 @@ mod tests {
 
     #[test]
     fn kinds_never_look_like_a_product_error_code() {
-        // `xtask repository` holds `docs/error-codes.md` and the product literals to the
-        // same set. A trace name colliding with one of those namespaces would enter that
-        // gate as a compatibility key, which it is not.
         for fact in every_fact() {
             for prefix in [
                 "input.",
@@ -1042,23 +1473,22 @@ mod tests {
         assert_eq!(event.fact(), &chosen());
         assert_eq!(event.kind(), "search.chosen");
         assert_eq!(event.category(), Categories::SEARCH);
-        assert!(event.jlreq().is_some());
+        assert!(event.jlreq().is_none());
         assert!(prepared().jlreq().is_none());
         let taken = trace.take_events();
         assert_eq!(taken.len(), 1);
         assert!(trace.events().is_empty());
     }
 
-    /// The ceiling reads back as whatever it was last set to.
-    ///
-    /// It survived being replaced by a constant, because the corpus sets it
-    /// once and every fixture is well under it.
     #[test]
     fn the_event_ceiling_is_the_one_last_set() {
         let mut trace = Trace::new();
         trace.set_max_events(7);
         assert_eq!(trace.max_events(), 7);
+        trace.push(Site::paragraph(0..1, 0..3), prepared());
         trace.set_max_events(0);
         assert_eq!(trace.max_events(), 0);
+        assert!(trace.events().is_empty());
+        assert!(trace.is_truncated());
     }
 }

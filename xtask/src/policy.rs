@@ -2,58 +2,32 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The policy space: one derivation of the `derive` gate, and one unit of the `generate` gate
-//! built directly on it.
+//! The policy space: one derivation of the `derive` gate, and one unit of the `generate` gate built directly on it.
 //!
-//! `crate::derive` is stage 1 of the specification data pipeline and this module is one
-//! entry in its registry, reading the ReSpec-rendered snapshot vendored at
-//! `spec/snapshot/index.html`:
+//! `crate::derive` is stage 1 of the specification data pipeline and this module is one entry in its registry, reading the ReSpec-rendered snapshot vendored at `spec/snapshot/index.html`:
 //!
-//! - `spec/derived/questions.tsv` — every place JLReq permits more than one answer, with the
-//!   address that permits it, every answer with the sentence it rests on and the section
-//!   stating it, the answer `Policy::JLREQ` selects and the four further presets, and the
-//!   exclusions `Policy::with` reads.
+//! - `spec/derived/questions.tsv` — every place JLReq permits more than one answer, with the address that permits it, every answer with the sentence it rests on and the section stating it, the answer `Policy::JLREQ` selects and the four further presets, and the exclusions `Policy::with` reads.
 //!
-//! `crate::generate` is stage 2, and the unit at the bottom of this file turns that file into
-//! `crates/jlreq-spec/src/generated/policy.rs`: `QUESTIONS`, and one named `Question` constant
-//! per row.
+//! `crate::generate` is stage 2, and the unit at the bottom of this file turns that file into `crates/jlreq-spec/src/generated/policy.rs`: `QUESTIONS`, and one named `Question` constant per row.
 //!
 //! Everything else about a derived or a generated file — that neither is edited by hand,
-//! which sources they were read from and their digests, byte identity on a second run — is
-//! the frame's, so this module is the reading, the resolving and nothing else.
+//! which sources they were read from and their digests, byte identity on a second run — is the frame's, so this module is the reading, the resolving and nothing else.
 //!
 //! # Why the membership is written here and not scanned
 //!
-//! A question is "a section that states two readings", which is a reading of prose rather
-//! than a property a scanner computes, and a heuristic would publish permitted alternatives
-//! the specification does not permit. Three of the twenty-two rows below show why no scan
-//! could find them: §3.8.3 permits the remainder question by saying *nothing* about where
-//! the units that do not divide evenly go, §C.3's closing paragraph permits the adjustment
-//! preference by describing what its four levels achieve rather than how to rank two
-//! paragraphs, and §C.3's relaxation permits its own mechanism by allowing a break "even
-//! though Table 2 prohibits it" without saying whether the matrix has been amended or the
-//! character reclassified.
+//! A question is "a section that states two readings", which is a reading of prose rather than a property a scanner computes, and a heuristic would publish permitted alternatives the specification does not permit.
+//! Three of the twenty-three questions, resolved below,
+//! show why no scan could find them: §3.8.3 permits the remainder question by saying *nothing* about where the units that do not divide evenly go, §C.3's closing paragraph permits the adjustment preference by describing what its four levels achieve rather than how to rank two paragraphs, and §C.3's relaxation permits its own mechanism by allowing a break "even though Table 2 prohibits it" without saying whether the matrix has been amended or the character reclassified.
 //!
-//! This is [ADR 0009](../../docs/adr/0009-generated-data-and-attested-transcription.md)'s
-//! attested category, and the control that earns it is the same one
-//! `crate::inventory`'s direction mark carries: **the document supplies the evidence and
-//! this table supplies the reading, and the derivation holds the two against each other.**
-//! Every row quotes a sentence and names where it is; the derivation refuses to emit unless
-//! that sentence is verbatim in that section or note, in that rendering — and now every
-//! *answer* does the same, one level down, because a preset that picked an answer the
-//! document does not support would publish invention as a citable claim.
+//! This is [ADR 0009](../../docs/adr/0009-generated-data-and-attested-transcription.md)'s attested category, and the control that earns it is the same one `crate::inventory`'s direction mark carries: **the document supplies the evidence and this table supplies the reading, and the derivation holds the two against each other.** Every row quotes a sentence and names where it is; the derivation refuses to emit unless that sentence is verbatim in that section or note, in that rendering — and now every *answer* does the same, one level down, because a preset that picked an answer the document does not support would publish invention as a citable claim.
 //!
-//! What the file therefore is *not* is a transcription in `spec/captured/`'s sense. Nothing
-//! here is keyed in from a document a machine cannot read: the sentences are extracted from
-//! the snapshot by `crate::inventory` and the rows carry no text of their own beyond the
-//! quotation that is checked against it. Double entry is the control for a matrix that
-//! exists only as PDF; the control for a reading of machine-readable prose is that the
-//! prose is machine-read.
+//! What the file therefore is *not* is a transcription in `spec/captured/`'s sense.
+//! Nothing here is keyed in from a document a machine cannot read: the sentences are extracted from the snapshot by `crate::inventory` and the rows carry no text of their own beyond the quotation that is checked against it.
+//! Double entry is the control for a matrix that exists only as PDF; the control for a reading of machine-readable prose is that the prose is machine-read.
 //!
 //! # What the row says, and what it does not
 //!
-//! `permission` records *why* the alternative is permitted, which is the distinction ADR
-//! 0009 exists for and the one a reader of a published policy surface most needs:
+//! `permission` records *why* the alternative is permitted, which is the distinction ADR 0009 exists for and the one a reader of a published policy surface most needs:
 //!
 //! | value | what the document does |
 //! | --- | --- |
@@ -62,46 +36,30 @@
 //! | `contradictory` | the document states one rule twice, in ways that are not equivalent |
 //! | `silent` | the document decides nothing here, and the answers are this project's |
 //!
-//! Those map onto `jlreq_spec::Standing`: `stated` is an `Alternative`, `divergent` and
-//! `contradictory` are `Adjudicated`, and `silent` is `Unstated`. Only `stated` is a
-//! permission the specification grants; the other three are permissions this project reads
-//! *out of* the specification, and the column is what stops the three being laundered into
-//! the first.
+//! Those map onto `jlreq_spec::Standing`: `stated` is an `Alternative`, `divergent` and `contradictory` are `Adjudicated`, and `silent` is `Unstated`.
+//! Only `stated` is a permission the specification grants; the other three are permissions this project reads *out of* the specification, and the column is what stops the three being laundered into the first.
 //!
-//! Where a question is `silent`, an answer's `statement` is not a sentence stating that
-//! answer — there is none — but the sentence whose *silence* permits the question, quoted
-//! once for each answer it has, because nothing in the document distinguishes them further.
+//! Where a question is `silent`, an answer's `statement` is not a sentence stating that answer — there is none — but the sentence whose *silence* permits the question, quoted once for each answer it has, because nothing in the document distinguishes them further.
 //! `Choice::statement`'s doc names both readings.
 //!
 //! `jlreq` is the answer `Policy::JLREQ` selects, under one rule applied to every row:
 //! JLReq's own preference where it states one — §C.3's "Default, general publications",
-//! §D's "the method adopted by this document", §B.2's "preferred" — then this project's
-//! published reading where JLReq states nothing, and failing both the reading the
-//! specification states first. `jis_reading`, `book`, `magazine` and `newspaper` are
-//! `jlreq`'s own answer everywhere the document records no divergence for that practice, and
-//! diverge from it only where `Policy`'s own published doc comments already promise a
-//! divergence — reduction Table 5, pattern 3 and hanging punctuation for `book`; Loose
-//! kinsoku for `magazine`; Very loose kinsoku for `newspaper`; the JIS X 4051 reading
-//! wherever the document names one for `jis_reading`. A preset is overrides layered on
-//! JLReq's own answer, not a second universe of answers, and recording it that way is what
-//! keeps the four from silently diverging from what `crates/jlreq-spec/src/policy.rs`
-//! already tells a caller they mean.
+//! §D's "the method adopted by this document", §B.2's "preferred" — then this project's published reading where JLReq states nothing, and failing both the reading the specification states first.
+//! `jis_reading`, `book`, `magazine` and `newspaper` are `jlreq`'s own answer everywhere the document records no divergence for that practice, and diverge from it only where `Policy`'s own published doc comments already promise a divergence — reduction Table 5, pattern 3 and hanging punctuation for `book`; Loose kinsoku for `magazine`; Very loose kinsoku for `newspaper`; the JIS X 4051 reading wherever the document names one for `jis_reading`.
+//! A preset is overrides layered on JLReq's own answer, not a second universe of answers, and recording it that way is what keeps the four from silently diverging from what `crates/jlreq-spec/src/policy.rs` already tells a caller they mean.
 //!
 //! # Hand-rolled, on purpose
 //!
-//! The reading is a `const` table rather than a data file for the reason `crate::classes`'s
-//! Remarks vocabulary is one: a reading that lived in the output could be edited into
-//! agreement with itself, and a reading that lives in the reader is covered by the reader
-//! digest every derived file states.
+//! The reading is a `const` table rather than a data file for the reason `crate::classes`'s Remarks vocabulary is one: a reading that lived in the output could be edited into agreement with itself, and a reading that lives in the reader is covered by the reader digest every derived file states.
 //!
 //! See `docs/design/generation.md`, `docs/adr/0009`, `docs/adr/0012` and `docs/adr/0013`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Write as _;
 
 use crate::derive::Derivation;
 use crate::generate::{Emission, Record, Table, Unit};
 use crate::inventory;
+use crate::specification::SpecificationError;
 
 /// The vendored rendering of the published document.
 const SNAPSHOT: &str = "spec/snapshot/index.html";
@@ -161,9 +119,7 @@ impl Rendering {
 
 /// Where a question's permission comes from.
 ///
-/// The four values are the module documentation's table, and the difference between the
-/// first and the other three is the whole of ADR 0009's split applied to prose: one is a
-/// permission the specification grants and three are permissions read out of it.
+/// The four values are the module documentation's table, and the difference between the first and the other three is the whole of ADR 0009's split applied to prose: one is a permission the specification grants and three are permissions read out of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Permission {
     /// The section or note states the alternatives in so many words.
@@ -190,10 +146,8 @@ impl Permission {
 
 /// One permitted answer of one question.
 ///
-/// The section that states an answer is recorded per answer and not inherited from the
-/// question, because one of the twenty-two is not: `kinsoku.relaxation_mechanism`'s
-/// `reclassify` is stated at §C.2#1, while the question itself is addressed at §C.3, the
-/// section that permits choosing between the two mechanisms (`docs/adr/0013`).
+/// The section that states an answer is recorded per answer and not inherited from the question, because among the twenty-three questions one is not:
+/// `kinsoku.relaxation_mechanism`'s `reclassify` is stated at §C.2#1, while the question itself is addressed at §C.3, the section that permits choosing between the two mechanisms (`docs/adr/0013`).
 #[derive(Debug)]
 struct Answer {
     /// The stable name a conformance case file names this answer by.
@@ -201,16 +155,14 @@ struct Answer {
     /// The section or note that states this alternative, in ADR 0013's address grammar.
     address: &'static str,
     /// The sentence the alternative rests on, verbatim in the `en` rendering of `address`.
-    /// Where the owning question's `permission` is `Silent`, this is the sentence whose
-    /// silence permits the question rather than a sentence stating this answer by name.
+    /// Where the owning question's `permission` is `Silent`, this is the sentence whose silence permits the question rather than a sentence stating this answer by name.
     statement: &'static str,
-    /// Whether JLReq calls this one "preferred". JLReq: §B.2#2, #7, #8 among these
-    /// twenty-two; the wider set §B.2 states it at is #1, #2, #4, #6, #7, #8, #17.
+    /// Whether JLReq calls this one "preferred".
+    /// JLReq: §B.2#2, #7, #8 among these twenty-three questions; the wider set §B.2 states it at is #1, #2, #4, #6, #7, #8,
+    /// #17.
     preferred: bool,
-    /// The answers of other questions this one excludes, read from both ends by
-    /// `jlreq_spec::Policy::with`. Empty for every answer but `kinsoku.level`'s
-    /// `very-strict`, which is the one place among these twenty-two the specification states
-    /// an exclusion: "no alternate rule explained in § C.2 Notes is applied" at Very strict.
+    /// The answers of other questions this one excludes, read from both ends by `jlreq_spec::Policy::with`.
+    /// Empty for every answer but `kinsoku.level`'s `very-strict`, which is the one place among these twenty-three questions the specification states an exclusion: "no alternate rule explained in §C.2 Notes is applied" at Very strict.
     excludes: &'static [Exclusion],
 }
 
@@ -228,8 +180,7 @@ struct Exclusion {
 /// One place JLReq permits more than one answer.
 #[derive(Debug)]
 struct Question {
-    /// The `jlreq_spec::Question` constant `docs/design/api-spine.md` publishes, which the
-    /// `api` gate holds this table equal to.
+    /// The `jlreq_spec::Question` constant `docs/design/api-spine.md` publishes, which the `api` gate holds this table equal to.
     constant: &'static str,
     /// The stable dotted path a conformance case file names this question by.
     path: &'static str,
@@ -245,8 +196,7 @@ struct Question {
     answers: &'static [Answer],
     /// The answer `Policy::JLREQ` selects, which is one of `answers`.
     jlreq: &'static str,
-    /// The answer `Policy::JIS_READING` selects: the JIS X 4051 reading wherever the
-    /// document records one, `jlreq`'s own answer everywhere else.
+    /// The answer `Policy::JIS_READING` selects: the JIS X 4051 reading wherever the document records one, `jlreq`'s own answer everywhere else.
     jis_reading: &'static str,
     /// The answer `Policy::BOOK` selects.
     book: &'static str,
@@ -258,26 +208,21 @@ struct Question {
 
 /// How many places JLReq permits more than one answer.
 ///
-/// The table below is an array of exactly this many rather than a slice, so a row added
-/// without this figure moving does not compile. It is the same arrangement `crate::classes`
-/// uses for its per-class census: a count the reader derives from its own input proves only
-/// that the reader is self-consistent, and a count written down is a claim someone made.
+/// The table below is an array of exactly this many rather than a slice, so a row added without this figure moving does not compile.
+/// It is the same arrangement `crate::classes` uses for its per-class census: a count the reader derives from its own input proves only that the reader is self-consistent, and a count written down is a claim someone made.
 ///
-/// The figure is not the whole control. `docs/design/api-spine.md` publishes one `Question`
-/// constant per row, and the `api` gate holds that list and the emitted file equal in both
-/// directions — so a row without a constant, or a constant without a row, fails the build
-/// whichever side it was added on.
-const QUESTION_COUNT: usize = 22;
+/// The figure is not the whole control.
+/// `docs/design/api-spine.md` publishes one `Question` constant per row, and the `api` gate holds that list and the emitted file equal in both directions — so a row without a constant, or a constant without a row, fails the build whichever side it was added on.
+const QUESTION_COUNT: usize = 23;
 
-/// The fewest answers a question permits. One answer is not a question.
+/// The fewest answers a question permits.
+/// One answer is not a question.
 const LEAST_ANSWERS: usize = 2;
 
-/// Every place JLReq permits more than one answer, in the order `docs/design/api-spine.md`
-/// publishes the constants.
+/// Every place JLReq permits more than one answer, in the order `docs/design/api-spine.md` publishes the constants.
 ///
-/// Each answer is a claim about the published document: that `statement` is verbatim in the
-/// `en` rendering of `address`. `read_questions` refuses to emit unless every one of them
-/// holds, so the reading below cannot drift from the specification in silence.
+/// Each answer is a claim about the published document: that `statement` is verbatim in the `en` rendering of `address`.
+/// `read_questions` refuses to emit unless every one of them holds, so the reading below cannot drift from the specification in silence.
 const POLICY_SPACE: [Question; QUESTION_COUNT] = [
     Question {
         constant: "KINSOKU_LEVEL",
@@ -313,10 +258,7 @@ const POLICY_SPACE: [Question; QUESTION_COUNT] = [
                 address: "C.3",
                 statement: "Very strict (General publications)",
                 preferred: false,
-                // §C.3's own level-4 paragraph: "no alternate rule explained in § C.2 Notes
-                // is applied". Among these twenty-two, `kinsoku.grouped_numeral_before_
-                // western`'s `breakable` and `kinsoku.relaxation_mechanism`'s `reclassify`
-                // are the two answers that apply a §C.2 alternate rule.
+
                 excludes: &[
                     Exclusion {
                         question: "kinsoku.grouped_numeral_before_western",
@@ -491,10 +433,7 @@ const POLICY_SPACE: [Question; QUESTION_COUNT] = [
         address: "B.2#7",
         permission: Permission::Stated,
         locale: Rendering::English,
-        // `stated`, not `divergent`: see the module documentation of
-        // `crates/jlreq-spec/src/generated.rs` and `spec/derived/defects.tsv`'s
-        // `b2-note-7-locale-class-divergence` for why. §B.2 note 7's English half states all
-        // four answers in so many words, which is what is quoted below.
+
         evidence: "There are alternative methods, one of which is to allow ruby text to be \
                    extended up to the size of the ruby character over any character including \
                    ideographic (cl-19) as well as hiragana (cl-15) and katakana (cl-16) \
@@ -850,6 +789,38 @@ const POLICY_SPACE: [Question; QUESTION_COUNT] = [
         newspaper: "half-em",
     },
     Question {
+        constant: "INSEPARABLE_KIND",
+        path: "spacing.inseparable_kind",
+        address: "E.2#4",
+        permission: Permission::Silent,
+        locale: Rendering::English,
+        evidence: "between two consecutive inseparable characters (cl-08) which are of \
+                   different kinds",
+        answers: &[
+            Answer {
+                name: "mark-family",
+                address: "E.2#4",
+                statement: "between two consecutive inseparable characters (cl-08) which \
+                            are of different kinds",
+                preferred: false,
+                excludes: &[],
+            },
+            Answer {
+                name: "member",
+                address: "E.2#4",
+                statement: "between two consecutive inseparable characters (cl-08) which \
+                            are of different kinds",
+                preferred: false,
+                excludes: &[],
+            },
+        ],
+        jlreq: "mark-family",
+        jis_reading: "mark-family",
+        book: "mark-family",
+        magazine: "mark-family",
+        newspaper: "mark-family",
+    },
+    Question {
         constant: "EXPANSION_ORDER",
         path: "adjustment.expansion_order",
         address: "3.8.4",
@@ -1054,9 +1025,7 @@ const POLICY_SPACE: [Question; QUESTION_COUNT] = [
         answers: &[
             Answer {
                 name: "reclassify",
-                // Stated at §C.2, not at §C.3: the notes of §C.2 read a relaxed character as
-                // reclassified rather than as a matrix cell overridden, which is the other
-                // half of the contradiction this question addresses.
+
                 address: "C.2#1",
                 statement: "the character shall be treated as a member of the ideographic \
                             character (cl-19) class",
@@ -1081,7 +1050,7 @@ const POLICY_SPACE: [Question; QUESTION_COUNT] = [
 ];
 
 /// Read the policy space out of the published rendering and the reading above.
-fn read_questions(sources: &[String]) -> Result<String, String> {
+fn read_questions(sources: &[String]) -> Result<String, SpecificationError> {
     let html = only(sources)?;
     let prose = inventory::prose(html)?;
     let ordinals = inventory::rule_ordinals(html)?;
@@ -1092,7 +1061,7 @@ fn read_questions(sources: &[String]) -> Result<String, String> {
         check_answers_against_document(question, &prose, &ordinals, &mut violations);
     }
     if !violations.is_empty() {
-        return Err(violations.join("\n  "));
+        return Err(violations.join("\n  ").into());
     }
 
     let mut out = String::from(
@@ -1139,21 +1108,21 @@ fn read_questions(sources: &[String]) -> Result<String, String> {
 }
 
 /// The one source this derivation reads.
-fn only(sources: &[String]) -> Result<&str, String> {
+fn only(sources: &[String]) -> Result<&str, SpecificationError> {
     match sources {
         [one] => Ok(one.as_str()),
         _ => Err(format!(
             "this derivation reads {SNAPSHOT} and nothing else; it was handed {count} \
              source(s)",
             count = sources.len()
-        )),
+        )
+        .into()),
     }
 }
 
 /// A comment block, written under the column line rather than above it.
 ///
-/// `conform` takes the first line it does not skip as the header, so a comment block above
-/// the column line would hand it the column line itself as a question path.
+/// `conform` takes the first line it does not skip as the header, so a comment block above the column line would hand it the column line itself as a question path.
 fn explanation(lines: &[&str]) -> String {
     let mut text = String::new();
     for line in lines {
@@ -1169,11 +1138,7 @@ fn explanation(lines: &[&str]) -> String {
 
 /// One row's fields, in the order the header states them.
 ///
-/// Every ordinal is resolved from `ordinals` rather than trusted, so a row is built only
-/// once every citing address the question and its answers name has been held against
-/// `check_answers_against_document`'s pass over the same map — this function runs after that
-/// pass has already refused to emit on a miss, so `resolve` here never meets one it has to
-/// report.
+/// Every ordinal is resolved from `ordinals` rather than trusted, so a row is built only once every citing address the question and its answers name has been held against `check_answers_against_document`'s pass over the same map — this function runs after that pass has already refused to emit on a miss, so `resolve` here never meets one it has to report.
 fn fields(question: &Question, ordinals: &BTreeMap<String, u16>) -> [String; 17] {
     let permits = question
         .answers
@@ -1237,27 +1202,25 @@ fn fields(question: &Question, ordinals: &BTreeMap<String, u16>) -> [String; 17]
 
 /// The ordinal an address resolves to, or `u16::MAX` when it does not.
 ///
-/// `u16::MAX` never names a real rule: `crates/jlreq-spec/src/rule.rs` asserts the inventory
-/// holds no more than `u16::MAX` rows, which bounds every real ordinal below it. Reached only
-/// after `check_answers_against_document` has already refused to emit over a miss, so this is
-/// a total reading of the map rather than a second place a miss could surface.
+/// `u16::MAX` never names a real rule: `crates/jlreq-spec/src/rule.rs` asserts the inventory holds no more than `u16::MAX` rows, which bounds every real ordinal below it.
+/// Reached only after `check_answers_against_document` has already refused to emit over a miss, so this is a total reading of the map rather than a second place a miss could surface.
 fn resolve(address: &str, ordinals: &BTreeMap<String, u16>) -> u16 {
     ordinals.get(address).copied().unwrap_or(u16::MAX)
 }
 
 /// One row: the fields, tab separated.
 ///
-/// Every field here was written by a person rather than extracted, so a tab or a newline in
-/// one is a mistake that would silently become two fields or two rows. It is refused, and
-/// the sentence naming the field is what a writer needs to fix it.
-fn row(fields: &[String]) -> Result<String, String> {
+/// Every field here was written by a person rather than extracted, so a tab or a newline in one is a mistake that would silently become two fields or two rows.
+/// It is refused, and the sentence naming the field is what a writer needs to fix it.
+fn row(fields: &[String]) -> Result<String, SpecificationError> {
     if let Some(broken) = fields
         .iter()
         .find(|field| field.contains('\t') || field.contains('\n'))
     {
         return Err(format!(
             "`{broken}` holds a tab or a newline, and a tab-separated field is one line"
-        ));
+        )
+        .into());
     }
     let mut line = fields.join("\t");
     line.push('\n');
@@ -1266,10 +1229,8 @@ fn row(fields: &[String]) -> Result<String, String> {
 
 /// Everything about the reading that is decidable without the document.
 ///
-/// The count, the two identifier vocabularies, and the shape of an answer set. A question
-/// permitting one answer is not a question, and a preset naming an answer the question does
-/// not permit is a preset the generated table could not compile against (`Policy::get` is
-/// total exactly because every preset names an answer that exists).
+/// The count, the two identifier vocabularies, and the shape of an answer set.
+/// A question permitting one answer is not a question, and a preset naming an answer the question does not permit is a preset the generated table could not compile against (`Policy::get` is total exactly because every preset names an answer that exists).
 fn check_table(violations: &mut Vec<String>) {
     let mut paths: BTreeSet<&str> = BTreeSet::new();
     let mut constants: BTreeSet<&str> = BTreeSet::new();
@@ -1303,8 +1264,7 @@ fn check_table(violations: &mut Vec<String>) {
     check_excludes(violations);
 }
 
-/// One question's answer set: at least two, each named once, and every preset naming one of
-/// them.
+/// One question's answer set: at least two, each named once, and every preset naming one of them.
 fn check_answers(question: &Question, violations: &mut Vec<String>) {
     let at = question.constant;
     let mut named: BTreeSet<&str> = BTreeSet::new();
@@ -1360,8 +1320,7 @@ fn check_answers(question: &Question, violations: &mut Vec<String>) {
     }
 }
 
-/// Every exclusion names a question and an answer among the twenty-two, and never its own
-/// question.
+/// Every exclusion names a question and an answer among the twenty-three questions, and never its own question.
 fn check_excludes(violations: &mut Vec<String>) {
     for question in &POLICY_SPACE {
         for answer in question.answers {
@@ -1382,8 +1341,9 @@ fn check_excludes(violations: &mut Vec<String>) {
                 else {
                     violations.push(format!(
                         "{at}: `{name}` excludes `{question}`, which is not one of the \
-                         twenty-two questions",
+                         {count} questions",
                         at = question.constant,
+                        count = QUESTION_COUNT,
                         name = answer.name,
                         question = exclusion.question
                     ));
@@ -1410,9 +1370,8 @@ fn check_excludes(violations: &mut Vec<String>) {
 
 /// Hold one question's own evidence against the published document.
 ///
-/// This is the control the module documentation describes: the address must be a section or
-/// a note the document has, and the sentence must be verbatim in the rendering the row
-/// names. A `divergent` row additionally has to still diverge.
+/// This is the control the module documentation describes: the address must be a section or a note the document has, and the sentence must be verbatim in the rendering the row names.
+/// A `divergent` row additionally has to still diverge.
 fn check_against_document(
     question: &Question,
     prose: &BTreeMap<String, [String; 2]>,
@@ -1452,9 +1411,7 @@ fn check_against_document(
 
 /// Hold every answer's statement, and its citing address, against the published document.
 ///
-/// Independent of `check_against_document`: an answer's citing address need not be the
-/// question's own — `kinsoku.relaxation_mechanism`'s `reclassify` is the one place among
-/// these twenty-two it is not — so each is resolved and checked on its own.
+/// Independent of `check_against_document`: an answer's citing address need not be the question's own — `kinsoku.relaxation_mechanism`'s `reclassify` is the one place among these twenty-three questions it is not — so each is resolved and checked on its own.
 fn check_answers_against_document(
     question: &Question,
     prose: &BTreeMap<String, [String; 2]>,
@@ -1506,18 +1463,11 @@ fn check_answers_against_document(
 
 /// A `divergent` row still diverges.
 ///
-/// A divergence between the two renderings of one sentence is visible as a difference
-/// between the character classes they cite, so if a revision brought them into
-/// correspondence the permission would be gone, and this is what refuses to keep publishing
-/// it — the same reason `attest` requires the detected defects to equal the recorded ones.
+/// A divergence between the two renderings of one sentence is visible as a difference between the character classes they cite, so if a revision brought them into correspondence the permission would be gone, and this is what refuses to keep publishing it — the same reason `attest` requires the detected defects to equal the recorded ones.
 ///
-/// No row carries `divergent` today. §B.2 note 7 did until the row above was read again: its
-/// English half states all four answers in so many words, which makes the permission one
-/// JLReq grants and the locale difference beside it a defect of the document rather than the
-/// reason the alternatives exist. The value stays in the vocabulary, because that vocabulary
-/// is published in the file's own header and is the thing that stops the three permissions
-/// this project reads *out of* the document being laundered into the one it grants; this is
-/// the proof the next row recorded as a divergence has to survive.
+/// No row carries `divergent` today.
+/// §B.2 note 7 did until the row above was read again: its English half states all four answers in so many words, which makes the permission one JLReq grants and the locale difference beside it a defect of the document rather than the reason the alternatives exist.
+/// The value stays in the vocabulary, because that vocabulary is published in the file's own header and is the thing that stops the three permissions this project reads *out of* the document being laundered into the one it grants; this is the proof the next row recorded as a divergence has to survive.
 fn check_divergence(question: &Question, text: &[String; 2], violations: &mut Vec<String>) {
     let named = |rendering: Rendering| -> BTreeSet<&str> {
         text.get(rendering.column())
@@ -1583,10 +1533,6 @@ fn is_answer(text: &str) -> bool {
         })
 }
 
-// ---------------------------------------------------------------------------------------
-// Stage 2: the generation unit
-// ---------------------------------------------------------------------------------------
-
 /// The policy space, as `jlreq-spec` indexes it.
 pub(crate) const POLICY_SPACE_UNIT: Unit = Unit {
     input: QUESTIONS_FILE,
@@ -1620,9 +1566,7 @@ const COLUMNS: [&str; 17] = [
 
 /// Which preset column a practice occupies, as `jlreq_spec::policy::Preset::column` fixes it.
 ///
-/// This order is the contract between this crate and the generator: emitting the five
-/// presets in any other order would compile and answer the wrong practice for every named
-/// constant beside `Policy::JLREQ`.
+/// This order is the contract between this crate and the generator: emitting the five presets in any other order would compile and answer the wrong practice for every named constant beside `Policy::JLREQ`.
 const PRESET_COLUMNS: [&str; 5] = ["jlreq", "jis_reading", "book", "magazine", "newspaper"];
 
 /// One row of the policy space, read out of the derived table.
@@ -1630,9 +1574,8 @@ const PRESET_COLUMNS: [&str; 5] = ["jlreq", "jis_reading", "book", "magazine", "
 struct Row {
     /// The stable dotted path.
     path: String,
-    /// The section or note that permits the alternative, for the doc comment on the named
-    /// `Question` constant. Not `rule`: a reader citing the constant wants the specification's
-    /// own spelling, and an ordinal into a table that regenerates on every revision is not it.
+    /// The section or note that permits the alternative, for the doc comment on the named `Question` constant.
+    /// Not `rule`: a reader citing the constant wants the specification's own spelling, and an ordinal into a table that regenerates on every revision is not it.
     address: String,
     /// The `Question` constant this row is named by.
     constant: String,
@@ -1642,9 +1585,8 @@ struct Row {
     rule: u16,
     /// Which answer each of the five presets selects, indexed by [`PRESET_COLUMNS`]'s order.
     presets: [u8; 5],
-    /// The `excludes` field, unresolved: one `(owner, question, answer, rule)` tuple per
-    /// entry. Resolved into each `RowAnswer::excludes` by [`resolve_excludes`] once every
-    /// row's own answers are known, because an entry may name a question later in the file.
+    /// The `excludes` field, unresolved: one `(owner, question, answer, rule)` tuple per entry.
+    /// Resolved into each `RowAnswer::excludes` by [`resolve_excludes`] once every row's own answers are known, because an entry may name a question later in the file.
     raw_excludes: Vec<(String, String, String, String)>,
 }
 
@@ -1659,8 +1601,7 @@ struct RowAnswer {
     rule: u16,
     /// Whether JLReq calls it preferred.
     preferred: bool,
-    /// The answers of other questions it excludes, resolved to a position in `QUESTIONS` and
-    /// an index into that question's own answers.
+    /// The answers of other questions it excludes, resolved to a position in `QUESTIONS` and an index into that question's own answers.
     excludes: Vec<RowExclusion>,
 }
 
@@ -1676,16 +1617,17 @@ struct RowExclusion {
 }
 
 /// Emit the policy space.
-fn emit_policy(table: &Table) -> Result<Emission, String> {
+fn emit_policy(table: &Table) -> Result<Emission, SpecificationError> {
     if table.columns != COLUMNS {
         return Err(format!(
             "names the columns {found:?} where this generator reads {COLUMNS:?}",
             found = table.columns
-        ));
+        )
+        .into());
     }
     let rows = read_rows(table)?;
     let mut items = String::new();
-    items.push_str(&policy_rows(&rows));
+    items.push_str(&policy_rows(&rows)?);
     items.push_str(&policy_identifiers(&rows));
     Ok(Emission {
         entries: rows.len(),
@@ -1693,10 +1635,8 @@ fn emit_policy(table: &Table) -> Result<Emission, String> {
     })
 }
 
-/// Read every row, resolving each exclusion against the full set so that a forward reference
-/// — an earlier question excluding a later one's answer — resolves the same as a backward
-/// one.
-fn read_rows(table: &Table) -> Result<Vec<Row>, String> {
+/// Read every row, resolving each exclusion against the full set so that a forward reference — an earlier question excluding a later one's answer — resolves the same as a backward one.
+fn read_rows(table: &Table) -> Result<Vec<Row>, SpecificationError> {
     let mut rows = Vec::new();
     for record in &table.records {
         rows.push(read_row(record)?);
@@ -1705,14 +1645,15 @@ fn read_rows(table: &Table) -> Result<Vec<Row>, String> {
         return Err(format!(
             "holds {found} row(s) where this repository was written against {QUESTION_COUNT}",
             found = rows.len()
-        ));
+        )
+        .into());
     }
     resolve_excludes(&mut rows)?;
     Ok(rows)
 }
 
 /// Read one row, refusing everything the emitted table could not state.
-fn read_row(record: &Record) -> Result<Row, String> {
+fn read_row(record: &Record) -> Result<Row, SpecificationError> {
     let path = field(record, "question")?.to_owned();
     let address = field(record, "address")?.to_owned();
     let constant = field(record, "constant")?.to_owned();
@@ -1725,7 +1666,7 @@ fn read_row(record: &Record) -> Result<Row, String> {
     if answer_rules.len() != permits.len() || statements.len() != permits.len() {
         return Err(at(
             record,
-            &format!(
+            format!(
                 "`{path}` names {names} answer(s), {rules} rule(s) and {statements} \
                  sentence(s); the three columns are one entry per answer",
                 names = permits.len(),
@@ -1737,7 +1678,7 @@ fn read_row(record: &Record) -> Result<Row, String> {
     let [rule] = rule.as_slice() else {
         return Err(at(
             record,
-            &format!("`{path}`'s own `rule` names more than one ordinal"),
+            format!("`{path}`'s own `rule` names more than one ordinal"),
         ));
     };
     let rule = ordinal(record, rule)?;
@@ -1756,7 +1697,7 @@ fn read_row(record: &Record) -> Result<Row, String> {
     if preferred != "none" && !answers.iter().any(|answer| answer.preferred) {
         return Err(at(
             record,
-            &format!("`{path}` calls `{preferred}` preferred, which it does not permit"),
+            format!("`{path}` calls `{preferred}` preferred, which it does not permit"),
         ));
     }
 
@@ -1771,17 +1712,17 @@ fn read_row(record: &Record) -> Result<Row, String> {
         .filter(|entry| !entry.is_empty())
     {
         let fields: Vec<&str> = entry.split('|').collect();
-        let [owner, question, answer, rule] = fields.as_slice() else {
+        let [owner, question, answer, excluded_rule] = fields.as_slice() else {
             return Err(at(
                 record,
-                &format!("`{entry}` is not an `owner|question|answer|rule` exclusion"),
+                format!("`{entry}` is not an `owner|question|answer|rule` exclusion"),
             ));
         };
         raw_excludes.push((
             (*owner).to_owned(),
             (*question).to_owned(),
             (*answer).to_owned(),
-            (*rule).to_owned(),
+            (*excluded_rule).to_owned(),
         ));
     }
 
@@ -1802,33 +1743,32 @@ fn preset_index(
     path: &str,
     answers: &[RowAnswer],
     name: &str,
-) -> Result<u8, String> {
+) -> Result<u8, SpecificationError> {
     answers
         .iter()
         .position(|answer| answer.name == name)
-        .and_then(|index| u8::try_from(index).ok())
+        .and_then(|index| match u8::try_from(index) {
+            Ok(answer_index) => Some(answer_index),
+            Err(_) => None,
+        })
         .ok_or_else(|| {
             at(
                 record,
-                &format!("`{path}` selects `{name}`, which it does not permit as a preset"),
+                format!("`{path}` selects `{name}`, which it does not permit as a preset"),
             )
         })
 }
 
 /// Parse one `|`-joined ordinal field.
-fn ordinal(record: &Record, text: &str) -> Result<u16, String> {
+fn ordinal(record: &Record, text: &str) -> Result<u16, SpecificationError> {
     text.parse::<u16>()
-        .map_err(|_| at(record, &format!("`{text}` is not a rule ordinal")))
+        .map_err(|error| at(record, format!("`{text}` is not a rule ordinal: {error}")))
 }
 
-/// Resolve every row's [`Row::raw_excludes`] against the full row set, folding each entry
-/// onto the [`RowAnswer`] that owns it.
+/// Resolve every row's [`Row::raw_excludes`] against the full row set, folding each entry onto the [`RowAnswer`] that owns it.
 ///
-/// A separate pass from [`read_row`] because an entry may name a question the file states
-/// later — `kinsoku.level`'s `very-strict` excludes `kinsoku.relaxation_mechanism`'s
-/// `reclassify`, and the two are twenty rows apart — so resolution needs every row's answer
-/// names known before any one entry can be resolved.
-fn resolve_excludes(rows: &mut [Row]) -> Result<(), String> {
+/// A separate pass from [`read_row`] because an entry may name a question the file states later — `kinsoku.level`'s `very-strict` excludes `kinsoku.relaxation_mechanism`'s `reclassify`, and the two are twenty rows apart — so resolution needs every row's answer names known before any one entry can be resolved.
+fn resolve_excludes(rows: &mut [Row]) -> Result<(), SpecificationError> {
     let mut resolved: Vec<Vec<(usize, RowExclusion)>> = Vec::new();
     for record_index in 0..rows.len() {
         let path = rows[record_index].path.clone();
@@ -1849,13 +1789,16 @@ fn resolve_excludes(rows: &mut [Row]) -> Result<(), String> {
                 .answers
                 .iter()
                 .position(|candidate| candidate.name == *answer)
-                .and_then(|index| u8::try_from(index).ok())
+                .and_then(|index| match u8::try_from(index) {
+                    Ok(answer_index) => Some(answer_index),
+                    Err(_) => None,
+                })
                 .ok_or_else(|| {
                     format!("{path}: excludes `{question}` = `{answer}`, which it does not permit")
                 })?;
             let rule = rule
                 .parse::<u16>()
-                .map_err(|_| format!("{path}: `{rule}` is not a rule ordinal"))?;
+                .map_err(|error| format!("{path}: `{rule}` is not a rule ordinal: {error}"))?;
             per_row.push((
                 owner_index,
                 RowExclusion {
@@ -1878,7 +1821,7 @@ fn resolve_excludes(rows: &mut [Row]) -> Result<(), String> {
 }
 
 /// One field of a record, found by column name.
-fn field<'a>(record: &'a Record, name: &str) -> Result<&'a str, String> {
+fn field<'a>(record: &'a Record, name: &str) -> Result<&'a str, SpecificationError> {
     let index = COLUMNS
         .iter()
         .position(|column| *column == name)
@@ -1887,21 +1830,25 @@ fn field<'a>(record: &'a Record, name: &str) -> Result<&'a str, String> {
         .fields
         .get(index)
         .map(String::as_str)
-        .ok_or_else(|| at(record, &format!("has no `{name}` field")))
+        .ok_or_else(|| at(record, format!("has no `{name}` field")))
 }
 
 /// A rejection, with the line it belongs to.
-fn at(record: &Record, reason: &str) -> String {
-    format!("line {line}: {reason}", line = record.line)
+fn at(record: &Record, reason: impl std::fmt::Display) -> SpecificationError {
+    format!("line {line}: {reason}", line = record.line).into()
 }
 
 /// The rows of the emitted policy space.
-fn policy_rows(rows: &[Row]) -> String {
+fn policy_rows(rows: &[Row]) -> Result<String, SpecificationError> {
     let written: Vec<String> = rows
         .iter()
         .map(|row| {
-            let choices: Vec<String> = row.answers.iter().map(choice_of).collect();
-            format!(
+            let choices: Vec<String> = row
+                .answers
+                .iter()
+                .map(choice_of)
+                .collect::<Result<_, _>>()?;
+            Ok(format!(
                 "    QuestionRecord {{\n\
                  \x20       path: {path},\n\
                  \x20       rule: RuleId({rule}),\n\
@@ -1912,15 +1859,13 @@ fn policy_rows(rows: &[Row]) -> String {
                 rule = row.rule,
                 choices = choices.concat(),
                 presets = row.presets,
-            )
+            ))
         })
-        .collect();
-    format!("{HEAD}{body}];\n\n", body = written.concat())
+        .collect::<Result<_, SpecificationError>>()?;
+    Ok(format!("{HEAD}{body}];\n\n", body = written.concat()))
 }
 
-/// How many spaces a `ChoiceRecord` sits at inside a `QuestionRecord`'s `choices`, and every
-/// deeper level this function's output reaches, each four more than its parent — the nesting
-/// `rustfmt` produces for a struct literal that is itself an array element.
+/// How many spaces a `ChoiceRecord` sits at inside a `QuestionRecord`'s `choices`, and every deeper level this function's output reaches, each four more than its parent — the nesting `rustfmt` produces for a struct literal that is itself an array element.
 const CHOICE_INDENT: usize = 12;
 /// One level deeper: a `ChoiceRecord`'s own fields.
 const CHOICE_FIELD_INDENT: usize = CHOICE_INDENT + 4;
@@ -1931,24 +1876,23 @@ const EXCLUSION_FIELD_INDENT: usize = EXCLUSION_INDENT + 4;
 
 /// One `ChoiceRecord`, indented to sit inside a `QuestionRecord`'s `choices`.
 ///
-/// Built by concatenation and a computed indent rather than a single `\`-continued string
-/// literal: that continuation strips every leading space of the line that follows, so the
-/// fixed indent of a nested struct literal cannot be written as raw spaces in the template
-/// the way the surrounding rows are — the count above is the deliberate replacement, checked
-/// against `rustfmt`'s own opinion by `generate --check` on every run.
-fn choice_of(answer: &RowAnswer) -> String {
-    let excludes = if answer.excludes.is_empty() {
-        "&[]".to_owned()
+/// Built by concatenation and a computed indent rather than a single `\`-continued string literal: that continuation strips every leading space of the line that follows, so the fixed indent of a nested struct literal cannot be written as raw spaces in the template the way the surrounding rows are — the count above is the deliberate replacement, checked against `rustfmt`'s own opinion by `generate --check` on every run.
+fn write_exclusions(
+    output: &mut impl std::fmt::Write,
+    answer: &RowAnswer,
+) -> Result<(), SpecificationError> {
+    let context = "policy choice exclusions";
+    if answer.excludes.is_empty() {
+        output
+            .write_str("&[]")
+            .map_err(|error| SpecificationError::formatting(context, error))
     } else {
-        let mut body = String::new();
+        output
+            .write_str("&[\n")
+            .map_err(|error| SpecificationError::formatting(context, error))?;
         for exclusion in &answer.excludes {
-            // `write!` into the `String` that already exists, rather than a `format!` that
-            // allocates a second one just to be appended: the loop above owns `body` for
-            // exactly this reason. The result is discarded with `let _ =` rather than
-            // `unwrap`/`expect` — both denied workspace-wide by `Cargo.toml`'s
-            // `[workspace.lints]` — because `fmt::Write` for `String` never fails.
-            let _ = write!(
-                body,
+            write!(
+                output,
                 "{at}Exclusion {{\n\
                  {field}question: Question({question}),\n\
                  {field}choice: {choice},\n\
@@ -1959,14 +1903,18 @@ fn choice_of(answer: &RowAnswer) -> String {
                 question = exclusion.question,
                 choice = exclusion.answer,
                 rule = exclusion.rule,
-            );
+            )
+            .map_err(|error| SpecificationError::formatting(context, error))?;
         }
-        format!(
-            "&[\n{body}{close}]",
-            close = " ".repeat(CHOICE_FIELD_INDENT)
-        )
-    };
-    format!(
+        write!(output, "{close}]", close = " ".repeat(CHOICE_FIELD_INDENT))
+            .map_err(|error| SpecificationError::formatting(context, error))
+    }
+}
+
+fn choice_of(answer: &RowAnswer) -> Result<String, SpecificationError> {
+    let mut excludes = String::new();
+    write_exclusions(&mut excludes, answer)?;
+    Ok(format!(
         "{at}ChoiceRecord {{\n\
          {field}name: {name},\n\
          {field}statement: {statement},\n\
@@ -1980,7 +1928,7 @@ fn choice_of(answer: &RowAnswer) -> String {
         statement = literal(&answer.statement),
         rule = answer.rule,
         preferred = answer.preferred,
-    )
+    ))
 }
 
 /// What the emitted table says about itself, above its first row.
@@ -2047,9 +1995,137 @@ mod tests {
 
     use super::{
         Answer, POLICY_SPACE, Permission, QUESTION_COUNT, QUESTIONS, Question, Rendering,
-        check_against_document, check_answers, check_answers_against_document, check_table,
-        classes_named, is_answer, is_constant, is_path, row,
+        RowAnswer, RowExclusion, check_against_document, check_answers,
+        check_answers_against_document, check_table, classes_named, is_answer, is_constant,
+        is_path, row, write_exclusions,
     };
+    use crate::specification::SpecificationError;
+
+    struct FailOnce {
+        calls: usize,
+        fail_at: usize,
+    }
+
+    impl std::fmt::Write for FailOnce {
+        fn write_str(&mut self, _: &str) -> std::fmt::Result {
+            self.calls = self.calls.checked_add(1).ok_or(std::fmt::Error)?;
+            if self.calls == self.fail_at {
+                Err(std::fmt::Error)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    struct RejectPrefix {
+        limit: usize,
+        accepted: usize,
+        rejected: bool,
+        writes_after_rejection: usize,
+    }
+
+    impl std::fmt::Write for RejectPrefix {
+        fn write_str(&mut self, text: &str) -> std::fmt::Result {
+            if self.rejected {
+                self.writes_after_rejection = self
+                    .writes_after_rejection
+                    .checked_add(1)
+                    .ok_or(std::fmt::Error)?;
+                return Ok(());
+            }
+            let accepted = self
+                .accepted
+                .checked_add(text.len())
+                .ok_or(std::fmt::Error)?;
+            if accepted > self.limit {
+                self.rejected = true;
+                Err(std::fmt::Error)
+            } else {
+                self.accepted = accepted;
+                Ok(())
+            }
+        }
+    }
+
+    fn exclusion_answer() -> RowAnswer {
+        RowAnswer {
+            name: "strict".to_owned(),
+            statement: "fixture".to_owned(),
+            rule: 7,
+            preferred: false,
+            excludes: vec![RowExclusion {
+                question: 2,
+                answer: 1,
+                rule: 9,
+            }],
+        }
+    }
+
+    #[test]
+    fn exclusions_stop_and_report_a_writer_failure() {
+        let answer = exclusion_answer();
+        let mut output = FailOnce {
+            calls: 0,
+            fail_at: 2,
+        };
+        let result = write_exclusions(&mut output, &answer);
+        assert_eq!(
+            result,
+            Err(SpecificationError::formatting(
+                "policy choice exclusions",
+                std::fmt::Error
+            ))
+        );
+        assert_eq!(output.calls, 2, "no write follows the failed exclusion");
+    }
+
+    #[test]
+    fn exclusions_keep_prior_bytes_and_stop_at_each_rejected_prefix() {
+        let answer = exclusion_answer();
+        let mut rendered = String::new();
+        assert_eq!(write_exclusions(&mut rendered, &answer), Ok(()));
+        assert_eq!(
+            rendered,
+            concat!(
+                "&[\n",
+                "                    Exclusion {\n",
+                "                        question: Question(2),\n",
+                "                        choice: 1,\n",
+                "                        rule: RuleId(9),\n",
+                "                    },\n",
+                "                ]",
+            )
+        );
+        for limit in 0..rendered.len() {
+            let mut output = RejectPrefix {
+                limit,
+                accepted: 0,
+                rejected: false,
+                writes_after_rejection: 0,
+            };
+            assert_eq!(
+                write_exclusions(&mut output, &answer),
+                Err(SpecificationError::formatting(
+                    "policy choice exclusions",
+                    std::fmt::Error
+                )),
+                "prefix {limit}"
+            );
+            assert_eq!(output.writes_after_rejection, 0, "prefix {limit}");
+        }
+        let mut empty = String::new();
+        assert_eq!(
+            write_exclusions(
+                &mut empty,
+                &RowAnswer {
+                    excludes: Vec::new(),
+                    ..answer
+                }
+            ),
+            Ok(())
+        );
+        assert_eq!(empty, "&[]");
+    }
 
     /// A document holding one section, in both renderings.
     fn document(address: &str, english: &str, japanese: &str) -> BTreeMap<String, [String; 2]> {
@@ -2129,18 +2205,22 @@ mod tests {
     #[test]
     fn a_sentence_the_document_does_not_state_emits_nothing() {
         let prose = document("C.3", "The following lists four levels of convention.", "");
-        let mut violations = Vec::new();
-        check_against_document(&FIXTURE, &prose, &mut violations);
-        assert!(violations.is_empty(), "{violations:?}");
+        {
+            let mut violations = Vec::new();
+            check_against_document(&FIXTURE, &prose, &mut violations);
+            assert!(violations.is_empty(), "{violations:?}");
+        }
 
-        let absent = Question {
-            evidence: "The following lists five levels of convention.",
-            ..FIXTURE
-        };
-        let mut violations = Vec::new();
-        check_against_document(&absent, &prose, &mut violations);
-        assert_eq!(violations.len(), 1, "{violations:?}");
-        assert!(violations[0].contains("is not in the `en` rendering"));
+        {
+            let absent = Question {
+                evidence: "The following lists five levels of convention.",
+                ..FIXTURE
+            };
+            let mut violations = Vec::new();
+            check_against_document(&absent, &prose, &mut violations);
+            assert_eq!(violations.len(), 1, "{violations:?}");
+            assert!(violations[0].contains("is not in the `en` rendering"));
+        }
     }
 
     #[test]
@@ -2156,24 +2236,28 @@ mod tests {
     fn an_answers_sentence_absent_from_its_own_address_emits_nothing() {
         let prose = document("C.3", "four levels of convention", "");
         let ordinals = BTreeMap::from([("C.3".to_owned(), 0u16)]);
-        let mut violations = Vec::new();
-        check_answers_against_document(&FIXTURE, &prose, &ordinals, &mut violations);
-        assert!(violations.is_empty(), "{violations:?}");
+        {
+            let mut violations = Vec::new();
+            check_answers_against_document(&FIXTURE, &prose, &ordinals, &mut violations);
+            assert!(violations.is_empty(), "{violations:?}");
+        }
 
-        let wrong = Question {
-            answers: &[Answer {
-                name: "strict",
-                address: "C.3",
-                statement: "five levels of convention",
-                preferred: false,
-                excludes: &[],
-            }],
-            ..FIXTURE
-        };
-        let mut violations = Vec::new();
-        check_answers_against_document(&wrong, &prose, &ordinals, &mut violations);
-        assert_eq!(violations.len(), 1, "{violations:?}");
-        assert!(violations[0].contains("is not in the `en` rendering"));
+        {
+            let wrong = Question {
+                answers: &[Answer {
+                    name: "strict",
+                    address: "C.3",
+                    statement: "five levels of convention",
+                    preferred: false,
+                    excludes: &[],
+                }],
+                ..FIXTURE
+            };
+            let mut violations = Vec::new();
+            check_answers_against_document(&wrong, &prose, &ordinals, &mut violations);
+            assert_eq!(violations.len(), 1, "{violations:?}");
+            assert!(violations[0].contains("is not in the `en` rendering"));
+        }
     }
 
     #[test]
@@ -2277,8 +2361,21 @@ mod tests {
 
     #[test]
     fn a_field_holding_a_tab_is_refused() {
-        assert!(row(&["one".to_owned(), "two".to_owned()]).is_ok());
-        assert!(row(&["one\ttwo".to_owned()]).is_err());
-        assert!(row(&["one\ntwo".to_owned()]).is_err());
+        assert_eq!(
+            row(&["one".to_owned(), "two".to_owned()]),
+            Ok("one\ttwo\n".to_owned())
+        );
+        assert_eq!(
+            row(&["one\ttwo".to_owned()]),
+            Err(
+                "`one\ttwo` holds a tab or a newline, and a tab-separated field is one line".into()
+            )
+        );
+        assert_eq!(
+            row(&["one\ntwo".to_owned()]),
+            Err(
+                "`one\ntwo` holds a tab or a newline, and a tab-separated field is one line".into()
+            )
+        );
     }
 }

@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Center a heading, indent body text, and narrow a quotation in one document.

@@ -1,22 +1,20 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 (** The engine process.
 
-    [jlreq-conformance run] starts this executable once, with no arguments and no
-    environment it tells us about, writes every request to stdin as one JSON
-    object per line, closes stdin, and reads one response line per request after
-    the process exits. There is no handshake and no way to ask a question back.
+    [jlreq-conformance run] starts this executable once, with no arguments and no environment it tells us about, writes every request to stdin as one JSON object per line, closes stdin, and reads one response line per request after the process exits.
+    There is no handshake and no way to ask a question back.
 
     Exit codes are the protocol's:
 
-    - [0] every request was answered;
-    - [2] the specification tables did not come out right, a line was not JSON, an
-      envelope named a protocol or a specification this engine does not speak, or
-      a request was one no paragraph can be built from.
+    - [0] every request was answered, with a layout or with a refusal;
+    - [2] the specification tables did not come out right, a line was not JSON, an envelope named a protocol or a specification this engine does not speak, or a request was invalid in a way the protocol does not answer in band.
 
-    A wrong {i answer} is not an error here. It is reported by the runner as a
-    DIFF and exits the {i runner} 1. *)
+    A request that states a break strictly inside an indivisible construct is answered in band with a refusal (docs/decisions/construct-break-refusal.md), and the engine goes on to the next request.
+    A wrong {i answer} is not an error here.
+    It is reported by the runner as a DIFF and exits the {i runner} 1. *)
 
 let program = "jlreq-ocaml-engine"
 
@@ -40,9 +38,6 @@ let serve () =
   loop ()
 
 let () =
-  (* Line endings are ours to choose and the runner splits on `\n`, so the streams
-     are binary on every platform: a `\r` the runtime inserted would be a byte the
-     engine did not decide to write. *)
   set_binary_mode_in stdin true;
   set_binary_mode_out stdout true;
   (try

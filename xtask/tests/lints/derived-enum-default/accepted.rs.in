@@ -1,0 +1,36 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+#[derive(Debug, Clone, Copy)]
+enum Mode {
+    Horizontal,
+    Vertical,
+}
+
+impl Mode {
+    const fn horizontal() -> Self {
+        Self::Horizontal
+    }
+}
+
+#[derive(Debug, Default)]
+struct Counts {
+    lines: u8,
+}
+
+#[doc = "A `#[default]` written as text marks no variant."]
+enum Side {
+    Over,
+    Under,
+}
+
+macro_rules! generated {
+    () => {
+        #[derive(Debug)]
+        enum Generated {
+            First,
+            Second,
+        }
+    };
+}

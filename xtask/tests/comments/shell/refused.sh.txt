@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# REFUSED: a comment
+set -eu # REFUSED: after code
+    # REFUSED: indented
+value=$(printf '%s' "# not a comment" # REFUSED: inside a command substitution
+)
+printf '%s\n' "$value" '# not a comment' # REFUSED: after quotes holding a marker
+cat <<EOF # REFUSED: on the line of a here-document operator
+# not a comment
+EOF
+#!/bin/sh REFUSED: a second #! line is a comment
+# shellcheck is annoying, and this line is prose that begins with its name: REFUSED
+# shellcheck disable=SC2016 # REFUSED: a reason after a directive
+printf '%s\n' '$REFUSED' # shellcheck disable=SC2016

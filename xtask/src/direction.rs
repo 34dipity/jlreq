@@ -26,11 +26,19 @@ struct Layer {
 
 const LAYERS: &[Layer] = &[
     Layer {
-        name: "model",
+        name: "arith",
         may_depend_on: &[],
     },
     Layer {
-        name: "style",
+        name: "axis",
+        may_depend_on: &[],
+    },
+    Layer {
+        name: "generated",
+        may_depend_on: &[],
+    },
+    Layer {
+        name: "index",
         may_depend_on: &[],
     },
     Layer {
@@ -38,48 +46,71 @@ const LAYERS: &[Layer] = &[
         may_depend_on: &[],
     },
     Layer {
-        name: "generated",
-        may_depend_on: &["spec"],
+        name: "style",
+        may_depend_on: &[],
+    },
+    Layer {
+        name: "model",
+        may_depend_on: &["axis"],
     },
     Layer {
         name: "spec",
-        may_depend_on: &["generated", "model"],
+        may_depend_on: &["arith", "axis", "generated", "model", "style"],
     },
     Layer {
         name: "normalize",
-        may_depend_on: &["model", "spec"],
+        may_depend_on: &["arith", "axis", "model", "spec"],
     },
     Layer {
         name: "construct",
-        may_depend_on: &["model", "spec"],
+        may_depend_on: &["axis", "model", "spec"],
     },
     Layer {
         name: "paragraph",
-        may_depend_on: &["construct", "model", "spec", "style"],
+        may_depend_on: &["axis", "construct", "index", "model", "spec", "style"],
     },
     Layer {
         name: "layout",
-        may_depend_on: &["model"],
+        may_depend_on: &["axis", "generated", "index", "model"],
     },
-    // The trace vocabulary names the domain types the earlier layers already own
-    // rather than re-spelling them as local codes, which would be the second
-    // carrier ADR 0019 forbids.
+    Layer {
+        name: "region",
+        may_depend_on: &["axis", "layout", "limits", "model"],
+    },
     Layer {
         name: "trace",
-        may_depend_on: &["construct", "layout", "model", "paragraph", "style"],
+        may_depend_on: &[
+            "axis",
+            "construct",
+            "generated",
+            "layout",
+            "model",
+            "paragraph",
+            "style",
+        ],
     },
-    // The invariant harness reads only the layout and the paragraph it came from. It is
-    // deliberately not allowed to reach the pipeline: a checker that could see the
-    // composer would be a second composer, and its agreement would prove nothing.
     Layer {
         name: "verify",
-        may_depend_on: &["construct", "layout", "model", "paragraph", "style"],
+        may_depend_on: &[
+            "axis",
+            "construct",
+            "generated",
+            "index",
+            "layout",
+            "model",
+            "paragraph",
+            "region",
+            "style",
+        ],
     },
     Layer {
         name: "pipeline",
         may_depend_on: &[
+            "arith",
+            "axis",
             "construct",
             "generated",
+            "index",
             "layout",
             "limits",
             "model",
@@ -88,19 +119,23 @@ const LAYERS: &[Layer] = &[
             "spec",
             "style",
             "trace",
+            "verify",
         ],
     },
     Layer {
         name: "lib",
         may_depend_on: &[
+            "arith",
             "construct",
             "generated",
+            "index",
             "layout",
             "limits",
             "model",
             "normalize",
             "paragraph",
             "pipeline",
+            "region",
             "spec",
             "style",
             "trace",
@@ -151,8 +186,13 @@ fn module_of(path: &Path, root: &Path) -> io::Result<String> {
             "a Rust source has no relative name",
         )
     })?;
-    let name = first.as_os_str().to_string_lossy();
-    Ok(name.strip_suffix(".rs").unwrap_or(&name).to_owned())
+    let name = first.as_os_str().to_str().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "a Rust source name is not UTF-8",
+        )
+    })?;
+    Ok(name.strip_suffix(".rs").unwrap_or(name).to_owned())
 }
 
 fn check_graph(sources: &BTreeMap<String, String>) -> Vec<String> {
@@ -222,6 +262,22 @@ mod tests {
             .iter()
             .map(|layer| (layer.name.to_owned(), String::new()))
             .collect()
+    }
+
+    #[test]
+    fn every_declared_dependency_is_an_earlier_layer() {
+        for (index, layer) in super::LAYERS.iter().enumerate() {
+            for dependency in layer.may_depend_on {
+                assert!(
+                    super::LAYERS
+                        .iter()
+                        .take(index)
+                        .any(|earlier| earlier.name == *dependency),
+                    "{} depends on a missing or later layer: {dependency}",
+                    layer.name,
+                );
+            }
+        }
     }
 
     #[test]

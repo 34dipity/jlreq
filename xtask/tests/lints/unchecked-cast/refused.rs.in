@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+fn index(value: u64) -> usize {
+    value as usize //~ unchecked-cast
+}
+
+fn byte(value: u32) -> u8 {
+    value as u8 //~ unchecked-cast
+}
+
+fn inferred(value: u32) -> u16 {
+    value as _ //~ unchecked-cast
+}
+
+macro_rules! narrow {
+    ($value:expr) => {
+        $value as u16 //~ unchecked-cast
+    };
+}
+
+#[cfg(kani)]
+mod proofs {
+    fn wide(value: u8) -> u64 {
+        value as u64 //~ unchecked-cast
+    }
+}

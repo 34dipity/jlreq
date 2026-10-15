@@ -1,97 +1,94 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(feature = "system-fonts")]
 use crate::OpenTypeTag;
 #[cfg(feature = "system-fonts")]
-use crate::units::quantize;
-use crate::units::to_f32;
+use crate::units::{opentype_slant_from_css, whole_u16};
+use crate::units::{ratio_i16_u16, skew_angle, to_f32};
 use crate::{FontVariation, LayoutError};
 
-pub(crate) fn unknown_font_id() -> LayoutError {
+pub(crate) const fn unknown_font_id() -> LayoutError {
     LayoutError::invalid_font_request(
         "font.unknown-id",
         "the font identifier does not belong to this font library",
     )
 }
 
-/// Source of the provenance nonce stamped on every registration.
-///
-/// Minting per registration rather than per library is what makes a cloned
-/// library safe: the faces the clone inherited keep their identifiers, while
-/// anything registered afterwards — in either copy — is distinguishable.
-static NEXT_REGISTRATION_NONCE: AtomicU64 = AtomicU64::new(1);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct FontSlot(usize);
 
-/// Stable identifier assigned by a [`FontLibrary`].
+impl FontSlot {
+    const fn new(index: usize) -> Self {
+        Self(index)
+    }
+
+    pub(crate) const fn get(self) -> usize {
+        self.0
+    }
+}
+
+struct Registration {
+    slot: FontSlot,
+}
+
+/// Opaque identifier assigned by a [`FontLibrary`].
 ///
-/// Equality, ordering, hashing, and [`Debug`](fmt::Debug) identify the
-/// library slot only, which keeps layouts produced from identical bytes and
-/// options bit-identical across distinct libraries. Provenance is checked by
-/// the lookups instead: [`FontLibrary::get`] and [`crate::TextLayout::font`]
-/// return `None` for an identifier minted by a different registration rather
-/// than silently resolving the wrong font. A cloned library keeps the
-/// identifiers it inherited and diverges from its source for every face
-/// registered afterwards.
-#[derive(Clone, Copy)]
+/// Cloning preserves identity; separately registered faces are unequal even at the same numeric slot.
+#[derive(Clone)]
 pub struct FontId {
-    index: u32,
-    nonce: u64,
+    registration: Arc<Registration>,
 }
 
 impl FontId {
-    /// Numeric value suitable for renderer-side maps.
-    #[must_use]
-    pub const fn get(self) -> u32 {
-        self.index
+    fn new(index: usize) -> Self {
+        Self {
+            registration: Arc::new(Registration {
+                slot: FontSlot::new(index),
+            }),
+        }
     }
 
-    pub(crate) const fn same_provenance(self, other: Self) -> bool {
-        self.index == other.index && self.nonce == other.nonce
+    /// Numeric value suitable for renderer-side maps.
+    #[must_use]
+    pub fn get(&self) -> usize {
+        self.slot().get()
+    }
+
+    pub(crate) fn slot(&self) -> FontSlot {
+        self.registration.slot
     }
 }
 
 impl PartialEq for FontId {
     fn eq(&self, other: &Self) -> bool {
-        self.index == other.index
+        Arc::ptr_eq(&self.registration, &other.registration)
     }
 }
 
 impl Eq for FontId {}
 
-impl PartialOrd for FontId {
-    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for FontId {
-    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
-        self.index.cmp(&other.index)
-    }
-}
-
 impl core::hash::Hash for FontId {
     fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
-        self.index.hash(state);
+        Arc::as_ptr(&self.registration).hash(state);
     }
 }
 
 impl fmt::Debug for FontId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "FontId({})", self.index)
+        write!(formatter, "FontId({})", self.get())
     }
 }
 
 /// Font slant requested by a span or recorded for a face.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FontSlant {
     /// Upright design.
-    #[default]
     Normal,
     /// Designed italic face.
     Italic,
@@ -99,9 +96,12 @@ pub enum FontSlant {
     Oblique,
 }
 
+impl FontSlant {
+    test_unit_variants!(pub(crate) const ALL = [Normal, Italic, Oblique]);
+}
+
 /// Family matching attributes kept independent of Fontique's public types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub struct FontStyle {
     weight: u16,
     width: u16,
@@ -109,6 +109,9 @@ pub struct FontStyle {
 }
 
 impl FontStyle {
+    /// Normal weight, width, and slant.
+    pub const NORMAL: Self = Self::new(400, 100, FontSlant::Normal);
+
     /// Build a style using CSS-like weight and percentage width values.
     #[must_use]
     pub const fn new(weight: u16, width: u16, slant: FontSlant) -> Self {
@@ -138,12 +141,6 @@ impl FontStyle {
     }
 }
 
-impl Default for FontStyle {
-    fn default() -> Self {
-        Self::new(400, 100, FontSlant::Normal)
-    }
-}
-
 #[cfg(feature = "system-fonts")]
 fn system_attributes(style: FontStyle) -> fontique::Attributes {
     let slant = match style.slant() {
@@ -152,31 +149,46 @@ fn system_attributes(style: FontStyle) -> fontique::Attributes {
         FontSlant::Oblique => fontique::FontStyle::Oblique(None),
     };
     fontique::Attributes::new(
-        fontique::FontWidth::from_percentage(f32::from(style.width())),
+        fontique::FontWidth::from_percentage(whole_u16(style.width())),
         slant,
-        fontique::FontWeight::new(f32::from(style.weight())),
+        fontique::FontWeight::new(whole_u16(style.weight())),
     )
+}
+
+#[cfg(feature = "system-fonts")]
+fn fontique_variation(tag: OpenTypeTag, value: f32) -> Result<FontVariation, LayoutError> {
+    let value = if tag.bytes() == *b"slnt" {
+        opentype_slant_from_css(value)
+    } else {
+        value
+    };
+    FontVariation::try_new(tag, value)
 }
 
 /// Renderer-side synthetic styling requested for a selected font face.
 ///
-/// Variable-axis synthesis is exposed separately through
-/// [`FontResource::default_variations`]. This value carries only operations a
-/// renderer must apply outside normal variable-font instancing.
+/// Variable-axis synthesis is exposed separately through [`FontResource::default_variations`].
+/// This value carries only operations a renderer must apply outside normal variable-font instancing.
+///
+/// Neither operation changes composition: an advance, a line break or a space is the same with and without it, and only how the renderer draws each glyph inside its frame differs.
+/// A skew is held strictly inside a right angle either way, because a renderer draws it as a shear by its tangent, which a right angle does not have and an angle past one repeats (`docs/decisions/synthetic-skew.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-#[non_exhaustive]
 pub struct FontSynthesis {
     embolden: bool,
     skew: i32,
 }
 
 impl FontSynthesis {
-    #[cfg(feature = "system-fonts")]
-    pub(crate) fn new(embolden: bool, skew: Option<f32>) -> Self {
-        Self {
-            embolden,
-            skew: skew.map_or(0, quantize),
-        }
+    /// The synthesis a system font match asks for, with its skew validated and quantized to 26.6 degrees.
+    ///
+    /// Refused, as [`OptionKind::SyntheticSkew`](crate::OptionKind::SyntheticSkew), when the skew is not finite or its nearest 26.6 subpixel is a right angle or more either way, exactly as a variation value the same match reports is refused as [`OptionKind::Variation`](crate::OptionKind::Variation): the registration fails rather than holding a face no renderer can draw as the match described it.
+    /// A skew below half a subpixel is held as none.
+    pub(crate) fn try_new(embolden: bool, skew: Option<f32>) -> Result<Self, LayoutError> {
+        let skew = match skew {
+            Some(angle) => skew_angle(angle)?,
+            None => 0_i32,
+        };
+        Ok(Self { embolden, skew })
     }
 
     /// Whether the renderer should apply synthetic emboldening.
@@ -186,12 +198,17 @@ impl FontSynthesis {
     }
 
     /// Synthetic skew angle in degrees, when one is required.
+    ///
+    /// Always strictly between `-90` and `90`, in steps of `1/64` of a degree, and never `0`.
+    /// The sign is fontique's, under which a synthetic italic is `14`: the renderer shears each glyph's outline along the glyph's own horizontal axis by the angle's tangent per unit of height, so a positive angle leans the glyph's top toward its right.
     #[must_use]
     pub fn skew(self) -> Option<f32> {
         (self.skew != 0).then(|| to_f32(self.skew))
     }
 
     /// Synthetic skew angle in signed 26.6 degrees.
+    ///
+    /// Always strictly between `-5_760` and `5_760`, a right angle either way, and never `0`.
     #[must_use]
     pub const fn skew_26_6(self) -> Option<i32> {
         if self.skew == 0 {
@@ -210,13 +227,10 @@ impl FontSynthesis {
 
 /// Em-relative design metrics for a registered face.
 ///
-/// Values are fractions of the em — design units divided by `unitsPerEm` — so
-/// multiplying by a resolved font size yields layout units. The sign
-/// convention is the font's own: ascent is normally positive, descent and
-/// underline position normally negative. `OS/2` typographic values are
-/// preferred over `hhea` when the font carries them.
+/// Values are fractions of the em — design units divided by `unitsPerEm` — so multiplying by a resolved font size yields layout units.
+/// The sign convention is the font's own: ascent is normally positive, descent and underline position normally negative.
+/// `OS/2` typographic values are preferred over `hhea` when the font carries them.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct FontMetrics {
     ascent: f32,
     descent: f32,
@@ -272,8 +286,7 @@ impl FontMetrics {
 }
 
 fn em_relative_metrics(raw: crate::sfnt::RawMetrics) -> FontMetrics {
-    let units_per_em = f32::from(raw.units_per_em);
-    let em = move |value: i16| f32::from(value) / units_per_em;
+    let em = move |value: i16| ratio_i16_u16(value, raw.units_per_em);
     FontMetrics {
         ascent: em(raw.ascent),
         descent: em(raw.descent),
@@ -306,7 +319,6 @@ fn derived_metrics(font: &harfrust::FontRef<'_>) -> Option<FontMetrics> {
 
 /// Font bytes retained by a completed layout for renderer use.
 #[derive(Clone)]
-#[non_exhaustive]
 pub struct FontResource {
     pub(crate) id: FontId,
     pub(crate) bytes: Arc<[u8]>,
@@ -321,7 +333,7 @@ pub struct FontResource {
 
 impl PartialEq for FontResource {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
+        self.id.slot() == other.id.slot()
             && self.face_index == other.face_index
             && self.bytes == other.bytes
             && self.family == other.family
@@ -351,8 +363,8 @@ impl fmt::Debug for FontResource {
 impl FontResource {
     /// Library identifier referenced by glyph placements.
     #[must_use]
-    pub const fn id(&self) -> FontId {
-        self.id
+    pub const fn id(&self) -> &FontId {
+        &self.id
     }
 
     /// Original TTF, OTF, or TTC bytes.
@@ -381,9 +393,8 @@ impl FontResource {
 
     /// Variable-axis defaults selected with this face by the system matcher.
     ///
-    /// Explicitly registered faces return an empty slice. During layout these
-    /// values override global settings with the same tag and are in turn
-    /// overridden by span-specific settings.
+    /// Explicitly registered faces return an empty slice.
+    /// During layout these values override global settings with the same tag and are in turn overridden by span-specific settings.
     #[must_use]
     pub fn default_variations(&self) -> &[FontVariation] {
         &self.default_variations
@@ -395,15 +406,46 @@ impl FontResource {
         self.synthesis
     }
 
-    /// Em-relative design metrics, when the face carries well-formed
-    /// `head` and `hhea` tables.
+    /// Em-relative design metrics, when the face carries well-formed `head` and `hhea` tables.
     ///
-    /// Renderers use these for underline, strikethrough, and baseline
-    /// alignment; composition itself never depends on them.
+    /// Renderers use these for underline, strikethrough, and baseline alignment; composition itself never depends on them.
     #[must_use]
     pub const fn metrics(&self) -> Option<FontMetrics> {
         self.metrics
     }
+}
+
+/// Registration metadata for one face in supplied font bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontFaceOptions {
+    index: u32,
+    family: String,
+    style: FontStyle,
+}
+
+impl FontFaceOptions {
+    /// Select the first face and declare its matching family and style.
+    #[must_use]
+    pub fn new(family: impl Into<String>, style: FontStyle) -> Self {
+        Self {
+            index: 0,
+            family: family.into(),
+            style,
+        }
+    }
+
+    /// Select a face within a font collection.
+    #[must_use]
+    pub const fn with_index(mut self, index: u32) -> Self {
+        self.index = index;
+        self
+    }
+}
+
+#[derive(Default)]
+struct FontRendering {
+    default_variations: Vec<FontVariation>,
+    synthesis: FontSynthesis,
 }
 
 /// Ordered, in-memory font faces used for primary selection and fallback.
@@ -426,7 +468,8 @@ impl fmt::Debug for FontLibrary {
 }
 
 impl FontLibrary {
-    /// Create an empty library. Layout requires at least one registered face.
+    /// Create an empty library.
+    /// Layout requires at least one registered face.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -438,52 +481,53 @@ impl FontLibrary {
 
     /// Register face zero, deriving the family name from the font itself.
     ///
-    /// The family comes from the font's `name` table (typographic family
-    /// preferred), so a later [`SpanStyle`](crate::SpanStyle) family request
-    /// matches the face without a manual [`register_face`](Self::register_face)
-    /// call. A font without a usable name keeps an empty family and is reached
-    /// through primary/fallback order only.
+    /// The family comes from the font's `name` table (typographic family preferred), so a later [`SpanStyle`](crate::SpanStyle) family request matches the face without a manual [`register_face`](Self::register_face) call.
+    /// A font without a usable name keeps an empty family and is reached through primary/fallback order only.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidFont`] when `bytes` hold no parsable font at face index zero.
     pub fn register_font<B>(&mut self, bytes: B) -> Result<FontId, LayoutError>
     where
         B: Into<Arc<[u8]>>,
     {
-        self.register_face(bytes, 0, "", FontStyle::default())
+        self.register_face(bytes, FontFaceOptions::new("", FontStyle::NORMAL))
     }
 
     /// Register one face from TTF, OTF, or TTC bytes.
     ///
-    /// An empty `family` asks the library to derive one from the font's
-    /// `name` table, exactly like [`register_font`](Self::register_font).
+    /// An empty `family` asks the library to derive one from the font's `name` table, exactly like [`register_font`](Self::register_font).
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidFont`] when the bytes hold no parsable font at `face_index`.
     pub fn register_face<B>(
         &mut self,
         bytes: B,
-        face_index: u32,
-        family: impl Into<String>,
-        style: FontStyle,
+        options: FontFaceOptions,
     ) -> Result<FontId, LayoutError>
     where
         B: Into<Arc<[u8]>>,
     {
         let bytes = bytes.into();
-        self.register_face_with_rendering(
-            bytes,
-            face_index,
-            family.into(),
-            style,
-            Vec::new(),
-            FontSynthesis::default(),
-        )
+        self.register_face_with_rendering(bytes, options, FontRendering::default())
     }
 
     fn register_face_with_rendering(
         &mut self,
         bytes: Arc<[u8]>,
-        face_index: u32,
-        family: String,
-        style: FontStyle,
-        default_variations: Vec<FontVariation>,
-        synthesis: FontSynthesis,
+        options: FontFaceOptions,
+        rendering: FontRendering,
     ) -> Result<FontId, LayoutError> {
+        let FontFaceOptions {
+            index: face_index,
+            family,
+            style,
+        } = options;
+        let FontRendering {
+            default_variations,
+            synthesis,
+        } = rendering;
         let font = harfrust::FontRef::from_index(&bytes, face_index)
             .map_err(|_| LayoutError::invalid_font(face_index))?;
         let family = if family.is_empty() {
@@ -493,18 +537,10 @@ impl FontLibrary {
         };
         let metrics = derived_metrics(&font);
         let shaper_data = Arc::new(harfrust::ShaperData::new(&font));
-        let ordinal = u32::try_from(self.fonts.len()).map_err(|_| {
-            LayoutError::invalid_font_request(
-                "font.too-many-ids",
-                "the library already holds the maximum number of font identifiers",
-            )
-        })?;
-        let id = FontId {
-            index: ordinal,
-            nonce: NEXT_REGISTRATION_NONCE.fetch_add(1, Ordering::Relaxed),
-        };
+        let ordinal = self.fonts.len();
+        let id = FontId::new(ordinal);
         self.fonts.push(FontResource {
-            id,
+            id: id.clone(),
             bytes,
             face_index,
             family,
@@ -514,37 +550,45 @@ impl FontLibrary {
             metrics,
             shaper_data,
         });
-        self.fallback_order.push(id);
+        self.fallback_order.push(id.clone());
         if self.primary.is_none() {
-            self.primary = Some(id);
+            self.primary = Some(id.clone());
         }
         Ok(id)
     }
 
     /// Make a registered face the `.notdef` source and first fallback candidate.
-    pub fn set_primary(&mut self, id: FontId) -> Result<(), LayoutError> {
+    ///
+    /// # Errors
+    ///
+    /// `font.unknown-id` when `id` was not returned by this library.
+    pub fn set_primary(&mut self, id: &FontId) -> Result<(), LayoutError> {
         self.get(id).ok_or_else(unknown_font_id)?;
-        self.primary = Some(id);
+        self.primary = Some(id.clone());
         Ok(())
     }
 
     /// Replace fallback priority after the primary face.
-    pub fn set_fallback_order<I>(&mut self, ids: I) -> Result<(), LayoutError>
+    ///
+    /// # Errors
+    ///
+    /// `font.unknown-id` when any `ids` entry is not registered here.
+    pub fn set_fallback_order<'a, I>(&mut self, ids: I) -> Result<(), LayoutError>
     where
-        I: IntoIterator<Item = FontId>,
+        I: IntoIterator<Item = &'a FontId>,
     {
-        let mut next = Vec::new();
+        let mut next: Vec<FontId> = Vec::new();
         for id in ids {
             if self.get(id).is_none() {
                 return Err(unknown_font_id());
             }
-            if !next.contains(&id) {
-                next.push(id);
+            if !next.contains(id) {
+                next.push(id.clone());
             }
         }
         for font in &self.fonts {
             if !next.contains(&font.id) {
-                next.push(font.id);
+                next.push(font.id.clone());
             }
         }
         self.fallback_order = next;
@@ -571,19 +615,25 @@ impl FontLibrary {
 
     /// Primary face, if present.
     #[must_use]
-    pub const fn primary(&self) -> Option<FontId> {
-        self.primary
+    pub const fn primary(&self) -> Option<&FontId> {
+        self.primary.as_ref()
+    }
+
+    pub(crate) fn fallback_rank(&self, id: &FontId) -> usize {
+        self.fallback_order
+            .iter()
+            .take_while(|candidate| *candidate != id)
+            .count()
     }
 
     /// Look up registration metadata.
     ///
-    /// Returns `None` for an identifier minted by a different
-    /// [`FontLibrary`], even when the slot index is in range.
+    /// Returns `None` unless this library contains the exact registration.
     #[must_use]
-    pub fn get(&self, id: FontId) -> Option<&FontResource> {
+    pub fn get(&self, id: &FontId) -> Option<&FontResource> {
         self.fonts
-            .get(id.index as usize)
-            .filter(|font| font.id.same_provenance(id))
+            .get(id.slot().get())
+            .filter(|font| font.id == *id)
     }
 
     pub(crate) fn has_family(&self, family: &str) -> bool {
@@ -596,9 +646,16 @@ impl FontLibrary {
     #[cfg_attr(docsrs, doc(cfg(feature = "system-fonts")))]
     /// Resolve and copy one system family face through Fontique.
     ///
-    /// System selection is intentionally opt-in and is not covered by the cross-platform
-    /// determinism guarantee. Once registered, the selected bytes are owned exactly like an
-    /// explicitly supplied font.
+    /// System selection is intentionally opt-in and is not covered by the cross-platform determinism guarantee.
+    /// Once registered, the selected bytes are owned exactly like an explicitly supplied font.
+    ///
+    /// The match is refused rather than registered as something other than what fontique described: a variation value it reports that the facade cannot hold is refused as [`OptionKind::Variation`](crate::OptionKind::Variation), and a synthetic skew it asks for that is not strictly inside a right angle once quantized to 26.6 degrees is refused as [`OptionKind::SyntheticSkew`](crate::OptionKind::SyntheticSkew) (`docs/decisions/synthetic-skew.md`).
+    ///
+    /// # Errors
+    ///
+    /// `font.system-family-not-found` when no installed system font matches the request.
+    /// [`LayoutError::InvalidOption`] for the variation and skew refusals named above.
+    /// [`LayoutError::InvalidFont`] when the matched bytes hold no parsable font.
     pub fn register_system_family(
         &mut self,
         family: &str,
@@ -637,18 +694,18 @@ impl FontLibrary {
             .variation_settings()
             .iter()
             .map(|(tag, value)| {
-                FontVariation::try_new(OpenTypeTag::from_bytes(tag.to_be_bytes()), *value)
+                fontique_variation(OpenTypeTag::from_bytes(tag.to_be_bytes()), *value)
             })
             .collect::<Result<Vec<_>, _>>()?;
         let synthesis =
-            FontSynthesis::new(selected_synthesis.embolden(), selected_synthesis.skew());
+            FontSynthesis::try_new(selected_synthesis.embolden(), selected_synthesis.skew())?;
         self.register_face_with_rendering(
             bytes,
-            index,
-            family.to_owned(),
-            style,
-            default_variations,
-            synthesis,
+            FontFaceOptions::new(family, style).with_index(index),
+            FontRendering {
+                default_variations,
+                synthesis,
+            },
         )
     }
 
@@ -666,24 +723,24 @@ impl FontLibrary {
                 .collect();
             matching.sort_by_key(|font| {
                 let slant = usize::from(font.style.slant != requested.slant);
-                let weight = font.style.weight.abs_diff(requested.weight) as usize;
-                let width = font.style.width.abs_diff(requested.width) as usize;
-                (slant, weight, width, font.id)
+                let weight = usize::from(font.style.weight.abs_diff(requested.weight));
+                let width = usize::from(font.style.width.abs_diff(requested.width));
+                (slant, weight, width, font.id.slot())
             });
             for font in matching {
                 if !result.contains(&font.id) {
-                    result.push(font.id);
+                    result.push(font.id.clone());
                 }
             }
         }
-        if let Some(primary) = self.primary
-            && !result.contains(&primary)
+        if let Some(primary) = &self.primary
+            && !result.contains(primary)
         {
-            result.push(primary);
+            result.push(primary.clone());
         }
         for id in &self.fallback_order {
             if !result.contains(id) {
-                result.push(*id);
+                result.push(id.clone());
             }
         }
         result
@@ -692,23 +749,41 @@ impl FontLibrary {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::sync::Arc;
 
-    const TEST_NONCE: u64 = 7;
+    use crate::OpenTypeTag;
 
-    const fn test_id(index: u32) -> FontId {
-        FontId {
-            index,
-            nonce: TEST_NONCE,
+    use super::{
+        FontId, FontLibrary, FontResource, FontSlant, FontStyle, FontSynthesis, FontVariation,
+        em_relative_metrics,
+    };
+    #[cfg(feature = "system-fonts")]
+    use super::{LayoutError, fontique_variation, system_attributes};
+
+    struct Digest(u64);
+
+    impl core::hash::Hasher for Digest {
+        fn finish(&self) -> u64 {
+            self.0
+        }
+
+        fn write(&mut self, bytes: &[u8]) {
+            for &byte in bytes {
+                self.0 = (self.0 ^ u64::from(byte)).rotate_left(5);
+            }
         }
     }
 
-    fn resource(id: u32, face_index: u32, family: &str, style: FontStyle) -> FontResource {
+    fn test_id(index: usize) -> FontId {
+        FontId::new(index)
+    }
+
+    fn resource(id: FontId, face_index: u32, family: &str, style: FontStyle) -> FontResource {
         let bytes = Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF);
         let font = harfrust::FontRef::from_index(&bytes, 0).unwrap();
         let shaper_data = Arc::new(harfrust::ShaperData::new(&font));
         FontResource {
-            id: test_id(id),
+            id,
             bytes,
             face_index,
             family: family.to_owned(),
@@ -723,22 +798,30 @@ mod tests {
     fn fixture_library() -> FontLibrary {
         let regular = FontStyle::new(400, 100, FontSlant::Normal);
         let italic = FontStyle::new(500, 90, FontSlant::Italic);
+        let ids = [test_id(0), test_id(1), test_id(2)];
         FontLibrary {
             fonts: vec![
-                resource(0, 4, "Family", regular),
-                resource(1, 7, "Family", italic),
-                resource(2, 9, "Fallback", regular),
+                resource(ids[0].clone(), 4, "Family", regular),
+                resource(ids[1].clone(), 7, "Family", italic),
+                resource(ids[2].clone(), 9, "Fallback", regular),
             ],
-            primary: Some(test_id(0)),
-            fallback_order: vec![test_id(0), test_id(1), test_id(2)],
+            primary: Some(ids[0].clone()),
+            fallback_order: ids.into(),
         }
+    }
+
+    fn ids(library: &FontLibrary, indices: &[usize]) -> Vec<FontId> {
+        indices
+            .iter()
+            .map(|&index| library.fonts[index].id.clone())
+            .collect()
     }
 
     #[test]
     fn identifiers_resources_and_libraries_have_exact_observable_metadata() {
         assert_eq!(test_id(42).get(), 42);
         let font = resource(
-            42,
+            test_id(42),
             7,
             "Distinct Family",
             FontStyle::new(525, 91, FontSlant::Oblique),
@@ -754,10 +837,10 @@ mod tests {
         assert!(rendered.contains("Distinct Family"));
 
         let library = fixture_library();
-        let rendered = format!("{library:?}");
-        assert!(rendered.contains("FontLibrary"));
-        assert!(rendered.contains("fallback_order"));
-        assert!(rendered.contains("FontId(2)"));
+        let library_rendered = format!("{library:?}");
+        assert!(library_rendered.contains("FontLibrary"));
+        assert!(library_rendered.contains("fallback_order"));
+        assert!(library_rendered.contains("FontId(2)"));
     }
 
     #[test]
@@ -766,7 +849,7 @@ mod tests {
         let id = library
             .register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))
             .unwrap();
-        let resource = library.get(id).unwrap();
+        let resource = library.get(&id).unwrap();
         assert_eq!(resource.family(), "Noto Sans CJK JP");
         assert!(library.has_family("noto sans cjk jp"));
         assert!(!library.has_family("Absent Family"));
@@ -792,55 +875,40 @@ mod tests {
             Some((50.0_f32 / 1000.0).to_bits())
         );
 
-        // An explicit family always wins over derivation.
         let explicit = library
             .register_face(
                 Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF),
-                0,
-                "Custom",
-                FontStyle::default(),
+                crate::FontFaceOptions::new("Custom", FontStyle::NORMAL).with_index(0),
             )
             .unwrap();
-        assert_eq!(library.get(explicit).unwrap().family(), "Custom");
+        assert_eq!(library.get(&explicit).unwrap().family(), "Custom");
     }
 
     #[test]
-    fn identifier_ordering_and_hashing_observe_the_slot_and_nothing_else() {
-        use core::cmp::Ordering;
+    fn identifier_equality_and_hashing_observe_registration_identity() {
         use core::hash::{Hash as _, Hasher as _};
 
         let first = test_id(1);
+        let cloned = first.clone();
         let second = test_id(2);
-        let foreign = FontId {
-            index: 1,
-            nonce: TEST_NONCE.saturating_add(1),
-        };
+        let foreign = test_id(1);
 
-        // Ordering is total, agrees with cmp, and ignores provenance.
-        assert_eq!(first.partial_cmp(&second), Some(Ordering::Less));
-        assert_eq!(second.partial_cmp(&first), Some(Ordering::Greater));
-        assert_eq!(first.partial_cmp(&first), Some(Ordering::Equal));
-        assert_eq!(first.partial_cmp(&foreign), Some(Ordering::Equal));
-        assert_eq!(first.cmp(&second), Ordering::Less);
-        assert!(first < second);
-        assert!(second > first);
+        assert_eq!(first, cloned);
+        assert_ne!(first, foreign);
+        assert_ne!(first, second);
+        assert_eq!(first.get(), foreign.get());
+        assert_eq!(first.slot(), foreign.slot());
 
-        // Hashing is defined and slot-based, so a BTreeMap or hashed cache
-        // keyed by identifier behaves the same across libraries.
-        let digest = |id: FontId| {
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let digest = |id: &FontId| {
+            let mut hasher = Digest(0xcbf2_9ce4_8422_2325);
             id.hash(&mut hasher);
             hasher.finish()
         };
-        assert_eq!(digest(first), digest(foreign));
-        assert_ne!(digest(first), digest(second));
-        let empty = std::collections::hash_map::DefaultHasher::new();
-        let mut hashed = std::collections::hash_map::DefaultHasher::new();
-        first.hash(&mut hashed);
+        assert_eq!(digest(&first), digest(&cloned));
         assert_ne!(
-            hashed.finish(),
-            empty.finish(),
-            "hashing must write the slot, not nothing"
+            digest(&first),
+            Digest(0xcbf2_9ce4_8422_2325).finish(),
+            "hashing must write the registration identity, not nothing"
         );
     }
 
@@ -872,7 +940,6 @@ mod tests {
             Some(em(102.0))
         );
 
-        // Absent optional values stay absent rather than becoming zero.
         let sparse = em_relative_metrics(crate::sfnt::RawMetrics {
             x_height: None,
             cap_height: None,
@@ -897,75 +964,75 @@ mod tests {
             .register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))
             .unwrap();
 
-        // Slot equality is deliberate: identical bytes and options stay
-        // bit-identical across libraries.
-        assert_eq!(first_id, second_id);
+        assert_ne!(first_id, second_id);
         assert_eq!(first_id.get(), second_id.get());
-        assert!(!first_id.same_provenance(second_id));
-        assert!(first_id.same_provenance(first_id));
+        assert_eq!(first_id, first_id.clone());
         assert_eq!(format!("{first_id:?}"), "FontId(0)");
 
-        // Lookups check provenance: the in-bounds foreign identifier fails.
-        assert!(first.get(first_id).is_some());
-        assert!(first.get(second_id).is_none());
-        assert!(second.get(first_id).is_none());
+        assert!(first.get(&first_id).is_some());
+        assert!(first.get(&second_id).is_none());
+        assert!(second.get(&first_id).is_none());
         assert_eq!(
             first
-                .set_primary(second_id)
+                .set_primary(&second_id)
                 .expect_err("a foreign identifier must be rejected")
                 .code(),
             "font.unknown-id"
         );
         assert_eq!(
             first
-                .set_fallback_order([second_id])
+                .set_fallback_order([&second_id])
                 .expect_err("a foreign identifier must be rejected")
                 .code(),
             "font.unknown-id"
         );
+    }
 
-        // A clone keeps the identifiers it inherited...
+    #[test]
+    fn cloned_font_libraries_preserve_existing_ids_but_isolate_new_faces() {
+        let mut first = FontLibrary::new();
+        let mut second = FontLibrary::new();
+        let first_id = first
+            .register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))
+            .unwrap();
+        second
+            .register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))
+            .unwrap();
+
         let mut cloned = first.clone();
-        assert!(cloned.get(first_id).is_some());
+        assert!(cloned.get(&first_id).is_some());
 
-        // ...and diverges from its source for every later registration, so a
-        // slot both copies filled independently never resolves across them.
         let from_source = first
             .register_face(
                 Arc::<[u8]>::from(font_test_data::TINOS_SUBSET),
-                0,
-                "FromSource",
-                FontStyle::default(),
+                crate::FontFaceOptions::new("FromSource", FontStyle::NORMAL).with_index(0),
             )
             .unwrap();
         let from_clone = cloned
             .register_face(
                 Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF),
-                0,
-                "FromClone",
-                FontStyle::default(),
+                crate::FontFaceOptions::new("FromClone", FontStyle::NORMAL).with_index(0),
             )
             .unwrap();
-        assert_eq!(from_source, from_clone, "both filled the same slot");
+        assert_ne!(from_source, from_clone);
+        assert_eq!(from_source.get(), from_clone.get());
         assert_eq!(
-            first.get(from_source).map(FontResource::family),
+            first.get(&from_source).map(FontResource::family),
             Some("FromSource")
         );
         assert_eq!(
-            cloned.get(from_clone).map(FontResource::family),
+            cloned.get(&from_clone).map(FontResource::family),
             Some("FromClone")
         );
-        assert!(cloned.get(from_source).is_none());
-        assert!(first.get(from_clone).is_none());
+        assert!(cloned.get(&from_source).is_none());
+        assert!(first.get(&from_clone).is_none());
     }
-
     #[test]
     fn fallback_order_deduplicates_and_appends_every_omitted_face() {
         let mut library = fixture_library();
-        library
-            .set_fallback_order([test_id(2), test_id(2)])
-            .unwrap();
-        assert_eq!(library.fallback_order, [test_id(2), test_id(0), test_id(1)]);
+        let fallback = library.fonts[2].id.clone();
+        library.set_fallback_order([&fallback, &fallback]).unwrap();
+        assert_eq!(library.fallback_order, ids(&library, &[2, 0, 1]));
     }
 
     #[test]
@@ -974,21 +1041,21 @@ mod tests {
         let requested = FontStyle::new(500, 90, FontSlant::Italic);
         assert_eq!(
             library.ordered_candidates(&["family".into(), "FAMILY".into()], requested),
-            [test_id(1), test_id(0), test_id(2)]
+            ids(&library, &[1, 0, 2])
         );
         assert_eq!(
-            library.ordered_candidates(&["Fallback".into()], FontStyle::default()),
-            [test_id(2), test_id(0), test_id(1)]
+            library.ordered_candidates(&["Fallback".into()], FontStyle::NORMAL),
+            ids(&library, &[2, 0, 1])
         );
         assert_eq!(
-            library.ordered_candidates(&[], FontStyle::default()),
-            [test_id(0), test_id(1), test_id(2)]
+            library.ordered_candidates(&[], FontStyle::NORMAL),
+            ids(&library, &[0, 1, 2])
         );
     }
 
     #[test]
     fn resource_equality_includes_every_rendering_field() {
-        let base = resource(0, 0, "Family", FontStyle::default());
+        let base = resource(test_id(0), 0, "Family", FontStyle::NORMAL);
         let mut changed = base.clone();
         assert_eq!(base, changed);
 
@@ -1007,9 +1074,9 @@ mod tests {
         changed.style = FontStyle::new(700, 80, FontSlant::Italic);
         assert_ne!(base, changed);
         changed = base.clone();
-        changed.default_variations.push(
-            FontVariation::try_new(crate::OpenTypeTag::try_new("wght").unwrap(), 650.0).unwrap(),
-        );
+        changed
+            .default_variations
+            .push(FontVariation::try_new(OpenTypeTag::try_new("wght").unwrap(), 650.0).unwrap());
         assert_ne!(base, changed);
         changed = base.clone();
         changed.synthesis = FontSynthesis {
@@ -1020,6 +1087,42 @@ mod tests {
     }
 
     #[test]
+    fn replay_identity_preserves_default_axes_and_synthetic_rendering() {
+        use crate::{DocumentBuilder, LayoutOptions, replay};
+
+        let mut fonts = FontLibrary::new();
+        fonts
+            .register_font(Arc::<[u8]>::from(font_test_data::TINOS_SUBSET))
+            .unwrap();
+        let document = DocumentBuilder::new("A").build().unwrap();
+        let options = LayoutOptions::try_new(240.0, 16.0).unwrap();
+        let original = replay::read(&replay::write(&document, &options, &fonts)).unwrap();
+        for tag in ["wght", "abc ", "a,:="] {
+            let changed = fonts.fonts.first_mut().unwrap();
+            changed.default_variations =
+                vec![FontVariation::try_new(OpenTypeTag::try_new(tag).unwrap(), 650.125).unwrap()];
+            assert!(!original.matches_fonts(&fonts));
+            assert!(
+                !original
+                    .faces()
+                    .first()
+                    .unwrap()
+                    .matches(fonts.fonts.first().unwrap())
+            );
+            let captured = replay::read(&replay::write(&document, &options, &fonts)).unwrap();
+            assert!(captured.matches_fonts(&fonts));
+        }
+        fonts.fonts.first_mut().unwrap().default_variations.clear();
+        for (embolden, skew) in [(true, 0.0), (false, 14.0), (true, -89.984_375)] {
+            fonts.fonts.first_mut().unwrap().synthesis =
+                FontSynthesis::try_new(embolden, Some(skew)).unwrap();
+            assert!(!original.matches_fonts(&fonts));
+            let captured = replay::read(&replay::write(&document, &options, &fonts)).unwrap();
+            assert!(captured.matches_fonts(&fonts));
+        }
+    }
+
+    #[test]
     fn synthesis_accessors_preserve_fixed_renderer_state() {
         let synthesis = FontSynthesis {
             embolden: true,
@@ -1027,7 +1130,7 @@ mod tests {
         };
         assert!(synthesis.embolden());
         assert_eq!(synthesis.skew(), Some(14.0));
-        assert_eq!(synthesis.skew_26_6(), Some(14 * 64));
+        assert_eq!(synthesis.skew_26_6(), Some(14_i32 * 64_i32));
         assert!(!synthesis.is_empty());
         assert!(FontSynthesis::default().is_empty());
 
@@ -1045,7 +1148,67 @@ mod tests {
         };
         assert!(!skew_only.embolden());
         assert!(!skew_only.is_empty());
-        assert_eq!(skew_only.skew_26_6(), Some(14 * 64));
+        assert_eq!(skew_only.skew_26_6(), Some(14_i32 * 64_i32));
+    }
+
+    #[cfg(feature = "system-fonts")]
+    #[test]
+    fn a_system_match_skew_is_held_inside_a_right_angle_or_the_match_is_refused() {
+        let italic = FontSynthesis::try_new(true, Some(14.0_f32))
+            .expect("fontique's synthetic italic is a slant a renderer can draw");
+        assert!(italic.embolden(), "emboldening passes through unchanged");
+        assert_eq!(
+            italic.skew_26_6(),
+            Some(896_i32),
+            "14 degrees is 14 * 64 subpixels"
+        );
+
+        let upright = FontSynthesis::try_new(false, None).expect("no skew is upright");
+        assert!(
+            upright.is_empty(),
+            "no skew and no emboldening is no synthesis"
+        );
+
+        let below_half_a_subpixel = FontSynthesis::try_new(false, Some(0.001_f32))
+            .expect("an angle below half a subpixel is upright, which is drawable");
+        assert_eq!(
+            below_half_a_subpixel.skew_26_6(),
+            None,
+            "an angle held as zero reads back as no skew"
+        );
+
+        let refused = FontSynthesis::try_new(true, Some(127.0_f32))
+            .expect_err("the largest skew fontique can report is past a right angle");
+        assert!(
+            matches!(
+                refused,
+                LayoutError::InvalidOption {
+                    option: crate::OptionKind::SyntheticSkew,
+                    ..
+                }
+            ),
+            "refused as the synthetic skew: {refused:?}"
+        );
+        assert_eq!(
+            refused.code(),
+            "layout.invalid-option",
+            "the stable code is the option code"
+        );
+    }
+
+    #[cfg(feature = "system-fonts")]
+    #[test]
+    fn fontique_variations_use_opentype_axis_conventions() {
+        assert_eq!(
+            fontique_variation(OpenTypeTag::from_bytes(*b"slnt"), 14.0_f32)
+                .map(FontVariation::value),
+            Ok(-14.0_f32)
+        );
+        assert_eq!(
+            fontique_variation(OpenTypeTag::from_bytes(*b"wght"), 650.0_f32)
+                .map(FontVariation::value),
+            Ok(650.0_f32)
+        );
     }
 
     #[cfg(feature = "system-fonts")]
@@ -1058,7 +1221,7 @@ mod tests {
 
         let italic = system_attributes(FontStyle::new(400, 100, FontSlant::Italic));
         assert_eq!(italic.style, fontique::FontStyle::Italic);
-        let normal = system_attributes(FontStyle::default());
+        let normal = system_attributes(FontStyle::NORMAL);
         assert_eq!(normal.style, fontique::FontStyle::Normal);
     }
 }

@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The redirects the `include-redirect` lint allows (docs/design/strictness.md): each table names a file and the file it reaches through `include!` or `#[path]`, both as repository paths.
+# `cargo run -p xtask -- lints` refuses every other redirect, and docs/strictness/lints.toml holds the ones the tree still makes as debt.
+#
+# A pair belongs here only when targets that can share no library share a file.
+# `jlreq-conformance` is a binary-only product, so a library target would publish what its binaries and tests share as API; its sample engine and two of its tests compile one protocol file, and the protocol-parser fuzz target compiles the validation its runner does.
+# A file one target uses is a module of that target, and a file two crates' tests keep is written twice and held byte for byte by `xtask repository`; neither is a pair.
+# Native corpus replay and the facade fuzzer compile one private SDK annotation exercise without adding it to the published API.
+#
+# Rows are written by hand, in the change a reviewer reads, and no command writes this file.
+# The gate refuses a row whose file makes no such redirect or no longer exists.
+# xtask/ceilings/redirects.txt holds the number of rows, so a pair added is a number changing in a file of its own.
+
+[[redirect]]
+file = "crates/jlreq-conformance/src/sample_engine.rs"
+target = "crates/jlreq-conformance/src/sample_engine/protocol.rs"
+
+[[redirect]]
+file = "crates/jlreq-conformance/tests/behavior_lock.rs"
+target = "crates/jlreq-conformance/src/sample_engine/protocol.rs"
+
+[[redirect]]
+file = "crates/jlreq-conformance/tests/common/mod.rs"
+target = "crates/jlreq-conformance/src/strict_json.rs"
+
+[[redirect]]
+file = "crates/jlreq-conformance/tests/suite_soundness.rs"
+target = "crates/jlreq-conformance/src/sample_engine/protocol.rs"
+
+[[redirect]]
+file = "fuzz/fuzz_targets/high_level_layout.rs"
+target = "crates/jlreq/tests/annotation_support/mod.rs"
+
+[[redirect]]
+file = "fuzz/fuzz_targets/protocol_parser.rs"
+target = "crates/jlreq-conformance/src/strict_json.rs"
+
+[[redirect]]
+file = "fuzz/fuzz_targets/protocol_parser.rs"
+target = "crates/jlreq-conformance/src/validation.rs"
+
+[[redirect]]
+file = "fuzz/fuzz_targets/support/mod.rs"
+target = "crates/jlreq/tests/behavior_support/bytes.rs"

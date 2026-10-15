@@ -1,132 +1,229 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-struct LineMapping<'a> {
-    attachments: &'a [Option<AttachmentShape>],
-    construct_globals: &'a [(Range<usize>, usize)],
-    global_offset: usize,
-    block_offset: i32,
-    paragraph_index: usize,
+use std::collections::BTreeMap;
+use std::ops::Range;
+use std::sync::Arc;
+
+use harfrust::Direction;
+use jlreq_core::{BlockOffset, ExactBlockExtent, InlineExtent, InlineOffset};
+use unicode_bidi::{BidiInfo, Level};
+
+use super::preparation::{AttachmentShape, PreparedCluster, PreparedText, RawGlyph};
+use crate::result::{EditingCell, GlyphlessCell};
+use crate::trace::{DocumentTrace, Fact, Site};
+use crate::units::{block_extent, raw_block_offset, raw_inline_extent, raw_inline_offset};
+use crate::{
+    AnnotationSource, DiagnosticSeverity, GlyphPlacement, GlyphTransform, LayoutError,
+    LayoutOptions, Point, Rect, TextLine, Trim, WritingMode,
+};
+
+/// `visual_order` held to the Lean models its theorems are about, row by row over the vectors those models wrote (`proofs/lean/README.md`).
+///
+/// Compiled only under `--cfg jlreq_lean_vectors`, which `just lean` passes, because the vectors sit above this crate's root and a packaged crate carries none of them.
+#[cfg(test)]
+#[cfg(jlreq_lean_vectors)]
+mod lean_vectors;
+
+pub(super) struct LineMapping<'a> {
+    pub(super) prepared: &'a PreparedText,
+    pub(super) source: &'a str,
+    pub(super) attachments: &'a [Option<AttachmentShape>],
+    pub(super) construct_globals: &'a [(Range<usize>, usize)],
+    pub(super) atomic_constructs: &'a [Range<usize>],
+    pub(super) lane_constructs: &'a [(Range<usize>, usize)],
+    pub(super) global_offset: usize,
+    pub(super) block_offset: BlockOffset,
+    pub(super) paragraph_index: usize,
 }
 
-fn map_core_lines(
+pub(super) fn map_core_lines(
     layout: &jlreq_core::Layout,
-    prepared: &PreparedText,
     mapping: &LineMapping<'_>,
     options: &LayoutOptions,
     trace: &mut DocumentTrace,
-) -> Vec<TextLine> {
-    let LineMapping {
-        attachments,
-        construct_globals,
-        global_offset,
-        block_offset,
-        paragraph_index,
-    } = *mapping;
+) -> Result<Vec<TextLine>, LayoutError> {
+    let prepared = mapping.prepared;
+    if !prepared.bidi.matches_source(mapping.source) {
+        return Err(super::bidi::invalid_state(0..mapping.source.len()));
+    }
     let mut result = Vec::with_capacity(layout.lines().len());
     let mut used_clusters = vec![0_usize; prepared.clusters.len()];
-    for (line_index, line) in layout.lines().iter().enumerate() {
+    for (index, line) in layout.lines().iter().enumerate() {
+        let renderer = LineRenderer {
+            mapping,
+            options,
+            line,
+            index,
+            levels: prepared.bidi.line(line.range())?,
+        };
+        let mut cells = renderer.cells(&mut used_clusters)?;
+        let placed = renderer.place_cells(&mut cells, trace)?;
+        result.push(renderer.finish(placed));
+    }
+    Ok(result)
+}
+
+struct LineRenderer<'a> {
+    mapping: &'a LineMapping<'a>,
+    options: &'a LayoutOptions,
+    line: &'a jlreq_core::Line,
+    index: usize,
+    levels: super::bidi::LineLevels,
+}
+struct PlacedLine {
+    glyphs: Vec<GlyphPlacement>,
+    glyphless_cells: Vec<GlyphlessCell>,
+    anchors: Vec<Option<PlacementAnchor>>,
+}
+impl LineRenderer<'_> {
+    fn atomic_spans(&self) -> Result<Vec<Range<usize>>, LayoutError> {
+        let line = self.line;
+        let LineMapping {
+            source,
+            construct_globals,
+            atomic_constructs,
+            lane_constructs,
+            ..
+        } = *self.mapping;
+        let mut atomic_spans = atomic_constructs.to_vec();
+        atomic_spans.extend(lane_constructs.iter().map(|(range, _)| range.clone()));
+        for attachment in line.attachments() {
+            let base = attachment.base_range();
+            let construct = construct_globals
+                .get(attachment.construct())
+                .ok_or_else(|| super::bidi::invalid_state(line.range()))?;
+            if source.get(base.clone()).is_none()
+                || base.start >= base.end
+                || base.start < line.range().start
+                || base.end > line.range().end
+                || base.start < construct.0.start
+                || base.end > construct.0.end
+            {
+                return Err(super::bidi::invalid_state(base));
+            }
+            if attachment.symbol().is_none() {
+                atomic_spans.push(base);
+            }
+        }
+        Ok(atomic_spans)
+    }
+    fn cells(&self, used_clusters: &mut [usize]) -> Result<Vec<Cell>, LayoutError> {
+        let prepared = self.mapping.prepared;
+        let line = self.line;
+        let line_index = self.index;
+        let line_levels = &self.levels;
+        let LineMapping {
+            construct_globals,
+            lane_constructs,
+            ..
+        } = *self.mapping;
+        let atomic_spans = self.atomic_spans()?;
         let mut cells = Vec::new();
         let epoch = line_index.saturating_add(1);
-        let document_range = line.range().start.saturating_add(global_offset)
-            ..line.range().end.saturating_add(global_offset);
         for placement in line.clusters() {
             let range = placement.range();
-            let cluster_indices = placement_cluster_indices(placement.origin(), prepared, &range);
-            let cluster_indices: Vec<_> = cluster_indices
-                .into_iter()
-                .filter(|index| {
-                    let Some(seen) = used_clusters.get_mut(*index) else {
-                        return false;
-                    };
-                    if *seen == epoch {
-                        false
-                    } else {
-                        *seen = epoch;
-                        true
-                    }
-                })
-                .collect();
+            let placement_indices = placement_cluster_indices(placement.origin(), prepared, &range);
+            let mut distinct_clusters = Vec::new();
+            for index in placement_indices {
+                let seen = used_clusters
+                    .get_mut(index)
+                    .ok_or_else(|| super::bidi::invalid_state(line.range()))?;
+                if *seen != epoch {
+                    *seen = epoch;
+                    distinct_clusters.push(index);
+                }
+            }
+            let cluster_indices = distinct_clusters;
             if cluster_indices.is_empty() {
                 continue;
             }
-            let level = prepared.clusters[cluster_indices[0]].bidi_level;
+            let first_cluster = cluster_indices
+                .first()
+                .and_then(|index| prepared.clusters.get(*index))
+                .ok_or_else(|| super::bidi::invalid_state(line.range()))?;
+            let level = line_levels.cluster_level(&first_cluster.range)?;
             let construct = match placement.origin() {
-                jlreq_core::PlacementOrigin::Construct(local) => construct_globals
-                    .get(local)
-                    .map(|(_, global)| *global),
+                jlreq_core::PlacementOrigin::Construct(local) => Some(
+                    construct_globals
+                        .get(local)
+                        .map(|(_, global)| *global)
+                        .ok_or_else(|| super::bidi::invalid_state(line.range()))?,
+                ),
                 jlreq_core::PlacementOrigin::Cluster(_) => cluster_indices
                     .first()
                     .and_then(|index| prepared.clusters.get(*index))
                     .and_then(|cluster| covering_construct(construct_globals, &cluster.range)),
                 _ => None,
             };
+            let geometry_owner = covering_lane_owner(lane_constructs, &first_cluster.range);
+            let atomic_owner = covering_atomic_owner(&atomic_spans, &first_cluster.range);
             cells.push(Cell {
                 clusters: cluster_indices,
+                source_range: range,
                 inline: placement.inline(),
                 block: placement.block(),
-                advance: placement.advance().max(0),
+                advance: placement.advance().max(InlineExtent::zero()),
                 level,
                 transform: core_transform(placement.transform()),
                 construct,
-                trailing_gap: 0,
+                geometry_owner,
+                atomic_owner,
+                trailing_gap: InlineExtent::zero(),
             });
         }
-        let levels: Vec<_> = cells
-            .iter()
-            .map(|cell| Level::new(cell.level).unwrap_or_else(|_| Level::ltr()))
-            .collect();
-        let visual = BidiInfo::reorder_visual(&levels);
-        assign_trailing_gaps(&mut cells, &visual);
-        // The physical run starts where the core placed its first cluster,
-        // which folds in alignment, first-line indent, and ruby leading
-        // separation; `inline_origin` alone carries only the alignment
-        // offset. Warichu and furawake lanes restart inside the line, so the
-        // minimum placement inline — not the first one — is that start.
+        Ok(cells)
+    }
+    fn place_cells(
+        &self,
+        cells: &mut [Cell],
+        trace: &mut DocumentTrace,
+    ) -> Result<PlacedLine, LayoutError> {
+        let mapping = self.mapping;
+        let options = self.options;
+        let line = self.line;
+        let line_index = self.index;
+        let LineMapping {
+            global_offset,
+            paragraph_index,
+            ..
+        } = *mapping;
+        let document_range = line.range().start.saturating_add(global_offset)
+            ..line.range().end.saturating_add(global_offset);
+        let visual = visual_order(cells)?;
+        assign_trailing_gaps(cells, &visual);
+
         let mut cursor = cells
             .iter()
             .map(|cell| cell.inline)
             .min()
             .unwrap_or_else(|| line.inline_origin());
         let start_cursor = cursor;
-        let mut glyphs = Vec::new();
+        let mut output = PlacedLine {
+            glyphs: Vec::new(),
+            glyphless_cells: Vec::new(),
+            anchors: vec![None; cells.len()],
+        };
         for (ordinal, visual_index) in visual.into_iter().enumerate() {
-            let cell = &cells[visual_index];
-            let mut cluster_cursor = 0_i32;
-            visit_logical_cluster_order(&cell.clusters, cell.level, |cluster_index| {
-                let cluster = &prepared.clusters[cluster_index];
-                let mut glyph_cursor = 0_i32;
-                for raw in &cluster.glyphs {
-                    glyphs.push(place_raw_glyph(
-                        raw,
-                        cluster,
-                        PlacementContext {
-                            source_range: global_offset.saturating_add(cluster.range.start)
-                                ..global_offset.saturating_add(cluster.range.end),
-                            annotation: None,
-                            inline: cursor
-                                .saturating_add(cluster_cursor)
-                                .saturating_add(glyph_cursor),
-                            block: adjusted_block(cell.block, line_index, block_offset, options),
-                            transform: cell.transform,
-                            writing_mode: options.writing_mode,
-                            construct: cell.construct,
-                        },
-                    ));
-                    glyph_cursor = glyph_cursor.saturating_add(raw.inline_advance(
-                        direction_from_geometry(raw, options.writing_mode, cell.transform),
-                    ));
-                }
-                cluster_cursor = cluster_cursor.saturating_add(cluster.advance);
+            let cell = cells
+                .get(visual_index)
+                .ok_or_else(|| super::bidi::invalid_state(line.range()))?;
+            let anchor = output
+                .anchors
+                .get_mut(visual_index)
+                .ok_or_else(|| super::bidi::invalid_state(line.range()))?;
+            *anchor = Some(PlacementAnchor {
+                range: cell.source_range.clone(),
+                logical: cell.inline,
+                visual: cursor,
             });
+            let cluster_cursor = self.append_source_cell(cell, cursor, &mut output)?;
             let step = cell
                 .advance
                 .max(cluster_cursor)
-                .saturating_add(cell.trailing_gap);
-            // The composer's own coordinate, the advance it charged, and the
-            // distance the cursor actually moves are three different numbers,
-            // and nothing recorded the third. Both defects this channel was
-            // added for were a disagreement among them.
+                .clamped_add(cell.trailing_gap);
+
             trace.record(
                 Site::in_paragraph(paragraph_index, document_range.clone()),
                 Fact::CellStepped {
@@ -136,10 +233,10 @@ fn map_core_lines(
                     step,
                 },
             );
-            cursor = cursor.saturating_add(step);
+            cursor = cursor.advanced_by(step);
         }
         trace.record(
-            Site::in_paragraph(paragraph_index, document_range.clone()),
+            Site::in_paragraph(paragraph_index, document_range),
             Fact::LinePlaced {
                 line: line_index,
                 cells: cells.len(),
@@ -149,40 +246,213 @@ fn map_core_lines(
             },
         );
         append_attachments(
-            &mut glyphs,
-            line,
-            attachments,
-            line_index,
+            &mut output.glyphs,
+            &AttachmentMapping {
+                line,
+                mapping,
+                anchors: &output.anchors,
+                line_index,
+                options,
+            },
+        )?;
+        Ok(output)
+    }
+    fn append_source_cell(
+        &self,
+        cell: &Cell,
+        cursor: InlineOffset,
+        output: &mut PlacedLine,
+    ) -> Result<InlineExtent, LayoutError> {
+        let prepared = self.mapping.prepared;
+        let options = self.options;
+        let line = self.line;
+        let line_index = self.index;
+        let line_levels = &self.levels;
+        let LineMapping {
+            global_offset,
             block_offset,
-            options,
-        );
+            ..
+        } = *self.mapping;
+        let mut cluster_cursor = InlineExtent::zero();
+        visit_logical_cluster_order(
+            &cell.clusters,
+            cell.level.number(),
+            |cluster_index| -> Result<(), LayoutError> {
+                let cluster = prepared
+                    .clusters
+                    .get(cluster_index)
+                    .ok_or_else(|| super::bidi::invalid_state(line.range()))?;
+                let bidi_level = line_levels.cluster_level(&cluster.range)?.number();
+                let mut glyph_cursor = InlineExtent::zero();
+                let block = adjusted_block(cell.block, line_index, block_offset, options);
+                if cluster.glyphs.is_empty() {
+                    if cell.clusters.len() != 1_usize {
+                        return Err(super::bidi::invalid_state(cell.source_range.clone()));
+                    }
+                    let source_start = global_offset
+                        .checked_add(cluster.range.start)
+                        .ok_or_else(|| super::bidi::invalid_state(cell.source_range.clone()))?;
+                    let source_end = global_offset
+                        .checked_add(cluster.range.end)
+                        .ok_or_else(|| super::bidi::invalid_state(cell.source_range.clone()))?;
+                    output.glyphless_cells.push(GlyphlessCell {
+                        before_glyph: output.glyphs.len(),
+                        cell: EditingCell::new(
+                            source_start..source_end,
+                            Rect::from_composed(
+                                (cursor.advanced_by(cluster_cursor), block),
+                                (cell.advance, cluster.size),
+                                options.writing_mode,
+                            ),
+                            bidi_level,
+                            options.writing_mode,
+                        ),
+                    });
+                }
+                for raw in &cluster.glyphs {
+                    output.glyphs.push(place_raw_glyph(
+                        raw,
+                        cluster,
+                        PlacementContext {
+                            source_range: global_offset.saturating_add(cluster.range.start)
+                                ..global_offset.saturating_add(cluster.range.end),
+                            annotation: None,
+                            bidi_level,
+                            inline: cursor.advanced_by(cluster_cursor).advanced_by(glyph_cursor),
+                            block,
+                            transform: cell.transform,
+                            writing_mode: options.writing_mode,
+                            construct: cell.construct,
+                        },
+                    ));
+                    glyph_cursor = glyph_cursor.clamped_add(raw.inline_advance(
+                        direction_from_geometry(raw, options.writing_mode, cell.transform),
+                    ));
+                }
+                cluster_cursor = cluster_cursor.clamped_add(cluster.advance);
+                Ok(())
+            },
+        )?;
+        Ok(cluster_cursor)
+    }
+    fn finish(&self, placed: PlacedLine) -> TextLine {
+        let prepared = self.mapping.prepared;
+        let options = self.options;
+        let line = self.line;
+        let line_index = self.index;
+        let LineMapping {
+            global_offset,
+            block_offset,
+            paragraph_index,
+            ..
+        } = *self.mapping;
         let physical_origin = match options.writing_mode {
             WritingMode::HorizontalTb => Point::from_fixed(
-                line.inline_origin(),
-                adjusted_block(line.block_origin(), line_index, block_offset, options),
+                raw_inline_offset(line.inline_origin()),
+                raw_block_offset(adjusted_block(
+                    line.block_origin(),
+                    line_index,
+                    block_offset,
+                    options,
+                )),
             ),
             WritingMode::VerticalRl => Point::from_fixed(
-                adjusted_block(line.block_origin(), line_index, block_offset, options),
-                line.inline_origin(),
+                raw_block_offset(adjusted_block(
+                    line.block_origin(),
+                    line_index,
+                    block_offset,
+                    options,
+                )),
+                raw_inline_offset(line.inline_origin()),
             ),
         };
-        let hit_bounds = TextLine::hit_bounds_for(&glyphs);
-        result.push(TextLine {
+        let hit_bounds = TextLine::hit_bounds_for(&placed.glyphs);
+        TextLine {
             range: line.range().start.saturating_add(global_offset)
                 ..line.range().end.saturating_add(global_offset),
+            trims: map_trims(line, prepared, global_offset),
             origin: physical_origin,
             inline_extent: line.inline_extent(),
             block_extent: line.block_extent(),
             writing_mode: options.writing_mode,
-            glyphs,
+            glyphs: placed.glyphs,
+            glyphless_cells: placed.glyphless_cells,
             hit_bounds,
             index: 0,
             paragraph_index,
             first_in_paragraph: false,
             last_in_paragraph: false,
-        });
+        }
     }
-    result
+}
+
+/// Restate the core's trims in the terms a caller works in.
+///
+/// The core names the cluster by ordinal, which is what an independent engine compares.
+/// A caller of this crate never sees a core cluster ordinal, so the amount is restated against the document bytes the character occupies — the same coordinates every other public range uses.
+/// `to_core` emits one core cluster per prepared cluster in order, so the ordinal indexes `prepared.clusters` directly; a trim naming a cluster that is somehow not there is dropped rather than reported against the wrong bytes.
+fn map_trims(line: &jlreq_core::Line, prepared: &PreparedText, global_offset: usize) -> Vec<Trim> {
+    line.trims()
+        .iter()
+        .filter_map(|trim| {
+            let cluster = prepared.clusters.get(trim.cluster())?;
+            let jlreq = trim.jlreq().section()?;
+            Some(Trim {
+                range: global_offset.saturating_add(cluster.range.start)
+                    ..global_offset.saturating_add(cluster.range.end),
+                amount: raw_inline_extent(trim.amount()),
+                side: trim.side(),
+                jlreq,
+            })
+        })
+        .collect()
+}
+
+/// The order the line's cells are walked in, with an inline construct kept whole.
+///
+/// A line is walked in visual order with a cumulative cursor, and a warichu or furiwake lane restarts *behind* its predecessor: the cursor can only take that step back while the two cells are still next to each other in the walk.
+/// Reordering the cells one by one is free to separate them, and then the lanes are laid end to end and the second one leaves the measure — which is the half of [ADR 0031](https://github.com/P4suta/jlreq/blob/main/docs/adr/0031-a-line-reserves-annotation-space-on-the-wrong-side.md) that a bidi-reordered line still had.
+///
+/// A maximal run with one structural span owner is one visual unit and takes its first cell's line-reset level.
+/// Its cells stay in logical order, so nested attribution cannot separate a lane restart from its predecessor.
+fn visual_order(cells: &[Cell]) -> Result<Vec<usize>, LayoutError> {
+    let mut units: Vec<VisualUnit> = Vec::new();
+    for (index, cell) in cells.iter().enumerate() {
+        let end = index
+            .checked_add(1)
+            .ok_or_else(|| super::bidi::invalid_state(cell.source_range.clone()))?;
+        let extends = cell.atomic_owner.is_some()
+            && units
+                .last()
+                .is_some_and(|last| last.owner == cell.atomic_owner);
+        match units.last_mut() {
+            Some(last) if extends => last.cells.end = end,
+            _ => units.push(VisualUnit {
+                cells: index..end,
+                level: cell.level,
+                owner: cell.atomic_owner,
+            }),
+        }
+    }
+    let levels: Vec<Level> = units.iter().map(|unit| unit.level).collect();
+    let reordered = BidiInfo::reorder_visual(&levels);
+    if reordered.len() != units.len() {
+        return Err(super::bidi::invalid_state(0..cells.len()));
+    }
+    let mut visual = Vec::with_capacity(cells.len());
+    for index in reordered {
+        let unit = units
+            .get(index)
+            .ok_or_else(|| super::bidi::invalid_state(0..cells.len()))?;
+        visual.extend(unit.cells.clone());
+    }
+    Ok(visual)
+}
+
+struct VisualUnit {
+    cells: Range<usize>,
+    level: Level,
+    owner: Option<AtomicUnitOwner>,
 }
 
 /// The document ordinal of the innermost construct covering a cluster range.
@@ -216,74 +486,171 @@ fn placement_cluster_indices(
     }
 }
 
-fn visit_logical_cluster_order(indices: &[usize], level: u8, mut visit: impl FnMut(usize)) {
+fn visit_logical_cluster_order<E>(
+    indices: &[usize],
+    level: u8,
+    mut visit: impl FnMut(usize) -> Result<(), E>,
+) -> Result<(), E> {
     if level % 2 == 1 {
         for index in indices.iter().rev().copied() {
-            visit(index);
+            visit(index)?;
         }
     } else {
         for index in indices.iter().copied() {
-            visit(index);
+            visit(index)?;
         }
     }
+    Ok(())
 }
 
 #[cfg(test)]
 fn logical_cluster_order(indices: &[usize], level: u8) -> Vec<usize> {
     let mut ordered = Vec::with_capacity(indices.len());
-    visit_logical_cluster_order(indices, level, |index| ordered.push(index));
-    ordered
+    let result: Result<(), std::convert::Infallible> =
+        visit_logical_cluster_order(indices, level, |index| {
+            ordered.push(index);
+            Ok(())
+        });
+    match result {
+        Ok(()) => ordered,
+        Err(never) => match never {},
+    }
 }
 
 #[derive(Debug)]
 struct Cell {
     clusters: Vec<usize>,
-    inline: i32,
-    block: i32,
-    advance: i32,
-    level: u8,
+    source_range: Range<usize>,
+    inline: InlineOffset,
+    block: BlockOffset,
+    advance: InlineExtent,
+    level: Level,
     transform: GlyphTransform,
     construct: Option<usize>,
-    trailing_gap: i32,
+    geometry_owner: Option<GeometryOwner>,
+    atomic_owner: Option<AtomicUnitOwner>,
+    trailing_gap: InlineExtent,
 }
 
-/// Record the inline space the core inserted after each cell.
-///
-/// The core applies alignment adjustment and JLReq spacing to its own cursor
-/// rather than to a cluster's advance, so the space lives in the distance
-/// between consecutive placements. Physical layout reorders cells visually
-/// and cannot simply reuse each placement's inline position, so it carries
-/// the gap alongside the advance instead: the line keeps the core's total
-/// width, and each gap stays attached to the cell it followed. A lane that
-/// restarts behind its predecessor (warichu, furawake) yields no gap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct GeometryOwner(usize);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AtomicUnitOwner {
+    start: usize,
+    end: usize,
+}
+
+fn covering_atomic_owner(spans: &[Range<usize>], child: &Range<usize>) -> Option<AtomicUnitOwner> {
+    let mut selected = None;
+    for candidate in spans {
+        if super::bidi::prefer_outer_range(candidate, selected, child) {
+            selected = Some(candidate);
+        }
+    }
+    selected.map(|span| AtomicUnitOwner {
+        start: span.start,
+        end: span.end,
+    })
+}
+
+#[derive(Clone)]
+struct PlacementAnchor {
+    range: Range<usize>,
+    logical: InlineOffset,
+    visual: InlineOffset,
+}
+
+struct AnnotationGroup<'a> {
+    construct: usize,
+    base: Range<usize>,
+    reading: Range<usize>,
+    placements: Vec<&'a jlreq_core::Attachment>,
+}
+
+fn annotation_groups<'a>(
+    line: &'a jlreq_core::Line,
+    shapes: &[Option<AttachmentShape>],
+) -> Result<Vec<AnnotationGroup<'a>>, LayoutError> {
+    let mut groups: Vec<AnnotationGroup<'a>> = Vec::new();
+    let mut indices: BTreeMap<(usize, usize, usize), usize> = BTreeMap::new();
+    for attachment in line.attachments() {
+        let shape = shapes
+            .get(attachment.construct())
+            .and_then(Option::as_ref)
+            .ok_or_else(|| super::bidi::invalid_state(line.range()))?;
+        let prepared = shape.prepared_for(attachment.size(), &attachment.base_range())?;
+        let reading = if attachment.symbol().is_some() {
+            0..prepared.bidi.source_len()
+        } else {
+            attachment.range()
+        };
+        if reading.is_empty() {
+            return Err(super::bidi::invalid_state(reading));
+        }
+        let reading = prepared.bidi.checked_range(reading)?;
+        let base = attachment.base_range();
+        let existing = if attachment.symbol().is_some() {
+            None
+        } else {
+            indices
+                .get(&(attachment.construct(), base.start, base.end))
+                .copied()
+        };
+        if let Some(index) = existing {
+            let group = groups
+                .get_mut(index)
+                .ok_or_else(|| super::bidi::invalid_state(line.range()))?;
+            group.reading = super::bidi::extend_reading_range(&group.reading, &reading);
+            group.placements.push(attachment);
+        } else {
+            if attachment.symbol().is_none() {
+                indices.insert((attachment.construct(), base.start, base.end), groups.len());
+            }
+            groups.push(AnnotationGroup {
+                construct: attachment.construct(),
+                base,
+                reading,
+                placements: vec![attachment],
+            });
+        }
+    }
+    Ok(groups)
+}
+
+fn covering_lane_owner(
+    owners: &[(Range<usize>, usize)],
+    child: &Range<usize>,
+) -> Option<GeometryOwner> {
+    let mut selected: Option<&(Range<usize>, usize)> = None;
+    for candidate in owners {
+        if super::bidi::prefer_outer_range(&candidate.0, selected.map(|held| &held.0), child) {
+            selected = Some(candidate);
+        }
+    }
+    selected.map(|(_, owner)| GeometryOwner(*owner))
+}
+
 /// Carry the core's own step from one placement to the next.
 ///
-/// The visual cursor advances by `advance + trailing_gap`, so the gap is
-/// whatever makes that sum the step the composer actually took. It is *not* the
-/// empty space between two cells, and it is signed, because a cell's `advance`
-/// is what the composer charged it rather than the distance to its neighbor:
+/// The core applies alignment adjustment and JLReq spacing to its own cursor rather than to a cluster's advance, so that space lives only in the distance between consecutive placements.
+/// Physical layout walks the cells in visual order and cannot reuse each placement's inline position, so each cell carries a gap beside its advance: the line keeps the core's total width, and each gap stays with the cell it followed.
 ///
-/// - A conditional space at a class boundary is charged to the boundary, so the
-///   next cluster begins **inside** the preceding advance and the step is
-///   shorter than it. `漢`+`A` places one quarter em and bills part of it to
-///   each side. Dropping that shortfall pushes the rest of the line along, and
-///   a line with two such boundaries draws a quarter em past where it was
-///   composed.
-/// - The two halves of a tate-chu-yoko run share **one** inline position and
-///   differ only in block, so their step is zero. Advancing anyway spends a
-///   whole em the line was never given.
+/// The visual cursor advances by `advance + trailing_gap`, so the gap is whatever makes that sum the step the composer actually took.
+/// It is *not* the empty space between two cells, and it is signed, because a cell's `advance` is what the composer charged it rather than the distance to its neighbor:
 ///
-/// A step backwards is different in kind: a warichu or furawake lane restarts
-/// near the line's start, which is a new lane rather than a shared coordinate,
+/// - A conditional space at a class boundary is charged to the boundary, so the next cluster begins **inside** the preceding advance and the step is shorter than it.
+///   `漢`+`A` places one quarter em and bills part of it to each side.
+///   Dropping that shortfall pushes the rest of the line along, and a line with two such boundaries draws a quarter em past where it was composed.
+/// - The two halves of a tate-chu-yoko run share **one** inline position and differ only in block, so their step is zero.
+///   Advancing anyway spends a whole em the line was never given.
+///
+/// A step backwards is different in kind: a warichu or furiwake lane restarts near the line's start, which is a new lane rather than a shared coordinate,
 /// and the cursor does follow that one.
 ///
-/// The pairs are the logical ones, because the composer's coordinates are
-/// logical and the difference between two of them only means something for
-/// cells it placed next to each other. Whether the cursor *traverses* a pair is
-/// a separate question, and one the restart above has to ask.
+/// The pairs are the logical ones, because the composer's coordinates are logical and the difference between two of them only means something for cells it placed next to each other.
+/// Whether the cursor *traverses* a pair is a separate question, and one the restart above has to ask.
 fn assign_trailing_gaps(cells: &mut [Cell], visual: &[usize]) {
-    // Where each cell stands in the walk, so that a pair the cursor will not
-    // actually traverse cannot hand it a step.
     let mut walked = vec![0_usize; cells.len()];
     for (position, &index) in visual.iter().enumerate() {
         if let Some(slot) = walked.get_mut(index) {
@@ -296,32 +663,23 @@ fn assign_trailing_gaps(cells: &mut [Cell], visual: &[usize]) {
         let (Some(cell), Some(next)) = (cells.get(index), cells.get(successor)) else {
             break;
         };
-        let raw = next.inline.saturating_sub(cell.inline);
-        // A lane of a warichu or a furawake restarts at the construct's own
-        // inline origin, and that step back is real: the lanes stand side by
-        // side, so the cursor has to take it. Clamping it at zero laid the
-        // lanes end to end and carried the error into everything after them.
-        //
-        // Everywhere else a backwards step is visual reordering rather than a
-        // restart — the composer's coordinate is logical and these cells are
-        // walked in visual order — and the cursor holds its place instead.
-        //
-        // Which is also why a restart is taken only when the cursor really goes
-        // from this cell to that one. Bidi reordering can put a lane's last cell
-        // and the next lane's first anywhere relative to each other, and a
-        // backwards step handed to a cell the walk reaches somewhere else moves
-        // an em of text sideways. It was invisible while every gap was clamped
-        // non-negative, and it is what a fuzz case of a furawake in a
-        // right-to-left paragraph found.
+        let raw = cell.inline.extent_to(next.inline);
+
         let traversed = walked
             .get(successor)
             .zip(walked.get(index))
             .is_some_and(|(after, before)| *after == before.saturating_add(1));
-        let restart = traversed && cell.construct.is_some() && cell.construct == next.construct;
-        let step = if restart { raw } else { raw.max(0) };
+        let restart = traversed
+            && cell.geometry_owner.is_some()
+            && cell.geometry_owner == next.geometry_owner;
+        let step = if restart {
+            raw
+        } else {
+            raw.max(InlineExtent::zero())
+        };
         let gap = step.saturating_sub(cell.advance);
-        if let Some(cell) = cells.get_mut(index) {
-            cell.trailing_gap = gap;
+        if let Some(current) = cells.get_mut(index) {
+            current.trailing_gap = gap;
         }
     }
 }
@@ -329,8 +687,9 @@ fn assign_trailing_gaps(cells: &mut [Cell], visual: &[usize]) {
 struct PlacementContext {
     source_range: Range<usize>,
     annotation: Option<AnnotationSource>,
-    inline: i32,
-    block: i32,
+    bidi_level: u8,
+    inline: InlineOffset,
+    block: BlockOffset,
     transform: GlyphTransform,
     writing_mode: WritingMode,
     construct: Option<usize>,
@@ -344,40 +703,33 @@ fn place_raw_glyph(
     let PlacementContext {
         source_range,
         annotation,
+        bidi_level,
         inline,
         block,
         transform,
         writing_mode,
         construct,
     } = placement;
-    // Two different questions, and one flag used to answer both.
-    //
-    // Which physical axis is the inline one is the *paragraph's* to say: every
-    // cell on a line has to agree about that or they are not on the same line.
-    // Which way the glyph itself runs is the *cluster's*, and a tate-chu-yoko
-    // run legitimately differs — that is what the construct is.
-    //
-    // Deciding the coordinate mapping from the cluster gave a tate-chu-yoko run
-    // its own frame, with its axes swapped against every other cell on its own
-    // line, so the run was placed at an `x` equal to its position down the
-    // column and drawn clear of the column entirely. The composer had already
-    // said where it goes: it reserves a full em of column per member and places
-    // them at consecutive block coordinates, which lands exactly in the column
-    // once the paragraph's mapping is the one used.
+
+    let inline = raw_inline_offset(inline);
+    let block = raw_block_offset(block);
     let upright = transform == GlyphTransform::TateChuYoko;
     let (x, y) = match writing_mode {
         WritingMode::VerticalRl => (block, inline),
-        _ => (inline, block.saturating_add(cluster.size)),
+        WritingMode::HorizontalTb => (
+            inline,
+            block.saturating_add(crate::units::raw_block_extent(cluster.size)),
+        ),
     };
     let along_x = writing_mode == WritingMode::HorizontalTb || upright;
     let (advance_x, advance_y) = if along_x {
-        (raw.x_advance.abs(), 0)
+        (raw.x_advance.abs(), 0_i32)
     } else {
-        (0, raw.y_advance.abs().max(raw.x_advance.abs()))
+        (0_i32, raw.y_advance.abs().max(raw.x_advance.abs()))
     };
     let (offset_x, offset_y) = (raw.x_offset, raw.y_offset.saturating_neg());
     GlyphPlacement {
-        font_id: raw.font_id,
+        font_id: raw.font_id.clone().into(),
         glyph_id: raw.glyph_id,
         source_range,
         annotation,
@@ -391,85 +743,283 @@ fn place_raw_glyph(
         inline_size: cluster.inline_size,
         variations: Arc::clone(&cluster.variations),
         transform,
-        bidi_level: cluster.bidi_level,
+        bidi_level,
         writing_mode,
         construct,
     }
 }
 
+struct AttachmentMapping<'a> {
+    line: &'a jlreq_core::Line,
+    mapping: &'a LineMapping<'a>,
+    anchors: &'a [Option<PlacementAnchor>],
+    line_index: usize,
+    options: &'a LayoutOptions,
+}
+
 fn append_attachments(
     glyphs: &mut Vec<GlyphPlacement>,
-    line: &jlreq_core::Line,
-    shapes: &[Option<AttachmentShape>],
+    context: &AttachmentMapping<'_>,
+) -> Result<(), LayoutError> {
+    let AttachmentMapping {
+        line,
+        mapping,
+        anchors,
+        line_index,
+        options,
+    } = *context;
+    let shapes = mapping.attachments;
+    if shapes.len() != mapping.construct_globals.len() {
+        return Err(super::bidi::invalid_state(line.range()));
+    }
+    let matching_anchors: Vec<Vec<&PlacementAnchor>> = mapping
+        .construct_globals
+        .iter()
+        .zip(shapes)
+        .map(|((base, _), shape)| {
+            if shape.is_some() {
+                anchors
+                    .iter()
+                    .filter_map(Option::as_ref)
+                    .filter(|anchor| ranges_overlap(&anchor.range, base))
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        })
+        .collect();
+    for group in annotation_groups(line, shapes)? {
+        let shape = shapes
+            .get(group.construct)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| super::bidi::invalid_state(line.range()))?;
+        let base = group.base.clone();
+        let held = matching_anchors
+            .get(group.construct)
+            .ok_or_else(|| super::bidi::invalid_state(line.range()))?;
+        let mut starts = None;
+        for anchor in held
+            .iter()
+            .filter(|anchor| ranges_overlap(&anchor.range, &base))
+        {
+            starts = Some(super::bidi::include_anchor(
+                starts,
+                anchor.logical,
+                anchor.visual,
+            ));
+        }
+        let (logical_start, visual_start) =
+            starts.ok_or_else(|| super::bidi::invalid_state(base.clone()))?;
+        let displacement = logical_start.extent_to(visual_start);
+        let global_base = mapping
+            .global_offset
+            .checked_add(base.start)
+            .zip(mapping.global_offset.checked_add(base.end))
+            .map(|(start, end)| start..end)
+            .filter(|range| shape.base.start <= range.start && range.end <= shape.base.end)
+            .ok_or_else(|| super::bidi::invalid_state(base))?;
+        append_annotation_group(
+            glyphs,
+            &group,
+            shape,
+            &AnnotationPosition {
+                global_base,
+                displacement,
+                block_offset: mapping.block_offset,
+                line_index,
+                options,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+struct AnnotationPosition<'a> {
+    global_base: Range<usize>,
+    displacement: InlineExtent,
+    block_offset: BlockOffset,
     line_index: usize,
-    block_offset: i32,
-    options: &LayoutOptions,
-) {
-    for attachment in line.attachments() {
-        let Some(shape) = shapes.get(attachment.construct()).and_then(Option::as_ref) else {
-            continue;
-        };
-        let requested = attachment.range();
-        let cluster_range = if requested.is_empty() {
-            0..shape.prepared.clusters.len()
+    options: &'a LayoutOptions,
+}
+
+fn annotation_cells(
+    group: &AnnotationGroup<'_>,
+    shape: &AttachmentShape,
+    levels: &super::bidi::LineLevels,
+) -> Result<Vec<Cell>, LayoutError> {
+    let mut cells = Vec::with_capacity(group.placements.len());
+    for attachment in &group.placements {
+        let prepared = shape.prepared_for(attachment.size(), &attachment.base_range())?;
+        let requested = if attachment.symbol().is_some() {
+            group.reading.clone()
         } else {
-            shape.prepared.cluster_range(&requested)
+            attachment.range()
         };
-        let transform = core_transform(attachment.transform());
-        let mut inline = attachment.inline();
-        for cluster in &shape.prepared.clusters[cluster_range] {
-            let mut glyph_cursor = 0_i32;
+        let clusters: Vec<_> = prepared.cluster_range(&requested).collect();
+        let first_cluster = clusters
+            .first()
+            .and_then(|index| prepared.clusters.get(*index))
+            .ok_or_else(|| super::bidi::invalid_state(group.reading.clone()))?;
+        cells.push(Cell {
+            clusters,
+            source_range: requested,
+            inline: attachment.inline(),
+            block: attachment.block(),
+            advance: attachment.advance(),
+            level: levels.cluster_level(&first_cluster.range)?,
+            transform: core_transform(attachment.transform()),
+            construct: None,
+            geometry_owner: None,
+            atomic_owner: None,
+            trailing_gap: InlineExtent::zero(),
+        });
+    }
+    Ok(cells)
+}
+
+fn append_annotation_group(
+    glyphs: &mut Vec<GlyphPlacement>,
+    group: &AnnotationGroup<'_>,
+    shape: &AttachmentShape,
+    position: &AnnotationPosition<'_>,
+) -> Result<(), LayoutError> {
+    let first = group
+        .placements
+        .first()
+        .ok_or_else(|| super::bidi::invalid_state(group.reading.clone()))?;
+    let annotation_levels = shape
+        .prepared_for(first.size(), &first.base_range())?
+        .bidi
+        .line(group.reading.clone())?;
+    let mut cells = annotation_cells(group, shape, &annotation_levels)?;
+    let visual = visual_order(&cells)?;
+    assign_trailing_gaps(&mut cells, &visual);
+    let mut cursor = cells
+        .iter()
+        .map(|cell| cell.inline)
+        .min()
+        .ok_or_else(|| super::bidi::invalid_state(group.reading.clone()))?
+        .advanced_by(position.displacement);
+    for cell_index in visual {
+        let cell = cells
+            .get(cell_index)
+            .ok_or_else(|| super::bidi::invalid_state(group.reading.clone()))?;
+        let attachment = group
+            .placements
+            .get(cell_index)
+            .ok_or_else(|| super::bidi::invalid_state(group.reading.clone()))?;
+        let prepared = shape.prepared_for(attachment.size(), &attachment.base_range())?;
+        let cluster_cursor = append_annotation_cell(
+            glyphs,
+            cell,
+            prepared,
+            &AnnotationCellContext {
+                position,
+                shape,
+                levels: &annotation_levels,
+                cursor,
+                reading: &group.reading,
+            },
+        )?;
+        cursor = cursor.advanced_by(
+            cell.advance
+                .max(cluster_cursor)
+                .clamped_add(cell.trailing_gap),
+        );
+    }
+    Ok(())
+}
+
+struct AnnotationCellContext<'a> {
+    position: &'a AnnotationPosition<'a>,
+    shape: &'a AttachmentShape,
+    levels: &'a super::bidi::LineLevels,
+    cursor: InlineOffset,
+    reading: &'a Range<usize>,
+}
+
+fn append_annotation_cell(
+    glyphs: &mut Vec<GlyphPlacement>,
+    cell: &Cell,
+    prepared: &PreparedText,
+    context: &AnnotationCellContext<'_>,
+) -> Result<InlineExtent, LayoutError> {
+    let mut cluster_cursor = InlineExtent::zero();
+    visit_logical_cluster_order(
+        &cell.clusters,
+        cell.level.number(),
+        |cluster_index| -> Result<(), LayoutError> {
+            let cluster = prepared
+                .clusters
+                .get(cluster_index)
+                .ok_or_else(|| super::bidi::invalid_state(context.reading.clone()))?;
+            let mut glyph_cursor = InlineExtent::zero();
             for raw in &cluster.glyphs {
                 glyphs.push(place_raw_glyph(
                     raw,
                     cluster,
                     PlacementContext {
-                        source_range: shape.base.clone(),
+                        source_range: context.position.global_base.clone(),
                         annotation: Some(AnnotationSource::new(
-                            shape.global_ordinal,
+                            context.shape.global_ordinal,
                             cluster.range.clone(),
                         )),
-                        inline: inline.saturating_add(glyph_cursor),
+                        bidi_level: context.levels.cluster_level(&cluster.range)?.number(),
+                        inline: context
+                            .cursor
+                            .advanced_by(cluster_cursor)
+                            .advanced_by(glyph_cursor),
                         block: adjusted_block(
-                            attachment.block(),
-                            line_index,
-                            block_offset,
-                            options,
+                            cell.block,
+                            context.position.line_index,
+                            context.position.block_offset,
+                            context.position.options,
                         ),
-                        transform,
-                        writing_mode: options.writing_mode,
-                        construct: Some(shape.global_ordinal),
+                        transform: cell.transform,
+                        writing_mode: context.position.options.writing_mode,
+                        construct: Some(context.shape.global_ordinal),
                     },
                 ));
-                glyph_cursor = glyph_cursor.saturating_add(raw.inline_advance(
-                    direction_from_geometry(raw, options.writing_mode, transform),
-                ));
+                glyph_cursor =
+                    glyph_cursor.clamped_add(raw.inline_advance(direction_from_geometry(
+                        raw,
+                        context.position.options.writing_mode,
+                        cell.transform,
+                    )));
             }
-            inline = inline.saturating_add(cluster.advance);
-        }
-    }
+            cluster_cursor = cluster_cursor.clamped_add(cluster.advance);
+            Ok(())
+        },
+    )?;
+    Ok(cluster_cursor)
 }
 
 fn adjusted_block(
-    core_block: i32,
+    core_block: BlockOffset,
     line_index: usize,
-    block_offset: i32,
+    block_offset: BlockOffset,
     options: &LayoutOptions,
-) -> i32 {
-    let gap = i32::try_from(line_index)
-        .unwrap_or(i32::MAX)
-        .saturating_mul(options.line_gap);
+) -> BlockOffset {
+    let gap = ExactBlockExtent::from_extent(block_extent(options.line_gap))
+        .saturating_mul_usize(line_index)
+        .narrow();
+    let origin = block_offset.translated_by(core_block);
     match options.writing_mode {
-        WritingMode::HorizontalTb => block_offset.saturating_add(core_block).saturating_add(gap),
-        WritingMode::VerticalRl => block_offset.saturating_add(core_block).saturating_sub(gap),
+        WritingMode::HorizontalTb => origin.advanced_by(gap),
+        WritingMode::VerticalRl => origin.retreated_by(gap),
     }
 }
 
-fn core_transform(value: jlreq_core::CoordinateTransform) -> GlyphTransform {
-    match value {
-        jlreq_core::CoordinateTransform::RotateClockwise => GlyphTransform::RotateClockwise,
-        jlreq_core::CoordinateTransform::TateChuYoko => GlyphTransform::TateChuYoko,
-        _ => GlyphTransform::Identity,
+const fn core_transform(value: jlreq_core::CoordinateTransform) -> GlyphTransform {
+    let mapped = match value {
+        jlreq_core::CoordinateTransform::Identity => Some(GlyphTransform::Identity),
+        jlreq_core::CoordinateTransform::RotateClockwise => Some(GlyphTransform::RotateClockwise),
+        jlreq_core::CoordinateTransform::TateChuYoko => Some(GlyphTransform::TateChuYoko),
+        _ => None,
+    };
+    match mapped {
+        Some(transform) => transform,
+        None => GlyphTransform::Identity,
     }
 }
 
@@ -488,14 +1038,14 @@ fn direction_from_geometry(
     }
 }
 
-fn advance_block(value: i32, amount: i32, mode: WritingMode) -> i32 {
+pub(super) const fn advance_block(value: i32, amount: i32, mode: WritingMode) -> i32 {
     match mode {
         WritingMode::HorizontalTb => value.saturating_add(amount),
         WritingMode::VerticalRl => value.saturating_sub(amount),
     }
 }
 
-fn next_paragraph_block_offset(
+pub(super) fn next_paragraph_block_offset(
     lines: &[TextLine],
     current: i32,
     options: &LayoutOptions,
@@ -503,7 +1053,7 @@ fn next_paragraph_block_offset(
     if lines.is_empty() {
         return advance_block(
             current,
-            options.font_size.saturating_add(options.line_gap),
+            options.font_size.raw().saturating_add(options.line_gap),
             options.writing_mode,
         );
     }
@@ -526,16 +1076,185 @@ fn next_paragraph_block_offset(
     }
 }
 
-fn ranges_overlap(left: &Range<usize>, right: &Range<usize>) -> bool {
+pub(super) const fn ranges_overlap(left: &Range<usize>, right: &Range<usize>) -> bool {
     left.start < right.end && right.start < left.end
 }
 
-fn diagnostic_severity(value: jlreq_core::Severity) -> DiagnosticSeverity {
-    match value {
-        jlreq_core::Severity::Info => DiagnosticSeverity::Info,
-        jlreq_core::Severity::Error => DiagnosticSeverity::Error,
-        // Severity is non_exhaustive: Warning doubles as the conservative
-        // mapping for any severity introduced by a future core.
-        _ => DiagnosticSeverity::Warning,
+pub(super) const fn diagnostic_severity(value: jlreq_core::Severity) -> DiagnosticSeverity {
+    let mapped = match value {
+        jlreq_core::Severity::Info => Some(DiagnosticSeverity::Info),
+        jlreq_core::Severity::Warning => Some(DiagnosticSeverity::Warning),
+        jlreq_core::Severity::Error => Some(DiagnosticSeverity::Error),
+        _ => None,
+    };
+    match mapped {
+        Some(severity) => severity,
+        None => DiagnosticSeverity::Warning,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use harfrust::Direction;
+    use jlreq_core::{BlockOffset, InlineOffset};
+
+    use super::{
+        PlacementContext, adjusted_block, advance_block, direction_from_geometry,
+        logical_cluster_order, place_raw_glyph, placement_cluster_indices, ranges_overlap,
+    };
+    use crate::engine::fixtures::{cluster, fixture_fonts, raw};
+    use crate::engine::preparation::PreparedText;
+    use crate::{GlyphTransform, LayoutOptions, WritingMode};
+
+    #[test]
+    fn placement_origins_bidi_order_and_physical_geometry_are_exact() {
+        let (_, id, _) = fixture_fonts();
+        let prepared = PreparedText {
+            clusters: vec![cluster(0..2, &id), cluster(2..4, &id), cluster(4..6, &id)],
+            bidi: crate::engine::bidi::ParagraphLevels::empty(),
+        };
+        assert_eq!(
+            placement_cluster_indices(jlreq_core::PlacementOrigin::Cluster(2), &prepared, &(0..6)),
+            2..3
+        );
+        assert_eq!(
+            placement_cluster_indices(
+                jlreq_core::PlacementOrigin::Construct(0),
+                &prepared,
+                &(1..5)
+            ),
+            0..3
+        );
+        assert_eq!(logical_cluster_order(&[0, 1, 2], 0), [0, 1, 2]);
+        assert_eq!(logical_cluster_order(&[0, 1, 2], 1), [2, 1, 0]);
+
+        let raw = raw(&id);
+        let horizontal = place_raw_glyph(
+            &raw,
+            &prepared.clusters[0],
+            PlacementContext {
+                source_range: 0..2,
+                annotation: None,
+                bidi_level: 0,
+                inline: InlineOffset::from_units(320),
+                block: BlockOffset::from_units(640),
+                transform: GlyphTransform::Identity,
+                writing_mode: WritingMode::HorizontalTb,
+                construct: None,
+            },
+        );
+        assert_eq!(
+            horizontal.geometry_26_6(),
+            (320_i32, 832_i32, 256_i32, 0_i32, 64_i32, 128_i32)
+        );
+        let vertical = place_raw_glyph(
+            &raw,
+            &prepared.clusters[0],
+            PlacementContext {
+                source_range: 0..2,
+                annotation: None,
+                bidi_level: 0,
+                inline: InlineOffset::from_units(320),
+                block: BlockOffset::from_units(640),
+                transform: GlyphTransform::Identity,
+                writing_mode: WritingMode::VerticalRl,
+                construct: None,
+            },
+        );
+        assert_eq!(
+            vertical.geometry_26_6(),
+            (640_i32, 320_i32, 0_i32, 384_i32, 64_i32, 128_i32)
+        );
+        let tate_chu_yoko = place_raw_glyph(
+            &raw,
+            &prepared.clusters[0],
+            PlacementContext {
+                source_range: 0..2,
+                annotation: None,
+                bidi_level: 0,
+                inline: InlineOffset::from_units(320),
+                block: BlockOffset::from_units(640),
+                transform: GlyphTransform::TateChuYoko,
+                writing_mode: WritingMode::VerticalRl,
+                construct: None,
+            },
+        );
+
+        assert_eq!(
+            tate_chu_yoko.geometry_26_6(),
+            (640_i32, 320_i32, 256_i32, 0_i32, 64_i32, 128_i32)
+        );
+    }
+
+    #[test]
+    fn block_and_direction_helpers_distinguish_every_geometry_branch() {
+        let horizontal = LayoutOptions::try_new(100.0, 16.0)
+            .unwrap()
+            .with_line_gap(2.0)
+            .unwrap();
+        assert_eq!(
+            adjusted_block(
+                BlockOffset::from_units(10),
+                3,
+                BlockOffset::from_units(20),
+                &horizontal
+            )
+            .units(),
+            414_i32
+        );
+        let vertical = horizontal.with_writing_mode(WritingMode::VerticalRl);
+        assert_eq!(
+            adjusted_block(
+                BlockOffset::from_units(10),
+                3,
+                BlockOffset::from_units(20),
+                &vertical
+            )
+            .units(),
+            -354_i32
+        );
+
+        let (_, id, _) = fixture_fonts();
+        let with_vertical_advance = raw(&id);
+        assert_eq!(
+            direction_from_geometry(
+                &with_vertical_advance,
+                WritingMode::VerticalRl,
+                GlyphTransform::Identity
+            ),
+            Direction::TopToBottom
+        );
+        assert_eq!(
+            direction_from_geometry(
+                &with_vertical_advance,
+                WritingMode::VerticalRl,
+                GlyphTransform::TateChuYoko
+            ),
+            Direction::LeftToRight
+        );
+        assert_eq!(
+            direction_from_geometry(
+                &with_vertical_advance,
+                WritingMode::HorizontalTb,
+                GlyphTransform::Identity
+            ),
+            Direction::LeftToRight
+        );
+        let mut without_vertical_advance = with_vertical_advance;
+        without_vertical_advance.y_advance = 0_i32;
+        assert_eq!(
+            direction_from_geometry(
+                &without_vertical_advance,
+                WritingMode::VerticalRl,
+                GlyphTransform::RotateClockwise
+            ),
+            Direction::LeftToRight
+        );
+
+        assert_eq!(advance_block(100, 30, WritingMode::HorizontalTb), 130_i32);
+        assert_eq!(advance_block(100, 30, WritingMode::VerticalRl), 70_i32);
+        assert!(ranges_overlap(&(0..2), &(1..3)));
+        assert!(!ranges_overlap(&(0..1), &(1..2)));
+        assert!(!ranges_overlap(&(1..2), &(0..1)));
     }
 }

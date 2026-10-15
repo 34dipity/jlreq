@@ -28,19 +28,35 @@ precedence = "override"
 SPDX-FileCopyrightText = "2026 jlreq contributors"
 SPDX-License-Identifier = "MIT OR Apache-2.0"
 
-# The trace goldens. Every byte of one is the output a test blesses with
-# `JLREQ_BLESS=1`, so a notice cannot be written into them: the next blessing
-# would take it straight back out again (docs/design/trace.md).
+# The trace goldens, the workload counts beside them, and both halves of the behavior lock.
+# Every byte of one is the output a test blesses with `JLREQ_BLESS=1`, so a notice cannot be written into them: the next blessing would take it straight back out again (docs/design/trace.md).
 [[annotations]]
-path = ["**/tests/goldens/**"]
+path = [
+  "**/tests/goldens/**",
+  "crates/jlreq/tests/workload.txt",
+  "crates/jlreq/tests/behavior.lock",
+  "crates/jlreq-conformance/tests/behavior.lock",
+]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 jlreq contributors"
 SPDX-License-Identifier = "MIT OR Apache-2.0"
 
-# The conformance suite. JSON has no comments, so the format contract and the cases
-# that validate against it carry their notice here. They are a published deliverable
-# rather than a fixture, which is why they are named separately from the block above
-# (docs/design/conformance.md, docs/adr/0006).
+# The files of the two Lean packages that cannot carry a notice: each package's toolchain pin, which elan reads as its one line; the manifest Lake writes and rewrites beside each Lake file; and the vectors the oracle writes, every byte of which `just lean-vectors-check` compares with what the oracle writes again (proofs/lean/README.md).
+[[annotations]]
+path = [
+  "proofs/lean/lean-toolchain",
+  "proofs/lean-canary/lean-toolchain",
+  "proofs/lean/lake-manifest.json",
+  "proofs/lean-canary/lake-manifest.json",
+  "proofs/lean/vectors/**",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 jlreq contributors"
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# The conformance suite.
+# JSON has no comments, so the format contract and the cases that validate against it carry their notice here.
+# They are a published deliverable rather than a fixture, which is why they are named separately from the block above (docs/design/conformance.md, docs/adr/0006).
 [[annotations]]
 path = [
   "crates/jlreq-conformance/protocol.schema.json",
@@ -50,9 +66,8 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 jlreq contributors"
 SPDX-License-Identifier = "MIT OR Apache-2.0"
 
-# The vendored specification and everything read out of it. The snapshot is W3C's
-# document verbatim; spec/derived/ is generated from it and spec/captured/ is
-# transcribed from the matrices W3C publishes only as PDF, so both carry the same
+# The vendored specification and everything read out of it.
+# The snapshot is W3C's document verbatim; spec/derived/ is generated from it and spec/captured/ is transcribed from the matrices W3C publishes only as PDF, so both carry the same
 # copyright as the work they read (docs/design/generation.md). The notice is the one
 # the snapshot itself prints: "Copyright © 2020 W3C (MIT, ERCIM, Keio, Beihang)".
 [[annotations]]
@@ -69,10 +84,8 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "2025 Unicode, Inc."
 SPDX-License-Identifier = "Unicode-3.0"
 
-# Three derived files are read out of the character database rather than out of the W3C
-# document, so they carry Unicode's notice and not W3C's. Named one by one and placed
-# after the spec/derived/** block, with `override`, because a glob covering both would
-# attribute the cl-19 ideograph predicate to W3C (docs/design/generation.md).
+# Three derived files are read out of the character database rather than out of the W3C document, so they carry Unicode's notice and not W3C's.
+# Named one by one and placed after the spec/derived/** block, with `override`, because a glob covering both would attribute the cl-19 ideograph predicate to W3C (docs/design/generation.md).
 [[annotations]]
 path = [
   "spec/derived/ideographs.tsv",

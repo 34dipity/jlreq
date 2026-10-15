@@ -4,18 +4,12 @@
 
 //! The conformance deferral ledger: `docs/conformance-deferrals.toml`.
 //!
-//! CONTRIBUTING.md states that a rule without a conformance case is incomplete, and [ADR
-//! 0013](../../docs/adr/0013-rules-are-addressed-by-specification-address.md) makes that
-//! arithmetic. The `conform` gate subtracts the rules the protocol-v1 cases declare from
-//! the rules `spec/derived/rules.tsv` inventories. The inventory is generated whole — every
-//! rule of §3 and of Appendices B through F at once — while the suite is maintained as a
-//! black-box artifact.
+//! CONTRIBUTING.md states that a rule without a conformance case is incomplete, and [ADR 0013](../../docs/adr/0013-rules-are-addressed-by-specification-address.md) makes that arithmetic.
+//! The `conform` gate subtracts the rules the protocol-v1 cases declare from the rules `spec/derived/rules.tsv` inventories.
+//! The inventory is generated whole — every rule of §3 and of Appendices B through F at once — while the suite is maintained as a black-box artifact.
 //!
-//! Without a place to write that down, a gate could only choose between two false
-//! sentences: that the rules are covered, by weakening the subtraction until the remainder
-//! disappeared, or that the workspace is broken, by failing over a milestone that has not
-//! happened yet. So a rule is in exactly one of five states, and this module makes every
-//! state explicit:
+//! Without a place to write that down, a gate could only choose between two false sentences: that the rules are covered, by weakening the subtraction until the remainder disappeared, or that the workspace is broken, by failing over a milestone that has not happened yet.
+//! So a rule is in exactly one of five states, and this module makes every state explicit:
 //!
 //! - **covered** — a case names it, or a `covers` family credits it;
 //! - **deferred** — a `[[deferred]]` table names it and the milestone that will cover it;
@@ -23,43 +17,29 @@
 //! - **non-observable** — evidence shows that JLReq requires no distinguishable output;
 //! - **uncovered** — none of these, which is a violation naming the rule.
 //!
-//! Deferred is not exempt, and three things keep it from becoming so. The count is reported
-//! on every run, per milestone, so the debt is stated in numbers on a green run rather than
-//! being a silence. The milestone must be one `ROADMAP.md` declares, so an entry cannot
-//! name a schedule that does not exist; that document is what a milestone *is*, and this
-//! one only names one (ADR 0019). And the entry expires by itself: the moment a case names
-//! the rule, the rule is covered and the deferral is a violation, because a claim about the
-//! future that the present has already answered is a stale claim. Deleting the entry is the
-//! reviewable act that says the rule now has a case.
+//! Deferred is not exempt, and three things keep it from becoming so.
+//! The count is reported on every run, per milestone, so the debt is stated in numbers on a green run rather than being a silence.
+//! The milestone must be one `ROADMAP.md` declares, so an entry cannot name a schedule that does not exist; that document is what a milestone *is*, and this one only names one (ADR 0019).
+//! And the entry expires by itself: the moment a case names the rule, the rule is covered and the deferral is a violation, because a claim about the future that the present has already answered is a stale claim.
+//! Deleting the entry is the reviewable act that says the rule now has a case.
 //!
 //! # The other half of the subtraction
 //!
-//! A deferral says which milestone will cover a rule. Nothing said which milestone already
-//! *does*, and that asymmetry was a hole a whole milestone's work could fall through: a rule
-//! whose case this milestone owed could be given a `[[deferred]]` entry naming a later one
-//! and every gate stayed green, because the only thing the subtraction knew was that the
-//! rule was spoken for. The prose that named the rules M0 answers lived in the ledger's own
-//! header, where no gate could read it.
+//! A deferral says which milestone will cover a rule.
+//! Nothing said which milestone already *does*, and that asymmetry was a hole a whole milestone's work could fall through: a rule whose case this milestone owed could be given a `[[deferred]]` entry naming a later one and every gate stayed green, because the only thing the subtraction knew was that the rule was spoken for.
+//! The prose that named the rules M0 answers lived in the ledger's own header, where no gate could read it.
 //!
-//! `[[owned]]` is that half written down. An entry names a rule whose case a milestone has
-//! already written, and it is held to the opposite invariant from a deferral: the rule must
-//! be **covered** now, and it must not be deferred by anything. Removing the case then fails
-//! rather than passing, and parking the rule in a later milestone fails as well, so the
-//! reviewable act is the same in both directions.
+//! `[[owned]]` is that half written down.
+//! An entry names a rule whose case a milestone has already written, and it is held to the opposite invariant from a deferral: the rule must be **covered** now, and it must not be deferred by anything.
+//! Removing the case then fails rather than passing, and parking the rule in a later milestone fails as well, so the reviewable act is the same in both directions.
 //!
-//! What is deliberately not checked is that the milestone named is the *right* one. Nothing
-//! mechanical can know that, which is why every entry carries a `why` a reviewer can
-//! disagree with and why the file is owned by the code owners. Nothing here reads which
-//! milestone the workspace is currently writing either, so this module can neither bless
-//! nor refuse a deferral naming it; what makes such an entry visible is the census, and what
-//! ends it is a case.
+//! What is deliberately not checked is that the milestone named is the *right* one.
+//! Nothing mechanical can know that, which is why every entry carries a `why` a reviewer can disagree with and why the file is owned by the code owners.
+//! Nothing here reads which milestone the workspace is currently writing either, so this module can neither bless nor refuse a deferral naming it; what makes such an entry visible is the census, and what ends it is a case.
 //!
-//! The reader is hand-rolled for the reason `xtask` declares no dependencies at all, and
-//! its line primitives are `shared`'s, so this file uses the same small checked grammar as
-//! the other repository controls.
+//! The reader is hand-rolled and its line primitives are `shared`'s, so this file uses the same small checked grammar as the other repository controls.
 //!
-//! See `docs/conformance-deferrals.toml`, `docs/design/conformance.md` and
-//! `docs/adr/0013-rules-are-addressed-by-specification-address.md`.
+//! See `docs/conformance-deferrals.toml`, `docs/design/conformance.md` and `docs/adr/0013-rules-are-addressed-by-specification-address.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -107,8 +87,7 @@ const MILESTONE: char = 'M';
 /// One entry of either table: which rule, which milestone, and where it is written.
 #[derive(Debug)]
 pub(crate) struct Deferral {
-    /// Which table wrote it, which is what says whether the milestone is a promise or a
-    /// record.
+    /// Which table wrote it, which is what says whether the milestone is a promise or a record.
     table: &'static str,
     /// The rule, as a canonical address.
     rule: String,
@@ -121,7 +100,8 @@ pub(crate) struct Deferral {
 /// Everything `docs/conformance-deferrals.toml` states.
 #[derive(Debug, Default)]
 pub(crate) struct Ledger {
-    /// Whether the file exists at all. An absent ledger is not an empty one.
+    /// Whether the file exists at all.
+    /// An absent ledger is not an empty one.
     present: bool,
     /// The entries of both tables, in the order the file writes them.
     entries: Vec<Deferral>,
@@ -143,11 +123,8 @@ pub(crate) struct Milestones {
 pub(crate) struct Reference<'a> {
     /// Every address the rule inventory names, when it has been generated.
     pub(crate) inventory: Option<&'a BTreeSet<String>>,
-    /// Every rule the conformance suite covers today, families included, when the caller has
-    /// read the suite. `None` is a check that did not run rather than a suite covering
-    /// nothing, which is the same convention `inventory` uses: the two findings that compare
-    /// against it — a stale deferral and an owned rule without a case — would otherwise be
-    /// answered by a reader that never opened the cases directory.
+    /// Every rule the conformance suite covers today, families included, when the caller has read the suite.
+    /// `None` is a check that did not run rather than a suite covering nothing, which is the same convention `inventory` uses: the two findings that compare against it — a stale deferral and an owned rule without a case — would otherwise be answered by a reader that never opened the cases directory.
     pub(crate) covered: Option<&'a BTreeSet<&'a str>>,
     /// The milestones `ROADMAP.md` declares.
     pub(crate) milestones: &'a Milestones,
@@ -157,7 +134,7 @@ impl Milestones {
     /// Read the roadmap, or record that it could not be read.
     pub(crate) fn read(root: &Path) -> io::Result<Self> {
         let path = root.join(ROADMAP);
-        if !path.is_file() {
+        if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
             return Ok(Self::default());
         }
         Ok(Self {
@@ -169,10 +146,7 @@ impl Milestones {
 
 /// Every milestone a roadmap heads a section with.
 ///
-/// Read from the headings themselves rather than written down here, for the reason the
-/// workspace member list is derived: a milestone added to the roadmap is nameable the
-/// moment it is added, and one that is renamed fails every entry naming the old name
-/// instead of narrowing the check in silence.
+/// Read from the headings themselves rather than written down here, for the reason the workspace member list is derived: a milestone added to the roadmap is nameable the moment it is added, and one that is renamed fails every entry naming the old name instead of narrowing the check in silence.
 fn declared(roadmap: &str) -> BTreeSet<String> {
     roadmap
         .lines()
@@ -185,8 +159,7 @@ fn declared(roadmap: &str) -> BTreeSet<String> {
 
 /// Whether a heading's first word names a milestone: `M` and a number.
 ///
-/// The roadmap numbers its milestones from zero, so this is not the address grammar's
-/// number, which numbers the specification's sections from one.
+/// The roadmap numbers its milestones from zero, so this is not the address grammar's number, which numbers the specification's sections from one.
 fn is_milestone(name: &str) -> bool {
     name.strip_prefix(MILESTONE).is_some_and(|digits| {
         !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
@@ -197,7 +170,7 @@ impl Ledger {
     /// Read the ledger, or record that it is not there.
     pub(crate) fn read(root: &Path) -> io::Result<Self> {
         let path = root.join(LEDGER);
-        if !path.is_file() {
+        if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
             return Ok(Self::default());
         }
         Ok(Self::of(&fs::read_to_string(path)?))
@@ -205,8 +178,7 @@ impl Ledger {
 
     /// The ledger one file's text states.
     ///
-    /// Separate from `read` so that a fixture goes through the same reader the committed
-    /// file does, here and in `conform`'s tests.
+    /// Separate from `read` so that a fixture goes through the same reader the committed file does, here and in `conform`'s tests.
     pub(crate) fn of(text: &str) -> Self {
         let (entries, problems) = parse(text);
         Self {
@@ -218,11 +190,8 @@ impl Ledger {
 
     /// The rules the ledger defers, as far as an entry names one at all.
     ///
-    /// An entry whose address is not in the grammar defers nothing, because it names no
-    /// rule to defer; every other entry does, whether or not the cross-file checks below
-    /// find something to say about it. Those findings are reported once, by the gate that
-    /// owns this file, rather than turning into a second and misleading "uncovered" for the
-    /// same rule.
+    /// An entry whose address is not in the grammar defers nothing, because it names no rule to defer; every other entry does, whether or not the cross-file checks below find something to say about it.
+    /// Those findings are reported once, by the gate that owns this file, rather than turning into a second and misleading "uncovered" for the same rule.
     pub(crate) fn rules(&self) -> BTreeSet<&str> {
         self.entries
             .iter()
@@ -233,9 +202,8 @@ impl Ledger {
 
     /// The rules the ledger records a milestone as already covering.
     ///
-    /// Read by the gate that owns this file and by nothing else: an owned rule is covered by
-    /// a case, so it is not a third state of the subtraction. What the entry adds is the
-    /// obligation, which is checked against the suite rather than assumed.
+    /// Read by the gate that owns this file and by nothing else: an owned rule is covered by a case, so it is not a third state of the subtraction.
+    /// What the entry adds is the obligation, which is checked against the suite rather than assumed.
     pub(crate) fn owned(&self) -> BTreeSet<&str> {
         self.entries
             .iter()
@@ -291,11 +259,9 @@ impl Ledger {
 
     /// Every rule the suite covers that this file does not say a milestone covers.
     ///
-    /// The ledger tables are a total accounting of the inventory, and this is the half that
-    /// keeps covered rules total. Without it a case could credit a rule to nobody: `kind` alone decides
-    /// which layer a case asks, so publishing a boundary case for a rule no layer of this
-    /// workspace answers credited the rule to the coverage gate and put nothing in front of
-    /// a reviewer. Both routes now end at the same file and the same `why`.
+    /// The ledger tables are a total accounting of the inventory, and this is the half that keeps covered rules total.
+    /// Without it a case could credit a rule to nobody: `kind` alone decides which layer a case asks, so publishing a boundary case for a rule no layer of this workspace answers credited the rule to the coverage gate and put nothing in front of a reviewer.
+    /// Both routes now end at the same file and the same `why`.
     fn unrecorded(&self, reference: Reference<'_>) -> Vec<String> {
         let Some(covered) = reference.covered else {
             return Vec::new();
@@ -317,11 +283,9 @@ impl Ledger {
 
     /// What the ledger states, whether or not anything was found.
     ///
-    /// Printed on every run, because a deferral that is not counted out loud is an
-    /// exemption. The per-milestone breakdown is what makes the debt legible as a schedule
-    /// rather than as one number that only ever grows. It counts the entries that actually
-    /// defer something, so the parts sum to the total and an entry naming no rule is a
-    /// violation rather than a number.
+    /// Printed on every run, because a deferral that is not counted out loud is an exemption.
+    /// The per-milestone breakdown is what makes the debt legible as a schedule rather than as one number that only ever grows.
+    /// It counts the entries that actually defer something, so the parts sum to the total and an entry naming no rule is a violation rather than a number.
     pub(crate) fn census(&self, inventory: Option<&BTreeSet<String>>) -> String {
         if !self.present {
             return format!("{LEDGER} does not exist, so no rule is deferred");
@@ -349,10 +313,10 @@ impl Ledger {
             .entries
             .iter()
             .filter(|entry| entry.table == OWNED)
-            .fold(BTreeMap::<&str, usize>::new(), |mut counted, entry| {
-                let count = counted.entry(entry.milestone.as_str()).or_default();
+            .fold(BTreeMap::<&str, usize>::new(), |mut tallied, entry| {
+                let count = tallied.entry(entry.milestone.as_str()).or_default();
                 *count = count.saturating_add(1);
-                counted
+                tallied
             })
             .into_iter()
             .map(|(milestone, count)| format!("{milestone} {count}"))
@@ -380,10 +344,7 @@ impl Ledger {
 
 /// Check one entry against the inventory, the roadmap and the suite.
 ///
-/// Four findings, and each of them is a way the entry has stopped being true rather than a
-/// matter of taste: it defers a rule that is not in the address grammar, or a rule the
-/// inventory does not carry, or to a milestone the roadmap does not declare, or a rule a
-/// case already covers.
+/// Four findings, and each of them is a way the entry has stopped being true rather than a matter of taste: it defers a rule that is not in the address grammar, or a rule the inventory does not carry, or to a milestone the roadmap does not declare, or a rule a case already covers.
 fn examine_entry(entry: &Deferral, reference: Reference<'_>) -> Vec<String> {
     let Deferral {
         table,
@@ -460,9 +421,7 @@ struct Draft {
 
 /// Read the ledger, and complain about anything the schema does not allow.
 ///
-/// It reads the four tables this file defines, all with one-line basic strings, and rejects
-/// everything else rather than skipping it, because a key this reader passed over in
-/// silence would be a key no reviewer was told about.
+/// It reads the four tables this file defines, all with one-line basic strings, and rejects everything else rather than skipping it, because a key this reader passed over in silence would be a key no reviewer was told about.
 fn parse(text: &str) -> (Vec<Deferral>, Vec<String>) {
     let mut entries = Vec::new();
     let mut problems = Vec::new();
@@ -736,36 +695,42 @@ why = "This is advice for the author rather than a layout result."
 
     #[test]
     fn a_deferral_names_an_inventoried_rule_and_a_declared_milestone() {
-        let unknown = LEDGER.replace("\"B.2#3\"", "\"B.2#4\"");
-        let found = examine(&Ledger::of(&unknown), &BTreeSet::new());
-        assert!(
-            found
-                .iter()
-                .any(|message| message.contains("the rule inventory does not contain")),
-            "{found:#?}"
-        );
-        let ahead = LEDGER.replace("\"M2\"", "\"M9\"");
-        let found = examine(&Ledger::of(&ahead), &BTreeSet::new());
-        assert!(
-            found
-                .iter()
-                .any(|message| message.contains("does not declare")),
-            "{found:#?}"
-        );
-        let malformed = LEDGER.replace("\"3.1.9\"", "\"3.1.9#\"");
-        let ledger = Ledger::of(&malformed);
-        let found = examine(&ledger, &BTreeSet::new());
-        assert!(
-            found
-                .iter()
-                .any(|message| message.contains("not a specification address")),
-            "{found:#?}"
-        );
-        assert_eq!(
-            ledger.rules(),
-            BTreeSet::from(["B.2#3"]),
-            "an entry naming no rule defers none"
-        );
+        {
+            let unknown = LEDGER.replace("\"B.2#3\"", "\"B.2#4\"");
+            let found = examine(&Ledger::of(&unknown), &BTreeSet::new());
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("the rule inventory does not contain")),
+                "{found:#?}"
+            );
+        }
+        {
+            let ahead = LEDGER.replace("\"M2\"", "\"M9\"");
+            let found = examine(&Ledger::of(&ahead), &BTreeSet::new());
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("does not declare")),
+                "{found:#?}"
+            );
+        }
+        {
+            let malformed = LEDGER.replace("\"3.1.9\"", "\"3.1.9#\"");
+            let ledger = Ledger::of(&malformed);
+            let found = examine(&ledger, &BTreeSet::new());
+            assert!(
+                found
+                    .iter()
+                    .any(|message| message.contains("not a specification address")),
+                "{found:#?}"
+            );
+            assert_eq!(
+                ledger.rules(),
+                BTreeSet::from(["B.2#3"]),
+                "an entry naming no rule defers none"
+            );
+        }
     }
 
     #[test]
@@ -811,9 +776,6 @@ why = "This is advice for the author rather than a layout result."
 
     #[test]
     fn a_rule_a_milestone_owns_is_one_a_case_covers() {
-        // The half a deferral cannot state. An `[[owned]]` entry is a claim about the
-        // present, so the suite is what answers it: delete the case and the entry fails,
-        // which is what stops a rule this milestone owes from being parked in a later one.
         let owned = LEDGER.replace(
             "[[deferred]]\nrule = \"3.1.9\"",
             "[[owned]]\nrule = \"3.1.9\"",
@@ -833,14 +795,12 @@ why = "This is advice for the author rather than a layout result."
                 .any(|message| message.contains("and no conformance case names it")),
             "{found:#?}"
         );
-        let found = examine(&ledger, &BTreeSet::from(["3.1.9"]));
-        assert!(found.is_empty(), "{found:#?}");
+        let covered = examine(&ledger, &BTreeSet::from(["3.1.9"]));
+        assert!(covered.is_empty(), "{covered:#?}");
     }
 
     #[test]
     fn a_covered_rule_no_milestone_owns_is_credited_to_nobody() {
-        // The second deferral route, closed: a case may not credit a rule to the coverage
-        // gate without an entry naming the milestone whose cases cover it and why.
         let found = examine(&Ledger::of(LEDGER), &BTreeSet::from(["B.1@cl-05,cl-05"]));
         assert!(
             found.iter().any(|message| message

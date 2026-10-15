@@ -2,13 +2,11 @@
 #
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# CodeQL security analysis (Advanced Setup). Scans the Rust source and the repository's own
-# GitHub Actions workflows, uploading results to Security > Code scanning. Advanced (not
-# Default) setup keeps the language set, query suite, and SHA-pinned action versions in-repo
-# under the same review as the code, matching this repo's "pin every action" convention.
+# CodeQL security analysis (Advanced Setup).
+# Scans the Rust source and the repository's own GitHub Actions workflows, uploading results to Security > Code scanning.
+# Advanced (not Default) setup keeps the language set, query suite, and SHA-pinned action versions in-repo under the same review as the code, matching this repo's "pin every action" convention.
 #
-# This library parses untrusted text on behalf of servers and document pipelines
-# (see SECURITY.md), so the interesting findings here are the ones about handling input,
+# This library parses untrusted text on behalf of servers and document pipelines (see SECURITY.md), so the interesting findings here are the ones about handling input,
 # not about I/O the core does not perform.
 #
 # Languages:
@@ -24,8 +22,7 @@ on:
   pull_request:
     branches: [main]
   schedule:
-    # Weekly re-scan (Mon 03:27 UTC) so newly-published CodeQL queries run against unchanged
-    # code, not only on new commits.
+    # Weekly re-scan (Mon 03:27 UTC) so newly-published CodeQL queries run against unchanged code, not only on new commits.
     - cron: "27 3 * * 1"
 
 permissions:
@@ -50,6 +47,8 @@ jobs:
             build-mode: none
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: initialize CodeQL
         uses: github/codeql-action/init@db488ddef3bf6cb639b32c2e9a7c0a7ea8271d28 # v3
         with:

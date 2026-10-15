@@ -4,19 +4,11 @@
 
 //! Table 5, the book-practice reduction-priority reading (Appendix D).
 //!
-//! Do not edit. `cargo run -p xtask -- generate` writes this file, and
-//! `generate --check` fails when regenerating it would change a byte. A hand
-//! edit is a bug even when it is correct, because the next revision of the
-//! specification will not carry it forward (ADR 0009).
-//!
-//! - Source: `spec/captured/table5.en.tsv`
-//! - Source SHA-256: `785b6275731e54b8b235efabfb9418b9e766145c5f59cdf99cda8a9e018c3519`
-//! - Specification: JLReq, 2020-08-11
-//! - Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs`
-//! - Generator SHA-256: `02c2e2c3acf5e6532ae3311484d2a3913a8224c7f50075782607830573080ddc`
-//! - Entries: 841
+//! Source: `spec/captured/table5.en.tsv` (`785b6275731e54b8b235efabfb9418b9e766145c5f59cdf99cda8a9e018c3519`).
+//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`f067460efbc2b9185c6d9e39f2d5019ad77a6b8647700aec939f1de65bab4a55`).
+//! JLReq 2020-08-11; 841 entries.
 
-use crate::spec::{RawRangedCell, em};
+use crate::generated::{RawRangedCell, em};
 
 /// This table's cells, in the order the transcription was read.
 ///

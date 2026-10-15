@@ -1,0 +1,26 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+fn parse(text: &str) -> Result<u32, String> { //~ string-error
+    text.parse::<u32>().map_err(|error| error.to_string())
+}
+
+fn name(code: u8) -> Result<u8, &'static str> { //~ string-error
+    match code {
+        0 => Err("zero"),
+        other => Ok(other),
+    }
+}
+
+fn boxed(text: &str) -> Result<u32, Box<str>> { //~ string-error
+    text.parse::<u32>().map_err(|error| error.to_string().into_boxed_str())
+}
+
+macro_rules! fallible {
+    ($name:ident) => {
+        fn $name() -> Result<(), String> { //~ string-error
+            Ok(())
+        }
+    };
+}

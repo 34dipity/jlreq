@@ -1,0 +1,28 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+#![expect(missing_docs, reason = "a crate of fixtures")] //~ broad-expectation
+
+#[expect(dead_code, reason = "nothing calls into it")] //~ broad-expectation
+mod unused {
+    fn helper() {}
+}
+
+mod quiet {
+    #![expect(unsafe_code, reason = "a block below needs it")] //~ broad-expectation
+}
+
+#[cfg_attr(test, expect(dead_code, reason = "only the tests call into it"))] //~ broad-expectation
+mod helpers {}
+
+macro_rules! generated {
+    () => {
+        #[expect(dead_code, reason = "nothing calls into it")] //~ broad-expectation
+        pub(crate) mod expanded {}
+
+        mod inner {
+            #![expect(clippy::too_many_lines, reason = "a table written out")] //~ broad-expectation
+        }
+    };
+}

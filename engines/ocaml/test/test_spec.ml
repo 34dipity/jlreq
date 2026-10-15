@@ -1,12 +1,10 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 (** {!Jlreq.Spec}: classification, the Remarks vocabulary, and the matrix lookups.
 
-    The classification checks use the code points the development census picks as
-    each class's representative -- the least ambiguous key Appendix A lists for it
-    -- so a change that moves one of them shows up here as a named class rather
-    than as two thousand differing census answers. *)
+    The classification checks use the code points the development census picks as each class's representative -- the least ambiguous key Appendix A lists for it -- so a change that moves one of them shows up here as a named class rather than as two thousand differing census answers. *)
 
 open Jlreq
 
@@ -19,7 +17,6 @@ let classify ?(frame = Model.Full_em) ?role ?(writing_mode = Model.Horizontal_tb
 let scalar code = Utf8.of_scalar code
 
 let run () =
-  (* An amount of an em, rounded away from zero. *)
   Check.equal_int "a quarter em of 1000" ~expected:250 ~actual:(Spec.scale_spec_units 1000 180);
   Check.equal_int "a quarter em of 500" ~expected:125 ~actual:(Spec.scale_spec_units 500 180);
   Check.equal_int "an eighth em of 1000" ~expected:125 ~actual:(Spec.scale_spec_units 1000 90);
@@ -29,9 +26,6 @@ let run () =
     ~actual:(Spec.scale_spec_units 1001 180);
   Check.equal_int "no amount is no space" ~expected:0 ~actual:(Spec.scale_spec_units 1000 0);
 
-  (* The representative of each class the census can address classifies to it.
-     cl-24 and cl-26 are not here: Appendix A lists the same key (U+0020) for both
-     and the ordinary class wins, which is the census's own finding. *)
   let representative label code expected =
     Check.equal_int (Printf.sprintf "%s classifies U+%04X" label code) ~expected
       ~actual:(classify (scalar code))
@@ -54,8 +48,6 @@ let run () =
   representative "cl-16" 0x30A2 16;
   representative "cl-19" 0x203B 19;
   representative "cl-27" 0x0022 27;
-
-  (* The three §3.9.2 questions, each with both answers. *)
   Check.equal_int "an unlisted code point is Western when it is proportional" ~expected:27
     ~actual:(classify ~frame:Model.Proportional "\xf0\x9f\xa6\x80");
   Check.equal_int "an unlisted code point is ideographic when it is not" ~expected:19
@@ -72,27 +64,18 @@ let run () =
     ~actual:(classify ~frame:Model.Half_em ~grouped_numeral_requires_role:true "1");
   Check.equal_int "the role names the class the caller means" ~expected:24
     ~actual:(classify ~frame:Model.Half_em ~role:Model.Grouped_numeral "1");
-
-  (* The frame decides between the full-width form and the Western one. *)
   Check.equal_int "a proportional letter is Western" ~expected:27
     ~actual:(classify ~frame:Model.Proportional "A");
   Check.equal_int "a full-em letter is the full-width form" ~expected:19
     ~actual:(classify ~frame:Model.Full_em "A");
-
-  (* A role the key is not listed under does not invent a listing. *)
   Check.equal_int "a middle dot called a decimal point is still a middle dot" ~expected:5
     ~actual:(classify ~role:Model.Decimal_point (scalar 0x30FB));
   Check.equal_int "a proportional letter called a unit symbol is one" ~expected:25
     ~actual:(classify ~frame:Model.Proportional ~role:Model.Unit_symbol "m");
-
-  (* Usage: §A.6 lists U+002E for horizontal composition only. *)
   Check.equal_int "a full stop in horizontal composition" ~expected:6
     ~actual:(classify ~frame:Model.Half_em ".");
   Check.ok "and not in vertical composition"
     (classify ~frame:Model.Half_em ~writing_mode:Model.Vertical_rl "." <> 6);
-
-  (* Membership follows the Wide and Narrow folds, but never before a literal
-     listing: U+3000 is the ideographic space and not a Western word space. *)
   Check.ok "the ideographic space is cl-14" (Spec.single_has_class 0x3000 14);
   Check.ok "and is not cl-26" (not (Spec.single_has_class 0x3000 26));
   Check.ok "a full-width parenthesis is an opening bracket"
@@ -103,8 +86,6 @@ let run () =
   Check.ok "katakana is katakana" (Spec.is_katakana 0x30A2);
   Check.ok "an Appendix A pair" (Spec.is_pair 0x02E5 0x02E9);
   Check.ok "and a sequence that is not one" (not (Spec.is_pair 0x0041 0x0042));
-
-  (* Table 1, in the units the caller's em is stated in. *)
   let em = { Model.inline = 1000; Model.block = 1000 } in
   let space ?(before_solid = false) ?(after_solid = false) ~before ~after () =
     Spec.table_one_space ~before ~after ~before_size:em ~after_size:em ~before_solid ~after_solid
@@ -127,8 +108,6 @@ let run () =
   Check.ok "two ideographs state no space" (Spec.table_one_is_blank ~before:19 ~after:19);
   Check.ok "an ideograph before a Western character does"
     (not (Spec.table_one_is_blank ~before:19 ~after:27));
-
-  (* The term is measured from one neighbor's em, not from the paragraph's. *)
   let half = { Model.inline = 500; Model.block = 500 } in
   Check.equal_int "a trailing term takes the following em" ~expected:125
     ~actual:
@@ -138,8 +117,6 @@ let run () =
     ~actual:
       (Spec.table_one_space ~before:19 ~after:27 ~before_size:half ~after_size:em
          ~before_solid:false ~after_solid:false);
-
-  (* Table 2. *)
   (match Spec.table_two_cell 19 2 with
   | Some cell ->
     Check.equal_int "no break before a closing bracket, at any level" ~expected:0b1111
@@ -154,8 +131,6 @@ let run () =
   | Some cell -> Check.ok "an impossible adjacency" cell.Spec.break_prohibited
   | None -> Check.ok "Table 2 states (cl-01, cl-29)" false);
   Check.ok "Table 2 has no cell for cl-17" (Spec.table_two_cell 17 19 = None);
-
-  (* Tables 3 through 6 as ladders. *)
   (match Spec.ranged_cell Tables.table3 27 19 with
   | Some cell ->
     Check.equal_int "a Western-to-ideograph space reduces to an eighth em" ~expected:90
@@ -170,8 +145,6 @@ let run () =
     Check.equal_int "at stage two" ~expected:2 ~actual:cell.Spec.ranged_stage;
     Check.ok "and all at once" cell.Spec.ranged_two_valued
   | None -> Check.ok "Table 3 states (cl-02, line-end)" false);
-
-  (* The Remarks vocabulary is closed. *)
   Check.returns "an empty cell" (fun () -> Spec.remark_of_text "");
   Check.returns "an advance" (fun () -> Spec.remark_of_text "\xe5\xad\x97\xe5\xb9\x85\xe3\x81\xaf\xe5\x8d\x8a\xe8\xa7\x92");
   Check.raises "a phrase nothing in Appendix A writes" (fun () ->

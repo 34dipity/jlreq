@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The number of rows docs/strictness/redirects.toml holds, which `cargo run -p xtask -- lints` holds it to.
+# A row removed lowers it and a row added raises it, each in the change that edits the allowlist; no command writes it.
+8

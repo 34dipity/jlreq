@@ -4,38 +4,26 @@
 
 //! The `attest` gate.
 //!
-//! W3C publishes Appendix A as markup and Appendices B through E as PDF, so ADR 0009
-//! splits the specification data in two: derived data is generated, and the roughly 5400
-//! cells of Tables 1 through 6 are transcribed. This gate is the control that earns the
-//! second half of that split. It checks that the transcription is confined to one
-//! directory, that every cell was entered twice — once from the English and once from the
-//! Japanese rendering, which W3C publishes as separate documents — that every cell records
-//! its provenance, that the two entries agree, and that the cross-table invariants of
-//! `docs/design/generation.md` hold. With `--digests` it additionally verifies any
-//! documents a developer placed in the gitignored `spec/upstream/` against
-//! `spec/PROVENANCE.toml`. It never fetches anything, because a gate that needs the network
-//! is a gate that fails for reasons unrelated to the code.
+//! W3C publishes Appendix A as markup and Appendices B through E as PDF, so ADR 0009 splits the specification data in two: derived data is generated, and the roughly 5400 cells of Tables 1 through 6 are transcribed.
+//! This gate is the control that earns the second half of that split.
+//! It checks that the transcription is confined to one directory, that every cell was entered twice — once from the English and once from the Japanese rendering, which W3C publishes as separate documents — that every cell records its provenance, that the two entries agree, and that the cross-table invariants of `docs/design/generation.md` hold.
+//! With `--digests` it additionally verifies any documents a developer placed in the gitignored `spec/upstream/` against `spec/PROVENANCE.toml`.
+//! It never fetches anything, because a gate that needs the network is a gate that fails for reasons unrelated to the code.
 //!
-//! Double entry is a procedural control and this gate says so rather than pretending
-//! otherwise: it can require that the two files were keyed by different people in different
-//! orders, and it does, but a systematic misreading survives that. The mechanical control is
-//! the invariant catalogue below, every entry of which is derived from prose that *is*
-//! machine-readable.
+//! Double entry is a procedural control and this gate says so rather than pretending otherwise: it can require that the two files were keyed by different people in different orders, and it does, but a systematic misreading survives that.
+//! The mechanical control is the invariant catalogue below, every entry of which is derived from prose that *is* machine-readable.
 //!
 //! # What it examines
 //!
 //! Every run prints a census: how many cells were read, of how many the six matrices hold;
-//! how many invariants ran and which of them await an input a later milestone emits; and
-//! which control files were absent. Until the transcription lands there is nothing to
-//! object to, and the census is what makes that different from reporting that a check
-//! passed. No check is conditioned on a milestone: each one runs the moment its subject
-//! exists.
+//! how many invariants ran and which of them await an input a later milestone emits; and which control files were absent.
+//! Until the transcription lands there is nothing to object to, and the census is what makes that different from reporting that a check passed.
+//! No check is conditioned on a milestone: each one runs the moment its subject exists.
 //!
 //! # The formats this gate reads
 //!
-//! `spec/captured/table<N>.<locale>.tsv`, for `N` in 1 through 6 and `locale` in `en` and
-//! `ja`, is one matrix read from one rendering. A comment preamble carries the capture
-//! block, then the six columns of `docs/design/generation.md`:
+//! `spec/captured/table<N>.<locale>.tsv`, for `N` in 1 through 6 and `locale` in `en` and `ja`, is one matrix read from one rendering.
+//! A comment preamble carries the capture block, then the six columns of `docs/design/generation.md`:
 //!
 //! ```text
 //! # [capture]
@@ -46,28 +34,17 @@
 //! table_en2.pdf | 1 | cl-02 | line-end | 1/2 be | B.2#2
 //! ```
 //!
-//! The separator is a tab. The bars stand in for it above, because a tab inside a doc
-//! comment is itself a lint.
+//! The separator is a tab.
+//! The bars stand in for it above, because a tab inside a doc comment is itself a lint.
 //!
-//! `source` is the published file the cell was read from, and the off-by-one in the upstream
-//! filenames is checked rather than absorbed: Table 1 is `table_en2.pdf`. `before` and
-//! `after` are the row and column labels as printed — `cl-01` through `cl-30`, plus
-//! `line-head` on the row axis and `line-end` on the column axis of the four matrices
-//! that have them. Those two carry a hyphen because that is how the address space spells
-//! them, and ADR 0013's one mechanical claim is that a rule has one spelling in the
-//! capture, in the generated inventory, in a doc comment and in a case file — so there is
-//! nothing between this file and `B@cl-05,cl-05` for anyone to translate (a bare appendix
-//! letter names one table's own cell when that appendix has exactly one, which §B does; a
-//! multi-table legend such as §D.1 is a different case, and
-//! `conformance-cases-agree-with-the-cells`'s own registration comment below states why in
-//! full). `token` is the legend token; an empty cell is written `blank`, because a
-//! trailing empty field cannot be told from a truncated row. `note` is the appendix note
-//! that qualifies the cell, written `B.2#3` and drawn from that appendix's own note list —
-//! §B.2 for Table 1, §C.2 for Table 2, §D.2 for Tables 3 through 5, §E.2 for Table 6. It is
-//! the only column that may be empty.
+//! `source` is the published file the cell was read from, and the off-by-one in the upstream filenames is checked rather than absorbed: Table 1 is `table_en2.pdf`.
+//! `before` and `after` are the row and column labels as printed — `cl-01` through `cl-30`, plus `line-head` on the row axis and `line-end` on the column axis of the four matrices that have them.
+//! Those two carry a hyphen because that is how the address space spells them, and ADR 0013's one mechanical claim is that a rule has one spelling in the capture, in the generated inventory, in a doc comment and in a case file — so there is nothing between this file and `B@cl-05,cl-05` for anyone to translate (a bare appendix letter names one table's own cell when that appendix has exactly one, which §B does; a multi-table legend such as §D.1 is a different case, and `conformance-cases-agree-with-the-cells`'s own registration comment below states why in full).
+//! `token` is the legend token; an empty cell is written `blank`, because a trailing empty field cannot be told from a truncated row.
+//! `note` is the appendix note that qualifies the cell, written `B.2#3` and drawn from that appendix's own note list —
+//! §B.2 for Table 1, §C.2 for Table 2, §D.2 for Tables 3 through 5, §E.2 for Table 6. It is the only column that may be empty.
 //!
-//! The token vocabulary is the legends', written in the fraction notation rather than in
-//! either language's words, because the datum is the amount and not its spelling:
+//! The token vocabulary is the legends', written in the fraction notation rather than in either language's words, because the datum is the amount and not its spelling:
 //!
 //! ```text
 //! any table     ×                       the adjacency is prohibited
@@ -84,29 +61,21 @@
 //!               residual                §3.8.4 step (d), Table 6 only
 //! ```
 //!
-//! The stage ordinal is a word here because the published tables encode it as a cell
-//! background color whose key is a raster image, so it exists nowhere as text. An en dash is
-//! accepted wherever a hyphen is. A token outside this vocabulary is a violation rather than
-//! an ignored string, so extending the vocabulary is a deliberate edit to one function.
+//! The stage ordinal is a word here because the published tables encode it as a cell background color whose key is a raster image, so it exists nowhere as text.
+//! An en dash is accepted wherever a hyphen is.
+//! A token outside this vocabulary is a violation rather than an ignored string, so extending the vocabulary is a deliberate edit to one function.
 //!
-//! Any other capture is a pair on the same terms — `spec/captured/figures.<locale>.tsv`
-//! holds the arrangements JLReq states only in a figure (§3.4.3, §3.7.2). Its columns
-//! belong to the workflow that transcribes it, so the gate checks what is true of every
-//! capture and says plainly that it has not read the payload.
+//! Any other capture is a pair on the same terms — `spec/captured/figures.<locale>.tsv` holds the arrangements JLReq states only in a figure (§3.4.3, §3.7.2).
+//! Its columns belong to the workflow that transcribes it, so the gate checks what is true of every capture and says plainly that it has not read the payload.
 //!
 //! `spec/captured/invariants.tsv` publishes the catalogue — `id`, `citation`, `sentence` —
-//! and the gate requires its identifiers and its citations to be exactly the ones
-//! implemented here, so a published invariant that no code enforces fails the build.
+//! and the gate requires its identifiers and its citations to be exactly the ones implemented here, so a published invariant that no code enforces fails the build.
 //!
 //! `spec/derived/defects.tsv` records the defects of the published document — `id`, `where`,
-//! `evidence`, `treatment` — and the gate requires its identifiers to be exactly the ones this
-//! design records, so a defect fixed upstream forces a review instead of changing behavior
-//! quietly. The list below and the catalogue in `xtask/src/defects.rs` are two lists rather
-//! than one shared constant on purpose: the gate that checks the file is not the program that
-//! writes it, so a row deleted there is a failure here.
+//! `evidence`, `treatment` — and the gate requires its identifiers to be exactly the ones this design records, so a defect fixed upstream forces a review instead of changing behavior quietly.
+//! The list below and the catalogue in `xtask/src/defects.rs` are two lists rather than one shared constant on purpose: the gate that checks the file is not the program that writes it, so a row deleted there is a failure here.
 //!
-//! `spec/PROVENANCE.toml` records one `[[document]]` per upstream file, with `path` relative
-//! to `spec/`, `url`, `retrieved` and `sha256`.
+//! `spec/PROVENANCE.toml` records one `[[document]]` per upstream file, with `path` relative to `spec/`, `url`, `retrieved` and `sha256`.
 //!
 //! See `docs/design/generation.md`, `docs/adr/0009`, `docs/adr/0007` and `docs/adr/0014`.
 
@@ -117,7 +86,33 @@ use std::io;
 use std::path::Path;
 
 use crate::conform;
+use crate::generate::sha256;
+use crate::process;
 use crate::shared::{self, Gate};
+
+/// Invalid attestation input.
+#[derive(Debug, PartialEq, Eq)]
+struct AttestError(String);
+
+impl From<String> for AttestError {
+    fn from(message: String) -> Self {
+        Self(message)
+    }
+}
+
+impl From<&str> for AttestError {
+    fn from(message: &str) -> Self {
+        Self(message.to_owned())
+    }
+}
+
+impl fmt::Display for AttestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for AttestError {}
 
 /// The `attest` gate, as the dispatcher sees it.
 pub(crate) const GATE: Gate = Gate {
@@ -130,7 +125,8 @@ pub(crate) const GATE: Gate = Gate {
     run,
 };
 
-/// The fixed-point denominator (ADR 0007). Every amount must be an exact multiple of it.
+/// The fixed-point denominator (ADR 0007).
+/// Every amount must be an exact multiple of it.
 const UNITS_PER_EM: i64 = 720;
 
 /// A half em, in units of 1/720.
@@ -165,28 +161,23 @@ const CATALOGUE_COLUMNS: [&str; 3] = ["id", "citation", "sentence"];
 
 /// The columns of the recorded defect list, in order.
 ///
-/// `where` and `evidence` are the published document's, measured by the derivation that
-/// writes the file. `treatment` is this repository's sentence about what it does with the
-/// defect, published beside the measurement it applies to rather than left in a module
-/// nobody reading the table will open — the same split `rules.tsv` makes between the
-/// statement it quotes and the `direction_conditional` reading beside it.
+/// `where` and `evidence` are the published document's, measured by the derivation that writes the file.
+/// `treatment` is this repository's sentence about what it does with the defect, published beside the measurement it applies to rather than left in a module nobody reading the table will open — the same split `rules.tsv` makes between the statement it quotes and the `direction_conditional` reading beside it.
 const DEFECT_COLUMNS: [&str; 4] = ["id", "where", "evidence", "treatment"];
 
 /// How many violations of one kind are printed before the rest are counted instead.
 ///
-/// A systematic transcription error touches thousands of cells, and a gate that answers it
-/// with thousands of lines is a gate nobody reads. The count is never suppressed.
+/// A systematic transcription error touches thousands of cells, and a gate that answers it with thousands of lines is a gate nobody reads.
+/// The count is never suppressed.
 const REPORTED_PER_KIND: usize = 8;
-
-/// Directories the confinement scan does not walk.
-const SKIPPED_DIRECTORIES: [&str; 2] = [".git", "target"];
 
 /// The defects of the published document that `docs/design/generation.md` records.
 ///
-/// One identifier per row of that document's table. `spec/derived/defects.tsv` must record
-/// exactly these: a defect that disappears upstream fails this gate and forces a review,
+/// One identifier per row of that document's table.
+/// `spec/derived/defects.tsv` must record exactly these: a defect that disappears upstream fails this gate and forces a review,
 /// rather than changing an answer quietly (ADR 0009).
-const RECORDED_DEFECTS: [&str; 12] = [
+const RECORDED_DEFECTS: [&str; 13] = [
+    "full-stop-reduction-scope-locale-divergence",
     "cl-19-duplicate-u216b",
     "cl-25-remarks-without-locale-span",
     "cl-24-remarks-role-stated-only-in-japanese",
@@ -301,7 +292,7 @@ impl fmt::Display for Axis {
 }
 
 /// Read one axis label as the published table prints it.
-fn parse_axis(label: &str) -> Result<Axis, String> {
+fn parse_axis(label: &str) -> Result<Axis, AttestError> {
     if label == "line-head" {
         return Ok(Axis::LineHead);
     }
@@ -311,41 +302,43 @@ fn parse_axis(label: &str) -> Result<Axis, String> {
     let Some(ordinal) = label.strip_prefix("cl-") else {
         return Err(format!(
             "`{label}` is not an axis label; expected `cl-NN`, `line-head` or `line-end`"
-        ));
+        )
+        .into());
     };
     if ordinal.len() != 2 || !ordinal.bytes().all(|byte| byte.is_ascii_digit()) {
         return Err(format!(
             "`{label}` is not a class label; the classes are written `cl-01`, never `cl-1`"
-        ));
+        )
+        .into());
     }
     let number = ordinal
         .parse::<u8>()
-        .map_err(|_| format!("`{label}` has no class ordinal"))?;
+        .map_err(|error| format!("`{label}` has no class ordinal: {error}"))?;
     if number == 0 || number > CLASS_COUNT {
-        return Err(format!("`{label}` is outside cl-01 through cl-30"));
+        return Err(format!("`{label}` is outside cl-01 through cl-30").into());
     }
     Ok(Axis::Class(number))
 }
 
 /// Whether an appendix gives its matrix a line head row and a line end column.
-fn has_line_edge_axes(table: u8) -> bool {
+const fn has_line_edge_axes(table: u8) -> bool {
     matches!(table, 1 | 3 | 4 | 5)
 }
 
 /// How many cells a complete matrix holds: 31 × 31 with the line edges, 30 × 30 without.
-fn full_size(table: u8) -> usize {
+const fn full_size(table: u8) -> usize {
     if has_line_edge_axes(table) { 961 } else { 900 }
 }
 
 /// An amount as the table prints it: a fraction of one neighbor's em.
 ///
-/// Kept as the printed fraction rather than as units of 1/720, so that the exactness
-/// ADR 0007 requires is a check with a name rather than a parse failure.
+/// Kept as the printed fraction rather than as units of 1/720, so that the exactness ADR 0007 requires is a check with a name rather than a parse failure.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Amount {
     /// The printed numerator, reduced.
     numerator: i64,
-    /// The printed denominator, reduced. Never zero.
+    /// The printed denominator, reduced.
+    /// Never zero.
     denominator: i64,
 }
 
@@ -357,25 +350,25 @@ impl Amount {
     };
 
     /// Read `1/2`, `1`, or `0`.
-    fn parse(text: &str) -> Result<Self, String> {
+    fn parse(text: &str) -> Result<Self, AttestError> {
         let (numerator, denominator) = text.split_once('/').unwrap_or((text, "1"));
         let numerator = numerator
             .trim()
             .parse::<i64>()
-            .map_err(|_| format!("`{text}` is not an amount"))?;
+            .map_err(|error| format!("`{text}` is not an amount: {error}"))?;
         let denominator = denominator
             .trim()
             .parse::<i64>()
-            .map_err(|_| format!("`{text}` is not an amount"))?;
+            .map_err(|error| format!("`{text}` is not an amount: {error}"))?;
         if numerator < 0 || denominator <= 0 {
-            return Err(format!("`{text}` is not a non-negative fraction"));
+            return Err(format!("`{text}` is not a non-negative fraction").into());
         }
         let divisor = greatest_common_divisor(numerator, denominator).max(1);
         let (Some(numerator), Some(denominator)) = (
             numerator.checked_div(divisor),
             denominator.checked_div(divisor),
         ) else {
-            return Err(format!("`{text}` cannot be reduced"));
+            return Err(format!("`{text}` cannot be reduced").into());
         };
         Ok(Self {
             numerator,
@@ -389,7 +382,10 @@ impl Amount {
         if scaled.checked_rem(self.denominator)? != 0 {
             return None;
         }
-        i32::try_from(scaled.checked_div(self.denominator)?).ok()
+        match i32::try_from(scaled.checked_div(self.denominator)?) {
+            Ok(units) => Some(units),
+            Err(_) => None,
+        }
     }
 }
 
@@ -404,7 +400,7 @@ impl fmt::Display for Amount {
 }
 
 /// Euclid, with a checked remainder so no operand can panic.
-fn greatest_common_divisor(left: i64, right: i64) -> i64 {
+const fn greatest_common_divisor(left: i64, right: i64) -> i64 {
     let (mut left, mut right) = (left, right);
     while right != 0 {
         let Some(remainder) = left.checked_rem(right) else {
@@ -416,13 +412,18 @@ fn greatest_common_divisor(left: i64, right: i64) -> i64 {
     left
 }
 
-/// Which neighbor's em an amount is a fraction of. Appendix B writes these `be` and `af`.
+/// Which neighbor's em an amount is a fraction of.
+/// Appendix B writes these `be` and `af`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Referent {
     /// `be`: the preceding character.
     Preceding,
     /// `af`: the trailing character.
     Trailing,
+}
+
+impl Referent {
+    unit_variants!(const ALL: 2 = [Preceding, Trailing]);
 }
 
 /// One term of a Table 1 cell: one neighbor's contribution to the space (ADR 0014).
@@ -462,7 +463,7 @@ struct Ranged {
 
 impl Ranged {
     /// Whether this cell offers an adjustment opportunity at all.
-    fn movable(self) -> bool {
+    const fn movable(self) -> bool {
         self.limit.is_some() || self.residual
     }
 }
@@ -472,8 +473,8 @@ impl Ranged {
 enum Value {
     /// `×`: the adjacency itself is prohibited.
     Prohibited,
-    /// An empty cell. Solid in Table 1; in Table 6 it means expansion is impossible
-    /// because there is no line break opportunity.
+    /// An empty cell.
+    /// Solid in Table 1; in Table 6 it means expansion is impossible because there is no line break opportunity.
     Blank,
     /// A Table 1 cell.
     Spacing {
@@ -492,7 +493,7 @@ enum Value {
 }
 
 /// Read one cell token of `table`.
-fn parse_value(table: u8, token: &str) -> Result<Value, String> {
+fn parse_value(table: u8, token: &str) -> Result<Value, AttestError> {
     if token == "×" {
         return Ok(Value::Prohibited);
     }
@@ -503,12 +504,12 @@ fn parse_value(table: u8, token: &str) -> Result<Value, String> {
         1 => parse_spacing(token),
         2 => parse_break(token),
         3..=6 => parse_ranged(table, token),
-        _ => Err(format!("there is no Table {table}")),
+        _ => Err(format!("there is no Table {table}").into()),
     }
 }
 
 /// Read an Appendix B token.
-fn parse_spacing(token: &str) -> Result<Value, String> {
+fn parse_spacing(token: &str) -> Result<Value, AttestError> {
     if token == "ruby hang" {
         return Ok(Value::Spacing {
             terms: Vec::new(),
@@ -526,19 +527,20 @@ fn parse_spacing(token: &str) -> Result<Value, String> {
 }
 
 /// Read one `<amount> be` or `<amount> af`.
-fn parse_term(text: &str) -> Result<Term, String> {
+fn parse_term(text: &str) -> Result<Term, AttestError> {
     let Some((amount, referent)) = text.rsplit_once(' ') else {
         return Err(format!(
             "`{text}` is not `<amount> be` or `<amount> af`; Appendix B names the em"
-        ));
+        )
+        .into());
     };
     let referent = match referent {
         "be" => Referent::Preceding,
         "af" => Referent::Trailing,
         other => {
-            return Err(format!(
-                "`{other}` is not a referent; Appendix B writes `be` and `af`"
-            ));
+            return Err(
+                format!("`{other}` is not a referent; Appendix B writes `be` and `af`").into(),
+            );
         },
     };
     Ok(Term {
@@ -548,11 +550,9 @@ fn parse_term(text: &str) -> Result<Term, String> {
 }
 
 /// Read an Appendix C token.
-fn parse_break(token: &str) -> Result<Value, String> {
+fn parse_break(token: &str) -> Result<Value, AttestError> {
     let Some(rest) = token.strip_prefix("not") else {
-        return Err(format!(
-            "`{token}` is not `not`, `not <levels>`, `blank` or `×`"
-        ));
+        return Err(format!("`{token}` is not `not`, `not <levels>`, `blank` or `×`").into());
     };
     let rest = rest.trim();
     if rest.is_empty() {
@@ -565,9 +565,9 @@ fn parse_break(token: &str) -> Result<Value, String> {
         let level = part
             .trim()
             .parse::<u8>()
-            .map_err(|_| format!("`{part}` is not a strictness level"))?;
+            .map_err(|error| format!("`{part}` is not a strictness level: {error}"))?;
         if !LEVELS.contains(&level) {
-            return Err(format!("level {level} is outside §C.3's four levels"));
+            return Err(format!("level {level} is outside §C.3's four levels").into());
         }
         prohibited.insert(level);
     }
@@ -575,11 +575,11 @@ fn parse_break(token: &str) -> Result<Value, String> {
 }
 
 /// Read an Appendix D or Appendix E token.
-fn parse_ranged(table: u8, token: &str) -> Result<Value, String> {
+fn parse_ranged(table: u8, token: &str) -> Result<Value, AttestError> {
     let (body, stage) = split_stage(token)?;
     if body == "residual" {
         if table != 6 {
-            return Err("`residual` is §3.8.4 step (d) and belongs to Table 6".to_owned());
+            return Err("`residual` is §3.8.4 step (d) and belongs to Table 6".into());
         }
         return Ok(Value::Ranged(Ranged {
             amount: Amount::ZERO,
@@ -606,14 +606,14 @@ fn parse_ranged(table: u8, token: &str) -> Result<Value, String> {
 }
 
 /// Split a trailing ` stage N` off a token.
-fn split_stage(token: &str) -> Result<(&str, Option<u8>), String> {
+fn split_stage(token: &str) -> Result<(&str, Option<u8>), AttestError> {
     let Some((body, ordinal)) = token.rsplit_once(" stage ") else {
         return Ok((token, None));
     };
     let stage = ordinal
         .trim()
         .parse::<u8>()
-        .map_err(|_| format!("`{ordinal}` is not a stage ordinal"))?;
+        .map_err(|error| format!("`{ordinal}` is not a stage ordinal: {error}"))?;
     Ok((body.trim(), Some(stage)))
 }
 
@@ -649,25 +649,18 @@ struct Capture {
     tables: BTreeMap<u8, BTreeMap<Coordinate, Cell>>,
 }
 
-/// What a checker reads: the agreed transcription, and every published conformance case's
-/// own declared matrix coordinates.
+/// What a checker reads: the agreed transcription, and every published conformance case's own declared matrix coordinates.
 ///
-/// `conformance-cases-agree-with-the-cells` is the one invariant below that needs the
-/// second half; the other seventeen never read `cases` at all. It is threaded through
-/// [`Check::Whole`] uniformly rather than bolted onto [`Capture`] —
-/// whose own doc is exactly "the transcription, reduced to the cells both renderings
-/// agree on," a sentence a second input folded in here would falsify for every check that
-/// never asked for one. Seventeen functions that use only `.capture` and one that also uses
-/// `.cases` consequently share one `run` signature, at the cost of an unused field in
-/// seventeen call sites — the
-/// same trade [`Findings::push`]'s own `&'static str` kind makes at every one of its own
-/// call sites that could have been a dedicated type instead.
+/// `conformance-cases-agree-with-the-cells` is the one invariant below that needs the second half; the other seventeen never read `cases` at all.
+/// It is threaded through [`Check::Whole`] uniformly rather than bolted onto [`Capture`] —
+/// whose own doc is exactly "the transcription, reduced to the cells both renderings agree on," a sentence a second input folded in here would falsify for every check that never asked for one.
+/// Seventeen functions that use only `.capture` and one that also uses `.cases` consequently share one `run` signature, at the cost of an unused field in seventeen call sites — the same trade [`Findings::push`]'s own `&'static str` kind makes at every one of its own call sites that could have been a dedicated type instead.
 #[derive(Debug)]
 struct Evidence<'a> {
     /// The agreed transcription.
     capture: &'a Capture,
-    /// Matrix coordinates from the retired Rust-only corpus when an archaeological fixture
-    /// supplies them. The protocol-v1 suite deliberately does not expose internal cells.
+    /// Matrix coordinates from the retired Rust-only corpus when an archaeological fixture supplies them.
+    /// The protocol-v1 suite deliberately does not expose internal cells.
     cases: &'a [CaseCells],
 }
 
@@ -747,7 +740,7 @@ fn check_capture_block(file: &str, table: &Tsv, findings: &mut Findings) -> Stri
 }
 
 /// Whether one byte of a `YYYY-MM-DD` date is what that position allows.
-fn match_date_byte(index: usize, byte: u8) -> bool {
+const fn match_date_byte(index: usize, byte: u8) -> bool {
     if index == 4 || index == 7 {
         byte == b'-'
     } else {
@@ -772,13 +765,8 @@ fn check_header(file: &str, table: &Tsv, expected: &[&str], findings: &mut Findi
 }
 
 /// Read one matrix out of the text of one rendering.
-fn parse_matrix(
-    file: &str,
-    number: u8,
-    locale: &str,
-    text: &str,
-    findings: &mut Findings,
-) -> Matrix {
+fn parse_matrix(file: &str, rendering: (u8, &str), text: &str, findings: &mut Findings) -> Matrix {
+    let (number, locale) = rendering;
     let table = split_tsv(text);
     let author = check_capture_block(file, &table, findings);
     let mut matrix = Matrix {
@@ -812,9 +800,8 @@ fn parse_matrix(
 
 /// The published file a matrix is read from.
 ///
-/// The upstream filenames are off by one from the table numbers — Table 1 is
-/// `table_en2.pdf` — which `docs/design/generation.md` records as a defect. Checking it
-/// here means a corrected upstream fails loudly rather than misnumbering a table.
+/// The upstream filenames are off by one from the table numbers — Table 1 is `table_en2.pdf` — which `docs/design/generation.md` records as a defect.
+/// Checking it here means a corrected upstream fails loudly rather than misnumbering a table.
 fn published_file(number: u8, locale: &str) -> String {
     let published = number.saturating_add(1);
     format!("table_{locale}{published}.pdf")
@@ -825,24 +812,26 @@ fn parse_row(
     number: u8,
     expected_source: &str,
     fields: &[String],
-) -> Result<(Coordinate, Cell), String> {
+) -> Result<(Coordinate, Cell), AttestError> {
     let [source, table, before, after, token, note] = fields else {
         return Err(format!(
             "has {count} field(s); every cell records source, table, row label, column \
              label, token and note",
             count = fields.len()
-        ));
+        )
+        .into());
     };
     if source != expected_source {
         return Err(format!(
             "was read from `{source}`; Table {number} is published as `{expected_source}`"
-        ));
+        )
+        .into());
     }
     if table.parse::<u8>() != Ok(number) {
-        return Err(format!("says table `{table}` in a file of Table {number}"));
+        return Err(format!("says table `{table}` in a file of Table {number}").into());
     }
     if token.trim().is_empty() {
-        return Err("records no token; an empty cell is written `blank`".to_owned());
+        return Err("records no token; an empty cell is written `blank`".into());
     }
     let before = parse_axis(before)?;
     let after = parse_axis(after)?;
@@ -850,7 +839,8 @@ fn parse_row(
         return Err(format!(
             "puts `{before}` on the row axis and `{after}` on the column axis; the line \
              head is a row and the line end is a column"
-        ));
+        )
+        .into());
     }
     let value = parse_value(number, token)?;
     check_note(number, note)?;
@@ -866,10 +856,8 @@ fn parse_row(
 
 /// The note list a matrix's cells are qualified by.
 ///
-/// Each appendix carries its own, and a cell of one appendix cannot be qualified by
-/// another's note, so a misfiled reference is a mistake this can catch rather than one the
-/// reader has to notice.
-fn note_list(number: u8) -> &'static str {
+/// Each appendix carries its own, and a cell of one appendix cannot be qualified by another's note, so a misfiled reference is a mistake this can catch rather than one the reader has to notice.
+const fn note_list(number: u8) -> &'static str {
     match number {
         1 => "B.2",
         2 => "C.2",
@@ -879,7 +867,7 @@ fn note_list(number: u8) -> &'static str {
 }
 
 /// Require a note reference to name a note of this matrix's appendix.
-fn check_note(number: u8, note: &str) -> Result<(), String> {
+fn check_note(number: u8, note: &str) -> Result<(), AttestError> {
     if note.is_empty() {
         return Ok(());
     }
@@ -887,12 +875,16 @@ fn check_note(number: u8, note: &str) -> Result<(), String> {
     let ordinal = note
         .strip_prefix(list)
         .and_then(|rest| rest.strip_prefix('#'))
-        .and_then(|ordinal| ordinal.parse::<u16>().ok());
+        .and_then(|ordinal| match ordinal.parse::<u16>() {
+            Ok(parsed) => Some(parsed),
+            Err(_) => None,
+        });
     if ordinal.is_none_or(|ordinal| ordinal == 0) {
         return Err(format!(
             "cites `{note}`; a cell of Table {number} is qualified by a note of §{list}, \
              written `{list}#3`"
-        ));
+        )
+        .into());
     }
     Ok(())
 }
@@ -965,7 +957,7 @@ fn read_capture(
     census: &mut Vec<String>,
 ) -> io::Result<Capture> {
     let directory = spec.join("captured");
-    if !directory.is_dir() {
+    if !fs::metadata(&directory).is_ok_and(|metadata| metadata.is_dir()) {
         census.push(
             "spec/captured/ does not exist, so no cell has been transcribed yet and the \
              invariants below had nothing to run over"
@@ -1000,7 +992,7 @@ fn read_capture(
             continue;
         }
         match matrix_number(stem) {
-            Some(number) => read_matrix_pair(&directory, stem, number, &mut capture, findings)?,
+            Some(number) => read_matrix_pair(&directory, (stem, number), &mut capture, findings)?,
             None => read_other_pair(&directory, stem, findings)?,
         }
     }
@@ -1010,12 +1002,7 @@ fn read_capture(
 
 /// One published conformance case's own declared matrix coordinates.
 ///
-/// Read directly from `crates/jlreq-conform/cases/*.json` with `crate::conform`'s own JSON
-/// reader — `xtask`'s own manifest states why it has no dependencies to reach for instead —
-/// rather than through `crate::conform::Suite`, whose rule inventory, deferral ledger and
-/// policy question space this checker needs none of: it reads one field (`cells`) and one
-/// entry (`permitted` at `policy: {}`) of each case, and nothing else a case states is this
-/// invariant's business.
+/// Read directly from `crates/jlreq-conform/cases/*.json` with `crate::conform`'s own JSON reader, `xtask` having no JSON parser to reach for instead, rather than through `crate::conform::Suite`, whose rule inventory, deferral ledger and policy question space this checker needs none of: it reads one field (`cells`) and one entry (`permitted` at `policy: {}`) of each case, and nothing else a case states is this invariant's business.
 #[derive(Debug)]
 struct CaseCells {
     /// The file it was read from, relative to the workspace root, named in a finding.
@@ -1024,29 +1011,25 @@ struct CaseCells {
     id: String,
     /// Every `(table, before, after)` this case declares under `cells`.
     cells: Vec<(u8, Axis, Axis)>,
-    /// The units the case's own `{}`-policy `permitted` entry's `expect.boundary.spaces`
-    /// sum to, when that entry exists and states a `boundary`. `None` when it does not — a
-    /// case that declares no Table 1 cell has no need of one, and this checker never
-    /// invents the comparison.
+    /// The units the case's own `{}`-policy `permitted` entry's `expect.boundary.spaces` sum to, when that entry exists and states a `boundary`.
+    /// `None` when it does not — a case that declares no Table 1 cell has no need of one, and this checker never invents the comparison.
     default_boundary_units: Option<i32>,
 }
 
 /// Read every published case's own declared matrix coordinates.
 ///
-/// A case file that is not the JSON `conform --check` requires is that gate's own violation
-/// to report, not this one's: reading it twice would either duplicate that check or,
-/// worse, disagree with it about what a case file is, so a file this reads skips it rather
-/// than raising a second complaint about it.
+/// A case file that is not the JSON `conform --check` requires is that gate's own violation to report, not this one's: reading it twice would either duplicate that check or,
+/// worse, disagree with it about what a case file is, so a file this reads skips it rather than raising a second complaint about it.
 fn read_case_cells(root: &Path, census: &mut Vec<String>) -> io::Result<Vec<CaseCells>> {
     let directory = root.join(conform::CASES_DIR);
-    if !directory.is_dir() {
+    if !fs::metadata(&directory).is_ok_and(|metadata| metadata.is_dir()) {
         census.push("the retired Rust-only case corpus is absent; no historical matrix-cell declarations were checked".to_owned());
         return Ok(Vec::new());
     }
     let mut cases = Vec::new();
     let mut unparsed = 0usize;
     for path in conform::case_files(&directory)? {
-        let name = shared::relative_name(&path, root).replace('\\', "/");
+        let name = shared::repository_path(&path, root)?;
         let source = fs::read_to_string(&path)?;
         let Ok(file) = conform::Json::parse(&source) else {
             unparsed = unparsed.saturating_add(1);
@@ -1089,10 +1072,7 @@ fn read_case_cells(root: &Path, census: &mut Vec<String>) -> io::Result<Vec<Case
 
 /// The `cells` field of one case, as `(table, before, after)` tuples.
 ///
-/// A malformed entry — an out-of-range table, an axis `parse_axis` refuses — is
-/// `conform --check`'s own violation to report (its `check_cells` validates this field's
-/// shape); this reader skips what it cannot parse rather than raising a second complaint
-/// about it, the same division of labor the file-level parse failure above keeps.
+/// A malformed entry — an out-of-range table, an axis `parse_axis` refuses — is `conform --check`'s own violation to report (its `check_cells` validates this field's shape); this reader skips what it cannot parse rather than raising a second complaint about it, the same division of labor the file-level parse failure above keeps.
 fn read_declared_cells(case: &conform::Json) -> Vec<(u8, Axis, Axis)> {
     let Some(entries) = case.get("cells").and_then(conform::Json::as_array) else {
         return Vec::new();
@@ -1102,15 +1082,24 @@ fn read_declared_cells(case: &conform::Json) -> Vec<(u8, Axis, Axis)> {
         let table = entry
             .get("table")
             .and_then(conform::Json::as_integer)
-            .and_then(|number| u8::try_from(number).ok());
+            .and_then(|number| match u8::try_from(number) {
+                Ok(table) => Some(table),
+                Err(_) => None,
+            });
         let before = entry
             .get("before")
             .and_then(conform::Json::as_text)
-            .and_then(|label| parse_axis(label).ok());
+            .and_then(|label| match parse_axis(label) {
+                Ok(axis) => Some(axis),
+                Err(_) => None,
+            });
         let after = entry
             .get("after")
             .and_then(conform::Json::as_text)
-            .and_then(|label| parse_axis(label).ok());
+            .and_then(|label| match parse_axis(label) {
+                Ok(axis) => Some(axis),
+                Err(_) => None,
+            });
         if let (Some(table), Some(before), Some(after)) = (table, before, after) {
             cells.push((table, before, after));
         }
@@ -1120,9 +1109,7 @@ fn read_declared_cells(case: &conform::Json) -> Vec<(u8, Axis, Axis)> {
 
 /// The units a case's own `{}`-policy `permitted` entry's `expect.boundary.spaces` sum to.
 ///
-/// `permitted` entries are ordered by nothing in particular, so every one is checked for
-/// the empty overlay rather than assuming it is the first: `docs/design/conformance.md`'s
-/// own selection rule is about which entry an *implementation's declared policy* selects,
+/// `permitted` entries are ordered by nothing in particular, so every one is checked for the empty overlay rather than assuming it is the first: `docs/design/conformance.md`'s own selection rule is about which entry an *implementation's declared policy* selects,
 /// not about file order.
 fn read_default_boundary_units(case: &conform::Json) -> Option<i32> {
     let permitted = case.get("permitted").and_then(conform::Json::as_array)?;
@@ -1140,7 +1127,10 @@ fn read_default_boundary_units(case: &conform::Json) -> Option<i32> {
     let mut total: i32 = 0;
     for space in spaces {
         let units = space.get("units").and_then(conform::Json::as_integer)?;
-        total = total.checked_add(i32::try_from(units).ok()?)?;
+        total = total.checked_add(match i32::try_from(units) {
+            Ok(small) => small,
+            Err(_) => return None,
+        })?;
     }
     Some(total)
 }
@@ -1167,7 +1157,10 @@ fn split_locale(name: &str) -> Option<(&str, &str)> {
 
 /// The table number of a matrix stem.
 fn matrix_number(stem: &str) -> Option<u8> {
-    let number = stem.strip_prefix("table")?.parse::<u8>().ok()?;
+    let number = match stem.strip_prefix("table")?.parse::<u8>() {
+        Ok(number) => number,
+        Err(_) => return None,
+    };
     (1..=6).contains(&number).then_some(number)
 }
 
@@ -1192,15 +1185,15 @@ fn complete_pair(stem: &str, locales: &BTreeMap<String, String>, findings: &mut 
 /// Read both renderings of one matrix into the capture.
 fn read_matrix_pair(
     directory: &Path,
-    stem: &str,
-    number: u8,
+    matrix: (&str, u8),
     capture: &mut Capture,
     findings: &mut Findings,
 ) -> io::Result<()> {
+    let (stem, number) = matrix;
     let mut read = |locale: &str| -> io::Result<Matrix> {
         let name = format!("{stem}.{locale}.tsv");
         let text = fs::read_to_string(directory.join(&name))?;
-        Ok(parse_matrix(&name, number, locale, &text, findings))
+        Ok(parse_matrix(&name, (number, locale), &text, findings))
     };
     let english = read("en")?;
     let japanese = read("ja")?;
@@ -1211,11 +1204,8 @@ fn read_matrix_pair(
 
 /// Check a capture that is not one of the six matrices.
 ///
-/// `spec/captured/figures.<locale>.tsv` holds the arrangements JLReq states only in a
-/// figure (§3.4.3, §3.7.2). Its columns belong to the workflow that transcribes it, so this
-/// checks what is true of every capture — a capture block, two different authors, a
-/// provenance in the first column of every row, and the same keys on both sides — and says
-/// plainly that it has not read the payload.
+/// `spec/captured/figures.<locale>.tsv` holds the arrangements JLReq states only in a figure (§3.4.3, §3.7.2).
+/// Its columns belong to the workflow that transcribes it, so this checks what is true of every capture — a capture block, two different authors, a provenance in the first column of every row, and the same keys on both sides — and says plainly that it has not read the payload.
 fn read_other_pair(directory: &Path, stem: &str, findings: &mut Findings) -> io::Result<()> {
     let mut keys: Vec<BTreeSet<String>> = Vec::new();
     let mut authors: Vec<String> = Vec::new();
@@ -1312,15 +1302,8 @@ struct Invariant {
 /// The eighteen invariants of `docs/design/generation.md`, in that document's order.
 ///
 /// One of the document's own nineteen numbered items, `bracket-classes-mirror-their-originals`,
-/// was retired here: §3.9.2's own
-/// note on cl-28 and cl-29 ("they differ from normal brackets with regard to their
-/// processing") is class-level and unqualified, so item 12's citation of that note licenses
-/// the whole class pair rather than an enumerable set of cells, and a check that requires a
-/// per-cell appendix footnote demands evidence the source structurally never provides. The
-/// measurement that retired it — 51 cells agreeing and 57 disagreeing with no note in Table
-/// 1 alone, ~311 across the six independently double-entered tables, cl-28's column reading
-/// `blank` in 20 of 29 rows where cl-01's reads a real amount in 19 of 29 — is recorded in
-/// `docs/design/generation.md`'s item 12 rather than asserted as a passing check.
+/// was retired here: §3.9.2's own note on cl-28 and cl-29 ("they differ from normal brackets with regard to their processing") is class-level and unqualified, so item 12's citation of that note licenses the whole class pair rather than an enumerable set of cells, and a check that requires a per-cell appendix footnote demands evidence the source structurally never provides.
+/// The measurement that retired it — 51 cells agreeing and 57 disagreeing with no note in Table 1 alone, ~311 across the six independently double-entered tables, cl-28's column reading `blank` in 20 of 29 rows where cl-01's reads a real amount in 19 of 29 — is recorded in `docs/design/generation.md`'s item 12 rather than asserted as a passing check.
 const INVARIANTS: &[Invariant] = &[
     Invariant {
         id: "prohibition-agrees-across-tables",
@@ -1423,10 +1406,7 @@ const INVARIANTS: &[Invariant] = &[
     Invariant {
         id: "conformance-cases-agree-with-the-cells",
         citation: "ADR 0006",
-        // Historical fixtures may still declare a captured matrix coordinate. The checker
-        // verifies that the coordinate exists and, for Table 1 default-policy answers, that
-        // its summed boundary space equals the double-entered amount. Protocol-v1 remains
-        // black-box and therefore never requires an engine to report a matrix coordinate.
+
         check: Check::Whole {
             run: conformance_cases_agree_with_the_cells,
         },
@@ -1468,16 +1448,9 @@ fn run_invariants(evidence: &Evidence<'_>, findings: &mut Findings, census: &mut
     ));
 }
 
-/// A `×` at a coordinate is a `×` at that coordinate in every table that has it — unless a
-/// table's own cell there carries the specific appendix note that states a *different* fact
-/// than the legend's bare `×`. cl-28×cl-26 (and its three siblings cl-26×cl-29, cl-26×line-
-/// end, line-head×cl-26) is the only case: Tables 1, 3, 4 and 5 read `blank` there under
-/// B.2 note 13 or D.2 note 4, which explain the amount is zero because the position is a
-/// warichu line edge, not that the adjacency is impossible — a different claim than Tables
-/// 2 and 6's unqualified `×` at the same coordinates, so the two are not in tension and the
-/// noted tables are silent on breakability rather than contradicting it. This exemption is
-/// deliberately narrow — a cell with *some other* note is not exempted by this check, on
-/// the same reasoning `table6_blank_faces_table2_not`'s own narrow exemption states.
+/// A `×` at a coordinate is a `×` at that coordinate in every table that has it — unless a table's own cell there carries the specific appendix note that states a *different* fact than the legend's bare `×`.
+/// cl-28×cl-26 (and its three siblings cl-26×cl-29, cl-26×line- end, line-head×cl-26) is the only case: Tables 1, 3, 4 and 5 read `blank` there under B.2 note 13 or D.2 note 4, which explain the amount is zero because the position is a warichu line edge, not that the adjacency is impossible — a different claim than Tables 2 and 6's unqualified `×` at the same coordinates, so the two are not in tension and the noted tables are silent on breakability rather than contradicting it.
+/// This exemption is deliberately narrow — a cell with *some other* note is not exempted by this check, on the same reasoning `table6_blank_faces_table2_not`'s own narrow exemption states.
 fn prohibition_agrees_across_tables(evidence: &Evidence<'_>, findings: &mut Findings) {
     let mut seen: BTreeMap<Coordinate, (Vec<u8>, Vec<u8>)> = BTreeMap::new();
     for (number, cells) in &evidence.capture.tables {
@@ -1507,19 +1480,11 @@ fn prohibition_agrees_across_tables(evidence: &Evidence<'_>, findings: &mut Find
 
 /// §E.1's blank means expansion is impossible because there is no break opportunity.
 ///
-/// cl-24×cl-13 (C.2#9) and cl-27×cl-27 (C.2#12) are transcribed as `not` — C.2#9 and C.2#12
-/// each state an unconditional "no line break opportunity" in their first sentence, so
-/// Table 1's own B.2#3/B.2#5 precedent (substitute the note's stated value for a bare
-/// footnote marker) applies, and both agree with Table 6's `blank` at the same coordinates
-/// with no exemption needed.
+/// cl-24×cl-13 (C.2#9) and cl-27×cl-27 (C.2#12) are transcribed as `not` — C.2#9 and C.2#12 each state an unconditional "no line break opportunity" in their first sentence, so Table 1's own B.2#3/B.2#5 precedent (substitute the note's stated value for a bare footnote marker) applies, and both agree with Table 6's `blank` at the same coordinates with no exemption needed.
 ///
-/// cl-24×cl-27 (C.2#10) is the one coordinate still exempted: its note states a genuine
-/// two-way choice with no stated JLReq preference ("one is to allow... the other is not
-/// to"), already carried as `Question::GROUPED_NUMERAL_BEFORE_WESTERN` whose `jlreq` preset
-/// reads `breakable` — the captured `blank` is that default, not an unadjudicated token
-/// (`spec/captured/table2.en.tsv`'s own preamble records the adjudication). The exemption
-/// is narrowed to this one coordinate rather than to every noted cell, so a future capture
-/// error at some other noted coordinate is not silently absorbed here.
+/// cl-24×cl-27 (C.2#10) is the one coordinate still exempted: its note states a genuine two-way choice with no stated JLReq preference ("one is to allow...
+/// the other is not to"), already carried as `Question::GROUPED_NUMERAL_BEFORE_WESTERN` whose `jlreq` preset reads `breakable` — the captured `blank` is that default, not an unadjudicated token (`spec/captured/table2.en.tsv`'s own preamble records the adjudication).
+/// The exemption is narrowed to this one coordinate rather than to every noted cell, so a future capture error at some other noted coordinate is not silently absorbed here.
 fn table6_blank_faces_table2_not(evidence: &Evidence<'_>, findings: &mut Findings) {
     let (Some(expansion), Some(breaks)) = (
         evidence.capture.tables.get(&6),
@@ -1539,7 +1504,7 @@ fn table6_blank_faces_table2_not(evidence: &Evidence<'_>, findings: &mut Finding
         }
         let never = match &facing.value {
             Value::Break { prohibited } => prohibited.len() == LEVELS.len(),
-            _ => false,
+            Value::Prohibited | Value::Blank | Value::Spacing { .. } | Value::Ranged(_) => false,
         };
         if !never {
             let (before, after) = *coordinate;
@@ -1555,8 +1520,7 @@ fn table6_blank_faces_table2_not(evidence: &Evidence<'_>, findings: &mut Finding
     }
 }
 
-/// The Table 1 amount at a coordinate, in units of 1/720 em: the whole cell, both terms
-/// summed.
+/// The Table 1 amount at a coordinate, in units of 1/720 em: the whole cell, both terms summed.
 fn table1_units(value: &Value) -> Option<i32> {
     match value {
         Value::Blank => Some(0),
@@ -1567,17 +1531,13 @@ fn table1_units(value: &Value) -> Option<i32> {
             }
             Some(total)
         },
-        _ => None,
+        Value::Prohibited | Value::Break { .. } | Value::Ranged(_) => None,
     }
 }
 
-/// Every amount Table 3, 4 or 5 may legitimately equal at a Table 1 coordinate: the whole
-/// cell's total, and — for the handful of cells §D.2 notes 1 through 3 give two terms —
-/// each term on its own (ADR-0014). A conditional space is the unit of this data and not
-/// the cell, so a table that tracks the reduction of only one of a cell's two components
-/// is not thereby disagreeing with Table 1: §D.2#3 states exactly that Table 5 reduces only
-/// the comma's half em of the cl-07×cl-05 boundary, never the middle dot's quarter em
-/// beside it, and comparing against the sum alone would fail every such cell.
+/// Every amount Table 3, 4 or 5 may legitimately equal at a Table 1 coordinate: the whole cell's total, and — for the handful of cells §D.2 notes 1 through 3 give two terms —
+/// each term on its own (ADR-0014).
+/// A conditional space is the unit of this data and not the cell, so a table that tracks the reduction of only one of a cell's two components is not thereby disagreeing with Table 1: §D.2#3 states exactly that Table 5 reduces only the comma's half em of the cl-07×cl-05 boundary, never the middle dot's quarter em beside it, and comparing against the sum alone would fail every such cell.
 fn table1_candidate_units(value: &Value) -> Option<Vec<i32>> {
     match value {
         Value::Blank => Some(vec![0]),
@@ -1594,12 +1554,11 @@ fn table1_candidate_units(value: &Value) -> Option<Vec<i32>> {
             }
             Some(candidates)
         },
-        _ => None,
+        Value::Prohibited | Value::Break { .. } | Value::Ranged(_) => None,
     }
 }
 
-/// §D.1: the unadjusted amounts of Tables 3, 4 and 5 are Appendix B's, and a cell that may
-/// be reduced has something to reduce.
+/// §D.1: the unadjusted amounts of Tables 3, 4 and 5 are Appendix B's, and a cell that may be reduced has something to reduce.
 fn unadjusted_amount_is_table1(evidence: &Evidence<'_>, findings: &mut Findings) {
     let Some(spacing) = evidence.capture.tables.get(&1) else {
         return;
@@ -1720,12 +1679,11 @@ fn table2_prohibited_at_all_levels(evidence: &Evidence<'_>, findings: &mut Findi
         if !row && !column {
             continue;
         }
-        // A literal `×` prohibits the adjacency itself, the stronger condition, so it
-        // satisfies "prohibited at all levels" the same way `prohibits_at` treats it.
+
         let all = match &cell.value {
             Value::Break { prohibited } => prohibited.len() == LEVELS.len(),
             Value::Prohibited => true,
-            _ => false,
+            Value::Blank | Value::Spacing { .. } | Value::Ranged(_) => false,
         };
         if !all {
             findings.push(
@@ -1742,14 +1700,12 @@ fn table2_prohibited_at_all_levels(evidence: &Evidence<'_>, findings: &mut Findi
 
 /// Whether a Table 2 cell prohibits a break at `level`.
 ///
-/// A literal `×` prohibits the adjacency itself, which is the stronger condition: an
-/// adjacency that may not occur at all may a fortiori not be broken at any strictness
-/// level, so it counts here too rather than only the weaker `not`/`not <levels>` tokens.
+/// A literal `×` prohibits the adjacency itself, which is the stronger condition: an adjacency that may not occur at all may a fortiori not be broken at any strictness level, so it counts here too rather than only the weaker `not`/`not <levels>` tokens.
 fn prohibits_at(cell: &Cell, level: u8) -> bool {
     match &cell.value {
         Value::Break { prohibited } => prohibited.contains(&level),
         Value::Prohibited => true,
-        _ => false,
+        Value::Blank | Value::Spacing { .. } | Value::Ranged(_) => false,
     }
 }
 
@@ -1816,8 +1772,7 @@ fn line_end_prohibited_classes(evidence: &Evidence<'_>, findings: &mut Findings)
     }
 }
 
-/// §3.2.4–§3.2.6: ideographs, tate-chu-yoko, and proportional Western text share the
-/// punctuation pattern, with the documented Japanese-neighbor variation for Western text.
+/// §3.2.4–§3.2.6: ideographs, tate-chu-yoko, and proportional Western text share the punctuation pattern, with the documented Japanese-neighbor variation for Western text.
 fn punctuation_pattern_holds_three_times(evidence: &Evidence<'_>, findings: &mut Findings) {
     let Some(cells) = evidence.capture.tables.get(&1) else {
         return;
@@ -1833,7 +1788,7 @@ fn punctuation_pattern_holds_three_times(evidence: &Evidence<'_>, findings: &mut
             (subject, 6, "blank"),
             (subject, 7, "blank"),
         ] {
-            require_table1_token(cells, before, after, token, findings);
+            require_table1_token(cells, (before, after), token, findings);
         }
         for japanese in [15u8, 16, 19] {
             let (before_token, after_token) = if subject == 27 {
@@ -1841,19 +1796,19 @@ fn punctuation_pattern_holds_three_times(evidence: &Evidence<'_>, findings: &mut
             } else {
                 ("blank", "blank")
             };
-            require_table1_token(cells, japanese, subject, before_token, findings);
-            require_table1_token(cells, subject, japanese, after_token, findings);
+            require_table1_token(cells, (japanese, subject), before_token, findings);
+            require_table1_token(cells, (subject, japanese), after_token, findings);
         }
     }
 }
 
 fn require_table1_token(
     cells: &BTreeMap<Coordinate, Cell>,
-    before: u8,
-    after: u8,
+    coordinate: (u8, u8),
     expected: &str,
     findings: &mut Findings,
 ) {
+    let (before, after) = coordinate;
     let actual = cells
         .get(&(Axis::Class(before), Axis::Class(after)))
         .map(|cell| cell.token.as_str());
@@ -1911,7 +1866,7 @@ fn table4_line_end_follows_the_jis_reading(evidence: &Evidence<'_>, findings: &m
         let actual = match &cell.value {
             Value::Ranged(ranged) => ranged.amount.units(),
             Value::Blank => Some(SOLID),
-            _ => None,
+            Value::Prohibited | Value::Spacing { .. } | Value::Break { .. } => None,
         };
         if actual != Some(expected) {
             findings.push(
@@ -1986,7 +1941,7 @@ fn priority_ordinals_agree_with_the_notes(evidence: &Evidence<'_>, findings: &mu
         };
         let stage = match cell.value {
             Value::Ranged(ranged) => ranged.stage,
-            _ => None,
+            Value::Prohibited | Value::Blank | Value::Spacing { .. } | Value::Break { .. } => None,
         };
         if cell.note != note || stage != Some(expected) {
             findings.push(
@@ -2009,7 +1964,7 @@ fn priority_ordinals_agree_with_the_notes(evidence: &Evidence<'_>, findings: &mu
     };
     let stage = match cell.value {
         Value::Ranged(ranged) => ranged.stage,
-        _ => None,
+        Value::Prohibited | Value::Blank | Value::Spacing { .. } | Value::Break { .. } => None,
     };
     if cell.note != "D.2#5" || stage != Some(3) {
         findings.push(
@@ -2063,7 +2018,7 @@ fn at_most_one_space_per_referent(evidence: &Evidence<'_>, findings: &mut Findin
         let Value::Spacing { terms, .. } = &cell.value else {
             continue;
         };
-        for referent in [Referent::Preceding, Referent::Trailing] {
+        for referent in Referent::ALL {
             let count = terms
                 .iter()
                 .filter(|term| term.referent == referent)
@@ -2082,16 +2037,9 @@ fn at_most_one_space_per_referent(evidence: &Evidence<'_>, findings: &mut Findin
     }
 }
 
-/// ADR 0014, amended by ADR 0021: Table 6's own opportunity is safe to read independent of
-/// Table 1's own terms — `jlreq_spacing::Boundary::expansion`, not attached to any one
-/// `jlreq_spacing::ConditionalSpace` — only because no coordinate ever needs both a
-/// two-referent Table 1 cell *and* an independent Table 6 opportunity at once. A coordinate
-/// that violated this would leave `crates/jlreq-line/src/ladder.rs`'s own `Site` asked to
-/// carry more expansion room than its one-slot shape (ADR-0014's own at-most-two-spaces
-/// bound) has anywhere to put, or force `crate::compose::boundary_spaces` to choose which of
-/// two term-carrying sites the boundary's own `expansion` belongs to — a choice §3.8.4 (c)
-/// gives no basis for. Checked here rather than trusted, the same discipline ADR 0009 gives
-/// `at-most-one-space-per-referent` immediately above.
+/// ADR 0014, amended by ADR 0021: Table 6's own opportunity is safe to read independent of Table 1's own terms — `jlreq_spacing::Boundary::expansion`, not attached to any one `jlreq_spacing::ConditionalSpace` — only because no coordinate ever needs both a two-referent Table 1 cell *and* an independent Table 6 opportunity at once.
+/// A coordinate that violated this would leave `crates/jlreq-line/src/ladder.rs`'s own `Site` asked to carry more expansion room than its one-slot shape (ADR-0014's own at-most-two-spaces bound) has anywhere to put, or force `crate::compose::boundary_spaces` to choose which of two term-carrying sites the boundary's own `expansion` belongs to — a choice §3.8.4 (c) gives no basis for.
+/// Checked here rather than trusted, the same discipline ADR 0009 gives `at-most-one-space-per-referent` immediately above.
 fn expansion_needs_no_referent(evidence: &Evidence<'_>, findings: &mut Findings) {
     let (Some(spacing), Some(expansion)) = (
         evidence.capture.tables.get(&1),
@@ -2110,7 +2058,7 @@ fn expansion_needs_no_referent(evidence: &Evidence<'_>, findings: &mut Findings)
         let Value::Spacing { terms, .. } = &spacing_cell.value else {
             continue;
         };
-        if terms.len() >= 2 {
+        if terms.len() >= Referent::ALL.len() {
             let (before, after) = *coordinate;
             findings.push(
                 "expansion-needs-no-referent",
@@ -2127,39 +2075,17 @@ fn expansion_needs_no_referent(evidence: &Evidence<'_>, findings: &mut Findings)
     }
 }
 
-/// ADR 0006: a published conformance case that declares a matrix coordinate under `cells`
-/// must agree with the cell the independently double-entered transcription actually has
-/// there.
+/// ADR 0006: a published conformance case that declares a matrix coordinate under `cells` must agree with the cell the independently double-entered transcription actually has there.
 ///
-/// Two claims, and no more. **Existence**: every `(table, before, after)` a case declares
-/// is a coordinate the agreed transcription has — a case naming a mistyped coordinate, the
-/// wrong table, or a cell the two renderings disagreed on (and which therefore never made
-/// it into [`Capture`]) is a finding, at every table alike. **Amount agreement**, Table 1
-/// only, which is this invariant's actual substance: where a case declares a Table 1 cell
-/// and publishes a default-policy (`{}`) answer for that boundary, the units that answer's
-/// `boundary.spaces` sum to must equal [`table1_units`] of the captured cell exactly.
-/// [`table1_candidate_units`] is not this checker's tool — it exists so
-/// `unadjusted_amount_is_table1` can credit Tables 3 through 5 for draining one term of a
-/// two-term Table 1 cell rather than only the sum, a question that does not arise here
-/// because a case publishes the boundary's whole answer, not one table's share of it, and
-/// on every input where [`table1_units`] returns `None` (only `Value::Prohibited`, since
-/// every other Table 1 cell parses as `Value::Spacing` and both functions walk that
-/// variant's terms through the identical `term.amount.units()` fallible step) so does
-/// [`table1_candidate_units`], which an earlier revision of this function called anyway
-/// under the belief that it added a second tier — dead code this round's own reading
-/// found and removed, the exact kind of stale claim this round exists to repair. `×` is
-/// therefore the only Table 1 token this checker declines to compare a published amount
-/// against; no comparison is invented for it, and none is silently skipped either.
+/// Two claims, and no more.
+/// **Existence**: every `(table, before, after)` a case declares is a coordinate the agreed transcription has — a case naming a mistyped coordinate, the wrong table, or a cell the two renderings disagreed on (and which therefore never made it into [`Capture`]) is a finding, at every table alike.
+/// **Amount agreement**, Table 1 only, which is this invariant's actual substance: where a case declares a Table 1 cell and publishes a default-policy (`{}`) answer for that boundary, the units that answer's `boundary.spaces` sum to must equal [`table1_units`] of the captured cell exactly.
+/// [`table1_candidate_units`] is not this checker's tool — it exists so `unadjusted_amount_is_table1` can credit Tables 3 through 5 for draining one term of a two-term Table 1 cell rather than only the sum, a question that does not arise here because a case publishes the boundary's whole answer, not one table's share of it, and on every input where [`table1_units`] returns `None` (only `Value::Prohibited`, since every other Table 1 cell parses as `Value::Spacing` and both functions walk that variant's terms through the identical `term.amount.units()` fallible step) so does [`table1_candidate_units`], which an earlier revision of this function called anyway under the belief that it added a second tier — dead code this round's own reading found and removed, the exact kind of stale claim this round exists to repair.
+/// `×` is therefore the only Table 1 token this checker declines to compare a published amount against; no comparison is invented for it, and none is silently skipped either.
 ///
-/// A case may declare several tables at one coordinate — Appendix D's own worked case
-/// drains a term across Tables 3, 4 and 5 at once — so this walks every declared cell of
-/// every case rather than stopping at the first: a checker that verified only one entry of
-/// the list is a checker that cannot fail on the cases that matter most.
+/// A case may declare several tables at one coordinate — Appendix D's own worked case drains a term across Tables 3, 4 and 5 at once — so this walks every declared cell of every case rather than stopping at the first: a checker that verified only one entry of the list is a checker that cannot fail on the cases that matter most.
 ///
-/// Guarded on an empty transcription, the same discipline every other check here has: a
-/// case published before the matrices are transcribed has nothing to be measured against
-/// yet, and reporting every declared coordinate as missing would answer the schedule
-/// rather than a defect.
+/// Guarded on an empty transcription, the same discipline every other check here has: a case published before the matrices are transcribed has nothing to be measured against yet, and reporting every declared coordinate as missing would answer the schedule rather than a defect.
 fn conformance_cases_agree_with_the_cells(evidence: &Evidence<'_>, findings: &mut Findings) {
     if evidence.capture.tables.is_empty() {
         return;
@@ -2191,9 +2117,6 @@ fn conformance_cases_agree_with_the_cells(evidence: &Evidence<'_>, findings: &mu
                 continue;
             };
             let Some(expected) = table1_units(&cell.value) else {
-                // `×` (prohibited), or an amount `amounts-are-multiples-of-the-unit`
-                // has already flagged; either way, not this checker's comparison to
-                // invent (its own doc comment states why in full).
                 continue;
             };
             if expected != published {
@@ -2219,7 +2142,7 @@ fn check_catalogue(
     census: &mut Vec<String>,
 ) -> io::Result<()> {
     let path = spec.join("captured").join(CATALOGUE);
-    if !path.is_file() {
+    if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
         census.push(format!(
             "spec/captured/{CATALOGUE} does not exist, so the published catalogue was not \
              checked against the {count} invariants above",
@@ -2231,9 +2154,11 @@ fn check_catalogue(
     let published = check_id_column(
         CATALOGUE,
         &text,
-        &CATALOGUE_COLUMNS,
-        &INVARIANTS.iter().map(|each| each.id).collect::<Vec<_>>(),
-        "catalogue",
+        IdColumn {
+            columns: &CATALOGUE_COLUMNS,
+            expected: &INVARIANTS.iter().map(|each| each.id).collect::<Vec<_>>(),
+            kind: "catalogue",
+        },
         findings,
     );
     for invariant in INVARIANTS {
@@ -2262,7 +2187,7 @@ fn check_catalogue(
 /// Require the recorded defects to be exactly the ones this design records.
 fn check_defects(spec: &Path, findings: &mut Findings, census: &mut Vec<String>) -> io::Result<()> {
     let path = spec.join("derived").join("defects.tsv");
-    if !path.is_file() {
+    if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
         census.push(
             "spec/derived/defects.tsv does not exist, so the recorded defects of the published \
              document were not checked"
@@ -2274,9 +2199,11 @@ fn check_defects(spec: &Path, findings: &mut Findings, census: &mut Vec<String>)
     check_id_column(
         "defects.tsv",
         &text,
-        &DEFECT_COLUMNS,
-        &RECORDED_DEFECTS,
-        "defects",
+        IdColumn {
+            columns: &DEFECT_COLUMNS,
+            expected: &RECORDED_DEFECTS,
+            kind: "defects",
+        },
         findings,
     );
     census.push(format!(
@@ -2287,14 +2214,24 @@ fn check_defects(spec: &Path, findings: &mut Findings, census: &mut Vec<String>)
 }
 
 /// Check a file whose first column is a set of identifiers, and return what it records.
+#[derive(Clone, Copy)]
+struct IdColumn<'a> {
+    columns: &'a [&'a str],
+    expected: &'a [&'a str],
+    kind: &'static str,
+}
+
 fn check_id_column(
     file: &str,
     text: &str,
-    columns: &[&str],
-    expected: &[&str],
-    kind: &'static str,
+    specification: IdColumn<'_>,
     findings: &mut Findings,
 ) -> BTreeMap<String, Vec<String>> {
+    let IdColumn {
+        columns,
+        expected,
+        kind,
+    } = specification;
     let mut recorded = BTreeMap::new();
     let table = split_tsv(text);
     if !check_header(file, &table, columns, findings) {
@@ -2350,9 +2287,8 @@ struct Document {
 
 /// Read the `[[document]]` blocks of a provenance record.
 ///
-/// Hand-rolled for the reason stated on the `purity` module's manifest scan: the tool that
-/// enforces "the layout core declares no outside dependencies" declares none itself. It
-/// understands the one form this repository writes and reads nothing else.
+/// Hand-rolled, like the `purity` module's manifest scan.
+/// It understands the one form this repository writes and reads nothing else.
 fn read_provenance(text: &str) -> Vec<Document> {
     let mut documents: Vec<Document> = Vec::new();
     for (index, line) in text.lines().enumerate() {
@@ -2406,7 +2342,7 @@ fn check_provenance(
     census: &mut Vec<String>,
 ) -> io::Result<()> {
     let path = spec.join("PROVENANCE.toml");
-    if !path.is_file() {
+    if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
         if digests {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
@@ -2425,7 +2361,12 @@ fn check_provenance(
         check_document_record(document, &mut recorded, findings);
     }
     if digests {
-        verify_digests(spec, &documents, &recorded, findings, census)?;
+        verify_digests(
+            spec,
+            &documents,
+            &recorded,
+            DigestReport { findings, census },
+        )?;
     } else {
         census.push(format!(
             "spec/PROVENANCE.toml records {count} upstream document(s); run `attest --digests` \
@@ -2481,30 +2422,28 @@ fn check_document_record(
     }
 }
 
-/// Verify every recorded document that is present, and require every present one to be
-/// recorded.
+/// Verify every recorded document that is present, and require every present one to be recorded.
+struct DigestReport<'a> {
+    findings: &'a mut Findings,
+    census: &'a mut Vec<String>,
+}
+
 fn verify_digests(
     spec: &Path,
     documents: &[Document],
     recorded: &BTreeSet<String>,
-    findings: &mut Findings,
-    census: &mut Vec<String>,
+    report: DigestReport<'_>,
 ) -> io::Result<()> {
+    let DigestReport { findings, census } = report;
     let mut verified = 0usize;
     let mut absent = 0usize;
     for document in documents {
         let path = spec.join(&document.path);
-        if !path.is_file() {
+        if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
             absent = absent.saturating_add(1);
             continue;
         }
-        let Some(digest) = sha256_hex(&fs::read(&path)?) else {
-            findings.push(
-                "digest",
-                format!("{path} is too large to digest", path = document.path),
-            );
-            continue;
-        };
+        let digest = sha256(&fs::read(&path)?);
         if digest == document.sha256 {
             verified = verified.saturating_add(1);
         } else {
@@ -2539,15 +2478,15 @@ fn relative_files(dir: &Path, base: &Path) -> io::Result<Vec<String>> {
     let mut found = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(directory) = stack.pop() {
-        if !directory.is_dir() {
+        if !fs::metadata(&directory).is_ok_and(|metadata| metadata.is_dir()) {
             continue;
         }
         for entry in fs::read_dir(&directory)? {
             let path = entry?.path();
-            if path.is_dir() {
+            if fs::metadata(&path).is_ok_and(|metadata| metadata.is_dir()) {
                 stack.push(path);
             } else {
-                found.push(shared::relative_name(&path, base).replace('\\', "/"));
+                found.push(shared::repository_path(&path, base)?);
             }
         }
     }
@@ -2557,28 +2496,19 @@ fn relative_files(dir: &Path, base: &Path) -> io::Result<Vec<String>> {
 
 /// Require the transcription to sit in `spec/captured/` and nowhere else.
 fn check_confinement(root: &Path, findings: &mut Findings) -> io::Result<()> {
-    let captured = root.join("spec").join("captured");
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(directory) = stack.pop() {
-        for entry in fs::read_dir(&directory)? {
-            let path = entry?.path();
-            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            if path.is_dir() {
-                if !SKIPPED_DIRECTORIES.contains(&name) {
-                    stack.push(path);
-                }
-            } else if is_transcription(name) && path.parent() != Some(captured.as_path()) {
-                findings.push(
-                    "confinement",
-                    format!(
-                        "{file} is a transcription outside spec/captured/; the capture is \
-                         confined to one directory so that it can be reviewed as one (ADR 0009)",
-                        file = shared::relative_name(&path, root).replace('\\', "/")
-                    ),
-                );
-            }
+    for file in process::tracked_paths(root, &[])? {
+        let path = Path::new(&file);
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if is_transcription(name) && path.parent() != Some(Path::new("spec/captured")) {
+            findings.push(
+                "confinement",
+                format!(
+                    "{file} is a transcription outside spec/captured/; the capture is \
+                     confined to one directory so that it can be reviewed as one (ADR 0009)"
+                ),
+            );
         }
     }
     Ok(())
@@ -2587,175 +2517,6 @@ fn check_confinement(root: &Path, findings: &mut Findings) -> io::Result<()> {
 /// Whether a file name is one the captured directory owns.
 fn is_transcription(name: &str) -> bool {
     name == CATALOGUE || split_locale(name).is_some()
-}
-
-/// The SHA-256 round constants: the first 32 bits of the fractional parts of the cube roots
-/// of the first 64 primes (FIPS 180-4 §4.2.2).
-const ROUND_CONSTANTS: [u32; 64] = [
-    0x428a_2f98,
-    0x7137_4491,
-    0xb5c0_fbcf,
-    0xe9b5_dba5,
-    0x3956_c25b,
-    0x59f1_11f1,
-    0x923f_82a4,
-    0xab1c_5ed5,
-    0xd807_aa98,
-    0x1283_5b01,
-    0x2431_85be,
-    0x550c_7dc3,
-    0x72be_5d74,
-    0x80de_b1fe,
-    0x9bdc_06a7,
-    0xc19b_f174,
-    0xe49b_69c1,
-    0xefbe_4786,
-    0x0fc1_9dc6,
-    0x240c_a1cc,
-    0x2de9_2c6f,
-    0x4a74_84aa,
-    0x5cb0_a9dc,
-    0x76f9_88da,
-    0x983e_5152,
-    0xa831_c66d,
-    0xb003_27c8,
-    0xbf59_7fc7,
-    0xc6e0_0bf3,
-    0xd5a7_9147,
-    0x06ca_6351,
-    0x1429_2967,
-    0x27b7_0a85,
-    0x2e1b_2138,
-    0x4d2c_6dfc,
-    0x5338_0d13,
-    0x650a_7354,
-    0x766a_0abb,
-    0x81c2_c92e,
-    0x9272_2c85,
-    0xa2bf_e8a1,
-    0xa81a_664b,
-    0xc24b_8b70,
-    0xc76c_51a3,
-    0xd192_e819,
-    0xd699_0624,
-    0xf40e_3585,
-    0x106a_a070,
-    0x19a4_c116,
-    0x1e37_6c08,
-    0x2748_774c,
-    0x34b0_bcb5,
-    0x391c_0cb3,
-    0x4ed8_aa4a,
-    0x5b9c_ca4f,
-    0x682e_6ff3,
-    0x748f_82ee,
-    0x78a5_636f,
-    0x84c8_7814,
-    0x8cc7_0208,
-    0x90be_fffa,
-    0xa450_6ceb,
-    0xbef9_a3f7,
-    0xc671_78f2,
-];
-
-/// The initial hash value: the first 32 bits of the fractional parts of the square roots of
-/// the first eight primes (FIPS 180-4 §5.3.3).
-const INITIAL_STATE: [u32; 8] = [
-    0x6a09_e667,
-    0xbb67_ae85,
-    0x3c6e_f372,
-    0xa54f_f53a,
-    0x510e_527f,
-    0x9b05_688c,
-    0x1f83_d9ab,
-    0x5be0_cd19,
-];
-
-/// The SHA-256 of a byte string, as lowercase hex.
-///
-/// `std` alone, because `xtask` keeps an empty dependency table: it is the tool that
-/// enforces "the layout core declares no outside dependencies".
-fn sha256_hex(message: &[u8]) -> Option<String> {
-    let mut state = INITIAL_STATE;
-    let mut block = [0u8; 64];
-    let mut blocks = message.chunks_exact(64);
-    for chunk in &mut blocks {
-        block.copy_from_slice(chunk);
-        compress(&mut state, block);
-    }
-    let bits = u64::try_from(message.len()).ok()?.checked_mul(8)?;
-    let mut tail = Vec::with_capacity(128);
-    tail.extend_from_slice(blocks.remainder());
-    tail.push(0x80);
-    while tail.len().checked_rem(64) != Some(56) {
-        tail.push(0);
-    }
-    tail.extend_from_slice(&bits.to_be_bytes());
-    for chunk in tail.chunks_exact(64) {
-        block.copy_from_slice(chunk);
-        compress(&mut state, block);
-    }
-    hexadecimal(state)
-}
-
-/// One SHA-256 compression, over one 64-byte block (FIPS 180-4 §6.2.2).
-fn compress(state: &mut [u32; 8], block: [u8; 64]) {
-    let mut schedule = [0u32; 64];
-    for (slot, chunk) in schedule.iter_mut().zip(block.chunks_exact(4)) {
-        let mut word = [0u8; 4];
-        word.copy_from_slice(chunk);
-        *slot = u32::from_be_bytes(word);
-    }
-    for index in 16..64usize {
-        let near = schedule[index.wrapping_sub(15)];
-        let far = schedule[index.wrapping_sub(2)];
-        let mixed = near.rotate_right(7) ^ near.rotate_right(18) ^ near.wrapping_shr(3);
-        let spread = far.rotate_right(17) ^ far.rotate_right(19) ^ far.wrapping_shr(10);
-        schedule[index] = schedule[index.wrapping_sub(16)]
-            .wrapping_add(mixed)
-            .wrapping_add(schedule[index.wrapping_sub(7)])
-            .wrapping_add(spread);
-    }
-    let mut work = *state;
-    for (word, constant) in schedule.iter().zip(ROUND_CONSTANTS.iter()) {
-        let [va, vb, vc, vd, ve, vf, vg, vh] = work;
-        let sum1 = ve.rotate_right(6) ^ ve.rotate_right(11) ^ ve.rotate_right(25);
-        let choice = (ve & vf) ^ (!ve & vg);
-        let first = vh
-            .wrapping_add(sum1)
-            .wrapping_add(choice)
-            .wrapping_add(*constant)
-            .wrapping_add(*word);
-        let sum0 = va.rotate_right(2) ^ va.rotate_right(13) ^ va.rotate_right(22);
-        let majority = (va & vb) ^ (va & vc) ^ (vb & vc);
-        let second = sum0.wrapping_add(majority);
-        work = [
-            first.wrapping_add(second),
-            va,
-            vb,
-            vc,
-            vd.wrapping_add(first),
-            ve,
-            vf,
-            vg,
-        ];
-    }
-    for (slot, value) in state.iter_mut().zip(work.iter()) {
-        *slot = slot.wrapping_add(*value);
-    }
-}
-
-/// A hash state as lowercase hex.
-fn hexadecimal(state: [u32; 8]) -> Option<String> {
-    let mut text = String::with_capacity(64);
-    for word in state {
-        for byte in word.to_be_bytes() {
-            for nibble in [byte.wrapping_shr(4), byte & 0x0f] {
-                text.push(char::from_digit(u32::from(nibble), 16)?);
-            }
-        }
-    }
-    Some(text)
 }
 
 #[cfg(test)]
@@ -2768,10 +2529,10 @@ mod tests {
         line_edge_axes_only_where_they_exist, line_end_prohibited_classes,
         line_start_prohibited_classes, no_reduction_at_the_line_head, parse_axis, parse_matrix,
         parse_value, prohibition_agrees_across_tables, published_file, read_declared_cells,
-        read_default_boundary_units, read_provenance, sha256_hex, split_locale,
-        stage_ordinals_are_contiguous, table2_prohibited_at_all_levels,
-        table4_line_end_follows_the_jis_reading, table4_no_reduction_at_the_line_end,
-        table6_blank_faces_table2_not, unadjusted_amount_is_table1, wants_digests,
+        read_default_boundary_units, read_provenance, split_locale, stage_ordinals_are_contiguous,
+        table2_prohibited_at_all_levels, table4_line_end_follows_the_jis_reading,
+        table4_no_reduction_at_the_line_end, table6_blank_faces_table2_not,
+        unadjusted_amount_is_table1, wants_digests,
     };
     use crate::conform;
     use crate::shared;
@@ -2802,8 +2563,7 @@ mod tests {
         capture
     }
 
-    /// Wrap a capture as evidence with no case declared, for a check that never reads
-    /// `.cases`.
+    /// Wrap a capture as evidence with no case declared, for a check that never reads `.cases`.
     fn evidence(capture: &Capture) -> Evidence<'_> {
         Evidence {
             capture,
@@ -2816,12 +2576,10 @@ mod tests {
         Evidence { capture, cases }
     }
 
-    /// One `cases_declaring` fixture: a file, an id, its declared `(table, before, after)`
-    /// coordinates and its default-policy boundary units, in the source spelling.
+    /// One `cases_declaring` fixture: a file, an id, its declared `(table, before, after)` coordinates and its default-policy boundary units, in the source spelling.
     type CaseCellsFixture<'a> = (&'a str, &'a str, &'a [(u8, &'a str, &'a str)], Option<i32>);
 
-    /// Build `CaseCells` fixtures from `(file, id, cells, default_units)` tuples, the same
-    /// shape [`read_case_cells`] produces from a real case file.
+    /// Build `CaseCells` fixtures from `(file, id, cells, default_units)` tuples, the same shape [`read_case_cells`] produces from a real case file.
     fn cases_declaring(fixtures: &[CaseCellsFixture<'_>]) -> Vec<CaseCells> {
         fixtures
             .iter()
@@ -2887,61 +2645,68 @@ mod tests {
             "cl-1 is the spelling ADR 0008 corrected"
         );
         assert!(parse_axis("cl-31").is_err(), "there are thirty classes");
-        assert!(parse_axis("").is_err());
+        parse_axis("").unwrap_err();
+    }
+
+    fn units_of(text: &str) -> Option<i32> {
+        match Amount::parse(text) {
+            Ok(amount) => amount.units(),
+            Err(_) => None,
+        }
     }
 
     #[test]
     fn an_amount_is_exact_in_the_unit_or_it_is_not_an_amount() {
-        assert_eq!(Amount::parse("1/2").ok().and_then(Amount::units), Some(360));
-        assert_eq!(Amount::parse("1").ok().and_then(Amount::units), Some(720));
-        assert_eq!(Amount::parse("0").ok().and_then(Amount::units), Some(0));
-        assert_eq!(Amount::parse("1/5").ok().and_then(Amount::units), Some(144));
+        assert_eq!(units_of("1/2"), Some(360));
+        assert_eq!(units_of("1"), Some(720));
+        assert_eq!(units_of("0"), Some(0));
+        assert_eq!(units_of("1/5"), Some(144));
         assert_eq!(
             Amount::parse("2/4"),
             Amount::parse("1/2"),
             "a fraction is reduced"
         );
         assert_eq!(
-            Amount::parse("1/16").ok().and_then(Amount::units),
+            units_of("1/16"),
             Some(45),
             "720 is 16 times 45, so a sixteenth *is* exact; ADR 0007 and generation.md both \
              offer a sixteenth as the example of an amount that would fail, and it does not. \
              A thirty-second is 22.5 units and does fail, which is what this gate rejects."
         );
         assert_eq!(
-            Amount::parse("1/32").ok().and_then(Amount::units),
+            units_of("1/32"),
             None,
             "1/720 cannot state a thirty-second exactly"
         );
-        assert_eq!(Amount::parse("1/7").ok().and_then(Amount::units), None);
-        assert!(Amount::parse("1/0").is_err());
-        assert!(Amount::parse("half").is_err());
+        assert_eq!(units_of("1/7"), None);
+        Amount::parse("1/0").unwrap_err();
+        Amount::parse("half").unwrap_err();
     }
 
     #[test]
     fn the_token_vocabulary_is_the_legends_and_nothing_else() {
-        assert!(parse_value(1, "1/4 be + 1/4 af").is_ok());
-        assert!(parse_value(1, "1/2 be hang").is_ok());
-        assert!(parse_value(1, "ruby hang").is_ok());
-        assert!(parse_value(2, "not 3,4").is_ok());
-        assert!(parse_value(3, "1/2-0 stage 4").is_ok());
+        parse_value(1, "1/4 be + 1/4 af").unwrap();
+        parse_value(1, "1/2 be hang").unwrap();
+        parse_value(1, "ruby hang").unwrap();
+        parse_value(2, "not 3,4").unwrap();
+        parse_value(3, "1/2-0 stage 4").unwrap();
         assert!(
             parse_value(3, "1/2\u{2013}0 stage 4").is_ok(),
             "an en dash is a hyphen here"
         );
-        assert!(parse_value(6, "residual").is_ok());
+        parse_value(6, "residual").unwrap();
         assert!(
             parse_value(1, "1/2").is_err(),
             "Appendix B names the em of every amount"
         );
-        assert!(parse_value(1, "1/2 both").is_err());
-        assert!(parse_value(2, "sometimes").is_err());
+        parse_value(1, "1/2 both").unwrap_err();
+        parse_value(2, "sometimes").unwrap_err();
         assert!(parse_value(2, "not 5").is_err(), "§C.3 has four levels");
         assert!(
             parse_value(3, "residual").is_err(),
             "the residual step is Appendix E's"
         );
-        assert!(parse_value(3, "1/2-0 stage x").is_err());
+        parse_value(3, "1/2-0 stage x").unwrap_err();
     }
 
     #[test]
@@ -2959,7 +2724,7 @@ mod tests {
     #[test]
     fn a_well_formed_entry_reports_nothing() {
         let mut findings = Findings::default();
-        let matrix = parse_matrix("table1.en.tsv", 1, "en", ENGLISH, &mut findings);
+        let matrix = parse_matrix("table1.en.tsv", (1, "en"), ENGLISH, &mut findings);
         assert_eq!(matrix.cells.len(), 2);
         assert_eq!(matrix.author, "A");
         assert_eq!(reported(findings), "");
@@ -2998,7 +2763,7 @@ mod tests {
                  source\ttable\tbefore\tafter\ttoken\tnote\n{row}"
             );
             let mut findings = Findings::default();
-            let matrix = parse_matrix("table1.en.tsv", 1, "en", &text, &mut findings);
+            let matrix = parse_matrix("table1.en.tsv", (1, "en"), &text, &mut findings);
             let report = reported(findings);
             assert!(report.contains(expected), "{row} reported {report}");
             assert!(matrix.cells.is_empty(), "a rejected row is not a cell");
@@ -3009,7 +2774,7 @@ mod tests {
     fn a_capture_without_an_author_or_a_date_fails() {
         let text = "# [capture]\nsource\ttable\tbefore\tafter\ttoken\tnote\n";
         let mut findings = Findings::default();
-        parse_matrix("table1.en.tsv", 1, "en", text, &mut findings);
+        parse_matrix("table1.en.tsv", (1, "en"), text, &mut findings);
         let report = reported(findings);
         assert!(report.contains("names no author"), "{report}");
         assert!(report.contains("YYYY-MM-DD"), "{report}");
@@ -3020,15 +2785,15 @@ mod tests {
         let text = "# [capture]\n# author = \"A\"\n# date = \"2026-08-07\"\n\
                     table\tsource\tbefore\tafter\ttoken\tnote\n";
         let mut findings = Findings::default();
-        parse_matrix("table1.en.tsv", 1, "en", text, &mut findings);
+        parse_matrix("table1.en.tsv", (1, "en"), text, &mut findings);
         assert!(reported(findings).contains("the format is"));
     }
 
     /// Parse a fixture pair and return what double entry reported.
     fn entered_twice(english: &str, japanese: &str) -> String {
         let mut findings = Findings::default();
-        let first = parse_matrix("table1.en.tsv", 1, "en", english, &mut findings);
-        let second = parse_matrix("table1.ja.tsv", 1, "ja", japanese, &mut findings);
+        let first = parse_matrix("table1.en.tsv", (1, "en"), english, &mut findings);
+        let second = parse_matrix("table1.ja.tsv", (1, "ja"), japanese, &mut findings);
         double_entry("table1", &first, &second, &mut findings);
         reported(findings)
     }
@@ -3092,9 +2857,6 @@ mod tests {
 
     #[test]
     fn a_noted_cell_is_not_measured_as_a_prohibition_disagreement() {
-        // cl-28×cl-26: Table 1 reads `blank` under B.2 note 13 (the amount is zero because
-        // the position is a warichu line edge), Table 2 reads an unqualified `×`. The note
-        // is the qualification and not a disagreement with the legend's bare default.
         let mut capture = Capture::default();
         capture.tables.entry(1).or_default().insert(
             (Axis::Class(28), Axis::Class(26)),
@@ -3119,9 +2881,6 @@ mod tests {
 
     #[test]
     fn a_cell_noted_by_something_other_than_b_2_13_or_d_2_4_is_still_measured() {
-        // The exemption above is narrow to B.2#13/D.2#4 (the warichu-line-edge reading),
-        // not to "any noted cell" — a differently-noted cell that disagrees on `×` still
-        // reports.
         let mut capture = Capture::default();
         capture.tables.entry(1).or_default().insert(
             (Axis::Class(5), Axis::Class(5)),
@@ -3166,11 +2925,6 @@ mod tests {
 
     #[test]
     fn a_noted_table2_blank_is_not_measured_against_table6_only_at_the_one_open_coordinate() {
-        // cl-24×cl-27 (C.2#10) is the one coordinate this invariant still exempts: its note
-        // states a genuine two-way JLReq-undecided choice, already carried as
-        // `Question::GROUPED_NUMERAL_BEFORE_WESTERN` (`jlreq = breakable`), so the captured
-        // `blank` facing Table 6's own `blank` there is the adjudicated default and not a
-        // disagreement.
         let mut capture = Capture::default();
         capture.tables.entry(6).or_default().insert(
             (Axis::Class(24), Axis::Class(27)),
@@ -3195,13 +2949,6 @@ mod tests {
 
     #[test]
     fn a_noted_table2_blank_at_a_different_coordinate_is_still_measured_against_table6() {
-        // The exemption above is narrow to cl-24×cl-27, not to "any noted cell" — a
-        // footnote-bearing Table 2 cell at a *different* coordinate that reads `blank`
-        // while Table 6 reads `blank` still reports, because carrying a note does not by
-        // itself excuse a cell from this check (the blanket form of this exemption was
-        // tried and reverted: it silenced a real, unresolved transcription error at
-        // cl-24×cl-13 and cl-27×cl-27 before both were corrected to `not` in
-        // spec/captured/table2.en.tsv and table2.ja.tsv).
         let mut capture = Capture::default();
         capture.tables.entry(6).or_default().insert(
             (Axis::Class(24), Axis::Class(13)),
@@ -3329,29 +3076,38 @@ mod tests {
 
     #[test]
     fn the_line_edge_prohibitions_are_counted_over_a_complete_table() {
-        let mut findings = Findings::default();
         let ten = [2u8, 3, 4, 5, 6, 7, 9, 10, 11, 29];
-        line_start_prohibited_classes(&evidence(&full_table2(&ten, &[1, 28])), &mut findings);
-        line_end_prohibited_classes(&evidence(&full_table2(&ten, &[1, 28])), &mut findings);
-        assert_eq!(reported(findings), "");
+        {
+            let mut findings = Findings::default();
+            line_start_prohibited_classes(&evidence(&full_table2(&ten, &[1, 28])), &mut findings);
+            line_end_prohibited_classes(&evidence(&full_table2(&ten, &[1, 28])), &mut findings);
+            assert_eq!(reported(findings), "");
+        }
 
-        let mut findings = Findings::default();
-        line_start_prohibited_classes(&evidence(&full_table2(&[2, 3, 4], &[1, 28])), &mut findings);
-        line_end_prohibited_classes(&evidence(&full_table2(&ten, &[1])), &mut findings);
-        let report = reported(findings);
-        assert!(report.contains("§3.1.7 names"), "{report}");
-        assert!(report.contains("§3.1.8 names"), "{report}");
+        {
+            let mut findings = Findings::default();
+            line_start_prohibited_classes(
+                &evidence(&full_table2(&[2, 3, 4], &[1, 28])),
+                &mut findings,
+            );
+            line_end_prohibited_classes(&evidence(&full_table2(&ten, &[1])), &mut findings);
+            let report = reported(findings);
+            assert!(report.contains("§3.1.7 names"), "{report}");
+            assert!(report.contains("§3.1.8 names"), "{report}");
+        }
 
-        let mut findings = Findings::default();
-        line_start_prohibited_classes(
-            &evidence(&capture(&[(2, "cl-05", "cl-06", "not")])),
-            &mut findings,
-        );
-        assert_eq!(
-            reported(findings),
-            "",
-            "counting over a partial table would report every untranscribed column"
-        );
+        {
+            let mut findings = Findings::default();
+            line_start_prohibited_classes(
+                &evidence(&capture(&[(2, "cl-05", "cl-06", "not")])),
+                &mut findings,
+            );
+            assert_eq!(
+                reported(findings),
+                "",
+                "counting over a partial table would report every untranscribed column"
+            );
+        }
     }
 
     #[test]
@@ -3468,9 +3224,11 @@ mod tests {
         let published = check_id_column(
             "invariants.tsv",
             text,
-            &CATALOGUE_COLUMNS,
-            &INVARIANTS.iter().map(|each| each.id).collect::<Vec<_>>(),
-            "catalogue",
+            super::IdColumn {
+                columns: &CATALOGUE_COLUMNS,
+                expected: &INVARIANTS.iter().map(|each| each.id).collect::<Vec<_>>(),
+                kind: "catalogue",
+            },
             &mut findings,
         );
         for invariant in INVARIANTS {
@@ -3514,46 +3272,55 @@ mod tests {
             rows.push_str(id);
             rows.push_str("\t§A.19\tmeasured\tcarried\n");
         }
-        let mut findings = Findings::default();
-        check_id_column(
-            "defects.tsv",
-            &format!("{header}{rows}"),
-            &DEFECT_COLUMNS,
-            &RECORDED_DEFECTS,
-            "defects",
-            &mut findings,
-        );
-        assert_eq!(reported(findings), "");
+        {
+            let mut findings = Findings::default();
+            check_id_column(
+                "defects.tsv",
+                &format!("{header}{rows}"),
+                super::IdColumn {
+                    columns: &DEFECT_COLUMNS,
+                    expected: &RECORDED_DEFECTS,
+                    kind: "defects",
+                },
+                &mut findings,
+            );
+            assert_eq!(reported(findings), "");
+        }
 
         rows = rows.replace("cl-19-duplicate-u216b\t§A.19\tmeasured\tcarried\n", "");
-        let mut findings = Findings::default();
-        check_id_column(
-            "defects.tsv",
-            &format!("{header}{rows}"),
-            &DEFECT_COLUMNS,
-            &RECORDED_DEFECTS,
-            "defects",
-            &mut findings,
-        );
-        assert!(reported(findings).contains("cl-19-duplicate-u216b"));
+        {
+            let mut findings = Findings::default();
+            check_id_column(
+                "defects.tsv",
+                &format!("{header}{rows}"),
+                super::IdColumn {
+                    columns: &DEFECT_COLUMNS,
+                    expected: &RECORDED_DEFECTS,
+                    kind: "defects",
+                },
+                &mut findings,
+            );
+            assert!(reported(findings).contains("cl-19-duplicate-u216b"));
+        }
 
-        let mut findings = Findings::default();
-        check_id_column(
-            "defects.tsv",
-            &format!("{header}cl-19-duplicate-u216b\t\tmeasured\tcarried\n"),
-            &DEFECT_COLUMNS,
-            &RECORDED_DEFECTS,
-            "defects",
-            &mut findings,
-        );
-        assert!(reported(findings).contains("non-empty column(s)"));
+        {
+            let mut findings = Findings::default();
+            check_id_column(
+                "defects.tsv",
+                &format!("{header}cl-19-duplicate-u216b\t\tmeasured\tcarried\n"),
+                super::IdColumn {
+                    columns: &DEFECT_COLUMNS,
+                    expected: &RECORDED_DEFECTS,
+                    kind: "defects",
+                },
+                &mut findings,
+            );
+            assert!(reported(findings).contains("non-empty column(s)"));
+        }
     }
 
     #[test]
     fn the_recorded_defects_are_the_ones_the_repository_publishes() {
-        // The two lists are two on purpose — the gate that checks the file is not the
-        // program that writes it — so this holds the gate's list against the file the
-        // repository ships rather than against the other constant.
         let root = shared::workspace_root().expect("the workspace root");
         let published = fs::read_to_string(root.join("spec/derived/defects.tsv"))
             .expect("spec/derived/defects.tsv is written by `derive`");
@@ -3561,9 +3328,11 @@ mod tests {
         check_id_column(
             "defects.tsv",
             &published,
-            &DEFECT_COLUMNS,
-            &RECORDED_DEFECTS,
-            "defects",
+            super::IdColumn {
+                columns: &DEFECT_COLUMNS,
+                expected: &RECORDED_DEFECTS,
+                kind: "defects",
+            },
             &mut findings,
         );
         assert_eq!(
@@ -3599,31 +3368,22 @@ mod tests {
     }
 
     #[test]
-    fn the_digest_is_the_published_one() {
-        assert_eq!(
-            sha256_hex(b"").as_deref(),
-            Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
-        );
-        assert_eq!(
-            sha256_hex(b"abc").as_deref(),
-            Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-        );
-        assert_eq!(
-            sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq").as_deref(),
-            Some("248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
-        );
-        let long = vec![b'a'; 1_000_000];
-        assert_eq!(
-            sha256_hex(&long).as_deref(),
-            Some("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
-        );
-    }
-
-    #[test]
     fn the_gate_takes_one_flag_and_refuses_the_rest() {
-        assert_eq!(wants_digests(&[]).ok(), Some(false));
-        assert_eq!(wants_digests(&["--digests".to_owned()]).ok(), Some(true));
-        assert!(wants_digests(&["--check".to_owned()]).is_err());
+        assert_eq!(
+            match wants_digests(&[]) {
+                Ok(digests) => Some(digests),
+                Err(_) => None,
+            },
+            Some(false)
+        );
+        assert_eq!(
+            match wants_digests(&["--digests".to_owned()]) {
+                Ok(digests) => Some(digests),
+                Err(_) => None,
+            },
+            Some(true)
+        );
+        wants_digests(&["--check".to_owned()]).unwrap_err();
     }
 
     #[test]
@@ -3664,11 +3424,7 @@ mod tests {
     #[test]
     fn an_empty_capture_is_examined_and_reports_nothing() {
         let capture = Capture::default();
-        // A case already declaring a coordinate, so the check below is a real exercise of
-        // `conformance-cases-agree-with-the-cells`'s own empty-transcription guard and not
-        // just of the fifteen checks that never read `.cases` at all: without that guard, a
-        // milestone published before the matrices are transcribed would report every
-        // declared coordinate as missing, which is the schedule and not a defect.
+
         let cases = cases_declaring(&[(
             "cases/fixture.json",
             "fixture/before-the-transcription-lands/one-cell",
@@ -3699,15 +3455,19 @@ mod tests {
     /// A silenced check is the one failure mode a gate must not have.
     #[test]
     fn every_registered_invariant_that_runs_can_fail() {
-        let unfailable_capture = capture(&[(1, "cl-05", "cl-06", "1/2 be")]);
-        let mut findings = Findings::default();
-        prohibition_agrees_across_tables(&evidence(&unfailable_capture), &mut findings);
-        assert_eq!(reported(findings), "");
-        let failing_capture =
-            capture(&[(1, "cl-05", "cl-06", "×"), (6, "cl-05", "cl-06", "blank")]);
-        let mut findings = Findings::default();
-        prohibition_agrees_across_tables(&evidence(&failing_capture), &mut findings);
-        assert_ne!(reported(findings), "");
+        {
+            let unfailable_capture = capture(&[(1, "cl-05", "cl-06", "1/2 be")]);
+            let mut findings = Findings::default();
+            prohibition_agrees_across_tables(&evidence(&unfailable_capture), &mut findings);
+            assert_eq!(reported(findings), "");
+        }
+        {
+            let failing_capture =
+                capture(&[(1, "cl-05", "cl-06", "×"), (6, "cl-05", "cl-06", "blank")]);
+            let mut findings = Findings::default();
+            prohibition_agrees_across_tables(&evidence(&failing_capture), &mut findings);
+            assert_ne!(reported(findings), "");
+        }
     }
 
     #[test]
@@ -3737,8 +3497,6 @@ mod tests {
         );
         assert_eq!(read_default_boundary_units(&solid), Some(0));
 
-        // The empty-overlay entry is not always first: this reads whichever `permitted`
-        // entry's own `policy` is `{}`, not the first entry in the array.
         let overlay_first = json_object(
             r#"{ "permitted": [
                 { "policy": { "adjustment.reduction_table": "table-4" },
@@ -3779,15 +3537,12 @@ mod tests {
         assert_eq!(read_declared_cells(&json_object("{}")), Vec::new());
     }
 
-    /// Parse a JSON fragment through `conform`'s own reader, for a fixture that is an
-    /// object by construction.
+    /// Parse a JSON fragment through `conform`'s own reader, for a fixture that is an object by construction.
     fn json_object(source: &str) -> conform::Json {
         conform::Json::parse(source).expect("the fixture is JSON")
     }
 
-    /// A checker that verifies only the first entry of a case's `cells` cannot fail on the
-    /// cases that matter most, so this fixture's second entry is deliberately the wrong
-    /// one in each scenario, never the first.
+    /// A checker that verifies only the first entry of a case's `cells` cannot fail on the cases that matter most, so this fixture's second entry is deliberately the wrong one in each scenario, never the first.
     #[test]
     fn conformance_cases_agree_with_the_cells_checks_every_declared_cell() {
         let transcription = capture(&[
@@ -3802,38 +3557,46 @@ mod tests {
             &[(1, "cl-05", "cl-06"), (3, "cl-05", "cl-06")],
             Some(360),
         )]);
-        let mut findings = Findings::default();
-        conformance_cases_agree_with_the_cells(
-            &evidence_with_cases(&transcription, &agreeing),
-            &mut findings,
-        );
-        assert_eq!(
-            reported(findings),
-            "",
-            "a real, agreeing declaration reports nothing"
-        );
+        {
+            let mut findings = Findings::default();
+            conformance_cases_agree_with_the_cells(
+                &evidence_with_cases(&transcription, &agreeing),
+                &mut findings,
+            );
+            assert_eq!(
+                reported(findings),
+                "",
+                "a real, agreeing declaration reports nothing"
+            );
+        }
 
-        // The first declared cell is real; the second names a table the transcription
-        // holds but not this coordinate.
+        check_second_cell_existence(&transcription);
+        check_second_cell_amount(&transcription);
+        check_unusable_cells(&transcription, &agreeing);
+    }
+
+    fn check_second_cell_existence(transcription: &Capture) {
         let second_cell_does_not_exist = cases_declaring(&[(
             "cases/fixture.json",
             "fixture/second-cell-does-not-exist/two-cells",
             &[(1, "cl-05", "cl-06"), (3, "cl-06", "cl-05")],
             Some(360),
         )]);
-        let mut findings = Findings::default();
-        conformance_cases_agree_with_the_cells(
-            &evidence_with_cases(&transcription, &second_cell_does_not_exist),
-            &mut findings,
-        );
-        let report = reported(findings);
-        assert!(
-            report.contains("table 3 row cl-06, column cl-05"),
-            "a checker that stopped at the first entry could not report this: {report}"
-        );
+        {
+            let mut findings = Findings::default();
+            conformance_cases_agree_with_the_cells(
+                &evidence_with_cases(transcription, &second_cell_does_not_exist),
+                &mut findings,
+            );
+            let report = reported(findings);
+            assert!(
+                report.contains("table 3 row cl-06, column cl-05"),
+                "a checker that stopped at the first entry could not report this: {report}"
+            );
+        }
+    }
 
-        // The first declared cell is real; the second is a Table 1 cell whose published
-        // amount disagrees with the captured one.
+    fn check_second_cell_amount(transcription: &Capture) {
         let second_cell_wrong_amount = cases_declaring(&[
             (
                 "cases/fixture.json",
@@ -3848,60 +3611,62 @@ mod tests {
                 Some(180),
             ),
         ]);
-        let mut findings = Findings::default();
-        conformance_cases_agree_with_the_cells(
-            &evidence_with_cases(&transcription, &second_cell_wrong_amount),
-            &mut findings,
-        );
-        let report = reported(findings);
-        assert!(
-            report.contains("publishes 180/720"),
-            "a checker that stopped at the first case could not report this: {report}"
-        );
+        {
+            let mut findings = Findings::default();
+            conformance_cases_agree_with_the_cells(
+                &evidence_with_cases(transcription, &second_cell_wrong_amount),
+                &mut findings,
+            );
+            let report = reported(findings);
+            assert!(
+                report.contains("publishes 180/720"),
+                "a checker that stopped at the first case could not report this: {report}"
+            );
+        }
+    }
 
-        // A declared cell in a table the transcription has not captured at all.
+    fn check_unusable_cells(transcription: &Capture, agreeing: &[CaseCells]) {
         let no_such_table = cases_declaring(&[(
             "cases/fixture.json",
             "fixture/no-such-table/one-cell",
             &[(5, "cl-05", "cl-06")],
             None,
         )]);
-        let mut findings = Findings::default();
-        conformance_cases_agree_with_the_cells(
-            &evidence_with_cases(&transcription, &no_such_table),
-            &mut findings,
-        );
-        assert!(reported(findings).contains("table 5 row cl-05, column cl-06"));
+        {
+            let mut findings = Findings::default();
+            conformance_cases_agree_with_the_cells(
+                &evidence_with_cases(transcription, &no_such_table),
+                &mut findings,
+            );
+            assert!(reported(findings).contains("table 5 row cl-05, column cl-06"));
+        }
 
-        // A declared Table 1 cell reading `×` carries no amount to compare, even when the
-        // case itself publishes one: `table1_units` returns `None` only for `Value::
-        // Prohibited`, and this checker declines the comparison rather than inventing one
-        // (an earlier revision reached for `table1_candidate_units` as a fallback here,
-        // which this round's own reading found to be dead code — see the function's own
-        // doc comment for why — and removed).
         let prohibited_cell = cases_declaring(&[(
             "cases/fixture.json",
             "fixture/prohibited-cell/one-cell",
             &[(1, "cl-01", "cl-02")],
             Some(180),
         )]);
-        let mut findings = Findings::default();
-        conformance_cases_agree_with_the_cells(
-            &evidence_with_cases(&transcription, &prohibited_cell),
-            &mut findings,
-        );
-        assert_eq!(
-            reported(findings),
-            "",
-            "a `×` cell has no amount for any published units to disagree with"
-        );
+        {
+            let mut findings = Findings::default();
+            conformance_cases_agree_with_the_cells(
+                &evidence_with_cases(transcription, &prohibited_cell),
+                &mut findings,
+            );
+            assert_eq!(
+                reported(findings),
+                "",
+                "a `×` cell has no amount for any published units to disagree with"
+            );
+        }
 
-        // An empty transcription is nothing to measure a declared cell against yet.
-        let mut findings = Findings::default();
-        conformance_cases_agree_with_the_cells(
-            &evidence_with_cases(&Capture::default(), &agreeing),
-            &mut findings,
-        );
-        assert_eq!(reported(findings), "");
+        {
+            let mut findings = Findings::default();
+            conformance_cases_agree_with_the_cells(
+                &evidence_with_cases(&Capture::default(), agreeing),
+                &mut findings,
+            );
+            assert_eq!(reported(findings), "");
+        }
     }
 }

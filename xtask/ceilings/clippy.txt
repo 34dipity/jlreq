@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# The total of docs/strictness/clippy.toml, written with it by `cargo run -p xtask -- strict-clippy --bless`.
+# It may fall and never rise.
+285

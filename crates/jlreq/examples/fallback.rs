@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Register several faces, steer fallback, and address one by family.
@@ -15,25 +16,25 @@ fn main() -> Result<(), Box<dyn Error>> {
     let secondary_path = arguments.next();
 
     let mut fonts = FontLibrary::new();
-    // register_font derives the family from the font's own name table.
+
     let primary = fonts.register_font(std::fs::read(&primary_path)?)?;
     let secondary = match secondary_path {
         Some(path) => fonts.register_font(std::fs::read(path)?)?,
-        None => primary,
+        None => primary.clone(),
     };
-    fonts.set_primary(primary)?;
-    fonts.set_fallback_order([primary, secondary])?;
+    fonts.set_primary(&primary)?;
+    fonts.set_fallback_order([&primary, &secondary])?;
     for font in fonts.fonts() {
         println!("registered {:?} as family {:?}", font.id(), font.family());
     }
 
     let text = "日本語とLatinの混植";
     let derived_family = fonts
-        .get(primary)
+        .get(&primary)
         .map(|font| font.family().to_owned())
         .ok_or("primary font metadata")?;
     let mut document = DocumentBuilder::new(text);
-    document.span(0..9, SpanStyle::new().with_family(&derived_family))?;
+    document.span(0..9, SpanStyle::plain().with_family(&derived_family))?;
     let layout = jlreq::layout_document(
         &document.build()?,
         &fonts,

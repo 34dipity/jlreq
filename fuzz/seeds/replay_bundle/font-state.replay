@@ -1,0 +1,7 @@
+jlreq.replay/1
+# Parser-only identities; this seed supplies no font bytes or matching font library.
+# The second face is primary and fallback priority reverses registration order.
+text "A"
+option line-extent=15360 font-size=1024
+face family="Parser fixture A" weight=400 width=100 slant=normal index=0 bytes=0 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 primary=false fallback=1 embolden=true skew=-5759 variations=61626320:536870848,612c3a3d:-536870848
+face family="Parser fixture B" weight=700 width=75 slant=italic index=0 bytes=0 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 primary=true fallback=0 embolden=false skew=5759 variations=77676874:1

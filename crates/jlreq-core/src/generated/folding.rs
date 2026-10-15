@@ -4,17 +4,9 @@
 
 //! The Wide and Narrow decompositions: the only folding §A's preamble permits.
 //!
-//! Do not edit. `cargo run -p xtask -- generate` writes this file, and
-//! `generate --check` fails when regenerating it would change a byte. A hand
-//! edit is a bug even when it is correct, because the next revision of the
-//! specification will not carry it forward (ADR 0009).
-//!
-//! - Source: `spec/derived/folding.tsv`
-//! - Source SHA-256: `46eedd68ef0dc757f33f057a142df1e45cef2eb9bc8de025b5611cfc7267eddb`
-//! - Specification: JLReq, 2020-08-11
-//! - Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs`
-//! - Generator SHA-256: `085b66191503c549cb51ba66e6ad248c982bebc64f23e3a013031ab4d76718dd`
-//! - Entries: 226
+//! Source: `spec/derived/folding.tsv` (`7eb3037aa7fa982c45aacfa6863b9ea371a5e6d57d0a321be1542538e338d280`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`702a2d76000c7755cfd4d5a10d2a11ba8a058d7a54bcc387add42c14a4c22fee`).
+//! JLReq 2020-08-11; 226 entries.
 
 use super::appendix_a::{FRAME_FULL_EM, FRAME_HALF_EM};
 

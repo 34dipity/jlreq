@@ -2,28 +2,29 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Committed document traces, held byte for byte, and the proof that recording one changes
-//! nothing.
+//! Committed document traces, held byte for byte, and the proof that recording one changes nothing.
 //!
-//! `crates/jlreq-core/tests/trace_goldens.rs` does this for composition. The facade needs
-//! its own because it has two failure modes the core does not: [`LayoutEngine`] keeps font
-//! and shaper caches *between* calls, and one call's [`CallState`] accumulates across every
-//! paragraph. Either could make a traced call diverge from an untraced one in a way a
-//! single-paragraph comparison would never reach. So the equality tests here run whole
-//! documents, and then run the traced engine again to show it came back unchanged.
+//! `crates/jlreq-core/tests/trace_goldens.rs` does this for composition.
+//! The facade needs its own because it has two failure modes the core does not: [`LayoutEngine`] keeps font and shaper caches *between* calls, and one call's [`CallState`] accumulates across every paragraph.
+//! Either could make a traced call diverge from an untraced one in a way a single-paragraph comparison would never reach.
+//! So the equality tests here run whole documents, and then run the traced engine again to show it came back unchanged.
 //!
-//! Every dependency that can move a number here is pinned to an exact version in
-//! `crates/jlreq/Cargo.toml`, so a golden that moves is a change in this repository.
+//! Every dependency that can move a number here is pinned to an exact version in `crates/jlreq/Cargo.toml`, so a golden that moves is a change in this repository.
 //!
-//! One thing to read past rather than chase: the fixture faces are subsets, so ordinary
-//! Japanese text records `face.fallback` in these goldens. That is the fixture speaking,
-//! not a defect — the selection logic is doing exactly what it should with a face that
-//! genuinely lacks the codepoint, and `face-fallback.txt` is the case assembled to show
-//! selection succeeding as well as failing.
+//! One thing to read past rather than chase: the fixture faces are subsets, so ordinary Japanese text records `face.fallback` in these goldens.
+//! That is the fixture speaking,
+//! not a defect — the selection logic is doing exactly what it should with a face that genuinely lacks the codepoint, and `face-fallback.txt` is the case assembled to show selection succeeding as well as failing.
 //!
-//! To adopt an intended change, run the suite with `JLREQ_BLESS=1` and read the diff
-//! before committing it. A golden that changes without a reason stated in the commit
-//! message is the finding, not the noise.
+//! To adopt an intended change, run the suite with `JLREQ_BLESS=1` and read the diff before committing it.
+//! A golden that changes without a reason stated in the commit message is the finding, not the noise.
+
+mod boundary_support;
+mod condition_support;
+mod equality_support;
+
+use boundary_support::FixtureError;
+use condition_support::ensure;
+use equality_support::ensure_eq;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
@@ -32,10 +33,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use jlreq::trace::{Categories, DocumentTrace};
+
+mod trace_support;
+
 use jlreq::{
     BaseDirection, Document, DocumentBuilder, FontLibrary, FontStyle, LayoutEngine, LayoutError,
     LayoutOptions, WritingMode,
 };
+use trace_support as trace_diff;
 
 /// The environment variable that rewrites the goldens instead of comparing them.
 const BLESS: &str = "JLREQ_BLESS";
@@ -55,39 +60,38 @@ fn bytes(data: &'static [u8]) -> Arc<[u8]> {
     Arc::from(data)
 }
 
-/// The same four faces the acceptance suite registers, in the same order, so a face
-/// ordinal in a golden means the same thing there as it does in `high_level.rs`.
+/// The same four faces the acceptance suite registers, in the same order, so a face ordinal in a golden means the same thing there as it does in `high_level.rs`.
 fn fixture_fonts() -> Result<FontLibrary, LayoutError> {
     let mut fonts = FontLibrary::new();
     fonts.register_face(
         bytes(font_test_data::NOTO_SANS_JP_CFF),
-        0,
-        "Noto Sans JP",
-        FontStyle::default(),
+        jlreq::FontFaceOptions::new("Noto Sans JP", FontStyle::NORMAL).with_index(0),
     )?;
     fonts.register_face(
         bytes(rwml_fonts::noto_sans_arabic_subset()),
-        0,
-        "Vazirmatn",
-        FontStyle::default(),
+        jlreq::FontFaceOptions::new("Vazirmatn", FontStyle::NORMAL).with_index(0),
     )?;
     fonts.register_face(
         bytes(font_test_data::NOTO_COLOR_EMOJI_FLAGS),
-        0,
-        "Noto Color Emoji",
-        FontStyle::default(),
+        jlreq::FontFaceOptions::new("Noto Color Emoji", FontStyle::NORMAL).with_index(0),
     )?;
     fonts.register_face(
         bytes(font_test_data::TINOS_SUBSET),
-        0,
-        "Tinos",
-        FontStyle::default(),
+        jlreq::FontFaceOptions::new("Tinos", FontStyle::NORMAL).with_index(0),
     )?;
     Ok(fonts)
 }
 
-fn corpus() -> Result<Vec<Scenario>, Box<dyn Error>> {
+fn corpus() -> Result<Vec<Scenario>, LayoutError> {
     let default_core = jlreq::core::trace::Categories::DEFAULT;
+    let mut scenarios = corpus_text_scenarios(default_core)?;
+    scenarios.extend(corpus_construct_scenarios(default_core)?);
+    Ok(scenarios)
+}
+
+fn corpus_text_scenarios(
+    default_core: jlreq::core::trace::Categories,
+) -> Result<Vec<Scenario>, LayoutError> {
     Ok(vec![
         Scenario {
             name: "horizontal-plain",
@@ -138,6 +142,13 @@ fn corpus() -> Result<Vec<Scenario>, Box<dyn Error>> {
             categories: Categories::ITEMIZE.with(Categories::RUNS),
             core_categories: jlreq::core::trace::Categories::NONE,
         },
+    ])
+}
+
+fn corpus_construct_scenarios(
+    default_core: jlreq::core::trace::Categories,
+) -> Result<Vec<Scenario>, LayoutError> {
+    Ok(vec![
         Scenario {
             name: "ruby",
             intent: "an annotation is itemized and shaped in its own right, and its trace \
@@ -173,9 +184,7 @@ fn corpus() -> Result<Vec<Scenario>, Box<dyn Error>> {
                      Deriving positions from advances alone was wrong at both, and no \
                      golden reached either until this one",
             document: shared_space_document()?,
-            // Tight enough that the adjustment ladder must give the line back its
-            // remainder, which is what makes a boundary space shrink below the
-            // advance it was charged to.
+
             options: LayoutOptions::try_new(165.0, 16.0)?
                 .with_writing_mode(WritingMode::VerticalRl),
             categories: Categories::PLACEMENT.with(Categories::PARAGRAPHS),
@@ -193,39 +202,36 @@ fn corpus() -> Result<Vec<Scenario>, Box<dyn Error>> {
         },
     ])
 }
-
-fn ruby_document() -> Result<Document, Box<dyn Error>> {
+fn ruby_document() -> Result<Document, LayoutError> {
     let mut builder = DocumentBuilder::new("日本語に振り仮名。");
     builder.group_ruby(0..9, "にほんご")?;
-    Ok(builder.build()?)
+    builder.build()
 }
 
-fn construct_document() -> Result<Document, Box<dyn Error>> {
+fn construct_document() -> Result<Document, LayoutError> {
     let text = "注釈12と割注。";
     let mut builder = DocumentBuilder::new(text);
     builder.tate_chu_yoko(6..8)?;
     builder.warichu(11..17)?;
-    Ok(builder.build()?)
+    builder.build()
 }
 
 /// Both places where a cell's charged advance is not the step to its neighbor.
 ///
-/// `語A` and `A語` each place one quarter em that §3.1 bills to the boundary, so
-/// the following cluster begins inside the preceding advance; the two digits of
-/// the tate-chu-yoko run share one inline coordinate and differ only in block.
-fn shared_space_document() -> Result<Document, Box<dyn Error>> {
+/// `語A` and `A語` each place one quarter em that §3.1 bills to the boundary, so the following cluster begins inside the preceding advance; the two digits of the tate-chu-yoko run share one inline coordinate and differ only in block.
+fn shared_space_document() -> Result<Document, LayoutError> {
     let text = "日本語Aと縦中横12。";
     let mut builder = DocumentBuilder::new(text);
     builder.tate_chu_yoko(22..24)?;
-    Ok(builder.build()?)
+    builder.build()
 }
 
-fn break_document() -> Result<Document, Box<dyn Error>> {
+fn break_document() -> Result<Document, LayoutError> {
     let text = "日本語テキストの改行機会";
     let mut builder = DocumentBuilder::new(text);
     builder.mandatory_break(15)?;
     builder.discretionary_break(21)?;
-    Ok(builder.build()?)
+    builder.build()
 }
 
 fn record(scenario: &Scenario) -> Result<String, Box<dyn Error>> {
@@ -234,11 +240,10 @@ fn record(scenario: &Scenario) -> Result<String, Box<dyn Error>> {
     let mut trace = DocumentTrace::with_categories(scenario.categories, scenario.core_categories);
     let laid_out = engine.layout_document_traced(
         &scenario.document,
-        &fonts,
-        scenario.options.clone(),
+        jlreq::LayoutContext::new(&fonts, scenario.options.clone()),
         &mut trace,
     );
-    // A refusal is a recordable outcome; what matters is that the reasoning survived it.
+
     let outcome = match laid_out {
         Ok(layout) => format!("lines={}", layout.lines().len()),
         Err(error) => format!("refused={error}"),
@@ -276,16 +281,23 @@ fn every_recorded_trace_matches_its_golden() -> Result<(), Box<dyn Error>> {
                 name = scenario.name
             ))
         })?;
-        assert_eq!(
-            golden.replace("\r\n", "\n"),
+        let golden = golden.replace("\r\n", "\n");
+        ensure_eq!(
+            golden,
             recorded,
-            "{name} drifted from its golden; read the diff, then re-bless it deliberately",
-            name = scenario.name
+            "{name} drifted from its golden; read the diff, then re-bless it deliberately.\n\
+             What moved:\n{explained}",
+            name = scenario.name,
+            explained = trace_diff::explain(&golden, &recorded)
+                .iter()
+                .map(|finding| format!("  {finding}"))
+                .collect::<Vec<_>>()
+                .join("\n")
         );
     }
     for entry in fs::read_dir(&directory)? {
         let path = entry?.path();
-        assert!(
+        ensure!(
             expected.contains(&path),
             "{path:?} belongs to no scenario; delete it or add the case back"
         );
@@ -301,19 +313,16 @@ fn the_corpus_still_reaches_every_family_it_names() -> Result<(), Box<dyn Error>
         let mut engine = LayoutEngine::new();
         let mut trace =
             DocumentTrace::with_categories(scenario.categories, scenario.core_categories);
-        let _ = engine.layout_document_traced(
+        let _traced = engine.layout_document_traced(
             &scenario.document,
-            &fonts,
-            scenario.options.clone(),
+            jlreq::LayoutContext::new(&fonts, scenario.options.clone()),
             &mut trace,
         );
         kinds.extend(trace.events().iter().map(|event| event.kind().to_owned()));
     }
     let reached: Vec<_> = kinds.iter().map(String::as_str).collect();
-    // Every facade kind, plus the core kinds these documents happen to reach. The core
-    // vocabulary is exercised exhaustively by `jlreq-core`'s own goldens; what this list
-    // holds is that absorption keeps working and that no facade kind quietly stops firing.
-    assert_eq!(
+
+    ensure_eq!(
         reached,
         [
             "draw.cell",
@@ -330,6 +339,7 @@ fn the_corpus_still_reaches_every_family_it_names() -> Result<(), Box<dyn Error>
             "prepare.paragraph",
             "reduce.site",
             "reduce.stage",
+            "ruby.plan",
             "search.chosen",
             "space.boundary",
             "tcy.group",
@@ -337,6 +347,7 @@ fn the_corpus_still_reaches_every_family_it_names() -> Result<(), Box<dyn Error>
             "text.itemized",
             "text.run",
             "text.segmented",
+            "trim.frame",
             "warichu.block",
         ],
         "the corpus stopped exercising a family, or started exercising a new one"
@@ -344,24 +355,11 @@ fn the_corpus_still_reaches_every_family_it_names() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
-/// The corpus is here to make the *trace* branch, which makes it the widest set
-/// of composed documents in the crate — bidi, emoji fallback, warichu, stacked
-/// structures, a blank paragraph, a measure barely wider than two em. Asking
-/// `jlreq::verify` about each one costs nothing and gives every geometric
-/// statement far more witnesses than `tests/geometry.rs` can assemble on its
-/// own. `jlreq-core`'s own goldens do exactly this with the core's checker.
+/// The corpus is here to make the *trace* branch, which makes it the widest set of composed documents in the crate — bidi, emoji fallback, warichu, stacked structures, a blank paragraph, a measure barely wider than two em.
+/// Asking `jlreq::verify` about each one costs nothing and gives every geometric statement far more witnesses than `tests/geometry.rs` can assemble on its own.
+/// `jlreq-core`'s own goldens do exactly this with the core's checker.
 #[test]
 fn every_recorded_layout_is_geometrically_sound() -> Result<(), Box<dyn Error>> {
-    // Empty since `docs/adr/0030`, and kept as a list rather than replaced by an
-    // `is_empty` assertion because the shape is the point: a defect arrives here
-    // as a row naming the scenario and the fault, and one deliberately left in
-    // place has somewhere to be written down and explained.
-    //
-    // Counted per (scenario, kind) and compared in sorted order rather than as
-    // a positional list, so that adding a scenario to the corpus or reordering
-    // the statements inside `inspect` cannot fail this test for a reason that
-    // is not geometric. A genuinely new fault appears as its own row, naming
-    // the scenario it came from.
     let known: &[(&str, &str, usize)] = &[];
 
     let mut counted: BTreeMap<(&str, &str), usize> = BTreeMap::new();
@@ -378,7 +376,7 @@ fn every_recorded_layout_is_geometrically_sound() -> Result<(), Box<dyn Error>> 
         .into_iter()
         .map(|((scenario, kind), count)| (scenario, kind, count))
         .collect();
-    assert_eq!(observed, known, "the set of known geometric defects moved");
+    ensure_eq!(observed, known, "the set of known geometric defects moved");
     Ok(())
 }
 
@@ -394,22 +392,19 @@ fn recording_changes_neither_the_layout_nor_the_engine() -> Result<(), Box<dyn E
         let mut trace = DocumentTrace::new();
         let traced = recorded.layout_document_traced(
             &scenario.document,
-            &fonts,
-            scenario.options.clone(),
+            jlreq::LayoutContext::new(&fonts, scenario.options.clone()),
             &mut trace,
         );
 
-        assert_eq!(
+        ensure_eq!(
             outcome(&untraced),
             outcome(&traced),
             "{name}: recording moved the outcome",
             name = scenario.name
         );
 
-        // The engine keeps caches between calls, and one call's state accumulates across
-        // paragraphs. Neither may carry anything the trace put there.
         let after = recorded.layout_document(&scenario.document, &fonts, scenario.options.clone());
-        assert_eq!(
+        ensure_eq!(
             outcome(&untraced),
             outcome(&after),
             "{name}: tracing left the engine in a different state",
@@ -422,8 +417,7 @@ fn recording_changes_neither_the_layout_nor_the_engine() -> Result<(), Box<dyn E
 /// Both halves of the result in one comparable value.
 ///
 /// A layout compares exactly; a refusal compares by the sentence a caller would read.
-/// Pairing them means a scenario that stops refusing, or starts, fails on the same
-/// assertion as one whose geometry moved rather than slipping through a match arm.
+/// Pairing them means a scenario that stops refusing, or starts, fails on the same assertion as one whose geometry moved rather than slipping through a match arm.
 fn outcome(
     result: &Result<jlreq::TextLayout, LayoutError>,
 ) -> (Option<&jlreq::TextLayout>, String) {
@@ -439,18 +433,30 @@ fn a_narrowed_trace_records_only_what_it_names() -> Result<(), Box<dyn Error>> {
     let document = DocumentBuilder::new("日本語の組版、その理由。").build()?;
     let options = LayoutOptions::try_new(120.0, 16.0)?;
 
-    let mut engine = LayoutEngine::new();
     let mut everything = DocumentTrace::new();
-    let _ = engine.layout_document_traced(&document, &fonts, options.clone(), &mut everything)?;
+    {
+        let mut engine = LayoutEngine::new();
+        let _layout = engine.layout_document_traced(
+            &document,
+            jlreq::LayoutContext::new(&fonts, options.clone()),
+            &mut everything,
+        )?;
+    }
 
-    let mut engine = LayoutEngine::new();
     let mut faces_only =
         DocumentTrace::with_categories(Categories::FACES, jlreq::core::trace::Categories::NONE);
-    let _ = engine.layout_document_traced(&document, &fonts, options, &mut faces_only)?;
+    {
+        let mut engine = LayoutEngine::new();
+        let _layout = engine.layout_document_traced(
+            &document,
+            jlreq::LayoutContext::new(&fonts, options),
+            &mut faces_only,
+        )?;
+    }
 
-    assert!(everything.events().len() > faces_only.events().len());
-    assert!(!faces_only.events().is_empty());
-    assert!(
+    ensure!(everything.events().len() > faces_only.events().len());
+    ensure!(!faces_only.events().is_empty());
+    ensure!(
         faces_only
             .events()
             .iter()
@@ -468,11 +474,15 @@ fn the_ceiling_bounds_the_whole_document_rather_than_one_paragraph() -> Result<(
     let mut engine = LayoutEngine::new();
     let mut trace = DocumentTrace::new();
     trace.set_max_events(5);
-    let layout = engine.layout_document_traced(&document, &fonts, options, &mut trace)?;
+    let layout = engine.layout_document_traced(
+        &document,
+        jlreq::LayoutContext::new(&fonts, options),
+        &mut trace,
+    )?;
 
-    assert_eq!(trace.events().len(), 5);
-    assert!(trace.is_truncated());
-    assert!(
+    ensure_eq!(trace.events().len(), 5);
+    ensure!(trace.is_truncated());
+    ensure!(
         !layout.lines().is_empty(),
         "a full trace must never turn a composable document into a refusal"
     );

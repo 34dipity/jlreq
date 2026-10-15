@@ -4,23 +4,29 @@
 
 //! The `purity` gate.
 //!
-//! Checks the invariants around the facade, dependency-free core, and conformance product:
+//! Checks the invariants around the facade, dependency-free core, conformance product and the repository's own tooling:
 //!
 //! - `jlreq-core` has no dependencies and remains `#![no_std]` plus `alloc`;
-//! - `jlreq` depends only on the selected shaping/segmentation stack and the core;
+//! - `jlreq` depends only on the selected text stack, SHA-2 and the core;
 //! - `jlreq-conformance` depends only on the core and its product/test tooling;
+//! - `xtask` depends only on its Rust reader and SHA-2, with `quote` restricted to development dependencies for AST replay;
 //! - core source names neither floating-point types nor floating-point literals;
-//! - manifests match the two-node product graph in `docs/design/api-spine.md`.
+//! - core source writes a `kani::` path only in a `kani_laws.rs` module its parent declares `#[cfg(kani)]`, the one place `xtask kani` reads a harness;
+//! - every manifest declares only its ordinary or development-only graph dependencies, and the crate-graph table in `docs/design/api-spine.md` holds the ordinary rows.
 //!
-//! The private module-layer direction is checked separately by `xtask direction`, while
-//! `just no-std` and `just wasm` compile the portability half of this guarantee. The seam
-//! scanner retained below has an empty production roster and is exercised only by fixtures
-//! so restoring a retired cross-crate seam cannot silently pass.
+//! A row governs what a manifest declares and nothing further.
+//! What a permitted crate brings with it — `syn` brings `unicode-ident` — is no row's to name; `cargo deny` holds the whole resolved graph, its versions, licenses and sources (`deny.toml`).
+//!
+//! The private module-layer direction is checked separately by `xtask direction`, while `just no-std` and `just wasm` compile the portability half of this guarantee.
+//! The seam scanner retained below has an empty production roster and is exercised only by fixtures so restoring a retired cross-crate seam cannot silently pass.
 
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
+use std::path::{Path, PathBuf};
 
+use crate::kani;
 use crate::shared::{self, CoreCrate, Gate};
 
 /// The `purity` gate, as the dispatcher sees it.
@@ -28,7 +34,8 @@ pub(crate) const GATE: Gate = Gate {
     name: "purity",
     purpose: concat!(
         "every crate declares only what its row of the crate graph permits, the layout ",
-        "core stays no_std and writes no floating point"
+        "core stays no_std and writes no floating point, and it names Kani only in its ",
+        "cfg(kani) harness modules"
     ),
     reference: concat!(
         "docs/adr/0001-no-std-no-io-no-font-in-core.md, ",
@@ -44,30 +51,66 @@ pub(crate) const GATE: Gate = Gate {
 struct Adjacency {
     /// The package name, as the crate's own manifest declares it.
     crate_name: &'static str,
-    /// Every crate this one may declare a dependency on, and no other. The rows are in
-    /// dependency order, so a row never names a crate below it in this list.
+    /// Named dependencies admitted in normal, development and build tables.
+    /// Rows remain in dependency order.
     may_depend_on: &'static [&'static str],
+    /// Additional named dependencies admitted only in development tables.
+    may_develop_on: &'static [&'static str],
 }
 
 impl Adjacency {
     /// The permitted dependencies, as a violation message should read them.
     fn permitted(&self) -> String {
-        if self.may_depend_on.is_empty() {
-            return "nothing at all".to_owned();
-        }
-        self.may_depend_on
-            .iter()
-            .map(|name| format!("`{name}`"))
-            .collect::<Vec<_>>()
-            .join(", ")
+        quoted(&self.may_depend_on.iter().copied().collect())
+    }
+
+    fn permits(&self, dependency: &DeclaredDependency) -> bool {
+        dependency.kind.permits(DependencyMembership {
+            ordinary: self.may_depend_on.contains(&dependency.name.as_str()),
+            development_only: self.may_develop_on.contains(&dependency.name.as_str()),
+        })
     }
 }
 
-/// The product graph, transcribed rather than derived from the manifests it checks.
+#[derive(Clone, Copy, Debug)]
+struct DependencyMembership {
+    ordinary: bool,
+    development_only: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum DependencyKind {
+    Normal,
+    Development,
+    Build,
+}
+
+impl DependencyKind {
+    const fn permits(self, membership: DependencyMembership) -> bool {
+        membership.ordinary || (matches!(self, Self::Development) && membership.development_only)
+    }
+
+    const fn table_name(self) -> &'static str {
+        match self {
+            Self::Normal => "dependencies",
+            Self::Development => "dev-dependencies",
+            Self::Build => "build-dependencies",
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct DeclaredDependency {
+    name: String,
+    kind: DependencyKind,
+}
+
+/// The crate graph, transcribed rather than derived from the manifests it checks.
 const CRATE_GRAPH: &[Adjacency] = &[
     Adjacency {
         crate_name: "jlreq-core",
         may_depend_on: &[],
+        may_develop_on: &[],
     },
     Adjacency {
         crate_name: "jlreq",
@@ -78,27 +121,47 @@ const CRATE_GRAPH: &[Adjacency] = &[
             "icu_segmenter",
             "jlreq-core",
             "rwml-fonts",
+            "sha2",
             "unicode-bidi",
         ],
+        may_develop_on: &[],
     },
     Adjacency {
         crate_name: "jlreq-conformance",
-        may_depend_on: &["jlreq-core", "serde_json", "harfrust", "icu_segmenter"],
+        may_depend_on: &[
+            "jlreq-core",
+            "serde",
+            "serde_json",
+            "harfrust",
+            "icu_segmenter",
+            "sha2",
+            "tokio",
+        ],
+        may_develop_on: &[],
+    },
+    Adjacency {
+        crate_name: "xtask",
+        may_depend_on: &["proc-macro2", "sha2", "syn"],
+        may_develop_on: &["quote"],
     },
 ];
 
-/// Crates in the graph that `shared::core_crates` does not yield, with the member path
-/// `Cargo.toml` spells for each.
+/// The document that publishes the crate graph for a reader.
+const SPINE: &str = "docs/design/api-spine.md";
+
+/// The heading of the section in [`SPINE`] whose table is the crate graph.
+const GRAPH_HEADING: &str = "## Crate graph";
+
+/// Crates in the graph that `shared::core_crates` does not yield, with the member path `Cargo.toml` spells for each.
 ///
-/// The conformance suite is deliberately not core — it is a `std` program that reads its own
-/// case files (`docs/adr/0006`) — but it is a row of the crate graph all the same, and the
-/// spine states that no crate anywhere in that table has an outside dependency, naming it
-/// explicitly. Its manifest is therefore read here. The name is verified against the
-/// manifest rather than assumed from the path, so this pair cannot rot into applying one
-/// crate's row to another.
+/// The conformance suite is deliberately not core — it is a `std` program that reads its own case files (`docs/adr/0006`) — but it is a row of the crate graph all the same, and so is the facade.
+/// So is `xtask`, which is tooling rather than a product: the program that holds the graph is held by it, so a dependency it adds is an edit to its row here and in the spine, and not only to its own manifest.
+/// Their manifests are therefore read here.
+/// The name is verified against the manifest rather than assumed from the path, so this pair cannot rot into applying one crate's row to another.
 const NON_CORE_GRAPH_MEMBERS: &[(&str, &str)] = &[
     ("jlreq", "crates/jlreq"),
     ("jlreq-conformance", "crates/jlreq-conformance"),
+    ("xtask", "xtask"),
 ];
 
 /// One type in the retired cross-crate seam model, retained for parser regression tests.
@@ -112,10 +175,8 @@ struct SeamType {
     consumer: &'static str,
     /// The milestone the spine's file map places the type in.
     ///
-    /// A seam type absent at or past its own milestone is a violation, and one that is
-    /// not due yet is reported without failing. That distinction is data in this table
-    /// rather than an early return, because a gate commissioned to prove "the seam is
-    /// connected" (ADR 0015) must not print that sentence over a type nobody wrote.
+    /// A seam type absent at or past its own milestone is a violation, and one that is not due yet is reported without failing.
+    /// That distinction is data in this table rather than an early return, because a gate commissioned to prove "the seam is connected" (ADR 0015) must not print that sentence over a type nobody wrote.
     milestone: &'static str,
 }
 
@@ -127,6 +188,9 @@ const SEAM_OWNER: &str = "jlreq-unit";
 
 /// The crate root, as `shared::relative_name` spells it.
 const LIB: &str = "lib.rs";
+
+/// The one file name a Kani harness module may have (`xtask kani`).
+const HARNESS: &str = "kani_laws.rs";
 
 /// Production has no retired cross-crate seam; the public facade/core boundary uses the core API.
 const SEAM: &[SeamType] = &[];
@@ -140,24 +204,27 @@ struct Sources {
     files: Vec<(String, String)>,
 }
 
-/// Check every crate and gather the findings. Takes no arguments.
+/// Check every crate and gather the findings.
+/// Takes no arguments.
 fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
     let core = shared::core_crates()?;
     let mut violations = Vec::new();
     let mut notes = Vec::new();
-    check_crate_graph(&core, &mut violations)?;
+    let manifests = check_crate_graph(&core, &mut violations)?;
 
     let sources = read_sources(&core)?;
     for each in &sources {
         check_files(each, &mut violations);
     }
+    for (each, read) in core.iter().zip(&sources) {
+        check_kani(&each.directory.join("src"), read, &mut violations)?;
+    }
     check_seam(&sources, &mut violations, &mut notes);
 
-    // The census names what was reached, so a green run is not read as a claim about a
-    // subject nobody wrote. Printed before the findings, in the order the seam is listed.
     println!(
-        "purity: examined {crates} core crate(s), {files} source file(s), and {seam} \
-         seam type(s)",
+        "purity: examined {manifests} manifest(s) against the crate graph's {rows} row(s), \
+         {crates} core crate(s), {files} source file(s), and {seam} seam type(s)",
+        rows = CRATE_GRAPH.len(),
         crates = sources.len(),
         files = sources.iter().map(|each| each.files.len()).sum::<usize>(),
         seam = SEAM.len(),
@@ -168,9 +235,10 @@ fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
     Ok(violations)
 }
 
-/// Reject any dependency the crate graph does not permit, and any crate it does not
-/// describe.
-fn check_crate_graph(core: &[CoreCrate], violations: &mut Vec<String>) -> io::Result<()> {
+/// Reject any dependency the crate graph does not permit, any crate it does not describe, and any difference between it and the table the spine publishes.
+///
+/// Returns how many manifests it read.
+fn check_crate_graph(core: &[CoreCrate], violations: &mut Vec<String>) -> io::Result<usize> {
     let root = shared::workspace_root()?;
     let mut described = BTreeSet::new();
 
@@ -204,14 +272,165 @@ fn check_crate_graph(core: &[CoreCrate], violations: &mut Vec<String>) -> io::Re
             ));
         }
     }
-    Ok(())
+
+    check_published_graph(&fs::read_to_string(root.join(SPINE))?, violations);
+    Ok(core.len().saturating_add(NON_CORE_GRAPH_MEMBERS.len()))
+}
+
+/// Hold the crate-graph table in the spine to [`CRATE_GRAPH`], in both directions.
+///
+/// The table is what a reader consults and the constant is what this gate enforces, so a row that differs between them is a graph the gate would enforce without anyone having read it, or one a reader would trust without the gate holding it.
+fn check_published_graph(spine: &str, violations: &mut Vec<String>) {
+    let published = published_graph(spine, violations);
+    if published.is_empty() {
+        violations.push(format!(
+            "{SPINE}: has no crate-graph table under `{GRAPH_HEADING}`; the graph this gate \
+             enforces is published there (ADR 0015)"
+        ));
+        return;
+    }
+    let mut seen = BTreeSet::new();
+    for (crate_name, permitted) in &published {
+        if !seen.insert(crate_name.as_str()) {
+            violations.push(format!(
+                "{SPINE}: the crate graph gives `{crate_name}` more than one row"
+            ));
+            continue;
+        }
+        let Some(row) = CRATE_GRAPH.iter().find(|row| row.crate_name == crate_name) else {
+            violations.push(format!(
+                "{SPINE}: the crate graph has a row for `{crate_name}`, which the graph in \
+                 xtask/src/purity.rs does not describe"
+            ));
+            continue;
+        };
+        let enforced: BTreeSet<&str> = row.may_depend_on.iter().copied().collect();
+        let listed: BTreeSet<&str> = permitted.iter().map(String::as_str).collect();
+        if listed != enforced {
+            violations.push(format!(
+                "{SPINE}: the crate graph lets `{crate_name}` depend on {listed}, and the graph \
+                 in xtask/src/purity.rs permits {enforced}",
+                listed = quoted(&listed),
+                enforced = row.permitted()
+            ));
+        }
+    }
+    for row in CRATE_GRAPH {
+        if !seen.contains(row.crate_name) {
+            violations.push(format!(
+                "{SPINE}: the crate graph has no row for `{name}`, which the graph in \
+                 xtask/src/purity.rs describes",
+                name = row.crate_name
+            ));
+        }
+    }
+}
+
+/// The rows of the table under [`GRAPH_HEADING`], in the order they are written: each crate and the crates it may depend on.
+///
+/// The section's first table line is the header, and a line of dashes is the separator; every other table line is a row.
+/// A row has two cells: the first is one backticked name, and the second lists the permitted crates, each one backticked name, separated by commas, or is the word `nothing` for a row that permits nothing.
+/// A row or a list item written any other way is a violation rather than a line passed over, because what this reader skipped the comparison would never see: a cell reading ``| `xtask` | `proc-macro2`, `syn`, quote |`` would otherwise hold as the two crates the gate permits while the table names three.
+fn published_graph(spine: &str, violations: &mut Vec<String>) -> Vec<(String, Vec<String>)> {
+    let mut rows = Vec::new();
+    let mut inside = false;
+    let mut header_read = false;
+    for line in spine.lines() {
+        let line = line.trim();
+        if line.starts_with("## ") {
+            inside = line == GRAPH_HEADING;
+            header_read = false;
+            continue;
+        }
+        if !inside {
+            continue;
+        }
+        let Some(cells) = line
+            .strip_prefix('|')
+            .and_then(|rest| rest.strip_suffix('|'))
+        else {
+            continue;
+        };
+        let cells: Vec<&str> = cells.split('|').collect();
+        if !header_read {
+            header_read = true;
+            continue;
+        }
+        if is_separator(&cells) {
+            continue;
+        }
+        let [first, second] = cells.as_slice() else {
+            violations.push(format!(
+                "{SPINE}: the crate-graph line {line:?} has {count} cells, and a row has two: a \
+                 crate and what it may depend on",
+                count = cells.len()
+            ));
+            continue;
+        };
+        let Some(crate_name) = backticked(first) else {
+            violations.push(format!(
+                "{SPINE}: the crate-graph line {line:?} does not name its crate as one \
+                 backticked name"
+            ));
+            continue;
+        };
+        let permitted = permitted_crates(crate_name, second, violations);
+        rows.push((crate_name.to_owned(), permitted));
+    }
+    rows
+}
+
+/// Whether a table line is the separator under the header: every cell dashes, colons for alignment allowed.
+fn is_separator(cells: &[&str]) -> bool {
+    cells.iter().all(|cell| {
+        let cell = cell.trim();
+        cell.contains('-') && cell.chars().all(|character| matches!(character, '-' | ':'))
+    })
+}
+
+/// The crates one row's second cell permits.
+///
+/// The cell is the word `nothing`, or a comma-separated list whose every item is one backticked name; an item that is not is reported under the row's crate and left out.
+fn permitted_crates(crate_name: &str, cell: &str, violations: &mut Vec<String>) -> Vec<String> {
+    if cell.trim() == "nothing" {
+        return Vec::new();
+    }
+    let mut permitted = Vec::new();
+    for item in cell.split(',') {
+        match backticked(item) {
+            Some(name) => permitted.push(name.to_owned()),
+            None => violations.push(format!(
+                "{SPINE}: the crate graph's row for `{crate_name}` lists {item:?}, which is not one \
+                 backticked crate name; a row names each crate it permits in backticks, separated \
+                 by commas, or reads `nothing`",
+                item = item.trim()
+            )),
+        }
+    }
+    permitted
+}
+
+/// The name inside a cell or list item that is exactly one backticked name.
+fn backticked(text: &str) -> Option<&str> {
+    let name = text.trim().strip_prefix('`')?.strip_suffix('`')?;
+    (!name.is_empty() && !name.contains('`')).then_some(name)
+}
+
+/// A set of crate names, as a violation message should read them.
+fn quoted(names: &BTreeSet<&str>) -> String {
+    if names.is_empty() {
+        return "nothing at all".to_owned();
+    }
+    names
+        .iter()
+        .map(|name| format!("`{name}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Reject any dependency the crate's own row of the graph does not permit.
 ///
-/// A crate the graph does not describe is itself a violation rather than an unchecked
-/// crate, so adding a workspace member without a row fails the gate instead of quietly
-/// escaping it.
+/// A crate the graph does not describe is itself a violation rather than an unchecked crate, so adding a workspace member without a row fails the gate instead of quietly escaping it.
 fn check_row(crate_name: &str, manifest: &str, violations: &mut Vec<String>) {
     let Some(row) = CRATE_GRAPH.iter().find(|row| row.crate_name == crate_name) else {
         violations.push(format!(
@@ -222,10 +441,13 @@ fn check_row(crate_name: &str, manifest: &str, violations: &mut Vec<String>) {
         return;
     };
     for dependency in declared_dependencies(manifest) {
-        if !row.may_depend_on.contains(&dependency.as_str()) {
+        if !row.permits(&dependency) {
             violations.push(format!(
-                "{crate_name}: declares `{dependency}`; its row of the crate graph permits \
-                 {permitted} (ADR 0015)",
+                "{crate_name}: declares `{dependency}` in [{table}]; its ordinary graph row permits \
+                 {permitted}, with development-only additions {development} (ADR 0044)",
+                dependency = dependency.name,
+                table = dependency.kind.table_name(),
+                development = quoted(&row.may_develop_on.iter().copied().collect()),
                 permitted = row.permitted()
             ));
         }
@@ -240,7 +462,7 @@ fn read_sources(core: &[CoreCrate]) -> io::Result<Vec<Sources>> {
         let mut files = Vec::new();
         for source in shared::rust_sources(&directory)? {
             files.push((
-                shared::relative_name(&source, &directory),
+                shared::repository_path(&source, &directory)?,
                 code_only(&fs::read_to_string(&source)?),
             ));
         }
@@ -279,6 +501,60 @@ fn check_files(sources: &Sources, violations: &mut Vec<String>) {
     }
 }
 
+/// Hold every `kani::` path in one core crate to a `kani_laws.rs` module its parent declares `#[cfg(kani)]`.
+///
+/// The core depends on nothing, and `kani` is a crate that only `cargo kani` supplies, under `cfg(kani)` alone.
+/// A path to it anywhere else is a dependency an ordinary build fails on, or a harness `xtask kani` never runs, and a harness module declared any other way is compiled where Kani is not.
+fn check_kani(source: &Path, sources: &Sources, violations: &mut Vec<String>) -> io::Result<()> {
+    let crate_name = &sources.crate_name;
+    for (name, code) in &sources.files {
+        let path = Path::new(name);
+        if path.file_name() != Some(OsStr::new(HARNESS)) {
+            if names_kani(code) {
+                violations.push(format!(
+                    "{crate_name}: {name} writes a `kani::` path outside a `{HARNESS}` module; \
+                     the core depends on nothing, and Kani exists only under `cfg(kani)` \
+                     (xtask kani)"
+                ));
+            }
+            continue;
+        }
+        let parents: Vec<PathBuf> = match path.parent().filter(|each| !each.as_os_str().is_empty())
+        {
+            None => vec![PathBuf::from(LIB)],
+            Some(directory) => vec![directory.with_extension("rs"), directory.join("mod.rs")],
+        };
+        let Some(parent) = parents.iter().find(|parent| {
+            fs::metadata(source.join(parent)).is_ok_and(|metadata| metadata.is_file())
+        }) else {
+            violations.push(format!(
+                "{crate_name}: {name} has no parent module file to declare it, so no build \
+                 compiles it"
+            ));
+            continue;
+        };
+        let declaring = format!("{crate_name}: {}", parent.display());
+        if let Some(finding) =
+            kani::declaration_finding(&declaring, &fs::read_to_string(source.join(parent))?)
+        {
+            violations.push(finding);
+        }
+    }
+    Ok(())
+}
+
+/// Whether code names a path whose segment is `kani`, as a whole word followed by `::`.
+///
+/// The code has had its comments and literals removed, so prose or a string that mentions one does not count, and `cfg(kani)` and `kani_laws` are not paths into the crate.
+fn names_kani(code: &str) -> bool {
+    code.match_indices("kani").any(|(index, word)| {
+        starts_a_word(code, index)
+            && code
+                .get(index.saturating_add(word.len())..)
+                .is_some_and(|rest| rest.trim_start().starts_with("::"))
+    })
+}
+
 /// Check that every seam type is owned by `jlreq-unit` and has both of its ends.
 fn check_seam(sources: &[Sources], violations: &mut Vec<String>, notes: &mut Vec<String>) {
     let code: Vec<(&str, String)> = sources
@@ -301,9 +577,8 @@ fn check_seam(sources: &[Sources], violations: &mut Vec<String>, notes: &mut Vec
 
 /// Check one seam type against the code of every core crate.
 ///
-/// A type no crate declares is a violation once its own milestone has been reached, and a
-/// note before then. The absent case is the one this check was commissioned for — a seam
-/// with nothing on the far end — so it cannot be the case the gate says nothing about.
+/// A type no crate declares is a violation once its own milestone has been reached, and a note before then.
+/// The absent case is the one this check was commissioned for — a seam with nothing on the far end — so it cannot be the case the gate says nothing about.
 fn check_seam_type(
     seam: &SeamType,
     code: &[(&str, String)],
@@ -382,17 +657,14 @@ fn check_seam_type(
     }
 }
 
-/// Collect the dependency names a manifest declares.
+/// Collect the dependency names and table kinds a manifest declares.
 ///
-/// This is a deliberate hand-rolled scan rather than a TOML parser. The tool that
-/// enforces "the layout core has no outside dependencies" should not itself have any, and
-/// it only ever reads manifests this repository writes in one documented style. It
-/// understands both `[dependencies]` tables and `[dependencies.name]` sub-tables, and
-/// treats `dev-` and `build-` dependencies and `[target.'cfg(..)'.dependencies]` the same
-/// way, because a core crate should not acquire those either.
-fn declared_dependencies(manifest: &str) -> BTreeSet<String> {
+/// A deliberate hand-rolled scan rather than a TOML parser.
+/// It reads repository manifests in their maintained style rather than implementing the complete TOML or Cargo grammar.
+/// It retains normal, development and build scopes for ordinary and target-specific tables and subtables.
+fn declared_dependencies(manifest: &str) -> BTreeSet<DeclaredDependency> {
     let mut names = BTreeSet::new();
-    let mut inside_dependency_table = false;
+    let mut table_kind = None;
 
     for line in manifest.lines() {
         let line = line.trim();
@@ -405,20 +677,26 @@ fn declared_dependencies(manifest: &str) -> BTreeSet<String> {
             .and_then(|rest| rest.strip_suffix(']'))
         {
             let header = header.trim();
-            if let Some(name) = dependency_subtable_name(header) {
-                names.insert(name.to_owned());
-                inside_dependency_table = false;
+            if let Some((kind, name)) = dependency_subtable(header) {
+                names.insert(DeclaredDependency {
+                    name: name.to_owned(),
+                    kind,
+                });
+                table_kind = None;
             } else {
-                inside_dependency_table = is_dependency_table(header);
+                table_kind = dependency_table_kind(header);
             }
             continue;
         }
 
-        if inside_dependency_table {
+        if let Some(kind) = table_kind {
             if let Some((key, _)) = line.split_once('=') {
                 let key = key.trim().trim_matches('"');
                 if !key.is_empty() {
-                    names.insert(key.to_owned());
+                    names.insert(DeclaredDependency {
+                        name: key.to_owned(),
+                        kind,
+                    });
                 }
             }
         }
@@ -427,24 +705,24 @@ fn declared_dependencies(manifest: &str) -> BTreeSet<String> {
     names
 }
 
-/// Whether a table header names a dependency table.
-fn is_dependency_table(header: &str) -> bool {
-    ["dependencies", "dev-dependencies", "build-dependencies"]
-        .iter()
-        .any(|kind| header == *kind || header.ends_with(&format!(".{kind}")))
+fn dependency_table_kind(header: &str) -> Option<DependencyKind> {
+    match header.rsplit('.').next()? {
+        "dependencies" => Some(DependencyKind::Normal),
+        "dev-dependencies" => Some(DependencyKind::Development),
+        "build-dependencies" => Some(DependencyKind::Build),
+        _ => None,
+    }
 }
 
 /// Extract `name` from a `[dependencies.name]` style header.
-fn dependency_subtable_name(header: &str) -> Option<&str> {
+fn dependency_subtable(header: &str) -> Option<(DependencyKind, &str)> {
     let (prefix, name) = header.rsplit_once('.')?;
-    is_dependency_table(prefix).then(|| name.trim_matches('"'))
+    dependency_table_kind(prefix).map(|kind| (kind, name.trim_matches('"')))
 }
 
 /// The package name a crate manifest declares.
 ///
-/// A second, minimal reader: `shared` has one and does not publish it, and this gate needs
-/// a package name for the one crate in the graph that `shared::core_crates` deliberately
-/// does not yield.
+/// A second, minimal reader: `shared` has one and does not publish it, and this gate needs a package name for each crate in the graph that `shared::core_crates` deliberately does not yield.
 fn package_name(manifest: &str) -> Option<&str> {
     let mut inside_package = false;
     for line in manifest.lines() {
@@ -479,11 +757,9 @@ fn float_token(code: &str) -> Option<&'static str> {
 
 /// Find the first floating-point literal written in `code`.
 ///
-/// The other half of ADR 0005, and the half no other tool holds: `let r = 0.5; r * 2.0;`
-/// names neither `f32` nor `f64`, so inference alone makes it floating point and every
-/// name-based check passes it. Reads the literal grammar rather than searching for a dot,
-/// so `self.0` is a tuple field, `0..10` is a range, `0x1f` is an integer, and `1e5` and
-/// `1f32` are floats even though neither writes one.
+/// The other half of ADR 0005, and the half no other tool holds: `let r = 0.5; r * 2.0;` names neither `f32` nor `f64`, so inference alone makes it floating point and every name-based check passes it.
+/// Reads the literal grammar rather than searching for a dot,
+/// so `self.0` is a tuple field, `0..10` is a range, `0x1f` is an integer, and `1e5` and `1f32` are floats even though neither writes one.
 fn float_literal(code: &str) -> Option<String> {
     let text: Vec<char> = code.chars().collect();
     let mut index = 0;
@@ -493,9 +769,7 @@ fn float_literal(code: &str) -> Option<String> {
             continue;
         }
         if !starts_a_literal(&text, index) {
-            index = run_end(&text, index, |character| {
-                character.is_alphanumeric() || character == '_'
-            });
+            index = run_end(&text, index, |each| each.is_alphanumeric() || each == '_');
             continue;
         }
         let (end, is_float) = numeric_literal(&text, index);
@@ -509,9 +783,8 @@ fn float_literal(code: &str) -> Option<String> {
 
 /// Whether the digit at `index` starts a numeric literal.
 ///
-/// A digit inside an identifier does not, and neither does a tuple field: `self.0` names a
-/// field and `value.0.1` names two. A digit after `..` does, because `0..1.5` is a range
-/// whose end is a float.
+/// A digit inside an identifier does not, and neither does a tuple field: `self.0` names a field and `value.0.1` names two.
+/// A digit after `..` does, because `0..1.5` is a range whose end is a float.
 fn starts_a_literal(text: &[char], index: usize) -> bool {
     let Some(before) = index.checked_sub(1) else {
         return true;
@@ -528,8 +801,7 @@ fn starts_a_literal(text: &[char], index: usize) -> bool {
 
 /// The end of the numeric literal starting at `start`, and whether it is a float.
 ///
-/// Follows the Rust reference: a fraction whose dot is followed by neither another dot nor
-/// an identifier, an exponent with or without a fraction, and the `f32` and `f64` suffixes,
+/// Follows the Rust reference: a fraction whose dot is followed by neither another dot nor an identifier, an exponent with or without a fraction, and the `f32` and `f64` suffixes,
 /// which make a literal floating point without writing a dot.
 fn numeric_literal(text: &[char], start: usize) -> (usize, bool) {
     let after_prefix = start.saturating_add(2);
@@ -582,7 +854,7 @@ fn numeric_literal(text: &[char], start: usize) -> (usize, bool) {
 }
 
 /// Whether a character continues the digits of a numeric literal.
-fn is_digit_part(character: char) -> bool {
+const fn is_digit_part(character: char) -> bool {
     character.is_ascii_digit() || character == '_'
 }
 
@@ -597,23 +869,18 @@ fn run_end(text: &[char], from: usize, keep: impl Fn(char) -> bool) -> usize {
 
 /// Everything a source says as code, with what the shared reader cannot see removed first.
 ///
-/// `shared::code_only` drops `//` comments and says plainly that it tracks neither string
-/// literals nor block comments. That approximation is adequate for a scan looking for type
-/// *names*; it is not adequate for one looking for *literals*, where a `{:.3}` in a format
-/// string is a precision, a `0.5` in a block comment is prose, and a `//` inside a string
-/// literal is not the start of a comment. So the text it cannot see is blanked here first,
+/// `shared::code_only` drops `//` comments and says plainly that it tracks neither string literals nor block comments.
+/// That approximation is adequate for a scan looking for type *names*; it is not adequate for one looking for *literals*, where a `{:.3}` in a format string is a precision, a `0.5` in a block comment is prose, and a `//` inside a string literal is not the start of a comment.
+/// So the text it cannot see is blanked here first,
 /// and it then removes line comments from a source in which no `//` can be quoted.
 fn code_only(source: &str) -> String {
     shared::code_only(&without_hidden_text(source))
 }
 
-/// The source with every block comment and every string, byte-string and character literal
-/// replaced by blanks.
+/// The source with every block comment and every string, byte-string and character literal replaced by blanks.
 ///
-/// Blanks rather than deletions, and newlines are kept, so that the line structure the
-/// `#![no_std]` check reads survives and two tokens either side of a comment do not become
-/// one. Line comments are left as they are for the shared reader to remove; they are
-/// recognized here only so that a quote inside one cannot open a string.
+/// Blanks rather than deletions, and newlines are kept, so that the line structure the `#![no_std]` check reads survives and two tokens either side of a comment do not become one.
+/// Line comments are left as they are for the shared reader to remove; they are recognized here only so that a quote inside one cannot open a string.
 fn without_hidden_text(source: &str) -> String {
     let text: Vec<char> = source.chars().collect();
     let mut kept = String::with_capacity(source.len());
@@ -695,8 +962,7 @@ fn string_end(text: &[char], index: usize) -> Option<usize> {
     Some(text.len())
 }
 
-/// The index just past an `r"..."`, `r#"..."#` or `br#"..."#` literal, which honors no
-/// escapes and ends only at a quote followed by its own number of hashes.
+/// The index just past an `r"..."`, `r#"..."#` or `br#"..."#` literal, which honors no escapes and ends only at a quote followed by its own number of hashes.
 fn raw_string_end(text: &[char], index: usize) -> Option<usize> {
     if index
         .checked_sub(1)
@@ -822,8 +1088,7 @@ struct Signature<'a> {
 }
 
 impl Signature<'_> {
-    /// Whether this is a named constructor, under the definition the API spine pins: an
-    /// associated function returning `Self`, `Result<Self, _>` or `Option<Self>`.
+    /// Whether this is a named constructor, under the definition the API spine pins: an associated function returning `Self`, `Result<Self, _>` or `Option<Self>`.
     fn is_constructor(&self) -> bool {
         let Some(returns) = self.returns else {
             return false;
@@ -835,8 +1100,7 @@ impl Signature<'_> {
         compact == "Self" || compact == "Option<Self>" || compact.starts_with("Result<Self,")
     }
 
-    /// Whether this reads the value it is called on: a method that answers something other
-    /// than another one of itself.
+    /// Whether this reads the value it is called on: a method that answers something other than another one of itself.
     fn is_accessor(&self) -> bool {
         self.returns.is_some() && self.has_receiver() && !self.is_constructor()
     }
@@ -873,8 +1137,7 @@ fn inherent_public_functions<'a>(code: &'a str, type_name: &str) -> Vec<Signatur
 
 /// The body of every inherent `impl` block for `type_name`.
 ///
-/// Trait implementations are not inherent and declare nothing public of their own, so an
-/// `impl <Trait> for <Type>` is skipped.
+/// Trait implementations are not inherent and declare nothing public of their own, so an `impl <Trait> for <Type>` is skipped.
 fn inherent_impl_bodies<'a>(code: &'a str, type_name: &str) -> Vec<&'a str> {
     let mut bodies = Vec::new();
     for (index, _) in code.match_indices("impl") {
@@ -910,8 +1173,7 @@ fn impl_self_type(header: &str) -> Option<&str> {
 
 /// `text` with a leading balanced `<...>` removed, if it has one.
 ///
-/// A `>` closing a `->` inside the generics closes nothing, which is why the previous
-/// character is looked at.
+/// A `>` closing a `->` inside the generics closes nothing, which is why the previous character is looked at.
 fn skip_generics(text: &str) -> Option<&str> {
     if !text.starts_with('<') {
         return Some(text);
@@ -972,8 +1234,7 @@ fn public_functions(body: &str) -> Vec<Signature<'_>> {
 /// Modifiers that may sit between `pub` and `fn`.
 const FUNCTION_MODIFIERS: &[&str] = &["const", "unsafe", "async", "extern", "default"];
 
-/// The text just after the `fn` keyword of a public function whose `pub` ends where `text`
-/// begins.
+/// The text just after the `fn` keyword of a public function whose `pub` ends where `text` begins.
 ///
 /// `pub(crate)` is not public and `public` is not `pub`, so both answer `None`.
 fn after_fn_keyword(text: &str) -> Option<&str> {
@@ -1033,13 +1294,56 @@ fn balanced_paren_end(text: &str) -> Option<usize> {
     None
 }
 
+#[cfg(kani)]
+mod kani_laws;
+
 #[cfg(test)]
 mod tests {
     use super::{
-        CRATE_GRAPH, SEAM, SEAM_OWNER, SeamType, check_row, check_seam_type, code_only,
-        declaration_of, declared_dependencies, dependency_subtable_name, float_literal,
-        float_token, is_dependency_table, package_name,
+        CRATE_GRAPH, DependencyKind, GRAPH_HEADING, SEAM, SEAM_OWNER, SeamType, Sources,
+        backticked, check_kani, check_published_graph, check_row, check_seam_type, code_only,
+        declaration_of, declared_dependencies, dependency_subtable, dependency_table_kind,
+        float_literal, float_token, names_kani, package_name, published_graph,
     };
+    use crate::write::Scratch;
+
+    /// A spine holding a crate-graph table of exactly `rows`, between two other sections.
+    fn spine(rows: &[(&str, &[&str])]) -> String {
+        let table: Vec<String> = rows
+            .iter()
+            .map(|(crate_name, permitted)| {
+                let permitted = if permitted.is_empty() {
+                    "nothing".to_owned()
+                } else {
+                    permitted
+                        .iter()
+                        .map(|name| format!("`{name}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                };
+                format!("| `{crate_name}` | {permitted} |")
+            })
+            .collect();
+        format!(
+            "## Core\n\n| `not` | `a row` |\n\n{GRAPH_HEADING}\n\n| Crate | May depend on |\n|---|---|\n{table}\n\n## Compatibility\n\n| `after` | `the table` |\n",
+            table = table.join("\n")
+        )
+    }
+
+    /// The spine's table as the gate's own graph would write it.
+    fn faithful() -> Vec<(&'static str, &'static [&'static str])> {
+        CRATE_GRAPH
+            .iter()
+            .map(|row| (row.crate_name, row.may_depend_on))
+            .collect()
+    }
+
+    /// What the published-graph check reports about `text`.
+    fn published_findings(text: &str) -> Vec<String> {
+        let mut violations = Vec::new();
+        check_published_graph(text, &mut violations);
+        violations
+    }
 
     /// One crate's fixture code, in the shape the seam check reads.
     fn workspace<'a>(crate_name: &'a str, code: &str) -> Vec<(&'a str, String)> {
@@ -1056,46 +1360,153 @@ mod tests {
         }
     }
 
+    /// What the Kani rule reports about a crate whose `src` holds `files`.
+    fn kani_findings(files: &[(&str, &str)]) -> Vec<String> {
+        let scratch = Scratch::new("purity-kani", files).expect("a scratch crate");
+        let sources = Sources {
+            crate_name: "fixture".to_owned(),
+            files: files
+                .iter()
+                .map(|(name, source)| ((*name).to_owned(), code_only(source)))
+                .collect(),
+        };
+        let mut violations = Vec::new();
+        check_kani(scratch.path(), &sources, &mut violations).expect("the fixture reads");
+        violations
+    }
+
+    #[test]
+    fn a_kani_path_is_a_whole_word_followed_by_a_path_separator() {
+        assert!(names_kani("#[kani::proof]"));
+        assert!(names_kani("let x: u8 = kani :: any();"));
+        assert!(!names_kani(
+            "#[cfg(kani)]\nmod kani_laws;\nuse super::kani_laws::x;"
+        ));
+        assert!(!names_kani("let mykani::x = 1;"));
+        assert!(!names_kani(&code_only(
+            "// kani::proof\nlet s = \"kani::any\";"
+        )));
+    }
+
+    #[test]
+    fn the_core_names_kani_only_in_a_harness_module_declared_under_cfg_kani() {
+        let declared = [
+            ("lib.rs", "#![no_std]\nmod model;\n"),
+            ("model.rs", "#[cfg(kani)]\nmod kani_laws;\n"),
+            ("model/kani_laws.rs", "#[kani::proof]\nfn f() {}\n"),
+        ];
+        assert_eq!(kani_findings(&declared), Vec::<String>::new());
+
+        let at_the_root = [
+            ("lib.rs", "#![no_std]\n#[cfg(kani)]\nmod kani_laws;\n"),
+            ("kani_laws.rs", "#[kani::proof]\nfn f() {}\n"),
+        ];
+        assert_eq!(kani_findings(&at_the_root), Vec::<String>::new());
+
+        let compiled_everywhere = [
+            ("lib.rs", "#![no_std]\nmod model;\n"),
+            ("model.rs", "mod kani_laws;\n"),
+            ("model/kani_laws.rs", "#[kani::proof]\nfn f() {}\n"),
+        ];
+        {
+            let findings = kani_findings(&compiled_everywhere);
+            assert!(
+                findings
+                    .iter()
+                    .any(|finding| finding.contains("otherwise than")),
+                "{findings:?}"
+            );
+        }
+
+        {
+            let orphaned = [
+                ("lib.rs", "#![no_std]\n"),
+                ("a/kani_laws.rs", "fn f() {}\n"),
+            ];
+            let findings = kani_findings(&orphaned);
+            assert!(
+                findings
+                    .iter()
+                    .any(|finding| finding.contains("no parent module file")),
+                "{findings:?}"
+            );
+        }
+
+        {
+            let stray = [(
+                "lib.rs",
+                "#![no_std]\n#[cfg(kani)]\nmod proofs {\n    #[kani::proof]\n    fn f() {}\n}\n",
+            )];
+            let findings = kani_findings(&stray);
+            assert!(
+                findings
+                    .iter()
+                    .any(|finding| finding.contains("lib.rs writes a `kani::` path outside")),
+                "{findings:?}"
+            );
+        }
+    }
+
     #[test]
     fn reads_dependencies_from_a_plain_table() {
         let manifest = "[package]\nname = \"x\"\n\n[dependencies]\nserde = \"1\"\nlog = { version = \"0.4\" }\n";
         let names = declared_dependencies(manifest);
-        assert!(names.contains("serde"));
-        assert!(names.contains("log"));
-        assert!(!names.contains("name"), "package keys are not dependencies");
+        assert!(
+            names.iter().any(|dependency| dependency.name == "serde"
+                && dependency.kind == DependencyKind::Normal)
+        );
+        assert!(names.iter().any(
+            |dependency| dependency.name == "log" && dependency.kind == DependencyKind::Normal
+        ));
+        assert!(
+            !names.iter().any(|dependency| dependency.name == "name"),
+            "package keys are not dependencies"
+        );
     }
 
     #[test]
     fn reads_dependencies_from_a_subtable_header() {
         let names = declared_dependencies("[dependencies.serde]\nversion = \"1\"\n");
-        assert!(names.contains("serde"));
         assert!(
-            !names.contains("version"),
+            names.iter().any(|dependency| dependency.name == "serde"
+                && dependency.kind == DependencyKind::Normal)
+        );
+        assert!(
+            !names.iter().any(|dependency| dependency.name == "version"),
             "keys inside a dependency subtable describe it, they are not further dependencies"
         );
     }
 
     #[test]
     fn treats_dev_build_and_target_dependencies_as_dependencies() {
-        assert!(is_dependency_table("dev-dependencies"));
-        assert!(is_dependency_table("build-dependencies"));
-        assert!(is_dependency_table("target.'cfg(windows)'.dependencies"));
-        assert!(!is_dependency_table("package"));
-        assert!(!is_dependency_table("lints.clippy"));
+        assert_eq!(
+            dependency_table_kind("dev-dependencies"),
+            Some(DependencyKind::Development)
+        );
+        assert_eq!(
+            dependency_table_kind("build-dependencies"),
+            Some(DependencyKind::Build)
+        );
+        assert_eq!(
+            dependency_table_kind("target.'cfg(windows)'.dependencies"),
+            Some(DependencyKind::Normal)
+        );
+        assert_eq!(dependency_table_kind("package"), None);
+        assert_eq!(dependency_table_kind("lints.clippy"), None);
     }
 
     #[test]
     fn names_a_dependency_subtable_only_under_a_dependency_table() {
         assert_eq!(
-            dependency_subtable_name("dependencies.serde"),
-            Some("serde")
+            dependency_subtable("dependencies.serde"),
+            Some((DependencyKind::Normal, "serde"))
         );
         assert_eq!(
-            dependency_subtable_name("target.'cfg(windows)'.dependencies"),
+            dependency_subtable("target.'cfg(windows)'.dependencies"),
             None,
             "this is a dependency table, not a single dependency"
         );
-        assert_eq!(dependency_subtable_name("workspace.package"), None);
+        assert_eq!(dependency_subtable("workspace.package"), None);
     }
 
     #[test]
@@ -1215,6 +1626,265 @@ mod tests {
             2,
             "§3.4.3 forbids one edge and §3.3.8 rule 3 the other: {violations:?}"
         );
+    }
+
+    #[test]
+    fn xtask_may_declare_only_its_named_dependencies() {
+        let reader = "[dependencies]\nproc-macro2 = { version = \"=1.0.107\", features = [\n  \"span-locations\",\n] }\nsha2 = \"=0.11.0\"\nsyn = { version = \"=3.0.3\" }\n";
+        let mut violations = Vec::new();
+        check_row("xtask", reader, &mut violations);
+        assert!(violations.is_empty(), "found {violations:?}");
+
+        check_row(
+            "xtask",
+            &format!("{reader}\n[dev-dependencies]\nquote = \"1\"\n"),
+            &mut violations,
+        );
+        assert!(violations.is_empty(), "found {violations:?}");
+    }
+
+    #[test]
+    fn xtask_quote_is_allowed_only_in_development_tables() {
+        for (header, declaration, allowed) in [
+            ("dependencies", "quote = \"1\"", false),
+            ("build-dependencies", "quote = \"1\"", false),
+            ("dev-dependencies", "quote = \"1\"", true),
+            ("dependencies.quote", "version = \"1\"", false),
+            ("build-dependencies.quote", "version = \"1\"", false),
+            ("dev-dependencies.quote", "version = \"1\"", true),
+            ("target.'cfg(unix)'.dependencies", "quote = \"1\"", false),
+            (
+                "target.'cfg(unix)'.build-dependencies",
+                "quote = \"1\"",
+                false,
+            ),
+            ("target.'cfg(unix)'.dev-dependencies", "quote = \"1\"", true),
+            (
+                "target.'cfg(unix)'.dependencies.quote",
+                "version = \"1\"",
+                false,
+            ),
+            (
+                "target.'cfg(unix)'.build-dependencies.quote",
+                "version = \"1\"",
+                false,
+            ),
+            (
+                "target.'cfg(unix)'.dev-dependencies.quote",
+                "version = \"1\"",
+                true,
+            ),
+        ] {
+            let mut violations = Vec::new();
+            check_row(
+                "xtask",
+                &format!("[{header}]\n{declaration}\n"),
+                &mut violations,
+            );
+            assert_eq!(violations.is_empty(), allowed, "{header}: {violations:?}");
+            if !allowed {
+                assert_eq!(violations.len(), 1, "{header}: {violations:?}");
+                assert!(violations.iter().all(|finding| {
+                    finding.contains("`quote`") && finding.contains("`proc-macro2`, `sha2`, `syn`")
+                }));
+            }
+        }
+    }
+
+    #[test]
+    fn development_quote_does_not_grant_another_name_or_crate() {
+        for name in ["serde", "quote-extra"] {
+            let mut violations = Vec::new();
+            check_row(
+                "xtask",
+                &format!("[dev-dependencies]\n{name} = \"1\"\n"),
+                &mut violations,
+            );
+            assert_eq!(violations.len(), 1, "{name}: {violations:?}");
+        }
+        for crate_name in ["jlreq-core", "jlreq", "jlreq-conformance"] {
+            let mut violations = Vec::new();
+            check_row(
+                crate_name,
+                "[dev-dependencies]\nquote = \"1\"\n",
+                &mut violations,
+            );
+            assert_eq!(violations.len(), 1, "{crate_name}: {violations:?}");
+        }
+    }
+
+    #[test]
+    fn development_quote_does_not_hide_a_production_quote_declaration() {
+        for manifest in [
+            "[dependencies]\nquote = \"1\"\n[dev-dependencies]\nquote = \"1\"\n",
+            "[dev-dependencies]\nquote = \"1\"\n[dependencies]\nquote = \"1\"\n",
+            "[build-dependencies]\nquote = \"1\"\n[dev-dependencies]\nquote = \"1\"\n",
+            "[dev-dependencies]\nquote = \"1\"\n[build-dependencies]\nquote = \"1\"\n",
+        ] {
+            let mut violations = Vec::new();
+            check_row("xtask", manifest, &mut violations);
+            assert_eq!(violations.len(), 1, "found {violations:?}");
+        }
+    }
+
+    #[test]
+    fn the_published_table_is_read_row_for_row_and_nothing_outside_its_section() {
+        let mut violations = Vec::new();
+        let rows = published_graph(&spine(&[("a", &[]), ("b", &["a", "c"])]), &mut violations);
+        assert_eq!(
+            rows,
+            [
+                ("a".to_owned(), Vec::<String>::new()),
+                ("b".to_owned(), vec!["a".to_owned(), "c".to_owned()]),
+            ]
+        );
+        assert!(
+            published_graph("| `a` | `b` |\n", &mut violations).is_empty(),
+            "no heading, no table"
+        );
+        assert!(violations.is_empty(), "{violations:?}");
+
+        let aligned = spine(&[("a", &[])]).replace("|---|---|", "| :--- | ---: |");
+        assert_eq!(
+            published_graph(&aligned, &mut violations),
+            [("a".to_owned(), Vec::<String>::new())]
+        );
+        assert!(
+            violations.is_empty(),
+            "an aligned separator is a separator: {violations:?}"
+        );
+    }
+
+    #[test]
+    fn a_published_row_written_any_other_way_is_a_violation_rather_than_passed_over() {
+        let faithful = spine(&faithful());
+        let row = "| `xtask` | `proc-macro2`, `sha2`, `syn` |";
+        assert!(
+            faithful.contains(row),
+            "the fixture writes the xtask row as {row}"
+        );
+        let with_row = |written: &str| published_findings(&faithful.replace(row, written));
+
+        {
+            let found = with_row("| `xtask` | `proc-macro2`, `sha2`, `syn`, quote |");
+            assert_eq!(found.len(), 1, "a third crate out of backticks: {found:?}");
+            assert!(
+                found[0].contains("row for `xtask` lists \"quote\""),
+                "{found:?}"
+            );
+        }
+
+        for written in [
+            "| `xtask` | `proc-macro2` `sha2` `syn` |",
+            "| `xtask` | `proc-macro2`, `sha2`, `syn`, |",
+            "| `xtask` | `proc-macro2`, `sha2`, `syn`, nothing |",
+        ] {
+            let found = with_row(written);
+            assert!(
+                found
+                    .iter()
+                    .any(|finding| finding.contains("not one backticked crate name")),
+                "{written}: {found:?}"
+            );
+        }
+        assert!(
+            !with_row("| `xtask` | |").is_empty(),
+            "an empty cell is not the word `nothing`"
+        );
+
+        {
+            let found = published_findings(
+                &faithful.replace(row, &format!("{row}\n| jlreq-page | nothing |")),
+            );
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(
+                found[0].contains("does not name its crate as one backticked name"),
+                "a crate out of backticks is not a line to pass over: {found:?}"
+            );
+        }
+
+        {
+            let found = with_row("| `xtask` | `proc-macro2`, `sha2`, `syn` | `quote` |");
+            assert!(
+                found
+                    .iter()
+                    .any(|finding| finding.contains("has 3 cells, and a row has two")),
+                "{found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_published_table_that_is_the_enforced_graph_holds() {
+        assert!(
+            published_findings(&spine(&faithful())).is_empty(),
+            "{:?}",
+            published_findings(&spine(&faithful()))
+        );
+        let mut reordered = faithful();
+        reordered.reverse();
+        assert!(
+            published_findings(&spine(&reordered)).is_empty(),
+            "row order is free"
+        );
+    }
+
+    #[test]
+    fn a_published_table_is_held_to_the_enforced_graph_in_both_directions() {
+        assert_eq!(published_findings("# No table here\n").len(), 1);
+
+        {
+            let mut missing = faithful();
+            missing.retain(|(crate_name, _)| *crate_name != "xtask");
+            let found = published_findings(&spine(&missing));
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(found[0].contains("no row for `xtask`"), "{found:?}");
+        }
+
+        {
+            let mut extra = faithful();
+            extra.push(("jlreq-page", &[]));
+            let found = published_findings(&spine(&extra));
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(found[0].contains("a row for `jlreq-page`"), "{found:?}");
+        }
+
+        {
+            let widened = faithful()
+                .into_iter()
+                .map(|(crate_name, permitted)| {
+                    if crate_name == "xtask" {
+                        (crate_name, &["proc-macro2", "quote", "sha2", "syn"][..])
+                    } else {
+                        (crate_name, permitted)
+                    }
+                })
+                .collect::<Vec<_>>();
+            let found = published_findings(&spine(&widened));
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(
+                found[0].contains("`proc-macro2`, `quote`, `sha2`, `syn`")
+                    && found[0].contains("permits `proc-macro2`, `sha2`, `syn`"),
+                "{found:?}"
+            );
+        }
+
+        {
+            let mut repeated = faithful();
+            repeated.push(("xtask", &["proc-macro2", "sha2", "syn"]));
+            let found = published_findings(&spine(&repeated));
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(found[0].contains("more than one row"), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn a_cell_names_a_crate_only_when_it_is_one_backticked_name() {
+        assert_eq!(backticked(" `syn` "), Some("syn"));
+        assert_eq!(backticked("syn"), None);
+        assert_eq!(backticked("``"), None);
+        assert_eq!(backticked("`a` `b`"), None);
+        assert_eq!(backticked("nothing"), None);
     }
 
     #[test]
@@ -1476,7 +2146,7 @@ mod tests {
     #[test]
     fn a_format_precision_is_not_a_literal() {
         assert_eq!(
-            float_literal(&code_only("write!(f, \"{:.3}\", value)")),
+            float_literal(&code_only(concat!("write!(f, \"{:", ".3}\", value)"))),
             None,
             "a precision inside a format string is not a number in the code"
         );

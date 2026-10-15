@@ -4,54 +4,35 @@
 
 //! The `generate` gate: stage 2 of the specification data pipeline.
 //!
-//! Stage 1 is the `derive` gate, which reads the vendored snapshot and emits
-//! `spec/derived/*.tsv`. Stage 2 is this module: it turns the tab-separated files under
-//! `spec/derived/` and `spec/captured/` into the Rust modules committed at
-//! `crates/jlreq-core/src/generated/*.rs`. Tab-separated text needs no dependency to read, which is
-//! what keeps this program's empty dependency table intact, and the SHA-256 below is
-//! hand-written for the same reason.
+//! Stage 1 is the `derive` gate, which reads the vendored snapshot and emits `spec/derived/*.tsv`.
+//! Stage 2 is this module: it turns the tab-separated files under `spec/derived/` and `spec/captured/` into the Rust modules committed at `crates/jlreq-core/src/generated/*.rs`.
 //!
-//! `generate` writes every generated file and then checks its own work; `generate --check`
-//! checks without writing. The comparison is byte identity rather than semantic
-//! equivalence, so a hand edit to a generated table is caught the moment it is committed,
-//! and it is a bug even when it is correct, because the next revision of the specification
-//! will not carry it forward (ADR 0009).
+//! `generate` writes every generated file and then checks its own work; `generate --check` checks without writing.
+//! The comparison is byte identity rather than semantic equivalence, so a hand edit to a generated table is caught the moment it is committed,
+//! and it is a bug even when it is correct, because the next revision of the specification will not carry it forward (ADR 0009).
 //!
-//! Three things are checked, and the second and third bind the repository as it stands
-//! today:
+//! Three things are checked, and the second and third bind the repository as it stands today:
 //!
-//! - every declared unit's output is exactly what its input generates, byte for byte, and
-//!   a unit whose output file is absent is as much a failure as one whose output differs;
-//! - every file under a `generated` directory is claimed by some unit, so a hand-written
-//!   one cannot hide among the machine-written ones — every file and not every `.rs` file,
+//! - every declared unit's output is exactly what its input generates, byte for byte, and a unit whose output file is absent is as much a failure as one whose output differs;
+//! - every file under a `generated` directory is claimed by some unit, so a hand-written one cannot hide among the machine-written ones — every file and not every `.rs` file,
 //!   because a binary table pulled in with `include_bytes!` is generated data too;
 //! - `data/manifest.toml` records the SHA-256 of every file the pipeline reads or writes,
-//!   and of nothing else, so a hand edit to an input that was never regenerated from is
-//!   visible too. That is wider than the units' own outputs and inputs: it covers the
-//!   derived tables that `attest`, `api` and `conform` read, the vendored documents behind
-//!   all of them, and the modules
-//!   of this program that emit them. A ledger that records part of a chain records nothing
-//!   about the rest of it.
+//!   and of nothing else, so a hand edit to an input that was never regenerated from is visible too.
+//!   That is wider than the units' own outputs and inputs: it covers the derived tables that `attest`, `api` and `conform` read, the vendored documents behind all of them, and the modules of this program that emit them.
+//!   A ledger that records part of a chain records nothing about the rest of it.
 //!
 //! The gate reports how much it examined rather than claiming to have proved something,
 //! because `UNITS` covers the tables written so far and not the ones still to arrive.
-//! Adding a generated table is adding one entry to `UNITS`; nothing else in this module
-//! changes, and the generator itself lives in the module that owns the subject.
+//! Adding a generated table is adding one entry to `UNITS`; nothing else in this module changes, and the generator itself lives in the module that owns the subject.
 //!
-//! Stage 1 is `derive`, which reads the vendored snapshot and writes the tab-separated
-//! files this gate reads. The two together are the pipeline, and both are byte-identity
-//! gates.
+//! Stage 1 is `derive`, which reads the vendored snapshot and writes the tab-separated files this gate reads.
+//! The two together are the pipeline, and both are byte-identity gates.
 //!
-//! Three conventions are pinned here, because a generated file has to agree with the tool
-//! that writes it:
+//! Three conventions are pinned here, because a generated file has to agree with the tool that writes it:
 //!
-//! - the module declaration for a `generated` directory belongs in `src/generated.rs`
-//!   beside the directory, never in `src/generated/mod.rs`, because every Rust file
-//!   *inside* the directory is machine-written and this gate says so;
-//! - `spec/PROVENANCE.toml` states `specification-date` at its top level, above the first
-//!   table, naming the revision of JLReq every generated file was generated from;
-//! - `data/manifest.toml` is an array of `[[file]]` tables sorted by path, each holding a
-//!   `path` and a `sha256`, written by this gate and read back by it.
+//! - the module declaration for a `generated` directory belongs in `src/generated.rs` beside the directory, never in `src/generated/mod.rs`, because every Rust file *inside* the directory is machine-written and this gate says so;
+//! - `spec/PROVENANCE.toml` states `specification-date` at its top level, above the first table, naming the revision of JLReq every generated file was generated from;
+//! - `data/manifest.toml` is an array of `[[file]]` tables sorted by path, each holding a `path` and a `sha256`, written by this gate and read back by it.
 //!
 //! See `docs/design/generation.md` and `docs/adr/0009`.
 
@@ -64,8 +45,11 @@ use crate::classes;
 use crate::derive;
 use crate::inventory;
 use crate::policy;
+use crate::rule_address;
 use crate::shared::{self, Gate};
 use crate::spacing;
+use crate::specification::SpecificationError;
+use crate::write;
 
 /// The name this gate is invoked by.
 const NAME: &str = "generate";
@@ -99,14 +83,12 @@ const PROVENANCE_PATH: &str = "spec/PROVENANCE.toml";
 /// The key naming the revision of JLReq the snapshot was taken from.
 const SPECIFICATION_DATE_KEY: &str = "specification-date";
 
-/// The module every generation unit is driven by, and therefore a generator of every one of
-/// them: the header below is written here, so a change to it changes every emitted file.
+/// The module every generation unit is driven by, and therefore a generator of every one of them: the header below is written here, so a change to it changes every emitted file.
 const FRAME: &str = "xtask/src/generate.rs";
 
 /// The copyright line every emitted file carries.
 ///
-/// A constant rather than the clock: the output must be byte-identical on every run, so
-/// nothing this gate writes may depend on the day it ran.
+/// A constant rather than the clock: the output must be byte-identical on every run, so nothing this gate writes may depend on the day it ran.
 const COPYRIGHT: &str = "2026 jlreq contributors";
 
 /// The license identifier every emitted file carries.
@@ -121,48 +103,38 @@ enum Mode {
     Check,
 }
 
-/// One generated file: where its data comes from, where its Rust goes, and how the one
-/// becomes the other.
+/// One generated file: where its data comes from, where its Rust goes, and how the one becomes the other.
 ///
-/// The input is a tab-separated file under `spec/`, the output a Rust module in a crate's
-/// `generated` directory, and the generator a function from the records of the first to
-/// the items of the second. Everything a generated file states about itself — its license,
-/// its source, that source's digest, the specification revision, the generator and its
-/// digest, and the entry count — is written by this module and not by the generator, so
-/// every generated file in the repository carries the same header whoever wrote the unit.
+/// The input is a tab-separated file under `spec/`, the output a Rust module in a crate's `generated` directory, and the generator a function from the records of the first to the items of the second.
+/// Everything a generated file states about itself — its license,
+/// its source, that source's digest, the specification revision, the generator and its digest, and the entry count — is written by this module and not by the generator, so every generated file in the repository carries the same header whoever wrote the unit.
 #[derive(Debug)]
 pub(crate) struct Unit {
     /// The tab-separated input, relative to the workspace root, with forward slashes.
     pub(crate) input: &'static str,
-    /// The `xtask` modules whose bytes decide what this unit writes, beside the frame in
-    /// this file, which is added to every one of them.
+    /// The `xtask` modules whose bytes decide what this unit writes, beside the frame in this file, which is added to every one of them.
     ///
-    /// A generated file states the digest of its input so that a reader can tell which data
-    /// it was generated from. It states the digest of its generator for the same reason and
-    /// against the same failure: the semantic columns of a generated table are the
-    /// generator's reading of the source rather than a column of it — which frame a Remarks
-    /// cell permits, which role it names — so a file that named only its input could change
-    /// the meaning of every row with every recorded provenance byte unchanged.
+    /// A generated file states the digest of its input so that a reader can tell which data it was generated from.
+    /// It states the digest of its generator for the same reason and against the same failure: the semantic columns of a generated table are the generator's reading of the source rather than a column of it — which frame a Remarks cell permits, which role it names — so a file that named only its input could change the meaning of every row with every recorded provenance byte unchanged.
     pub(crate) generator: &'static [&'static str],
     /// The Rust module this unit writes, relative to the workspace root.
     pub(crate) output: &'static str,
-    /// The first line of the emitted module's documentation, which is the one sentence a
-    /// reader of the generated file meets before the header explains where it came from.
+    /// The first line of the emitted module's documentation, which is the one sentence a reader of the generated file meets before the header explains where it came from.
     pub(crate) summary: &'static str,
     /// Turns the records of the input into the items of the output.
-    pub(crate) emit: fn(&Table) -> Result<Emission, String>,
+    pub(crate) emit: fn(&Table) -> Result<Emission, SpecificationError>,
 }
 
 /// Every generated file, in the order `docs/design/generation.md` lists them.
 ///
-/// A unit's generator lives in the module that owns the subject rather than here, so that
-/// adding a generated table touches this list and nothing else in this file. The units
-/// still to arrive are the appendix notes and the captured matrices.
+/// A unit's generator lives in the module that owns the subject rather than here, so that adding a generated table touches this list and nothing else in this file.
+/// The units still to arrive are the appendix notes and the captured matrices.
 const UNITS: &[Unit] = &[
     classes::UNIFIED_APPENDIX_A_TABLE,
     classes::UNIFIED_IDEOGRAPH_TABLE,
     classes::UNIFIED_FOLDING_TABLE,
     classes::UNIFIED_SCRIPT_TABLE,
+    rule_address::RULE_ADDRESSES,
     spacing::UNIFIED_TABLE1,
     spacing::UNIFIED_TABLE2,
     spacing::UNIFIED_TABLE3,
@@ -216,8 +188,7 @@ pub(crate) struct Emission {
     pub(crate) items: String,
     /// How many entries those items define.
     ///
-    /// Stated by the generator rather than counted from the input, because the two differ
-    /// wherever the published table repeats a key: §A.19 lists 465 rows for 464 members,
+    /// Stated by the generator rather than counted from the input, because the two differ wherever the published table repeats a key: §A.19 lists 465 rows for 464 members,
     /// which is a recorded defect and not a license to conflate the two counts.
     pub(crate) entries: usize,
 }
@@ -246,12 +217,8 @@ struct Generator {
 
 /// The digest of the modules that decide what one unit writes.
 ///
-/// The frame in this file is added to whatever the unit declares. The digest is taken over
-/// the paths as well as the bytes, so renaming a generator is a change and not a
-/// coincidence, and it replaces the version string an earlier revision of this header
-/// carried: `env!("CARGO_PKG_VERSION")` is the shared workspace version, which moves on a
-/// release and never on a change to a generator, so it was churn where information was
-/// wanted (`docs/design/generation.md`).
+/// The frame in this file is added to whatever the unit declares.
+/// The digest is taken over the paths as well as the bytes, so renaming a generator is a change and not a coincidence, and it replaces the version string an earlier revision of this header carried: `env!("CARGO_PKG_VERSION")` is the shared workspace version, which moves on a release and never on a change to a generator, so it was churn where information was wanted (`docs/design/generation.md`).
 fn generator_digest(
     root: &Path,
     modules: &[&'static str],
@@ -263,7 +230,7 @@ fn generator_digest(
     let mut listed = Vec::new();
     for module in named {
         let path = root.join(module);
-        if !path.is_file() {
+        if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
             violations.push(format!(
                 "{module}: declared as a generator and not present, so no digest states what \
                  emitted the file it writes"
@@ -315,8 +282,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
 
 /// Read the one argument this gate accepts.
 ///
-/// An unrecognized argument is refused rather than ignored: a caller who wrote `--dry-run`
-/// and saw a pass would believe nothing had been written.
+/// An unrecognized argument is refused rather than ignored: a caller who wrote `--dry-run` and saw a pass would believe nothing had been written.
 fn mode(arguments: &[String]) -> io::Result<Mode> {
     match arguments {
         [] => Ok(Mode::Emit),
@@ -334,10 +300,8 @@ fn mode(arguments: &[String]) -> io::Result<Mode> {
 
 /// Reject a unit whose declaration the rest of this gate could not police.
 ///
-/// The scan for unclaimed modules reads `crates/*/src/generated/`, so a unit writing
-/// anywhere else would be byte-checked while a hand-written file beside it went unnoticed,
-/// and two units claiming one path would let the order they are listed in decide what that
-/// path ends up holding.
+/// The scan for unclaimed modules reads `crates/*/src/generated/`, so a unit writing anywhere else would be byte-checked while a hand-written file beside it went unnoticed,
+/// and two units claiming one path would let the order they are listed in decide what that path ends up holding.
 fn check_declarations(units: &[Unit]) -> Vec<String> {
     let mut violations = Vec::new();
     let mut claimed = BTreeSet::new();
@@ -390,8 +354,7 @@ fn is_xtask_module(path: &str) -> bool {
             .is_some_and(|stem| !stem.is_empty())
 }
 
-/// Whether a repository path names a Rust module directly inside a crate's `generated`
-/// directory.
+/// Whether a repository path names a Rust module directly inside a crate's `generated` directory.
 fn is_generated_module(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
@@ -408,13 +371,9 @@ fn is_generated_module(path: &str) -> bool {
 
 /// Render every unit into the bytes its output file must hold.
 ///
-/// A unit that cannot be rendered — an absent input, an input that is not tab-separated
-/// text, a generator that refuses — is a violation and not an aborted run, so one broken
-/// table does not hide the state of the others.
+/// A unit that cannot be rendered — an absent input, an input that is not tab-separated text, a generator that refuses — is a violation and not an aborted run, so one broken table does not hide the state of the others.
 fn render(root: &Path, units: &[Unit], violations: &mut Vec<String>) -> io::Result<Vec<Rendered>> {
     if units.is_empty() {
-        // Nothing to render, and so no reason to demand the snapshot's provenance: the
-        // first unit arrives in the same commit as the snapshot that provenance describes.
         return Ok(Vec::new());
     }
     let specification_date = read_specification_date(root)?;
@@ -435,7 +394,7 @@ fn render_one(
     violations: &mut Vec<String>,
 ) -> io::Result<Option<Rendered>> {
     let path = root.join(unit.input);
-    if !path.is_file() {
+    if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
         violations.push(format!(
             "{input}: declared as the source of `{output}` and not present",
             input = unit.input,
@@ -454,7 +413,7 @@ fn render_one(
     let table = match read_table(unit.input.to_owned(), &text) {
         Ok(table) => table,
         Err(violation) => {
-            violations.push(violation);
+            violations.push(violation.to_string());
             return Ok(None);
         },
     };
@@ -481,8 +440,10 @@ fn render_one(
 
     let contents = compose(
         unit,
-        &input_digest,
-        specification_date,
+        Provenance {
+            input_digest: &input_digest,
+            specification_date,
+        },
         &generator,
         &emission,
     );
@@ -506,25 +467,20 @@ fn render_one(
 
 /// Read a tab-separated input.
 ///
-/// The format is the one `docs/design/generation.md` writes: a header line naming the
-/// columns, one record per line under it, `#` comments and blank lines ignored. A record
-/// whose field count differs from the header's is rejected rather than padded, because a
-/// short row in a provenance-bearing file is a cell with no provenance; and a carriage
-/// return is rejected rather than absorbed, because these files are compared byte for byte
-/// and `.gitattributes` keeps the whole tree LF.
+/// The format is the one `docs/design/generation.md` writes: a header line naming the columns, one record per line under it, `#` comments and blank lines ignored.
+/// A record whose field count differs from the header's is rejected rather than padded, because a short row in a provenance-bearing file is a cell with no provenance; and a carriage return is rejected rather than absorbed, because these files are compared byte for byte and `.gitattributes` keeps the whole tree LF.
 ///
-/// Crate-visible so that a unit's own tests can run its generator over the committed file it
-/// reads, rather than over a fixture that agrees with the generator by construction.
-pub(crate) fn read_table(source: String, text: &str) -> Result<Table, String> {
+/// Crate-visible so that a unit's own tests can run its generator over the committed file it reads, rather than over a fixture that agrees with the generator by construction.
+pub(crate) fn read_table(source: String, text: &str) -> Result<Table, SpecificationError> {
     let mut columns: Vec<String> = Vec::new();
     let mut records = Vec::new();
 
-    for (index, line) in text.split('\n').enumerate() {
-        let number = index.wrapping_add(1);
+    for (line, number) in text.split('\n').zip(1_usize..) {
         if line.contains('\r') {
             return Err(format!(
                 "{source}:{number}: holds a carriage return; the specification data is LF"
-            ));
+            )
+            .into());
         }
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -551,13 +507,15 @@ pub(crate) fn read_table(source: String, text: &str) -> Result<Table, String> {
             "{source}: names no columns; the first line that is neither blank nor a \
              comment is the header",
             source = table.source
-        ));
+        )
+        .into());
     }
     if table.records.is_empty() {
         return Err(format!(
             "{source}: a header line and no records",
             source = table.source
-        ));
+        )
+        .into());
     }
     for record in &table.records {
         if record.fields.len() != table.columns.len() {
@@ -567,50 +525,40 @@ pub(crate) fn read_table(source: String, text: &str) -> Result<Table, String> {
                 line = record.line,
                 found = record.fields.len(),
                 expected = table.columns.len()
-            ));
+            )
+            .into());
         }
     }
     Ok(table)
 }
 
-/// Compose the complete generated file: the header every one of them carries, then the
-/// generator's items.
-///
-/// The header is what makes the file auditable without running anything — it names the
-/// source, that source's digest, the specification revision, the generator, and how many
-/// entries the items below define — and it says outright that the file is not to be
-/// edited. Nothing in it comes from the clock or the environment, so two runs of the same
-/// generator over the same input produce the same bytes.
+/// Compose a generated file with its provenance.
+#[derive(Clone, Copy)]
+struct Provenance<'a> {
+    input_digest: &'a str,
+    specification_date: &'a str,
+}
+
 fn compose(
     unit: &Unit,
-    input_digest: &str,
-    specification_date: &str,
+    provenance: Provenance<'_>,
     generator: &Generator,
     emission: &Emission,
 ) -> String {
-    // REUSE-IgnoreStart
-    // The template below writes an SPDX header into another file. `reuse lint` reads any
-    // `SPDX-License-Identifier:` it finds as a statement about the file it is reading, so
-    // without these markers the emitter would be reported as declaring `{LICENSE}` for
-    // itself. This file's own header, at the top and outside the markers, is still read.
+    let Provenance {
+        input_digest,
+        specification_date,
+    } = provenance;
     format!(
         "// SPDX-FileCopyrightText: {COPYRIGHT}\n\
          //\n\
-         // SPDX-License-Identifier: {LICENSE}\n\
+         // {license_tag} {LICENSE}\n\
          \n\
          //! {summary}\n\
          //!\n\
-         //! Do not edit. `cargo run -p xtask -- generate` writes this file, and\n\
-         //! `generate --check` fails when regenerating it would change a byte. A hand\n\
-         //! edit is a bug even when it is correct, because the next revision of the\n\
-         //! specification will not carry it forward (ADR 0009).\n\
-         //!\n\
-         //! - Source: `{input}`\n\
-         //! - Source SHA-256: `{input_digest}`\n\
-         //! - Specification: JLReq, {specification_date}\n\
-         //! - Generator: {modules}\n\
-         //! - Generator SHA-256: `{generator}`\n\
-         //! - Entries: {entries}\n\
+         //! Source: `{input}` (`{input_digest}`).\n\
+         //! Generator: {modules} (`{generator}`).\n\
+         //! JLReq {specification_date}; {entries} entries.\n\
          \n\
          {items}\n",
         summary = unit.summary,
@@ -624,22 +572,18 @@ fn compose(
         generator = generator.digest,
         entries = emission.entries,
         items = emission.items.trim_end_matches('\n'),
+        license_tag = shared::SPDX_LICENSE_TAG,
     )
-    // REUSE-IgnoreEnd
 }
 
 /// The digest of every file the pipeline reads or writes.
 ///
-/// Keyed by repository path and therefore sorted, so the manifest this becomes is
-/// byte-identical wherever it was written.
+/// Keyed by repository path and therefore sorted, so the manifest this becomes is byte-identical wherever it was written.
 ///
-/// Not only the units' own outputs and inputs. Several derived tables — the document
-/// skeleton, the appendix notes and the policy space among them — are consumed by no
-/// generation unit yet and are load-bearing all the same: `attest`, `api`, and `conform`
-/// read them as release controls. The vendored documents and this
-/// program's own reading and emitting modules are recorded for the same reason. The manifest
-/// is this repository's one ledger of what produced what, and a ledger that records part of
-/// a chain records nothing about the rest of it.
+/// Not only the units' own outputs and inputs.
+/// Several derived tables — the document skeleton, the appendix notes and the policy space among them — are consumed by no generation unit yet and are load-bearing all the same: `attest`, `api`, and `conform` read them as release controls.
+/// The vendored documents and this program's own reading and emitting modules are recorded for the same reason.
+/// The manifest is this repository's one ledger of what produced what, and a ledger that records part of a chain records nothing about the rest of it.
 fn digests(
     root: &Path,
     rendered: &[Rendered],
@@ -655,13 +599,10 @@ fn digests(
     }
     for path in ledger() {
         if entries.contains_key(&path) {
-            // A unit's own render is the authority for its own two files: it hashed the
-            // input it actually read and the bytes it actually produced. This pass fills in
-            // the rest of the chain and never restates either.
             continue;
         }
         let full = root.join(&path);
-        if !full.is_file() {
+        if !fs::metadata(&full).is_ok_and(|metadata| metadata.is_file()) {
             violations.push(format!(
                 "{path}: read or written by the specification data pipeline and not present, \
                  so {MANIFEST_PATH} could not record a digest for it"
@@ -691,8 +632,7 @@ fn ledger() -> BTreeSet<String> {
         }
     }
     paths.insert(FRAME.to_owned());
-    // The provenance record is an input of this stage too: `specification-date` is copied
-    // into the header of every emitted file.
+
     paths.insert(PROVENANCE_PATH.to_owned());
     for path in [
         "spec/captured/table1.ja.tsv",
@@ -719,36 +659,26 @@ fn ledger() -> BTreeSet<String> {
 
 /// Write every rendered file and the manifest recording them.
 ///
-/// Called only when every unit rendered, so a run that could not render one table never
-/// leaves a half-written tree behind for someone to commit.
+/// Called only when every unit rendered, so a run that could not render one table never leaves a half-written tree behind for someone to commit.
 fn emit(root: &Path, rendered: &[Rendered], entries: &BTreeMap<String, String>) -> io::Result<()> {
     for one in rendered {
-        let path = root.join(&one.output);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(&path, one.contents.as_bytes())?;
+        write::file(&root.join(&one.output), one.contents.as_bytes())?;
     }
     if entries.is_empty() {
-        // Nothing was generated, so there is nothing to record and no file to write. An
-        // empty manifest would be a record of nothing that still had to be maintained.
         return Ok(());
     }
-    let path = root.join(MANIFEST_PATH);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(&path, render_manifest(entries).as_bytes())
+    write::file(
+        &root.join(MANIFEST_PATH),
+        render_manifest(entries).as_bytes(),
+    )
 }
 
 /// Every file under a `generated` directory anywhere in `crates/`.
 ///
-/// Discovered rather than declared: a file in a directory no unit knows about is exactly
-/// what this gate is looking for, so the scan cannot be driven by the unit list.
+/// Discovered rather than declared: a file in a directory no unit knows about is exactly what this gate is looking for, so the scan cannot be driven by the unit list.
 ///
-/// Every file and not only every `.rs` one. A binary table beside the modules, pulled into a
-/// hand-written `generated.rs` with `include_bytes!`, is generated data no unit writes, in
-/// the one directory this scan exists to close.
+/// Every file and not only every `.rs` one.
+/// A binary table beside the modules, pulled into a hand-written `generated.rs` with `include_bytes!`, is generated data no unit writes, in the one directory this scan exists to close.
 fn generated_files(root: &Path) -> io::Result<BTreeSet<String>> {
     let mut found = BTreeSet::new();
     collect_generated(&root.join(CRATES_DIRECTORY), root, false, &mut found)?;
@@ -762,19 +692,19 @@ fn collect_generated(
     inside: bool,
     found: &mut BTreeSet<String>,
 ) -> io::Result<()> {
-    if !directory.is_dir() {
+    if !fs::metadata(directory).is_ok_and(|metadata| metadata.is_dir()) {
         return Ok(());
     }
     for entry in fs::read_dir(directory)? {
         let path = entry?.path();
-        if path.is_dir() {
+        if fs::metadata(&path).is_ok_and(|metadata| metadata.is_dir()) {
             let generated = inside
                 || path
                     .file_name()
                     .is_some_and(|name| name == GENERATED_DIRECTORY);
             collect_generated(&path, root, generated, found)?;
         } else if inside {
-            found.insert(repository_path(root, &path));
+            found.insert(shared::repository_path(&path, root)?);
         }
     }
     Ok(())
@@ -803,7 +733,7 @@ fn check_outputs(
 ) -> io::Result<()> {
     for one in rendered {
         let path = root.join(&one.output);
-        let on_disk = if path.is_file() {
+        let on_disk = if fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
             Some(fs::read(&path)?)
         } else {
             None
@@ -819,9 +749,7 @@ fn check_outputs(
 
 /// What one output file earns against the bytes regenerating it produces, if anything.
 ///
-/// Byte identity, not semantic equivalence: a reordered table, a re-wrapped doc comment and
-/// a changed line ending are all differences, because all three mean the file in the
-/// repository is not the file the generator writes.
+/// Byte identity, not semantic equivalence: a reordered table, a re-wrapped doc comment and a changed line ending are all differences, because all three mean the file in the repository is not the file the generator writes.
 fn difference(
     output: &str,
     input: &str,
@@ -849,17 +777,15 @@ fn difference(
     ))
 }
 
-/// Read what `data/manifest.toml` records, reporting whatever it holds that this gate does
-/// not write.
+/// Read what `data/manifest.toml` records, reporting whatever it holds that this gate does not write.
 ///
-/// A manifest that is not there records nothing, which is the right reading when no unit is
-/// declared and a reported failure the moment one is.
+/// A manifest that is not there records nothing, which is the right reading when no unit is declared and a reported failure the moment one is.
 fn read_manifest(
     root: &Path,
     violations: &mut Vec<String>,
 ) -> io::Result<BTreeMap<String, String>> {
     let path = root.join(MANIFEST_PATH);
-    if !path.is_file() {
+    if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
         return Ok(BTreeMap::new());
     }
     Ok(manifest_entries(&fs::read_to_string(&path)?, violations))
@@ -867,11 +793,8 @@ fn read_manifest(
 
 /// Read the `[[file]]` tables of a manifest.
 ///
-/// A hand-rolled scan rather than a TOML parser, for the reason stated on
-/// `declared_dependencies` in the `purity` module: the program that enforces the layout
-/// core's empty dependency table declares none itself. It understands the one shape this
-/// gate writes, and it reports anything else rather than skipping it, because a manifest
-/// holding a table this gate cannot read is a manifest that is no longer a record.
+/// A hand-rolled scan rather than a TOML parser, like `declared_dependencies` in the `purity` module.
+/// It understands the one shape this gate writes, and it reports anything else rather than skipping it, because a manifest holding a table this gate cannot read is a manifest that is no longer a record.
 fn manifest_entries(text: &str, violations: &mut Vec<String>) -> BTreeMap<String, String> {
     let mut entries = BTreeMap::new();
     let mut path: Option<String> = None;
@@ -895,8 +818,6 @@ fn manifest_entries(text: &str, violations: &mut Vec<String>) -> BTreeMap<String
             continue;
         }
         if !inside_file {
-            // A key belonging to a table this gate does not write is not a record of a
-            // file, whatever it happens to be called.
             continue;
         }
         if let Some((key, value)) = line.split_once('=') {
@@ -932,8 +853,7 @@ fn commit(
     }
 }
 
-/// Report every disagreement between the digests the units account for and the digests the
-/// manifest records.
+/// Report every disagreement between the digests the units account for and the digests the manifest records.
 fn check_manifest(
     expected: &BTreeMap<String, String>,
     recorded: &BTreeMap<String, String>,
@@ -972,13 +892,11 @@ fn render_manifest(entries: &BTreeMap<String, String>) -> String {
         tables.push_str(digest);
         tables.push_str("\"\n");
     }
-    // REUSE-IgnoreStart
-    // As in `compose`: the header below belongs to the manifest this writes, not to this
-    // file, and `reuse lint` cannot tell the two apart without these markers.
+
     format!(
         "# SPDX-FileCopyrightText: {COPYRIGHT}\n\
          #\n\
-         # SPDX-License-Identifier: {LICENSE}\n\
+         # {license_tag} {LICENSE}\n\
          #\n\
          # Generated by `cargo run -p xtask -- generate`. Do not edit.\n\
          #\n\
@@ -986,9 +904,9 @@ fn render_manifest(entries: &BTreeMap<String, String>) -> String {
          # `cargo run -p xtask -- generate --check` fails when a digest recorded here is\n\
          # not the digest of the file it names, so an edit to an input that was never\n\
          # regenerated from is as visible as an edit to the output.\n\
-         {tables}"
+         {tables}",
+        license_tag = shared::SPDX_LICENSE_TAG,
     )
-    // REUSE-IgnoreEnd
 }
 
 /// Read the revision of JLReq the vendored snapshot was taken from.
@@ -1013,8 +931,7 @@ fn read_specification_date(root: &Path) -> io::Result<String> {
 
 /// The `specification-date` at the top level of a provenance file.
 ///
-/// Top level means above the first table, so a key of the same name inside a table
-/// describing one upstream document is not mistaken for the snapshot's own.
+/// Top level means above the first table, so a key of the same name inside a table describing one upstream document is not mistaken for the snapshot's own.
 fn specification_date(text: &str) -> Option<&str> {
     for line in text.lines() {
         let line = line.trim();
@@ -1040,200 +957,20 @@ fn quoted(value: &str) -> Option<&str> {
     Some(inside)
 }
 
-/// Name a path the way this repository writes one: relative to the workspace root, with
-/// forward slashes, so a manifest written on Windows is byte-identical to one written on
-/// Linux.
-fn repository_path(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
-}
-
-/// The size of one SHA-256 block, in bytes.
-const BLOCK: usize = 64;
-
-/// Where the message length is written inside the final block.
-const LENGTH_OFFSET: usize = 56;
-
-/// How many rounds one block is compressed in.
-const ROUNDS: usize = 64;
-
-/// The digits a digest is written in, low to high.
-const HEXADECIMAL: [char; 16] = [
-    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
-];
-
-/// How many characters a SHA-256 digest is written in: two per byte.
-const DIGEST_CHARACTERS: usize = 64;
-
-/// The initial hash value: the fractional parts of the square roots of the first eight
-/// primes (FIPS 180-4 §5.3.3).
-const INITIAL_STATE: [u32; 8] = [
-    0x6a09_e667,
-    0xbb67_ae85,
-    0x3c6e_f372,
-    0xa54f_f53a,
-    0x510e_527f,
-    0x9b05_688c,
-    0x1f83_d9ab,
-    0x5be0_cd19,
-];
-
-/// The round constants: the fractional parts of the cube roots of the first sixty-four
-/// primes (FIPS 180-4 §4.2.2).
-const ROUND_CONSTANTS: [u32; ROUNDS] = [
-    0x428a_2f98,
-    0x7137_4491,
-    0xb5c0_fbcf,
-    0xe9b5_dba5,
-    0x3956_c25b,
-    0x59f1_11f1,
-    0x923f_82a4,
-    0xab1c_5ed5,
-    0xd807_aa98,
-    0x1283_5b01,
-    0x2431_85be,
-    0x550c_7dc3,
-    0x72be_5d74,
-    0x80de_b1fe,
-    0x9bdc_06a7,
-    0xc19b_f174,
-    0xe49b_69c1,
-    0xefbe_4786,
-    0x0fc1_9dc6,
-    0x240c_a1cc,
-    0x2de9_2c6f,
-    0x4a74_84aa,
-    0x5cb0_a9dc,
-    0x76f9_88da,
-    0x983e_5152,
-    0xa831_c66d,
-    0xb003_27c8,
-    0xbf59_7fc7,
-    0xc6e0_0bf3,
-    0xd5a7_9147,
-    0x06ca_6351,
-    0x1429_2967,
-    0x27b7_0a85,
-    0x2e1b_2138,
-    0x4d2c_6dfc,
-    0x5338_0d13,
-    0x650a_7354,
-    0x766a_0abb,
-    0x81c2_c92e,
-    0x9272_2c85,
-    0xa2bf_e8a1,
-    0xa81a_664b,
-    0xc24b_8b70,
-    0xc76c_51a3,
-    0xd192_e819,
-    0xd699_0624,
-    0xf40e_3585,
-    0x106a_a070,
-    0x19a4_c116,
-    0x1e37_6c08,
-    0x2748_774c,
-    0x34b0_bcb5,
-    0x391c_0cb3,
-    0x4ed8_aa4a,
-    0x5b9c_ca4f,
-    0x682e_6ff3,
-    0x748f_82ee,
-    0x78a5_636f,
-    0x84c8_7814,
-    0x8cc7_0208,
-    0x90be_fffa,
-    0xa450_6ceb,
-    0xbef9_a3f7,
-    0xc671_78f2,
-];
-
-/// The SHA-256 of a byte string, in lowercase hexadecimal (FIPS 180-4 §6.2).
-///
-/// Hand-written for the reason this whole program is: `xtask` declares no dependencies,
-/// because it is what enforces that the layout core declares none. A hundred lines of
-/// arithmetic is a smaller price than a dependency in the tool that polices dependencies,
-/// and the published test vectors below say whether the price bought the right answer.
-///
-/// Shared with `derive`, which states the digest of every vendored source inside the file
-/// it reads out of it, so that the chain from the published document to the emitted Rust
-/// is digest-linked at every step and computed by one implementation.
 pub(crate) fn sha256(bytes: &[u8]) -> String {
-    let mut padded = Vec::with_capacity(bytes.len().saturating_add(BLOCK.saturating_mul(2)));
-    padded.extend_from_slice(bytes);
-    padded.push(0x80);
-    while padded.len() % BLOCK != LENGTH_OFFSET {
-        padded.push(0);
-    }
-    // The length field is 64 bits. `usize` is at most 64 bits wide on every target this
-    // program is built for, so the conversion is exact, and the saturation below is
-    // unreachable rather than approximate: no file is 2^61 bytes long.
-    let bit_length = u64::try_from(bytes.len())
-        .unwrap_or(u64::MAX)
-        .saturating_mul(8);
-    padded.extend_from_slice(&bit_length.to_be_bytes());
+    use sha2::{Digest as _, Sha256};
 
-    let mut state = INITIAL_STATE;
-    for block in padded.chunks_exact(BLOCK) {
-        compress(&mut state, block);
-    }
+    const SHA256_HEX_DIGITS: usize = 64;
+    const BITS_PER_HEX_DIGIT: u32 = 4;
+    const HEX_DIGIT_MASK: u8 = 0x0f;
+    const HEX_RADIX: u32 = 16;
 
-    let mut hexadecimal = String::with_capacity(DIGEST_CHARACTERS);
-    for byte in state.iter().flat_map(|word| word.to_be_bytes()) {
-        hexadecimal.push(HEXADECIMAL[usize::from(byte >> 4)]);
-        hexadecimal.push(HEXADECIMAL[usize::from(byte & 0x0f)]);
+    let mut hex = String::with_capacity(SHA256_HEX_DIGITS);
+    for byte in Sha256::digest(bytes) {
+        hex.push(char::from_digit(u32::from(byte >> BITS_PER_HEX_DIGIT), HEX_RADIX).unwrap_or('0'));
+        hex.push(char::from_digit(u32::from(byte & HEX_DIGIT_MASK), HEX_RADIX).unwrap_or('0'));
     }
-    hexadecimal
-}
-
-/// Fold one 64-byte block into the hash state (FIPS 180-4 §6.2.2).
-fn compress(state: &mut [u32; 8], block: &[u8]) {
-    let mut schedule = [0_u32; ROUNDS];
-    for (word, chunk) in schedule.iter_mut().zip(block.chunks_exact(4)) {
-        *word = chunk
-            .iter()
-            .fold(0_u32, |built, byte| (built << 8) | u32::from(*byte));
-    }
-    for index in 16..ROUNDS {
-        // The loop starts at sixteen, so none of these subtractions reaches below zero;
-        // the wrapping form is written because the workspace denies bare integer
-        // arithmetic, and a hash is the one place where wrapping is the definition.
-        let recent = schedule[index.wrapping_sub(2)];
-        let older = schedule[index.wrapping_sub(15)];
-        let mixed = older.rotate_right(7) ^ older.rotate_right(18) ^ (older >> 3);
-        let spread = recent.rotate_right(17) ^ recent.rotate_right(19) ^ (recent >> 10);
-        schedule[index] = schedule[index.wrapping_sub(16)]
-            .wrapping_add(mixed)
-            .wrapping_add(schedule[index.wrapping_sub(7)])
-            .wrapping_add(spread);
-    }
-
-    // The eight working variables are held as an array rather than as eight names, so the
-    // round's shift is one rotation rather than seven assignments.
-    let mut working = *state;
-    for (word, constant) in schedule.iter().zip(ROUND_CONSTANTS) {
-        let summed =
-            working[4].rotate_right(6) ^ working[4].rotate_right(11) ^ working[4].rotate_right(25);
-        let choice = (working[4] & working[5]) ^ (!working[4] & working[6]);
-        let first = working[7]
-            .wrapping_add(summed)
-            .wrapping_add(choice)
-            .wrapping_add(constant)
-            .wrapping_add(*word);
-        let mingled =
-            working[0].rotate_right(2) ^ working[0].rotate_right(13) ^ working[0].rotate_right(22);
-        let majority =
-            (working[0] & working[1]) ^ (working[0] & working[2]) ^ (working[1] & working[2]);
-        let second = mingled.wrapping_add(majority);
-        let carried = working[3].wrapping_add(first);
-        working.rotate_right(1);
-        working[0] = first.wrapping_add(second);
-        working[4] = carried;
-    }
-    for (total, part) in state.iter_mut().zip(working) {
-        *total = total.wrapping_add(part);
-    }
+    hex
 }
 
 #[cfg(test)]
@@ -1257,7 +994,7 @@ mod tests {
             generator: &["xtask/src/classes.rs"],
             output,
             summary: "A fixture.",
-            emit: |_| Err("a fixture generator emits nothing".to_owned()),
+            emit: |_| Err("a fixture generator emits nothing".into()),
         }
     }
 
@@ -1279,9 +1016,6 @@ mod tests {
 
     #[test]
     fn the_gate_holds_over_this_repository() {
-        // The gate run over the tree it ships with, so `just test` exercises the real
-        // pipeline against the real derived tables rather than against fixtures that agree
-        // with the generator by construction.
         let violations = super::run(&["--check".to_owned()]).expect("the gate can run");
         assert!(
             violations.is_empty(),
@@ -1305,31 +1039,11 @@ mod tests {
     }
 
     #[test]
-    fn sha256_matches_the_published_test_vectors() {
-        assert_eq!(
-            sha256(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
+    fn sha256_is_lowercase_hex() {
         assert_eq!(
             sha256(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        assert_eq!(
-            sha256(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
-            "fifty-six bytes: the padding spills into a second block"
-        );
-        assert_eq!(
-            sha256(
-                b"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"
-            ),
-            "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1"
-        );
-    }
-
-    #[test]
-    fn one_changed_byte_changes_the_digest() {
-        assert_ne!(sha256(b"cl-05"), sha256(b"cl-06"));
     }
 
     #[test]
@@ -1388,7 +1102,7 @@ mod tests {
     }
 
     #[test]
-    fn a_generated_module_states_where_it_came_from_and_forbids_editing() {
+    fn a_generated_module_states_its_provenance() {
         let declared = unit(
             "spec/derived/appendix-a.tsv",
             "crates/jlreq-class/src/generated/appendix_a.rs",
@@ -1397,23 +1111,28 @@ mod tests {
             items: "/// The keys.\npub static KEYS: [u32; 0] = [];".to_owned(),
             entries: 1133,
         };
-        let file = compose(&declared, "0123abc", "2020-08-11", &generator(), &emission);
+        let file = compose(
+            &declared,
+            super::Provenance {
+                input_digest: "0123abc",
+                specification_date: "2020-08-11",
+            },
+            &generator(),
+            &emission,
+        );
 
-        // REUSE-IgnoreStart
-        // The header this asserts on is the emitted file's, not this one's.
         assert!(file.starts_with("// SPDX-FileCopyrightText: 2026 jlreq contributors\n"));
-        assert!(file.contains("// SPDX-License-Identifier: MIT OR Apache-2.0\n"));
-        // REUSE-IgnoreEnd
+        assert!(file.contains(&format!(
+            "// {} MIT OR Apache-2.0\n",
+            shared::SPDX_LICENSE_TAG
+        )));
+
         assert!(file.contains("//! A fixture.\n"));
-        assert!(file.contains("Do not edit."), "{file}");
-        assert!(file.contains("//! - Source: `spec/derived/appendix-a.tsv`\n"));
-        assert!(file.contains("//! - Source SHA-256: `0123abc`\n"));
-        assert!(file.contains("//! - Specification: JLReq, 2020-08-11\n"));
-        assert!(file.contains("//! - Entries: 1133\n"));
+        assert!(file.contains("//! Source: `spec/derived/appendix-a.tsv` (`0123abc`).\n"));
+        assert!(file.contains("//! JLReq 2020-08-11; 1133 entries.\n"));
         assert!(
             file.contains(
-                "//! - Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs`\n\
-                 //! - Generator SHA-256: `0f0f0f`\n"
+                "//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`0f0f0f`).\n"
             ),
             "the generator is provenance too: the semantic columns of a generated table are \
              its reading of the source rather than a column of it, so a file naming only its \
@@ -1439,8 +1158,24 @@ mod tests {
             entries: 1,
         };
         assert_eq!(
-            compose(&declared, "abc", "2020-08-11", &generator(), &emission),
-            compose(&declared, "abc", "2020-08-11", &generator(), &emission),
+            compose(
+                &declared,
+                super::Provenance {
+                    input_digest: "abc",
+                    specification_date: "2020-08-11"
+                },
+                &generator(),
+                &emission
+            ),
+            compose(
+                &declared,
+                super::Provenance {
+                    input_digest: "abc",
+                    specification_date: "2020-08-11"
+                },
+                &generator(),
+                &emission
+            ),
             "nothing in a generated file may come from the clock or the environment"
         );
     }
@@ -1759,13 +1494,25 @@ mod tests {
 
     #[test]
     fn the_gate_takes_check_and_refuses_anything_else() {
-        assert_eq!(mode(&[]).ok(), Some(Mode::Emit));
-        assert_eq!(mode(&["--check".to_owned()]).ok(), Some(Mode::Check));
+        assert_eq!(
+            match mode(&[]) {
+                Ok(mode) => Some(mode),
+                Err(_) => None,
+            },
+            Some(Mode::Emit)
+        );
+        assert_eq!(
+            match mode(&["--check".to_owned()]) {
+                Ok(mode) => Some(mode),
+                Err(_) => None,
+            },
+            Some(Mode::Check)
+        );
         assert!(
             mode(&["--dry-run".to_owned()]).is_err(),
             "an unrecognized argument must not be read as a pass"
         );
-        assert!(mode(&["--check".to_owned(), "--check".to_owned()]).is_err());
+        mode(&["--check".to_owned(), "--check".to_owned()]).unwrap_err();
     }
 
     #[test]

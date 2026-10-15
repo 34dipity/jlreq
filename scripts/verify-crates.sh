@@ -1,5 +1,6 @@
 #!/usr/bin/env sh
 # SPDX-FileCopyrightText: 2026 jlreq contributors
+#
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 set -eu
@@ -15,9 +16,6 @@ audit=$(mktemp -d "${TMPDIR:-/tmp}/jlreq-crates.XXXXXX")
 trap 'rm -rf "$audit"' EXIT HUP INT TERM
 mkdir -p "$audit/cargo-home" "$audit/install"
 
-# Populate a brand-new Cargo home from the frozen workspace lockfile before any archive is
-# opened. Every package check below is offline, so a passing run cannot borrow the developer's
-# registry/index cache or hide a newly introduced dependency.
 CARGO_HOME="$audit/cargo-home" cargo fetch --locked --manifest-path "$root/Cargo.toml"
 
 for package in jlreq-core jlreq jlreq-conformance; do

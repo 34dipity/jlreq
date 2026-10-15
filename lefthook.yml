@@ -14,6 +14,8 @@ commit-msg:
     conventional:
       run: mise exec -- committed --commit-file {1}
 
+# Pre-commit rewrites what it can fix and nothing else: formatting, TOML layout and spelling, each quick and each staged back.
+# Lints, purity and REUSE are gates rather than fixers, and pre-push runs every one of them inside `just ci`; repeating them here made every commit wait on checks the push makes anyway.
 pre-commit:
   parallel: false
   follow: true
@@ -30,41 +32,25 @@ pre-commit:
       run: mise exec -- taplo fmt
       stage_fixed: true
 
-    # `--force-exclude` is load-bearing: without it typos ignores the `extend-exclude`
-    # of typos.toml for paths named on the command line, and `{staged_files}` names every
-    # path. `--write-changes` would then "correct" the vendored specification snapshot and
-    # break the digests that prove it is upstream's (docs/design/generation.md). The
-    # exclusion policy stays in typos.toml alone; this flag makes the hook obey it.
+    # `--force-exclude` is load-bearing: without it typos ignores the `extend-exclude` of typos.toml for paths named on the command line, and `{staged_files}` names every path.
+    # `--write-changes` would then "correct" the vendored specification snapshot and break the digests that prove it is upstream's (docs/design/generation.md).
+    # The exclusion policy stays in typos.toml alone; this flag makes the hook obey it.
     typos:
       tags: spell
       run: mise exec -- typos --force-exclude --write-changes {staged_files}
       stage_fixed: true
 
-    clippy:
-      tags: lint
-      glob: "*.rs"
-      run: mise exec -- just lint
-      fail_text: "Clippy failed; fix every warning before committing."
-
-    purity:
-      tags: lint
-      glob: "{**/Cargo.toml,**/*.rs}"
-      run: mise exec -- just purity
-      fail_text: "The layout core gained a std, I/O, or font dependency (docs/adr/0001)."
-
-    reuse:
-      tags: license
-      glob: "{**/*.rs,**/*.ml,**/*.mli,**/*.toml,**/*.md,**/*.yml,Justfile,REUSE.toml,LICENSES/*}"
-      run: mise exec -- just reuse
-
+# Pre-push checks the commit being pushed and nothing else: scripts/pre-push-check.sh renders it into a detached worktree outside this checkout and runs `just ci` there within a time budget (CONTRIBUTING.md).
+# `use_stdin` hands the script git's ref list, which is how it knows that the pushed commit is HEAD and that every update is a fast-forward.
 pre-push:
   parallel: false
   follow: true
   commands:
     local-ci:
       tags: ci
-      run: mise exec -- just ci
-      fail_text: "Local CI failed; fix the reported gate before pushing."
+      run: bash scripts/pre-push-check.sh
+      use_stdin: true
+      fail_text: "The pushed commit failed its gate; fix what it reported before pushing."
 
 # Explicit manual entry point: `lefthook run local-ci`.
 local-ci:

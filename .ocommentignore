@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The prose hook cannot parse the Haskell engine's sources, and engines/haskell is outside every other comment gate already.
+engines/haskell/

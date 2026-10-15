@@ -1,0 +1,474 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Every item of the handwritten layout core that names a variant of `WritingMode` (docs/adr/0011-typed-axes-and-direction-as-a-datum.md, docs/design/strictness.md).
+# `cargo run -p xtask -- lints` refuses a variant named in crates/jlreq-core/src outside src/generated/ and outside the items listed here, and holds each row to the number of times its item names one.
+#
+# A row is one item: its `file`, and its `item`, the path of the items around the names joined by `::`.
+# `kind = "rule"` is an item that reads one of the rules spec/derived/rules.tsv marks direction-conditional, and `rule` is that rule's address.
+# `kind = "mapping"` is an item that maps the inline and block axes onto a writing mode, and `rule` is the address of the section the mapping follows: 2.3.1 for the direction lines progress in, and A for the characters Appendix A lists for one writing mode only.
+# `names` is how many times the item names a variant, and the gate refuses one more and one fewer alike, so a row is lowered or removed in the change that takes a name away.
+# The total of `names` is also xtask/ceilings/direction-sites.txt, so a new site is a number changing in a file of its own.
+
+[[site]]
+file = "crates/jlreq-core/src/layout.rs"
+item = "mode_name"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/layout.rs"
+item = "tests::display_attachment"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/layout.rs"
+item = "tests::display_placement"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/layout.rs"
+item = "tests::attachment_and_diagnostic_accessors_preserve_all_fields"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/model.rs"
+item = "WritingMode"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/paragraph.rs"
+item = "Paragraph::builder"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/paragraph.rs"
+item = "stacks_text_off_the_line"
+kind = "rule"
+rule = "3.2.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/paragraph.rs"
+item = "tests::paragraph_accessors_preserve_declared_values"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests.rs"
+item = "placement"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/search.rs"
+item = "indexed_cases"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/search.rs"
+item = "numeric_prefix_helpers_keep_range_edges"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/search.rs"
+item = "static_construct_cases"
+kind = "rule"
+rule = "3.2.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/adjustment.rs"
+item = "group_and_turned_expansion_complexes_share_one_identity"
+kind = "rule"
+rule = "3.2.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/adjustment.rs"
+item = "construct_classification_covers_every_special_owner"
+kind = "rule"
+rule = "3.2.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/adjustment.rs"
+item = "contextual_punctuation_roles_are_solid_only_in_named_contexts"
+kind = "rule"
+rule = "3.1.3"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/placement.rs"
+item = "warichu_splits_keep_nested_constructs_whole_and_resolve_ties"
+kind = "rule"
+rule = "3.2.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/placement.rs"
+item = "vertical_warichu_lanes_have_exact_geometry"
+kind = "rule"
+rule = "3.2.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/placement.rs"
+item = "vertical_script_attachments_follow_block_direction"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/placement.rs"
+item = "local_orientation_distinguishes_horizontal_vertical_and_tate_chu_yoko"
+kind = "rule"
+rule = "3.2.5"
+names = 8
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/placement.rs"
+item = "vertical_lines_progress_toward_negative_block_coordinates"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests.rs"
+item = "a_fixed_corpus_costs_exactly_this_much_search::transitions"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests.rs"
+item = "ten_thousand_cluster_standard_paragraph_stays_below_the_search_budget::transitions"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests.rs"
+item = "the_recorded_phases_match_the_stages_that_produced_them"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests.rs"
+item = "an_untraced_composition_records_nothing"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests.rs"
+item = "the_search_records_what_it_weighed_and_what_it_refused"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests.rs"
+item = "categories_select_exactly_the_families_they_name"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/adjustment.rs"
+item = "expansion_complex_at"
+kind = "rule"
+rule = "3.2.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition.rs"
+item = "Composer::place"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/composition.rs"
+item = "construct_block_start"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement.rs"
+item = "local_orientation"
+kind = "rule"
+rule = "3.2.5"
+names = 5
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement.rs"
+item = "place_attachments"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement.rs"
+item = "attachment_block"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement.rs"
+item = "mirrored_attachment_block"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "tate_chu_yoko_boundary_space_after"
+kind = "rule"
+rule = "3.2.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "contextual_punctuation_is_solid"
+kind = "rule"
+rule = "3.1.3"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/search.rs"
+item = "tate_chu_yoko_cluster_range"
+kind = "rule"
+rule = "3.2.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/special.rs"
+item = "place_furiwake_segment"
+kind = "mapping"
+rule = "2.3.1"
+names = 3
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/special.rs"
+item = "place_warichu_segment"
+kind = "mapping"
+rule = "2.3.1"
+names = 3
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/special.rs"
+item = "place_tate_chu_yoko_group"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/spec.rs"
+item = "narrow_by_usage"
+kind = "mapping"
+rule = "A"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/spec.rs"
+item = "tests::ref_narrow_by_usage"
+kind = "mapping"
+rule = "A"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/spec.rs"
+item = "tests::classification_policy_switches_are_applied_after_generated_membership"
+kind = "mapping"
+rule = "A"
+names = 3
+
+[[site]]
+file = "crates/jlreq-core/src/spec.rs"
+item = "tests::role_narrowing_and_unlisted_shapes_match_the_oracle"
+kind = "mapping"
+rule = "A"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/trace.rs"
+item = "tests::prepared"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/trace/render.rs"
+item = "writing_mode"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/trace/render.rs"
+item = "tests::prepare_search_renderings"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/verify.rs"
+item = "block_overshoot"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/verify.rs"
+item = "tests::placement"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/verify.rs"
+item = "tests::attachment"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/verify.rs"
+item = "tests::an_attachment_on_its_lines_own_edge_is_inside_it"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/verify.rs"
+item = "tests::an_attachment_past_either_end_is_reported_in_the_direction_lines_progress"
+kind = "mapping"
+rule = "2.3.1"
+names = 9
+
+[[site]]
+file = "crates/jlreq-core/src/verify.rs"
+item = "tests::every_composed_vertical_layout_is_sound"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/verify.rs"
+item = "tests::an_unexplained_orientation_or_a_backwards_advance_is_not_sound"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement.rs"
+item = "annotation_transform"
+kind = "mapping"
+rule = "2.3.1"
+names = 3
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement/kani_laws.rs"
+item = "shaped_annotation_orientation_covers_every_mode_and_metrics_frame"
+kind = "mapping"
+rule = "2.3.1"
+names = 9
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
+item = "ruby_spacing_slots_use_the_actual_text_class_before_role_overrides"
+kind = "mapping"
+rule = "A"
+names = 4
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/adjustment.rs"
+item = "parallel_unit_containing"
+kind = "rule"
+rule = "3.2.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/adjustment.rs"
+item = "source_member_body_uses_actual_axes_without_group_charges"
+kind = "mapping"
+rule = "2.3.1"
+names = 4
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/adjustment.rs"
+item = "source_member_body_distinguishes_line_and_structural_tabs"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/ruby.rs"
+item = "parallel_ruby_tabs_preserve_enclosure_horizontal"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/ruby.rs"
+item = "parallel_ruby_tabs_preserve_enclosure_vertical"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/ruby.rs"
+item = "ruby_on_a_tate_chu_yoko_tail_uses_the_members_projection"
+kind = "rule"
+rule = "3.2.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/ruby.rs"
+item = "parallel_ruby_spans_keep_members_fixed_and_charge_outer_clearance"
+kind = "mapping"
+rule = "2.3.1"
+names = 5
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/ruby.rs"
+item = "nested_ruby_uses_the_consumed_outer_unit_and_projects_outlying_members"
+kind = "mapping"
+rule = "2.3.1"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/tests/ruby.rs"
+item = "parallel_phonetic_ruby_materializes_every_existing_run_or_group"
+kind = "rule"
+rule = "3.2.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/placement/kani_laws.rs"
+item = "source_join_placement"
+kind = "mapping"
+rule = "2.3.1"
+names = 1

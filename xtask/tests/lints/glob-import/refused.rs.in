@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+mod shapes {
+    pub(crate) struct Square;
+}
+
+use shapes::*; //~ glob-import
+
+mod tests {
+    use super::*; //~ glob-import
+    use std::collections::{BTreeMap, btree_map::*}; //~ glob-import
+}
+
+mod renamed {
+    use super::shapes as prelude; //~ glob-import
+    use prelude::*;
+}
+
+extern crate core as prelude; //~ glob-import
+
+macro_rules! imports {
+    () => {
+        use $crate::shapes::*; //~ glob-import
+    };
+}

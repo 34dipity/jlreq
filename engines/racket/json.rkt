@@ -1,0 +1,251 @@
+#lang typed/racket/base
+;; SPDX-FileCopyrightText: 2026 jlreq contributors
+;;
+;; SPDX-License-Identifier: MIT OR Apache-2.0
+
+(require racket/list)
+
+(provide Json
+         JsonObject
+         json-object?
+         parse-json
+         write-json)
+
+(define-type Json
+  (Rec Value
+    (U String Integer Boolean 'null (Listof Value) (Immutable-HashTable Symbol Value))))
+(define-type JsonObject (Immutable-HashTable Symbol Json))
+
+(: fail (-> String Any * Nothing))
+(define (fail template . arguments)
+  (raise (exn:fail (apply format template arguments) (current-continuation-marks))))
+
+(: json-object? (-> Json Boolean : JsonObject))
+(define (json-object? value)
+  (hash? value))
+
+(: whitespace? (-> Char Boolean))
+(define (whitespace? character)
+  (or (char=? character #\space)
+      (char=? character #\tab)
+      (char=? character #\newline)
+      (char=? character #\return)))
+
+(: skip-whitespace (-> String Natural Natural))
+(define (skip-whitespace text start)
+  (let loop : Natural ([at : Natural start])
+    (if (and (< at (string-length text)) (whitespace? (string-ref text at)))
+        (loop (add1 at))
+        at)))
+
+(: hex4 (-> String Natural Integer))
+(define (hex4 text start)
+  (define end (+ start 4))
+  (when (> end (string-length text))
+    (fail "an incomplete Unicode escape appears at byte ~a" start))
+  (define number (string->number (substring text start end) 16))
+  (unless (exact-integer? number)
+    (fail "an invalid Unicode escape appears at byte ~a" start))
+  number)
+
+(: escaped-character (-> String Natural (Values Char Natural)))
+(define (escaped-character text at)
+  (when (>= at (string-length text))
+    (fail "a JSON string ends in a backslash"))
+  (case (string-ref text at)
+    [(#\") (values #\" (add1 at))]
+    [(#\\) (values #\\ (add1 at))]
+    [(#\/) (values #\/ (add1 at))]
+    [(#\b) (values #\backspace (add1 at))]
+    [(#\f) (values #\page (add1 at))]
+    [(#\n) (values #\newline (add1 at))]
+    [(#\r) (values #\return (add1 at))]
+    [(#\t) (values #\tab (add1 at))]
+    [(#\u)
+     (define first (hex4 text (add1 at)))
+     (define next (+ at 5))
+     (cond
+       [(<= #xD800 first #xDBFF)
+        (unless (and (<= (+ next 6) (string-length text))
+                     (char=? (string-ref text next) #\\)
+                     (char=? (string-ref text (add1 next)) #\u))
+          (fail "a high surrogate at byte ~a has no low surrogate" at))
+        (define second (hex4 text (+ next 2)))
+        (unless (<= #xDC00 second #xDFFF)
+          (fail "a high surrogate at byte ~a has an invalid low surrogate" at))
+        (values (integer->char (+ #x10000
+                                  (* (- first #xD800) #x400)
+                                  (- second #xDC00)))
+                (+ next 6))]
+       [(<= #xDC00 first #xDFFF)
+        (fail "an unpaired low surrogate appears at byte ~a" at)]
+       [else (values (integer->char first) next)])]
+    [else (fail "an invalid JSON escape appears at byte ~a" at)]))
+
+(: parse-string (-> String Natural (Values String Natural)))
+(define (parse-string text start)
+  (unless (and (< start (string-length text)) (char=? (string-ref text start) #\"))
+    (fail "a JSON string was expected at byte ~a" start))
+  (let loop ([at : Natural (add1 start)] [characters : (Listof Char) '()])
+    (when (>= at (string-length text))
+      (fail "an unterminated JSON string starts at byte ~a" start))
+    (define character (string-ref text at))
+    (cond
+      [(char=? character #\") (values (list->string (reverse characters)) (add1 at))]
+      [(char=? character #\\)
+       (define-values (escaped next) (escaped-character text (add1 at)))
+       (loop next (cons escaped characters))]
+      [(char<? character #\space)
+       (fail "an unescaped control character appears at byte ~a" at)]
+      [else (loop (add1 at) (cons character characters))])))
+
+(: digit? (-> Char Boolean))
+(define (digit? character)
+  (char<=? #\0 character #\9))
+
+(: parse-number (-> String Natural (Values Integer Natural)))
+(define (parse-number text start)
+  (define negative? (char=? (string-ref text start) #\-))
+  (define digits-start (if negative? (add1 start) start))
+  (when (>= digits-start (string-length text))
+    (fail "an incomplete JSON number appears at byte ~a" start))
+  (define first (string-ref text digits-start))
+  (unless (digit? first)
+    (fail "an invalid JSON number appears at byte ~a" start))
+  (define end
+    (if (char=? first #\0)
+        (add1 digits-start)
+        (let loop : Natural ([at : Natural (add1 digits-start)])
+          (if (and (< at (string-length text)) (digit? (string-ref text at)))
+              (loop (add1 at))
+              at))))
+  (when (and (< end (string-length text))
+             (or (char=? (string-ref text end) #\.)
+                 (char-ci=? (string-ref text end) #\e)))
+    (fail "only integer JSON numbers are accepted"))
+  (define number (string->number (substring text start end) 10))
+  (unless (exact-integer? number)
+    (fail "an invalid JSON number appears at byte ~a" start))
+  (values number end))
+
+(: consume-literal (-> String Natural String Json (Values Json Natural)))
+(define (consume-literal text start literal value)
+  (define end (+ start (string-length literal)))
+  (unless (and (<= end (string-length text))
+               (string=? (substring text start end) literal))
+    (fail "an invalid JSON value appears at byte ~a" start))
+  (values value end))
+
+(: parse-array (-> String Natural (Values (Listof Json) Natural)))
+(define (parse-array text start)
+  (let loop ([at : Natural (skip-whitespace text (add1 start))]
+             [items : (Listof Json) '()]
+             [empty? : Boolean #t])
+    (when (>= at (string-length text))
+      (fail "an unterminated JSON array starts at byte ~a" start))
+    (if (char=? (string-ref text at) #\])
+        (if empty?
+            (values (reverse items) (add1 at))
+            (fail "a JSON array has a trailing comma at byte ~a" at))
+        (let-values ([(value next) (parse-value text at)])
+          (define separator (skip-whitespace text next))
+          (when (>= separator (string-length text))
+            (fail "an unterminated JSON array starts at byte ~a" start))
+          (case (string-ref text separator)
+            [(#\]) (values (reverse (cons value items)) (add1 separator))]
+            [(#\,) (loop (skip-whitespace text (add1 separator)) (cons value items) #f)]
+            [else (fail "a JSON array expects `,` or `]` at byte ~a" separator)])))))
+
+(: parse-object (-> String Natural (Values JsonObject Natural)))
+(define (parse-object text start)
+  (let loop ([at : Natural (skip-whitespace text (add1 start))]
+             [object : JsonObject (hasheq)]
+             [empty? : Boolean #t])
+    (when (>= at (string-length text))
+      (fail "an unterminated JSON object starts at byte ~a" start))
+    (if (char=? (string-ref text at) #\})
+        (if empty?
+            (values object (add1 at))
+            (fail "a JSON object has a trailing comma at byte ~a" at))
+        (let-values ([(key-text after-key) (parse-string text at)])
+          (define key (string->symbol key-text))
+          (when (hash-has-key? object key)
+            (fail "the JSON object states `~a` twice" key-text))
+          (define colon (skip-whitespace text after-key))
+          (unless (and (< colon (string-length text)) (char=? (string-ref text colon) #\:))
+            (fail "a JSON object expects `:` at byte ~a" colon))
+          (define-values (value next) (parse-value text (skip-whitespace text (add1 colon))))
+          (define separator (skip-whitespace text next))
+          (when (>= separator (string-length text))
+            (fail "an unterminated JSON object starts at byte ~a" start))
+          (define extended (hash-set object key value))
+          (case (string-ref text separator)
+            [(#\}) (values extended (add1 separator))]
+            [(#\,) (loop (skip-whitespace text (add1 separator)) extended #f)]
+            [else (fail "a JSON object expects `,` or `}` at byte ~a" separator)])))))
+
+(: parse-value (-> String Natural (Values Json Natural)))
+(define (parse-value text start)
+  (define at (skip-whitespace text start))
+  (when (>= at (string-length text))
+    (fail "a JSON value was expected"))
+  (case (string-ref text at)
+    [(#\") (parse-string text at)]
+    [(#\[) (parse-array text at)]
+    [(#\{) (parse-object text at)]
+    [(#\t) (consume-literal text at "true" #t)]
+    [(#\f) (consume-literal text at "false" #f)]
+    [(#\n) (consume-literal text at "null" 'null)]
+    [else
+     (if (or (char=? (string-ref text at) #\-) (digit? (string-ref text at)))
+         (parse-number text at)
+         (fail "an invalid JSON value appears at byte ~a" at))]))
+
+(: parse-json (-> String Json))
+(define (parse-json text)
+  (define-values (value next) (parse-value text 0))
+  (define end (skip-whitespace text next))
+  (unless (= end (string-length text))
+    (fail "the line carries more than one JSON value"))
+  value)
+
+(: write-string (-> String Output-Port Void))
+(define (write-string value out)
+  (write-char #\" out)
+  (for ([character (in-string value)])
+    (case character
+      [(#\") (display "\\\"" out)]
+      [(#\\) (display "\\\\" out)]
+      [(#\backspace) (display "\\b" out)]
+      [(#\page) (display "\\f" out)]
+      [(#\newline) (display "\\n" out)]
+      [(#\return) (display "\\r" out)]
+      [(#\tab) (display "\\t" out)]
+      [else
+       (if (char<? character #\space)
+           (fprintf out "\\u~04x" (char->integer character))
+           (write-char character out))]))
+  (write-char #\" out))
+
+(: write-json (-> Json Output-Port Void))
+(define (write-json value out)
+  (cond
+    [(string? value) (write-string value out)]
+    [(integer? value) (display value out)]
+    [(eq? value #t) (display "true" out)]
+    [(eq? value #f) (display "false" out)]
+    [(eq? value 'null) (display "null" out)]
+    [(list? value)
+     (write-char #\[ out)
+     (for ([item (in-list value)] [index (in-naturals)])
+       (unless (zero? index) (write-char #\, out))
+       (write-json item out))
+     (write-char #\] out)]
+    [else
+     (write-char #\{ out)
+     (for ([key (in-list (sort (hash-keys value) symbol<?))] [index (in-naturals)])
+       (unless (zero? index) (write-char #\, out))
+       (write-string (symbol->string key) out)
+       (write-char #\: out)
+       (write-json (hash-ref value key) out))
+     (write-char #\} out)]))

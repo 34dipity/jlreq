@@ -1,37 +1,34 @@
-#lang racket/base
+#lang typed/racket/base
 ;; SPDX-FileCopyrightText: 2026 jlreq contributors
+;;
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
-;; The request, as this engine wants to read it.
-;;
-;; `protocol.rkt` hands over the `request` object with nothing but "it is a JSON
-;; object" established. Everything below turns that object into records, and
-;; refuses anything protocol.schema.json refuses: an unknown field, a value outside
-;; a closed vocabulary, a number outside the i32 range, a byte range that is not a
-;; range of the source.
-;;
-;; Why the reader is closed
-;;
-;; A field this engine does not understand may be the one carrying the meaning of
-;; the request. Answering it as though the field were absent produces a plausible
-;; wrong answer, which a structural comparison reports as a conformance difference
-;; rather than as the input error it is. So an unknown key is `exit 2`, exactly as
-;; it is in the envelope.
-;;
-;; Byte offsets, not characters
-;;
-;; Every `range` the protocol carries is a pair of UTF-8 byte offsets into
-;; `source`, so the source is kept as bytes and a cluster's text is decoded out of
-;; it on demand. Racket strings are sequences of code points and indexing one by a
-;; byte offset would be wrong on every character outside ASCII, which is most of
-;; this specification's subject.
+(require racket/list
+         racket/match
+         "arith.rkt"
+         "json.rkt"
+         (prefix-in tables: "tables.rkt"))
 
-(require json racket/list "arith.rkt")
-
-(provide (struct-out extent)
+(provide Frame
+         WritingMode
+         Alignment
+         BreakKind
+         Role
+         RubyKind
+         ConstructKind
+         StyleInput
+         (struct-out extent)
          (struct-out cluster)
          (struct-out brk)
          (struct-out construct)
+         (struct-out no-payload)
+         (struct-out mark-payload)
+         (struct-out count-payload)
+         (struct-out furiwake-payload)
+         (struct-out annotation-payload)
+         (struct-out ruby-run-input)
+         (struct-out ruby-payload)
+         (struct-out shaped-value)
          (struct-out tab-stop)
          (struct-out paragraph)
          parse-request
@@ -41,81 +38,142 @@
          source-slice
          fail-input)
 
+(: fail-input (-> String Any * Nothing))
 (define (fail-input template . arguments)
   (raise (exn:fail (apply format template arguments) (current-continuation-marks))))
 
-;; An inline/block pair: a character size, in the caller's unit.
-(struct extent (inline block) #:transparent)
+(define-type Frame (U 'full-em 'proportional 'half-em))
+(define-type WritingMode (U 'horizontal-tb 'vertical-rl))
+(define-type Alignment (U 'start 'center 'end 'justify))
+(define-type BreakKind (U 'allowed 'mandatory 'discretionary))
+(define-type Role
+  (U 'text
+     'decimal-point
+     'digit-group-separator
+     'sentence-medial
+     'sentence-terminator
+     'grouped-numeral
+     'unit-symbol
+     'quantity-symbol
+     'formula
+     'warichu-bracket))
+(define-type TabAlignment (U 'start 'center 'end 'character))
+(define-type RubyKind (U 'mono 'group 'jukugo))
+(define-type ConstructKind
+  (U 'ruby
+     'tate-chu-yoko
+     'warichu
+     'formula
+     'emphasis-dots
+     'furiwake
+     'jidori
+     'reference-mark
+     'script))
+(define-type StyleInput (U 'jlreq-default String JsonObject))
 
-;; One shaped cluster. `size` and `frame` are #f where the cluster states none and
-;; the paragraph's own defaults stand.
-(struct cluster (start end advance size frame role) #:transparent)
+(struct extent ([inline : Positive-Integer] [block : Positive-Integer]) #:transparent)
 
-;; One break opportunity the caller states.
-(struct brk (offset kind) #:transparent)
+(struct cluster ([start : Natural]
+                 [end : Natural]
+                 [advance : Natural]
+                 [size : (Option extent)]
+                 [frame : (Option Frame)]
+                 [role : (Option Role)])
+  #:transparent)
 
-;; One construct. `payload` carries the kind-specific fields as an association
-;; list; the milestones that implement a kind are what read them.
-(struct construct (kind start end payload) #:transparent)
+(struct brk ([offset : Natural] [kind : BreakKind]) #:transparent)
 
-(struct tab-stop (position alignment character) #:transparent)
+(struct no-payload () #:transparent)
+(struct mark-payload ([mark : Char]) #:transparent)
+(struct count-payload ([cells : Positive-Integer]) #:transparent)
+(struct furiwake-payload ([columns : Positive-Integer] [line-gap : Natural]) #:transparent)
+(struct annotation-payload ([annotation : shaped-value]) #:transparent)
+(struct ruby-run-input ([base-start : Natural]
+                        [base-end : Natural]
+                        [annotation-start : Natural]
+                        [annotation-end : Natural])
+  #:transparent)
+(struct ruby-payload ([kind : RubyKind]
+                      [annotation : shaped-value]
+                      [runs : (Listof ruby-run-input)])
+  #:transparent)
+(define-type ConstructPayload
+  (U no-payload mark-payload count-payload furiwake-payload annotation-payload ruby-payload))
+(struct construct ([kind : ConstructKind]
+                   [start : Natural]
+                   [end : Natural]
+                   [payload : ConstructPayload])
+  #:transparent)
 
-;; A whole request.
+(struct tab-stop ([position : Positive-Integer]
+                  [alignment : TabAlignment]
+                  [character : (Option Char)])
+  #:transparent)
+
 (struct paragraph
-        (source              ; bytes
-         size                ; extent
-         frame               ; 'full-em | 'proportional | 'half-em
-         clusters            ; (vectorof cluster)
-         line-extent         ; positive integer
-         breaks              ; (listof brk)
-         constructs          ; (listof construct)
-         tab-stops           ; (listof tab-stop)
-         first-line-indent   ; integer
-         alignment           ; 'start | 'center | 'end | 'justify | #f when unstated
-         widow-minimum       ; positive integer or #f
-         writing-mode        ; 'horizontal-tb | 'vertical-rl
-         style)              ; the `style` value, unresolved
+        ([source : Bytes]
+         [size : extent]
+         [frame : Frame]
+         [clusters : (Vectorof cluster)]
+         [line-extent : Positive-Integer]
+         [breaks : (Listof brk)]
+         [constructs : (Listof construct)]
+         [tab-stops : (Listof tab-stop)]
+         [first-line-indent : Integer]
+         [alignment : (Option Alignment)]
+         [widow-minimum : (Option Positive-Integer)]
+         [writing-mode : WritingMode]
+         [style : StyleInput])
         #:transparent)
 
-;; ----------------------------------------------------------------------------
-;; Primitives
-;; ----------------------------------------------------------------------------
+(struct shaped-value ([source : Bytes]
+                      [size : extent]
+                      [frame : Frame]
+                      [clusters : (Vectorof cluster)])
+  #:transparent)
 
-(define absent (string->uninterned-symbol "absent"))
+(struct missing () #:transparent)
+(define absent (missing))
 
+(: field (-> JsonObject Symbol (U Json missing)))
 (define (field object name)
-  (hash-ref object name absent))
+  (hash-ref object name (lambda () absent)))
 
+(: present? (-> (U Json missing) Boolean : Json))
 (define (present? value)
-  (not (eq? value absent)))
+  (not (missing? value)))
 
-;; Refuse every key of `object` that is not in `known`.
+(: closed! (-> String JsonObject (Listof Symbol) Void))
 (define (closed! what object known)
   (for ([name (in-list (hash-keys object))])
     (unless (memq name known)
       (fail-input "~a states `~a`, which protocol v1 does not carry" what name))))
 
+(: want-object (-> String Json JsonObject))
 (define (want-object what value)
-  (unless (hash? value)
+  (unless (json-object? value)
     (fail-input "~a is not a JSON object" what))
   value)
 
+(: want-array (-> String Json (Listof Json)))
 (define (want-array what value)
   (unless (list? value)
     (fail-input "~a is not a JSON array" what))
   value)
 
+(: want-string (-> String Json String))
 (define (want-string what value)
   (unless (string? value)
     (fail-input "~a is not a string" what))
   value)
 
+(: want-integer (-> String Json Integer))
 (define (want-integer what value)
-  (unless (exact-integer? value)
+  (unless (integer? value)
     (fail-input "~a is not an integer" what))
   value)
 
-;; One member of a closed vocabulary, as a symbol.
+(: want-enum (All (Choice) (-> String Json (Listof (Pairof String Choice)) Choice)))
 (define (want-enum what value permitted)
   (define text (want-string what value))
   (define found (assoc text permitted))
@@ -123,36 +181,43 @@
     (fail-input "~a is `~a`, which is not one of the values protocol v1 states" what text))
   (cdr found))
 
+(: want-i32 (-> String Json Integer))
 (define (want-i32 what value)
   (define number (want-integer what value))
   (unless (i32? number)
     (fail-input "~a is ~a, outside the i32 range the schema states" what number))
   number)
 
+(: want-non-negative (-> String Json Natural))
 (define (want-non-negative what value)
   (define number (want-i32 what value))
   (when (negative? number)
     (fail-input "~a is ~a, and the schema states a non-negative number" what number))
-  number)
+  (assert number exact-nonnegative-integer?))
 
+(: want-positive (-> String Json Positive-Integer))
 (define (want-positive what value)
   (define number (want-i32 what value))
   (unless (positive? number)
     (fail-input "~a is ~a, and the schema states a positive number" what number))
-  number)
+  (assert number exact-positive-integer?))
 
-;; A byte offset. Unbounded above in the schema; bounded by the source in practice,
-;; which `parse-range` checks.
+(: want-offset (-> String Json Natural))
 (define (want-offset what value)
   (define number (want-integer what value))
   (when (negative? number)
     (fail-input "~a is ~a, and an offset is not negative" what number))
-  number)
+  (assert number exact-nonnegative-integer?))
 
+(: frames (Listof (Pairof String Frame)))
 (define frames '(("full-em" . full-em) ("proportional" . proportional) ("half-em" . half-em)))
+(: writing-modes (Listof (Pairof String WritingMode)))
 (define writing-modes '(("horizontal-tb" . horizontal-tb) ("vertical-rl" . vertical-rl)))
+(: alignments (Listof (Pairof String Alignment)))
 (define alignments '(("start" . start) ("center" . center) ("end" . end) ("justify" . justify)))
+(: break-kinds (Listof (Pairof String BreakKind)))
 (define break-kinds '(("allowed" . allowed) ("mandatory" . mandatory) ("discretionary" . discretionary)))
+(: roles (Listof (Pairof String Role)))
 (define roles
   '(("text" . text)
     ("decimal-point" . decimal-point)
@@ -164,8 +229,12 @@
     ("quantity-symbol" . quantity-symbol)
     ("formula" . formula)
     ("warichu-bracket" . warichu-bracket)))
+(: tab-alignments (Listof (Pairof String TabAlignment)))
 (define tab-alignments '(("start" . start) ("center" . center) ("end" . end) ("character" . character)))
+(: ruby-kinds (Listof (Pairof String RubyKind)))
+(define ruby-kinds '(("mono" . mono) ("group" . group) ("jukugo" . jukugo)))
 
+(: parse-size (-> String Json extent))
 (define (parse-size what value)
   (define object (want-object what value))
   (closed! what object '(inline block))
@@ -176,22 +245,20 @@
   (extent (want-positive (format "~a inline" what) inline)
           (want-positive (format "~a block" what) block)))
 
+(: parse-range (-> String Json Natural (Values Natural Natural)))
 (define (parse-range what value limit)
-  (define pieces (want-array what value))
-  (unless (= (length pieces) 2)
-    (fail-input "~a is not a pair of offsets" what))
-  (define start (want-offset what (first pieces)))
-  (define end (want-offset what (second pieces)))
-  (when (> start end)
-    (fail-input "~a runs backwards" what))
-  (when (> end limit)
-    (fail-input "~a ends at ~a, past the ~a byte(s) of source" what end limit))
-  (values start end))
+  (match (want-array what value)
+    [(list start-value end-value)
+     (define start (want-offset what start-value))
+     (define end (want-offset what end-value))
+     (when (> start end)
+       (fail-input "~a runs backwards" what))
+     (when (> end limit)
+       (fail-input "~a ends at ~a, past the ~a byte(s) of source" what end limit))
+     (values start end)]
+    [_ (fail-input "~a is not a pair of offsets" what)]))
 
-;; ----------------------------------------------------------------------------
-;; The request
-;; ----------------------------------------------------------------------------
-
+(: parse-request (-> JsonObject paragraph))
 (define (parse-request body)
   (closed! "the request"
            body
@@ -201,55 +268,275 @@
   (define limit (bytes-length source))
   (define size (parse-size "size" (require-field body 'size)))
   (define frame (want-enum "frame" (require-field body 'frame) frames))
-  (define clusters
-    (for/vector ([one (in-list (want-array "clusters" (require-field body 'clusters)))]
-                 [index (in-naturals)])
+  (define clusters : (Vectorof cluster)
+    (for/vector : (Vectorof cluster) ([one : Json (in-list (want-array "clusters" (require-field body 'clusters)))]
+                                      [index : Natural (in-naturals)])
       (parse-cluster index one limit)))
   (define line-extent (want-positive "line_extent" (require-field body 'line_extent)))
-  (define breaks
+  (define breaks : (Listof brk)
     (let ([stated (field body 'breaks)])
       (if (present? stated)
-          (for/list ([one (in-list (want-array "breaks" stated))]) (parse-break one limit))
+          (for/list : (Listof brk) ([one : Json (in-list (want-array "breaks" stated))])
+            (parse-break one limit))
           '())))
-  (define constructs
+  (define constructs : (Listof construct)
     (let ([stated (field body 'constructs)])
       (if (present? stated)
-          (for/list ([one (in-list (want-array "constructs" stated))]) (parse-construct one limit))
+          (for/list : (Listof construct) ([one : Json (in-list (want-array "constructs" stated))])
+            (parse-construct one limit))
           '())))
-  (define stops
+  (define stops : (Listof tab-stop)
     (let ([stated (field body 'tab_stops)])
       (if (present? stated)
-          (for/list ([one (in-list (want-array "tab_stops" stated))]) (parse-stop one))
+          (for/list : (Listof tab-stop) ([one : Json (in-list (want-array "tab_stops" stated))])
+            (parse-stop one))
           '())))
   (define indent
     (let ([stated (field body 'first_line_indent)])
       (if (present? stated) (want-i32 "first_line_indent" stated) 0)))
-  (define alignment
+  (define alignment : (Option Alignment)
     (let ([stated (field body 'alignment)])
       (and (present? stated) (want-enum "alignment" stated alignments))))
-  (define widow
+  (define widow : (Option Positive-Integer)
     (let ([stated (field body 'widow_minimum_clusters)])
       (and (present? stated)
            (let ([number (want-integer "widow_minimum_clusters" stated)])
              (unless (<= 1 number 65535)
                (fail-input "widow_minimum_clusters is ~a, outside [1, 65535]" number))
-             number))))
-  (define writing-mode
+             (assert number exact-positive-integer?)))))
+  (define writing-mode : WritingMode
     (let ([stated (field body 'writing_mode)])
       (if (present? stated) (want-enum "writing_mode" stated writing-modes) 'horizontal-tb)))
-  (define style
+  (define style : StyleInput
     (let ([stated (field body 'style)])
-      (if (present? stated) stated 'jlreq-default))
-    )
-  (paragraph source size frame clusters line-extent breaks constructs stops indent alignment widow
-             writing-mode style))
+      (cond
+        [(not (present? stated)) 'jlreq-default]
+        [(string? stated) stated]
+        [(json-object? stated) stated]
+        [else (fail-input "style is neither a profile name nor an object")])))
+  (validate-paragraph
+   (paragraph source size frame clusters line-extent breaks constructs stops indent alignment widow
+              writing-mode style)))
 
+(: validate-paragraph (-> paragraph paragraph))
+(define (validate-paragraph para)
+  (when (or (< (paragraph-first-line-indent para) 0)
+            (>= (paragraph-first-line-indent para) (paragraph-line-extent para)))
+    (fail-input "input.invalid-indent: first_line_indent must be non-negative and smaller than line_extent"))
+  (validate-clusters "the paragraph"
+                     (paragraph-source para)
+                     (paragraph-frame para)
+                     (paragraph-clusters para))
+  (validate-break-boundaries para)
+  (validate-distinct-breaks para)
+  (validate-construct-shapes para)
+  (validate-nesting para)
+  (validate-furiwake-splits para)
+  para)
+
+(: utf8-boundary? (-> Bytes Natural Boolean))
+(define (utf8-boundary? source offset)
+  (with-handlers ([exn:fail? (lambda ([_raised : exn:fail]) #f)])
+    (bytes->string/utf-8 (subbytes source 0 offset))
+    #t))
+
+(: splits-appendix-pair? (-> Bytes Integer Boolean))
+(define (splits-appendix-pair? source offset)
+  (define-values (before after)
+    (let walk : (Values (Option Integer) (Option Integer))
+      ([characters : (Listof Char) (string->list (bytes->string/utf-8 source))]
+       [cursor : Natural 0]
+       [before : (Option Integer) #f]
+       [after : (Option Integer) #f])
+      (cond
+        [(null? characters) (values before after)]
+        [else
+         (define character (car characters))
+         (define width (bytes-length (string->bytes/utf-8 (string character))))
+         (define next (+ cursor width))
+         (walk (cdr characters)
+               next
+               (if (= next offset) (char->integer character) before)
+               (if (= cursor offset) (char->integer character) after))])))
+  (and before after (hash-has-key? tables:appendix-a-keys (list before after))))
+
+(: cluster-boundaries (-> Bytes (Vectorof cluster) (Immutable-HashTable Integer Boolean)))
+(define (cluster-boundaries source clusters)
+  (define found : (Immutable-HashTable Integer Boolean)
+    (for/fold ([found : (Immutable-HashTable Integer Boolean)
+                       (hash-set (hasheqv 0 #t) (bytes-length source) #t)])
+              ([held : cluster (in-vector clusters)])
+      (hash-set found (cluster-start held) #t)))
+  (for/fold ([kept : (Immutable-HashTable Integer Boolean) found])
+            ([offset : Integer (in-hash-keys found)])
+    (if (splits-appendix-pair? source offset) (hash-remove kept offset) kept)))
+
+(: validate-clusters (-> String Bytes Frame (Vectorof cluster) Void))
+(define (validate-clusters what source default-frame clusters)
+  (when (and (zero? (bytes-length source)) (positive? (vector-length clusters)))
+    (fail-input "~a has clusters over an empty source" what))
+  (when (and (positive? (bytes-length source)) (zero? (vector-length clusters)))
+    (fail-input "~a leaves its source uncovered" what))
+  (define cursor
+    (for/fold ([cursor : Natural 0])
+              ([held : cluster (in-vector clusters)] [index : Natural (in-naturals)])
+      (unless (= (cluster-start held) cursor)
+        (fail-input "~a cluster ~a starts at ~a instead of ~a" what index (cluster-start held) cursor))
+      (unless (< (cluster-start held) (cluster-end held))
+        (fail-input "~a cluster ~a has an empty range" what index))
+      (unless (and (utf8-boundary? source (cluster-start held))
+                   (utf8-boundary? source (cluster-end held)))
+        (fail-input "~a cluster ~a splits a UTF-8 scalar" what index))
+      (let ([key
+             (map char->integer
+                  (string->list (source-slice source (cluster-start held) (cluster-end held))))])
+        (when (and (not (eq? (or (cluster-frame held) default-frame) 'proportional))
+                   (> (length key) 1)
+                   (not (and (= (length key) 2) (hash-has-key? tables:appendix-a-keys key))))
+          (fail-input "~a cluster ~a covers more than one Appendix A key" what index)))
+      (cluster-end held)))
+  (unless (= cursor (bytes-length source))
+    (fail-input "~a clusters cover ~a of ~a bytes" what cursor (bytes-length source))))
+
+(: validate-break-boundaries (-> paragraph Void))
+(define (validate-break-boundaries para)
+  (define boundaries (cluster-boundaries (paragraph-source para) (paragraph-clusters para)))
+  (for ([one (in-list (paragraph-breaks para))])
+    (unless (hash-ref boundaries (brk-offset one) #f)
+      (fail-input "input.break-splits-cluster: a break is stated at ~a" (brk-offset one)))))
+
+(: validate-distinct-breaks (-> paragraph Void))
+(define (validate-distinct-breaks para)
+  (for/fold ([seen : (Immutable-HashTable Integer Boolean) (hasheqv)])
+            ([one : brk (in-list (paragraph-breaks para))]
+             #:unless (zero? (brk-offset one)))
+    (when (hash-ref seen (brk-offset one) #f)
+      (fail-input "input.duplicate-break: two breaks are stated at ~a" (brk-offset one)))
+    (hash-set seen (brk-offset one) #t))
+  (void))
+
+(: validate-shaped-value (-> String Json shaped-value))
+(define (validate-shaped-value what value)
+  (define object (want-object what value))
+  (closed! what object '(source size frame clusters))
+  (define source (string->bytes/utf-8 (want-string (format "~a source" what) (field-or-fail object 'source what))))
+  (define size (parse-size (format "~a size" what) (field-or-fail object 'size what)))
+  (define frame (want-enum (format "~a frame" what) (field-or-fail object 'frame what) frames))
+  (define clusters : (Vectorof cluster)
+    (for/vector : (Vectorof cluster)
+      ([one : Json (in-list (want-array (format "~a clusters" what)
+                                        (field-or-fail object 'clusters what)))]
+       [index : Natural (in-naturals)])
+      (parse-cluster index one (bytes-length source))))
+  (validate-clusters what source frame clusters)
+  (shaped-value source size frame clusters))
+
+(: validate-ruby (-> paragraph construct Void))
+(define (validate-ruby para one)
+  (define payload (construct-payload one))
+  (unless (ruby-payload? payload)
+    (fail-input "internal.invalid-ruby-payload"))
+  (define kind (ruby-payload-kind payload))
+  (define annotation (ruby-payload-annotation payload))
+  (define annotation-source (shaped-value-source annotation))
+  (define annotation-clusters (shaped-value-clusters annotation))
+  (define runs (ruby-payload-runs payload))
+  (when (null? runs)
+    (fail-input "input.ruby-without-runs: ruby states no runs"))
+  (when (and (eq? kind 'group) (not (= (length runs) 1)))
+    (fail-input "input.group-ruby-run-count: group ruby needs one run"))
+  (define base-boundaries (cluster-boundaries (paragraph-source para) (paragraph-clusters para)))
+  (define annotation-boundaries (cluster-boundaries annotation-source annotation-clusters))
+  (define-values (base-cursor annotation-cursor)
+    (for/fold ([base-cursor : Natural (construct-start one)]
+               [annotation-cursor : Natural 0])
+              ([run : ruby-run-input (in-list runs)])
+    (define base-start (ruby-run-input-base-start run))
+    (define base-end (ruby-run-input-base-end run))
+    (define annotation-start (ruby-run-input-annotation-start run))
+    (define annotation-end (ruby-run-input-annotation-end run))
+    (unless (and (= base-start base-cursor)
+                 (< base-start base-end)
+                 (hash-ref base-boundaries base-start #f)
+                 (hash-ref base-boundaries base-end #f))
+      (fail-input "input.invalid-ruby-base-run: ruby runs do not partition the base"))
+    (unless (and (= annotation-start annotation-cursor)
+                 (< annotation-start annotation-end)
+                 (hash-ref annotation-boundaries annotation-start #f)
+                 (hash-ref annotation-boundaries annotation-end #f))
+      (fail-input "input.invalid-ruby-annotation-run: ruby runs do not partition the annotation"))
+    (when (and (eq? kind 'mono)
+               (not (= (for/sum : Natural ([held : cluster (in-vector (paragraph-clusters para))]
+                                           #:when (and (>= (cluster-start held) base-start)
+                                                       (<= (cluster-end held) base-end)))
+                         1)
+                       1)))
+      (fail-input "input.mono-ruby-run-shape: a mono ruby run must cover one cluster"))
+    (values base-end annotation-end)))
+  (unless (and (= base-cursor (construct-end one))
+               (= annotation-cursor (bytes-length annotation-source)))
+    (fail-input "input.incomplete-ruby-runs: ruby runs leave text uncovered")))
+
+(: validate-construct-shapes (-> paragraph Void))
+(define (validate-construct-shapes para)
+  (define boundaries (cluster-boundaries (paragraph-source para) (paragraph-clusters para)))
+  (for ([one (in-list (paragraph-constructs para))])
+    (unless (< (construct-start one) (construct-end one))
+      (fail-input "input.empty-construct: a construct range is empty"))
+    (unless (and (hash-ref boundaries (construct-start one) #f)
+                 (hash-ref boundaries (construct-end one) #f))
+      (fail-input "input.construct-splits-cluster: construct endpoints must be cluster boundaries"))
+    (case (construct-kind one)
+      [(ruby) (validate-ruby para one)]
+      [else (void)])))
+
+(: validate-nesting (-> paragraph Void))
+(define (validate-nesting para)
+  (define constructs (paragraph-constructs para))
+  (for* ([one (in-list constructs)]
+         [other (in-list constructs)])
+    (when (< (construct-start one) (construct-start other) (construct-end one) (construct-end other))
+      (fail-input "input.crossing-constructs: the constructs [~a, ~a) and [~a, ~a) cross"
+                  (construct-start one)
+                  (construct-end one)
+                  (construct-start other)
+                  (construct-end other)))))
+
+(: validate-furiwake-splits (-> paragraph Void))
+(define (validate-furiwake-splits para)
+  (for ([one (in-list (paragraph-constructs para))]
+        #:when (eq? (construct-kind one) 'furiwake))
+    (define payload (construct-payload one))
+    (unless (furiwake-payload? payload)
+      (fail-input "internal.invalid-furiwake-payload"))
+    (define columns (furiwake-payload-columns payload))
+    (define splits : Natural
+      (for/sum : Natural ([each : brk (in-list (paragraph-breaks para))])
+        (if (< (construct-start one) (brk-offset each) (construct-end one)) 1 0)))
+    (define clusters : Natural
+      (for/sum : Natural ([held : cluster (in-vector (paragraph-clusters para))]
+                          #:when (and (>= (cluster-start held) (construct-start one))
+                                      (<= (cluster-end held) (construct-end one))))
+        1))
+    (when (> columns clusters)
+      (fail-input "input.furiwake-empty-subline: ~a columns cannot hold ~a clusters"
+                  columns clusters))
+    (unless (= splits (sub1 columns))
+      (fail-input "input.furiwake-split-count: the furiwake [~a, ~a) has ~a column(s) and ~a split(s)"
+                  (construct-start one)
+                  (construct-end one)
+                  columns
+                  splits))
+    (void)))
+
+(: require-field (-> JsonObject Symbol Json))
 (define (require-field body name)
   (define found (field body name))
-  (when (eq? found absent)
+  (when (missing? found)
     (fail-input "the request does not state ~a" name))
   found)
 
+(: parse-cluster (-> Natural Json Natural cluster))
 (define (parse-cluster index value limit)
   (define object (want-object (format "cluster ~a" index) value))
   (closed! (format "cluster ~a" index) object '(range advance size frame role))
@@ -267,12 +554,14 @@
       (and (present? stated) (want-enum (format "cluster ~a role" index) stated roles))))
   (cluster start end advance size frame role))
 
+(: require-cluster (-> JsonObject Symbol Natural Json))
 (define (require-cluster object name index)
   (define found (field object name))
-  (when (eq? found absent)
+  (when (missing? found)
     (fail-input "cluster ~a does not state ~a" index name))
   found)
 
+(: parse-break (-> Json Natural brk))
 (define (parse-break value limit)
   (define object (want-object "a break" value))
   (closed! "a break" object '(offset kind))
@@ -281,23 +570,43 @@
     (fail-input "a break is stated at ~a, past the ~a byte(s) of source" offset limit))
   (brk offset (want-enum "a break kind" (field-or-fail object 'kind "a break") break-kinds)))
 
+(: field-or-fail (-> JsonObject Symbol String Json))
 (define (field-or-fail object name what)
   (define found (field object name))
-  (when (eq? found absent)
+  (when (missing? found)
     (fail-input "~a does not state ~a" what name))
   found)
 
+(: construct-kinds (Listof (Pairof String ConstructKind)))
 (define construct-kinds
   '(("ruby" . ruby)
     ("tate-chu-yoko" . tate-chu-yoko)
     ("warichu" . warichu)
     ("formula" . formula)
     ("emphasis-dots" . emphasis-dots)
-    ("furawake" . furawake)
+    ("furiwake" . furiwake)
     ("jidori" . jidori)
     ("reference-mark" . reference-mark)
     ("script" . script)))
 
+(: parse-ruby-runs (-> Json Natural Natural (Listof ruby-run-input)))
+(define (parse-ruby-runs value base-limit annotation-limit)
+  (for/list : (Listof ruby-run-input)
+    ([run : Json (in-list (want-array "ruby runs" value))]
+     [index : Natural (in-naturals)])
+    (define object (want-object (format "ruby run ~a" index) run))
+    (closed! (format "ruby run ~a" index) object '(base annotation))
+    (define-values (base-start base-end)
+      (parse-range (format "ruby run ~a base" index)
+                   (field-or-fail object 'base "a ruby run")
+                   base-limit))
+    (define-values (annotation-start annotation-end)
+      (parse-range (format "ruby run ~a annotation" index)
+                   (field-or-fail object 'annotation "a ruby run")
+                   annotation-limit))
+    (ruby-run-input base-start base-end annotation-start annotation-end)))
+
+(: parse-construct (-> Json Natural construct))
 (define (parse-construct value limit)
   (define object (want-object "a construct" value))
   (define kind (want-enum "a construct kind" (field-or-fail object 'kind "a construct") construct-kinds))
@@ -306,46 +615,70 @@
   (case kind
     [(tate-chu-yoko warichu formula)
      (closed! "a construct" object '(kind range))
-     (construct kind start end '())]
+     (construct kind start end (no-payload))]
     [(emphasis-dots)
      (closed! "a construct" object '(kind range mark))
-     (construct kind start end (list (cons 'mark (want-scalar "mark" (field-or-fail object 'mark "an emphasis-dots construct")))))]
+     (construct kind
+                start
+                end
+                (mark-payload
+                 (want-scalar "mark" (field-or-fail object 'mark "an emphasis-dots construct"))))]
     [(jidori)
      (closed! "a construct" object '(kind range cells))
-     (construct kind start end (list (cons 'cells (want-count "cells" (field-or-fail object 'cells "a jidori construct")))))]
-    [(furawake)
+     (construct kind
+                start
+                end
+                (count-payload
+                 (want-count "cells" (field-or-fail object 'cells "a jidori construct"))))]
+    [(furiwake)
      (closed! "a construct" object '(kind range columns line_gap))
      (construct kind
                 start
                 end
-                (list (cons 'columns (want-count "columns" (field-or-fail object 'columns "a furawake construct")))
-                      (cons 'line-gap
-                            (want-non-negative "line_gap" (field-or-fail object 'line_gap "a furawake construct")))))]
+                (furiwake-payload
+                 (want-count "columns" (field-or-fail object 'columns "a furiwake construct"))
+                 (want-non-negative "line_gap" (field-or-fail object 'line_gap "a furiwake construct"))))]
     [(reference-mark script)
      (closed! "a construct" object '(kind range annotation))
-     (construct kind start end (list (cons 'annotation (field-or-fail object 'annotation "the construct"))))]
-    [(ruby)
-     (closed! "a construct" object '(kind range ruby_kind annotation runs))
      (construct kind
                 start
                 end
-                (list (cons 'ruby-kind (field-or-fail object 'ruby_kind "a ruby construct"))
-                      (cons 'annotation (field-or-fail object 'annotation "a ruby construct"))
-                      (cons 'runs (field-or-fail object 'runs "a ruby construct"))))]
+                (annotation-payload
+                 (validate-shaped-value "the construct annotation"
+                                        (field-or-fail object 'annotation "the construct"))))]
+    [(ruby)
+     (closed! "a construct" object '(kind range ruby_kind annotation runs))
+     (define ruby-kind
+       (want-enum "ruby_kind" (field-or-fail object 'ruby_kind "a ruby construct") ruby-kinds))
+     (define annotation
+       (validate-shaped-value "the ruby annotation"
+                              (field-or-fail object 'annotation "a ruby construct")))
+     (construct kind
+                start
+                end
+                (ruby-payload
+                 ruby-kind
+                 annotation
+                 (parse-ruby-runs (field-or-fail object 'runs "a ruby construct")
+                                  end
+                                  (bytes-length (shaped-value-source annotation)))))]
     [else (fail-input "a construct names the kind `~a`" kind)]))
 
+(: want-scalar (-> String Json Char))
 (define (want-scalar what value)
   (define text (want-string what value))
   (unless (= (string-length text) 1)
     (fail-input "~a is not one character" what))
   (string-ref text 0))
 
+(: want-count (-> String Json Positive-Integer))
 (define (want-count what value)
   (define number (want-integer what value))
   (unless (<= 1 number 65535)
     (fail-input "~a is ~a, outside [1, 65535]" what number))
-  number)
+  (assert number exact-positive-integer?))
 
+(: parse-stop (-> Json tab-stop))
 (define (parse-stop value)
   (define object (want-object "a tab stop" value))
   (closed! "a tab stop" object '(position alignment character))
@@ -354,30 +687,26 @@
   (define character (field object 'character))
   (cond
     [(eq? alignment 'character)
-     (when (eq? character absent)
+     (when (missing? character)
        (fail-input "a tab stop aligns on a character and states none"))
      (tab-stop position alignment (want-scalar "a tab stop character" character))]
     [else
-     (unless (eq? character absent)
+     (unless (missing? character)
        (fail-input "a tab stop states a character and does not align on one"))
      (tab-stop position alignment #f)]))
 
-;; ----------------------------------------------------------------------------
-;; Reading a cluster back out
-;; ----------------------------------------------------------------------------
-
+(: source-slice (-> Bytes Natural Natural String))
 (define (source-slice source start end)
   (bytes->string/utf-8 (subbytes source start end) #\uFFFD))
 
-;; The cluster's own text.
+(: cluster-text (-> paragraph cluster String))
 (define (cluster-text para one)
   (source-slice (paragraph-source para) (cluster-start one) (cluster-end one)))
 
-;; The size the cluster is set at: its own where it states one, the paragraph's
-;; otherwise.
+(: cluster-size-of (-> paragraph cluster extent))
 (define (cluster-size-of para one)
   (or (cluster-size one) (paragraph-size para)))
 
-;; The frame the cluster is set on, the same way.
+(: cluster-frame-of (-> paragraph cluster Frame))
 (define (cluster-frame-of para one)
   (or (cluster-frame one) (paragraph-frame para)))

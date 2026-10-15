@@ -1,31 +1,26 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 (** UTF-8 scalars over an OCaml [string].
 
-    The protocol addresses text by UTF-8 byte offset -- every [range] in a request
-    or a response is a pair of byte offsets into [source] -- so the engine works on
-    bytes and needs to know, at any offset, whether that offset starts a scalar and
-    which scalar it starts.
+    The protocol addresses text by UTF-8 byte offset -- every [range] in a request or a response is a pair of byte offsets into [source] -- so the engine works on bytes and needs to know, at any offset, whether that offset starts a scalar and which scalar it starts.
 
-    Decoding is strict. An overlong encoding, a surrogate, a value above
-    [U+10FFFF], a truncated sequence, and a continuation byte where a lead byte
-    belongs are all refused rather than replaced: a replacement character would
-    turn malformed input into a plausible-looking wrong answer, and the protocol
-    says malformed input is an error. *)
+    Decoding is strict.
+    An overlong encoding, a surrogate, a value above [U+10FFFF], a truncated sequence, and a continuation byte where a lead byte belongs are all refused rather than replaced: a replacement character would turn malformed input into a plausible-looking wrong answer, and the protocol says malformed input is an error. *)
 
 exception Malformed of string
-(** Raised by the strict entry points on input that is not UTF-8. The payload is
-    the message the engine prints before exiting with 2. *)
+
+(** Raised by the strict entry points on input that is not UTF-8.
+    The payload is the message the engine prints before exiting with 2. *)
 
 let fail offset reason =
   raise (Malformed (Printf.sprintf "byte %d: %s" offset reason))
 
-(** How many bytes the scalar led by [byte] occupies, or [None] if [byte] cannot
-    lead one. *)
+(** How many bytes the scalar led by [byte] occupies, or [None] if [byte] cannot lead one. *)
 let lead_length (byte : int) : int option =
   if byte < 0x80 then Some 1
-  else if byte < 0xC0 then None (* continuation byte *)
+  else if byte < 0xC0 then None
   else if byte < 0xE0 then Some 2
   else if byte < 0xF0 then Some 3
   else if byte < 0xF8 then Some 4
@@ -33,8 +28,8 @@ let lead_length (byte : int) : int option =
 
 (** Whether [offset] is a scalar boundary of [text].
 
-    The end of the string is a boundary; an offset in the middle of a multi-byte
-    sequence is not. An offset past the end is not a boundary of anything. *)
+    The end of the string is a boundary; an offset in the middle of a multi-byte sequence is not.
+    An offset past the end is not a boundary of anything. *)
 let is_boundary (text : string) (offset : int) : bool =
   if offset < 0 || offset > String.length text then false
   else if offset = String.length text then true
@@ -90,8 +85,7 @@ let decode (text : string) (offset : int) : int * int =
   if code > 0x10FFFF then fail offset "UTF-8 sequence is above U+10FFFF";
   (code, width)
 
-(** [fold f init text] applies [f] to each scalar in order, as
-    [f accumulator ~offset ~code ~width]. *)
+(** [fold f init text] applies [f] to each scalar in order, as [f accumulator ~offset ~code ~width]. *)
 let fold (f : 'a -> offset:int -> code:int -> width:int -> 'a) (init : 'a)
     (text : string) : 'a =
   let length = String.length text in
@@ -149,10 +143,8 @@ let of_scalar (code : int) : string =
 
 (** The single scalar [text] holds, or [None] if it holds none or more than one.
 
-    The protocol's [scalar] type -- an emphasis mark, a character tab stop's
-    alignment character -- is a string of exactly one scalar, and the schema
-    writes that bound in UTF-16 code units. A scalar above the basic plane is two
-    of those, so the check has to be made on scalars and not on lengths. *)
+    The protocol's [scalar] type -- an emphasis mark, a character tab stop's alignment character -- is a string of exactly one scalar, and the schema writes that bound in UTF-16 code units.
+    A scalar above the basic plane is two of those, so the check has to be made on scalars and not on lengths. *)
 let single_scalar (text : string) : int option =
   match length text with
   | 1 -> Some (fst (decode text 0))

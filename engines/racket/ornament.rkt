@@ -1,112 +1,98 @@
-#lang racket/base
+#lang typed/racket/base
 ;; SPDX-FileCopyrightText: 2026 jlreq contributors
+;;
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
-;; §3.3.9 and §3.7.1: the ornamented character complex (cl-21).
-;;
-;; Two constructs land in one class and are set two different ways, and the
-;; difference is how many complexes each one is.
-;;
-;; **Emphasis dots (§3.3.9).** A mark half the size of its base character, centered
-;; on it, one per base character. It takes no advance: the line is exactly as wide
-;; with the dots as without them. JLReq never says how many ornamented character
-;; complexes a run of emphasized characters is, and §B.2 note 9, §C.2 note 6 and
-;; §E.2 note 5 are all stated about "two consecutive characters belonging to the
-;; same ornamented character complex" -- so the number matters. This engine answers
-;; ONE PER CHARACTER: Table 6's quarter em opens between two emphasized characters
-;; of one run, and a line break stated between them is answered.
-;;
-;; **Superscripts and reference marks (§3.7.1).** The whole construct is one
-;; complex. §3.7.1 says its geometry is "implementation definable" and that the
-;; annotation is "set after the base character"; this engine sets it ACROSS the
-;; complex instead -- centered on it, hanging over both neighbors where it is
-;; longer, and opening the line nowhere. A line break stated inside one is refused,
-;; and Table 6 opens nothing between two of its characters.
-;;
-;; What "centered on the base characters" is centered on
-;;
-;; The center of the advance the LINE gave the base, spacing and all -- not the
-;; center of its own em box. The two readings part wherever Table 1 states a space
-;; after the base: an emphasis run is cl-21, so a quarter em stands after it before
-;; an ideograph, and the mark sits an eighth of an em later than the em-box reading
-;; would put it. That is why an attachment from here carries a SPAN rather than an
-;; offset: the offset is not known until the line is measured.
 
 (require racket/list
          "arith.rkt"
          "model.rkt"
+         "ruby-rules.rkt"
          "spacing.rkt")
 
 (provide (struct-out ornament)
+         (struct-out ornament-piece)
+         (struct-out ornament-base)
          ornament-constructs
          plan-ornament)
 
-;; One §3.3.9 or §3.7.1 construct.
-;;
-;; `mark` is the character §3.3.9 repeats, or #f; `annotation` is the shaped text
-;; §3.7.1 sets, as a list of `(start end advance size)`, or '().
-(struct ornament (index kind start end mark annotation) #:transparent)
+(define-type OrnamentKind (U 'emphasis-dots 'script 'reference-mark))
+(struct ornament-piece ([start : Natural] [end : Natural] [advance : Natural] [size : extent]
+                        [transform : Transform])
+  #:transparent)
+(struct ornament-base ([index : Natural] [start : Natural] [advance : Integer] [size : extent])
+  #:transparent)
+(struct ornament ([index : Natural]
+                  [kind : OrnamentKind]
+                  [start : Natural]
+                  [end : Natural]
+                  [mark : (Option Char)]
+                  [annotation : (Listof ornament-piece)])
+  #:transparent)
 
-(define (field what object name)
-  (define found (hash-ref object name #f))
-  (unless found
-    (fail-input "~a does not state ~a" what name))
-  found)
+(: shaped-pieces (-> shaped-value WritingMode (Listof ornament-piece)))
+(define (shaped-pieces shaped writing-mode)
+  (for/list : (Listof ornament-piece)
+    ([held : cluster (in-vector (shaped-value-clusters shaped))])
+    (ornament-piece (cluster-start held)
+                    (cluster-end held)
+                    (cluster-advance held)
+                    (or (cluster-size held) (shaped-value-size shaped))
+                    (annotation-transform writing-mode
+                                          (or (cluster-frame held) (shaped-value-frame shaped))))))
 
-;; The shaped text of a superscript or a reference mark.
-(define (read-annotation value)
-  (define what "an annotation")
-  (unless (hash? value)
-    (fail-input "~a is not a JSON object" what))
-  (define size (field what value 'size))
-  (define default (extent (field what size 'inline) (field what size 'block)))
-  (for/list ([one (in-list (field what value 'clusters))])
-    (define range (field what one 'range))
-    (define own (hash-ref one 'size #f))
-    (list (car range)
-          (cadr range)
-          (field what one 'advance)
-          (if own (extent (field what own 'inline) (field what own 'block)) default))))
-
+(: ornament-constructs (-> paragraph (Listof ornament)))
 (define (ornament-constructs para)
-  (for/list ([one (in-list (paragraph-constructs para))]
-             [index (in-naturals)]
-             #:when (memq (construct-kind one) '(emphasis-dots script reference-mark)))
+  (for/list : (Listof ornament) ([one : construct (in-list (paragraph-constructs para))]
+                                 [index : Natural (in-naturals)]
+                                 #:when (memq (construct-kind one)
+                                              '(emphasis-dots script reference-mark)))
     (define payload (construct-payload one))
+    (define kind (construct-kind one))
     (ornament index
-              (construct-kind one)
+              (cond
+                [(eq? kind 'emphasis-dots) 'emphasis-dots]
+                [(eq? kind 'script) 'script]
+                [else 'reference-mark])
               (construct-start one)
               (construct-end one)
-              (let ([found (assq 'mark payload)]) (and found (cdr found)))
-              (let ([found (assq 'annotation payload)])
-                (if found (read-annotation (cdr found)) '())))))
+              (if (mark-payload? payload) (mark-payload-mark payload) #f)
+              (if (annotation-payload? payload)
+                  (shaped-pieces (annotation-payload-annotation payload) (paragraph-writing-mode para))
+                  '()))))
 
-;; The attachments one construct puts on the line.
-;;
-;; `bases` is a vector of `(index start advance size)` for the construct's own base
-;; items, in line order.
+(: plan-ornament (-> ornament (Vectorof ornament-base) (Listof attachment)))
 (define (plan-ornament one bases)
   (case (ornament-kind one)
     [(emphasis-dots)
-     ;; §3.3.3's own ratio, which §3.3.9 inherits: the mark is half the size of the
-     ;; base character it marks, and each base character has its own.
-     (for/list ([found (in-vector bases)])
-       (define size (fourth found))
-       (define half (extent (div-trunc (extent-inline size) 2) (div-trunc (extent-block size) 2)))
-       (attachment (ornament-index one) (first found) 1 (extent-inline half) 0 0 0 0 half
+     (for/list : (Listof attachment) ([found : ornament-base (in-vector bases)])
+       (define size (ornament-base-size found))
+       (define half
+         (extent (assert (em-amount 360 (extent-inline size)) exact-positive-integer?)
+                 (assert (em-amount 360 (extent-block size)) exact-positive-integer?)))
+       (attachment (ornament-index one) (ornament-base-index found) 1 (extent-inline half) 0 0 0 0 half 'identity
                    (ornament-mark one)))]
     [else
-     (define anchor (first (vector-ref bases 0)))
+     (define anchor (ornament-base-index (vector-ref bases 0)))
      (define span (vector-length bases))
      (define whole
-       (for/fold ([sum 0]) ([found (in-list (ornament-annotation one))]) (chk+ sum (third found))))
-     (let walk ([rest (ornament-annotation one)] [at 0] [out '()])
+       (for/fold ([sum : Integer 0]) ([found : ornament-piece (in-list (ornament-annotation one))])
+         (chk+ sum (ornament-piece-advance found))))
+     (let walk : (Listof attachment)
+       ([rest : (Listof ornament-piece) (ornament-annotation one)]
+        [at : Integer 0]
+        [out : (Listof attachment) '()])
        (cond
          [(null? rest) (reverse out)]
          [else
           (define found (car rest))
           (walk (cdr rest)
-                (chk+ at (third found))
+                (chk+ at (ornament-piece-advance found))
                 (cons (attachment (ornament-index one) anchor span whole at
-                                  (first found) (second found) (third found) (fourth found) #f)
+                                  (ornament-piece-start found)
+                                  (ornament-piece-end found)
+                                  (ornament-piece-advance found)
+                                  (ornament-piece-size found)
+                                  (ornament-piece-transform found)
+                                  #f)
                       out))]))]))

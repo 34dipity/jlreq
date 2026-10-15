@@ -1,0 +1,256 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The strictness lint debt: how many findings of each enforced kind each file still carries (docs/design/strictness.md).
+# `cargo run -p xtask -- lints` holds the tree to it, and refuses a file that gains a finding this ledger does not hold.
+#
+# A table is a kind the gate enforces, and a row is one file's count of it.
+# A table with no rows is a kind with no debt, and every finding of it is refused.
+# `cargo run -p xtask -- lints --bless` only lowers and removes rows, and refuses a row that would rise or appear.
+# When a file is renamed or code carrying debt moves to another file, its row moves by hand, in the change a reviewer reads.
+# `cargo run -p xtask -- lints --introduce <kind>` writes the table of a kind once, on the change that enforces it.
+# The total is also xtask/ceilings/lints.txt, so debt growing is a number changing in a file of its own.
+# Both commands keep these comment lines and rewrite everything below them.
+
+[allow-attribute]
+
+[broad-expectation]
+
+[vacuous-cfg]
+
+[include-redirect]
+
+[opaque-macro-syntax]
+
+[owned-trait-object]
+"crates/jlreq-conformance/src/runner/suite.rs" = 2
+"crates/jlreq-conformance/tests/behavior_lock.rs" = 2
+"crates/jlreq-core/tests/annotation_box.rs" = 2
+"crates/jlreq-core/tests/error_reachability.rs" = 4
+"crates/jlreq-core/tests/frame_normalization.rs" = 1
+"crates/jlreq-core/tests/trace_addresses.rs" = 1
+"crates/jlreq/tests/construct_geometry.rs" = 1
+"crates/jlreq/tests/construct_matrix.rs" = 1
+"crates/jlreq/tests/document_trace.rs" = 1
+"crates/jlreq/tests/geometry.rs" = 2
+"crates/jlreq/tests/high_level.rs" = 3
+"crates/jlreq/tests/line_trims.rs" = 3
+"crates/jlreq/tests/replay.rs" = 3
+"crates/jlreq/tests/shrink.rs" = 3
+"crates/jlreq/tests/work_counters.rs" = 2
+"crates/jlreq/tests/workload.rs" = 8
+"xtask/tests/fuzz.rs" = 1
+"xtask/tests/syntax.rs" = 1
+
+[trait-object-alias]
+
+[owned-pointer-alias]
+
+[derived-enum-default]
+
+[default-derive-alias]
+
+[unit-domain-conversion]
+
+[semantic-default]
+
+[foreign-remainder]
+
+[glob-import]
+
+[string-error]
+
+[unit-error]
+
+[string-alias]
+
+[result-alias]
+
+[discarded-result]
+"crates/jlreq-core/src/pipeline/placement.rs" = 1
+"crates/jlreq-core/tests/error_reachability.rs" = 6
+"crates/jlreq-core/tests/style_sensitivity.rs" = 1
+"crates/jlreq/src/replay/shrink.rs" = 6
+"crates/jlreq/src/units/kani_laws.rs" = 1
+"crates/jlreq/tests/behavior_support/facade.rs" = 1
+"crates/jlreq/tests/behavior_support/scenarios.rs" = 1
+"crates/jlreq/tests/flow.rs" = 4
+"crates/jlreq/tests/high_level.rs" = 4
+"crates/jlreq/tests/replay.rs" = 2
+"fuzz/fuzz_targets/composition.rs" = 2
+"fuzz/fuzz_targets/font_name_table.rs" = 1
+"fuzz/fuzz_targets/high_level_layout.rs" = 9
+"fuzz/fuzz_targets/input_validation.rs" = 4
+"fuzz/fuzz_targets/support/mod.rs" = 2
+"xtask/src/api.rs" = 1
+"xtask/src/conform.rs" = 2
+"xtask/src/lints/mod.rs" = 2
+"xtask/src/lints/rules/attributes.rs" = 2
+"xtask/src/lints/universe.rs" = 1
+"xtask/src/panics.rs" = 1
+"xtask/src/repository.rs" = 3
+"xtask/src/vocabulary.rs" = 1
+"xtask/tests/fuzz.rs" = 1
+
+[dropped-computation]
+
+[ignored-computation]
+"crates/jlreq-conformance/tests/builtin_protocol.rs" = 2
+"crates/jlreq-conformance/tests/lock_support/mod.rs" = 3
+"crates/jlreq-core/tests/trace_addresses.rs" = 2
+"crates/jlreq-core/tests/trace_goldens.rs" = 1
+"crates/jlreq/examples/benchmark.rs" = 5
+"crates/jlreq/src/engine/layout.rs" = 1
+"crates/jlreq/tests/behavior_support/lock.rs" = 3
+"crates/jlreq/tests/document_trace.rs" = 3
+"crates/jlreq/tests/high_level.rs" = 11
+"crates/jlreq/tests/work_counters.rs" = 1
+"fuzz/fuzz_targets/font_name_table.rs" = 2
+"fuzz/fuzz_targets/high_level_layout.rs" = 16
+"xtask/src/inventory.rs" = 1
+"xtask/src/spacing.rs" = 6
+"xtask/src/vocabulary.rs" = 1
+
+[direct-json-input]
+
+[wildcard-over-our-own]
+
+[variant-list-complete]
+
+[semver-openness]
+
+[implicit-scalar-erasure]
+
+[tri-state-bool]
+
+[forgotten-value]
+
+[poison-recovery]
+
+[unbounded-channel]
+
+[unowned-spawn]
+
+[lossy-text]
+
+[unchecked-cast]
+
+[unstated-saturation]
+"crates/jlreq-conformance/src/runner/process.rs" = 6
+"crates/jlreq-conformance/src/runner/suite.rs" = 1
+"crates/jlreq-conformance/src/sample_engine.rs" = 2
+"crates/jlreq-conformance/src/transport.rs" = 1
+"crates/jlreq-conformance/tests/lock_support/mod.rs" = 3
+"crates/jlreq-conformance/tests/reference_integration.rs" = 2
+"crates/jlreq-core/examples/composer.rs" = 1
+"crates/jlreq-core/examples/core_vertical.rs" = 1
+"crates/jlreq-core/examples/minimal.rs" = 1
+"crates/jlreq-core/src/generated.rs" = 29
+"crates/jlreq-core/src/paragraph.rs" = 11
+"crates/jlreq-core/src/pipeline/adjustment.rs" = 63
+"crates/jlreq-core/src/pipeline/composition.rs" = 53
+"crates/jlreq-core/src/pipeline/placement.rs" = 22
+"crates/jlreq-core/src/pipeline/ruby.rs" = 56
+"crates/jlreq-core/src/pipeline/search.rs" = 16
+"crates/jlreq-core/src/pipeline/special.rs" = 28
+"crates/jlreq-core/src/pipeline/tests.rs" = 7
+"crates/jlreq-core/src/pipeline/tests/adjustment.rs" = 2
+"crates/jlreq-core/src/pipeline/tests/search.rs" = 12
+"crates/jlreq-core/src/region.rs" = 11
+"crates/jlreq-core/src/spec.rs" = 6
+"crates/jlreq-core/src/trace.rs" = 1
+"crates/jlreq-core/src/trace/render.rs" = 1
+"crates/jlreq-core/src/verify.rs" = 8
+"crates/jlreq-core/tests/annotation_box.rs" = 1
+"crates/jlreq-core/tests/error_reachability.rs" = 1
+"crates/jlreq-core/tests/frame_normalization.rs" = 4
+"crates/jlreq-core/tests/public_api.rs" = 11
+"crates/jlreq-core/tests/region_flow.rs" = 18
+"crates/jlreq-core/tests/style_sensitivity.rs" = 3
+"crates/jlreq-core/tests/trace_addresses.rs" = 1
+"crates/jlreq-core/tests/trace_goldens.rs" = 1
+"crates/jlreq/examples/benchmark.rs" = 24
+"crates/jlreq/examples/editing.rs" = 1
+"crates/jlreq/examples/paragraph_styles.rs" = 3
+"crates/jlreq/examples/render_svg.rs" = 4
+"crates/jlreq/src/engine/layout.rs" = 25
+"crates/jlreq/src/engine/lowering.rs" = 15
+"crates/jlreq/src/engine/preparation.rs" = 8
+"crates/jlreq/src/engine/result.rs" = 23
+"crates/jlreq/src/engine/shaping.rs" = 1
+"crates/jlreq/src/replay.rs" = 1
+"crates/jlreq/src/replay/shrink.rs" = 9
+"crates/jlreq/src/result.rs" = 52
+"crates/jlreq/src/trace.rs" = 6
+"crates/jlreq/src/verify.rs" = 22
+"crates/jlreq/tests/behavior_support/lock.rs" = 3
+"crates/jlreq/tests/behavior_support/scenarios.rs" = 21
+"crates/jlreq/tests/behavior_support/seeds.rs" = 14
+"crates/jlreq/tests/construct_geometry.rs" = 3
+"crates/jlreq/tests/construct_matrix.rs" = 2
+"crates/jlreq/tests/flow.rs" = 2
+"crates/jlreq/tests/geometry.rs" = 4
+"crates/jlreq/tests/high_level.rs" = 19
+"crates/jlreq/tests/replay.rs" = 1
+"crates/jlreq/tests/shrink.rs" = 1
+"crates/jlreq/tests/work_counters.rs" = 1
+"crates/jlreq/tests/workload.rs" = 2
+"fuzz/fuzz_targets/composition.rs" = 5
+"fuzz/fuzz_targets/font_name_table.rs" = 2
+"fuzz/fuzz_targets/high_level_layout.rs" = 1
+"fuzz/fuzz_targets/input_validation.rs" = 4
+"fuzz/fuzz_targets/region_flow.rs" = 10
+"xtask/src/api.rs" = 45
+"xtask/src/attest.rs" = 10
+"xtask/src/classes.rs" = 20
+"xtask/src/comments/haskell.rs" = 12
+"xtask/src/comments/header.rs" = 2
+"xtask/src/comments/lean.rs" = 9
+"xtask/src/comments/mod.rs" = 5
+"xtask/src/comments/ocaml.rs" = 9
+"xtask/src/comments/racket.rs" = 3
+"xtask/src/comments/rust.rs" = 3
+"xtask/src/comments/scan.rs" = 8
+"xtask/src/comments/shell.rs" = 6
+"xtask/src/conform.rs" = 11
+"xtask/src/defects.rs" = 66
+"xtask/src/deferral.rs" = 3
+"xtask/src/engines.rs" = 4
+"xtask/src/examples.rs" = 5
+"xtask/src/facts.rs" = 42
+"xtask/src/inventory.rs" = 37
+"xtask/src/kani.rs" = 2
+"xtask/src/lints/catalogue.rs" = 3
+"xtask/src/lints/ledger.rs" = 4
+"xtask/src/lints/rules/defaults.rs" = 3
+"xtask/src/panics.rs" = 1
+"xtask/src/placeholder.rs" = 38
+"xtask/src/policy.rs" = 3
+"xtask/src/purity.rs" = 51
+"xtask/src/repository.rs" = 15
+"xtask/src/shared.rs" = 2
+"xtask/src/spacing.rs" = 11
+"xtask/src/strict.rs" = 16
+"xtask/src/terms.rs" = 5
+"xtask/src/vocabulary.rs" = 11
+"xtask/tests/comments.rs" = 4
+"xtask/tests/fuzz.rs" = 1
+"xtask/tests/tasks.rs" = 5
+"xtask/tests/workflows.rs" = 5
+
+[wrapping-counter]
+
+[direction-site]
+
+[scalar-site]
+
+[raw-geometry-scalar]
+"crates/jlreq-core/src/model.rs" = 2
+"crates/jlreq-core/src/verify.rs" = 5
+
+[float-outside-units]
+
+[spec-citation]
+
+[global-state]

@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use knobs::Options;
+
+#[derive(Debug, Default)]
+struct Local {
+    verify: bool,
+    quiet: bool,
+}
+
+fn ours() -> Local {
+    Local { verify: true, ..Default::default() }
+}
+
+fn rooted() -> crate::Local {
+    crate::Local { quiet: true, ..Default::default() }
+}
+
+fn named() -> Options {
+    Options { verify: true, quiet: false }
+}
+
+fn computed(base: Options) -> Options {
+    Options { verify: true, ..base }
+}
+
+#[cfg(test)]
+mod tests {
+    use knobs::Options;
+
+    fn measured() -> Options {
+        Options { verify: true, ..Options::default() }
+    }
+}
+
+#[cfg(test)]
+const MEASURED: Options = Options { verify: true, ..Options::default() };
+
+fn probed(base: Options) -> Options {
+    #[cfg(test)]
+    let base = Options { verify: true, ..Options::default() };
+    base
+}

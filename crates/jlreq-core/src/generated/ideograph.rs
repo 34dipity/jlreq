@@ -4,20 +4,11 @@
 
 //! The members of cl-19 that §A.19's table deliberately does not list.
 //!
-//! Do not edit. `cargo run -p xtask -- generate` writes this file, and
-//! `generate --check` fails when regenerating it would change a byte. A hand
-//! edit is a bug even when it is correct, because the next revision of the
-//! specification will not carry it forward (ADR 0009).
-//!
-//! - Source: `spec/derived/ideographs.tsv`
-//! - Source SHA-256: `4faa81a44f8f497198975ff8dad10e843f4da629fee83bb7786f12b61958b0ba`
-//! - Specification: JLReq, 2020-08-11
-//! - Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs`
-//! - Generator SHA-256: `085b66191503c549cb51ba66e6ad248c982bebc64f23e3a013031ab4d76718dd`
-//! - Entries: 16
+//! Source: `spec/derived/ideographs.tsv` (`e5340dc3e1b2323aa653f7f17911ca14ba57ab50dac07272bc2f1b20e399c226`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`702a2d76000c7755cfd4d5a10d2a11ba8a058d7a54bcc387add42c14a4c22fee`).
+//! JLReq 2020-08-11; 16 entries.
 
-/// One range of code points the Unicode Character Database gives
-/// `Unified_Ideograph=Yes`.
+/// One range of code points the Unicode Character Database gives `Unified_Ideograph=Yes`.
 ///
 /// JLReq: §A.19
 #[derive(Debug)]

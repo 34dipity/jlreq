@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::option::Option as Maybe;
+
+struct Mark;
+
+type Flag = bool;
+
+struct Settings {
+    wrap: Option<bool>, //~ tri-state-bool
+    hyphenate: Maybe<Flag>, //~ tri-state-bool
+}
+
+fn decided() -> std::option::Option<bool> { //~ tri-state-bool
+    None
+}
+
+fn chosen() -> Mark {
+    let undecided = Option::<bool>::None; //~ tri-state-bool
+    Mark
+}

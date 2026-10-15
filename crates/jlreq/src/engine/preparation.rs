@@ -1,29 +1,48 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
+use std::sync::Arc;
+
+use harfrust::Direction;
+use jlreq_core::{BlockExtent, InlineExtent};
+use unicode_bidi::Level;
+
+use super::result::ranges_overlap;
+use crate::document::TextRole;
+use crate::font::FontSlot;
+use crate::{
+    Diagnostic, Document, FontId, FontLibrary, FontResource, FontSlant, FontStyle, FontVariation,
+    LayoutError, LayoutOptions, OpenTypeFeature, Resource, ResourceLimits, SpanStyle, WritingMode,
+};
+
 #[derive(Debug)]
-struct CallState {
-    runs: usize,
+pub(super) struct CallState {
+    pub(super) runs: usize,
     glyphs: usize,
+    core_operations: usize,
     max_runs: usize,
     max_glyphs: usize,
-    used_fonts: BTreeSet<FontId>,
-    diagnostics: Vec<Diagnostic>,
-    font_candidates: BTreeMap<FontCandidateKey, Arc<[FontId]>>,
-    font_selections: BTreeMap<FontSelectionKey, (FontId, bool)>,
-    reported_families: BTreeSet<String>,
+    pub(super) used_fonts: BTreeMap<FontSlot, FontId>,
+    pub(super) diagnostics: Vec<Diagnostic>,
+    pub(super) font_candidates: BTreeMap<FontCandidateKey, Arc<[FontId]>>,
+    pub(super) font_selections: BTreeMap<FontSelectionKey, (FontId, bool)>,
+    pub(super) reported_families: BTreeSet<String>,
     #[cfg(test)]
-    shape_calls: usize,
+    pub(super) shape_calls: usize,
 }
 
 impl CallState {
-    fn new(options: &LayoutOptions) -> Self {
+    pub(super) const fn new(options: &LayoutOptions) -> Self {
         Self {
             runs: 0,
             glyphs: 0,
+            core_operations: 0,
             max_runs: options.limits.runs,
             max_glyphs: options.limits.glyphs,
-            used_fonts: BTreeSet::new(),
+            used_fonts: BTreeMap::new(),
             diagnostics: Vec::new(),
             font_candidates: BTreeMap::new(),
             font_selections: BTreeMap::new(),
@@ -33,24 +52,76 @@ impl CallState {
         }
     }
 
-    fn charge_run(&mut self) -> Result<(), LayoutError> {
+    pub(super) const fn charge_run(&mut self) -> Result<(), LayoutError> {
         self.runs = self.runs.saturating_add(1);
         check_limit(Resource::Runs, self.max_runs, self.runs)
     }
 
-    fn charge_glyphs(&mut self, amount: usize) -> Result<(), LayoutError> {
+    pub(super) const fn charge_glyphs(&mut self, amount: usize) -> Result<(), LayoutError> {
         self.glyphs = self.glyphs.saturating_add(amount);
         check_limit(Resource::Glyphs, self.max_glyphs, self.glyphs)
     }
 
+    pub(super) fn core_limits(
+        &self,
+        limits: ResourceLimits,
+    ) -> Result<jlreq_core::CompositionLimits, LayoutError> {
+        let remaining = limits
+            .core_operations
+            .checked_sub(self.core_operations)
+            .ok_or_else(|| {
+                LayoutError::resource(
+                    Resource::CoreOperations,
+                    limits.core_operations,
+                    self.core_operations,
+                )
+            })?;
+        Ok(limits.core().with_max_search_transitions(remaining))
+    }
+
+    pub(super) fn charge_core_operations(
+        &mut self,
+        amount: usize,
+        limits: ResourceLimits,
+    ) -> Result<(), LayoutError> {
+        self.core_operations = limits
+            .core()
+            .charge_search_transitions(self.core_operations, amount)
+            .map_err(map_core_resource_error)?;
+        Ok(())
+    }
+
+    pub(super) fn core_error(
+        &self,
+        error: jlreq_core::ComposeError,
+        limits: ResourceLimits,
+    ) -> LayoutError {
+        let Some((jlreq_core::CompositionResource::SearchTransitions, _, observed)) =
+            error.resource_limit()
+        else {
+            return map_core_resource_error(error);
+        };
+        match limits
+            .core()
+            .charge_search_transitions(self.core_operations, observed)
+        {
+            Err(budget_error) => map_core_resource_error(budget_error),
+            Ok(total_observed) => LayoutError::resource(
+                Resource::CoreOperations,
+                limits.core_operations,
+                total_observed,
+            ),
+        }
+    }
+
     #[cfg(test)]
-    fn charge_shape(&mut self) {
+    pub(super) const fn charge_shape(&mut self) {
         self.shape_calls = self.shape_calls.saturating_add(1);
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct FontCandidateKey {
+pub(super) struct FontCandidateKey {
     families: Vec<String>,
     weight: u16,
     width: u16,
@@ -58,7 +129,7 @@ struct FontCandidateKey {
 }
 
 impl FontCandidateKey {
-    fn new(style: &EffectiveStyle) -> Self {
+    pub(super) fn new(style: &EffectiveStyle) -> Self {
         let slant = match style.font_style.slant() {
             FontSlant::Normal => 0,
             FontSlant::Italic => 1,
@@ -74,10 +145,10 @@ impl FontCandidateKey {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct FontSelectionKey {
+pub(super) struct FontSelectionKey {
     text: String,
     candidates: FontCandidateKey,
-    size: i32,
+    size: BlockExtent,
     direction: u8,
     language: String,
     features: Vec<([u8; 4], u32)>,
@@ -86,7 +157,7 @@ struct FontSelectionKey {
 }
 
 impl FontSelectionKey {
-    fn new(
+    pub(super) fn new(
         text: &str,
         style: &EffectiveStyle,
         direction: Direction,
@@ -125,19 +196,40 @@ impl FontSelectionKey {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct EffectiveStyle {
-    families: Vec<String>,
-    font_style: FontStyle,
-    size: i32,
-    language: String,
-    features: Vec<OpenTypeFeature>,
+pub(super) struct EffectiveStyle {
+    pub(super) families: Vec<String>,
+    pub(super) font_style: FontStyle,
+    pub(super) size: BlockExtent,
+    pub(super) language: String,
+    pub(super) features: Vec<OpenTypeFeature>,
     global_variations: Vec<FontVariation>,
     span_variations: Vec<FontVariation>,
-    role: TextRole,
-    frame: crate::MetricsFrame,
+    pub(super) role: TextRole,
+    pub(super) frame: crate::MetricsFrame,
+    pub(super) inline_em: InlineExtent,
 }
 
-struct StyleResolver<'a> {
+impl EffectiveStyle {
+    pub(super) fn annotation_span(&self, size: BlockExtent) -> Result<SpanStyle, LayoutError> {
+        let font_size = crate::units::Positive26_6::from_core_block(size).ok_or_else(|| {
+            LayoutError::invalid_option(
+                crate::OptionKind::FontSize,
+                "an annotation needs a positive block size",
+            )
+        })?;
+        Ok(SpanStyle {
+            families: self.families.clone(),
+            font_style: self.font_style,
+            font_size: Some(font_size),
+            language: Some(self.language.clone()),
+            features: self.features.clone(),
+            variations: self.span_variations.clone(),
+            ..SpanStyle::plain()
+        })
+    }
+}
+
+pub(super) struct StyleResolver<'a> {
     spans: &'a [(Range<usize>, SpanStyle)],
     next: usize,
     base: Arc<EffectiveStyle>,
@@ -145,7 +237,7 @@ struct StyleResolver<'a> {
 }
 
 impl<'a> StyleResolver<'a> {
-    fn new(
+    pub(super) fn new(
         spans: &'a [(Range<usize>, SpanStyle)],
         options: &LayoutOptions,
         global_offset: usize,
@@ -158,7 +250,10 @@ impl<'a> StyleResolver<'a> {
         }
     }
 
-    fn resolve(&mut self, global: &Range<usize>) -> Result<Arc<EffectiveStyle>, LayoutError> {
+    pub(super) fn resolve(
+        &mut self,
+        global: &Range<usize>,
+    ) -> Result<Arc<EffectiveStyle>, LayoutError> {
         while self
             .spans
             .get(self.next)
@@ -192,18 +287,18 @@ impl<'a> StyleResolver<'a> {
 }
 
 #[derive(Debug)]
-struct GraphemeItem {
-    range: Range<usize>,
-    level: Level,
-    script: ScriptClass,
-    direction: Direction,
-    font_id: FontId,
-    effective: Arc<EffectiveStyle>,
-    is_tab: bool,
+pub(super) struct GraphemeItem {
+    pub(super) range: Range<usize>,
+    pub(super) level: Level,
+    pub(super) script: ScriptClass,
+    pub(super) direction: Direction,
+    pub(super) font_id: FontId,
+    pub(super) effective: Arc<EffectiveStyle>,
+    pub(super) is_tab: bool,
 }
 
 impl GraphemeItem {
-    fn same_run(&self, other: &Self) -> bool {
+    pub(super) fn same_run(&self, other: &Self) -> bool {
         self.font_id == other.font_id
             && self.level == other.level
             && self.script == other.script
@@ -213,7 +308,7 @@ impl GraphemeItem {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ScriptClass {
+pub(super) enum ScriptClass {
     Japanese,
     Latin,
     Rtl,
@@ -222,52 +317,81 @@ enum ScriptClass {
 }
 
 #[derive(Debug, Clone)]
-struct RawGlyph {
-    font_id: FontId,
-    glyph_id: u32,
-    cluster: usize,
-    x_advance: i32,
-    y_advance: i32,
-    x_offset: i32,
-    y_offset: i32,
+pub(super) struct RawGlyph {
+    pub(super) font_id: FontId,
+    pub(super) glyph_id: u32,
+    pub(super) cluster: usize,
+    pub(super) x_advance: i32,
+    pub(super) y_advance: i32,
+    pub(super) x_offset: i32,
+    pub(super) y_offset: i32,
 }
 
 impl RawGlyph {
-    fn inline_advance(&self, direction: Direction) -> i32 {
-        match direction {
+    pub(super) const fn inline_advance(&self, direction: Direction) -> InlineExtent {
+        crate::units::inline_extent(match direction {
             Direction::TopToBottom | Direction::BottomToTop => self.y_advance.abs(),
-            _ => self.x_advance.abs(),
+            Direction::Invalid | Direction::LeftToRight | Direction::RightToLeft => {
+                self.x_advance.abs()
+            },
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct InlineCondensation {
+    inline: InlineExtent,
+    block: BlockExtent,
+}
+
+impl InlineCondensation {
+    fn new(inline: InlineExtent, block: BlockExtent) -> Option<Self> {
+        let inline_units = crate::units::raw_inline_extent(inline);
+        let block_units = crate::units::raw_block_extent(block);
+        (inline_units != block_units && block.is_positive()).then_some(Self { inline, block })
+    }
+
+    fn metric(self, value: i32) -> i32 {
+        let scaled = i64::from(value)
+            .saturating_mul(i64::from(crate::units::raw_inline_extent(self.inline)))
+            .checked_div(i64::from(crate::units::raw_block_extent(self.block)))
+            .unwrap_or_default();
+        match i32::try_from(scaled) {
+            Ok(metric) => metric,
+            Err(_) => i32::MAX,
         }
+    }
+
+    fn extent(self, value: InlineExtent) -> InlineExtent {
+        crate::units::inline_extent(self.metric(crate::units::raw_inline_extent(value)))
     }
 }
 
 #[derive(Debug, Clone)]
-struct PreparedCluster {
-    range: Range<usize>,
-    advance: i32,
-    size: i32,
-    /// The em across the inline axis, which is `size` unless a `RubyScale`
-    /// condensed this cluster. `docs/adr/0033`.
-    inline_size: i32,
-    frame: jlreq_core::Frame,
-    role: Option<jlreq_core::ClusterRole>,
-    bidi_level: u8,
-    variations: Arc<[FontVariation]>,
-    glyphs: Vec<RawGlyph>,
+pub(super) struct PreparedCluster {
+    pub(super) range: Range<usize>,
+    pub(super) advance: InlineExtent,
+    pub(super) size: BlockExtent,
+    pub(super) inline_size: InlineExtent,
+    pub(super) frame: jlreq_core::Frame,
+    pub(super) role: Option<jlreq_core::ClusterRole>,
+    pub(super) variations: Arc<[FontVariation]>,
+    pub(super) glyphs: Vec<RawGlyph>,
 }
 
 #[derive(Debug, Clone)]
-struct PreparedText {
-    clusters: Vec<PreparedCluster>,
+pub(super) struct PreparedText {
+    pub(super) clusters: Vec<PreparedCluster>,
+    pub(super) bidi: super::bidi::ParagraphLevels,
 }
 
 impl PreparedText {
-    fn to_core(
+    pub(super) fn to_core(
         &self,
         source: &str,
-        default_size: i32,
+        default_size: jlreq_core::Size,
     ) -> Result<jlreq_core::ShapedText, LayoutError> {
-        self.to_core_with(source, jlreq_core::Size::square(default_size)?)
+        self.to_core_with(source, default_size)
     }
 
     /// The core text at a stated default em, which `to_core` makes square.
@@ -297,89 +421,66 @@ impl PreparedText {
 
     /// Set every cluster inside `range` to half the size it was shaped at.
     ///
-    /// JLReq §3.4 sets a 割注 in characters smaller than the text around it, two
-    /// lanes inside the space one line takes, and `jlreq-core` reserves exactly
-    /// one em for the pair. Handing it full-em clusters put two em in that one
-    /// and each lane on the line beside it.
+    /// JLReq §3.4 sets a 割注 in characters smaller than the text around it, two lanes inside the space one line takes, and `jlreq-core` reserves exactly one em for the pair.
+    /// Handing it full-em clusters put two em in that one and each lane on the line beside it.
     ///
     /// Halving is a linear scale of the same outlines, so the cluster's size,
     /// its advance, and each glyph's own advance and offset all halve together;
-    /// a renderer draws the glyph at the reported `font_size` and lands on the
-    /// reported cell. It is not a reshape: a face whose half-size metrics differ
-    /// from half its full-size metrics — a hinted bitmap strike, an optical size
-    /// axis — is measured at the size the caller asked for, which
-    /// [ADR 0002](../../../docs/adr/0002-caller-supplied-metrics.md) makes the
-    /// caller's to state. Odd units truncate.
-    fn reduce_to_half(&mut self, range: &Range<usize>) {
+    /// a renderer draws the glyph at the reported `font_size` and lands on the reported cell.
+    /// It is not a reshape: a face whose half-size metrics differ from half its full-size metrics — a hinted bitmap strike, an optical size axis — is measured at the size the caller asked for, which [ADR 0002](../../../docs/adr/0002-caller-supplied-metrics.md) makes the caller's to state.
+    /// Odd units truncate.
+    pub(super) fn reduce_to_half(&mut self, range: &Range<usize>) {
+        const HALVES_PER_WHOLE: i32 = 2;
         for cluster in &mut self.clusters {
             if cluster.range.start < range.start || cluster.range.end > range.end {
                 continue;
             }
-            cluster.advance /= 2;
-            cluster.size = (cluster.size / 2).max(1);
-            cluster.inline_size = (cluster.inline_size / 2).max(1);
+            cluster.advance = crate::units::half_extent(cluster.advance);
+            cluster.size = crate::units::positive_extent(crate::units::half_extent(cluster.size));
+            cluster.inline_size =
+                crate::units::positive_extent(crate::units::half_extent(cluster.inline_size));
             for glyph in &mut cluster.glyphs {
-                glyph.x_advance /= 2;
-                glyph.y_advance /= 2;
-                glyph.x_offset /= 2;
-                glyph.y_offset /= 2;
+                glyph.x_advance /= HALVES_PER_WHOLE;
+                glyph.y_advance /= HALVES_PER_WHOLE;
+                glyph.x_offset /= HALVES_PER_WHOLE;
+                glyph.y_offset /= HALVES_PER_WHOLE;
             }
         }
     }
 
-
-    /// Condense every cluster across the **inline** axis to `inline` per em,
-    /// having been shaped at `block` per em.
+    /// Apply the narrowing a span declared, per cluster.
     ///
-    /// JLReq §3.3.3's 三分ルビ is a reading whose block extent is half the base
-    /// em and whose inline extent is a third: the same outlines set at the
-    /// block size and then narrowed, which is what `Frame` and the cluster's
-    /// advance have to agree on. Only the inline component moves — the axis is
-    /// the text's, not the screen's, so it is x in horizontal writing and y in
-    /// vertical — and `inline_size` records where it landed so a renderer can
-    /// apply the same factor to the outline it draws.
+    /// A cluster whose two ems differ was shaped at its block em and has to be measured at its inline one: the advance and the glyphs' own inline metrics are the ratio of the two.
+    /// The same rule applies to a span's scale and to an annotation association's inherited size.
     ///
-    /// A no-op at [`RubyScale::HALF`](crate::RubyScale::HALF), where the two
-    /// ems are equal. Odd units truncate, as halving does.
-    fn condense_inline(&mut self, inline: i32, block: i32, mode: WritingMode) {
-        if inline == block || block <= 0 {
-            return;
-        }
-        let scale = |value: i32| -> i32 {
-            let scaled = i64::from(value)
-                .saturating_mul(i64::from(inline))
-                .checked_div(i64::from(block))
-                .unwrap_or_default();
-            i32::try_from(scaled).unwrap_or(i32::MAX)
-        };
-        for cluster in &mut self.clusters {
-            cluster.inline_size = scale(cluster.inline_size).max(1);
-            cluster.advance = scale(cluster.advance);
+    /// A no-op wherever no span declared one, which is every paragraph that does not — a cluster's two ems are equal unless something set them apart.
+    pub(super) fn apply_declared_condensation(&mut self, mode: WritingMode) {
+        for index in 0..self.clusters.len() {
+            let (inline, block) = {
+                let cluster = &self.clusters[index];
+                (cluster.inline_size, cluster.size)
+            };
+            let Some(scale) = InlineCondensation::new(inline, block) else {
+                continue;
+            };
+            let cluster = &mut self.clusters[index];
+            cluster.advance = scale.extent(cluster.advance);
             for glyph in &mut cluster.glyphs {
                 match mode {
                     WritingMode::VerticalRl => {
-                        glyph.y_advance = scale(glyph.y_advance);
-                        glyph.y_offset = scale(glyph.y_offset);
+                        glyph.y_advance = scale.metric(glyph.y_advance);
+                        glyph.y_offset = scale.metric(glyph.y_offset);
                     },
                     WritingMode::HorizontalTb => {
-                        glyph.x_advance = scale(glyph.x_advance);
-                        glyph.x_offset = scale(glyph.x_offset);
+                        glyph.x_advance = scale.metric(glyph.x_advance);
+                        glyph.x_offset = scale.metric(glyph.x_offset);
                     },
                 }
             }
         }
     }
 
-    /// The core text, with an axis-specific default em rather than a square one.
-    fn to_core_sized(
-        &self,
-        source: &str,
-        inline: i32,
-        block: i32,
-    ) -> Result<jlreq_core::ShapedText, LayoutError> {
-        self.to_core_with(source, jlreq_core::Size::new(inline, block)?)
-    }
-    fn is_boundary(&self, offset: usize, source_len: usize) -> bool {
+    pub(super) fn is_boundary(&self, offset: usize, source_len: usize) -> bool {
         offset == 0
             || offset == source_len
             || self
@@ -388,7 +489,7 @@ impl PreparedText {
                 .is_ok()
     }
 
-    fn cluster_range(&self, range: &Range<usize>) -> Range<usize> {
+    pub(super) fn cluster_range(&self, range: &Range<usize>) -> Range<usize> {
         let start = self
             .clusters
             .partition_point(|cluster| cluster.range.end <= range.start);
@@ -400,18 +501,57 @@ impl PreparedText {
 }
 
 #[derive(Debug, Clone)]
-struct AttachmentShape {
-    global_ordinal: usize,
-    base: Range<usize>,
-    prepared: PreparedText,
+pub(super) struct AttachmentShape {
+    pub(super) global_ordinal: usize,
+    pub(super) base: Range<usize>,
+    pub(super) text: AttachmentText,
 }
 
 #[derive(Debug, Clone)]
-struct ParagraphSegment {
-    content: Range<usize>,
+pub(super) enum AttachmentText {
+    Uniform(PreparedText),
+    Emphasis(BTreeMap<(usize, usize, InlineExtent, BlockExtent), PreparedText>),
 }
 
-fn validate_call(
+impl AttachmentShape {
+    pub(super) fn prepared_for(
+        &self,
+        size: jlreq_core::Size,
+        base: &Range<usize>,
+    ) -> Result<&PreparedText, LayoutError> {
+        match &self.text {
+            AttachmentText::Uniform(prepared) => Ok(prepared),
+            AttachmentText::Emphasis(variants) => variants
+                .get(&(base.start, base.end, size.inline(), size.block()))
+                .ok_or_else(|| {
+                    LayoutError::invalid_document(
+                        "shaping.emphasis-size",
+                        Some(self.base.clone()),
+                        "the emphasis mark has no shape at its reserved base-relative size",
+                    )
+                }),
+        }
+    }
+}
+
+pub(super) const fn emphasis_size(
+    base: jlreq_core::Size,
+) -> Result<jlreq_core::Size, jlreq_core::InputError> {
+    jlreq_core::Size::new(
+        base.inline().half_rounded_up(),
+        base.block().half_rounded_up(),
+    )
+}
+
+#[cfg(kani)]
+mod kani_laws;
+
+#[derive(Debug, Clone)]
+pub(super) struct ParagraphSegment {
+    pub(super) content: Range<usize>,
+}
+
+pub(super) fn validate_call(
     document: &Document,
     fonts: &FontLibrary,
     options: &LayoutOptions,
@@ -437,7 +577,11 @@ fn validate_call(
     )
 }
 
-fn check_limit(resource: Resource, limit: usize, observed: usize) -> Result<(), LayoutError> {
+pub(super) const fn check_limit(
+    resource: Resource,
+    limit: usize,
+    observed: usize,
+) -> Result<(), LayoutError> {
     if observed > limit {
         Err(LayoutError::resource(resource, limit, observed))
     } else {
@@ -445,14 +589,17 @@ fn check_limit(resource: Resource, limit: usize, observed: usize) -> Result<(), 
     }
 }
 
-fn map_core_resource_error(error: jlreq_core::ComposeError) -> LayoutError {
-    let Some(resource) = high_level_resource(error.resource()) else {
+pub(super) const fn map_core_resource_error(error: jlreq_core::ComposeError) -> LayoutError {
+    let Some((resource, limit, observed)) = error.resource_limit() else {
         return LayoutError::CoreComposition(error);
     };
-    LayoutError::resource(resource, error.limit(), error.observed())
+    let Some(resource) = high_level_resource(resource) else {
+        return LayoutError::CoreComposition(error);
+    };
+    LayoutError::resource(resource, limit, observed)
 }
 
-fn high_level_resource(resource: jlreq_core::CompositionResource) -> Option<Resource> {
+const fn high_level_resource(resource: jlreq_core::CompositionResource) -> Option<Resource> {
     match resource {
         jlreq_core::CompositionResource::Clusters => Some(Resource::Glyphs),
         jlreq_core::CompositionResource::BreakCandidates => Some(Resource::Runs),
@@ -485,20 +632,21 @@ fn effective_style(
         }
     }
     let base = base_effective_style(options);
-    Ok(selected.map_or(base.clone(), |style| span_effective_style(&base, style)))
+    Ok(selected.map_or_else(|| base.clone(), |style| span_effective_style(&base, style)))
 }
 
 fn base_effective_style(options: &LayoutOptions) -> EffectiveStyle {
     EffectiveStyle {
         families: Vec::new(),
-        font_style: FontStyle::default(),
-        size: options.font_size,
+        font_style: FontStyle::NORMAL,
+        size: options.font_size.block_extent(),
         language: options.language.clone(),
         features: options.features.clone(),
         global_variations: options.variations.clone(),
         span_variations: Vec::new(),
         role: TextRole::Text,
         frame: crate::MetricsFrame::Auto,
+        inline_em: options.font_size.inline_extent(),
     }
 }
 
@@ -506,7 +654,9 @@ fn span_effective_style(base: &EffectiveStyle, style: &SpanStyle) -> EffectiveSt
     let mut result = base.clone();
     result.families.clone_from(&style.families);
     result.font_style = style.font_style;
-    result.size = style.font_size.unwrap_or(base.size);
+    result.size = style
+        .font_size
+        .map_or(base.size, crate::units::Positive26_6::block_extent);
     if let Some(language) = &style.language {
         result.language.clone_from(language);
     }
@@ -514,10 +664,15 @@ fn span_effective_style(base: &EffectiveStyle, style: &SpanStyle) -> EffectiveSt
     result.span_variations.clone_from(&style.variations);
     result.role = style.role;
     result.frame = style.frame;
+
+    let declared_block = result.size;
+    let declared_inline = crate::units::inline_from_block(declared_block);
+    result.size = style.scale.resolve_block(declared_block);
+    result.inline_em = style.scale.resolve_inline(declared_inline);
     result
 }
 
-fn resolved_variations(
+pub(super) fn resolved_variations(
     style: &EffectiveStyle,
     resource: &FontResource,
 ) -> Arc<[FontVariation]> {
@@ -542,5 +697,269 @@ fn overlay_variations(merged: &mut Vec<FontVariation>, layer: &[FontVariation]) 
             merged.remove(index);
         }
         merged.push(*variation);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use harfrust::Direction;
+    use unicode_bidi::Level;
+
+    use super::{
+        CallState, EffectiveStyle, GraphemeItem, PreparedText, ScriptClass, StyleResolver,
+        base_effective_style, check_limit, effective_style, high_level_resource,
+        resolved_variations, span_effective_style,
+    };
+    use crate::document::TextRole;
+    use crate::engine::fixtures::{cluster, fixture_fonts, raw};
+    use crate::engine::result::diagnostic_severity;
+    use crate::{
+        DiagnosticSeverity, FontId, FontStyle, FontVariation, LayoutOptions, OpenTypeFeature,
+        Resource, SpanStyle,
+    };
+
+    fn effective(size: i32) -> EffectiveStyle {
+        EffectiveStyle {
+            families: vec!["Primary".into()],
+            font_style: FontStyle::NORMAL,
+            size: crate::units::block_extent(size),
+            language: "und".into(),
+            features: Vec::new(),
+            global_variations: Vec::new(),
+            span_variations: Vec::new(),
+            role: TextRole::Text,
+            frame: crate::MetricsFrame::Auto,
+            inline_em: crate::units::inline_extent(size),
+        }
+    }
+
+    fn grapheme(font_id: &FontId) -> GraphemeItem {
+        GraphemeItem {
+            range: 0..1,
+            level: Level::ltr(),
+            script: ScriptClass::Latin,
+            direction: Direction::LeftToRight,
+            font_id: font_id.clone(),
+            effective: Arc::new(effective(1024)),
+            is_tab: false,
+        }
+    }
+
+    #[test]
+    fn style_resolver_scans_forward_and_shares_one_effective_style_per_span() {
+        let options = LayoutOptions::try_new(300.0, 16.0).unwrap();
+        let spans = vec![
+            (1..3, SpanStyle::plain().with_family("First")),
+            (4..6, SpanStyle::plain().with_family("Second")),
+        ];
+        let mut resolver = StyleResolver::new(&spans, &options, 0);
+
+        let base = resolver.resolve(&(0..1)).unwrap();
+        let first_left = resolver.resolve(&(1..2)).unwrap();
+        let first_right = resolver.resolve(&(2..3)).unwrap();
+        let between = resolver.resolve(&(3..4)).unwrap();
+        let second = resolver.resolve(&(4..5)).unwrap();
+
+        assert!(Arc::ptr_eq(&first_left, &first_right));
+        assert!(Arc::ptr_eq(&base, &between));
+        assert_eq!(first_left.families, ["First"]);
+        assert_eq!(second.families, ["Second"]);
+        assert_eq!(resolver.next, 1);
+    }
+
+    #[test]
+    fn call_charges_are_inclusive_and_accumulate() {
+        let mut options = LayoutOptions::try_new(100.0, 16.0).unwrap();
+        options.limits.runs = 1;
+        options.limits.glyphs = 3;
+        let mut call = CallState::new(&options);
+        call.charge_run().unwrap();
+        assert_eq!(call.runs, 1);
+        assert_eq!(call.charge_run().unwrap_err().code(), "limit.runs");
+        call.charge_glyphs(2).unwrap();
+        assert_eq!(call.glyphs, 2);
+        assert_eq!(call.charge_glyphs(2).unwrap_err().code(), "limit.glyphs");
+        assert_eq!(call.glyphs, 4);
+    }
+
+    #[test]
+    fn run_identity_checks_every_shaping_dimension() {
+        let (_, first, second) = fixture_fonts();
+        let base = grapheme(&first);
+        assert!(base.same_run(&grapheme(&first)));
+
+        let mut changed = grapheme(&second);
+        assert!(!base.same_run(&changed));
+        changed = grapheme(&first);
+        changed.level = Level::rtl();
+        assert!(!base.same_run(&changed));
+        changed = grapheme(&first);
+        changed.level = Level::new(2).expect("valid nested LTR level");
+        assert!(!base.same_run(&changed));
+        changed = grapheme(&first);
+        changed.script = ScriptClass::Japanese;
+        assert!(!base.same_run(&changed));
+        changed = grapheme(&first);
+        changed.direction = Direction::RightToLeft;
+        assert!(!base.same_run(&changed));
+        changed = grapheme(&first);
+        Arc::make_mut(&mut changed.effective).size = crate::units::block_extent(2048);
+        assert!(!base.same_run(&changed));
+    }
+
+    #[test]
+    fn raw_advances_and_prepared_boundaries_are_directional_and_half_open() {
+        let (_, id, _) = fixture_fonts();
+        let glyph = raw(&id);
+        assert_eq!(
+            glyph.inline_advance(Direction::LeftToRight),
+            crate::units::inline_extent(256)
+        );
+        assert_eq!(
+            glyph.inline_advance(Direction::RightToLeft),
+            crate::units::inline_extent(256)
+        );
+        assert_eq!(
+            glyph.inline_advance(Direction::TopToBottom),
+            crate::units::inline_extent(384)
+        );
+        assert_eq!(
+            glyph.inline_advance(Direction::BottomToTop),
+            crate::units::inline_extent(384)
+        );
+
+        let prepared = PreparedText {
+            clusters: vec![cluster(2..4, &id), cluster(4..6, &id)],
+            bidi: crate::engine::bidi::ParagraphLevels::empty(),
+        };
+        assert!(prepared.is_boundary(0, 8));
+        assert!(prepared.is_boundary(8, 8));
+        assert!(prepared.is_boundary(2, 8));
+        assert!(prepared.is_boundary(4, 8));
+        assert!(!prepared.is_boundary(1, 8));
+        assert!(!prepared.is_boundary(6, 8));
+    }
+
+    #[test]
+    fn limits_core_resources_and_severities_map_without_collapsing() {
+        check_limit(Resource::Runs, 2, 2).unwrap();
+        let error = check_limit(Resource::Runs, 2, 3).unwrap_err();
+        assert_eq!(error.code(), "limit.runs");
+        assert_eq!(
+            high_level_resource(jlreq_core::CompositionResource::Clusters),
+            Some(Resource::Glyphs)
+        );
+        assert_eq!(
+            high_level_resource(jlreq_core::CompositionResource::BreakCandidates),
+            Some(Resource::Runs)
+        );
+        assert_eq!(
+            high_level_resource(jlreq_core::CompositionResource::Constructs),
+            Some(Resource::Constructs)
+        );
+        assert_eq!(
+            high_level_resource(jlreq_core::CompositionResource::TabStops),
+            Some(Resource::Constructs)
+        );
+        assert_eq!(
+            high_level_resource(jlreq_core::CompositionResource::SearchTransitions),
+            Some(Resource::CoreOperations)
+        );
+        assert_eq!(
+            diagnostic_severity(jlreq_core::Severity::Info),
+            DiagnosticSeverity::Info
+        );
+        assert_eq!(
+            diagnostic_severity(jlreq_core::Severity::Warning),
+            DiagnosticSeverity::Warning
+        );
+        assert_eq!(
+            diagnostic_severity(jlreq_core::Severity::Error),
+            DiagnosticSeverity::Error
+        );
+    }
+
+    #[test]
+    fn effective_style_rejects_both_sides_of_a_split_grapheme_and_merges_values() {
+        let feature = OpenTypeFeature::new(crate::OpenTypeTag::try_new("liga").unwrap(), 0);
+        let variation =
+            FontVariation::try_new(crate::OpenTypeTag::try_new("wght").unwrap(), 515.0).unwrap();
+        let options = LayoutOptions::try_new(100.0, 16.0)
+            .unwrap()
+            .with_language("en")
+            .unwrap()
+            .with_feature(feature)
+            .with_variation(variation);
+
+        let left = vec![(2..4, SpanStyle::plain())];
+        assert_eq!(
+            effective_style(&(1..3), &left, &options)
+                .unwrap_err()
+                .code(),
+            "document.span-splits-grapheme"
+        );
+        let right = vec![(0..2, SpanStyle::plain())];
+        assert_eq!(
+            effective_style(&(1..3), &right, &options)
+                .unwrap_err()
+                .code(),
+            "document.span-splits-grapheme"
+        );
+
+        let span_feature = OpenTypeFeature::new(crate::OpenTypeTag::try_new("kern").unwrap(), 0);
+        let span_variation =
+            FontVariation::try_new(crate::OpenTypeTag::try_new("wdth").unwrap(), 90.0).unwrap();
+        let span = SpanStyle::plain()
+            .with_family("Secondary")
+            .with_font_style(FontStyle::new(600, 90, crate::FontSlant::Italic))
+            .with_font_size(18.0)
+            .unwrap()
+            .with_language("ja")
+            .unwrap()
+            .with_feature(span_feature)
+            .with_variation(span_variation)
+            .with_role(TextRole::Formula);
+        let merged = effective_style(&(1..3), &[(0..4, span)], &options).unwrap();
+        assert_eq!(merged.families, ["Secondary"]);
+        assert_eq!(merged.size, crate::units::block_extent(18 * 64));
+        assert_eq!(merged.language, "ja");
+        assert_eq!(merged.features, [feature, span_feature]);
+        assert_eq!(merged.global_variations, [variation]);
+        assert_eq!(merged.span_variations, [span_variation]);
+        assert_eq!(merged.role, TextRole::Formula);
+    }
+
+    #[test]
+    fn variation_layers_merge_by_tag_in_global_system_span_order() {
+        let variation = |tag, value| {
+            FontVariation::try_new(crate::OpenTypeTag::try_new(tag).unwrap(), value).unwrap()
+        };
+        let options = LayoutOptions::try_new(100.0, 16.0)
+            .unwrap()
+            .with_variation(variation("wght", 400.0))
+            .with_variation(variation("wdth", 90.0))
+            .with_variation(variation("wght", 500.0));
+        let span = SpanStyle::plain()
+            .with_variation(variation("wdth", 80.0))
+            .with_variation(variation("wght", 700.0));
+        let style = span_effective_style(&base_effective_style(&options), &span);
+        let (fonts, first, _) = fixture_fonts();
+        let mut resource = fonts.get(&first).unwrap().clone();
+        resource.default_variations = vec![variation("wght", 600.0), variation("opsz", 12.0)];
+
+        let resolved = resolved_variations(&style, &resource);
+        assert_eq!(
+            resolved
+                .iter()
+                .map(|value| (value.tag().bytes(), value.value_26_6()))
+                .collect::<Vec<_>>(),
+            [
+                (*b"opsz", 12_i32 * 64_i32),
+                (*b"wdth", 80_i32 * 64_i32),
+                (*b"wght", 700_i32 * 64_i32),
+            ]
+        );
     }
 }

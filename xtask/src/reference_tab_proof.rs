@@ -1,0 +1,2061 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Native source refinement for the independent layout helpers.
+
+use std::collections::BTreeMap;
+use std::ffi::OsStr;
+use std::fmt::Write as _;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use crate::generate::sha256;
+use crate::shared::Gate;
+use crate::{process, shared, write};
+
+pub(crate) const GATE: Gate = Gate {
+    name: "reference-tab-proof",
+    purpose: "the explicitly selected source-bound layout-fragment proof scope holds",
+    reference: "proofs/reference-tabs/README.md",
+    run,
+};
+
+const TEMPLATE: &str = include_str!("../../proofs/reference-tabs/ReferenceTabs.lean");
+const AUDIT: &str = include_str!("../../proofs/reference-tabs/audit.tsv");
+const TRANSLATOR: &str = include_str!("reference_tab_proof.rs");
+const DEFAULTS: &str = "def production (_ : Language) (_ : Exposure) (_ _ : Int) : Int := 0\ndef intermediates (_ : Exposure) (_ _ : Int) : List Int := []\ndef nativeClamp (value : Int) : Int := value";
+const RUBY_DEFAULTS: &str = "def ocamlRubySolid (_ _ : Int) : Bool := false\ndef ocamlRubyWeight (_ : Bool) (_ : Int) : Int := 0\ndef ocamlRubyOuter (_ _ : Bool) : Bool := false\ndef ocamlAnnotation (_ : Mode) (_ : Frame) : AnnotationTransform := .identity\ndef ocamlAttachmentOrder (_ _ : Int) : Int := 0";
+const ATTACHMENT_DEFAULT: &str = "def ocamlAttachmentOrder (_ _ : Int) : Int := 0";
+const RACKET_RUBY_DEFAULTS: &str = "def racketRubySolid (_ _ : Int) : Bool := false\ndef racketAnnotation (_ : Mode) (_ : Frame) : AnnotationTransform := .identity";
+const RACKET_CHARACTER_DEFAULTS: &str = "def racketCharacterOffset (_ : Option Int) (_ : Int) : Int := 0\ndef racketCharacterExposure (_ : Option Nat) (_ : Nat) : Exposure := .unaffected";
+const RACKET_ANNOTATION_DEFAULTS: &str = "def racketAnnotationPrecedes (_ : Bool) (_ : Option Nat) (_ : Nat) : Bool := false\ndef racketGrouping (_ : Mode) (_ : GroupingKind) : Bool := false";
+const RACKET_PARALLEL_DEFAULTS: &str = "def racketI64 (_ : Int) : Bool := false\ndef racketChecked (_ : Int) : Option Int := none\ndef racketCheckedPlus (_ _ : Int) : Option Int := none\ndef racketCheckedMinus (_ _ : Int) : Option Int := none\ndef racketEnvelope (_ : Option (Int × Int)) (_ : Int) (_ : Nat) : Option (Int × Int) := none\ndef racketOrigin (_ : Int × Int) (_ : Nat) (_ : Bool) : Option Int := none\ndef racketClearance (_ _ : Int × Int) (_ : Nat × Nat) : Option (Int × Int) := none";
+const EXPOSURES: [&str; 4] = ["even", "odd", "unaffected", "whole"];
+const THEOREMS: [&str; 35] = [
+    "ReferenceTabs.active_maximal_padding",
+    "ReferenceTabs.active_minimal_remaining",
+    "ReferenceTabs.bounded",
+    "ReferenceTabs.clamp_bounds",
+    "ReferenceTabs.completion",
+    "ReferenceTabs.gap_domain",
+    "ReferenceTabs.int63_refinement",
+    "ReferenceTabs.intermediate_bounds",
+    "ReferenceTabs.narrow_conversion",
+    "ReferenceTabs.nonnegative",
+    "ReferenceTabs.ocaml_annotation",
+    "ReferenceTabs.ocaml_attachment_order",
+    "ReferenceTabs.ocaml_ruby_outer",
+    "ReferenceTabs.ocaml_ruby_slot",
+    "ReferenceTabs.ocaml_ruby_solid",
+    "ReferenceTabs.ordinary",
+    "ReferenceTabs.racket_annotation",
+    "ReferenceTabs.racket_annotation_equal",
+    "ReferenceTabs.racket_annotation_priority",
+    "ReferenceTabs.racket_annotation_zero",
+    "ReferenceTabs.racket_attachment_order",
+    "ReferenceTabs.racket_character_exposure",
+    "ReferenceTabs.racket_character_offset",
+    "ReferenceTabs.racket_checked_addition",
+    "ReferenceTabs.racket_checked_admission",
+    "ReferenceTabs.racket_checked_subtraction",
+    "ReferenceTabs.racket_grouping",
+    "ReferenceTabs.racket_i64_admission",
+    "ReferenceTabs.racket_parallel_clearance",
+    "ReferenceTabs.racket_parallel_envelope",
+    "ReferenceTabs.racket_parallel_origin",
+    "ReferenceTabs.racket_ruby_solid",
+    "ReferenceTabs.required_domain",
+    "ReferenceTabs.unaffected_exact",
+    "ReferenceTabs.whole_exact",
+];
+const ANNOTATION_THEOREMS: [&str; 5] = [
+    "ReferenceTabs.racket_annotation_equal",
+    "ReferenceTabs.racket_annotation_priority",
+    "ReferenceTabs.racket_annotation_zero",
+    "ReferenceTabs.racket_attachment_order",
+    "ReferenceTabs.racket_grouping",
+];
+const ANNOTATION_CONTROL_COUNT: usize = 3;
+const ATTACHMENT_THEOREMS: [&str; 1] = ["ReferenceTabs.ocaml_attachment_order"];
+const ATTACHMENT_CONTROL_COUNT: usize = 1;
+const PARALLEL_THEOREMS: [&str; 7] = [
+    "ReferenceTabs.racket_checked_addition",
+    "ReferenceTabs.racket_checked_admission",
+    "ReferenceTabs.racket_checked_subtraction",
+    "ReferenceTabs.racket_i64_admission",
+    "ReferenceTabs.racket_parallel_clearance",
+    "ReferenceTabs.racket_parallel_envelope",
+    "ReferenceTabs.racket_parallel_origin",
+];
+const PARALLEL_CONTROL_COUNT: usize = 8;
+const REMOVED: [&str; 10] = [
+    "OCAMLPARAM",
+    "OCAMLLIB",
+    "CAMLLIB",
+    "DUNE_BUILD_DIR",
+    "PLTCOLLECTS",
+    "PLTADDONDIR",
+    "LEAN_PATH",
+    "LEAN_SRC_PATH",
+    "LAKE_PACKAGES_DIR",
+    "ELAN_TOOLCHAIN",
+];
+const OCAML: &str = "engines/ocaml/lib/jidori_tabs.ml";
+const OCAML_RUBY: &str = "engines/ocaml/lib/ruby_rules.ml";
+const RACKET: &str = "engines/racket/jidori-tabs.rkt";
+const RACKET_RUBY: &str = "engines/racket/ruby-rules.rkt";
+const RACKET_CHARACTER: &str = "engines/racket/character-tabs.rkt";
+const RACKET_ANNOTATION: &str = "engines/racket/annotation-order.rkt";
+const RACKET_PARALLEL: &str = "engines/racket/parallel-geometry.rkt";
+const RACKET_ARITH: &str = "engines/racket/arith.rkt";
+const CMT: &str = "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Jidori_tabs.cmt";
+const RACKET_HALF_BRANCHES: usize = 2;
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.into())
+}
+
+fn command(root: &Path, executable: &str, arguments: &[&str]) -> io::Result<process::Finished> {
+    let arguments: Vec<_> = arguments.iter().map(OsStr::new).collect();
+    process::verifier(root, OsStr::new(executable), &arguments, &REMOVED)
+}
+
+fn checked(root: &Path, executable: &str, arguments: &[&str]) -> io::Result<String> {
+    let output = command(root, executable, arguments)?;
+    if !output.succeeded() {
+        return Err(invalid(format!(
+            "{executable} failed ({:?}): {}{}",
+            output.code,
+            output.stdout_text()?,
+            output.stderr_text()?
+        )));
+    }
+    Ok(output.stdout_text()?.to_owned())
+}
+
+fn sources(root: &Path, relative: &Path, paths: &mut Vec<PathBuf>) -> io::Result<()> {
+    for entry in fs::read_dir(root.join(relative))? {
+        let entry = entry?;
+        let path = relative.join(entry.file_name());
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            if !matches!(
+                entry.file_name().to_str(),
+                Some("compiled" | "bin" | "test")
+            ) || relative == Path::new("engines/ocaml")
+            {
+                sources(root, &path, paths)?;
+            }
+        } else if kind.is_file()
+            && (path.starts_with("spec")
+                || path.file_name() == Some(OsStr::new("dune"))
+                || matches!(
+                    path.extension().and_then(OsStr::to_str),
+                    Some("ml" | "mli" | "rkt")
+                ))
+        {
+            paths.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn snapshot(root: &Path, destination: &Path) -> io::Result<String> {
+    build_identity(root)?;
+    let mut paths = Vec::new();
+    for directory in ["engines/ocaml", "engines/racket", "spec"] {
+        sources(root, Path::new(directory), &mut paths)?;
+    }
+    paths.extend(
+        [
+            "dune",
+            "dune-project",
+            "Justfile",
+            ".github/workflows/ci.yml",
+            "engines/ocaml/engine.toml",
+            "engines/racket/engine.toml",
+            "proofs/reference-tabs/ReferenceTabs.lean",
+            "proofs/reference-tabs/audit.tsv",
+            "proofs/lean/lean-toolchain",
+            "proofs/lean/Audit.lean",
+            "xtask/src/reference_tab_proof.rs",
+            "xtask/src/process.rs",
+        ]
+        .map(PathBuf::from),
+    );
+    paths.sort();
+    paths.dedup();
+    let mut identity = String::new();
+    for path in paths {
+        let source = fs::read(root.join(&path))?;
+        if (path == Path::new("proofs/reference-tabs/ReferenceTabs.lean")
+            && source != TEMPLATE.as_bytes())
+            || (path == Path::new("proofs/reference-tabs/audit.tsv") && source != AUDIT.as_bytes())
+            || (path == Path::new("xtask/src/reference_tab_proof.rs")
+                && source != TRANSLATOR.as_bytes())
+        {
+            return Err(invalid("compiled proof inputs are stale; rebuild xtask"));
+        }
+        writeln!(&mut identity, "{}\t{}", path.display(), sha256(&source))
+            .map_err(io::Error::other)?;
+        write::file(&destination.join(path), &source)?;
+    }
+    Ok(sha256(identity.as_bytes()))
+}
+
+fn build_identity(root: &Path) -> io::Result<()> {
+    for path in ["dune-workspace", "engines/dune"] {
+        match fs::metadata(root.join(path)) {
+            Ok(_) => return Err(invalid(format!("unmodelled Dune build override: {path}"))),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error),
+        }
+    }
+    let recipes = fs::read_to_string(root.join("Justfile"))?;
+    for (name, expected) in [
+        (
+            "ocaml-build: _target-dir\n",
+            "mkdir -p {{DUNE_BUILD_DIR}}\ndune build engines/ocaml",
+        ),
+        (
+            "build-engine-racket:\n",
+            "mkdir -p engines/racket/bin\nraco make engines/racket/main.rkt\nraco exe -o {{racket_engine}} engines/racket/main.rkt",
+        ),
+    ] {
+        let (_, rest) = recipes
+            .split_once(name)
+            .ok_or_else(|| invalid("production build recipe absent"))?;
+        let block = rest
+            .split("\n\n")
+            .next()
+            .ok_or_else(|| invalid("production build recipe empty"))?;
+        if block.lines().map(str::trim).collect::<Vec<_>>().join("\n") != expected {
+            return Err(invalid("production compiler entrypoint or flags differ"));
+        }
+    }
+    let mut paths = Vec::new();
+    for engine in ["ocaml", "racket"] {
+        sources(root, Path::new(&format!("engines/{engine}")), &mut paths)?;
+        paths.push(PathBuf::from(format!("engines/{engine}/engine.toml")));
+    }
+    let paths: Vec<_> = paths
+        .iter()
+        .map(|path| {
+            path.to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| invalid("non-UTF-8 production source path"))
+        })
+        .collect::<io::Result<_>>()?;
+    let (manifests, problems) =
+        crate::engines::discover(&paths, |path| fs::read_to_string(root.join(path)))?;
+    if !problems.is_empty() {
+        return Err(invalid(problems.join("; ")));
+    }
+    for (engine, build, executable) in [
+        (
+            "ocaml",
+            "ocaml-build",
+            "target/dune/default/engines/ocaml/bin/jlreq_ocaml_engine.exe",
+        ),
+        (
+            "racket",
+            "build-engine-racket",
+            "engines/racket/bin/jlreq-engine-racket",
+        ),
+    ] {
+        let manifest = manifests
+            .iter()
+            .find(|manifest| manifest.name == engine)
+            .ok_or_else(|| invalid("production manifest absent"))?;
+        if manifest.build != build || manifest.executable != executable {
+            return Err(invalid("production executable manifest differs"));
+        }
+    }
+    Ok(())
+}
+
+fn prepare(root: &Path) -> io::Result<()> {
+    checked(
+        root,
+        "dune",
+        &[
+            "build",
+            "--root",
+            ".",
+            "--build-dir",
+            "build",
+            "-j",
+            "2",
+            "engines/ocaml/bin/jlreq_ocaml_engine.exe",
+            "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Jidori_tabs.cmt",
+            "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt",
+            "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Num.cmt",
+            "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Ruby_rules.cmt",
+            "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Model.cmt",
+            "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Layout.cmt",
+            "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt",
+            "engines/ocaml/bin/.jlreq_ocaml_engine.eobjs/byte/dune__exe__Jlreq_ocaml_engine.cmt",
+        ],
+    )?;
+    for (output, source) in [
+        ("frontend.cmi", "engines/ocaml/proof/frontend.mli"),
+        ("frontend.cmo", "engines/ocaml/proof/frontend.ml"),
+    ] {
+        checked(
+            root,
+            "ocamlc",
+            &[
+                "-I",
+                "+compiler-libs",
+                "-w",
+                "@a-42-70",
+                "-principal",
+                "-strict-sequence",
+                "-strict-formats",
+                "-safe-string",
+                "-c",
+                "-o",
+                output,
+                source,
+            ],
+        )?;
+    }
+    checked(
+        root,
+        "ocamlc",
+        &[
+            "-I",
+            "+compiler-libs",
+            "ocamlcommon.cma",
+            "frontend.cmo",
+            "-o",
+            "frontend",
+        ],
+    )?;
+    checked(root, "./frontend", &["graph"])?;
+    checked(
+        root,
+        "racket",
+        &["engines/racket/proof/frontend.rkt", "graph"],
+    )?;
+    prepare_lean(root)
+}
+
+fn prepare_lean(root: &Path) -> io::Result<()> {
+    let toolchain = fs::read_to_string(root.join("proofs/lean/lean-toolchain"))?;
+    if toolchain.trim() != "leanprover/lean4:v4.34.1" {
+        return Err(invalid("expected Lean 4.34.1"));
+    }
+    write::file(&root.join("lean-toolchain"), toolchain.as_bytes())?;
+    write::file(&root.join("lakefile.toml"), b"name = \"reference_tabs\"\nversion = \"0.1.0\"\n[leanOptions]\nautoImplicit = false\nrelaxedAutoImplicit = false\nwarningAsError = true\n[[lean_lib]]\nname = \"ReferenceTabs\"\n")?;
+    if !checked(root, "lake", &["env", "lean", "--version"])?.starts_with("Lean (version 4.34.1,") {
+        return Err(invalid("the running Lean verifier differs"));
+    }
+    let audit = fs::read_to_string(root.join("proofs/lean/Audit.lean"))?;
+    if audit.matches("\nimport Jlreq\n").count() != 1 {
+        return Err(invalid("shared Lean audit import differs"));
+    }
+    write::file(
+        &root.join("Audit.lean"),
+        audit
+            .replace("\nimport Jlreq\n", "\nimport ReferenceTabs\n")
+            .as_bytes(),
+    )
+}
+
+fn translate(ocaml: &str, racket: &str) -> io::Result<String> {
+    let mut definition = String::from("def production : Language → Exposure → Int → Int → Int\n");
+    let mut traces = BTreeMap::new();
+    let mut clamp = None;
+    for (language, report) in [("ocaml", ocaml), ("racket", racket)] {
+        let mut branches = BTreeMap::new();
+        for row in report.lines() {
+            let (kind, expression) = row
+                .split_once('\t')
+                .ok_or_else(|| invalid("native AST row differs"))?;
+            if kind == "clamp" {
+                if language != "ocaml"
+                    || expression.is_empty()
+                    || clamp.replace(expression).is_some()
+                {
+                    return Err(invalid("native clamp inventory differs"));
+                }
+            } else if let Some(exposure) = kind.strip_prefix("trace.") {
+                if language != "ocaml"
+                    || !EXPOSURES.contains(&exposure)
+                    || traces.insert(exposure, expression).is_some()
+                {
+                    return Err(invalid("native intermediate inventory differs"));
+                }
+            } else if !EXPOSURES.contains(&kind)
+                || expression.is_empty()
+                || branches.insert(kind, expression).is_some()
+            {
+                return Err(invalid("native exposure inventory differs"));
+            }
+        }
+        if branches.len() != EXPOSURES.len() {
+            return Err(invalid("native exposure inventory incomplete"));
+        }
+        for (exposure, expression) in branches {
+            writeln!(
+                &mut definition,
+                "  | .{language}, .{exposure}, required, gap => {expression}"
+            )
+            .map_err(io::Error::other)?;
+        }
+    }
+    if traces.len() != EXPOSURES.len() {
+        return Err(invalid("native intermediate inventory incomplete"));
+    }
+    definition.push_str("\ndef intermediates : Exposure → Int → Int → List Int\n");
+    for (exposure, expression) in traces {
+        writeln!(
+            &mut definition,
+            "  | .{exposure}, required, gap => {expression}"
+        )
+        .map_err(io::Error::other)?;
+    }
+    let clamp = clamp.ok_or_else(|| invalid("native clamp inventory absent"))?;
+    writeln!(
+        &mut definition,
+        "\ndef nativeClamp (value : Int) : Int := {clamp}"
+    )
+    .map_err(io::Error::other)?;
+    if TEMPLATE.matches(DEFAULTS).count() != 1 {
+        return Err(invalid("Lean production insertion point differs"));
+    }
+    Ok(TEMPLATE.replace(DEFAULTS, &definition))
+}
+
+fn native(root: &Path) -> io::Result<String> {
+    let ocaml = checked(
+        root,
+        "./frontend",
+        &[
+            CMT,
+            OCAML,
+            "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt",
+            "engines/ocaml/lib/pipeline.ml",
+            "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Num.cmt",
+            "engines/ocaml/lib/num.ml",
+        ],
+    )?;
+    let ruby = checked(
+        root,
+        "./frontend",
+        &[
+            "ruby",
+            "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Ruby_rules.cmt",
+            OCAML_RUBY,
+            "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Model.cmt",
+            "engines/ocaml/lib/model.ml",
+            "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Layout.cmt",
+            "engines/ocaml/lib/layout.ml",
+            "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt",
+            "engines/ocaml/lib/pipeline.ml",
+            "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Spec.cmt",
+            "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Style.cmt",
+        ],
+    )?;
+    let racket = checked(
+        root,
+        "racket",
+        &[
+            "engines/racket/proof/frontend.rkt",
+            RACKET,
+            "engines/racket/compose.rkt",
+        ],
+    )?;
+    let racket_ruby = checked(
+        root,
+        "racket",
+        &["engines/racket/proof/frontend.rkt", "ruby", RACKET_RUBY],
+    )?;
+    let source = translate(&ocaml, &racket)?;
+    let character = checked(
+        root,
+        "racket",
+        &[
+            "engines/racket/proof/frontend.rkt",
+            "character",
+            RACKET_CHARACTER,
+        ],
+    )?;
+    let annotation = checked(
+        root,
+        "racket",
+        &[
+            "engines/racket/proof/frontend.rkt",
+            "annotation-order",
+            RACKET_ANNOTATION,
+        ],
+    )?;
+    let parallel = parallel_report(root)?;
+    Ok(source
+        .replace(RUBY_DEFAULTS, &ruby_definition(&ruby)?)
+        .replace(RACKET_RUBY_DEFAULTS, &racket_ruby_definition(&racket_ruby)?)
+        .replace(
+            RACKET_CHARACTER_DEFAULTS,
+            &character_definition(&character)?,
+        )
+        .replace(
+            RACKET_ANNOTATION_DEFAULTS,
+            &annotation_order_definition(&annotation)?,
+        )
+        .replace(RACKET_PARALLEL_DEFAULTS, &parallel_definition(&parallel)?))
+}
+
+fn parallel_report(root: &Path) -> io::Result<String> {
+    checked(
+        root,
+        "racket",
+        &[
+            "engines/racket/proof/parallel-frontend.rkt",
+            "leaf",
+            RACKET_PARALLEL,
+        ],
+    )
+}
+
+fn parallel_definition(report: &str) -> io::Result<String> {
+    let mut terms = BTreeMap::new();
+    for row in report.lines() {
+        let (name, expression) = row
+            .split_once('\t')
+            .ok_or_else(|| invalid("native parallel geometry row differs"))?;
+        if expression.is_empty() || terms.insert(name, expression).is_some() {
+            return Err(invalid("native parallel geometry inventory differs"));
+        }
+    }
+    let mut definition = String::new();
+    for (key, name, parameters, result) in [
+        ("admission", "racketI64", "(value : Int)", "Bool"),
+        ("checked", "racketChecked", "(value : Int)", "Option Int"),
+        (
+            "chk+",
+            "racketCheckedPlus",
+            "(left right : Int)",
+            "Option Int",
+        ),
+        (
+            "chk-",
+            "racketCheckedMinus",
+            "(left right : Int)",
+            "Option Int",
+        ),
+        (
+            "parallel-reading-origin.0",
+            "racketOrigin",
+            "(body : Int × Int) (reading : Nat) (leading : Bool)",
+            "Option Int",
+        ),
+        (
+            "parallel-clearance.0",
+            "racketClearance",
+            "(unit reading : Int × Int) (allowed : Nat × Nat)",
+            "Option (Int × Int)",
+        ),
+    ] {
+        let expression = terms
+            .remove(key)
+            .ok_or_else(|| invalid("native checked geometry inventory incomplete"))?;
+        writeln!(
+            &mut definition,
+            "def {name} {parameters} : {result} := {expression}"
+        )
+        .map_err(io::Error::other)?;
+    }
+    writeln!(
+        &mut definition,
+        "def racketEnvelope : Option (Int × Int) → Int → Nat → Option (Int × Int)"
+    )
+    .map_err(io::Error::other)?;
+    for (key, previous) in [
+        ("parallel-envelope-step.0", "none"),
+        ("parallel-envelope-step.1", "some previous"),
+    ] {
+        let expression = terms
+            .remove(key)
+            .ok_or_else(|| invalid("native optional envelope inventory incomplete"))?;
+        writeln!(&mut definition, "  | {previous}, low, body => {expression}")
+            .map_err(io::Error::other)?;
+    }
+    if !terms.is_empty() || TEMPLATE.matches(RACKET_PARALLEL_DEFAULTS).count() != 1 {
+        return Err(invalid(
+            "native parallel geometry inventory or proof insertion point differs",
+        ));
+    }
+    Ok(definition)
+}
+
+fn annotation_order_definition(report: &str) -> io::Result<String> {
+    let mut terms = BTreeMap::new();
+    for row in report.lines() {
+        let (name, expression) = row
+            .split_once('\t')
+            .ok_or_else(|| invalid("native annotation decision row differs"))?;
+        if expression.is_empty() || terms.insert(name, expression).is_some() {
+            return Err(invalid("native annotation decision inventory differs"));
+        }
+    }
+    let mut definitions =
+        String::from("def racketAnnotationPrecedes : Bool → Option Nat → Nat → Bool\n");
+    for (state, flag) in [("ordinary", "false"), ("tcy", "true")] {
+        for (kind, pattern) in [("none", "none"), ("some", "some _previous")] {
+            let key = format!("priority.{state}.{kind}");
+            let expression = terms
+                .remove(key.as_str())
+                .ok_or_else(|| invalid("native annotation priority inventory incomplete"))?;
+            writeln!(
+                &mut definitions,
+                "  | {flag}, {pattern}, _candidate => {expression}"
+            )
+            .map_err(io::Error::other)?;
+        }
+    }
+    writeln!(
+        &mut definitions,
+        "def racketGrouping : Mode → GroupingKind → Bool"
+    )
+    .map_err(io::Error::other)?;
+    for (mode, constructor) in [("horizontal-tb", "horizontal"), ("vertical-rl", "vertical")] {
+        for (kind, variant) in [
+            ("ruby", "ruby"),
+            ("tate-chu-yoko", "tcy"),
+            ("warichu", "warichu"),
+            ("formula", "formula"),
+            ("emphasis-dots", "emphasis"),
+            ("furiwake", "furiwake"),
+            ("jidori", "jidori"),
+            ("reference-mark", "reference"),
+            ("script", "script"),
+        ] {
+            let key = format!("grouping.{mode}.{kind}");
+            let expression = terms
+                .remove(key.as_str())
+                .ok_or_else(|| invalid("native grouping inventory incomplete"))?;
+            if !matches!(expression, "true" | "false") {
+                return Err(invalid("native grouping result is not Boolean"));
+            }
+            writeln!(
+                &mut definitions,
+                "  | .{constructor}, .{variant} => {expression}"
+            )
+            .map_err(io::Error::other)?;
+        }
+    }
+    if !terms.is_empty() {
+        return Err(invalid("native annotation decision inventory differs"));
+    }
+    if TEMPLATE.matches(RACKET_ANNOTATION_DEFAULTS).count() != 1 {
+        return Err(invalid("annotation proof insertion point differs"));
+    }
+    Ok(definitions)
+}
+
+fn character_definition(report: &str) -> io::Result<String> {
+    let mut terms = BTreeMap::new();
+    for row in report.lines() {
+        let (name, expression) = row
+            .split_once('\t')
+            .ok_or_else(|| invalid("native character option row differs"))?;
+        if expression.is_empty() || terms.insert(name, expression).is_some() {
+            return Err(invalid("native character option inventory differs"));
+        }
+    }
+    let mut definitions = String::new();
+    for (name, function, domain, result, fallback) in [
+        (
+            "character-tab-offset",
+            "racketCharacterOffset",
+            "Int",
+            "Int",
+            "whole",
+        ),
+        (
+            "character-tab-exposure",
+            "racketCharacterExposure",
+            "Nat",
+            "Exposure",
+            "high",
+        ),
+    ] {
+        writeln!(
+            &mut definitions,
+            "def {function} : Option {domain} → {domain} → {result}"
+        )
+        .map_err(io::Error::other)?;
+        for (kind, pattern) in [("none", "none"), ("some", "some _found")] {
+            let key = format!("{name}.{kind}");
+            let expression = terms
+                .remove(key.as_str())
+                .ok_or_else(|| invalid("native character option inventory incomplete"))?;
+            writeln!(
+                &mut definitions,
+                "  | {pattern}, _{fallback} => {expression}"
+            )
+            .map_err(io::Error::other)?;
+        }
+    }
+    if !terms.is_empty() {
+        return Err(invalid("native character option inventory differs"));
+    }
+    if TEMPLATE.matches(RACKET_CHARACTER_DEFAULTS).count() != 1 {
+        return Err(invalid("character proof insertion point differs"));
+    }
+    Ok(definitions)
+}
+
+fn racket_ruby_definition(report: &str) -> io::Result<String> {
+    let mut terms = BTreeMap::new();
+    for row in report.lines() {
+        let (name, expression) = row
+            .split_once('\t')
+            .ok_or_else(|| invalid("native Racket ruby row differs"))?;
+        if expression.is_empty() || terms.insert(name, expression).is_some() {
+            return Err(invalid("native Racket ruby inventory differs"));
+        }
+    }
+    let solid = terms
+        .remove("solid_boundary")
+        .ok_or_else(|| invalid("native Racket solid predicate absent"))?;
+    let mut definitions = format!(
+        "def racketRubySolid (before after : Int) : Bool := {solid}\ndef racketAnnotation : Mode → Frame → AnnotationTransform\n"
+    );
+    for (mode, lean_mode) in [("horizontal-tb", "horizontal"), ("vertical-rl", "vertical")] {
+        for (frame, lean_frame) in [
+            ("full-em", "full"),
+            ("half-em", "half"),
+            ("proportional", "proportional"),
+        ] {
+            let key = format!("annotation.{mode}.{frame}");
+            let expression = terms
+                .remove(key.as_str())
+                .ok_or_else(|| invalid("native Racket orientation inventory incomplete"))?;
+            writeln!(
+                &mut definitions,
+                "  | .{lean_mode}, .{lean_frame} => {expression}"
+            )
+            .map_err(io::Error::other)?;
+        }
+    }
+    if !terms.is_empty() {
+        return Err(invalid("native Racket ruby inventory differs"));
+    }
+    if TEMPLATE.matches(RACKET_RUBY_DEFAULTS).count() != 1 {
+        return Err(invalid("Racket ruby proof insertion point differs"));
+    }
+    Ok(definitions)
+}
+
+fn ruby_definition(report: &str) -> io::Result<String> {
+    let mut terms = BTreeMap::new();
+    for row in report.lines() {
+        let (name, expression) = row
+            .split_once('\t')
+            .ok_or_else(|| invalid("native ruby row differs"))?;
+        if !matches!(
+            name,
+            "solid_boundary"
+                | "interior_weight"
+                | "outer_fallback"
+                | "annotation_transform"
+                | "attachment_order"
+        ) || expression.is_empty()
+            || terms.insert(name, expression).is_some()
+        {
+            return Err(invalid("native ruby inventory differs"));
+        }
+    }
+    let mut definitions = String::new();
+    for (name, function, parameters, result) in [
+        (
+            "solid_boundary",
+            "ocamlRubySolid",
+            "(before after : Int)",
+            "Bool",
+        ),
+        (
+            "interior_weight",
+            "ocamlRubyWeight",
+            "(solid : Bool) (weight : Int)",
+            "Int",
+        ),
+        (
+            "outer_fallback",
+            "ocamlRubyOuter",
+            "(solid openSite : Bool)",
+            "Bool",
+        ),
+        (
+            "annotation_transform",
+            "ocamlAnnotation",
+            "(mode : Mode) (frame : Frame)",
+            "AnnotationTransform",
+        ),
+        (
+            "attachment_order",
+            "ocamlAttachmentOrder",
+            "(left right : Int)",
+            "Int",
+        ),
+    ] {
+        let expression = terms
+            .get(name)
+            .ok_or_else(|| invalid("native ruby inventory incomplete"))?;
+        writeln!(
+            &mut definitions,
+            "def {function} {parameters} : {result} := {expression}"
+        )
+        .map_err(io::Error::other)?;
+    }
+    if TEMPLATE.matches(RUBY_DEFAULTS).count() != 1 {
+        return Err(invalid("ruby proof insertion point differs"));
+    }
+    Ok(definitions)
+}
+
+fn attachment_order_definition(report: &str) -> io::Result<String> {
+    let mut rows = report.lines();
+    let row = rows
+        .next()
+        .ok_or_else(|| invalid("native attachment comparator absent"))?;
+    let (name, expression) = row
+        .split_once('\t')
+        .ok_or_else(|| invalid("native attachment comparator row differs"))?;
+    if name != "attachment_order" || expression.is_empty() || rows.next().is_some() {
+        return Err(invalid("native attachment comparator inventory differs"));
+    }
+    Ok(format!(
+        "def ocamlAttachmentOrder (left right : Int) : Int := {expression}"
+    ))
+}
+
+fn audit_inventory(report: &str) -> io::Result<()> {
+    audit_inventory_for(report, &THEOREMS)
+}
+
+fn audit_inventory_for(report: &str, expected: &[&str]) -> io::Result<()> {
+    let names: Vec<_> = report
+        .lines()
+        .map(|line| line.split('\t').next().unwrap_or_default())
+        .collect();
+    if names != expected {
+        return Err(invalid("reference theorem inventory differs"));
+    }
+    if !report
+        .lines()
+        .map(|line| line.trim_end_matches('\t'))
+        .eq(AUDIT.lines().filter(|line| {
+            !line.starts_with('#')
+                && line
+                    .split_once('\t')
+                    .is_some_and(|(name, _)| expected.contains(&name))
+        }))
+    {
+        return Err(invalid(
+            "reference theorem types, axioms or witnesses differ",
+        ));
+    }
+    Ok(())
+}
+
+fn rebuild(root: &Path) -> io::Result<()> {
+    checked(
+        root,
+        "dune",
+        &[
+            "build",
+            "--root",
+            ".",
+            "--build-dir",
+            "build",
+            "-j",
+            "2",
+            "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Jidori_tabs.cmt",
+            "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt",
+            "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Ruby_rules.cmt",
+            "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Model.cmt",
+        ],
+    )?;
+    Ok(())
+}
+
+const SOURCE_REFUSALS: [(&str, &str, &str, &str); 55] = [
+    (
+        RACKET_ARITH,
+        "(define i64-min -9223372036854775808)",
+        "(define i64-min -9223372036854775808)\n(: injected Void)\n(define injected (begin (set! i64-max 0) (void)))",
+        "checked arithmetic must retain its closed pure source context",
+    ),
+    (
+        RACKET_ARITH,
+        "(provide i64-max",
+        "(require racket/list)\n\n(provide i64-max",
+        "checked arithmetic must retain its closed pure source context",
+    ),
+    (
+        RACKET_PARALLEL,
+        "(if previous\n      (cons (min (car previous) low) (max (cdr previous) high))\n      (cons low high))",
+        "(if (cons (chk+ low low) high)\n      (if previous\n          (cons (min (car previous) low) (max (cdr previous) high))\n          (cons low high))\n      (if previous\n          (cons (min (car previous) low) (max (cdr previous) high))\n          (cons low high)))",
+        "parallel conditional must use its actual bound condition",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "[(null? rest) (values (reverse lines) (reverse notes))]",
+        "[#t (values (reverse lines) (reverse notes))]",
+        "sorted attachment completion must test its actual remaining ranges",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "[rest : BreakRanges breaks]",
+        "[rest : BreakRanges '()]",
+        "sorted attachment walk must consume its actual layout break ranges",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "       (walk (cdr rest)\n             (add1 index)",
+        "       (walk rest\n             (add1 index)",
+        "sorted attachment recurrence must consume its actual remaining ranges",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "       (walk (cdr rest)\n             (add1 index)\n             (if block-forward? (+ block block-extent) (- block block-extent))\n             (cons one lines)\n             (append (reverse (line-notes items first last found (and short? last-line?)))\n                     notes))",
+        "       (begin (walk (cdr rest)\n             (add1 index)\n             (if block-forward? (+ block block-extent) (- block block-extent))\n             (cons one lines)\n             (append (reverse (line-notes items first last found (and short? last-line?)))\n                     notes)) (values lines notes))",
+        "layout must return its actual sorted line recurrence",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(sort marks\n                     (lambda ([before : attached] [after : attached])\n                       (annotation-precedes? #f (attached-construct after) (attached-construct before))))",
+        "(let ([ordered (sort marks\n                     (lambda ([before : attached] [after : attached])\n                       (annotation-precedes? #f (attached-construct after) (attached-construct before))))]) marks)",
+        "returned attachments must use the actual stable annotation comparator",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(attached-construct after) (attached-construct before)",
+        "(attached-start after) (attached-construct before)",
+        "attachment comparator must use actual before and after construct ordinals",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(sort marks\n",
+        "(sort (let ([marks : (Listof attached) '()]) marks)\n",
+        "returned attachments must sort the actual shifted annotation list",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(cons one lines)",
+        "(cons (struct-copy line one [attachments '()]) lines)",
+        "returned attachment line constructor inventory differs",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(list->vector built)",
+        "(list->vector (ann '() (Listof item)))",
+        "grouping consumer must return the actual built group lookup path",
+    ),
+    (
+        "engines/ocaml/lib/pipeline.ml",
+        "Layout.attachments = List.stable_sort Ruby_rules.attachment_order attachments;",
+        "Layout.attachments = (let _ordered = List.stable_sort Ruby_rules.attachment_order attachments in attachments);",
+        "returned attachments must use the actual stable comparator",
+    ),
+    (
+        "engines/ocaml/lib/pipeline.ml",
+        "ruby_attachments paragraph spans ~line_start ~block_origin inlines",
+        "ruby_attachments paragraph [] ~line_start ~block_origin inlines",
+        "attachment producers must use actual paragraph, spans, line bounds, and placement arrays",
+    ),
+    (
+        OCAML_RUBY,
+        "if left.Layout.attachment_construct < right.Layout.attachment_construct then -1",
+        "if left.Layout.attachment_inline < right.Layout.attachment_construct then -1",
+        "attachment comparator outside native fragment",
+    ),
+    (
+        "engines/racket/ruby.rkt",
+        "    (ruby index\n",
+        "    (define index : Natural 0)\n    (ruby index\n",
+        "annotation ordinal must retain its actual loop counter",
+    ),
+    (
+        "engines/racket/ornament.rkt",
+        "    (ornament index\n",
+        "    (define index : Natural 0)\n    (ornament index\n",
+        "annotation ordinal must retain its actual loop counter",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(: with-ruby",
+        "(: hash-set! (All (K V) (-> (HashTable K V) K V Void)))\n(define (hash-set! table key value)\n  (unless (ruby-mark? value)\n    (hash-update! table key (lambda (previous) value) (lambda () value))))\n(: with-ruby",
+        "base boundary map producer inventory differs",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(grouping-construct? (paragraph-writing-mode para) (construct-kind one))",
+        "(grouping-construct? 'vertical-rl (construct-kind one))",
+        "grouping admission must guard the actual returned construct",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(ruby-index one)))\n             (hash-set! marks",
+        "(begin (ruby-index one) 0)))\n             (hash-set! marks",
+        "annotation priority must guard the actual Ruby mark update",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(annotation-precedes? (eq? (item-kind found) 'tate-chu-yoko)\n                                            (and previous (ruby-index (ruby-mark-construct previous)))\n                                            (ruby-index one))",
+        "(begin (annotation-precedes? (eq? (item-kind found) 'tate-chu-yoko)\n                                            (and previous (ruby-index (ruby-mark-construct previous)))\n                                            (ruby-index one)) #t)",
+        "annotation priority must guard the actual Ruby mark update",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(and previous (ruby-index (ruby-mark-construct previous)))",
+        "(begin previous #f)",
+        "annotation priority must guard the actual Ruby mark update",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(: grouping-constructs",
+        "(: paragraph-constructs (-> paragraph (Listof construct)))\n(define (paragraph-constructs para) '())\n(: grouping-constructs",
+        "native field expression differs",
+    ),
+    (
+        "engines/racket/tabs.rkt",
+        "(character-tab-offset offset whole)",
+        "(character-tab-offset offset 0)",
+        "character helper requires actual producer bindings",
+    ),
+    (
+        "engines/racket/tabs.rkt",
+        "(chk+ sum (tab-span-advance one))",
+        "(chk+ sum 0)",
+        "character whole extent producer differs",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(character-tab-exposure found high)",
+        "(character-tab-exposure #f high)",
+        "character helper requires actual producer bindings",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "[(>= offset field-end) #f]",
+        "[(>= offset high) #f]",
+        "character producer reference absent",
+    ),
+    (
+        "engines/racket/ruby.rkt",
+        "(define (plan-distributed one bases readings lead trail style flush?)",
+        "(define (plan-distributed one bases readings lead trail style flush?)\n  (: annotation-class (-> annotation Integer))\n  (define (annotation-class value) 27)",
+        "ruby reading classes must map the actual annotation accessor over actual readings",
+    ),
+    (
+        "engines/racket/ruby.rkt",
+        "(define (plan-distributed one bases readings lead trail style flush?)",
+        "(define (plan-distributed one bases readings lead trail style flush?)\n  (: map (-> (-> annotation Integer) (Listof annotation) (Listof Integer)))\n  (define (map projection values) '())",
+        "ruby producer standard operator binding differs",
+    ),
+    (
+        "engines/racket/ruby.rkt",
+        "(define (plan-distributed one bases readings lead trail style flush?)",
+        "(define (plan-distributed one bases source-readings lead trail style flush?)\n  (define readings : (Listof annotation) '())",
+        "ruby reading classes must map the actual annotation accessor over actual readings",
+    ),
+    (
+        "engines/racket/ruby.rkt",
+        "(define (plan-distributed one bases readings lead trail style flush?)",
+        "(define (plan-distributed one source-bases readings lead trail style flush?)\n  (define bases : (Vectorof base) (vector))",
+        "ruby base classes must project actual fields from the actual bases parameter",
+    ),
+    (
+        "engines/racket/ruby.rkt",
+        "(distribution-weights reading-classes reading-classes flush?)",
+        "(let ([reading-classes : (Listof Integer) '(27 27)]) (distribution-weights reading-classes reading-classes flush?))",
+        "ruby class producer binding absent or shadowed",
+    ),
+    (
+        "engines/racket/ruby.rkt",
+        "(: distribution-weights",
+        "(: ormap (-> (-> Integer Boolean) (Listof Integer) Boolean))\n(define (ormap predicate values) #f)\n(: distribution-weights",
+        "producer cannot shadow checked standard syntax or operators",
+    ),
+    (
+        "engines/racket/ruby.rkt",
+        "(define (plan-distributed one bases readings lead trail style flush?)",
+        "(define (plan-distributed one bases readings lead trail style flush?)\n  (: vector-length (-> (Vectorof base) Integer))\n  (define (vector-length values) 0)",
+        "ruby producer standard operator binding differs",
+    ),
+    (
+        "engines/racket/ruby.rkt",
+        "writing-mode 'text style))",
+        "writing-mode 'unit-symbol style))",
+        "ruby producer source connection differs: ordinary-class",
+    ),
+    (
+        "engines/racket/ruby.rkt",
+        "(or (cluster-frame held) default-frame)",
+        "default-frame",
+        "ruby producer source connection differs: ordinary-class",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(hash-ref trailing (item-end found))",
+        "(hash-ref trailing (item-start found))",
+        "collapsed base class must use its actual start or end",
+    ),
+    (
+        "engines/racket/ruby.rkt",
+        "(in-list (cdr leading))",
+        "(in-list leading)",
+        "ruby weights must protect the actual adjacent class pair",
+    ),
+    (
+        "engines/racket/ruby.rkt",
+        "(annotation-size found) (annotation-orientation found) #f)",
+        "(annotation-size found) 'identity #f)",
+        "annotation attachment must preserve its actual transform",
+    ),
+    (
+        "engines/racket/ornament.rkt",
+        "(shaped-pieces (annotation-payload-annotation payload) (paragraph-writing-mode para))",
+        "(shaped-pieces (annotation-payload-annotation payload) 'horizontal-tb)",
+        "ornament must use the actual parent writing mode",
+    ),
+    (
+        "engines/racket/protocol.rkt",
+        "(transform->json (attached-transform one))",
+        "(transform->json 'identity)",
+        "protocol must serialize the actual annotation transform",
+    ),
+    (
+        RACKET_RUBY,
+        "(: ruby-solid-boundary",
+        "(define (= before after) #t)\n(: ruby-solid-boundary",
+        "closed typed ruby module or domain differs",
+    ),
+    (
+        "engines/racket/model.rkt",
+        "(define-type Frame (U 'full-em 'proportional 'half-em))",
+        "(define-type Frame (U 'full-em 'proportional 'half-em 'quarter-em))",
+        "ruby model constructor domain differs",
+    ),
+    (
+        "engines/ocaml/lib/pipeline.ml",
+        "let frame = Model.cluster_frame text cluster in",
+        "let detached = paragraph.Paragraph.text in\nlet frame = Model.cluster_frame detached cluster in",
+        "annotation frame text must own the actual output cluster",
+    ),
+    (
+        "engines/ocaml/lib/model.ml",
+        "String.sub text.source cluster.first (cluster.last - cluster.first)",
+        "String.sub text.source 0 (cluster.last - cluster.first)",
+        "ruby raw piece must preserve the actual cluster source interval",
+    ),
+    (
+        OCAML_RUBY,
+        "let solid_boundary",
+        "let ( = ) _left _right = true\n\nlet solid_boundary",
+        "ruby helper inventory differs",
+    ),
+    (
+        "engines/ocaml/lib/pipeline.ml",
+        "~role:(Some Model.Text) ~writing_mode:mode",
+        "~role:(Some Model.Unit_symbol) ~writing_mode:mode",
+        "ruby classifier must use ordinary Text role",
+    ),
+    (
+        "engines/ocaml/lib/pipeline.ml",
+        "(ruby_text_class text style mode (index + 1))",
+        "(ruby_text_class text style mode index)",
+        "ruby solid predicate must classify immediate neighbors",
+    ),
+    (
+        "engines/ocaml/lib/model.ml",
+        "Some frame -> frame | None -> text.frame",
+        "Some _frame -> text.frame | None -> text.frame",
+        "effective frame must prefer the actual cluster override",
+    ),
+    (
+        "engines/ocaml/lib/pipeline.ml",
+        "Ruby_rules.interior_weight protected.(index) shares.(index + 1)",
+        "Ruby_rules.interior_weight protected.(index + 1) shares.(index + 1)",
+        "ruby emitted slot must use its own protected pair index",
+    ),
+    (
+        OCAML,
+        "\nlet reservation",
+        "\nlet min left _right = left\n\nlet reservation",
+        "closed production module differs",
+    ),
+    (
+        RACKET,
+        "(max 0 (- required gap))",
+        "(let ([max min]) (max 0 (- required gap)))",
+        "source expression outside reservation fragment",
+    ),
+    (
+        RACKET,
+        "(U 'unaffected 'whole 'half-even 'half-odd)",
+        "(U 'unaffected 'whole 'half-even 'half-odd 'unknown)",
+        "closed typed production module or domain differs",
+    ),
+    (
+        "engines/ocaml/lib/pipeline.ml",
+        "let gap = max 0 (Num.clamp_i32",
+        "let gap = min 0 (Num.clamp_i32",
+        "caller nonnegative clamp differs",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(define pad (reservation required gap exposure))",
+        "(define pad (let ([alias reservation]) (alias required gap exposure)))",
+        "actual reservation call inventory differs",
+    ),
+];
+
+const MUTATIONS: [(&str, &str, &str, usize, &str, &str); 24] = [
+    (
+        RACKET_ARITH,
+        "(define i64-max 9223372036854775807)",
+        "(define i64-max 9223372036854775806)",
+        1,
+        "racket_i64_admission",
+        "Tactic `rfl` failed",
+    ),
+    (
+        RACKET_ARITH,
+        "(define i64-min -9223372036854775808)",
+        "(define i64-min -9223372036854775807)",
+        1,
+        "racket_i64_admission",
+        "Tactic `rfl` failed",
+    ),
+    (
+        RACKET_ARITH,
+        "(unless (i64? value)",
+        "(unless #t",
+        1,
+        "racket_checked_admission",
+        "unsolved goals",
+    ),
+    (
+        RACKET_ARITH,
+        "(checked 'chk+ (+ a b))",
+        "(checked 'chk+ (- a b))",
+        1,
+        "racket_checked_addition",
+        "unsolved goals",
+    ),
+    (
+        RACKET_ARITH,
+        "(checked 'chk- (- a b))",
+        "(checked 'chk- (+ a b))",
+        1,
+        "racket_checked_subtraction",
+        "unsolved goals",
+    ),
+    (
+        RACKET_PARALLEL,
+        "(chk+ low body)",
+        "(chk- low body)",
+        1,
+        "racket_parallel_envelope",
+        "error:",
+    ),
+    (
+        RACKET_PARALLEL,
+        "(chk- (chk- (cdr body) (car body)) reading)",
+        "(chk- (chk+ (cdr body) (car body)) reading)",
+        1,
+        "racket_parallel_origin",
+        "error:",
+    ),
+    (
+        RACKET_PARALLEL,
+        "(max 0 (chk- (chk- (car unit) (car reading)) (car allowed)))",
+        "(max 0 (chk- (chk- (car reading) (car unit)) (car allowed)))",
+        1,
+        "racket_parallel_clearance",
+        "error:",
+    ),
+    (
+        RACKET_ANNOTATION,
+        "(< candidate previous)",
+        "(> candidate previous)",
+        1,
+        "racket_attachment_order",
+        "Tactic `rfl` failed",
+    ),
+    (
+        OCAML_RUBY,
+        "if left.Layout.attachment_construct < right.Layout.attachment_construct then -1",
+        "if left.Layout.attachment_construct > right.Layout.attachment_construct then -1",
+        1,
+        "ocaml_attachment_order",
+        "Tactic `rfl` failed",
+    ),
+    (
+        RACKET_CHARACTER,
+        "(if found found whole)",
+        "(if found found 0)",
+        1,
+        "racket_character_offset",
+        "Tactic `rfl` failed",
+    ),
+    (
+        RACKET_CHARACTER,
+        "(if (and found (< found high)) 'unaffected 'whole)",
+        "(if (and found (< found high)) 'unaffected 'unaffected)",
+        1,
+        "racket_character_exposure",
+        "Tactic `rfl` failed",
+    ),
+    (
+        RACKET_RUBY,
+        "(= before 27)",
+        "(= before 28)",
+        1,
+        "racket_ruby_solid",
+        "unsolved goals",
+    ),
+    (
+        RACKET_RUBY,
+        "      'rotate-clockwise\n",
+        "      'identity\n",
+        1,
+        "racket_annotation",
+        "Tactic `rfl` failed",
+    ),
+    (
+        OCAML,
+        "2 *",
+        "3 *",
+        1,
+        "completion",
+        "omega could not prove",
+    ),
+    (
+        RACKET,
+        "(* 2",
+        "(* 3",
+        RACKET_HALF_BRANCHES,
+        "completion",
+        "omega could not prove",
+    ),
+    (
+        OCAML,
+        "required <= gap",
+        "required < gap",
+        1,
+        "ordinary",
+        "omega could not prove",
+    ),
+    (
+        RACKET,
+        "(<= required gap)",
+        "(< required gap)",
+        1,
+        "ordinary",
+        "omega could not prove",
+    ),
+    (
+        OCAML_RUBY,
+        "before = 27",
+        "before = 28",
+        1,
+        "ocaml_ruby_solid",
+        "Tactic `rfl` failed",
+    ),
+    (
+        OCAML_RUBY,
+        "if protected then 0 else weight",
+        "if protected then 1 else weight",
+        1,
+        "ocaml_ruby_slot",
+        "Tactic `rfl` failed",
+    ),
+    (
+        OCAML_RUBY,
+        "has_protected_pair && not has_open_site",
+        "has_protected_pair || not has_open_site",
+        1,
+        "ocaml_ruby_outer",
+        "Tactic `rfl` failed",
+    ),
+    (
+        OCAML_RUBY,
+        "then Layout.Rotate_clockwise",
+        "then Layout.Identity",
+        1,
+        "ocaml_annotation",
+        "Tactic `rfl` failed",
+    ),
+    (
+        RACKET_ANNOTATION,
+        "(< candidate previous)",
+        "(<= candidate previous)",
+        1,
+        "racket_annotation_priority",
+        "Tactic `rfl` failed",
+    ),
+    (
+        RACKET_ANNOTATION,
+        "(eq? writing-mode 'vertical-rl)",
+        "(eq? writing-mode 'horizontal-tb)",
+        1,
+        "racket_grouping",
+        "Tactic `rfl` failed",
+    ),
+];
+
+fn source_refusals(root: &Path) -> io::Result<()> {
+    let helper = root.join(OCAML);
+    let helper_source = fs::read_to_string(&helper)?;
+    write::file(&helper, format!("{helper_source}\n").as_bytes())?;
+    let stale = match native(root) {
+        Ok(_) => return Err(invalid("changed source did not invalidate its CMT")),
+        Err(error) => error,
+    };
+    if !stale.to_string().contains("CMT source digest differs") {
+        return Err(stale);
+    }
+    write::file(&helper, helper_source.as_bytes())?;
+    for (path, before, after, expected) in SOURCE_REFUSALS {
+        let path = root.join(path);
+        let original = fs::read_to_string(&path)?;
+        if !original.contains(before) {
+            return Err(invalid("source refusal input absent"));
+        }
+        write::file(&path, original.replacen(before, after, 1).as_bytes())?;
+        rebuild(root)?;
+        let rejected = match native(root) {
+            Ok(_) => return Err(invalid("unsupported native source was admitted")),
+            Err(error) => error,
+        };
+        if !rejected.to_string().contains(expected) {
+            return Err(invalid(format!(
+                "native source refusal did not report {expected}: {rejected}"
+            )));
+        }
+        write::file(&path, original.as_bytes())?;
+        rebuild(root)?;
+    }
+    Ok(())
+}
+
+fn theorem_failure(source: &str, diagnostics: &str, theorem: &str) -> bool {
+    let opening = format!("theorem {theorem} ");
+    source
+        .lines()
+        .zip(1..)
+        .skip_while(|(line, _)| !line.starts_with(&opening))
+        .take_while(|(line, _)| !line.is_empty())
+        .any(|(_, number)| {
+            diagnostics
+                .lines()
+                .any(|line| line.starts_with(&format!("ReferenceTabs.lean:{number}:")))
+        })
+}
+
+fn negative_controls(root: &Path, admitted: &str) -> io::Result<()> {
+    for (path, before, after, occurrences, theorem, diagnostic) in MUTATIONS {
+        let path = root.join(path);
+        let original = fs::read_to_string(&path)?;
+        if original.matches(before).count() != occurrences {
+            return Err(invalid("negative-control source is absent or ambiguous"));
+        }
+        write::file(&path, original.replace(before, after).as_bytes())?;
+        rebuild(root)?;
+        let broken = native(root)?;
+        if broken == admitted {
+            return Err(invalid("negative control did not change the native AST"));
+        }
+        write::file(&root.join("ReferenceTabs.lean"), broken.as_bytes())?;
+        let output = command(root, "lake", &["env", "lean", "ReferenceTabs.lean"])?;
+        if output.code != Some(1)
+            || !output.stderr.is_empty()
+            || !output.stdout_text()?.contains(diagnostic)
+            || !theorem_failure(&broken, output.stdout_text()?, theorem)
+        {
+            return Err(invalid(format!(
+                "broken source did not fail its {theorem} theorem: {}{}",
+                output.stdout_text()?,
+                output.stderr_text()?
+            )));
+        }
+        write::file(&path, original.as_bytes())?;
+        rebuild(root)?;
+        let restored = native(root)?;
+        if restored != admitted {
+            return Err(invalid("restored native AST differs"));
+        }
+        prove(root, &restored)?;
+    }
+    Ok(())
+}
+
+fn prove(root: &Path, source: &str) -> io::Result<()> {
+    prove_inventory(root, source, &THEOREMS)
+}
+
+fn prove_inventory(root: &Path, source: &str, expected: &[&str]) -> io::Result<()> {
+    write::file(&root.join("ReferenceTabs.lean"), source.as_bytes())?;
+    checked(root, "lake", &["build", "ReferenceTabs"])?;
+    checked(root, "lake", &["env", "leanchecker", "ReferenceTabs"])?;
+    let audit = checked(
+        root,
+        "lake",
+        &["env", "lean", "--run", "Audit.lean", "ReferenceTabs"],
+    )?;
+    let assessment = if expected == THEOREMS {
+        audit_inventory(&audit)
+    } else {
+        audit_inventory_for(&audit, expected)
+    };
+    assessment.map_err(|error| invalid(format!("{error}\n{audit}")))
+}
+
+fn annotation_leaf_source(root: &Path) -> io::Result<String> {
+    let report = checked(
+        root,
+        "racket",
+        &[
+            "engines/racket/proof/frontend.rkt",
+            "annotation-order-leaf",
+            RACKET_ANNOTATION,
+        ],
+    )?;
+    let (fragment, _) = TEMPLATE
+        .split_once("\ntheorem ocaml_ruby_solid ")
+        .ok_or_else(|| invalid("annotation leaf template boundary differs"))?;
+    Ok(format!(
+        "{}\n\nend ReferenceTabs\n",
+        fragment.replace(
+            RACKET_ANNOTATION_DEFAULTS,
+            &annotation_order_definition(&report)?
+        )
+    ))
+}
+
+fn attachment_leaf_source(root: &Path) -> io::Result<String> {
+    let report = checked(
+        root,
+        "./frontend",
+        &[
+            "attachment-order",
+            "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Ruby_rules.cmt",
+            OCAML_RUBY,
+            "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Layout.cmt",
+            "engines/ocaml/lib/layout.ml",
+        ],
+    )?;
+    let (prelude, _) = TEMPLATE
+        .split_once("\ntheorem racket_annotation_priority ")
+        .ok_or_else(|| invalid("attachment leaf prelude boundary differs"))?;
+    let (_, statement) = TEMPLATE
+        .split_once("\ntheorem ocaml_attachment_order ")
+        .ok_or_else(|| invalid("attachment leaf statement boundary differs"))?;
+    let (statement, _) = statement
+        .split_once("\ndef remaining ")
+        .ok_or_else(|| invalid("attachment leaf statement ending differs"))?;
+    Ok(format!(
+        "{}\n\ntheorem ocaml_attachment_order {}\n\nend ReferenceTabs\n",
+        prelude.replace(ATTACHMENT_DEFAULT, &attachment_order_definition(&report)?),
+        statement
+    ))
+}
+
+fn parallel_leaf_source(root: &Path) -> io::Result<String> {
+    let report = parallel_report(root)?;
+    let (_, fragment) = TEMPLATE
+        .split_once("\nabbrev signed64 ")
+        .ok_or_else(|| invalid("parallel leaf template boundary differs"))?;
+    Ok(format!(
+        "import Std.Tactic\n\nnamespace ReferenceTabs\n\nabbrev signed64 {}",
+        fragment.replace(RACKET_PARALLEL_DEFAULTS, &parallel_definition(&report)?)
+    ))
+}
+
+struct LeafProof {
+    scope: &'static str,
+    expected: &'static [&'static str],
+    control_count: usize,
+    render: fn(&Path) -> io::Result<String>,
+    compile: bool,
+}
+
+fn leaf(proof: &LeafProof) -> io::Result<()> {
+    let LeafProof {
+        scope,
+        expected,
+        control_count,
+        render,
+        compile,
+    } = *proof;
+    let root = shared::workspace_root()?;
+    let scratch = write::Scratch::empty(&format!("reference-{scope}-leaf"))?;
+    let digest = snapshot(&root, scratch.path())?;
+    if compile {
+        prepare(scratch.path())?;
+    } else {
+        prepare_lean(scratch.path())?;
+    }
+    let source = render(scratch.path())?;
+    prove_inventory(scratch.path(), &source, expected)?;
+    let controls = leaf_controls(scratch.path(), &source, proof)?;
+    if controls != control_count {
+        return Err(invalid("leaf control inventory differs"));
+    }
+    let current = write::Scratch::empty(&format!("reference-{scope}-leaf-current"))?;
+    if snapshot(&root, current.path())? != digest {
+        return Err(invalid("leaf inputs changed during proof"));
+    }
+    println!(
+        "reference-tab-proof {scope} leaf: {} kernel-checked leaf obligations only, {controls} actual-source controls and restored proofs; no caller claim; source sha256 {digest}",
+        expected.len(),
+    );
+    Ok(())
+}
+
+fn leaf_controls(root: &Path, admitted: &str, proof: &LeafProof) -> io::Result<usize> {
+    let LeafProof {
+        scope,
+        expected,
+        render,
+        compile,
+        ..
+    } = *proof;
+    let mut controls = 0_usize;
+    for (path, before, after, occurrences, theorem, diagnostic) in MUTATIONS {
+        if !expected.contains(&format!("ReferenceTabs.{theorem}").as_str()) {
+            continue;
+        }
+        let path = root.join(path);
+        let original = fs::read_to_string(&path)?;
+        if original.matches(before).count() != occurrences {
+            return Err(invalid("leaf control source is absent or ambiguous"));
+        }
+        write::file(&path, original.replace(before, after).as_bytes())?;
+        if compile {
+            rebuild(root)?;
+        }
+        let broken = render(root)?;
+        if broken == admitted {
+            return Err(invalid("leaf control did not change the native AST"));
+        }
+        write::file(&root.join("ReferenceTabs.lean"), broken.as_bytes())?;
+        let output = command(root, "lake", &["env", "lean", "ReferenceTabs.lean"])?;
+        let detection = if output.code == Some(1)
+            && output.stderr.is_empty()
+            && output.stdout_text()?.contains(diagnostic)
+            && theorem_failure(&broken, output.stdout_text()?, theorem)
+        {
+            Ok(())
+        } else {
+            Err(invalid(format!(
+                "{scope} leaf control did not fail its {theorem} theorem: {}{}",
+                output.stdout_text()?,
+                output.stderr_text()?
+            )))
+        };
+        write::file(&path, original.as_bytes())?;
+        if compile {
+            rebuild(root)?;
+        }
+        detection?;
+        let restored = render(root)?;
+        if restored != admitted {
+            return Err(invalid("restored leaf AST differs"));
+        }
+        prove_inventory(root, &restored, expected)?;
+        controls = controls
+            .checked_add(1)
+            .ok_or_else(|| invalid("leaf control count overflow"))?;
+    }
+    Ok(controls)
+}
+
+fn run(arguments: &[String]) -> io::Result<Vec<String>> {
+    if arguments == ["--parallel-leaf"] {
+        leaf(&LeafProof {
+            scope: "parallel",
+            expected: &PARALLEL_THEOREMS,
+            control_count: PARALLEL_CONTROL_COUNT,
+            render: parallel_leaf_source,
+            compile: false,
+        })?;
+        return Ok(Vec::new());
+    }
+    if arguments == ["--annotation-leaf"] {
+        leaf(&LeafProof {
+            scope: "annotation",
+            expected: &ANNOTATION_THEOREMS,
+            control_count: ANNOTATION_CONTROL_COUNT,
+            render: annotation_leaf_source,
+            compile: false,
+        })?;
+        return Ok(Vec::new());
+    }
+    if arguments == ["--attachment-leaf"] {
+        leaf(&LeafProof {
+            scope: "attachment",
+            expected: &ATTACHMENT_THEOREMS,
+            control_count: ATTACHMENT_CONTROL_COUNT,
+            render: attachment_leaf_source,
+            compile: true,
+        })?;
+        return Ok(Vec::new());
+    }
+    if !arguments.is_empty() {
+        return Err(invalid(
+            "reference-tab-proof accepts no arguments, --annotation-leaf, --attachment-leaf, or --parallel-leaf",
+        ));
+    }
+    let source_refusal_count = SOURCE_REFUSALS
+        .len()
+        .checked_add(1)
+        .ok_or_else(|| invalid("native source refusal inventory overflow"))?;
+    let root = shared::workspace_root()?;
+    let scratch = write::Scratch::empty("reference-tabs")?;
+    let digest = snapshot(&root, scratch.path())?;
+    prepare(scratch.path())?;
+    source_refusals(scratch.path())?;
+    let source = native(scratch.path())?;
+    prove(scratch.path(), &source)?;
+    negative_controls(scratch.path(), &source)?;
+    let current = write::Scratch::empty("reference-tabs-current")?;
+    if snapshot(&root, current.path())? != digest {
+        return Err(invalid(
+            "production or verifier sources changed during proof",
+        ));
+    }
+    println!(
+        "reference-tab-proof: {} kernel-checked theorems, {} native source refusals, {} actual-source negative controls and restored proofs; source sha256 {digest}",
+        THEOREMS.len(),
+        source_refusal_count,
+        MUTATIONS.len()
+    );
+    Ok(Vec::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+    use std::fs;
+
+    use super::{
+        ANNOTATION_THEOREMS, AUDIT, EXPOSURES, THEOREMS, annotation_order_definition,
+        attachment_order_definition, audit_inventory, build_identity, character_definition,
+        parallel_definition, racket_ruby_definition, ruby_definition, run, theorem_failure,
+        translate,
+    };
+    use crate::{shared, write};
+
+    #[test]
+    fn annotation_inventory_requires_every_option_and_grouping_case() {
+        let mut report = String::new();
+        for state in ["ordinary", "tcy"] {
+            for kind in ["none", "some"] {
+                writeln!(&mut report, "priority.{state}.{kind}\tfalse").expect("priority fixture");
+            }
+        }
+        for mode in ["horizontal-tb", "vertical-rl"] {
+            for kind in [
+                "ruby",
+                "tate-chu-yoko",
+                "warichu",
+                "formula",
+                "emphasis-dots",
+                "furiwake",
+                "jidori",
+                "reference-mark",
+                "script",
+            ] {
+                writeln!(&mut report, "grouping.{mode}.{kind}\tfalse").expect("grouping fixture");
+            }
+        }
+        let rendered =
+            annotation_order_definition(&report).expect("complete native annotation inventory");
+        assert!(rendered.contains("false, some _previous, _candidate"));
+        assert!(rendered.contains(".vertical, .tcy"));
+        for (input, expected) in [
+            (
+                String::new(),
+                "native annotation priority inventory incomplete",
+            ),
+            (
+                format!("{report}priority.ordinary.none\tfalse\n"),
+                "native annotation decision inventory differs",
+            ),
+            (
+                format!("{report}extra\tfalse\n"),
+                "native annotation decision inventory differs",
+            ),
+            (
+                report.replace("grouping.vertical-rl.tate-chu-yoko\tfalse\n", ""),
+                "native grouping inventory incomplete",
+            ),
+            (
+                report.replace(
+                    "grouping.vertical-rl.tate-chu-yoko\tfalse",
+                    "grouping.vertical-rl.tate-chu-yoko\t0",
+                ),
+                "native grouping result is not Boolean",
+            ),
+        ] {
+            let refusal = annotation_order_definition(&input)
+                .expect_err("native annotation inventory must fail closed");
+            assert_eq!(refusal.to_string(), expected);
+        }
+    }
+
+    #[test]
+    fn reference_arguments_reject_unknown_and_mixed_leaf_scope() {
+        for arguments in [
+            vec![String::from("--unknown")],
+            vec![String::from("--annotation-leaf"), String::from("--unknown")],
+            vec![String::from("--attachment-leaf"), String::from("--unknown")],
+            vec![String::from("--parallel-leaf"), String::from("--unknown")],
+            vec![
+                String::from("--annotation-leaf"),
+                String::from("--attachment-leaf"),
+            ],
+            vec![
+                String::from("--parallel-leaf"),
+                String::from("--annotation-leaf"),
+            ],
+        ] {
+            let refusal = run(&arguments)
+                .expect_err("unsupported arguments must refuse before proof execution");
+            assert_eq!(
+                refusal.to_string(),
+                "reference-tab-proof accepts no arguments, --annotation-leaf, --attachment-leaf, or --parallel-leaf"
+            );
+        }
+        assert!(THEOREMS.contains(&"ReferenceTabs.completion"));
+        for theorem in ANNOTATION_THEOREMS {
+            assert!(THEOREMS.contains(&theorem));
+        }
+    }
+
+    #[test]
+    fn parallel_inventory_requires_checked_operations_and_both_option_cases() {
+        let report = "admission\tfalse\nchecked\tnone\nchk+\tnone\nchk-\tnone\nparallel-reading-origin.0\tnone\nparallel-clearance.0\tnone\nparallel-envelope-step.0\tnone\nparallel-envelope-step.1\tnone\n";
+        parallel_definition(report).expect("complete native scalar inventory");
+        for broken in [
+            String::new(),
+            report.replace("chk-\tnone\n", ""),
+            report.replace("parallel-envelope-step.1\tnone\n", ""),
+            format!("{report}checked\tnone\n"),
+            format!("{report}extra\tnone\n"),
+            report.replace("admission\tfalse", "admission\t"),
+        ] {
+            parallel_definition(&broken).expect_err("incomplete or ambiguous scalar inventory");
+        }
+    }
+
+    #[test]
+    fn character_option_inventory_requires_both_defined_variants() {
+        let empty = character_definition("").expect_err("missing native option cases");
+        assert_eq!(
+            empty.to_string(),
+            "native character option inventory incomplete"
+        );
+        let report = "character-tab-offset.none\t_whole\ncharacter-tab-offset.some\t_found\ncharacter-tab-exposure.none\tExposure.whole\ncharacter-tab-exposure.some\t(if _found < _high then Exposure.unaffected else Exposure.whole)\n";
+        let definitions = character_definition(report).expect("complete native option cases");
+        assert!(definitions.contains("| some _found, _whole => _found"));
+        let duplicate = character_definition(&format!("{report}character-tab-offset.none\t0\n"))
+            .expect_err("duplicate native option case");
+        assert_eq!(
+            duplicate.to_string(),
+            "native character option inventory differs"
+        );
+        let unknown = character_definition(&format!("{report}unknown.none\t0\n"))
+            .expect_err("unknown native option case");
+        assert_eq!(
+            unknown.to_string(),
+            "native character option inventory differs"
+        );
+    }
+
+    #[test]
+    fn native_inventory_requires_every_language_branch_and_intermediate() {
+        let empty = translate("", "").expect_err("empty native inventory");
+        assert_eq!(empty.to_string(), "native exposure inventory incomplete");
+        let mut branches = String::new();
+        for exposure in EXPOSURES {
+            writeln!(&mut branches, "{exposure}\t0").expect("fixture row");
+        }
+        let absent = translate(&branches, &branches).expect_err("absent intermediates");
+        assert_eq!(
+            absent.to_string(),
+            "native intermediate inventory incomplete"
+        );
+        let duplicate = format!("{branches}even\t0\n");
+        let repeated = translate(&duplicate, &branches).expect_err("duplicate native branch");
+        assert_eq!(repeated.to_string(), "native exposure inventory differs");
+    }
+
+    #[test]
+    fn native_ruby_inventory_is_complete_unique_and_closed() {
+        let report = "solid_boundary\tfalse\ninterior_weight\tweight\nouter_fallback\tfalse\nannotation_transform\tAnnotationTransform.identity\nattachment_order\t0\n";
+        assert!(
+            ruby_definition(report)
+                .expect("complete native report")
+                .contains("def ocamlAnnotation")
+        );
+        for (input, expected) in [
+            (String::new(), "native ruby inventory incomplete"),
+            (
+                format!("{report}solid_boundary\ttrue\n"),
+                "native ruby inventory differs",
+            ),
+            (
+                format!("{report}extra\tfalse\n"),
+                "native ruby inventory differs",
+            ),
+            (
+                report.replace("outer_fallback\tfalse\n", ""),
+                "native ruby inventory incomplete",
+            ),
+        ] {
+            let refusal = ruby_definition(&input).expect_err("native inventory must fail closed");
+            assert_eq!(refusal.to_string(), expected);
+        }
+    }
+
+    #[test]
+    fn attachment_leaf_inventory_requires_exactly_its_native_comparator() {
+        let report = "attachment_order\t0\n";
+        let definition = attachment_order_definition(report).expect("one actual comparator row");
+        assert!(definition.contains("def ocamlAttachmentOrder"));
+        for (input, expected) in [
+            ("", "native attachment comparator absent"),
+            (
+                "attachment_order",
+                "native attachment comparator row differs",
+            ),
+            (
+                "attachment_order\t",
+                "native attachment comparator inventory differs",
+            ),
+            (
+                "unknown\t0\n",
+                "native attachment comparator inventory differs",
+            ),
+            (
+                "attachment_order\t0\nattachment_order\t0\n",
+                "native attachment comparator inventory differs",
+            ),
+        ] {
+            let refusal = attachment_order_definition(input)
+                .expect_err("leaf comparator inventory must fail closed");
+            assert_eq!(refusal.to_string(), expected);
+        }
+    }
+
+    #[test]
+    fn racket_ruby_inventory_requires_every_orientation_and_scalar() {
+        let mut report = String::from("solid_boundary\tfalse\n");
+        for mode in ["horizontal-tb", "vertical-rl"] {
+            for frame in ["full-em", "half-em", "proportional"] {
+                writeln!(
+                    &mut report,
+                    "annotation.{mode}.{frame}\tAnnotationTransform.identity"
+                )
+                .expect("orientation fixture");
+            }
+        }
+        assert!(
+            racket_ruby_definition(&report)
+                .expect("closed native report")
+                .contains("def racketAnnotation")
+        );
+        for (input, expected) in [
+            (String::new(), "native Racket solid predicate absent"),
+            (
+                format!("{report}solid_boundary\ttrue\n"),
+                "native Racket ruby inventory differs",
+            ),
+            (
+                format!("{report}extra\ttrue\n"),
+                "native Racket ruby inventory differs",
+            ),
+            (
+                report.replace(
+                    "annotation.vertical-rl.proportional\tAnnotationTransform.identity\n",
+                    "",
+                ),
+                "native Racket orientation inventory incomplete",
+            ),
+        ] {
+            let rejected = racket_ruby_definition(&input).expect_err("incomplete native report");
+            assert_eq!(rejected.to_string(), expected);
+        }
+    }
+
+    #[test]
+    fn kernel_inventory_requires_exact_statements_and_nonempty_work() {
+        let report = AUDIT
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .collect::<Vec<_>>()
+            .join("\n");
+        audit_inventory(&report).expect("frozen kernel audit");
+        let empty = audit_inventory("").expect_err("empty kernel audit");
+        assert_eq!(empty.to_string(), "reference theorem inventory differs");
+        let changed = report.replacen("Int", "Nat", 1);
+        assert_ne!(changed, report);
+        let drift = audit_inventory(&changed).expect_err("changed kernel theorem type");
+        assert_eq!(
+            drift.to_string(),
+            "reference theorem types, axioms or witnesses differ"
+        );
+    }
+
+    #[test]
+    fn negative_control_requires_failure_in_the_named_theorem() {
+        let source = "theorem completion (x : Int) : x = x := by\n  omega\n\ntheorem bounded (x : Int) : x = x := by\n  omega\n";
+        assert!(theorem_failure(
+            source,
+            "ReferenceTabs.lean:2:2: error: omega could not prove",
+            "completion"
+        ));
+        assert!(!theorem_failure(
+            source,
+            "ReferenceTabs.lean:5:2: error: omega could not prove",
+            "completion"
+        ));
+        assert!(!theorem_failure(
+            source,
+            "compiler unavailable",
+            "completion"
+        ));
+    }
+
+    #[test]
+    fn changed_entrypoint_cannot_verify_existing_old_source() {
+        let root = shared::workspace_root().expect("workspace root");
+        let scratch = write::Scratch::empty("reference-proof-entrypoint").expect("fixture");
+        let recipe = fs::read_to_string(root.join("Justfile")).expect("actual recipes");
+        write::file(
+            &scratch.path().join("Justfile"),
+            recipe
+                .replace("engines/racket/main.rkt", "engines/racket/other.rkt")
+                .as_bytes(),
+        )
+        .expect("changed entrypoint");
+        let source = fs::read(root.join("engines/racket/main.rkt")).expect("old entrypoint");
+        write::file(&scratch.path().join("engines/racket/main.rkt"), &source)
+            .expect("old source remains");
+        let error = build_identity(scratch.path()).expect_err("different production entrypoint");
+        assert_eq!(
+            error.to_string(),
+            "production compiler entrypoint or flags differ"
+        );
+    }
+}

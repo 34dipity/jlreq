@@ -4,19 +4,11 @@
 
 //! Table 2, "Possibilities for Line-breaking between Characters" (Appendix C).
 //!
-//! Do not edit. `cargo run -p xtask -- generate` writes this file, and
-//! `generate --check` fails when regenerating it would change a byte. A hand
-//! edit is a bug even when it is correct, because the next revision of the
-//! specification will not carry it forward (ADR 0009).
-//!
-//! - Source: `spec/captured/table2.en.tsv`
-//! - Source SHA-256: `3e93d1104a5c730bc9eca01880ef989520b7c3ebb1ef98833be0424a44edbd66`
-//! - Specification: JLReq, 2020-08-11
-//! - Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs`
-//! - Generator SHA-256: `02c2e2c3acf5e6532ae3311484d2a3913a8224c7f50075782607830573080ddc`
-//! - Entries: 784
+//! Source: `spec/captured/table2.en.tsv` (`3e93d1104a5c730bc9eca01880ef989520b7c3ebb1ef98833be0424a44edbd66`).
+//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`f067460efbc2b9185c6d9e39f2d5019ad77a6b8647700aec939f1de65bab4a55`).
+//! JLReq 2020-08-11; 784 entries.
 
-use crate::spec::RawBreakCell;
+use crate::generated::RawBreakCell;
 
 /// Table 2's cells, in the order the transcription was read.
 ///

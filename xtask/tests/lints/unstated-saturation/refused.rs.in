@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+fn total(first: u32, second: u32) -> u32 {
+    first.saturating_add(second) //~ unstated-saturation
+}
+
+fn line(index: usize) -> u32 {
+    u32::try_from(index).unwrap_or(u32::MAX) //~ unstated-saturation
+}
+
+fn product(first: u64, second: u64) -> u64 {
+    first.checked_mul(second).unwrap_or(u64::MAX) //~ unstated-saturation
+}
+
+fn summed(values: &[u32]) -> u32 {
+    values.iter().copied().fold(0, u32::saturating_add) //~ unstated-saturation
+}

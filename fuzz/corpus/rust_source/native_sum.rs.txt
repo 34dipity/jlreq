@@ -1,0 +1,13 @@
+struct WeightedLevel {
+    target: i128,
+    numerator: i128,
+    denominator: i128,
+}
+
+impl WeightedLevel {
+    fn for_weights(amount: i64, weights: &[i32], capacities: &[i64]) -> Self {
+        let held = capacities.iter().map(|capacity| i128::from(*capacity)).sum();
+        let target = i128::from(amount.max(0_i64)).min(held);
+        Self { target, numerator: target, denominator: 1 }
+    }
+}

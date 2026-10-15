@@ -2,18 +2,19 @@
 #
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# Keep local and CI execution on the version whose configuration is validated
-# below. Newer compatible releases remain usable because this is a minimum.
+# Keep local and CI execution on the version whose configuration is validated below.
+# Newer compatible releases remain usable because this is a minimum.
 nextest-version = "0.9.140"
 
 [profile.default]
-# A failure must remain visible. If a narrow override ever adds retries, a
-# pass-after-retry is still a failing result rather than hidden flakiness.
+# A failure must remain visible.
+# If a narrow override ever adds retries, a pass-after-retry is still a failing result rather than hidden flakiness.
 retries = 0
 flaky-result = "fail"
+leak-timeout = { period = "200ms", result = "fail" }
 
-# Layout is pure computation over in-memory text: nothing here legitimately runs
-# for a minute. Report at ten seconds and terminate a genuinely stuck test.
+# Layout is pure computation over in-memory text: nothing here legitimately runs for a minute.
+# Report at ten seconds and terminate a genuinely stuck test.
 slow-timeout = { period = "10s", terminate-after = 6, grace-period = "5s" }
 
 [profile.ci]

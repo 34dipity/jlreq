@@ -1,0 +1,235 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! `Composer::compose` against `Jlreq.Partition.lines` and `Jlreq.Partition.byteRange`, the Lean models `proofs/lean/THEOREMS.toml` proves the partition theorems about.
+//!
+//! `just lean-vectors` cuts fixed paragraphs with the models and writes each as a row of `proofs/lean/vectors/compose.tsv`: its clusters' widths in bytes and the break sequence it is cut at, then the bytes each cluster holds and the clusters and bytes each line holds.
+//! This test builds the paragraph a row describes, with a mandatory break at each break and no other break opportunity, so that the row's break sequence is the one cut the composer may make, and requires the layout to hold, line by line, the clusters and the bytes the model's lines hold.
+//! Where it does, what the theorems say of the model's lines they say of the layout at those inputs: every cluster and every byte of the source on one line, once, and in order.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::ops::Range;
+
+use crate::layout::PlacementOrigin;
+use crate::model::{Cluster, Frame, ShapedText, Size};
+use crate::paragraph::{Break, Paragraph};
+use crate::style::Style;
+
+use super::super::vector_input::{VectorError, VectorLine, rows};
+use super::Composer;
+
+/// The vectors, as the oracle wrote them: a line naming the columns, then one paragraph and the model's cut of it to a line.
+const VECTORS: &str = include_str!("../../../../../proofs/lean/vectors/compose.tsv");
+
+/// The columns the oracle writes, in its order.
+const COLUMNS: &str = "widths\tbreaks\tclusters\tlines\tbytes";
+
+/// The advance of every cluster, and the size of the em.
+const EM: i32 = 1_000;
+
+/// One row of the vectors.
+#[derive(Debug)]
+struct Row {
+    /// The length of each cluster in bytes, in order.
+    widths: Vec<usize>,
+    /// The cluster ordinals the paragraph is cut at, from `0` to the number of clusters.
+    breaks: Vec<usize>,
+    /// The bytes the model says each cluster holds.
+    clusters: Vec<Range<usize>>,
+    /// The clusters the model says each line holds.
+    lines: Vec<Range<usize>>,
+    /// The bytes the model says each line holds.
+    bytes: Vec<Range<usize>>,
+}
+
+fn range(
+    input: VectorLine<'_>,
+    context: &'static str,
+    text: &str,
+) -> Result<Range<usize>, VectorError> {
+    let (start, end) = text
+        .split_once("..")
+        .ok_or_else(|| input.error(context, text, "expected start..end"))?;
+    let start = input.number(context, start)?;
+    let end = input.number(context, end)?;
+    if start > end {
+        return Err(input.error(context, text, "range start exceeds its end"));
+    }
+    Ok(start..end)
+}
+
+/// One row of the vectors, read.
+fn row(input: VectorLine<'_>) -> Result<Row, VectorError> {
+    let [widths, breaks, clusters, lines, bytes] = input.fields()?;
+    let ranges = |context, field| {
+        VectorLine::items(field)
+            .into_iter()
+            .map(|text| range(input, context, text))
+            .collect::<Result<Vec<_>, VectorError>>()
+    };
+    Ok(Row {
+        widths: input.numbers("widths", widths)?,
+        breaks: input.numbers("breaks", breaks)?,
+        clusters: ranges("clusters", clusters)?,
+        lines: ranges("lines", lines)?,
+        bytes: ranges("bytes", bytes)?,
+    })
+}
+
+#[test]
+fn malformed_lean_vector_input_reports_composition_errors() {
+    let input = VectorLine {
+        number: 7,
+        text: "1\tnone\t0..bad\tnone\tnone",
+    };
+    let error = row(input).expect_err("invalid interval must return an error");
+    assert_eq!(
+        (error.line, error.context, error.token.as_str()),
+        (7, "clusters", "bad")
+    );
+    assert_eq!(
+        range(input, "clusters", "2..1")
+            .expect_err("reversed range")
+            .context,
+        "clusters"
+    );
+    assert_eq!(
+        range(input, "clusters", "1")
+            .expect_err("missing range separator")
+            .context,
+        "clusters"
+    );
+    assert_eq!(
+        paragraph(input, &[1], &[2])
+            .expect_err("absent break ordinal")
+            .context,
+        "breaks"
+    );
+    assert_eq!(
+        paragraph(input, &[usize::MAX], &[0])
+            .expect_err("unallocatable source")
+            .context,
+        "widths"
+    );
+}
+
+/// The paragraph a row describes: a source of `a`, a cluster one em wide for each width, as many bytes long as it says, and a mandatory break at each break, so the composer can cut it nowhere else.
+///
+/// The clusters are proportional, the one frame in which a cluster of more than one character need not be one Appendix A key.
+#[cfg(test)]
+fn paragraph(
+    input: VectorLine<'_>,
+    widths: &[usize],
+    breaks: &[usize],
+) -> Result<Paragraph, VectorError> {
+    let mut offsets = Vec::from([0_usize]);
+    for bytes in widths {
+        let reached = offsets
+            .last()
+            .and_then(|start| start.checked_add(*bytes))
+            .ok_or_else(|| input.error("widths", input.text, "source length overflow"))?;
+        offsets.push(reached);
+    }
+    let total = input.require("widths", offsets.last().copied(), "missing source extent")?;
+    let mut source = String::new();
+    source
+        .try_reserve_exact(total)
+        .map_err(|error| input.error("widths", input.text, error))?;
+    source.extend(core::iter::repeat_n('a', total));
+    let clusters = offsets
+        .iter()
+        .zip(offsets.iter().skip(1))
+        .map(|(start, end)| Cluster::new(*start..*end, crate::axis::InlineExtent::from_units(EM)));
+    let text = ShapedText::new(
+        source,
+        Size::square(EM).map_err(|error| input.error("size", input.text, error))?,
+        Frame::Proportional,
+        clusters,
+    )
+    .map_err(|error| input.error("clusters", input.text, error))?;
+    let count = i32::try_from(widths.len().max(1))
+        .map_err(|error| input.error("widths", input.text, error))?;
+    let extent = count
+        .checked_mul(EM)
+        .ok_or_else(|| input.error("widths", input.text, "line extent overflow"))?;
+    let mandatory = breaks
+        .iter()
+        .map(|ordinal| {
+            let offset = offsets.get(*ordinal).copied().ok_or_else(|| {
+                input.error(
+                    "breaks",
+                    &alloc::format!("{ordinal}"),
+                    "break ordinal is outside the paragraph",
+                )
+            })?;
+            Ok(Break::mandatory(offset))
+        })
+        .collect::<Result<Vec<_>, VectorError>>()?;
+    Paragraph::builder(text, crate::axis::InlineExtent::from_units(extent))
+        .breaks(mandatory)
+        .build()
+        .map_err(|error| input.error("breaks", input.text, error))
+}
+
+/// What one line holds: its bytes, then each placement's origin and bytes, in order.
+type Held = (Range<usize>, Vec<(PlacementOrigin, Range<usize>)>);
+
+#[test]
+fn compose_cuts_every_paragraph_into_the_lines_the_lean_model_cuts() -> Result<(), VectorError> {
+    let mut composer = Composer::new();
+    for input in rows(VECTORS, COLUMNS, 900)? {
+        let Row {
+            widths,
+            breaks,
+            clusters,
+            lines,
+            bytes,
+        } = row(input)?;
+        if lines.len() != bytes.len() {
+            return Err(input.error("bytes", input.text, "each line must have its byte range"));
+        }
+        let paragraph = paragraph(input, &widths, &breaks)?;
+        let layout = composer
+            .compose(&paragraph, &Style::default())
+            .map_err(|error| input.error("compose", input.text, error))?;
+        let laid: Vec<Held> = layout
+            .lines()
+            .iter()
+            .map(|line| {
+                let placed = line
+                    .clusters()
+                    .iter()
+                    .map(|placement| (placement.origin(), placement.range()))
+                    .collect();
+                (line.range(), placed)
+            })
+            .collect();
+        let expected: Vec<Held> = lines
+            .iter()
+            .zip(&bytes)
+            .map(|(held, reached)| {
+                let placed = held
+                    .clone()
+                    .map(|ordinal| {
+                        let range = clusters.get(ordinal).cloned().ok_or_else(|| {
+                            input.error(
+                                "lines",
+                                &alloc::format!("{ordinal}"),
+                                "line references an absent cluster",
+                            )
+                        })?;
+                        Ok((PlacementOrigin::Cluster(ordinal), range))
+                    })
+                    .collect::<Result<Vec<_>, VectorError>>()?;
+                Ok((reached.clone(), placed))
+            })
+            .collect::<Result<Vec<_>, VectorError>>()?;
+        input.equal(
+            &laid, &expected,
+            format_args!("compose cuts the paragraph of widths {widths:?} at breaks {breaks:?} otherwise than the Lean model"),
+        )?;
+    }
+    Ok(())
+}

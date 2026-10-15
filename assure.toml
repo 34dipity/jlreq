@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+[[owner]]
+shape = "parser"
+path = "xtask/src/lints/mod.rs"
+by = "fuzz/fuzz_targets/rust_source.rs"
+
+[[owner]]
+shape = "parser"
+path = "xtask/src/native_sum/translation.rs"
+by = "fuzz/fuzz_targets/rust_source.rs"
+
+[[owner]]
+shape = "parser"
+path = "xtask/src/native_sum/comparison.rs"
+by = "fuzz/fuzz_targets/rust_source.rs"
+
+[[owner]]
+shape = "parser"
+path = "xtask/src/native_sum/step.rs"
+by = "fuzz/fuzz_targets/rust_source.rs"
+
+[[owner]]
+shape = "parser"
+path = "xtask/src/workflow.rs"
+by = "fuzz/fuzz_targets/workflow.rs"
+
+[[owner]]
+shape = "parser"
+path = "xtask/src/api/answers.rs"
+by = "fuzz/fuzz_targets/rust_source.rs"

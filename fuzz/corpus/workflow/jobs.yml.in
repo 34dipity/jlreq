@@ -1,0 +1,24 @@
+name: Reviewed
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@0123456789012345678901234567890123456789 # reviewed
+        with:
+          persist-credentials: false
+      - run: |-
+          cargo check --locked
+          cargo test --locked
+        shell: bash
+  inspect:
+    if: always()
+    needs:
+      - build
+    steps:
+      - name: "Inspection"
+        run: cargo xtask repository
+        working-directory: .
+defaults:
+  run:
+    shell: bash

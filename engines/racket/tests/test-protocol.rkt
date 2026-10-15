@@ -1,83 +1,83 @@
-#lang racket/base
+#lang typed/racket/base
 ;; SPDX-FileCopyrightText: 2026 jlreq contributors
+;;
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
-;; The envelope, at both ends of the wire.
 
-(require rackunit json racket/port "../protocol.rkt")
+(require typed/rackunit racket/port "../json.rkt" "../protocol.rkt")
 
-;; A request the engine can answer and that composes to nothing: no clusters, so
-;; no lines and no diagnostics. It is the one request whose answer is fixed
-;; whatever the layout rules do, which is what makes it the envelope's own fixture.
-(define empty-request
+(define empty-request : JsonObject
   (hasheq 'source ""
           'size (hasheq 'inline 1000 'block 1000)
           'frame "full-em"
           'clusters '()
           'line_extent 1000))
+(define empty-object : JsonObject (hasheq))
 
-(define (envelope #:protocol [wire protocol]
-                  #:spec [revision specification]
-                  #:id [id "case/one"]
-                  #:request [body empty-request])
+(define (envelope #:protocol [wire : String protocol]
+                  #:spec [revision : String specification]
+                  #:id [id : String "case/one"]
+                  #:request [body : JsonObject empty-request]) : JsonObject
   (hasheq 'protocol wire 'spec revision 'id id 'request body))
 
+(: line-of (-> Json String))
 (define (line-of value)
-  (with-output-to-string (lambda () (write-json value))))
+  (with-output-to-string (lambda () (write-json value (current-output-port)))))
+
+(: json-ref (-> JsonObject Symbol Json))
+(define (json-ref object name)
+  (hash-ref object name (lambda () (error 'json-ref "missing ~a" name))))
+
+(: want-object (-> Json JsonObject))
+(define (want-object value)
+  (if (json-object? value) value (error 'want-object "not an object")))
+
+(: want-array (-> Json (Listof Json)))
+(define (want-array value)
+  (if (list? value) value (error 'want-array "not an array")))
+
+(: want-integer (-> Json Integer))
+(define (want-integer value)
+  (if (integer? value) value (error 'want-integer "not an integer")))
+
+(: want-string (-> Json String))
+(define (want-string value)
+  (if (string? value) value (error 'want-string "not a string")))
 
 (module+ test
-  ;; ------------------------------------------------------------------
-  ;; What the two constants are
-  ;; ------------------------------------------------------------------
 
   (check-equal? protocol "jlreq.conformance/1")
   (check-equal? specification "jlreq-2020-08-11+unicode-17.0.0")
 
-  ;; ------------------------------------------------------------------
-  ;; Reading
-  ;; ------------------------------------------------------------------
 
-  (define one (line->request (line-of (envelope))))
+  (define one (assert (line->request (line-of (envelope))) request?))
   (check-equal? (request-id one) "case/one")
   (check-equal? (request-body one) empty-request)
 
-  ;; A blank line is skipped rather than refused: it is not a request and it is not
-  ;; malformed input either.
   (check-false (line->request ""))
   (check-false (line->request "   "))
 
-  ;; Both version fields are checked, and a mismatch names what was found.
   (check-exn exn:fail? (lambda () (line->request (line-of (envelope #:protocol "jlreq.conformance/2")))))
   (check-exn exn:fail? (lambda () (line->request (line-of (envelope #:spec "jlreq-2020-08-11")))))
-  (check-exn exn:fail? (lambda () (line->request (line-of (hasheq 'spec specification 'id "x" 'request (hasheq))))))
-  (check-exn exn:fail? (lambda () (line->request (line-of (hasheq 'protocol protocol 'id "x" 'request (hasheq))))))
+  (check-exn exn:fail? (lambda () (line->request (line-of (hasheq 'spec specification 'id "x" 'request empty-object)))))
+  (check-exn exn:fail? (lambda () (line->request (line-of (hasheq 'protocol protocol 'id "x" 'request empty-object)))))
 
-  ;; `id` is a non-empty string and `request` is an object.
   (check-exn exn:fail? (lambda () (line->request (line-of (envelope #:id "")))))
-  (check-exn exn:fail? (lambda () (line->request (line-of (hasheq 'protocol protocol 'spec specification 'id 7 'request (hasheq))))))
+  (check-exn exn:fail? (lambda () (line->request (line-of (hasheq 'protocol protocol 'spec specification 'id 7 'request empty-object)))))
   (check-exn exn:fail? (lambda () (line->request (line-of (hasheq 'protocol protocol 'spec specification 'id "x" 'request '())))))
   (check-exn exn:fail? (lambda () (line->request (line-of (hasheq 'protocol protocol 'spec specification 'id "x")))))
 
-  ;; The envelope is closed. An unknown field may be the one carrying the meaning
-  ;; of the request, and `expected` arriving at an engine would mean the runner is
-  ;; asking the engine to grade itself.
   (check-exn exn:fail? (lambda () (line->request (line-of (hash-set (envelope) 'extra 1)))))
-  (check-exn exn:fail? (lambda () (line->request (line-of (hash-set (envelope) 'expected (hasheq))))))
+  (check-exn exn:fail? (lambda () (line->request (line-of (hash-set (envelope) 'expected empty-object)))))
   (check-exn exn:fail? (lambda () (line->request (line-of (hash-set (envelope) 'rules '("3.1.10"))))))
 
-  ;; A line that is not one JSON object is refused rather than skipped.
   (check-exn exn:fail? (lambda () (line->request "nope")))
   (check-exn exn:fail? (lambda () (line->request "[1,2]")))
   (check-exn exn:fail? (lambda () (line->request "{\"a\":1} {\"b\":2}")))
 
-  ;; ------------------------------------------------------------------
-  ;; Writing
-  ;; ------------------------------------------------------------------
 
-  ;; A paragraph with no clusters composes to no lines and no diagnostics, which is
-  ;; a complete, schema-valid answer rather than an absent one.
   (check-equal? (empty-layout) (hasheq 'lines '() 'diagnostics '()))
-  (check-true (jsexpr? (answer one)))
+  (check-true (json-object? (answer one)))
 
   (define written (answer one))
   (check-equal? (hash-ref written 'protocol) protocol)
@@ -88,20 +88,88 @@
                 '("id" "protocol" "response" "spec")
                 "the response envelope carries these four fields and no others")
 
-  ;; The line the engine puts on the wire ends in U+000A and holds no U+000D:
-  ;; the runner splits the answer stream on the newline it wrote its requests with.
   (define emitted (with-output-to-string (lambda () (write-response (answer one) (current-output-port)))))
   (check-true (regexp-match? #rx"\n$" emitted))
   (check-false (regexp-match? #rx"\r" emitted))
   (check-equal? (length (regexp-match* #rx"\n" emitted)) 1)
 
-  ;; And it reads back as the object it was written from, which is the comparison
-  ;; the runner actually makes -- structurally, so key order is not an answer.
-  (check-equal? (string->jsexpr emitted) (answer one))
+  (check-equal? (parse-json emitted) (answer one))
 
-  ;; Numbers never leave this engine as anything but exact integers: a single
-  ;; flonum in a response is a guaranteed conformance failure, because 1 is not 1.0.
-  (check-equal? (string->jsexpr (with-output-to-string
-                                  (lambda () (write-json (hasheq 'advance 1000) (current-output-port)))))
+  (check-equal? (parse-json (with-output-to-string
+                              (lambda () (write-json (hasheq 'advance 1000) (current-output-port)))))
                 (hasheq 'advance 1000))
-  (check-true (exact-integer? (hash-ref (string->jsexpr "{\"advance\":1000}") 'advance))))
+  (check-true (integer? (json-ref (want-object (parse-json "{\"advance\":1000}")) 'advance)))
+  (check-equal? (line-of (hasheq 'z 0 'a 1)) "{\"a\":1,\"z\":0}")
+  (check-equal? (parse-json "\"\\uD834\\uDD1E\"") "𝄞")
+  (check-exn exn:fail? (lambda () (parse-json "{\"a\":1,\"a\":2}")))
+  (check-exn exn:fail? (lambda () (parse-json "1.0")))
+  (check-exn exn:fail? (lambda () (parse-json "[1,]")))
+  (check-exn exn:fail? (lambda () (parse-json "{\"a\":1,}"))))
+
+(define-type ReportedCluster (List Integer Integer Integer))
+(define-type ReportedLine (List Integer Integer (Listof ReportedCluster)))
+
+(: reported-lines (-> JsonObject (Listof ReportedLine)))
+(define (reported-lines body)
+  (define response (want-object (json-ref (answer (request "case/edge" body)) 'response)))
+  (for/list : (Listof ReportedLine) ([value : Json (in-list (want-array (json-ref response 'lines)))])
+    (define one (want-object value))
+    (list (want-integer (json-ref one 'inline_extent))
+          (want-integer (json-ref one 'block_origin))
+          (for/list : (Listof ReportedCluster)
+            ([cluster : Json (in-list (want-array (json-ref one 'clusters)))])
+            (define each (want-object cluster))
+            (list (want-integer (json-ref each 'inline))
+                  (want-integer (json-ref each 'block))
+                  (want-integer (json-ref each 'advance)))))))
+
+(: reported-codes (-> JsonObject (Listof String)))
+(define (reported-codes body)
+  (define response (want-object (json-ref (answer (request "case/edge" body)) 'response)))
+  (for/list : (Listof String)
+    ([value : Json (in-list (want-array (json-ref response 'diagnostics)))])
+    (want-string (json-ref (want-object value) 'code))))
+
+(define (ideographs [advances : (Listof Integer)] [measure : Integer]
+                    #:block [block : Integer 1000]
+                    #:writing-mode [writing-mode : String "horizontal-tb"]
+                    #:breaks? [breaks? : Boolean #f]) : JsonObject
+  (define count (length advances))
+  (hasheq 'source (make-string count #\日)
+          'size (hasheq 'inline 1000 'block block)
+          'frame "full-em"
+          'clusters
+          (for/list : (Listof Json)
+            ([one : Integer (in-list advances)] [at : Natural (in-naturals)])
+            (hasheq 'range (list (* 3 at) (* 3 (add1 at))) 'advance one))
+          'line_extent measure
+          'breaks
+          (if breaks?
+              (for/list : (Listof Json) ([at : Natural (in-range 1 count)])
+                (hasheq 'offset (* 3 at) 'kind "allowed"))
+              '())
+          'alignment "start"
+          'writing_mode writing-mode))
+
+(module+ test
+  (check-equal? (reported-lines (ideographs '(2147482647 1000 1000 1000) 2147483647))
+                '((2147483647 0 ((0 0 2147482647) (2147482647 0 1000) (2147483647 0 1000) (2147483647 0 1000))))
+                "each position is its exact value clamped, the last one's exact 2,147,484,647 included, and so is the extent")
+  (check-equal? (reported-codes (ideographs '(2147482647 1000 1000 1000) 2147483647)) '("layout.overfull")
+                "and the line is overfull by its exact width, not by the extent it reports")
+  (check-equal? (reported-lines (ideographs '(2147483000 648) 2147483647))
+                '((2147483647 0 ((0 0 2147483000) (2147483000 0 648))))
+                "a line one unit wider than the largest measure reports that measure as its extent")
+  (check-equal? (reported-codes (ideographs '(2147483000 648) 2147483647)) '("layout.overfull")
+                "and is overfull")
+  (check-equal? (reported-codes (ideographs '(2147483000 647) 2147483647)) '()
+                "a line exactly as wide as the largest measure is not")
+  (check-equal? (map (lambda ([one : ReportedLine]) (cadr one))
+                     (reported-lines (ideographs '(1000 1000 1000) 1000 #:block 2000000000 #:breaks? #t)))
+                '(0 2000000000 2147483647)
+                "a block origin is the exact sum of the block extents before it, clamped")
+  (check-equal? (map (lambda ([one : ReportedLine]) (cadr one))
+                     (reported-lines (ideographs '(1000 1000 1000) 1000 #:block 2000000000
+                                                 #:writing-mode "vertical-rl" #:breaks? #t)))
+                '(0 -2000000000 -2147483648)
+                "and in vertical writing the same sum negated, clamped at the other end of the range"))

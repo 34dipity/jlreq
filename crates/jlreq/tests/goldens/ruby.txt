@@ -1,7 +1,7 @@
 # ruby
 # an annotation is itemized and shaped in its own right, and its trace sites name the construct rather than a string the document lacks
 # lines=1
-jlreq.trace/1 document events=42 facade=0x007f core=0x07fb truncated=0
+jlreq.trace/1 document events=44 facade=0x007f core=0x3e7fb truncated=0
 0000 doc text.segmented           b0..27 paragraphs=1 bytes=27 mode=horizontal-tb base=auto extent=10240 size=1024
 0001 P00 para.segment             b0..27 index=0 blank=0 extent=10240 align=justify indent=0 widow=allow
 0002 P00 face.fallback            b0..3 face=0 family=Noto Sans JP candidates=4
@@ -23,8 +23,8 @@ jlreq.trace/1 document events=42 facade=0x007f core=0x07fb truncated=0
 0018 P00 text.itemized            b0..9 graphemes=4 runs=1 clusters=4 base-level=0 mixed=0 annotation=1
 0019 P00 text.breaks              b0..27 allowed=5 discretionary=0 mandatory=0
 0020 P00 prepare.paragraph        P   c0..9 b0..27 clusters=9 candidates=7 constructs=1 fast=0 extent=10240 mode=horizontal-tb align=justify
-0021 P00 search.chosen            L00 c0..9 b0..27 line=0 start=0 end=6 edge=2621 3.1.1
-0022 P00 line.fit                 L00 c0..9 b0..27 last=1 content=9728 avail=10240 remaining=512 clusters=9 justify=0 need=0 offset=0 3.8.1
+0021 P00 search.chosen            L00 c0..9 b0..27 line=0 start=0 end=6 edge=(0,518400)
+0022 P00 line.fit                 L00 c0..9 b0..27 last=1 content=9216 avail=10240 remaining=1024 clusters=9 justify=0 need=0 offset=0 3.8.1
 0023 P00 space.boundary           L00 c0 b0..3 before=22 after=22 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-22,cl-22
 0024 P00 space.boundary           L00 c1 b3..6 before=22 after=22 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-22,cl-22
 0025 P00 space.boundary           L00 c2 b6..9 before=22 after=15 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-22,cl-15
@@ -33,14 +33,16 @@ jlreq.trace/1 document events=42 facade=0x007f core=0x07fb truncated=0
 0028 P00 space.boundary           L00 c5 b15..18 before=15 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-15,cl-19
 0029 P00 space.boundary           L00 c6 b18..21 before=19 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
 0030 P00 space.boundary           L00 c7 b21..24 before=19 after=06 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-06
-0031 P00 line.finished            L00 c0..9 b0..27 inline=0 block=0 extent=9728 block_extent=1536 clusters=9 attachments=4 3.8.1
-0032 P00 draw.cell                b0..27 ordinal=0 inline=0 advance=1024 step=1024
-0033 P00 draw.cell                b0..27 ordinal=1 inline=1024 advance=1024 step=1024
-0034 P00 draw.cell                b0..27 ordinal=2 inline=2048 advance=1024 step=1024
-0035 P00 draw.cell                b0..27 ordinal=3 inline=3072 advance=1024 step=1024
-0036 P00 draw.cell                b0..27 ordinal=4 inline=4096 advance=1024 step=1024
-0037 P00 draw.cell                b0..27 ordinal=5 inline=5120 advance=1024 step=1024
-0038 P00 draw.cell                b0..27 ordinal=6 inline=6144 advance=1024 step=1024
-0039 P00 draw.cell                b0..27 ordinal=7 inline=7168 advance=1024 step=1024
-0040 P00 draw.cell                b0..27 ordinal=8 inline=8192 advance=1536 step=1536
-0041 P00 draw.line                b0..27 line=0 cells=9 cursor=0 extent=9728 content=9728
+0031 P00 trim.frame               L00 c8 b24..27 c8 supplied=1024 intrinsic=512 before=0 after=512 3.1.2
+0032 P00 ruby.plan                L00 c0..3 b0..9 construct=0 kind=group base=3 reading=4 base_width=3072 reading_width=2048 surplus=1024 3.3.6
+0033 P00 line.finished            L00 c0..9 b0..27 inline=0 block=0 extent=9216 block_extent=1536 clusters=9 attachments=4 3.8.1
+0034 P00 draw.cell                b0..27 ordinal=0 inline=0 advance=1024 step=1024
+0035 P00 draw.cell                b0..27 ordinal=1 inline=1024 advance=1024 step=1024
+0036 P00 draw.cell                b0..27 ordinal=2 inline=2048 advance=1024 step=1024
+0037 P00 draw.cell                b0..27 ordinal=3 inline=3072 advance=1024 step=1024
+0038 P00 draw.cell                b0..27 ordinal=4 inline=4096 advance=1024 step=1024
+0039 P00 draw.cell                b0..27 ordinal=5 inline=5120 advance=1024 step=1024
+0040 P00 draw.cell                b0..27 ordinal=6 inline=6144 advance=1024 step=1024
+0041 P00 draw.cell                b0..27 ordinal=7 inline=7168 advance=1024 step=1024
+0042 P00 draw.cell                b0..27 ordinal=8 inline=8192 advance=1024 step=1024
+0043 P00 draw.line                b0..27 line=0 cells=9 cursor=0 extent=9216 content=9216

@@ -1,7 +1,7 @@
 # vertical-plain
 # the same text set vertically: the run direction and the core's placement transforms both change
 # lines=2
-jlreq.trace/1 document events=47 facade=0x007f core=0x07fb truncated=0
+jlreq.trace/1 document events=55 facade=0x007f core=0x3e7fb truncated=0
 0000 doc text.segmented           b0..36 paragraphs=1 bytes=36 mode=vertical-rl base=auto extent=7680 size=1024
 0001 P00 para.segment             b0..36 index=0 blank=0 extent=7680 align=justify indent=0 widow=allow
 0002 P00 face.fallback            b0..3 face=0 family=Noto Sans JP candidates=4
@@ -19,33 +19,41 @@ jlreq.trace/1 document events=47 facade=0x007f core=0x07fb truncated=0
 0014 P00 text.itemized            b0..36 graphemes=12 runs=1 clusters=12 base-level=0 mixed=0 annotation=0
 0015 P00 text.breaks              b0..36 allowed=9 discretionary=0 mandatory=0
 0016 P00 prepare.paragraph        P   c0..12 b0..36 clusters=12 candidates=11 constructs=0 fast=1 extent=7680 mode=vertical-rl align=justify
-0017 P00 search.chosen            L00 c0..7 b0..21 line=0 start=0 end=6 edge=0 3.1.1
-0018 P00 line.fit                 L00 c0..7 b0..21 last=0 content=7680 avail=7680 remaining=0 clusters=7 justify=0 need=0 offset=0 3.8.1
+0017 P00 search.chosen            L00 c0..8 b0..24 line=0 start=0 end=7 edge=(0,0)
+0018 P00 line.fit                 L00 c0..8 b0..24 last=0 content=8192 avail=7680 remaining=-512 clusters=8 justify=0 need=-512 offset=0 3.8.1
 0019 P00 space.boundary           L00 c0 b0..3 before=19 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
 0020 P00 space.boundary           L00 c1 b3..6 before=19 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
 0021 P00 space.boundary           L00 c2 b6..9 before=19 after=15 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-15
 0022 P00 space.boundary           L00 c3 b9..12 before=15 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-15,cl-19
 0023 P00 space.boundary           L00 c4 b12..15 before=19 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
 0024 P00 space.boundary           L00 c5 b15..18 before=19 after=07 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-07
-0025 P00 line.finished            L00 c0..7 b0..21 inline=0 block=0 extent=7680 block_extent=1024 clusters=7 attachments=0 3.8.1
-0026 P00 search.chosen            L01 c7..12 b21..36 line=1 start=6 end=10 edge=41943 3.1.1
-0027 P00 line.fit                 L01 c7..12 b21..36 last=1 content=5632 avail=7680 remaining=2048 clusters=5 justify=0 need=0 offset=0 3.8.1
-0028 P00 space.boundary           L01 c7 b21..24 before=15 after=15 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-15,cl-15
-0029 P00 space.boundary           L01 c8 b24..27 before=15 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-15,cl-19
-0030 P00 space.boundary           L01 c9 b27..30 before=19 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
-0031 P00 space.boundary           L01 c10 b30..33 before=19 after=06 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-06
-0032 P00 line.finished            L01 c7..12 b21..36 inline=0 block=-1024 extent=5632 block_extent=1024 clusters=5 attachments=0 3.8.1
-0033 P00 draw.cell                b0..21 ordinal=0 inline=0 advance=1024 step=1024
-0034 P00 draw.cell                b0..21 ordinal=1 inline=1024 advance=1024 step=1024
-0035 P00 draw.cell                b0..21 ordinal=2 inline=2048 advance=1024 step=1024
-0036 P00 draw.cell                b0..21 ordinal=3 inline=3072 advance=1024 step=1024
-0037 P00 draw.cell                b0..21 ordinal=4 inline=4096 advance=1024 step=1024
-0038 P00 draw.cell                b0..21 ordinal=5 inline=5120 advance=1024 step=1024
-0039 P00 draw.cell                b0..21 ordinal=6 inline=6144 advance=1536 step=1536
-0040 P00 draw.line                b0..21 line=0 cells=7 cursor=0 extent=7680 content=7680
-0041 P00 draw.cell                b21..36 ordinal=0 inline=0 advance=1024 step=1024
-0042 P00 draw.cell                b21..36 ordinal=1 inline=1024 advance=1024 step=1024
-0043 P00 draw.cell                b21..36 ordinal=2 inline=2048 advance=1024 step=1024
-0044 P00 draw.cell                b21..36 ordinal=3 inline=3072 advance=1024 step=1024
-0045 P00 draw.cell                b21..36 ordinal=4 inline=4096 advance=1536 step=1536
-0046 P00 draw.line                b21..36 line=1 cells=5 cursor=0 extent=5632 content=5632
+0025 P00 space.boundary           L00 c6 b18..21 before=07 after=15 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=512,0 applied=512 B.1@cl-07,cl-15
+0026 P00 reduce.site              L00 c6 b18..21 boundary=6 weight=1024 capacity=512 stage=5 discrete=0 3.8.3
+0027 P00 reduce.stage             L00 c0..8 b0..24 stage=1 need=512 discrete=0 capacity=0 taken=0 remaining=512 3.8.3
+0028 P00 reduce.stage             L00 c0..8 b0..24 stage=2 need=512 discrete=0 capacity=0 taken=0 remaining=512 3.8.3
+0029 P00 reduce.stage             L00 c0..8 b0..24 stage=3 need=512 discrete=0 capacity=0 taken=0 remaining=512 3.8.3
+0030 P00 reduce.stage             L00 c0..8 b0..24 stage=4 need=512 discrete=0 capacity=0 taken=0 remaining=512 3.8.3
+0031 P00 reduce.stage             L00 c0..8 b0..24 stage=5 need=512 discrete=0 capacity=512 taken=512 remaining=0 3.8.3
+0032 P00 trim.frame               L00 c6 b18..21 c6 supplied=1024 intrinsic=512 before=0 after=512 3.1.2
+0033 P00 line.finished            L00 c0..8 b0..24 inline=0 block=0 extent=7680 block_extent=1024 clusters=8 attachments=0 3.8.1
+0034 P00 search.chosen            L01 c8..12 b24..36 line=1 start=7 end=10 edge=(0,6350400)
+0035 P00 line.fit                 L01 c8..12 b24..36 last=1 content=4096 avail=7680 remaining=3584 clusters=4 justify=0 need=0 offset=0 3.8.1
+0036 P00 space.boundary           L01 c8 b24..27 before=15 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-15,cl-19
+0037 P00 space.boundary           L01 c9 b27..30 before=19 after=19 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
+0038 P00 space.boundary           L01 c10 b30..33 before=19 after=06 bsize=1024 asize=1024 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-06
+0039 P00 trim.frame               L01 c11 b33..36 c11 supplied=1024 intrinsic=512 before=0 after=512 3.1.2
+0040 P00 line.finished            L01 c8..12 b24..36 inline=0 block=-1024 extent=4096 block_extent=1024 clusters=4 attachments=0 3.8.1
+0041 P00 draw.cell                b0..24 ordinal=0 inline=0 advance=1024 step=1024
+0042 P00 draw.cell                b0..24 ordinal=1 inline=1024 advance=1024 step=1024
+0043 P00 draw.cell                b0..24 ordinal=2 inline=2048 advance=1024 step=1024
+0044 P00 draw.cell                b0..24 ordinal=3 inline=3072 advance=1024 step=1024
+0045 P00 draw.cell                b0..24 ordinal=4 inline=4096 advance=1024 step=1024
+0046 P00 draw.cell                b0..24 ordinal=5 inline=5120 advance=1024 step=1024
+0047 P00 draw.cell                b0..24 ordinal=6 inline=6144 advance=1024 step=512
+0048 P00 draw.cell                b0..24 ordinal=7 inline=6656 advance=1024 step=1024
+0049 P00 draw.line                b0..24 line=0 cells=8 cursor=0 extent=7680 content=7680
+0050 P00 draw.cell                b24..36 ordinal=0 inline=0 advance=1024 step=1024
+0051 P00 draw.cell                b24..36 ordinal=1 inline=1024 advance=1024 step=1024
+0052 P00 draw.cell                b24..36 ordinal=2 inline=2048 advance=1024 step=1024
+0053 P00 draw.cell                b24..36 ordinal=3 inline=3072 advance=1024 step=1024
+0054 P00 draw.line                b24..36 line=1 cells=4 cursor=0 extent=4096 content=4096

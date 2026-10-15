@@ -26,8 +26,7 @@ include = [
   "LICENSE-APACHE",
 ]
 
-# docs.rs must document the optional system-fonts surface; the `docsrs` cfg
-# gates nightly-only doc(cfg) feature badges.
+# docs.rs must document the optional system-fonts surface; the `docsrs` cfg gates nightly-only doc(cfg) feature badges.
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
@@ -44,6 +43,7 @@ required-features = ["system-fonts"]
 harfrust = { version = "=0.13.3", default-features = true }
 icu_segmenter = { version = "=2.3.0", default-features = true }
 jlreq-core = { version = "0.1.0", path = "../jlreq-core" }
+sha2 = { version = "=0.11.0", default-features = false }
 unicode-bidi = { version = "=0.3.18", default-features = true }
 
 [dependencies.fontique]

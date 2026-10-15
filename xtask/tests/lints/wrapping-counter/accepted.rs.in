@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+enum Exhausted {
+    Counter,
+}
+
+fn next(counter: &AtomicU64) -> Result<u64, Exhausted> {
+    counter
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| value.checked_add(1))
+        .map_err(|_| Exhausted::Counter)
+}

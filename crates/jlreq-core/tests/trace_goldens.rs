@@ -4,35 +4,37 @@
 
 //! Committed decision traces, held byte for byte.
 //!
-//! The three-implementation census is the project's strongest oracle and it cannot be run
-//! here: the OCaml and Racket engines are outside `mise`, so `just census-all` needs a
-//! toolchain a contributor may not have, and no push-triggered workflow runs it. What is
-//! left is the standing promise that core behavior on existing input does not move —
-//! a promise nothing mechanically holds between releases.
+//! The three-implementation census is the project's strongest oracle, and these goldens hold what it cannot reach.
+//! The census compares answers; a trace compares reasoning.
+//! A change that reorders the adjustment ladder, or charges a different surcharge, or stops the search one candidate earlier, moves a golden even where the final geometry happens to agree — and geometry agreeing by coincidence is exactly the case a person would otherwise ship.
 //!
-//! These goldens hold it, at a resolution the census does not reach. The census compares
-//! answers; a trace compares reasoning. A change that reorders the adjustment ladder, or
-//! charges a different surcharge, or stops the search one candidate earlier, moves a
-//! golden even where the final geometry happens to agree — and geometry agreeing by
-//! coincidence is exactly the case a person would otherwise ship.
+//! The census also needs OCaml and Racket toolchains `mise` does not manage, so a contributor may not have it to hand; a golden needs nothing but `cargo test`.
 //!
 //! Composition is integer-only, so a golden is identical on Linux, Windows, and macOS;
 //! the three-OS matrix holds that as it holds every other layout number.
 //!
-//! To adopt an intended change, run the suite with `JLREQ_BLESS=1` and read the diff
-//! before committing it. A golden that changes without a reason stated in the commit
-//! message is the finding, not the noise.
+//! To adopt an intended change, run the suite with `JLREQ_BLESS=1` and read the diff before committing it.
+//! A golden that changes without a reason stated in the commit message is the finding, not the noise.
 
 use std::error::Error;
 use std::fmt::{self, Write as _};
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use jlreq_core::trace::{Categories, Trace};
+
+mod check_support;
+mod trace_support;
+use check_support::check;
+mod equality_support;
+use equality_support::check_eq;
+
 use jlreq_core::{
     Break, Cluster, Construct, Frame, InputError, Paragraph, Ruby, RubyKind, RubyRun, ShapedText,
-    Size, Style, WritingMode,
+    Size, Style, TabAlignment, TabStop, Widow, WritingMode,
 };
+use trace_support as trace_diff;
 
 /// The environment variable that rewrites the goldens instead of comparing them.
 const BLESS: &str = "JLREQ_BLESS";
@@ -49,7 +51,10 @@ struct Scenario {
 
 fn shaped(source: &str, frame: Frame) -> Result<ShapedText, InputError> {
     let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(start..start.saturating_add(character.len_utf8()), 1_000)
+        Cluster::new(
+            start..start.saturating_add(character.len_utf8()),
+            jlreq_core::InlineExtent::from_units(1_000),
+        )
     });
     ShapedText::new(source, Size::square(1_000)?, frame, clusters)
 }
@@ -62,51 +67,153 @@ fn every_boundary(source: &str) -> impl Iterator<Item = Break> + '_ {
 }
 
 fn plain(source: &str, extent: i32, mode: WritingMode) -> Result<Paragraph, InputError> {
-    Paragraph::builder(shaped(source, Frame::FullEm)?, extent)
-        .breaks(every_boundary(source))
-        .writing_mode(mode)
-        .build()
+    Paragraph::builder(
+        shaped(source, Frame::FullEm)?,
+        jlreq_core::InlineExtent::from_units(extent),
+    )
+    .breaks(every_boundary(source))
+    .writing_mode(mode)
+    .build()
 }
 
-/// The recorded corpus.
-///
-/// Each case is here because it reaches a decision the others do not. Adding a case is
-/// cheap and adds coverage; removing one removes a guard, so say why in the commit.
-fn corpus() -> Result<Vec<Scenario>, InputError> {
+fn ruby_trace_paragraph() -> Result<Paragraph, InputError> {
     let ruby_source = "日本語組版";
-    let ruby_paragraph = Paragraph::builder(shaped(ruby_source, Frame::FullEm)?, 2_000)
-        .constructs([Construct::ruby(Ruby::new(
-            RubyKind::Mono,
-            0..3,
-            shaped("にほ", Frame::FullEm)?,
-            [RubyRun::new(0..3, 0..6)],
-        )?)])
-        .breaks(every_boundary(ruby_source))
-        .build()?;
+    Paragraph::builder(
+        shaped(ruby_source, Frame::FullEm)?,
+        jlreq_core::InlineExtent::from_units(2_000),
+    )
+    .constructs([Construct::ruby(Ruby::new(
+        RubyKind::Mono,
+        0..3,
+        shaped("にほ", Frame::FullEm)?,
+        [RubyRun::new(0..3, 0..6)],
+    )?)])
+    .breaks(every_boundary(ruby_source))
+    .build()
+}
 
+fn classification_trace_paragraph() -> Result<Paragraph, InputError> {
+    let classification_source = "日、本語ルビ";
+    Paragraph::builder(
+        shaped(classification_source, Frame::FullEm)?,
+        jlreq_core::InlineExtent::from_units(12_000),
+    )
+    .constructs([Construct::ruby(Ruby::new(
+        RubyKind::Mono,
+        12..18,
+        shaped("るび", Frame::FullEm)?,
+        [RubyRun::new(12..15, 0..3), RubyRun::new(15..18, 3..6)],
+    )?)])
+    .breaks([
+        Break::allowed(3),
+        Break::allowed(6),
+        Break::allowed(9),
+        Break::allowed(12),
+    ])
+    .build()
+}
+
+fn warichu_trace_paragraph() -> Result<Paragraph, InputError> {
     let warichu_source = "本文（注記）本文";
-    let warichu_paragraph = Paragraph::builder(shaped(warichu_source, Frame::FullEm)?, 6_000)
-        .constructs([Construct::warichu(6..18)])
-        // A warichu is indivisible, so the line may only break outside it.
-        .breaks([Break::allowed(3), Break::allowed(6), Break::allowed(18), Break::allowed(21)])
-        .build()?;
+    Paragraph::builder(
+        shaped(warichu_source, Frame::FullEm)?,
+        jlreq_core::InlineExtent::from_units(6_000),
+    )
+    .constructs([Construct::warichu(6..18)])
+    .breaks([
+        Break::allowed(3),
+        Break::allowed(6),
+        Break::allowed(18),
+        Break::allowed(21),
+    ])
+    .build()
+}
 
-    let furawake_source = "前振分ける文字後";
-    let furawake_paragraph = Paragraph::builder(shaped(furawake_source, Frame::FullEm)?, 6_000)
-        .constructs([Construct::furawake(3..21, 2, 100)])
-        // Furawake takes exactly one declared split between adjacent sublines, so the
-        // break set is stated rather than taken from every boundary.
-        .breaks([Break::allowed(3), Break::allowed(12), Break::allowed(21)])
-        .build()?;
+fn furiwake_trace_paragraph() -> Result<Paragraph, InputError> {
+    let furiwake_source = "前振分ける文字後";
+    Paragraph::builder(
+        shaped(furiwake_source, Frame::FullEm)?,
+        jlreq_core::InlineExtent::from_units(6_000),
+    )
+    .constructs([Construct::furiwake(
+        3..21,
+        2,
+        jlreq_core::BlockExtent::from_units(100),
+    )])
+    .breaks([Break::allowed(3), Break::allowed(12), Break::allowed(21)])
+    .build()
+}
 
+fn tcy_trace_paragraph() -> Result<Paragraph, InputError> {
     let tcy_source = "第12章";
-    let tcy_paragraph = Paragraph::builder(shaped(tcy_source, Frame::FullEm)?, 6_000)
-        .constructs([Construct::tate_chu_yoko(3..5)])
-        .writing_mode(WritingMode::VerticalRl)
-        // The upright group is one unit, so the line may only break at its two ends.
-        .breaks([Break::allowed(3), Break::allowed(5)])
-        .build()?;
+    Paragraph::builder(
+        shaped(tcy_source, Frame::FullEm)?,
+        jlreq_core::InlineExtent::from_units(6_000),
+    )
+    .constructs([Construct::tate_chu_yoko(3..5)])
+    .writing_mode(WritingMode::VerticalRl)
+    .breaks([Break::allowed(3), Break::allowed(5)])
+    .build()
+}
 
+fn tab_trace_paragraph() -> Result<Paragraph, InputError> {
+    let tab_source = "前\t後\t末";
+    Paragraph::builder(
+        shaped(tab_source, Frame::FullEm)?,
+        jlreq_core::InlineExtent::from_units(12_000),
+    )
+    .tab_stops([
+        TabStop::new(
+            jlreq_core::InlineExtent::from_units(3_000),
+            TabAlignment::Start,
+        )?,
+        TabStop::new(
+            jlreq_core::InlineExtent::from_units(7_000),
+            TabAlignment::End,
+        )?,
+    ])
+    .breaks(every_boundary(tab_source))
+    .build()
+}
+
+fn widow_trace_paragraph() -> Result<Paragraph, InputError> {
+    let widow_source = "日本語組版処理の要件を読む";
+    Paragraph::builder(
+        shaped(widow_source, Frame::FullEm)?,
+        jlreq_core::InlineExtent::from_units(4_000),
+    )
+    .breaks(every_boundary(widow_source))
+    .widow(Widow::MinimumClusters(3))
+    .build()
+}
+
+fn ornament_trace_paragraph() -> Result<Paragraph, InputError> {
+    let ornament_source = "圏点合印上付";
+    Paragraph::builder(
+        shaped(ornament_source, Frame::FullEm)?,
+        jlreq_core::InlineExtent::from_units(12_000),
+    )
+    .constructs([
+        Construct::emphasis_dots(0..6, '\u{fe45}'),
+        Construct::reference_mark(6..12, shaped("注", Frame::FullEm)?),
+        Construct::script(12..18, shaped("2", Frame::Proportional)?),
+    ])
+    .breaks([Break::allowed(6), Break::allowed(12)])
+    .build()
+}
+
+fn jidori_trace_paragraph() -> Result<Paragraph, InputError> {
+    let jidori_source = "前中央後";
+    Paragraph::builder(
+        shaped(jidori_source, Frame::FullEm)?,
+        jlreq_core::InlineExtent::from_units(12_000),
+    )
+    .constructs([Construct::jidori(3..9, 4)])
+    .breaks([Break::allowed(3), Break::allowed(9)])
+    .build()
+}
+
+fn plain_corpus() -> Result<Vec<Scenario>, InputError> {
     Ok(vec![
         Scenario {
             name: "horizontal-plain",
@@ -168,35 +275,85 @@ fn corpus() -> Result<Vec<Scenario>, InputError> {
             style: Style::book_2020(),
             categories: Categories::DEFAULT,
         },
+    ])
+}
+
+fn annotated_corpus() -> Result<Vec<Scenario>, InputError> {
+    Ok(vec![
         Scenario {
             name: "mono-ruby",
             intent: "a construct on the line, which stops the indexed fast measurement",
-            paragraph: ruby_paragraph,
+            paragraph: ruby_trace_paragraph()?,
             style: Style::default(),
             categories: Categories::DEFAULT,
         },
         Scenario {
             name: "warichu",
             intent: "a warichu block, whose two sublines are cut inside one line's advance",
-            paragraph: warichu_paragraph,
+            paragraph: warichu_trace_paragraph()?,
             style: Style::default(),
             categories: Categories::DEFAULT,
         },
         Scenario {
-            name: "furawake",
-            intent: "a furawake block, whose text is dealt across declared columns",
-            paragraph: furawake_paragraph,
+            name: "furiwake",
+            intent: "a furiwake block, whose text is dealt across declared columns",
+            paragraph: furiwake_trace_paragraph()?,
             style: Style::default(),
             categories: Categories::DEFAULT,
         },
         Scenario {
             name: "tate-chu-yoko",
             intent: "digits set upright inside vertical writing, which rotate their neighbors",
-            paragraph: tcy_paragraph,
+            paragraph: tcy_trace_paragraph()?,
             style: Style::default(),
             categories: Categories::DEFAULT.with(Categories::PLACE_CLUSTERS),
         },
+        Scenario {
+            name: "classification",
+            intent: "what class each occurrence composes under, and what a construct overrode",
+            paragraph: classification_trace_paragraph()?,
+            style: Style::default(),
+            categories: Categories::CLASSIFY.with(Categories::TRIM),
+        },
+        Scenario {
+            name: "tab-stops",
+            intent: "two tab signs, one reaching a start stop and one an end stop",
+            paragraph: tab_trace_paragraph()?,
+            style: Style::default(),
+            categories: Categories::DEFAULT.with(Categories::TABS),
+        },
+        Scenario {
+            name: "widow",
+            intent: "a last line under the caller's minimum, bought by shortening the line before",
+            paragraph: widow_trace_paragraph()?,
+            style: Style::default(),
+            categories: Categories::DEFAULT.with(Categories::WIDOW),
+        },
+        Scenario {
+            name: "ornaments",
+            intent: "emphasis dots, a reference mark and a superscript on one line",
+            paragraph: ornament_trace_paragraph()?,
+            style: Style::default(),
+            categories: Categories::DEFAULT.with(Categories::ORNAMENT),
+        },
+        Scenario {
+            name: "jidori",
+            intent: "a run set to more cells than it occupies, and where the room went",
+            paragraph: jidori_trace_paragraph()?,
+            style: Style::default(),
+            categories: Categories::DEFAULT.with(Categories::JIDORI),
+        },
     ])
+}
+
+/// The recorded corpus.
+///
+/// Each case is here because it reaches a decision the others do not.
+/// Adding a case is cheap and adds coverage; removing one removes a guard, so say why in the commit.
+fn corpus() -> Result<Vec<Scenario>, InputError> {
+    let mut scenarios = plain_corpus()?;
+    scenarios.extend(annotated_corpus()?);
+    Ok(scenarios)
 }
 
 fn goldens_directory() -> PathBuf {
@@ -207,8 +364,7 @@ fn goldens_directory() -> PathBuf {
 
 /// Render one scenario, header and all, exactly as it is stored.
 ///
-/// The header states the outcome as well as the reasoning, so a golden that changes tells
-/// the reader immediately whether the answer moved with it or only the route to it.
+/// The header states the outcome as well as the reasoning, so a golden that changes tells the reader immediately whether the answer moved with it or only the route to it.
 fn render(scenario: &Scenario) -> Result<String, fmt::Error> {
     let mut trace = Trace::with_categories(scenario.categories);
     let outcome = jlreq_core::compose_traced(&scenario.paragraph, &scenario.style, &mut trace);
@@ -223,13 +379,16 @@ fn render(scenario: &Scenario) -> Result<String, fmt::Error> {
             lines = layout.lines().len(),
             diagnostics = layout.diagnostics().len()
         )?,
-        Err(error) => writeln!(
-            rendered,
-            "# refused resource={resource:?} limit={limit} observed={observed}",
-            resource = error.resource(),
-            limit = error.limit(),
-            observed = error.observed()
-        )?,
+        Err(error) => {
+            if let Some((resource, limit, observed)) = error.resource_limit() {
+                writeln!(
+                    rendered,
+                    "# refused resource={resource:?} limit={limit} observed={observed}"
+                )?;
+            } else {
+                writeln!(rendered, "# refused code={}", error.code())?;
+            }
+        },
     }
     write!(rendered, "{trace}")?;
     Ok(rendered)
@@ -258,8 +417,14 @@ fn every_recorded_trace_matches_its_golden() -> Result<(), Box<dyn Error>> {
         match fs::read_to_string(&path) {
             Ok(stored) if stored == rendered => {},
             Ok(stored) => differences.push(format!(
-                "{name}: the recorded trace changed\n--- stored\n{stored}--- observed\n{rendered}",
+                "{name}: the recorded trace changed\n{explained}\n--- stored\n{stored}--- \
+                 observed\n{rendered}",
                 name = scenario.name,
+                explained = trace_diff::explain(&stored, &rendered)
+                    .iter()
+                    .map(|finding| format!("  {finding}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
             )),
             Err(error) => differences.push(format!(
                 "{name}: {} could not be read ({error})",
@@ -270,11 +435,14 @@ fn every_recorded_trace_matches_its_golden() -> Result<(), Box<dyn Error>> {
     }
 
     if !blessing {
-        // A golden left behind by a deleted scenario is a stale guard that passes by
-        // never running, so the directory is held in both directions.
         let mut stray = Vec::new();
         for entry in fs::read_dir(&directory)? {
-            let name = entry?.file_name().to_string_lossy().into_owned();
+            let name = entry?.file_name().into_string().map_err(|name| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("a golden name is not UTF-8: {name:?}"),
+                )
+            })?;
             if !expected_names.contains(&name) {
                 stray.push(name);
             }
@@ -285,7 +453,7 @@ fn every_recorded_trace_matches_its_golden() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    assert!(
+    check!(
         differences.is_empty(),
         "{count} recorded trace(s) no longer match. A layout change that moves one is the \
          finding, not the noise: read the diff, and if it is intended re-run with \
@@ -299,15 +467,15 @@ fn every_recorded_trace_matches_its_golden() -> Result<(), Box<dyn Error>> {
 /// The corpus must keep reaching the decisions it was assembled to reach.
 ///
 /// Without this, a scenario could quietly stop exercising its family — a narrowed measure,
-/// a construct that no longer lowers — and the golden would keep passing while guarding
-/// nothing.
+/// a construct that no longer lowers — and the golden would keep passing while guarding nothing.
 #[test]
 fn the_corpus_still_reaches_every_family_it_names() -> Result<(), Box<dyn Error>> {
     let mut seen = Vec::new();
     for scenario in corpus()? {
         let mut trace = Trace::with_categories(scenario.categories);
-        let _ = jlreq_core::compose_traced(&scenario.paragraph, &scenario.style, &mut trace);
-        assert!(
+        let _composed =
+            jlreq_core::compose_traced(&scenario.paragraph, &scenario.style, &mut trace);
+        check!(
             !trace.is_truncated(),
             "{}: the recorded trace hit its ceiling, so the golden is incomplete",
             scenario.name
@@ -320,38 +488,46 @@ fn the_corpus_still_reaches_every_family_it_names() -> Result<(), Box<dyn Error>
     }
     seen.sort_unstable();
 
-    assert_eq!(
+    check_eq!(
         seen,
         [
+            "classify.cluster",
             "expand.residual",
             "expand.site",
             "expand.stage",
-            "furawake.block",
+            "furiwake.block",
             "hang.line-end",
+            "jidori.run",
             "line.finished",
             "line.fit",
+            "ornament.emphasis",
+            "ornament.reference-mark",
+            "ornament.script",
             "place.cluster",
             "prepare.paragraph",
             "reduce.site",
             "reduce.stage",
+            "ruby.overhang",
+            "ruby.plan",
             "search.bound-stop",
             "search.candidate",
             "search.chosen",
             "search.refused-candidate",
             "space.boundary",
+            "tab.stop",
             "tcy.group",
+            "trim.frame",
             "warichu.block",
+            "widow.pass",
         ],
         "the corpus no longer reaches the families it was assembled for"
     );
     Ok(())
 }
 
-/// The corpus was assembled to make the composer's reasoning branch, which makes it the
-/// widest set of composed layouts in the crate — every kinsoku level, both writing modes,
-/// hanging punctuation, ruby, warichu, furawake, and tate-chu-yoko. Holding every one of
-/// them against [`jlreq_core::verify`] costs nothing here and gives each invariant far more
-/// witnesses than its own unit tests can.
+/// The corpus was assembled to make the composer's reasoning branch, which makes it the widest set of composed layouts in the crate — every kinsoku level, both writing modes,
+/// hanging punctuation, ruby, warichu, furiwake, and tate-chu-yoko.
+/// Holding every one of them against [`jlreq_core::verify`] costs nothing here and gives each invariant far more witnesses than its own unit tests can.
 #[test]
 fn every_scenario_composes_a_sound_layout() -> Result<(), Box<dyn Error>> {
     for scenario in corpus()? {
@@ -359,7 +535,7 @@ fn every_scenario_composes_a_sound_layout() -> Result<(), Box<dyn Error>> {
             continue;
         };
         let report = jlreq_core::verify::inspect(&layout, &scenario.paragraph);
-        assert!(report.is_sound(), "{}: {report}", scenario.name);
+        check!(report.is_sound(), "{}: {report}", scenario.name);
     }
     Ok(())
 }
@@ -372,8 +548,9 @@ fn recording_does_not_change_the_layout_of_any_recorded_scenario() -> Result<(),
         let plain_result = jlreq_core::compose(&scenario.paragraph, &scenario.style);
         let traced_result =
             jlreq_core::compose_traced(&scenario.paragraph, &scenario.style, &mut trace);
-        assert_eq!(
-            plain_result, traced_result,
+        check_eq!(
+            plain_result,
+            traced_result,
             "{}: recording changed the answer",
             scenario.name
         );

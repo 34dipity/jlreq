@@ -1,21 +1,60 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use crate::units::{finite, non_negative, positive, quantize, rounded_f32_to_i32, to_f32};
+use core::marker::PhantomData;
+
+use crate::units::{
+    EM_720, Positive26_6, finite, fraction_720, held_fraction, non_negative, positive, quantize,
+    to_f32,
+};
 use crate::{LayoutError, OptionKind};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct EmFraction<A: jlreq_core::Axis> {
+    parts: u16,
+    axis: PhantomData<A>,
+}
+
+impl<A: jlreq_core::Axis> EmFraction<A> {
+    pub(crate) const fn new(parts: u16) -> Self {
+        Self {
+            parts,
+            axis: PhantomData,
+        }
+    }
+
+    pub(crate) const fn parts(self) -> u16 {
+        self.parts
+    }
+
+    pub(crate) fn resolve(self, base: jlreq_core::Extent<A>) -> jlreq_core::Extent<A> {
+        crate::units::resolve_extent_720th(base, self.parts)
+    }
+}
+
+impl<A: jlreq_core::Axis> From<EmFraction<A>> for usize {
+    fn from(value: EmFraction<A>) -> Self {
+        Self::from(value.parts)
+    }
+}
+
+type InlineFraction = EmFraction<jlreq_core::Inline>;
+type BlockFraction = EmFraction<jlreq_core::Block>;
+
 /// Physical writing mode requested from the high-level pipeline.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum WritingMode {
     /// Inline progression is left-to-right and lines progress top-to-bottom.
-    #[default]
     HorizontalTb,
     /// Inline progression is top-to-bottom and lines progress right-to-left.
     VerticalRl,
 }
 
 impl WritingMode {
+    test_unit_variants!(pub(crate) const ALL = [HorizontalTb, VerticalRl]);
+
     pub(crate) const fn core(self) -> jlreq_core::WritingMode {
         match self {
             Self::HorizontalTb => jlreq_core::WritingMode::HorizontalTb,
@@ -25,7 +64,7 @@ impl WritingMode {
 }
 
 /// Line alignment in the available inline extent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Alignment {
     /// Align at inline start.
@@ -35,11 +74,12 @@ pub enum Alignment {
     /// Align at inline end.
     End,
     /// Apply JLReq adjustment to non-final lines.
-    #[default]
     Justify,
 }
 
 impl Alignment {
+    test_unit_variants!(pub(crate) const ALL = [Start, Center, End, Justify]);
+
     pub(crate) const fn core(self) -> jlreq_core::Alignment {
         match self {
             Self::Start => jlreq_core::Alignment::Start,
@@ -51,11 +91,10 @@ impl Alignment {
 }
 
 /// Paragraph base-direction policy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum BaseDirection {
     /// Resolve from the first strong character under UAX #9.
-    #[default]
     Auto,
     /// Force a left-to-right paragraph embedding level.
     LeftToRight,
@@ -63,17 +102,33 @@ pub enum BaseDirection {
     RightToLeft,
 }
 
+impl BaseDirection {
+    test_unit_variants!(pub(crate) const ALL = [Auto, LeftToRight, RightToLeft]);
+}
+
 /// A four-byte OpenType tag whose bytes are kept private.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct OpenTypeTag([u8; 4]);
+pub struct OpenTypeTag(pub(crate) [u8; 4]);
 
 impl OpenTypeTag {
     /// Validate an OpenType tag of exactly four printable ASCII bytes.
     ///
-    /// Space padding is accepted only at the end, as required by the OpenType
-    /// specification for tags shorter than four visible characters.
+    /// Space padding is accepted only at the end, as required by the OpenType specification for tags shorter than four visible characters.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when `tag` is not four printable ASCII bytes.
+    /// A space followed by anything but spaces refuses it as well.
     pub fn try_new(tag: &str) -> Result<Self, LayoutError> {
-        let bytes = tag.as_bytes();
+        let invalid_tag = || {
+            LayoutError::invalid_option(
+                OptionKind::Tag,
+                "an OpenType tag must contain four printable ASCII bytes with spaces only as trailing padding",
+            )
+        };
+        let Ok(bytes) = <[u8; 4]>::try_from(tag.as_bytes()) else {
+            return Err(invalid_tag());
+        };
         let printable = bytes.iter().all(|byte| matches!(byte, 0x20..=0x7e));
         let trailing_spaces_only =
             bytes
@@ -82,13 +137,10 @@ impl OpenTypeTag {
                 .is_none_or(|first_space| {
                     first_space > 0 && bytes[first_space..].iter().all(|byte| *byte == b' ')
                 });
-        if bytes.len() != 4 || !printable || !trailing_spaces_only {
-            return Err(LayoutError::invalid_option(
-                OptionKind::Tag,
-                "an OpenType tag must contain four printable ASCII bytes with spaces only as trailing padding",
-            ));
+        if !printable || !trailing_spaces_only {
+            return Err(invalid_tag());
         }
-        Ok(Self([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        Ok(Self(bytes))
     }
 
     #[cfg(feature = "system-fonts")]
@@ -106,8 +158,8 @@ impl OpenTypeTag {
 /// One global OpenType feature setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OpenTypeFeature {
-    tag: OpenTypeTag,
-    value: u32,
+    pub(crate) tag: OpenTypeTag,
+    pub(crate) value: u32,
 }
 
 impl OpenTypeFeature {
@@ -133,12 +185,16 @@ impl OpenTypeFeature {
 /// One variable-font axis value, quantized at the public boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FontVariation {
-    tag: OpenTypeTag,
-    value: i32,
+    pub(crate) tag: OpenTypeTag,
+    pub(crate) value: i32,
 }
 
 impl FontVariation {
     /// Validate and quantize a variation setting.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when `value` is not a finite 26.6 fixed-point value.
     pub fn try_new(tag: OpenTypeTag, value: f32) -> Result<Self, LayoutError> {
         let value = finite(value, OptionKind::Variation)?;
         Ok(Self {
@@ -167,18 +223,17 @@ impl FontVariation {
 }
 
 /// Direction-independent alignment at an explicit tab stop.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum TabAlignment {
     /// Content starts at the stop.
-    #[default]
     Start,
     /// Content is centered on the stop.
     Center,
     /// Content ends at the stop.
     End,
-    /// Occurrences of the character are aligned on the stop, decimal-point
-    /// style (JLReq 3.6.2).
+    /// Align the start of the first shaped cluster containing this character with the stop.
+    /// Align the field's inline end when the character is absent.
     Character(char),
 }
 
@@ -195,17 +250,19 @@ impl TabAlignment {
 
 /// One explicit tab stop, positioned in the same units as the line extent.
 ///
-/// Explicit stops replace the evenly spaced ladder derived from
-/// [`LayoutOptions::with_tab_width`] and unlock the center, end, and
-/// character (decimal-point) alignments.
+/// Explicit stops replace the evenly spaced ladder derived from [`LayoutOptions::with_tab_width`] and unlock the center, end, and character (decimal-point) alignments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TabStop {
-    position: i32,
-    alignment: TabAlignment,
+    pub(crate) position: Positive26_6,
+    pub(crate) alignment: TabAlignment,
 }
 
 impl TabStop {
     /// Validate and quantize a stop at a positive inline position.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when `position` is not a positive 26.6 fixed-point value.
     pub fn try_new(position: f32, alignment: TabAlignment) -> Result<Self, LayoutError> {
         Ok(Self {
             position: positive(position, OptionKind::TabStop)?,
@@ -216,7 +273,7 @@ impl TabStop {
     /// Inline position after 26.6 quantization.
     #[must_use]
     pub fn position(self) -> f32 {
-        to_f32(self.position)
+        self.position.to_f32()
     }
 
     /// Alignment applied at the stop.
@@ -227,18 +284,17 @@ impl TabStop {
 
     pub(crate) fn core(self) -> Result<jlreq_core::TabStop, LayoutError> {
         Ok(jlreq_core::TabStop::new(
-            self.position,
+            crate::units::inline_extent(self.position.raw()),
             self.alignment.core(),
         )?)
     }
 }
 
 /// Final-line widow policy (JLReq 3.5.4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Widow {
     /// Do not impose a final-line cluster minimum.
-    #[default]
     Allow,
     /// Prefer at least this many base clusters on the final line.
     MinimumClusters(u16),
@@ -255,7 +311,6 @@ impl Widow {
 
 /// Deterministic high-level resource limits for one call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub struct ResourceLimits {
     pub(crate) input_bytes: usize,
     pub(crate) fonts: usize,
@@ -322,7 +377,7 @@ impl ResourceLimits {
         self.constructs
     }
 
-    /// Maximum core operations.
+    /// Maximum core operations across all paragraphs in one layout call.
     #[must_use]
     pub const fn max_core_operations(self) -> usize {
         self.core_operations
@@ -377,11 +432,23 @@ impl ResourceLimits {
         self
     }
 
-    /// Replace the core-operation maximum.
+    /// Replace the inclusive core-operation maximum shared by all paragraphs in one layout call.
     #[must_use]
     pub const fn with_max_core_operations(mut self, value: usize) -> Self {
         self.core_operations = value;
         self
+    }
+
+    /// The same budget as the core states it.
+    ///
+    /// One mapping rather than two: composition charges against it and so does the block-axis flow, and a second spelling of the same correspondence would be a second place for it to drift.
+    pub(crate) const fn core(self) -> jlreq_core::CompositionLimits {
+        jlreq_core::CompositionLimits::DEFAULT
+            .with_max_clusters(self.glyphs)
+            .with_max_break_candidates(self.runs)
+            .with_max_constructs(self.constructs)
+            .with_max_tab_stops(self.constructs)
+            .with_max_search_transitions(self.core_operations)
     }
 }
 
@@ -393,120 +460,182 @@ impl Default for ResourceLimits {
 
 /// The size a ruby annotation is set at, one em per axis.
 ///
-/// JLReq §3.3.3 names two. The principal one is half the base size,
-/// [`Self::HALF`]. The other is 三分ルビ, [`Self::THIRD`], whose block extent is
-/// half the base em and whose **inline** extent is a third — a reading that is
-/// condensed, not merely small, which is why one scalar cannot state it and
-/// [`GlyphPlacement::inline_size`](crate::GlyphPlacement::inline_size) exists.
+/// JLReq §3.3.3 names two.
+/// The principal one is half the base size,
+/// [`Self::HALF`].
+/// The other is 三分ルビ, [`Self::THIRD`], whose block extent is half the base em and whose **inline** extent is a third — a reading that is condensed, not merely small, which is why one scalar cannot state it and [`GlyphPlacement::inline_size`](crate::GlyphPlacement::inline_size) exists.
 ///
-/// The specification closes neither set: for headings at twelve points or more
-/// it says only that the ruby "is generally smaller than half the size of the
-/// base characters", with no ratio given. So this states a size rather than
-/// selecting from a list, and [`Self::try_new`] is that third case.
+/// The specification closes neither set: for headings at twelve points or more it says only that the ruby "is generally smaller than half the size of the base characters", with no ratio given.
+/// So this states a size rather than selecting from a list, and [`Self::try_new`] is that third case.
 ///
-/// Held in units of 1/720 of the base em, which is
-/// [ADR 0007](https://github.com/P4suta/jlreq)'s unit: the fractions the
-/// specification names are halves, thirds, quarters, fifths and eighths, whose
-/// lowest common multiple is 120, and 720 keeps a quantity at either named ruby
-/// scale exact when it is restated in base ems.
+/// Held in units of 1/720 of the base em, which is [ADR 0007](https://github.com/P4suta/jlreq)'s unit: the fractions the specification names are halves, thirds, quarters, fifths and eighths, whose lowest common multiple is 120, and 720 keeps a quantity at either named ruby scale exact when it is restated in base ems.
+/// Applying that held fraction to the base em chooses the nearest whole 26.6 subpixel, the larger at a tie, and never zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RubyScale {
-    inline: u16,
-    block: u16,
+    pub(crate) inline: InlineFraction,
+    pub(crate) block: BlockFraction,
 }
-
-/// One base em, in the unit [`RubyScale`] states its axes in.
-const EM_720: u16 = 720;
 
 impl RubyScale {
     /// §3.3.3's principal ruby size: half the base em on both axes.
     pub const HALF: Self = Self {
-        inline: EM_720 / 2,
-        block: EM_720 / 2,
+        inline: InlineFraction::new(match EM_720.checked_div(2) {
+            Some(parts) => parts,
+            None => 0,
+        }),
+        block: BlockFraction::new(match EM_720.checked_div(2) {
+            Some(parts) => parts,
+            None => 0,
+        }),
     };
 
-    /// §3.3.3's 三分ルビ: a third of the base em across the inline axis, half
-    /// down the block axis.
+    /// §3.3.3's 三分ルビ: a third of the base em across the inline axis, half down the block axis.
     pub const THIRD: Self = Self {
-        inline: EM_720 / 3,
-        block: EM_720 / 2,
+        inline: InlineFraction::new(match EM_720.checked_div(3) {
+            Some(parts) => parts,
+            None => 0,
+        }),
+        block: BlockFraction::new(match EM_720.checked_div(2) {
+            Some(parts) => parts,
+            None => 0,
+        }),
     };
 
     /// State a size §3.3.3 does not name, as fractions of the base em.
     ///
-    /// Both axes must be finite, positive, and no larger than the base: a
-    /// reading set wider or taller than the text it annotates is not ruby. The
-    /// fractions are quantized to 1/720 of the base em, so the two named sizes
-    /// round-trip exactly and anything else lands on the nearest 720th.
+    /// Both axes must be finite, positive, and no larger than the base: a reading set wider or taller than the text it annotates is not ruby.
+    /// Each fraction is held as the 720th of the base em nearest its exact value, the larger of the two at a tie, and as one 720th where the nearest is none, below `1/1440`.
+    /// So the two named sizes round-trip exactly, a third written as `1.0 / 3.0` or to seven places as `0.333_333_3` included, and anything else lands on its nearest 720th.
+    /// The rule is published as the reading [em-fraction-rounding](https://github.com/P4suta/jlreq/blob/main/docs/decisions/em-fraction-rounding.md).
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when an axis is not finite, positive, and at most one.
     pub fn try_new(inline: f32, block: f32) -> Result<Self, LayoutError> {
         Ok(Self {
-            inline: fraction_of_em(inline)?,
-            block: fraction_of_em(block)?,
+            inline: InlineFraction::new(fraction_of_em(inline)?),
+            block: BlockFraction::new(fraction_of_em(block)?),
         })
     }
 
     /// The inline-axis em, as a fraction of the base em.
     #[must_use]
     pub fn inline(self) -> f32 {
-        f32::from(self.inline) / f32::from(EM_720)
+        fraction_720(self.inline.parts())
     }
 
     /// The block-axis em, as a fraction of the base em.
     #[must_use]
     pub fn block(self) -> f32 {
-        f32::from(self.block) / f32::from(EM_720)
+        fraction_720(self.block.parts())
     }
 
     /// This scale's inline axis against a base em in 26.6 units.
-    pub(crate) fn resolve_inline(self, base: i32) -> i32 {
-        resolve(base, self.inline)
+    pub(crate) fn resolve_inline(self, base: jlreq_core::InlineExtent) -> jlreq_core::InlineExtent {
+        self.inline.resolve(base)
     }
 
     /// This scale's block axis against a base em in 26.6 units.
-    pub(crate) fn resolve_block(self, base: i32) -> i32 {
-        resolve(base, self.block)
+    pub(crate) fn resolve_block(self, base: jlreq_core::BlockExtent) -> jlreq_core::BlockExtent {
+        self.block.resolve(base)
+    }
+
+    pub(crate) fn resolve_block_positive(self, base: Positive26_6) -> Positive26_6 {
+        let resolved = self.resolve_block(base.block_extent());
+        match Positive26_6::from_raw(crate::units::raw_block_extent(resolved)) {
+            Some(value) => value,
+            None => base,
+        }
     }
 }
 
-impl Default for RubyScale {
-    /// [`RubyScale::HALF`], which is what §3.3.3 calls the principle.
-    fn default() -> Self {
-        Self::HALF
+/// A character set narrower or shorter than the size it is declared at.
+///
+/// **JLReq describes no such processing.** The vendored specification names neither of the two shapes the trade calls 長体 and 平体, and this type states nothing about Japanese composition: it is the renderer channel [ADR 0033](https://github.com/P4suta/jlreq/blob/main/docs/adr/0033-one-character-size-is-two-numbers.md) built for ruby, offered on an ordinary span.
+///
+/// That channel is two numbers per character.
+/// A renderer sets the face at [`GlyphPlacement::font_size`](crate::GlyphPlacement::font_size) and scales the inline axis by `inline_size / font_size`, so a narrowed character declares the smaller inline fraction and a flattened one the smaller block fraction.
+/// Everything downstream follows from the two sizes and needs no further rule: the advance narrows with the em, the cell is the composer's advance, and the boundary amounts Appendix B states "with respect to the corresponding character size" are taken against the axis they stand on.
+///
+/// Held in the same 1/720 unit `RubyScale` is, for the same reason ([ADR 0007](https://github.com/P4suta/jlreq/blob/main/docs/adr/0007-two-scalars-and-the-fixed-point-unit.md)).
+/// Applying it to the declared size follows the same nearest-length rule as `RubyScale`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GlyphScale {
+    pub(crate) inline: InlineFraction,
+    pub(crate) block: BlockFraction,
+}
+
+impl GlyphScale {
+    /// The declared size on both axes: a character the renderer draws as the face states.
+    pub const NONE: Self = Self {
+        inline: InlineFraction::new(EM_720),
+        block: BlockFraction::new(EM_720),
+    };
+
+    /// State the two axes as fractions of the declared size.
+    ///
+    /// Both must be finite, positive and no larger than one: this narrows or flattens a character, and a channel that also enlarged would be a second way to say what [`LayoutOptions::font_size`] and [`crate::SpanStyle::with_font_size`] already say.
+    /// Each is held as [`RubyScale::try_new`] holds a fraction: as the nearest 720th of its exact value, the larger of the two at a tie, and as one 720th at the least.
+    /// So every `f32` less than half a 720th below one, `0.999_999_94` included, is held as the declared size, and a scale stated with it is [`Self::NONE`].
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when an axis is not finite, positive, and at most one.
+    pub fn try_new(inline: f32, block: f32) -> Result<Self, LayoutError> {
+        Ok(Self {
+            inline: InlineFraction::new(glyph_fraction(inline)?),
+            block: BlockFraction::new(glyph_fraction(block)?),
+        })
+    }
+
+    /// The inline-axis fraction of the declared size.
+    #[must_use]
+    pub fn inline(self) -> f32 {
+        fraction_720(self.inline.parts())
+    }
+
+    /// The block-axis fraction of the declared size.
+    #[must_use]
+    pub fn block(self) -> f32 {
+        fraction_720(self.block.parts())
+    }
+
+    /// Whether this scale leaves the character as the face states it.
+    #[must_use]
+    pub const fn is_none(self) -> bool {
+        self.inline.parts() == EM_720 && self.block.parts() == EM_720
+    }
+
+    pub(crate) fn resolve_inline(self, base: jlreq_core::InlineExtent) -> jlreq_core::InlineExtent {
+        self.inline.resolve(base)
+    }
+
+    pub(crate) fn resolve_block(self, base: jlreq_core::BlockExtent) -> jlreq_core::BlockExtent {
+        self.block.resolve(base)
     }
 }
 
-/// Offered once per axis rather than once with an axis argument, for the reason
-/// ADR 0007 gives about `Em::resolve`: an axis-free length is a length a later
-/// call site can put on the wrong axis.
-fn resolve(base: i32, axis: u16) -> i32 {
-    let scaled = i64::from(base)
-        .saturating_mul(i64::from(axis))
-        .checked_div(i64::from(EM_720))
-        .unwrap_or_default();
-    // Never zero: a size of no extent is not a size, and the composer divides
-    // by it.
-    i32::try_from(scaled).unwrap_or(i32::MAX).max(1)
+fn glyph_fraction(value: f32) -> Result<u16, LayoutError> {
+    held_fraction(
+        value,
+        OptionKind::GlyphScale,
+        "a glyph axis must be a finite fraction of the declared size, above zero and at most one",
+    )
 }
 
 fn fraction_of_em(value: f32) -> Result<u16, LayoutError> {
-    if !value.is_finite() || value <= 0.0 || value > 1.0 {
-        return Err(LayoutError::invalid_option(
-            OptionKind::RubyScale,
-            "a ruby axis must be a finite fraction of the base em, above zero and at most one",
-        ));
-    }
-    // Clamped rather than rejected at the low end: the guard above already
-    // bounds the domain, and one 720th is the smallest size this unit states.
-    let units = rounded_f32_to_i32(value * f32::from(EM_720)).clamp(1, i32::from(EM_720));
-    Ok(u16::try_from(units).unwrap_or(EM_720))
+    held_fraction(
+        value,
+        OptionKind::RubyScale,
+        "a ruby axis must be a finite fraction of the base em, above zero and at most one",
+    )
 }
 
 /// Validated controls for automatic shaping and line layout.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct LayoutOptions {
-    pub(crate) line_extent: i32,
-    pub(crate) font_size: i32,
+    pub(crate) line_extent: Positive26_6,
+    pub(crate) font_size: Positive26_6,
     pub(crate) writing_mode: WritingMode,
     pub(crate) alignment: Alignment,
     pub(crate) style: jlreq_core::Style,
@@ -524,21 +653,26 @@ pub struct LayoutOptions {
 }
 
 impl LayoutOptions {
+    const DEFAULT_TAB_WIDTH: u16 = 4;
+
     /// Validate the two required floating-point inputs and quantize them to 26.6.
     ///
-    /// The line extent and font size are constructor invariants; every other
-    /// control has a `with_*` setter and a same-named getter.
+    /// The line extent and font size are constructor invariants; every other control has a `with_*` setter and a same-named getter.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when either input is not a positive 26.6 fixed-point value.
     pub fn try_new(line_extent: f32, font_size: f32) -> Result<Self, LayoutError> {
         Ok(Self {
             line_extent: positive(line_extent, OptionKind::LineExtent)?,
             font_size: positive(font_size, OptionKind::FontSize)?,
-            writing_mode: WritingMode::default(),
-            alignment: Alignment::default(),
+            writing_mode: WritingMode::HorizontalTb,
+            alignment: Alignment::Justify,
             style: jlreq_core::Style::default(),
             language: "und".to_owned(),
-            base_direction: BaseDirection::default(),
+            base_direction: BaseDirection::Auto,
             line_gap: 0,
-            tab_width: 4,
+            tab_width: Self::DEFAULT_TAB_WIDTH,
             features: Vec::new(),
             variations: Vec::new(),
             widow: Widow::Allow,
@@ -547,6 +681,30 @@ impl LayoutOptions {
             ruby_scale: RubyScale::HALF,
             limits: ResourceLimits::default(),
         })
+    }
+
+    /// The same defaults, from values already in 26.6 units.
+    ///
+    /// `try_new` is the public boundary and takes the decimal a caller has; this is the internal one, for `replay`, which reads the integer the crate actually holds and must not send it back through a lossy decimal on the way in.
+    pub(crate) fn from_units(line_extent: Positive26_6, font_size: Positive26_6) -> Self {
+        Self {
+            line_extent,
+            font_size,
+            writing_mode: WritingMode::HorizontalTb,
+            alignment: Alignment::Justify,
+            style: jlreq_core::Style::default(),
+            language: "und".to_owned(),
+            base_direction: BaseDirection::Auto,
+            line_gap: 0,
+            tab_width: Self::DEFAULT_TAB_WIDTH,
+            features: Vec::new(),
+            variations: Vec::new(),
+            widow: Widow::Allow,
+            first_line_indent: 0,
+            tab_stops: Vec::new(),
+            ruby_scale: RubyScale::HALF,
+            limits: ResourceLimits::default(),
+        }
     }
 
     /// Set horizontal or vertical writing.
@@ -565,12 +723,17 @@ impl LayoutOptions {
 
     /// Set the complete low-level JLReq policy profile.
     #[must_use]
-    pub fn with_style(mut self, value: jlreq_core::Style) -> Self {
+    pub const fn with_style(mut self, value: jlreq_core::Style) -> Self {
         self.style = value;
         self
     }
 
     /// Set a BCP 47/OpenType language tag.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when `value` is empty or longer than 63 bytes.
+    /// The same error refuses any byte outside ASCII alphanumerics and the hyphen.
     pub fn with_language(mut self, value: impl Into<String>) -> Result<Self, LayoutError> {
         let value = value.into();
         if value.is_empty()
@@ -596,12 +759,20 @@ impl LayoutOptions {
     }
 
     /// Set extra block-axis distance between adjacent lines.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when `value` is not a non-negative 26.6 fixed-point value.
     pub fn with_line_gap(mut self, value: f32) -> Result<Self, LayoutError> {
         self.line_gap = non_negative(value, OptionKind::LineGap)?;
         Ok(self)
     }
 
     /// Set the tab interval in space cells.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when `value` is zero.
     pub fn with_tab_width(mut self, value: u16) -> Result<Self, LayoutError> {
         if value == 0 {
             return Err(LayoutError::invalid_option(
@@ -620,7 +791,8 @@ impl LayoutOptions {
         self
     }
 
-    /// Replace every global OpenType feature. An empty iterator clears them.
+    /// Replace every global OpenType feature.
+    /// An empty iterator clears them.
     #[must_use]
     pub fn with_features<I>(mut self, values: I) -> Self
     where
@@ -637,7 +809,8 @@ impl LayoutOptions {
         self
     }
 
-    /// Replace every global variable-font axis value. An empty iterator clears them.
+    /// Replace every global variable-font axis value.
+    /// An empty iterator clears them.
     #[must_use]
     pub fn with_variations<I>(mut self, values: I) -> Self
     where
@@ -656,8 +829,11 @@ impl LayoutOptions {
 
     /// Set the document-wide non-negative first-line indent (字下げ).
     ///
-    /// Layout additionally requires the indent to be smaller than the line
-    /// extent.
+    /// Layout additionally requires the indent to be smaller than the line extent.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::InvalidOption`] when `value` is not a non-negative 26.6 fixed-point value.
     pub fn with_first_line_indent(mut self, value: f32) -> Result<Self, LayoutError> {
         self.first_line_indent = non_negative(value, OptionKind::FirstLineIndent)?;
         Ok(self)
@@ -665,9 +841,8 @@ impl LayoutOptions {
 
     /// Replace the document-wide explicit tab stops.
     ///
-    /// Non-empty stops replace the evenly spaced ladder derived from
-    /// [`with_tab_width`](Self::with_tab_width); an empty iterator restores
-    /// the ladder. Stops only apply to paragraphs that contain a tab.
+    /// Non-empty stops replace the evenly spaced ladder derived from [`with_tab_width`](Self::with_tab_width); an empty iterator restores the ladder.
+    /// Stops only apply to paragraphs that contain a tab.
     #[must_use]
     pub fn with_tab_stops<I>(mut self, values: I) -> Self
     where
@@ -679,9 +854,8 @@ impl LayoutOptions {
 
     /// Set the size ruby annotations are composed at.
     ///
-    /// Ruby only. §3.3.9 fixes the emphasis dot at half the base and makes it
-    /// no one's parameter, and a reference mark and a superscript are sized the
-    /// same way, so this moves the reading and nothing else.
+    /// Ruby only.
+    /// §3.3.9 fixes the emphasis dot at half the base and makes it no one's parameter, and a reference mark and a superscript are sized the same way, so this moves the reading and nothing else.
     #[must_use]
     pub const fn with_ruby_scale(mut self, value: RubyScale) -> Self {
         self.ruby_scale = value;
@@ -698,13 +872,13 @@ impl LayoutOptions {
     /// Available inline length after 26.6 quantization.
     #[must_use]
     pub fn line_extent(&self) -> f32 {
-        crate::units::to_f32(self.line_extent)
+        self.line_extent.to_f32()
     }
 
     /// Main text size after 26.6 quantization.
     #[must_use]
     pub fn font_size(&self) -> f32 {
-        crate::units::to_f32(self.font_size)
+        self.font_size.to_f32()
     }
 
     /// Current writing mode.
@@ -740,7 +914,7 @@ impl LayoutOptions {
     /// Current extra block-axis distance between adjacent lines.
     #[must_use]
     pub fn line_gap(&self) -> f32 {
-        crate::units::to_f32(self.line_gap)
+        to_f32(self.line_gap)
     }
 
     /// Current tab interval in space cells.
@@ -770,7 +944,7 @@ impl LayoutOptions {
     /// Current document-wide first-line indent after 26.6 quantization.
     #[must_use]
     pub fn first_line_indent(&self) -> f32 {
-        crate::units::to_f32(self.first_line_indent)
+        to_f32(self.first_line_indent)
     }
 
     /// Current document-wide explicit tab stops, in application order.
@@ -794,7 +968,21 @@ impl LayoutOptions {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{FontVariation, LayoutOptions, OpenTypeTag, ResourceLimits};
+
+    struct Digest(u64);
+
+    impl core::hash::Hasher for Digest {
+        fn finish(&self) -> u64 {
+            self.0
+        }
+
+        fn write(&mut self, bytes: &[u8]) {
+            for &byte in bytes {
+                self.0 = (self.0 ^ u64::from(byte)).rotate_left(5);
+            }
+        }
+    }
 
     #[test]
     fn release_resource_defaults_are_exact_byte_counts() {
@@ -811,24 +999,18 @@ mod tests {
 
     #[test]
     fn layout_language_accepts_exactly_the_documented_length_boundary() {
-        assert!(
-            LayoutOptions::try_new(100.0, 16.0)
-                .unwrap()
-                .with_language("a".repeat(63))
-                .is_ok()
-        );
-        assert!(
-            LayoutOptions::try_new(100.0, 16.0)
-                .unwrap()
-                .with_language("a".repeat(64))
-                .is_err()
-        );
-        assert!(
-            LayoutOptions::try_new(100.0, 16.0)
-                .unwrap()
-                .with_language("a".repeat(65))
-                .is_err()
-        );
+        LayoutOptions::try_new(100.0, 16.0)
+            .unwrap()
+            .with_language("a".repeat(63))
+            .unwrap();
+        LayoutOptions::try_new(100.0, 16.0)
+            .unwrap()
+            .with_language("a".repeat(64))
+            .unwrap_err();
+        LayoutOptions::try_new(100.0, 16.0)
+            .unwrap()
+            .with_language("a".repeat(65))
+            .unwrap_err();
     }
 
     #[test]
@@ -852,12 +1034,12 @@ mod tests {
         let first = FontVariation::try_new(tag, 650.124).unwrap();
         let same_cell = FontVariation::try_new(tag, 650.125).unwrap();
         let different = FontVariation::try_new(tag, 650.14).unwrap();
-        assert_eq!(first.value_26_6(), 41_608);
+        assert_eq!(first.value_26_6(), 41_608_i32);
         assert_eq!(first.value().to_bits(), 650.125_f32.to_bits());
         assert_eq!(first, same_cell);
         assert_ne!(first, different);
         let hash = |value: FontVariation| {
-            let mut state = std::collections::hash_map::DefaultHasher::new();
+            let mut state = Digest(0xcbf2_9ce4_8422_2325);
             value.hash(&mut state);
             state.finish()
         };
@@ -868,53 +1050,64 @@ mod tests {
 
 #[cfg(test)]
 mod ruby_scale_tests {
-    use super::{EM_720, RubyScale};
+    use super::{EM_720, GlyphScale, RubyScale};
 
-    /// The two sizes §3.3.3 names are exact in this unit, which is the whole
-    /// reason ADR-0007 chose 1/720 of the em rather than a float.
-    /// Exactness is claimed in the 1/720 unit, not in `f32`: a third is not a
-    /// binary fraction, which is the whole reason ADR-0007 picked an integer
-    /// unit whose lowest common multiple covers what the specification names.
+    const fn inline(value: i32) -> jlreq_core::InlineExtent {
+        jlreq_core::InlineExtent::from_units(value)
+    }
+
+    const fn block(value: i32) -> jlreq_core::BlockExtent {
+        jlreq_core::BlockExtent::from_units(value)
+    }
+
+    /// The two sizes §3.3.3 names are exact in this unit, which is the whole reason ADR-0007 chose 1/720 of the em rather than a float.
+    /// Exactness is claimed in the 1/720 unit, not in `f32`: a third is not a binary fraction, which is the whole reason ADR-0007 picked an integer unit whose lowest common multiple covers what the specification names.
     #[test]
     fn the_two_named_sizes_are_exact() {
-        assert_eq!(RubyScale::HALF.resolve_inline(EM_720.into()), 360);
-        assert_eq!(RubyScale::THIRD.resolve_inline(EM_720.into()), 240);
-        assert_eq!(RubyScale::default(), RubyScale::HALF);
+        assert_eq!(
+            RubyScale::HALF.resolve_inline(inline(i32::from(EM_720))),
+            inline(360)
+        );
+        assert_eq!(
+            RubyScale::THIRD.resolve_inline(inline(i32::from(EM_720))),
+            inline(240)
+        );
+        assert_eq!(RubyScale::HALF, RubyScale::HALF);
 
-        // And they round-trip through the public constructor, which is where a
-        // caller who does not want the constants comes in.
         assert_eq!(RubyScale::try_new(0.5, 0.5).unwrap(), RubyScale::HALF);
         assert_eq!(
             RubyScale::try_new(1.0 / 3.0, 0.5).unwrap(),
             RubyScale::THIRD
         );
 
-        // The reported fractions are the same numbers, to within the step the
-        // unit takes.
         let step = 1.0 / f32::from(EM_720);
         assert!((RubyScale::HALF.inline() - 0.5).abs() < step);
         assert!((RubyScale::THIRD.inline() - 1.0 / 3.0).abs() < step);
         assert!((RubyScale::THIRD.block() - 0.5).abs() < step);
     }
 
-    /// A base em resolves per axis, and the two named sizes divide a 720-unit
-    /// em without a remainder — which is what "exact" is claiming.
+    /// A base em resolves per axis, and the two named sizes divide a 720-unit em without a remainder — which is what "exact" is claiming.
     #[test]
     fn each_axis_resolves_against_the_base_em_on_its_own() {
-        assert_eq!(RubyScale::HALF.resolve_inline(720), 360);
-        assert_eq!(RubyScale::HALF.resolve_block(720), 360);
-        assert_eq!(RubyScale::THIRD.resolve_inline(720), 240);
-        assert_eq!(RubyScale::THIRD.resolve_block(720), 360);
-        // The axes are not interchangeable: swapping them is a different size.
+        assert_eq!(RubyScale::HALF.resolve_inline(inline(720)), inline(360));
+        assert_eq!(RubyScale::HALF.resolve_block(block(720)), block(360));
+        assert_eq!(RubyScale::THIRD.resolve_inline(inline(720)), inline(240));
+        assert_eq!(RubyScale::THIRD.resolve_block(block(720)), block(360));
+
         assert_ne!(
-            RubyScale::THIRD.resolve_inline(1024),
-            RubyScale::THIRD.resolve_block(1024)
+            RubyScale::THIRD.resolve_inline(inline(1024)).units(),
+            RubyScale::THIRD.resolve_block(block(1024)).units()
         );
-        // 1024 × 240/720 truncates to 341, which is what the geometry test pins.
-        assert_eq!(RubyScale::THIRD.resolve_inline(1024), 341);
-        // Never zero: a size of no extent is not a size.
-        assert_eq!(RubyScale::THIRD.resolve_inline(1), 1);
-        assert_eq!(RubyScale::HALF.resolve_block(i32::MAX), i32::MAX / 2);
+
+        assert_eq!(RubyScale::THIRD.resolve_inline(inline(1024)), inline(341));
+        assert_eq!(RubyScale::THIRD.resolve_inline(inline(1025)), inline(342));
+        assert_eq!(RubyScale::HALF.resolve_block(block(1025)), block(513));
+
+        assert_eq!(RubyScale::THIRD.resolve_inline(inline(1)), inline(1));
+        assert_eq!(
+            RubyScale::HALF.resolve_block(block(i32::MAX)),
+            block(1_073_741_824)
+        );
     }
 
     /// A ruby larger than its base is not ruby, and neither is one of no size.
@@ -934,11 +1127,66 @@ mod ruby_scale_tests {
                 "({inline}, {block}) was accepted"
             );
         }
-        // One whole em on both axes is the boundary and is allowed: §3.3.3
-        // states no lower bound for headings, and the guard is about larger.
-        assert!(RubyScale::try_new(1.0, 1.0).is_ok());
-        // A fraction smaller than one 720th still states a size.
+
+        RubyScale::try_new(1.0, 1.0).unwrap();
+
         let smallest = RubyScale::try_new(1.0 / f32::from(EM_720) / 4.0, 0.5).unwrap();
-        assert_eq!(smallest.resolve_inline(EM_720.into()), 1);
+        assert_eq!(
+            smallest.resolve_inline(inline(i32::from(EM_720))),
+            inline(1)
+        );
+    }
+
+    /// Both constructors hold a stated fraction as its nearest 720th, the larger at a tie, and never as none.
+    ///
+    /// They truncated, so a third written to seven places was 239 units of 1/720 em rather than [`RubyScale::THIRD`]'s 240, and the largest `f32` below one narrowed a character that [`GlyphScale::NONE`] leaves alone.
+    #[test]
+    fn a_stated_fraction_is_held_as_its_nearest_720th() {
+        assert_eq!(
+            RubyScale::try_new(0.333_333_3, 0.5).expect("a third is a proportion of the base em"),
+            RubyScale::THIRD,
+            "a third written to seven places lies less than half a 720th below 240 units"
+        );
+        assert!(
+            GlyphScale::try_new(0.999_999_94, 0.999_999_94)
+                .expect("a proportion below one is a glyph scale")
+                .is_none(),
+            "the largest f32 below one lies less than half a 720th below the declared size"
+        );
+        for (inline, block, held, why) in [
+            (
+                0.031_25_f32,
+                0.968_75_f32,
+                (23_u16, 698_u16),
+                "22.5 and 697.5 units are ties, and each rounds up",
+            ),
+            (
+                0.553_472_2,
+                0.5,
+                (398, 360),
+                "an f32 product rounded onto 398.5 is not the exact 398.499_999_05",
+            ),
+            (
+                0.000_694_444_4,
+                0.002_083_333_4,
+                (1, 2),
+                "a nearest of none is one 720th, and just above 1.5 units is two",
+            ),
+        ] {
+            let ruby =
+                RubyScale::try_new(inline, block).expect("each row is a proportion of the em");
+            let glyph =
+                GlyphScale::try_new(inline, block).expect("each row is a proportion of the em");
+            assert_eq!(
+                (ruby.inline.parts(), ruby.block.parts()),
+                held,
+                "ruby ({inline}, {block}): {why}"
+            );
+            assert_eq!(
+                (glyph.inline.parts(), glyph.block.parts()),
+                held,
+                "glyph ({inline}, {block}): {why}"
+            );
+        }
     }
 }

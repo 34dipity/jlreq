@@ -4,19 +4,11 @@
 
 //! Table 1, "Spacing between Characters" (Appendix B).
 //!
-//! Do not edit. `cargo run -p xtask -- generate` writes this file, and
-//! `generate --check` fails when regenerating it would change a byte. A hand
-//! edit is a bug even when it is correct, because the next revision of the
-//! specification will not carry it forward (ADR 0009).
-//!
-//! - Source: `spec/captured/table1.en.tsv`
-//! - Source SHA-256: `02736559abf8f4be082781304b9291dbf8765ab95c8d07c630128153cce2332f`
-//! - Specification: JLReq, 2020-08-11
-//! - Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs`
-//! - Generator SHA-256: `02c2e2c3acf5e6532ae3311484d2a3913a8224c7f50075782607830573080ddc`
-//! - Entries: 841
+//! Source: `spec/captured/table1.en.tsv` (`02736559abf8f4be082781304b9291dbf8765ab95c8d07c630128153cce2332f`).
+//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`f067460efbc2b9185c6d9e39f2d5019ad77a6b8647700aec939f1de65bab4a55`).
+//! JLReq 2020-08-11; 841 entries.
 
-use crate::spec::{RawHang, RawSpacingCell, RawTerm, em};
+use crate::generated::{RawHang, RawSpacingCell, RawTerm, em};
 
 /// Table 1's cells, in the order the transcription was read.
 ///

@@ -1,27 +1,23 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 (** A JSON reader and writer for exactly the protocol's JSON.
 
-    Written here rather than taken from opam because the engine's whole claim is
-    that it shares nothing with the Rust implementation, and a dependency-free
-    build is the cheapest way to keep that claim checkable. The protocol needs
-    six of JSON's types and no more.
+    Written here rather than taken from opam because the engine's whole claim is that it shares nothing with the Rust implementation, and a dependency-free build is the cheapest way to keep that claim checkable.
+    The protocol needs six of JSON's types and no more.
 
     Two properties matter more than anything else in this file.
 
-    {b Numbers are integers.} There is no float constructor. The runner compares
-    responses by parsing both sides into [serde_json::Value] and testing
-    structural equality, and [Number(1)] is not [Number(1.0)] there: one emitted
-    [2500.0] fails a case that [2500] passes, with a diff that looks like an
-    arithmetic bug. The parser refuses [.], [e] and [E] in a number rather than
-    rounding them away, so a malformed request is an error and never a silent
-    reinterpretation.
+    {b Numbers are integers.}
+    There is no float constructor.
+    The runner compares responses by parsing both sides into [serde_json::Value] and testing structural equality, and [Number(1)] is not [Number(1.0)] there: one emitted [2500.0] fails a case that [2500] passes, with a diff that looks like an arithmetic bug.
+    The parser refuses [.], [e] and [E] in a number rather than rounding them away, so a malformed request is an error and never a silent reinterpretation.
 
-    {b Null is not absence.} [{"symbol": null}] and [{}] are different messages:
-    an attachment with no repeated symbol must state [null], and the schema
-    rejects the field's absence. {!member} answers [None] for an absent field and
-    [Some Null] for a null one, and nothing in this engine may collapse the two. *)
+    {b Null is not absence.}
+    [{"symbol": null}] and [{}] are different messages:
+    an attachment with no repeated symbol must state [null], and the schema rejects the field's absence.
+    {!member} answers [None] for an absent field and [Some Null] for a null one, and nothing in this engine may collapse the two. *)
 
 type t =
   | Null
@@ -32,13 +28,31 @@ type t =
   | Object of (string * t) list  (** In the order written; keys are unique. *)
 
 exception Invalid of string
+
 (** Raised on input that is not the JSON this protocol uses. *)
 
 let fail format = Printf.ksprintf (fun message -> raise (Invalid message)) format
 
-(* ----------------------------------------------------------------------------- *)
-(* Reading *)
-(* ----------------------------------------------------------------------------- *)
+let string_value = function
+  | String value -> Some value
+  | Null | Bool _ | Int _ | Array _ | Object _ -> None
+
+let integer_value = function
+  | Int value -> Some value
+  | Null | Bool _ | String _ | Array _ | Object _ -> None
+
+let array_value = function
+  | Array value -> Some value
+  | Null | Bool _ | Int _ | String _ | Object _ -> None
+
+let object_value = function
+  | Object value -> Some value
+  | Null | Bool _ | Int _ | String _ | Array _ -> None
+
+let is_null = function
+  | Null -> true
+  | Bool _ | Int _ | String _ | Array _ | Object _ -> false
+
 
 type reader = { text : string; mutable at : int }
 
@@ -90,8 +104,8 @@ let hex4 reader =
   let d = digit () in
   (a lsl 12) lor (b lsl 8) lor (c lsl 4) lor d
 
-(** Append the UTF-8 encoding of one scalar. Kept local so [jlreq_proto] does not
-    reach into [jlreq]: the protocol layer knows JSON, the engine layer knows text,
+(** Append the UTF-8 encoding of one scalar.
+    Kept local so [jlreq_proto] does not reach into [jlreq]: the protocol layer knows JSON, the engine layer knows text,
     and neither borrows the other's job. *)
 let add_scalar buffer code =
   if code < 0x80 then Buffer.add_char buffer (Char.chr code)
@@ -138,7 +152,6 @@ let read_string reader =
         | 'u' ->
           let first = hex4 reader in
           if first >= 0xD800 && first <= 0xDBFF then begin
-            (* A high surrogate must be followed by its low half. *)
             expect reader '\\';
             expect reader 'u';
             let second = hex4 reader in
@@ -177,7 +190,6 @@ let read_number reader =
       (String.sub reader.text start (min 24 (String.length reader.text - start)))
   | _ -> ());
   let text = String.sub reader.text start (reader.at - start) in
-  (* A leading zero is not JSON: `01` is two tokens, not one. *)
   let body = if text.[0] = '-' then String.sub text 1 (String.length text - 1) else text in
   if String.length body > 1 && body.[0] = '0' then
     fail "byte %d: `%s` has a leading zero" start text;
@@ -263,9 +275,6 @@ let parse (text : string) : t =
     fail "byte %d: the message continues after its value ends" reader.at;
   value
 
-(* ----------------------------------------------------------------------------- *)
-(* Writing *)
-(* ----------------------------------------------------------------------------- *)
 
 let write_string buffer text =
   Buffer.add_char buffer '"';
@@ -317,24 +326,46 @@ let to_string (value : t) : string =
   write buffer value;
   Buffer.contents buffer
 
-(* ----------------------------------------------------------------------------- *)
-(* Reaching into a value *)
-(* ----------------------------------------------------------------------------- *)
 
 (** The field named [name], or [None] if the object does not state it.
 
-    [Some Null] means the object states the field and states it null, which is a
-    different message from not stating it. *)
+    [Some Null] means the object states the field and states it null, which is a different message from not stating it. *)
 let member (name : string) (value : t) : t option =
-  match value with Object fields -> List.assoc_opt name fields | _ -> None
+  match value with
+  | Object fields -> List.assoc_opt name fields
+  | Null | Bool _ | Int _ | String _ | Array _ -> None
 
 (** Whether the object states [name] at all, null or not. *)
 let has (name : string) (value : t) : bool =
-  match value with Object fields -> List.mem_assoc name fields | _ -> false
+  match value with
+  | Object fields -> List.mem_assoc name fields
+  | Null | Bool _ | Int _ | String _ | Array _ -> false
 
 (** The field names of an object, in the order written. *)
 let names (value : t) : string list =
-  match value with Object fields -> List.map fst fields | _ -> []
+  match value with
+  | Object fields -> List.map fst fields
+  | Null | Bool _ | Int _ | String _ | Array _ -> []
+
+let member_string (name : string) (value : t) : string option =
+  Option.bind (member name value) string_value
+
+let member_object (name : string) (value : t) : t option =
+  match member name value with
+  | Some found when Option.is_some (object_value found) -> Some found
+  | Some _ | None -> None
+
+let rec canonical = function
+  | Object fields ->
+    Object
+      (List.sort
+         (fun (left, _) (right, _) -> String.compare left right)
+         (List.map (fun (name, value) -> (name, canonical value)) fields))
+  | Array values -> Array (List.map canonical values)
+  | Null -> Null
+  | Bool value -> Bool value
+  | Int value -> Int value
+  | String value -> String value
 
 (** A native [int] as a protocol number. *)
 let of_int (value : int) : t = Int (Int64.of_int value)

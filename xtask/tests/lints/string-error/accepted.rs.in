@@ -1,0 +1,25 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::num::ParseIntError;
+
+enum ParseError {
+    Empty,
+    NotANumber(ParseIntError),
+}
+
+fn parse(text: &str) -> Result<u32, ParseError> {
+    if text.is_empty() {
+        return Err(ParseError::Empty);
+    }
+    text.parse::<u32>().map_err(ParseError::NotANumber)
+}
+
+fn read(path: &std::path::Path) -> std::io::Result<String> {
+    std::fs::read_to_string(path)
+}
+
+fn names() -> Result<Vec<String>, ParseError> {
+    Ok(vec![String::from("first")])
+}

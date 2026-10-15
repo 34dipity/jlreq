@@ -1,0 +1,41 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::fs;
+use std::path::Path;
+use std::sync::mpsc::Receiver;
+
+fn number(text: &str) -> Option<u32> {
+    text.parse().ok() //~ discarded-result
+}
+
+fn numbers(lines: &[&str]) -> Vec<u32> {
+    lines.iter().map(|line| line.parse::<u32>()).filter_map(Result::ok).collect() //~ discarded-result
+}
+
+fn first_error(text: &str) -> Option<std::num::ParseIntError> {
+    text.parse::<u32>().err() //~ discarded-result
+}
+
+fn listed(directory: &Path) -> Vec<std::ffi::OsString> {
+    let mut names = Vec::new();
+    if let Ok(entries) = fs::read_dir(directory) { //~ discarded-result
+        for entry in entries.flatten() { //~ discarded-result
+            names.push(entry.file_name());
+        }
+    }
+    names
+}
+
+fn drained(receiver: &Receiver<u8>) -> Vec<u8> {
+    let mut all = Vec::new();
+    while let Ok(value) = receiver.recv() { //~ discarded-result
+        all.push(value);
+    }
+    all
+}
+
+fn fallback(text: &str) -> u32 {
+    text.parse().unwrap_or_else(|_| 0) //~ discarded-result
+}

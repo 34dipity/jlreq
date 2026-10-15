@@ -1,18 +1,15 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 (** {!Jlreq.Utf8}: scalar boundaries and strict decoding.
 
-    The protocol addresses text by byte offset, so the engine's idea of where a
-    scalar starts has to be the same as the caller's. The rejection cases matter
-    as much as the acceptance ones: an overlong encoding that decoded to the
-    "right" scalar would let two different byte strings address the same
-    character, and a range would then mean two things. *)
+    The protocol addresses text by byte offset, so the engine's idea of where a scalar starts has to be the same as the caller's.
+    The rejection cases matter as much as the acceptance ones: an overlong encoding that decoded to the "right" scalar would let two different byte strings address the same character, and a range would then mean two things. *)
 
 open Jlreq.Utf8
 
 let run () =
-  (* Widths, one per lead-byte class. *)
   Check.equal_int "ASCII is one byte" ~expected:1 ~actual:(snd (decode "A" 0));
   Check.equal_int "U+00E9 is two bytes" ~expected:2 ~actual:(snd (decode "\xc3\xa9" 0));
   Check.equal_int "U+3042 is three bytes" ~expected:3 ~actual:(snd (decode "\xe3\x81\x82" 0));
@@ -25,7 +22,6 @@ let run () =
   Check.equal_int "U+10FFFF decodes" ~expected:0x10FFFF
     ~actual:(fst (decode "\xf4\x8f\xbf\xbf" 0));
 
-  (* Boundaries. `前` is three bytes, so 1 and 2 are interior. *)
   let text = "\xe5\x89\x8dA\xe3\x81\x82" in
   Check.equal_bool "offset 0 is a boundary" ~expected:true ~actual:(is_boundary text 0);
   Check.equal_bool "offset 1 is interior" ~expected:false ~actual:(is_boundary text 1);
@@ -41,13 +37,11 @@ let run () =
   Check.equal_bool "the empty string's zero is a boundary" ~expected:true
     ~actual:(is_boundary "" 0);
 
-  (* Counting and iteration. *)
   Check.equal_int "three scalars in a mixed string" ~expected:3 ~actual:(length text);
   Check.equal_int "the empty string has none" ~expected:0 ~actual:(length "");
   Check.ok "scalars come out in order"
     (scalars text = [ 0x524D; Char.code 'A'; 0x3042 ]);
 
-  (* Strict rejection. *)
   Check.raises "an overlong two-byte NUL" (fun () -> decode "\xc0\x80" 0);
   Check.raises "an overlong three-byte solidus" (fun () -> decode "\xe0\x80\xaf" 0);
   Check.raises "an overlong four-byte sequence" (fun () -> decode "\xf0\x80\x80\xaf" 0);
@@ -62,7 +56,6 @@ let run () =
   Check.equal_bool "an invalid string is not valid" ~expected:false ~actual:(is_valid "\xff");
   Check.equal_bool "a valid string is" ~expected:true ~actual:(is_valid text);
 
-  (* Encoding round-trips every boundary of every width. *)
   List.iter
     (fun code ->
       let encoded = of_scalar code in
@@ -75,7 +68,6 @@ let run () =
   Check.raises "encoding a surrogate" (fun () -> of_scalar 0xD800);
   Check.raises "encoding above U+10FFFF" (fun () -> of_scalar 0x110000);
 
-  (* One scalar, for the protocol's `scalar` type. *)
   Check.ok "a single ASCII scalar" (single_scalar "A" = Some (Char.code 'A'));
   Check.ok "a single astral scalar" (single_scalar "\xf0\x9f\x98\x80" = Some 0x1F600);
   Check.ok "two scalars are not one" (single_scalar "AB" = None);

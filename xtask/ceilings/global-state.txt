@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The number of rows in docs/global-state.toml, which `cargo run -p xtask -- lints` holds this number to.
+# The two change together, by hand, in the change a reviewer reads: a new global static raises both, and removing one lowers both.
+0

@@ -1,0 +1,1950 @@
+-- SPDX-FileCopyrightText: 2026 jlreq contributors
+--
+-- SPDX-License-Identifier: MIT OR Apache-2.0
+module Main (main) where
+
+import Control.Monad (unless)
+import Control.Monad.IO.Class (liftIO)
+import Data.List (sort)
+import Data.Data (Data, cast, gmapQ)
+import qualified Data.List.NonEmpty as NonEmpty
+import qualified Data.ByteString.Char8 as SourceBytes
+import GHC
+import GHC.Builtin.Names (eqName, minusName, fromIntegerName)
+import GHC.Builtin.Types (falseDataCon, trueDataCon, integerTy, intTy, integerTyConName, boolTy, mkListTy, consDataCon, nilDataCon)
+import GHC.Core.Type (mkVisFunTysMany, mkTyConTy, mkTyConApp)
+import GHC.Core.DataCon (dataConOrigArgTys)
+import GHC.Core.TyCo.Rep (scaledThing)
+import GHC.Core.TyCo.Compare (eqType)
+import qualified GHC.Core as Core
+import qualified GHC.Core.Lint as CoreLint
+import GHC.Core.Map.Expr (eqCoreExpr)
+import qualified GHC.Core.Subst as CoreSubst
+import GHC.Core.FVs (exprFreeVars)
+import qualified GHC.Core.Utils as CoreUtils
+import GHC.Driver.Config.Core.Lint (initLintConfig)
+import GHC.Unit.Module.ModGuts (mg_binds)
+import GHC.Types.Var.Env (mkInScopeSet)
+import GHC.Types.Var.Set (unionVarSet)
+import GHC.Types.Id (setIdInfo)
+import GHC.Types.Id.Info (vanillaIdInfo)
+import GHC.Types.Var (varType)
+import GHC.Types.SourceText (il_value)
+import GHC.Types.Basic (RecFlag (NonRecursive), Boxity (Boxed))
+import GHC.Types.Name.Reader (WithUserRdr (..), rdrNameOcc)
+import GHC.Types.Name (nameModule_maybe, nameOccName)
+import GHC.Types.Name.Occurrence (occNameString, isTcOcc)
+import GHC.Types.FieldLabel (flSelector)
+import GHC.Data.FastString (unpackFS)
+import GHC.Utils.Outputable (Outputable, ppr, showSDocUnsafe)
+import System.Environment (getArgs)
+import System.FilePath ((</>), normalise)
+
+main :: IO ()
+main = do
+  arguments <- getArgs
+  case arguments of
+    [libdir, output] -> runGhc (Just libdir) (extract output)
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT"
+
+extract :: FilePath -> Ghc ()
+extract output = do
+  initial <- getSessionDynFlags
+  logger <- getLogger
+  (flags, leftovers, _) <- parseDynamicFlags logger initial (map noLoc ["-package-env", "-"])
+  unless (null leftovers) (liftIO (fail "unparsed compiler flags"))
+  _ <- setSessionDynFlags flags
+    { importPaths = ["engines/haskell/src"], backend = interpreterBackend
+    , ghcLink = LinkInMemory, objectDir = Just output, hiDir = Just output, verbosity = 0
+    }
+  target <- guessTarget "engines/haskell/app/Main.hs" Nothing Nothing
+  setTargets [target]
+  graph <- depanal [] False
+  let summaries = mgModSummaries graph
+  liftIO (checkGraph summaries)
+  mapM_ (\summary -> parseModule summary >>= liftIO . checkReflection) summaries
+  model <- selected summaries "Model" >>= parseModule
+  liftIO (checkDomains model)
+  modelChecked <- typecheckModule model
+  liftIO (checkUnit modelChecked)
+  modelGroup <- renamed modelChecked
+  loaded <- load LoadAllTargets
+  case loaded of Failed -> liftIO (fail "production module load failed"); Succeeded -> pure ()
+  group <- selected summaries "Constructs" >>= parseModule >>= typecheckModule >>= renamed
+  normalizeParsed <- selected summaries "Normalize" >>= parseModule
+  normalize <- typecheckModule normalizeParsed >>= renamed
+  protocol <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
+  core <- selected summaries "Core" >>= parseModule >>= typecheckModule >>= renamed
+  coreSummary <- selected summaries "Core"
+  mapM_ (uncurry (checkIntegerType group))
+    [("Constructs.tabGap", 3), ("Constructs.extentResidual", 2), ("Constructs.reservedEndGap", 5), ("Constructs.reservedCenterGap", 5), ("Constructs.centeredBlockOffset", 2)]
+  mapM_ (\name -> checkIntegerType normalize ("Normalize." ++ name) 1) ["middleDotTrimBefore", "middleDotTrimAfter"]
+  mapM_ (\name -> checkFunctionType protocol ("Protocol." ++ name) (mkVisFunTysMany [mkListTy integerTy] boolTy)) ["adjacentDifferent", "distinctPositions"]
+  checkKeyType modelGroup protocol
+  checkFunctionType group "Constructs.rubySolidBoundary" (mkVisFunTysMany [intTy,intTy] boolTy)
+  checkFunctionType group "Constructs.rubyWeights" (mkVisFunTysMany [integerTy,mkListTy intTy] (mkListTy integerTy))
+  checkAnnotationType modelGroup group
+  checkTcyType modelGroup normalize group
+  checkClassTypes modelGroup normalize
+  sourceNames <- checkSourceTypes modelGroup normalize normalizeParsed
+  mapMName <- externalName "Prelude" "mapM_" False
+  singletonName <- externalName "Data.Text" "singleton" False
+  packName <- externalName "Data.Text" "pack" False
+  wireOperators <- (,) <$> externalName "Prelude" "<$>" False <*> externalName "Prelude" "<*>" False
+  lists <- ListBindings <$> externalName "Prelude" "map" False <*> externalName "Prelude" "zip" False <*> externalName "Prelude" "drop" False <*> externalName "Prelude" "any" False <*> externalName "Prelude" "." False <*> externalName "Prelude" "concatMap" False
+  classPrimitives <- (,) <$> externalName "Prelude" "zipWith" False <*> externalName "Prelude" "snd" False
+  liftIO $ either fail pure (preparedCallers (mapMName,singletonName) normalize protocol)
+  liftIO $ either fail pure (callerBindings group normalize protocol)
+  liftIO $ either fail pure (rubyCallerBindings lists group)
+  liftIO $ either fail pure (pairSourceBindings lists packName core)
+  liftIO $ either fail pure (tcyCallerBindings lists wireOperators normalize protocol group)
+  liftIO $ either fail pure (classCallerBindings lists classPrimitives normalize)
+  liftIO $ either fail pure (classRangeProducer modelGroup)
+  costSharing coreSummary
+  liftIO $ case sequence [classifier modelGroup, arithmetic group "tabGap" 3, arithmetic group "extentResidual" 2, reserved group "reservedEndGap", reserved group "reservedCenterGap", scalar group "Constructs.centeredBlockOffset" ["lineDepth", "blockDepth"], scalar normalize "Normalize.middleDotTrimBefore" ["surplus"], scalar normalize "Normalize.middleDotTrimAfter" ["surplus"], adjacent protocol, distinct protocol, clusterKey protocol, rubySolid group, rubyWeight group, annotationOrientation group, tcyAggregate group, classFragments lists normalize, classCoverage lists normalize, sourceFragments sourceNames normalize] of
+    Left problem -> fail problem
+    Right branches -> mapM_ putStrLn (concat branches)
+  liftIO (putStrLn "costSharing\tchecked")
+  liftIO (putStrLn "tcyConsumers\tchecked")
+  liftIO (putStrLn "classConsumers\tchecked")
+
+costSharing :: ModSummary -> Ghc ()
+costSharing summary = do
+  historicalParsed <- parseModule summary { ms_hspp_file = "engines/haskell/proof/LineCostBefore.hs", ms_hspp_buf = Nothing, ms_parsed_mod = Nothing }
+  currentParsed <- parseModule summary
+  historicalSource <- liftIO (SourceBytes.readFile "engines/haskell/proof/LineCostBefore.hs")
+  currentSource <- liftIO (SourceBytes.readFile "engines/haskell/src/Core.hs")
+  liftIO $ either fail pure $ do
+    oldContext <- costContext historicalParsed historicalSource
+    newContext <- costContext currentParsed currentSource
+    unless (oldContext == newContext) (Left "Core source outside the authenticated cost and layout functions changed")
+  historical <- typecheckModule historicalParsed >>= desugarModule
+  current <- typecheckModule currentParsed >>= desugarModule
+  flags <- getSessionDynFlags
+  let before = mg_binds (coreModule historical)
+      after = mg_binds (coreModule current)
+  liftIO $ either fail pure $ do
+    lintProgram flags before
+    lintProgram flags after
+    (oldCost,oldBody) <- coreFunction before "Core.lineCost"
+    (newCost,newBody) <- coreFunction after "Core.lineCost"
+    lifted <- liftCost oldBody
+    lintCore flags before lifted
+    unless (eqType (CoreUtils.exprType lifted) (CoreUtils.exprType newBody) && eqCoreExpr lifted newBody)
+      (Left "complete lineCost Core differs from the authenticated let lift")
+    (_,oldLayout) <- coreFunction before "Core.layout"
+    (_,newLayout) <- coreFunction after "Core.layout"
+    undone <- undoCostCaller oldCost newCost newLayout
+    lintCore flags before undone
+    unless (eqType (CoreUtils.exprType oldLayout) (CoreUtils.exprType undone) && eqCoreExpr oldLayout undone)
+      (Left "complete layout Core differs beyond the authenticated shared argument")
+
+costContext :: ParsedModule -> SourceBytes.ByteString -> Either String [SourceBytes.ByteString]
+costContext parsed source = do
+  let declarations = hsmodDecls (unLoc (pm_parsed_source parsed))
+      selectedDeclarations = [(label,getLocA declaration) | declaration@(L _ body) <- declarations,Just label <- [selectedDeclaration body]]
+  unless (sort (map fst selectedDeclarations) == ["layout","lineCost","lineCost-signature"])
+    (Left "authenticated cost source declaration inventory differs")
+  intervals <- traverse sourceLines (map snd selectedDeclarations)
+  pure [line | (index,line) <- zip [1..] (SourceBytes.lines source),not (any (\(start,end) -> start <= index && index <= end) intervals)]
+  where
+    selectedDeclaration (ValD _ FunBind {fun_id=name})
+      | let label = occNameString (rdrNameOcc (unLoc name)),label `elem` ["layout","lineCost"] = Just label
+    selectedDeclaration (SigD _ (TypeSig _ [name] _))
+      | occNameString (rdrNameOcc (unLoc name)) == "lineCost" = Just "lineCost-signature"
+    selectedDeclaration _ = Nothing
+    sourceLines (RealSrcSpan span' _)
+      | srcSpanStartCol span' == 1
+      , [lastLine] <- take 1 (drop (srcSpanEndLine span'-1) (SourceBytes.lines source))
+      , srcSpanEndCol span' == SourceBytes.length lastLine+1 = Right (srcSpanStartLine span',srcSpanEndLine span')
+      | otherwise = Left "authenticated cost declaration must occupy complete source lines"
+    sourceLines _ = Left "authenticated cost source location is unavailable"
+
+lintProgram :: DynFlags -> Core.CoreProgram -> Either String ()
+lintProgram flags bindings = mapM_ (lintCore flags bindings) [expression | binding <- bindings,(_,expression) <- Core.flattenBinds [binding]]
+
+lintCore :: DynFlags -> Core.CoreProgram -> Core.CoreExpr -> Either String ()
+lintCore flags bindings expression = case CoreLint.lintExpr (initLintConfig flags (Core.bindersOfBinds bindings)) expression of
+  Nothing -> pure ()
+  Just diagnostics -> Left ("authenticated Core lint failed: " ++ showSDocUnsafe (ppr diagnostics))
+
+coreFunction :: Core.CoreProgram -> String -> Either String (Id,Core.CoreExpr)
+coreFunction bindings wanted = case [(name,body) | Core.NonRec name body <- bindings,qualified (getName name) == wanted] of
+  [entry] -> Right entry
+  _ -> Left "authenticated Core function must have one nonrecursive binding"
+
+liftCost :: Core.CoreExpr -> Either String Core.CoreExpr
+liftCost expression = case Core.collectBinders expression of
+  (request:arguments,Core.Let (Core.NonRec cache producer) body) | length arguments == 5 ->
+    case producer of
+      Core.App (Core.Var normalize) (Core.Var owner) | qualified (getName normalize) == "Normalize.normalize", owner == request ->
+        let parameter = setIdInfo cache vanillaIdInfo
+            scope = mkInScopeSet (exprFreeVars expression `unionVarSet` exprFreeVars body)
+            substitution = CoreSubst.extendIdSubst (CoreSubst.mkEmptySubst scope) cache (Core.Var parameter)
+        in Right (Core.mkLams (request:parameter:arguments) (CoreSubst.substExpr substitution body))
+      _ -> Left "historical cost cache must normalize the same request"
+  _ -> Left "historical cost must retain its unique outer normalization let"
+
+undoCostCaller :: Id -> Id -> Core.CoreExpr -> Either String Core.CoreExpr
+undoCostCaller oldCost newCost expression = case expression of
+  Core.Lam request body -> do
+    cache <- case [name | (name,Core.App (Core.Var normalize) (Core.Var owner)) <- outerCoreLets body
+                        ,qualified (getName normalize) == "Normalize.normalize",owner == request] of
+      [name] -> Right name
+      _ -> Left "layout must share its unique outer normalization of the same request"
+    (count,restored) <- replaceCostCall oldCost newCost request cache body
+    unless (count == 1) (Left "layout must have one actual complete cost call")
+    pure (Core.Lam request restored)
+  _ -> Left "layout must bind its actual request"
+
+outerCoreLets :: Core.CoreExpr -> [(Id,Core.CoreExpr)]
+outerCoreLets (Core.Let binding body) = Core.flattenBinds [binding] ++ outerCoreLets body
+outerCoreLets _ = []
+
+replaceCostCall :: Id -> Id -> Id -> Id -> Core.CoreExpr -> Either String (Int,Core.CoreExpr)
+replaceCostCall oldCost newCost request cache expression = case Core.collectArgs expression of
+  (Core.Var callee,arguments) | callee == newCost -> case arguments of
+    [Core.Var owner,Core.Var supplied,selectedAtoms,geometry,end,kind,widow]
+      | owner == request,supplied == cache,eqType (varType callee) (varType newCost) ->
+          Right (1,Core.mkApps (Core.Var oldCost) [Core.Var owner,selectedAtoms,geometry,end,kind,widow])
+    _ -> Left "actual layout cost call must receive the same request and full shared atoms"
+  _ -> descend expression
+  where
+    recur = replaceCostCall oldCost newCost request cache
+    pair constructor left right = do
+      (a,x) <- recur left
+      (b,y) <- recur right
+      pure (a+b,constructor x y)
+    descend value = case value of
+      Core.Var {} -> Right (0,value)
+      Core.Lit {} -> Right (0,value)
+      Core.Type {} -> Right (0,value)
+      Core.Coercion {} -> Right (0,value)
+      Core.App function argument -> pair Core.App function argument
+      Core.Lam binder body -> do (count,result) <- recur body; pure (count,Core.Lam binder result)
+      Core.Let (Core.NonRec binder rhs) body -> pair (Core.Let . Core.NonRec binder) rhs body
+      Core.Let (Core.Rec bindings) body -> do
+        transformed <- traverse (\(binder,rhs) -> do (count,result) <- recur rhs; pure (count,(binder,result))) bindings
+        (count,result) <- recur body
+        pure (count+sum (map fst transformed),Core.Let (Core.Rec (map snd transformed)) result)
+      Core.Case scrutinee binder resultType alternatives -> do
+        (count,result) <- recur scrutinee
+        transformed <- traverse (\(Core.Alt constructor binders rhs) -> do (n,r) <- recur rhs; pure (n,Core.Alt constructor binders r)) alternatives
+        pure (count+sum (map fst transformed),Core.Case result binder resultType (map snd transformed))
+      Core.Cast body coercion -> do (count,result) <- recur body; pure (count,Core.Cast result coercion)
+      Core.Tick tick body -> do (count,result) <- recur body; pure (count,Core.Tick tick result)
+
+renamed :: TypecheckedModule -> Ghc (HsGroup GhcRn)
+renamed checked = case tm_renamed_source checked of
+  Nothing -> liftIO (fail "production renamed AST is absent")
+  Just (group, _, _, _, _) -> pure group
+
+selected :: [ModSummary] -> String -> Ghc ModSummary
+selected summaries wanted = case filter ((== wanted) . moduleNameString . moduleName . ms_mod) summaries of
+  [summary] -> pure summary
+  _ -> liftIO (fail ("module identity differs: " ++ wanted))
+
+checkGraph :: [ModSummary] -> IO ()
+checkGraph summaries = do
+  let expected = ["Arithmetic", "Constructs", "Core", "Embed", "Main", "Model", "Normalize", "Protocol", "Spacing", "Spec"]
+      names = map (moduleNameString . moduleName . ms_mod) summaries
+  unless (sort names == expected) (fail "production module inventory differs")
+  mapM_ check summaries
+  where
+    check summary = do
+      let name = moduleNameString (moduleName (ms_mod summary))
+          directory = if name == "Main" then "app" else "src"
+          expected = "engines/haskell" </> directory </> name ++ ".hs"
+      unless (fmap normalise (ml_hs_file (ms_location summary)) == Just expected)
+        (fail ("production source identity differs: " ++ name))
+      unless (null (pluginModNames (ms_hspp_opts summary))) (fail "compiler plugins are outside the fragment")
+
+normalized :: Outputable a => a -> String
+normalized = unwords . words . showSDocUnsafe . ppr
+
+expressions :: Data a => a -> [HsExpr GhcPs]
+expressions value = maybe [] pure (cast value) ++ concat (gmapQ expressions value)
+
+renamedExpressions :: Data a => a -> [HsExpr GhcRn]
+renamedExpressions value = maybe [] pure (cast value) ++ concat (gmapQ renamedExpressions value)
+
+renamedBindings :: Data a => a -> [HsBind GhcRn]
+renamedBindings value = maybe [] pure (cast value) ++ concat (gmapQ renamedBindings value)
+
+checkReflection :: ParsedModule -> IO ()
+checkReflection parsed = do
+  let source = unLoc (pm_parsed_source parsed)
+  unless (null [() | L _ (SpliceD {}) <- hsmodDecls source]) (fail "declaration splices are outside the fragment")
+  mapM_ check (expressions source)
+  where
+    paths = ["spec/derived/" ++ name ++ ".tsv" | name <- ["appendix-a", "folding", "ideographs", "scripts", "questions"]]
+      ++ ["spec/captured/table" ++ show index ++ ".en.tsv" | index <- [1 :: Int .. 6]]
+    allowed = ["$(embed " ++ show path ++ ")" | path <- paths]
+    check expression = case expression of
+      HsUntypedSplice {} -> unless (normalized expression `elem` allowed) (fail ("unsupported splice: " ++ normalized expression))
+      HsTypedSplice {} -> fail "typed splices are outside the fragment"
+      HsTypedBracket {} -> fail "typed quotations are outside the fragment"
+      HsUntypedBracket {} -> fail "quotations are outside the fragment"
+      _ -> pure ()
+
+checkDomains :: ParsedModule -> IO ()
+checkDomains parsed = do
+  let declarations = hsmodDecls (unLoc (pm_parsed_source parsed))
+      named wanted = [normalized declaration | L _ (TyClD _ declaration@DataDecl {tcdLName = name}) <- declarations, normalized name == wanted]
+      mode = "data WritingMode = HorizontalTb | VerticalRl deriving (Eq, Show)"
+      frame = "data Frame = FullEm | Proportional | HalfEm deriving (Eq, Ord, Show)"
+      transform = "data Transform = Identity | RotateClockwise | TateChuYokoTransform deriving (Eq, Show)"
+      construct = "data Construct = Ruby !Range !RubyKind !ShapedText ![RubyRun] | TateChuYoko !Range | Warichu !Range | Formula !Range | EmphasisDots !Range !Char | Furiwake !Range !Int !Unit | Jidori !Range !Int | ReferenceMark !Range !ShapedText | Script !Range !ShapedText deriving (Eq, Show)"
+      rubyKind = "data RubyKind = Mono | Group | Jukugo deriving (Eq, Show)"
+  unless (named "WritingMode" == [mode]) (fail "WritingMode domain or derived equality differs")
+  unless (named "Frame" == [frame]) (fail "Frame domain or derived equality differs")
+  unless (named "Transform" == [transform]) (fail "Transform domain differs")
+  unless (named "Construct" == [construct]) (fail "Construct domain differs")
+  unless (named "RubyKind" == [rubyKind]) (fail "RubyKind domain differs")
+  unless (null [() | L _ (InstD {}) <- declarations]) (fail "explicit Model instances are outside the fragment")
+
+checkUnit :: TypecheckedModule -> IO ()
+checkUnit checked = case tm_renamed_source checked of
+  Just (group, _, _, _, _) -> case [rhs | declarations <- hs_tyclds group, L _ SynDecl {tcdLName = name, tcdRhs = rhs} <- group_tyclds declarations, qualified (unLoc name) == "Model.Unit"] of
+    [L _ (HsTyVar _ _ integer)] | unWithUserRdr (unLoc integer) == integerTyConName -> pure ()
+    _ -> fail "Model.Unit must resolve to builtin Integer"
+  Nothing -> fail "Model renamed AST is absent"
+
+functions :: HsGroup GhcRn -> [(Name, MatchGroup GhcRn (LHsExpr GhcRn))]
+functions group = case hs_valds group of
+  XValBindsLR (NValBinds bindings _) -> [(unLoc name, matches) | (_, values) <- bindings, L _ FunBind {fun_id = name, fun_matches = matches} <- values]
+  _ -> []
+
+externalNames :: String -> Ghc [Name]
+externalNames moduleName' = do
+  owner <- findModule (mkModuleName moduleName') Nothing
+  information <- getModuleInfo owner
+  case information of
+    Just info -> pure (modInfoExports info)
+    Nothing -> liftIO (fail ("native module information absent: " ++ moduleName'))
+
+externalName :: String -> String -> Bool -> Ghc Name
+externalName owner wanted typeName = do
+  names <- externalNames owner
+  case [name | name <- names, occurrence name == wanted, isTcOcc (nameOccName name) == typeName] of
+    [name] -> pure name
+    _ -> liftIO (fail ("native export identity differs: " ++ owner ++ "." ++ wanted))
+
+resolvedType :: Name -> Ghc Type
+resolvedType name = do
+  found <- lookupName name
+  case found of
+    Just (ATyCon constructor) | tyConArity constructor == 0 -> pure (mkTyConTy constructor)
+    _ -> liftIO (fail "source primitive type identity differs")
+
+declaredType :: HsGroup GhcRn -> String -> Ghc Name
+declaredType group wanted = case [unLoc name | declarations <- hs_tyclds group, L _ DataDecl {tcdLName=name} <- group_tyclds declarations, qualified (unLoc name) == wanted] of
+  [name] -> pure name
+  _ -> liftIO (fail ("source type declaration differs: " ++ wanted))
+
+checkSourceTypes :: HsGroup GhcRn -> HsGroup GhcRn -> ParsedModule -> Ghc [(Name,String)]
+checkSourceTypes model group parsed = do
+  let declarations = hsmodDecls (unLoc (pm_parsed_source parsed))
+      shapes = [normalized declaration | L _ (TyClD _ declaration@DataDecl {tcdLName=name}) <- declarations, normalized name == "PreparedSource"]
+  unless (shapes == ["newtype PreparedSource = PreparedSource BS.ByteString"])
+    (liftIO (fail "prepared source must be a private single ByteString newtype"))
+  bytes <- externalName "Data.ByteString" "ByteString" True >>= resolvedType
+  text <- externalName "Data.Text" "Text" True >>= resolvedType
+  rangeName <- declaredType model "Model.Range"
+  range <- resolvedType rangeName
+  rangeInformation <- lookupName rangeName
+  case rangeInformation of
+    Just (ATyCon constructor) -> case tyConDataCons constructor of
+      [held] | [start,finish] <- dataConOrigArgTys held
+        , eqType (scaledThing start) intTy && eqType (scaledThing finish) intTy
+        , map (qualified . flSelector) (dataConFieldLabels held) == ["Model.rangeStart","Model.rangeEnd"] -> pure ()
+      _ -> liftIO (fail "source range offsets must retain builtin Int")
+    _ -> liftIO (fail "source range native type differs")
+  preparedName <- declaredType group "Normalize.PreparedSource"
+  prepared <- resolvedType preparedName
+  information <- lookupName preparedName
+  exports <- externalNames "Normalize"
+  case information of
+    Just (ATyCon constructor) | isNewTyCon constructor -> case tyConDataCons constructor of
+      [held] | null (dataConFieldLabels held), getName held `notElem` exports
+        , [field] <- dataConOrigArgTys held, eqType (scaledThing field) bytes -> pure ()
+      _ -> liftIO (fail "prepared source representation or constructor export differs")
+    _ -> liftIO (fail "prepared source must retain native newtype representation")
+  atomName <- declaredType group "Normalize.Atom"
+  atomType <- lookupName atomName
+  case atomType of
+    Just (ATyCon constructor) -> case tyConDataCons constructor of
+      [held] | map (qualified . flSelector) (dataConFieldLabels held) == map ("Normalize." ++) ["atomIndex","atomRange","atomText","atomSize","atomFrame","atomRole","atomClass","atomOwn","atomRaw","atomTrims","atomConstructs"] -> pure ()
+      _ -> liftIO (fail "prepared atom native field layout differs")
+    _ -> liftIO (fail "prepared atom native constructor differs")
+  checkFunctionType group "Normalize.prepareSource" (mkVisFunTysMany [text] prepared)
+  checkFunctionType group "Normalize.preparedSlice" (mkVisFunTysMany [prepared,range] text)
+  checkFunctionType group "Normalize.sourceSlice" (mkVisFunTysMany [text,range] text)
+  sequence [do name <- externalName owner function False; pure (name,translation)
+           | (owner,function,translation) <- [("Data.Text.Encoding","encodeUtf8","encode"),("Data.Text.Encoding","decodeUtf8","decode"),("Data.ByteString","take","take"),("Data.ByteString","drop","drop")]]
+
+data SourceSort = SourceText | SourceBytes | SourceOffset | SourcePrepared | SourceRange deriving Eq
+
+sourcePattern :: SourceSort -> String -> LPat GhcRn -> Either String [(Name,(SourceSort,String))]
+sourcePattern kind value (L _ (ParPat _ nested)) = sourcePattern kind value nested
+sourcePattern kind value (L _ (VarPat _ name)) = Right [(unLoc name,(kind,value))]
+sourcePattern SourcePrepared value (L _ ConPat {pat_con=name,pat_args=PrefixCon [bytes]})
+  | qualified (unWithUserRdr (unLoc name)) == "Normalize.PreparedSource" = sourcePattern SourceBytes (value ++ ".bytes") bytes
+sourcePattern SourceRange value (L _ ConPat {pat_con=name,pat_args=PrefixCon [start,finish]})
+  | qualified (unWithUserRdr (unLoc name)) == "Model.Range" =
+      (++) <$> sourcePattern SourceOffset (value ++ ".start") start <*> sourcePattern SourceOffset (value ++ ".finish") finish
+sourcePattern _ _ _ = Left "source helper pattern is outside the native fragment"
+
+sourceTerm :: [(Name,String)] -> [(Name,(SourceSort,String))] -> HsExpr GhcRn -> Either String (SourceSort,String)
+sourceTerm primitives environment expression = case stripExpression expression of
+  HsVar _ name | Just value <- lookup (unWithUserRdr (unLoc name)) environment -> Right value
+  OpApp _ left (L _ (HsVar _ operator)) right | unWithUserRdr (unLoc operator) == minusName -> do
+    a <- argument SourceOffset left
+    b <- argument SourceOffset right
+    pure (SourceOffset,"(ops.difference " ++ a ++ " " ++ b ++ ")")
+  value | Just (function,arguments) <- applicationView value -> do
+    (parameters,result,operation) <- case lookup function primitives of
+      Just "encode" -> Right ([SourceText],SourceBytes,"ops.encode")
+      Just "decode" -> Right ([SourceBytes],SourceText,"ops.decode")
+      Just "take" -> Right ([SourceOffset,SourceBytes],SourceBytes,"ops.take")
+      Just "drop" -> Right ([SourceOffset,SourceBytes],SourceBytes,"ops.drop")
+      _ -> case qualified function of
+        "Normalize.PreparedSource" -> Right ([SourceBytes],SourcePrepared,"PreparedBytes.mk")
+        "Normalize.prepareSource" -> Right ([SourceText],SourcePrepared,"productionPrepareSource ops")
+        "Normalize.preparedSlice" -> Right ([SourcePrepared,SourceRange],SourceText,"productionPreparedSlice ops")
+        _ -> Left "source operation binding is outside the native fragment"
+    unless (length parameters == length arguments) (Left "source operation arity differs")
+    values <- sequence (zipWith argument parameters arguments)
+    pure (result,"(" ++ unwords (operation:values) ++ ")")
+  _ -> Left "source expression is outside the native fragment"
+  where
+    argument expected value = do
+      (actual,rendered) <- sourceTerm primitives environment (unLoc value)
+      unless (actual == expected) (Left "source expression domain differs")
+      pure rendered
+
+sourceFragments :: [(Name,String)] -> HsGroup GhcRn -> Either String [String]
+sourceFragments primitives group = sequence
+  [extractSource "prepareSource" [(SourceText,"text")] SourcePrepared
+  ,extractSource "preparedSlice" [(SourcePrepared,"source"),(SourceRange,"range")] SourceText
+  ,extractSource "sourceSlice" [(SourceText,"text"),(SourceRange,"range")] SourceText]
+  where
+    extractSource wanted arguments result = case [matches | (name,matches) <- functions group, qualified name == "Normalize." ++ wanted] of
+      [MG _ alternatives] -> case unLoc alternatives of
+        [L _ Match {m_pats=patterns,m_grhss=rhs}] -> do
+          unless (length (unLoc patterns) == length arguments) (Left "source helper argument count differs")
+          environment <- concat <$> sequence (zipWith (uncurry sourcePattern) arguments (unLoc patterns))
+          body <- unguarded rhs
+          (actual,term') <- sourceTerm primitives environment (unLoc body)
+          unless (actual == result) (Left "source helper result domain differs")
+          pure ("source." ++ wanted ++ "\t" ++ term')
+        _ -> Left "source helper equations differ"
+      _ -> Left "source helper binding absent or ambiguous"
+
+checkIntegerType :: HsGroup GhcRn -> String -> Int -> Ghc ()
+checkIntegerType group function arity = checkFunctionType group function (mkVisFunTysMany (replicate arity integerTy) integerTy)
+
+checkFunctionType :: HsGroup GhcRn -> String -> Type -> Ghc ()
+checkFunctionType group function expected = case [name | (name, _) <- functions group, qualified name == function] of
+  [name] -> do
+    found <- lookupName name
+    case found of
+      Just (AnId identifier) | eqType (varType identifier) expected -> pure ()
+      _ -> liftIO (fail (function ++ " must have the builtin Integer domain"))
+  _ -> liftIO (fail (function ++ " binding is absent or ambiguous"))
+
+checkKeyType :: HsGroup GhcRn -> HsGroup GhcRn -> Ghc ()
+checkKeyType model protocol = case [unLoc name | declarations <- hs_tyclds model, L _ DataDecl {tcdLName = name} <- group_tyclds declarations, qualified (unLoc name) == "Model.Frame"] of
+  [name] -> do
+    found <- lookupName name
+    case found of
+      Just (ATyCon constructor) -> checkFunctionType protocol "Protocol.clusterKeyAdmitted" (mkVisFunTysMany [mkTyConTy constructor, integerTy, boolTy] boolTy)
+      _ -> liftIO (fail "Frame type identity differs")
+  _ -> liftIO (fail "Frame type binding differs")
+
+checkClassTypes :: HsGroup GhcRn -> HsGroup GhcRn -> Ghc ()
+checkClassTypes model group = do
+  construct <- declaredType model "Model.Construct" >>= resolvedType
+  mode <- declaredType model "Model.WritingMode" >>= resolvedType
+  maybeName <- externalName "Prelude" "Maybe" True
+  information <- lookupName maybeName
+  optional <- case information of
+    Just (ATyCon constructor) | tyConArity constructor == 1 -> pure (mkTyConApp constructor [intTy])
+    _ -> liftIO (fail "annotation optional class must retain native Maybe Int")
+  checkFunctionType group "Normalize.annotationClass" (mkVisFunTysMany [construct] optional)
+  checkFunctionType group "Normalize.firstAnnotationClass" (mkVisFunTysMany [mkListTy construct] optional)
+  mapM_ (\name -> checkFunctionType group ("Normalize." ++ name) (mkVisFunTysMany [construct] boolTy)) ["isTateChuYoko","isFormula"]
+  checkFunctionType group "Normalize.constructClass" (mkVisFunTysMany [mode,intTy,optional,mkListTy construct] intTy)
+  exports <- externalNames "Normalize"
+  unless (null [name | (name,_) <- functions group,occurrence name `elem` ["annotationClass","firstAnnotationClass","isTateChuYoko","isFormula","constructClass"],name `elem` exports])
+    (liftIO (fail "annotation priority helpers must remain private"))
+
+classConstructs :: [String]
+classConstructs = ["RubyMono","RubyGroup","RubyJukugo","TateChuYoko","Warichu","Formula","EmphasisDots","Furiwake","Jidori","ReferenceMark","Script"]
+
+classPattern :: LPat GhcRn -> Either String [String]
+classPattern (L _ (WildPat _)) = Right classConstructs
+classPattern (L _ ConPat {pat_con=constructor,pat_args=RecCon (HsRecFields _ [] Nothing)})
+  | qualified name == "Model.Ruby" = Right ["RubyMono","RubyGroup","RubyJukugo"]
+  | qualified name == "Model." ++ occurrence name,occurrence name `elem` constructors = Right [occurrence name]
+  where name = unWithUserRdr (unLoc constructor)
+classPattern (L _ ConPat {pat_con=constructor,pat_args=PrefixCon [L _ (WildPat _),L _ ConPat {pat_con=kind,pat_args=PrefixCon []},L _ (WildPat _),L _ (WildPat _)]})
+  | qualified (unWithUserRdr (unLoc constructor)) == "Model.Ruby",qualified name `elem` ["Model.Mono","Model.Group","Model.Jukugo"] = Right ["Ruby" ++ occurrence name]
+  where name = unWithUserRdr (unLoc kind)
+classPattern _ = Left "annotation patterns must preserve RubyKind and ignore only unused payloads"
+
+classCase :: HsGroup GhcRn -> String -> (LHsExpr GhcRn -> Either String String) -> Either String [String]
+classCase group wanted render = do
+  (parameters,body) <- functionBodyNamed group wanted 1
+  case (parameters,stripExpression (unLoc body)) of
+    ([construct],HsCase _ actual (MG _ alternatives)) | expressionName actual == Just construct -> do
+      branches <- traverse branchValue (unLoc alternatives)
+      traverse (select branches) classConstructs
+    _ -> Left "annotation leaf must scrutinize its actual Construct argument"
+  where
+    branchValue (L _ Match {m_pats=patterns,m_grhss=rhs}) = case unLoc patterns of
+      [pattern] -> (,) <$> classPattern pattern <*> (unguarded rhs >>= render)
+      _ -> Left "annotation leaf branch inventory differs"
+    select branches kind = case [value | (patterns,value) <- branches,kind `elem` patterns] of
+      value:_ -> Right ("class." ++ occurrenceName ++ "." ++ kind ++ "\t" ++ value)
+      _ -> Left "annotation leaf constructor coverage differs"
+    occurrenceName = reverse (takeWhile (/='.') (reverse wanted))
+
+classInteger :: LHsExpr GhcRn -> Maybe String
+classInteger expression = case stripExpression (unLoc expression) of
+  HsOverLit _ OverLit {ol_ext=OverLitRn False from,ol_val=HsIntegral value}
+    | unLoc from == fromIntegerName,0 <= il_value value,il_value value <= 2147483647 -> Just (show (il_value value))
+  _ -> Nothing
+
+classOption :: LHsExpr GhcRn -> Either String String
+classOption expression = case applicationView (unLoc expression) of
+  Just (constructor,[]) | qualified constructor == "GHC.Internal.Maybe.Nothing" -> Right "none"
+  Just (constructor,[value]) | qualified constructor == "GHC.Internal.Maybe.Just",Just number <- classInteger value -> Right ("some " ++ number)
+  _ -> Left "annotation class leaf is outside the native Maybe Int fragment"
+
+classBoolean :: LHsExpr GhcRn -> Either String String
+classBoolean expression = case expressionName expression of
+  Just constructor | constructor == getName trueDataCon -> Right "true"
+  Just constructor | constructor == getName falseDataCon -> Right "false"
+  _ -> Left "annotation kind leaf must return a native Boolean constructor"
+
+classFragments :: ListBindings -> HsGroup GhcRn -> Either String [String]
+classFragments lists group = do
+  annotations <- classCase group "Normalize.annotationClass" classOption
+  tcy <- classCase group "Normalize.isTateChuYoko" classBoolean
+  formula <- classCase group "Normalize.isFormula" classBoolean
+  first <- firstClassFragments group
+  (parameters,body) <- functionBodyNamed group "Normalize.constructClass" 4
+  case parameters of
+    [mode,ordinary,math,constructs] -> do
+      (result,value) <- classTerm lists [(mode,(ClassMode,"mode")),(ordinary,(ClassInt,"ordinary")),(math,(ClassOption,"math")),(constructs,(ClassList,"constructs"))] (unLoc body)
+      unless (result == ClassInt) (Left "annotation assembly must return the native class value")
+      Right (annotations ++ tcy ++ formula ++ first ++ ["class.assembly\t" ++ value])
+    _ -> Left "annotation assembly parameter inventory differs"
+
+firstClassFragments :: HsGroup GhcRn -> Either String [String]
+firstClassFragments group = case [(identity,matches) | (identity,matches) <- functions group,qualified identity == "Normalize.firstAnnotationClass"] of
+  [(identity,MG _ alternatives)] -> case unLoc alternatives of
+    [L _ Match {m_pats=emptyPatterns,m_grhss=emptyRhs},L _ Match {m_pats=stepPatterns,m_grhss=stepRhs}] -> do
+      case unLoc emptyPatterns of [pattern] | emptyListPattern pattern -> pure (); _ -> Left "annotation search must handle the empty builtin list"
+      empty <- unguarded emptyRhs >>= classOption
+      (construct,rest) <- case unLoc stepPatterns of
+        [pattern] -> consPattern pattern >>= \(first,tailPattern) -> (,) <$> patternVariable first <*> patternVariable tailPattern
+        _ -> Left "annotation search must recurse over actual list members"
+      body <- unguarded stepRhs
+      case stripExpression (unLoc body) of
+        HsCase _ classified branches | Just (leaf,[actual]) <- applicationView (unLoc classified),qualified leaf == "Normalize.annotationClass",expressionName actual == Just construct -> do
+          (value,yes,no) <- classMaybeBranches branches
+          some <- firstTerm identity rest value yes
+          none <- firstTerm identity rest value no
+          Right ["class.firstEmpty\t" ++ empty,"class.firstSome\t" ++ some,"class.firstNone\t" ++ none]
+        _ -> Left "annotation search must classify its actual head construct"
+    _ -> Left "annotation search equation inventory differs"
+  _ -> Left "annotation search binding is absent or ambiguous"
+  where
+    firstTerm identity rest value expression = case applicationView (unLoc expression) of
+      Just (constructor,[actual]) | qualified constructor == "GHC.Internal.Maybe.Just",expressionName actual == Just value -> Right "some value"
+      Just (constructor,[choice]) | qualified constructor == "GHC.Internal.Maybe.Just" -> case applicationView (unLoc choice) of
+        Just (optional,[fallback,recur]) | samePackage optional eqName,qualified optional == "GHC.Internal.Data.Maybe.fromMaybe",expressionName fallback == Just value
+          , Just (recursive,[actual]) <- applicationView (unLoc recur),recursive == identity,expressionName actual == Just rest -> Right "some ((productionFirstAnnotation rest).getD value)"
+        _ -> Left "annotation search result must preserve its selected head class or actual tail recursion"
+      Just (recursive,[actual]) | recursive == identity,expressionName actual == Just rest -> Right "productionFirstAnnotation rest"
+      _ -> Left "annotation search result must preserve its selected head class or actual tail recursion"
+
+classMaybeBranches :: MatchGroup GhcRn (LHsExpr GhcRn) -> Either String (Name,LHsExpr GhcRn,LHsExpr GhcRn)
+classMaybeBranches (MG _ alternatives) = case unLoc alternatives of
+  [L _ Match {m_pats=somePatterns,m_grhss=someRhs},L _ Match {m_pats=nonePatterns,m_grhss=noneRhs}] -> do
+    value <- case unLoc somePatterns of
+      [L _ ConPat {pat_con=constructor,pat_args=PrefixCon [pattern]}] | qualified (unWithUserRdr (unLoc constructor)) == "GHC.Internal.Maybe.Just" -> patternVariable pattern
+      _ -> Left "annotation optional result must preserve its actual Just payload"
+    case unLoc nonePatterns of
+      [L _ ConPat {pat_con=constructor,pat_args=PrefixCon []}] | qualified (unWithUserRdr (unLoc constructor)) == "GHC.Internal.Maybe.Nothing" -> pure ()
+      _ -> Left "annotation optional result must handle actual Nothing"
+    (,,) value <$> unguarded someRhs <*> unguarded noneRhs
+  _ -> Left "annotation optional result branch inventory differs"
+
+data ClassSort = ClassMode | ClassInt | ClassOption | ClassList | ClassBool deriving Eq
+
+classTerm :: ListBindings -> [(Name,(ClassSort,String))] -> HsExpr GhcRn -> Either String (ClassSort,String)
+classTerm lists environment expression = case stripExpression expression of
+  HsVar _ name | Just value <- lookup (unWithUserRdr (unLoc name)) environment -> Right value
+  HsIf _ condition yes no -> do
+    conditionValue <- argument ClassBool condition
+    (result,yesValue) <- recur yes
+    noValue <- argument result no
+    pure (result,"(if " ++ conditionValue ++ " then " ++ yesValue ++ " else " ++ noValue ++ ")")
+  HsCase _ classified branches -> do
+    option <- argument ClassOption classified
+    (value,yes,no) <- classMaybeBranches branches
+    (result,yesValue) <- classTerm lists ((value,(ClassInt,"value")):environment) (unLoc yes)
+    noValue <- argument result no
+    pure (result,"(match " ++ option ++ " with | some value => " ++ yesValue ++ " | none => " ++ noValue ++ ")")
+  OpApp _ left (L _ (HsVar _ operator)) right
+    | standard name eqName "&&" || standard name eqName "||" -> do
+        a <- argument ClassBool left
+        b <- argument ClassBool right
+        pure (ClassBool,"(" ++ a ++ " " ++ occurrence name ++ " " ++ b ++ ")")
+    | name == eqName,Just constructor <- expressionName right,qualified constructor `elem` ["Model.HorizontalTb","Model.VerticalRl"] -> do
+        actual <- argument ClassMode left
+        pure (ClassBool,"decide (" ++ actual ++ " = ." ++ (if occurrence constructor == "VerticalRl" then "vertical" else "horizontal") ++ ")")
+    | standard name eqName "<=" || standard name eqName "<" -> do
+        a <- argument ClassInt left
+        b <- argument ClassInt right
+        pure (ClassBool,"decide (" ++ a ++ " " ++ occurrence name ++ " " ++ b ++ ")")
+    where name = unWithUserRdr (unLoc operator)
+  expression' | Just number <- classInteger (noLocA expression') -> Right (ClassInt,number)
+  expression' | Just (callee,arguments) <- applicationView expression' -> case arguments of
+    [predicate,constructs] | callee == nativeAny lists,Just kind <- expressionName predicate,qualified kind `elem` ["Normalize.isTateChuYoko","Normalize.isFormula"] -> do
+      members <- argument ClassList constructs
+      pure (ClassBool,"(" ++ members ++ ".any " ++ (if occurrence kind == "isFormula" then "productionFormulaKind" else "productionTcyKind") ++ ")")
+    [constructs] | qualified callee == "Normalize.firstAnnotationClass" -> do
+      members <- argument ClassList constructs
+      pure (ClassOption,"(productionFirstAnnotation " ++ members ++ ")")
+    [ordinary,math] | samePackage callee eqName,qualified callee == "GHC.Internal.Data.Maybe.fromMaybe" -> do
+      fallback <- argument ClassInt ordinary
+      option <- argument ClassOption math
+      pure (ClassInt,"(" ++ option ++ ".getD " ++ fallback ++ ")")
+    _ -> Left "annotation assembly operation is outside the native scalar fragment"
+  _ -> Left "annotation assembly expression is outside the native scalar fragment"
+  where
+    recur = classTerm lists environment . unLoc
+    argument expected value = do
+      (actual,result) <- recur value
+      unless (actual == expected) (Left "annotation assembly native argument sort differs")
+      pure result
+
+classCallerBindings :: ListBindings -> (Name,Name) -> HsGroup GhcRn -> Either String ()
+classCallerBindings lists (zipWithName,secondName) group = do
+  request <- case functionArguments group "Normalize.normalize" of Right [value] -> Right value; _ -> Left "annotation caller request binding differs"
+  shape <- namedOuter group "Normalize.normalize" "shape"
+  callback <- namedOuter group "Normalize.normalize" "atom"
+  entry <- directFunctionResult group "Normalize.normalize"
+  case applicationView (unLoc entry) of
+    Just (mapper,[actual,indexes,clusters]) | mapper == zipWithName,expressionName actual == Just callback,nativeIndexes indexes,projectionOf "Model.shapedClusters" shape clusters -> pure ()
+    _ -> Left "annotation class must be consumed by the actual normalized cluster loop"
+  arguments <- bindingArguments group callback
+  result <- case [rhs | FunBind {fun_id=name,fun_matches=MG _ alternatives} <- renamedBindings group,unLoc name == callback,L _ Match {m_grhss=rhs} <- unLoc alternatives] of
+    [rhs] -> directResult rhs
+    _ -> Left "annotation actual Atom producer differs"
+  case (arguments,applicationView (unLoc result)) of
+    ([index,cluster],Just (constructor,[actualIndex,range,text,size,frame,role,classification,_own,_raw,_trims,constructs])) | qualified constructor == "Normalize.Atom",expressionName actualIndex == Just index -> do
+      (rangeName,textName,sizeName,frameName,roleName,className,constructsName) <- case map expressionName [range,text,size,frame,role,classification,constructs] of
+        [Just r,Just t,Just s,Just f,Just ro,Just cl,Just cs] -> Right (r,t,s,f,ro,cl,cs)
+        _ -> Left "annotation class must be the actual returned Atom field"
+      rangeBody <- bindingBody group rangeName
+      unless (projectionOf "Model.clusterRange" cluster rangeBody) (Left "annotation coverage must use the actual cluster range")
+      roleBody <- bindingBody group roleName
+      unless (projectionOf "Model.clusterRole" cluster roleBody) (Left "annotation ordinary role must use the actual cluster role")
+      classBody <- bindingBody group className
+      ordinaryName <- case applicationView (unLoc classBody) of
+        Just (helper,[mode,ordinary,math,members]) | qualified helper == "Normalize.constructClass",projectionOf "Model.requestWritingMode" request mode
+          , Just ordinaryIdentity <- expressionName ordinary,Just (mathName,[actualText]) <- applicationView (unLoc math),qualified mathName == "Spec.mathClass",expressionName actualText == Just textName
+          , Just (mapper,[second,input]) <- applicationView (unLoc members),mapper == nativeMap lists,expressionName second == Just secondName,expressionName input == Just constructsName -> Right ordinaryIdentity
+        _ -> Left "annotation consumed class must use actual mode, ordinary class, math text and memberships"
+      ordinary <- bindingBody group ordinaryName
+      case applicationView (unLoc ordinary) of
+        Just (classifierName,[style,mode,f,s,ro,t]) | qualified classifierName == "Spec.classify",projectionOf "Model.requestStyle" request style,projectionOf "Model.requestWritingMode" request mode
+          , map expressionName [f,s,ro,t] == map Just [frameName,sizeName,roleName,textName] -> pure ()
+        _ -> Left "annotation ordinary fallback must classify the actual Atom inputs"
+      members <- bindingBody group constructsName
+      checkClassMembership lists request rangeName members
+    _ -> Left "annotation class must reach its actual native Atom class field"
+  where
+    nativeIndexes value = case stripExpression (unLoc value) of ArithSeq _ _ (From initial) -> isZero (unLoc initial); _ -> False
+
+checkClassMembership :: ListBindings -> Name -> Name -> LHsExpr GhcRn -> Either String ()
+checkClassMembership lists request range value = case stripExpression (unLoc value) of
+  HsDo _ ListComp parts -> case map unLoc (unLoc parts) of
+    [BindStmt _ (L _ (TuplePat _ [indexPattern,constructPattern] Boxed)) input,BodyStmt _ condition _ _,LastStmt _ result _ _] -> do
+      index <- patternVariable indexPattern
+      construct <- patternVariable constructPattern
+      case applicationView (unLoc input) of
+        Just (zipName,[indexes,source]) | zipName == nativeZip lists,projectionOf "Model.requestConstructs" request source -> case stripExpression (unLoc indexes) of
+          ArithSeq _ _ (From initial) | isZero (unLoc initial) -> pure ()
+          _ -> Left "annotation declaration indexes must preserve their original enumeration"
+        _ -> Left "annotation memberships must traverse actual request declarations in order"
+      case stripExpression (unLoc condition) of
+        OpApp _ covering (L _ (HsVar _ containment)) actual | qualified (unWithUserRdr (unLoc containment)) == "Normalize.contains",projectionOf "Model.constructRange" construct covering,expressionName actual == Just range -> pure ()
+        _ -> Left "annotation memberships must retain actual covering construct ranges"
+      fields <- tupleExpressions result
+      unless (map expressionName fields == map Just [index,construct]) (Left "annotation memberships must preserve the actual declaration and index pair")
+    _ -> Left "annotation membership comprehension must preserve its actual generator, coverage and pair result"
+  _ -> Left "annotation memberships must remain the actual filtered declaration comprehension"
+
+classRangeProducer :: HsGroup GhcRn -> Either String ()
+classRangeProducer group = do
+  (parameters,body) <- functionBodyNamed group "Model.constructRange" 1
+  case (parameters,stripExpression (unLoc body)) of
+    ([construct],HsCase _ actual (MG _ alternatives)) | expressionName actual == Just construct -> do
+      found <- traverse branchRange (unLoc alternatives)
+      unless (sort found == sort constructors) (Left "annotation range projection constructor inventory differs")
+    _ -> Left "annotation ranges must project from their actual construct"
+  where
+    branchRange (L _ Match {m_pats=patterns,m_grhss=rhs}) = case unLoc patterns of
+      [L _ ConPat {pat_con=constructor,pat_args=PrefixCon (first:rest)}] | qualified name == "Model." ++ occurrence name,occurrence name `elem` constructors -> do
+        range <- patternVariable first
+        unless (all wildcard rest && length rest == payloads (occurrence name)) (Left "annotation range projection must ignore only its actual remaining payloads")
+        result <- unguarded rhs
+        unless (expressionName result == Just range) (Left "annotation range projection must return its actual first range field")
+        Right (occurrence name)
+        where name = unWithUserRdr (unLoc constructor)
+      _ -> Left "annotation range projection pattern differs"
+    wildcard (L _ (WildPat _)) = True
+    wildcard _ = False
+    payloads name = case name of "Ruby" -> 3; "Furiwake" -> 2; "EmphasisDots" -> 1; "Jidori" -> 1; "ReferenceMark" -> 1; "Script" -> 1; _ -> 0
+
+classCoverage :: ListBindings -> HsGroup GhcRn -> Either String [String]
+classCoverage lists group = case [(matches) | (name,matches) <- functions group,qualified name == "Normalize.contains"] of
+  [MG _ alternatives] -> case unLoc alternatives of
+    [L _ Match {m_pats=patterns,m_grhss=rhs}] -> case unLoc patterns of
+      [outer,inner] -> do
+        (start,finish) <- rangeParameters outer
+        (innerStart,innerFinish) <- rangeParameters inner
+        body <- unguarded rhs
+        (result,value) <- classTerm lists [(start,(ClassInt,"start")),(finish,(ClassInt,"finish")),(innerStart,(ClassInt,"innerStart")),(innerFinish,(ClassInt,"innerFinish"))] (unLoc body)
+        unless (result == ClassBool) (Left "annotation containment must return its native Boolean comparison")
+        Right ["class.coverage\t" ++ value]
+      _ -> Left "annotation containment range argument inventory differs"
+    _ -> Left "annotation containment equation inventory differs"
+  _ -> Left "annotation containment binding differs"
+  where
+    rangeParameters (L _ (ParPat _ nested)) = rangeParameters nested
+    rangeParameters (L _ ConPat {pat_con=constructor,pat_args=PrefixCon [start,finish]}) | qualified (unWithUserRdr (unLoc constructor)) == "Model.Range" = (,) <$> patternVariable start <*> patternVariable finish
+    rangeParameters _ = Left "annotation containment must use actual native Range fields"
+
+checkTcyType :: HsGroup GhcRn -> HsGroup GhcRn -> HsGroup GhcRn -> Ghc ()
+checkTcyType model normalize group = case [unLoc name | declarations <- hs_tyclds normalize,L _ DataDecl {tcdLName=name} <- group_tyclds declarations,qualified (unLoc name) == "Normalize.Atom"] of
+  [name] -> do
+    found <- lookupName name
+    case found of
+      Just (ATyCon constructor) -> do
+        checkFunctionType group "Constructs.tateChuYokoExtent" (mkVisFunTysMany [mkListTy (mkTyConTy constructor)] integerTy)
+        sizeName <- declaredType model "Model.Size"
+        size <- lookupName sizeName
+        case size of
+          Just (ATyCon sizeType) -> case tyConDataCons sizeType of
+            [held] | map (qualified . flSelector) (dataConFieldLabels held) == ["Model.sizeInline","Model.sizeBlock"]
+              , all ((`eqType` integerTy) . scaledThing) (dataConOrigArgTys held),length (dataConOrigArgTys held) == 2 -> pure ()
+            _ -> liftIO (fail "TCY Size native axis layout or Integer domain differs")
+          _ -> liftIO (fail "TCY Size native constructor differs")
+        pieceName <- declaredType group "Constructs.Piece"
+        piece <- lookupName pieceName
+        case piece of
+          Just (ATyCon productType) -> case tyConDataCons productType of
+            [held] | map (qualified . flSelector) (dataConFieldLabels held) == map ("Constructs." ++) ["pieceAtoms","piecePlacements","pieceWidth","pieceHeight","pieceFirst","pieceLast","pieceStructure","pieceJidoriPlan","pieceInteriorSpacing","pieceBlockCentering"] -> pure ()
+            _ -> liftIO (fail "TCY Piece native field layout differs")
+          _ -> liftIO (fail "TCY Piece native constructor differs")
+      _ -> liftIO (fail "TCY atom type identity differs")
+  _ -> liftIO (fail "TCY atom type domain differs")
+
+tcyAggregate :: HsGroup GhcRn -> Either String [String]
+tcyAggregate group = case [(identity,matches) | (identity,matches) <- functions group,qualified identity == "Constructs.tateChuYokoExtent"] of
+  [(identity,MG _ alternatives)] -> case unLoc alternatives of
+    [L _ Match {m_pats=emptyPatterns,m_grhss=emptyRhs},L _ Match {m_pats=stepPatterns,m_grhss=stepRhs}] -> do
+      case unLoc emptyPatterns of
+        [pattern] | emptyListPattern pattern -> pure ()
+        _ -> Left "TCY aggregate must handle the empty builtin list"
+      empty <- unguarded emptyRhs
+      unless (isZero (unLoc empty)) (Left "TCY aggregate empty result must be zero")
+      (atom,rest) <- case unLoc stepPatterns of
+        [pattern] -> do
+          (first,tailPattern) <- consPattern pattern
+          (,) <$> patternVariable first <*> patternVariable tailPattern
+        _ -> Left "TCY aggregate must recurse over builtin list members"
+      body <- unguarded stepRhs
+      case applicationView (unLoc body) of
+        Just (operator,[block,tailResult]) | standard operator eqName "max" || standard operator eqName "min" -> do
+          unless (case applicationView (unLoc block) of
+            Just (axis,[size]) -> qualified axis == "Model.sizeBlock" && projectionOf "Normalize.atomSize" atom size
+            _ -> False) (Left "TCY aggregate must read the actual member effective block size")
+          unless (case applicationView (unLoc tailResult) of
+            Just (recursive,[tailValue]) -> recursive == identity && expressionName tailValue == Just rest
+            _ -> False) (Left "TCY aggregate recursion must consume the strict actual tail")
+          Right ["tcyEmpty\t0","tcyStep\t" ++ occurrence operator ++ " block (productionTcyExtent rest)"]
+        _ -> Left "TCY aggregate is outside the native Integer maximum fragment"
+    _ -> Left "TCY aggregate equation inventory differs"
+  _ -> Left "TCY aggregate binding is absent or ambiguous"
+
+tcyCallerBindings :: ListBindings -> (Name,Name) -> HsGroup GhcRn -> HsGroup GhcRn -> HsGroup GhcRn -> Either String ()
+tcyCallerBindings lists wireOperators normalize protocol group = do
+  checkTcyWireSize wireOperators protocol
+  checkTcyMetrics normalize
+  parameters <- functionArguments group "Constructs.renderStructure"
+  body <- directFunctionResult group "Constructs.renderStructure"
+  case (parameters,stripExpression (unLoc body)) of
+    ([_request,construct,atoms,_pressure],HsCase _ scrutinee (MG _ alternatives)) | expressionName scrutinee == Just construct ->
+      case [rhs | L _ Match {m_pats=patterns,m_grhss=rhs} <- unLoc alternatives,
+        [L _ ConPat {pat_con=constructor,pat_args=RecCon (HsRecFields _ [] Nothing)}] <- [unLoc patterns],qualified (unWithUserRdr (unLoc constructor)) == "Model.TateChuYoko"] of
+        [rhs] -> do
+          result <- unguarded rhs
+          fields <- tupleExpressions result
+          case fields of
+            [_placements,width,_height,_centering] -> unless (case applicationView (unLoc width) of
+              Just (helper,[members]) -> qualified helper == "Constructs.tateChuYokoExtent" && expressionName members == Just atoms
+              _ -> False) (Left "TCY returned width must consume its actual members' aggregate")
+            _ -> Left "TCY returned geometry tuple differs"
+        _ -> Left "TCY render branch must be unique and consume its actual construct"
+    _ -> Left "TCY rendering must scrutinize its actual construct"
+  checkTcyStructure lists group
+
+checkTcyWireSize :: (Name,Name) -> HsGroup GhcRn -> Either String ()
+checkTcyWireSize (mapper,apply) protocol = do
+  identity <- case [name | (name,_) <- functions protocol,qualified name == "Protocol.size"] of
+    [name] -> Right name
+    _ -> Left "TCY protocol Size producer differs"
+  result <- finalDoResult protocol identity
+  case stripExpression (unLoc result) of
+    OpApp _ (L _ (OpApp _ constructor (L _ (HsVar _ mapped)) inline)) (L _ (HsVar _ applied)) block
+      | Just productName <- expressionName constructor,qualified productName == "Model.Size",unWithUserRdr (unLoc mapped) == mapper,unWithUserRdr (unLoc applied) == apply -> do
+          fields <- case (wireField "inline" inline,wireField "block" block) of
+            (Just first,Just second) | first == second -> Right first
+            _ -> Left "TCY protocol Size must consume its actual inline and block wire fields"
+          parameters <- functionArguments protocol "Protocol.size"
+          statements <- doStatements protocol identity
+          case (parameters,[input | BindStmt _ pattern input <- statements,Right name <- [patternVariable pattern],name == fields]) of
+            ([value],[input]) -> case applicationView (unLoc input) of
+              Just (objectName,[keys,owner]) | qualified objectName == "Protocol.object",expressionName owner == Just value ->
+                case stripExpression (unLoc keys) of
+                  ExplicitList _ [a,b] | textLiteral a == Just "inline",textLiteral b == Just "block" -> pure ()
+                  _ -> Left "TCY Size field validation vocabulary differs"
+              _ -> Left "TCY Size fields must come from its actual input object"
+            _ -> Left "TCY Size object binding differs"
+    _ -> Left "TCY protocol Size constructor must preserve actual wire axis order"
+  where
+    wireField key expression = case applicationView (unLoc expression) of
+      Just (requiredName,[label,positive,fields]) | qualified requiredName == "Protocol.required",textLiteral label == Just key
+        , Just validator <- expressionName positive,qualified validator == "Protocol.positive" -> expressionName fields
+      _ -> Nothing
+
+textLiteral :: LHsExpr GhcRn -> Maybe String
+textLiteral expression = case stripExpression (unLoc expression) of
+  HsLit _ (HsString _ value) -> Just (unpackFS value)
+  _ -> Nothing
+
+doStatements :: HsGroup GhcRn -> Name -> Either String [StmtLR GhcRn GhcRn (LHsExpr GhcRn)]
+doStatements group identity = case [matches | (name,matches) <- functions group,name == identity] of
+  [MG _ alternatives] -> case unLoc alternatives of
+    [L _ Match {m_grhss=rhs}] -> do
+      body <- unguarded rhs
+      case stripExpression (unLoc body) of HsDo _ (DoExpr _) statements -> Right (map unLoc (unLoc statements)); _ -> Left "TCY Size producer must be the actual native do result"
+    _ -> Left "TCY Size producer equations differ"
+  _ -> Left "TCY Size producer binding differs"
+
+directFunctionResult :: HsGroup GhcRn -> String -> Either String (LHsExpr GhcRn)
+directFunctionResult group wanted = case [matches | (name,matches) <- functions group,qualified name == wanted] of
+  [MG _ alternatives] -> case unLoc alternatives of
+    [L _ Match {m_grhss=rhs}] -> directResult rhs
+    _ -> Left "TCY caller equation inventory differs"
+  _ -> Left "TCY caller binding differs"
+
+directResult :: GRHSs GhcRn (LHsExpr GhcRn) -> Either String (LHsExpr GhcRn)
+directResult GRHSs {grhssGRHSs=alternatives} = case NonEmpty.toList alternatives of
+  [L _ (GRHS _ [] body)] -> Right body
+  _ -> Left "TCY caller must return one unguarded expression"
+
+tupleExpressions :: LHsExpr GhcRn -> Either String [LHsExpr GhcRn]
+tupleExpressions expression = case stripExpression (unLoc expression) of
+  ExplicitTuple _ fields _ -> traverse present fields
+  _ -> Left "TCY geometry must be a complete tuple"
+  where
+    present (Present _ value) = Right value
+    present _ = Left "TCY geometry may not use tuple sections"
+
+checkTcyMetrics :: HsGroup GhcRn -> Either String ()
+checkTcyMetrics normalize = do
+  shape <- namedOuter normalize "Normalize.normalize" "shape"
+  callback <- namedOuter normalize "Normalize.normalize" "atom"
+  parameters <- bindingArguments normalize callback
+  case (parameters,[rhs | FunBind {fun_id=name,fun_matches=MG _ alternatives} <- renamedBindings normalize,unLoc name == callback,L _ Match {m_grhss=rhs} <- unLoc alternatives]) of
+    ([_index,cluster],[rhs]) -> do
+      result <- directResult rhs
+      case applicationView (unLoc result) of
+        Just (constructor,[_index,_range,_text,size,frame,_role,_class,_own,_raw,_trims,_constructs]) | qualified constructor == "Normalize.Atom",Just identity <- expressionName size,Just frameIdentity <- expressionName frame -> do
+          effective <- bindingBody normalize identity
+          effectiveFrame <- bindingBody normalize frameIdentity
+          unless (effectiveOf "Model.shapedSize" "Model.clusterSize" shape cluster effective)
+            (Left "TCY member metrics must retain actual cluster size overrides")
+          unless (effectiveOf "Model.shapedFrame" "Model.clusterFrame" shape cluster effectiveFrame)
+            (Left "TCY member metrics must retain actual cluster frame overrides")
+        _ -> Left "TCY member size must be the actual returned Atom field"
+    _ -> Left "TCY normalized atom metric producer differs"
+
+checkTcyStructure :: ListBindings -> HsGroup GhcRn -> Either String ()
+checkTcyStructure lists group = do
+  parameters <- functionArguments group "Constructs.structuralPieces"
+  go <- namedOuter group "Constructs.structuralPieces" "go"
+  outer <- namedOuter group "Constructs.structuralPieces" "outerStructure"
+  structural <- namedOuter group "Constructs.structuralPieces" "structural"
+  entry <- directFunctionResult group "Constructs.structuralPieces"
+  request <- case parameters of
+    [req,source] -> case applicationView (unLoc entry) of
+      Just (callback,[input]) | callback == go && expressionName input == Just source -> Right req
+      _ -> Left "TCY structure entry must consume its actual source atoms"
+    _ -> Left "TCY structure argument inventory differs"
+  case [matches | FunBind {fun_id=name,fun_matches=matches} <- renamedBindings group,unLoc name == go] of
+    [MG _ alternatives] -> case unLoc alternatives of
+      [_empty,L _ Match {m_pats=patterns,m_grhss=rhs}] -> case unLoc patterns of
+        [L _ (AsPat _ allAtoms pattern)] -> do
+          (first,_) <- consPattern pattern
+          atom <- patternVariable first
+          body <- directResult rhs
+          case stripExpression (unLoc body) of
+            HsCase _ scrutinee (MG _ branches) | Just (selection,[constructs]) <- applicationView (unLoc scrutinee),selection == outer,projectionOf "Normalize.atomConstructs" atom constructs ->
+              case [alternative | L _ alternative@Match {m_pats=casePatterns} <- unLoc branches,
+                [L _ ConPat {pat_con=constructor}] <- [unLoc casePatterns],qualified (unWithUserRdr (unLoc constructor)) == "GHC.Internal.Maybe.Just"] of
+                [alternative] -> checkTcyPiece lists group request (unLoc allAtoms) alternative
+                _ -> Left "TCY selected group branch differs"
+            _ -> Left "TCY group selection must consume actual atom membership"
+        _ -> Left "TCY group traversal must retain its actual atom list"
+      _ -> Left "TCY group traversal equation inventory differs"
+    _ -> Left "TCY group traversal binding differs"
+  case [matches | FunBind {fun_id=name,fun_matches=matches} <- renamedBindings group,unLoc name == outer] of
+    [MG _ alternatives] -> case unLoc alternatives of
+      [L _ Match {m_pats=patterns,m_grhss=rhs}] -> do
+        source <- case unLoc patterns of [pattern] -> patternVariable pattern; _ -> Left "TCY group filter argument differs"
+        body <- unguarded rhs
+        case stripExpression (unLoc body) of
+          HsCase _ filtered alternatives' -> do
+            checkTcyOuterResult alternatives'
+            case applicationView (unLoc filtered) of
+              Just (filterName,[predicate,input]) | samePackage filterName eqName,occurrence filterName == "filter",expressionName input == Just source -> case stripExpression (unLoc predicate) of
+                OpApp _ classifyValue (L _ (HsVar _ compose)) secondField | expressionName classifyValue == Just structural,unWithUserRdr (unLoc compose) == nativeCompose lists,Just selector <- expressionName secondField,samePackage selector eqName,occurrence selector == "snd" -> pure ()
+                _ -> Left "TCY group filtering must consume its actual structural predicate"
+              _ -> Left "TCY group filter must consume actual construct membership"
+          _ -> Left "TCY outer structure must select from its actual filtered memberships"
+      _ -> Left "TCY outer structure equations differ"
+    _ -> Left "TCY outer structure binding differs"
+  case [matches | FunBind {fun_id=name,fun_matches=matches} <- renamedBindings group,unLoc name == structural] of
+    [MG _ alternatives] -> case unLoc alternatives of
+      [L _ Match {m_pats=patterns,m_grhss=rhs}] -> do
+        member <- case unLoc patterns of [pattern] -> patternVariable pattern; _ -> Left "TCY structural predicate argument differs"
+        body <- unguarded rhs
+        case stripExpression (unLoc body) of
+          OpApp _ condition (L _ (HsVar _ operator)) jidori | standard (unWithUserRdr (unLoc operator)) eqName "||" -> do
+            checkTcyJidori member jidori
+            case applicationView (unLoc condition) of
+              Just (classifyName,[mode,construct]) | qualified classifyName == "Model.offLineConstruct",projectionOf "Model.requestWritingMode" request mode,expressionName construct == Just member -> pure ()
+              _ -> Left "TCY structure mode must come from its actual request"
+          _ -> Left "TCY structure selection must retain the native mode classifier"
+      _ -> Left "TCY structural predicate equations differ"
+    _ -> Left "TCY structural predicate binding differs"
+
+checkTcyOuterResult :: MatchGroup GhcRn (LHsExpr GhcRn) -> Either String ()
+checkTcyOuterResult (MG _ alternatives) = case unLoc alternatives of
+  [L _ Match {m_pats=empty,m_grhss=emptyRhs},L _ Match {m_pats=members,m_grhss=memberRhs}] -> do
+    case unLoc empty of [pattern] | emptyListPattern pattern -> pure (); _ -> Left "TCY outer group must handle empty filtered membership"
+    emptyResult <- unguarded emptyRhs
+    unless (maybe False ((=="GHC.Internal.Maybe.Nothing") . qualified) (expressionName emptyResult))
+      (Left "TCY empty filtered membership must return Nothing")
+    (first,rest) <- case unLoc members of [pattern] -> consPattern pattern >>= \(a,b) -> (,) <$> patternVariable a <*> patternVariable b; _ -> Left "TCY outer group must retain filtered members"
+    result <- unguarded memberRhs
+    folded <- case applicationView (unLoc result) of
+      Just (constructor,[value]) | qualified constructor == "GHC.Internal.Maybe.Just" -> Right value
+      _ -> Left "TCY outer group must return the selected complete membership pair"
+    case applicationView (unLoc folded) of
+      Just (folder,[callback,initial,input]) | samePackage folder eqName,occurrence folder == "foldl",expressionName initial == Just first,expressionName input == Just rest -> case stripExpression (unLoc callback) of
+        HsLam _ LamSingle (MG _ matches) -> case unLoc matches of
+          [L _ Match {m_pats=patterns,m_grhss=rhs}] -> do
+            (old,new) <- case unLoc patterns of [a,b] -> (,) <$> patternVariable a <*> patternVariable b; _ -> Left "TCY outer membership selector arguments differ"
+            body <- unguarded rhs
+            case stripExpression (unLoc body) of
+              HsIf _ condition yes no | expressionName yes == Just new,expressionName no == Just old ->
+                case stripExpression (unLoc condition) of
+                  OpApp _ left (L _ (HsVar _ containment)) right | qualified (unWithUserRdr (unLoc containment)) == "Normalize.contains",membershipRange new left,membershipRange old right -> pure ()
+                  _ -> Left "TCY outer membership must compare its actual construct ranges"
+              _ -> Left "TCY outer membership selection must preserve the actual index and construct pair"
+          _ -> Left "TCY outer membership selector equations differ"
+        _ -> Left "TCY outer group must fold actual membership pairs"
+      _ -> Left "TCY outer group must select from the actual filtered memberships"
+  _ -> Left "TCY outer group result inventory differs"
+  where
+    membershipRange owner value = case applicationView (unLoc value) of
+      Just (range,[construct]) | qualified range == "Model.constructRange" -> case applicationView (unLoc construct) of
+        Just (second,[pair]) -> samePackage second eqName && occurrence second == "snd" && expressionName pair == Just owner
+        _ -> False
+      _ -> False
+
+checkTcyJidori :: Name -> LHsExpr GhcRn -> Either String ()
+checkTcyJidori member expression = case stripExpression (unLoc expression) of
+  HsCase _ value (MG _ alternatives) | expressionName value == Just member -> case unLoc alternatives of
+    [L _ Match {m_pats=first,m_grhss=firstRhs},L _ Match {m_pats=second,m_grhss=secondRhs}] -> do
+      case (unLoc first,unLoc second) of
+        ([L _ ConPat {pat_con=constructor,pat_args=RecCon (HsRecFields _ [] Nothing)}],[L _ WildPat {}])
+          | qualified (unWithUserRdr (unLoc constructor)) == "Model.Jidori" -> pure ()
+        _ -> Left "TCY structural selection may add only the Jidori exception"
+      yes <- unguarded firstRhs
+      no <- unguarded secondRhs
+      unless (expressionName yes == Just (getName trueDataCon) && expressionName no == Just (getName falseDataCon))
+        (Left "TCY structural selection may add only the Jidori exception")
+    _ -> Left "TCY structural selection exception inventory differs"
+  _ -> Left "TCY structural selection must inspect its actual construct"
+
+checkTcyPiece :: ListBindings -> HsGroup GhcRn -> Name -> Name -> Match GhcRn (LHsExpr GhcRn) -> Either String ()
+checkTcyPiece lists group request allAtoms Match {m_pats=patterns,m_grhss=rhs} = do
+  (index,construct) <- case unLoc patterns of
+    [L _ ConPat {pat_args=PrefixCon [L _ (TuplePat _ [left,right] _)]}] -> (,) <$> patternVariable left <*> patternVariable right
+    _ -> Left "TCY group branch must bind its actual index and construct"
+  body <- unguarded rhs
+  (bindings,result) <- case stripExpression (unLoc body) of
+    HsLet _ local value -> Right (renamedBindings local,value)
+    _ -> Left "TCY piece must retain its actual member and geometry bindings"
+  arguments <- case stripExpression (unLoc result) of
+    OpApp _ piece (L _ (HsVar _ constructor)) _remaining | unWithUserRdr (unLoc constructor) == getName consDataCon ->
+      case applicationView (unLoc piece) of
+        Just (productName,args) | qualified productName == "Constructs.Piece",length args == 10 -> Right args
+        _ -> Left "TCY returned Piece constructor differs"
+    _ -> Left "TCY group must return the consumed Piece"
+  (members,placements,width,height) <- case arguments of
+    memberValue:placementValue:widthValue:heightValue:_ ->
+      case traverse expressionName [memberValue,placementValue,widthValue,heightValue] of
+        Just [m,p,w,h] -> Right (m,p,w,h)
+        _ -> Left "TCY returned Piece fields must consume actual geometry names"
+    _ -> Left "TCY returned Piece field inventory differs"
+  geometry <- case [value | PatBind {pat_lhs=L _ (TuplePat _ fields _),pat_rhs=values} <- bindings,
+    Right names <- [traverse patternVariable fields],take 3 names == [placements,width,height],Right value <- [unguarded values]] of
+      [value] -> Right value
+      _ -> Left "TCY returned width must come from its actual render tuple"
+  stripped <- case applicationView (unLoc geometry) of
+    Just (render,[req,actualConstruct,input,_pressure]) | qualified render == "Constructs.renderStructure",expressionName req == Just request,expressionName actualConstruct == Just construct,Just name <- expressionName input -> Right name
+    _ -> Left "TCY piece geometry must render its actual request, construct and members"
+  memberSource <- case [value | PatBind {pat_lhs=L _ (TuplePat _ fields _),pat_rhs=values} <- bindings,
+    Right (name:_) <- [traverse patternVariable fields],name == members,Right value <- [unguarded values]] of
+      [value] -> Right value
+      _ -> Left "TCY member list must come from the actual span"
+  case applicationView (unLoc memberSource) of
+    Just (spanName,[predicate,input]) | samePackage spanName eqName,occurrence spanName == "span",expressionName input == Just allAtoms ->
+      unless (membershipPredicate lists index (unLoc predicate)) (Left "TCY member span must test its actual construct index")
+    _ -> Left "TCY member span must consume the actual current atom list"
+  strippedBody <- bindingBody group stripped
+  case applicationView (unLoc strippedBody) of
+    Just (mapper,[callback,input]) | mapper == nativeMap lists,expressionName input == Just members -> case stripExpression (unLoc callback) of
+      HsLam _ LamSingle (MG _ alternatives) -> case unLoc alternatives of
+        [L _ Match {m_pats=lambdaPatterns,m_grhss=lambdaRhs}] -> do
+          atom <- case unLoc lambdaPatterns of [pattern] -> patternVariable pattern; _ -> Left "TCY stripping lambda differs"
+          updated <- unguarded lambdaRhs
+          case stripExpression (unLoc updated) of
+            RecordUpd {rupd_expr=value,rupd_flds=RegularRecUpdFields {recUpdFields=[L _ HsFieldBind {hfbLHS=L _ FieldOcc {foLabel=label}}]}}
+              | expressionName value == Just atom,qualified (unLoc label) == "Normalize.atomConstructs" -> pure ()
+            _ -> Left "TCY member stripping must preserve every effective metric field"
+        _ -> Left "TCY stripping lambda equation inventory differs"
+      _ -> Left "TCY stripping must map actual records"
+    _ -> Left "TCY geometry must retain its actual member list when stripping ownership"
+
+membershipPredicate :: ListBindings -> Name -> HsExpr GhcRn -> Bool
+membershipPredicate lists index expression = case stripExpression expression of
+  OpApp _ anyCall (L _ (HsVar _ composition)) field | unWithUserRdr (unLoc composition) == nativeCompose lists,Just selector <- expressionName field,qualified selector == "Normalize.atomConstructs" ->
+    case applicationView (unLoc anyCall) of
+      Just (anyName,[predicate]) | anyName == nativeAny lists -> case stripExpression (unLoc predicate) of
+        OpApp _ compared (L _ (HsVar _ compose)) firstField | unWithUserRdr (unLoc compose) == nativeCompose lists,Just first <- expressionName firstField,samePackage first eqName,occurrence first == "fst" ->
+          membershipSection index (stripExpression (unLoc compared))
+        _ -> False
+      _ -> False
+  _ -> False
+
+membershipSection :: Name -> HsExpr GhcRn -> Bool
+membershipSection index expression = case expression of
+  XExpr ExpandedThingRn {xrn_orig=OrigExpr original,xrn_expanded=expanded} ->
+    originalSection original && case applicationView expanded of
+      Just (section,[equal,actual]) -> samePackage section eqName && qualified section == "GHC.Internal.Prim.rightSection"
+        && expressionName equal == Just eqName && expressionName actual == Just index
+      _ -> False
+  _ -> False
+  where
+    originalSection (SectionR _ (L _ (HsVar _ equal)) actual) = unWithUserRdr (unLoc equal) == eqName && expressionName actual == Just index
+    originalSection _ = False
+
+emptyListPattern :: LPat GhcRn -> Bool
+emptyListPattern (L _ (ListPat _ [])) = True
+emptyListPattern (L _ ConPat {pat_con=constructor,pat_args=PrefixCon []}) = unWithUserRdr (unLoc constructor) == getName nilDataCon
+emptyListPattern _ = False
+
+checkAnnotationType :: HsGroup GhcRn -> HsGroup GhcRn -> Ghc ()
+checkAnnotationType model group = do
+  types <- mapM domain ["WritingMode", "Frame", "Transform"]
+  case types of
+    [mode,frame,result] -> checkFunctionType group "Constructs.annotationTransform" (mkVisFunTysMany [mode,frame] result)
+    _ -> liftIO (fail "annotation type inventory differs")
+  where
+    domain wanted = case [unLoc name | declarations <- hs_tyclds model, L _ DataDecl {tcdLName=name} <- group_tyclds declarations, qualified (unLoc name) == "Model." ++ wanted] of
+      [name] -> do
+        found <- lookupName name
+        case found of
+          Just (ATyCon constructor) -> pure (mkTyConTy constructor)
+          _ -> liftIO (fail "annotation type identity differs")
+      _ -> liftIO (fail "annotation type domain differs")
+
+rubySolid :: HsGroup GhcRn -> Either String [String]
+rubySolid group = do
+  (arguments,body) <- functionBody group "rubySolidBoundary" 2
+  term' <- classPredicate (zip arguments ["before","after"]) (unLoc body)
+  pure ["rubySolid\t" ++ term']
+
+classPredicate :: [(Name,String)] -> HsExpr GhcRn -> Either String String
+classPredicate environment expression = case stripExpression expression of
+  OpApp _ left (L _ (HsVar _ operator)) right
+    | let name = unWithUserRdr (unLoc operator)
+    , standard name eqName "&&" || standard name eqName "||" -> do
+        a <- recur left
+        b <- recur right
+        pure ("(" ++ a ++ " " ++ occurrence name ++ " " ++ b ++ ")")
+    | unWithUserRdr (unLoc operator) == eqName
+    , Just name <- expressionName left, Just argument <- lookup name environment -> case stripExpression (unLoc right) of
+        HsOverLit _ OverLit {ol_ext=OverLitRn False from,ol_val=HsIntegral literal}
+          | unLoc from == fromIntegerName && il_value literal `elem` [24,25,27,28] -> Right ("decide (" ++ argument ++ " = (" ++ show (il_value literal) ++ " : Int))")
+        _ -> Left "ruby class literal is outside the fragment"
+  HsVar _ name | unWithUserRdr (unLoc name) == getName falseDataCon -> Right "false"
+  _ -> Left "ruby boundary predicate is outside the native fragment"
+  where recur = classPredicate environment . unLoc
+
+rubyWeight :: HsGroup GhcRn -> Either String [String]
+rubyWeight group = do
+  parameters <- functionArguments group "Constructs.rubyWeights"
+  expressions' <- callerExpressions group "Constructs.rubyWeights"
+  case (parameters,[arguments | expression@HsApp {} <- expressions', Just (name,arguments) <- [applicationView expression], samePackage name eqName, qualified name == "GHC.Internal.List.zipWith", length arguments == 3]) of
+    ([weight,classes],[[function,left,right]]) | expressionName left == Just classes, Just boundary <- expressionName function -> do
+      case applicationView (unLoc right) of
+        Just (dropName,[one,input]) | samePackage dropName eqName, qualified dropName == "GHC.Internal.List.drop", integralLiteral 1 (unLoc one), expressionName input == Just classes -> pure ()
+        _ -> Left "ruby weights must pair each class with its immediate successor"
+      case [matches | FunBind {fun_id=name,fun_matches=matches} <- renamedBindings group, unLoc name == boundary] of
+        [MG _ alternatives] -> case unLoc alternatives of
+          [L _ Match {m_pats=patterns,m_grhss=rhs}] -> do
+            args <- traverse patternVariable (unLoc patterns)
+            body <- unguarded rhs
+            case (args,stripExpression (unLoc body)) of
+              ([before,after],HsIf _ condition yes no)
+                | Just (predicate,[a,b]) <- applicationView (unLoc condition), qualified predicate == "Constructs.rubySolidBoundary"
+                , expressionName a == Just before, expressionName b == Just after, expressionName no == Just weight
+                , integralLiteral 0 (unLoc yes) || integralLiteral 1 (unLoc yes) ->
+                  Right ["rubyWeight\t(if productionRubySolid before after then " ++ (if integralLiteral 0 (unLoc yes) then "0" else "1") ++ " else weight)"]
+              _ -> Left "ruby weight must select zero or its supplied weight through the solid predicate"
+          _ -> Left "ruby boundary equations differ"
+        _ -> Left "ruby boundary binding differs"
+    _ -> Left "ruby weights must use native zipWith over neighboring classes"
+
+integralLiteral :: Integer -> HsExpr GhcRn -> Bool
+integralLiteral expected (HsOverLit _ OverLit {ol_ext=OverLitRn False from,ol_val=HsIntegral literal}) = unLoc from == fromIntegerName && il_value literal == expected
+integralLiteral _ _ = False
+
+annotationOrientation :: HsGroup GhcRn -> Either String [String]
+annotationOrientation group = do
+  (arguments,body) <- functionBody group "annotationTransform" 2
+  case arguments of
+    [mode,frame] -> sequence
+      [do value <- orientationTerm [(mode,"Model." ++ modeName),(frame,"Model." ++ frameName)] (unLoc body)
+          pure ("annotation." ++ modeTag ++ "." ++ frameTag ++ "\t" ++ value)
+      | (modeTag,modeName) <- [("horizontal","HorizontalTb"),("vertical","VerticalRl")]
+      , (frameTag,frameName) <- [("full","FullEm"),("proportional","Proportional"),("half","HalfEm")]]
+    _ -> Left "annotation parameters differ"
+
+orientationTerm :: [(Name,String)] -> HsExpr GhcRn -> Either String String
+orientationTerm environment expression = case stripExpression expression of
+  HsIf _ condition yes no -> do
+    decision <- orientationCondition environment (unLoc condition)
+    a <- orientationTerm environment (unLoc yes)
+    b <- orientationTerm environment (unLoc no)
+    pure (if decision then a else b)
+  HsVar _ name -> case qualified (unWithUserRdr (unLoc name)) of
+    "Model.Identity" -> Right ".identity"
+    "Model.RotateClockwise" -> Right ".clockwise"
+    _ -> Left "annotation result is outside the transform fragment"
+  _ -> Left "annotation expression is outside the native fragment"
+
+orientationCondition :: [(Name,String)] -> HsExpr GhcRn -> Either String Bool
+orientationCondition environment expression = case stripExpression expression of
+  OpApp _ left (L _ (HsVar _ operator)) right
+    | unWithUserRdr (unLoc operator) == eqName
+    , Just name <- expressionName left, Just actual <- lookup name environment
+    , Just constructor <- expressionName right
+    , qualified constructor `elem` ["Model.VerticalRl","Model.HorizontalTb","Model.Proportional","Model.FullEm","Model.HalfEm"] -> Right (actual == qualified constructor)
+    | standard (unWithUserRdr (unLoc operator)) eqName "&&" -> (&&) <$> recur left <*> recur right
+  _ -> Left "annotation condition is outside the native fragment"
+  where recur = orientationCondition environment . unLoc
+
+arithmetic :: HsGroup GhcRn -> String -> Int -> Either String [String]
+arithmetic group function arity = do
+  (arguments, body) <- functionBody group function arity
+  shape <- gapTerm arguments (unLoc body)
+  pure [function ++ "\t" ++ shape]
+
+functionBody :: HsGroup GhcRn -> String -> Int -> Either String ([Name], LHsExpr GhcRn)
+functionBody group function = functionBodyNamed group ("Constructs." ++ function)
+
+functionBodyNamed :: HsGroup GhcRn -> String -> Int -> Either String ([Name], LHsExpr GhcRn)
+functionBodyNamed group function arity = case [matches | (name, matches) <- functions group, qualified name == function] of
+  [MG _ alternatives] -> case unLoc alternatives of
+    [L _ Match {m_pats = patterns, m_grhss = rhs}] -> do
+      arguments <- traverse argument (unLoc patterns)
+      unless (length arguments == arity) (Left (function ++ " argument count differs"))
+      body <- unguarded rhs
+      pure (arguments, body)
+    _ -> Left (function ++ " equations differ")
+  _ -> Left (function ++ " binding differs")
+  where
+    argument :: LPat GhcRn -> Either String Name
+    argument (L _ (VarPat _ name)) = Right (unLoc name)
+    argument _ = Left (function ++ " arguments must be variables")
+
+reserved :: HsGroup GhcRn -> String -> Either String [String]
+reserved group function = do
+  (arguments, body) <- functionBody group function 5
+  expression <- integerExpression group (zip arguments ["position", "cursor", "inner", "outer", "reserve"]) (unLoc body)
+  pure [function ++ "\t" ++ expression]
+
+scalar :: HsGroup GhcRn -> String -> [String] -> Either String [String]
+scalar group function names = do
+  (arguments, body) <- functionBodyNamed group function (length names)
+  expression <- integerExpression group (zip arguments names) (unLoc body)
+  pure [function ++ "\t" ++ expression]
+
+adjacent :: HsGroup GhcRn -> Either String [String]
+adjacent group = case [(name, matches) | (name, matches) <- functions group, qualified name == "Protocol.adjacentDifferent"] of
+  [(identity, MG _ alternatives)] -> case unLoc alternatives of
+    [empty, singleton, recursive] -> do
+      emptyValue <- base [] (unLoc empty)
+      singletonValue <- base [()] (unLoc singleton)
+      recursiveValue <- step identity (unLoc recursive)
+      pure ["adjacentEmpty\t" ++ emptyValue, "adjacentSingleton\t" ++ singletonValue, "adjacentStep\t" ++ recursiveValue]
+    _ -> Left "adjacent checker equations differ"
+  _ -> Left "adjacent checker binding differs"
+  where
+    base :: [()] -> Match GhcRn (LHsExpr GhcRn) -> Either String String
+    base expected Match {m_pats = patterns, m_grhss = rhs} = case unLoc patterns of
+      [L _ ConPat {pat_con = constructor, pat_args = PrefixCon []}]
+        | null expected && unWithUserRdr (unLoc constructor) == getName nilDataCon -> unguarded rhs >>= boolean . unLoc
+      [L _ (ListPat _ members)] | length members == length expected && all wildcard members ->
+        unguarded rhs >>= boolean . unLoc
+      _ -> Left "adjacent checker base pattern differs"
+    wildcard :: LPat GhcRn -> Bool
+    wildcard (L _ WildPat {}) = True
+    wildcard _ = False
+    boolean :: HsExpr GhcRn -> Either String String
+    boolean (HsVar _ name)
+      | unWithUserRdr (unLoc name) == getName trueDataCon = Right "true"
+      | unWithUserRdr (unLoc name) == getName falseDataCon = Right "false"
+    boolean _ = Left "adjacent checker base expression differs"
+    step :: Name -> Match GhcRn (LHsExpr GhcRn) -> Either String String
+    step identity Match {m_pats = patterns, m_grhss = rhs} = do
+      (first, second, rest) <- case unLoc patterns of
+        [pattern] -> do
+          (a, tailPattern) <- consPattern pattern
+          (b, tailVariable) <- consPattern tailPattern
+          aName <- patternVariable a
+          bName <- patternVariable b
+          restName <- patternVariable tailVariable
+          pure (aName, bName, restName)
+        _ -> Left "adjacent checker recursive pattern differs"
+      body <- unguarded rhs
+      case unLoc body of
+        OpApp _ (L _ (OpApp _ left (L _ (HsVar _ comparisonName)) right)) (L _ (HsVar _ conjunction)) call
+          | expressionName left == Just first && expressionName right == Just second
+          , standard (unWithUserRdr (unLoc conjunction)) eqName "&&" -> do
+              let operator = unWithUserRdr (unLoc comparisonName)
+              comparisonSymbol <- if operator == eqName then Right "="
+                else if standard operator eqName "/=" then Right "≠"
+                else Left "adjacent equality does not resolve to builtin Integer equality"
+              case stripExpression (unLoc call) of
+                HsApp _ function argument | expressionName function == Just identity ->
+                  case stripExpression (unLoc argument) of
+                    OpApp _ headValue (L _ (HsVar _ constructor)) tailValue
+                      | unWithUserRdr (unLoc constructor) == getName consDataCon
+                      , expressionName headValue == Just second && expressionName tailValue == Just rest ->
+                        Right ("(decide (first " ++ comparisonSymbol ++ " second) && productionAdjacent (second :: rest))")
+                    _ -> Left "adjacent recursive argument must be the strict list tail"
+                _ -> Left "adjacent recursive callee differs"
+        _ -> Left "adjacent checker comparison or conjunction differs"
+
+consPattern :: LPat GhcRn -> Either String (LPat GhcRn, LPat GhcRn)
+consPattern (L _ (ParPat _ nested)) = consPattern nested
+consPattern (L _ ConPat {pat_con = constructor, pat_args = InfixCon headPattern tailPattern})
+  | unWithUserRdr (unLoc constructor) == getName consDataCon = Right (headPattern, tailPattern)
+consPattern _ = Left "adjacent checker must inspect builtin list constructors"
+
+patternVariable :: LPat GhcRn -> Either String Name
+patternVariable (L _ (VarPat _ name)) = Right (unLoc name)
+patternVariable _ = Left "adjacent checker arguments must bind variables"
+
+stripExpression :: HsExpr GhcRn -> HsExpr GhcRn
+stripExpression (HsPar _ value) = stripExpression (unLoc value)
+stripExpression value = value
+
+expressionName :: LHsExpr GhcRn -> Maybe Name
+expressionName value = case stripExpression (unLoc value) of
+  HsVar _ name -> Just (unWithUserRdr (unLoc name))
+  XExpr (HsRecSelRn FieldOcc {foLabel = name}) -> Just (unLoc name)
+  _ -> Nothing
+
+distinct :: HsGroup GhcRn -> Either String [String]
+distinct group = do
+  (arguments, body) <- functionBodyNamed group "Protocol.distinctPositions" 1
+  let checker = [name | (name, _) <- functions group, qualified name == "Protocol.adjacentDifferent"]
+  case (arguments, stripExpression (unLoc body)) of
+    ([argument], HsApp _ callee input) | maybe False (`elem` checker) (expressionName callee) ->
+      case stripExpression (unLoc input) of
+        HsApp _ (L _ (HsVar _ sorter)) values
+          | let name = unWithUserRdr (unLoc sorter)
+          , samePackage name eqName && qualified name == "GHC.Internal.Data.OldList.sort"
+          , expressionName values == Just argument -> Right ["distinctPositions\tsorted"]
+        _ | expressionName input == Just argument -> Right ["distinctPositions\tinput"]
+        _ -> Left "distinct checker must use the standard sort over its input"
+    _ -> Left "distinct checker composition differs"
+
+clusterKey :: HsGroup GhcRn -> Either String [String]
+clusterKey group = do
+  (arguments, body) <- functionBodyNamed group "Protocol.clusterKeyAdmitted" 3
+  case arguments of
+    [frame, count, listed] -> sequence
+      [do expression <- keyExpression (frame, count, listed) proportional member (unLoc body)
+          pure ("key." ++ name ++ "." ++ flag ++ "\t" ++ expression)
+      | (name, proportional) <- [("full", False), ("proportional", True), ("half", False)]
+      , (flag, member) <- [("false", False), ("true", True)]]
+    _ -> Left "cluster key arguments differ"
+
+keyExpression :: (Name, Name, Name) -> Bool -> Bool -> HsExpr GhcRn -> Either String String
+keyExpression environment@(frame, count, listed) proportional member expression = case stripExpression expression of
+  HsVar _ name | unWithUserRdr (unLoc name) == listed -> Right (boolean member)
+  OpApp _ left (L _ (HsVar _ operator)) right
+    | let name = unWithUserRdr (unLoc operator)
+    , standard name eqName "||" || standard name eqName "&&" -> do
+        a <- recur left
+        b <- recur right
+        pure ("(" ++ a ++ " " ++ occurrence name ++ " " ++ b ++ ")")
+    | unWithUserRdr (unLoc operator) == eqName
+    , expressionName left == Just frame
+    , Just constructor <- expressionName right
+    , qualified constructor == "Model.Proportional" -> Right (boolean proportional)
+    | unWithUserRdr (unLoc operator) == eqName
+    , expressionName left == Just count -> case stripExpression (unLoc right) of
+        HsOverLit _ OverLit {ol_ext = OverLitRn False from, ol_val = HsIntegral literal}
+          | unLoc from == fromIntegerName && il_value literal `elem` [1, 2, 3] -> Right ("decide (count = (" ++ show (il_value literal) ++ " : Int))")
+        _ -> Left "cluster key scalar literal differs"
+  _ -> Left "cluster key expression is outside the native fragment"
+  where
+    recur = keyExpression environment proportional member . unLoc
+    boolean value = if value then "true" else "false"
+
+applicationView :: HsExpr GhcRn -> Maybe (Name, [LHsExpr GhcRn])
+applicationView = collect [] . stripExpression
+  where
+    collect arguments (HsApp _ callee argument) = collect (argument:arguments) (stripExpression (unLoc callee))
+    collect arguments (HsVar _ name) = Just (unWithUserRdr (unLoc name), arguments)
+    collect arguments (XExpr (HsRecSelRn FieldOcc {foLabel = name})) = Just (unLoc name, arguments)
+    collect _ _ = Nothing
+
+callerExpressions :: HsGroup GhcRn -> String -> Either String [HsExpr GhcRn]
+callerExpressions group wanted = case [matches | (name, matches) <- functions group, qualified name == wanted] of
+  [matches] -> Right (renamedExpressions matches)
+  _ -> Left ("production caller is absent or ambiguous: " ++ wanted)
+
+visibleExpressions :: Data a => a -> [HsExpr GhcRn]
+visibleExpressions value = case cast value :: Maybe (HsLocalBinds GhcRn) of
+  Just _ -> []
+  Nothing -> maybe [] pure (cast value) ++ concat (gmapQ visibleExpressions value)
+
+consumedExpressions :: HsGroup GhcRn -> String -> Either String [HsExpr GhcRn]
+consumedExpressions group wanted = case [matches | (name,matches) <- functions group, qualified name == wanted] of
+  [matches] -> Right (walk [] (visibleExpressions matches) (renamedBindings matches))
+  _ -> Left "consumed caller binding differs"
+  where
+    walk _ [] _ = []
+    walk seen (value:rest) bindings = value : case value of
+      HsVar _ reference | let identity = unWithUserRdr (unLoc reference), identity `notElem` seen ->
+        let bodies = [matches | FunBind {fun_id=name,fun_matches=matches} <- bindings, unLoc name == identity]
+        in walk (identity:seen) (rest ++ concatMap visibleExpressions bodies) bindings
+      _ -> walk seen rest bindings
+
+namedCalls :: String -> Int -> [HsExpr GhcRn] -> [[LHsExpr GhcRn]]
+namedCalls wanted arity expressions' = [arguments | expression@HsApp {} <- expressions', Just (name, arguments) <- [applicationView expression], qualified name == wanted, length arguments == arity]
+
+callerBindings :: HsGroup GhcRn -> HsGroup GhcRn -> HsGroup GhcRn -> Either String ()
+callerBindings constructs normalize protocol = do
+  request <- callerExpressions protocol "Protocol.validateRequest"
+  case namedCalls "Protocol.distinctPositions" 1 request of
+    [[argument]] | Just identity <- expressionName argument -> checkPositions protocol identity
+    _ -> Left "distinct checker production call differs"
+  sequence_ [do values <- callerExpressions constructs caller
+                unless (length (namedCalls "Constructs.centeredBlockOffset" 2 values) == 1) (Left "centered offset production call differs")
+            | caller <- ["Constructs.centeredPiecePlacements", "Constructs.annotate"]]
+  atoms <- callerExpressions normalize "Normalize.normalize"
+  case (namedCalls "Normalize.middleDotTrimBefore" 1 atoms, namedCalls "Normalize.middleDotTrimAfter" 1 atoms) of
+    ([[before]], [[after]]) | Just identity <- expressionName before, expressionName after == Just identity ->
+      case [binding | binding@FunBind {fun_id = name} <- renamedBindings normalize, unLoc name == identity] of
+        [FunBind {fun_matches = MG _ alternatives}] -> case unLoc alternatives of
+          [L _ Match {m_grhss = rhs}] -> do
+            value <- unguarded rhs
+            case applicationView (unLoc value) of
+              Just (name, [L _ zero, _]) | standard name eqName "max" && isZero zero -> pure ()
+              _ -> Left "middle-dot surplus must be clamped nonnegative"
+          _ -> Left "middle-dot surplus binding differs"
+        _ -> Left "middle-dot surplus identity differs"
+    _ -> Left "middle-dot trim callers must share the same surplus"
+  callback <- namedOuter protocol "Protocol.validateShaped" "validateKey"
+  checked <- finalDoResult protocol callback
+  case applicationView (unLoc checked) of
+    Just (ensureName,[condition,_message]) | qualified ensureName == "Protocol.ensure" ->
+      case applicationView (unLoc condition) of
+        Just (name,[effective,count,member]) | qualified name == "Protocol.clusterKeyAdmitted" -> checkKeyCaller protocol effective count member
+        _ -> Left "cluster key production call differs"
+    _ -> Left "cluster key production call differs"
+
+checkKeyCaller :: HsGroup GhcRn -> LHsExpr GhcRn -> LHsExpr GhcRn -> LHsExpr GhcRn -> Either String ()
+checkKeyCaller group effective count member = do
+  (text, cluster) <- case applicationView (unLoc effective) of
+    Just (name, [fallback, override]) | samePackage name eqName && qualified name == "GHC.Internal.Data.Maybe.fromMaybe" ->
+      case (applicationView (unLoc fallback), applicationView (unLoc override)) of
+        (Just (base, [shaped]), Just (own, [one])) | qualified base == "Model.shapedFrame" && qualified own == "Model.clusterFrame"
+          , Just text <- expressionName shaped, Just cluster <- expressionName one -> Right (text, cluster)
+        _ -> Left "effective frame sources differ"
+    _ -> Left "effective frame must use standard fromMaybe"
+  ownerArguments <- functionArguments group "Protocol.validateShaped"
+  callback <- namedOuter group "Protocol.validateShaped" "validateKey"
+  clusterArguments <- bindingArguments group callback
+  unless (ownerArguments == [text] && clusterArguments == [cluster])
+    (Left "cluster key must inspect the actual shaped owner and callback cluster")
+  piece <- case applicationView (unLoc count) of
+    Just (convert, [width]) | samePackage convert eqName && qualified convert == "GHC.Internal.Real.toInteger" ->
+      case applicationView (unLoc width) of
+        Just (lengthName, [value]) | qualified lengthName == "Data.Text.length", Just identity <- expressionName value -> Right identity
+        _ -> Left "cluster scalar count must use native Text.length"
+    _ -> Left "cluster scalar count must widen native Text.length"
+  case applicationView (unLoc member) of
+    Just (name, [value, listing]) | qualified name == "Data.Map.Internal.member"
+      , expressionName value == Just piece
+      , Just table <- expressionName listing, qualified table == "Spec.listings" -> pure ()
+    _ -> Left "cluster key membership must use the same text and actual Appendix A listings"
+  sliced <- bindingBody group piece
+  case applicationView (unLoc sliced) of
+    Just (slice, [source, range]) | qualified slice == "Normalize.preparedSlice"
+      , Just cache <- expressionName source, projectionOf "Model.clusterRange" cluster range ->
+          preparedOwner group "Protocol.validateShaped" cache text
+    _ -> Left "cluster key must inspect the actual prepared source and cluster range"
+
+outerBindings :: HsGroup GhcRn -> String -> Either String [HsBind GhcRn]
+outerBindings group wanted = case [matches | (name,matches) <- functions group, qualified name == wanted] of
+  [MG _ alternatives] -> case unLoc alternatives of
+    [L _ Match {m_grhss=GRHSs {grhssLocalBinds=HsValBinds _ (XValBindsLR (NValBinds bindings _))}}] ->
+      Right [binding | (_,values) <- bindings,L _ binding <- values]
+    _ -> Left "prepared source caller must retain its outer bindings"
+  _ -> Left "prepared source caller binding differs"
+
+preparedOwner :: HsGroup GhcRn -> String -> Name -> Name -> Either String ()
+preparedOwner group caller cache owner = do
+  bindings <- outerBindings group caller
+  unless (length [() | FunBind {fun_id=name} <- bindings, unLoc name == cache] == 1)
+    (Left "prepared source must be shared outside the cluster loop")
+  value <- bindingBody group cache
+  case applicationView (unLoc value) of
+    Just (prepare,[source]) | qualified prepare == "Normalize.prepareSource", projectionOf "Model.shapedSource" owner source -> pure ()
+    _ -> Left "prepared source must encode the actual shaped owner"
+
+namedOuter :: HsGroup GhcRn -> String -> String -> Either String Name
+namedOuter group caller wanted = do
+  bindings <- outerBindings group caller
+  case [unLoc name | FunBind {fun_id=name} <- bindings, occurrence (unLoc name) == wanted] of
+    [name] -> pure name
+    _ -> Left "prepared caller producer absent or ambiguous"
+
+renamedStatements :: Data a => a -> [StmtLR GhcRn GhcRn (LHsExpr GhcRn)]
+renamedStatements value = maybe [] pure (cast value) ++ concat (gmapQ renamedStatements value)
+
+bindingArguments :: HsGroup GhcRn -> Name -> Either String [Name]
+bindingArguments group identity = case [matches | FunBind {fun_id=name,fun_matches=matches} <- renamedBindings group, unLoc name == identity] of
+  [MG _ alternatives] -> case unLoc alternatives of
+    [L _ Match {m_pats=patterns}] -> traverse patternVariable (unLoc patterns)
+    _ -> Left "prepared callback equations differ"
+  _ -> Left "prepared callback identity differs"
+
+finalDoResult :: HsGroup GhcRn -> Name -> Either String (LHsExpr GhcRn)
+finalDoResult group identity = case [matches | FunBind {fun_id=name,fun_matches=matches} <- renamedBindings group, unLoc name == identity] of
+  [MG _ alternatives] -> case unLoc alternatives of
+    [L _ Match {m_grhss=rhs}] -> case NonEmpty.toList (grhssGRHSs rhs) of
+      [L _ (GRHS _ [] (L _ (HsDo _ (DoExpr _) statements)))] ->
+        case [result | L _ (LastStmt _ result _ _) <- unLoc statements] of
+          [result] -> pure result
+          _ -> Left "prepared key callback must be the actual validation result"
+      _ -> Left "prepared key callback must be the actual validation result"
+    _ -> Left "prepared key callback must be the actual validation result"
+  _ -> Left "prepared key callback must be the actual validation result"
+
+preparedCallers :: (Name,Name) -> HsGroup GhcRn -> HsGroup GhcRn -> Either String ()
+preparedCallers (mapMName,singletonName) normalize protocol = do
+  keyArguments <- functionArguments protocol "Protocol.validateShaped"
+  keyValues <- callerExpressions protocol "Protocol.validateShaped"
+  callback <- namedOuter protocol "Protocol.validateShaped" "validateKey"
+  keyIdentity <- case [name | (name,_) <- functions protocol, qualified name == "Protocol.validateShaped"] of
+    [name] -> pure name
+    _ -> Left "prepared key callback must be the actual validation result"
+  keyResult <- finalDoResult protocol keyIdentity
+  case (keyArguments,applicationView (unLoc keyResult)) of
+    ([owner],Just (name,[function,clusters])) | name == mapMName, expressionName function == Just callback, projectionOf "Model.shapedClusters" owner clusters -> pure ()
+    _ -> Left "prepared key callback must traverse the actual shaped clusters"
+  case (keyArguments,namedCalls "Normalize.preparedSlice" 2 keyValues) of
+    ([owner],[[cache,_]]) | Just identity <- expressionName cache -> preparedOwner protocol "Protocol.validateShaped" identity owner
+    _ -> Left "prepared key source call inventory differs"
+  checkAtom
+  checkTabs
+  where
+    checkAtom = do
+      parameters <- functionArguments normalize "Normalize.normalize"
+      shape <- namedOuter normalize "Normalize.normalize" "shape"
+      shapeValue <- bindingBody normalize shape
+      case parameters of
+        [request] | projectionOf "Model.requestText" request shapeValue -> pure ()
+        _ -> Left "prepared atom owner must be the actual request text"
+      atom <- namedOuter normalize "Normalize.normalize" "atom"
+      atoms <- callerExpressions normalize "Normalize.normalize"
+      case [arguments | expression <- atoms, Just (name,arguments) <- [applicationView expression], qualified name == "GHC.Internal.List.zipWith", samePackage name eqName, length arguments == 3] of
+        [[function,_,clusters]] | expressionName function == Just atom, projectionOf "Model.shapedClusters" shape clusters -> pure ()
+        _ -> Left "prepared atom loop must use actual shaped clusters"
+      case [matches | FunBind {fun_id=name,fun_matches=matches} <- renamedBindings normalize, unLoc name == atom] of
+        [MG _ alternatives] -> case unLoc alternatives of
+          [L _ Match {m_pats=patterns,m_grhss=rhs}] -> do
+            arguments <- traverse patternVariable (unLoc patterns)
+            body <- case NonEmpty.toList (grhssGRHSs rhs) of
+              [L _ (GRHS _ [] expression)] -> Right expression
+              _ -> Left "prepared atom must return its native constructor"
+            text <- case applicationView (unLoc body) of
+              Just (constructor,[_index,_range,value,_size,_frame,_role,_class,_own,_raw,_trims,_constructs])
+                | qualified constructor == "Normalize.Atom", Just identity <- expressionName value -> bindingBody normalize identity
+              _ -> Left "prepared atom must return its native text field"
+            case (arguments,applicationView (unLoc text)) of
+              ([_,cluster],Just (slice,[source,range])) | qualified slice == "Normalize.preparedSlice", Just cache <- expressionName source, Just rangeName <- expressionName range -> do
+                preparedOwner normalize "Normalize.normalize" cache shape
+                value <- bindingBody normalize rangeName
+                unless (projectionOf "Model.clusterRange" cluster value) (Left "prepared atom must use its actual cluster range")
+              _ -> Left "prepared atom source call differs"
+          _ -> Left "prepared atom equations differ"
+        _ -> Left "prepared atom binding differs"
+    checkTabs = do
+      parameters <- functionArguments protocol "Protocol.validateRequest"
+      text <- namedOuter protocol "Protocol.validateRequest" "text"
+      textValue <- bindingBody protocol text
+      case parameters of
+        [request] | projectionOf "Model.requestText" request textValue -> pure ()
+        _ -> Left "prepared tab owner must be the actual request text"
+      offsets <- namedOuter protocol "Protocol.validateRequest" "tabOffsets"
+      value <- bindingBody protocol offsets
+      statements <- case stripExpression (unLoc value) of
+        HsDo _ ListComp parts -> Right (map unLoc (unLoc parts))
+        _ -> Left "prepared tab offsets must be a native list comprehension"
+      case namedCalls "Normalize.preparedSlice" 2 (renamedExpressions value) of
+        [[source,range]] | Just cache <- expressionName source, Just rangeName <- expressionName range -> do
+          preparedOwner protocol "Protocol.validateRequest" cache text
+          case [condition | BodyStmt _ condition _ _ <- statements, containsPrepared condition] of
+            [L _ (OpApp _ sliced (L _ (HsVar _ equality)) marker)] | unWithUserRdr (unLoc equality) == eqName
+              , Just (slice,[actualSource,actualRange]) <- applicationView (unLoc sliced), qualified slice == "Normalize.preparedSlice"
+              , expressionName actualSource == Just cache, expressionName actualRange == Just rangeName
+              , Just (singleton,[L _ (HsLit _ (HsChar _ '\t'))]) <- applicationView (unLoc marker), singleton == singletonName -> pure ()
+            _ -> Left "prepared tab predicate must consume the sliced text"
+          case [result | LastStmt _ result _ _ <- statements] of
+            [result] | projectionOf "Model.rangeStart" rangeName result -> pure ()
+            _ -> Left "prepared tab output must use the filtered range"
+          bound <- bindingBody protocol rangeName
+          case applicationView (unLoc bound) of
+            Just (project,[one]) | qualified project == "Model.clusterRange", Just cluster <- expressionName one ->
+              case [(pattern,clusters) | BindStmt _ pattern clusters <- renamedStatements value] of
+                [(pattern,clusters)] | Right actual <- patternVariable pattern, actual == cluster, projectionOf "Model.shapedClusters" text clusters -> pure ()
+                _ -> Left "prepared tab must use the actual cluster producer"
+            _ -> Left "prepared tab must use its actual cluster range"
+        _ -> Left "prepared tab source call differs"
+    containsPrepared expression = not (null (namedCalls "Normalize.preparedSlice" 2 (renamedExpressions expression)))
+
+bindingBody :: HsGroup GhcRn -> Name -> Either String (LHsExpr GhcRn)
+bindingBody group identity = case [matches | FunBind {fun_id = name, fun_matches = matches} <- renamedBindings group, unLoc name == identity] of
+  [MG _ alternatives] -> case unLoc alternatives of
+    [L _ Match {m_pats = patterns, m_grhss = rhs}] | null (unLoc patterns) -> unguarded rhs
+    _ -> Left "caller local binding must be a nullary expression"
+  _ -> Left "caller local binding absent or ambiguous"
+
+functionArguments :: HsGroup GhcRn -> String -> Either String [Name]
+functionArguments group wanted = case [matches | (name,matches) <- functions group, qualified name == wanted] of
+  [MG _ alternatives] -> case unLoc alternatives of
+    [L _ Match {m_pats=patterns}] -> traverse patternVariable (unLoc patterns)
+    _ -> Left "production caller equations differ"
+  _ -> Left "production caller binding differs"
+
+projectionOf :: String -> Name -> LHsExpr GhcRn -> Bool
+projectionOf wanted owner expression = case applicationView (unLoc expression) of
+  Just (name,[argument]) -> qualified name == wanted && expressionName argument == Just owner
+  _ -> False
+
+effectiveOf :: String -> String -> Name -> Name -> LHsExpr GhcRn -> Bool
+effectiveOf fallback override shape cluster expression = case applicationView (unLoc expression) of
+  Just (name,[base,own]) -> samePackage name eqName && qualified name == "GHC.Internal.Data.Maybe.fromMaybe"
+    && projectionOf fallback shape base && projectionOf override cluster own
+  _ -> False
+
+data ListBindings = ListBindings { nativeMap :: Name, nativeZip :: Name, nativeDrop :: Name, nativeAny :: Name, nativeCompose :: Name, nativeConcatMap :: Name }
+
+rubyCallerBindings :: ListBindings -> HsGroup GhcRn -> Either String ()
+rubyCallerBindings lists group = do
+  (arguments,body) <- functionBody group "rubyTextClass" 4
+  case (arguments,applicationView (unLoc body)) of
+    ([req,shape,cache,cluster],Just (classifierName,[style,mode,frame,size,role,text]))
+      | qualified classifierName == "Spec.classify"
+      , projectionOf "Model.requestStyle" req style && projectionOf "Model.requestWritingMode" req mode
+      , effectiveOf "Model.shapedFrame" "Model.clusterFrame" shape cluster frame
+      , effectiveOf "Model.shapedSize" "Model.clusterSize" shape cluster size
+      , Just roleName <- expressionName role, qualified roleName == "Model.TextRole" ->
+          case applicationView (unLoc text) of
+            Just (slice,[source,range]) | qualified slice == "Normalize.preparedSlice"
+              , expressionName source == Just cache && projectionOf "Model.clusterRange" cluster range -> pure ()
+            _ -> Left "ruby classification must read the actual neighboring source cluster"
+    _ -> Left "ruby classification must use ordinary TextRole and effective cluster metrics"
+  mapM_ (checkRubyInput lists group) ["Constructs.rubySpacing","Constructs.annotate"]
+  parameters <- functionArguments group "Constructs.attach"
+  expressions' <- callerExpressions group "Constructs.attach"
+  case (parameters,namedCalls "Model.Attachment" 9 expressions') of
+    (req:_:shape:_,[[_index,range,_inline,_block,advance,size,mode,transform,_symbol]]) ->
+      case applicationView (unLoc range) of
+        Just (rangeName,[one]) | qualified rangeName == "Model.clusterRange", Just cluster <- expressionName one
+          , projectionOf "Model.clusterAdvance" cluster advance
+          , effectiveOf "Model.shapedSize" "Model.clusterSize" shape cluster size
+          , projectionOf "Model.requestWritingMode" req mode ->
+            case applicationView (unLoc transform) of
+              Just (helper,[writing,frame]) | qualified helper == "Constructs.annotationTransform"
+                , projectionOf "Model.requestWritingMode" req writing
+                , effectiveOf "Model.shapedFrame" "Model.clusterFrame" shape cluster frame -> pure ()
+              _ -> Left "annotation transform must use paragraph mode and the actual cluster effective frame"
+        _ -> Left "annotation transform source cluster differs"
+    _ -> Left "annotation attachment constructor differs"
+
+checkRubyInput :: ListBindings -> HsGroup GhcRn -> String -> Either String ()
+checkRubyInput lists group caller = do
+  parameters <- functionArguments group caller
+  local <- localParameters group (if caller == "Constructs.rubySpacing" then "lowerRun" else "ruby")
+  expressions' <- consumedExpressions group caller
+  case (parameters,namedCalls "Constructs.rubyWeights" 2 expressions') of
+    (request:_,[[_,classes]]) -> case applicationView (unLoc classes) of
+      Just (mapper,[function,input]) | mapper == nativeMap lists ->
+        case applicationView (unLoc function) of
+          Just (classifierName,[req,shape,source]) | qualified classifierName == "Constructs.rubyTextClass", expressionName req == Just request, Just cache <- expressionName source -> do
+            (expectedShape,run) <- case (caller,local) of
+              ("Constructs.rubySpacing",[_kind,_annotation,run]) | projectionOf "Model.requestText" request shape -> do
+                bindings <- outerBindings group caller
+                unless (length [() | FunBind {fun_id=name} <- bindings,unLoc name == cache] == 1)
+                  (Left "ruby base cache must be shared outside the run loop")
+                cachedShape group cache shape
+                Right (shape,run)
+              ("Constructs.annotate",[_index,_kind,annotation,prepared,run]) | expressionName shape == Just annotation, cache == prepared -> do
+                annotationCache lists group expressions'
+                Right (shape,run)
+              _ -> Left "ruby classification must use its actual base or annotation shaped text"
+            resolved <- case expressionName input of Just identity -> bindingBody group identity; Nothing -> Right input
+            case applicationView (unLoc resolved) of
+              Just (selection,[owner,range]) | qualified selection == "Constructs.annotationClusters", sameExpression owner expectedShape ->
+                case applicationView (unLoc range) of
+                  Just (selector,[actualRun]) | qualified selector == (if caller == "Constructs.rubySpacing" then "Model.rubyBase" else "Model.rubyAnnotation"), expressionName actualRun == Just run -> pure ()
+                  _ -> Left "ruby slots must use the actual run range"
+              _ -> Left "ruby slots must classify the same selected shaped clusters"
+          _ -> Left "ruby slots must use the ordinary text classifier"
+      _ -> Left "ruby slot class sequence must map actual clusters"
+    _ -> Left "ruby slot production call differs"
+
+localParameters :: HsGroup GhcRn -> String -> Either String [Name]
+localParameters group wanted = case [matches | FunBind {fun_id=name,fun_matches=matches} <- renamedBindings group, occurrence (unLoc name) == wanted] of
+  [MG _ alternatives] -> case unLoc alternatives of
+    [L _ Match {m_pats=patterns}] -> traverse patternVariable (unLoc patterns)
+    _ -> Left "ruby local caller equations differ"
+  _ -> Left "ruby local caller binding differs"
+
+cachedShape :: HsGroup GhcRn -> Name -> LHsExpr GhcRn -> Either String ()
+cachedShape group cache shape = do
+  value <- bindingBody group cache
+  case applicationView (unLoc value) of
+    Just (prepare,[source]) | qualified prepare == "Normalize.prepareSource" ->
+      case applicationView (unLoc source) of
+        Just (project,[owner]) | qualified project == "Model.shapedSource", sameExpression owner shape -> pure ()
+        _ -> Left "ruby prepared cache must encode its actual shaped owner"
+    _ -> Left "ruby prepared cache must encode its actual shaped owner"
+
+annotationCache :: ListBindings -> HsGroup GhcRn -> [HsExpr GhcRn] -> Either String ()
+annotationCache lists group values = do
+  parameters <- functionArguments group "Constructs.annotate"
+  callback <- namedOuter group "Constructs.annotate" "ruby"
+  case [(patterns,rhs) | HsCase _ _ (MG _ alternatives) <- values,L _ Match {m_pats=patterns,m_grhss=rhs} <- unLoc alternatives
+       , [L _ ConPat {pat_con=name}] <- [unLoc patterns], qualified (unWithUserRdr (unLoc name)) == "Model.Ruby"] of
+    [(patterns,rhs)] -> case unLoc patterns of
+      [L _ ConPat {pat_args=PrefixCon [_range,kind,shape,runs]}] -> do
+        identities <- traverse patternVariable [kind,shape,runs]
+        case (parameters,identities,[expression | L _ (GRHS _ _ expression@(L _ HsLet {})) <- NonEmpty.toList (grhssGRHSs rhs)]) of
+          ([request,atoms,_],[kindName,shapeName,runsName],[L _ (HsLet _ (HsValBinds _ (XValBindsLR (NValBinds [(NonRecursive,[L _ FunBind {fun_id=cacheName}])] []))) result)]) ->
+            case applicationView (unLoc result) of
+              Just (mapper,[function,input]) | mapper == nativeConcatMap lists ->
+                case (applicationView (unLoc function),applicationView (unLoc input)) of
+                  (Just (callee,[_index,actualKind,actualShape,source]),Just (selection,[req,as,runKind,runShape,actualRuns]))
+                    | callee == callback, expressionName actualKind == Just kindName, expressionName actualShape == Just shapeName
+                    , expressionName source == Just (unLoc cacheName), qualified selection == "Constructs.rubyRuns"
+                    , map expressionName [req,as,runKind,runShape,actualRuns] == map Just [request,atoms,kindName,shapeName,runsName] ->
+                        cachedShape group (unLoc cacheName) actualShape
+                  _ -> Left "ruby run callback must receive its actual reading cache and run producer"
+              _ -> Left "ruby reading cache must surround the actual run map"
+          _ -> Left "ruby reading cache must be bound outside the actual run callback"
+      _ -> Left "ruby reading owner pattern differs"
+    _ -> Left "ruby reading branch is absent or ambiguous"
+
+pairSourceBindings :: ListBindings -> Name -> HsGroup GhcRn -> Either String ()
+pairSourceBindings lists packName group = do
+  parameters <- functionArguments group "Core.shapedPairSplit"
+  texts <- namedOuter group "Core.shapedPairSplit" "texts"
+  predicate <- namedOuter group "Core.shapedPairSplit" "splits"
+  body <- case [matches | (name,matches) <- functions group,qualified name == "Core.shapedPairSplit"] of
+    [MG _ alternatives] -> case unLoc alternatives of
+      [L _ Match {m_grhss=rhs}] -> case NonEmpty.toList (grhssGRHSs rhs) of
+        [L _ (GRHS _ [] value)] -> Right value
+        _ -> Left "pair validation must return its actual predicate"
+      _ -> Left "pair validation must return its actual predicate"
+    _ -> Left "pair validation must return its actual predicate"
+  case applicationView (unLoc body) of
+    Just (anyName,[test,pairs]) | anyName == nativeAny lists, expressionName test == Just predicate ->
+      case applicationView (unLoc pairs) of
+        Just (zipName,[first,tailValues]) | zipName == nativeZip lists, expressionName first == Just texts ->
+          case applicationView (unLoc tailValues) of
+            Just (dropName,[amount,rest]) | dropName == nativeDrop lists, literalOne (unLoc amount), expressionName rest == Just texts -> pure ()
+            _ -> Left "pair validation must compare immediate text neighbors"
+        _ -> Left "pair validation must zip the actual sliced texts"
+    _ -> Left "pair validation must return its actual predicate"
+  value <- bindingBody group texts
+  case (parameters,applicationView (unLoc value)) of
+    ([owner],Just (mapper,[function,clusters])) | mapper == nativeMap lists, projectionOf "Model.shapedClusters" owner clusters ->
+      case stripExpression (unLoc function) of
+        OpApp _ slice (L _ (HsVar _ compose)) project | unWithUserRdr (unLoc compose) == nativeCompose lists
+          , Just selector <- expressionName project, qualified selector == "Model.clusterRange" ->
+            case applicationView (unLoc slice) of
+              Just (callee,[source]) | qualified callee == "Normalize.preparedSlice", Just cache <- expressionName source ->
+                preparedOwner group "Core.shapedPairSplit" cache owner
+              _ -> Left "pair validation must consume its prepared source"
+        _ -> Left "pair validation must slice each actual cluster range"
+    _ -> Left "pair validation must map its actual shaped clusters"
+  pairPredicate packName group predicate
+
+pairPredicate :: Name -> HsGroup GhcRn -> Name -> Either String ()
+pairPredicate packName group identity = case [matches | FunBind {fun_id=name,fun_matches=matches} <- renamedBindings group,unLoc name == identity] of
+  [MG _ alternatives] -> case unLoc alternatives of
+    [L _ Match {m_pats=patterns,m_grhss=rhs}] -> case unLoc patterns of
+      [L _ (TuplePat _ [first,second] _)] -> do
+        a <- patternVariable first
+        b <- patternVariable second
+        body <- unguarded rhs
+        case stripExpression (unLoc body) of
+          HsCase _ (L _ (ExplicitTuple _ [Present _ ending,Present _ beginning] _)) (MG _ cases)
+            | projectionOf "Data.Text.unsnoc" a ending, projectionOf "Data.Text.uncons" b beginning ->
+              case unLoc cases of
+                [L _ Match {m_pats=present,m_grhss=found},L _ Match {m_pats=absent,m_grhss=missing}] -> do
+                  (left,right) <- case unLoc present of
+                    [L _ (TuplePat _ [L _ ConPat {pat_con=one,pat_args=PrefixCon [L _ (TuplePat _ [L _ (WildPat _),x] _)]},L _ ConPat {pat_con=two,pat_args=PrefixCon [L _ (TuplePat _ [y,L _ (WildPat _)] _)]}] _)]
+                      | qualified (unWithUserRdr (unLoc one)) == "GHC.Internal.Maybe.Just", qualified (unWithUserRdr (unLoc two)) == "GHC.Internal.Maybe.Just" ->
+                          (,) <$> patternVariable x <*> patternVariable y
+                    _ -> Left "pair predicate must bind the actual boundary scalars"
+                  result <- unguarded found
+                  case applicationView (unLoc result) of
+                    Just (member,[key,listing]) | qualified member == "Data.Map.Internal.member", Just table <- expressionName listing, qualified table == "Spec.listings" ->
+                      case applicationView (unLoc key) of
+                        Just (pack,[L _ (ExplicitList _ [x,y])]) | pack == packName, map expressionName [x,y] == map Just [left,right] -> pure ()
+                        _ -> Left "pair predicate must inspect the actual boundary key"
+                    _ -> Left "pair predicate must return actual Appendix A membership"
+                  fallback <- unguarded missing
+                  case (unLoc absent,expressionName fallback) of
+                    ([L _ (WildPat _)],Just name) | name == getName falseDataCon -> pure ()
+                    _ -> Left "pair predicate empty-text result differs"
+                _ -> Left "pair predicate alternatives differ"
+          _ -> Left "pair predicate must inspect both actual sliced texts"
+      _ -> Left "pair predicate parameters differ"
+    _ -> Left "pair predicate equations differ"
+  _ -> Left "pair predicate identity differs"
+
+literalOne :: HsExpr GhcRn -> Bool
+literalOne (HsOverLit _ OverLit {ol_ext=OverLitRn False from,ol_val=HsIntegral value}) = unLoc from == fromIntegerName && il_value value == 1
+literalOne _ = False
+
+sameExpression :: LHsExpr GhcRn -> LHsExpr GhcRn -> Bool
+sameExpression left right = case (applicationView (unLoc left),applicationView (unLoc right)) of
+  (Just (a,xs),Just (b,ys)) -> a == b && length xs == length ys && and (zipWith sameExpression xs ys)
+  _ -> False
+
+checkPositions :: HsGroup GhcRn -> Name -> Either String ()
+checkPositions group identity = do
+  value <- bindingBody group identity
+  request <- case [matches | (name, matches) <- functions group, qualified name == "Protocol.validateRequest"] of
+    [MG _ alternatives] -> case unLoc alternatives of
+      [L _ Match {m_pats = patterns}] -> case unLoc patterns of
+        [L _ (VarPat _ name)] -> Right (unLoc name)
+        _ -> Left "request validator parameter differs"
+      _ -> Left "request validator equations differ"
+    _ -> Left "request validator binding differs"
+  case applicationView (unLoc value) of
+    Just (mapper, [projection, stops]) | samePackage mapper eqName && qualified mapper == "GHC.Internal.Base.map"
+      , Just position <- expressionName projection, qualified position == "Model.tabPosition" ->
+        case applicationView (unLoc stops) of
+          Just (selector, [owner]) | qualified selector == "Model.requestTabStops", expressionName owner == Just request -> pure ()
+          _ -> Left "duplicate validation must read the actual request tab stops"
+    _ -> Left "duplicate validation must map actual tab positions"
+
+integerExpression :: HsGroup GhcRn -> [(Name, String)] -> HsExpr GhcRn -> Either String String
+integerExpression group environment expression = case expression of
+  HsPar _ nested -> recur nested
+  HsVar _ name -> maybe (Left "unbound arithmetic name") Right (lookup (unWithUserRdr (unLoc name)) environment)
+  HsOverLit _ OverLit {ol_ext = OverLitRn False from, ol_val = HsIntegral literal}
+    | unLoc from == fromIntegerName && il_value literal `elem` [0, 2] -> Right ("(" ++ show (il_value literal) ++ " : Int)")
+  OpApp _ left (L _ (HsVar _ operator)) right -> do
+    a <- recur left
+    b <- recur right
+    let name = unWithUserRdr (unLoc operator)
+        binary symbol = "(" ++ a ++ " " ++ symbol ++ " " ++ b ++ ")"
+    if name == minusName then Right (binary "-")
+    else if standard name minusName "+" then Right (binary "+")
+    else if standard name minusName "*" && (literalTwo (unLoc left) || literalTwo (unLoc right)) then Right (binary "*")
+    else if samePackage name minusName && qualified name == "GHC.Internal.Real.quot" && literalTwo (unLoc right) then Right ("(Int.tdiv " ++ a ++ " " ++ b ++ ")")
+    else Left "unsupported arithmetic operator or divisor"
+  HsApp _ (L _ (HsApp _ (L _ (HsVar _ name)) left)) right
+    | standard (unWithUserRdr (unLoc name)) eqName "max" -> do
+        a <- recur left
+        b <- recur right
+        pure ("(max " ++ a ++ " " ++ b ++ ")")
+  HsApp _ (L _ (HsVar _ name)) argument
+    | unWithUserRdr (unLoc name) `elem` [binding | (binding, _) <- functions group, qualified binding == "Normalize.middleDotTrimBefore"] -> do
+        value <- recur argument
+        pure ("(productionTrimBefore " ++ value ++ ")")
+  HsApp _ (L _ (HsApp _ (L _ (HsApp _ (L _ (HsVar _ name)) position)) cursor)) field
+    | unWithUserRdr (unLoc name) `elem` [binding | (binding, _) <- functions group, qualified binding == "Constructs.tabGap"] -> do
+        values <- traverse recur [position, cursor, field]
+        pure ("(gapEvaluate productionGap " ++ unwords values ++ ")")
+  HsIf _ condition yes no -> do
+    test <- comparison group environment (unLoc condition)
+    a <- recur yes
+    b <- recur no
+    pure ("(if " ++ test ++ " then " ++ a ++ " else " ++ b ++ ")")
+  HsLet _ (HsValBinds _ (XValBindsLR (NValBinds [(NonRecursive, [L _ FunBind {fun_id = name, fun_matches = MG _ alternatives}])] []))) body ->
+    case unLoc alternatives of
+      [L _ Match {m_pats = patterns, m_grhss = rhs}] | null (unLoc patterns) -> do
+        definition <- unguarded rhs >>= recur
+        integerExpression group ((unLoc name, definition):environment) (unLoc body)
+      _ -> Left "arithmetic let must bind one nullary expression"
+  _ -> Left "unsupported reserved arithmetic expression"
+  where
+    recur = integerExpression group environment . unLoc
+
+comparison :: HsGroup GhcRn -> [(Name, String)] -> HsExpr GhcRn -> Either String String
+comparison group environment (OpApp _ left (L _ (HsVar _ operator)) right)
+  | let name = unWithUserRdr (unLoc operator)
+  , standard name eqName "<=" || standard name eqName ">=" = do
+      a <- integerExpression group environment (unLoc left)
+      b <- integerExpression group environment (unLoc right)
+      let symbol = if occurrence name == "<=" then " ≤ " else " ≥ "
+      pure (a ++ symbol ++ b)
+comparison _ _ _ = Left "unsupported arithmetic condition"
+
+literalTwo :: HsExpr GhcRn -> Bool
+literalTwo (HsOverLit _ OverLit {ol_ext = OverLitRn False from, ol_val = HsIntegral literal}) =
+  unLoc from == fromIntegerName && il_value literal == 2
+literalTwo _ = False
+
+standard :: Name -> Name -> String -> Bool
+standard name owner expected = nameModule_maybe name == nameModule_maybe owner && occurrence name == expected
+
+samePackage :: Name -> Name -> Bool
+samePackage name owner = fmap moduleUnit (nameModule_maybe name) == fmap moduleUnit (nameModule_maybe owner)
+
+gapTerm :: [Name] -> HsExpr GhcRn -> Either String String
+gapTerm arguments (HsApp _ (L _ (HsApp _ (L _ (HsVar _ maximumName)) (L _ zero))) (L _ difference))
+  | let name = unWithUserRdr (unLoc maximumName)
+  , nameModule_maybe name == nameModule_maybe eqName && occurrence name == "max"
+  , isZero zero
+  , isDifference arguments difference = Right "clamped"
+gapTerm arguments expression | isDifference arguments expression = Right "unclamped"
+gapTerm _ _ = Left "expression is outside the arithmetic fragment"
+
+isZero :: HsExpr GhcRn -> Bool
+isZero (HsOverLit _ OverLit {ol_ext = OverLitRn False from, ol_val = HsIntegral value}) =
+  unLoc from == fromIntegerName && il_value value == 0
+isZero _ = False
+
+isDifference :: [Name] -> HsExpr GhcRn -> Bool
+isDifference arguments (HsPar _ body) = isDifference arguments (unLoc body)
+isDifference [target, measured] (OpApp _ (L _ (HsVar _ left)) (L _ (HsVar _ operator)) (L _ (HsVar _ right))) =
+  map (unWithUserRdr . unLoc) [left, right] == [target, measured]
+    && unWithUserRdr (unLoc operator) == minusName
+isDifference [position, cursor, field] (OpApp _ (L _ (OpApp _ (L _ (HsVar _ left)) (L _ (HsVar _ first)) (L _ (HsVar _ middle)))) (L _ (HsVar _ second)) (L _ (HsVar _ right))) =
+  map (unWithUserRdr . unLoc) [left, middle, right] == [position, cursor, field]
+    && all ((== minusName) . unWithUserRdr . unLoc) [first, second]
+isDifference _ _ = False
+
+classifier :: HsGroup GhcRn -> Either String [String]
+classifier group = case hs_valds group of
+  XValBindsLR (NValBinds bindings _) ->
+    case [matches | (_, values) <- bindings, L _ FunBind {fun_id = name, fun_matches = matches} <- values, qualified (unLoc name) == "Model.offLineConstruct"] of
+      [MG _ alternatives] -> case unLoc alternatives of
+        [L _ Match {m_pats = patterns, m_grhss = rhs}] -> case unLoc patterns of
+          [L _ (VarPat _ mode), L _ (VarPat _ construct)] -> do
+            body <- unguarded rhs
+            case unLoc body of
+              HsCase _ (L _ (HsVar _ scrutinee)) (MG _ cases)
+                | unWithUserRdr (unLoc scrutinee) == unLoc construct -> do
+                    branches <- traverse (branch (unLoc mode) . unLoc) (unLoc cases)
+                    unless (sort (map fst branches) == sort constructors) (Left "classifier constructor coverage differs")
+                    pure [name ++ "\t" ++ expression | (name, expression) <- branches]
+              _ -> Left "classifier must scrutinize its Construct argument directly"
+          _ -> Left "classifier arguments differ"
+        _ -> Left "classifier equations differ"
+      _ -> Left "classifier binding is absent or ambiguous"
+  _ -> Left "renamed binding representation differs"
+
+constructors :: [String]
+constructors = ["Ruby", "TateChuYoko", "Warichu", "Formula", "EmphasisDots", "Furiwake", "Jidori", "ReferenceMark", "Script"]
+
+unguarded :: GRHSs GhcRn (LHsExpr GhcRn) -> Either String (LHsExpr GhcRn)
+unguarded GRHSs {grhssGRHSs = alternatives, grhssLocalBinds = EmptyLocalBinds _} =
+  case NonEmpty.toList alternatives of
+    [L _ (GRHS _ [] expression)] -> Right expression
+    _ -> Left "guards are outside the classifier fragment"
+unguarded _ = Left "local bindings are outside the classifier fragment"
+
+branch :: Name -> Match GhcRn (LHsExpr GhcRn) -> Either String (String, String)
+branch mode Match {m_pats = patterns, m_grhss = rhs} = case unLoc patterns of
+  [L _ ConPat {pat_con = name, pat_args = RecCon (HsRecFields _ [] Nothing)}]
+    | qualified (unWithUserRdr (unLoc name)) == "Model." ++ occurrence (unWithUserRdr (unLoc name)) -> do
+        body <- unguarded rhs
+        expression <- term mode (unLoc body)
+        pure (occurrence (unWithUserRdr (unLoc name)), expression)
+  _ -> Left "classifier patterns must ignore every payload"
+
+term :: Name -> HsExpr GhcRn -> Either String String
+term _ (HsVar _ name)
+  | unWithUserRdr (unLoc name) == getName trueDataCon = Right "true"
+  | unWithUserRdr (unLoc name) == getName falseDataCon = Right "false"
+term mode (OpApp _ (L _ (HsVar _ left)) (L _ (HsVar _ operator)) (L _ (HsVar _ right)))
+  | unWithUserRdr (unLoc left) == mode
+  , unWithUserRdr (unLoc operator) == eqName
+  , qualified (unWithUserRdr (unLoc right)) == "Model.VerticalRl" = Right "vertical"
+term _ (HsVar _ name) = Left ("unsupported classifier name: " ++ qualified (unWithUserRdr (unLoc name)))
+term _ _ = Left "expression is outside the classifier fragment"
+
+occurrence :: Name -> String
+occurrence = occNameString . nameOccName
+
+unWithUserRdr :: WithUserRdr a -> a
+unWithUserRdr (WithUserRdr _ value) = value
+
+qualified :: Name -> String
+qualified name = case nameModule_maybe name of
+  Nothing -> occurrence name
+  Just owner -> moduleNameString (moduleName owner) ++ "." ++ occurrence name

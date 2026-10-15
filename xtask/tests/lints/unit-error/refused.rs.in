@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+fn first(values: &[u8]) -> Result<u8, ()> { //~ unit-error
+    values.first().copied().ok_or(())
+}
+
+fn check(value: u8) -> Result<(), ()> { //~ unit-error
+    if value > 9 { Err(()) } else { Ok(()) }
+}

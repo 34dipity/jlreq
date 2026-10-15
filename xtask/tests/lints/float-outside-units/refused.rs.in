@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//@ path: crates/jlreq/src/fixture.rs
+
+fn scaled(size: f32, scale: f32) -> f32 {
+    size * scale //~ float-outside-units
+}
+
+fn half() -> f32 {
+    0.5 //~ float-outside-units
+}
+
+fn widened(value: u16) -> f64 {
+    f64::from(value) //~ float-outside-units
+}
+
+fn nearest(value: f32) -> f32 {
+    value.round() //~ float-outside-units
+}

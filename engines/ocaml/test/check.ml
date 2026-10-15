@@ -1,10 +1,11 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 (** The whole test framework.
 
-    A failing check prints and is counted rather than aborting, so one run reports
-    every problem instead of the first one. {!report} sets the exit status. *)
+    A failing check prints and is counted rather than aborting, so one run reports every problem instead of the first one.
+    {!report} sets the exit status. *)
 
 let checked = ref 0
 let failed = ref 0
@@ -39,9 +40,7 @@ let equal_bool (what : string) ~(expected : bool) ~(actual : bool) : unit =
 
 (** [raises what f] passes when [f ()] raises anything at all.
 
-    Every exception this engine raises on bad input carries a message and no
-    payload worth matching, and pinning the message would make the tests a
-    transcription of the error strings. *)
+    Every exception this engine raises on bad input carries a message and no payload worth matching, and pinning the message would make the tests a transcription of the error strings. *)
 let raises (what : string) (f : unit -> 'a) : unit =
   incr checked;
   match f () with

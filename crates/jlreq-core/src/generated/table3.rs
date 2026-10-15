@@ -4,19 +4,11 @@
 
 //! Table 3, JLReq's own reduction-priority reading (Appendix D).
 //!
-//! Do not edit. `cargo run -p xtask -- generate` writes this file, and
-//! `generate --check` fails when regenerating it would change a byte. A hand
-//! edit is a bug even when it is correct, because the next revision of the
-//! specification will not carry it forward (ADR 0009).
-//!
-//! - Source: `spec/captured/table3.en.tsv`
-//! - Source SHA-256: `ca550d5323625d71d583ecd27006e5ec0d7c569814e4dfdd392593bc9aa43222`
-//! - Specification: JLReq, 2020-08-11
-//! - Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs`
-//! - Generator SHA-256: `02c2e2c3acf5e6532ae3311484d2a3913a8224c7f50075782607830573080ddc`
-//! - Entries: 841
+//! Source: `spec/captured/table3.en.tsv` (`ca550d5323625d71d583ecd27006e5ec0d7c569814e4dfdd392593bc9aa43222`).
+//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`f067460efbc2b9185c6d9e39f2d5019ad77a6b8647700aec939f1de65bab4a55`).
+//! JLReq 2020-08-11; 841 entries.
 
-use crate::spec::{RawRangedCell, em};
+use crate::generated::{RawRangedCell, em};
 
 /// This table's cells, in the order the transcription was read.
 ///

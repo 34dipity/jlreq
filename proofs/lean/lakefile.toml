@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The Lean theorem layer: README.md beside this file says what is proved, and docs/adr/0038-the-lean-theorem-layer.md why it is shaped this way.
+# Every option a module is elaborated under is set here and nowhere else, because `xtask lean` refuses `set_option` in every source and holds these four to the values below.
+# There is no `[[require]]`: the proofs rest on Lean's core library alone, and `xtask lean` refuses a dependency and a manifest that lists one.
+
+name = "jlreq"
+version = "0.1.0"
+defaultTargets = ["Jlreq", "jlreq-audit", "jlreq-oracle"]
+# Beside Cargo's output, so one ignored directory holds every build of the repository.
+buildDir = "../../target/lean"
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+linter.missingDocs = true
+warningAsError = true
+
+# The proved models and their theorems, and nothing that performs input or output.
+[[lean_lib]]
+name = "Jlreq"
+
+# Lists every exported theorem with the axioms it rests on, and fails on any axiom but Lean's three standard ones.
+[[lean_exe]]
+name = "jlreq-audit"
+root = "Audit"
+
+# Evaluates the proved models over fixed inputs and writes the vectors the Rust tests read.
+[[lean_exe]]
+name = "jlreq-oracle"
+root = "Oracle"

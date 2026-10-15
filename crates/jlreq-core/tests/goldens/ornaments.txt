@@ -1,0 +1,17 @@
+# ornaments
+# emphasis dots, a reference mark and a superscript on one line
+# lines=1 diagnostics=0
+jlreq.trace/1 events=13 categories=0x3e7fb truncated=0
+0000 prepare.paragraph        P   c0..6 b0..18 clusters=6 candidates=4 constructs=3 fast=1 extent=12000 mode=horizontal-tb align=justify
+0001 search.refused-candidate P   c2..2 b6..6 candidate=1 C
+0002 search.chosen            L00 c0..6 b0..18 line=0 start=0 end=3 edge=(0,18662400)
+0003 line.fit                 L00 c0..6 b0..18 last=1 content=6000 avail=12000 remaining=6000 clusters=6 justify=0 need=0 offset=0 3.8.1
+0004 space.boundary           L00 c0 b0..3 before=21 after=21 bsize=1000 asize=1000 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-21,cl-21
+0005 space.boundary           L00 c1 b3..6 before=21 after=20 bsize=1000 asize=1000 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-21,cl-20
+0006 space.boundary           L00 c2 b6..9 before=20 after=20 bsize=1000 asize=1000 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-20,cl-20
+0007 space.boundary           L00 c3 b9..12 before=20 after=21 bsize=1000 asize=1000 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-20,cl-21
+0008 space.boundary           L00 c4 b12..15 before=21 after=21 bsize=1000 asize=1000 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-21,cl-21
+0009 ornament.emphasis        L00 c0..6 b0..18 construct=0 marks=2 size=500 3.3.9
+0010 ornament.reference-mark  L00 c0..6 b0..18 construct=1 advance=1000 size=1000 4.2.3
+0011 ornament.script          L00 c0..6 b0..18 construct=2 mirrored=0 advance=1000 size=1000 3.7.1
+0012 line.finished            L00 c0..6 b0..18 inline=0 block=0 extent=6000 block_extent=2000 clusters=6 attachments=4 3.8.1

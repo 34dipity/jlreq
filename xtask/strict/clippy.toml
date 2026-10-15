@@ -1,0 +1,103 @@
+# SPDX-FileCopyrightText: 2026 jlreq contributors
+#
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The Clippy configuration this workspace is moving to, which `cargo run -p xtask -- strict-clippy` lints under by pointing CLIPPY_CONF_DIR here.
+# The root clippy.toml is what every other Clippy run reads, and a setting moves from this file into that one once the lints it governs have no debt left in docs/strictness/clippy.toml.
+# Every ban carries its reason in its own entry.
+
+avoid-breaking-exported-api = false
+cognitive-complexity-threshold = 15
+too-many-arguments-threshold = 4
+too-many-lines-threshold = 80
+type-complexity-threshold = 250
+max-fn-params-bools = 1
+enum-variant-name-threshold = 4
+enum-variant-size-threshold = 256
+trivial-copy-size-limit = 16
+pass-by-value-size-limit = 128
+
+doc-valid-idents = [
+  "JLReq",
+  "CLReq",
+  "ReSpec",
+  "InDesign",
+  "HarfRust",
+  "ICU4X",
+  "rustybuzz",
+  "..",
+]
+
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+allow-dbg-in-tests = true
+allow-indexing-slicing-in-tests = true
+
+disallowed-macros = [
+  { path = "lazy_static::lazy_static", reason = "use core::cell::OnceCell or std::sync::LazyLock" },
+]
+disallowed-types = [
+  { path = "once_cell::sync::Lazy", reason = "use std::sync::LazyLock (stable since 1.80)", allow-invalid = true },
+  { path = "once_cell::sync::OnceCell", reason = "use std::sync::OnceLock (stable since 1.70)", allow-invalid = true },
+  { path = "std::collections::HashMap", reason = "non-deterministic iteration; use BTreeMap or a sorted Vec" },
+  { path = "std::collections::HashSet", reason = "non-deterministic iteration; use BTreeSet or a sorted Vec" },
+  { path = "std::hash::RandomState", reason = "a hasher seeded per process makes any order or digest built on it differ from run to run" },
+  { path = "std::collections::hash_map::RandomState", reason = "a hasher seeded per process makes any order or digest built on it differ from run to run" },
+  { path = "std::hash::DefaultHasher", reason = "its algorithm is unspecified and may change between releases, so a value hashed with it is not reproducible" },
+]
+disallowed-methods = [
+  { path = "std::mem::forget", reason = "a value that owns something is dropped, not leaked" },
+  { path = "std::env::set_var", reason = "the process environment is shared state every thread reads" },
+  { path = "std::env::remove_var", reason = "the process environment is shared state every thread reads" },
+  { path = "std::process::exit", reason = "return an ExitCode from main, so destructors run and the exit is visible in a signature" },
+  { path = "std::result::Result::ok", reason = "discards the error; handle it or propagate it with ?" },
+  { path = "std::result::Result::unwrap_or", reason = "discards the error; handle it or propagate it with ?" },
+  { path = "std::result::Result::unwrap_or_default", reason = "discards the error; handle it or propagate it with ?" },
+  { path = "std::result::Result::map_or", reason = "discards the error; handle it or propagate it with ?" },
+  { path = "std::result::Result::map_or_else", reason = "discards the error unless the closure reads it; match on the result instead" },
+  { path = "std::result::Result::or", reason = "discards the error; handle it or propagate it with ?" },
+  { path = "std::result::Result::or_else", reason = "hides which error was replaced; match on the result instead" },
+  { path = "std::path::Path::exists", reason = "turns an I/O error into false; use std::fs::metadata or try_exists and handle the error" },
+  { path = "std::path::Path::is_file", reason = "turns an I/O error into false; use std::fs::metadata and handle the error" },
+  { path = "std::path::Path::is_dir", reason = "turns an I/O error into false; use std::fs::metadata and handle the error" },
+  { path = "std::time::SystemTime::now", reason = "the wall clock makes a result depend on when it ran" },
+  { path = "std::time::Instant::now", reason = "the clock makes a result depend on how fast it ran" },
+  { path = "std::thread::sleep", reason = "a sleep is a guess about timing; wait for the event itself" },
+  { path = "std::thread::park_timeout", reason = "a timeout is a guess about timing; wait for the event itself" },
+  { path = "std::sync::Condvar::wait_timeout", reason = "a timeout is a guess about timing; wait for the event itself" },
+  { path = "std::sync::Condvar::wait_timeout_while", reason = "a timeout is a guess about timing; wait for the event itself" },
+  { path = "std::sync::mpsc::Receiver::recv_timeout", reason = "a timeout is a guess about timing; wait for the event itself" },
+  { path = "std::fs::Metadata::modified", reason = "a file's timestamps make a result depend on when it was touched" },
+  { path = "std::fs::Metadata::accessed", reason = "a file's timestamps make a result depend on when it was touched" },
+  { path = "std::fs::Metadata::created", reason = "a file's timestamps make a result depend on when it was touched" },
+  { path = "std::env::var", reason = "the environment is an input nobody can see in a signature; take the value as a parameter" },
+  { path = "std::env::var_os", reason = "the environment is an input nobody can see in a signature; take the value as a parameter" },
+  { path = "std::env::vars", reason = "the environment is an input nobody can see in a signature; take the value as a parameter" },
+  { path = "std::env::vars_os", reason = "the environment is an input nobody can see in a signature; take the value as a parameter" },
+  { path = "std::env::current_dir", reason = "the working directory is an input nobody can see in a signature; take the path as a parameter" },
+  { path = "std::env::args", reason = "arguments are read once, in main, and passed on" },
+  { path = "std::env::args_os", reason = "arguments are read once, in main, and passed on" },
+  { path = "std::sync::mpsc::channel", reason = "an unbounded channel grows without limit; use sync_channel with a stated bound" },
+  { path = "std::thread::spawn", reason = "a detached thread outlives the scope that reasons about it; use std::thread::scope" },
+  { path = "std::thread::Builder::spawn", reason = "a detached thread outlives the scope that reasons about it; use std::thread::scope" },
+  { path = "std::process::Command::new", reason = "starting a process acts on the machine; only the modules that own processes may" },
+  { path = "std::fs::write", reason = "writing acts on the machine; only the modules that own writes may" },
+  { path = "std::fs::remove_file", reason = "removing acts on the machine; only the modules that own writes may" },
+  { path = "std::fs::remove_dir", reason = "removing acts on the machine; only the modules that own writes may" },
+  { path = "std::fs::remove_dir_all", reason = "removing acts on the machine; only the modules that own writes may" },
+  { path = "std::fs::rename", reason = "renaming acts on the machine; only the modules that own writes may" },
+  { path = "std::fs::copy", reason = "copying acts on the machine; only the modules that own writes may" },
+  { path = "std::fs::create_dir", reason = "creating acts on the machine; only the modules that own writes may" },
+  { path = "std::fs::create_dir_all", reason = "creating acts on the machine; only the modules that own writes may" },
+  { path = "std::fs::File::create", reason = "writing acts on the machine; only the modules that own writes may" },
+  { path = "std::fs::OpenOptions::new", reason = "writing acts on the machine; only the modules that own writes may" },
+  { path = "std::string::String::from_utf8_lossy", reason = "replaces what is not UTF-8 without saying so; decode with String::from_utf8 and handle the error" },
+  { path = "std::ffi::OsStr::to_string_lossy", reason = "replaces what is not UTF-8 without saying so; use to_str and handle None" },
+  { path = "std::path::Path::to_string_lossy", reason = "replaces what is not UTF-8 without saying so; use to_str and handle None" },
+  { path = "std::sync::PoisonError::into_inner", reason = "reads data a panicking thread left half-written; propagate the poison as an error" },
+  { path = "std::sync::PoisonError::get_ref", reason = "reads data a panicking thread left half-written; propagate the poison as an error" },
+  { path = "std::sync::PoisonError::get_mut", reason = "reads data a panicking thread left half-written; propagate the poison as an error" },
+  { path = "std::sync::atomic::Atomic::fetch_add", reason = "wraps on overflow without saying so; use fetch_update with checked_add" },
+]

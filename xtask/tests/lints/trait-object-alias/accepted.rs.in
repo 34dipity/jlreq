@@ -1,0 +1,13 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+trait Shape {}
+
+struct Mark;
+
+type Pair = (Mark, Mark);
+
+fn shown(shape: &dyn Shape) {}
+
+fn called(callback: &dyn Fn(&Mark)) {}

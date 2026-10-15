@@ -1,41 +1,32 @@
 (* SPDX-FileCopyrightText: 2026 jlreq contributors *)
+(* *)
 (* SPDX-License-Identifier: MIT OR Apache-2.0 *)
 
 (** The conformance protocol: envelope, request, response.
 
-    Every message the runner sends and every message the engine sends back names
-    the protocol it speaks and the revision of the specification it implements.
-    A mismatch on either is an input error and not a conformance difference: the
-    runner exits 2 on it, and so does the engine.
+    Every message the runner sends and every message the engine sends back names the protocol it speaks and the revision of the specification it implements.
+    A mismatch on either is an input error and not a conformance difference: the runner exits 2 on it, and so does the engine.
 
-    {v
-    {"protocol":"jlreq.conformance/1",
-     "spec":"jlreq-2020-08-11+unicode-17.0.0",
-     "id":"quick-start/two-lines",
-     "request":{...}}
+    {v {"protocol":"jlreq.conformance/1",
+    "spec":"jlreq-2020-08-11+unicode-17.0.0",
+    "id":"quick-start/two-lines",
+    "request":{...}}
     v}
 
-    The response repeats [protocol], [spec] and [id] and replaces [request] with
-    [response]. The runner associates unique ids in any order, so a dropped, duplicate, or unknown
-    answer is a protocol error rather than a wrong answer, and every request gets
-    exactly one line back.
+    The response repeats [protocol], [spec] and [id] and replaces [request] with [response].
+    The runner associates unique ids in any order, so a dropped, duplicate, or unknown answer is a protocol error rather than a wrong answer, and every request gets exactly one line back.
 
-    The suite files on disk carry two more fields beside [request]: [rules], which
-    is the coverage gate's provenance, and [expected]. The runner strips both
-    before sending, so an engine never sees them and this reader refuses them --
-    an envelope carrying [expected] into an engine would mean the runner is asking
-    the engine to grade itself.
+    The suite files on disk carry two more fields beside [request]: [rules], which is the coverage gate's provenance, and [expected].
+    The runner strips both before sending, so an engine never sees them and this reader refuses them -- an envelope carrying [expected] into an engine would mean the runner is asking the engine to grade itself.
 
     {1 Closed at both ends}
 
     The schema is [additionalProperties: false] everywhere, and so is this reader.
-    A field the engine does not understand may be the one carrying the meaning of
-    the request, and answering it as though the field were absent produces a
-    plausible wrong answer instead of an error. Every object below lists the names
-    it accepts and refuses everything else.
+    A field the engine does not understand may be the one carrying the meaning of the request, and answering it as though the field were absent produces a plausible wrong answer instead of an error.
+    Every object below lists the names it accepts and refuses everything else.
 
-    A parsed request is a complete one. Milestones that have not arrived yet change
-    what the pipeline {i does} with a construct, never whether this layer reads it:
+    A parsed request is a complete one.
+    Milestones that have not arrived yet change what the pipeline {i does} with a construct, never whether this layer reads it:
     an engine that cannot yet set ruby still has to know where the ruby was. *)
 
 open Jlreq
@@ -43,11 +34,12 @@ open Jlreq
 (** The wire protocol this engine implements. *)
 let protocol = "jlreq.conformance/1"
 
-(** The revision of JLReq, with the Unicode version its derived tables were built
-    from. This is a specification identifier and not a version of this engine. *)
+(** The revision of JLReq, with the Unicode version its derived tables were built from.
+    This is a specification identifier and not a version of this engine. *)
 let spec = "jlreq-2020-08-11+unicode-17.0.0"
 
 exception Invalid of string
+
 (** Raised on an envelope or a request this engine will not answer. *)
 
 let fail format = Printf.ksprintf (fun message -> raise (Invalid message)) format
@@ -60,33 +52,36 @@ type request = {
 (** The one string a field must hold, or an error naming what was found instead. *)
 let exact_string (envelope : Json.t) (name : string) (wanted : string) : unit =
   match Json.member name envelope with
-  | Some (Json.String found) when String.equal found wanted -> ()
-  | Some (Json.String found) -> fail "%s is `%s`, and this engine speaks `%s`" name found wanted
-  | Some _ -> fail "%s is not a string" name
   | None -> fail "the envelope does not state %s" name
+  | Some value -> (
+    match Json.string_value value with
+    | Some found when String.equal found wanted -> ()
+    | Some found -> fail "%s is `%s`, and this engine speaks `%s`" name found wanted
+    | None -> fail "%s is not a string" name)
 
 (** Read one request envelope.
 
     The envelope is closed: [protocol], [spec], [id] and [request], in any order,
     and nothing else. *)
 let request_of_json (envelope : Json.t) : request =
-  (match envelope with
-  | Json.Object _ -> ()
-  | _ -> fail "the message is not a JSON object");
+  if Option.is_none (Json.object_value envelope) then fail "the message is not a JSON object";
   exact_string envelope "protocol" protocol;
   exact_string envelope "spec" spec;
   let id =
     match Json.member "id" envelope with
-    | Some (Json.String "") -> fail "id is empty"
-    | Some (Json.String found) -> found
-    | Some _ -> fail "id is not a string"
     | None -> fail "the envelope does not state id"
+    | Some value -> (
+      match Json.string_value value with
+      | Some "" -> fail "id is empty"
+      | Some found -> found
+      | None -> fail "id is not a string")
   in
   let body =
     match Json.member "request" envelope with
-    | Some (Json.Object _ as found) -> found
-    | Some _ -> fail "request is not a JSON object"
     | None -> fail "the envelope does not state request"
+    | Some found ->
+      if Option.is_some (Json.object_value found) then found
+      else fail "request is not a JSON object"
   in
   List.iter
     (fun name ->
@@ -98,9 +93,6 @@ let request_of_json (envelope : Json.t) : request =
     (Json.names envelope);
   { id; body }
 
-(* ----------------------------------------------------------------------------- *)
-(* Reading a request *)
-(* ----------------------------------------------------------------------------- *)
 
 (** Refuse any field of [value] this engine does not read. *)
 let closed (what : string) (value : Json.t) (accepted : string list) : unit =
@@ -112,7 +104,7 @@ let closed (what : string) (value : Json.t) (accepted : string list) : unit =
 
 let object_field (what : string) (value : Json.t) (name : string) : Json.t option =
   match Json.member name value with
-  | Some Json.Null -> fail "%s's %s is null" what name
+  | Some found when Json.is_null found -> fail "%s's %s is null" what name
   | found -> found
 
 let required (what : string) (value : Json.t) (name : string) : Json.t =
@@ -122,32 +114,34 @@ let required (what : string) (value : Json.t) (name : string) : Json.t =
 
 (** A protocol number as a native [int], inside the [i32] range the schema states. *)
 let integer (what : string) (value : Json.t) : int =
-  match value with
-  | Json.Int number ->
+  match Json.integer_value value with
+  | Some number ->
     let native = Num.clamp_i32 number in
     if not (Int64.equal (Int64.of_int native) number) then
       fail "%s is %Ld, outside the protocol's 32 bit range" what number;
     native
-  | _ -> fail "%s is not an integer" what
+  | None -> fail "%s is not an integer" what
 
 let integer_field (what : string) (value : Json.t) (name : string) : int =
   integer (Printf.sprintf "%s's %s" what name) (required what value name)
 
 let string_field (what : string) (value : Json.t) (name : string) : string =
-  match required what value name with
-  | Json.String found -> found
-  | _ -> fail "%s's %s is not a string" what name
+  match Json.string_value (required what value name) with
+  | Some found -> found
+  | None -> fail "%s's %s is not a string" what name
 
 let array_field (what : string) (value : Json.t) (name : string) : Json.t list =
-  match required what value name with
-  | Json.Array items -> items
-  | _ -> fail "%s's %s is not an array" what name
+  match Json.array_value (required what value name) with
+  | Some items -> items
+  | None -> fail "%s's %s is not an array" what name
 
 let optional_array (what : string) (value : Json.t) (name : string) : Json.t list =
   match object_field what value name with
   | None -> []
-  | Some (Json.Array items) -> items
-  | Some _ -> fail "%s's %s is not an array" what name
+  | Some found -> (
+    match Json.array_value found with
+    | Some items -> items
+    | None -> fail "%s's %s is not an array" what name)
 
 let non_negative (what : string) (value : Json.t) : int =
   let number = integer what value in
@@ -155,11 +149,11 @@ let non_negative (what : string) (value : Json.t) : int =
   number
 
 let range_of_json (what : string) (value : Json.t) : int * int =
-  match value with
-  | Json.Array [ first; last ] ->
+  match Json.array_value value with
+  | Some [ first; last ] ->
     (non_negative (what ^ "'s start") first, non_negative (what ^ "'s end") last)
-  | Json.Array _ -> fail "%s is not a pair of offsets" what
-  | _ -> fail "%s is not a range" what
+  | Some _ -> fail "%s is not a pair of offsets" what
+  | None -> fail "%s is not a range" what
 
 let range_field (what : string) (value : Json.t) (name : string) : int * int =
   range_of_json (Printf.sprintf "%s's %s" what name) (required what value name)
@@ -213,18 +207,21 @@ let cluster_of_json (value : Json.t) : Model.cluster =
       | None -> None);
     Model.frame_override =
       (match object_field "cluster" value "frame" with
-      | Some (Json.String frame) -> Some (frame_of_string "a cluster" frame)
-      | Some _ -> fail "a cluster's frame is not a string"
-      | None -> None);
+      | None -> None
+      | Some value -> (
+        match Json.string_value value with
+        | Some frame -> Some (frame_of_string "a cluster" frame)
+        | None -> fail "a cluster's frame is not a string"));
     Model.role =
       (match object_field "cluster" value "role" with
-      | Some (Json.String role) -> Some (role_of_string "a cluster" role)
-      | Some _ -> fail "a cluster's role is not a string"
-      | None -> None);
+      | None -> None
+      | Some value -> (
+        match Json.string_value value with
+        | Some role -> Some (role_of_string "a cluster" role)
+        | None -> fail "a cluster's role is not a string"));
   }
 
-(** The [shapedText] object: a request's own text, and a ruby, reference mark or
-    script annotation's. *)
+(** The [shapedText] object: a request's own text, and a ruby, reference mark or script annotation's. *)
 let shaped_text_of_json (what : string) (value : Json.t) ~(extra : string list) :
     Model.shaped_text =
   closed what value ([ "source"; "size"; "frame"; "clusters" ] @ extra);
@@ -291,15 +288,15 @@ let construct_of_json (value : Json.t) : Construct.t =
         Construct.Emphasis_dots
           { mark = one_scalar "an emphasis mark" (string_field "construct" value "mark") };
     }
-  | "furawake" ->
+  | "furiwake" ->
     closed "construct" value [ "kind"; "range"; "columns"; "line_gap" ];
     {
       Construct.range = range ();
       Construct.kind =
-        Construct.Furawake
+        Construct.Furiwake
           {
             columns = integer_field "construct" value "columns";
-            line_gap = non_negative "a furawake's line gap"
+            line_gap = non_negative "a furiwake's line gap"
                 (required "construct" value "line_gap");
           };
     }
@@ -341,9 +338,11 @@ let tab_stop_of_json (value : Json.t) : Paragraph.tab_stop =
   let character = object_field "tab stop" value "character" in
   let tab_alignment =
     match (alignment_name, character) with
-    | "character", Some (Json.String text) ->
-      Paragraph.Tab_character (one_scalar "a tab stop's character" text)
-    | "character", _ -> fail "a character tab stop does not state its character"
+    | "character", Some value -> (
+      match Json.string_value value with
+      | Some text -> Paragraph.Tab_character (one_scalar "a tab stop's character" text)
+      | None -> fail "a character tab stop does not state its character")
+    | "character", None -> fail "a character tab stop does not state its character"
     | _, Some _ -> fail "a `%s` tab stop states a character" alignment_name
     | "start", None -> Paragraph.Tab_start
     | "center", None -> Paragraph.Tab_center
@@ -354,27 +353,31 @@ let tab_stop_of_json (value : Json.t) : Paragraph.tab_stop =
 
 (** The [style] field: a profile name, or a profile with overrides. *)
 let style_of_json (value : Json.t) : Style.t =
-  match value with
-  | Json.String profile -> Style.build ~profile []
-  | Json.Object fields ->
-    let profile =
-      match List.assoc_opt "profile" fields with
-      | Some (Json.String profile) -> profile
-      | Some _ -> fail "the style's profile is not a string"
-      | None -> "jlreq-2020"
-    in
-    let overrides =
-      List.filter_map
-        (fun (name, setting) ->
-          if String.equal name "profile" then None
-          else
-            match setting with
-            | Json.String answer -> Some (name, answer)
-            | _ -> fail "the style setting `%s` is not a string" name)
-        fields
-    in
-    Style.build ~profile overrides
-  | _ -> fail "style is neither a profile name nor a set of settings"
+  match Json.string_value value with
+  | Some profile -> Style.build ~profile []
+  | None -> (
+    match Json.object_value value with
+    | None -> fail "style is neither a profile name nor a set of settings"
+    | Some fields ->
+      let profile =
+        match List.assoc_opt "profile" fields with
+        | None -> "jlreq-2020"
+        | Some value -> (
+          match Json.string_value value with
+          | Some profile -> profile
+          | None -> fail "the style's profile is not a string")
+      in
+      let overrides =
+        List.filter_map
+          (fun (name, setting) ->
+            if String.equal name "profile" then None
+            else
+              match Json.string_value setting with
+              | Some answer -> Some (name, answer)
+              | None -> fail "the style setting `%s` is not a string" name)
+          fields
+      in
+      Style.build ~profile overrides)
 
 (** One [request] object as a paragraph and the style to set it in. *)
 let paragraph_of_json (body : Json.t) : Paragraph.t * Style.t =
@@ -390,19 +393,17 @@ let paragraph_of_json (body : Json.t) : Paragraph.t * Style.t =
           "widow_minimum_clusters"; "writing_mode"; "style";
         ]
   in
-  (* A request that states no alignment is asking for ordinary Japanese setting,
-     which §3.8.1 describes as adjusting every line but a short last one to the
-     measure. `start` is one of §3.5.3's four answers, and a caller who wants it
-     says so; the absence of the field is not that answer. *)
   let alignment =
     match object_field "request" body "alignment" with
     | None -> Paragraph.Justify
-    | Some (Json.String "start") -> Paragraph.Start
-    | Some (Json.String "center") -> Paragraph.Center
-    | Some (Json.String "end") -> Paragraph.End
-    | Some (Json.String "justify") -> Paragraph.Justify
-    | Some (Json.String other) -> fail "the request states the alignment `%s`" other
-    | Some _ -> fail "the request's alignment is not a string"
+    | Some value -> (
+      match Json.string_value value with
+      | Some "start" -> Paragraph.Start
+      | Some "center" -> Paragraph.Center
+      | Some "end" -> Paragraph.End
+      | Some "justify" -> Paragraph.Justify
+      | Some other -> fail "the request states the alignment `%s`" other
+      | None -> fail "the request's alignment is not a string")
   in
   let widow =
     match object_field "request" body "widow_minimum_clusters" with
@@ -416,8 +417,10 @@ let paragraph_of_json (body : Json.t) : Paragraph.t * Style.t =
   let writing_mode =
     match object_field "request" body "writing_mode" with
     | None -> Model.Horizontal_tb
-    | Some (Json.String mode) -> writing_mode_of_string "the request" mode
-    | Some _ -> fail "the request's writing mode is not a string"
+    | Some value -> (
+      match Json.string_value value with
+      | Some mode -> writing_mode_of_string "the request" mode
+      | None -> fail "the request's writing mode is not a string")
   in
   let style =
     match object_field "request" body "style" with
@@ -438,17 +441,12 @@ let paragraph_of_json (body : Json.t) : Paragraph.t * Style.t =
   in
   (paragraph, style)
 
-(* ----------------------------------------------------------------------------- *)
-(* Writing a response *)
-(* ----------------------------------------------------------------------------- *)
-
 let json_of_range ((first, last) : int * int) : Json.t =
   Json.Array [ Json.of_int first; Json.of_int last ]
 
 let json_of_size (size : Model.size) : Json.t =
   Json.Object
     [ ("inline", Json.of_int size.Model.inline); ("block", Json.of_int size.Model.block) ]
-
 let json_of_placement (placement : Layout.placement) : Json.t =
   Json.Object
     [
@@ -465,7 +463,6 @@ let json_of_placement (placement : Layout.placement) : Json.t =
       ("writing_mode", Json.String (Model.writing_mode_name placement.Layout.writing_mode));
       ("transform", Json.String (Layout.transform_name placement.Layout.transform));
     ]
-
 let json_of_attachment (attachment : Layout.attachment) : Json.t =
   Json.Object
     [
@@ -483,7 +480,14 @@ let json_of_attachment (attachment : Layout.attachment) : Json.t =
         | Some scalar -> Json.String (Utf8.of_scalar scalar)
         | None -> Json.Null );
     ]
-
+let json_of_trim (trim : Layout.trim) : Json.t =
+  Json.Object
+    [
+      ("cluster", Json.of_int trim.Layout.trim_cluster);
+      ("amount", Json.of_int trim.Layout.trim_amount);
+      ("side", Json.String (if trim.Layout.trim_before then "before" else "after"));
+      ("rule", Json.String trim.Layout.trim_rule);
+    ]
 let json_of_line (line : Layout.line) : Json.t =
   Json.Object
     [
@@ -494,8 +498,8 @@ let json_of_line (line : Layout.line) : Json.t =
       ("block_extent", Json.of_int line.Layout.block_extent);
       ("clusters", Json.Array (List.map json_of_placement line.Layout.clusters));
       ("attachments", Json.Array (List.map json_of_attachment line.Layout.attachments));
+      ("trims", Json.Array (List.map json_of_trim line.Layout.trims));
     ]
-
 let json_of_diagnostic (diagnostic : Layout.diagnostic) : Json.t =
   Json.Object
     [
@@ -509,13 +513,9 @@ let json_of_diagnostic (diagnostic : Layout.diagnostic) : Json.t =
     ]
 
 (** A layout result as the [response] object.
-
-    Order is fixed rather than incidental: the runner compares parsed values, so
-    field order cannot change an answer, but a stable order makes a captured
-    stdout diffable by eye during development. *)
+    Order is fixed rather than incidental: the runner compares parsed values, so field order cannot change an answer, but a stable order makes a captured stdout diffable by eye during development. *)
 let response ~(lines : Json.t list) ~(diagnostics : Json.t list) : Json.t =
   Json.Object [ ("lines", Json.Array lines); ("diagnostics", Json.Array diagnostics) ]
-
 let json_of_layout (layout : Layout.t) : Json.t =
   response
     ~lines:(List.map json_of_line layout.Layout.lines)
@@ -523,6 +523,20 @@ let json_of_layout (layout : Layout.t) : Json.t =
 
 (** A paragraph that produced no lines and no diagnostics. *)
 let empty_response : Json.t = response ~lines:[] ~diagnostics:[]
+
+(** The code of the one refusal the protocol's closed vocabulary holds. *)
+let break_inside_construct = "input.break-inside-construct"
+
+(** The [refusal] response to a request that states a break strictly inside an indivisible construct, in place of [lines] and [diagnostics].
+    Its range is the empty range at [offset], the least refused offset among the breaks the request states (docs/decisions/construct-break-refusal.md, "How the refusal is answered"). *)
+let refusal_response ~(offset : int) : Json.t =
+  Json.Object
+    [
+      ( "refusal",
+        Json.Object
+          [ ("code", Json.String break_inside_construct); ("range", json_of_range (offset, offset)) ]
+      );
+    ]
 
 (** The envelope carrying one answer. *)
 let envelope_of_response ~(id : string) ~(response : Json.t) : Json.t =
@@ -535,14 +549,18 @@ let envelope_of_response ~(id : string) ~(response : Json.t) : Json.t =
     ]
 
 (** One NDJSON line as a request, or [None] for a blank line.
-
-    Blank lines are ignored by the protocol, so they are not an error and do not
-    consume an answer. *)
+    Blank lines are ignored by the protocol, so they are not an error and do not consume an answer. *)
 let request_of_line (line : string) : request option =
   if String.equal (String.trim line) "" then None
   else Some (request_of_json (Json.parse line))
 
-(** Read one request, compose it, and answer it. *)
+(** Read one request, compose it, and answer it: with a layout, or with a refusal when the request states a break strictly inside an indivisible construct.
+    A refusal is an answer like a layout, so the engine goes on to the next request after it.
+    Every other invalid request still raises, and ends the run. *)
 let answer (request : request) : Json.t =
-  let paragraph, style = paragraph_of_json request.body in
-  envelope_of_response ~id:request.id ~response:(json_of_layout (Pipeline.compose paragraph style))
+  let response =
+    match paragraph_of_json request.body with
+    | paragraph, style -> json_of_layout (Pipeline.compose paragraph style)
+    | exception Paragraph.Break_inside_construct offset -> refusal_response ~offset
+  in
+  envelope_of_response ~id:request.id ~response

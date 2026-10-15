@@ -1,0 +1,26 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+include!("generated.rs"); //~ include-redirect
+
+#[path = "elsewhere/moved.rs"] //~ include-redirect
+mod moved;
+
+#[cfg_attr(unix, path = "unix.rs")] //~ include-redirect
+mod platform;
+
+mod outer {
+    #[path = "inner.rs"] //~ include-redirect
+    mod inner;
+}
+
+fn spliced() -> &'static str {
+    include!("../data/text.rs") //~ include-redirect
+}
+
+macro_rules! generated {
+    () => {
+        include!("expanded.rs"); //~ include-redirect
+    };
+}

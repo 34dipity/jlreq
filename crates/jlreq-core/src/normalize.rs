@@ -4,11 +4,27 @@
 
 use alloc::{string::String, vec::Vec};
 
-use crate::model::{Cluster, Frame, InputError, ShapedText, Size};
+use crate::arith::ByteOffset;
+use crate::model::{Cluster, Frame, InputError, InputErrorCode, ShapedText, Size};
 use crate::spec;
+
+#[cfg(kani)]
+mod kani_laws;
 
 impl ShapedText {
     /// Validate and own a source string and its shaped cluster sequence.
+    ///
+    /// # Errors
+    ///
+    /// [`InputErrorCode::UncoveredText`] when a non-empty source carries no clusters.
+    /// [`InputErrorCode::ClusterOutOfRange`] when clusters arrive for an empty source.
+    /// The same code covers a cluster range that is empty or outside the source.
+    /// [`InputErrorCode::InvalidUtf8Boundary`] when an endpoint is not a UTF-8 boundary.
+    /// [`InputErrorCode::OverlappingClusters`] when a cluster starts before its place.
+    /// [`InputErrorCode::UncoveredText`] when the clusters leave a gap or stop early.
+    /// [`InputErrorCode::NegativeAdvance`] when a cluster states a negative advance.
+    /// A non-proportional cluster may cover one Appendix A key or one Appendix A pair.
+    /// [`InputErrorCode::ClusterCoversMultipleKeys`] names one that covers more.
     pub fn new<S, I>(source: S, size: Size, frame: Frame, clusters: I) -> Result<Self, InputError>
     where
         S: Into<String>,
@@ -39,9 +55,13 @@ impl ShapedText {
         if at == self.source.len() {
             return Some(self.clusters.len());
         }
-        self.clusters
+        match self
+            .clusters
             .binary_search_by_key(&at, |cluster| cluster.range().start)
-            .ok()
+        {
+            Ok(ordinal) => Some(ordinal),
+            Err(_) => None,
+        }
     }
 }
 
@@ -50,83 +70,87 @@ fn validate_clusters(
     default_frame: Frame,
     clusters: &[Cluster],
 ) -> Result<(), InputError> {
-    if source.is_empty() {
-        if clusters.is_empty() {
-            return Ok(());
-        }
-        return Err(InputError::new(
-            "input.cluster-out-of-range",
-            clusters.first().map(Cluster::range),
-            "an empty source cannot contain shaped clusters",
-        ));
-    }
-    if clusters.is_empty() {
-        return Err(InputError::new(
-            "input.uncovered-text",
-            Some(0..source.len()),
-            "non-empty source text must be covered by shaped clusters",
-        ));
-    }
+    validate_cluster_presence(source, clusters)?;
 
-    let mut cursor = 0;
+    let source_end = ByteOffset::new(source.len());
+    let mut cursor = ByteOffset::new(0);
     for cluster in clusters {
         let range = cluster.range();
-        if range.start >= range.end || range.end > source.len() {
+        let start = ByteOffset::new(range.start);
+        let end = ByteOffset::new(range.end);
+        if end.distance_from(start) == 0 || end > source_end {
             return Err(InputError::new(
-                "input.cluster-out-of-range",
+                InputErrorCode::ClusterOutOfRange,
                 Some(range),
                 "a cluster range is empty or outside the source",
             ));
         }
         if !source.is_char_boundary(range.start) || !source.is_char_boundary(range.end) {
             return Err(InputError::new(
-                "input.invalid-utf8-boundary",
+                InputErrorCode::InvalidUtf8Boundary,
                 Some(range),
                 "a cluster endpoint is not a UTF-8 code-point boundary",
             ));
         }
-        match range.start.cmp(&cursor) {
+        match start.cmp(&cursor) {
             core::cmp::Ordering::Less => {
                 return Err(InputError::new(
-                    "input.overlapping-clusters",
+                    InputErrorCode::OverlappingClusters,
                     Some(range),
                     "clusters must cover the source exactly once in source order",
                 ));
             },
             core::cmp::Ordering::Greater => {
                 return Err(InputError::new(
-                    "input.uncovered-text",
+                    InputErrorCode::UncoveredText,
                     Some(range),
                     "clusters must cover the source exactly once in source order",
                 ));
             },
             core::cmp::Ordering::Equal => {},
         }
-        if cluster.advance() < 0 {
+        if cluster.advance_units() < 0_i32 {
             return Err(InputError::new(
-                "input.negative-advance",
-                Some(range.clone()),
+                InputErrorCode::NegativeAdvance,
+                Some(range),
                 "a shaped advance cannot be negative",
             ));
         }
         let piece = &source[range.clone()];
-        if piece.chars().count() > 1
-            && cluster.frame_override().unwrap_or(default_frame) != Frame::Proportional
-            && !is_appendix_pair(piece)
+        if cluster.frame_override().unwrap_or(default_frame) != Frame::Proportional
+            && covers_multiple_keys(piece)
         {
             return Err(InputError::new(
-                "input.cluster-covers-multiple-keys",
-                Some(range.clone()),
+                InputErrorCode::ClusterCoversMultipleKeys,
+                Some(range),
                 "a non-proportional shaped cluster may cover only one Appendix A key",
             ));
         }
-        cursor = range.end;
+        cursor = end;
     }
-    if cursor != source.len() {
+    if cursor != source_end {
         return Err(InputError::new(
-            "input.uncovered-text",
-            Some(cursor..source.len()),
+            InputErrorCode::UncoveredText,
+            Some(cursor.get()..source_end.get()),
             "clusters must cover the source exactly once",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_cluster_presence(source: &str, clusters: &[Cluster]) -> Result<(), InputError> {
+    if source.is_empty() && !clusters.is_empty() {
+        return Err(InputError::new(
+            InputErrorCode::ClusterOutOfRange,
+            clusters.first().map(Cluster::range),
+            "an empty source cannot contain shaped clusters",
+        ));
+    }
+    if !source.is_empty() && clusters.is_empty() {
+        return Err(InputError::new(
+            InputErrorCode::UncoveredText,
+            Some(0..source.len()),
+            "non-empty source text must be covered by shaped clusters",
         ));
     }
     Ok(())
@@ -145,7 +169,7 @@ fn splits_appendix_pair(source: &str, at: usize) -> bool {
     spec::is_pair(before, after)
 }
 
-fn is_appendix_pair(piece: &str) -> bool {
+fn covers_multiple_keys(piece: &str) -> bool {
     let mut characters = piece.chars();
     let Some(first) = characters.next() else {
         return false;
@@ -153,12 +177,15 @@ fn is_appendix_pair(piece: &str) -> bool {
     let Some(second) = characters.next() else {
         return false;
     };
-    characters.next().is_none() && spec::is_pair(first, second)
+    characters.next().is_some() || !spec::is_pair(first, second)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        Cluster, Frame, InputErrorCode, ShapedText, Size, covers_multiple_keys,
+        splits_appendix_pair,
+    };
 
     fn size() -> Size {
         Size::square(1_000).expect("positive size")
@@ -170,7 +197,10 @@ mod tests {
             "ab",
             size(),
             Frame::Proportional,
-            [Cluster::new(0..1, 500), Cluster::new(1..2, 500)],
+            [
+                Cluster::new(0..1, crate::axis::InlineExtent::from_units(500)),
+                Cluster::new(1..2, crate::axis::InlineExtent::from_units(500)),
+            ],
         )
         .expect("valid text");
         assert!(text.cluster_boundary(0));
@@ -185,8 +215,11 @@ mod tests {
             size(),
             Frame::Proportional,
             [
-                Cluster::new(0..split, 500),
-                Cluster::new(split..pair.len(), 500),
+                Cluster::new(0..split, crate::axis::InlineExtent::from_units(500)),
+                Cluster::new(
+                    split..pair.len(),
+                    crate::axis::InlineExtent::from_units(500),
+                ),
             ],
         )
         .expect("proportional pair may be separately shaped");
@@ -195,19 +228,43 @@ mod tests {
 
     #[test]
     fn cluster_validation_distinguishes_range_and_advance_boundaries() {
-        let empty = ShapedText::new("a", size(), Frame::FullEm, [Cluster::new(0..0, 0)])
-            .expect_err("empty cluster range");
-        assert_eq!(empty.code(), "input.cluster-out-of-range");
+        let empty = ShapedText::new(
+            "a",
+            size(),
+            Frame::FullEm,
+            [Cluster::new(0..0, crate::axis::InlineExtent::from_units(0))],
+        )
+        .expect_err("empty cluster range");
+        assert_eq!(empty.code(), InputErrorCode::ClusterOutOfRange);
 
-        let outside = ShapedText::new("a", size(), Frame::FullEm, [Cluster::new(0..2, 0)])
-            .expect_err("outside cluster range");
-        assert_eq!(outside.code(), "input.cluster-out-of-range");
+        let outside = ShapedText::new(
+            "a",
+            size(),
+            Frame::FullEm,
+            [Cluster::new(0..2, crate::axis::InlineExtent::from_units(0))],
+        )
+        .expect_err("outside cluster range");
+        assert_eq!(outside.code(), InputErrorCode::ClusterOutOfRange);
 
-        let negative = ShapedText::new("a", size(), Frame::FullEm, [Cluster::new(0..1, -1)])
-            .expect_err("negative advance");
-        assert_eq!(negative.code(), "input.negative-advance");
+        let negative = ShapedText::new(
+            "a",
+            size(),
+            Frame::FullEm,
+            [Cluster::new(
+                0..1,
+                crate::axis::InlineExtent::from_units(-1),
+            )],
+        )
+        .expect_err("negative advance");
+        assert_eq!(negative.code(), InputErrorCode::NegativeAdvance);
         assert!(
-            ShapedText::new("a", size(), Frame::FullEm, [Cluster::new(0..1, 0)]).is_ok(),
+            ShapedText::new(
+                "a",
+                size(),
+                Frame::FullEm,
+                [Cluster::new(0..1, crate::axis::InlineExtent::from_units(0))]
+            )
+            .is_ok(),
             "zero advance is valid"
         );
 
@@ -215,28 +272,35 @@ mod tests {
             "abc",
             size(),
             Frame::Proportional,
-            [Cluster::new(0..2, 1), Cluster::new(1..3, 1)],
+            [
+                Cluster::new(0..2, crate::axis::InlineExtent::from_units(1)),
+                Cluster::new(1..3, crate::axis::InlineExtent::from_units(1)),
+            ],
         )
         .expect_err("overlapping clusters");
-        assert_eq!(overlap.code(), "input.overlapping-clusters");
+        assert_eq!(overlap.code(), InputErrorCode::OverlappingClusters);
         let gap = ShapedText::new(
             "abc",
             size(),
             Frame::Proportional,
-            [Cluster::new(0..1, 1), Cluster::new(2..3, 1)],
+            [
+                Cluster::new(0..1, crate::axis::InlineExtent::from_units(1)),
+                Cluster::new(2..3, crate::axis::InlineExtent::from_units(1)),
+            ],
         )
         .expect_err("uncovered text between clusters");
-        assert_eq!(gap.code(), "input.uncovered-text");
+        assert_eq!(gap.code(), InputErrorCode::UncoveredText);
     }
 
     #[test]
     fn appendix_pair_helpers_cover_all_guard_edges() {
         let pair = "\u{02e5}\u{02e9}";
         let split = '\u{02e5}'.len_utf8();
-        assert!(is_appendix_pair(pair));
-        assert!(!is_appendix_pair(""));
-        assert!(!is_appendix_pair("a"));
-        assert!(!is_appendix_pair("abc"));
+        assert!(!covers_multiple_keys(pair));
+        assert!(!covers_multiple_keys(""));
+        assert!(!covers_multiple_keys("a"));
+        assert!(covers_multiple_keys("ab"));
+        assert!(covers_multiple_keys("abc"));
         assert!(splits_appendix_pair(pair, split));
         assert!(!splits_appendix_pair(pair, 0));
         assert!(!splits_appendix_pair(pair, pair.len()));

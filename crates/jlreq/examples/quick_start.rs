@@ -1,4 +1,5 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Load an explicit font and print the size of a draw-ready layout.

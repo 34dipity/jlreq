@@ -23,26 +23,127 @@ authors = ["Yasunobu Sakashita <crates.tank733@slmails.com>"]
 repository = "https://github.com/P4suta/jlreq"
 homepage = "https://github.com/P4suta/jlreq"
 
-# Inter-crate dependencies are declared as each crate's code starts needing them, so
-# `cargo shear` stays meaningful. The intended graph is in ARCHITECTURE.md.
+# Inter-crate dependencies are declared as each crate's code starts needing them, so `cargo shear` stays meaningful.
+# The intended graph is in ARCHITECTURE.md.
 
+# The regime these tables are moving to is xtask/strict/lints.toml, which `cargo run -p xtask -- strict-clippy` lints the workspace under without enforcing it.
+# A setting is written here once nothing it governs is counted in docs/strictness/clippy.toml, and the gate fails until it is.
+# So a setting here that differs from that table, or one that table leaves out, is one whose lints still find something.
 [workspace.lints.clippy]
-pedantic = { level = "warn", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
 # Production code must not use unwrap, expect, panic, or unreachable fallbacks.
-unwrap_used = "warn"
-expect_used = "warn"
-panic = "warn"
-unreachable = "warn"
+unwrap_used = "deny"
+unwrap_in_result = "deny"
+expect_used = "deny"
+panic = "deny"
+panic_in_result_fn = "deny"
+cognitive_complexity = "deny"
+unreachable = "deny"
 # Layout arithmetic must state its overflow behavior explicitly.
-arithmetic_side_effects = "warn"
-missing_errors_doc = "allow"
+arithmetic_side_effects = "deny"
+shadow_unrelated = "deny"
+assertions_on_result_states = "deny"
+as_conversions = "deny"
+clone_on_ref_ptr = "deny"
+get_unwrap = "deny"
+let_underscore_must_use = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+exit = "deny"
+lossy_float_literal = "deny"
+verbose_file_reads = "deny"
+str_to_string = "deny"
+mem_forget = "deny"
+try_err = "deny"
+unused_result_ok = "deny"
+create_dir = "deny"
+error_impl_error = "deny"
+disallowed_types = "deny"
+wildcard_enum_match_arm = "deny"
+mutex_atomic = "deny"
+mutex_integer = "deny"
+rc_mutex = "deny"
+rc_buffer = "deny"
+string_add = "deny"
+fallible_impl_from = "deny"
+float_cmp_const = "deny"
+rest_pat_in_fully_bound_structs = "deny"
+partial_pub_fields = "deny"
+format_push_string = "deny"
+iter_over_hash_type = "deny"
+unneeded_field_pattern = "deny"
+module_name_repetitions = "allow"
+multiple_crate_versions = "allow"
+redundant_pub_crate = "allow"
+option_if_let_else = "allow"
+manual_unwrap_or = "allow"
+manual_unwrap_or_default = "allow"
+manual_ok_err = "allow"
+single_match_else = "allow"
+manual_let_else = "allow"
 
 [workspace.lints.rust]
-missing_docs = "warn"
-missing_debug_implementations = "warn"
-unreachable_pub = "warn"
+unused = { level = "deny", priority = -1 }
+future_incompatible = { level = "deny", priority = -1 }
+rust_2018_idioms = { level = "deny", priority = -1 }
+keyword_idents = { level = "deny", priority = -1 }
+trivial_casts = "deny"
+# There is no `unsafe` anywhere in this workspace's own code, and `forbid` rather than `deny` is what keeps it that way: a `deny` can be turned off one module at a time by the person adding the first block.
+# This is also why no standalone sanitizer run is wired up.
+# `cargo fuzz` already builds every target with AddressSanitizer, over the whole stack including the facade's dependencies, which is where the only `unsafe` in the build lives;
+# `just miri` interprets the core and the SFNT readers; and a `-Zsanitizer` run of the test suite would re-cover that ground while adding a nightly-only, target-specific build path to every gate.
+# What it could find that those cannot is undefined behavior in code this line makes impossible to write.
+unsafe_code = "forbid"
+non_ascii_idents = "deny"
+missing_docs = "deny"
+missing_debug_implementations = "deny"
+missing_copy_implementations = "deny"
+unreachable_pub = "deny"
+unnameable_types = "deny"
+private_bounds = "allow"
+unused_lifetimes = "deny"
+single_use_lifetimes = "deny"
+redundant_lifetimes = "deny"
+trivial_numeric_casts = "deny"
+meta_variable_misuse = "deny"
+unit_bindings = "deny"
+let_underscore_drop = "deny"
+ambiguous_negative_literals = "deny"
+unused_import_braces = "deny"
+unused_qualifications = "deny"
+elided_lifetimes_in_paths = "deny"
 # docs.rs builds pass `--cfg docsrs` to enable doc(cfg) feature badges.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(docsrs)"] }
+# `cargo kani` passes `--cfg kani` and declares it itself; every other build needs it declared here, because the harness modules in the `kani_laws.rs` files are behind it (`xtask kani`).
+# Lean and mutation recipes pass `--cfg jlreq_lean_vectors` for tests that read the proof vectors from above the crates' roots (`xtask lean`).
+unexpected_cfgs = { level = "deny", check-cfg = [
+  "cfg(docsrs)",
+  "cfg(kani)",
+  "cfg(jlreq_lean_vectors)",
+] }
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+bare_urls = "deny"
+invalid_html_tags = "deny"
+invalid_codeblock_attributes = "deny"
+invalid_rust_codeblocks = "deny"
+unescaped_backticks = "deny"
+redundant_explicit_links = "deny"
+missing_crate_level_docs = "deny"
+
+# Line tables are enough for a backtrace to name a file and a line, and full debug info is most of what a debug build writes to disk.
+# This workspace keeps several target directories side by side, and variable-level DWARF for every dependency is gigabytes nobody reads.
+# Dependencies keep none at all: a backtrace through one still names the frame in this workspace that called it.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 lto = "thin"

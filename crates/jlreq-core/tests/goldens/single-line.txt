@@ -1,9 +1,9 @@
 # single-line
 # a measure wide enough that the search never rejects a candidate
 # lines=1 diagnostics=0
-jlreq.trace/1 events=8 categories=0x07fb truncated=0
+jlreq.trace/1 events=8 categories=0x3e7fb truncated=0
 0000 prepare.paragraph        P   c0..5 b0..15 clusters=5 candidates=6 constructs=0 fast=1 extent=60000 mode=horizontal-tb align=justify
-0001 search.chosen            L00 c0..5 b0..15 line=0 start=0 end=5 edge=30250000 3.1.1
+0001 search.chosen            L00 c0..5 b0..15 line=0 start=0 end=5 edge=(0,1568160000)
 0002 line.fit                 L00 c0..5 b0..15 last=1 content=5000 avail=60000 remaining=55000 clusters=5 justify=0 need=0 offset=0 3.8.1
 0003 space.boundary           L00 c0 b0..3 before=19 after=19 bsize=1000 asize=1000 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19
 0004 space.boundary           L00 c1 b3..6 before=19 after=19 bsize=1000 asize=1000 bsolid=0 asolid=0 terms=0,0 applied=0 B.1@cl-19,cl-19

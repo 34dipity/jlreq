@@ -1,0 +1,43 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::fs;
+use std::io;
+use std::num::ParseIntError;
+use std::path::Path;
+
+enum Reading {
+    Number(u32),
+    Refused(ParseIntError),
+}
+
+fn number(text: &str) -> Reading {
+    match text.parse::<u32>() {
+        Ok(value) => Reading::Number(value),
+        Err(error) => Reading::Refused(error),
+    }
+}
+
+fn listed(directory: &Path) -> io::Result<Vec<std::ffi::OsString>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(directory)? {
+        names.push(entry?.file_name());
+    }
+    Ok(names)
+}
+
+fn first(text: &str) -> Option<u32> {
+    let Ok(value) = text.parse::<u32>() else {
+        return None;
+    };
+    Some(value)
+}
+
+fn described(text: &str) -> String {
+    text.parse::<u32>().map_or_else(|error| error.to_string(), |value| value.to_string())
+}
+
+fn present(values: &[Option<u8>]) -> Vec<u8> {
+    values.iter().flatten().copied().collect()
+}

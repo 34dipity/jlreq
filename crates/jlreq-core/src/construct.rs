@@ -5,7 +5,8 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use crate::model::{InputError, ShapedText};
+use crate::axis::BlockExtent;
+use crate::model::{InputError, InputErrorCode, ShapedText};
 
 /// The three ruby relationships JLReq lays out differently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -21,7 +22,6 @@ pub enum RubyKind {
 
 /// One base-to-reading association inside a ruby construct.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct RubyRun {
     base: Range<usize>,
     annotation: Range<usize>,
@@ -49,7 +49,6 @@ impl RubyRun {
 
 /// A validated ruby annotation, its base, and its run associations.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Ruby {
     kind: RubyKind,
     base: Range<usize>,
@@ -59,6 +58,15 @@ pub struct Ruby {
 
 impl Ruby {
     /// Validate a ruby construct without exposing internal lowering runs.
+    ///
+    /// # Errors
+    ///
+    /// [`InputErrorCode::EmptyConstruct`] when `base` is empty.
+    /// [`InputErrorCode::RubyWithoutRuns`] when `runs` yields no run.
+    /// [`InputErrorCode::GroupRubyRunCount`] when group ruby does not state exactly one run.
+    /// [`InputErrorCode::InvalidRubyBaseRun`] when a base run does not continue `base`.
+    /// [`InputErrorCode::InvalidRubyAnnotationRun`] when an annotation run is out of place.
+    /// [`InputErrorCode::IncompleteRubyRuns`] when the runs leave a side uncovered.
     pub fn new<I>(
         kind: RubyKind,
         base: Range<usize>,
@@ -70,7 +78,7 @@ impl Ruby {
     {
         if base.start >= base.end {
             return Err(InputError::new(
-                "input.empty-construct",
+                InputErrorCode::EmptyConstruct,
                 Some(base),
                 "ruby must cover a non-empty base range",
             ));
@@ -78,14 +86,14 @@ impl Ruby {
         let runs: Vec<_> = runs.into_iter().collect();
         if runs.is_empty() {
             return Err(InputError::new(
-                "input.ruby-without-runs",
+                InputErrorCode::RubyWithoutRuns,
                 Some(base),
                 "ruby must contain at least one base-to-annotation run",
             ));
         }
         if kind == RubyKind::Group && runs.len() != 1 {
             return Err(InputError::new(
-                "input.group-ruby-run-count",
+                InputErrorCode::GroupRubyRunCount,
                 Some(base),
                 "group ruby has exactly one run",
             ));
@@ -99,7 +107,7 @@ impl Ruby {
                 || run.base.start >= run.base.end
             {
                 return Err(InputError::new(
-                    "input.invalid-ruby-base-run",
+                    InputErrorCode::InvalidRubyBaseRun,
                     Some(run.base.clone()),
                     "ruby base runs must partition the declared base in source order",
                 ));
@@ -111,7 +119,7 @@ impl Ruby {
                 || !annotation.cluster_boundary(run.annotation.end)
             {
                 return Err(InputError::new(
-                    "input.invalid-ruby-annotation-run",
+                    InputErrorCode::InvalidRubyAnnotationRun,
                     Some(run.annotation.clone()),
                     "ruby annotation runs must partition the shaped annotation",
                 ));
@@ -121,7 +129,7 @@ impl Ruby {
         }
         if base_cursor != base.end || annotation_cursor != annotation.source().len() {
             return Err(InputError::new(
-                "input.incomplete-ruby-runs",
+                InputErrorCode::IncompleteRubyRuns,
                 Some(base),
                 "ruby runs must cover both base and annotation completely",
             ));
@@ -160,24 +168,20 @@ impl Ruby {
 }
 
 /// Placement side for a script attachment relative to its base text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ScriptPosition {
-    /// The annotation side: above the line in horizontal writing, right of
-    /// the line in vertical writing.
-    #[default]
+    /// The annotation side: above the line in horizontal writing, right of the line in vertical writing.
     Superscript,
-    /// The mirrored side: below the line in horizontal writing, left of the
-    /// line in vertical writing.
+    /// The mirrored side: below the line in horizontal writing, left of the line in vertical writing.
     Subscript,
 }
 
 /// One of the nine public inline structures.
 ///
-/// Its representation and lowering data are private. Named constructors carry only
-/// document-level inputs, and range is the common attribution view.
+/// Its representation and lowering data are private.
+/// Named constructors carry only document-level inputs, and range is the common attribution view.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct Construct {
     kind: ConstructKind,
 }
@@ -191,10 +195,10 @@ pub(crate) enum ConstructKind {
         mark: char,
     },
     Warichu(Range<usize>),
-    Furawake {
+    Furiwake {
         range: Range<usize>,
         columns: u16,
-        line_gap: i32,
+        line_gap: BlockExtent,
     },
     Jidori {
         range: Range<usize>,
@@ -213,12 +217,9 @@ pub(crate) enum ConstructKind {
 }
 
 impl Construct {
-    /// How long the annotation stream an attachment for this construct indexes is, or None
-    /// where the construct carries no stream and its attachments are repeated marks.
+    /// How long the annotation stream an attachment for this construct indexes is, or None where the construct carries no stream and its attachments are repeated marks.
     ///
-    /// [`crate::verify`] needs this and nothing else can supply it: an
-    /// [`Attachment`](crate::Attachment)'s range is into the annotation, never into the
-    /// paragraph, so the paragraph's own source says nothing about whether one is in bounds.
+    /// [`crate::verify`] needs this and nothing else can supply it: an [`Attachment`](crate::Attachment)'s range is into the annotation, never into the paragraph, so the paragraph's own source says nothing about whether one is in bounds.
     pub(crate) fn annotation_len(&self) -> Option<usize> {
         match self.kind {
             ConstructKind::Ruby(ref ruby) => Some(ruby.annotation().source().len()),
@@ -227,7 +228,7 @@ impl Construct {
             ConstructKind::Emphasis { .. }
             | ConstructKind::TateChuYoko(_)
             | ConstructKind::Warichu(_)
-            | ConstructKind::Furawake { .. }
+            | ConstructKind::Furiwake { .. }
             | ConstructKind::Jidori { .. }
             | ConstructKind::Formula(_) => None,
         }
@@ -267,13 +268,12 @@ impl Construct {
 
     /// Distribute a byte range across the requested number of aligned sublines.
     ///
-    /// Paragraph break opportunities strictly inside the range declare the boundaries
-    /// between those sublines. The line gap is the non-negative block-axis gap between
-    /// adjacent sublines.
+    /// Paragraph break opportunities strictly inside the range declare the boundaries between those sublines.
+    /// The line gap is the non-negative block-axis gap between adjacent sublines.
     #[must_use]
-    pub const fn furawake(range: Range<usize>, columns: u16, line_gap: i32) -> Self {
+    pub const fn furiwake(range: Range<usize>, columns: u16, line_gap: BlockExtent) -> Self {
         Self {
-            kind: ConstructKind::Furawake {
+            kind: ConstructKind::Furiwake {
                 range,
                 columns,
                 line_gap,
@@ -299,8 +299,7 @@ impl Construct {
 
     /// Attach a pre-shaped script complex on the superscript side.
     ///
-    /// Equivalent to [`script_at`](Self::script_at) with
-    /// [`ScriptPosition::Superscript`].
+    /// Equivalent to [`script_at`](Self::script_at) with [`ScriptPosition::Superscript`].
     #[must_use]
     pub const fn script(range: Range<usize>, annotation: ShapedText) -> Self {
         Self::script_at(range, annotation, ScriptPosition::Superscript)
@@ -308,9 +307,7 @@ impl Construct {
 
     /// Attach a pre-shaped script complex on an explicit side.
     ///
-    /// [`ScriptPosition::Superscript`] places the annotation on the same side
-    /// as ruby; [`ScriptPosition::Subscript`] mirrors it to the opposite
-    /// block side, and the line reserves space there.
+    /// [`ScriptPosition::Superscript`] places the annotation on the same side as ruby; [`ScriptPosition::Subscript`] mirrors it to the opposite block side, and the line reserves space there.
     #[must_use]
     pub const fn script_at(
         range: Range<usize>,
@@ -345,7 +342,7 @@ impl Construct {
             | ConstructKind::Warichu(range)
             | ConstructKind::Formula(range)
             | ConstructKind::Emphasis { range, .. }
-            | ConstructKind::Furawake { range, .. }
+            | ConstructKind::Furiwake { range, .. }
             | ConstructKind::Jidori { range, .. }
             | ConstructKind::ReferenceMark { range, .. }
             | ConstructKind::Script { range, .. } => range.clone(),
@@ -358,26 +355,19 @@ impl Construct {
 
     /// Which of the nine structures this is, as a stable name.
     ///
-    /// A `Construct` could be built and never asked anything but its
-    /// [`range`](Self::range): the representation is private, deliberately, so
-    /// a paragraph handed back to its caller — or to a debugger, a serializer,
-    /// or a renderer deciding what to draw differently — could say where a
-    /// construct is and not what it is.
+    /// A `Construct` could be built and never asked anything but its [`range`](Self::range): the representation is private, deliberately, so a paragraph handed back to its caller — or to a debugger, a serializer,
+    /// or a renderer deciding what to draw differently — could say where a construct is and not what it is.
     ///
-    /// A name rather than the enum, for the reason
-    /// [ADR 0012](https://github.com/jlreq/jlreq) gives and
-    /// [`crate::verify::Fault::kind`] and [`crate::trace::Fact::kind`] already
-    /// follow: a projection that is frozen is one callers can match on without
-    /// the representation becoming the contract. There is no wildcard arm, so a
-    /// tenth structure does not compile until it is named here.
+    /// A name rather than the enum, for the reason [ADR 0012](https://github.com/jlreq/jlreq) gives and [`crate::verify::Fault::kind`] and [`crate::trace::Fact::kind`] already follow: a projection that is frozen is one callers can match on without the representation becoming the contract.
+    /// There is no wildcard arm, so a tenth structure does not compile until it is named here.
     #[must_use]
     pub const fn kind(&self) -> &'static str {
         match self.kind {
             ConstructKind::Ruby(_) => "ruby",
             ConstructKind::TateChuYoko(_) => "tate-chu-yoko",
-            ConstructKind::Emphasis { .. } => "emphasis",
+            ConstructKind::Emphasis { .. } => "emphasis-dots",
             ConstructKind::Warichu(_) => "warichu",
-            ConstructKind::Furawake { .. } => "furawake",
+            ConstructKind::Furiwake { .. } => "furiwake",
             ConstructKind::Jidori { .. } => "jidori",
             ConstructKind::ReferenceMark { .. } => "reference-mark",
             ConstructKind::Script { .. } => "script",
@@ -410,16 +400,17 @@ mod tests {
             source,
             Size::square(1_000).expect("positive size"),
             Frame::FullEm,
-            vec![Cluster::new(0..source.len(), 1_000)],
+            vec![Cluster::new(
+                0..source.len(),
+                crate::axis::InlineExtent::from_units(1_000),
+            )],
         )
         .expect("a one-cluster text")
     }
 
     /// Every structure names itself, and no two share a name.
     ///
-    /// The list is the projection `Construct::kind` freezes; a tenth structure
-    /// does not compile until it is in the match, and this is what says the
-    /// names stay distinct once it is.
+    /// The list is the projection `Construct::kind` freezes; a tenth structure does not compile until it is in the match, and this is what says the names stay distinct once it is.
     #[test]
     fn each_of_the_nine_structures_has_its_own_name() {
         let ruby = Ruby::new(
@@ -434,22 +425,22 @@ mod tests {
             Construct::tate_chu_yoko(0..2),
             Construct::emphasis_dots(0..3, '\u{fe45}'),
             Construct::warichu(0..6),
-            Construct::furawake(0..6, 2, 0),
+            Construct::furiwake(0..6, 2, crate::BlockExtent::zero()),
             Construct::jidori(0..6, 4),
             Construct::reference_mark(0..3, shaped("※")),
             Construct::script_at(0..3, shaped("2"), ScriptPosition::Superscript),
             Construct::formula(0..3),
         ];
 
-        let names: alloc::vec::Vec<&'static str> = all.iter().map(Construct::kind).collect();
+        let names: vec::Vec<&'static str> = all.iter().map(Construct::kind).collect();
         assert_eq!(
             names,
             [
                 "ruby",
                 "tate-chu-yoko",
-                "emphasis",
+                "emphasis-dots",
                 "warichu",
-                "furawake",
+                "furiwake",
                 "jidori",
                 "reference-mark",
                 "script",

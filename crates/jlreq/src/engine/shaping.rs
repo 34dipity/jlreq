@@ -1,15 +1,48 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-fn aggregate_run(
-    source: &str,
-    range: Range<usize>,
-    glyphs: Vec<RawGlyph>,
-    style: &EffectiveStyle,
-    bidi_level: u8,
-    direction: Direction,
-    variations: &Arc<[FontVariation]>,
-) -> Vec<PreparedCluster> {
+use std::ops::Range;
+use std::sync::Arc;
+
+use harfrust::Direction;
+use icu_segmenter::SentenceSegmenter;
+use icu_segmenter::options::SentenceBreakInvariantOptions;
+use jlreq_core::InlineExtent;
+use unicode_bidi::Level;
+
+use super::preparation::{EffectiveStyle, PreparedCluster, RawGlyph, ScriptClass};
+use crate::document::TextRole;
+use crate::{FontVariation, WritingMode};
+
+/// The text a run was shaped out of, with what UAX #29 says about its sentences.
+///
+/// The two travel together because `classify_role` reads them together: §3.1.6 states one rule for a dividing punctuation mark at the end of a sentence and another for one in the middle of one, and neither the character nor the run says which an occurrence is (`docs/decisions/sentence-terminator-inference.md`).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SpanText<'a> {
+    /// The whole text the offsets in a cluster range are offsets into.
+    pub(super) source: &'a str,
+    /// Every UAX #29 sentence boundary in that text, ascending.
+    pub(super) sentences: &'a [usize],
+}
+
+pub(super) struct ShapedRun<'a> {
+    pub(super) range: Range<usize>,
+    pub(super) glyphs: Vec<RawGlyph>,
+    pub(super) style: &'a EffectiveStyle,
+    pub(super) direction: Direction,
+    pub(super) variations: &'a Arc<[FontVariation]>,
+}
+
+pub(super) fn aggregate_run(text: SpanText<'_>, run: ShapedRun<'_>) -> Vec<PreparedCluster> {
+    let ShapedRun {
+        range,
+        glyphs,
+        style,
+        direction,
+        variations,
+    } = run;
+    let source = text.source;
     let mut starts: Vec<_> = glyphs
         .iter()
         .map(|glyph| glyph.cluster)
@@ -27,12 +60,11 @@ fn aggregate_run(
         let piece = &source[start..end];
         result.push(PreparedCluster {
             range: start..end,
-            advance: 0,
+            advance: InlineExtent::zero(),
             size: style.size,
-            inline_size: style.size,
+            inline_size: style.inline_em,
             frame: resolve_frame(style.frame, piece),
-            role: classify_role(source, start..end, style.role),
-            bidi_level,
+            role: classify_role(source, start..end, style.role, text.sentences),
             variations: Arc::clone(variations),
             glyphs: Vec::new(),
         });
@@ -42,9 +74,7 @@ fn aggregate_run(
             continue;
         };
         if let Some(cluster) = result.get_mut(bucket) {
-            cluster.advance = cluster
-                .advance
-                .saturating_add(glyph.inline_advance(direction));
+            cluster.advance = cluster.advance.clamped_add(glyph.inline_advance(direction));
             cluster.glyphs.push(glyph);
         }
     }
@@ -56,7 +86,7 @@ fn resolve_frame(asserted: crate::MetricsFrame, piece: &str) -> jlreq_core::Fram
         crate::MetricsFrame::FullEm => jlreq_core::Frame::FullEm,
         crate::MetricsFrame::Proportional => jlreq_core::Frame::Proportional,
         crate::MetricsFrame::HalfEm => jlreq_core::Frame::HalfEm,
-        _ => frame_for(piece),
+        crate::MetricsFrame::Auto => frame_for(piece),
     }
 }
 
@@ -73,14 +103,48 @@ fn frame_for(piece: &str) -> jlreq_core::Frame {
     }
 }
 
+/// The dividing punctuation marks (cl-04) Appendix A lists, in both of the two widths `spec/derived/folding.tsv` folds together.
+///
+/// Appendix A's own cl-04 keys are U+0021, U+003F, U+203C, U+2047, U+2048 and U+2049; the fullwidth forms fold onto the first two, and the facade reads the text a caller wrote rather than the folded form, so both spellings are named here.
+const DIVIDING_PUNCTUATION_MARKS: [char; 8] = ['!', '?', '！', '？', '‼', '⁇', '⁈', '⁉'];
+
+/// Where UAX #29 puts a sentence boundary in `source`, in order.
+///
+/// The segmenter is the one the public `TextLayout` already answers sentence selection with, asked here for a second purpose: §3.1.6 states two different rules for a dividing punctuation mark depending on whether it ends a sentence, and the shaped text does not say which an occurrence is.
+pub(super) fn sentence_boundaries(source: &str) -> Vec<usize> {
+    SentenceSegmenter::new(SentenceBreakInvariantOptions::default())
+        .segment_str(source)
+        .collect()
+}
+
+/// Whether the dividing punctuation mark ending at `at` is the one that ends its sentence.
+///
+/// UAX #29 puts the boundary after the whole terminating run — after a closing bracket that follows the mark, after a space that follows that — which is the same shape §3.1.6's own main body describes when it says a closing bracket (cl-02) may come "right after the dividing punctuation mark".
+/// So the mark ends its sentence when nothing of the sentence's own text stands between it and that boundary, and two things count as text: a character a caller would read as a word, and another dividing punctuation mark, which would be the one the boundary actually belongs to (`！？` ends after the `？`, not after the `！`).
+///
+/// `docs/decisions/sentence-terminator-inference.md` records what this is and is not.
+fn sentence_ends_at(source: &str, at: usize, sentences: &[usize]) -> bool {
+    let boundary = sentences
+        .iter()
+        .copied()
+        .find(|offset| *offset >= at)
+        .unwrap_or(source.len());
+    source
+        .get(at..boundary)
+        .unwrap_or_default()
+        .chars()
+        .all(|character| {
+            !character.is_alphanumeric() && !DIVIDING_PUNCTUATION_MARKS.contains(&character)
+        })
+}
+
 fn classify_role(
     source: &str,
     range: Range<usize>,
     asserted: TextRole,
+    sentences: &[usize],
 ) -> Option<jlreq_core::ClusterRole> {
     if asserted != TextRole::Text {
-        // Plain deliberately maps to the core Text role, which both
-        // suppresses inference and states plain prose explicitly.
         return Some(asserted.core());
     }
     let mut characters = source[range.clone()].chars();
@@ -102,8 +166,8 @@ fn classify_role(
     {
         return Some(jlreq_core::ClusterRole::DigitGroupSeparator);
     }
-    if matches!(character, '!' | '?' | '！' | '？') {
-        return Some(if source[range.end..].trim().is_empty() {
+    if DIVIDING_PUNCTUATION_MARKS.contains(&character) {
+        return Some(if sentence_ends_at(source, range.end, sentences) {
             jlreq_core::ClusterRole::SentenceTerminator
         } else {
             jlreq_core::ClusterRole::SentenceMedial
@@ -112,9 +176,9 @@ fn classify_role(
     None
 }
 
-fn script_class(text: &str) -> ScriptClass {
+pub(super) fn script_class(text: &str) -> ScriptClass {
     for character in text.chars() {
-        let value = character as u32;
+        let value = u32::from(character);
         if is_japanese(character) {
             return ScriptClass::Japanese;
         }
@@ -133,7 +197,7 @@ fn script_class(text: &str) -> ScriptClass {
 
 fn is_japanese(character: char) -> bool {
     matches!(
-        character as u32,
+        u32::from(character),
         0x2e80..=0x2fff
             | 0x3000..=0x30ff
             | 0x31f0..=0x31ff
@@ -146,10 +210,10 @@ fn is_japanese(character: char) -> bool {
 }
 
 fn is_emoji(character: char) -> bool {
-    matches!(character as u32, 0x1f000..=0x1faff | 0x2600..=0x27bf)
+    matches!(u32::from(character), 0x1f000..=0x1faff | 0x2600..=0x27bf)
 }
 
-fn shape_direction(mode: WritingMode, level: Level, script: ScriptClass) -> Direction {
+pub(super) fn shape_direction(mode: WritingMode, level: Level, script: ScriptClass) -> Direction {
     if mode == WritingMode::VerticalRl
         && matches!(script, ScriptClass::Japanese | ScriptClass::Emoji)
     {
@@ -158,5 +222,209 @@ fn shape_direction(mode: WritingMode, level: Level, script: ScriptClass) -> Dire
         Direction::RightToLeft
     } else {
         Direction::LeftToRight
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use harfrust::Direction;
+    use unicode_bidi::Level;
+
+    use super::{
+        classify_role, frame_for, is_emoji, is_japanese, resolve_frame, script_class,
+        sentence_boundaries, shape_direction,
+    };
+    use crate::WritingMode;
+    use crate::document::TextRole;
+    use crate::engine::preparation::ScriptClass;
+
+    #[test]
+    fn frames_and_numeric_roles_cover_the_closed_tables() {
+        assert_eq!(frame_for("日"), jlreq_core::Frame::FullEm);
+        assert_eq!(frame_for("😀"), jlreq_core::Frame::FullEm);
+        assert_eq!(frame_for("！"), jlreq_core::Frame::FullEm);
+        assert_eq!(frame_for("｠"), jlreq_core::Frame::FullEm);
+        assert_eq!(frame_for("｡"), jlreq_core::Frame::Proportional);
+        assert_eq!(frame_for("A"), jlreq_core::Frame::Proportional);
+        assert_eq!(frame_for("日本"), jlreq_core::Frame::Proportional);
+
+        assert_eq!(
+            classify_role("A", 0..1, TextRole::Formula, &[]),
+            Some(jlreq_core::ClusterRole::Formula)
+        );
+        for text in ["1.2", "1．2", "1・2"] {
+            let start = text.chars().next().unwrap().len_utf8();
+            let end = start + text[start..].chars().next().unwrap().len_utf8();
+            assert_eq!(
+                classify_role(text, start..end, TextRole::Text, &[]),
+                Some(jlreq_core::ClusterRole::DecimalPoint)
+            );
+        }
+        for text in ["1,2", "1，2", "1、2"] {
+            let start = text.chars().next().unwrap().len_utf8();
+            let end = start + text[start..].chars().next().unwrap().len_utf8();
+            assert_eq!(
+                classify_role(text, start..end, TextRole::Text, &[]),
+                Some(jlreq_core::ClusterRole::DigitGroupSeparator)
+            );
+        }
+    }
+
+    #[test]
+    fn sentence_roles_cover_the_closed_tables() {
+        for (text, at) in [
+            ("!", 0..1),
+            ("! A", 0..1),
+            ("本当ですか？そうです。", 15..18),
+            ("「本当？」と彼は言った。", 9..12),
+            ("え？　まさか。", 3..6),
+        ] {
+            assert_eq!(
+                classify_role(text, at.clone(), TextRole::Text, &sentence_boundaries(text)),
+                Some(jlreq_core::ClusterRole::SentenceTerminator),
+                "{text:?} at {at:?}"
+            );
+        }
+        for (text, at) in [
+            ("本当！？そうです。", 6..9),
+            ("すごい！、と思った。", 9..12),
+            ("あれ？—そして。", 6..9),
+        ] {
+            assert_eq!(
+                classify_role(text, at.clone(), TextRole::Text, &sentence_boundaries(text)),
+                Some(jlreq_core::ClusterRole::SentenceMedial),
+                "{text:?} at {at:?}"
+            );
+        }
+        assert_eq!(classify_role(".2", 0..1, TextRole::Text, &[]), None);
+        assert_eq!(classify_role("1.", 1..2, TextRole::Text, &[]), None);
+        assert_eq!(classify_role("1A2", 1..2, TextRole::Text, &[]), None);
+        assert_eq!(classify_role("A,2", 1..2, TextRole::Text, &[]), None);
+        assert_eq!(classify_role("12", 0..2, TextRole::Text, &[]), None);
+        assert_eq!(classify_role("", 0..0, TextRole::Text, &[]), None);
+    }
+
+    #[test]
+    fn script_classes_cover_the_closed_tables() {
+        assert_eq!(script_class("日"), ScriptClass::Japanese);
+        assert_eq!(script_class("😀"), ScriptClass::Emoji);
+        assert_eq!(script_class("\u{0639}"), ScriptClass::Rtl);
+        assert_eq!(script_class("A"), ScriptClass::Latin);
+        assert_eq!(script_class("é"), ScriptClass::Latin);
+        assert_eq!(script_class("\u{0301}"), ScriptClass::Other);
+        assert!(is_japanese('日'));
+        assert!(is_japanese('！'));
+        assert!(is_japanese('｠'));
+        assert!(!is_japanese('｡'));
+        assert!(!is_japanese('A'));
+        assert!(is_emoji('😀'));
+        assert!(!is_emoji('A'));
+    }
+
+    #[test]
+    fn shape_directions_cover_both_writing_modes() {
+        assert_eq!(
+            shape_direction(WritingMode::VerticalRl, Level::ltr(), ScriptClass::Japanese),
+            Direction::TopToBottom
+        );
+        assert_eq!(
+            shape_direction(WritingMode::VerticalRl, Level::ltr(), ScriptClass::Emoji),
+            Direction::TopToBottom
+        );
+        assert_eq!(
+            shape_direction(
+                WritingMode::HorizontalTb,
+                Level::rtl(),
+                ScriptClass::Japanese
+            ),
+            Direction::RightToLeft
+        );
+        assert_eq!(
+            shape_direction(WritingMode::VerticalRl, Level::rtl(), ScriptClass::Latin),
+            Direction::RightToLeft
+        );
+        assert_eq!(
+            shape_direction(WritingMode::HorizontalTb, Level::ltr(), ScriptClass::Latin),
+            Direction::LeftToRight
+        );
+    }
+    #[test]
+    fn frames_resolve_assertions_before_heuristics() {
+        assert_eq!(
+            resolve_frame(crate::MetricsFrame::Auto, "日"),
+            jlreq_core::Frame::FullEm
+        );
+        assert_eq!(
+            resolve_frame(crate::MetricsFrame::Auto, "A"),
+            jlreq_core::Frame::Proportional
+        );
+        assert_eq!(
+            resolve_frame(crate::MetricsFrame::FullEm, "A"),
+            jlreq_core::Frame::FullEm
+        );
+        assert_eq!(
+            resolve_frame(crate::MetricsFrame::Proportional, "日"),
+            jlreq_core::Frame::Proportional
+        );
+        assert_eq!(
+            resolve_frame(crate::MetricsFrame::HalfEm, "\u{d55c}"),
+            jlreq_core::Frame::HalfEm
+        );
+    }
+
+    #[test]
+    fn inferred_roles_follow_numeric_and_sentence_context() {
+        let roled = |text: &str, at: std::ops::Range<usize>| {
+            classify_role(text, at, TextRole::Text, &sentence_boundaries(text))
+        };
+        assert_eq!(
+            roled("3.4", 1..2),
+            Some(jlreq_core::ClusterRole::DecimalPoint)
+        );
+        assert_eq!(
+            roled("1,000", 1..2),
+            Some(jlreq_core::ClusterRole::DigitGroupSeparator)
+        );
+        assert_eq!(
+            roled("あ！", 3..6),
+            Some(jlreq_core::ClusterRole::SentenceTerminator)
+        );
+        assert_eq!(
+            roled("あ！い", 3..6),
+            Some(jlreq_core::ClusterRole::SentenceTerminator)
+        );
+        assert_eq!(
+            roled("あ！、い", 3..6),
+            Some(jlreq_core::ClusterRole::SentenceMedial)
+        );
+        assert_eq!(roled("ab", 0..1), None);
+    }
+
+    #[test]
+    fn declared_roles_override_heuristics() {
+        assert_eq!(
+            classify_role("3.4", 1..2, TextRole::Plain, &[]),
+            Some(jlreq_core::ClusterRole::Text)
+        );
+        assert_eq!(
+            classify_role("あ！い", 3..6, TextRole::Plain, &[]),
+            Some(jlreq_core::ClusterRole::Text)
+        );
+        assert_eq!(
+            classify_role("あ！い", 3..6, TextRole::SentenceTerminator, &[]),
+            Some(jlreq_core::ClusterRole::SentenceTerminator)
+        );
+        assert_eq!(
+            classify_role("x", 0..1, TextRole::DecimalPoint, &[]),
+            Some(jlreq_core::ClusterRole::DecimalPoint)
+        );
+        assert_eq!(
+            classify_role("x", 0..1, TextRole::DigitGroupSeparator, &[]),
+            Some(jlreq_core::ClusterRole::DigitGroupSeparator)
+        );
+        assert_eq!(
+            classify_role("x", 0..1, TextRole::SentenceMedial, &[]),
+            Some(jlreq_core::ClusterRole::SentenceMedial)
+        );
     }
 }

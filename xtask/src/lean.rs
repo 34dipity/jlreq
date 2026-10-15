@@ -1,0 +1,1713 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The `lean` gate: the theorem layer under `proofs/lean` is what `proofs/lean/THEOREMS.toml` says it is.
+//!
+//! The catalogue has one entry for each theorem the library exports, and the gate holds it to three readings of the package in both directions.
+//!
+//! - The audit's report, which `lake exe jlreq-audit` prints from the built library and `--audit` names: every theorem it lists is an entry and every entry is listed, each resting on no axiom but `propext`, `Classical.choice` and `Quot.sound`, at the type the entry freezes, and with the witness the entry names among the ones the audit found, whose proofs apply the theorem to an input.
+//! - The sources, read word by word: every public theorem is an entry and every entry is declared, in the module it names, documented, under the statement the entry freezes, with its witness a private theorem beside it; and every module under `Jlreq/` is one the root imports, so no theorem sits in a file the build never reads.
+//! - The Rust side: the function an entry names is declared under `crates/`, and the vectors it names are a file under `proofs/lean/vectors/` that a `lean_vectors.rs` test beside that function includes and runs.
+//! - The model: the definition an entry names is a public `def` of the library, its frozen type names it, and the oracle names it where it computes the entry's vectors — from the file's name in `Oracle.lean` through every definition of the oracle the computation uses — so the vectors are the model's and not an expression that happens to agree with Rust.
+//!   The reading is lexical, which is why `proofs/lean/README.md` counts the oracle as trusted code a review holds, as the audit is.
+//!
+//! The statement is frozen because a proof may change and what it proves may not: a weaker statement is a new entry, reviewed as one.
+//! Its text is frozen and so is its type as the kernel holds it, because the same text means something else under another notation or instance, and the type the audit prints spells out every instance and uses no notation.
+//! Every source is also held to the words the layer refuses — an unfinished proof, a proof that trusts compiled code, an axiom, code the kernel does not check, an option set outside `lakefile.toml`, syntax, a notation, an instance or an elaborator of its own, a `#` command, code run while elaborating — and the library to performing no input or output, which only the audit and the oracle may.
+//! Both packages are held to the Lean release in [`TOOLCHAIN`], and each Lake file to its [`Form`]: the four options it sets, the build directory the recipes read, no other key but the few a package, its library and its executables need, and so no other package.
+//! The canary's form differs from the proof package's only in letting a warning pass, which `sorry` needs.
+//!
+//! The gate builds nothing and runs no Lean: `just lean` builds the package, runs the audit into `target/lean/audit.tsv` and hands that file to this gate, which asks git for the tree and reads it.
+//! `proofs/lean/README.md` says what the layer proves and what it trusts.
+
+mod catalogue;
+mod rust;
+mod source;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io;
+use std::path::Path;
+
+use self::catalogue::{Audited, CATALOGUE, Entry, NONE};
+use self::source::{Definition, Literal, Part, Reading, Theorem};
+use crate::process;
+use crate::shared::{self, Gate};
+
+/// The `lean` gate, as the dispatcher sees it.
+pub(crate) const GATE: Gate = Gate {
+    name: "lean",
+    purpose: concat!(
+        "every theorem the Lean audit reports and every public theorem the sources under proofs/lean ",
+        "declare is one entry of proofs/lean/THEOREMS.toml, documented, at the statement and the type ",
+        "the entry freezes, with a witness that applies it, the model the oracle evaluates, its Rust function ",
+        "and the vector test beside that function; no source holds a refused word; and both packages are ",
+        "held to the pinned toolchain and options"
+    ),
+    reference: "proofs/lean/README.md",
+    run,
+};
+
+/// The Lean release every proof here is a statement about, which each package's `lean-toolchain` names.
+const TOOLCHAIN: &str = "leanprover/lean4:v4.34.1";
+
+/// The proof package, from the repository root.
+const PACKAGE: &str = "proofs/lean/";
+
+/// The files that pin the toolchain: the proof package's and the canary's.
+const TOOLCHAINS: [&str; 2] = [
+    "proofs/lean/lean-toolchain",
+    "proofs/lean-canary/lean-toolchain",
+];
+
+/// The library's root, which imports every module whose theorems are exported.
+const ROOT: &str = "Jlreq";
+
+/// Where the vectors are.
+const VECTORS: &str = "proofs/lean/vectors/";
+
+/// One Lake file the gate holds to an exact form, and the manifest Lake writes beside it.
+#[derive(Debug, Clone, Copy)]
+struct Form {
+    /// The Lake file, from the repository root.
+    lakefile: &'static str,
+    /// The manifest beside it, which lists every package it requires.
+    manifest: &'static str,
+    /// Where the package builds, exactly as the Lake file writes it: beside Cargo's output, inside the one ignored directory.
+    build: &'static str,
+    /// Every option the package is elaborated under, each exactly as the Lake file writes it.
+    options: [&'static str; 4],
+}
+
+/// The proof package, elaborated under every option the layer asks for, a warning an error among them.
+const PROOFS: Form = Form {
+    lakefile: "proofs/lean/lakefile.toml",
+    manifest: "proofs/lean/lake-manifest.json",
+    build: "buildDir = \"../../target/lean\"",
+    options: [
+        "autoImplicit = false",
+        "relaxedAutoImplicit = false",
+        "linter.missingDocs = true",
+        "warningAsError = true",
+    ],
+};
+
+/// The audit's canary, under the proof package's options but one: `sorry` is a warning, so its package alone lets a warning pass.
+///
+/// It builds where `just lean-selftest-gate` has the audit read it, so a Lake file that built it elsewhere would have the audit read what an earlier build left there.
+const CANARY: Form = Form {
+    lakefile: "proofs/lean-canary/lakefile.toml",
+    manifest: "proofs/lean-canary/lake-manifest.json",
+    build: "buildDir = \"../../target/lean-canary\"",
+    options: [
+        "autoImplicit = false",
+        "relaxedAutoImplicit = false",
+        "linter.missingDocs = true",
+        "warningAsError = false",
+    ],
+};
+
+/// Every Lake file of the repository, each in the one form the gate holds it to.
+const FORMS: [Form; 2] = [PROOFS, CANARY];
+
+/// What a manifest says when its package requires none.
+const NO_PACKAGES: &str = "\"packages\": []";
+
+/// The header of the one table a Lake file sets options in.
+const OPTIONS_TABLE: &str = "[leanOptions]";
+
+/// Every key a Lake file may set outside its options table, by the table it is set in: the package's own, which has no header, the library's, and each executable's.
+///
+/// Anything else is refused: a key such as `moreLeanArgs` or `weakLeanArgs` passes an option to Lean outside the options table, and `[[require]]` requires a package.
+const LAKEFILE_KEYS: [(&str, &[&str]); 3] = [
+    ("", &["name", "version", "defaultTargets", "buildDir"]),
+    ("[[lean_lib]]", &["name"]),
+    ("[[lean_exe]]", &["name", "root"]),
+];
+
+/// The derived tables whose first column is every specification address an entry may cite.
+const SPEC_TABLES: [&str; 2] = ["spec/derived/rules.tsv", "spec/derived/anchors.tsv"];
+
+/// Where the documents an entry may cite instead are.
+const DOCUMENTS: &str = "docs/";
+
+/// Check the package against the audit's report the arguments name: `--audit <file>`.
+fn run(arguments: &[String]) -> io::Result<Vec<String>> {
+    let [flag, report] = arguments else {
+        return Err(usage());
+    };
+    if flag != "--audit" {
+        return Err(usage());
+    }
+    let root = shared::workspace_root()?;
+    let audit = fs::read_to_string(root.join(report)).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("{report}: {error}; `just lean` writes the audit's report there"),
+        )
+    })?;
+    let tree = Tree::load(&root)?;
+    let (census, findings) = check(&tree, report, &audit);
+    println!("lean: {census}");
+    Ok(findings)
+}
+
+/// How the gate is invoked, as the error it answers any other invocation with.
+fn usage() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "lean takes `--audit <file>`, the report `lake exe jlreq-audit` printed, which `just lean` writes to target/lean/audit.tsv",
+    )
+}
+
+/// The repository as the gate reads it.
+#[derive(Debug, Default)]
+struct Tree {
+    /// Every path the repository holds.
+    paths: BTreeSet<String>,
+    /// The text of every file the gate reads, by path.
+    texts: BTreeMap<String, String>,
+}
+
+impl Tree {
+    /// Read every file the gate reads out of the repository at `root`.
+    fn load(root: &Path) -> io::Result<Self> {
+        let mut tree = Self::default();
+        for path in process::tracked_paths(root, &[])? {
+            if read_by_the_gate(&path) {
+                match fs::read_to_string(root.join(&path)) {
+                    Ok(text) => {
+                        tree.texts.insert(path.clone(), text);
+                    },
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                    Err(error) => {
+                        return Err(io::Error::new(error.kind(), format!("{path}: {error}")));
+                    },
+                }
+            }
+            tree.paths.insert(path);
+        }
+        Ok(tree)
+    }
+
+    /// The text of the file at `path`, if the gate read one there.
+    fn text(&self, path: &str) -> Option<&str> {
+        self.texts.get(path).map(String::as_str)
+    }
+}
+
+/// Whether the gate reads the text of the file at `path`: the two Lean packages, every Rust source under `crates/`, the tables of specification addresses, and every document under `docs/` an entry may cite.
+fn read_by_the_gate(path: &str) -> bool {
+    path.starts_with(PACKAGE)
+        || TOOLCHAINS.contains(&path)
+        || FORMS
+            .iter()
+            .any(|form| form.lakefile == path || form.manifest == path)
+        || SPEC_TABLES.contains(&path)
+        || (path.starts_with("crates/") && extension(path) == Some("rs"))
+        || (path.starts_with(DOCUMENTS) && extension(path) == Some("md"))
+}
+
+/// The extension of the file at `path`, as its name spells it.
+fn extension(path: &str) -> Option<&str> {
+    Path::new(path)
+        .extension()
+        .and_then(|extension| extension.to_str())
+}
+
+/// One source of the proof package, as read.
+#[derive(Debug)]
+struct Source<'tree> {
+    /// Its repository path.
+    path: &'tree str,
+    /// The module it is: `Jlreq.Contract.Basic`.
+    module: String,
+    /// The part of the package it is.
+    part: Part,
+    /// What reading it found.
+    reading: Reading,
+}
+
+/// Hold the package in `tree` to its catalogue and to the audit's report `audit`, read from `report`, and say what was read.
+fn check(tree: &Tree, report: &str, audit: &str) -> (String, Vec<String>) {
+    let mut findings = Vec::new();
+    let entries = match tree.text(CATALOGUE) {
+        Some(text) => catalogue::entries(text, &mut findings),
+        None => {
+            findings.push(format!(
+                "{CATALOGUE}: is not in the repository, so the gate has no entry to hold anything to"
+            ));
+            Vec::new()
+        },
+    };
+    let audited = catalogue::audited(report, audit, &mut findings);
+    let sources = sources(tree, &mut findings);
+    findings.extend(audit_findings(report, &audited, &entries));
+    let index = index(&sources, &mut findings);
+    findings.extend(unlisted_findings(&index, &entries));
+    for entry in &entries {
+        findings.extend(entry_findings(entry, &index));
+    }
+    let tests = vector_tests(tree, &mut findings);
+    findings.extend(rust_findings(tree, &entries, &tests));
+    findings.extend(spec_findings(tree, &entries));
+    findings.extend(model_findings(&entries, &sources));
+    findings.extend(import_findings(&sources));
+    findings.extend(package_findings(tree));
+    let census = format!(
+        "{entries} entr(ies) in {CATALOGUE}, {audited} theorem(s) in the audit's report, {theorems} theorem(s) in {sources} source(s), {vectors} vector file(s) read by {tests} vector test(s)",
+        entries = entries.len(),
+        audited = audited.len(),
+        theorems = index.public.len(),
+        sources = sources.len(),
+        vectors = tests.len(),
+        tests = tests
+            .values()
+            .flatten()
+            .map(|(test, _)| test)
+            .collect::<BTreeSet<_>>()
+            .len(),
+    );
+    (census, findings)
+}
+
+/// The module the source at `path` is, or `None` for a path that is not a source of the package.
+fn module_of(path: &str) -> Option<String> {
+    let inside = path.strip_prefix(PACKAGE)?.strip_suffix(".lean")?;
+    Some(inside.replace('/', "."))
+}
+
+/// Read every source of the proof package, with a finding for a file that is none of its parts and every finding reading one makes.
+fn sources<'tree>(tree: &'tree Tree, findings: &mut Vec<String>) -> Vec<Source<'tree>> {
+    let mut found = Vec::new();
+    for (path, text) in &tree.texts {
+        let Some(module) = module_of(path) else {
+            continue;
+        };
+        let Some(part) = Part::of(path) else {
+            findings.push(format!(
+                "{path}: is neither the library nor one of its two executables, so no target builds it"
+            ));
+            continue;
+        };
+        let reading = source::read(path, part, text);
+        findings.extend(reading.findings.iter().cloned());
+        found.push(Source {
+            path,
+            module,
+            part,
+            reading,
+        });
+    }
+    found
+}
+
+/// Every audited theorem the catalogue has no entry for, every entry the audit did not list, every name listed twice, and every entry the audit's report of its theorem contradicts.
+fn audit_findings(report: &str, audited: &[Audited], entries: &[Entry]) -> Vec<String> {
+    let mut findings = Vec::new();
+    let mut listed = BTreeSet::new();
+    for each in audited {
+        if !listed.insert(each.name.as_str()) {
+            findings.push(format!("{report}: lists `{}` twice", each.name));
+        }
+        if !entries.iter().any(|entry| entry.name == each.name) {
+            findings.push(format!(
+                "{report}: `{}` is a theorem the library exports and {CATALOGUE} has no entry for it; add the entry, or make the theorem private",
+                each.name
+            ));
+        }
+    }
+    let mut named = BTreeSet::new();
+    for entry in entries {
+        if !named.insert(entry.name.as_str()) {
+            findings.push(format!(
+                "{CATALOGUE}:{}: `{}` has a second entry",
+                entry.line, entry.name
+            ));
+        }
+        match audited.iter().find(|each| each.name == entry.name) {
+            None => findings.push(format!(
+                "{CATALOGUE}:{}: `{}` is not in the audit's report, so the built library does not export it",
+                entry.line, entry.name
+            )),
+            Some(each) => findings.extend(report_findings(report, entry, each)),
+        }
+    }
+    findings
+}
+
+/// Whether the audit's report of one theorem agrees with its entry: the kernel holds the theorem at the type the entry froze, and the witness the entry names is one the audit found.
+///
+/// The type is what freezes the statement's meaning, where the statement's text cannot: a notation or an instance in scope changes what the same text elaborates to, and the type the audit prints names every instance and uses no notation.
+fn report_findings(report: &str, entry: &Entry, audited: &Audited) -> Vec<String> {
+    let at = format!("{CATALOGUE}:{}", entry.line);
+    let mut findings = Vec::new();
+    if audited.elaborated != entry.elaborated {
+        findings.push(format!(
+            "{at}: `{}` is frozen at the type `{}`, and {report} says the built library states `{}`; a notation or an instance changes what a statement means without changing its text, and a new meaning is a new entry",
+            entry.name, entry.elaborated, audited.elaborated
+        ));
+    }
+    if !audited.witnesses.contains(&entry.witness) {
+        findings.push(format!(
+            "{at}: the witness `{}` of `{}` is not one {report} lists, which are {:?}: a witness is a private theorem whose proof is `{}` applied to as many arguments as it takes, so its hypotheses hold of those arguments together",
+            entry.witness, entry.name, audited.witnesses, entry.name
+        ));
+    }
+    findings
+}
+
+/// Every theorem the sources declare, by full name, public and private apart.
+#[derive(Debug, Default)]
+struct Index<'sources> {
+    /// Every public theorem, with its source.
+    public: BTreeMap<&'sources str, (&'sources Source<'sources>, &'sources Theorem)>,
+    /// Every private theorem, with its source.
+    private: BTreeMap<&'sources str, (&'sources Source<'sources>, &'sources Theorem)>,
+}
+
+/// Index every theorem the sources declare, with a finding for one declared twice and one with no documentation.
+fn index<'sources>(sources: &'sources [Source<'_>], findings: &mut Vec<String>) -> Index<'sources> {
+    let mut index = Index::default();
+    for source in sources {
+        for theorem in &source.reading.theorems {
+            let place = format!("{}:{}", source.path, theorem.line);
+            if !theorem.documented {
+                findings.push(format!(
+                    "{place}: `{}` has no `/--` documentation, which `linter.missingDocs` does not ask a theorem for and this gate does",
+                    theorem.name
+                ));
+            }
+            let kind = if theorem.private {
+                &mut index.private
+            } else {
+                &mut index.public
+            };
+            if kind
+                .insert(theorem.name.as_str(), (source, theorem))
+                .is_some()
+            {
+                findings.push(format!(
+                    "{place}: `{}` is declared a second time",
+                    theorem.name
+                ));
+            }
+        }
+    }
+    index
+}
+
+/// Every public theorem the catalogue has no entry for.
+fn unlisted_findings(index: &Index<'_>, entries: &[Entry]) -> Vec<String> {
+    index
+        .public
+        .iter()
+        .filter(|(name, _)| !entries.iter().any(|entry| entry.name == **name))
+        .map(|(name, (source, theorem))| {
+            format!(
+                "{}:{}: `{name}` is a public theorem {CATALOGUE} has no entry for; add the entry, or make it private",
+                source.path, theorem.line
+            )
+        })
+        .collect()
+}
+
+/// Whether the source of one entry agrees with it: declared, in its module, at its frozen statement, with its witness beside it.
+fn entry_findings(entry: &Entry, index: &Index<'_>) -> Vec<String> {
+    let at = format!("{CATALOGUE}:{}", entry.line);
+    let mut findings = Vec::new();
+    match index.public.get(entry.name.as_str()) {
+        None => findings.push(format!(
+            "{at}: `{}` is declared public by no source under {PACKAGE}",
+            entry.name
+        )),
+        Some((source, theorem)) => {
+            if source.module != entry.module {
+                findings.push(format!(
+                    "{at}: `{}` is declared in `{}`, and its entry names `{}`",
+                    entry.name, source.module, entry.module
+                ));
+            }
+            findings.extend(statement_finding(&at, entry, source, theorem));
+        },
+    }
+    match index.private.get(entry.witness.as_str()) {
+        None => findings.push(format!(
+            "{at}: the witness `{}` of `{}` is no private theorem of any source",
+            entry.witness, entry.name
+        )),
+        Some((source, _)) if source.module != entry.module => findings.push(format!(
+            "{at}: the witness `{}` is declared in `{}`, and not beside `{}` in `{}`",
+            entry.witness, source.module, entry.name, entry.module
+        )),
+        Some(_) => {},
+    }
+    findings
+}
+
+/// A finding when the source states another statement than the entry froze.
+fn statement_finding(
+    at: &str,
+    entry: &Entry,
+    source: &Source<'_>,
+    theorem: &Theorem,
+) -> Option<String> {
+    let place = format!("{}:{}", source.path, theorem.line);
+    match &theorem.statement {
+        None => Some(format!(
+            "{place}: no `:=` ends the statement of `{}` before the next line at the first column, so the gate cannot read what it states",
+            entry.name
+        )),
+        Some(stated) if *stated != entry.statement => Some(format!(
+            "{at}: `{}` is frozen as `{}`, and {place} states `{stated}`; a proof may not change what it proves, so a new statement is a new entry",
+            entry.name, entry.statement
+        )),
+        Some(_) => None,
+    }
+}
+
+/// Every vector test under `crates/`, by the repository path of each file it reads, each with the test's path and the path of the module that declares it.
+fn vector_tests<'tree>(
+    tree: &'tree Tree,
+    findings: &mut Vec<String>,
+) -> BTreeMap<String, Vec<(&'tree str, &'tree str)>> {
+    let mut found: BTreeMap<String, Vec<(&str, &str)>> = BTreeMap::new();
+    let tests = tree.texts.iter().filter(|(path, _)| {
+        path.starts_with("crates/") && path.rsplit('/').next() == Some(rust::TEST_FILE)
+    });
+    for (path, text) in tests {
+        let Some(parent) = test_parent(tree, path, findings) else {
+            continue;
+        };
+        match rust::vector_test(path, text) {
+            Err(error) => findings.push(format!("{path}: does not parse: {error}")),
+            Ok(test) => {
+                findings.extend(test.unresolved.iter().map(|why| format!("{path}: {why}")));
+                if test.tests == 0 {
+                    findings.push(format!(
+                        "{path}: holds no `#[test]` function, so nothing runs what it reads"
+                    ));
+                }
+                for read in test.reads {
+                    if !read.starts_with(VECTORS) {
+                        findings.push(format!(
+                            "{path}: reads `{read}`, which is not a file of {VECTORS}"
+                        ));
+                    }
+                    found.entry(read).or_default().push((path, parent));
+                }
+            },
+        }
+    }
+    found
+}
+
+/// The module that declares the vector test at `path`, with a finding when it is not in a package `just lean` tests or not declared the one way it may be.
+fn test_parent<'tree>(
+    tree: &'tree Tree,
+    path: &str,
+    findings: &mut Vec<String>,
+) -> Option<&'tree str> {
+    if !rust::PACKAGES
+        .iter()
+        .any(|package| path.starts_with(package))
+    {
+        findings.push(format!(
+            "{path}: is in no package whose vector tests `just lean` runs, which are {}",
+            rust::PACKAGES.join(" and ")
+        ));
+    }
+    let parents = rust::parents(path).unwrap_or_default();
+    let Some((parent, text)) = parents
+        .iter()
+        .find_map(|parent| tree.texts.get_key_value(parent.as_str()))
+    else {
+        findings.push(format!(
+            "{path}: no module declares it: none of {} exists",
+            parents.join(" and ")
+        ));
+        return None;
+    };
+    findings.extend(rust::declaration_finding(parent, text));
+    Some(parent.as_str())
+}
+
+/// Whether the Rust source at `path` declares a function named `name`.
+fn defines(tree: &Tree, path: &str, name: &str) -> bool {
+    tree.text(path).is_some_and(|text| {
+        text.contains(name) && rust::functions(text).is_ok_and(|functions| functions.contains(name))
+    })
+}
+
+/// Whether one entry's Rust function and vectors are where it says, and every vectors file is some entry's.
+fn rust_findings(
+    tree: &Tree,
+    entries: &[Entry],
+    tests: &BTreeMap<String, Vec<(&str, &str)>>,
+) -> Vec<String> {
+    let mut findings = Vec::new();
+    for entry in entries {
+        let at = format!("{CATALOGUE}:{}", entry.line);
+        if entry.vectors == NONE {
+            let declared = entry.rust == NONE
+                || tree
+                    .texts
+                    .keys()
+                    .filter(|path| path.starts_with("crates/"))
+                    .any(|path| defines(tree, path, &entry.rust));
+            if !declared {
+                findings.push(format!(
+                    "{at}: no source under crates/ declares `fn {}`",
+                    entry.rust
+                ));
+            }
+            continue;
+        }
+        let path = format!("{VECTORS}{}", entry.vectors);
+        if !tree.paths.contains(&path) {
+            findings.push(format!("{at}: `{path}` is not in the repository"));
+        }
+        let beside = tests.get(&path).is_some_and(|readers| {
+            readers
+                .iter()
+                .any(|(_, parent)| defines(tree, parent, &entry.rust))
+        });
+        if !beside {
+            findings.push(format!(
+                "{at}: no vector test that reads `{path}` is declared by a module that declares `fn {}`; put one beside the function",
+                entry.rust
+            ));
+        }
+    }
+    let named: BTreeSet<String> = entries
+        .iter()
+        .map(|entry| format!("{VECTORS}{}", entry.vectors))
+        .collect();
+    findings.extend(
+        tree.paths
+            .iter()
+            .filter(|path| path.starts_with(VECTORS) && !named.contains(*path))
+            .map(|path| {
+                format!("{path}: no entry of {CATALOGUE} names it, so no theorem is about it")
+            }),
+    );
+    findings
+}
+
+/// Whether each entry's `spec` names a JLReq address the derived tables hold, or a document under `docs/` the repository holds.
+fn spec_findings(tree: &Tree, entries: &[Entry]) -> Vec<String> {
+    let known: BTreeSet<&str> = SPEC_TABLES
+        .iter()
+        .filter_map(|table| tree.text(table))
+        .flat_map(str::lines)
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split('\t').next())
+        .collect();
+    entries
+        .iter()
+        .filter(|entry| !cites(tree, &known, &entry.spec))
+        .map(|entry| {
+            format!(
+                "{CATALOGUE}:{}: `{}` is neither an address spec/derived/rules.tsv or spec/derived/anchors.tsv holds nor a Markdown document under docs/, with a fragment that is one of its headings when it has one",
+                entry.line, entry.spec
+            )
+        })
+        .collect()
+}
+
+/// Whether `spec` is an address in `known`, in its canonical spelling, or a Markdown document under `docs/` that `tree` holds, with no fragment or with the anchor of one of its headings.
+fn cites(tree: &Tree, known: &BTreeSet<&str>, spec: &str) -> bool {
+    if let Some(address) = shared::address(spec) {
+        return address.to_string() == spec
+            && (known.contains(spec) || known.contains(address.section.to_string().as_str()));
+    }
+    let (document, fragment) = spec
+        .split_once('#')
+        .map_or((spec, None), |(document, fragment)| {
+            (document, Some(fragment))
+        });
+    let held = document.starts_with(DOCUMENTS)
+        && extension(document) == Some("md")
+        && tree.paths.contains(document);
+    held && fragment.is_none_or(|fragment| {
+        tree.text(document)
+            .is_some_and(|text| anchors(text).contains(fragment))
+    })
+}
+
+/// The anchor of every heading of the Markdown document `text`, as a forge renders it: the heading's text in lower case, without its link targets and every character but a letter, a digit, `_`, `-` and a space, each space made `-`, and `-1`, `-2` and so on after an anchor already taken.
+fn anchors(text: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    let mut fence: Option<&str> = None;
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let marker = ["```", "~~~"]
+            .into_iter()
+            .find(|marker| trimmed.starts_with(marker));
+        match (fence, marker) {
+            (None, Some(marker)) => fence = Some(marker),
+            (Some(open), Some(marker)) if open == marker => fence = None,
+            _ => {},
+        }
+        if fence.is_some() || marker.is_some() {
+            continue;
+        }
+        let Some(heading) = heading(line) else {
+            continue;
+        };
+        let slug = slug(heading);
+        let anchor = std::iter::once(slug.clone())
+            .chain((1..=found.len()).map(|count| format!("{slug}-{count}")))
+            .find(|anchor| !found.contains(anchor))
+            .unwrap_or_default();
+        found.insert(anchor);
+    }
+    found
+}
+
+/// The text of an ATX heading, `#` to `######` and a space before it, without the closing run of `#` it may end with, or `None` for a line that is no heading.
+fn heading(line: &str) -> Option<&str> {
+    const MAX_ATX_HEADING_LEVEL: usize = 6;
+    let rest = line.trim_start_matches('#');
+    let level = line.len().checked_sub(rest.len())?;
+    if !(1..=MAX_ATX_HEADING_LEVEL).contains(&level)
+        || !(rest.is_empty() || rest.starts_with([' ', '\t']))
+    {
+        return None;
+    }
+    let text = rest.trim();
+    let closed = text.trim_end_matches('#');
+    Some(if closed.is_empty() || closed.ends_with([' ', '\t']) {
+        closed.trim_end()
+    } else {
+        text
+    })
+}
+
+/// The anchor a heading's text `heading` gets, before a number makes it unique.
+fn slug(heading: &str) -> String {
+    let mut shown = String::new();
+    let mut rest = heading;
+    while let Some((before, after)) = rest.split_once("](") {
+        shown.push_str(before);
+        rest = after.split_once(')').map_or("", |(_, after)| after);
+    }
+    shown.push_str(rest);
+    shown
+        .to_lowercase()
+        .chars()
+        .filter(|character| character.is_alphanumeric() || matches!(character, '_' | '-' | ' '))
+        .map(|character| if character == ' ' { '-' } else { character })
+        .collect()
+}
+
+/// Whether `full`, a declaration's full name, is what `word` names when a scope opens the namespaces before it: the whole name, or the components it ends with.
+fn refers(full: &str, word: &str) -> bool {
+    full == word
+        || full
+            .strip_suffix(word)
+            .is_some_and(|namespace| namespace.ends_with('.'))
+}
+
+/// Every name `word` may refer to: each run of its dot-separated components from the first, so `i32Inputs.map` may be `i32Inputs` with a field after it.
+fn heads(word: &str) -> impl Iterator<Item = &str> {
+    word.match_indices('.')
+        .map(|(at, _)| at)
+        .chain(std::iter::once(word.len()))
+        .filter_map(|end| word.get(..end))
+}
+
+/// Whether the constant `name` stands whole in `elaborated`, a type the audit prints under `pp.all`, where every constant is named in full.
+fn states(elaborated: &str, name: &str) -> bool {
+    elaborated
+        .split(|character: char| {
+            !(character.is_alphanumeric() || matches!(character, '_' | '.' | '\'' | '!' | '?'))
+        })
+        .any(|token| token.trim_end_matches('.') == name)
+}
+
+/// Whether `words`, or a definition of `definitions` they use, directly or through another, names the constant `model`.
+fn uses_model(words: &[String], definitions: &BTreeMap<&str, &Definition>, model: &str) -> bool {
+    let mut pending: Vec<&str> = words.iter().map(String::as_str).collect();
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    while let Some(word) = pending.pop() {
+        for head in heads(word) {
+            if refers(model, head) {
+                return true;
+            }
+            for (name, definition) in definitions {
+                if refers(name, head) && seen.insert(name) {
+                    pending.extend(definition.uses.iter().map(String::as_str));
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Every string literal of the oracle's sources whose text is `text`, with its source.
+fn written<'sources>(
+    sources: &'sources [Source<'_>],
+    text: &str,
+) -> Vec<(&'sources Source<'sources>, &'sources Literal)> {
+    sources
+        .iter()
+        .filter(|source| source.part == Part::Oracle)
+        .flat_map(|source| {
+            source
+                .reading
+                .literals
+                .iter()
+                .filter(|literal| literal.text == text)
+                .map(move |literal| (source, literal))
+        })
+        .collect()
+}
+
+/// Whether each entry's model is a public definition of the library that its frozen type names, and, where the entry has vectors, the definition the oracle computes them with.
+///
+/// The oracle computes a file from the one place it writes the file's name, `("half_rounded_up", halfRoundedUpVectors)`, and what follows the name there must name the model, directly or through the oracle's own definitions.
+/// A definition of the oracle may not share the model's last component, because a use the gate read as the model's could then be the oracle's own.
+fn model_findings(entries: &[Entry], sources: &[Source<'_>]) -> Vec<String> {
+    let of_part = |part: Part| {
+        sources
+            .iter()
+            .filter(move |source| source.part == part)
+            .flat_map(|source| {
+                source
+                    .reading
+                    .definitions
+                    .iter()
+                    .map(move |definition| (source, definition))
+            })
+    };
+    let library: BTreeSet<&str> = of_part(Part::Library)
+        .filter(|(_, definition)| !definition.private)
+        .map(|(_, definition)| definition.name.as_str())
+        .collect();
+    let oracle: BTreeMap<&str, &Definition> = of_part(Part::Oracle)
+        .map(|(_, definition)| (definition.name.as_str(), definition))
+        .collect();
+    let models: BTreeSet<&str> = entries.iter().map(|entry| entry.model.as_str()).collect();
+    let mut findings: Vec<String> = of_part(Part::Oracle)
+        .filter(|(_, definition)| {
+            let last = definition.name.rsplit('.').next();
+            models.iter().any(|model| model.rsplit('.').next() == last)
+        })
+        .map(|(source, definition)| {
+            format!(
+                "{}:{}: `{}` shares its last name with a model an entry names, so a use the gate reads as the model could be the oracle's own definition",
+                source.path, definition.line, definition.name
+            )
+        })
+        .collect();
+    for entry in entries {
+        let at = format!("{CATALOGUE}:{}", entry.line);
+        if !library.contains(entry.model.as_str()) {
+            findings.push(format!(
+                "{at}: `{}`, the model of `{}`, is no public `def` of the library",
+                entry.model, entry.name
+            ));
+        }
+        if !states(&entry.elaborated, &entry.model) {
+            findings.push(format!(
+                "{at}: the type frozen for `{}` does not name its model `{}`, so the theorem is not about the definition the oracle evaluates",
+                entry.name, entry.model
+            ));
+        }
+        if entry.vectors == NONE {
+            continue;
+        }
+        let stem = entry.vectors.strip_suffix(".tsv").unwrap_or(&entry.vectors);
+        let named = written(sources, stem);
+        match named.as_slice() {
+            [(source, literal)] => {
+                if !uses_model(&literal.beside, &oracle, &entry.model) {
+                    findings.push(format!(
+                        "{}:{}: computes `{}` without naming `{}`, the model `{}` is about, so the vectors need not be the model's",
+                        source.path, literal.line, entry.vectors, entry.model, entry.name
+                    ));
+                }
+            },
+            _ => findings.push(format!(
+                "{at}: the oracle writes the string \"{stem}\" {} time(s), and the gate reads how it computes `{}` from the one place it names the file",
+                named.len(),
+                entry.vectors
+            )),
+        }
+    }
+    findings
+}
+
+/// Every import a source's part does not allow, every library module the root does not reach, and every part allowed input and output that performs none.
+fn import_findings(sources: &[Source<'_>]) -> Vec<String> {
+    let mut findings = Vec::new();
+    for source in sources {
+        let roots = source.part.imports();
+        for import in &source.reading.imports {
+            let allowed = roots.iter().any(|root| {
+                import == root
+                    || import
+                        .strip_prefix(root)
+                        .is_some_and(|rest| rest.starts_with('.'))
+            });
+            if !allowed {
+                findings.push(format!(
+                    "{}: imports `{import}`, and a source of the {:?} part imports only from {}",
+                    source.path,
+                    source.part,
+                    roots.join(", ")
+                ));
+            }
+        }
+    }
+    findings.extend(reach_findings(sources));
+    for part in [Part::Audit, Part::Oracle] {
+        let of_part = || sources.iter().filter(move |source| source.part == part);
+        if of_part().next().is_some() && !of_part().any(|source| source.reading.effects) {
+            findings.push(format!(
+                "the {part:?} part may perform input and output because {}, and none of its sources does; take the allowance out of xtask/src/lean/source.rs",
+                part.effects().unwrap_or_default()
+            ));
+        }
+    }
+    findings
+}
+
+/// Every module of the library the root does not import, directly or through a module it imports.
+fn reach_findings(sources: &[Source<'_>]) -> Vec<String> {
+    let library: BTreeMap<&str, &Source<'_>> = sources
+        .iter()
+        .filter(|source| source.part == Part::Library)
+        .map(|source| (source.module.as_str(), source))
+        .collect();
+    if !library.contains_key(ROOT) {
+        return vec![format!(
+            "{PACKAGE}{ROOT}.lean: the library's root is not in the repository"
+        )];
+    }
+    let mut reached = BTreeSet::from([ROOT]);
+    let mut pending = vec![ROOT];
+    while let Some(module) = pending.pop() {
+        let imports = library
+            .get(module)
+            .map(|source| source.reading.imports.as_slice())
+            .unwrap_or_default();
+        for import in imports {
+            if let Some((name, _)) = library.get_key_value(import.as_str()) {
+                if reached.insert(name) {
+                    pending.push(name);
+                }
+            }
+        }
+    }
+    library
+        .iter()
+        .filter(|(module, _)| !reached.contains(*module))
+        .map(|(module, source)| {
+            format!(
+                "{}: `{module}` is not imported by {PACKAGE}{ROOT}.lean or by a module it imports, so the library does not build it and the audit never reads it",
+                source.path
+            )
+        })
+        .collect()
+}
+
+/// Whether both packages name the pinned toolchain, and each builds where its form says, under exactly the four options its form sets, requiring no package.
+fn package_findings(tree: &Tree) -> Vec<String> {
+    let mut findings = Vec::new();
+    for pin in TOOLCHAINS {
+        let named = tree.text(pin).map(str::trim);
+        if named != Some(TOOLCHAIN) {
+            findings.push(format!(
+                "{pin}: names {named:?}, and every proof here is a statement about `{TOOLCHAIN}`"
+            ));
+        }
+    }
+    for form in &FORMS {
+        let Form {
+            lakefile, manifest, ..
+        } = *form;
+        match tree.text(lakefile) {
+            Some(text) => findings.extend(lakefile_findings(form, text)),
+            None => findings.push(format!("{lakefile}: is not in the repository")),
+        }
+        if !tree
+            .text(manifest)
+            .is_some_and(|text| text.contains(NO_PACKAGES))
+        {
+            findings.push(format!(
+                "{manifest}: does not say `{NO_PACKAGES}`; the proofs rest on Lean's core library alone"
+            ));
+        }
+    }
+    findings
+}
+
+/// Whether the Lake file `lakefile` of `form` builds where the form says, sets exactly the form's four options in its options table, and sets no key but the ones [`LAKEFILE_KEYS`] allows, so it requires nothing and passes Lean no option of another kind.
+fn lakefile_findings(form: &Form, lakefile: &str) -> Vec<String> {
+    let Form {
+        lakefile: path,
+        build,
+        options: wanted,
+        ..
+    } = *form;
+    let mut findings = Vec::new();
+    let mut table = "";
+    let mut options = BTreeSet::new();
+    let mut builds = false;
+    let lines = lakefile
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'));
+    for line in lines {
+        if line.starts_with('[') {
+            table = line;
+            let known =
+                line == OPTIONS_TABLE || LAKEFILE_KEYS.iter().any(|(header, _)| *header == line);
+            if !known {
+                findings.push(format!(
+                    "{path}: `{line}` opens a table the Lake file does not have; it has `{OPTIONS_TABLE}`, and the package's keys, `[[lean_lib]]` and `[[lean_exe]]`, so it requires no package"
+                ));
+            }
+            continue;
+        }
+        if table == OPTIONS_TABLE {
+            options.insert(line);
+            continue;
+        }
+        let Some((_, keys)) = LAKEFILE_KEYS.iter().find(|(header, _)| *header == table) else {
+            continue;
+        };
+        let key = line.split_once('=').map(|(key, _)| key.trim());
+        if !key.is_some_and(|key| keys.contains(&key)) {
+            let place = if table.is_empty() {
+                "of the package".to_owned()
+            } else {
+                format!("under `{table}`")
+            };
+            findings.push(format!(
+                "{path}: `{line}` sets a key {place} other than {keys:?}; every option is set in `{OPTIONS_TABLE}` and nowhere else"
+            ));
+        }
+        builds |= table.is_empty() && line == build;
+    }
+    if !builds {
+        findings.push(format!(
+            "{path}: does not say `{build}`, which keeps its build in the ignored target/ where the recipes read it"
+        ));
+    }
+    if options != BTreeSet::from(wanted) {
+        findings.push(format!(
+            "{path}: `{OPTIONS_TABLE}` sets {options:?}, and the package is elaborated under exactly {wanted:?}"
+        ));
+    }
+    findings
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::catalogue::entries;
+    use super::{CANARY, PROOFS, Tree, check, lakefile_findings};
+    use crate::shared::workspace_root;
+
+    /// The header every fixture Lean source opens with.
+    const HEADER: &str = "-- SPDX-FileCopyrightText: 2026 jlreq contributors\n--\n-- SPDX-License-Identifier: MIT OR Apache-2.0\n";
+
+    /// A package the gate holds, with one exported theorem, its witness, its vectors and the test that reads them.
+    fn package() -> BTreeMap<&'static str, String> {
+        let lean = |body: &str| format!("{HEADER}\n{body}");
+        BTreeMap::from([
+            (
+                "proofs/lean/THEOREMS.toml",
+                "[[theorem]]\nname = \"Jlreq.A.t\"\nmodule = \"Jlreq.A\"\nstatement = \"(v : Int) : half v = half v\"\ntype = \"∀ (v : Int), @Eq.{1} Int (Jlreq.A.half v) (Jlreq.A.half v)\"\nmodel = \"Jlreq.A.half\"\nspec = \"3.3.8\"\nwitness = \"Jlreq.A.t_witness\"\nrust = \"half\"\nvectors = \"half.tsv\"\nexported = true\n".to_owned(),
+            ),
+            ("proofs/lean/Jlreq.lean", lean("import Jlreq.A\n\n/-! Root. -/\n")),
+            (
+                "proofs/lean/Jlreq/A.lean",
+                lean("/-! A. -/\n\nnamespace Jlreq.A\n\n/-- H. -/\ndef half (v : Int) : Int := v\n\n/-- T. -/\ntheorem t (v : Int) :\n    half v = half v := rfl\n\n/-- W. -/\nprivate theorem t_witness : half 0 = half 0 := t 0\n\nend Jlreq.A\n"),
+            ),
+            (
+                "proofs/lean/Audit.lean",
+                lean("import Lean\nimport Jlreq\n\n/-- Unfinished. -/\ndef unfinished : Lean.Name := ``sorryAx\n\n/-- Main. -/\ndef main : IO UInt32 := pure 0\n"),
+            ),
+            (
+                "proofs/lean/Oracle.lean",
+                lean("import Jlreq\n\n/-- Half. -/\ndef halfVectors : List String := [s!\"{Jlreq.A.half 1}\"]\n\n/-- Files. -/\ndef files : List (String × List String) := [(\"half\", halfVectors)]\n\n/-- Main. -/\ndef main : IO Unit := pure ()\n"),
+            ),
+            ("proofs/lean/lean-toolchain", "leanprover/lean4:v4.34.1\n".to_owned()),
+            ("proofs/lean-canary/lean-toolchain", "leanprover/lean4:v4.34.1\n".to_owned()),
+            (
+                "proofs/lean/lakefile.toml",
+                "# Comment.\nname = \"jlreq\"\nbuildDir = \"../../target/lean\"\n\n[leanOptions]\nautoImplicit = false\nrelaxedAutoImplicit = false\nlinter.missingDocs = true\nwarningAsError = true\n\n[[lean_lib]]\nname = \"Jlreq\"\n".to_owned(),
+            ),
+            (
+                "proofs/lean/lake-manifest.json",
+                "{\"version\": \"1.2.0\",\n \"packages\": [],\n \"name\": \"jlreq\"}\n".to_owned(),
+            ),
+            (
+                "proofs/lean-canary/lakefile.toml",
+                "# Comment.\nname = \"jlreq_canary\"\ndefaultTargets = [\"Canary\"]\nbuildDir = \"../../target/lean-canary\"\n\n[leanOptions]\nautoImplicit = false\nrelaxedAutoImplicit = false\nlinter.missingDocs = true\nwarningAsError = false\n\n[[lean_lib]]\nname = \"Canary\"\n".to_owned(),
+            ),
+            (
+                "proofs/lean-canary/lake-manifest.json",
+                "{\"version\": \"1.2.0\",\n \"packages\": [],\n \"name\": \"jlreq_canary\"}\n".to_owned(),
+            ),
+            ("proofs/lean/vectors/half.tsv", "value\thalf\n1\t1\n".to_owned()),
+            (
+                "crates/jlreq-core/src/m.rs",
+                "/// Doc.\n#[cfg(test)]\n#[cfg(jlreq_lean_vectors)]\nmod lean_vectors;\n\nfn half(value: i32) -> i32 { value }\n".to_owned(),
+            ),
+            (
+                "crates/jlreq-core/src/m/lean_vectors.rs",
+                "const V: &str = include_str!(\"../../../../proofs/lean/vectors/half.tsv\");\n#[test]\nfn t() {}\n".to_owned(),
+            ),
+            ("crates/jlreq/src/other.rs", "fn other() {}\n".to_owned()),
+            ("spec/derived/anchors.tsv", "# Generated.\n3.3.8\tanchor\n".to_owned()),
+        ])
+    }
+
+    /// The tree of `files`, which holds `docs/design/conformance.md` besides, with the headings an entry may cite.
+    fn tree(files: BTreeMap<&'static str, String>) -> Tree {
+        let mut tree = Tree::default();
+        tree.paths.insert("docs/design/conformance.md".to_owned());
+        tree.texts.insert(
+            "docs/design/conformance.md".to_owned(),
+            "# Conformance\n\n### The integer contract\n\n```text\n## A fenced heading\n```\n\n## The integer contract ##\n\n## Closed `_heading_` with [a link](other.md#x) ##\n".to_owned(),
+        );
+        for (path, text) in files {
+            tree.paths.insert(path.to_owned());
+            tree.texts.insert(path.to_owned(), text);
+        }
+        tree
+    }
+
+    /// One change to the fixture package.
+    #[derive(Debug, Clone, Copy)]
+    enum Change {
+        /// Replace the first text with the second in the file at the path.
+        Edit(&'static str, &'static str, &'static str),
+        /// Put a file at the path, holding the text.
+        Add(&'static str, &'static str),
+        /// Take the file at the path away.
+        Remove(&'static str),
+    }
+
+    /// What the gate finds in the package once `changes` are applied to it, against `audit`.
+    fn findings_after(changes: &[Change], audit: &str) -> Vec<String> {
+        let mut files = package();
+        for change in changes {
+            match *change {
+                Change::Edit(path, from, to) => {
+                    let text = files.get_mut(path).expect("the fixture has the file");
+                    assert!(text.contains(from), "{path} holds `{from}`");
+                    *text = text.replacen(from, to, 1);
+                },
+                Change::Add(path, text) => {
+                    files.insert(path, text.to_owned());
+                },
+                Change::Remove(path) => {
+                    files.remove(path);
+                },
+            }
+        }
+        check(&tree(files), "audit.tsv", audit).1
+    }
+
+    /// Hold every case to a finding that says what it expects.
+    fn each_is_found(cases: &[(&[Change], &str)]) {
+        for (changes, expected) in cases {
+            let found = findings_after(changes, AUDIT);
+            assert!(
+                found.iter().any(|finding| finding.contains(expected)),
+                "{changes:?} should find {expected}: {found:#?}"
+            );
+        }
+    }
+
+    /// The audit's report of the fixture package.
+    const AUDIT: &str = "Jlreq.A.t\tpropext\t∀ (v : Int), @Eq.{1} Int (Jlreq.A.half v) (Jlreq.A.half v)\tJlreq.A.t_witness\n";
+
+    #[test]
+    fn the_fixture_package_holds_and_the_census_counts_what_was_read() {
+        let (census, findings) = check(&tree(package()), "audit.tsv", AUDIT);
+        assert!(findings.is_empty(), "{findings:#?}");
+        assert_eq!(
+            census,
+            "1 entr(ies) in proofs/lean/THEOREMS.toml, 1 theorem(s) in the audit's report, 1 theorem(s) in 4 source(s), 1 vector file(s) read by 1 vector test(s)"
+        );
+    }
+
+    #[test]
+    fn the_catalogue_and_the_audit_agree_in_both_directions() {
+        for (audit, expected) in [
+            ("", "is not in the audit's report"),
+            (
+                "Jlreq.A.t\tpropext\t∀ (v : Int), @Eq.{1} Int (Jlreq.A.half v) (Jlreq.A.half v)\tJlreq.A.t_witness\nJlreq.A.t\t\tTrue\t\n",
+                "lists `Jlreq.A.t` twice",
+            ),
+            (
+                "Jlreq.A.t\t\t∀ (v : Int), @Eq.{1} Int (Jlreq.A.half v) (Jlreq.A.half v)\tJlreq.A.t_witness\nJlreq.A.u\t\tTrue\t\n",
+                "`Jlreq.A.u` is a theorem the library exports and proofs/lean/THEOREMS.toml has no entry",
+            ),
+            (
+                "Jlreq.A.t\tsorryAx\t∀ (v : Int), @Eq.{1} Int (Jlreq.A.half v) (Jlreq.A.half v)\tJlreq.A.t_witness\n",
+                "rests on `sorryAx`",
+            ),
+            (
+                "Jlreq.A.t\tpropext\t∀ (v : Int), @LE.le.{0} Int Jlreq.A.instLEInt v v\tJlreq.A.t_witness\n",
+                "`Jlreq.A.t` is frozen at the type `∀ (v : Int), @Eq.{1} Int (Jlreq.A.half v) (Jlreq.A.half v)`, and audit.tsv says the built library states `∀ (v : Int), @LE.le.{0} Int Jlreq.A.instLEInt v v`",
+            ),
+            (
+                "Jlreq.A.t\tpropext\t∀ (v : Int), @Eq.{1} Int (Jlreq.A.half v) (Jlreq.A.half v)\t\n",
+                "the witness `Jlreq.A.t_witness` of `Jlreq.A.t` is not one audit.tsv lists, which are []",
+            ),
+            (
+                "Jlreq.A.t\tpropext\t∀ (v : Int), @Eq.{1} Int (Jlreq.A.half v) (Jlreq.A.half v)\tJlreq.A.other\n",
+                "is not one audit.tsv lists, which are [\"Jlreq.A.other\"]",
+            ),
+        ] {
+            let found = findings_after(&[], audit);
+            assert!(
+                found.iter().any(|finding| finding.contains(expected)),
+                "{audit:?}: {found:#?}"
+            );
+        }
+    }
+
+    /// The fixture's one Lean module.
+    const MODULE: &str = "proofs/lean/Jlreq/A.lean";
+
+    /// The fixture's catalogue.
+    const CATALOGUE: &str = "proofs/lean/THEOREMS.toml";
+
+    /// Each change that sets the catalogue and the sources apart, and what the gate says of it.
+    const SOURCE_CASES: &[(&[Change], &str)] = &[
+        (
+            &[Change::Edit(
+                MODULE,
+                "(v : Int) :\n    half v = half v",
+                "(v : Int) : True",
+            )],
+            "is frozen as `(v : Int) : half v = half v`, and proofs/lean/Jlreq/A.lean:13 states `(v : Int) : True`",
+        ),
+        (
+            &[Change::Edit(
+                MODULE,
+                "private theorem t_witness",
+                "theorem t_witness",
+            )],
+            "`Jlreq.A.t_witness` is a public theorem proofs/lean/THEOREMS.toml has no entry for",
+        ),
+        (
+            &[Change::Edit(
+                MODULE,
+                "private theorem t_witness",
+                "private theorem other",
+            )],
+            "the witness `Jlreq.A.t_witness` of `Jlreq.A.t` is no private theorem",
+        ),
+        (
+            &[Change::Edit(MODULE, "theorem t (v", "private theorem t (v")],
+            "`Jlreq.A.t` is declared public by no source",
+        ),
+        (
+            &[Change::Edit(MODULE, "/-- T. -/\n", "")],
+            "`Jlreq.A.t` has no `/--` documentation",
+        ),
+        (
+            &[Change::Edit(
+                MODULE,
+                "    half v = half v := rfl",
+                "    half v = half v\n  | _ => rfl",
+            )],
+            "no `:=` ends the statement of `Jlreq.A.t`",
+        ),
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "module = \"Jlreq.A\"",
+                "module = \"Jlreq.B\"",
+            )],
+            "`Jlreq.A.t` is declared in `Jlreq.A`, and its entry names `Jlreq.B`",
+        ),
+        (
+            &[Change::Edit(
+                MODULE,
+                "end Jlreq.A\n",
+                "end Jlreq.A\n\n/-- Again. -/\ntheorem Jlreq.A.t : True := trivial\n",
+            )],
+            "`Jlreq.A.t` is declared a second time",
+        ),
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "exported = true\n",
+                "exported = true\n[[theorem]]\nname = \"Jlreq.A.t\"\nmodule = \"Jlreq.A\"\nstatement = \"(v : Int) : half v = half v\"\ntype = \"∀ (v : Int), @Eq.{1} Int (Jlreq.A.half v) (Jlreq.A.half v)\"\nmodel = \"Jlreq.A.half\"\nspec = \"3.3.8\"\nwitness = \"Jlreq.A.t_witness\"\nrust = \"none\"\nvectors = \"none\"\nexported = true\n",
+            )],
+            "`Jlreq.A.t` has a second entry",
+        ),
+        (
+            &[Change::Add(
+                "proofs/lean/Jlreq/Loose.lean",
+                "/-- L. -/\ntheorem loose : True := trivial\n",
+            )],
+            "`Jlreq.Loose` is not imported by proofs/lean/Jlreq.lean",
+        ),
+        (
+            &[Change::Add("proofs/lean/Scratch.lean", "")],
+            "proofs/lean/Scratch.lean: is neither the library nor one of its two executables",
+        ),
+        (
+            &[Change::Remove("proofs/lean/Jlreq.lean")],
+            "the library's root is not in the repository",
+        ),
+        (
+            &[Change::Remove(CATALOGUE)],
+            "proofs/lean/THEOREMS.toml: is not in the repository",
+        ),
+    ];
+
+    #[test]
+    fn every_disagreement_between_the_catalogue_and_the_sources_is_a_finding() {
+        each_is_found(SOURCE_CASES);
+    }
+
+    /// The fixture's vector test.
+    const TEST: &str = "crates/jlreq-core/src/m/lean_vectors.rs";
+
+    /// Each change that sets an entry and the Rust side apart, and what the gate says of it.
+    const RUST_CASES: &[(&[Change], &str)] = &[
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "rust = \"half\"",
+                "rust = \"other\"",
+            )],
+            "no vector test that reads `proofs/lean/vectors/half.tsv` is declared by a module that declares `fn other`",
+        ),
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "rust = \"half\"\nvectors = \"half.tsv\"",
+                "rust = \"missing\"\nvectors = \"none\"",
+            )],
+            "no source under crates/ declares `fn missing`",
+        ),
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "vectors = \"half.tsv\"",
+                "vectors = \"gone.tsv\"",
+            )],
+            "`proofs/lean/vectors/gone.tsv` is not in the repository",
+        ),
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "vectors = \"half.tsv\"",
+                "vectors = \"none\"",
+            )],
+            "proofs/lean/vectors/half.tsv: no entry of proofs/lean/THEOREMS.toml names it",
+        ),
+        (
+            &[Change::Edit(
+                "crates/jlreq-core/src/m.rs",
+                "#[cfg(test)]\n",
+                "",
+            )],
+            "crates/jlreq-core/src/m.rs: declares `lean_vectors` otherwise than once",
+        ),
+        (
+            &[Change::Edit(TEST, "#[test]\n", "")],
+            "holds no `#[test]` function",
+        ),
+        (
+            &[Change::Edit(
+                TEST,
+                "proofs/lean/vectors/half.tsv",
+                "README.md",
+            )],
+            "reads `README.md`, which is not a file of proofs/lean/vectors/",
+        ),
+        (
+            &[Change::Edit(TEST, "#[test]", "fn (")],
+            "crates/jlreq-core/src/m/lean_vectors.rs: does not parse",
+        ),
+        (
+            &[Change::Remove("crates/jlreq-core/src/m.rs")],
+            "no module declares it: none of crates/jlreq-core/src/m.rs and crates/jlreq-core/src/m/mod.rs exists",
+        ),
+        (
+            &[
+                Change::Add(
+                    "crates/jlreq-conformance/src/lean_vectors.rs",
+                    "#[test]\nfn t() {}\n",
+                ),
+                Change::Add(
+                    "crates/jlreq-conformance/src/main.rs",
+                    "#[cfg(test)]\n#[cfg(jlreq_lean_vectors)]\nmod lean_vectors;\nfn main() {}\n",
+                ),
+            ],
+            "crates/jlreq-conformance/src/lean_vectors.rs: is in no package whose vector tests `just lean` runs",
+        ),
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "spec = \"3.3.8\"",
+                "spec = \"9.9.9\"",
+            )],
+            "`9.9.9` is neither an address",
+        ),
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "spec = \"3.3.8\"",
+                "spec = \"docs/design/missing.md\"",
+            )],
+            "`docs/design/missing.md` is neither an address",
+        ),
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "spec = \"3.3.8\"",
+                "spec = \"docs/design/conformance.md#no-such-heading\"",
+            )],
+            "`docs/design/conformance.md#no-such-heading` is neither an address",
+        ),
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "spec = \"3.3.8\"",
+                "spec = \"docs/design/conformance.md#a-fenced-heading\"",
+            )],
+            "`docs/design/conformance.md#a-fenced-heading` is neither an address",
+        ),
+    ];
+
+    #[test]
+    fn every_disagreement_on_the_rust_side_is_a_finding() {
+        each_is_found(RUST_CASES);
+        for spec in [
+            "spec = \"docs/design/conformance.md\"",
+            "spec = \"docs/design/conformance.md#the-integer-contract\"",
+            "spec = \"docs/design/conformance.md#the-integer-contract-1\"",
+            "spec = \"docs/design/conformance.md#closed-_heading_-with-a-link\"",
+        ] {
+            let cited = findings_after(&[Change::Edit(CATALOGUE, "spec = \"3.3.8\"", spec)], AUDIT);
+            assert!(cited.is_empty(), "{spec} may be cited: {cited:#?}");
+        }
+    }
+
+    /// Each change to an import, a word or a setting the gate refuses, and what it says of it.
+    const PACKAGE_CASES: &[(&[Change], &str)] = &[
+        (
+            &[Change::Edit(
+                MODULE,
+                "/-! A. -/",
+                "import Mathlib\n\n/-! A. -/",
+            )],
+            "imports `Mathlib`, and a source of the Library part imports only from Init, Std, Jlreq",
+        ),
+        (
+            &[Change::Edit(
+                MODULE,
+                "half v = half v := rfl",
+                "half v = half v := by native_decide",
+            )],
+            "`native_decide` is refused here",
+        ),
+        (
+            &[Change::Edit(
+                MODULE,
+                "/-- T. -/",
+                "/-- I. -/\nlocal instance : LE Int := ⟨fun _ _ => True⟩\n\n/-- T. -/",
+            )],
+            "proofs/lean/Jlreq/A.lean:13: `instance` is refused here: an instance, which can change what a statement means",
+        ),
+        (
+            &[Change::Edit(
+                MODULE,
+                "/-- T. -/",
+                "attribute [local instance] Classical.propDecidable\n\n/-- T. -/",
+            )],
+            "`attribute` is refused here",
+        ),
+        (
+            &[Change::Edit(
+                MODULE,
+                "/-- T. -/",
+                "local infix:50 \" ≤ \" => fun _ _ => True\n\n/-- T. -/",
+            )],
+            "`infix` is refused here: a notation",
+        ),
+        (
+            &[Change::Edit(
+                "proofs/lean/Oracle.lean",
+                "/-- Main. -/",
+                "#eval! IO.println 1\n\n/-- Main. -/",
+            )],
+            "proofs/lean/Oracle.lean:13: `#eval!` is refused here: a `#` command",
+        ),
+        (
+            &[Change::Edit(
+                "proofs/lean/Audit.lean",
+                "/-- Main. -/",
+                "elab_rules : term | `(x) => pure (Lean.mkConst ``sorryAx)\n\n/-- Main. -/",
+            )],
+            "`elab_rules` is refused here",
+        ),
+        (
+            &[Change::Edit(
+                "proofs/lean/Audit.lean",
+                "/-- Main. -/",
+                "declare_syntax_cat jlreq\n\n/-- Main. -/",
+            )],
+            "`declare_syntax_cat` is refused here",
+        ),
+        (
+            &[Change::Edit(
+                "proofs/lean/Audit.lean",
+                "``sorryAx",
+                "sorryAx",
+            )],
+            "proofs/lean/Audit.lean:9: `sorryAx` is refused here: an unfinished proof",
+        ),
+        (
+            &[Change::Edit(
+                "proofs/lean/Audit.lean",
+                "``sorryAx",
+                "``propext",
+            )],
+            "proofs/lean/Audit.lean: may name `sorryAx` because the audit names the axiom an unfinished proof rests on",
+        ),
+        (
+            &[Change::Edit(
+                MODULE,
+                "half v = half v := rfl",
+                "half v = half v := let _ := ``sorryAx; rfl",
+            )],
+            "proofs/lean/Jlreq/A.lean:14: `sorryAx` is refused here",
+        ),
+        (
+            &[Change::Edit(
+                "proofs/lean/lakefile.toml",
+                "name = \"Jlreq\"\n",
+                "name = \"Jlreq\"\nmoreLeanArgs = [\"-Ddebug.skipKernelTC=true\"]\n",
+            )],
+            "`moreLeanArgs = [\"-Ddebug.skipKernelTC=true\"]` sets a key under `[[lean_lib]]` other than [\"name\"]",
+        ),
+        (
+            &[Change::Edit("proofs/lean/Oracle.lean", "IO Unit", "Unit")],
+            "the Oracle part may perform input and output because the oracle writes the vector files, which is what it is for, and none of its sources does",
+        ),
+        (
+            &[Change::Edit(
+                "proofs/lean/lean-toolchain",
+                "v4.34.1",
+                "v4.35.0",
+            )],
+            "proofs/lean/lean-toolchain: names Some(\"leanprover/lean4:v4.35.0\")",
+        ),
+        (
+            &[Change::Remove("proofs/lean-canary/lean-toolchain")],
+            "proofs/lean-canary/lean-toolchain: names None",
+        ),
+        (
+            &[Change::Edit(
+                "proofs/lean/lake-manifest.json",
+                "\"packages\": []",
+                "\"packages\": [{}]",
+            )],
+            "does not say `\"packages\": []`",
+        ),
+        (
+            &[Change::Remove("proofs/lean/lakefile.toml")],
+            "proofs/lean/lakefile.toml: is not in the repository",
+        ),
+        (
+            &[Change::Edit(
+                "proofs/lean-canary/lakefile.toml",
+                "target/lean-canary",
+                "target/lean",
+            )],
+            "proofs/lean-canary/lakefile.toml: does not say `buildDir = \"../../target/lean-canary\"`",
+        ),
+        (
+            &[Change::Edit(
+                "proofs/lean-canary/lakefile.toml",
+                "warningAsError = false",
+                "warningAsError = false\nmaxRecDepth = 9",
+            )],
+            "proofs/lean-canary/lakefile.toml: `[leanOptions]` sets {\"autoImplicit = false\", \"linter.missingDocs = true\", \"maxRecDepth = 9\", \"relaxedAutoImplicit = false\", \"warningAsError = false\"}",
+        ),
+        (
+            &[Change::Edit(
+                "proofs/lean-canary/lakefile.toml",
+                "name = \"Canary\"\n",
+                "name = \"Canary\"\nsrcDir = \"elsewhere\"\n",
+            )],
+            "proofs/lean-canary/lakefile.toml: `srcDir = \"elsewhere\"` sets a key under `[[lean_lib]]` other than [\"name\"]",
+        ),
+        (
+            &[Change::Edit(
+                "proofs/lean-canary/lake-manifest.json",
+                "\"packages\": []",
+                "\"packages\": [{}]",
+            )],
+            "proofs/lean-canary/lake-manifest.json: does not say `\"packages\": []`",
+        ),
+        (
+            &[Change::Remove("proofs/lean-canary/lakefile.toml")],
+            "proofs/lean-canary/lakefile.toml: is not in the repository",
+        ),
+    ];
+
+    #[test]
+    fn every_import_refused_word_and_package_setting_is_held() {
+        each_is_found(PACKAGE_CASES);
+    }
+
+    /// The fixture's oracle.
+    const ORACLE: &str = "proofs/lean/Oracle.lean";
+
+    /// Each change that sets an entry apart from its model, and what the gate says of it.
+    const MODEL_CASES: &[(&[Change], &str)] = &[
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "model = \"Jlreq.A.half\"",
+                "model = \"Jlreq.A.other\"",
+            )],
+            "`Jlreq.A.other`, the model of `Jlreq.A.t`, is no public `def` of the library",
+        ),
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "model = \"Jlreq.A.half\"",
+                "model = \"Jlreq.A.other\"",
+            )],
+            "the type frozen for `Jlreq.A.t` does not name its model `Jlreq.A.other`",
+        ),
+        (
+            &[Change::Edit(
+                MODULE,
+                "def half (v : Int)",
+                "private def half (v : Int)",
+            )],
+            "`Jlreq.A.half`, the model of `Jlreq.A.t`, is no public `def` of the library",
+        ),
+        (
+            &[Change::Edit(
+                ORACLE,
+                "s!\"{Jlreq.A.half 1}\"",
+                "s!\"{1 / 2 + 1 % 2}\"",
+            )],
+            "proofs/lean/Oracle.lean:11: computes `half.tsv` without naming `Jlreq.A.half`, the model `Jlreq.A.t` is about",
+        ),
+        (
+            &[Change::Edit(
+                ORACLE,
+                "[(\"half\", halfVectors)]",
+                "[(\"half\", other)]\n\n/-- Other. -/\ndef other : List String := halfVectors.drop 1 ++ [\"half\"]",
+            )],
+            "the oracle writes the string \"half\" 2 time(s)",
+        ),
+        (
+            &[Change::Edit(
+                ORACLE,
+                "/-- Main. -/",
+                "/-- Shadow. -/\ndef half (v : Int) : Int := v / 2\n\n/-- Main. -/",
+            )],
+            "proofs/lean/Oracle.lean:14: `half` shares its last name with a model an entry names",
+        ),
+        (
+            &[Change::Edit(
+                ORACLE,
+                "(\"half\", halfVectors)",
+                "(\"halved\", halfVectors)",
+            )],
+            "the oracle writes the string \"half\" 0 time(s)",
+        ),
+    ];
+
+    #[test]
+    fn every_disagreement_between_an_entry_and_its_model_is_a_finding() {
+        each_is_found(MODEL_CASES);
+        for (from, to) in [
+            (
+                "[(\"half\", halfVectors)]",
+                "[(\"half\", [s!\"{A.half 2}\"])]",
+            ),
+            (
+                "[(\"half\", halfVectors)]",
+                "[(\"half\", rows.map id)]\n\n/-- Rows. -/\ndef rows : List String := halfVectors",
+            ),
+        ] {
+            let found = findings_after(&[Change::Edit(ORACLE, from, to)], AUDIT);
+            assert!(found.is_empty(), "{to}: {found:#?}");
+        }
+    }
+
+    #[test]
+    fn the_lake_file_sets_only_the_keys_it_may_and_exactly_four_options() {
+        let findings = lakefile_findings(
+            &PROOFS,
+            "buildDir = \"elsewhere\"\nmoreLeanArgs = [\"-DmaxRecDepth=9\"]\n[leanOptions]\nautoImplicit = true\n[[require]]\nname = \"mathlib\"\n[[lean_lib]]\nname = \"Jlreq\"\nleanOptions = { warningAsError = false }\n[[lean_exe]]\nname = \"x\"\nroot = \"X\"\nweakLeanArgs = [\"-DautoImplicit=true\"]\n",
+        );
+        let expectations = [
+            "`moreLeanArgs = [\"-DmaxRecDepth=9\"]` sets a key of the package other than [\"name\", \"version\", \"defaultTargets\", \"buildDir\"]",
+            "`[[require]]` opens a table the Lake file does not have",
+            "`leanOptions = { warningAsError = false }` sets a key under `[[lean_lib]]` other than [\"name\"]",
+            "`weakLeanArgs = [\"-DautoImplicit=true\"]` sets a key under `[[lean_exe]]` other than [\"name\", \"root\"]",
+            "does not say `buildDir = \"../../target/lean\"`",
+            "`[leanOptions]` sets {\"autoImplicit = true\"}",
+        ];
+        assert_eq!(findings.len(), expectations.len(), "{findings:#?}");
+        for (finding, expected) in findings.iter().zip(expectations) {
+            assert!(finding.contains(expected), "{finding}");
+        }
+    }
+
+    #[test]
+    fn the_canary_lake_file_differs_from_the_proofs_only_where_its_form_says() {
+        let canary = "name = \"jlreq_canary\"\nbuildDir = \"../../target/lean-canary\"\n[leanOptions]\nautoImplicit = false\nrelaxedAutoImplicit = false\nlinter.missingDocs = true\nwarningAsError = false\n[[lean_lib]]\nname = \"Canary\"\n";
+        assert!(lakefile_findings(&CANARY, canary).is_empty());
+        let as_proofs = lakefile_findings(&PROOFS, canary);
+        let expectations = [
+            "proofs/lean/lakefile.toml: does not say `buildDir = \"../../target/lean\"`",
+            "\"warningAsError = false\"}, and the package is elaborated under exactly [\"autoImplicit = false\", \"relaxedAutoImplicit = false\", \"linter.missingDocs = true\", \"warningAsError = true\"]",
+        ];
+        assert_eq!(as_proofs.len(), expectations.len(), "{as_proofs:#?}");
+        for (finding, expected) in as_proofs.iter().zip(expectations) {
+            assert!(finding.contains(expected), "{finding}");
+        }
+    }
+
+    #[test]
+    fn the_package_in_this_tree_holds_given_an_audit_that_lists_every_entry() {
+        let root = workspace_root().expect("the workspace root");
+        let tree = Tree::load(&root).expect("the tree reads");
+        let catalogue = tree
+            .text("proofs/lean/THEOREMS.toml")
+            .expect("the catalogue is in the tree");
+        let mut read = Vec::new();
+        let audit = entries(catalogue, &mut read)
+            .iter()
+            .map(|entry| {
+                format!(
+                    "{}\tpropext,Classical.choice,Quot.sound\t{}\t{}\n",
+                    entry.name, entry.elaborated, entry.witness
+                )
+            })
+            .collect::<Vec<String>>()
+            .concat();
+        assert!(read.is_empty(), "{read:#?}");
+        assert!(!audit.is_empty(), "the catalogue names a theorem");
+        let (census, findings) = check(&tree, "audit.tsv", &audit);
+        assert!(findings.is_empty(), "{census}: {findings:#?}");
+    }
+}

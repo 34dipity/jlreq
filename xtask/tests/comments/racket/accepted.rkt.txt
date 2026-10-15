@@ -1,0 +1,32 @@
+#lang racket/base
+;; SPDX-FileCopyrightText: 2026 jlreq contributors
+;;
+;; SPDX-License-Identifier: MIT OR Apache-2.0
+
+;;; A module holding only what the policy keeps.
+;;;
+;;; This block documents the module, because it is the first thing after the header.
+
+(provide literals quote-character)
+
+;;; Comment markers inside every kind of literal.
+(define (literals)
+  (list "; inside a string"
+        "#| inside a string |#"
+        #\;
+        #\"
+        #\|
+        '|a;symbol|
+        #rx";"))
+
+;;; A documented definition.
+;;;
+;;; A block runs over several lines, and may say ; or #| without opening anything.
+(define quote-character #\")
+
+;;; A here string holds whatever it holds.
+(define here #<<END
+; not a comment
+#| nor this
+END
+  )

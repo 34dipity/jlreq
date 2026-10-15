@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::io;
+use std::process::{Child, Command};
+use std::thread;
+
+fn work() {}
+
+fn background() {
+    thread::spawn(work); //~ unowned-spawn
+}
+
+fn engine() -> io::Result<Child> {
+    Command::new("engine").spawn() //~ unowned-spawn
+}
+
+fn built() -> io::Result<thread::JoinHandle<()>> {
+    thread::Builder::new().spawn(work) //~ unowned-spawn
+}

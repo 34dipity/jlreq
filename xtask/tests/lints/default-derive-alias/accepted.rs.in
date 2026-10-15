@@ -1,0 +1,22 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use core::default;
+use std::default::Default;
+
+#[derive(Debug, Default)]
+struct Counts {
+    lines: u8,
+}
+
+#[derive(Debug, default::Default)]
+struct Totals {
+    pages: u8,
+}
+
+macro_rules! imports {
+    () => {
+        use core::default::Default;
+    };
+}

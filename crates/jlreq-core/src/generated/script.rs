@@ -4,17 +4,9 @@
 
 //! The two kana scripts §C.2 note 3's small-kana fallback reads.
 //!
-//! Do not edit. `cargo run -p xtask -- generate` writes this file, and
-//! `generate --check` fails when regenerating it would change a byte. A hand
-//! edit is a bug even when it is correct, because the next revision of the
-//! specification will not carry it forward (ADR 0009).
-//!
-//! - Source: `spec/derived/scripts.tsv`
-//! - Source SHA-256: `eee68d14c9afa914a501001e4da84bc649efa42012650cc20280a2bf4de2e36b`
-//! - Specification: JLReq, 2020-08-11
-//! - Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs`
-//! - Generator SHA-256: `085b66191503c549cb51ba66e6ad248c982bebc64f23e3a013031ab4d76718dd`
-//! - Entries: 22
+//! Source: `spec/derived/scripts.tsv` (`e0a6d5eee431465389965161a6ee8ba805a1b215060a7ac57745a019e9a95573`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`702a2d76000c7755cfd4d5a10d2a11ba8a058d7a54bcc387add42c14a4c22fee`).
+//! JLReq 2020-08-11; 22 entries.
 
 /// The `Script=Hiragana` tag.
 ///

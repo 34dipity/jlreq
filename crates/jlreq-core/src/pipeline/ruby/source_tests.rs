@@ -1,0 +1,180 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use crate::axis::InlineExtent;
+use crate::construct::{Construct, Ruby, RubyKind, RubyRun};
+use crate::limits::{ComposeError, InvariantId};
+use crate::model::{Cluster, Frame, ShapedText, Size};
+use crate::paragraph::Paragraph;
+use crate::style::Style;
+use alloc::vec;
+
+use super::{RubySpacingContext, ruby_spacing_slots};
+
+const SOURCE: &str = "日本";
+const FIRST_END: usize = "日".len();
+const EM: i32 = 1_000;
+const MEASURE: i32 = 10_000;
+
+fn shaped() -> Result<ShapedText, crate::InputError> {
+    let size = Size::square(EM)?;
+    ShapedText::new(
+        SOURCE,
+        size,
+        Frame::FullEm,
+        [
+            Cluster::new(0..FIRST_END, size.inline()),
+            Cluster::new(FIRST_END..SOURCE.len(), size.inline()),
+        ],
+    )
+}
+
+#[test]
+fn malformed_private_clusters_are_refused_before_classification_and_composition() {
+    for range in [
+        0..0,
+        core::ops::Range {
+            start: FIRST_END,
+            end: 0,
+        },
+        0..SOURCE.len().checked_add(1).expect("short fixture"),
+        1..FIRST_END,
+        0..FIRST_END.checked_sub(1).expect("multibyte fixture"),
+    ] {
+        let mut text = shaped().expect("valid source fixture");
+        text.clusters = vec![Cluster::new(range.clone(), InlineExtent::from_units(EM))];
+        let mut paragraph = Paragraph::builder(
+            shaped().expect("valid source fixture"),
+            InlineExtent::from_units(MEASURE),
+        )
+        .build()
+        .expect("valid paragraph fixture");
+        let slots = ruby_spacing_slots(
+            &text,
+            &(0..usize::MAX),
+            RubySpacingContext {
+                style: &Style::jlreq_2020(),
+                mode: paragraph.writing_mode(),
+                ordinary: super::RUBY_JIS_INTERNAL_WEIGHT,
+            },
+        );
+        assert!(
+            matches!(
+                slots,
+                Err(ComposeError::Invariant(InvariantId::ClusterSourceInvalid))
+            ),
+            "malformed range {range:?} must be a typed source refusal"
+        );
+        paragraph.text = text;
+        assert_eq!(
+            crate::compose(&paragraph, &Style::jlreq_2020()),
+            Err(ComposeError::Invariant(InvariantId::ClusterSourceInvalid)),
+            "malformed range {range:?} must be refused before older source classifiers"
+        );
+    }
+}
+
+#[test]
+fn the_composer_can_be_reused_after_a_source_refusal() {
+    let mut broken = Paragraph::builder(
+        shaped().expect("valid source fixture"),
+        InlineExtent::from_units(MEASURE),
+    )
+    .build()
+    .expect("valid paragraph fixture");
+    broken.text.clusters = vec![Cluster::new(1..FIRST_END, InlineExtent::from_units(EM))];
+    let valid = Paragraph::builder(
+        shaped().expect("valid source fixture"),
+        InlineExtent::from_units(MEASURE),
+    )
+    .build()
+    .expect("valid paragraph fixture");
+    let mut composer = crate::Composer::new();
+    assert_eq!(
+        composer.compose(&broken, &Style::jlreq_2020()),
+        Err(ComposeError::Invariant(InvariantId::ClusterSourceInvalid))
+    );
+    assert_eq!(
+        composer.compose(&valid, &Style::jlreq_2020()),
+        crate::compose(&valid, &Style::jlreq_2020())
+    );
+}
+
+#[test]
+fn malformed_private_annotation_clusters_are_refused_at_the_compose_boundary() {
+    let mut reading = shaped().expect("valid reading fixture");
+    reading.clusters = vec![
+        Cluster::new(1..FIRST_END, InlineExtent::from_units(EM)),
+        Cluster::new(FIRST_END..SOURCE.len(), InlineExtent::from_units(EM)),
+    ];
+    let ruby = Ruby::new(
+        RubyKind::Group,
+        0..SOURCE.len(),
+        reading,
+        [RubyRun::new(0..SOURCE.len(), 0..SOURCE.len())],
+    )
+    .expect("the declared run boundaries remain valid");
+    let paragraph = Paragraph::builder(
+        shaped().expect("valid source fixture"),
+        InlineExtent::from_units(MEASURE),
+    )
+    .constructs([Construct::ruby(ruby)])
+    .build()
+    .expect("the base and run boundaries remain valid");
+    assert_eq!(
+        crate::compose(&paragraph, &Style::jlreq_2020()),
+        Err(ComposeError::Invariant(InvariantId::ClusterSourceInvalid))
+    );
+}
+
+#[test]
+fn the_cluster_limit_is_refused_before_malformed_source_is_scanned() {
+    let mut paragraph = Paragraph::builder(
+        shaped().expect("valid source fixture"),
+        InlineExtent::from_units(MEASURE),
+    )
+    .build()
+    .expect("valid paragraph fixture");
+    paragraph.text.clusters = vec![
+        Cluster::new(0..0, InlineExtent::from_units(EM)),
+        Cluster::new(FIRST_END..SOURCE.len(), InlineExtent::from_units(EM)),
+    ];
+    let observed = paragraph.text.clusters().len();
+    let limit = observed.checked_sub(1).expect("two-cluster fixture");
+    let mut composer =
+        crate::Composer::with_limits(crate::CompositionLimits::default().with_max_clusters(limit));
+    assert_eq!(
+        composer.compose(&paragraph, &Style::jlreq_2020()),
+        Err(ComposeError::ResourceLimit {
+            resource: crate::CompositionResource::Clusters,
+            limit,
+            observed,
+        }),
+        "cluster-limit priority must prevent source validation of an over-limit paragraph"
+    );
+}
+
+#[test]
+fn an_empty_paragraph_still_succeeds_with_zero_static_limits() {
+    let empty = ShapedText::new(
+        "",
+        Size::square(EM).expect("positive fixture size"),
+        Frame::FullEm,
+        [],
+    )
+    .expect("empty shaped source fixture");
+    let paragraph = Paragraph::builder(empty, InlineExtent::from_units(MEASURE))
+        .build()
+        .expect("empty paragraph fixture");
+    let limits = crate::CompositionLimits::default()
+        .with_max_clusters(0)
+        .with_max_break_candidates(0)
+        .with_max_constructs(0)
+        .with_max_tab_stops(0);
+    assert_eq!(
+        crate::Composer::with_limits(limits).compose(&paragraph, &Style::jlreq_2020()),
+        Ok(crate::Layout::empty()),
+        "the existing empty paragraph path must precede static resource refusal"
+    );
+}

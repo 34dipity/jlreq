@@ -1,0 +1,11 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Composes what §3.1.2 and §3.1.3 state.
+
+/// Follows §3.5.4, the widow adjustment, and §B.2#3, one note of Appendix B.
+///
+/// Names a class section as §A.19 and a matrix cell as §B.1@cl-05,cl-05.
+/// The sign alone, `§`, is not a citation.
+fn widow() {}

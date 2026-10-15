@@ -1,14 +1,11 @@
 // SPDX-FileCopyrightText: 2026 jlreq contributors
+//
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 //! Feed arbitrary bytes to the facade's font registration path.
 //!
-//! Registration hand-parses the SFNT `name`, `head`, `hhea`, `OS/2`, and
-//! `post` tables to derive a family and design metrics, and those parsers
-//! read attacker-controlled bytes. Wrapping the arbitrary input in a
-//! syntactically plausible one-table SFNT container steers the fuzzer past
-//! HarfRust's outer validation and straight into the table readers, in
-//! addition to throwing the raw bytes at registration whole.
+//! Registration hand-parses the SFNT `name`, `head`, `hhea`, `OS/2`, and `post` tables to derive a family and design metrics, and those parsers read attacker-controlled bytes.
+//! Wrapping the arbitrary input in a syntactically plausible one-table SFNT container steers the fuzzer past HarfRust's outer validation and straight into the table readers, in addition to throwing the raw bytes at registration whole.
 
 #![no_main]
 
@@ -22,10 +19,8 @@ const TABLE_TAGS: [&[u8; 4]; 5] = [b"name", b"head", b"hhea", b"OS/2", b"post"];
 
 fuzz_target!(|data: &[u8]| {
     let mut whole = FontLibrary::new();
-    let _ = black_box(whole.register_font(Arc::<[u8]>::from(data)));
+    let _registration_attempt = black_box(whole.register_font(Arc::<[u8]>::from(data)));
 
-    // A minimal SFNT: one table directory entry per interesting tag, each
-    // pointing at the same arbitrary payload.
     let payload = data.get(1..).unwrap_or_default();
     let tag_count = usize::from(data.first().copied().unwrap_or_default() % 6);
     let mut font = Vec::new();
@@ -46,7 +41,7 @@ fuzz_target!(|data: &[u8]| {
     font.extend_from_slice(payload);
     let mut wrapped = FontLibrary::new();
     if let Ok(id) = wrapped.register_font(Arc::<[u8]>::from(font.as_slice())) {
-        let resource = black_box(wrapped.get(id));
-        let _ = black_box(resource.map(|font| (font.family().len(), font.metrics())));
+        let resource = black_box(wrapped.get(&id));
+        let _ = black_box(resource.map(|held| (held.family().len(), held.metrics())));
     }
 });

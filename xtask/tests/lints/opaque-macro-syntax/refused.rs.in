@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use core::cfg as when; //~ opaque-macro-syntax
+
+include!(concat!(env!("OUT_DIR"), "/generated.rs")); //~ opaque-macro-syntax
+
+macro_rules! lint {
+    ($name:ident) => {
+        #[$name(dead_code)] //~ opaque-macro-syntax
+        fn unused() {}
+    };
+}
+
+macro_rules! attributed {
+    ($meta:meta) => {
+        #[$meta] //~ opaque-macro-syntax
+        fn attributed() {}
+    };
+}
+
+macro_rules! derived {
+    ($($derive:path),*) => {
+        #[derive(Clone, $($derive),*)] //~ opaque-macro-syntax
+        struct Derived;
+    };
+}
+
+macro_rules! conditional {
+    ($condition:meta, $attribute:meta) => {
+        #[cfg($condition)] //~ opaque-macro-syntax
+        fn conditional() {}
+
+        #[cfg_attr(test, $attribute)] //~ opaque-macro-syntax
+        fn applied() {}
+    };
+}
+
+macro_rules! redirected {
+    ($file:literal) => {
+        #[path = $file] //~ opaque-macro-syntax
+        mod redirected;
+    };
+}

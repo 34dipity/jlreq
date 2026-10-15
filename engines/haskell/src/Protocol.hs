@@ -1,0 +1,400 @@
+-- SPDX-FileCopyrightText: 2026 jlreq contributors
+--
+-- SPDX-License-Identifier: MIT OR Apache-2.0
+module Protocol (decodeRequest, encodeResponse, adjacentDifferent, distinctPositions, clusterKeyAdmitted) where
+
+import Control.Monad (unless)
+import Data.Char (chr, digitToInt, isHexDigit, ord)
+import Data.List (intercalate, sort, tails)
+import Data.Maybe (fromMaybe)
+import qualified Data.Map.Strict as Map
+import qualified Data.Set as Set
+import qualified Data.Text as Text
+import Model
+import Numeric (showHex)
+import Normalize (prepareSource, preparedSlice)
+import Spec (listings)
+import Text.ParserCombinators.ReadP hiding (optional)
+
+data Json = Object [(String, Json)] | Array [Json] | StringValue String | Number Integer | Boolean Bool | Null deriving (Eq, Show)
+
+decodeRequest :: String -> Either String (String, Request)
+decodeRequest input = do
+  value <- case readP_to_S (spaces *> json <* spaces <* eof) input of
+    [(result, "")] -> Right result
+    _ -> Left "Invalid JSON or non-integer number."
+  envelope <- object ["protocol", "spec", "id", "request"] value
+  protocol <- required "protocol" stringValue envelope
+  specification <- required "spec" stringValue envelope
+  ensure (protocol == "jlreq.conformance/1") "Unsupported protocol version."
+  ensure (specification == "jlreq-2020-08-11+unicode-17.0.0") "Unsupported specification version."
+  identifier <- required "id" stringValue envelope
+  ensure (not (null identifier)) "Empty request identifier."
+  request <- required "request" requestValue envelope
+  validateRequest request
+  pure (identifier, request)
+
+spaces :: ReadP ()
+spaces = () <$ munch (`elem` " \t\r\n")
+
+token :: ReadP a -> ReadP a
+token parser = parser <* spaces
+
+json :: ReadP Json
+json = token (objectParser <++ arrayParser <++ (StringValue <$> quoted) <++ (Number <$> integerParser) <++ (string "true" >> pure (Boolean True)) <++ (string "false" >> pure (Boolean False)) <++ (string "null" >> pure Null))
+
+objectParser :: ReadP Json
+objectParser = do
+  _ <- token (char '{')
+  fields <- sepBy field (token (char ','))
+  _ <- char '}'
+  if length (map fst fields) == Set.size (Set.fromList (map fst fields)) then pure (Object fields) else pfail
+  where
+    field = do
+      key <- token quoted
+      _ <- token (char ':')
+      value <- json
+      pure (key, value)
+
+arrayParser :: ReadP Json
+arrayParser = Array <$> between (token (char '[')) (char ']') (sepBy json (token (char ',')))
+
+integerParser :: ReadP Integer
+integerParser = do
+  negative <- option False (char '-' >> pure True)
+  digits <- (char '0' >> pure "0") <++ ((:) <$> satisfy (\c -> c >= '1' && c <= '9') <*> munch (\c -> c >= '0' && c <= '9'))
+  if length digits > length (show (maxBound :: Int)) then pfail else do
+    let value = foldl' (\n c -> n * 10 + toInteger (ord c - ord '0')) 0 digits
+    pure (if negative then negate value else value)
+
+quoted :: ReadP String
+quoted = between (char '\x22') (char '\x22') (many character)
+  where
+    character = satisfy (\c -> c /= '\x22' && c /= '\\' && ord c >= 32 && scalar c) <++ (char '\\' *> escaped)
+    escaped = choice [char '\x22' >> pure '\x22', char '\\' >> pure '\\', char '/' >> pure '/', char 'b' >> pure '\b', char 'f' >> pure '\f', char 'n' >> pure '\n', char 'r' >> pure '\r', char 't' >> pure '\t', char 'u' *> unicode]
+    unicode = do
+      first <- hexCode
+      if first >= 0xd800 && first <= 0xdbff then do
+        _ <- string "\\u"
+        second <- hexCode
+        if second >= 0xdc00 && second <= 0xdfff then pure (chr (0x10000 + (first - 0xd800) * 1024 + second - 0xdc00)) else pfail
+      else if first >= 0xdc00 && first <= 0xdfff then pfail else pure (chr first)
+    hexCode = foldl (\n c -> n * 16 + digitToInt c) 0 <$> count 4 (satisfy isHexDigit)
+
+scalar :: Char -> Bool
+scalar c = ord c < 0xd800 || ord c > 0xdfff
+
+ensure :: Bool -> String -> Either String ()
+ensure condition message = unless condition (Left message)
+
+object :: [String] -> Json -> Either String [(String, Json)]
+object allowed (Object fields) = do
+  ensure (all ((`elem` allowed) . fst) fields) "Unknown object field."
+  pure fields
+object _ _ = Left "Expected an object."
+
+required :: String -> (Json -> Either String a) -> [(String, Json)] -> Either String a
+required key parser fields = maybe (Left ("Missing field: " ++ key)) parser (lookup key fields)
+
+optional :: String -> (Json -> Either String a) -> [(String, Json)] -> Either String (Maybe a)
+optional key parser fields = traverse parser (lookup key fields)
+
+defaulted :: String -> a -> (Json -> Either String a) -> [(String, Json)] -> Either String a
+defaulted key fallback parser fields = maybe fallback id <$> optional key parser fields
+
+stringValue :: Json -> Either String String
+stringValue (StringValue value) = Right value
+stringValue _ = Left "Expected a string."
+
+enum :: [(String, a)] -> Json -> Either String a
+enum alternatives value = do
+  name <- stringValue value
+  maybe (Left ("Unknown enum value: " ++ name)) Right (lookup name alternatives)
+
+integer :: Integer -> Integer -> Json -> Either String Integer
+integer low high (Number value) | low <= value && value <= high = Right value
+integer _ _ _ = Left "Expected an integer within the allowed range."
+
+positive :: Json -> Either String Integer
+positive = integer 1 2147483647
+
+nonNegative :: Json -> Either String Integer
+nonNegative = integer 0 2147483647
+
+offset :: Json -> Either String Int
+offset value = fromInteger <$> integer 0 (toInteger (maxBound :: Int)) value
+
+smallPositive :: Json -> Either String Int
+smallPositive value = fromInteger <$> integer 1 65535 value
+
+array :: (Json -> Either String a) -> Json -> Either String [a]
+array parser (Array values) = traverse parser values
+array _ _ = Left "Expected an array."
+
+range :: Json -> Either String Range
+range (Array [start, end]) = do
+  result <- Range <$> offset start <*> offset end
+  ensure (rangeStart result <= rangeEnd result) "Reversed range."
+  pure result
+range _ = Left "Expected a two-element range."
+
+size :: Json -> Either String Size
+size value = do
+  fields <- object ["inline", "block"] value
+  Size <$> required "inline" positive fields <*> required "block" positive fields
+
+frame :: Json -> Either String Frame
+frame = enum [("full-em", FullEm), ("proportional", Proportional), ("half-em", HalfEm)]
+
+cluster :: Json -> Either String Cluster
+cluster value = do
+  fields <- object ["range", "advance", "size", "frame", "role"] value
+  Cluster <$> required "range" range fields <*> required "advance" nonNegative fields <*> optional "size" size fields <*> optional "frame" frame fields <*> defaulted "role" TextRole (enum [("text", TextRole), ("decimal-point", DecimalPoint), ("digit-group-separator", DigitGroupSeparator), ("sentence-medial", SentenceMedial), ("sentence-terminator", SentenceTerminator), ("grouped-numeral", GroupedNumeral), ("unit-symbol", UnitSymbol), ("quantity-symbol", QuantitySymbol), ("formula", FormulaRole), ("warichu-bracket", WarichuBracket)]) fields
+
+shapedFields :: [(String, Json)] -> Either String ShapedText
+shapedFields fields = ShapedText <$> (Text.pack <$> required "source" stringValue fields) <*> required "size" size fields <*> required "frame" frame fields <*> required "clusters" (array cluster) fields
+
+shaped :: Json -> Either String ShapedText
+shaped value = object ["source", "size", "frame", "clusters"] value >>= shapedFields
+
+breakValue :: Json -> Either String Break
+breakValue value = do
+  fields <- object ["offset", "kind"] value
+  Break <$> required "offset" offset fields <*> required "kind" (enum [("allowed", Allowed), ("mandatory", Mandatory), ("discretionary", Discretionary)]) fields
+
+rubyRun :: Json -> Either String RubyRun
+rubyRun value = do
+  fields <- object ["base", "annotation"] value
+  RubyRun <$> required "base" range fields <*> required "annotation" range fields
+
+scalarValue :: Json -> Either String Char
+scalarValue (StringValue [c]) | scalar c = Right c
+scalarValue _ = Left "Expected one Unicode scalar."
+
+construct :: Json -> Either String Construct
+construct value = do
+  fields <- object ["kind", "range", "ruby_kind", "annotation", "runs", "mark", "columns", "line_gap", "cells"] value
+  kind <- required "kind" stringValue fields
+  let checked allowed action = object ("kind" : "range" : allowed) value >> action
+  r <- required "range" range fields
+  case kind of
+    "ruby" -> checked ["ruby_kind", "annotation", "runs"] (Ruby r <$> required "ruby_kind" (enum [("mono", Mono), ("group", Group), ("jukugo", Jukugo)]) fields <*> required "annotation" shaped fields <*> required "runs" (array rubyRun) fields)
+    "tate-chu-yoko" -> checked [] (pure (TateChuYoko r))
+    "warichu" -> checked [] (pure (Warichu r))
+    "formula" -> checked [] (pure (Formula r))
+    "emphasis-dots" -> checked ["mark"] (EmphasisDots r <$> required "mark" scalarValue fields)
+    "furiwake" -> checked ["columns", "line_gap"] (Furiwake r <$> required "columns" smallPositive fields <*> required "line_gap" nonNegative fields)
+    "jidori" -> checked ["cells"] (Jidori r <$> required "cells" smallPositive fields)
+    "reference-mark" -> checked ["annotation"] (ReferenceMark r <$> required "annotation" shaped fields)
+    "script" -> checked ["annotation"] (Script r <$> required "annotation" shaped fields)
+    _ -> Left "Unknown construct kind."
+
+tabStop :: Json -> Either String TabStop
+tabStop value = do
+  fields <- object ["position", "alignment", "character"] value
+  position <- required "position" positive fields
+  alignment <- required "alignment" stringValue fields
+  selected <- if alignment == "character" then TabCharacter <$> required "character" scalarValue fields else do
+    ensure (lookup "character" fields == Nothing) "Unexpected tab character."
+    enum [("start", TabStart), ("center", TabCenter), ("end", TabEnd)] (StringValue alignment)
+  pure (TabStop position selected)
+
+profiles :: [String]
+profiles = ["jlreq-2020", "book-2020", "magazine-2020", "newspaper-2020", "jis-reading-2020"]
+
+styleOptions :: [(String, [String])]
+styleOptions =
+  [("profile", profiles)
+  , ("kinsoku.level", ["very-loose", "loose", "strict", "very-strict"])
+  , ("adjustment.reduction_table", ["table-3", "table-4", "table-5"])
+  , ("spacing.line_end_punctuation", ["half-em", "solid"])
+  , ("spacing.line_end_full_stop_comma", ["preferred", "jis"])
+  , ("spacing.line_head_opening_bracket", ["pattern-1", "pattern-2", "pattern-3"])
+  , ("ruby.overhang_kana", ["kana", "jis", "any", "none"])
+  , ("ruby.overhang_indent", ["permitted", "prohibited"])
+  , ("ruby.alignment", ["nakatsuki", "katatsuki"])
+  , ("ruby.group_distribution", ["jis", "flush"])
+  , ("ruby.jukugo_layout", ["group", "phonetic"])
+  , ("kinsoku.iteration_mark_at_line_head", ["prohibited", "permitted", "replaced"])
+  , ("adjustment.hanging_punctuation", ["none", "hanging"])
+  , ("kinsoku.grouped_numeral_before_western", ["breakable", "unbreakable"])
+  , ("spacing.inseparable_kind", ["mark-family", "member"])
+  , ("spacing.sentence_medial_dividing_mark", ["solid", "quarter-em"])
+  , ("adjustment.japanese_latin_expansion_ceiling", ["half-em", "third-em", "rigid"])
+  , ("adjustment.expansion_order", ["jis", "implementation"])
+  , ("adjustment.preference", ["least-adjustment", "even-texture"])
+  , ("adjustment.remainder", ["leading", "trailing"])
+  , ("classification.unlisted_code_point", ["by-frame", "ideographic"])
+  , ("classification.ambiguous_context", ["lowest-class", "highest-class"])
+  , ("classification.grouped_numeral_qualification", ["by-width", "by-role"])
+  , ("kinsoku.relaxation_mechanism", ["reclassify", "matrix"])
+  ]
+
+style :: Json -> Either String Style
+style (StringValue name) = do
+  ensure (name `elem` profiles) "Unknown style profile."
+  pure (Style (Text.pack name) Map.empty)
+style value = do
+  fields <- object (map fst styleOptions) value
+  settings <- traverse setting fields
+  let profile = maybe "jlreq-2020" id (lookup "profile" settings)
+  pure (Style (Text.pack profile) (Map.fromList [(Text.pack key, Text.pack chosen) | (key, chosen) <- settings, key /= "profile"]))
+  where
+    setting (key, chosen) = do
+      name <- stringValue chosen
+      ensure (maybe False (name `elem`) (lookup key styleOptions)) "Unknown style setting."
+      pure (key, name)
+
+requestValue :: Json -> Either String Request
+requestValue value = do
+  fields <- object ["source", "size", "frame", "clusters", "line_extent", "breaks", "constructs", "tab_stops", "first_line_indent", "alignment", "widow_minimum_clusters", "writing_mode", "style"] value
+  Request <$> shapedFields fields <*> required "line_extent" positive fields <*> defaulted "breaks" [] (array breakValue) fields <*> defaulted "constructs" [] (array construct) fields <*> defaulted "tab_stops" [] (array tabStop) fields <*> defaulted "first_line_indent" 0 nonNegative fields <*> defaulted "alignment" Justify (enum [("start", Start), ("center", Center), ("end", End), ("justify", Justify)]) fields <*> optional "widow_minimum_clusters" smallPositive fields <*> defaulted "writing_mode" HorizontalTb (enum [("horizontal-tb", HorizontalTb), ("vertical-rl", VerticalRl)]) fields <*> defaulted "style" (Style (Text.pack "jlreq-2020") Map.empty) style fields
+
+utf8Width :: Char -> Int
+utf8Width c | ord c < 0x80 = 1
+            | ord c < 0x800 = 2
+            | ord c < 0x10000 = 3
+            | otherwise = 4
+
+boundaries :: ShapedText -> [Int]
+boundaries text = 0 : map (rangeEnd . clusterRange) (shapedClusters text)
+
+adjacentDifferent :: [Unit] -> Bool
+adjacentDifferent [] = True
+adjacentDifferent [_] = True
+adjacentDifferent (a:b:rest) = a /= b && adjacentDifferent (b:rest)
+
+distinctPositions :: [Unit] -> Bool
+distinctPositions positions = adjacentDifferent (sort positions)
+
+clusterKeyAdmitted :: Frame -> Unit -> Bool -> Bool
+clusterKeyAdmitted metricsFrame scalarCount listed = metricsFrame == Proportional || scalarCount == 1 || scalarCount == 2 && listed
+
+validateShaped :: ShapedText -> Either String ()
+validateShaped text = do
+  let scalarBoundaries = scanl (+) 0 (map utf8Width (Text.unpack (shapedSource text)))
+      scalarEnds = Set.fromList scalarBoundaries
+      ranges = map clusterRange (shapedClusters text)
+      ends = 0 : map rangeEnd ranges
+  ensure (and (zipWith (\previous r -> previous == rangeStart r && rangeStart r < rangeEnd r && Set.member (rangeEnd r) scalarEnds) ends ranges)) "Clusters must cover UTF-8 scalars contiguously with nonempty ranges."
+  ensure (sum (map (\r -> rangeEnd r - rangeStart r) ranges) == sum (map utf8Width (Text.unpack (shapedSource text)))) "Clusters must cover the entire source."
+  mapM_ validateKey (shapedClusters text)
+  where
+    source = prepareSource (shapedSource text)
+    validateKey one = do
+      let piece = preparedSlice source (clusterRange one)
+      ensure (clusterKeyAdmitted (fromMaybe (shapedFrame text) (clusterFrame one)) (toInteger (Text.length piece)) (Map.member piece listings)) "A non-proportional cluster may cover only one Appendix A key."
+
+validateRequest :: Request -> Either String ()
+validateRequest request = do
+  validateShaped text
+  ensure (requestFirstLineIndent request < requestLineExtent request) "First-line indent must be smaller than line extent."
+  ensure (length offsets == Set.size (Set.fromList offsets)) "Duplicate break offset."
+  ensure (all (`elem` edges) offsets) "Break is not a shaped-cluster boundary."
+  ensure (all (< requestLineExtent request) positions) "Tab stops must lie strictly inside the measure."
+  ensure (distinctPositions positions) "Tab stop positions must be unique."
+  ensure (all (\(start, end) -> length (filter (\o -> start <= o && o < end) tabOffsets) <= length positions) mandatorySpans) "A mandatory-break span has more tab signs than stops."
+  mapM_ validateConstruct (requestConstructs request)
+  ensure (all uncrossed [(constructRange left, constructRange right) | left : rest <- tails (requestConstructs request), right <- rest]) "Construct ranges must nest or be disjoint."
+  where
+    text = requestText request
+    source = prepareSource (shapedSource text)
+    edges = boundaries text
+    offsets = filter (/= 0) (map breakOffset (requestBreaks request))
+    positions = map tabPosition (requestTabStops request)
+    tabOffsets = [rangeStart r | one <- shapedClusters text,let r=clusterRange one,preparedSlice source r == Text.singleton '\t',not (offLineAt request (rangeStart r))]
+    mandatoryEdges = 0 : sort [breakOffset b | b <- requestBreaks request, breakKind b == Mandatory, breakOffset b > 0]
+    mandatorySpans = zip mandatoryEdges (drop 1 mandatoryEdges ++ [sum (map utf8Width (Text.unpack (shapedSource text)))])
+    within allowed (Range start end) = ensure (start < end && start `elem` allowed && end `elem` allowed) "Range must have nonempty shaped-cluster coverage."
+    annotation value = validateShaped value >> ensure (not (null (shapedClusters value))) "Annotation must not be empty."
+    uncrossed (Range a b, Range c d) = not ((a < c && c < b && b < d) || (c < a && a < d && d < b))
+    covers (Range start end) ranges = and (zipWith (\previous r -> previous == rangeStart r) (start : map rangeEnd ranges) ranges) && case reverse ranges of
+      [] -> start == end
+      lastRange : _ -> rangeEnd lastRange == end
+    validateConstruct value = do
+      let r = constructRange value
+      within edges r
+      case value of
+        Ruby _ kind ruby runs -> do
+          annotation ruby
+          ensure (not (null runs)) "Ruby requires runs."
+          mapM_ (\run -> within (filter (\edge -> rangeStart r <= edge && edge <= rangeEnd r) edges) (rubyBase run) >> within (boundaries ruby) (rubyAnnotation run)) runs
+          ensure (covers r (map rubyBase runs) && covers (Range 0 (sum (map utf8Width (Text.unpack (shapedSource ruby))))) (map rubyAnnotation runs)) "Ruby runs must cover base and annotation in order."
+          case kind of
+            Group -> ensure (length runs == 1) "Group ruby requires one run."
+            Mono -> ensure (all (\run -> rubyBase run `elem` map clusterRange (shapedClusters text)) runs) "Mono ruby requires one base cluster per run."
+            Jukugo -> pure ()
+        Script _ mark -> annotation mark
+        ReferenceMark _ mark -> annotation mark
+        Furiwake _ columns _ -> ensure (length (filter (\o -> rangeStart r < o && o < rangeEnd r) offsets) == columns - 1) "Furiwake columns require exactly one stated break between columns."
+        _ -> pure ()
+
+encodeResponse :: String -> Response -> String
+encodeResponse identifier response = render (Object [("protocol", StringValue "jlreq.conformance/1"), ("spec", StringValue "jlreq-2020-08-11+unicode-17.0.0"), ("id", StringValue identifier), ("response", responseJson response)])
+
+render :: Json -> String
+render value = case value of
+  Object fields -> "{" ++ intercalate "," [quote key ++ ":" ++ render item | (key, item) <- fields] ++ "}"
+  Array values -> "[" ++ intercalate "," (map render values) ++ "]"
+  StringValue contents -> quote contents
+  Number number -> show number
+  Boolean True -> "true"
+  Boolean False -> "false"
+  Null -> "null"
+
+quote :: String -> String
+quote contents = '\x22' : concatMap escaped contents ++ "\""
+  where
+    escaped '\x22' = "\\\""
+    escaped '\\' = "\\\\"
+    escaped c | ord c < 32 = let digits = showHex (ord c) "" in "\\u" ++ replicate (4 - length digits) '0' ++ digits
+              | otherwise = [c]
+
+unitJson :: Unit -> Json
+unitJson = Number . max (-2147483648) . min 2147483647
+
+indexJson :: Int -> Json
+indexJson = Number . toInteger
+
+rangeJson :: Range -> Json
+rangeJson (Range start end) = Array [indexJson start, indexJson end]
+
+sizeJson :: Size -> Json
+sizeJson (Size inline block) = Object [("inline", unitJson inline), ("block", unitJson block)]
+
+frameJson :: Frame -> Json
+frameJson FullEm = StringValue "full-em"
+frameJson Proportional = StringValue "proportional"
+frameJson HalfEm = StringValue "half-em"
+
+writingJson :: WritingMode -> Json
+writingJson HorizontalTb = StringValue "horizontal-tb"
+writingJson VerticalRl = StringValue "vertical-rl"
+
+transformJson :: Transform -> Json
+transformJson Identity = StringValue "identity"
+transformJson RotateClockwise = StringValue "rotate-clockwise"
+transformJson TateChuYokoTransform = StringValue "tate-chu-yoko"
+
+responseJson :: Response -> Json
+responseJson (Refusal r) = Object [("refusal", Object [("code", StringValue "input.break-inside-construct"), ("range", rangeJson r)])]
+responseJson (Layout outputLines diagnostics) = Object [("lines", Array (map lineJson outputLines)), ("diagnostics", Array (map diagnosticJson diagnostics))]
+
+lineJson :: Line -> Json
+lineJson line = Object [("range", rangeJson (lineRange line)), ("inline_origin", unitJson (lineInlineOrigin line)), ("block_origin", unitJson (lineBlockOrigin line)), ("inline_extent", unitJson (lineInlineExtent line)), ("block_extent", unitJson (lineBlockExtent line)), ("clusters", Array (map placementJson (lineClusters line))), ("attachments", Array (map attachmentJson (lineAttachments line))), ("trims", Array (map trimJson (lineTrims line)))]
+
+placementJson :: Placement -> Json
+placementJson placement = Object [("origin", originJson (placementOrigin placement)), ("range", rangeJson (placementRange placement)), ("inline", unitJson (placementInline placement)), ("block", unitJson (placementBlock placement)), ("advance", unitJson (placementAdvance placement)), ("size", sizeJson (placementSize placement)), ("frame", frameJson (placementFrame placement)), ("writing_mode", writingJson (placementWritingMode placement)), ("transform", transformJson (placementTransform placement))]
+
+originJson :: Origin -> Json
+originJson (ClusterOrigin index) = Object [("cluster", indexJson index)]
+originJson (ConstructOrigin index) = Object [("construct", indexJson index)]
+
+attachmentJson :: Attachment -> Json
+attachmentJson attachment = Object [("construct", indexJson (attachmentConstruct attachment)), ("range", rangeJson (attachmentRange attachment)), ("inline", unitJson (attachmentInline attachment)), ("block", unitJson (attachmentBlock attachment)), ("advance", unitJson (attachmentAdvance attachment)), ("size", sizeJson (attachmentSize attachment)), ("writing_mode", writingJson (attachmentWritingMode attachment)), ("transform", transformJson (attachmentTransform attachment)), ("symbol", maybe Null (StringValue . (: [])) (attachmentSymbol attachment))]
+
+trimJson :: Trim -> Json
+trimJson trim = Object [("cluster", indexJson (trimCluster trim)), ("amount", unitJson (trimAmount trim)), ("side", StringValue (case trimSide trim of Before -> "before"; After -> "after")), ("rule", StringValue (Text.unpack (trimRule trim)))]
+
+diagnosticJson :: Diagnostic -> Json
+diagnosticJson diagnostic = Object [("code", StringValue (Text.unpack (diagnosticCode diagnostic))), ("severity", StringValue (case diagnosticSeverity diagnostic of Info -> "info"; Warning -> "warning"; Error -> "error")), ("range", maybe Null rangeJson (diagnosticRange diagnostic)), ("jlreq", StringValue (Text.unpack (diagnosticJlreq diagnostic)))]

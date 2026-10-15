@@ -1,20 +1,6 @@
 # SPDX-FileCopyrightText: 2026 jlreq contributors
 #
 # SPDX-License-Identifier: MIT OR Apache-2.0
-#
-# Milestone M2 of the OCaml reference engine: 7 conformance case(s).
-#
-# Reduction: Tables 3, 4 and 5, and hanging punctuation.
-#
-# One case identifier per line, in the order `jlreq-conformance list` prints
-# them. A `#` line and a blank line are comments. The nine files partition the
-# eighty-nine built-in cases: every case is in exactly one of them, so the
-# cumulative suite M1..Mn grows monotonically and M1..M9 is the whole suite.
-#
-# M2 is complete when the cumulative suite through M2 runs green:
-#
-#   cat engines/ocaml/milestones/M{1..2}.ids | ...select from suite.ndjson...
-#   cargo run -p jlreq-conformance -- run ENGINE PARTIAL.ndjson   # exit 0
 
 D/line-end-full-stop-table-3-reduces
 D/line-end-full-stop-table-4-is-rigid
@@ -23,3 +9,19 @@ D/line-end-full-stop-table-4-is-rigid
 D.2-note-2/full-stop-middle-dot-reduction
 D.2-note-3/comma-middle-dot-reduction-stages
 D.2-note-5/table-3-reduces-middle-dot-line-end
+C.3/kinsoku-level-very-loose
+C.3/kinsoku-level-loose
+C.3/kinsoku-level-strict
+3.1.9/line-end-punctuation-half-em
+3.1.9/line-end-punctuation-solid
+3.1.9/line-end-full-stop-comma-preferred
+3.1.9/line-end-full-stop-comma-jis
+3.8.4/remainder-leading
+3.8.4/remainder-trailing
+C.3/profile-book
+C.3/profile-jis-reading
+C.3/profile-magazine
+C.3/profile-jlreq-beside-them
+3.8.3/nothing-before-the-line-head/opening-bracket-after-a-line-head-word-space
+3.8.3/nothing-before-the-line-head/middle-dot-after-a-line-head-one-em
+C.3/identical-multi-scalar-clusters-relax

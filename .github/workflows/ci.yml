@@ -2,30 +2,33 @@
 #
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# CI for jlreq (JLReq 2020 Japanese line composition, including the JIS X 4051
-# alternatives JLReq records; complete JIS X 4051 conformance is not claimed).
+# CI for jlreq (JLReq 2020 Japanese line composition, including the JIS X 4051 alternatives JLReq records; complete JIS X 4051 conformance is not claimed).
 #
 # Layout under test:
 #   - jlreq              std high-level font/shaping/layout facade (MSRV 1.88).
 #   - jlreq-core         dependency-free no_std + alloc composition core (MSRV 1.85).
 #   - jlreq-conformance  binary-only protocol runner and sample engine.
-#   - xtask          repository policy checks shared by Just and CI.
+#   - xtask              repository policy checks shared by Just and CI.
 #   - engines/ocaml      an independent reference engine, outside the Cargo workspace,
 #                        built and gated by the conform-ocaml job alone.
 #   - engines/racket     a second independent reference engine, on the same terms, built
 #                        and gated by the conform-racket job alone.
+#   - the census         every complete engine, the Rust one included, answering the same
+#                        generated requests, and every pair of them compared, which is the
+#                        only gate that can see two engines disagree; it needs every
+#                        engine's toolchain in one job, so it is the `census` job rather
+#                        than part of any engine's own.
+#   - proofs/lean        the Lean theorem layer, outside the Cargo workspace, built,
+#                        audited and held to the Rust functions by the lean job alone.
 #
 # Policy:
 #   - Every third-party action is SHA-pinned; the comment records the human-readable version.
 #     Mend-hosted Renovate updates the pins under the shared P4suta policy.
-#   - Every job runs the same `just` recipe a developer runs locally, so CI and the dev box
-#     cannot drift.
-#   - `no_std`, `wasm`, and `purity` are required gates, not advisory ones. They are what
-#     make the architecture in docs/adr/ true rather than aspirational.
-#   - A single `ci-required` aggregation gate is the one status context branch protection
-#     references, so the ruleset never desyncs as jobs are added or renamed.
-#   - Pull requests mutation-test only changed Rust product lines; weekly/manual and release
-#     gates retain exhaustive, sharded coverage.
+#   - Every job runs the same `just` recipe a developer runs locally, so CI and the dev box cannot drift.
+#   - `no_std`, `wasm`, and `purity` are required gates, not advisory ones.
+#     They are what make the architecture in docs/adr/ true rather than aspirational.
+#   - `ci-required` aggregates the project jobs, and branch protection requires its successful `required` bridge.
+#   - Pull requests mutation-test changed Rust product files; weekly/manual and release gates retain exhaustive, sharded coverage.
 
 name: CI
 
@@ -58,8 +61,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
+          toolchain: "1.98.1"
           components: rustfmt
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
@@ -71,6 +77,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0,taplo-cli@0.10.0
@@ -83,8 +91,11 @@ jobs:
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
+          toolchain: "1.98.1"
           components: clippy
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
@@ -104,7 +115,13 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # `xtask mutation-ledger` holds each audit to trees HEAD's history holds, so this job needs the whole history.
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0,nextest@0.9.140
@@ -122,7 +139,11 @@ jobs:
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0,cargo-hack@0.6.45
@@ -136,8 +157,11 @@ jobs:
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
+          toolchain: "1.98.1"
           targets: thumbv7em-none-eabi
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
@@ -155,8 +179,11 @@ jobs:
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
+          toolchain: "1.98.1"
           targets: wasm32-unknown-unknown
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
@@ -166,12 +193,49 @@ jobs:
       # test of whether the boundary in docs/adr/0003 still holds.
       - run: just wasm
 
+  wasm-run:
+    # The core's whole suite, run inside a WebAssembly sandbox with nothing else present.
+    # `wasm` above says the target accepts the crate, and this says the crate gives the same answers on it (docs/adr/0005).
+    #
+    # wasmtime is the release mise.toml pins.
+    # install-action downloads a release its manifest lists and checks its digest; for one the manifest does not list, `fallback: cargo-install` builds it from its crates.io source with `cargo install --locked`, as in the kani job, rather than hand cargo-binstall the job's token.
+    # It is installed after the cache step, so a binary it built is cached with the rest of ~/.cargo/bin, and `-D warnings` is set on the recipe's step alone, so it never reaches wasmtime's own crate.
+    name: wasm-run (the core suite inside a WebAssembly sandbox)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
+          targets: wasm32-wasip1
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: just@1.50.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: wasmtime@48.0.2
+          fallback: cargo-install
+      - env:
+          RUSTFLAGS: -D warnings
+        run: just wasm-run
+
   fuzz:
     name: fuzz (validation, composition, protocol)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The pinned release is for `just fuzz-clippy`, which keeps its `-D warnings` on the compiler `just lint` uses, as the rule in `env:` above asks; nightly is for cargo-fuzz alone.
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
+          components: clippy
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # nightly
         with:
           toolchain: nightly
@@ -181,16 +245,20 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: fuzz -> target
+      - run: just fuzz-clippy
       - run: just fuzz-check-linux-ci
 
   coverage:
-    name: coverage (handwritten products)
+    name: coverage (handwritten products and the gates)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
+          toolchain: "1.98.1"
           components: llvm-tools-preview
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
@@ -199,37 +267,66 @@ jobs:
       - run: just coverage
 
   mutation-smoke:
-    name: mutation smoke (changed Rust product lines, shard ${{ matrix.shard.display }}/4)
+    name: mutation smoke (${{ matrix.package }}, shard ${{ matrix.shard }}/4)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard:
-          - index: 0
-            display: 1
-          - index: 1
-            display: 2
-          - index: 2
-            display: 3
-          - index: 3
-            display: 4
+        package: [jlreq, jlreq-core, jlreq-conformance]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
+          components: llvm-tools-preview
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
-          tool: just@1.50.0,cargo-mutants@27.1.0,nextest@0.9.140
+          tool: just@1.50.0
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-      - run: just mutants-smoke '${{ github.event.pull_request.base.sha }}' '${{ matrix.shard.index }}/4'
+      - run: just mutation-setup
+      - run: just _mutants-smoke '${{ matrix.package }}' '${{ github.event.pull_request.base.sha }}' '${{ matrix.shard }}/4' '${{ github.run_id }}-smoke-${{ matrix.package }}-${{ matrix.shard }}of4'
+        continue-on-error: true
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: mutants-smoke-${{ matrix.shard.display }}-of-4
-          path: mutants.out/
+          name: mutation-smoke-${{ matrix.package }}-${{ matrix.shard }}-of-4
+          path: reports/mutation/
+          if-no-files-found: error
+          retention-days: 14
+
+  mutation-smoke-result:
+    name: mutation smoke result
+    if: github.event_name == 'pull_request'
+    needs: mutation-smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: just@1.50.0
+      - run: just _mutation-install
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          pattern: mutation-smoke-*
+          path: reports/mutation/
+          merge-multiple: true
+      - run: just mutants-merge '${{ github.run_id }}-smoke-*'
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: mutation-smoke-report
+          path: mutation-report.json
           if-no-files-found: ignore
           retention-days: 14
 
@@ -240,7 +337,11 @@ jobs:
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0
@@ -248,16 +349,20 @@ jobs:
       - run: just purity
 
   design:
-    # The gates that hold the frozen design (docs/design/api-spine.md). Each reads the
-    # tree and none needs the network, so they run together in one job. `purity` runs
-    # above on its own because branch protection already names it.
+    # The gates that hold the frozen design; the `GATES` table in xtask/src/lib.rs names each one.
+    # Each reads the tree and none needs the network, so they run together in one job.
+    # `purity` runs above on its own because branch protection already names it.
     name: design (the frozen design holds mechanically)
     runs-on: ubuntu-latest
     env:
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0
@@ -270,12 +375,160 @@ jobs:
       # it.
       - run: just design
 
+  kani:
+    # Kani proves the laws the kani_laws.rs harnesses state for every input they admit, and `xtask kani` holds its report to the source: every harness succeeded, every labeled assertion was reached and passed, every cover was satisfied, and no loop ran past its unwinding bound.
+    # The harness list is read from the source, so nothing here names one.
+    #
+    # The kani-verifier version is the one mise.toml pins and the gate checks.
+    # install-action has no build of it, so `fallback: cargo-install` builds it from its crates.io source with `cargo install --locked`, where the default fallback would take a binary cargo-binstall finds elsewhere and hand cargo-binstall the job's token.
+    # `just kani-setup` unpacks the Kani bundle into ~/.kani, which is cached, and installs the nightly toolchain Kani builds with through rustup, which the cache does not hold; after a cache hit it installs that toolchain alone.
+    name: kani (bounded proofs of the product's arithmetic laws)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: just@1.50.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: kani-verifier@0.68.0
+          fallback: cargo-install
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.kani
+          key: kani-0.68.0-${{ runner.os }}-${{ runner.arch }}
+      - run: just kani-setup
+      - run: just kani
+
+  smt:
+    name: smt (production cost expressions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: just@1.50.0,nextest@0.9.140
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: install checksum-verified Z3
+        env:
+          Z3_VERSION: 5.1.0
+          Z3_LINUX_X64_SHA256: f47be8d27d3230e823bf1eeede2fe0abaca55bb78d0b59974370e6689a92284a
+        run: |-
+          asset="z3-${Z3_VERSION}-x64-glibc-2.39.zip"
+          archive="$RUNNER_TEMP/$asset"
+          curl --fail --show-error --location --retry 5 --retry-connrefused \
+            --output "$archive" \
+            "https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/$asset"
+          printf '%s  %s\n' "$Z3_LINUX_X64_SHA256" "$archive" |
+            sha256sum --check --strict -
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/z3-${Z3_VERSION}-x64-glibc-2.39/bin" >> "$GITHUB_PATH"
+      - run: just smt
+      - run: just smt-selftest
+
+  miri:
+    name: miri (selected production tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: nightly-2026-10-01
+          components: miri
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: just@1.50.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - run: just miri-check
+
+  lean:
+    # The Lean theorem layer (proofs/lean/README.md): the library built under the options its lakefile.toml sets, every declaration held to Lean's three standard axioms by the audit, the library replayed by the kernel, proofs/lean/THEOREMS.toml held to the audit and the sources by `xtask lean`, the committed vectors held to what the proved models write, and each Rust function held to its model's vectors by a test Clippy lints first, since only this job compiles it.
+    # `just lean-selftest-gate` then requires the audit to reject the canary, so an audit that passed everything could not pass here.
+    # Both are the gate recipes, not `just lean` and `just lean-selftest`, which skip loudly without `lake` for a developer's `just ci`: were elan ever to stop putting `lake` on PATH, this job would fail rather than pass having run nothing.
+    #
+    # elan is installed from its release asset, whose published digest the step checks, and with no toolchain of its own: the first `lake` reads proofs/lean/lean-toolchain and elan installs that release, which `xtask lean` holds to the one it pins.
+    name: lean (theorems, axiom audit and vectors)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
+          components: clippy
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: just@1.50.0,nextest@0.9.140
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - name: install checksum-verified elan
+        env:
+          ELAN_VERSION: 4.2.4
+          # Official digest published on the v4.2.4 GitHub Release asset.
+          ELAN_LINUX_X86_64_SHA256: 42b94d4244e8353142c456ec0e4ca6528fd898a6c604d4059f494e706e431f63
+        run: |-
+          asset="elan-x86_64-unknown-linux-gnu.tar.gz"
+          archive="$RUNNER_TEMP/$asset"
+          curl --fail --show-error --location --retry 5 --retry-connrefused \
+            --output "$archive" \
+            "https://github.com/leanprover/elan/releases/download/v${ELAN_VERSION}/$asset"
+          printf '%s  %s\n' "$ELAN_LINUX_X86_64_SHA256" "$archive" |
+            sha256sum --check --strict -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" elan-init
+          "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: just lean-gate
+      - run: just lean-selftest-gate
+      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d # v2.12.1
+        with:
+          ghc-version: "9.14.1"
+          cabal-version: "3.16.1.0"
+      - run: just haskell-proof
+      - uses: ocaml/setup-ocaml@f92e0606b7ae4873dd1238465ea4bf6f8e40d85c # v3.7.2
+        with:
+          ocaml-compiler: "5.5.0"
+          dune-cache: true
+      - uses: Bogdanp/setup-racket@2466913449df77df2bad149d1f2fc4e1ea4795dd # v1.15
+        with:
+          version: "9.3"
+          variant: CS
+          distribution: minimal
+      - name: install the reference proof collections
+        run: raco pkg install --skip-installed --batch --auto --no-docs compiler-lib typed-racket-lib
+      - run: opam exec -- just reference-tab-proof
+
   semver:
     name: semver compatibility (0.1.x)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0,cargo-semver-checks@0.50.0
@@ -283,15 +536,10 @@ jobs:
       - run: just semver
 
   conform-ocaml:
-    # The independent OCaml reference engine (engines/ocaml/README.md) answering the
-    # conformance protocol from an implementation that shares no code with the Rust one
-    # and reads the other locale's transcription of Appendices B through E.
+    # The independent OCaml reference engine (engines/ocaml/README.md) answering the conformance protocol from an implementation that shares no code with the Rust one and reads the other locale's transcription of Appendices B through E.
     #
-    # The gate is the cumulative suite engines/ocaml/milestones/CURRENT points at, not the
-    # whole one: the engine is written a milestone at a time and is held to exactly what it
-    # claims, so a merge is blocked by a regression rather than by work not yet done. At M9
-    # that file reaches 9, the cumulative suite is all eighty-nine cases, and this gate and
-    # `just conform-ocaml` are the same run.
+    # The gate is the cumulative suite engines/ocaml/milestones/CURRENT points at, not the whole one: the engine is written a milestone at a time and is held to exactly what it claims, so a merge is blocked by a regression rather than by work not yet done.
+    # At M9 the cumulative suite is complete, and this gate and `just conform-ocaml` are the same run.
     name: conform-ocaml (independent OCaml engine)
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -299,7 +547,11 @@ jobs:
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0
@@ -314,24 +566,22 @@ jobs:
       - run: opam exec -- just ocaml-gate
 
   conform-racket:
-    # The independent Racket reference engine (engines/racket/README.md), on the same
-    # terms as conform-ocaml: it shares no code with the Rust engine, builds its tables
-    # from spec/ rather than from crates/jlreq-core/src/generated/, and is gated by the
-    # cumulative suite engines/racket/milestones/CURRENT points at rather than by the
-    # whole one.
+    # The independent Racket reference engine (engines/racket/README.md), on the same terms as conform-ocaml: it shares no code with the Rust engine, builds its tables from spec/ rather than from crates/jlreq-core/src/generated/, and is gated by the cumulative suite engines/racket/milestones/CURRENT points at rather than by the whole one.
     name: conform-racket (independent Racket engine)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       RUSTFLAGS: -D warnings
       # The single source for the Racket version, alongside engines/racket/README.md.
-      # A full version number and not `stable`: every computation in the engine is exact
-      # integer arithmetic, so the answers do not depend on the release, and the pin is
-      # for reproducibility of the build.
+      # A full version number and not `stable`: every computation in the engine is exact integer arithmetic, so the answers do not depend on the release, and the pin is for reproducibility of the build.
       RACKET_VERSION: "9.3"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0
@@ -341,20 +591,90 @@ jobs:
           version: ${{ env.RACKET_VERSION }}
           variant: CS
           distribution: minimal
-      # `distribution: minimal` ships `raco pkg`, `raco setup` and `raco link` and no
-      # other command, so every `raco` the recipes call — `make`, `exe` and `test` —
-      # arrives with compiler-lib; rackunit-lib is the test framework. engines/racket/info.rkt
-      # declares the same two collections, and this line is what has to agree with it.
+      # `distribution: minimal` ships `raco pkg`, `raco setup` and `raco link` and no other command, so every `raco` the recipes call — `make`, `exe` and `test` —
+      # arrives with compiler-lib; rackunit-lib is the test framework.
+      # engines/racket/info.rkt declares the same two collections, and this line is what has to agree with it.
       - name: install the collections the engine builds and tests with
-        run: raco pkg install --skip-installed --batch --auto --no-docs compiler-lib rackunit-lib
+        run: raco pkg install --skip-installed --batch --auto --no-docs compiler-lib typed-racket-lib rackunit-typed
       - run: just racket-gate
+
+  conform-haskell:
+    name: conform-haskell (independent Haskell engine)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: just@1.50.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d # v2.12.1
+        with:
+          ghc-version: "9.14.1"
+          cabal-version: "3.16.1.0"
+      - run: just haskell-gate
+
+  census:
+    # Every complete engine answering the same generated requests, every pair of them compared.
+    #
+    # conform-ocaml and conform-racket each hold one engine to the published suite, and neither can see two engines disagree about a request no case states.
+    # The census compares every engine pair and verifies its generated summary.
+    # Four defects in this workspace were found by it and by nothing else, each at a coordinate no case reaches.
+    #
+    # It is one job rather than a step of any engine's because it needs every engine's toolchain and the Rust one at once.
+    # `just census-all` is the recipe a developer runs locally; it reads which engines there are from their engine.toml manifests, and builds and tests each before comparing them.
+    name: census (all engines, every generated request)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: -D warnings
+      # The same pin conform-racket states, for the same reason.
+      RACKET_VERSION: "9.3"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: just@1.50.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: ocaml/setup-ocaml@f92e0606b7ae4873dd1238465ea4bf6f8e40d85c # v3.7.2
+        with:
+          ocaml-compiler: "5.5.0"
+          dune-cache: true
+      - uses: Bogdanp/setup-racket@2466913449df77df2bad149d1f2fc4e1ea4795dd # v1.15
+        with:
+          version: ${{ env.RACKET_VERSION }}
+          variant: CS
+          distribution: minimal
+      - name: install the collections the engine builds and tests with
+        run: raco pkg install --skip-installed --batch --auto --no-docs compiler-lib typed-racket-lib rackunit-typed
+      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d # v2.12.1
+        with:
+          ghc-version: "9.14.1"
+          cabal-version: "3.16.1.0"
+      - run: opam exec -- just census-all
 
   doc:
     name: doc (rustdoc, warnings are errors)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0
@@ -368,7 +688,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0
@@ -382,7 +706,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0
@@ -394,20 +722,60 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: crate-ci/typos@8a48f81b6c64dcfea44b3633223084c4be58ac5f # v1.49.0
+        with:
+          persist-credentials: false
+      # The recipe at the release mise.toml pins, rather than the typos action, which carries its own release in its commit.
+      # A bump of that commit once had CI checking spelling with a release no developer ran.
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: just@1.50.0,typos-cli@1.48.0
+      - run: just typos
+
+  committed:
+    # The commit-msg hook holds a message to committed.toml as it is written; this holds every commit a pull request brings to the same rules, so a commit made without the hook, or past it, is refused before it merges.
+    # The range runs from the commit the head shares with the base branch to the head, which is what `just committed` reads from its two ends; the whole history is fetched so that both ends and that commit are in the clone, and the base branch is read as the checkout fetched it.
+    # A push, a merge group and a manual run have no pull request and so no base, and `just committed` given none says SKIPPED and succeeds.
+    #
+    # committed is the release mise.toml pins, installed on the terms wasm-run installs wasmtime on.
+    name: committed (the commit messages a pull request brings)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: just@1.50.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
+        with:
+          tool: committed@1.1.11
+          fallback: cargo-install
+      - env:
+          BASE: ${{ github.event.pull_request.base.ref && format('origin/{0}', github.event.pull_request.base.ref) || '' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: just committed "$BASE" "$HEAD_SHA"
 
   msrv:
     name: msrv (facade 1.88; core/tooling 1.85)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: "1.98.1"
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: cargo-msrv@0.19.3,just@1.50.0
-      # `cargo-msrv verify` reads each crate's declared `rust-version` and proves it builds
-      # on that floor.
+      # `cargo-msrv verify` reads each crate's declared `rust-version` and proves it builds on that floor.
       - name: verify declared MSRVs
         run: just msrv
 
@@ -416,12 +784,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0
-      # Run REUSE through `uvx` exactly as `just reuse` does locally rather than the
-      # `fsfe/reuse-action` Docker action, whose anonymous Docker Hub pulls fail
-      # intermittently for reasons unrelated to compliance.
+      # Run REUSE through `uvx` exactly as `just reuse` does locally rather than the `fsfe/reuse-action` Docker action, whose anonymous Docker Hub pulls fail intermittently for reasons unrelated to compliance.
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
         with:
           version: 0.11.32
@@ -432,6 +800,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
@@ -444,12 +814,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0,shellcheck@0.11.0,zizmor@1.28.0
       - name: shellcheck
         run: just shellcheck
-      - name: actionlint
+      - name: install checksum-verified actionlint
         env:
           ACTIONLINT_VERSION: 1.7.12
           # Official digest published on the v1.7.12 GitHub Release asset.
@@ -463,12 +835,15 @@ jobs:
           printf '%s  %s\n' "$ACTIONLINT_LINUX_AMD64_SHA256" "$archive" |
             sha256sum --check --strict -
           tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint" -color
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: actionlint
+        run: just actionlint
       - name: zizmor (offline, high severity)
         run: just zizmor
 
-  # Single aggregation gate. `if: always()` makes failures and cancellations visible
-  # through the one branch-protection status.
+  # Single aggregation gate.
+  # `if: always()` makes failures and cancellations visible through the one branch-protection status.
+  # A job passes it by succeeding, and by being skipped only when its own `if:` is what skipped it.
   ci-required:
     name: ci-required
     if: always()
@@ -481,49 +856,69 @@ jobs:
       - feature-matrix
       - no_std
       - wasm
+      - wasm-run
       - fuzz
       - coverage
       - mutation-smoke
+      - mutation-smoke-result
       - purity
       - design
+      - kani
+      - smt
+      - miri
+      - lean
       - semver
       - conform-ocaml
       - conform-racket
+      - conform-haskell
+      - census
       - doc
       - package
       - typos
+      - committed
       - msrv
       - reuse
       - deny
       - actionlint
     runs-on: ubuntu-latest
     steps:
-      - name: verify all required jobs passed (skipped counts as pass)
+      - name: verify every required job succeeded (only a conditional job may be skipped)
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          # The jobs whose own `if:` skips them on a run where nothing went wrong.
+          # xtask/tests/workflows.rs holds this list to exactly the jobs that carry one.
+          CONDITIONAL: mutation-smoke mutation-smoke-result
         run: |-
-          results="${{ join(needs.*.result, ' ') }}"
-          echo "needs results: $results"
-          for r in $results; do
-            if [ "$r" = "failure" ] || [ "$r" = "cancelled" ]; then
-              echo "::error::a required job did not pass ($r)"
-              exit 1
+          jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<<"$RESULTS" > "$RUNNER_TEMP/results"
+          test -s "$RUNNER_TEMP/results"
+          status=0
+          while read -r job result; do
+            echo "$job: $result"
+            if [ "$result" = success ]; then
+              continue
             fi
-          done
-          echo "all required jobs passed"
+            if [ "$result" = skipped ]; then
+              case " $CONDITIONAL " in
+                *" $job "*) continue ;;
+              esac
+            fi
+            echo "::error::required job $job did not succeed ($result)"
+            status=1
+          done < "$RUNNER_TEMP/results"
+          exit "$status"
 
-  # The one status check branch protection requires,
-  # named the same in every P4suta repository.
-  # It passes only when every job it needs succeeded or was skipped.
   required:
     name: required
     if: always()
-    needs: [ci-required]
+    needs:
+      - ci-required
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Fail unless every needed job succeeded or was skipped
+      - name: Require the project aggregate to succeed
         env:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "${RESULTS}"
-          jq -e 'all(.[]; IN("success", "skipped"))' <<< "${RESULTS}"
+          jq -e 'all(.[]; . == "success")' <<< "${RESULTS}"

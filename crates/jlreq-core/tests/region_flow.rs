@@ -1,0 +1,818 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! The block axis is a search, not a scan.
+//!
+//! Filling a region until the next line does not fit is five lines of consumer code, and [ADR 0027](../../docs/adr/0027-the-layout-is-the-editor-surface.md) said as much when it excluded pagination.
+//! What a scan cannot do is *choose* where to break: an orphan left at the foot of one region and a widow stranded at the head of the next are both avoidable,
+//! and avoiding them means paying for slack somewhere earlier.
+//! That is break selection,
+//! which [ADR 0015](../../docs/adr/0015-the-crate-graph-and-the-inline-line-seam.md) places here.
+
+mod flow_support;
+
+use flow_support::{FixtureError, ensure, ensure_eq, refused};
+
+use jlreq_core::{
+    BlockExtent, CompositionLimits, CompositionResource, FlowLine, InputErrorCode, RegionPlan, flow,
+};
+
+const fn block(units: i32) -> BlockExtent {
+    BlockExtent::from_units(units)
+}
+
+fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
+    units.map(BlockExtent::from_units)
+}
+
+/// `count` lines of `extent`, all in paragraph `paragraph`, numbered from `from`.
+fn lines(
+    count: usize,
+    extent: i32,
+    paragraph: usize,
+    from: usize,
+) -> Result<Vec<FlowLine>, FixtureError> {
+    (0..count)
+        .map(|at| {
+            let start = from.saturating_add(at.saturating_mul(3));
+            FlowLine::new(
+                start..start.saturating_add(3),
+                BlockExtent::from_units(extent),
+                paragraph,
+            )
+            .map_err(FixtureError::from)
+        })
+        .collect()
+}
+
+#[test]
+fn a_run_of_lines_fills_regions_in_order() -> Result<(), FixtureError> {
+    let plan = RegionPlan::builder(BlockExtent::from_units(2_000)).build()?;
+    let flowed = flow(&lines(5, 1_000, 0, 0)?, &plan)?;
+    ensure_eq!(
+        flowed
+            .regions()
+            .iter()
+            .map(jlreq_core::Region::lines)
+            .collect::<Vec<_>>(),
+        [0..2, 2..4, 4..5]
+    );
+    let first = flowed
+        .regions()
+        .first()
+        .ok_or(FixtureError::Missing("first region"))?;
+    ensure_eq!(first.block_extent().units(), 2_000);
+    ensure_eq!(first.offered().units(), 2_000);
+
+    let last = flowed
+        .regions()
+        .get(2)
+        .ok_or(FixtureError::Missing("third region"))?;
+    ensure_eq!(last.block_extent().units(), 1_000);
+    ensure!(flowed.diagnostics().is_empty());
+    Ok(())
+}
+
+#[test]
+fn the_gap_between_two_lines_is_not_charged_before_the_first() -> Result<(), FixtureError> {
+    {
+        let plan = RegionPlan::builder(BlockExtent::from_units(2_300))
+            .line_gap(block(200))
+            .build()?;
+        let flowed = flow(&lines(3, 1_000, 0, 0)?, &plan)?;
+        ensure_eq!(
+            flowed
+                .regions()
+                .iter()
+                .map(|region| (region.lines(), region.block_extent().units()))
+                .collect::<Vec<_>>(),
+            [(0..2, 2_200), (2..3, 1_000)]
+        );
+    }
+
+    {
+        let plan = RegionPlan::builder(BlockExtent::from_units(3_400))
+            .line_gap(block(200))
+            .build()?;
+        let flowed = flow(&lines(3, 1_000, 0, 0)?, &plan)?;
+        ensure_eq!(flowed.regions().len(), 1);
+        let first = flowed
+            .regions()
+            .first()
+            .ok_or(FixtureError::Missing("first region"))?;
+        ensure_eq!(first.block_extent().units(), 3_400);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_widow_is_bought_by_leaving_the_earlier_region_short() -> Result<(), FixtureError> {
+    let run = lines(4, 1_000, 0, 0)?;
+    let natural = flow(
+        &run,
+        &RegionPlan::builder(BlockExtent::from_units(3_000)).build()?,
+    )?;
+    ensure_eq!(
+        natural
+            .regions()
+            .iter()
+            .map(jlreq_core::Region::lines)
+            .collect::<Vec<_>>(),
+        [0..3, 3..4],
+        "with nothing to say otherwise the regions fill"
+    );
+
+    let guarded = flow(
+        &run,
+        &RegionPlan::builder(BlockExtent::from_units(3_000))
+            .widow(2)
+            .build()?,
+    )?;
+    ensure_eq!(
+        guarded
+            .regions()
+            .iter()
+            .map(jlreq_core::Region::lines)
+            .collect::<Vec<_>>(),
+        [0..2, 2..4],
+        "the widow is bought by shortening the region before it"
+    );
+    ensure!(guarded.diagnostics().is_empty());
+    Ok(())
+}
+
+#[test]
+fn an_orphan_is_bought_by_moving_the_paragraph_whole() -> Result<(), FixtureError> {
+    let mut run = lines(3, 1_000, 0, 0)?;
+    run.extend(lines(3, 1_000, 1, 9)?);
+    let natural = flow(
+        &run,
+        &RegionPlan::builder(BlockExtent::from_units(4_000)).build()?,
+    )?;
+    ensure_eq!(
+        natural
+            .regions()
+            .iter()
+            .map(jlreq_core::Region::lines)
+            .collect::<Vec<_>>(),
+        [0..4, 4..6]
+    );
+
+    let guarded = flow(
+        &run,
+        &RegionPlan::builder(BlockExtent::from_units(4_000))
+            .orphan(2)
+            .build()?,
+    )?;
+    ensure_eq!(
+        guarded
+            .regions()
+            .iter()
+            .map(jlreq_core::Region::lines)
+            .collect::<Vec<_>>(),
+        [0..3, 3..6],
+        "the paragraph moves whole rather than leaving its head behind"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_forced_break_begins_a_region_wherever_it_stands() -> Result<(), FixtureError> {
+    let mut run = lines(6, 1_000, 0, 0)?;
+    let forced = run.get_mut(2).ok_or(FixtureError::Missing("third line"))?;
+    *forced = forced.clone().starting_a_region();
+    let flowed = flow(
+        &run,
+        &RegionPlan::builder(BlockExtent::from_units(4_000)).build()?,
+    )?;
+    ensure_eq!(
+        flowed
+            .regions()
+            .iter()
+            .map(jlreq_core::Region::lines)
+            .collect::<Vec<_>>(),
+        [0..2, 2..6],
+        "no region spans a line that must begin one"
+    );
+
+    let mut same = lines(2, 1_000, 0, 0)?;
+    let first = same
+        .first_mut()
+        .ok_or(FixtureError::Missing("first line"))?;
+    *first = first.clone().starting_a_region();
+    ensure_eq!(
+        flow(
+            &same,
+            &RegionPlan::builder(BlockExtent::from_units(4_000)).build()?
+        )?
+        .regions()
+        .len(),
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn leading_regions_may_differ_from_the_ones_after_them() -> Result<(), FixtureError> {
+    let plan = RegionPlan::builder(BlockExtent::from_units(3_000))
+        .extents(blocks([1_000, 2_000]))
+        .build()?;
+    let flowed = flow(&lines(6, 1_000, 0, 0)?, &plan)?;
+    ensure_eq!(
+        flowed
+            .regions()
+            .iter()
+            .map(|region| (region.lines(), region.offered().units()))
+            .collect::<Vec<_>>(),
+        [(0..1, 1_000), (1..3, 2_000), (3..6, 3_000)]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_line_taller_than_its_region_is_set_and_reported() -> Result<(), FixtureError> {
+    let plan = RegionPlan::builder(BlockExtent::from_units(500)).build()?;
+    let flowed = flow(&lines(2, 1_000, 0, 0)?, &plan)?;
+    ensure_eq!(flowed.regions().len(), 2, "composition never refuses");
+    let first = flowed
+        .regions()
+        .first()
+        .ok_or(FixtureError::Missing("first region"))?;
+    ensure_eq!(first.block_extent().units(), 1_000);
+    let codes: Vec<&str> = flowed
+        .diagnostics()
+        .iter()
+        .map(jlreq_core::Diagnostic::code)
+        .collect();
+    ensure_eq!(codes, ["layout.region-overfull", "layout.region-overfull"]);
+    let diagnostic = flowed
+        .diagnostics()
+        .first()
+        .ok_or(FixtureError::Missing("overfull diagnostic"))?;
+    ensure_eq!(diagnostic.range(), Some(0..3));
+    Ok(())
+}
+
+#[test]
+fn a_capped_plan_reports_what_it_could_not_place() -> Result<(), FixtureError> {
+    let plan = RegionPlan::builder(BlockExtent::from_units(2_000))
+        .count(2)
+        .build()?;
+    let flowed = flow(&lines(6, 1_000, 0, 0)?, &plan)?;
+    ensure_eq!(flowed.regions().len(), 2);
+    ensure_eq!(flowed.placed(), 0..4);
+    ensure_eq!(
+        flowed
+            .diagnostics()
+            .iter()
+            .map(jlreq_core::Diagnostic::code)
+            .collect::<Vec<_>>(),
+        ["layout.regions-exhausted"]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_empty_run_flows_to_nothing_and_a_plan_validates_its_own_numbers() -> Result<(), FixtureError>
+{
+    let plan = RegionPlan::builder(BlockExtent::from_units(2_000)).build()?;
+    let flowed = flow(&[], &plan)?;
+    ensure!(flowed.regions().is_empty());
+    ensure_eq!(flowed.placed(), 0..0);
+
+    let errors = [
+        (
+            refused(
+                RegionPlan::builder(BlockExtent::from_units(0)).build(),
+                "zero region extent",
+            )?,
+            InputErrorCode::InvalidRegionExtent,
+        ),
+        (
+            refused(
+                RegionPlan::builder(BlockExtent::from_units(2_000))
+                    .line_gap(block(-1))
+                    .build(),
+                "negative region gap",
+            )?,
+            InputErrorCode::InvalidRegionGap,
+        ),
+        (
+            refused(
+                RegionPlan::builder(BlockExtent::from_units(2_000))
+                    .extents(blocks([1_000, 0]))
+                    .build(),
+                "zero stated extent",
+            )?,
+            InputErrorCode::InvalidRegionExtent,
+        ),
+        (
+            refused(
+                RegionPlan::builder(BlockExtent::from_units(2_000))
+                    .count(0)
+                    .build(),
+                "zero region count",
+            )?,
+            InputErrorCode::InvalidRegionCount,
+        ),
+        (
+            refused(
+                FlowLine::new(0..1, BlockExtent::from_units(-1), 0),
+                "negative line extent",
+            )?,
+            InputErrorCode::InvalidLineExtent,
+        ),
+    ];
+    for (error, code) in errors {
+        ensure_eq!(error.code(), code);
+        ensure!(!error.message().is_empty());
+    }
+    RegionPlan::builder(BlockExtent::from_units(1))
+        .extents(blocks([1]))
+        .build()?;
+    Ok(())
+}
+
+#[test]
+fn the_search_is_charged_and_can_be_refused() -> Result<(), FixtureError> {
+    let plan = RegionPlan::builder(BlockExtent::from_units(100_000))
+        .limits(CompositionLimits::default().with_max_search_transitions(4))
+        .build()?;
+    let error = refused(flow(&lines(64, 1_000, 0, 0)?, &plan), "the budget is small")?;
+    ensure_eq!(error.code(), "compose.transition-limit");
+    Ok(())
+}
+
+/// Every way a run of `count` lines can be cut, as a list of cut points.
+///
+/// The block axis has one candidate per line boundary and no legality question to ask first, so the whole arrangement space is the power set of the interior boundaries.
+/// That is exactly what makes an exhaustive oracle affordable here, and an exhaustive oracle is what stands in for a second implementation on an axis no second implementation could derive (`jlreq_core::verify::FlowFault`).
+fn every_arrangement(count: usize) -> Vec<Vec<usize>> {
+    let interior = count.saturating_sub(1);
+    let shift = match u32::try_from(interior) {
+        Ok(shift) => shift,
+        Err(_) => 0,
+    };
+    (0..1_u32.checked_shl(shift).unwrap_or(1))
+        .map(|mask| {
+            let mut cuts = vec![0];
+            for at in 0..interior {
+                let bit = match u32::try_from(at) {
+                    Ok(bit) => bit,
+                    Err(_) => 0,
+                };
+                if mask >> bit & 1 == 1 {
+                    cuts.push(at.saturating_add(1));
+                }
+            }
+            cuts.push(count);
+            cuts
+        })
+        .collect()
+}
+
+/// What one arrangement costs, by the rules [ADR 0034](../../docs/adr/0034-the-block-axis-is-a-search-with-no-specification.md) publishes — written here from that page rather than from `region.rs`, so that the two can disagree.
+fn cost_of(cuts: &[usize], lines: &[FlowLine], plan: &RegionPlan) -> Option<u128> {
+    const BREAK: u128 = 1_000_000_000;
+    const OVERFULL: u128 = 1_000_000_000_000;
+    let mut total = 0_u128;
+    for (ordinal, pair) in cuts.windows(2).enumerate() {
+        let (&start, rest) = pair.split_first()?;
+        let &end = rest.first()?;
+        let held = lines.get(start..end)?;
+        let own: i64 = held
+            .iter()
+            .map(|line| i64::from(line.block_extent().units()))
+            .sum();
+        let pairs = match i64::try_from(held.len().saturating_sub(1)) {
+            Ok(pairs) => pairs,
+            Err(_) => 0,
+        };
+        let consumed = own.saturating_add(pairs.saturating_mul(i64::from(plan.line_gap().units())));
+        let offered = i64::from(
+            plan.extents()
+                .get(ordinal)
+                .copied()
+                .unwrap_or_else(|| plan.extent())
+                .units(),
+        );
+        if consumed > offered {
+            if held.len() > 1 {
+                return None;
+            }
+            total = total.saturating_add(OVERFULL);
+        }
+        let last = end == lines.len();
+        if !last {
+            let slack = match u128::try_from(offered.saturating_sub(consumed).max(0)) {
+                Ok(slack) => slack,
+                Err(_) => 0,
+            };
+            total = total.saturating_add(slack.saturating_mul(slack));
+        }
+
+        if held.iter().skip(1).any(FlowLine::starts_region) {
+            return None;
+        }
+        let (Some(previous), Some(next)) = (held.last(), lines.get(end)) else {
+            continue;
+        };
+        if last || next.starts_region() || previous.paragraph() != next.paragraph() {
+            continue;
+        }
+        let before = end.saturating_sub(
+            lines
+                .get(..end)
+                .unwrap_or_default()
+                .iter()
+                .rposition(|line| line.paragraph() != previous.paragraph())
+                .map_or(0, |at| at.saturating_add(1)),
+        );
+        if before < usize::from(plan.orphan()) {
+            total = total.saturating_add(BREAK);
+        }
+        let after = lines
+            .get(end..)
+            .unwrap_or_default()
+            .iter()
+            .take_while(|line| line.paragraph() == next.paragraph())
+            .count();
+        if after < usize::from(plan.widow()) {
+            total = total.saturating_add(BREAK);
+        }
+    }
+    Some(total)
+}
+
+#[test]
+fn the_search_finds_an_arrangement_no_other_beats() -> Result<(), FixtureError> {
+    let plans = [
+        RegionPlan::builder(BlockExtent::from_units(2_000)).build()?,
+        RegionPlan::builder(BlockExtent::from_units(2_500))
+            .line_gap(block(200))
+            .build()?,
+        RegionPlan::builder(BlockExtent::from_units(3_000))
+            .orphan(2)
+            .build()?,
+        RegionPlan::builder(BlockExtent::from_units(3_000))
+            .widow(2)
+            .build()?,
+        RegionPlan::builder(BlockExtent::from_units(3_000))
+            .orphan(2)
+            .widow(2)
+            .build()?,
+        RegionPlan::builder(BlockExtent::from_units(4_000))
+            .extents(blocks([1_000, 2_000]))
+            .build()?,
+        RegionPlan::builder(BlockExtent::from_units(700)).build()?,
+    ];
+    let shapes: [&[(usize, i32)]; 6] = [
+        &[(0, 1_000), (0, 1_000), (0, 1_000), (0, 1_000)],
+        &[(0, 1_000), (0, 1_000), (1, 1_000), (1, 1_000), (1, 1_000)],
+        &[(0, 700), (0, 1_300), (1, 900), (2, 1_100), (2, 500)],
+        &[
+            (0, 1_000),
+            (1, 1_000),
+            (2, 1_000),
+            (3, 1_000),
+            (4, 1_000),
+            (5, 1_000),
+        ],
+        &[(0, 0), (0, 1_000), (0, 0), (1, 1_000)],
+        &[
+            (0, 1_500),
+            (0, 1_500),
+            (0, 1_500),
+            (0, 1_500),
+            (0, 1_500),
+            (0, 1_500),
+            (0, 1_500),
+        ],
+    ];
+    for shape in shapes {
+        let run: Vec<FlowLine> = shape
+            .iter()
+            .enumerate()
+            .map(|(at, (paragraph, extent))| {
+                let start = at.saturating_mul(3);
+                FlowLine::new(
+                    start..start.saturating_add(3),
+                    BlockExtent::from_units(*extent),
+                    *paragraph,
+                )
+                .map_err(FixtureError::from)
+            })
+            .collect::<Result<_, _>>()?;
+        for plan in &plans {
+            let chosen = flow(&run, plan)?;
+            let report = jlreq_core::verify::inspect_flow(&chosen, &run, plan);
+            ensure!(report.is_sound(), "{report}");
+
+            let cuts: Vec<usize> = core::iter::once(0)
+                .chain(chosen.regions().iter().map(|region| region.lines().end))
+                .collect();
+            let mine = cost_of(&cuts, &run, plan)
+                .ok_or(FixtureError::Missing("legal search arrangement"))?;
+            let best = every_arrangement(run.len())
+                .into_iter()
+                .filter_map(|candidate| cost_of(&candidate, &run, plan))
+                .min()
+                .ok_or(FixtureError::Missing("legal exhaustive arrangement"))?;
+            ensure_eq!(
+                mine,
+                best,
+                "shape {shape:?} under extent {extent}: the search chose {cuts:?}",
+                extent = plan.extent().units()
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_forced_break_is_honored_by_the_search_and_by_the_oracle() -> Result<(), FixtureError> {
+    let plan = RegionPlan::builder(BlockExtent::from_units(5_000)).build()?;
+    for forced in 1..6_usize {
+        let mut run = lines(6, 1_000, 0, 0)?;
+        let boundary = run
+            .get_mut(forced)
+            .ok_or(FixtureError::Missing("forced line"))?;
+        *boundary = boundary.clone().starting_a_region();
+        let chosen = flow(&run, &plan)?;
+        let report = jlreq_core::verify::inspect_flow(&chosen, &run, &plan);
+        ensure!(report.is_sound(), "{report}");
+        ensure!(
+            chosen
+                .regions()
+                .iter()
+                .any(|region| region.lines().start == forced),
+            "a region begins at the line that must begin one"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_region_holds_what_exactly_fills_it_and_not_one_unit_more() -> Result<(), FixtureError> {
+    let run = lines(2, 1_000, 0, 0)?;
+    let exact = flow(
+        &run,
+        &RegionPlan::builder(BlockExtent::from_units(2_000)).build()?,
+    )?;
+    ensure_eq!(exact.regions().len(), 1);
+    let first = exact
+        .regions()
+        .first()
+        .ok_or(FixtureError::Missing("first region"))?;
+    ensure_eq!(first.block_extent().units(), 2_000);
+    ensure!(exact.diagnostics().is_empty());
+
+    let short = flow(
+        &run,
+        &RegionPlan::builder(BlockExtent::from_units(1_999)).build()?,
+    )?;
+    ensure_eq!(short.regions().len(), 2, "one unit short is short");
+    ensure!(short.diagnostics().is_empty());
+
+    {
+        let plan = RegionPlan::builder(BlockExtent::from_units(2_200))
+            .line_gap(block(200))
+            .build()?;
+        ensure_eq!(flow(&run, &plan)?.regions().len(), 1);
+    }
+    {
+        let plan = RegionPlan::builder(BlockExtent::from_units(2_199))
+            .line_gap(block(200))
+            .build()?;
+        ensure_eq!(flow(&run, &plan)?.regions().len(), 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_plan_reports_the_numbers_it_was_given() -> Result<(), FixtureError> {
+    let plain = RegionPlan::builder(BlockExtent::from_units(2_000)).build()?;
+    ensure_eq!(plain.extent().units(), 2_000);
+    ensure_eq!(plain.count(), None);
+    ensure_eq!(plain.line_gap().units(), 0);
+    ensure_eq!(plain.orphan(), 1);
+    ensure_eq!(plain.widow(), 1);
+    ensure!(plain.extents().is_empty());
+
+    let stated = RegionPlan::builder(BlockExtent::from_units(2_000))
+        .count(7)
+        .line_gap(block(120))
+        .orphan(3)
+        .widow(4)
+        .extents(blocks([900, 1_100]))
+        .build()?;
+    ensure_eq!(stated.count(), Some(7));
+    ensure_eq!(stated.line_gap().units(), 120);
+    ensure_eq!(stated.orphan(), 3);
+    ensure_eq!(stated.widow(), 4);
+    ensure_eq!(stated.extents(), blocks([900, 1_100]));
+    ensure_eq!(
+        stated.limits().max_search_transitions(),
+        CompositionLimits::DEFAULT_MAX_SEARCH_TRANSITIONS
+    );
+    Ok(())
+}
+
+#[test]
+fn a_paragraph_boundary_is_where_the_ordinal_changes() -> Result<(), FixtureError> {
+    let mut run = lines(1, 1_000, 0, 0)?;
+    run.extend(lines(1, 1_000, 1, 3)?);
+    run.extend(lines(1, 1_000, 2, 6)?);
+    let plan = RegionPlan::builder(BlockExtent::from_units(2_000))
+        .orphan(5)
+        .widow(5)
+        .build()?;
+    ensure_eq!(
+        flow(&run, &plan)?
+            .regions()
+            .iter()
+            .map(jlreq_core::Region::lines)
+            .collect::<Vec<_>>(),
+        [0..2, 2..3],
+        "a break between two paragraphs is free however large the minima are"
+    );
+
+    let together = lines(3, 1_000, 0, 0)?;
+    ensure_eq!(
+        flow(&together, &plan)?
+            .regions()
+            .iter()
+            .map(jlreq_core::Region::lines)
+            .collect::<Vec<_>>(),
+        [0..2, 2..3],
+        "the arrangement is the same, but now it is the only one and is charged for"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_cap_of_exactly_the_regions_needed_reports_nothing() -> Result<(), FixtureError> {
+    let run = lines(6, 1_000, 0, 0)?;
+    let exact = flow(
+        &run,
+        &RegionPlan::builder(BlockExtent::from_units(2_000))
+            .count(3)
+            .build()?,
+    )?;
+    ensure_eq!(exact.regions().len(), 3);
+    ensure_eq!(exact.placed(), 0..6);
+    ensure!(exact.diagnostics().is_empty());
+
+    let tight = flow(
+        &run,
+        &RegionPlan::builder(BlockExtent::from_units(2_000))
+            .count(2)
+            .build()?,
+    )?;
+    ensure_eq!(tight.regions().len(), 2);
+    ensure_eq!(tight.placed(), 0..4);
+    ensure_eq!(tight.diagnostics().len(), 1);
+    Ok(())
+}
+
+/// A line of no extent is what makes two arrangements cost the same.
+///
+/// The last region is free, so two arrangements tie only when every region before the last has zero slack in both — which needs a line that consumes nothing.
+/// That is not a contrivance: an empty paragraph between two others is exactly that line, and the tie rule is what decides where it goes.
+fn tied_run() -> Result<Vec<FlowLine>, FixtureError> {
+    Ok(vec![
+        FlowLine::new(0..3, BlockExtent::from_units(1_000), 0)?,
+        FlowLine::new(3..6, BlockExtent::from_units(0), 0)?,
+        FlowLine::new(6..9, BlockExtent::from_units(1_000), 0)?,
+    ])
+}
+
+#[test]
+fn among_equal_arrangements_the_last_region_begins_earliest() -> Result<(), FixtureError> {
+    let run = tied_run()?;
+    let flowed = flow(
+        &run,
+        &RegionPlan::builder(BlockExtent::from_units(1_000)).build()?,
+    )?;
+    ensure_eq!(
+        flowed
+            .regions()
+            .iter()
+            .map(jlreq_core::Region::lines)
+            .collect::<Vec<_>>(),
+        [0..1, 1..3]
+    );
+    ensure!(
+        jlreq_core::verify::inspect_flow(
+            &flowed,
+            &run,
+            &RegionPlan::builder(BlockExtent::from_units(1_000)).build()?
+        )
+        .is_sound()
+    );
+    Ok(())
+}
+
+#[test]
+fn among_equal_arrangements_the_fewest_regions_win() -> Result<(), FixtureError> {
+    let run = vec![
+        FlowLine::new(0..3, BlockExtent::from_units(2_000), 0)?,
+        FlowLine::new(3..6, BlockExtent::from_units(0), 0)?,
+    ];
+    let plan = RegionPlan::builder(BlockExtent::from_units(2_000))
+        .extents(blocks([2_000, 2_000]))
+        .build()?;
+    let flowed = flow(&run, &plan)?;
+    ensure_eq!(
+        flowed
+            .regions()
+            .iter()
+            .map(jlreq_core::Region::lines)
+            .collect::<Vec<_>>(),
+        vec![0..2],
+        "one region, not two, when both cost the same"
+    );
+    let report = jlreq_core::verify::inspect_flow(&flowed, &run, &plan);
+    ensure!(report.is_sound(), "{report}");
+    Ok(())
+}
+
+#[test]
+fn a_widow_counts_only_its_own_paragraphs_remaining_lines() -> Result<(), FixtureError> {
+    let mut run = lines(3, 1_000, 0, 0)?;
+    run.extend(lines(3, 1_000, 1, 9)?);
+    let plan = RegionPlan::builder(BlockExtent::from_units(4_000))
+        .widow(3)
+        .build()?;
+    ensure_eq!(
+        flow(&run, &plan)?
+            .regions()
+            .iter()
+            .map(jlreq_core::Region::lines)
+            .collect::<Vec<_>>(),
+        [0..3, 3..6],
+        "the break falls between the two paragraphs, where it costs nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_widow_in_a_paragraph_that_is_not_the_last_is_still_a_widow() -> Result<(), FixtureError> {
+    let mut run = lines(4, 1_000, 0, 0)?;
+    run.extend(lines(2, 1_000, 1, 12)?);
+    let plan = RegionPlan::builder(BlockExtent::from_units(3_000))
+        .widow(3)
+        .build()?;
+    ensure_eq!(
+        flow(&run, &plan)?
+            .regions()
+            .iter()
+            .map(jlreq_core::Region::lines)
+            .collect::<Vec<_>>(),
+        [0..1, 1..4, 4..6],
+        "the only breaks that leave three of the first paragraph behind are before its \
+         second line and after its last"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_charged_budget_is_reported_exactly() -> Result<(), FixtureError> {
+    let plan = RegionPlan::builder(BlockExtent::from_units(100_000))
+        .limits(CompositionLimits::default().with_max_search_transitions(4))
+        .build()?;
+    let error = refused(flow(&lines(64, 1_000, 0, 0)?, &plan), "the budget is small")?;
+    ensure_eq!(error.code(), "compose.transition-limit");
+    ensure_eq!(
+        error.resource_limit(),
+        Some((CompositionResource::SearchTransitions, 4, 5)),
+        "the refusal is raised by the transition after the last one the budget allowed"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_truncated_plan_keeps_only_the_diagnostics_of_what_it_placed() -> Result<(), FixtureError> {
+    let run = lines(6, 1_000, 0, 0)?;
+    let flowed = flow(
+        &run,
+        &RegionPlan::builder(BlockExtent::from_units(500))
+            .count(2)
+            .build()?,
+    )?;
+    ensure_eq!(flowed.placed(), 0..2);
+    ensure_eq!(
+        flowed
+            .diagnostics()
+            .iter()
+            .map(|found| (found.code(), found.range()))
+            .collect::<Vec<_>>(),
+        [
+            ("layout.region-overfull", Some(0..3)),
+            ("layout.region-overfull", Some(3..6)),
+            ("layout.regions-exhausted", Some(6..9)),
+        ]
+    );
+    Ok(())
+}

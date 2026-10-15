@@ -1,0 +1,3 @@
+#!/usr/bin/env rustx
+//! Retained as a crate attribute.
+pub fn from_shebang() {}

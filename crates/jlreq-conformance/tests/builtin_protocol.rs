@@ -5,17 +5,40 @@
 //! End-to-end verification of the bundled engine-neutral suite.
 
 use std::{
-    fs,
-    io::Write,
+    borrow::Cow,
+    fs, io,
     path::PathBuf,
-    process::{Command, Stdio},
+    process::{Command, Output},
 };
+
+mod common;
+
+use common::parse_json;
 
 fn temporary_suite(label: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
         "jlreq-conformance-{label}-{}.ndjson",
         std::process::id()
     ))
+}
+
+fn output_with_stdin(mut command: Command, label: &str, input: &[u8]) -> io::Result<Output> {
+    let path = temporary_suite(label);
+    fs::write(&path, input)?;
+    let file = fs::File::open(&path)?;
+    let output = command.stdin(file).output();
+    let cleanup = fs::remove_file(path);
+    match (output, cleanup) {
+        (Ok(output), Ok(())) => Ok(output),
+        (Err(error), _) | (_, Err(error)) => Err(error),
+    }
+}
+
+fn utf8(bytes: &[u8]) -> Cow<'_, str> {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Cow::Borrowed(text),
+        Err(error) => Cow::Owned(format!("invalid UTF-8 output: {error}")),
+    }
 }
 
 #[test]
@@ -31,7 +54,7 @@ fn sample_engine_matches_the_builtin_black_box_suite() {
 fn builtin_suite_publishes_the_single_character_flush_ruby_reading() {
     let case = include_str!("../suite.ndjson")
         .lines()
-        .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("suite case is JSON"))
+        .map(|line| parse_json(line).expect("suite case is JSON"))
         .find(|case| case["id"] == "3.3.6/group-ruby-single-character-flush-start-aligned")
         .expect("the published single-character flush reading has a black-box case");
 
@@ -40,50 +63,38 @@ fn builtin_suite_publishes_the_single_character_flush_ruby_reading() {
 
 #[test]
 fn sample_engine_reports_builder_input_errors_with_exit_two() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_jlreq-sample-engine"))
-        .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the sample engine starts");
     let request = r#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"missing-tab-stop","request":{"source":"A\tB","size":{"inline":1000,"block":1000},"frame":"proportional","clusters":[{"range":[0,1],"advance":500},{"range":[1,2],"advance":500},{"range":[2,3],"advance":500}],"line_extent":5000}}"#;
-    child
-        .stdin
-        .take()
-        .expect("engine stdin is piped")
-        .write_all(format!("{request}\n").as_bytes())
-        .expect("request is written");
-    let output = child.wait_with_output().expect("engine exits");
+    let invalid_optional = r#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"wrong-writing-mode","request":{"source":"a","size":{"inline":1000,"block":1000},"frame":"full-em","clusters":[{"range":[0,1],"advance":500}],"line_extent":1000,"writing_mode":false}}"#;
+    for (input, diagnostic) in [
+        (request, "input.insufficient-tab-stops"),
+        (invalid_optional, "writing_mode must be a string"),
+    ] {
+        let command = Command::new(env!("CARGO_BIN_EXE_jlreq-sample-engine"));
+        let output = output_with_stdin(command, "builder-error", format!("{input}\n").as_bytes())
+            .expect("the sample engine runs");
 
-    assert_eq!(output.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("input.insufficient-tab-stops"),
-        "stderr carries the stable InputError code"
-    );
+        assert_eq!(output.status.code(), Some(2));
+        assert!(
+            utf8(&output.stderr).contains(diagnostic),
+            "stderr carries the stable input error"
+        );
+    }
 }
 
 #[test]
 fn sample_engine_rejects_an_oversize_input_line() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_jlreq-sample-engine"))
-        .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the sample engine starts");
-    let mut input = child.stdin.take().expect("engine stdin is piped");
     let oversized = vec![b' '; 1024 * 1024 + 1];
-    let _ = input.write_all(&oversized);
-    drop(input);
-    let output = child.wait_with_output().expect("engine exits");
+    let command = Command::new(env!("CARGO_BIN_EXE_jlreq-sample-engine"));
+    let output =
+        output_with_stdin(command, "oversize", &oversized).expect("the sample engine runs");
 
     assert_eq!(output.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains("input message exceeds the 1048576 byte line limit")
-    );
+    assert!(utf8(&output.stderr).contains("input message exceeds the 1048576 byte line limit"));
 }
 
 #[test]
 fn runner_returns_one_when_an_engine_differs() {
-    let mut case: serde_json::Value = serde_json::from_str(
+    let mut case: serde_json::Value = parse_json(
         include_str!("../suite.ndjson")
             .lines()
             .next()
@@ -102,11 +113,11 @@ fn runner_returns_one_when_an_engine_differs() {
         ])
         .output()
         .expect("the conformance runner starts");
-    let _ = fs::remove_file(path);
+    let _removed = fs::remove_file(path);
 
     assert_eq!(output.status.code(), Some(1));
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("1 conformance case(s) differed"),
+        utf8(&output.stderr).contains("1 conformance case(s) differed"),
         "stderr reports the mismatch count"
     );
 }
@@ -114,22 +125,27 @@ fn runner_returns_one_when_an_engine_differs() {
 #[test]
 fn validator_returns_two_for_a_protocol_error() {
     let path = temporary_suite("invalid");
-    fs::write(&path, "{}\n").expect("the invalid suite is written");
-    let output = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"))
-        .args([
-            "validate",
-            path.to_str().expect("the temporary path is UTF-8"),
-        ])
-        .output()
-        .expect("the conformance validator starts");
-    let _ = fs::remove_file(path);
+    let mixed_bodies = r#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"mixed-bodies","request":{"source":"a","size":{"inline":1000,"block":1000},"frame":"full-em","clusters":[{"range":[0,1],"advance":500}],"line_extent":1000},"response":null}"#;
+    for (input, diagnostic) in [
+        ("{}", "protocol is required and must be a string"),
+        (mixed_bodies, "exactly one of request or response"),
+    ] {
+        fs::write(&path, format!("{input}\n")).expect("the invalid suite is written");
+        let output = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"))
+            .args([
+                "validate",
+                path.to_str().expect("the temporary path is UTF-8"),
+            ])
+            .output()
+            .expect("the conformance validator starts");
+        let _removed = fs::remove_file(&path);
 
-    assert_eq!(output.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains("protocol is required and must be a string"),
-        "stderr reports the protocol error"
-    );
+        assert_eq!(output.status.code(), Some(2));
+        assert!(
+            utf8(&output.stderr).contains(diagnostic),
+            "stderr reports the protocol error"
+        );
+    }
 }
 
 #[test]
@@ -139,7 +155,7 @@ fn cli_help_version_and_stdin_contract_are_executable() {
         .output()
         .expect("help command starts");
     assert_eq!(help.status.code(), Some(0));
-    let help = String::from_utf8_lossy(&help.stdout);
+    let help = utf8(&help.stdout);
     for option in [
         "--verbose",
         "--timeout-seconds",
@@ -155,12 +171,9 @@ fn cli_help_version_and_stdin_contract_are_executable() {
         .output()
         .expect("version command starts");
     assert_eq!(version.status.code(), Some(0));
-    assert_eq!(
-        String::from_utf8_lossy(&version.stdout).trim(),
-        "jlreq-conformance 0.1.0"
-    );
+    assert_eq!(utf8(&version.stdout).trim(), "jlreq-conformance 0.1.0");
 
-    let mut request: serde_json::Value = serde_json::from_str(
+    let mut request: serde_json::Value = parse_json(
         include_str!("../suite.ndjson")
             .lines()
             .next()
@@ -171,25 +184,10 @@ fn cli_help_version_and_stdin_contract_are_executable() {
     object.remove("rules");
     object.remove("expected");
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"))
-        .arg("validate")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("stdin validator starts");
-    child
-        .stdin
-        .take()
-        .expect("validator stdin")
-        .write_all(format!("{request}\n").as_bytes())
-        .expect("wire request is written");
-    let output = child.wait_with_output().expect("stdin validator exits");
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(String::from_utf8_lossy(&output.stderr).contains("validated 1 message(s)"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"));
+    command.arg("validate");
+    let output = output_with_stdin(command, "validate-stdin", format!("{request}\n").as_bytes())
+        .expect("stdin validator runs");
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    assert!(utf8(&output.stderr).contains("validated 1 message(s)"));
 }

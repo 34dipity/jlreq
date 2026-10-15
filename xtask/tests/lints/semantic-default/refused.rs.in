@@ -1,0 +1,31 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+struct Layout {
+    lines: u8,
+}
+
+impl Default for Layout { //~ semantic-default
+    fn default() -> Self {
+        Self { lines: 0 }
+    }
+}
+
+struct Fact;
+
+impl core::default::Default for Fact { //~ semantic-default
+    fn default() -> Self {
+        Self
+    }
+}
+
+macro_rules! defaults {
+    ($name:ident) => {
+        impl Default for $name { //~ semantic-default
+            fn default() -> Self {
+                Self::empty()
+            }
+        }
+    };
+}
