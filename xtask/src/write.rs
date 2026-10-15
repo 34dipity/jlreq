@@ -54,7 +54,8 @@ pub(crate) fn emptied_directory(directory: &Path) -> io::Result<()> {
 pub struct Scratch(PathBuf);
 
 impl Scratch {
-    fn exclusive(label: &str, check: impl Fn() -> io::Result<()>) -> io::Result<Self> {
+    /// Create a new directory without replacing a pre-existing directory.
+    pub(crate) fn exclusive(label: &str, check: impl Fn() -> io::Result<()>) -> io::Result<Self> {
         if label.is_empty()
             || !label
                 .bytes()

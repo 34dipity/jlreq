@@ -574,7 +574,7 @@ committed base="origin/main" head="HEAD":
 
 # Check dependency advisories, bans, licenses, and sources.
 deny:
-    cargo deny --all-features check advisories bans licenses sources
+    cargo run --quiet -p xtask -- deny
 
 # Reject unused, misplaced, and unlinked Cargo dependencies or source files.
 shear:

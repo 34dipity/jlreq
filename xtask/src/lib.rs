@@ -36,6 +36,7 @@ pub mod comments;
 mod conform;
 mod defects;
 mod deferral;
+mod deny;
 mod derive;
 mod direction;
 mod engines;
@@ -87,6 +88,7 @@ pub const GATES: &[Gate] = &[
     examples::GATE,
     panics::GATE,
     strict::GATE,
+    deny::GATE,
     vocabulary::GATE,
     repository::GATE,
     facts::GATE,
