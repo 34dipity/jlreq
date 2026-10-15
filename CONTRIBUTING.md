@@ -49,11 +49,16 @@ The hook is [`scripts/pre-push-check.sh`](scripts/pre-push-check.sh), and it hol
 - It checks it in a tree nothing else reaches.
   The commit is rendered into a detached worktree at `$TMPDIR/jlreq-pre-push-<hash>/tree`, outside this checkout, so an uncommitted edit, an untracked file or an ignored one here never becomes an input to the answer.
   None of git's variables that name a repository reach the gate either: git exports `GIT_DIR` to a hook run from a linked worktree, and a `git checkout` that inherited it would move the worktree being pushed from instead of the rendered one.
-  The tree is one per checkout and every push reuses it, moved with `git checkout --force --detach` and cleaned with `git clean -fd`, because Cargo fingerprints a crate by its path and by its files' modification times, and a fresh directory would rebuild the whole workspace every time.
+  Each checkout reuses a clean tree with `git checkout --detach`.
+  This preserves the path and unchanged file modification times that Cargo fingerprints.
+  The hook refuses a dirty tree without moving or removing files.
+  This preserves evidence from a failed or interrupted run.
+  Inspect and preserve those changes before reusing the tree.
   For the same reason the ignored build output in it, such as the Racket engine's `compiled/` directories, is kept from one push to the next.
   Its `target` is a link to this checkout's `target/pre-push`, which keeps the gate's build apart from the one you work in and within reach of `cargo clean`.
   `CARGO_TARGET_DIR` and `CARGO_BUILD_TARGET_DIR` are cleared before the run, because either one would send the build past that link into a directory other trees build in, where Cargo can take a build of another tree for a fresh build of this commit.
-  It appears in `git worktree list`; deleting it is safe, and the next push renders it again.
+  `git worktree list` includes the tree.
+  The next push recreates a clean tree that you remove.
 - It keeps time.
   A push runs the complete `just ci` once, including compilation, with its output visible and its failures preserved.
   It warns when that execution takes longer than `JLREQ_PUSH_EXPECTED_SECONDS` (default 3600) and stops it, with every process it started, once it reaches `JLREQ_PUSH_BUDGET_SECONDS` (default 7200).

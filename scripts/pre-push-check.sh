@@ -154,8 +154,13 @@ within_budget() {
 
 mkdir -p "$(dirname "${checkout}")" "${build}"
 if [[ -e "${checkout}/.git" && "$(git -C "${checkout}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" == "${common}" ]]; then
-  git -C "${checkout}" checkout --quiet --force --detach "${head}"
-  git -C "${checkout}" clean --quiet -fd -e /target
+  changes=$(git -C "${checkout}" status --porcelain=v1 --untracked-files=all)
+  if [[ -n "${changes}" ]]; then
+    say "cached verification tree is dirty in ${checkout}; preserve and inspect its changes before retrying:"
+    printf '%s\n' "${changes}" >&2
+    exit 1
+  fi
+  git -C "${checkout}" checkout --quiet --detach "${head}"
 else
   rm -rf "${checkout}"
   git -C "${repository}" worktree prune

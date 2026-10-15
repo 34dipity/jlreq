@@ -391,10 +391,9 @@ fn a_first_attempt_failure_is_visible_and_never_retried() -> Result<(), TestErro
     Ok(())
 }
 
-/// The next push moves the same tree to its commit rather than rendering it again, so what an earlier run built there is still there, and nothing else an earlier run left in it is.
+/// The next push moves the same clean tree to its commit rather than rendering it again, so what an earlier run built there is still there.
 ///
 /// A file the two commits share keeps its modification time, which Cargo's fingerprints read, and an ignored file keeps its place, as the Racket engine's `compiled/` directories do.
-/// A stray untracked file and an edit to a tracked one are gone.
 #[test]
 fn the_next_push_reuses_the_tree_and_its_build_directory() -> Result<(), TestError> {
     let scratch = Scratch::new(
@@ -409,11 +408,6 @@ fn the_next_push_reuses_the_tree_and_its_build_directory() -> Result<(), TestErr
 
     fs::write(build.join("built-by-an-earlier-push"), "")?;
     fs::write(tree.join("local-only"), "built by an earlier run\n")?;
-    fs::write(tree.join("stray"), "left by a run that was interrupted\n")?;
-    fs::write(
-        tree.join("tracked"),
-        "edited by a run that was interrupted\n",
-    )?;
     let head = scratch.commit("after")?;
     let second = scratch.push(&scratch.work, &["origin", "HEAD:refs/heads/main"], &[])?;
     ensure!(second.status.success(), "{}", stderr(&second)?);
@@ -426,9 +420,34 @@ fn the_next_push_reuses_the_tree_and_its_build_directory() -> Result<(), TestErr
         "built by an earlier run\n"
     );
     ensure_eq!(fs::metadata(tree.join(".gitignore"))?.modified()?, shared);
-    fs::metadata(tree.join("stray")).unwrap_err();
     ensure_eq!(fs::read_to_string(tree.join("tracked"))?, "after\n");
     ensure_eq!(scratch.remote_branch("main"), Some(head));
+    Ok(())
+}
+
+/// A cached tree with tracked or untracked changes is refused without changing its commit or discarding the evidence.
+#[test]
+fn a_dirty_cached_tree_is_preserved_and_refused() -> Result<(), TestError> {
+    for name in ["tracked", "stray"] {
+        let scratch = Scratch::new("")?;
+        let first = scratch.push(&scratch.work, &["origin", "HEAD:refs/heads/main"], &[])?;
+        ensure!(first.status.success(), "{}", stderr(&first)?);
+        let tree = scratch.tree()?;
+        let previous = scratch.git(&tree, &["rev-parse", "HEAD"])?;
+        let evidence = "left by a run that was interrupted\n";
+        write::file(&tree.join(name), evidence.as_bytes())?;
+        scratch.commit("after")?;
+
+        let second = scratch.push(&scratch.work, &["origin", "HEAD:refs/heads/main"], &[])?;
+        let said = stderr(&second)?;
+        ensure!(!second.status.success(), "{name}: {said}");
+        ensure!(said.contains("cached verification tree is dirty"), "{said}");
+        ensure!(said.contains(name), "{said}");
+        ensure_eq!(scratch.git(&tree, &["rev-parse", "HEAD"])?, previous);
+        ensure_eq!(fs::read_to_string(tree.join(name))?, evidence);
+        ensure_eq!(scratch.calls()?, vec![tree.display().to_string()]);
+        ensure_eq!(scratch.remote_branch("main"), Some(previous));
+    }
     Ok(())
 }
 
