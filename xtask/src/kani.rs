@@ -509,10 +509,8 @@ pub(crate) fn declaration_finding(parent: &str, source: &str) -> Option<String> 
         .items
         .iter()
         .filter_map(|item| {
-            if let Item::Mod(declared) = item
-                && declared.ident == HARNESS_MODULE
-            {
-                Some(declared)
+            if let Item::Mod(declared) = item {
+                (declared.ident == HARNESS_MODULE).then_some(declared)
             } else {
                 None
             }
