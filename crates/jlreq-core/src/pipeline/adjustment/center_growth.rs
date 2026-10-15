@@ -37,12 +37,8 @@ impl CenterGrowth {
         }
         let preceding = WideExtent::<Inline>::from_wide(need)
             .clamped_sub(WideExtent::from_wide(PARITY_INCREMENT));
-        let parity = self
-            .parity
-            .clamped_add(WideExtent::from_wide(PARITY_INCREMENT));
-        let center = preceding.clamped_add(preceding).clamped_add(parity);
-        let floor = WideExtent::from_wide(need).clamped_add(self.gap);
-        center.min(floor).units()
+        let extra = preceding.clamped_add(self.parity).min(self.gap);
+        WideExtent::from_wide(need).clamped_add(extra).units()
     }
 
     pub(in crate::pipeline) const fn floor_spacing_for(self, need: i64) -> i64 {
