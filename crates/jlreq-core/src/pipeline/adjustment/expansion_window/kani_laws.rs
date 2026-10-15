@@ -854,8 +854,10 @@ fn one_effective_suffix_site_fills_the_measure_and_keeps_the_start_tab_target() 
         need,
         &sites,
         remainder,
-        &mut adjustments,
-        &mut scratch,
+        super::super::AdjustmentAllocation {
+            adjustments: &mut adjustments,
+            scratch: &mut scratch,
+        },
     );
     kani::assert(
         adjustments[PREFIX_BOUNDARY] == 0
