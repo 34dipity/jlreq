@@ -196,4 +196,4 @@
 "clippy::disallowed_methods" = 5
 
 [files."xtask/tests/pre_push.rs"]
-"clippy::disallowed_methods" = 18
+"clippy::disallowed_methods" = 16
