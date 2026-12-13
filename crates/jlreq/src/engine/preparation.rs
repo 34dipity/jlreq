@@ -7,6 +7,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use harfrust::Direction;
+use icu_segmenter::GraphemeClusterSegmenter;
 use jlreq_core::{BlockExtent, InlineExtent};
 use unicode_bidi::Level;
 
@@ -390,9 +391,10 @@ fn is_ideograph(text: &str) -> bool {
         return false;
     };
     let scalar = u32::from(base);
-    crate::generated::ideograph::RANGES
-        .iter()
-        .any(|range| (range.first..=range.last).contains(&scalar))
+    GraphemeClusterSegmenter::new().segment_str(text).nth(1) == Some(text.len())
+        && crate::generated::ideograph::RANGES
+            .iter()
+            .any(|range| (range.first..=range.last).contains(&scalar))
 }
 
 impl PreparedText {
