@@ -620,6 +620,30 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "3.1.10",
+            0,
+            "Line breaks are not allowed before the reference mark",
+            "Line breaks are allowed before the reference mark",
+        ),
+        (
+            "3.1.10",
+            0,
+            "or between letters of the reference mark itself",
+            "except between letters of the reference mark itself",
+        ),
+        (
+            "3.1.10",
+            1,
+            "この合印の前及び合印の文字列の字間",
+            "合印の文字列の字間",
+        ),
+        (
+            "3.1.10",
+            1,
+            "その字間で2行に分割しない（分割禁止）",
+            "その字間で2行に分割できる（分割可）",
+        ),
+        (
             "3.4.2",
             0,
             "When the inline cutting note can be set in one kihon-hanmen line",

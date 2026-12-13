@@ -2267,3 +2267,15 @@ witness = "Jlreq.LineComposition.warichu_nearest_witness"
 rust = "choose_warichu_split"
 vectors = "warichu_split.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.reference_mark"
+module = "Jlreq.Appendix"
+statement = "(before : Nat) (published : before ∈ classes) : tableTwo before 20 = if before = 28 then .impossible else .joined"
+type = "∀ (before : Nat) (published : @Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) Jlreq.Appendix.classes before), @Eq.{1} Jlreq.Appendix.Break (Jlreq.Appendix.tableTwo before (@OfNat.ofNat.{0} Nat (nat_lit 20) (instOfNatNat (nat_lit 20)))) (@ite.{1} Jlreq.Appendix.Break (@Eq.{1} Nat before (@OfNat.ofNat.{0} Nat (nat_lit 28) (instOfNatNat (nat_lit 28)))) (instDecidableEqNat before (@OfNat.ofNat.{0} Nat (nat_lit 28) (instOfNatNat (nat_lit 28)))) Jlreq.Appendix.Break.impossible Jlreq.Appendix.Break.joined)"
+model = "Jlreq.Appendix.tableTwo"
+spec = "3.1.10"
+witness = "Jlreq.Appendix.reference_mark_witness"
+rust = "table_two_cell"
+vectors = "appendix_tables.tsv"
+exported = true
