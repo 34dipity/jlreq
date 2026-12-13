@@ -670,9 +670,7 @@ ocaml-test: ocaml-build
 conform-ocaml: ocaml-build
     cargo run --quiet -p jlreq-conformance -- run {{ ocaml_engine }}
 
-# Run the cases of milestones M1 through M<m> against the OCaml engine: everything the
-# engine claims to answer bit for bit, and nothing it does not. `m` is `0` until M1 lands,
-# where no case is claimed yet and the unit tests are the whole gate.
+# Test the nonempty cumulative OCaml suite through the selected milestone.
 ocaml-milestone m: ocaml-test
     just _engine-milestone ocaml {{ quote(m) }}
 
@@ -709,9 +707,7 @@ test-engine-racket: build-engine-racket
 conform-racket: build-engine-racket
     cargo run --quiet -p jlreq-conformance -- run {{ racket_engine }}
 
-# Run the cases of milestones M1 through M<m> against the Racket engine: everything the
-# engine claims to answer bit for bit, and nothing it does not. `m` is `0` until M1 lands,
-# where no case is claimed yet and the unit tests are the whole gate.
+# Test the nonempty cumulative Racket suite through the selected milestone.
 racket-milestone m: test-engine-racket
     just _engine-milestone racket {{ quote(m) }}
 
@@ -774,8 +770,8 @@ _engine-milestone engine m: _target-dir
         '' | *[!0-9]*) echo "a milestone is a number, and $milestone is not one" >&2; exit 2 ;;
     esac
     if [ "$milestone" -eq 0 ]; then
-        echo 'milestone 0: no conformance case is claimed yet'
-        exit 0
+        echo 'a required engine suite must select at least one milestone' >&2
+        exit 1
     fi
     executable=$(just _manifest "$engine" executable)
     directory=target/$engine-milestone
@@ -786,6 +782,7 @@ _engine-milestone engine m: _target-dir
         sed -e 's/#.*$//' -e 's/[[:space:]]*$//' -e '/^$/d' -e 's|.*|"id":"&",|' "engines/$engine/milestones/M$i.ids" >> "$directory/ids.txt"
         i=$((i + 1))
     done
+    test -s "$directory/ids.txt"
     grep -F -f "$directory/ids.txt" crates/jlreq-conformance/suite.ndjson > "$directory/suite.ndjson"
     test "$(wc -l < "$directory/ids.txt")" -eq "$(wc -l < "$directory/suite.ndjson")" || { echo "a milestone identifier names no case in the built-in suite" >&2; exit 1; }
     cargo run --quiet -p jlreq-conformance -- run "$executable" "$directory/suite.ndjson"
