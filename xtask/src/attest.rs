@@ -3605,6 +3605,22 @@ mod tests {
     }
 
     #[test]
+    fn the_census_excludes_the_absent_case_corpus() {
+        let spec = shared::workspace_root().expect("workspace").join("spec");
+        let mut findings = Findings::default();
+        let matrices =
+            super::read_capture(&spec, &mut findings, &mut Vec::new()).expect("published captures");
+        let mut census = Vec::new();
+        super::run_invariants(&evidence(&matrices), &mut findings, &mut census);
+        assert_eq!(reported(findings), "");
+        let checks = INVARIANTS.len().saturating_sub(1);
+        assert!(
+            census.join(" ").contains(&format!("{checks} of which ran")),
+            "{census:?}"
+        );
+    }
+
+    #[test]
     fn the_matrix_shapes_are_the_ones_the_appendices_have() {
         for table in [1, 3, 4, 5] {
             assert_eq!(full_size(table), 841);
