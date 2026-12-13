@@ -1956,7 +1956,11 @@ let place_ruby_span (paragraph : Paragraph.t) (style : Style.t) ~(construct : in
     let leading, interior =
       match method_ with
       | Solid ->
-        let leading = if Style.ruby_alignment style = "katatsuki" then 0 else deficit / 2 in
+        let shoulder =
+          paragraph.Paragraph.writing_mode = Vertical_rl
+          && Style.ruby_alignment style = "katatsuki"
+        in
+        let leading = if shoulder then 0 else deficit / 2 in
         (leading, Array.make (max 0 (annotations - 1)) 0)
       | Jis ->
         let shares =
