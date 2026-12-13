@@ -191,7 +191,16 @@ measure req allAtoms original start end expanding = Measured annotated width hei
     ordinaryIndent = if start == 0 then requestFirstLineIndent req else 0
     (_,_,plannedPieces) = walk Unpositioned indent (zip pieces gaps)
     plannedLine = [p | (p,_,_) <- plannedPieces]
-    (valid,natural,naturalPieces) = walk Positioned indent (zip plannedLine gaps)
+    (valid,occupied,naturalPieces) = walk Positioned indent (zip plannedLine gaps)
+    sentenceSpace = case reverse atoms of
+      a:_ | atomClass a == 4, atomRole a == SentenceTerminator
+          , not (offLineAt req (rangeStart (atomRange a)))
+          , Just following <- find ((==end) . rangeStart . atomRange) allAtoms
+          , atomClass following /= 2, not (offLineAt req end)
+          , let widthOfMark = sizeInline (atomSize a)
+          , occupied + widthOfMark <= requestLineExtent req -> widthOfMark
+      _ -> 0
+    natural = occupied + sentenceSpace
     walk :: FieldPhase -> Unit -> [(Piece,Gap)] -> (Bool,Unit,[(Piece,Unit,Unit)])
     walk _ cursor [] = (True,cursor,[])
     walk phase cursor ((originalPiece,g):rest) = (ok && restValid,remaining,(planned,at,own):following)
@@ -224,7 +233,10 @@ measure req allAtoms original start end expanding = Measured annotated width hei
     width = reducedWidth+sum expansions
     adjustments = if rebind then expansions else zipWith (-) expansions reductions
     positioned = if rebind then physicalPieces else naturalPieces
-    placed = snd (foldl position (0,[]) (zip3 positioned gaps adjustments))
+    placed = snd (foldl position (0,[]) (zip3 positioned placedGaps adjustments))
+    placedGaps = case reverse gaps of
+      g:rest | sentenceSpace > 0 -> reverse (g { gapNatural = gapNatural g + sentenceSpace }:rest)
+      _ -> gaps
     position :: (Unit,[Placement]) -> ((Piece,Unit,Unit),Gap,Unit) -> (Unit,[Placement])
     position (delta,ps) ((p,at,own),g,adjustment) = (delta+adjustment,ps ++ local)
       where
