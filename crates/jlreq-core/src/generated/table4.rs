@@ -4,7 +4,7 @@
 
 //! Table 4, the JIS X 4051 reduction-priority reading (Appendix D).
 //!
-//! Source: `spec/captured/table4.en.tsv` (`f8274c63edd9a561f2d951ac2831f731da7db89f22d0a58c5ae533fe5d6d2a65`).
+//! Source: `spec/captured/table4.en.tsv` (`a95545a4f9bfbb924da3e5a3a0bfa32bb881bc69aa67c128256c5654d578e8a6`).
 //! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`f067460efbc2b9185c6d9e39f2d5019ad77a6b8647700aec939f1de65bab4a55`).
 //! JLReq 2020-08-11; 841 entries.
 
@@ -1261,7 +1261,7 @@ pub(crate) static CELLS: &[RawRangedCell] = &[
         rule: "D.1",
     },
     RawRangedCell {
-        limit: Some(em(360)),
+        limit: Some(em(0)),
         two_valued: false,
         residual: false,
         stage: 2,

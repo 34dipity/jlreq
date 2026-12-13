@@ -1,21 +1,14 @@
 # [capture]
 # author = "appendix-d-table4-ja-transcriber"
 # date = "2026-08-07"
-# Reconciliation note: row cl-02, column cl-26 is a genuine divergence between the English
-# and Japanese renderings of Table 4, not a transcription slip. The Japanese rendering prints
-# a literal footnote marker "注1）" (note 1) at that coordinate (confirmed at 300 dpi: the
-# marker sits at the cl-26 column center, not cl-25 or cl-27). The English rendering leaves
-# the cell blank (confirmed at 300 dpi: no glyph, no cell background color, at the cl-26
-# column position). D.2#1's text, in both locales, describes only a cl-05-followed-by-cl-05
-# adjacency and states nothing about cl-02 or cl-26, so the marker does not yield a readable
-# rule for this cell. Recorded as blank on both sides rather than fabricated as a value
-# D.2#1 does not state; proposed as a recorded defect for the milestone owner to wire into
-# spec/derived/defects.tsv (id candidate: appendix-d-table4-cl02-cl26-locale-divergence).
+# Both renderings shade cl-02 by cl-26 blue.
+# The English cell has no text.
+# The Japanese marker points to note 1, which describes two middle dots.
+# Neither cell prints a reduction range for the closing bracket.
+# The project leaves the range blank because the color alone gives only the stage.
 #
-# cl-07,cl-05 (D.2#3): see table4.en.tsv's own preamble for the full adjudication. Table
-# 4 reduces only the trailing middle dot's quarter em, per the Japanese text's own
-# narrower reading and per D.2#3's priority sentence (cl-05 has a Table 4 stage, cl-07
-# does not). Recorded as 3/4-1/2 stage 2, not 3/4-0.
+# D.2 note 3 limits Table 4 to the quarter em of the following middle dot.
+# B.2 note 5 gives the same reading in both languages.
 source	table	before	after	token	note
 table_ja5.pdf	4	cl-01	cl-01	blank	
 table_ja5.pdf	4	cl-02	cl-01	1/2-0 stage 3	
@@ -139,7 +132,7 @@ table_ja5.pdf	4	cl-03	cl-05	1/4-0 stage 2
 table_ja5.pdf	4	cl-04	cl-05	1/4-0 stage 2	
 table_ja5.pdf	4	cl-05	cl-05	1/2-0 stage 2	D.2#1
 table_ja5.pdf	4	cl-06	cl-05	3/4-1/2 stage 2	D.2#2
-table_ja5.pdf	4	cl-07	cl-05	3/4-1/2 stage 2	D.2#3
+table_ja5.pdf	4	cl-07	cl-05	1/4-0 stage 2	D.2#3
 table_ja5.pdf	4	cl-08	cl-05	1/4-0 stage 2	
 table_ja5.pdf	4	cl-09	cl-05	1/4-0 stage 2	
 table_ja5.pdf	4	cl-10	cl-05	1/4-0 stage 2	
