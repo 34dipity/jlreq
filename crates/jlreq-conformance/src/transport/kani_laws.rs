@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use super::{ChunkCounts, ChunkLimit, LineLimits, account_chunk, blank_line};
+use super::{ChunkCounts, ChunkLimit, LineLimits, account_chunk, blank_line, decode_line};
 
 #[kani::proof]
 #[kani::unwind(3)]
@@ -85,6 +85,72 @@ fn chunk_accounting_accepts_exactly_representable_in_limit_sums() {
     kani::cover!(
         exact_line > wide_maximum && message_limit == usize::MAX && exact_total <= wide_total_limit,
         "jlreq-law-branch:message-overflow-at-maximum-limit"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+// RFC 3629 section 4 gives disjoint ranges for the leading and second bytes.
+fn well_formed(mut bytes: &[u8]) -> bool {
+    while !bytes.is_empty() {
+        bytes = match bytes {
+            [0..=0x7f, rest @ ..]
+            | [0xc2..=0xdf, 0x80..=0xbf, rest @ ..]
+            | [0xe0, 0xa0..=0xbf, 0x80..=0xbf, rest @ ..]
+            | [
+                0xe1..=0xec | 0xee..=0xef,
+                0x80..=0xbf,
+                0x80..=0xbf,
+                rest @ ..,
+            ]
+            | [0xed, 0x80..=0x9f, 0x80..=0xbf, rest @ ..]
+            | [0xf0, 0x90..=0xbf, 0x80..=0xbf, 0x80..=0xbf, rest @ ..]
+            | [
+                0xf1..=0xf3,
+                0x80..=0xbf,
+                0x80..=0xbf,
+                0x80..=0xbf,
+                rest @ ..,
+            ]
+            | [0xf4, 0x80..=0x8f, 0x80..=0xbf, 0x80..=0xbf, rest @ ..] => rest,
+            _ => return false,
+        };
+    }
+    true
+}
+
+#[kani::proof]
+#[kani::unwind(6)]
+fn decoding_agrees_with_rfc_3629_through_four_bytes() {
+    let bytes: [u8; 4] = kani::any();
+    let length: usize = kani::any();
+    kani::assume(length <= bytes.len());
+    let input = &bytes[..length];
+    let decoded = decode_line(input);
+    kani::assert(
+        decoded.is_ok() == well_formed(input),
+        "jlreq-law-assertion:utf8-language",
+    );
+    kani::assert(
+        matches!(decoded, Ok(None)) == blank_line(input),
+        "jlreq-law-assertion:skip-only-blank",
+    );
+    match decoded {
+        Ok(Some(line)) => kani::assert(
+            line.as_bytes() == input,
+            "jlreq-law-assertion:no-substitution",
+        ),
+        Ok(None) => {
+            kani::cover!(true, "jlreq-law-branch:blank");
+        },
+        Err(error) => kani::assert(
+            error.valid_up_to() < input.len(),
+            "jlreq-law-assertion:invalid-suffix",
+        ),
+    }
+    kani::cover!(decoded.is_err(), "jlreq-law-branch:malformed");
+    kani::cover!(
+        bytes[0] == 0xf4 && matches!(decoded, Ok(Some(_))),
+        "jlreq-law-branch:four-byte"
     );
     kani::cover!(true, "jlreq-law-reached");
 }

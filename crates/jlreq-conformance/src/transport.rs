@@ -7,7 +7,12 @@ use std::{fmt, io::BufRead};
 #[cfg(kani)]
 mod kani_laws;
 
-pub(crate) fn blank_line(line: &[u8]) -> bool {
+pub(crate) fn decode_line(bytes: &[u8]) -> Result<Option<&str>, std::str::Utf8Error> {
+    let line = std::str::from_utf8(bytes)?;
+    Ok((!blank_line(bytes)).then_some(line))
+}
+
+fn blank_line(line: &[u8]) -> bool {
     line.iter()
         .all(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r'))
 }

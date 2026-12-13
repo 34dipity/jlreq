@@ -31,7 +31,7 @@ use crate::runner::{
     suite::{Case, validate_envelope},
 };
 use crate::strict_json::parse_json;
-use crate::transport::{LineBuffer, LineLimits, append_limited_line, blank_line};
+use crate::transport::{LineBuffer, LineLimits, append_limited_line, decode_line};
 use crate::{PROTOCOL, SPEC, STDERR_RETAIN_BYTES, WATCHDOG_TICK};
 
 #[derive(Debug)]
@@ -254,11 +254,11 @@ async fn read_responses(
             return Err("engine stdout reader made no progress".into());
         }
         line_number = line_number.saturating_add(1);
-        let line = std::str::from_utf8(&line)
-            .map_err(|error| format!("engine line {line_number} is not UTF-8: {error}"))?;
-        if blank_line(line.as_bytes()) {
+        let Some(line) = decode_line(&line)
+            .map_err(|error| format!("engine line {line_number} is not UTF-8: {error}"))?
+        else {
             continue;
-        }
+        };
         response_count = response_count.saturating_add(1);
         if response_count > options.max_cases {
             return Err(format!(

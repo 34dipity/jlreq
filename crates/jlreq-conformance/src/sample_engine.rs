@@ -25,7 +25,7 @@ use protocol::{
 };
 use serde_json::{Value, json};
 use strict_json::parse_json;
-use transport::{LineBuffer, LineLimits, ReadError, blank_line, read_limited_line};
+use transport::{LineBuffer, LineLimits, ReadError, decode_line, read_limited_line};
 use validation::{PROTOCOL, SPEC, ValidationError, validate_envelope};
 
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
@@ -130,12 +130,11 @@ fn run_stream(
             return Err("input reader made no progress".into());
         }
         line_number = line_number.saturating_add(1);
-        let Ok(line) = std::str::from_utf8(&line) else {
-            return Err(RunError::InvalidUtf8 { line: line_number });
+        let line = match decode_line(&line) {
+            Ok(Some(message)) => message,
+            Ok(None) => continue,
+            Err(_) => return Err(RunError::InvalidUtf8 { line: line_number }),
         };
-        if blank_line(line.as_bytes()) {
-            continue;
-        }
         message_count = message_count.saturating_add(1);
         if message_count > max_messages {
             return Err(format!("input exceeds the {max_messages} message limit").into());
