@@ -105,6 +105,10 @@ For [ruby overhang](../decisions/ruby-overhang-permission.md), the project appli
 Even `any` keeps the reading within the adjacent body or the space that the rule names.
 The largest em in the reading run caps each side.
 
+The [sentence-final space](../decisions/sentence-final-one-em-realization.md) replaces the normal space at the boundary.
+Tables 3 to 5 still limit how much of the gap the line can give back.
+In `‼・`, Table 3 permits a quarter em before the middle dot even when the terminator supplies a full em.
+
 A line tab offers a [break at a permitted construct boundary](../adr/tab-breaks-follow-construct-permissions.md).
 On the selected line, [tab targets follow the reduced cursor](../decisions/tab-targets-after-reduction.md).
 The physical extent determines whether the engine reports `layout.overfull`.

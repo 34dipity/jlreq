@@ -96,14 +96,15 @@ spacing req a next
     beforeEm = sizeInline (atomSize a)
     spaceToken = cell 1 ca cb
     natural = naturalGap req a next
+    reducible = min natural (tokenSpace beforeEm (maybe beforeEm (sizeInline . atomSize) next) spaceToken)
     wordReduction = [(1,max 0 (atomOwn a-parts em 180),False) | isWordSpace a]
     table = case setting st "adjustment.reduction_table" of "table-4" -> 4; "table-5" -> 5; _ -> 3
     token = cell table ca cb
     stage = case reverse (Text.words token) of s:_ -> fromMaybe 0 (readMaybe (Text.unpack s)); _ -> 0
     reductions
       | ca == 7 && cb == 5 && table == 3 = [(4,min natural (parts (maybe em (sizeInline . atomSize) next) 180),False),(5,min natural (parts em 360),False)]
-      | Text.isInfixOf "=" token = [(stage,natural,True)]
-      | Text.isInfixOf "-" token && stage > 0 = [(stage,max 0 (natural-floorAmount),False)]
+      | Text.isInfixOf "=" token = [(stage,reducible,True)]
+      | Text.isInfixOf "-" token && stage > 0 = [(stage,max 0 (reducible-floorAmount),False)]
       | otherwise = []
     floorAmount = case Text.splitOn "-" (Text.takeWhile (/=' ') token) of
       [_,f] -> parts em (fraction f)
