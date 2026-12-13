@@ -2853,7 +2853,7 @@ mod tests {
     }
 
     #[test]
-    fn a_noted_cell_is_not_measured_as_a_prohibition_disagreement() {
+    fn only_the_noted_blank_at_the_warichu_head_can_differ_from_a_cross() {
         let mut capture = Capture::default();
         capture.tables.entry(1).or_default().insert(
             (Axis::Class(28), Axis::Class(26)),
@@ -2874,6 +2874,32 @@ mod tests {
         let mut findings = Findings::default();
         prohibition_agrees_across_tables(&evidence(&capture), &mut findings);
         assert_eq!(reported(findings), "");
+        for (table, before, after, token, note) in [
+            (1, 26, 29, "blank", "B.2#13"),
+            (1, 28, 26, "1/2 be", "B.2#13"),
+            (1, 28, 26, "blank", "D.2#4"),
+            (3, 28, 26, "blank", "B.2#13"),
+            (4, 19, 19, "blank", "D.2#4"),
+        ] {
+            let mut bad = Capture::default();
+            let pair = (Axis::Class(before), Axis::Class(after));
+            for (number, value, label) in [(table, token, note), (2, "×", "")] {
+                bad.tables.entry(number).or_default().insert(
+                    pair,
+                    Cell {
+                        value: parse_value(number, value).expect("fixture token"),
+                        token: value.to_owned(),
+                        note: label.to_owned(),
+                    },
+                );
+            }
+            let mut errors = Findings::default();
+            prohibition_agrees_across_tables(&evidence(&bad), &mut errors);
+            assert!(
+                reported(errors).contains("define `×` identically"),
+                "accepted Table {table} {before} × {after} with {token} and {note}"
+            );
+        }
     }
 
     #[test]
