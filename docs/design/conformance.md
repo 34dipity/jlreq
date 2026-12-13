@@ -101,6 +101,10 @@ The `warichu-bracket` role suppresses terms measured in the bracket's own em.
 The adjacent character keeps its own terms.
 For example, the brackets in `日〈注〉` keep cl-01 and cl-02 and their frame trims, with no extra half em at either edge.
 
+For [ruby overhang](../decisions/ruby-overhang-permission.md), the project applies the punctuation rules of §3.3.8 before the general permission in `ruby.overhang_kana`.
+Even `any` keeps the reading within the adjacent body or the space that the rule names.
+The largest em in the reading run caps each side.
+
 ## Response model
 
 A response is a layout or a refusal.
