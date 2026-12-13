@@ -2105,7 +2105,7 @@ fn line_block_extent(
 ///
 /// It is an offset and not a coordinate because the line's origin may lie past `i32::MAX`, and a coordinate computed from the origin a response reports would be computed from a clamped number; [`place_attachments`] adds the exact origin to it.
 pub(super) fn construct_block_start(
-    paragraph: &Paragraph,
+    writing_mode: WritingMode,
     line_extent: BlockExtent,
     construct_extent: BlockExtent,
 ) -> WideOffset<Block> {
@@ -2113,7 +2113,7 @@ pub(super) fn construct_block_start(
     let surplus = line_extent
         .saturating_sub(WideExtent::from_extent(construct_extent))
         .half_trunc();
-    match paragraph.writing_mode {
+    match writing_mode {
         WritingMode::HorizontalTb => WideOffset::zero().advanced_by(surplus),
         WritingMode::VerticalRl => WideOffset::zero()
             .retreated_by(line_extent)

@@ -143,7 +143,8 @@ pub(super) fn place_furiwake_segment(
         inline,
         line_extent,
     } = input;
-    let mut block = construct_block_start(paragraph, line_extent, segment.block_extent);
+    let mut block =
+        construct_block_start(paragraph.writing_mode, line_extent, segment.block_extent);
     if paragraph.writing_mode == WritingMode::VerticalRl {
         block = block.advanced_by(WideExtent::from_extent(segment.block_extent));
     }
@@ -370,7 +371,8 @@ pub(super) fn place_warichu_segment(
     let first_block_extent = warichu_lane_block_extent(paragraph, &segment.first_lane);
     let second_block_extent = warichu_lane_block_extent(paragraph, &segment.second_lane);
     let total_block_extent = first_block_extent.clamped_add(second_block_extent);
-    let mut first_block = construct_block_start(paragraph, line_extent, total_block_extent);
+    let mut first_block =
+        construct_block_start(paragraph.writing_mode, line_extent, total_block_extent);
     if paragraph.writing_mode == WritingMode::VerticalRl {
         first_block = first_block.advanced_by(WideExtent::from_extent(total_block_extent));
     }
@@ -585,7 +587,7 @@ pub(super) fn place_tate_chu_yoko_group(
         inline,
         line_extent,
     } = input;
-    let mut edge = construct_block_start(paragraph, line_extent, horizontal_width);
+    let mut edge = construct_block_start(paragraph.writing_mode, line_extent, horizontal_width);
     for ordinal in members {
         let cluster = &paragraph.text.clusters()[ordinal];
         let size = cluster
