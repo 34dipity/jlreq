@@ -2027,3 +2027,39 @@ witness = "Jlreq.Appendix.unit_symbol_order_witness"
 rust = "reduction_cell"
 vectors = "appendix_tables.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.common_priority"
+module = "Jlreq.LineComposition"
+statement = "(level : Level) (matrix permit sameKind : Bool) (a b x y : Nat) (held : a = 1 ∨ a = 28 ∨ b = 2 ∨ b = 6 ∨ b = 7 ∨ b = 29) : exception level matrix permit sameKind a b x y = false"
+type = "∀ (level : Jlreq.LineComposition.Level) (matrix permit sameKind : Bool) (a b x y : Nat) (held : Or (@Eq.{1} Nat a (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (Or (@Eq.{1} Nat a (@OfNat.ofNat.{0} Nat (nat_lit 28) (instOfNatNat (nat_lit 28)))) (Or (@Eq.{1} Nat b (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) (Or (@Eq.{1} Nat b (@OfNat.ofNat.{0} Nat (nat_lit 6) (instOfNatNat (nat_lit 6)))) (Or (@Eq.{1} Nat b (@OfNat.ofNat.{0} Nat (nat_lit 7) (instOfNatNat (nat_lit 7)))) (@Eq.{1} Nat b (@OfNat.ofNat.{0} Nat (nat_lit 29) (instOfNatNat (nat_lit 29))))))))), @Eq.{1} Bool (Jlreq.LineComposition.exception level matrix permit sameKind a b x y) Bool.false"
+model = "Jlreq.LineComposition.exception"
+spec = "C.3"
+witness = "Jlreq.LineComposition.common_priority_witness"
+rust = "common_prohibition"
+vectors = "kinsoku.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.same_kind_scope"
+module = "Jlreq.LineComposition"
+statement = "(level : Level) (matrix permit : Bool) (a b x y : Nat) : (exception level matrix permit true a b x y ≠ exception level matrix permit false a b x y) ↔ level = .veryLoose ∧ a = 8 ∧ b = 8"
+type = "∀ (level : Jlreq.LineComposition.Level) (matrix permit : Bool) (a b x y : Nat), Iff (@Ne.{1} Bool (Jlreq.LineComposition.exception level matrix permit Bool.true a b x y) (Jlreq.LineComposition.exception level matrix permit Bool.false a b x y)) (And (@Eq.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryLoose) (And (@Eq.{1} Nat a (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8)))) (@Eq.{1} Nat b (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8))))))"
+model = "Jlreq.LineComposition.exception"
+spec = "C.3"
+witness = "Jlreq.LineComposition.same_kind_scope_witness"
+rust = "c_3_relaxes_boundary"
+vectors = "kinsoku.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.western_word"
+module = "Jlreq.LineComposition"
+statement = "(level : Level) (matrix permit sameKind : Bool) (x y : Nat) : Jlreq.Appendix.tableTwo 27 27 = .joined ∧ exception level matrix permit sameKind 27 27 x y = false"
+type = "∀ (level : Jlreq.LineComposition.Level) (matrix permit sameKind : Bool) (x y : Nat), And (@Eq.{1} Jlreq.Appendix.Break (Jlreq.Appendix.tableTwo (@OfNat.ofNat.{0} Nat (nat_lit 27) (instOfNatNat (nat_lit 27))) (@OfNat.ofNat.{0} Nat (nat_lit 27) (instOfNatNat (nat_lit 27)))) Jlreq.Appendix.Break.joined) (@Eq.{1} Bool (Jlreq.LineComposition.exception level matrix permit sameKind (@OfNat.ofNat.{0} Nat (nat_lit 27) (instOfNatNat (nat_lit 27))) (@OfNat.ofNat.{0} Nat (nat_lit 27) (instOfNatNat (nat_lit 27))) x y) Bool.false)"
+model = "Jlreq.LineComposition.exception"
+spec = "C.2#12"
+witness = "Jlreq.LineComposition.western_word_witness"
+rust = "class_pair_allows_break"
+vectors = "kinsoku.tsv"
+exported = true
