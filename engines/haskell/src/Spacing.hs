@@ -60,7 +60,7 @@ naturalGap req a next
   | ca == 4 && atomRole a == SentenceTerminator = if cb == 31 || cb == 14 then 0 else ea
   | cb == 31 && ca `elem` [2,6,7] && setting st "spacing.line_end_punctuation" == "solid" = 0
   | cb == 31 && ca `elem` [2,7] && setting st "spacing.line_end_full_stop_comma" == "jis" = 0
-  | setting st "spacing.sentence_medial_dividing_mark" == "quarter-em" = tableAmount + medial
+  | cell 1 ca cb == "blank" && setting st "spacing.sentence_medial_dividing_mark" == "quarter-em" = medial
   | otherwise = tableAmount
   where
     st = requestStyle req
