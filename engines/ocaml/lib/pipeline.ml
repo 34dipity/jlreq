@@ -665,6 +665,7 @@ let line_end_space_after (paragraph : Paragraph.t) (style : Style.t) (ordinal : 
     let klass = class_of_cluster paragraph style ordinal in
     if
       (klass = Spec.closing_bracket && Style.line_end_punctuation style = "solid")
+      || (klass = Spec.middle_dot && Style.reduction_table style = "table-4")
       || (klass = Spec.comma && Style.line_end_full_stop_comma style = "jis")
     then 0
     else
