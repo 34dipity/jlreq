@@ -290,14 +290,14 @@ struct WarichuDivision {
 
 impl WarichuDivision {
     fn improves(self, earlier: Self) -> bool {
-        let score = |d: Self| {
-            (
-                !d.permitted,
-                d.second > d.first,
-                d.first.saturating_sub(d.second).saturating_abs(),
-            )
-        };
-        score(self) < score(earlier)
+        if self.permitted != earlier.permitted {
+            return self.permitted;
+        }
+        let ordered = self.second <= self.first;
+        if ordered != (earlier.second <= earlier.first) {
+            return ordered;
+        }
+        self.first.abs_diff(self.second) < earlier.first.abs_diff(earlier.second)
     }
 }
 
