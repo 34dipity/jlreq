@@ -99,38 +99,6 @@ const INSTALLS: [(&str, &str); 4] = [
     ),
 ];
 
-/// Recipes an aggregate names that no required job runs, each with the recipes a required job runs in its place and why those answer for it.
-///
-/// A recipe named here is one a push hears about from CI only through what stands in for it, if at all, so each entry is a decision rather than an omission.
-/// An entry a required job has come to run itself is refused as stale, and so is one no aggregate names any more.
-const STOOD_IN_FOR: [(&str, &[&str], &str); 5] = [
-    (
-        "conform-engines",
-        &["haskell-gate", "ocaml-gate", "racket-gate"],
-        "it runs each engine's gate where that engine's toolchain is installed and skips it loudly where it is not, and CI installs each toolchain and runs its gate",
-    ),
-    (
-        "fuzz-check",
-        &["fuzz-check-linux-ci"],
-        "on Linux, where the fuzz job runs, it runs the same harnesses for the same thirty seconds; it differs only on Windows, where it compiles the harnesses instead of running them",
-    ),
-    (
-        "lean",
-        &["lean-gate"],
-        "it runs `lean-gate` where `lake` is on PATH and skips it loudly where it is not, and CI installs elan and runs `lean-gate`, which never skips",
-    ),
-    (
-        "lean-selftest",
-        &["lean-selftest-gate"],
-        "it runs `lean-selftest-gate` where `lake` is on PATH and skips it loudly where it is not, and CI installs elan and runs `lean-selftest-gate`, which never skips",
-    ),
-    (
-        "verify",
-        &["test-ci"],
-        "every suite it names is a test target of a workspace member, and `test-ci` runs every test target of every member",
-    ),
-];
-
 /// The directory above this crate's own, which is the repository root.
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -465,7 +433,12 @@ fn every_recipe_an_aggregate_names_is_one_a_required_job_runs() -> Result<(), Te
         let recipe = recipes
             .get(aggregate)
             .ok_or_else(|| format!("the Justfile has no `{aggregate}` recipe"))?;
-        named.extend(recipe.runs());
+        named.extend(
+            recipe
+                .runs()
+                .into_iter()
+                .filter(|name| !AGGREGATES.contains(&name.as_str())),
+        );
     }
     ensure!(
         named.len() > 20 && ran.len() > 20,
@@ -473,31 +446,33 @@ fn every_recipe_an_aggregate_names_is_one_a_required_job_runs() -> Result<(), Te
         named.len(),
         ran.len()
     );
-    let unrun: Vec<&String> = named
-        .iter()
-        .filter(|recipe| !ran.contains(*recipe))
-        .filter(|recipe| !STOOD_IN_FOR.iter().any(|(name, ..)| name == recipe))
-        .collect();
     ensure!(
-        unrun.is_empty(),
-        "an aggregate names a recipe no required job runs, so `just ci` promises a gate CI does not enforce; run it from a job, or say in `STOOD_IN_FOR` what answers for it: {unrun:?}"
+        named.is_subset(&ran),
+        "CI does not run {:?}",
+        named.difference(&ran).collect::<Vec<_>>()
     );
-    for (recipe, stand_ins, why) in STOOD_IN_FOR {
+    Ok(())
+}
+
+#[test]
+fn normal_ci_requires_only_the_four_merge_checks() -> Result<(), TestError> {
+    let recipes = recipes(&read("Justfile")?);
+    let ci = recipes.get("ci").ok_or_else(|| "missing ci".to_owned())?;
+    ensure_eq!(
+        ci.runs(),
+        ["check", "test-ci", "deny", "haskell-gate"],
+        "the normal CI budget changed"
+    );
+    for (engine, stage) in [
+        ("haskell", "ci"),
+        ("ocaml", "local-check"),
+        ("racket", "local-check"),
+    ] {
+        let manifest = read(&format!("engines/{engine}/engine.toml"))?;
+        let expected = format!("verification_stage = \"{stage}\"");
         ensure!(
-            named.contains(recipe),
-            "`STOOD_IN_FOR` excuses `{recipe}`, which no aggregate names any more"
-        );
-        ensure!(
-            !ran.contains(recipe),
-            "`STOOD_IN_FOR` excuses `{recipe}` ({why}), and a required job runs it now"
-        );
-        let absent: Vec<&&str> = stand_ins
-            .iter()
-            .filter(|stand_in| !ran.contains(**stand_in))
-            .collect();
-        ensure!(
-            absent.is_empty(),
-            "`{recipe}` is answered by {stand_ins:?} ({why}), and no required job runs {absent:?}"
+            manifest.lines().any(|line| line == expected),
+            "{engine} must declare its verification stage as {stage}"
         );
     }
     Ok(())
@@ -505,7 +480,7 @@ fn every_recipe_an_aggregate_names_is_one_a_required_job_runs() -> Result<(), Te
 
 /// Whether one recipe's own body passes when a command it needs is missing: it asks for the command with `command -v` and says SKIPPED.
 ///
-/// That is what a developer's `just ci` needs where a toolchain is not installed, and what a required job must never run: a job that installed the toolchain wrongly would pass having run nothing.
+/// Optional developer shortcuts must stay outside required checks.
 fn skips_without_a_command(recipe: &Recipe) -> bool {
     recipe.body.iter().any(|line| line.contains("command -v"))
         && recipe.body.iter().any(|line| line.contains("SKIPPED"))
