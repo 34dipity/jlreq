@@ -1071,15 +1071,31 @@ pub(super) fn break_is_legal(paragraph: &Paragraph, style: &Style, offset: usize
     let before_character = single_cluster_character(paragraph, before_cluster);
     let after_character = single_cluster_character(paragraph, after_cluster);
 
+    class_pair_allows_break(
+        style,
+        crate::spec::ClassPair::new(raw_before, raw_after),
+        (before_character, after_character),
+        before_cluster.role(),
+    )
+}
+
+/// Apply the common prohibitions before the C.3 exceptions and the Table 2 lookup.
+fn class_pair_allows_break(
+    style: &Style,
+    pair: crate::spec::ClassPair,
+    characters: (Option<char>, Option<char>),
+    before_role: Option<ClusterRole>,
+) -> bool {
+    let crate::spec::ClassPair {
+        before: raw_before,
+        after: raw_after,
+    } = pair;
+    let (before_character, after_character) = characters;
     if common_prohibition(raw_before, raw_after) {
         return false;
     }
 
-    if c_3_relaxes_boundary(
-        style,
-        crate::spec::ClassPair::new(raw_before, raw_after),
-        (before_character, after_character),
-    ) {
+    if c_3_relaxes_boundary(style, pair, characters) {
         return true;
     }
 
@@ -1098,8 +1114,7 @@ pub(super) fn break_is_legal(paragraph: &Paragraph, style: &Style, offset: usize
             style.grouped_numeral_before_western() == GroupedNumeralBeforeWestern::Breakable
         },
         (27, 13) => {
-            let role = paragraph.text.clusters()[before_ordinal].role();
-            role != Some(ClusterRole::QuantitySymbol)
+            before_role != Some(ClusterRole::QuantitySymbol)
                 && !before_character.is_some_and(|character| character.is_ascii_digit())
         },
         _ => cell.levels & kinsoku_level_bit(style.kinsoku_level()) == 0,
@@ -1249,8 +1264,8 @@ pub(super) fn cl_08_same_kind(style: &Style, before: Option<char>, after: Option
         (Some(before), Some(after)) if before == after => true,
         (Some(before), Some(after)) => {
             style.inseparable_kind() == InseparableKind::MarkFamily
-                && "〳〴〵".contains(before)
-                && "〳〴〵".contains(after)
+                && matches!(before, '〳' | '〴' | '〵')
+                && matches!(after, '〳' | '〴' | '〵')
         },
         _ => false,
     }
