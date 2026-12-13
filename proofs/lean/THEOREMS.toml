@@ -2291,3 +2291,15 @@ witness = "Jlreq.Appendix.prefixed_numeral_witness"
 rust = "table_two_cell"
 vectors = "appendix_tables.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.tcy_center"
+module = "Jlreq.LineComposition"
+statement = "(line run left right : Int) (fits : run ≤ line) : (tcyEdge line run 0 = -line + left ∧ tcyEdge line run run = -right) ↔ 0 ≤ left ∧ left + run + right = line ∧ left ≤ right ∧ right ≤ left + 1"
+type = "∀ (line run left right : Int) (fits : @LE.le.{0} Int Int.instLEInt run line), Iff (And (@Eq.{1} Int (Jlreq.LineComposition.tcyEdge line run (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0)))) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@Neg.neg.{0} Int Int.instNegInt line) left)) (@Eq.{1} Int (Jlreq.LineComposition.tcyEdge line run run) (@Neg.neg.{0} Int Int.instNegInt right))) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) left) (And (@Eq.{1} Int (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) left run) right) line) (And (@LE.le.{0} Int Int.instLEInt left right) (@LE.le.{0} Int Int.instLEInt right (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) left (@OfNat.ofNat.{0} Int (nat_lit 1) (@instOfNat (nat_lit 1))))))))"
+model = "Jlreq.LineComposition.tcyEdge"
+spec = "3.2.5"
+witness = "Jlreq.LineComposition.tcy_center_witness"
+rust = "compose"
+vectors = "tcy_edges.tsv"
+exported = true
