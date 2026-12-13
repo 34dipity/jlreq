@@ -2315,3 +2315,15 @@ witness = "Jlreq.LineComposition.tcy_solid_witness"
 rust = "compose"
 vectors = "tcy_edges.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.warichu_prohibitions"
+module = "Jlreq.LineComposition"
+statement = "(first : Division) (rest : List Division) (candidate : Division) (offered : candidate ∈ first :: rest) (allowed : candidate.permitted = true) (level : Level) (matrix permit sameKind : Bool) (a b x y ordinal : Nat) (boundary : ∀ d ∈ first :: rest, d.ordinal = ordinal → d.permitted = (Jlreq.Appendix.tableTwo a b == .opportunity || exception level matrix permit sameKind a b x y)) (held : (a = 1 ∨ a = 28 ∨ b = 2 ∨ b = 6 ∨ b = 7 ∨ b = 29) ∨ (a = 27 ∧ b = 27)) : (warichuSplit first rest).ordinal ≠ ordinal"
+type = "∀ (first : Jlreq.LineComposition.Division) (rest : List.{0} Jlreq.LineComposition.Division) (candidate : Jlreq.LineComposition.Division) (offered : @Membership.mem.{0, 0} Jlreq.LineComposition.Division (List.{0} Jlreq.LineComposition.Division) (@List.instMembership.{0} Jlreq.LineComposition.Division) (@List.cons.{0} Jlreq.LineComposition.Division first rest) candidate) (allowed : @Eq.{1} Bool (Jlreq.LineComposition.Division.permitted candidate) Bool.true) (level : Jlreq.LineComposition.Level) (matrix permit sameKind : Bool) (a b x y ordinal : Nat) (boundary : ∀ (d : Jlreq.LineComposition.Division), @Membership.mem.{0, 0} Jlreq.LineComposition.Division (List.{0} Jlreq.LineComposition.Division) (@List.instMembership.{0} Jlreq.LineComposition.Division) (@List.cons.{0} Jlreq.LineComposition.Division first rest) d → @Eq.{1} Nat (Jlreq.LineComposition.Division.ordinal d) ordinal → @Eq.{1} Bool (Jlreq.LineComposition.Division.permitted d) (Bool.or (@BEq.beq.{0} Jlreq.Appendix.Break Jlreq.Appendix.instBEqBreak (Jlreq.Appendix.tableTwo a b) Jlreq.Appendix.Break.opportunity) (Jlreq.LineComposition.exception level matrix permit sameKind a b x y))) (held : Or (Or (@Eq.{1} Nat a (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (Or (@Eq.{1} Nat a (@OfNat.ofNat.{0} Nat (nat_lit 28) (instOfNatNat (nat_lit 28)))) (Or (@Eq.{1} Nat b (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) (Or (@Eq.{1} Nat b (@OfNat.ofNat.{0} Nat (nat_lit 6) (instOfNatNat (nat_lit 6)))) (Or (@Eq.{1} Nat b (@OfNat.ofNat.{0} Nat (nat_lit 7) (instOfNatNat (nat_lit 7)))) (@Eq.{1} Nat b (@OfNat.ofNat.{0} Nat (nat_lit 29) (instOfNatNat (nat_lit 29))))))))) (And (@Eq.{1} Nat a (@OfNat.ofNat.{0} Nat (nat_lit 27) (instOfNatNat (nat_lit 27)))) (@Eq.{1} Nat b (@OfNat.ofNat.{0} Nat (nat_lit 27) (instOfNatNat (nat_lit 27)))))), @Ne.{1} Nat (Jlreq.LineComposition.Division.ordinal (Jlreq.LineComposition.warichuSplit first rest)) ordinal"
+model = "Jlreq.LineComposition.warichuSplit"
+spec = "3.4.2"
+witness = "Jlreq.LineComposition.warichu_prohibitions_witness"
+rust = "choose_warichu_split"
+vectors = "warichu_split.tsv"
+exported = true
