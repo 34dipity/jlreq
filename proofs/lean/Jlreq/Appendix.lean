@@ -399,4 +399,80 @@ private theorem comma_dot_steps_witness :
     dotSteps .book 7 1001 503 = [(3, 1001, 250)] :=
   comma_dot_steps 1001 503
 
+/-- Section 3.1.9 permits no intermediate amount after these final punctuation marks. -/
+theorem final_punctuation :
+    [2, 6, 7].map (fun a => reduction .jlreq a 0) = List.replicate 3 (.move 4 0 2 true) ∧
+    reduction .jlreq 5 0 = .move 2 0 3 true := by
+  decide
+
+/-- Section D.1 leaves no reduction at the line head in any of the three tables. -/
+theorem no_head_reduction :
+    [Ladder.jlreq, .jis, .book].all (fun order => classes.all (fun b =>
+      match reduction order 0 b with
+      | .impossible | .blank => true
+      | _ => false)) = true := by
+  decide +kernel
+
+/-- D.1 gives only the full stop a fixed half em at the line end in Table 4. -/
+theorem jis_end :
+    classes.all (fun a => decide (reduction .jis a 0 =
+      if [1, 12, 28].contains a then .impossible else if a == 6 then .fixed 4 else .blank)) = true := by
+  decide +kernel
+
+/-- The last dot uses a different stage from the other marks. -/
+private theorem final_punctuation_witness :
+    [2, 6, 7].map (fun a => reduction .jlreq a 0) = List.replicate 3 (.move 4 0 2 true) ∧
+    reduction .jlreq 5 0 = .move 2 0 3 true :=
+  final_punctuation
+
+/-- These are all the two-valued reductions, across all three orders.
+Only a line-end cell can start a discrete step. -/
+theorem discrete_scope :
+    [Ladder.jlreq, .jis, .book].flatMap (fun order => (axes 3).flatMap (fun a =>
+      ((axes 3).filter (fun b => match reduction order a b with
+        | .move _ _ _ true => true
+        | _ => false)).map (fun b => (order, a, b)))) =
+      [(.jlreq, 2, 0), (.jlreq, 5, 0), (.jlreq, 6, 0), (.jlreq, 7, 0),
+       (.book, 2, 0), (.book, 6, 0), (.book, 7, 0)] := by
+  decide +kernel
+
+/-- The line end occurs once per eligible row. -/
+private theorem discrete_scope_witness :
+    [Ladder.jlreq, .jis, .book].flatMap (fun order => (axes 3).flatMap (fun a =>
+      ((axes 3).filter (fun b => match reduction order a b with
+        | .move _ _ _ true => true
+        | _ => false)).map (fun b => (order, a, b)))) =
+      [(.jlreq, 2, 0), (.jlreq, 5, 0), (.jlreq, 6, 0), (.jlreq, 7, 0),
+       (.book, 2, 0), (.book, 6, 0), (.book, 7, 0)] :=
+  discrete_scope
+
+/-- B.2 note 13 and D.2 note 4 apply at both edges of the line and the warichu.
+The word space has zero width at each edge. -/
+theorem word_space_edges :
+    [(0, 26), (28, 26), (26, 0), (26, 29)].all (fun (a, b) =>
+      decide (tableOne a b = .solid false) && [Ladder.jlreq, .jis, .book].all
+        (fun order => decide (reduction order a b = .blank))) = true := by
+  decide
+
+/-- Each edge has an explicit entry in each of the four spacing tables. -/
+private theorem word_space_edges_witness :
+    [(0, 26), (28, 26), (26, 0), (26, 29)].all (fun (a, b) =>
+      decide (tableOne a b = .solid false) && [Ladder.jlreq, .jis, .book].all
+        (fun order => decide (reduction order a b = .blank))) = true :=
+  word_space_edges
+
+/-- Every published column meets the line head in each order. -/
+private theorem no_head_reduction_witness :
+    [Ladder.jlreq, .jis, .book].all (fun order => classes.all (fun b =>
+      match reduction order 0 b with
+      | .impossible | .blank => true
+      | _ => false)) = true :=
+  no_head_reduction
+
+/-- The test covers all Table 4 rows. -/
+private theorem jis_end_witness :
+    classes.all (fun a => decide (reduction .jis a 0 =
+      if [1, 12, 28].contains a then .impossible else if a == 6 then .fixed 4 else .blank)) = true :=
+  jis_end
+
 end Jlreq.Appendix
