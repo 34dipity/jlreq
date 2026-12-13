@@ -528,6 +528,28 @@ fn every_engine_toolchain_is_one_version_in_every_workflow() -> Result<(), TestE
 }
 
 #[test]
+fn release_acceptance_keeps_the_other_two_test_platforms() -> Result<(), TestError> {
+    let source = read(".github/workflows/release-check.yml")?;
+    let workflow = Workflow::parse(&source);
+    let platforms = workflow
+        .jobs()
+        .iter()
+        .find(|job| job.name() == "platform-tests")
+        .ok_or("missing release platform tests")?;
+    ensure!(
+        platforms.condition().is_none()
+            && source.contains("os: [windows-latest, macos-latest]")
+            && platforms.steps().iter().any(|step| {
+                step.value("run").as_deref() == Some("just test-ci")
+                    && step.value("if").is_none()
+                    && step.value("continue-on-error").is_none()
+            }),
+        "release verification must test Windows and macOS"
+    );
+    Ok(())
+}
+
+#[test]
 fn the_only_required_job_runs_the_ci_recipe() -> Result<(), TestError> {
     let source = read(CI)?;
     let workflow = Workflow::parse(&source);
