@@ -89,6 +89,16 @@ def monoPlacementVectors : List String :=
       let leading := Jlreq.LineComposition.monoLeading vertical shoulder spare
       s!"{vertical}\t{shoulder}\t{spare}\t{leading}"
 
+/-- The preceding punctuation keeps its own space through step 3.
+The 350-unit word space in the last example can give up 100 units at step 1. -/
+def finalDotVectors : List String :=
+  "source\tshortage\tbefore\tafter" ::
+    [("日・", 0, 0), ("。・", 500, 0), ("、・", 500, 0), ("・・", 250, 0),
+     ("A B・", 0, 100)].flatMap fun (source, previous, earlier) =>
+    [0, 1, 99, 100, 101, 249, 250, 251, 499, 500].map fun shortage =>
+      let sides := Jlreq.LineComposition.finalDot previous 250 shortage earlier
+      s!"{source}\t{shortage}\t{sides.1}\t{sides.2}"
+
 /-- A list as one field of a vector file: its items separated by commas, or `none` when it has none. -/
 def field (items : List String) : String :=
   if items.isEmpty then "none" else ",".intercalate items
@@ -1030,9 +1040,10 @@ def files : List (String × List String) :=
     ("build_phonetic_jukugo_plan", buildPhoneticJukugoPlanVectors),
     ("base_distribution_plan", baseDistributionPlanVectors), ("place_ruby_span", placeRubySpanVectors),
     ("ruby_span_overhang", rubySpanOverhangVectors), ("ruby_reading_plan", monoPlacementVectors),
-    ("line_end", lineEndVectors), ("appendix_tables", appendixVectors),
-    ("dot_spacing", dotSpacingVectors), ("book_comma_gap", bookCommaVectors),
-    ("break_class", breakClassVectors), ("kinsoku", kinsokuVectors)]
+    ("final_dot", finalDotVectors), ("line_end", lineEndVectors),
+    ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors),
+    ("book_comma_gap", bookCommaVectors), ("break_class", breakClassVectors),
+    ("kinsoku", kinsokuVectors)]
 
 /-- The text of a file of `lines`, each ended by a line feed. -/
 def contents (lines : List String) : String :=
