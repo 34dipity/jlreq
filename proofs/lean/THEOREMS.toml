@@ -2063,3 +2063,51 @@ witness = "Jlreq.LineComposition.western_word_witness"
 rust = "class_pair_allows_break"
 vectors = "kinsoku.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.iteration_class"
+module = "Jlreq.LineComposition"
+statement = "(level : Level) (matrix : Bool) (policy : Iteration) (key : Nat) (hiragana : Bool) : (breakClass level matrix policy 9 key hiragana = 19 ↔ level ≠ .veryStrict ∧ key = 0x3005 ∧ policy ≠ .prohibited) ∧ breakClass level matrix policy 20 key hiragana = 20"
+type = "∀ (level : Jlreq.LineComposition.Level) (matrix : Bool) (policy : Jlreq.LineComposition.Iteration) (key : Nat) (hiragana : Bool), And (Iff (@Eq.{1} Nat (Jlreq.LineComposition.breakClass level matrix policy (@OfNat.ofNat.{0} Nat (nat_lit 9) (instOfNatNat (nat_lit 9))) key hiragana) (@OfNat.ofNat.{0} Nat (nat_lit 19) (instOfNatNat (nat_lit 19)))) (And (@Ne.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryStrict) (And (@Eq.{1} Nat key (@OfNat.ofNat.{0} Nat (nat_lit 12293) (instOfNatNat (nat_lit 12293)))) (@Ne.{1} Jlreq.LineComposition.Iteration policy Jlreq.LineComposition.Iteration.prohibited)))) (@Eq.{1} Nat (Jlreq.LineComposition.breakClass level matrix policy (@OfNat.ofNat.{0} Nat (nat_lit 20) (instOfNatNat (nat_lit 20))) key hiragana) (@OfNat.ofNat.{0} Nat (nat_lit 20) (instOfNatNat (nat_lit 20))))"
+model = "Jlreq.LineComposition.breakClass"
+spec = "C.2#1"
+witness = "Jlreq.LineComposition.iteration_class_witness"
+rust = "reclassified_break_class"
+vectors = "break_class.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.prolonged_class"
+module = "Jlreq.LineComposition"
+statement = "(level : Level) (matrix : Bool) (policy : Iteration) (key : Nat) (hiragana : Bool) : breakClass level matrix policy 10 key hiragana = if level ≠ .veryStrict ∧ matrix = false then 16 else 10"
+type = "∀ (level : Jlreq.LineComposition.Level) (matrix : Bool) (policy : Jlreq.LineComposition.Iteration) (key : Nat) (hiragana : Bool), @Eq.{1} Nat (Jlreq.LineComposition.breakClass level matrix policy (@OfNat.ofNat.{0} Nat (nat_lit 10) (instOfNatNat (nat_lit 10))) key hiragana) (@ite.{1} Nat (And (@Ne.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryStrict) (@Eq.{1} Bool matrix Bool.false)) (@instDecidableAnd (@Ne.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryStrict) (@Eq.{1} Bool matrix Bool.false) (@instDecidableNot (@Eq.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryStrict) (Jlreq.LineComposition.instDecidableEqLevel level Jlreq.LineComposition.Level.veryStrict)) (instDecidableEqBool matrix Bool.false)) (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16))) (@OfNat.ofNat.{0} Nat (nat_lit 10) (instOfNatNat (nat_lit 10))))"
+model = "Jlreq.LineComposition.breakClass"
+spec = "C.2#2"
+witness = "Jlreq.LineComposition.prolonged_class_witness"
+rust = "reclassified_break_class"
+vectors = "break_class.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.small_kana_class"
+module = "Jlreq.LineComposition"
+statement = "(level : Level) (matrix : Bool) (policy : Iteration) (key : Nat) (hiragana : Bool) : breakClass level matrix policy 11 key hiragana = if level ≠ .veryStrict ∧ matrix = false then (if hiragana then 15 else 16) else 11"
+type = "∀ (level : Jlreq.LineComposition.Level) (matrix : Bool) (policy : Jlreq.LineComposition.Iteration) (key : Nat) (hiragana : Bool), @Eq.{1} Nat (Jlreq.LineComposition.breakClass level matrix policy (@OfNat.ofNat.{0} Nat (nat_lit 11) (instOfNatNat (nat_lit 11))) key hiragana) (@ite.{1} Nat (And (@Ne.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryStrict) (@Eq.{1} Bool matrix Bool.false)) (@instDecidableAnd (@Ne.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryStrict) (@Eq.{1} Bool matrix Bool.false) (@instDecidableNot (@Eq.{1} Jlreq.LineComposition.Level level Jlreq.LineComposition.Level.veryStrict) (Jlreq.LineComposition.instDecidableEqLevel level Jlreq.LineComposition.Level.veryStrict)) (instDecidableEqBool matrix Bool.false)) (@ite.{1} Nat (@Eq.{1} Bool hiragana Bool.true) (instDecidableEqBool hiragana Bool.true) (@OfNat.ofNat.{0} Nat (nat_lit 15) (instOfNatNat (nat_lit 15))) (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16)))) (@OfNat.ofNat.{0} Nat (nat_lit 11) (instOfNatNat (nat_lit 11))))"
+model = "Jlreq.LineComposition.breakClass"
+spec = "C.2#3"
+witness = "Jlreq.LineComposition.small_kana_class_witness"
+rust = "reclassified_break_class"
+vectors = "break_class.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.strictest_class"
+module = "Jlreq.LineComposition"
+statement = "(matrix : Bool) (policy : Iteration) (c key : Nat) (hiragana : Bool) : breakClass .veryStrict matrix policy c key hiragana = c"
+type = "∀ (matrix : Bool) (policy : Jlreq.LineComposition.Iteration) (c key : Nat) (hiragana : Bool), @Eq.{1} Nat (Jlreq.LineComposition.breakClass Jlreq.LineComposition.Level.veryStrict matrix policy c key hiragana) c"
+model = "Jlreq.LineComposition.breakClass"
+spec = "C.3"
+witness = "Jlreq.LineComposition.strictest_class_witness"
+rust = "reclassified_break_class"
+vectors = "break_class.tsv"
+exported = true
