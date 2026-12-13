@@ -323,6 +323,55 @@ fn runs_only_recipes(script: &str) -> bool {
 }
 
 #[test]
+fn release_acceptance_runs_the_full_local_checks() -> Result<(), TestError> {
+    let recipes = recipes(&read("Justfile")?);
+    let full = recipes
+        .get("local-check")
+        .ok_or_else(|| "missing local-check".to_owned())?;
+    let required = "ci feature-matrix verify doc examples package no-std wasm wasm-run \
+                    fuzz-clippy fuzz-check coverage kani smt smt-selftest miri-check \
+                    lean-gate lean-selftest-gate haskell-proof reference-tab-proof \
+                    semver msrv ocaml-gate racket-gate census-all mutants";
+    for name in required.split_whitespace() {
+        ensure!(
+            full.dependencies
+                .iter()
+                .any(|dependency| dependency == name),
+            "local-check must require {name}"
+        );
+        let gate = recipes.get(name).ok_or_else(|| format!("missing {name}"))?;
+        ensure!(
+            !skips_without_a_command(gate),
+            "{name} must fail without its toolchain"
+        );
+    }
+    let release = recipes
+        .get("release-check")
+        .ok_or_else(|| "missing release-check".to_owned())?;
+    ensure!(
+        release.body.iter().any(|line| line == "just local-check"),
+        "release-check must require the full local suite"
+    );
+    let source = read(".github/workflows/release-check.yml")?;
+    let workflow = Workflow::parse(&source);
+    let acceptance = workflow
+        .jobs()
+        .iter()
+        .find(|job| job.name() == "acceptance")
+        .ok_or_else(|| "missing release acceptance".to_owned())?;
+    ensure!(
+        acceptance.condition().is_none()
+            && acceptance.steps().iter().any(|step| {
+                step.value("if").is_none()
+                    && step.value("continue-on-error").is_none()
+                    && step.value("run").as_deref() == Some("opam exec -- just release-check")
+            }),
+        "release acceptance must run the release recipe unconditionally"
+    );
+    Ok(())
+}
+
+#[test]
 fn every_recipe_a_workflow_runs_is_one_the_justfile_declares() -> Result<(), TestError> {
     let recipes = recipes(&read("Justfile")?);
     let mut asked = 0_usize;
