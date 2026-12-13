@@ -657,6 +657,36 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "3.2.5",
+            0,
+            "first set from left to right using solid setting",
+            "first set from right to left using solid setting",
+        ),
+        (
+            "3.2.5",
+            0,
+            "using solid setting, then align the whole string",
+            "using spaced setting, then align each character",
+        ),
+        (
+            "3.2.5",
+            0,
+            "to the center of the vertical line",
+            "to the start of the vertical line",
+        ),
+        (
+            "3.2.5",
+            1,
+            "横方向（左から右方向）にベタ組で配置",
+            "横方向（右から左方向）にベタ組で配置",
+        ),
+        (
+            "3.2.5",
+            1,
+            "その文字列全体を行の中央に配置する",
+            "各文字を行の右端に配置する",
+        ),
+        (
             "3.2.6",
             0,
             "members of the Western characters (cl-27) class",

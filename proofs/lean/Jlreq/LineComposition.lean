@@ -463,4 +463,16 @@ private theorem warichu_nearest_witness :
   warichu_nearest ⟨2, true, 10, 10⟩ [⟨3, true, 15, 5⟩] ⟨3, true, 15, 5⟩
     (List.mem_cons_of_mem _ List.mem_cons_self) rfl (by decide)
 
+/-- Section 3.2.5 sets the run left to right inside a vertical line.
+The block origin is the right edge.
+The project gives the right margin the odd unit.
+The line has grown to fit the run before placement. -/
+def tcyEdge (line run through : Int) : Int :=
+  -line + (line - run + 1) / 2 + through
+
+/-- With 267 spare units, the right edges of the two cells differ by 433 units. -/
+private theorem tcy_odd_example :
+    tcyEdge 1000 733 300 = -567 ∧ tcyEdge 1000 733 733 = -134 := by
+  decide +kernel
+
 end Jlreq.LineComposition
