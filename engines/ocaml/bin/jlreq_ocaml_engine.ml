@@ -16,26 +16,24 @@
     A wrong {i answer} is not an error here.
     It is reported by the runner as a DIFF and exits the {i runner} 1. *)
 
-let program = "jlreq-ocaml-engine"
-
 let die message =
-  prerr_endline (program ^ ": " ^ message);
+  prerr_endline ("jlreq: " ^ message);
   exit 2
 
 (** Answer every line of stdin. *)
 let serve () =
-  let rec loop () =
+  let rec loop number =
     match input_line stdin with
     | exception End_of_file -> ()
     | line ->
-      (match Jlreq_proto.Protocol.request_of_line line with
+      (match Jlreq_proto.Protocol.request_of_line ~number line with
       | None -> ()
       | Some request ->
         print_string (Jlreq_proto.Json.to_string (Jlreq_proto.Protocol.answer request));
         print_char '\n');
-      loop ()
+      loop (number + 1)
   in
-  loop ()
+  loop 1
 
 let () =
   set_binary_mode_in stdin true;

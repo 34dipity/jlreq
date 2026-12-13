@@ -1,6 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 jlreq contributors
 --
 -- SPDX-License-Identifier: MIT OR Apache-2.0
+{-# LANGUAGE BangPatterns #-}
 module Main (main) where
 
 import Control.Exception (IOException, catch)
@@ -30,15 +31,15 @@ run = do
   hSetBinaryMode stdin True
   hSetBinaryMode stdout True
   hSetBuffering stdout LineBuffering
-  loop
+  loop 1
 
-loop :: IO ()
-loop = do
+loop :: Int -> IO ()
+loop !line = do
   done <- hIsEOF stdin
   unless done $ do
     bytes <- ByteLines.hGetLine stdin
     case Encoding.decodeUtf8' bytes of
-      Left _ -> fatal "Input is not valid UTF-8."
+      Left _ -> fatal ("line " ++ show line ++ ": input is not UTF-8")
       Right text -> unless (Text.all (`elem` " \t\r") text) $ case decodeRequest (Text.unpack text) of
         Left message -> fatal message
         Right (identifier, request) -> case layout request of
@@ -46,11 +47,11 @@ loop = do
           Right response -> do
             Bytes.hPut stdout (Encoding.encodeUtf8 (Text.pack (encodeResponse identifier response ++ "\n")))
             hFlush stdout
-    loop
+    loop (line + 1)
 
 fatal :: String -> IO a
 fatal message = do
-  hPutStrLn stderr ("jlreq-engine-haskell: " ++ message)
+  hPutStrLn stderr ("jlreq: " ++ message)
   exitWith (ExitFailure 2)
 
 ioFailure :: IOException -> IO ()

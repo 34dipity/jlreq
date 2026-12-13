@@ -6,24 +6,29 @@
 
 (require "protocol.rkt" (prefix-in tables: "tables.rkt"))
 
-(define program : String "jlreq-engine-racket")
-
 (: die (-> String Nothing))
 (define (die message)
-  (eprintf "~a: ~a\n" program message)
+  (eprintf "jlreq: ~a\n" message)
   (exit 2))
+
+(: decode-line (-> Bytes Positive-Integer String))
+(define (decode-line line number)
+  (with-handlers ([exn:fail:contract?
+                   (lambda ([_ : exn:fail:contract])
+                     (die (format "line ~a: input is not UTF-8" number)))])
+    (bytes->string/utf-8 line #f)))
 
 (: serve (-> Void))
 (define (serve)
   (define in (current-input-port))
   (define out (current-output-port))
-  (let loop ()
-    (define line (read-line in 'linefeed))
+  (let loop ([number : Positive-Integer 1])
+    (define line (read-bytes-line in 'linefeed))
     (unless (eof-object? line)
-      (define one (line->request line))
+      (define one (line->request (decode-line line number)))
       (when one
         (write-response (answer one) out))
-      (loop))))
+      (loop (add1 number)))))
 
 (module+ main
   (with-handlers ([exn:fail? (lambda ([raised : exn:fail])

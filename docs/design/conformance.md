@@ -27,6 +27,10 @@ Mismatch is an input/protocol error, never a conformance difference.
 Each UTF-8 line carries one JSON object.
 The reader skips empty lines and lines containing only [JSON whitespace](https://www.rfc-editor.org/rfc/rfc8259.html#section-2).
 An ideographic space outside a JSON string makes the message invalid.
+The engine checks the [UTF-8 encoding](https://www.rfc-editor.org/rfc/rfc8259.html#section-8.1) of the entire line before parsing JSON.
+An encoding error on line 3 writes `jlreq: line 3: input is not UTF-8` to standard error and stops the engine with status 2.
+Line numbers start at 1 and include blank lines.
+Earlier responses remain on standard output.
 
 The committed [`protocol.schema.json`](../../crates/jlreq-conformance/protocol.schema.json) is the portable format contract.
 The sample suite and engine are in the same directory.

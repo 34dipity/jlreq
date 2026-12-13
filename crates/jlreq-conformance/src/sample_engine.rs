@@ -34,6 +34,7 @@ const MAX_MESSAGES: usize = 200_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum RunError {
+    InvalidUtf8 { line: usize },
     Message(String),
     Read(ReadError),
     Request(RequestError),
@@ -73,6 +74,7 @@ impl From<ValidationError> for RunError {
 impl fmt::Display for RunError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidUtf8 { line } => write!(formatter, "line {line}: input is not UTF-8"),
             Self::Message(message) => formatter.write_str(message),
             Self::Read(error) => fmt::Display::fmt(error, formatter),
             Self::Request(error) => fmt::Display::fmt(error, formatter),
@@ -85,7 +87,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("jlreq-sample-engine: {error}");
+            eprintln!("jlreq: {error}");
             ExitCode::from(2)
         },
     }
@@ -128,8 +130,9 @@ fn run_stream(
             return Err("input reader made no progress".into());
         }
         line_number = line_number.saturating_add(1);
-        let line = std::str::from_utf8(&line)
-            .map_err(|error| format!("line {line_number}: input is not UTF-8: {error}"))?;
+        let Ok(line) = std::str::from_utf8(&line) else {
+            return Err(RunError::InvalidUtf8 { line: line_number });
+        };
         if blank_line(line.as_bytes()) {
             continue;
         }

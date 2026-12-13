@@ -40,4 +40,48 @@ private theorem blank_append_witness :
     blank ([227] ++ [128, 128]) = (blank [227] && blank [128, 128]) :=
   blank_append [227] [128, 128]
 
+/-- A malformed scalar anywhere invalidates the entire message. -/
+def decode (bytes : ByteArray) : Option (List Char) :=
+  bytes.utf8Decode?.map Array.toList
+
+/-- Every accepted line encodes exactly the characters returned, including U+FFFD. -/
+theorem decode_exact (bytes : ByteArray) (chars : List Char) :
+    decode bytes = some chars ↔ chars.utf8Encode = bytes := by
+  constructor
+  · intro h
+    obtain ⟨decoded, ok, rfl⟩ := Option.map_eq_some_iff.mp h
+    have valid := ByteArray.isSome_utf8Decode?_iff.mp (by rw [ok]; rfl)
+    obtain ⟨cs, rfl⟩ := valid
+    simp at ok
+    subst decoded
+    simp
+  · rintro rfl
+    simp [decode]
+
+/-- Starting the malformed suffix after complete scalars preserves the rejection. -/
+theorem invalid_suffix (prior : List Char) (tail : ByteArray)
+    (invalid : ¬ tail.IsValidUTF8) : decode (prior.utf8Encode ++ tail) = none := by
+  have bad : ¬ (prior.utf8Encode ++ tail).IsValidUTF8 := by
+    induction prior with
+    | nil => simpa
+    | cons c cs ih =>
+      rw [List.utf8Encode_cons, ByteArray.append_assoc,
+        ByteArray.isValidUTF8_utf8Encode_singleton_append_iff]
+      exact ih
+  cases result : decode (prior.utf8Encode ++ tail) with
+  | none => rfl
+  | some chars => exact (bad ⟨chars, ((decode_exact _ _).mp result).symm⟩).elim
+
+/-- U+FFFD itself has a valid encoding. -/
+private theorem decode_exact_witness :
+    decode [Char.ofNat 65533].utf8Encode = some [Char.ofNat 65533] ↔
+      [Char.ofNat 65533].utf8Encode = [Char.ofNat 65533].utf8Encode :=
+  decode_exact [Char.ofNat 65533].utf8Encode [Char.ofNat 65533]
+
+/-- A byte of 255 inside a quoted identifier invalidates the entire line. -/
+private theorem invalid_suffix_witness :
+    decode ("{\"id\":\"".toList.utf8Encode ++ [255, 34, 125].toByteArray) = none :=
+  invalid_suffix "{\"id\":\"".toList [255, 34, 125].toByteArray
+    (by rw [← ByteArray.validateUTF8_eq_true_iff]; decide)
+
 end Jlreq.Wire
