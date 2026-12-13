@@ -423,4 +423,24 @@ private theorem warichu_permitted_witness :
   warichu_permitted ⟨1, true, 1, 3⟩ [⟨2, false, 2, 2⟩] ⟨1, true, 1, 3⟩
     List.mem_cons_self rfl
 
+/-- Prefer a second line no longer than the first whenever a permitted break allows it. -/
+theorem warichu_order (first : Division) (rest : List Division) (candidate : Division)
+    (offered : candidate ∈ first :: rest) (allowed : candidate.permitted = true)
+    (ordered : candidate.second ≤ candidate.first) :
+    (warichuSplit first rest).second ≤ (warichuSplit first rest).first := by
+  have legal := warichu_permitted first rest candidate offered allowed
+  have bound := best_division first rest candidate offered
+  by_cases ok : (warichuSplit first rest).second ≤ (warichuSplit first rest).first
+  · exact ok
+  · unfold tier at bound
+    rw [ite_eq_left allowed, ite_eq_left ordered, ite_eq_left legal, ite_eq_right ok] at bound
+    omega
+
+/-- Two unequal divisions can place the excess on opposite sides. -/
+private theorem warichu_order_witness :
+    (warichuSplit ⟨1, true, 9, 11⟩ [⟨2, true, 13, 7⟩]).second ≤
+      (warichuSplit ⟨1, true, 9, 11⟩ [⟨2, true, 13, 7⟩]).first :=
+  warichu_order ⟨1, true, 9, 11⟩ [⟨2, true, 13, 7⟩] ⟨2, true, 13, 7⟩
+    (List.mem_cons_of_mem _ List.mem_cons_self) rfl (by decide)
+
 end Jlreq.LineComposition

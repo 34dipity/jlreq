@@ -440,6 +440,7 @@ fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for theorem in [
         "Jlreq.LineComposition.warichu_member",
         "Jlreq.LineComposition.warichu_permitted",
+        "Jlreq.LineComposition.warichu_order",
     ] {
         require("3.4.2", theorem, "warichuSplit", warichu);
     }
