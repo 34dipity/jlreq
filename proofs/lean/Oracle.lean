@@ -99,6 +99,16 @@ def finalDotVectors : List String :=
       let sides := Jlreq.LineComposition.finalDot previous 250 shortage earlier
       s!"{source}\t{shortage}\t{sides.1}\t{sides.2}"
 
+/-- Figure 75, both carriers of the em, and measures on either side of the threshold. -/
+def sentenceWrapVectors : List String :=
+  "em\tmeasure\tposition\texplicit\ttrailing\thead" ::
+    [1, 999, 1000].flatMap fun em =>
+    [12, 13].flatMap fun position =>
+    [13 * em - 1, 13 * em, 13 * em + 1].flatMap fun measure =>
+    [false, true].map fun explicit =>
+      let spacing := Jlreq.LineComposition.sentenceEnd em measure (position * em)
+      s!"{em}\t{measure}\t{position}\t{explicit}\t{spacing.1}\t{spacing.2}"
+
 /-- A list as one field of a vector file: its items separated by commas, or `none` when it has none. -/
 def field (items : List String) : String :=
   if items.isEmpty then "none" else ",".intercalate items
@@ -1040,10 +1050,10 @@ def files : List (String × List String) :=
     ("build_phonetic_jukugo_plan", buildPhoneticJukugoPlanVectors),
     ("base_distribution_plan", baseDistributionPlanVectors), ("place_ruby_span", placeRubySpanVectors),
     ("ruby_span_overhang", rubySpanOverhangVectors), ("ruby_reading_plan", monoPlacementVectors),
-    ("final_dot", finalDotVectors), ("line_end", lineEndVectors),
-    ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors),
-    ("book_comma_gap", bookCommaVectors), ("break_class", breakClassVectors),
-    ("kinsoku", kinsokuVectors)]
+    ("final_dot", finalDotVectors), ("sentence_wrap", sentenceWrapVectors),
+    ("line_end", lineEndVectors), ("appendix_tables", appendixVectors),
+    ("dot_spacing", dotSpacingVectors), ("book_comma_gap", bookCommaVectors),
+    ("break_class", breakClassVectors), ("kinsoku", kinsokuVectors)]
 
 /-- The text of a file of `lines`, each ended by a line feed. -/
 def contents (lines : List String) : String :=
