@@ -1488,7 +1488,7 @@ fn check_divergence(question: &Question, text: &[String; 2], violations: &mut Ve
 }
 
 /// Every character class one rendering cites, written the way the document writes them.
-fn classes_named(text: &str) -> BTreeSet<&str> {
+pub(crate) fn classes_named(text: &str) -> BTreeSet<&str> {
     let mut found = BTreeSet::new();
     let mut rest = text;
     while let Some(at) = rest.find("cl-") {

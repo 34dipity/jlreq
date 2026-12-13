@@ -4,7 +4,7 @@
 
 //! The members of cl-19 that §A.19's table deliberately does not list.
 //!
-//! Source: `spec/derived/ideographs.tsv` (`e5340dc3e1b2323aa653f7f17911ca14ba57ab50dac07272bc2f1b20e399c226`).
+//! Source: `spec/derived/ideographs.tsv` (`8d09c0f4241bec6cceac1fdd8ce67b914dce431f20c9d1eceb44566de5b2ef65`).
 //! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`c2f7d9761d60356ff2c1c09a4b893a32520a30ba223d59e2aa96ebc6c3621807`).
 //! JLReq 2020-08-11; 16 entries.
 

@@ -10,7 +10,7 @@
 # Source: spec/snapshot/index.html
 # Source SHA-256: cfb1def5bf1594d59080a26d8d03c2670bb3116490ab57ef6e131b166a7c832f
 # Reader: xtask/src/classes.rs, xtask/src/derive.rs
-# Reader SHA-256: 7e4b8ed1a1fcaabac9b5c447b1382305950f2bfe62cf30aacdbee52a58587b58
+# Reader SHA-256: f1eae8aa3f7f7117ae0941a2bf05e7e2398cb6e46d1044c7647f5fa2492e53fa
 
 class	key	remark-en	remark-ja
 cl-01	2018	used in horizontal composition	横組で使用

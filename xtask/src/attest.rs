@@ -214,7 +214,9 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     for line in &census {
         println!("attest: {line}");
     }
-    Ok(findings.into_violations())
+    let mut violations = findings.into_violations();
+    violations.extend(crate::lean::clauses::check_clauses(&root)?);
+    Ok(violations)
 }
 
 /// Read the one flag this gate takes.

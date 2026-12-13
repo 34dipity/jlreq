@@ -201,6 +201,7 @@ impl Tree {
 /// Whether the gate reads the text of the file at `path`: the two Lean packages, every Rust source under `crates/`, the tables of specification addresses, and every document under `docs/` an entry may cite.
 fn read_by_the_gate(path: &str) -> bool {
     path.starts_with(PACKAGE)
+        || path == clauses::SNAPSHOT
         || TOOLCHAINS.contains(&path)
         || FORMS
             .iter()
@@ -615,9 +616,12 @@ fn spec_findings(tree: &Tree, entries: &[Entry]) -> Vec<String> {
             )
         })
         .collect();
-    if tree.paths.contains("proofs/lean/Jlreq/Appendix.lean") {
+    if tree.paths.contains(clauses::SNAPSHOT)
+        || tree.paths.contains("proofs/lean/Jlreq/Appendix.lean")
+    {
+        let source = tree.text(clauses::SNAPSHOT).unwrap_or_default();
         let decision = tree.text(clauses::RESOLUTION).unwrap_or_default();
-        findings.extend(clauses::rounding(decision, entries));
+        findings.extend(clauses::check_sources(source, decision, entries));
     }
     findings
 }

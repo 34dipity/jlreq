@@ -5,8 +5,16 @@
 //! Keep the premises of the line composition proofs attached to the dated Note.
 //! A changed passage requires interpretation before the proof can count for it.
 
-use super::catalogue::{CATALOGUE, Entry};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::path::Path;
 
+use super::catalogue::{self, CATALOGUE, Entry};
+
+type Prose = BTreeMap<String, [String; 2]>;
+
+pub(super) const SNAPSHOT: &str = "spec/snapshot/index.html";
 pub(super) const RESOLUTION: &str = "docs/adr/0007-two-scalars-and-the-fixed-point-unit.md";
 
 fn independent_ceilings(decision: &str) -> bool {
@@ -14,8 +22,57 @@ fn independent_ceilings(decision: &str) -> bool {
         && decision.contains("Each stated amount is resolved independently.")
 }
 
+pub(crate) fn check_clauses(root: &Path) -> io::Result<Vec<String>> {
+    let mut violations = Vec::new();
+    let entries = catalogue::entries(&fs::read_to_string(root.join(CATALOGUE))?, &mut violations);
+    let decision = fs::read_to_string(root.join(RESOLUTION))?;
+    let source = fs::read_to_string(root.join(SNAPSHOT))?;
+    violations.extend(check_sources(&source, &decision, &entries));
+    Ok(violations)
+}
+
+pub(super) fn check_sources(source: &str, decision: &str, entries: &[Entry]) -> Vec<String> {
+    let mut violations = match crate::inventory::prose(source) {
+        Ok(prose) => compare(&prose, entries),
+        Err(error) => vec![format!("{SNAPSHOT}: {error}")],
+    };
+    if !independent_ceilings(decision) {
+        violations.push(format!(
+            "{RESOLUTION} no longer requires independent ceilings"
+        ));
+    }
+    violations
+}
+
 pub(crate) const LINE_START: [u8; 10] = [2, 3, 4, 5, 6, 7, 9, 10, 11, 29];
 pub(crate) const LINE_END: [u8; 2] = [1, 28];
+
+/// The opening prohibition ends before the notes on looser practice.
+fn names(lead: &str, expected: &[u8]) -> bool {
+    let sentence = lead.split(['.', '．']).next().unwrap_or_default();
+    exact_classes(sentence, expected)
+}
+
+fn exact_classes(text: &str, expected: &[u8]) -> bool {
+    let classes = crate::policy::classes_named(text);
+    classes.len() == expected.len()
+        && expected
+            .iter()
+            .all(|id| classes.contains(format!("cl-{id:02}").as_str()))
+}
+
+fn figure_75(en: &str, ja: &str) -> bool {
+    [(12_u8, "one em", "きたとき", "全角アキ"), (13, "no", "くるとき", "ベタ組")]
+        .into_iter()
+        .all(|(slot, space, occurs, setting)| {
+            en.contains(&format!(
+                "13 character widths and a dividing punctuation mark (cl-04) \
+                 occurs in the {slot}th character position, {space} spacing"
+            )) && ja.contains(&format!(
+                "13倍とする．この場合，{slot}倍の位置に{occurs}は区切り約物（cl-04）の後ろを{setting}とする"
+            ))
+        }) && en.contains("do not carry over the one em space") && ja.contains("天付きとする")
+}
 
 fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
@@ -50,24 +107,109 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     })
 }
 
-pub(super) fn rounding(decision: &str, entries: &[Entry]) -> Vec<String> {
+fn final_dot_priority(en: &str, ja: &str) -> bool {
+    en.contains("only Table 3")
+        && en.contains("preceding and trailing conditional quarter em")
+        && en.contains("priority order is the third")
+        && ja.contains("表3に限るが，行末")
+        && ja.contains("前及び後ろの四分アキを一緒にベタ組")
+        && ja.contains("優先順位は第3段階")
+}
+
+type Premise = fn(&str, &str) -> bool;
+
+fn line_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "3.1.7",
+        "Jlreq.Appendix.prohibited_columns",
+        "tableTwo",
+        |en, ja| {
+            en.starts_with("In principle, no line should begin with")
+                && ja.contains("を行頭に配置してはならない")
+                && names(en, &LINE_START)
+                && names(ja, &LINE_START)
+        },
+    );
+    require(
+        "3.1.8",
+        "Jlreq.Appendix.prohibited_rows",
+        "tableTwo",
+        |en, ja| {
+            en.starts_with("No line should end with")
+                && ja.contains("を行末に配置してはならない")
+                && names(en, &LINE_END)
+                && names(ja, &LINE_END)
+        },
+    );
+    require(
+        "3.1.6",
+        "Jlreq.LineComposition.figure_75",
+        "sentenceEnd",
+        figure_75,
+    );
+    require(
+        "3.3.5",
+        "Jlreq.LineComposition.horizontal_center",
+        "monoLeading",
+        |en, ja| {
+            en.contains("horizontal center matches")
+                && en.contains("For horizontal writing mode, 'katatsuki' should not be adopted")
+                && ja.contains("親文字の左右中央とルビ文字の左右中央")
+                && ja.contains("横組では，肩付きの配置方法にはしない")
+        },
+    );
+    require(
+        "3.3.5",
+        "Jlreq.LineComposition.vertical_shoulder",
+        "monoLeading",
+        |en, ja| {
+            en.contains("the top of its virtual body is aligned with the top")
+                && ja.contains("縦組においては親文字の上端とルビ文字の上端をそろえて")
+        },
+    );
+    require(
+        "3.1.9",
+        "Jlreq.LineComposition.final_dot_pairs",
+        "finalDot",
+        |en, ja| {
+            en.contains("the only possibilities are quarter em spacing or solid setting")
+                && ja.contains("中点類（cl-05）の前及び後ろを一緒にベタ組")
+        },
+    );
+    require(
+        "D.2#5",
+        "Jlreq.LineComposition.final_dot_priority",
+        "finalDot",
+        final_dot_priority,
+    );
+}
+
+fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     let mut violations = Vec::new();
-    if !independent_ceilings(decision) {
-        violations.push(format!(
-            "{RESOLUTION} no longer requires independent ceilings"
-        ));
-    }
     let rounding = "Jlreq.Appendix.least_units";
     if !links(entries, rounding, RESOLUTION, "layoutUnits") {
         violations.push(format!(
             "{CATALOGUE} must connect {rounding} to {RESOLUTION}"
         ));
     }
+    let require = |address: &str, theorem: &str, model: &str, holds: Premise| {
+        if !prose.get(address).is_some_and(|[en, ja]| holds(en, ja)) {
+            violations.push(format!(
+                "§{address} no longer states the premises of {theorem} in both languages"
+            ));
+        }
+        if !links(entries, theorem, address, model) {
+            violations.push(format!("{CATALOGUE} must connect {theorem} and {model} to §{address} and its Rust vector test"));
+        }
+    };
+    line_rules(require);
     violations
 }
 
 #[cfg(test)]
 mod tests {
+    use super::{CATALOGUE, catalogue, compare};
+
     #[test]
     fn the_rounding_convention_is_the_project_decision() {
         let text = include_str!("../../../docs/adr/0007-two-scalars-and-the-fixed-point-unit.md");
@@ -76,5 +218,52 @@ mod tests {
         assert!(!super::independent_ceilings(
             &text.replace("independently", "in aggregate")
         ));
+    }
+
+    const REWRITES: &[(&str, usize, &str, &str)] = &[
+        ("3.1.7", 0_usize, "cl-29", "cl-20"),
+        ("3.1.8", 1, "cl-28", "cl-12"),
+        ("3.1.6", 1, "12倍の位置", "13倍の位置"),
+        (
+            "3.1.6",
+            0,
+            "12th character position",
+            "13th character position",
+        ),
+        ("3.3.5", 0, "should not be adopted", "should be adopted"),
+        ("3.1.9", 1, "一緒にベタ組", "個別にベタ組"),
+        ("D.2#5", 1, "第3段階", "第4段階"),
+    ];
+
+    fn published() -> (super::Prose, Vec<super::Entry>) {
+        let html = include_str!("../../../spec/snapshot/index.html");
+        let original = crate::inventory::prose(html).expect("bilingual sections");
+        let mut errors = Vec::new();
+        let root = crate::shared::workspace_root().expect("workspace");
+        let text = std::fs::read_to_string(root.join(CATALOGUE)).expect("theorem catalogue");
+        let entries = catalogue::entries(&text, &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        let published = compare(&original, &entries);
+        assert!(published.is_empty(), "{published:?}");
+        (original, entries)
+    }
+
+    #[test]
+    fn changing_the_premises_invalidates_the_corresponding_rule() {
+        let (original, entries) = published();
+        for &(section, locale, from, to) in REWRITES {
+            let mut altered = original.clone();
+            let passage = altered
+                .get_mut(section)
+                .and_then(|pair| pair.get_mut(locale))
+                .expect("passage");
+            assert!(passage.contains(from), "{section}: {from}");
+            *passage = passage.replace(from, to);
+            let findings = compare(&altered, &entries);
+            assert!(
+                findings.iter().any(|line| line.contains(section)),
+                "accepted {section}: {to}"
+            );
+        }
     }
 }

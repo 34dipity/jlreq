@@ -4,7 +4,7 @@
 
 //! The Wide and Narrow decompositions: the only folding §A's preamble permits.
 //!
-//! Source: `spec/derived/folding.tsv` (`7eb3037aa7fa982c45aacfa6863b9ea371a5e6d57d0a321be1542538e338d280`).
+//! Source: `spec/derived/folding.tsv` (`529eff128bbfa55d7e6a79235bf2173856b7508f1201ff5ae28aca5f9df9efc8`).
 //! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`c2f7d9761d60356ff2c1c09a4b893a32520a30ba223d59e2aa96ebc6c3621807`).
 //! JLReq 2020-08-11; 226 entries.
 
