@@ -66,7 +66,11 @@ constructChecks = do
       inner = TateChuYoko (Range 0 6)
       nested cs = let request = (sample 3 cs) { requestWritingMode=VerticalRl } in concatMap piecePlacements (structuralPieces request (normalize request))
   check "Nested structure geometry follows containment rather than declaration order." (nested [inner,outer] == nested [outer,inner])
-  let offline = (sample 3 [Warichu (Range 0 3)]) { requestText=ShapedText "\tab" (Size 1000 1000) FullEm [Cluster (Range 0 1) 10 Nothing Nothing TextRole,Cluster (Range 1 2) 1000 Nothing (Just Proportional) TextRole,Cluster (Range 2 3) 1000 Nothing (Just Proportional) TextRole] }
+  let offline = (sample 3 [Warichu (Range 0 5)]) { requestText=ShapedText "\ta日" (Size 1000 1000) FullEm
+        [ Cluster (Range 0 1) 10 Nothing Nothing TextRole
+        , Cluster (Range 1 2) 1000 Nothing (Just Proportional) TextRole
+        , Cluster (Range 2 5) 1000 Nothing Nothing TextRole
+        ] }
       offlineAtoms = normalize offline
       offlinePieces = structuralPieces offline offlineAtoms
       (offlinePlacements,_,_) = annotate offline offlineAtoms (concatMap piecePlacements offlinePieces)
