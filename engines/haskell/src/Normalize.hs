@@ -148,7 +148,8 @@ breakLegal st a b
   | ca `elem` [1,28] || cb `elem` [2,6,7,29] = False
   | level == "very-loose" && atomText a == atomText b = True
   | relaxed a || relaxed b || relaxedPair = True
-  | ca == 8 && cb == 8 = not (sameKind st a b || (atomText a `elem` ["〳","〴"] && atomText b == "〵"))
+  | ca == 8 && cb == 8 = (atomText a,atomText b) `notElem`
+      [("—","—"),("…","…"),("‥","‥"),("〳","〵"),("〴","〵")]
   | ca == 24 && cb == 27 = setting st "kinsoku.grouped_numeral_before_western" == "breakable"
   | ca == 27 && cb == 13 && (atomRole a == QuantitySymbol || european (atomText a)) = False
   | ca == cb && ca `elem` [21,22,23,30] = case sharedConstruct a b of
