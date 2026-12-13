@@ -36,14 +36,14 @@ Each engine's `milestones/M<n>.ids` files partition the built-in suite, and `mil
 | M | Cases | Cumulative | Gate |
 | --- | ---: | ---: | --- |
 | M1 | 41 | 41 | held |
-| M2 | 25 | 66 | held |
-| M3 | 21 | 87 | held |
-| M4 | 7 | 94 | held |
-| M5 | 13 | 107 | held |
-| M6 | 26 | 133 | held |
-| M7 | 4 | 137 | held |
-| M8 | 20 | 157 | held |
-| M9 | 7 | 164 | held |
+| M2 | 26 | 67 | held |
+| M3 | 21 | 88 | held |
+| M4 | 7 | 95 | held |
+| M5 | 13 | 108 | held |
+| M6 | 26 | 134 | held |
+| M7 | 4 | 138 | held |
+| M8 | 20 | 158 | held |
+| M9 | 7 | 165 | held |
 
 ### OCaml
 
@@ -52,14 +52,14 @@ Each engine's `milestones/M<n>.ids` files partition the built-in suite, and `mil
 | M | Cases | Cumulative | Gate |
 | --- | ---: | ---: | --- |
 | M1 | 41 | 41 | held |
-| M2 | 25 | 66 | held |
-| M3 | 21 | 87 | held |
-| M4 | 7 | 94 | held |
-| M5 | 13 | 107 | held |
-| M6 | 26 | 133 | held |
-| M7 | 4 | 137 | held |
-| M8 | 20 | 157 | held |
-| M9 | 7 | 164 | held |
+| M2 | 26 | 67 | held |
+| M3 | 21 | 88 | held |
+| M4 | 7 | 95 | held |
+| M5 | 13 | 108 | held |
+| M6 | 26 | 134 | held |
+| M7 | 4 | 138 | held |
+| M8 | 20 | 158 | held |
+| M9 | 7 | 165 | held |
 
 ### Racket
 
@@ -68,14 +68,14 @@ Each engine's `milestones/M<n>.ids` files partition the built-in suite, and `mil
 | M | Cases | Cumulative | Gate |
 | --- | ---: | ---: | --- |
 | M1 | 41 | 41 | held |
-| M2 | 25 | 66 | held |
-| M3 | 21 | 87 | held |
-| M4 | 7 | 94 | held |
-| M5 | 13 | 107 | held |
-| M6 | 26 | 133 | held |
-| M7 | 4 | 137 | held |
-| M8 | 20 | 157 | held |
-| M9 | 7 | 164 | held |
+| M2 | 26 | 67 | held |
+| M3 | 21 | 88 | held |
+| M4 | 7 | 95 | held |
+| M5 | 13 | 108 | held |
+| M6 | 26 | 134 | held |
+| M7 | 4 | 138 | held |
+| M8 | 20 | 158 | held |
+| M9 | 7 | 165 | held |
 
 ## Startup figures
 

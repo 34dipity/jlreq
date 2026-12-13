@@ -90,6 +90,7 @@ suite/3.8.2/adjustment-preference/least-adjustment 447c5ac8acf525272d2a7be1bc17e
 suite/3.8.2/hanging-closes-the-post-reduction-shortfall aa562248145709112d250762f549cd739f5f97ac7087e6e4dc9955a9fd8b06ad
 suite/3.8.3/nothing-before-the-line-head/middle-dot-after-a-line-head-one-em 2a1457b59686f78a55280fb661058ba916fcebc345880779b422789c6d3a12b9
 suite/3.8.3/nothing-before-the-line-head/opening-bracket-after-a-line-head-word-space 9badb7547992df1ae243201d2efc90a136d2e8be41be49583e9891fcb5454342
+suite/3.8.3/terminator-reduction-stops-at-the-table-capacity bb21c45b18fb9b744adec43cdad53d52e228e8003dbdc398be3b26d39c7265dd
 suite/3.8.4/japanese-latin-expansion-ceiling/half-em d7f67f4f1ad790d9938cd06b69ed26dedaa19b5616a41337262b570a8d489a14
 suite/3.8.4/japanese-latin-expansion-ceiling/rigid ce1909cf6dbeaadda3405820655fb75484ac09d63ec408e50ab60d19f143f781
 suite/3.8.4/japanese-latin-expansion-ceiling/third-em f5652fb12fe3916ec3a62f64bfe2c444c66bbab8aa22a160ae8d05a0e582c636
