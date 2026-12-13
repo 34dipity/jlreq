@@ -1082,8 +1082,15 @@
             (item-class (trailing-edge (vector-ref items (+ first (sub1 index)))))))
       (define after-class
         (if (= index count) line-edge (item-class (vector-ref items (+ first index)))))
-      (gap-openings table items first index terms before-class after-class
-                    (vector-ref gaps index))))))
+      (define sites
+        (gap-openings table items first index terms before-class after-class
+                      (vector-ref gaps index)))
+      (if (and (= index (sub1 count)) (= after-class 5)
+               (answer-is? style "adjustment.reduction_table" "table-3")
+               (positive? (vector-ref gaps count))
+               (pair? sites) (= (opening-stage (car sites)) 4))
+          (cons (struct-copy opening (car sites) [stage 3] [two-valued? #t]) (cdr sites))
+          sites)))))
 
 (: gap-openings
    (-> tables:matrix Items Natural Positive-Integer (Listof contribution) Integer Integer Integer
@@ -1173,14 +1180,11 @@
                here))
   (define after-jumps
     (for/fold ([left : Integer wanted]) ([selected : opening-ref (in-list jumps)])
-      (cond
-        [(<= left 0) left]
-        [else
-         (define site (opening-ref-site selected))
-         (define index (opening-ref-index selected))
-         (define room (- (opening-capacity site) (vector-ref taken index)))
-         (vector-set! taken index (opening-capacity site))
-         (- left room)])))
+      (define site (opening-ref-site selected))
+      (define index (opening-ref-index selected))
+      (define room (- (opening-capacity site) (vector-ref taken index)))
+      (vector-set! taken index (opening-capacity site))
+      (- left room)))
   (cond
     [(or (<= after-jumps 0) (null? rest)) (max 0 after-jumps)]
     [else
