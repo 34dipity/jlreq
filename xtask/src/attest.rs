@@ -1962,16 +1962,13 @@ fn priority_ordinals_agree_with_the_notes(evidence: &Evidence<'_>, findings: &mu
     else {
         return;
     };
-    let stage = match cell.value {
-        Value::Ranged(ranged) => ranged.stage,
-        Value::Prohibited | Value::Blank | Value::Spacing { .. } | Value::Break { .. } => None,
-    };
-    if cell.note != "D.2#5" || stage != Some(3) {
+    if cell.note != "D.2#5" || cell.token != "1/4=0 stage 3" {
         findings.push(
             "priority-ordinals-agree-with-the-notes",
             format!(
-                "Table 3 cl-05×line-end reads note `{}` at stage {stage:?}; D.2#5 states stage 3",
-                cell.note
+                "Table 3 cl-05×line-end reads `{}` with note `{}`. \
+                 Section 3.1.9 and D.2#5 require `1/4=0 stage 3`.",
+                cell.token, cell.note
             ),
         );
     }
