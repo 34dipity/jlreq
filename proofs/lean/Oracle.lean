@@ -897,6 +897,23 @@ def breakClassVectors : List String :=
         toString (Jlreq.LineComposition.breakClass level matrix policy c key hiragana)
     s!"{c}\t{key}\t{field results}"
 
+/-- The two source offsets in B.2 note 14 for both kinds of head and an unbroken pair. -/
+def iterationVectors : List String :=
+  "position\tpolicy\tideograph\tmark\tdraw\tedit" ::
+    [("inside", Jlreq.LineComposition.Position.inside), ("line", .line), ("note", .note)].flatMap
+      fun (position, location) =>
+    iterations.flatMap fun policy =>
+    [false, true].flatMap fun ideograph =>
+    [false, true].map fun mark =>
+      let current := if ideograph then 3 else 1
+      let answer := match policy with
+        | .prohibited => "prohibited"
+        | .permitted => "permitted"
+        | .replaced => "replaced"
+      let choice := Jlreq.LineComposition.repeatedSource location (decide (policy = .replaced))
+        ideograph mark 0 current
+      s!"{position}\t{answer}\t{ideograph}\t{mark}\t{choice.1}\t{choice.2}"
+
 private def memberKey (c : Nat) : Nat :=
   match c with
   | 5 => 0x30FB
@@ -1051,9 +1068,10 @@ def files : List (String × List String) :=
     ("base_distribution_plan", baseDistributionPlanVectors), ("place_ruby_span", placeRubySpanVectors),
     ("ruby_span_overhang", rubySpanOverhangVectors), ("ruby_reading_plan", monoPlacementVectors),
     ("final_dot", finalDotVectors), ("sentence_wrap", sentenceWrapVectors),
-    ("line_end", lineEndVectors), ("appendix_tables", appendixVectors),
-    ("dot_spacing", dotSpacingVectors), ("book_comma_gap", bookCommaVectors),
-    ("break_class", breakClassVectors), ("kinsoku", kinsokuVectors)]
+    ("iteration_source", iterationVectors), ("line_end", lineEndVectors),
+    ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors),
+    ("book_comma_gap", bookCommaVectors), ("break_class", breakClassVectors),
+    ("kinsoku", kinsokuVectors)]
 
 /-- The text of a file of `lines`, each ended by a line feed. -/
 def contents (lines : List String) : String :=
