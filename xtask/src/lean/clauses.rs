@@ -450,6 +450,29 @@ mod tests {
             "only quarter em spacing or solid",
         ),
         ("D.2#5", 1, "第3段階", "第4段階"),
+        ("D.2#4", 0, "no opportunity", "an opportunity"),
+        ("B.2#13", 1, "割注行末", "割注行中"),
+        ("D.1", 0, "Table 4 prohibits", "Table 4 permits"),
+        ("D.1", 1, "行末については，表4", "行末については，表5"),
+        ("D.1", 1, "表3及び表5では，行末", "表3及び表4では，行末"),
+        (
+            "D.1",
+            0,
+            "all prohibit spacing reduction",
+            "all permit spacing reduction",
+        ),
+        (
+            "D.1",
+            1,
+            "前に配置する文字クラス",
+            "後ろに配置する文字クラス",
+        ),
+        (
+            "E.1",
+            0,
+            "spacing expansion is not allowed",
+            "spacing expansion is allowed",
+        ),
         ("B.2#14", 1, "元の漢字に変更", "元の漢字を維持"),
     ];
 
