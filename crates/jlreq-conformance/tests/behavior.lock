@@ -156,6 +156,7 @@ suite/D.2-note-2/full-stop-middle-dot-reduction 0a157270c9000db18b10e67363182d29
 suite/D.2-note-2/table-4-retains-the-full-stop-half 8e92d4df5bc06e2e17186ebc91921eac009e72ab27a0ea3980e5c9350cda8d7c
 suite/D.2-note-3/comma-middle-dot-reduction-stages 9014cd1f6e29f65844b4e6820dfebf490ae99a230eae8126e11c0fa37e7c094c
 suite/D.2-note-3/table-4-reduces-the-following-quarter b2352232d3d7b24c603659404b57b3c0d4da14074eb1cfdd86fffdb4b17478c8
+suite/D.2-note-3/table-5-keeps-each-quarter-at-its-own-size c2fc6e386fea1d02df738a448248fb147fbb574939f9ecea9a13329831c0850f
 suite/D.2-note-5/table-3-reduces-middle-dot-line-end 46570827a1d7e0d51faa1325d0a37c8540224f081b0a9dbf323ea4c9c3f9cd34
 suite/D/line-end-full-stop-table-3-reduces 839bba61b20c3a084d1b3d0408d8dda30ebf116e323c0d00858544ba7b98850e
 suite/D/line-end-full-stop-table-4-is-rigid 9173370eef0a754311cc0bb2b54dad0a605d807073797be055f2a082e1a2eb2b
