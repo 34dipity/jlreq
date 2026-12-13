@@ -118,6 +118,8 @@ suite/B.2-note-14/permitted-iteration-mark-reclassifies a30607e7a700a9f927013c0a
 suite/B.2-note-15/prolonged-mark-reclassifies-as-katakana dc085e480f9cea94d481a6317f63c6341679cf43be83d75513c2a67a003e2f56
 suite/B.2-note-16/small-kana-reclassifies-by-script cfbd5ab2c1b303cbe447869c602d8302ec814b4ea34eb2e55aec9b27ae8db9c6
 suite/B.2-note-2/closing-bracket-at-line-end 913731086f726c3eb288d689507a7096e73cc3a542b5bb32a0e187aa14882307
+suite/B.2-note-4/jis-final-middle-dot 0eb58a72c2e0f8cb5559ac152aa9c1b1a7dc2e32b104c376eb02e24d7fd6b318
+suite/B.2-note-4/table-4-final-middle-dot 0eb58a72c2e0f8cb5559ac152aa9c1b1a7dc2e32b104c376eb02e24d7fd6b318
 suite/B.2-note-7/any-ruby-overhang-includes-non-japanese-character 4fa204e7ceacca2c18a1fd6b94d3f03fc454b48243e0f140943d70f1b44ea393
 suite/B.2-note-8/ideographic-space-allows-ruby-overhang ee31bb093bce7f76dc7e59e17ae1671a06f3370a5fffbbae76b4446200ba0b9a
 suite/B.2-note-8/paragraph-indent-can-prohibit-ruby-overhang ca3a9c49c939dce5b79c4f4e6443d2c7daa21e8d882a4877bacc8ebea41f6a10
