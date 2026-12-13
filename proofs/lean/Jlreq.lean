@@ -10,6 +10,7 @@ import Jlreq.CenterPrefix
 import Jlreq.Contract.Basic
 import Jlreq.Contract.Int
 import Jlreq.Distribute
+import Jlreq.LineComposition
 import Jlreq.NativeLevel
 import Jlreq.NativeStep
 import Jlreq.NativeSum
