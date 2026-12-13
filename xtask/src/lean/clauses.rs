@@ -1000,6 +1000,23 @@ mod tests {
     }
 
     #[test]
+    fn warichu_prohibitions_require_the_class_pairs_at_each_division() {
+        let (original, mut entries) = published();
+        let name = "Jlreq.LineComposition.warichu_prohibitions";
+        let rule = entries
+            .iter_mut()
+            .find(|entry| entry.name == name)
+            .expect("warichu prohibitions");
+        rule.vectors = "warichu_split.tsv".to_owned();
+        assert!(
+            compare(&original, &entries)
+                .iter()
+                .any(|line| line.contains(name)),
+            "accepted kana widths without the protected class pairs"
+        );
+    }
+
+    #[test]
     fn each_rule_requires_its_own_theorem_model_and_implementation() {
         let (original, entries) = published();
         for entry in entries.iter().filter(|entry| {
