@@ -1787,3 +1787,27 @@ witness = "Jlreq.Appendix.prohibited_rows_witness"
 rust = "table_two_cell"
 vectors = "appendix_tables.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.consecutive_dots"
+module = "Jlreq.Appendix"
+statement = "(left right : Nat) : components (tableOne 5 5) left right = (2 * left, 2 * right)"
+type = "∀ (left right : Nat), @Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.Appendix.components (Jlreq.Appendix.tableOne (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5))) (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5)))) left right) (@Prod.mk.{0, 0} Nat Nat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) left) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) right))"
+model = "Jlreq.Appendix.tableOne"
+spec = "B.2#3"
+witness = "Jlreq.Appendix.consecutive_dots_witness"
+rust = "table_one_space_components"
+vectors = "appendix_tables.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.stop_dot"
+module = "Jlreq.Appendix"
+statement = "(left right : Nat) : components (tableOne 6 5) left right = (4 * left, 2 * right) ∧ components (tableOne 7 5) left right = (4 * left, 2 * right)"
+type = "∀ (left right : Nat), And (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.Appendix.components (Jlreq.Appendix.tableOne (@OfNat.ofNat.{0} Nat (nat_lit 6) (instOfNatNat (nat_lit 6))) (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5)))) left right) (@Prod.mk.{0, 0} Nat Nat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) left) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) right))) (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.Appendix.components (Jlreq.Appendix.tableOne (@OfNat.ofNat.{0} Nat (nat_lit 7) (instOfNatNat (nat_lit 7))) (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5)))) left right) (@Prod.mk.{0, 0} Nat Nat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) left) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) right)))"
+model = "Jlreq.Appendix.components"
+spec = "B.2#5"
+witness = "Jlreq.Appendix.stop_dot_witness"
+rust = "table_one_space_components"
+vectors = "appendix_tables.tsv"
+exported = true
