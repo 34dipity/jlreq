@@ -5,7 +5,7 @@
 //! The JLReq addresses emitted by the core library.
 //!
 //! Source: `spec/derived/anchors.tsv` (`f69ba3d56c399f3a833d40335c5b53b9ef67876ce456abe014fd1b2e7714df4c`).
-//! Generator: `xtask/src/generate.rs`, `xtask/src/rule_address.rs` (`6d7b6dcff088c0f74b35030f9dbae0cbcb557f0bd8438a8a061a30a7b71c3801`).
+//! Generator: `xtask/src/generate.rs`, `xtask/src/rule_address.rs` (`424e96e52bd7e18f94fb7c8aee494cc799879e1f0f1210e5b59843ed16c3a02c`).
 //! JLReq 2020-08-11; 21 entries.
 
 use core::fmt;

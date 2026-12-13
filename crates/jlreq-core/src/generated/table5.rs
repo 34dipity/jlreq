@@ -5,7 +5,7 @@
 //! Table 5, the book-practice reduction-priority reading (Appendix D).
 //!
 //! Source: `spec/captured/table5.en.tsv` (`785b6275731e54b8b235efabfb9418b9e766145c5f59cdf99cda8a9e018c3519`).
-//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`f067460efbc2b9185c6d9e39f2d5019ad77a6b8647700aec939f1de65bab4a55`).
+//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`862a13fc356b95450d5c18fd6c89195870daf5a0e4f8796620bd9cca864ef54c`).
 //! JLReq 2020-08-11; 841 entries.
 
 use crate::generated::{RawRangedCell, em};

@@ -5,7 +5,7 @@
 //! Table 6, "Opportunities for Inter-character Space Expansion" (Appendix E).
 //!
 //! Source: `spec/captured/table6.en.tsv` (`e63166631b11e80c00adff7e1bf3126be347e95133e74112310307fff1f27ac9`).
-//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`f067460efbc2b9185c6d9e39f2d5019ad77a6b8647700aec939f1de65bab4a55`).
+//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`862a13fc356b95450d5c18fd6c89195870daf5a0e4f8796620bd9cca864ef54c`).
 //! JLReq 2020-08-11; 784 entries.
 
 use crate::generated::{RawRangedCell, em};

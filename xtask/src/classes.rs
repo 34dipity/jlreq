@@ -1737,10 +1737,10 @@ fn emit_ideograph(table: &Table) -> Result<Emission, SpecificationError> {
          \n\
          /// Every such range, sorted and disjoint.\n\
          ///\n\
-         /// §A.19's table lists only the *non-ideographic* members of cl-19, so the\n\
-         /// ideographs come from here. `Unified_Ideograph` is the property and the\n\
-         /// alternatives are both wrong: `Ideographic` over-covers with Tangut, Nushu and\n\
-         /// Khitan, and `Script=Han` over-covers with `U+3005`, which JLReq puts in cl-09.\n\
+         /// The table in A.19 lists only the non-ideographic members of cl-19.\n\
+         /// `Unified_Ideograph` supplies the ideographs.\n\
+         /// `Ideographic` also includes Tangut, Nushu and Khitan.\n\
+         /// `Script=Han` includes `U+3005`, which belongs to cl-09.\n\
          ///\n\
          /// JLReq: §A.19\n\
          pub(crate) const RANGES: &[Range] = &[\n",

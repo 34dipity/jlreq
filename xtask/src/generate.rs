@@ -5,7 +5,7 @@
 //! The `generate` gate: stage 2 of the specification data pipeline.
 //!
 //! Stage 1 is the `derive` gate, which reads the vendored snapshot and emits `spec/derived/*.tsv`.
-//! Stage 2 is this module: it turns the tab-separated files under `spec/derived/` and `spec/captured/` into the Rust modules committed at `crates/jlreq-core/src/generated/*.rs`.
+//! Stage 2 turns the tables under `spec/derived/` and `spec/captured/` into private Rust modules for `jlreq-core` and `jlreq`.
 //!
 //! `generate` writes every generated file and then checks its own work; `generate --check` checks without writing.
 //! The comparison is byte identity rather than semantic equivalence, so a hand edit to a generated table is caught the moment it is committed,
@@ -132,6 +132,10 @@ pub(crate) struct Unit {
 const UNITS: &[Unit] = &[
     classes::UNIFIED_APPENDIX_A_TABLE,
     classes::UNIFIED_IDEOGRAPH_TABLE,
+    Unit {
+        output: "crates/jlreq/src/generated/ideograph.rs",
+        ..classes::UNIFIED_IDEOGRAPH_TABLE
+    },
     classes::UNIFIED_FOLDING_TABLE,
     classes::UNIFIED_SCRIPT_TABLE,
     rule_address::RULE_ADDRESSES,
@@ -271,7 +275,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
 
     println!(
         "{NAME}: examined {units} active generation unit(s), {modules} module(s) under \
-         crates/jlreq-core/src/{GENERATED_DIRECTORY}/ and {entries} digest(s) recorded \
+         crates/*/src/{GENERATED_DIRECTORY}/ and {entries} digest(s) recorded \
          in {MANIFEST_PATH}",
         units = UNITS.len(),
         modules = found.len(),

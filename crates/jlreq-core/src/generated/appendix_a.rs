@@ -5,7 +5,7 @@
 //! Appendix A: every enumerated key, the classes naming it, and the Remarks cell.
 //!
 //! Source: `spec/derived/appendix-a.tsv` (`2e358b3a9f37e97062d42214860fb8a737301ebc160eaf11d6d5279780eba7e8`).
-//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`702a2d76000c7755cfd4d5a10d2a11ba8a058d7a54bcc387add42c14a4c22fee`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`c2f7d9761d60356ff2c1c09a4b893a32520a30ba223d59e2aa96ebc6c3621807`).
 //! JLReq 2020-08-11; 1686 entries.
 
 /// The longest key Appendix A enumerates, in code points.
