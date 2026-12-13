@@ -541,6 +541,13 @@ mod tests {
             "spacing expansion is not allowed",
             "spacing expansion is allowed",
         ),
+        ("C.2#10", 1, "分割可とする方法と，分割不可", "分割不可"),
+        ("C.2#10", 0, "trailing Western", "preceding Western"),
+        ("C.2#10", 1, "前に配置する連数字", "後ろに配置する連数字"),
+        ("E.2#9", 0, "alternative way", "requirement"),
+        ("E.2#9", 1, "第3段階", "第2段階"),
+        ("E.2#9", 0, "a quarter em", "a half em"),
+        ("E.2#9", 1, "（cl-27）", "（cl-25）"),
         ("B.2#14", 1, "元の漢字に変更", "元の漢字を維持"),
     ];
 
