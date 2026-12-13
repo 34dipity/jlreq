@@ -858,6 +858,18 @@ def lineEndVectors : List String :=
       let trailing := Jlreq.Appendix.unadjustedEnd order bracket comma c em
       s!"{table}\t{bracket}\t{comma}\t{c}\t{em}\t{trailing}"
 
+/-- Check both sides of the Table 5 capacity, including a one-unit overfull line. -/
+def bookCommaVectors : List String :=
+  "left\tright\tmeasure\tgap\tend" ::
+    [(2, 3), (999, 1000), (1000, 500), (1001, 503), (503, 1001)].flatMap fun (left, right) =>
+      let half := Jlreq.Appendix.layoutUnits (left * 4)
+      let trailing := Jlreq.Appendix.layoutUnits (right * 2)
+      let capacity := half - Jlreq.Appendix.layoutUnits (left * 2)
+      let natural := left / 2 + right / 2 + half + trailing * 2
+      [0, 1, capacity - 1, capacity, capacity + 1].eraseDups.map fun shortage =>
+        let gap := Jlreq.Appendix.bookCommaGap left right shortage
+        s!"{left}\t{right}\t{natural - shortage}\t{gap}\t{trailing}"
+
 /-- The contributions and reduction sites where punctuation precedes a middle dot. -/
 def dotSpacingVectors : List String :=
   "table\tclass\tleft\tright\tbefore\tafter\tstages\tweights\tcapacities" ::
@@ -954,7 +966,8 @@ def files : List (String × List String) :=
     ("build_phonetic_jukugo_plan", buildPhoneticJukugoPlanVectors),
     ("base_distribution_plan", baseDistributionPlanVectors), ("place_ruby_span", placeRubySpanVectors),
     ("ruby_span_overhang", rubySpanOverhangVectors), ("line_end", lineEndVectors),
-    ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors)]
+    ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors),
+    ("book_comma_gap", bookCommaVectors)]
 
 /-- The text of a file of `lines`, each ended by a line feed. -/
 def contents (lines : List String) : String :=
