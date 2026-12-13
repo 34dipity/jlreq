@@ -2195,3 +2195,27 @@ witness = "Jlreq.LineComposition.sentence_wrap_witness"
 rust = "compose"
 vectors = "sentence_wrap.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.iteration_head_iff"
+module = "Jlreq.LineComposition"
+statement = "(location : Position) (replace ideograph mark : Bool) (prior current : Nat) (ordered : prior < current) : (repeatedSource location replace ideograph mark prior current).1 = prior ↔ (location = .line ∨ location = .note) ∧ replace = true ∧ ideograph = true ∧ mark = true"
+type = "∀ (location : Jlreq.LineComposition.Position) (replace ideograph mark : Bool) (prior current : Nat) (ordered : @LT.lt.{0} Nat instLTNat prior current), Iff (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat Nat (Jlreq.LineComposition.repeatedSource location replace ideograph mark prior current)) prior) (And (Or (@Eq.{1} Jlreq.LineComposition.Position location Jlreq.LineComposition.Position.line) (@Eq.{1} Jlreq.LineComposition.Position location Jlreq.LineComposition.Position.note)) (And (@Eq.{1} Bool replace Bool.true) (And (@Eq.{1} Bool ideograph Bool.true) (@Eq.{1} Bool mark Bool.true))))"
+model = "Jlreq.LineComposition.repeatedSource"
+spec = "B.2#14"
+witness = "Jlreq.LineComposition.iteration_head_iff_witness"
+rust = "repeat_line_heads"
+vectors = "iteration_source.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.iteration_keeps_source"
+module = "Jlreq.LineComposition"
+statement = "(location : Position) (replace ideograph mark : Bool) (prior current : Nat) : (repeatedSource location replace ideograph mark prior current).2 = current"
+type = "∀ (location : Jlreq.LineComposition.Position) (replace ideograph mark : Bool) (prior current : Nat), @Eq.{1} Nat (@Prod.snd.{0, 0} Nat Nat (Jlreq.LineComposition.repeatedSource location replace ideograph mark prior current)) current"
+model = "Jlreq.LineComposition.repeatedSource"
+spec = "B.2#14"
+witness = "Jlreq.LineComposition.iteration_keeps_source_witness"
+rust = "repeat_line_heads"
+vectors = "iteration_source.tsv"
+exported = true
