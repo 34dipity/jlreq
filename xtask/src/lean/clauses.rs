@@ -681,6 +681,30 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "3.6.3",
+            0,
+            "after the end of the preceding string",
+            "at the end of the preceding string",
+        ),
+        (
+            "3.6.3",
+            1,
+            "末尾以降にある最初のタブ位置",
+            "末尾以降にある最後のタブ位置",
+        ),
+        (
+            "3.6.3",
+            0,
+            "in the second tab position",
+            "in the first tab position",
+        ),
+        (
+            "3.6.3",
+            1,
+            "順番に対応させて配置する",
+            "逆順に対応させて配置する",
+        ),
+        (
             "3.2.5",
             0,
             "first set from left to right using solid setting",
