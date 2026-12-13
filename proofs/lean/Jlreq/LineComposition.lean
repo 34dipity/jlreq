@@ -337,4 +337,37 @@ private theorem iteration_keeps_source_witness :
     (repeatedSource .note true true true 0 3).2 = 3 :=
   iteration_keeps_source .note true true true 0 3
 
+/-- A candidate for the two lines inside one part of a warichu.
+The paragraph break rules determine permission at the source boundary.
+Both lengths include the space at interior boundaries only. -/
+structure Division where
+  /-- The first cluster on the second line. -/
+  ordinal : Nat
+  /-- Permission under the paragraph style. -/
+  permitted : Bool
+  /-- The advance of the first line. -/
+  first : Nat
+  /-- The advance of the second line. -/
+  second : Nat
+
+private def tier (d : Division) : Nat :=
+  if d.second ≤ d.first then 0 else 1
+
+private def gap (d : Division) : Nat :=
+  d.first - d.second + (d.second - d.first)
+
+/-- Section 3.4.2 compares the available divisions in source order.
+The project keeps the earlier division on a tie. -/
+def warichuSplit : Division → List Division → Division
+  | first, [] => first
+  | first, next :: rest =>
+    let best := warichuSplit next rest
+    if tier first < tier best ∨ (tier first = tier best ∧ gap first ≤ gap best)
+    then first else best
+
+/-- The exact midpoint can put a small kana at the head of the second line. -/
+private theorem warichu_small_kana :
+    (warichuSplit ⟨2, false, 1000, 1000⟩ [⟨3, true, 1500, 500⟩]).ordinal = 3 := by
+  decide +kernel
+
 end Jlreq.LineComposition
