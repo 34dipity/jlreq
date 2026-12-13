@@ -1321,7 +1321,7 @@ pub(crate) const IDEOGRAPH_TABLE: Unit = Unit {
     input: "spec/derived/ideographs.tsv",
     generator: &["xtask/src/classes.rs"],
     output: "crates/jlreq-class/src/generated/ideograph.rs",
-    summary: "The members of cl-19 that §A.19's table deliberately does not list.",
+    summary: "The ideographs in cl-19 that the table in Appendix A.19 omits.",
     emit: emit_ideograph,
 };
 
@@ -1330,7 +1330,7 @@ pub(crate) const UNIFIED_IDEOGRAPH_TABLE: Unit = Unit {
     input: "spec/derived/ideographs.tsv",
     generator: &["xtask/src/classes.rs"],
     output: "crates/jlreq-core/src/generated/ideograph.rs",
-    summary: "The members of cl-19 that §A.19's table deliberately does not list.",
+    summary: "The ideographs in cl-19 that the table in Appendix A.19 omits.",
     emit: emit_ideograph,
 };
 
@@ -1735,11 +1735,11 @@ fn emit_ideograph(table: &Table) -> Result<Emission, SpecificationError> {
          \x20   }\n\
          }\n\
          \n\
-         /// Every such range, sorted and disjoint.\n\
+         /// Disjoint ranges in ascending order.\n\
          ///\n\
          /// The table in A.19 lists only the non-ideographic members of cl-19.\n\
          /// `Unified_Ideograph` supplies the ideographs.\n\
-         /// `Ideographic` also includes Tangut, Nushu and Khitan.\n\
+         /// `Ideographic` also includes Tangut, Nushu, and Khitan.\n\
          /// `Script=Han` includes `U+3005`, which belongs to cl-09.\n\
          ///\n\
          /// JLReq: §A.19\n\

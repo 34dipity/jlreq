@@ -10,7 +10,7 @@
 # Source: spec/snapshot/ucd/PropList.txt
 # Source SHA-256: 130dcddcaadaf071008bdfce1e7743e04fdfbc910886f017d9f9ac931d8c64dd
 # Reader: xtask/src/classes.rs, xtask/src/derive.rs
-# Reader SHA-256: f1eae8aa3f7f7117ae0941a2bf05e7e2398cb6e46d1044c7647f5fa2492e53fa
+# Reader SHA-256: 800c31cd4d8c34d638dce69323626a870669ebd077d390d7a3d45651156f4c10
 
 first	last
 3400	4DBF

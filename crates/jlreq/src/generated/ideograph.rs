@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The members of cl-19 that §A.19's table deliberately does not list.
+//! The ideographs in cl-19 that the table in Appendix A.19 omits.
 //!
-//! Source: `spec/derived/ideographs.tsv` (`8d09c0f4241bec6cceac1fdd8ce67b914dce431f20c9d1eceb44566de5b2ef65`).
-//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`c2f7d9761d60356ff2c1c09a4b893a32520a30ba223d59e2aa96ebc6c3621807`).
+//! Source: `spec/derived/ideographs.tsv` (`7040a5b079cab2fec52620eedc0dd56d309929765cedb8722ffbeb7d5a671f9a`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`90b9292f0088c0a765bdc18aad02e5be1ae1f1cfbfcb73757f3d4e0beb464130`).
 //! JLReq 2020-08-11; 16 entries.
 
 /// One range of code points the Unicode Character Database gives `Unified_Ideograph=Yes`.
@@ -26,11 +26,11 @@ impl Range {
     }
 }
 
-/// Every such range, sorted and disjoint.
+/// Disjoint ranges in ascending order.
 ///
 /// The table in A.19 lists only the non-ideographic members of cl-19.
 /// `Unified_Ideograph` supplies the ideographs.
-/// `Ideographic` also includes Tangut, Nushu and Khitan.
+/// `Ideographic` also includes Tangut, Nushu, and Khitan.
 /// `Script=Han` includes `U+3005`, which belongs to cl-09.
 ///
 /// JLReq: §A.19
