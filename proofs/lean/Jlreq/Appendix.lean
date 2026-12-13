@@ -204,4 +204,37 @@ private theorem table_four_exception_witness :
     interiorSpace .jis 7 5 ≠ tableOne 7 5 ↔ Ladder.jis = .jis ∧ 7 = 7 ∧ 5 = 5 :=
   table_four_exception .jis 7 5
 
+/-- Unadjusted trailing space for punctuation at a line end in a half-em frame.
+D.1 supplies the middle-dot convention of Table 4.
+The project leaves the separate B.2 notes 2 and 6 switches independent. -/
+def unadjustedEnd (order : Ladder) (solidBracket jisComma : Bool) (c em : Nat) : Nat :=
+  if (c == 5 && decide (order = .jis)) || (c == 2 && solidBracket) || (c == 7 && jisComma)
+    then 0
+    else layoutUnits (components (tableOne c 0) em em).1
+
+/-- The alternative from B.2 note 4 applies to Table 4 alone.
+Neither of the other line-end choices can turn it on or off. -/
+theorem middle_dot_end (order : Ladder) (bracket comma : Bool) (em : Nat) :
+    unadjustedEnd order bracket comma 5 em =
+      if order = .jis then 0 else (em + 3) / 4 := by
+  cases order <;> simp [unadjustedEnd, tableOne, impossible, cannotEnd, components, layoutUnits] <;> omega
+
+/-- B.2 note 6 leaves a half em after a full stop under either choice.
+`JIS X 4051` keeps the half em for full stops and removes it for commas. -/
+theorem stop_and_comma_end (order : Ladder) (bracket comma : Bool) (em : Nat) :
+    unadjustedEnd order bracket comma 6 em = (em + 1) / 2 ∧
+    unadjustedEnd order bracket comma 7 em = (if comma then 0 else (em + 1) / 2) := by
+  cases comma <;> simp [unadjustedEnd, tableOne, impossible, cannotEnd, components, layoutUnits, ruby] <;> omega
+
+/-- A mixed profile selects Table 4 and retains the other preferred settings. -/
+private theorem middle_dot_end_witness :
+    unadjustedEnd .jis false false 5 1001 = (if Ladder.jis = .jis then 0 else (1001 + 3) / 4) :=
+  middle_dot_end .jis false false 1001
+
+/-- The two punctuation marks differ by a rounded half em. -/
+private theorem stop_and_comma_end_witness :
+    unadjustedEnd .jis true true 6 1001 = (1001 + 1) / 2 ∧
+    unadjustedEnd .jis true true 7 1001 = (if true then 0 else (1001 + 1) / 2) :=
+  stop_and_comma_end .jis true true 1001
+
 end Jlreq.Appendix
