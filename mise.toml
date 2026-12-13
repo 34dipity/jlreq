@@ -7,13 +7,16 @@
 # mise exports RUSTUP_TOOLCHAIN for the release it names here, in every `mise exec` and every activated shell, and rustup ranks that variable above rust-toolchain.toml.
 # So this entry is what picks the compiler every gate runs on locally, and `stable` here would quietly outrank the pin.
 
-# The reference engines under engines/ are deliberately outside this file.
-# Their toolchains (OCaml with dune, and Racket) are not part of the product build.
-# The versions they are held to live in the conform-ocaml and conform-racket jobs of .github/workflows/ci.yml, which are the single source of them, and each engine's README records its own for a reader.
-# A developer who has not installed them still passes `just ci`, where `conform-engines` skips loudly and the CI jobs are the enforcing gates.
+# The GHCup backend accepts the exact GHC release as a ref.
+[tool_alias]
+ghc = "asdf:mise-plugins/mise-ghcup"
 
 [tools]
 rust = "1.98.1"
+ghc = "ref:9.14.1"
+cabal = "3.16.1.0"
+racket = "9.3"
+opam = "2.6.1"
 
 lefthook = "2.1.9"
 committed = "1.1.11"
@@ -43,7 +46,7 @@ cargo-binstall = "1.21.1"
 "cargo:cargo-llvm-cov" = "0.9.0"
 "cargo:cargo-cyclonedx" = "0.5.9"
 "cargo:cargo-semver-checks" = "0.50.0"
-# The Kani release `xtask kani` holds every proof to; the kani job of .github/workflows/ci.yml installs the same one.
+# Release acceptance installs the Kani release used by the local proof checks.
 # Its first run unpacks Kani's bundle, CBMC included, into ~/.kani and installs through rustup the nightly toolchain Kani builds with; `cargo kani setup` does the same ahead of time.
 "cargo:kani-verifier" = "0.68.0"
 "github:Z3Prover/z3" = "z3-5.1.0"
