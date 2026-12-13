@@ -211,7 +211,9 @@ measure req allAtoms original start end expanding = Measured annotated width hei
           Unpositioned -> pieceAt req at field originalPiece
           Positioned -> bindPieceField req at field originalPiece
         isTab = plainPiece planned && lineTabAtom req (pieceFirst planned)
-        exhausted = tabBreakAllowed req allAtoms (pieceFirst planned) && at /= indent && tabAdvance req at field == Nothing
+        exhausted = tabBreakAllowed req allAtoms (pieceFirst planned)
+          && start < rangeStart (atomRange (pieceFirst planned))
+          && tabAdvance req at field == Nothing
         (ok,own) | not isTab = (not exhausted,pieceWidth planned)
                  | Just advance <- tabAdvance req at field = (True,advance)
                  | not exhausted = (True,em)
