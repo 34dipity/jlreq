@@ -129,8 +129,15 @@ spacing req a next
       | otherwise = 360
 
 reduceGaps :: Style -> Unit -> [Gap] -> [Unit]
-reduceGaps st excess gaps = snd (foldl stage (excess,replicate (length gaps) 0) [1..6])
+reduceGaps st excess original = snd (foldl stage (excess,replicate (length gaps) 0) [1..6])
   where
+    gaps = case reverse original of
+      end:before:rest | [(3,quarter,True)] <- gapReductions end, quarter > 0 ->
+        let split (4,cap,_) = [(3,min cap quarter,True),(4,max 0 (cap-quarter),False)]
+            split site = [site]
+            paired = before { gapReductions = concatMap split (gapReductions before) }
+        in reverse (end:paired:rest)
+      _ -> original
     stage :: (Unit,[Unit]) -> Int -> (Unit,[Unit])
     stage (left,values) n
       | left <= 0 = (left,values)
@@ -138,14 +145,8 @@ reduceGaps st excess gaps = snd (foldl stage (excess,replicate (length gaps) 0) 
       where
         caps = [sum [cap | (order,cap,_) <- gapReductions g, order == n] | g <- gaps]
         discrete = [any (\(order,_,d) -> order == n && d) (gapReductions g) | g <- gaps]
-        taken = if or discrete then discreteTake left (zip caps discrete) else distribute trailing left (zip (map gapWeight gaps) caps)
+        taken = if or discrete then caps else distribute trailing left (zip (map gapWeight gaps) caps)
     trailing = setting st "adjustment.remainder" == "trailing"
-    discreteTake :: Unit -> [(Unit,Bool)] -> [Unit]
-    discreteTake left xs | trailing = reverse (go left (reverse xs))
-                         | otherwise = go left xs
-    go :: Unit -> [(Unit,Bool)] -> [Unit]
-    go _ [] = []
-    go n ((cap,_):xs) = let amount = if n > 0 then cap else 0 in amount : go (n-amount) xs
 
 expandGaps :: Style -> Unit -> [Gap] -> [Unit]
 expandGaps st shortfall gaps = finish (foldl stage (shortfall,replicate (length gaps) 0) [1..3])
