@@ -83,6 +83,21 @@ private theorem prohibited_rows_witness :
       [1, 12, 28] :=
   prohibited_rows
 
+/-- Section 3.1.10 keeps a reference mark with its text and its own letters together.
+Table 2 marks the position after an opening warichu bracket as impossible. -/
+theorem reference_mark (before : Nat) (published : before ∈ classes) :
+    tableTwo before 20 = if before = 28 then .impossible else .joined := by
+  have nonzero : before ≠ 0 := by
+    intro zero
+    rw [zero] at published
+    simp [classes] at published
+  simp [tableTwo, impossible, nonzero, ruby]
+
+/-- Two characters in the same reference mark stay together. -/
+private theorem reference_mark_witness :
+    tableTwo 20 20 = if 20 = 28 then .impossible else .joined :=
+  reference_mark 20 (by decide)
+
 private def western (c : Nat) : Bool :=
   [21, 24, 25, 27].contains c
 

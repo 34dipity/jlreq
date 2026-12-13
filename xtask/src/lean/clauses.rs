@@ -495,6 +495,16 @@ fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
 
 fn line_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     require(
+        "3.1.10",
+        "Jlreq.Appendix.reference_mark",
+        "tableTwo",
+        |en, ja| {
+            en.contains("Line breaks are not allowed before the reference mark or between letters of the reference mark itself")
+                && ja.contains("その字間で2行に分割しない（分割禁止）")
+                && ja.contains("この合印の前及び合印の文字列の字間")
+        },
+    );
+    require(
         "3.1.7",
         "Jlreq.Appendix.prohibited_columns",
         "tableTwo",
