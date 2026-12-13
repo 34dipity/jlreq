@@ -619,8 +619,7 @@ fn spec_findings(tree: &Tree, entries: &[Entry]) -> Vec<String> {
 /// Whether `spec` is an address in `known`, in its canonical spelling, or a Markdown document under `docs/` that `tree` holds, with no fragment or with the anchor of one of its headings.
 fn cites(tree: &Tree, known: &BTreeSet<&str>, spec: &str) -> bool {
     if let Some(address) = shared::address(spec) {
-        return address.to_string() == spec
-            && (known.contains(spec) || known.contains(address.section.to_string().as_str()));
+        return address.to_string() == spec && known.contains(spec);
     }
     let (document, fragment) = spec
         .split_once('#')
