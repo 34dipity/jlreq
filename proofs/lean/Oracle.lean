@@ -847,6 +847,17 @@ def rubySpanOverhangVectors : List String :=
     let (before, after) := halve rem (reading.sum - base)
     s!"{remainderField rem}\t{base}\t{numbersField reading}\t{before}\t{after}"
 
+/-- All combinations of the three reduction tables and the two line-end choices. -/
+def lineEndVectors : List String :=
+  "table\tbracket\tcomma\tclass\tem\ttrailing" ::
+    [(3, Jlreq.Appendix.Ladder.jlreq), (4, .jis), (5, .book)].flatMap fun (table, order) =>
+    [false, true].flatMap fun bracket =>
+    [false, true].flatMap fun comma =>
+    [2, 5, 6, 7].flatMap fun c =>
+    [500, 503, 1000, 1001].map fun em =>
+      let trailing := Jlreq.Appendix.unadjustedEnd order bracket comma c em
+      s!"{table}\t{bracket}\t{comma}\t{c}\t{em}\t{trailing}"
+
 /-- The contributions and reduction sites where punctuation precedes a middle dot. -/
 def dotSpacingVectors : List String :=
   "table\tclass\tleft\tright\tbefore\tafter\tstages\tweights\tcapacities" ::
@@ -942,8 +953,8 @@ def files : List (String × List String) :=
     ("apportion_phonetic_expansion", apportionPhoneticExpansionVectors),
     ("build_phonetic_jukugo_plan", buildPhoneticJukugoPlanVectors),
     ("base_distribution_plan", baseDistributionPlanVectors), ("place_ruby_span", placeRubySpanVectors),
-    ("ruby_span_overhang", rubySpanOverhangVectors), ("appendix_tables", appendixVectors),
-    ("dot_spacing", dotSpacingVectors)]
+    ("ruby_span_overhang", rubySpanOverhangVectors), ("line_end", lineEndVectors),
+    ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors)]
 
 /-- The text of a file of `lines`, each ended by a line feed. -/
 def contents (lines : List String) : String :=
