@@ -2279,3 +2279,15 @@ witness = "Jlreq.Appendix.reference_mark_witness"
 rust = "table_two_cell"
 vectors = "appendix_tables.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.prefixed_numeral"
+module = "Jlreq.Appendix"
+statement = "(after : Nat) (numeric : after = 19 ∨ after = 24 ∨ after = 27) : tableTwo 12 after = .joined"
+type = "∀ (after : Nat) (numeric : Or (@Eq.{1} Nat after (@OfNat.ofNat.{0} Nat (nat_lit 19) (instOfNatNat (nat_lit 19)))) (Or (@Eq.{1} Nat after (@OfNat.ofNat.{0} Nat (nat_lit 24) (instOfNatNat (nat_lit 24)))) (@Eq.{1} Nat after (@OfNat.ofNat.{0} Nat (nat_lit 27) (instOfNatNat (nat_lit 27)))))), @Eq.{1} Jlreq.Appendix.Break (Jlreq.Appendix.tableTwo (@OfNat.ofNat.{0} Nat (nat_lit 12) (instOfNatNat (nat_lit 12))) after) Jlreq.Appendix.Break.joined"
+model = "Jlreq.Appendix.tableTwo"
+spec = "3.1.10"
+witness = "Jlreq.Appendix.prefixed_numeral_witness"
+rust = "table_two_cell"
+vectors = "appendix_tables.tsv"
+exported = true

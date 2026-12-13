@@ -632,6 +632,36 @@ mod tests {
         (
             "3.1.10",
             0,
+            "there will be no line break between them",
+            "there may be a line break between them",
+        ),
+        (
+            "3.1.10",
+            0,
+            "Between prefixed abbreviations (cl-12)",
+            "Between postfixed abbreviations (cl-13)",
+        ),
+        (
+            "3.1.10",
+            0,
+            "and the following arabic or ideographic numeral",
+            "and the preceding arabic or ideographic numeral",
+        ),
+        (
+            "3.1.10",
+            1,
+            "前置省略記号（cl-12）",
+            "後置省略記号（cl-13）",
+        ),
+        (
+            "3.1.10",
+            1,
+            "後ろにくるアラビア数字・漢数字との間",
+            "前にくるアラビア数字との間",
+        ),
+        (
+            "3.1.10",
+            0,
             "Line breaks are not allowed before the reference mark",
             "Line breaks are allowed before the reference mark",
         ),
