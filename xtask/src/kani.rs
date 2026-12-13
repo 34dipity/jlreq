@@ -15,7 +15,7 @@
 //! - every cover a harness states is satisfied, down to the `kani::cover!(true, "jlreq-law-reached")` that ends it, so its assumptions left an input to prove the law about;
 //! - no unwinding assertion failed.
 //!
-//! A proof is a statement about one checker, so `cargo kani` is held to Kani 0.68.0 and CBMC 6.11.0, the versions `mise.toml` and the `kani` job of `.github/workflows/ci.yml` install.
+//! A proof is a statement about one checker, so `cargo kani` is held to Kani 0.68.0 and CBMC 6.11.0, the versions `mise.toml` and the acceptance job in `.github/workflows/release-check.yml` install.
 //! `RUSTFLAGS` is removed from what Kani inherits, because it is meant for the stable compiler that builds this workspace and not for the nightly one Kani brings.
 
 use std::collections::BTreeSet;
@@ -2094,18 +2094,18 @@ fn helper() -> bool { true }
             ),
             "mise.toml pins kani-verifier {KANI_VERSION}; xtask/tests/workflows.rs holds every tool CI installs to the version mise.toml pins"
         );
-        let workflow = std::fs::read_to_string(root.join(".github/workflows/ci.yml"))
-            .expect("the CI workflow reads");
+        let workflow = std::fs::read_to_string(root.join(".github/workflows/release-check.yml"))
+            .expect("the release check workflow reads");
         assert!(
             has_line(&workflow, &format!("tool: kani-verifier@{KANI_VERSION}")),
-            "the kani job installs kani-verifier {KANI_VERSION}"
+            "the acceptance job installs kani-verifier {KANI_VERSION}"
         );
         assert!(
             has_line(
                 &workflow,
                 &format!("key: kani-{KANI_VERSION}-${{{{ runner.os }}}}-${{{{ runner.arch }}}}")
             ),
-            "the kani job caches the bundle of kani-verifier {KANI_VERSION} under its own key"
+            "the acceptance job caches the bundle of kani-verifier {KANI_VERSION} under its own key"
         );
         let justfile = std::fs::read_to_string(root.join("Justfile")).expect("the Justfile reads");
         assert!(

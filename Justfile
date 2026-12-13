@@ -60,7 +60,7 @@ census_dir := "target" / "census"
 # Generated, reviewable result of the exhaustive census, one column for each pair of complete engines.
 census_summary := "docs/generated/conformance-summary.md"
 
-# Where Kani unpacks its bundle, CBMC included: the directory of the release `xtask kani` holds every proof to, which mise.toml pins and the kani job of .github/workflows/ci.yml installs.
+# Kani unpacks its bundle under the release that mise.toml and release-check.yml pin.
 # xtask/src/kani.rs holds this path, the pin and the job's cache key to that release.
 kani_bundle := "~/.kani/kani-0.68.0"
 
@@ -431,11 +431,11 @@ engines-check:
 
 # A harness is a `#[kani::proof]` function in a `kani_laws.rs` module declared under `#[cfg(kani)]`, and the runnable list is read from the source.
 # The gate runs `cargo kani` once per crate that has one, audits the JSON export it asks for, and fails on a harness that did not succeed, an assertion never reached, a cover no input satisfies, or a loop past its unwinding bound (xtask/src/kani.rs).
-# Kani runs on Linux and macOS only; on Windows this skips loudly and the required `kani` job in CI is the enforcing gate.
+# Full verification requires Linux or macOS for Kani.
 #
 # Prove every Kani harness the source states, and hold what Kani reports to it.
 kani:
-    {{ if os() == "windows" { "Write-Output 'SKIPPED kani: Kani does not run on Windows (CI enforces it)'" } else { "cargo run --quiet -p xtask -- kani" } }}
+    cargo run --quiet -p xtask -- kani
 
 # Audit one selected core or tooling proof within fixed cached-container resource limits.
 kani-container image harness:
@@ -446,8 +446,8 @@ kani-runner:
     {{ if os() == "windows" { "Write-Output 'SKIPPED kani-runner: Kani does not run on Windows (CI enforces it)'" } else { "cargo test -p xtask --lib kani::tests::conformance_proofs_run_through_the_required_gate -- --ignored --exact --nocapture" } }}
 
 # Kani's first run unpacks its bundle into `kani_bundle` and installs through rustup the nightly toolchain the bundle names in its `rust-toolchain-version`; `cargo kani setup` does both ahead of that run, and a developer needs neither.
-# The kani job in CI caches the bundle and not rustup's toolchains, so a runner that restored the bundle has no toolchain for it; this installs that toolchain alone, by the name the bundle records, rather than unpacking the bundle again.
-# Kani runs on Linux and macOS only; on Windows this skips loudly, as `kani` does.
+# Release acceptance restores the bundle and reinstalls the toolchain named inside it.
+# Use Linux or macOS for full verification.
 #
 # Put in place the Kani bundle and the toolchain `just kani` proves with.
 kani-setup:
@@ -737,11 +737,11 @@ racket-gate:
 
 # Prove the actual Haskell classifier and tab gap with broken-source negative controls.
 haskell-proof:
-    {{ if os() == "windows" { "Write-Output 'SKIPPED haskell-proof: the required Lean CI job enforces the pinned GHC and Lean source proof'" } else { "cargo run --quiet -p xtask -- haskell-proof" } }}
+    cargo run --quiet -p xtask -- haskell-proof
 
 # Prove the native OCaml and Racket tab reservation fragments with the pinned Lean kernel.
 reference-tab-proof:
-    {{ if os() == "windows" { "Write-Output 'SKIPPED reference-tab-proof: the required reference proof CI job enforces the pinned native compilers and Lean'" } else { "cargo run --quiet -p xtask -- reference-tab-proof" } }}
+    cargo run --quiet -p xtask -- reference-tab-proof
 
 # Build the independent Haskell reference using only the compiler's bundled packages.
 haskell-build: _target-dir
@@ -914,13 +914,13 @@ check: fmt-check toml-check typos lint design shear reuse shellcheck actionlint 
 ci: fmt-check toml-check typos lint feature-matrix test-ci verify doc examples package no-std wasm wasm-run fuzz-clippy fuzz-check coverage design kani smt smt-selftest miri-check lean lean-selftest haskell-proof reference-tab-proof semver deny shear reuse shellcheck actionlint zizmor msrv conform-engines
     @echo "local CI passed"
 
-# Release acceptance performs no publication, tag, GitHub Release, or external settings
-# change. It intentionally requires a clean tracked tree so generated and packaged output
-# is reproducible from the candidate commit.
+# Run the complete verification suite with every reference toolchain present.
+local-check: ci feature-matrix verify doc examples package no-std wasm wasm-run fuzz-clippy fuzz-check coverage kani smt smt-selftest miri-check lean-gate lean-selftest-gate haskell-proof reference-tab-proof semver msrv ocaml-gate racket-gate census-all mutants
+    @echo "full local checks passed"
+
+# Verify a clean candidate without publishing or tagging it.
 release-check:
     test -z "$(git status --porcelain --untracked-files=no)" || { echo "release-check requires a clean tracked tree" >&2; exit 1; }
-    just ci
+    just local-check
     just publish-dry-run
-    just census-all
-    just mutants
     sh scripts/verify-release-state.sh
