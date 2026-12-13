@@ -2041,11 +2041,12 @@ pub(super) fn effective_cluster_advance_on_line_without_ruby(
     effective_cluster_advance(paragraph, style, ordinal)
 }
 
+/// Return the trailing space retained at a line break.
+/// In tate-chu-yoko, the first member carries the trailing space for the entire run.
 pub(super) fn line_end_space_after(paragraph: &Paragraph, style: &Style, ordinal: usize) -> i32 {
     let Some(cluster) = paragraph.text.clusters().get(ordinal) else {
         return 0;
     };
-    // The first member carries the whole run's trailing space, even at a wrap.
     if tate_chu_yoko_cluster_range(paragraph, ordinal).is_some() {
         return boundary_space_after_with_style(paragraph, style, ordinal);
     }
