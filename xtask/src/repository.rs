@@ -511,6 +511,11 @@ fn milestone_partition_violations(
                 continue;
             },
         };
+        if partition.current > partition.counts.len() || partition.through(partition.current) == 0 {
+            violations.push(format!(
+                "engines/{engine}/milestones/CURRENT must select a nonempty cumulative suite"
+            ));
+        }
         let mut claimed: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for milestone in 1..=partition.counts.len() {
             let path = format!("engines/{engine}/milestones/M{milestone}.ids");
@@ -804,6 +809,31 @@ const ENGINE_RECIPES: [&str; 4] = [
     engines::SAMPLE.build,
 ];
 
+/// Follow the two calls from an engine gate to the shared conformance runner.
+fn runs_engine_suite(justfile: &str, manifest: &Manifest) -> bool {
+    let body = |header: &str| {
+        justfile
+            .lines()
+            .skip_while(|line| *line != header)
+            .skip(1)
+            .take_while(|line| line.starts_with(' '))
+            .map(str::trim)
+            .filter(|line| !line.starts_with('#'))
+            .collect::<Vec<_>>()
+    };
+    let name = &manifest.name;
+    let gate = body(&format!("{}:", manifest.gate));
+    let milestone = body(&format!("{name}-milestone m: {}", manifest.test));
+    let runner = body("_engine-milestone engine m: _target-dir");
+    gate == [format!(
+        r#"just {name}-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/{name}/milestones/CURRENT)""#
+    )] && milestone == [format!("just _engine-milestone {name} {{{{ quote(m) }}}}")]
+        && runner.last()
+            == Some(
+                &r#"cargo run --quiet -p jlreq-conformance -- run "$executable" "$directory/suite.ndjson""#,
+            )
+}
+
 /// Require every engine's manifest to name what the tree holds.
 ///
 /// Each stage must require the declared gate as a dependency of its recipe.
@@ -833,14 +863,23 @@ fn manifest_violations(
                 ));
             }
         }
+        if recipes.contains(&manifest.gate) && !runs_engine_suite(justfile, manifest) {
+            violations.push(format!(
+                "{relative}: `{}` must run its own tests and cumulative suite",
+                manifest.gate
+            ));
+        }
         let stage = &manifest.verification_stage;
         let header = format!("{stage}:");
         if !justfile.lines().any(|line| {
-            line.strip_prefix(&header).is_some_and(|dependencies| {
-                dependencies
-                    .split_whitespace()
-                    .any(|name| name == manifest.gate)
-            })
+            line.split('#')
+                .next()
+                .and_then(|code| code.strip_prefix(&header))
+                .is_some_and(|dependencies| {
+                    dependencies
+                        .split_whitespace()
+                        .any(|name| name == manifest.gate)
+                })
         }) {
             violations.push(format!(
                 "{relative}: `{stage}` must require `{}` in the Justfile",
@@ -1781,6 +1820,7 @@ mod tests {
         let found = manifest_violations(&manifests, justfile, read)?;
         let expected = [
             "Justfile: has no `_sample-engine` recipe, which every engine is run through",
+            "engines/a/engine.toml: `a-gate` must run its own tests and cumulative suite",
             "engines/b/engine.toml: names `b-test` as its test recipe, and the Justfile has no such recipe",
             "engines/b/engine.toml: names `b-gate` as its gate recipe, and the Justfile has no such recipe",
             "engines/b/engine.toml: names `census-b` as its census recipe, and the Justfile has no such recipe",
