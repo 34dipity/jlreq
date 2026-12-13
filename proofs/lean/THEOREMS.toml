@@ -2171,3 +2171,27 @@ witness = "Jlreq.LineComposition.final_dot_priority_witness"
 rust = "compose"
 vectors = "final_dot.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.figure_75"
+module = "Jlreq.LineComposition"
+statement = "(em : Nat) (positive : 0 < em) : sentenceEnd em (13 * em) (12 * em) = (em, 0) ∧ sentenceEnd em (13 * em) (13 * em) = (0, 0)"
+type = "∀ (em : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em), And (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.LineComposition.sentenceEnd em (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 13) (instOfNatNat (nat_lit 13))) em) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 12) (instOfNatNat (nat_lit 12))) em)) (@Prod.mk.{0, 0} Nat Nat em (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))) (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.LineComposition.sentenceEnd em (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 13) (instOfNatNat (nat_lit 13))) em) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 13) (instOfNatNat (nat_lit 13))) em)) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))))"
+model = "Jlreq.LineComposition.sentenceEnd"
+spec = "3.1.6"
+witness = "Jlreq.LineComposition.figure_75_witness"
+rust = "compose"
+vectors = "sentence_wrap.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.sentence_wrap"
+module = "Jlreq.LineComposition"
+statement = "(em measure occupied : Nat) : (measure < occupied + em ∧ sentenceEnd em measure occupied = (0, 0)) ∨ (occupied + em ≤ measure ∧ sentenceEnd em measure occupied = (em, 0))"
+type = "∀ (em measure occupied : Nat), Or (And (@LT.lt.{0} Nat instLTNat measure (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) occupied em)) (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.LineComposition.sentenceEnd em measure occupied) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))))) (And (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) occupied em) measure) (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.LineComposition.sentenceEnd em measure occupied) (@Prod.mk.{0, 0} Nat Nat em (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))))"
+model = "Jlreq.LineComposition.sentenceEnd"
+spec = "3.1.6"
+witness = "Jlreq.LineComposition.sentence_wrap_witness"
+rust = "compose"
+vectors = "sentence_wrap.tsv"
+exported = true
