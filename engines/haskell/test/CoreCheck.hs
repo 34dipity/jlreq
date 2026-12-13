@@ -204,6 +204,15 @@ tabGeometryChecks = do
   case layout exhausted of
     Right (Layout lines' []) -> check "A tab opening jidori retains its line boundary when stops are exhausted" (map lineRange lines' == [Range 0 1,Range 1 3])
     other -> fail ("unexpected exhausted jidori tab: " ++ show other)
+  let indented text widths = (tabRequest text widths [] [TabStop 499 TabStart]) { requestFirstLineIndent=500 }
+  case layout (indented "a\tb" [0,10,500]) of
+    Right (Layout [prefix,target] []) ->
+      check "A zero-width prefix still precedes the tab." (lineRange prefix == Range 0 1 && lineRange target == Range 1 3 && map placementInline (lineClusters target) == [0,499])
+    other -> fail ("The tab follows a zero-width character: " ++ show other)
+  case layout (indented "\tb" [10,500]) of
+    Right (Layout [line] []) ->
+      check "A tab at the source start stays on its line." (map placementInline (lineClusters line) == [500,1500])
+    other -> fail ("The tab starts the line: " ++ show other)
   where
     matches positions advances width (Right (Layout [line] [])) = map placementInline (lineClusters line) == positions && map placementAdvance (lineClusters line) == advances && lineInlineExtent line == width
     matches _ _ _ _ = False
