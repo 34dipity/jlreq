@@ -169,6 +169,27 @@ fn pinned(reference: &str) -> bool {
 }
 
 #[test]
+fn only_ci_runs_automatically_for_pull_requests_and_merge_groups() -> Result<(), TestError> {
+    for (file, source) in workflows()? {
+        let events: Vec<_> = source
+            .lines()
+            .skip_while(|line| *line != "on:")
+            .skip(1)
+            .take_while(|line| line.is_empty() || line.starts_with(' '))
+            .filter_map(|line| line.strip_prefix("  "))
+            .filter(|field| !field.starts_with([' ', '#']))
+            .collect();
+        let expected: &[&str] = if Path::new(CI).ends_with(&file) {
+            &["pull_request:", "merge_group:", "workflow_dispatch:"]
+        } else {
+            &["workflow_dispatch:"]
+        };
+        ensure_eq!(events, expected, "unexpected triggers in {file}");
+    }
+    Ok(())
+}
+
+#[test]
 fn a_reference_names_one_commit_or_it_is_not_pinned() {
     assert!(pinned(
         "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
