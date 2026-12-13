@@ -92,6 +92,10 @@ Selecting the class owner does not suppress another annotation's output or chang
 Horizontal TCY leaves ordinary grouping, transforms, and classification unchanged.
 This preserves the existing composition contract ([ADR 0046](../adr/0046-construct-class-precedence.md)).
 
+When no listing matches the declared frame, the project keeps an ordinary Appendix A listing if one exists.
+For example, U+0022 has only cl-27, so vertical writing alone cannot turn it into cl-19.
+A full-width Latin letter with its own cl-19 listing still takes the spacing in §3.2.4.
+
 ## Response model
 
 A response is a layout or a refusal.

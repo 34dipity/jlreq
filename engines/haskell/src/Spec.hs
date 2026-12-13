@@ -303,5 +303,4 @@ classify st mode frame _size role text
       _ -> False) eligible
     ordinary = filter (`notElem` [17,18,24,25,28,29]) eligible
     choose :: [Int] -> Int
-    choose ns = let n = if setting st "classification.ambiguous_context" == "highest-class" then maximum ns else minimum ns
-                in if mode == VerticalRl && frame /= Proportional && n == 27 then 19 else n
+    choose ns = if setting st "classification.ambiguous_context" == "highest-class" then maximum ns else minimum ns
