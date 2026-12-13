@@ -544,14 +544,14 @@ private theorem warichu_prohibitions_witness :
     (Or.inl (Or.inl rfl))
 
 /-- The remaining stops follow line order.
-The English text of Figure 167 places the stop after the preceding string.
+The English text for Figure 167 places the stop after the preceding string.
 The project skips a position equal to the cursor. -/
 def nextTab (cursor : Int) : List Int → Option Nat
   | [] => none
   | pos :: rest =>
     if cursor < pos then some 0 else (nextTab cursor rest).map Nat.succ
 
-/-- The chosen stop lies strictly ahead and every earlier stop has been reached. -/
+/-- The cursor precedes the chosen stop and reaches or passes every earlier stop. -/
 theorem tab_first (cursor : Int) (unused : List Int) (index : Nat) :
     nextTab cursor unused = some index ↔
       (∃ pos, unused[index]? = some pos ∧ cursor < pos) ∧
@@ -566,7 +566,7 @@ theorem tab_first (cursor : Int) (unused : List Int) (index : Nat) :
       · simp [-List.all_eq_true, nextTab, ahead, Int.not_le.mpr ahead]
       · simp [-List.all_eq_true, nextTab, ahead, Int.le_of_not_gt ahead, ← ih]
 
-/-- A stop at the cursor is unavailable even if it has never been used. -/
+/-- The selector skips an unused stop at the cursor. -/
 private theorem tab_first_witness :
     nextTab 500 [499, 500, 501, 750] = some 2 ↔
       (∃ pos, ([499, 500, 501, 750] : List Int)[2]? = some pos ∧ 500 < pos) ∧

@@ -1020,8 +1020,8 @@ private def memberKey (c : Nat) : Nat :=
   | 27 => 0x61
   | _ => 0
 
-/-- Each class pair crosses each level, mechanism, iteration permission and kind choice.
-The additional pairs distinguish a list of members from a list of classes. -/
+/-- Each class pair crosses each level, mechanism, iteration permission, and kind choice.
+The extra pairs distinguish a list of members from a list of classes. -/
 def kinsokuVectors : List String :=
   let matrix := Jlreq.Appendix.classes.flatMap fun a =>
     Jlreq.Appendix.classes.map fun b => (a, b, memberKey a, memberKey b)
