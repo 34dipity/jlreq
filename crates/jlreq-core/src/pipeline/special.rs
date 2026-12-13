@@ -26,6 +26,9 @@ use super::placement::{PlacedBody, break_is_legal, local_orientation};
 use super::ruby::{boundary_space_after, is_western_word_space};
 use super::search::{cluster_index_at_or_after, tate_chu_yoko_cluster_range};
 
+#[cfg(kani)]
+mod kani_laws;
+
 #[cfg(test)]
 #[cfg(jlreq_lean_vectors)]
 mod lean_vectors;
