@@ -20,10 +20,12 @@ suite/3.1.6/sentence-terminator-one-em-is-the-authors-ideographic-space 53cc3ba9
 suite/3.1.6/sentence-terminator-space-is-withdrawn-at-wrap 9ad5d86221a99ea26202466769aa9c4934944ed4f61634322b072f766a4c0ef6
 suite/3.1.7/warichu-closing-bracket-begins-no-line-at-very-loose 53bc9512d26cbb7a0ff7065c0d254b95ca6d8c7ec268b0203a9142066a39cbd8
 suite/3.1.8/warichu-opening-bracket-ends-no-line-at-very-loose cfe2442f87166052b7ef1563d49ddc8fa8200521ac498fc56be959db59cce917
+suite/3.1.9/jis-comma-policy-keeps-bracket-space c315543f447f2a2fdfe98e4611fccd1c8ff8b1c8f83a4c15f0a00bf7a70ee573
 suite/3.1.9/line-end-full-stop-comma-jis 5334a1431d6e91ba3f2675b1e78bc8447b3512aeae870fb5a102b8ab588b03f9
 suite/3.1.9/line-end-full-stop-comma-preferred 0e18d8d742e02be72fb2e3ecf9390fc9ac0f18cb657b3fe8cc0af1cb623f50ee
 suite/3.1.9/line-end-punctuation-half-em 31d1fad5ba8aa0a4a901ba8578ef7bbf6a96a548469313ca4fbe0120e560891f
 suite/3.1.9/line-end-punctuation-solid 3f451c8b0f9352670d7d595a2da1c3c5faad06c8b8c592050eeb822b604caa85
+suite/3.1.9/solid-bracket-policy-keeps-full-stop-space e59900d54f95f4218ed4c9037639c2ee9a12ee4d33b61e008c85ec9082d5cbf9
 suite/3.2.2/western-word-space-collapses-at-line-edges de37d50899299d76a164fb8f04027185afa4af8a7dda1e70113d48a684e4de12
 suite/3.2.2/western-word-space-restores-supplied-interior-width edeb3307c7537274ba014dc89a552431abd18b64e08e6b9162e15dab22c23ca7
 suite/3.2.3/vertical-full-em-western-upright d66063ae0ced53863f94ee66903b00f49649c3d7d9673b47c20546a670cd2402
