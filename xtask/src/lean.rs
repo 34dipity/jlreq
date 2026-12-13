@@ -1678,6 +1678,32 @@ mod tests {
     }
 
     #[test]
+    fn only_the_audit_executable_links_the_lean_interpreter() {
+        let files = package();
+        let base = files.get(PROOFS.lakefile).expect("proof package");
+        let audit =
+            "[[lean_exe]]\nname = \"jlreq-audit\"\nroot = \"Audit\"\nsupportInterpreter = true\n";
+        let accepted = format!("{base}{audit}");
+        let findings = lakefile_findings(&PROOFS, &accepted);
+        assert!(findings.is_empty(), "{findings:?}");
+        for invalid in [
+            audit.replace("jlreq-audit", "jlreq-oracle"),
+            audit.replace("Audit", "Oracle"),
+            audit.replace(" = true", " = false"),
+            audit.replace("supportInterpreter = true\n", ""),
+            audit.replace("supportInterpreter", "[[lean_exe]]\nsupportInterpreter"),
+        ] {
+            let rejected = format!("{base}{invalid}");
+            assert!(
+                !lakefile_findings(&PROOFS, &rejected).is_empty(),
+                "{invalid}"
+            );
+        }
+        let canary = files.get(CANARY.lakefile).expect("canary package");
+        assert!(!lakefile_findings(&CANARY, &format!("{canary}{audit}")).is_empty());
+    }
+
+    #[test]
     fn the_lake_file_sets_only_the_keys_it_may_and_exactly_four_options() {
         let findings = lakefile_findings(
             &PROOFS,
