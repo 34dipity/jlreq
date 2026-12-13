@@ -289,4 +289,52 @@ private theorem sentence_wrap_witness :
     (12000 + 1000 ≤ 12999 ∧ sentenceEnd 1000 12999 12000 = (1000, 0)) :=
   sentence_wrap 1000 12999 12000
 
+/-- Position of an occurrence after line breaking and warichu placement. -/
+inductive Position where
+  /-- An interior position. -/
+  | inside
+  /-- A line of the main text. -/
+  | line
+  /-- A line inside a warichu. -/
+  | note
+  deriving DecidableEq
+
+/-- B.2 note 14 distinguishes permission to break from replacement at the actual head.
+The two indices denote the source of the drawn character and the source of the editing cell.
+The immediate predecessor must identify a corresponding ideograph. -/
+def repeatedSource (where_ : Position) (replace ideograph mark : Bool) (prior current : Nat) :
+    Nat × Nat :=
+  let draw := match where_ with
+    | .inside => current
+    | .line | .note => if replace && ideograph && mark then prior else current
+  (draw, current)
+
+/-- Only replacement of U+3005 at a line or warichu head can borrow the previous ideograph.
+The two byte positions are distinct even when the glyphs look the same. -/
+theorem iteration_head_iff (location : Position) (replace ideograph mark : Bool)
+    (prior current : Nat) (ordered : prior < current) :
+    (repeatedSource location replace ideograph mark prior current).1 = prior ↔
+      (location = .line ∨ location = .note) ∧ replace = true ∧
+      ideograph = true ∧ mark = true := by
+  have different : current ≠ prior := Nat.ne_of_gt ordered
+  cases location <;> simp [repeatedSource, different] <;> split <;> simp_all
+
+/-- Changing the drawing never moves the editing cell to the preceding character. -/
+theorem iteration_keeps_source (location : Position) (replace ideograph mark : Bool)
+    (prior current : Nat) :
+    (repeatedSource location replace ideograph mark prior current).2 = current := by
+  rfl
+
+/-- In the example from B.2 note 14, U+3005 starts at byte three. -/
+private theorem iteration_head_iff_witness :
+    (repeatedSource .line true true true 0 3).1 = 0 ↔
+      (Position.line = .line ∨ Position.line = .note) ∧ true = true ∧
+      true = true ∧ true = true :=
+  iteration_head_iff .line true true true 0 3 (by decide)
+
+/-- A new lane also retains the byte offset of the mark. -/
+private theorem iteration_keeps_source_witness :
+    (repeatedSource .note true true true 0 3).2 = 3 :=
+  iteration_keeps_source .note true true true 0 3
+
 end Jlreq.LineComposition
