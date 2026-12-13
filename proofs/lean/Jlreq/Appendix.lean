@@ -98,6 +98,16 @@ private theorem reference_mark_witness :
     tableTwo 20 20 = if 20 = 28 then .impossible else .joined :=
   reference_mark 20 (by decide)
 
+/-- Section 3.1.10 keeps a prefix with the following numeral.
+Table 2 joins the three classes used for full-width, grouped, and proportional numerals. -/
+theorem prefixed_numeral (after : Nat) (numeric : after = 19 ∨ after = 24 ∨ after = 27) :
+    tableTwo 12 after = .joined := by
+  rcases numeric with rfl | rfl | rfl <;> decide +kernel
+
+/-- A currency sign and a grouped number form one unit. -/
+private theorem prefixed_numeral_witness : tableTwo 12 24 = .joined :=
+  prefixed_numeral 24 (Or.inr (Or.inl rfl))
+
 private def western (c : Nat) : Bool :=
   [21, 24, 25, 27].contains c
 

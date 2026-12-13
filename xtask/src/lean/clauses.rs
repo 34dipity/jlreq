@@ -496,6 +496,19 @@ fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
 fn line_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     require(
         "3.1.10",
+        "Jlreq.Appendix.prefixed_numeral",
+        "tableTwo",
+        |en, ja| {
+            en.starts_with("If the following characters and symbols appear in sequence there will be no line break between them")
+                && en.contains("Between prefixed abbreviations (cl-12)")
+                && en.contains("and the following arabic or ideographic numeral")
+                && ja.contains("その字間で2行に分割しない（分割禁止）")
+                && ja.contains("前置省略記号（cl-12）")
+                && ja.contains("後ろにくるアラビア数字・漢数字との間")
+        },
+    );
+    require(
+        "3.1.10",
         "Jlreq.Appendix.reference_mark",
         "tableTwo",
         |en, ja| {
