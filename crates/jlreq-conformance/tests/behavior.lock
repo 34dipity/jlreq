@@ -124,6 +124,7 @@ suite/C.2-note-13/tate-chu-yoko-runs-govern-breaks bf04cdca501334cf3ec8362f2febc
 suite/C.2-note-2/prolonged-mark-after-a-prefixed-abbreviation/matrix e89013d7c88c64614534d83f4ddce1080dbd1888d2c3e6073124d1f82d731f93
 suite/C.2-note-2/prolonged-mark-after-a-prefixed-abbreviation/reclassify 48f3a55a8ce54dddad87a4e2861e410fe4e5023bb7f096f076a92b074fa6da36
 suite/C.2-note-5/same-inseparable-pair-refuses-break 3c510cf150e2aca0050bb1c4a7e813ccf0ceac769d25ae1edb4d6f23c96f4c5c
+suite/C.2-note-5/two-upper-halves-are-not-a-listed-pair 7a6c36815835ecaba675a80c16c0da1126bd1baab81a106307928455fc35cebd
 suite/C.2-note-6/ornamented-runs-govern-breaks 1388e2eddc050c76f4847701fdba6ce25177fd97faedb2e77e2e4dc1acfcd859
 suite/C.2-note-7/ruby-runs-govern-breaks b3f6e17731bf5971b629b550e8a06b5d728618fcd0c79785e6efcce999e9fd77
 suite/C.2-note-9/grouped-numeral-percent-stays-together 29f79c8313f97b38a1dd7fec1d0a25cb0ca7bb8e4ebe696ad465bb08fb0903fc
