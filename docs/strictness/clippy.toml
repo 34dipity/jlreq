@@ -27,7 +27,7 @@
 "clippy::indexing_slicing" = 2
 
 [files."crates/jlreq-conformance/tests/builtin_protocol.rs"]
-"clippy::disallowed_methods" = 14
+"clippy::disallowed_methods" = 4
 
 [files."crates/jlreq-conformance/tests/lock_support/mod.rs"]
 "clippy::disallowed_methods" = 2

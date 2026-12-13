@@ -6,8 +6,9 @@
 
 use std::{
     borrow::Cow,
-    fs, io,
-    path::PathBuf,
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
     process::{Command, Output},
 };
 
@@ -22,16 +23,35 @@ fn temporary_suite(label: &str) -> PathBuf {
     ))
 }
 
-fn output_with_stdin(mut command: Command, label: &str, input: &[u8]) -> io::Result<Output> {
+fn with_suite(
+    label: &str,
+    input: &[u8],
+    run: impl FnOnce(&Path) -> io::Result<Output>,
+) -> io::Result<Output> {
     let path = temporary_suite(label);
-    fs::write(&path, input)?;
-    let file = fs::File::open(&path)?;
-    let output = command.stdin(file).output();
+    let mut file = fs::File::create_new(&path)?;
+    let written = file.write_all(input);
+    drop(file);
+    let output = written.and_then(|()| run(&path));
     let cleanup = fs::remove_file(path);
     match (output, cleanup) {
         (Ok(output), Ok(())) => Ok(output),
         (Err(error), _) | (_, Err(error)) => Err(error),
     }
+}
+
+fn output_with_stdin(mut command: Command, label: &str, input: &[u8]) -> io::Result<Output> {
+    with_suite(label, input, |path| {
+        command.stdin(fs::File::open(path)?).output()
+    })
+}
+
+fn conformance() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"))
+}
+
+fn sample_engine() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_jlreq-sample-engine"))
 }
 
 fn utf8(bytes: &[u8]) -> Cow<'_, str> {
@@ -42,9 +62,9 @@ fn utf8(bytes: &[u8]) -> Cow<'_, str> {
 }
 
 fn wire_engine() -> Command {
-    match std::env::var_os("JLREQ_TEST_ENGINE") {
+    match option_env!("JLREQ_TEST_ENGINE") {
         Some(path) => Command::new(path),
-        None => Command::new(env!("CARGO_BIN_EXE_jlreq-sample-engine")),
+        None => sample_engine(),
     }
 }
 
@@ -66,7 +86,7 @@ fn wire_skips_only_json_whitespace() {
 
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
-    let mut validator = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"));
+    let mut validator = conformance();
     validator.arg("validate");
     let output = output_with_stdin(validator, "ideographic-space", "\u{3000}\n".as_bytes())
         .expect("the validator reads the line");
@@ -76,7 +96,7 @@ fn validator_reports_ideographic_space_as_invalid_json() {
 
 #[test]
 fn sample_engine_matches_the_builtin_black_box_suite() {
-    let status = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"))
+    let status = conformance()
         .args(["run", env!("CARGO_BIN_EXE_jlreq-sample-engine")])
         .status()
         .expect("the conformance runner starts the sample engine");
@@ -102,7 +122,7 @@ fn sample_engine_reports_builder_input_errors_with_exit_two() {
         (request, "input.insufficient-tab-stops"),
         (invalid_optional, "writing_mode must be a string"),
     ] {
-        let command = Command::new(env!("CARGO_BIN_EXE_jlreq-sample-engine"));
+        let command = sample_engine();
         let output = output_with_stdin(command, "builder-error", format!("{input}\n").as_bytes())
             .expect("the sample engine runs");
 
@@ -117,7 +137,7 @@ fn sample_engine_reports_builder_input_errors_with_exit_two() {
 #[test]
 fn sample_engine_rejects_an_oversize_input_line() {
     let oversized = vec![b' '; 1024 * 1024 + 1];
-    let command = Command::new(env!("CARGO_BIN_EXE_jlreq-sample-engine"));
+    let command = sample_engine();
     let output =
         output_with_stdin(command, "oversize", &oversized).expect("the sample engine runs");
 
@@ -136,17 +156,13 @@ fn runner_returns_one_when_an_engine_differs() {
     .expect("the first built-in case is JSON");
     case["expected"]["lines"][0]["inline_extent"] = serde_json::Value::from(3999);
 
-    let path = temporary_suite("mismatch");
-    fs::write(&path, format!("{case}\n")).expect("the mismatching suite is written");
-    let output = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"))
-        .args([
-            "run",
-            env!("CARGO_BIN_EXE_jlreq-sample-engine"),
-            path.to_str().expect("the temporary path is UTF-8"),
-        ])
-        .output()
-        .expect("the conformance runner starts");
-    let _removed = fs::remove_file(path);
+    let output = with_suite("mismatch", format!("{case}\n").as_bytes(), |path| {
+        conformance()
+            .args(["run", env!("CARGO_BIN_EXE_jlreq-sample-engine")])
+            .arg(path)
+            .output()
+    })
+    .expect("the conformance runner reads the mismatching suite");
 
     assert_eq!(output.status.code(), Some(1));
     assert!(
@@ -157,21 +173,15 @@ fn runner_returns_one_when_an_engine_differs() {
 
 #[test]
 fn validator_returns_two_for_a_protocol_error() {
-    let path = temporary_suite("invalid");
     let mixed_bodies = r#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":"mixed-bodies","request":{"source":"a","size":{"inline":1000,"block":1000},"frame":"full-em","clusters":[{"range":[0,1],"advance":500}],"line_extent":1000},"response":null}"#;
     for (input, diagnostic) in [
         ("{}", "protocol is required and must be a string"),
         (mixed_bodies, "exactly one of request or response"),
     ] {
-        fs::write(&path, format!("{input}\n")).expect("the invalid suite is written");
-        let output = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"))
-            .args([
-                "validate",
-                path.to_str().expect("the temporary path is UTF-8"),
-            ])
-            .output()
-            .expect("the conformance validator starts");
-        let _removed = fs::remove_file(&path);
+        let output = with_suite("invalid", format!("{input}\n").as_bytes(), |path| {
+            conformance().arg("validate").arg(path).output()
+        })
+        .expect("the conformance validator reads the invalid suite");
 
         assert_eq!(output.status.code(), Some(2));
         assert!(
@@ -183,7 +193,7 @@ fn validator_returns_two_for_a_protocol_error() {
 
 #[test]
 fn cli_help_version_and_stdin_contract_are_executable() {
-    let help = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"))
+    let help = conformance()
         .arg("--help")
         .output()
         .expect("help command starts");
@@ -199,7 +209,7 @@ fn cli_help_version_and_stdin_contract_are_executable() {
         assert!(help.contains(option), "help documents {option}");
     }
 
-    let version = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"))
+    let version = conformance()
         .arg("--version")
         .output()
         .expect("version command starts");
@@ -217,7 +227,7 @@ fn cli_help_version_and_stdin_contract_are_executable() {
     object.remove("rules");
     object.remove("expected");
 
-    let mut command = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"));
+    let mut command = conformance();
     command.arg("validate");
     let output = output_with_stdin(command, "validate-stdin", format!("{request}\n").as_bytes())
         .expect("stdin validator runs");
