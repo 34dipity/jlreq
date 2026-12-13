@@ -584,6 +584,12 @@ fn line_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
 
 fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     let mut violations = Vec::new();
+    if !prose.get("3.2.4").is_some_and(|[en, ja]| {
+        en.contains("full-width and fixed-space Western characters and European numerals are treated as members of the ideographic characters (cl-19) class")
+            && ja.contains("全角のモノスペースのアラビア数字の文字クラスは，漢字等（cl-19）として扱う")
+    }) {
+        violations.push("§3.2.4 no longer assigns full-width numerals to cl-19".to_owned());
+    }
     let rounding = "Jlreq.Appendix.least_units";
     if !links(entries, rounding, RESOLUTION, "layoutUnits") {
         violations.push(format!(
