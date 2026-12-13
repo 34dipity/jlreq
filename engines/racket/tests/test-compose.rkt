@@ -1327,12 +1327,18 @@
                                        #:constructs (list (hasheq 'kind "warichu" 'range '(3 13)))))
                 '(((0 16) 0 5000 ((0 0 1000) (1 1000 1000) (2 2000 1000) (3 2000 0) (4 3000 1000) (5 4000 1000))))
                 "a Western word space that ends a subline counts nothing, no ladder reaches it on an overfull line, and the closing bracket stands at 3,000")
-  (check-equal? (layout-of (characters '("前" "（" "あ" "い" "う" "、" "え" "）" "後") 1000 10000
-                                       #:roles (bracketed-roles 9)
-                                       #:constructs (list (hasheq 'kind "warichu" 'range '(3 24)))))
+  (define (five-member-note [fourth : String]) : JsonObject
+    (characters (list "前" "（" "あ" "い" "う" fourth "え" "）" "後") 1000 10000
+                #:roles (bracketed-roles 9)
+                #:constructs (list (hasheq 'kind "warichu" 'range '(3 24)))))
+  (check-equal? (layout-of (five-member-note "お"))
                 '(((0 27) 0 7000 ((0 0 1000) (1 1000 1000) (2 2000 1000) (3 3000 1000) (4 4000 1000)
                                   (5 2000 1000) (6 3000 1000) (7 5000 1000) (8 6000 1000))))
-                "a note divides into あいう and 、え, since a second subline no longer than the first comes before one that is longer"))
+                "Five kana place the extra character on the first line.")
+  (check-equal? (layout-of (five-member-note "、"))
+                '(((0 27) 0 7500 ((0 0 1000) (1 1000 1000) (2 2000 1000) (3 3000 1000) (4 4000 1000)
+                                  (5 5000 500) (6 2000 1000) (7 5500 1000) (8 6500 1000))))
+                "The comma ends the first line with a half-em body."))
 
 (: marks-of (-> JsonObject (Listof (Listof MarkView))))
 (define (marks-of body)
