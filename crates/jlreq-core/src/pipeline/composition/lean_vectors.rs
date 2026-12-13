@@ -177,6 +177,65 @@ fn paragraph(
 type Held = (Range<usize>, Vec<(PlacementOrigin, Range<usize>)>);
 
 #[test]
+fn compose_keeps_both_quarters_at_the_table_five_minimum() -> Result<(), VectorError> {
+    use crate::axis::InlineExtent;
+    use crate::paragraph::Alignment;
+    use crate::style::ReductionTable;
+
+    const GAPS: &str = include_str!("../../../../../proofs/lean/vectors/book_comma_gap.tsv");
+    let mut composer = Composer::new();
+    let style = Style {
+        reduction_table: ReductionTable::Table5,
+        ..Style::jlreq_2020()
+    };
+    for input in rows(GAPS, "left\tright\tmeasure\tgap\tend", 21)? {
+        let [left, right, measure, gap, trailing] = input.fields()?;
+        let left = input.number::<i32>("left", left)?;
+        let right = input.number::<i32>("right", right)?;
+        let body = left.div_euclid(2);
+        let mark = right.div_euclid(2);
+        let size = |em| Size::square(em).map_err(|error| input.error("em", input.text, error));
+        let text = ShapedText::new(
+            "、・",
+            size(left)?,
+            Frame::HalfEm,
+            [
+                Cluster::new(0..3, InlineExtent::from_units(body)),
+                Cluster::new(3..6, InlineExtent::from_units(mark)).with_size(size(right)?),
+            ],
+        )
+        .map_err(|error| input.error("text", input.text, error))?;
+        let available = input.number::<i32>("measure", measure)?;
+        let paragraph = Paragraph::builder(text, InlineExtent::from_units(available))
+            .alignment(Alignment::Start)
+            .build()
+            .map_err(|error| input.error("paragraph", input.text, error))?;
+        let layout = composer
+            .compose(&paragraph, &style)
+            .map_err(|error| input.error("compose", input.text, error))?;
+        let [line] = layout.lines() else {
+            return Err(input.error("lines", input.text, "expected one line"));
+        };
+        let [comma, dot] = line.clusters() else {
+            return Err(input.error("placements", input.text, "expected two marks"));
+        };
+        let start = dot.inline().units();
+        input.equal(
+            &(
+                start - comma.inline().units() - body,
+                line.inline_extent().units() - start - mark,
+            ),
+            &(
+                input.number::<i32>("gap", gap)?,
+                input.number::<i32>("end", trailing)?,
+            ),
+            "D.2 note 3 keeps the dot's quarter when the comma reaches its floor",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn compose_cuts_every_paragraph_into_the_lines_the_lean_model_cuts() -> Result<(), VectorError> {
     let mut composer = Composer::new();
     for input in rows(VECTORS, COLUMNS, 900)? {
