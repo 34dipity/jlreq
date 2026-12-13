@@ -3713,7 +3713,10 @@ mod tests {
         let mut census = Vec::new();
         super::run_invariants(&evidence(&matrices), &mut findings, &mut census);
         assert_eq!(reported(findings), "");
-        let checks = INVARIANTS.len().saturating_sub(1);
+        let checks = INVARIANTS
+            .len()
+            .checked_sub(1)
+            .expect("one historical check");
         assert!(
             census.join(" ").contains(&format!("{checks} of which ran")),
             "{census:?}"
