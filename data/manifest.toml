@@ -83,7 +83,7 @@ sha256 = "b8498a2866014934342b33d7faf013512dce1fbd6a4b92219128f45a3f8c3304"
 
 [[file]]
 path = "spec/captured/invariants.tsv"
-sha256 = "c3465ab960bd13161d5172707dea303efc7ce8772bd0111f1ba2d5a12248947a"
+sha256 = "bcf322df0f6d5836c388762fb99ed5f1ae8ae5d8ab47cee1789181f124ced7d8"
 
 [[file]]
 path = "spec/captured/table1.en.tsv"
@@ -199,7 +199,7 @@ sha256 = "04de33c78ddaa62152b8809d47ac7aeb31865f5bb877a33d6c62d961769692ab"
 
 [[file]]
 path = "xtask/src/attest.rs"
-sha256 = "19deb4a7143cbe18fbea6202dfe150251c4672c968697006acbd439993f5a39f"
+sha256 = "db7805c23da5613ce755ecd00cba15780a28827aa7b14b8fa6252b764c9a4686"
 
 [[file]]
 path = "xtask/src/classes.rs"

@@ -1,13 +1,13 @@
 id	citation	sentence
-prohibition-agrees-across-tables	§B.1, §C.1, §D.1, §E.1	A prohibited coordinate remains prohibited in every table that defines it.
-table6-blank-faces-table2-not	§E.1	A blank Table 6 cell faces a prohibited Table 2 break.
-unadjusted-amount-is-table1	§D.1	The unadjusted amounts in Tables 3 through 5 equal Table 1.
+prohibition-agrees-across-tables	§B.1, §C.1, §D.1, §E.1	Prohibitions agree across the tables except for the word space after cl-28 under B.2 note 13 and D.2 note 4.
+table6-blank-faces-table2-not	§E.1	A blank Table 6 cell faces a prohibited Table 2 break except at cl-24 × cl-27 under C.2 note 10.
+unadjusted-amount-is-table1	§D.1	Each unadjusted amount in Tables 3 through 5 matches the Table 1 total or one of its components.
 no-reduction-at-the-line-head	§D.1	No reduction opportunity exists at a line head.
 table4-no-reduction-at-the-line-end	§D.1	Table 4 offers no reduction at a line end.
 line-edge-axes-only-where-they-exist	§C.1, §E.1	Tables 2 and 6 contain no line-edge axes.
 table2-prohibited-at-all-levels	§C.3	The preamble classes remain prohibited at all four levels.
-line-start-prohibited-classes	§3.1.7, §C.3	Exactly the ten named classes are line-start prohibited at the strictest level.
-line-end-prohibited-classes	§3.1.8	Exactly cl-01 and cl-28 are line-end prohibited.
+line-start-prohibited-classes	§3.1.7, §3.1.10, §C.3	Table 2 blocks every break before the ten line-start classes and before reference marks at the strictest level.
+line-end-prohibited-classes	§3.1.8, §3.1.10	Table 2 blocks every break after cl-01, cl-28 and prefixed abbreviations at the strictest level.
 punctuation-pattern-holds-three-times	§3.2.4, §3.2.5, §3.2.6	The published punctuation pattern holds for ideographs, tate-chu-yoko, and Western text.
 hang-sits-on-a-space	§B.1	A hang token is attached only to a space or the documented solid ruby case.
 table4-line-end-follows-the-jis-reading	§3.1.9	Table 4 carries the line-end amounts of the JIS reading recorded by JLReq.

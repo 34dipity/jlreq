@@ -22,6 +22,7 @@
 //! `proofs/lean/README.md` says what the layer proves and what it trusts.
 
 mod catalogue;
+pub(crate) mod clauses;
 mod rust;
 mod source;
 

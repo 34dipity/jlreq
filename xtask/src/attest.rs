@@ -4,7 +4,7 @@
 
 //! The `attest` gate.
 //!
-//! W3C publishes Appendix A as markup and Appendices B through E as PDF, so ADR 0009 splits the specification data in two: derived data is generated, and the roughly 5400 cells of Tables 1 through 6 are transcribed.
+//! The project derives Appendix A from the markup and transcribes the 4932 cells of Tables 1 through 6 from the PDFs.
 //! This gate is the control that earns the second half of that split.
 //! It checks that the transcription is confined to one directory, that every cell was entered twice — once from the English and once from the Japanese rendering, which W3C publishes as separate documents — that every cell records its provenance, that the two entries agree, and that the cross-table invariants of `docs/design/generation.md` hold.
 //! With `--digests` it additionally verifies any documents a developer placed in the gitignored `spec/upstream/` against `spec/PROVENANCE.toml`.
@@ -87,6 +87,7 @@ use std::path::Path;
 
 use crate::conform;
 use crate::generate::sha256;
+use crate::lean::clauses::{LINE_END, LINE_START};
 use crate::process;
 use crate::shared::{self, Gate};
 
@@ -325,9 +326,14 @@ const fn has_line_edge_axes(table: u8) -> bool {
     matches!(table, 1 | 3 | 4 | 5)
 }
 
-/// How many cells a complete matrix holds: 31 × 31 with the line edges, 30 × 30 without.
-const fn full_size(table: u8) -> usize {
-    if has_line_edge_axes(table) { 961 } else { 900 }
+/// The published axes omit the two formula classes from §3.7.4.
+fn matrix_classes() -> impl Iterator<Item = Axis> {
+    (1..=16).chain(19..=CLASS_COUNT).map(Axis::Class)
+}
+
+fn full_size(table: u8) -> usize {
+    let axis = || matrix_classes().chain(has_line_edge_axes(table).then_some(Axis::LineHead));
+    axis().flat_map(|_| axis()).count()
 }
 
 /// An amount as the table prints it: a fraction of one neighbor's em.
@@ -1356,14 +1362,14 @@ const INVARIANTS: &[Invariant] = &[
     },
     Invariant {
         id: "line-start-prohibited-classes",
-        citation: "§3.1.7, §C.3",
+        citation: "§3.1.7, §3.1.10, §C.3",
         check: Check::Whole {
             run: line_start_prohibited_classes,
         },
     },
     Invariant {
         id: "line-end-prohibited-classes",
-        citation: "§3.1.8",
+        citation: "§3.1.8, §3.1.10",
         check: Check::Whole {
             run: line_end_prohibited_classes,
         },
@@ -1739,40 +1745,43 @@ fn table2_is_complete(capture: &Capture) -> Option<&BTreeMap<Coordinate, Cell>> 
     (cells.len() == full_size(2)).then_some(cells)
 }
 
-/// §3.1.7: ten classes may not start a line.
+/// Section 3.1.7 lists ten classes.
+/// Section 3.1.10 also keeps a reference mark with the preceding text.
 fn line_start_prohibited_classes(evidence: &Evidence<'_>, findings: &mut Findings) {
     let Some(cells) = table2_is_complete(evidence.capture) else {
         return;
     };
     let found = prohibited_throughout(cells, VERY_STRICT, |(_, after)| after);
-    let expected: BTreeSet<_> = [2u8, 3, 4, 5, 6, 7, 9, 10, 11, 29]
+    let expected: BTreeSet<_> = LINE_START
         .into_iter()
+        .chain([20])
         .map(Axis::Class)
         .collect();
     if found != expected {
         findings.push(
             "line-start-prohibited-classes",
             format!(
-                "Table 2 columns prohibited throughout at the Very strict level are \
-                 {found:?}; §3.1.7 names {expected:?}"
+                "Table 2 has fully blocked columns {found:?}. \
+                 §3.1.7 names ten classes and §3.1.10 adds cl-20, giving {expected:?}"
             ),
         );
     }
 }
 
-/// §3.1.8: two classes may not end a line.
+/// Section 3.1.8 lists two classes.
+/// Table 2 also blocks the row for the prefixed abbreviations in §3.1.10.
 fn line_end_prohibited_classes(evidence: &Evidence<'_>, findings: &mut Findings) {
     let Some(cells) = table2_is_complete(evidence.capture) else {
         return;
     };
     let found = prohibited_throughout(cells, VERY_STRICT, |(before, _)| before);
-    let expected: BTreeSet<_> = [1u8, 28].into_iter().map(Axis::Class).collect();
+    let expected: BTreeSet<_> = LINE_END.into_iter().chain([12]).map(Axis::Class).collect();
     if found != expected {
         findings.push(
             "line-end-prohibited-classes",
             format!(
-                "Table 2 rows prohibited throughout at the Very strict level are \
-                 {found:?}; §3.1.8 names {expected:?}"
+                "Table 2 has fully blocked rows {found:?}. \
+                 §3.1.8 names two classes and Table 2 also blocks cl-12, giving {expected:?}"
             ),
         );
     }
