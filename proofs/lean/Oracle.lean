@@ -906,6 +906,25 @@ def tabPositionVectors : List String :=
       let pos := (selected.bind fun i => stops[i]?).map toString
       s!"{integersField stops}\t{used}\t{cursor}\t{index}\t{pos.getD "none"}"
 
+/-- Figure 169 starts over at the first stop on the next line.
+For an unbreakable sign the project falls back to one em.
+A leading tab and a zero-width prefix share the same inline coordinate. -/
+def tabRestartVectors : List String :=
+  let examples : List (List Int) :=
+    [[499], [500], [501], [1500], [1501], [499,1500], [499,500,501]]
+  "kind\tprefix\tstops\trestart\ttarget" ::
+    ["head", "plain", "emphasis", "jidori"].flatMap fun kind =>
+    let widths : List Int := if kind == "head" then [0] else [0,1,1000]
+    widths.flatMap fun prior =>
+    examples.map fun stops =>
+      let sign := if kind == "head" then 0 else 1
+      let cursor := 500 + prior
+      let restart := Jlreq.LineComposition.tabRestart 0 sign (kind != "jidori") cursor stops
+      let origin := if restart then 0 else cursor
+      let selected := Jlreq.LineComposition.nextTab origin stops
+      let start := (selected.bind fun i => stops[i]?).getD (origin + 1000)
+      s!"{kind}\t{prior}\t{integersField stops}\t{restart}\t{start}"
+
 private def notePermission (level : Jlreq.LineComposition.Level)
     (classes : List Nat) (ordinal : Nat) : Bool :=
   let a := classes[ordinal - 1]?.getD 0
@@ -1166,7 +1185,8 @@ def files : List (String × List String) :=
     ("iteration_source", iterationVectors), ("line_end", lineEndVectors),
     ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors),
     ("book_comma_gap", bookCommaVectors), ("break_class", breakClassVectors),
-    ("tab_positions", tabPositionVectors), ("kinsoku", kinsokuVectors), ("warichu_split", warichuVectors),
+    ("tab_positions", tabPositionVectors), ("tab_restart", tabRestartVectors),
+    ("kinsoku", kinsokuVectors), ("warichu_split", warichuVectors),
     ("warichu_prohibitions", warichuProhibitionVectors), ("tcy_edges", tcyVectors)]
 
 /-- The text of a file of `lines`, each ended by a line feed. -/

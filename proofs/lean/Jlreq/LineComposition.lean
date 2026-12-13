@@ -589,4 +589,26 @@ private theorem tab_exhausted_witness :
       ([499] : List Int).all (fun pos => decide (pos ≤ 500)) = true :=
   tab_exhausted 500 [499]
 
+/-- Figure 169 moves the target to the next line.
+The project places the break before the sign when the source and its constructs permit it. -/
+def tabRestart (start sign : Nat) (canBreak : Bool) (cursor : Int) (unused : List Int) : Bool :=
+  match nextTab cursor unused with
+  | some _ => false
+  | none => decide (start < sign) && canBreak
+
+/-- A zero advance preserves the source boundary.
+At the start of a line no earlier text can end the line. -/
+theorem tab_restart (start sign : Nat) (canBreak : Bool) (cursor : Int) (unused : List Int) :
+    tabRestart start sign canBreak cursor unused = true ↔
+      start < sign ∧ canBreak = true ∧ unused.all (fun pos => decide (pos ≤ cursor)) = true := by
+  rw [← tab_exhausted]
+  unfold tabRestart
+  cases nextTab cursor unused <;> simp
+
+/-- The zero-width character precedes the sign even though both start at 500. -/
+private theorem tab_restart_witness :
+    tabRestart 0 1 true 500 [499] = true ↔
+      (0 : Nat) < 1 ∧ true = true ∧ ([499] : List Int).all (fun pos => decide (pos ≤ 500)) = true :=
+  tab_restart 0 1 true 500 [499]
+
 end Jlreq.LineComposition

@@ -81,6 +81,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
             ("choose_warichu_split", "warichu_prohibitions.tsv")
         },
         "warichuSplit" => ("choose_warichu_split", "warichu_split.tsv"),
+        "tabRestart" => ("compose", "tab_restart.tsv"),
         "nextTab" => ("select_tab_stop", "tab_positions.tsv"),
         "tcyEdge" => ("compose", "tcy_edges.tsv"),
         "sentenceEnd" => ("compose", "sentence_wrap.tsv"),
@@ -475,6 +476,16 @@ fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
         "Jlreq.LineComposition.tab_exhausted",
         "nextTab",
         no_tab_position,
+    );
+    require(
+        "3.6.3",
+        "Jlreq.LineComposition.tab_restart",
+        "tabRestart",
+        |en, ja| {
+            no_tab_position(en, ja)
+                && en.contains("the string should be set from the tab position of the next line")
+                && ja.contains("次行の先頭のタブ位置から順番に対応をとって配置する")
+        },
     );
     for theorem in [
         "Jlreq.LineComposition.tcy_center",

@@ -448,6 +448,77 @@ fn compose_keeps_the_sentence_space_on_the_first_line_only_when_it_fits() -> Res
 }
 
 #[test]
+fn compose_restarts_at_the_first_stop_only_when_the_tab_can_move() -> Result<(), VectorError> {
+    use crate::axis::InlineExtent;
+    use crate::construct::Construct;
+    use crate::paragraph::{Alignment, TabAlignment, TabStop};
+
+    const TABS: &str = include_str!("../../../../../proofs/lean/vectors/tab_restart.tsv");
+    let mut composer = Composer::new();
+    for input in rows(TABS, "kind\tprefix\tstops\trestart\ttarget", 69)? {
+        let [kind, prefix, stops, restart, target] = input.fields()?;
+        let width = input.number("prefix", prefix)?;
+        let source = if kind == "head" { "\tB" } else { "A\tB" };
+        let construct = match kind {
+            "plain" | "head" => None,
+            "emphasis" => Some(Construct::emphasis_dots(0..source.len(), '•')),
+            "jidori" => Some(Construct::jidori(0..source.len(), 1)),
+            _ => return Err(input.error("kind", kind, "unexpected tab context")),
+        };
+        let mut characters = source.char_indices();
+        let mut clusters = Vec::new();
+        while let Some((start, ch)) = characters.next() {
+            let advance = match ch {
+                'A' => width,
+                '\t' => 10_i32,
+                _ => EM,
+            };
+            clusters.push(Cluster::new(
+                start..characters.offset(),
+                InlineExtent::from_units(advance),
+            ));
+        }
+        let size = Size::square(EM).map_err(|error| input.error("em", input.text, error))?;
+        let text = ShapedText::new(source, size, Frame::Proportional, clusters)
+            .map_err(|error| input.error("text", source, error))?;
+        let stops = input
+            .numbers::<i32>("stops", stops)?
+            .into_iter()
+            .map(|p| {
+                TabStop::new(InlineExtent::from_units(p), TabAlignment::Start)
+                    .map_err(|error| input.error("stops", stops, error))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let paragraph = Paragraph::builder(text, InlineExtent::from_units(5000))
+            .alignment(Alignment::Start)
+            .constructs(construct)
+            .first_line_indent(InlineExtent::from_units(500))
+            .tab_stops(stops)
+            .build()
+            .map_err(|error| input.error("paragraph", input.text, error))?;
+        let layout = composer
+            .compose(&paragraph, &Style::jlreq_2020())
+            .map_err(|error| input.error("compose", input.text, error))?;
+        let line = match (input.flag("restart", restart)?, layout.lines()) {
+            (false, [only]) => only,
+            (true, [first, second]) => {
+                input.equal(&first.range(), &(0..1), "prefix before the tab")?;
+                input.equal(&second.range(), &(1..3), "sign and target on the next line")?;
+                second
+            },
+            _ => return Err(input.error("lines", input.text, "unexpected tab break")),
+        };
+        let last = input.require("target", line.clusters().last(), "missing target")?;
+        input.equal(
+            &last.inline().units(),
+            &input.number("target", target)?,
+            "target position",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn compose_cuts_every_paragraph_into_the_lines_the_lean_model_cuts() -> Result<(), VectorError> {
     let mut composer = Composer::new();
     for input in rows(VECTORS, COLUMNS, 900)? {
