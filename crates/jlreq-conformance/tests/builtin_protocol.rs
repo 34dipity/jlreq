@@ -84,6 +84,45 @@ fn wire_skips_only_json_whitespace() {
     }
 }
 
+fn empty_request(id: &[u8]) -> Vec<u8> {
+    [
+        br#"{"protocol":"jlreq.conformance/1","spec":"jlreq-2020-08-11+unicode-17.0.0","id":""#,
+        id,
+        br#"","request":{"source":"","size":{"inline":1000,"block":1000},"frame":"full-em","clusters":[],"line_extent":1000}}"#,
+        b"\n",
+    ]
+    .concat()
+}
+
+#[test]
+fn wire_rejects_invalid_utf8_in_the_id_and_preserves_earlier_responses() {
+    let first = empty_request("日\u{fffd}".as_bytes());
+    let prefix = output_with_stdin(wire_engine(), "prefix", &first).expect("the engine runs");
+    assert_eq!(prefix.status.code(), Some(0), "{}", utf8(&prefix.stderr));
+    let response = parse_json(&utf8(&prefix.stdout)).expect("one valid response");
+    assert_eq!(response["id"], "日\u{fffd}");
+    let malformed: &[&[u8]] = &[
+        b"\xff",
+        b"\x80",
+        b"\xc0\xaf",
+        b"\xe3\x81",
+        b"\xed\xa0\x80",
+        b"\xf4\x90\x80\x80",
+    ];
+    for id in malformed {
+        let bad = empty_request(id);
+        let input = [first.as_slice(), b" \r\n", &bad, &empty_request(b"after")].concat();
+        let output = output_with_stdin(wire_engine(), "invalid-utf8", &input)
+            .expect("the engine reads the stream");
+        assert_eq!(output.status.code(), Some(2), "accepted {id:x?}");
+        assert_eq!(
+            output.stdout, prefix.stdout,
+            "wrong response prefix for {id:x?}"
+        );
+        assert_eq!(utf8(&output.stderr), "jlreq: line 3: input is not UTF-8\n");
+    }
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
