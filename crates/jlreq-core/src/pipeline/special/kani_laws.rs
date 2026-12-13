@@ -15,7 +15,7 @@ fn division() -> WarichuDivision {
     }
 }
 
-// Use the tiers of Jlreq.LineComposition and an exact difference in wider units.
+/// The priority in `Jlreq.LineComposition.tier`.
 fn tier(d: WarichuDivision) -> u8 {
     match (d.permitted, d.second <= d.first) {
         (true, true) => 0,
