@@ -227,6 +227,12 @@ pub(super) fn audited(report: &str, text: &str, findings: &mut Vec<String>) -> V
             ));
             continue;
         }
+        if elaborated.starts_with("failed to pretty print expression") {
+            findings.push(format!(
+                "{report}:{number}: Lean failed to print the type of `{name}`"
+            ));
+            continue;
+        }
         let axioms = items(axioms);
         for axiom in axioms
             .iter()

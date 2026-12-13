@@ -98,9 +98,9 @@ def oneLine (text : String) : String :=
   " ".intercalate (if last.isEmpty then words else words.push last).toList
 
 /-- The type of a theorem as the report prints it: under `pp.all`, on one line. -/
-def typeOf (info : ConstantInfo) : CoreM String := do
-  let format ← (Meta.ppExpr info.type).run'
-  return oneLine (format.pretty 1000000000)
+def typeOf (info : ConstantInfo) : CoreM String := withCurrHeartbeats do
+  let rendered ← (PrettyPrinter.ppExprWithInfos info.type).run'
+  return oneLine (rendered.fmt.pretty 1000000000)
 
 /-- Whether `e` binds a hypothesis: it is a `∀` or an arrow, and one of the binders it opens with is a proof of a proposition. -/
 def bindsHypothesis (e : Expr) : MetaM Bool := do
@@ -117,7 +117,7 @@ def nestedHypothesis (type : Expr) : MetaM Bool :=
     found.get
 
 /-- Why the statement of an exported theorem is rejected, whatever its proof rests on. -/
-def statementRejections (info : ConstantInfo) : CoreM (Array String) := do
+def statementRejections (info : ConstantInfo) : CoreM (Array String) := withCurrHeartbeats do
   if ← (nestedHypothesis info.type).run' then
     return #["a hypothesis inside its conclusion (no witness shows it can hold)"]
   return #[]
@@ -174,7 +174,7 @@ def audit (library : Name) : CoreM UInt32 := do
   let found ← witnesses env library all
   let mut rejected := 0
   for (name, info) in all do
-    let axioms ← collectAxioms name
+    let axioms ← withCurrHeartbeats (collectAxioms name)
     let listed := theorems.any (·.1 == name)
     if listed then
       IO.println (← line name info (found.getD name #[]) axioms)
