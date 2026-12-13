@@ -415,6 +415,18 @@ const KEYS: [&str; 14] = [
     "verification_stage",
 ];
 
+/// The fields that must fit into one unquoted command argument.
+const SHELL_FIELDS: [&str; 8] = [
+    "toolchain",
+    "build",
+    "test",
+    "gate",
+    "census",
+    "executable",
+    "reads_site",
+    "cross_check_site",
+];
+
 /// The one key whose value is a list.
 const LIST_KEY: &str = "cross_checks";
 
@@ -501,7 +513,7 @@ fn entries(relative: &str, source: &str) -> Result<BTreeMap<String, Value>, Vec<
     }
 }
 
-/// Whether a value can stand as one word of a shell command: a recipe, a stage, a command, a path.
+/// Whether a value can stand as one word of a shell command: a recipe, a command, a path.
 fn is_word(value: &str) -> bool {
     !value.is_empty()
         && value
@@ -547,20 +559,11 @@ fn manifest(
         ));
     }
     let cross_checks = cross_check_locales(&entries, reads, relative, &mut problems);
-    for key in [
-        "toolchain",
-        "build",
-        "test",
-        "gate",
-        "census",
-        "executable",
-        "reads_site",
-        "cross_check_site",
-    ] {
+    for key in SHELL_FIELDS {
         let value = text(key);
         if !is_word(&value) {
             problems.push(format!(
-                "{relative}: `{key}` is `{value}`; a recipe, a stage, a command or a path here is \
+                "{relative}: `{key}` is `{value}`; a recipe, a command or a path here is \
                  letters, digits and `-_./`, because a recipe hands it to the shell unquoted"
             ));
         }

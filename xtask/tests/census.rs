@@ -98,10 +98,17 @@ fn compare(requests: &str, left: &str, right: &str, report: &str) -> io::Result<
         .current_dir(scratch.path())
         .output()?;
     let path = scratch.path().join(report);
-    let difference = if path.is_file() {
-        fs::read_to_string(path)?
-    } else {
-        String::new()
+    let difference = match fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::IsADirectory
+            ) =>
+        {
+            String::new()
+        },
+        Err(error) => return Err(error),
     };
     Ok((output, difference))
 }
