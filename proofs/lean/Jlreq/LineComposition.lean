@@ -370,4 +370,21 @@ private theorem warichu_small_kana :
     (warichuSplit ⟨2, false, 1000, 1000⟩ [⟨3, true, 1500, 500⟩]).ordinal = 3 := by
   decide +kernel
 
+/-- A warichu must use an available division even when no break meets every preference. -/
+theorem warichu_member (first : Division) (rest : List Division) :
+    warichuSplit first rest ∈ first :: rest := by
+  induction rest generalizing first with
+  | nil => simp [warichuSplit]
+  | cons next rest ih =>
+    rw [warichuSplit]
+    split
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem first (ih next)
+
+/-- Two prohibited boundaries still leave a choice from the supplied set. -/
+private theorem warichu_member_witness :
+    warichuSplit ⟨1, false, 1, 2⟩ [⟨2, false, 2, 1⟩] ∈
+      [⟨1, false, 1, 2⟩, ⟨2, false, 2, 1⟩] :=
+  warichu_member ⟨1, false, 1, 2⟩ [⟨2, false, 2, 1⟩]
+
 end Jlreq.LineComposition

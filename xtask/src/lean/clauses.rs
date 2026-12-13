@@ -77,6 +77,7 @@ fn figure_75(en: &str, ja: &str) -> bool {
 fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
         "monoLeading" => ("ruby_reading_plan", "ruby_reading_plan.tsv"),
+        "warichuSplit" => ("choose_warichu_split", "warichu_split.tsv"),
         "sentenceEnd" => ("compose", "sentence_wrap.tsv"),
         "repeatedSource" => ("repeat_line_heads", "iteration_source.tsv"),
         "bookCommaGap" => ("compose", "book_comma_gap.tsv"),
@@ -437,6 +438,12 @@ fn replacement(en: &str, ja: &str) -> bool {
 
 fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
     require(
+        "3.4.2",
+        "Jlreq.LineComposition.warichu_member",
+        "warichuSplit",
+        warichu,
+    );
+    require(
         "3.1.9",
         "Jlreq.Appendix.final_punctuation",
         "reduction",
@@ -552,9 +559,6 @@ fn line_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
 
 fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     let mut violations = Vec::new();
-    if !prose.get("3.4.2").is_some_and(|[en, ja]| warichu(en, ja)) {
-        violations.push("§3.4.2 no longer states the warichu break and balance rules".to_owned());
-    }
     let rounding = "Jlreq.Appendix.least_units";
     if !links(entries, rounding, RESOLUTION, "layoutUnits") {
         violations.push(format!(

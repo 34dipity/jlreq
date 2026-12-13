@@ -877,6 +877,35 @@ def rubySpanOverhangVectors : List String :=
     let (before, after) := halve rem (reading.sum - base)
     s!"{remainderField rem}\t{base}\t{numbersField reading}\t{before}\t{after}"
 
+private def noteBoundary (level : Jlreq.LineComposition.Level)
+    (classes widths : List Nat) (ordinal : Nat) : Jlreq.LineComposition.Division :=
+  let a := classes[ordinal - 1]?.getD 0
+  let b := classes[ordinal]?.getD 0
+  let permitted := Jlreq.Appendix.tableTwo a b == .opportunity ||
+    Jlreq.LineComposition.exception level true false false a b 0 0
+  ⟨ordinal, permitted, (widths.take ordinal).sum, (widths.drop ordinal).sum⟩
+
+/-- Each subset of the three internal boundaries can precede small kana.
+Use each set of offered breaks with equal widths, unequal widths, and a tie. -/
+def warichuVectors : List String :=
+  let offers : List (List Nat) := [[], [1], [2], [3], [1,2], [1,3], [2,3], [1,2,3]]
+  let measures := [[500,500,500,500], [200,200,200,900], [900,300,300,101], [500,0,0,500]]
+  "source\twidths\toffsets\tstrict\tvery-strict" ::
+    [11,16].flatMap fun b =>
+    [11,16].flatMap fun c =>
+    [11,16].flatMap fun d =>
+    let classes := [16,b,c,d]
+    let source := String.ofList (classes.map fun n => if n == 11 then 'ッ' else 'キ')
+    measures.flatMap fun widths =>
+    offers.map fun offered =>
+      let positions := if offered.isEmpty then [1,2,3] else offered
+      let split (level : Jlreq.LineComposition.Level) :=
+        match positions.map (noteBoundary level classes widths) with
+        | [] => 4
+        | head :: tail => (Jlreq.LineComposition.warichuSplit head tail).ordinal
+      let offsets := numbersField (offered.map (3 * ·))
+      s!"{source}\t{numbersField widths}\t{offsets}\t{split .strict}\t{split .veryStrict}"
+
 private def levels : List Jlreq.LineComposition.Level :=
   [.veryLoose, .loose, .strict, .veryStrict]
 
@@ -1071,7 +1100,7 @@ def files : List (String × List String) :=
     ("iteration_source", iterationVectors), ("line_end", lineEndVectors),
     ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors),
     ("book_comma_gap", bookCommaVectors), ("break_class", breakClassVectors),
-    ("kinsoku", kinsokuVectors)]
+    ("kinsoku", kinsokuVectors), ("warichu_split", warichuVectors)]
 
 /-- The text of a file of `lines`, each ended by a line feed. -/
 def contents (lines : List String) : String :=
