@@ -22,15 +22,14 @@ fn choose_warichu_split_obeys_paragraph_rules_before_balancing() -> Result<(), V
         let advances = input.numbers::<i32>("widths", widths)?;
         let count = source.chars().count();
         input.equal(&advances.len(), &count, "cluster count")?;
-        let mut characters = source.char_indices();
-        let clusters = advances.into_iter().map(|advance| {
-            let start = characters.offset();
-            let _ = characters.next();
-            Cluster::new(
-                start..characters.offset(),
-                InlineExtent::from_units(advance),
-            )
-        });
+        let starts = source.char_indices().map(|(offset, _)| offset);
+        let ends = starts.clone().skip(1).chain(core::iter::once(source.len()));
+        let clusters = starts
+            .zip(ends)
+            .zip(advances)
+            .map(|((start, end), advance)| {
+                Cluster::new(start..end, InlineExtent::from_units(advance))
+            });
         let size = Size::square(500).map_err(|error| input.error("em", source, error))?;
         let text = ShapedText::new(source, size, Frame::FullEm, clusters)
             .map_err(|error| input.error("clusters", source, error))?;
