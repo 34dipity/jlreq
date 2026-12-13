@@ -472,15 +472,6 @@ fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
                 && ja.contains("空き量を二分アキにするか又はベタ組にするかのどちらか")
         },
     );
-    require(
-        "3.3.5",
-        "Jlreq.LineComposition.vertical_center",
-        "monoLeading",
-        |en, ja| {
-            en.contains("its vertical center matches that of the base character")
-                && ja.contains("親文字の天地中央とルビ文字の天地中央をそろえて配置")
-        },
-    );
     for theorem in [
         "Jlreq.LineComposition.iteration_head_iff",
         "Jlreq.LineComposition.iteration_keeps_source",
@@ -505,6 +496,38 @@ fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
                 && ja.contains("文末にくる区切り約物（cl-04）の前はベタ組とし，区切り約物（cl-04）の後ろは全角アキ")
                 && ja.contains("終わり括弧類（cl-02）がくる場合は，この字間はベタ組")
                 && ja.contains("全角の和字間隔（cl-14）を用いて空けている")
+        },
+    );
+}
+
+fn mono_ruby(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "3.3.5",
+        "Jlreq.LineComposition.vertical_center",
+        "monoLeading",
+        |en, ja| {
+            en.contains("its vertical center matches that of the base character")
+                && ja.contains("親文字の天地中央とルビ文字の天地中央をそろえて配置")
+        },
+    );
+    require(
+        "3.3.5",
+        "Jlreq.LineComposition.horizontal_center",
+        "monoLeading",
+        |en, ja| {
+            en.contains("horizontal center matches")
+                && en.contains("For horizontal writing mode, 'katatsuki' should not be adopted")
+                && ja.contains("親文字の左右中央とルビ文字の左右中央")
+                && ja.contains("横組では，肩付きの配置方法にはしない")
+        },
+    );
+    require(
+        "3.3.5",
+        "Jlreq.LineComposition.vertical_shoulder",
+        "monoLeading",
+        |en, ja| {
+            en.contains("the top of its virtual body is aligned with the top")
+                && ja.contains("縦組においては親文字の上端とルビ文字の上端をそろえて")
         },
     );
 }
@@ -560,26 +583,6 @@ fn line_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         "Jlreq.LineComposition.figure_75",
         "sentenceEnd",
         figure_75,
-    );
-    require(
-        "3.3.5",
-        "Jlreq.LineComposition.horizontal_center",
-        "monoLeading",
-        |en, ja| {
-            en.contains("horizontal center matches")
-                && en.contains("For horizontal writing mode, 'katatsuki' should not be adopted")
-                && ja.contains("親文字の左右中央とルビ文字の左右中央")
-                && ja.contains("横組では，肩付きの配置方法にはしない")
-        },
-    );
-    require(
-        "3.3.5",
-        "Jlreq.LineComposition.vertical_shoulder",
-        "monoLeading",
-        |en, ja| {
-            en.contains("the top of its virtual body is aligned with the top")
-                && ja.contains("縦組においては親文字の上端とルビ文字の上端をそろえて")
-        },
     );
     require(
         "3.1.9",
@@ -648,6 +651,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
         }
     };
     line_rules(&mut require);
+    mono_ruby(&mut require);
     composition(&mut require);
     table_edges(&mut require);
     dot_notes(&mut require);
