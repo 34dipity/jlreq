@@ -154,6 +154,11 @@ A single compiled, argument-free executable is the target shape for every langua
 
 ### The integer contract
 
+[JLReq §3.2.5](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#handling_of_tatechuyoko) centers the entire horizontal run in the vertical line.
+The project assigns an odd spare unit to the right margin.
+Divide the free space in the line body by two and round down for the left margin.
+The right margin takes the remainder, so the right edges of two cells with advances of 300 and 433 in a 1000-unit line are `-567` and `-134`.
+
 Every reference engine computes in exact integers and follows the same two-layer contract the Rust implementation does ([ARCHITECTURE.md](../../ARCHITECTURE.md#input-invariants)):
 
 - every scalar that crosses the protocol boundary is a bounded `i32` in the caller's unit,

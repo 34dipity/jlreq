@@ -54,6 +54,9 @@ extentResidual target measured = max 0 (target-measured)
 centeredBlockOffset :: Unit -> Unit -> Unit
 centeredBlockOffset lineDepth blockDepth = (lineDepth-blockDepth) `quot` 2
 
+tateChuYokoRightMargin :: Unit -> Unit
+tateChuYokoRightMargin surplus = surplus - surplus `quot` 2
+
 reservedEndGap :: Unit -> Unit -> Unit -> Unit -> Unit -> Unit
 reservedEndGap position cursor innerWidth outerWidth reserve =
   if position-cursor-outerWidth <= reserve then 0 else tabGap position cursor (innerWidth+outerWidth)
@@ -408,7 +411,8 @@ annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeig
           Nothing -> 0
         tcy = find (\k -> case k of TateChuYoko r -> contains r (placementRange p); _ -> False) (requestConstructs req)
         centering = case tcy of
-          Just (TateChuYoko r) | placementTransform p == TateChuYokoTransform -> max 0 (baseHeight-sum [atomRaw a | a <- atoms,contains r (atomRange a)]) `quot` 2
+          Just (TateChuYoko r) | placementTransform p == TateChuYokoTransform ->
+            tateChuYokoRightMargin (max 0 (baseHeight-sum [atomRaw a | a <- atoms,contains r (atomRange a)]))
           _ -> 0
     raise a = a { attachmentBlock=room-sizeBlock (attachmentSize a) }
     selected range = filter (contains range . placementRange) placements
