@@ -2219,3 +2219,15 @@ witness = "Jlreq.LineComposition.iteration_keeps_source_witness"
 rust = "repeat_line_heads"
 vectors = "iteration_source.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.warichu_member"
+module = "Jlreq.LineComposition"
+statement = "(first : Division) (rest : List Division) : warichuSplit first rest ∈ first :: rest"
+type = "∀ (first : Jlreq.LineComposition.Division) (rest : List.{0} Jlreq.LineComposition.Division), @Membership.mem.{0, 0} Jlreq.LineComposition.Division (List.{0} Jlreq.LineComposition.Division) (@List.instMembership.{0} Jlreq.LineComposition.Division) (@List.cons.{0} Jlreq.LineComposition.Division first rest) (Jlreq.LineComposition.warichuSplit first rest)"
+model = "Jlreq.LineComposition.warichuSplit"
+spec = "3.4.2"
+witness = "Jlreq.LineComposition.warichu_member_witness"
+rust = "choose_warichu_split"
+vectors = "warichu_split.tsv"
+exported = true
