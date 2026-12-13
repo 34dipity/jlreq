@@ -362,6 +362,54 @@ fn table_edges(mut require: impl FnMut(&str, &str, &str, Premise)) {
     );
 }
 
+fn appendix(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "B.2#3",
+        "Jlreq.Appendix.consecutive_dots",
+        "tableOne",
+        |en, ja| {
+            en.contains("quarter em of the preceding")
+                && en.contains("quarter em of the trailing")
+                && ja.contains("四分アキ＋後ろに配置する中点類（cl-05）の文字サイズの四分アキ")
+        },
+    );
+    require(
+        "B.2#4",
+        "Jlreq.Appendix.middle_dot_end",
+        "unadjustedEnd",
+        |en, ja| {
+            en.contains("the line end is a quarter em")
+                && en.contains("alternative is to set solid")
+                && ja.contains("原則として四分アキ")
+                && ja.contains("JIS X 4051ではベタ組")
+        },
+    );
+    require(
+        "B.2#5",
+        "Jlreq.Appendix.stop_dot",
+        "components",
+        |en, ja| {
+            en.contains("half em spacing of the full stop or comma")
+                && en.contains("quarter em spacing of the middle dot")
+                && ja.contains("二分アキ＋後ろに配置する中点類（cl-05）の文字サイズの四分アキ")
+        },
+    );
+    require(
+        "B.2#6",
+        "Jlreq.Appendix.stop_and_comma_end",
+        "unadjustedEnd",
+        |en, ja| {
+            en.contains("after full stop (cl-06) is a half em")
+                && en.contains("after comma (cl-07) is solid")
+                && ja.contains("句点類（cl-06）の後ろは二分アキ，読点類（cl-07）の後ろはベタ組")
+        },
+    );
+    require("D.1", "Jlreq.Appendix.jis_end", "reduction", |en, ja| {
+        en.contains("middle dots (cl-05) at the line end are supposed to have no spacing")
+            && ja.contains("中点類（cl-05）を行末に配置する場合も，それらの後ろをベタ組")
+    });
+}
+
 fn replacement(en: &str, ja: &str) -> bool {
     en.contains("head of an inline cutting note")
         && en.contains("Replace IDEOGRAPHIC ITERATION MARK \"々\" with the corresponding character")
@@ -524,7 +572,8 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     table_edges(&mut require);
     dot_notes(&mut require);
     break_classes(&mut require);
-    kinsoku(require);
+    kinsoku(&mut require);
+    appendix(require);
     violations
 }
 
