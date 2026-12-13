@@ -405,6 +405,13 @@ names = 9
 
 [[site]]
 file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
+item = "mono_ruby_uses_the_leading_edge_only_for_vertical_katatsuki"
+kind = "rule"
+rule = "3.3.5"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/kani_laws.rs"
 item = "ruby_spacing_slots_use_the_actual_text_class_before_role_overrides"
 kind = "mapping"
 rule = "A"

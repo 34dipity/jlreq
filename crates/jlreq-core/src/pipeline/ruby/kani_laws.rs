@@ -491,6 +491,78 @@ fn ruby_body_envelopes_and_owner_clearance_are_exact() {
 }
 
 #[kani::proof]
+#[kani::unwind(12)]
+fn mono_ruby_uses_the_leading_edge_only_for_vertical_katatsuki() {
+    use crate::axis::{WideExtent, inline_extent};
+    use crate::model::{Cluster, Frame, ShapedText, Size, WritingMode};
+    use crate::style::{RubyAlignment, Style};
+
+    let vertical = kani::any::<bool>();
+    let shoulder = kani::any::<bool>();
+    let base = kani::any::<i32>();
+    let reading = kani::any::<i32>();
+    kani::assume(0 < reading && reading <= base);
+    let mode = if vertical {
+        WritingMode::VerticalRl
+    } else {
+        WritingMode::HorizontalTb
+    };
+    let style = Style {
+        ruby_alignment: if shoulder {
+            RubyAlignment::Katatsuki
+        } else {
+            RubyAlignment::Nakatsuki
+        },
+        ..Style::jlreq_2020()
+    };
+    let text = ShapedText::new(
+        "ち",
+        Size::square(reading).expect("positive reading size"),
+        Frame::FullEm,
+        [Cluster::new(0..3, inline_extent(reading))],
+    )
+    .expect("one hiragana");
+    let plan = super::ruby_reading_plan(
+        &style,
+        mode,
+        super::RubyReading {
+            text: &text,
+            range: &(0..3),
+            distribution: None,
+        },
+        WideExtent::from_wide(i64::from(base)),
+    )
+    .expect("one fitting ruby character");
+    let spare = i64::from(base) - i64::from(reading);
+    kani::assert(
+        if vertical && shoulder {
+            plan.leading == WideExtent::zero()
+        } else {
+            plan.leading == WideExtent::from_wide(spare / 2)
+        },
+        "jlreq-law-assertion:mono-ruby-direction-and-rounding",
+    );
+    kani::assert(
+        plan.gaps.is_empty() && plan.extent == WideExtent::from_wide(i64::from(reading)),
+        "jlreq-law-assertion:mono-ruby-preserves-the-single-advance",
+    );
+    kani::cover!(
+        !vertical && shoulder && spare == 501,
+        "jlreq-law-branch:horizontal-odd-spare"
+    );
+    kani::cover!(
+        vertical && shoulder && spare == 500,
+        "jlreq-law-branch:vertical-shoulder"
+    );
+    kani::cover!(
+        vertical && !shoulder && spare > 1,
+        "jlreq-law-branch:vertical-center"
+    );
+    kani::cover!(base == reading, "jlreq-law-branch:equal-mono-ruby-widths");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn ruby_reading_offsets_keep_center_leading_and_distributed_modes() {
     use crate::axis::WideExtent;
     let difference = kani::any::<i64>();
