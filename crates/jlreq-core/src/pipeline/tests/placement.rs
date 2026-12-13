@@ -1954,12 +1954,12 @@ fn loose_relaxation_matches_character_and_class_pairs() {
 }
 
 #[test]
-fn very_loose_identical_characters_still_require_matching_classes() {
+fn very_loose_same_kind_requires_two_inseparable_characters() {
     let very_loose = Style::builder()
         .kinsoku_level(KinsokuLevel::VeryLoose)
         .build()
         .expect("valid very-loose style");
-    assert!(c_3_relaxes_boundary(
+    assert!(!c_3_relaxes_boundary(
         &very_loose,
         crate::spec::ClassPair::new(27, 27),
         (None, None),
