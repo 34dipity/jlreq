@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 3.6.2/specified-character-tab-is-direction-independent
+3.6.2/start-tab-follows-the-reduced-cursor
 3.6.3/exhausted-stop-continues-at-next-line-first-stop
 3.6.3/exhausted-tab-splits-an-emphasis-run
 3.5.4/widow-keeps-two-clusters-on-last-line

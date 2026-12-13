@@ -61,6 +61,7 @@ suite/3.5.3/end-alignment-shifts-origin-without-changing-extent 64e34d205f6f58c6
 suite/3.5.4/widow-is-never-bought-with-an-overrun 5c0ef618548d4ef95cd78a762b2254102e6503d1fb721acdb2cfd3b2b8244145
 suite/3.5.4/widow-keeps-two-clusters-on-last-line 1df35cd668cad4af22ec842b1363197f30e66fc030aa3aba8b80b73b1351bf00
 suite/3.6.2/specified-character-tab-is-direction-independent e5fff8f53b08cfcb315dc7074a00f7878d44f37a8322283901d10085c198575b
+suite/3.6.2/start-tab-follows-the-reduced-cursor 4952522792e22e56d6710bdf4ea45fee2fbee9da586be6f865819c11c843bf7e
 suite/3.6.3/exhausted-stop-continues-at-next-line-first-stop 956b5e6894e4a94dff2383afe8f2952ca1733312454fe348edc48cbcb2fb4b95
 suite/3.6.3/exhausted-tab-splits-an-emphasis-run 5096272d897d91d51ae918d9068f5a1862c25dde47fce8cfeed27277bc0ea601
 suite/3.7.2/furiwake-declared-sublines-horizontal 9cfc1b207555625b3b91f9a750bcb072f1e506f5e111d1a02b1b0bcc86d9b2af
