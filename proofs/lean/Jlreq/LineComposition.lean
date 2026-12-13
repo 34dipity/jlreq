@@ -214,4 +214,43 @@ private theorem vertical_center_witness :
     monoLeading true false 501 = monoLeading false false 501 :=
   vertical_center 501
 
+/-- The spaces at the end of §3.8.3 step 3 in Table 3.
+Both quarter-em contributions belong to the final dot.
+The previous character can contribute a separate amount to the same gap.
+Earlier stages have already taken up to `earlier` units of the initial shortage. -/
+def finalDot (previous quarter shortage earlier : Nat) : Nat × Nat :=
+  let kept := if shortage - earlier = 0 then quarter else 0
+  (previous + kept, kept)
+
+/-- Section 3.1.9 permits just two pairs.
+The conclusion excludes intermediate widths and reductions on one side alone. -/
+theorem final_dot_pairs (previous quarter shortage earlier : Nat) :
+    finalDot previous quarter shortage earlier = (previous + quarter, quarter) ∨
+    finalDot previous quarter shortage earlier = (previous, 0) := by
+  unfold finalDot
+  split <;> simp
+
+/-- D.2 note 5 couples the two sides without spending the preceding character's space.
+If earlier steps cover the shortage, the dot keeps both quarters. -/
+theorem final_dot_priority (previous quarter shortage earlier : Nat) :
+    (finalDot previous quarter shortage earlier).1 =
+      previous + (finalDot previous quarter shortage earlier).2 ∧
+    ((shortage ≤ earlier ∧ (finalDot previous quarter shortage earlier).2 = quarter) ∨
+     (earlier < shortage ∧ (finalDot previous quarter shortage earlier).2 = 0)) := by
+  by_cases covered : shortage ≤ earlier
+  · simp [finalDot, covered]
+  · simp [finalDot, Nat.sub_eq_zero_iff_le, covered, Nat.lt_of_not_ge covered]
+
+/-- A shortage of one unit still removes both quarters. -/
+private theorem final_dot_pairs_witness :
+    finalDot 500 250 1 0 = (750, 250) ∨ finalDot 500 250 1 0 = (500, 0) :=
+  final_dot_pairs 500 250 1 0
+
+/-- At equality the previous stage is sufficient. -/
+private theorem final_dot_priority_witness :
+    (finalDot 500 250 100 100).1 = 500 + (finalDot 500 250 100 100).2 ∧
+    ((100 ≤ 100 ∧ (finalDot 500 250 100 100).2 = 250) ∨
+     (100 < 100 ∧ (finalDot 500 250 100 100).2 = 0)) :=
+  final_dot_priority 500 250 100 100
+
 end Jlreq.LineComposition
