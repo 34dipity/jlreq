@@ -1935,6 +1935,7 @@ pub(super) fn jidori_plan(
         .collect::<Result<Vec<_>, _>>()?;
     let natural = super::jidori::natural_line_extent(
         paragraph,
+        style,
         &super::jidori::NaturalLineSource {
             line: context,
             base_advances: &base_advances,
@@ -2042,7 +2043,9 @@ pub(super) fn effective_cluster_advance_on_line_without_ruby(
         if ordinal != segment_start {
             return 0;
         }
-        return segment_units(warichu_segment(paragraph, group, line_start, line_end).advance);
+        return segment_units(
+            warichu_segment(paragraph, style, group, line_start, line_end).advance,
+        );
     }
     if (ordinal == line_start && sets_nothing_at_a_line_head(paragraph, style, ordinal))
         || (ordinal.saturating_add(1) == line_end && is_western_word_space(paragraph, ordinal))

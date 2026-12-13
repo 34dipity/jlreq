@@ -604,6 +604,7 @@ fn wide_ruby_pressure_advances_the_consumed_unit_once() -> Result<(), NestedFixt
             .constructs([Construct::warichu(0..6)])
             .build()?;
         let input = LineBodyInput {
+            style: &Style::default(),
             paragraph: &paragraph,
             context: LineContext {
                 start: 0,
@@ -737,6 +738,7 @@ fn collector_trace_body(paragraph: &Paragraph) -> Result<RubyTraceBody, NestedFi
         .collect();
     let rendered = crate::pipeline::composition::render_line_body(
         &crate::pipeline::composition::LineBodyInput {
+            style: &Style::default(),
             paragraph,
             context,
             advances: &advances,

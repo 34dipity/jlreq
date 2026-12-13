@@ -887,6 +887,7 @@ fn check_prefix_witness(
         witness.context,
         &JointTabInputs {
             ordinary: &LineTabInputs {
+                style: &Style::default(),
                 advances: &advances,
                 reservations: &[],
                 adjustments,
@@ -907,6 +908,7 @@ fn check_prefix_witness(
         .collect();
     let body = render_line_body_with_pressure(
         &LineBodyInput {
+            style: &Style::default(),
             paragraph: &witness.paragraph,
             context: witness.context,
             advances: &rendered_advances,

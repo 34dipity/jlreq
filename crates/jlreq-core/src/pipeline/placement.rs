@@ -183,6 +183,7 @@ pub(super) struct ResolvedTabs {
 }
 
 pub(super) struct LineTabInputs<'a> {
+    pub(super) style: &'a Style,
     pub(super) advances: &'a [InlineExtent],
     pub(super) reservations: &'a [InlineExtent],
     pub(super) adjustments: &'a [i32],
@@ -294,6 +295,7 @@ pub(super) fn resolve_line_tabs(
         paragraph,
         line,
         &LineTabInputs {
+            style,
             advances,
             reservations,
             adjustments: &[],
@@ -888,6 +890,7 @@ fn render_tab_field(
     render_line_body_with_pressure(
         &LineBodyInput {
             paragraph,
+            style: inputs.ordinary.style,
             context: LineContext {
                 start: field_start,
                 end: field_end,

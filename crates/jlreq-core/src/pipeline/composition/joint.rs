@@ -272,6 +272,7 @@ fn render(
         input.context,
         &JointTabInputs {
             ordinary: &LineTabInputs {
+                style: input.style,
                 advances: &state.planned.advances,
                 reservations: &state.planned.reservations,
                 adjustments: pass.adjustments,
@@ -293,6 +294,7 @@ fn render(
     recording.enter(Phase::Placement);
     let body = render_line_body_with_pressure(
         &LineBodyInput {
+            style: input.style,
             paragraph: input.paragraph,
             context: input.context,
             advances: &advances,

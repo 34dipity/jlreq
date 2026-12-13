@@ -398,7 +398,7 @@ fn warichu_declared_and_automatic_splits_trim_brackets() {
     .constructs([Construct::warichu(0..6)])
     .build()
     .expect("valid declared warichu split");
-    let segment = warichu_segment(&declared, 0..6, 0, 6);
+    let segment = warichu_segment(&declared, &Style::default(), 0..6, 0, 6);
     assert_eq!(segment.range, 0..6);
     assert_eq!(segment.leading_bracket, Some(0));
     assert_eq!(segment.first_lane, 1..3);
@@ -419,7 +419,7 @@ fn warichu_declared_and_automatic_splits_trim_brackets() {
     assert!(break_is_legal(&automatic, &style, 2));
     assert!(!break_is_legal(&automatic, &style, 3));
     assert!(!break_is_legal(&automatic, &style, 4));
-    assert_eq!(choose_warichu_split(&automatic, 1..5), 2);
+    assert_eq!(choose_warichu_split(&automatic, &style, 1..5), 2);
 }
 
 #[test]
@@ -433,11 +433,11 @@ fn warichu_splits_keep_nested_constructs_whole_and_resolve_ties() {
     .build()
     .expect("valid tate-chu-yoko nested in warichu");
     assert_eq!(
-        choose_warichu_split(&nested_tate_chu_yoko, 0..4),
+        choose_warichu_split(&nested_tate_chu_yoko, &Style::default(), 0..4),
         3,
         "a boundary inside tate-chu-yoko is not a legal lane split"
     );
-    let nested_segment = warichu_segment(&nested_tate_chu_yoko, 0..4, 0, 4);
+    let nested_segment = warichu_segment(&nested_tate_chu_yoko, &Style::default(), 0..4, 0, 4);
     assert_eq!(nested_segment.first_lane, 0..3);
     assert_eq!(nested_segment.second_lane, 3..4);
 
@@ -452,7 +452,7 @@ fn warichu_splits_keep_nested_constructs_whole_and_resolve_ties() {
     let tied = Paragraph::builder(tied_text, crate::axis::InlineExtent::from_units(4_000))
         .build()
         .expect("valid tied split paragraph");
-    assert_eq!(choose_warichu_split(&tied, 0..3), 1);
+    assert_eq!(choose_warichu_split(&tied, &Style::default(), 0..3), 1);
 }
 
 #[test]
@@ -463,7 +463,7 @@ fn horizontal_warichu_lanes_have_exact_geometry() {
     )
     .build()
     .expect("valid two-member warichu fixture");
-    let two_segment = warichu_segment(&two, 0..2, 0, 2);
+    let two_segment = warichu_segment(&two, &Style::default(), 0..2, 0, 2);
     let mut placed = PlacedBody::default();
 
     place_warichu_segment(
@@ -500,7 +500,7 @@ fn vertical_warichu_lanes_have_exact_geometry() {
     .writing_mode(WritingMode::VerticalRl)
     .build()
     .expect("valid vertical two-member fixture");
-    let vertical_segment = warichu_segment(&vertical_two, 0..2, 0, 2);
+    let vertical_segment = warichu_segment(&vertical_two, &Style::default(), 0..2, 0, 2);
     let mut vertical_placed = PlacedBody::default();
     place_warichu_segment(
         ConstructPlacement {
@@ -543,11 +543,15 @@ fn warichu_outer_boundaries_stay_outside_the_body() {
     .build()
     .expect("valid outer-boundary warichu fixture");
     assert_eq!(
-        warichu_segment(&outer, 0..2, 0, 2).advance.units(),
+        warichu_segment(&outer, &Style::default(), 0..2, 0, 2)
+            .advance
+            .units(),
         1_000_i32
     );
     assert_eq!(
-        warichu_segment(&outer, 0..2, 0, 3).advance.units(),
+        warichu_segment(&outer, &Style::default(), 0..2, 0, 3)
+            .advance
+            .units(),
         1_250_i32
     );
 }
@@ -941,6 +945,7 @@ fn an_unattainable_start_tab_retains_prefix_expansion_capacity() -> Result<(), T
             context,
             &JointTabInputs {
                 ordinary: &LineTabInputs {
+                    style: &Style::default(),
                     advances: &advances,
                     reservations: &reservations,
                     adjustments: &[],
@@ -1006,6 +1011,7 @@ fn saturated_character_offset_does_not_claim_an_unattained_marker()
         context,
         &JointTabInputs {
             ordinary: &LineTabInputs {
+                style: &Style::default(),
                 advances: &advances,
                 reservations: &[],
                 adjustments: &[],
@@ -1040,6 +1046,7 @@ fn check_saturated_character_marker(
         .collect();
     let body = render_line_body_with_pressure(
         &LineBodyInput {
+            style: &Style::default(),
             paragraph,
             context,
             advances: &advances,
@@ -1110,6 +1117,7 @@ fn oversized_center_body_does_not_claim_a_bounded_expansion_response()
         context,
         &JointTabInputs {
             ordinary: &LineTabInputs {
+                style: &Style::default(),
                 advances: &inputs.advances,
                 reservations: &[],
                 adjustments: &[],
@@ -1199,6 +1207,7 @@ fn check_oversized_center_geometry(
         .collect();
     let body = render_line_body_with_pressure(
         &LineBodyInput {
+            style: &Style::default(),
             paragraph,
             context: LineContext {
                 start: 0,

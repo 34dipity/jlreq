@@ -72,6 +72,7 @@ pub(super) fn consumed_span_extent(
 
 fn render_natural_source_body(
     paragraph: &Paragraph,
+    style: &Style,
     source: &NaturalLineSource<'_>,
 ) -> Result<RenderedLineBody, crate::ComposeError> {
     if source.line.start.checked_add(source.base_advances.len()) != Some(source.line.end) {
@@ -88,6 +89,7 @@ fn render_natural_source_body(
     render_line_body(
         &LineBodyInput {
             paragraph,
+            style,
             context: source.line,
             advances: &advances,
             adjustments: &[],
@@ -99,10 +101,11 @@ fn render_natural_source_body(
 
 pub(super) fn natural_line_extent(
     paragraph: &Paragraph,
+    style: &Style,
     source: &NaturalLineSource<'_>,
     range: &Range<usize>,
 ) -> Result<WideExtent<Inline>, crate::ComposeError> {
-    let body = render_natural_source_body(paragraph, source)?;
+    let body = render_natural_source_body(paragraph, style, source)?;
     natural_extent_from_body(paragraph, source, &body.placed, range)
 }
 
@@ -461,7 +464,7 @@ fn prepare_line(context: &JidoriLine<'_>) -> Result<PreparedLine, crate::Compose
         } else {
             if frozen.is_none() {
                 frozen = Some(FrozenUntabbedLine {
-                    body: render_natural_source_body(paragraph, &natural_source)?,
+                    body: render_natural_source_body(paragraph, style, &natural_source)?,
                     demands: UnitDemands::new(),
                 });
             }
@@ -522,6 +525,7 @@ fn resolve_tabs(
         context.paragraph,
         context.line,
         &LineTabInputs {
+            style: context.style,
             advances: &planned.advances,
             reservations: &planned.reservations,
             adjustments: &[],

@@ -1284,6 +1284,7 @@ impl ParallelRubyBody {
 
 fn parallel_ruby_body(
     paragraph: &Paragraph,
+    style: &Style,
     ordinal: usize,
     line: &Range<usize>,
 ) -> Result<Option<ParallelRubyBody>, crate::ComposeError> {
@@ -1321,7 +1322,7 @@ fn parallel_ruby_body(
         source: members, ..
     } = unit
     {
-        let segment = warichu_segment(paragraph, members, line.start, line.end);
+        let segment = warichu_segment(paragraph, style, members, line.start, line.end);
         place_warichu_segment(
             ConstructPlacement {
                 paragraph,
@@ -1382,7 +1383,7 @@ fn ruby_base_geometry(
     let mut cursor = WideOffset::zero();
     let mut ordinal = base.start;
     while ordinal < base.end {
-        let selected = match parallel_ruby_body(paragraph, ordinal, line) {
+        let selected = match parallel_ruby_body(paragraph, style, ordinal, line) {
             Ok(selected) => selected,
             Err(_) => return None,
         };

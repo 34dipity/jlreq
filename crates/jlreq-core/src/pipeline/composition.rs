@@ -439,6 +439,7 @@ fn natural_line_body(preparation: &LinePreparation<'_>) -> Result<NaturalLineBod
         paragraph,
         context,
         &LineTabInputs {
+            style,
             advances: &planned.advances,
             reservations: &planned.reservations,
             adjustments: &[],
@@ -1473,13 +1474,17 @@ impl Composer {
         trace: &mut Trace,
     ) -> Result<PlannedLineBody, ComposeError> {
         let &LinePreparation {
-            paragraph, context, ..
+            paragraph,
+            style,
+            context,
+            ..
         } = preparation;
         let PendingLineBody { natural, fit } = pending;
         let resolved = resolve_line_tabs_from_origin(
             paragraph,
             context,
             &LineTabInputs {
+                style,
                 advances: &natural.planned.advances,
                 reservations: &natural.planned.reservations,
                 adjustments: &self.line_adjustments,
@@ -1493,6 +1498,7 @@ impl Composer {
         );
         let rendered = render_line_body(
             &LineBodyInput {
+                style,
                 paragraph,
                 context,
                 advances: &self.line_advances,
@@ -1708,6 +1714,7 @@ pub(super) struct RenderedLineBody {
 }
 
 pub(super) struct LineBodyInput<'a> {
+    pub(super) style: &'a Style,
     pub(super) paragraph: &'a Paragraph,
     pub(super) context: LineContext,
     pub(super) advances: &'a [i32],
@@ -1831,6 +1838,7 @@ fn render_parallel_body(
         ParallelUnit::Warichu { source: group, .. } => {
             let segment = warichu_segment(
                 input.paragraph,
+                input.style,
                 group,
                 input.context.start,
                 input.context.end,
@@ -2085,8 +2093,7 @@ fn line_block_extent(
         } else if let Some(group) = warichu_cluster_range(paragraph, ordinal)
             .filter(|group| group.start.max(start_cluster) == ordinal)
         {
-            let segment = warichu_segment(paragraph, group, start_cluster, end_cluster);
-            ordinal = segment.range.end.max(ordinal.saturating_add(1));
+            ordinal = group.end.min(end_cluster).max(ordinal.saturating_add(1));
         } else if let Some(group) =
             tate_chu_yoko_cluster_range(paragraph, ordinal).filter(|group| group.start == ordinal)
         {

@@ -10,6 +10,7 @@ use crate::construct::{ConstructKind, is_math_operator, is_math_symbol};
 use crate::layout::{ClusterPlacement, PlacementOrigin};
 use crate::model::{ClusterRole, WritingMode};
 use crate::paragraph::Paragraph;
+use crate::style::Style;
 
 use super::adjustment::{
     cluster_own_advance, effective_cluster_body_advance, nested_cluster_body_advance,
@@ -21,7 +22,7 @@ use super::cost::{
     FORMULA_BEFORE_OPERATOR_CHARGE, FORMULA_BEFORE_OTHER_CHARGE, WARICHU_IMBALANCE_CHARGE,
     component_sum, repeated_charge,
 };
-use super::placement::{PlacedBody, local_orientation};
+use super::placement::{PlacedBody, break_is_legal, local_orientation};
 use super::ruby::{boundary_space_after, is_western_word_space};
 use super::search::{cluster_index_at_or_after, tate_chu_yoko_cluster_range};
 
@@ -220,6 +221,7 @@ fn place_construct_member(
 
 pub(super) fn warichu_segment(
     paragraph: &Paragraph,
+    style: &Style,
     full_range: Range<usize>,
     line_start: usize,
     line_end: usize,
@@ -243,7 +245,7 @@ pub(super) fn warichu_segment(
         });
     let interior_start = leading_bracket.map_or(range.start, |ordinal| ordinal.saturating_add(1));
     let interior_end = trailing_bracket.unwrap_or(range.end);
-    let split = choose_warichu_split(paragraph, interior_start..interior_end);
+    let split = choose_warichu_split(paragraph, style, interior_start..interior_end);
     let first_lane = interior_start..split;
     let second_lane = split..interior_end;
     let first_width = warichu_lane_width(paragraph, &first_lane);
@@ -273,7 +275,11 @@ pub(super) fn warichu_segment(
     }
 }
 
-pub(super) fn choose_warichu_split(paragraph: &Paragraph, interior: Range<usize>) -> usize {
+pub(super) fn choose_warichu_split(
+    paragraph: &Paragraph,
+    style: &Style,
+    interior: Range<usize>,
+) -> usize {
     if interior.end.saturating_sub(interior.start) < 2 {
         return interior.end;
     }
@@ -296,7 +302,8 @@ pub(super) fn choose_warichu_split(paragraph: &Paragraph, interior: Range<usize>
             let first = warichu_lane_width(paragraph, &(interior.start..split));
             let second = warichu_lane_width(paragraph, &(split..interior.end));
             let score = (
-                i32::from(second > first),
+                !break_is_legal(paragraph, style, offset),
+                second > first,
                 first.saturating_sub(second).saturating_abs(),
             );
             if best.is_none_or(|(_, best_score)| score < best_score) {
