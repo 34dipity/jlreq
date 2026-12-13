@@ -36,19 +36,31 @@ impl Census {
         let root = write::Scratch::empty(&format!("census-{}", caller.line()))?;
         let commands = root.path().join("bin");
         write::directory(&commands)?;
+        let target = root.path().join("target/debug");
+        write::directory(&target)?;
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_xtask"), target.join("xtask"))?;
         executable(&commands.join("diff"), &format!("#!/bin/sh\n{diff}\n"))?;
         executable(
             &root.path().join("probe"),
             "#!/bin/sh\nset -eu\ncase $1 in\n\
              kinds) printf 'kind%02d\\n' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 ;;\n\
-             generate) printf '%s\\n' '{\"request\":1}' ;;\n\
+             generate) cat requests ;;\n\
              normalize) cat ;;\n\
              *) exit 2 ;;\nesac\n",
         )?;
-        for (name, answer) in [("first", "{\"advance\":1}"), ("second", "{\"advance\":2}")] {
+        write::file(
+            &root.path().join("requests"),
+            envelope("a", "request", "{}").as_bytes(),
+        )?;
+        for (name, advance) in [("first", 1_u8), ("second", 2_u8)] {
+            let body = format!(r#"{{"advance":{advance}}}"#);
+            write::file(
+                &root.path().join(format!("{name}.answers")),
+                envelope("a", "response", &body).as_bytes(),
+            )?;
             executable(
                 &root.path().join(name),
-                &format!("#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' '{answer}'\n"),
+                &format!("#!/bin/sh\ncat > /dev/null\ncat {name}.answers\n"),
             )?;
         }
         let mut paths = vec![commands];
