@@ -590,6 +590,14 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     }) {
         violations.push("§3.2.4 no longer assigns full-width numerals to cl-19".to_owned());
     }
+    if !prose.get("3.2.6").is_some_and(|[en, ja]| {
+        en.contains("proportional Western characters and European numerals are treated as members of the Western characters (cl-27) class")
+            && en.contains("half- and fixed-width European numerals, when mixed with Japanese text, are treated as members of the grouped numerals (cl-24) class")
+            && ja.contains("プロポーショナルな欧字・アラビア数字の文字クラスは，欧文用文字（cl-27）として扱う")
+            && ja.contains("半角のアラビア数字がある．このアラビア数字の文字クラスは，この文書では連数字中の文字（cl-24）として扱う")
+    }) {
+        violations.push("§3.2.6 no longer distinguishes cl-27 from cl-24 numerals".to_owned());
+    }
     let rounding = "Jlreq.Appendix.least_units";
     if !links(entries, rounding, RESOLUTION, "layoutUnits") {
         violations.push(format!(
