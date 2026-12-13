@@ -76,6 +76,17 @@ constructChecks = do
       (offlinePlacements,_,_) = annotate offline offlineAtoms (concatMap piecePlacements offlinePieces)
   check "An off-line tab keeps the ordinary quarter-em spacing inside a note." (map pieceWidth offlinePieces == [1260] && map placementInline offlinePlacements == [0,260,0] && map placementAdvance offlinePlacements == [260,1000,1000])
   check "A full-size note centers both sublines in the paragraph's line depth." (map placementBlock offlinePlacements == [-500,-500,500])
+  let word = (sample 3 [Warichu (Range 0 3)]) { requestText=ShapedText "\tab" (Size 1000 1000) FullEm
+        [ Cluster (Range 0 1) 10 Nothing Nothing TextRole
+        , Cluster (Range 1 2) 1000 Nothing (Just Proportional) TextRole
+        , Cluster (Range 2 3) 1000 Nothing (Just Proportional) TextRole
+        ] }
+      wordAtoms = normalize word
+      wordPieces = structuralPieces word wordAtoms
+      (wordPlacements,_,_) = annotate word wordAtoms (concatMap piecePlacements wordPieces)
+  check "A warichu keeps the Western word intact after a tab."
+    (map pieceWidth wordPieces == [2000] && map placementInline wordPlacements == [0,0,1000]
+      && map placementAdvance wordPlacements == [10,1000,1000] && map placementBlock wordPlacements == [-500,500,500])
   putStrLn "ConstructsCheck: structural conservation, annotation bands, and ruby distribution passed."
 
 check :: String -> Bool -> IO ()
