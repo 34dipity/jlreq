@@ -318,6 +318,62 @@ fn compose_obeys_both_sides_of_the_final_dot() -> Result<(), VectorError> {
 }
 
 #[test]
+fn compose_centers_every_tate_chu_yoko_member() -> Result<(), VectorError> {
+    use super::super::vector_input::VectorText;
+    use crate::axis::InlineExtent;
+    use crate::construct::Construct;
+    use crate::layout::CoordinateTransform;
+    use crate::model::WritingMode;
+
+    const EDGES: &str = include_str!("../../../../../proofs/lean/vectors/tcy_edges.tsv");
+    const HEADER: &str = "em\tadvances\tline\tedges";
+    let mut composer = Composer::new();
+    for input in rows(EDGES, HEADER, 80)? {
+        let [em, widths, extent, edges] = input.fields()?;
+        let em = input.number::<i32>("em", em)?;
+        let advances = input.numbers::<i32>("advances", widths)?;
+        let text = input.shaped(
+            "tate-chu-yoko",
+            VectorText {
+                character: '1',
+                advances: &advances,
+                em,
+            },
+        )?;
+        let paragraph = Paragraph::builder(text, InlineExtent::from_units(em))
+            .writing_mode(WritingMode::VerticalRl)
+            .constructs([Construct::tate_chu_yoko(0..advances.len())])
+            .build()
+            .map_err(|error| input.error("paragraph", input.text, error))?;
+        let layout = composer
+            .compose(&paragraph, &Style::default())
+            .map_err(|error| input.error("compose", input.text, error))?;
+        let [line] = layout.lines() else {
+            return Err(input.error("lines", input.text, "expected one vertical line"));
+        };
+        input.equal(
+            &line.block_extent().units(),
+            &input.number::<i32>("line", extent)?,
+            "line width before centering",
+        )?;
+        let positions: Vec<_> = line.clusters().iter().map(|c| c.block().units()).collect();
+        input.equal(
+            &positions,
+            &input.numbers::<i32>("edges", edges)?,
+            "right edges of the horizontal cells",
+        )?;
+        for cluster in line.clusters() {
+            input.equal(
+                &(cluster.writing_mode(), cluster.transform()),
+                &(WritingMode::HorizontalTb, CoordinateTransform::TateChuYoko),
+                "horizontal orientation inside the vertical line",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn compose_keeps_the_sentence_space_on_the_first_line_only_when_it_fits() -> Result<(), VectorError>
 {
     use crate::axis::InlineExtent;

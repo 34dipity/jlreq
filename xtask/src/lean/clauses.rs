@@ -78,6 +78,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
         "monoLeading" => ("ruby_reading_plan", "ruby_reading_plan.tsv"),
         "warichuSplit" => ("choose_warichu_split", "warichu_split.tsv"),
+        "tcyEdge" => ("compose", "tcy_edges.tsv"),
         "sentenceEnd" => ("compose", "sentence_wrap.tsv"),
         "repeatedSource" => ("repeat_line_heads", "iteration_source.tsv"),
         "bookCommaGap" => ("compose", "book_comma_gap.tsv"),
@@ -446,6 +447,12 @@ fn replacement(en: &str, ja: &str) -> bool {
 }
 
 fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "3.2.5",
+        "Jlreq.LineComposition.tcy_center",
+        "tcyEdge",
+        tate_chu_yoko,
+    );
     for theorem in [
         "Jlreq.LineComposition.warichu_member",
         "Jlreq.LineComposition.warichu_permitted",
@@ -606,12 +613,6 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
             && ja.contains("半角のアラビア数字がある．このアラビア数字の文字クラスは，この文書では連数字中の文字（cl-24）として扱う")
     }) {
         violations.push("§3.2.6 no longer distinguishes cl-27 from cl-24 numerals".to_owned());
-    }
-    if !prose
-        .get("3.2.5")
-        .is_some_and(|[en, ja]| tate_chu_yoko(en, ja))
-    {
-        violations.push("§3.2.5 no longer centers a solid left-to-right run".to_owned());
     }
     let rounding = "Jlreq.Appendix.least_units";
     if !links(entries, rounding, RESOLUTION, "layoutUnits") {

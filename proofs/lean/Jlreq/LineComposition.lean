@@ -475,4 +475,19 @@ private theorem tcy_odd_example :
     tcyEdge 1000 733 300 = -567 ∧ tcyEdge 1000 733 733 = -134 := by
   decide +kernel
 
+/-- The two outside edges determine the margins uniquely.
+They preserve the full width and give the right side at most one extra unit. -/
+theorem tcy_center (line run left right : Int) (fits : run ≤ line) :
+    (tcyEdge line run 0 = -line + left ∧ tcyEdge line run run = -right) ↔
+      0 ≤ left ∧ left + run + right = line ∧ left ≤ right ∧ right ≤ left + 1 := by
+  unfold tcyEdge
+  omega
+
+/-- The example leaves an odd surplus of 267 units. -/
+private theorem tcy_center_witness :
+    (tcyEdge 1000 733 0 = -1000 + 133 ∧ tcyEdge 1000 733 733 = -134) ↔
+      (0 : Int) ≤ 133 ∧ (133 : Int) + 733 + 134 = 1000 ∧
+        (133 : Int) ≤ 134 ∧ (134 : Int) ≤ 133 + 1 :=
+  tcy_center 1000 733 133 134 (by decide)
+
 end Jlreq.LineComposition

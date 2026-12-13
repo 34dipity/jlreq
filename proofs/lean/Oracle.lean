@@ -877,6 +877,20 @@ def rubySpanOverhangVectors : List String :=
     let (before, after) := halve rem (reading.sum - base)
     s!"{remainderField rem}\t{base}\t{numbersField reading}\t{before}\t{after}"
 
+/-- The block coordinate of each member is its right edge.
+The line grows to fit the run before centering. -/
+def tcyVectors : List String :=
+  let cases : List (List Nat) :=
+    [[0], [1], [1000], [300,433], [433,300], [0,733,0], [300,400,500], [1,2,0,3], [2147483646,1]]
+  "em\tadvances\tline\tedges" ::
+    [1,499,500,732,733,734,1000,1001,2147483647].flatMap fun em =>
+    cases.map fun advances =>
+      let run := advances.sum
+      let line := max em run
+      let edges := (List.range advances.length).map fun i =>
+        Jlreq.LineComposition.tcyEdge line run (advances.take (i + 1)).sum
+      s!"{em}\t{numbersField advances}\t{line}\t{integersField edges}"
+
 private def noteBoundary (level : Jlreq.LineComposition.Level)
     (classes widths : List Nat) (ordinal : Nat) : Jlreq.LineComposition.Division :=
   let a := classes[ordinal - 1]?.getD 0
@@ -1100,7 +1114,7 @@ def files : List (String × List String) :=
     ("iteration_source", iterationVectors), ("line_end", lineEndVectors),
     ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors),
     ("book_comma_gap", bookCommaVectors), ("break_class", breakClassVectors),
-    ("kinsoku", kinsokuVectors), ("warichu_split", warichuVectors)]
+    ("kinsoku", kinsokuVectors), ("warichu_split", warichuVectors), ("tcy_edges", tcyVectors)]
 
 /-- The text of a file of `lines`, each ended by a line feed. -/
 def contents (lines : List String) : String :=
