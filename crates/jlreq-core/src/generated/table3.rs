@@ -4,7 +4,7 @@
 
 //! Table 3, JLReq's own reduction-priority reading (Appendix D).
 //!
-//! Source: `spec/captured/table3.en.tsv` (`ca550d5323625d71d583ecd27006e5ec0d7c569814e4dfdd392593bc9aa43222`).
+//! Source: `spec/captured/table3.en.tsv` (`9592160f8ee04ab64cc49dc71264304e3afc8751ebaab3a680059aac496c1803`).
 //! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`f067460efbc2b9185c6d9e39f2d5019ad77a6b8647700aec939f1de65bab4a55`).
 //! JLReq 2020-08-11; 841 entries.
 
@@ -1024,7 +1024,7 @@ pub(crate) static CELLS: &[RawRangedCell] = &[
     },
     RawRangedCell {
         limit: Some(em(0)),
-        two_valued: false,
+        two_valued: true,
         residual: false,
         stage: 3,
         rule: "D.2#5",

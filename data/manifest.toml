@@ -19,7 +19,7 @@ sha256 = "e3f90966ff5c56d9719c52bbe0690578df01725b2d951cd8d2b6d7ae5cd79f95"
 
 [[file]]
 path = "crates/jlreq-conformance/suite.ndjson"
-sha256 = "97cfdf28fae11d30dd6f7619947dd7fca219cec56a6b3edc49a9d4fed12e75c5"
+sha256 = "82ac7809cad12458522cd41c23de34de17498de808f40ee2dcea7e492d9af253"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/appendix_a.rs"
@@ -51,7 +51,7 @@ sha256 = "2aa3ea35c8c712af29f44ab35fd0add14141b9faf6284b09a1556764130322da"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/table3.rs"
-sha256 = "f1537f1d4cb08dca65db3f2bc9fe9fc4979be405a3f3e86f1e782fd9702db081"
+sha256 = "dd0a822c28e6b54cc57c8305cc842438cf89c6ba313136a14081a27ead45bb98"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/table4.rs"
@@ -99,11 +99,11 @@ sha256 = "1957d52db23650b19efe42e6189c7c85d4117d8d09662b6d0051594983831ffc"
 
 [[file]]
 path = "spec/captured/table3.en.tsv"
-sha256 = "ca550d5323625d71d583ecd27006e5ec0d7c569814e4dfdd392593bc9aa43222"
+sha256 = "9592160f8ee04ab64cc49dc71264304e3afc8751ebaab3a680059aac496c1803"
 
 [[file]]
 path = "spec/captured/table3.ja.tsv"
-sha256 = "d167fff32512fafec220e51fca4fb20f52755e9fceb7746d0324ce33d6c43fa8"
+sha256 = "34197429a7ebe9e07d4acca1a09559329a242b87bba28ceae43dbb100a7b5f77"
 
 [[file]]
 path = "spec/captured/table4.en.tsv"
@@ -195,7 +195,7 @@ sha256 = "04de33c78ddaa62152b8809d47ac7aeb31865f5bb877a33d6c62d961769692ab"
 
 [[file]]
 path = "xtask/src/attest.rs"
-sha256 = "99f9f83507effb2b11957dd8e3f2dc442c96b1e1b09e53afa0b68e4918702fb6"
+sha256 = "19deb4a7143cbe18fbea6202dfe150251c4672c968697006acbd439993f5a39f"
 
 [[file]]
 path = "xtask/src/classes.rs"

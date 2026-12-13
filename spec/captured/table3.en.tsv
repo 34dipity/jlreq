@@ -93,16 +93,12 @@
 # cell "3/4-1/2 stage 4" by over-applying cl-06,cl-05's one-part shape to a cell that
 # is genuinely two-part; that reading is retired here.
 #
-# cl-05,line-end (D.2#5, stage 3) is recorded as 1/4-0: Table 1's cl-05,line-end
-# is "1/4 be" (B.2#4: "the preferred spacing... is a quarter em", one term). D.2#5's
-# English text and §3.8.3 step 3's (id290) English text both say "before and
-# after", unqualified; their Japanese halves both say specifically middle dots
-# positioned AT LINE END, "line-end-qualifier-omitted-in-english" (the already
-# recorded defect `d2-note-5-line-end-qualifier-omitted-in-english`). Taking the
-# Japanese "before and after" literally would total 1/2 em, in tension with Table
-# 1's single term. This transcription keeps Table 1's attested amount (1/4) so
-# `unadjusted-amount-is-table1` holds; the tension is left open here rather than
-# silently resolved either way, for a future reader with the raw PDF glyph layout.
+# The cl-05 line-end cell cites D.2#5.
+# Table 1 assigns the trailing quarter em to the middle dot.
+# Section 3.1.9 permits only a quarter em or solid setting.
+# The equals sign records the two choices at one boundary.
+# Section 3.8.3 step 3 couples the two sides at line end.
+# The incoming quarter belongs to the preceding boundary.
 #
 # (line-head, line-end): both PDFs print "×" at this coordinate (confirmed by direct
 # word extraction), matching table1.en.tsv's own line-head/line-end cell. Recorded
@@ -252,7 +248,7 @@ table_en4.pdf	3	cl-05	cl-27	1/4-0 stage 4
 table_en4.pdf	3	cl-05	cl-28	1/4-0 stage 4	
 table_en4.pdf	3	cl-05	cl-29	1/4-0 stage 4	
 table_en4.pdf	3	cl-05	cl-30	1/4-0 stage 4	
-table_en4.pdf	3	cl-05	line-end	1/4-0 stage 3	D.2#5
+table_en4.pdf	3	cl-05	line-end	1/4=0 stage 3	D.2#5
 table_en4.pdf	3	cl-06	cl-01	1/2	
 table_en4.pdf	3	cl-06	cl-02	blank	
 table_en4.pdf	3	cl-06	cl-03	1/2	

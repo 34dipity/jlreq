@@ -171,7 +171,7 @@ validToken number token
   | number == 1 = token `elem` ["ruby hang", "1/2 af", "1/2 af hang", "1/2 be", "1/2 be hang", "1/2 be + 1/4 af", "1/4 af", "1/4 af hang", "1/4 be", "1/4 be hang", "1/4 be + 1/4 af"]
   | number == 2 = token == "not"
   | number == 6 = token `elem` ["residual", "0-1/4 stage 3", "1/4-1/2 stage 2"]
-  | number `elem` [3,4,5] = token `elem` ["1/2", "1/4", "1/2-0 stage 2", "1/2-0 stage 3", "1/2-0 stage 4", "1/2-0 stage 5", "1/2-1/4 stage 3", "1/2=0 stage 2", "1/4-0 stage 2", "1/4-0 stage 3", "1/4-0 stage 4", "1/4-1/8 stage 4", "1/4-1/8 stage 6", "3/4-0 stage 5", "3/4-1/2 stage 2", "3/4-1/2 stage 4"]
+  | number `elem` [3,4,5] = token `elem` ["1/2", "1/4", "1/2-0 stage 2", "1/2-0 stage 3", "1/2-0 stage 4", "1/2-0 stage 5", "1/2-1/4 stage 3", "1/2=0 stage 2", "1/4-0 stage 2", "1/4=0 stage 3", "1/4-0 stage 4", "1/4-1/8 stage 4", "1/4-1/8 stage 6", "3/4-0 stage 5", "3/4-1/2 stage 2", "3/4-1/2 stage 4"]
   | otherwise = False
 
 settingNames :: [Text]
