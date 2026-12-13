@@ -118,6 +118,13 @@ const NO_PACKAGES: &str = "\"packages\": []";
 /// The header of the one table a Lake file sets options in.
 const OPTIONS_TABLE: &str = "[leanOptions]";
 
+const AUDIT_EXECUTABLE: [&str; 4] = [
+    "[[lean_exe]]",
+    "name = \"jlreq-audit\"",
+    "root = \"Audit\"",
+    "supportInterpreter = true",
+];
+
 /// Every key a Lake file may set outside its options table, by the table it is set in: the package's own, which has no header, the library's, and each executable's.
 ///
 /// Anything else is refused: a key such as `moreLeanArgs` or `weakLeanArgs` passes an option to Lean outside the options table, and `[[require]]` requires a package.
@@ -966,11 +973,22 @@ fn lakefile_findings(form: &Form, lakefile: &str) -> Vec<String> {
     let mut table = "";
     let mut options = BTreeSet::new();
     let mut builds = false;
-    let lines = lakefile
+    let lines: Vec<_> = lakefile
         .lines()
         .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'));
-    for line in lines {
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    let sections = lines
+        .chunk_by(|_, line| !line.starts_with('['))
+        .filter(|section| path != PROOFS.lakefile || *section != AUDIT_EXECUTABLE);
+    if sections.clone().any(|section| {
+        section.starts_with(&["[[lean_exe]]"]) && section.contains(&"name = \"jlreq-audit\"")
+    }) {
+        findings.push(format!(
+            "{path}: only jlreq-audit may enable interpreter support, with the exact Audit target"
+        ));
+    }
+    for &line in sections.flatten() {
         if line.starts_with('[') {
             table = line;
             let known =

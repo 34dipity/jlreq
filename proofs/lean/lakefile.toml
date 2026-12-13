@@ -26,6 +26,7 @@ name = "Jlreq"
 [[lean_exe]]
 name = "jlreq-audit"
 root = "Audit"
+supportInterpreter = true
 
 # Evaluates the proved models over fixed inputs and writes the vectors the Rust tests read.
 [[lean_exe]]
