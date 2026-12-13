@@ -2,7 +2,27 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use super::{ChunkCounts, ChunkLimit, LineLimits, account_chunk};
+use super::{ChunkCounts, ChunkLimit, LineLimits, account_chunk, blank_line};
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn blank_lines_accept_only_rfc_whitespace() {
+    let a: u8 = kani::any();
+    let b: u8 = kani::any();
+    let space = |byte| byte == 32 || byte == 9 || byte == 10 || byte == 13;
+    kani::assert(blank_line(&[]), "jlreq-law-assertion:empty-line");
+    kani::assert(
+        blank_line(&[a]) == space(a),
+        "jlreq-law-assertion:every-byte",
+    );
+    kani::assert(
+        blank_line(&[a, b]) == (space(a) && space(b)),
+        "jlreq-law-assertion:both-bytes",
+    );
+    kani::cover!(blank_line(&[a, b]), "jlreq-law-branch:blank");
+    kani::cover!(space(a) && !space(b), "jlreq-law-branch:nonblank-suffix");
+    kani::cover!(true, "jlreq-law-reached");
+}
 
 #[kani::proof]
 fn chunk_accounting_accepts_exactly_representable_in_limit_sums() {

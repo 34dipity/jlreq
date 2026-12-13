@@ -3,8 +3,7 @@
 ;;
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
-(require racket/string
-         "arith.rkt"
+(require "arith.rkt"
          "json.rkt"
          "model.rkt"
          "compose.rkt"
@@ -38,7 +37,7 @@
 
 (: line->request (-> String (Option request)))
 (define (line->request line)
-  (if (string=? (string-trim line) "")
+  (if (json-blank? line)
       #f
       (envelope->request (parse-one-json line))))
 

@@ -49,28 +49,29 @@ fn wire_engine() -> Command {
 }
 
 #[test]
-fn wire_skips_only_json_whitespace() -> io::Result<()> {
-    let blank = output_with_stdin(wire_engine(), "blank", b"\n \t\r\n\t \r")?;
+fn wire_skips_only_json_whitespace() {
+    let blank = output_with_stdin(wire_engine(), "blank", b"\n \t\r\n\t \r")
+        .expect("the engine reads the blank lines");
     assert_eq!(blank.status.code(), Some(0), "{}", utf8(&blank.stderr));
     assert!(blank.stdout.is_empty());
     for whitespace in ["\u{3000}", "\u{c}", "\u{b}", "\u{a0}", "\u{2028}"] {
         let line = format!("{whitespace}\n");
-        let output = output_with_stdin(wire_engine(), "non-json-space", line.as_bytes())?;
+        let output = output_with_stdin(wire_engine(), "non-json-space", line.as_bytes())
+            .expect("the engine reads the non-JSON line");
         assert_eq!(output.status.code(), Some(2), "accepted {whitespace:?}");
         assert!(output.stdout.is_empty());
         assert!(!output.stderr.is_empty());
     }
-    Ok(())
 }
 
 #[test]
-fn validator_reports_ideographic_space_as_invalid_json() -> io::Result<()> {
+fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"));
     validator.arg("validate");
-    let output = output_with_stdin(validator, "ideographic-space", "\u{3000}\n".as_bytes())?;
+    let output = output_with_stdin(validator, "ideographic-space", "\u{3000}\n".as_bytes())
+        .expect("the validator reads the line");
     assert_eq!(output.status.code(), Some(2));
     assert!(utf8(&output.stderr).contains("line 1: invalid JSON"));
-    Ok(())
 }
 
 #[test]

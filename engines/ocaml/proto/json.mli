@@ -17,6 +17,7 @@ val integer_value : t -> int64 option
 val array_value : t -> t list option
 val object_value : t -> (string * t) list option
 val is_null : t -> bool
+val is_space : char -> bool
 val parse : string -> t
 val to_string : t -> string
 val member : string -> t -> t option

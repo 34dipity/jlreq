@@ -8,6 +8,7 @@
 (provide Json
          JsonObject
          json-object?
+         json-blank?
          parse-json
          write-json)
 
@@ -37,6 +38,10 @@
     (if (and (< at (string-length text)) (whitespace? (string-ref text at)))
         (loop (add1 at))
         at)))
+
+(: json-blank? (-> String Boolean))
+(define (json-blank? text)
+  (= (skip-whitespace text 0) (string-length text)))
 
 (: hex4 (-> String Natural Integer))
 (define (hex4 text start)

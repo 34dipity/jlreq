@@ -1297,6 +1297,7 @@ mod tests {
             names,
             [
                 "runner::process::kani_laws::failed_or_completed_engine_work_is_terminal",
+                "transport::kani_laws::blank_lines_accept_only_rfc_whitespace",
                 "transport::kani_laws::chunk_accounting_accepts_exactly_representable_in_limit_sums",
             ]
         );
@@ -2055,6 +2056,7 @@ fn helper() -> bool { true }
                 .collect::<Vec<_>>(),
             [
                 "runner::process::kani_laws::failed_or_completed_engine_work_is_terminal",
+                "transport::kani_laws::blank_lines_accept_only_rfc_whitespace",
                 "transport::kani_laws::chunk_accounting_accepts_exactly_representable_in_limit_sums",
             ]
         );

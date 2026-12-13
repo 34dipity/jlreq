@@ -551,7 +551,7 @@ let envelope_of_response ~(id : string) ~(response : Json.t) : Json.t =
 (** One NDJSON line as a request, or [None] for a blank line.
     Blank lines are ignored by the protocol, so they are not an error and do not consume an answer. *)
 let request_of_line (line : string) : request option =
-  if String.equal (String.trim line) "" then None
+  if String.for_all Json.is_space line then None
   else Some (request_of_json (Json.parse line))
 
 (** Read one request, compose it, and answer it: with a layout, or with a refusal when the request states a break strictly inside an indivisible construct.

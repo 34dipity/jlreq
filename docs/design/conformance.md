@@ -24,7 +24,9 @@ Every request and response envelope must contain exactly the protocol and specif
 
 The response repeats `protocol`, `spec`, and `id`, replacing `request` with `response`.
 Mismatch is an input/protocol error, never a conformance difference.
-Messages are one JSON object per UTF-8 line; blank lines are ignored.
+Each UTF-8 line carries one JSON object.
+The reader skips empty lines and lines containing only [JSON whitespace](https://www.rfc-editor.org/rfc/rfc8259.html#section-2).
+An ideographic space outside a JSON string makes the message invalid.
 
 The committed [`protocol.schema.json`](../../crates/jlreq-conformance/protocol.schema.json) is the portable format contract.
 The sample suite and engine are in the same directory.

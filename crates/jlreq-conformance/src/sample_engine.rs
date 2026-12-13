@@ -25,7 +25,7 @@ use protocol::{
 };
 use serde_json::{Value, json};
 use strict_json::parse_json;
-use transport::{LineBuffer, LineLimits, ReadError, read_limited_line};
+use transport::{LineBuffer, LineLimits, ReadError, blank_line, read_limited_line};
 use validation::{PROTOCOL, SPEC, ValidationError, validate_envelope};
 
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
@@ -130,7 +130,7 @@ fn run_stream(
         line_number = line_number.saturating_add(1);
         let line = std::str::from_utf8(&line)
             .map_err(|error| format!("line {line_number}: input is not UTF-8: {error}"))?;
-        if line.trim().is_empty() {
+        if blank_line(line.as_bytes()) {
             continue;
         }
         message_count = message_count.saturating_add(1);

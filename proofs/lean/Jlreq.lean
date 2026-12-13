@@ -17,6 +17,7 @@ import Jlreq.NativeSum
 import Jlreq.Partition
 import Jlreq.Remainder
 import Jlreq.Ruby
+import Jlreq.Wire
 
 /-!
 # The jlreq theorem layer

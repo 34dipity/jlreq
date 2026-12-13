@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::BUILTIN_SUITE;
 use crate::runner::{RunnerError, cli::Options};
 use crate::strict_json::parse_json;
-use crate::transport::{LineBuffer, LineLimits, read_limited_line};
+use crate::transport::{LineBuffer, LineLimits, blank_line, read_limited_line};
 pub(crate) use crate::validation::validate_envelope;
 #[cfg(test)]
 pub(crate) use crate::validation::{required_string, validate_rules};
@@ -89,7 +89,7 @@ fn parse_reader(
         line_number = line_number.saturating_add(1);
         let line = std::str::from_utf8(&line)
             .map_err(|error| format!("line {line_number}: input is not UTF-8: {error}"))?;
-        if line.trim().is_empty() {
+        if blank_line(line.as_bytes()) {
             continue;
         }
         if messages.len() >= options.max_cases {
