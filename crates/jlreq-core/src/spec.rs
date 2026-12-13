@@ -19,6 +19,10 @@ use crate::style::{
 #[cfg(kani)]
 mod kani_laws;
 
+#[cfg(test)]
+#[cfg(jlreq_lean_vectors)]
+mod lean_vectors;
+
 pub(crate) const OPENING_BRACKET: u8 = 1;
 pub(crate) const CLOSING_BRACKET: u8 = 2;
 pub(crate) const HYPHEN: u8 = 3;
