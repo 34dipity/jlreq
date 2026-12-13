@@ -7,11 +7,11 @@ Every directory under `engines/` is one reference engine, and its `engine.toml` 
 The gates and recipes that enumerate the engines read those manifests, and `just engines` writes this file from them, from each engine's milestone files and from `spec/`.
 `just engines-check` fails when it is stale.
 
-| Engine | Language | Directory | Gate | CI job | One census |
+| Engine | Language | Directory | Gate | First required stage | One census |
 | --- | --- | --- | --- | --- | --- |
-| Haskell | Haskell | [`engines/haskell/`](../../engines/haskell/) | `just haskell-gate` | `conform-haskell` | `just census-haskell <kind>` |
-| OCaml | OCaml | [`engines/ocaml/`](../../engines/ocaml/) | `just ocaml-gate` | `conform-ocaml` | `just census <kind>` |
-| Racket | Racket | [`engines/racket/`](../../engines/racket/) | `just racket-gate` | `conform-racket` | `just census-racket <kind>` |
+| Haskell | Haskell | [`engines/haskell/`](../../engines/haskell/) | `just haskell-gate` | `ci` | `just census-haskell <kind>` |
+| OCaml | OCaml | [`engines/ocaml/`](../../engines/ocaml/) | `just ocaml-gate` | `local-check` | `just census <kind>` |
+| Racket | Racket | [`engines/racket/`](../../engines/racket/) | `just racket-gate` | `local-check` | `just census-racket <kind>` |
 
 ## Transcriptions
 

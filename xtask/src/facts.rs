@@ -2701,7 +2701,7 @@ mod tests {
                  reads_site = \"{site}\"\ncross_checks = []\ncross_check_site = \"{site}\"\n\
                  toolchain = \"{name}\"\nbuild = \"{name}-build\"\ntest = \"{name}-test\"\n\
                  gate = \"{name}-gate\"\ncensus = \"census-{name}\"\nexecutable = \"{other}\"\n\
-                 ci_job = \"conform-{name}\"\n"
+                 verification_stage = \"local-check\"\n"
             )
         };
         let ocaml_manifest = manifest(

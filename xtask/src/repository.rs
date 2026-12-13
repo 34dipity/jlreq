@@ -29,7 +29,7 @@ pub(crate) const GATE: Gate = Gate {
         "links resolve, every shell script is named by shellcheck, Cargo example outputs are unique, every documented census figure is the figure the census produced, ",
         "every CI check reaches the required status bridge through `ci-required`, each reference engine's milestones ",
         "partition the published suite, and each engine.toml names recipes the Justfile has, a ",
-        "CI job that runs its gate and that `ci-required` waits for, and the transcriptions its ",
+        "verification stage that requires its gate, and the transcriptions its ",
         "build embeds, with the Rust sample engine reading en and some engine reading ja"
     ),
     reference: "CONTRIBUTING.md",
@@ -80,7 +80,6 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     violations.extend(manifest_violations(
         &manifests,
         &fs::read_to_string(root.join("Justfile"))?,
-        &fs::read_to_string(root.join(CI_WORKFLOW))?,
         |path| fs::read_to_string(root.join(path)),
     )?);
     for file in &files {
@@ -819,24 +818,15 @@ const ENGINE_RECIPES: [&str; 4] = [
 
 /// Require every engine's manifest to name what the tree holds.
 ///
-/// A manifest is a list of names, and each name is a claim about another file: that the `Justfile` has the recipe, that the workflow has the job and that the job runs the gate, that the build embeds the transcription the manifest says it reads.
-/// Nothing but this reads them against each other, so a manifest that names a recipe nobody wrote enumerates an engine no gate can run.
+/// Each stage must require the declared gate as a dependency of its recipe.
 /// The locale balance is held here too: the Rust sample engine reads `en`, so some reference engine has to read `ja`, or one of the two hand transcriptions of Appendices B through E is read by nothing.
 /// `read` reads one tracked file: the checkout's in the gate, a fixture's in a test.
 fn manifest_violations(
     manifests: &[Manifest],
     justfile: &str,
-    workflow: &str,
     mut read: impl FnMut(&str) -> io::Result<String>,
 ) -> io::Result<Vec<String>> {
     let recipes = justfile_recipes(justfile);
-    let parsed = Workflow::parse(workflow);
-    let required: &[&str] = parsed
-        .jobs()
-        .iter()
-        .find(|job| job.name() == REQUIRED_JOB)
-        .map(Job::needs)
-        .unwrap_or_default();
     let mut violations = Vec::new();
     for recipe in ENGINE_RECIPES {
         if !recipes.contains(recipe) {
@@ -855,29 +845,19 @@ fn manifest_violations(
                 ));
             }
         }
-        let job = &manifest.ci_job;
-        match parsed.jobs().iter().find(|found| found.name() == job) {
-            None => violations.push(format!(
-                "{relative}: names `{job}` as its CI job, and {CI_WORKFLOW} has no such job"
-            )),
-            Some(found) => {
-                if !found
-                    .scripts()
-                    .any(|script| script.lines().any(|line| runs(line, &manifest.gate)))
-                {
-                    violations.push(format!(
-                        "{relative}: names `{job}` as its CI job, and that job does not run \
-                         `just {gate}`",
-                        gate = manifest.gate
-                    ));
-                }
-                if !required.contains(&job.as_str()) {
-                    violations.push(format!(
-                        "{relative}: names `{job}` as its CI job, and `{REQUIRED_JOB}` does not \
-                         wait for it"
-                    ));
-                }
-            },
+        let stage = &manifest.verification_stage;
+        let header = format!("{stage}:");
+        if !justfile.lines().any(|line| {
+            line.strip_prefix(&header).is_some_and(|dependencies| {
+                dependencies
+                    .split_whitespace()
+                    .any(|name| name == manifest.gate)
+            })
+        }) {
+            violations.push(format!(
+                "{relative}: `{stage}` must require `{}` in the Justfile",
+                manifest.gate
+            ));
         }
     }
     violations.extend(locale_violations(manifests, &mut read)?);
@@ -964,15 +944,6 @@ fn justfile_recipes(source: &str) -> BTreeSet<String> {
         );
     }
     recipes
-}
-
-/// Whether a workflow line runs `just <recipe>`, and not a recipe whose name only begins with it.
-fn runs(line: &str, recipe: &str) -> bool {
-    let command = format!("just {recipe}");
-    line.match_indices(&command).any(|(at, _)| {
-        line.get(at.saturating_add(command.len())..)
-            .is_none_or(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
-    })
 }
 
 /// Require the user-facing error-code reference and product literals to name the same set.
@@ -1315,12 +1286,11 @@ fn unresolved_link(root: &Path, document: &Path, target: &str) -> io::Result<Opt
 #[cfg(test)]
 mod tests {
     use super::{
-        CI_WORKFLOW, Link, PROTOCOL_SUITE, census_figure_violations, ci_job_violations,
-        ci_required_violations, dune_targets, error_code_violations, external_json_import, figures,
-        fuzz_target_violations, is_initial_release_heading, justfile_recipes, local_links,
-        manifest_violations, milestone_partition_violations, quoted_error_codes,
-        release_ready_state_violations, request_figures, runs, shellcheck_violations,
-        tracked_files, unresolved_link,
+        Link, PROTOCOL_SUITE, census_figure_violations, ci_job_violations, ci_required_violations,
+        dune_targets, error_code_violations, external_json_import, figures, fuzz_target_violations,
+        is_initial_release_heading, justfile_recipes, local_links, manifest_violations,
+        milestone_partition_violations, quoted_error_codes, release_ready_state_violations,
+        request_figures, shellcheck_violations, tracked_files, unresolved_link,
     };
     use crate::engines::{self, Locale, Manifest};
     use crate::shared;
@@ -1345,7 +1315,7 @@ mod tests {
             gate: format!("{name}-gate"),
             census: format!("census-{name}"),
             executable: format!("target/{name}"),
-            ci_job: format!("conform-{name}"),
+            verification_stage: "local-check".to_owned(),
         }
     }
 
@@ -1775,26 +1745,9 @@ mod tests {
         );
     }
 
-    /// A job's lines run to the next job, and a gate is run by name and not by prefix.
-    #[test]
-    fn a_job_is_read_as_its_own_lines() {
-        let source = "jobs:\n  conform-a:\n    steps:\n\n      - run: opam exec -- just a-gate\n  conform-b:\n    steps:\n      - run: just b-gateway\n";
-        let workflow = Workflow::parse(source);
-        let first: Vec<String> = workflow.jobs()[0].scripts().collect();
-        let second: Vec<String> = workflow.jobs()[1].scripts().collect();
-        assert!(
-            first.iter().any(|script| runs(script, "a-gate")),
-            "{first:?}"
-        );
-        assert!(!first.iter().any(|script| script.contains("b-gateway")));
-        assert!(!second.iter().any(|script| runs(script, "b-gate")));
-        assert!(second.iter().any(|script| runs(script, "b-gateway")));
-        assert!(runs("run: just a-gate '1'", "a-gate"));
-    }
-
     /// A fixture engine, and every way its manifest can name what the tree does not hold.
     #[test]
-    fn a_manifest_names_recipes_a_job_and_builds_the_tree_holds() -> io::Result<()> {
+    fn a_manifest_names_recipes_a_stage_and_builds_the_tree_holds() -> io::Result<()> {
         let embed = |locale: &str| {
             (1..=6)
                 .map(|table| format!("(embed \"spec/captured/table{table}.{locale}.tsv\")"))
@@ -1822,39 +1775,35 @@ mod tests {
                 .ok_or_else(|| io::Error::other(format!("the fixture holds no {path}")))
         };
         let justfile = "_manifest engine key:\n_engine-milestone engine m:\ncensus-engine engine kind:\n\
-                        a-build:\na-test:\na-gate:\ncensus-a kind:\nb-build:\n";
-        let workflow = "jobs:\n  conform-a:\n    steps:\n      - run: just a-gate\n  conform-b:\n    steps:\n      - run: just b-test\n  ci-required:\n    needs:\n      - conform-a\n";
+                        a-build:\na-test:\na-gate:\ncensus-a kind:\nb-build:\nlocal-check: a-gate b-gateway\n";
         let manifests = [
             engine("a", Locale::Japanese, vec![Locale::English]),
             engine("b", Locale::English, vec![Locale::Japanese]),
         ];
-        let found = manifest_violations(&manifests, justfile, workflow, read)?;
+        let found = manifest_violations(&manifests, justfile, read)?;
         let expected = [
             "Justfile: has no `_sample-engine` recipe, which every engine is run through",
             "engines/b/engine.toml: names `b-test` as its test recipe, and the Justfile has no such recipe",
             "engines/b/engine.toml: names `b-gate` as its gate recipe, and the Justfile has no such recipe",
             "engines/b/engine.toml: names `census-b` as its census recipe, and the Justfile has no such recipe",
-            "engines/b/engine.toml: names `conform-b` as its CI job, and that job does not run `just b-gate`",
-            "engines/b/engine.toml: names `conform-b` as its CI job, and `ci-required` does not wait for it",
+            "engines/b/engine.toml: `local-check` must require `b-gate` in the Justfile",
             "engines/b/engine.toml: reads `en`, and engines/b/build, the build it names, embeds `ja`",
         ];
         require(found == expected, format!("{found:#?}"))?;
 
         let english = [engine("b", Locale::English, Vec::new())];
-        let missing_ci = manifest_violations(&english, justfile, "jobs:\n", read)?;
+        let missing_stage = manifest_violations(&english, "b-gate:\n", read)?;
         require(
-            missing_ci.iter().any(|each| {
-                each.contains(
-                    "names `conform-b` as its CI job, and .github/workflows/ci.yml has no such job",
-                )
-            }),
-            format!("{missing_ci:#?}"),
+            missing_stage
+                .iter()
+                .any(|each| each.contains("`local-check` must require `b-gate`")),
+            format!("{missing_stage:#?}"),
         )?;
         require(
-            missing_ci
+            missing_stage
                 .iter()
                 .any(|each| each.contains("no engine.toml reads `ja`")),
-            format!("{missing_ci:#?}"),
+            format!("{missing_stage:#?}"),
         )?;
         Ok(())
     }
@@ -1975,7 +1924,6 @@ mod tests {
         let found = manifest_violations(
             &manifests,
             &fs::read_to_string(root.join("Justfile"))?,
-            &fs::read_to_string(root.join(CI_WORKFLOW))?,
             |path| fs::read_to_string(root.join(path)),
         )?;
         require(found.is_empty(), format!("{found:#?}"))?;

@@ -4,7 +4,7 @@
 
 //! The reference engines, read from the manifests that describe them, and the `engines` gate that writes `docs/generated/engines.md` from them.
 //!
-//! Every directory under `engines/` is one engine, and its `engine.toml` states what it is: how a sentence names it, which transcription of Appendices B through E it is built from and which ones its tests compare against that one, the recipes that build, test, gate and census it, where its executable lands, and the CI job that holds it.
+//! Every directory under `engines/` is one engine, and its `engine.toml` states what it is: how a sentence names it, which transcription of Appendices B through E it is built from and which ones its tests compare against that one, the recipes that build, test, gate and census it, where its executable lands, and the first verification stage that requires it.
 //! The gates and recipes that enumerate the engines derive the list from those files rather than keeping one.
 //! `repository` holds each manifest to the `Justfile`, the workflow and the build, `facts` reads each engine's transcription and milestones through it, and `just census-all` compares the engines `--census-args` names.
 //! So another engine joins by adding its directory, and no gate has to be told about it.
@@ -381,8 +381,8 @@ pub(crate) struct Manifest {
     pub(crate) census: String,
     /// Where the build leaves the executable, from the repository root.
     pub(crate) executable: String,
-    /// The job of the CI workflow that runs the gate.
-    pub(crate) ci_job: String,
+    /// The first required recipe that runs the gate.
+    pub(crate) verification_stage: String,
 }
 
 impl Manifest {
@@ -412,7 +412,7 @@ const KEYS: [&str; 14] = [
     "gate",
     "census",
     "executable",
-    "ci_job",
+    "verification_stage",
 ];
 
 /// The one key whose value is a list.
@@ -501,7 +501,7 @@ fn entries(relative: &str, source: &str) -> Result<BTreeMap<String, Value>, Vec<
     }
 }
 
-/// Whether a value can stand as one word of a shell command: a recipe, a job, a command, a path.
+/// Whether a value can stand as one word of a shell command: a recipe, a stage, a command, a path.
 fn is_word(value: &str) -> bool {
     !value.is_empty()
         && value
@@ -554,17 +554,22 @@ fn manifest(
         "gate",
         "census",
         "executable",
-        "ci_job",
         "reads_site",
         "cross_check_site",
     ] {
         let value = text(key);
         if !is_word(&value) {
             problems.push(format!(
-                "{relative}: `{key}` is `{value}`; a recipe, a job, a command or a path here is \
+                "{relative}: `{key}` is `{value}`; a recipe, a stage, a command or a path here is \
                  letters, digits and `-_./`, because a recipe hands it to the shell unquoted"
             ));
         }
+    }
+    let verification_stage = text("verification_stage");
+    if !matches!(verification_stage.as_str(), "ci" | "local-check") {
+        problems.push(format!(
+            "{relative}: verification_stage must be ci or local-check"
+        ));
     }
     for key in ["reads_site", "cross_check_site"] {
         let site = text(key);
@@ -591,7 +596,7 @@ fn manifest(
         gate: text("gate"),
         census: text("census"),
         executable: text("executable"),
-        ci_job: text("ci_job"),
+        verification_stage,
     })
 }
 
@@ -1105,7 +1110,7 @@ fn render(
         "The gates and recipes that enumerate the engines read those manifests, and `just engines` writes this file from them, from each engine's milestone files and from `spec/`.".to_owned(),
         "`just engines-check` fails when it is stale.".to_owned(),
         String::new(),
-        row(&["Engine", "Language", "Directory", "Gate", "CI job", "One census"]),
+        row(&["Engine", "Language", "Directory", "Gate", "First required stage", "One census"]),
         row(&["---", "---", "---", "---", "---", "---"]),
     ]);
     for manifest in manifests {
@@ -1117,7 +1122,7 @@ fn render(
                 name = manifest.name
             ),
             &format!("`just {}`", manifest.gate),
-            &format!("`{}`", manifest.ci_job),
+            &format!("`{}`", manifest.verification_stage),
             &format!("`just {} <kind>`", manifest.census),
         ]));
     }
@@ -1267,7 +1272,7 @@ mod tests {
              cross_checks = {cross_checks}\ncross_check_site = \"engines/{name}/test\"\n\
              toolchain = \"{name}c\"\nbuild = \"{name}-build\"\ntest = \"{name}-test\"\n\
              gate = \"{name}-gate\"\ncensus = \"census-{name}\"\n\
-             executable = \"target/{name}/engine\"\nci_job = \"conform-{name}\"\n"
+             executable = \"target/{name}/engine\"\nverification_stage = \"ci\"\n"
         )
     }
 
@@ -1318,7 +1323,7 @@ mod tests {
             "e.toml:9: `[table]` is not `key = value`",
             "e.toml:10: `extra` is no key a manifest states",
             "e.toml: states no `label`",
-            "e.toml: states no `ci_job`",
+            "e.toml: states no `verification_stage`",
         ] {
             assert!(
                 problems.iter().any(|problem| problem.starts_with(expected)),
@@ -1735,7 +1740,7 @@ mod tests {
         let rendered = render(&[haskell], &milestones, &figures);
         for expected in [
             "<!-- SPDX-FileCopyrightText: 2026 jlreq contributors -->\n<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->\n",
-            "| Haskell | Haskell | [`engines/haskell/`](../../engines/haskell/) | `just haskell-gate` | `conform-haskell` | `just census-haskell <kind>` |\n",
+            "| Haskell | Haskell | [`engines/haskell/`](../../engines/haskell/) | `just haskell-gate` | `ci` | `just census-haskell <kind>` |\n",
             "| Rust | reads | — |\n| Haskell | cross-checks | reads |\n",
             "`engines/haskell/milestones/CURRENT` is 1, so `just haskell-gate` runs M1 through M1.",
             "| M | Cases | Cumulative | Gate |\n| --- | ---: | ---: | --- |\n",

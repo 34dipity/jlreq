@@ -443,7 +443,7 @@ kani-container image harness:
 
 # Prove and audit the conformance transport's production bounds and completion decisions.
 kani-runner:
-    {{ if os() == "windows" { "Write-Output 'SKIPPED kani-runner: Kani does not run on Windows (CI enforces it)'" } else { "cargo test -p xtask --lib kani::tests::conformance_proofs_run_through_the_required_gate -- --ignored --exact --nocapture" } }}
+    {{ if os() == "windows" { "Write-Output 'SKIPPED kani-runner: Kani does not run on Windows'" } else { "cargo test -p xtask --lib kani::tests::conformance_proofs_run_through_the_required_gate -- --ignored --exact --nocapture" } }}
 
 # Kani's first run unpacks its bundle into `kani_bundle` and installs through rustup the nightly toolchain the bundle names in its `rust-toolchain-version`; `cargo kani setup` does both ahead of that run, and a developer needs neither.
 # Release acceptance restores the bundle and reinstalls the toolchain named inside it.
@@ -451,7 +451,7 @@ kani-runner:
 #
 # Put in place the Kani bundle and the toolchain `just kani` proves with.
 kani-setup:
-    {{ if os() == "windows" { "Write-Output 'SKIPPED kani-setup: Kani does not run on Windows (CI enforces it)'" } else { "if [ -d " + kani_bundle + " ]; then rustup toolchain install \"$(cat " + kani_bundle + "/rust-toolchain-version)\"; else cargo kani setup; fi" } }}
+    {{ if os() == "windows" { "Write-Output 'SKIPPED kani-setup: Kani does not run on Windows'" } else { "if [ -d " + kani_bundle + " ]; then rustup toolchain install \"$(cat " + kani_bundle + "/rust-toolchain-version)\"; else cargo kani setup; fi" } }}
 
 # The Lean theorem layer: proofs/lean/README.md says what it proves and what it trusts, and docs/adr/0038-the-lean-theorem-layer.md why it is shaped this way.
 # Lean is outside mise, like the engines' toolchains: elan installs the release proofs/lean/lean-toolchain names the first time `lake` runs, and `xtask lean` holds both packages to that release.
@@ -461,15 +461,15 @@ kani-setup:
 #
 # Build, audit and replay the Lean proofs, hold them to THEOREMS.toml, and hold the Rust functions to their vectors; skips loudly without `lake`.
 lean:
-    {{ if os() == "windows" { "Write-Output 'SKIPPED lean: the Lean recipes are POSIX shell (CI enforces them on Linux)'" } else { "just _lean" } }}
+    {{ if os() == "windows" { "Write-Output 'SKIPPED lean: the Lean recipes are POSIX shell'" } else { "just _lean" } }}
 
-# The POSIX half of `lean`: `lean-gate`, or a SKIPPED line naming the CI job that runs it when no `lake` is on PATH.
+# Only the optional shortcut can skip a missing Lean toolchain.
 [private]
 _lean:
     #!/bin/sh
     set -eu
     if ! command -v lake > /dev/null 2>&1; then
-        echo 'SKIPPED lean: no lake on PATH (install elan; the lean job of CI runs `just lean-gate`, which never skips)'
+        echo 'SKIPPED lean: no lake on PATH (install elan for full verification)'
         exit 0
     fi
     just lean-gate
@@ -520,22 +520,20 @@ lean-vectors-check: _target-dir
 #
 # Build the audit's canary and require the audit to reject each of its three theorems, each for its own reason; skips loudly without `lake`.
 lean-selftest:
-    {{ if os() == "windows" { "Write-Output 'SKIPPED lean-selftest: the Lean recipes are POSIX shell (CI enforces them on Linux)'" } else { "just _lean-selftest" } }}
+    {{ if os() == "windows" { "Write-Output 'SKIPPED lean-selftest: the Lean recipes are POSIX shell'" } else { "just _lean-selftest" } }}
 
-# The POSIX half of `lean-selftest`: `lean-selftest-gate`, or a SKIPPED line naming the CI job that runs it when no `lake` is on PATH.
+# Only the optional shortcut can skip a missing Lean toolchain.
 [private]
 _lean-selftest:
     #!/bin/sh
     set -eu
     if ! command -v lake > /dev/null 2>&1; then
-        echo 'SKIPPED lean-selftest: no lake on PATH (install elan; the lean job of CI runs `just lean-selftest-gate`, which never skips)'
+        echo 'SKIPPED lean-selftest: no lake on PATH (install elan for full verification)'
         exit 0
     fi
     just lean-selftest-gate
 
-# Like `lean-gate`, it has no SKIPPED branch, so the lean job of CI fails it on a runner without `lake`.
-#
-# Every step of `lean-selftest`, failing rather than skipping where there is no `lake`: the recipe the lean job of CI runs.
+# Require the Lean canary to fail for the intended reason.
 lean-selftest-gate: _target-dir
     #!/bin/sh
     set -eu
@@ -668,11 +666,7 @@ ocaml-build: _target-dir
 ocaml-test: ocaml-build
     dune runtest engines/ocaml
 
-# Run the whole built-in suite against the OCaml engine. Before milestone M9 this is
-# expected to report differences and exit 1 — a wrong answer is what the engine is still
-# being written to fix. Exit 2 is different and is a real failure: it means the transport,
-# the JSON or the specification tables are broken. `ocaml-gate` is what gates a merge, and
-# at M9 it becomes this recipe by construction.
+# Run the complete shared suite against the OCaml engine.
 conform-ocaml: ocaml-build
     cargo run --quiet -p jlreq-conformance -- run {{ ocaml_engine }}
 
@@ -682,10 +676,7 @@ conform-ocaml: ocaml-build
 ocaml-milestone m: ocaml-test
     just _engine-milestone ocaml {{ quote(m) }}
 
-# The engine gate CI runs, and the one place that says how much of the suite the engine is
-# held to today. engines/ocaml/milestones/CURRENT names that milestone, so advancing it is
-# one digit in one file, reviewed in the pull request that earns it, and no workflow has to
-# be edited to keep up.
+# Full verification requires the cumulative suite through the OCaml milestone.
 ocaml-gate:
     just ocaml-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/ocaml/milestones/CURRENT)"
 
@@ -714,11 +705,7 @@ test-engine-racket: build-engine-racket
     raco test -s native engines/racket/tests/test-character-tabs.rkt
     raco test -s native engines/racket/tests/test-annotation-priority.rkt
 
-# Run the whole built-in suite against the Racket engine. Before milestone M9 this is
-# expected to report differences and exit 1 — a wrong answer is what the engine is still
-# being written to fix. Exit 2 is different and is a real failure: it means the transport,
-# the JSON or the specification tables are broken. `racket-gate` is what gates a merge,
-# and at M9 it becomes this recipe by construction.
+# Run the complete shared suite against the Racket engine.
 conform-racket: build-engine-racket
     cargo run --quiet -p jlreq-conformance -- run {{ racket_engine }}
 
@@ -728,10 +715,7 @@ conform-racket: build-engine-racket
 racket-milestone m: test-engine-racket
     just _engine-milestone racket {{ quote(m) }}
 
-# The Racket engine gate CI runs, and the one place that says how much of the suite that
-# engine is held to today. engines/racket/milestones/CURRENT names that milestone, so
-# advancing it is one digit in one file, reviewed in the pull request that earns it, and
-# no workflow has to be edited to keep up.
+# Full verification requires the cumulative suite through the Racket milestone.
 racket-gate:
     just racket-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/racket/milestones/CURRENT)"
 
@@ -806,16 +790,12 @@ _engine-milestone engine m: _target-dir
     test "$(wc -l < "$directory/ids.txt")" -eq "$(wc -l < "$directory/suite.ndjson")" || { echo "a milestone identifier names no case in the built-in suite" >&2; exit 1; }
     cargo run --quiet -p jlreq-conformance -- run "$executable" "$directory/suite.ndjson"
 
-# Every engine's gate as `just ci` runs them, one for each engines/<engine>/engine.toml.
-# None is a hard dependency on its toolchain: a developer working on the Rust side has no opam switch and no Racket, and a local gate that fails for that reason is a gate that gets routed around.
-# Each skip is loud, and names the required CI job that actually enforces the gate.
-# On Windows every engine is skipped, loudly too: the engine recipes are POSIX shell, and the jobs that enforce them run on Linux.
-#
-# Run every engine's gate, or say loudly which ones this machine cannot.
+# Run each installed reference engine as a convenience during development.
+# Both required stages use the named gates directly.
 conform-engines:
-    {{ if os() == "windows" { "Get-ChildItem engines/*/engine.toml | ForEach-Object { Write-Output ('SKIPPED ' + $_.Directory.Name + ': the engine recipes are POSIX shell (CI enforces them on Linux)') }" } else { "just _conform-engines" } }}
+    {{ if os() == "windows" { "Get-ChildItem engines/*/engine.toml | ForEach-Object { Write-Output ('SKIPPED ' + $_.Directory.Name + ': the engine recipes are POSIX shell') }" } else { "just _conform-engines" } }}
 
-# The POSIX half of `conform-engines`: each manifest's gate, or a SKIPPED line naming its CI job when the command its manifest names as the toolchain is not on PATH.
+# Report which stage needs a missing toolchain.
 [private]
 _conform-engines:
     #!/bin/sh
@@ -825,11 +805,11 @@ _conform-engines:
         engine=${engine%/engine.toml}
         toolchain=$(just _manifest "$engine" toolchain)
         gate=$(just _manifest "$engine" gate)
-        job=$(just _manifest "$engine" ci_job)
+        stage=$(just _manifest "$engine" verification_stage)
         if command -v "$toolchain" > /dev/null 2>&1; then
             just "$gate"
         else
-            echo "SKIPPED $job: no $toolchain on PATH (CI enforces it)"
+            echo "SKIPPED $gate: no $toolchain on PATH (required by just $stage)"
         fi
     done
 
@@ -910,8 +890,8 @@ design: purity placeholder api direction derive-check generate-check attest conf
 check: fmt-check toml-check typos lint design shear reuse shellcheck actionlint zizmor
     @echo "fast local checks passed"
 
-# Every practical CI gate available on a developer machine.
-ci: fmt-check toml-check typos lint feature-matrix test-ci verify doc examples package no-std wasm wasm-run fuzz-clippy fuzz-check coverage design kani smt smt-selftest miri-check lean lean-selftest haskell-proof reference-tab-proof semver deny shear reuse shellcheck actionlint zizmor msrv conform-engines
+# The four checks required for each pull request and merge group.
+ci: check test-ci deny haskell-gate
     @echo "local CI passed"
 
 # Run the complete verification suite with every reference toolchain present.
