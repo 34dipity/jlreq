@@ -2665,7 +2665,17 @@ let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
          in
          compare (key left) (key right))
        (Array.to_list paragraph.Paragraph.constructs));
-  let _, _, exhausted = resolve () in
+  let positions, _, exhausted = resolve () in
+  (match cluster_at paragraph (line_end - 1) with
+  | Some mark
+    when count > 0 && mark.Model.role = Some Model.Sentence_terminator
+         && class_of_cluster paragraph style (line_end - 1) = 4
+         && shares_inline_layout_context paragraph (line_end - 1) line_end
+         && class_of_cluster paragraph style line_end <> Spec.closing_bracket ->
+    let em = (size_of paragraph mark).inline in
+    if le (positions.(count) +| i64 em) (i64 paragraph.Paragraph.line_extent) then
+      advances.(count - 1) <- Num.i32_add advances.(count - 1) em
+  | _ -> ());
   (advances, exhausted, pads)
 
 (** How wide the clusters between two offsets set, before adjustment.
