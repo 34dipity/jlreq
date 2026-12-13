@@ -415,7 +415,11 @@ fn warichu_declared_and_automatic_splits_trim_brackets() {
         .constructs([Construct::warichu(0..6)])
         .build()
         .expect("valid automatic warichu split");
-    assert_eq!(choose_warichu_split(&automatic, 1..5), 4);
+    let style = Style::default();
+    assert!(break_is_legal(&automatic, &style, 2));
+    assert!(!break_is_legal(&automatic, &style, 3));
+    assert!(!break_is_legal(&automatic, &style, 4));
+    assert_eq!(choose_warichu_split(&automatic, 1..5), 2);
 }
 
 #[test]
