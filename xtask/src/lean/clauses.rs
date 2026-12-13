@@ -290,6 +290,16 @@ mod tests {
             "小書きの平仮名は片仮名",
         ),
         ("C.3", 0, "no alternate rule", "an alternate rule"),
+        ("C.3", 0, "cl-08", "cl-27"),
+        ("C.3", 1, "同一の種類の分離禁止文字", "同一の種類の文字"),
+        ("C.3", 0, "at all levels", "at two levels"),
+        (
+            "C.2#12",
+            0,
+            "no line break opportunity",
+            "a line break opportunity",
+        ),
+        ("C.2#12", 1, "分割不可", "分割可能"),
         ("3.1.6", 1, "12倍の位置", "13倍の位置"),
         (
             "3.1.6",
