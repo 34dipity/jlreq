@@ -25,7 +25,7 @@
 ;;; An entry that names a character reaches it only where it has, on the line, the class the entry names it in, as the Japanese text names each: the middle dot of cl-05, the two leaders of cl-08, the iteration mark of cl-09 and the percent sign of cl-13.
 ;;; A character a construct or a declared role has put in another class is not reached, and a Wide or Narrow form is the character its folded key names.
 ;;; `very-loose`, the newspaper level, lists nine classes, and they are not every `not` cell of Table 2 the common prohibitions leave: two different grouped numerals, two different unit symbols, a unit symbol beside a Western character, and a Western character before a grouped numeral or another Western character stay together at every level.
-;;; Its "inseparable characters (cl-08) of the same kind" is `spacing.inseparable_kind`'s kind between two cl-08 characters, and two occurrences of one character are relaxed there whatever their class, which is the product's answer and no sentence's: the two clusters hold the same text, code point for code point, with nothing folded and nothing normalized.
+;;; C.3 confines the same-kind exception to pairs of cl-08 members.
 ;;;
 ;;; `loose` and `strict` are where the two mechanisms `kinsoku.relaxation_mechanism` names come apart, and the difference is visible:
 ;;;
@@ -203,23 +203,13 @@
        (let ([kind (inseparable-kind style before-key)])
          (and kind (eqv? kind (inseparable-kind style after-key))))))
 
-;;; Whether the two occurrences are one character: the two clusters hold the same text, code point for code point and whole, whatever class either has.
-;;;
-;;; `very-loose` relaxes the boundary between them: an identical character is certainly its own kind, which is the product's answer to how far "of the same kind" reaches and a reading no sentence of §C.3 states (`docs/decisions/line-break-relaxation-reach.md`).
-;;; The text is compared as the caller supplied it, not by the folded key the classification reads, so a fullwidth form beside its Latin counterpart is two characters, and nothing is normalized.
-;;; Two different characters of a class the level does not list — two grouped numerals, two unit symbols, two Western characters — are not relaxed by it.
-(: same-character? (-> paragraph item item Boolean))
-(define (same-character? para before after)
-  (define source (paragraph-source para))
-  (string=? (source-slice source (item-start before) (item-end before))
-            (source-slice source (item-start after) (item-end after))))
-
 ;;; Whether §C.3's level lifts Table 2's prohibition at this boundary: what the level's list names, on either side, and nothing else.
 ;;;
 ;;; The classes asked are the ones the characters have on the line, a class a construct gives them included — a reference mark (cl-20), an ornamented or ruby character complex (cl-21 to cl-23), and a warichu's brackets at the note's outer edges — and the class on the other side of the boundary is never consulted.
 ;;; The common prohibitions are asked before this, so nothing here reaches them.
 ;;;
-;;; - `very-loose`: a cl-03, cl-04, cl-05, cl-09, cl-12 or cl-13 on either side, U+3005 among the cl-09 characters whatever either iteration-mark question answers; a cl-10 or cl-11 on either side under `matrix`; two cl-08 characters of the same kind; and two occurrences of one character.
+;;; Very loose names cl-03, cl-04, cl-05, cl-09, cl-12 and cl-13 on either side.
+;;; It includes cl-10 and cl-11 under `matrix` and pairs of cl-08 characters of the same kind.
 ;;; - `loose`: a cl-03 on either side; U+30FB where it is cl-05, and PERCENT SIGN where it is cl-13, each with its Wide or Narrow form folded onto it, on either side; two HORIZONTAL ELLIPSIS or two TWO DOT LEADER of cl-08 in a row; and the three entries §C.2 notes 1 to 3 restate.
 ;;; - `strict`: those three entries alone.
 ;;; - `very-strict`: nothing.
@@ -233,8 +223,7 @@
     [(1)
      (or (either-class? before-class after-class '(3 4 5 9 12 13))
          (and (matrix? style) (either-class? before-class after-class '(10 11)))
-         (same-kind-inseparable? style before-class after-class before-key after-key)
-         (same-character? para before after))]
+         (same-kind-inseparable? style before-class after-class before-key after-key))]
     [(2)
      (or (either-class? before-class after-class '(3))
          (either-member? before-class after-class before-key after-key 5 (list katakana-middle-dot))
