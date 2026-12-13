@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Match the two answer streams to the generated request IDs before comparing layouts.
+//! Match each answer stream to the generated request IDs before comparing layouts.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
@@ -17,6 +17,13 @@ pub(crate) const GATE: Gate = Gate {
     purpose: "both engines returned the same answer exactly once per request ID",
     reference: "docs/design/conformance.md",
     run,
+};
+
+pub(crate) const IDS: Gate = Gate {
+    name: "census-ids",
+    purpose: "the engine returned exactly one answer for each request ID",
+    reference: "docs/design/conformance.md",
+    run: validate_ids,
 };
 
 fn invalid(message: String) -> io::Error {
@@ -76,6 +83,27 @@ fn answers(
     Ok(())
 }
 
+fn request_ids(path: &str) -> io::Result<BTreeSet<String>> {
+    let requests = records(path, "request", |_, _, _| Ok(()))?;
+    if requests.is_empty() {
+        return Err(invalid("empty request stream".to_owned()));
+    }
+    Ok(requests)
+}
+
+fn validate_ids(arguments: &[String]) -> io::Result<Vec<String>> {
+    let [requests, stream] = arguments else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: census-ids REQUESTS RESPONSES",
+        ));
+    };
+    let requests = request_ids(requests)?;
+    answers(stream, &requests, |_, _, _| Ok(()))?;
+    println!("{stream}: {} request IDs", requests.len());
+    Ok(Vec::new())
+}
+
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let [requests, left, right, report] = arguments else {
         return Err(io::Error::new(
@@ -83,10 +111,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
             "usage: census REQUESTS LEFT RIGHT DIFF",
         ));
     };
-    let requests = records(requests, "request", |_, _, _| Ok(()))?;
-    if requests.is_empty() {
-        return Err(invalid("empty request stream".to_owned()));
-    }
+    let requests = request_ids(requests)?;
     let mut reference = BTreeMap::new();
     answers(left, &requests, |id, line, _| {
         reference.insert(id.to_owned(), line);

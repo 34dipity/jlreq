@@ -229,11 +229,12 @@ fn matching_counts_and_identical_answers_cannot_hide_a_duplicate_id() -> io::Res
     let valid = [envelope("b", "response", "{}"), answer].concat();
     write::file(&root.join("first.answers"), valid.as_bytes())?;
     let second = census.run()?;
-    let said = diagnostic(&second)?;
+    let second_error = diagnostic(&second)?;
     ensure!(!second.status.success());
     ensure!(
-        said.contains("kind01.second.raw") && said.contains("duplicate response ID a"),
-        "{said}"
+        second_error.contains("kind01.second.raw")
+            && second_error.contains("duplicate response ID a"),
+        "{second_error}"
     );
     Ok(())
 }
