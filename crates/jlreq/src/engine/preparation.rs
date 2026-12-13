@@ -396,9 +396,29 @@ fn is_ideograph(text: &str) -> bool {
 }
 
 impl PreparedText {
-    pub(super) fn repeat_line_heads(&mut self, source: &str, layout: &jlreq_core::Layout) {
+    /// A warichu changes its block position between lanes in both writing modes.
+    pub(super) fn repeat_line_heads(
+        &mut self,
+        source: &str,
+        layout: &jlreq_core::Layout,
+        warichu: &[Range<usize>],
+    ) {
         for line in layout.lines() {
             self.repeat_ideograph_at(source, line.range().start);
+            if warichu.is_empty() {
+                continue;
+            }
+            for pair in line.clusters().windows(2) {
+                if let [base, mark] = pair
+                    && base.block() != mark.block()
+                    && source.get(mark.range()) == Some("々")
+                    && warichu.iter().any(|note| {
+                        note.start <= base.range().start && mark.range().end <= note.end
+                    })
+                {
+                    self.repeat_ideograph_at(source, mark.range().start);
+                }
+            }
         }
     }
 

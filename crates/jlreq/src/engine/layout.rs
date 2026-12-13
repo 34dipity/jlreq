@@ -475,8 +475,9 @@ impl LayoutEngine {
             trace,
         )?;
 
-        for range in warichu_ranges(document, &segment.content) {
-            prepared.reduce_to_half(&range);
+        let warichu = warichu_ranges(document, &segment.content);
+        for range in &warichu {
+            prepared.reduce_to_half(range);
         }
         let composed = self.compose_paragraph(
             state,
@@ -490,7 +491,7 @@ impl LayoutEngine {
         if plan.policy(options).iteration_mark_at_line_head()
             == jlreq_core::style::IterationMarkAtLineHead::Replaced
         {
-            prepared.repeat_line_heads(content, &composed.layout);
+            prepared.repeat_line_heads(content, &composed.layout, &warichu);
         }
         let paragraph_lines = place_paragraph(
             &composed,
