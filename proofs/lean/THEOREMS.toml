@@ -2231,3 +2231,15 @@ witness = "Jlreq.LineComposition.warichu_member_witness"
 rust = "choose_warichu_split"
 vectors = "warichu_split.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.warichu_permitted"
+module = "Jlreq.LineComposition"
+statement = "(first : Division) (rest : List Division) (candidate : Division) (offered : candidate ∈ first :: rest) (allowed : candidate.permitted = true) : (warichuSplit first rest).permitted = true"
+type = "∀ (first : Jlreq.LineComposition.Division) (rest : List.{0} Jlreq.LineComposition.Division) (candidate : Jlreq.LineComposition.Division) (offered : @Membership.mem.{0, 0} Jlreq.LineComposition.Division (List.{0} Jlreq.LineComposition.Division) (@List.instMembership.{0} Jlreq.LineComposition.Division) (@List.cons.{0} Jlreq.LineComposition.Division first rest) candidate) (allowed : @Eq.{1} Bool (Jlreq.LineComposition.Division.permitted candidate) Bool.true), @Eq.{1} Bool (Jlreq.LineComposition.Division.permitted (Jlreq.LineComposition.warichuSplit first rest)) Bool.true"
+model = "Jlreq.LineComposition.warichuSplit"
+spec = "3.4.2"
+witness = "Jlreq.LineComposition.warichu_permitted_witness"
+rust = "choose_warichu_split"
+vectors = "warichu_split.tsv"
+exported = true
