@@ -738,4 +738,62 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn each_rule_requires_its_own_theorem_model_and_implementation() {
+        let (original, entries) = published();
+        for entry in entries.iter().filter(|entry| {
+            matches!(
+                entry.module.as_str(),
+                "Jlreq.LineComposition" | "Jlreq.Appendix"
+            )
+        }) {
+            let mut incomplete = entries.clone();
+            incomplete.retain(|other| other.name != entry.name);
+            assert!(
+                compare(&original, &incomplete)
+                    .iter()
+                    .any(|line| line.contains(&entry.name)),
+                "lost the source link for {}",
+                entry.name
+            );
+        }
+        let mut redirected = entries.clone();
+        let comma = redirected
+            .iter_mut()
+            .find(|entry| entry.name == "Jlreq.Appendix.comma_dot_steps")
+            .expect("paired reduction");
+        comma.vectors = "line_end.tsv".to_owned();
+        comma.rust = "line_end_space_after".to_owned();
+        assert!(
+            compare(&original, &redirected)
+                .iter()
+                .any(|line| line.contains("comma_dot_steps"))
+        );
+        let mut moved = entries.clone();
+        let final_dot = moved
+            .iter_mut()
+            .find(|entry| entry.name == "Jlreq.LineComposition.final_dot_pairs")
+            .expect("final dot");
+        final_dot.module = "Jlreq.Appendix".to_owned();
+        final_dot.model = "Jlreq.Appendix.finalDot".to_owned();
+        assert!(
+            compare(&original, &moved)
+                .iter()
+                .any(|line| line.contains("final_dot_pairs")),
+            "accepted a model in a different module"
+        );
+        let mut wrong = entries;
+        let name = "Jlreq.LineComposition.final_dot_priority";
+        let priority = wrong
+            .iter_mut()
+            .find(|entry| entry.name == name)
+            .expect("priority");
+        priority.spec = "D.2#4".to_owned();
+        assert!(
+            compare(&original, &wrong)
+                .iter()
+                .any(|line| line.contains(name))
+        );
+    }
 }
