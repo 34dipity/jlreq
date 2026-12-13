@@ -101,6 +101,9 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     entries.iter().any(|entry| {
         entry.name == theorem
             && entry.spec == address
+            && theorem
+                .rsplit_once('.')
+                .is_some_and(|(module, _)| entry.module == module)
             && entry.model == format!("{}.{model}", entry.module)
             && entry.vectors == vectors
             && entry.rust == rust
