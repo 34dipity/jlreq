@@ -331,6 +331,21 @@ mod tests {
     }
 
     #[test]
+    fn a_printer_failure_is_never_a_theorem_type() {
+        let mut findings = Vec::new();
+        let read = audited(
+            "audit.tsv",
+            "Jlreq.a\t\tTrue\t\nJlreq.b\tpropext\tfailed to pretty print expression (use 'set_option pp.rawOnError true' for raw representation)\tJlreq.w\n",
+            &mut findings,
+        );
+        assert_eq!(read.len(), 1, "{read:?}");
+        assert_eq!(
+            findings,
+            ["audit.tsv:2: Lean failed to print the type of `Jlreq.b`"]
+        );
+    }
+
+    #[test]
     fn the_audit_report_is_read_line_by_line_and_held_to_the_allowlist() {
         let mut findings = Vec::new();
         let read = audited(
