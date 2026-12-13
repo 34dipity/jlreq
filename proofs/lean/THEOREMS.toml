@@ -1835,3 +1835,27 @@ witness = "Jlreq.Appendix.table_four_exception_witness"
 rust = "table_one_space_components"
 vectors = "dot_spacing.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.middle_dot_end"
+module = "Jlreq.Appendix"
+statement = "(order : Ladder) (bracket comma : Bool) (em : Nat) : unadjustedEnd order bracket comma 5 em = if order = .jis then 0 else (em + 3) / 4"
+type = "∀ (order : Jlreq.Appendix.Ladder) (bracket comma : Bool) (em : Nat), @Eq.{1} Nat (Jlreq.Appendix.unadjustedEnd order bracket comma (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5))) em) (@ite.{1} Nat (@Eq.{1} Jlreq.Appendix.Ladder order Jlreq.Appendix.Ladder.jis) (Jlreq.Appendix.instDecidableEqLadder order Jlreq.Appendix.Ladder.jis) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) em (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3)))) (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4)))))"
+model = "Jlreq.Appendix.unadjustedEnd"
+spec = "B.2#4"
+witness = "Jlreq.Appendix.middle_dot_end_witness"
+rust = "line_end_space_after"
+vectors = "line_end.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.stop_and_comma_end"
+module = "Jlreq.Appendix"
+statement = "(order : Ladder) (bracket comma : Bool) (em : Nat) : unadjustedEnd order bracket comma 6 em = (em + 1) / 2 ∧ unadjustedEnd order bracket comma 7 em = (if comma then 0 else (em + 1) / 2)"
+type = "∀ (order : Jlreq.Appendix.Ladder) (bracket comma : Bool) (em : Nat), And (@Eq.{1} Nat (Jlreq.Appendix.unadjustedEnd order bracket comma (@OfNat.ofNat.{0} Nat (nat_lit 6) (instOfNatNat (nat_lit 6))) em) (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) em (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))) (@Eq.{1} Nat (Jlreq.Appendix.unadjustedEnd order bracket comma (@OfNat.ofNat.{0} Nat (nat_lit 7) (instOfNatNat (nat_lit 7))) em) (@ite.{1} Nat (@Eq.{1} Bool comma Bool.true) (instDecidableEqBool comma Bool.true) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) em (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))))"
+model = "Jlreq.Appendix.unadjustedEnd"
+spec = "B.2#6"
+witness = "Jlreq.Appendix.stop_and_comma_end_witness"
+rust = "line_end_space_after"
+vectors = "line_end.tsv"
+exported = true
