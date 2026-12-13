@@ -101,4 +101,78 @@ private theorem common_priority_witness :
     exception .veryLoose true true false 1 3 0x300C 0x2010 = false :=
   common_priority .veryLoose true true false 1 3 0x300C 0x2010 (by decide)
 
+/-- B.2 note 14 distinguishes allowing a mark from substituting its base. -/
+inductive Iteration where
+  /-- Adjust the line to keep the mark off the head. -/
+  | prohibited
+  /-- Keep the mark at the head. -/
+  | permitted
+  /-- Draw the corresponding ideograph at the head. -/
+  | replaced
+  deriving DecidableEq
+
+/-- C.2 notes 1 to 3 change the class consulted in Table 2.
+The direct matrix convention handles the kana exceptions in the C.3 lists.
+The occurrence's class already reflects constructs and explicit roles. -/
+def breakClass (level : Level) (matrix : Bool) (policy : Iteration) (c key : Nat)
+    (hiragana : Bool) : Nat :=
+  if level = .veryStrict then c
+  else if c = 9 ∧ key = 0x3005 ∧ policy ≠ .prohibited then 19
+  else if matrix then c
+  else if c = 10 then 16
+  else if c = 11 then (if hiragana then 15 else 16)
+  else c
+
+/-- C.2 note 1 reaches only U+3005 in cl-09.
+A mark that a construct places in cl-20 keeps its reference role. -/
+theorem iteration_class (level : Level) (matrix : Bool) (policy : Iteration) (key : Nat)
+    (hiragana : Bool) :
+    (breakClass level matrix policy 9 key hiragana = 19 ↔
+      level ≠ .veryStrict ∧ key = 0x3005 ∧ policy ≠ .prohibited) ∧
+    breakClass level matrix policy 20 key hiragana = 20 := by
+  cases level <;> cases matrix <;> simp [breakClass]
+
+/-- C.2 note 2 assigns a permitted prolonged sound mark to katakana. -/
+theorem prolonged_class (level : Level) (matrix : Bool) (policy : Iteration) (key : Nat)
+    (hiragana : Bool) :
+    breakClass level matrix policy 10 key hiragana =
+      if level ≠ .veryStrict ∧ matrix = false then 16 else 10 := by
+  cases level <;> cases matrix <;> simp [breakClass]
+
+/-- C.2 note 3 keeps the script of each small kana. -/
+theorem small_kana_class (level : Level) (matrix : Bool) (policy : Iteration) (key : Nat)
+    (hiragana : Bool) :
+    breakClass level matrix policy 11 key hiragana =
+      if level ≠ .veryStrict ∧ matrix = false then (if hiragana then 15 else 16) else 11 := by
+  cases level <;> cases matrix <;> simp [breakClass]
+
+/-- At `veryStrict`, C.3 excludes every C.2 reclassification. -/
+theorem strictest_class (matrix : Bool) (policy : Iteration) (c key : Nat) (hiragana : Bool) :
+    breakClass .veryStrict matrix policy c key hiragana = c := by
+  rfl
+
+/-- The class of a reference mark prevails over the key U+3005. -/
+private theorem iteration_class_witness :
+    (breakClass .strict false .replaced 9 0x3005 false = 19 ↔
+      Level.strict ≠ .veryStrict ∧ 0x3005 = 0x3005 ∧ Iteration.replaced ≠ .prohibited) ∧
+    breakClass .strict false .replaced 20 0x3005 false = 20 :=
+  iteration_class .strict false .replaced 0x3005 false
+
+/-- The prolonged sound mark has its own rule even after a hiragana. -/
+private theorem prolonged_class_witness :
+    breakClass .loose false .prohibited 10 0x30FC false =
+      if Level.loose ≠ .veryStrict ∧ false = false then 16 else 10 :=
+  prolonged_class .loose false .prohibited 0x30FC false
+
+/-- Small hiragana A retains the hiragana script. -/
+private theorem small_kana_class_witness :
+    breakClass .strict false .permitted 11 0x3041 true =
+      if Level.strict ≠ .veryStrict ∧ false = false then (if true then 15 else 16) else 11 :=
+  small_kana_class .strict false .permitted 0x3041 true
+
+/-- The strictest rule keeps the original class even with replacement enabled. -/
+private theorem strictest_class_witness :
+    breakClass .veryStrict false .replaced 9 0x3005 false = 9 :=
+  strictest_class false .replaced 9 0x3005 false
+
 end Jlreq.LineComposition
