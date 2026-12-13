@@ -2618,9 +2618,13 @@ mod tests {
     fn full_table2(columns: &[u8], rows: &[u8]) -> Capture {
         let mut capture = Capture::default();
         let cells = capture.tables.entry(2).or_default();
-        for before in 1..=30u8 {
-            for after in 1..=30u8 {
-                let token = if columns.contains(&after) || rows.contains(&before) {
+        for before in (1..=16u8).chain(19..=30) {
+            for after in (1..=16u8).chain(19..=30) {
+                let token = if columns.contains(&after)
+                    || rows.contains(&before)
+                    || after == 20
+                    || before == 12
+                {
                     "not"
                 } else {
                     "blank"
@@ -3104,6 +3108,46 @@ mod tests {
     }
 
     #[test]
+    fn published_table_two_rejects_losses_in_both_kinds_of_prohibition() {
+        let spec = shared::workspace_root().expect("workspace").join("spec");
+        let mut findings = Findings::default();
+        let mut matrices =
+            super::read_capture(&spec, &mut findings, &mut Vec::new()).expect("published captures");
+        line_start_prohibited_classes(&evidence(&matrices), &mut findings);
+        line_end_prohibited_classes(&evidence(&matrices), &mut findings);
+        assert_eq!(reported(findings), "");
+        for (before, after, rule) in [
+            (19, 11, "line-start-prohibited-classes"),
+            (28, 19, "line-end-prohibited-classes"),
+            (19, 20, "line-start-prohibited-classes"),
+            (12, 19, "line-end-prohibited-classes"),
+        ] {
+            let coordinate = (Axis::Class(before), Axis::Class(after));
+            let cells = matrices.tables.get_mut(&2).expect("Table 2");
+            let original = cells
+                .insert(
+                    coordinate,
+                    Cell {
+                        token: "blank".to_owned(),
+                        value: parse_value(2, "blank").expect("blank cell"),
+                        note: String::new(),
+                    },
+                )
+                .expect("published pair");
+            let mut violations = Findings::default();
+            line_start_prohibited_classes(&evidence(&matrices), &mut violations);
+            line_end_prohibited_classes(&evidence(&matrices), &mut violations);
+            let report = reported(violations);
+            assert!(report.contains(rule), "{before} × {after} escaped {rule}");
+            matrices
+                .tables
+                .get_mut(&2)
+                .expect("Table 2")
+                .insert(coordinate, original);
+        }
+    }
+
+    #[test]
     fn the_line_edge_prohibitions_are_counted_over_a_complete_table() {
         let ten = [2u8, 3, 4, 5, 6, 7, 9, 10, 11, 29];
         {
@@ -3497,10 +3541,12 @@ mod tests {
 
     #[test]
     fn the_matrix_shapes_are_the_ones_the_appendices_have() {
-        assert_eq!(full_size(1), 961);
-        assert_eq!(full_size(2), 900);
-        assert_eq!(full_size(4), 961);
-        assert_eq!(full_size(6), 900);
+        for table in [1, 3, 4, 5] {
+            assert_eq!(full_size(table), 841);
+        }
+        for table in [2, 6] {
+            assert_eq!(full_size(table), 784);
+        }
     }
 
     /// A silenced check is the one failure mode a gate must not have.
