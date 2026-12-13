@@ -175,4 +175,43 @@ private theorem strictest_class_witness :
     breakClass .veryStrict false .replaced 9 0x3005 false = 9 :=
   strictest_class false .replaced 9 0x3005 false
 
+/-- Leading space for one hiragana reading that fits its base, in layout units.
+JLReq §3.3.5 permits shoulder alignment in vertical writing.
+The integer convention assigns an odd spare unit to the trailing side. -/
+def monoLeading (vertical shoulder : Bool) (spare : Nat) : Nat :=
+  if vertical && shoulder then 0 else spare / 2
+
+/-- Figure 120 excludes left alignment in horizontal writing.
+Centering leaves a difference of at most one unit. -/
+theorem horizontal_center (shoulder : Bool) (spare : Nat) :
+    2 * monoLeading false shoulder spare ≤ spare ∧
+    spare ≤ 2 * monoLeading false shoulder spare + 1 := by
+  unfold monoLeading
+  simp
+  omega
+
+/-- Figure 119 aligns the two leading edges for vertical shoulder alignment. -/
+theorem vertical_shoulder (spare : Nat) :
+    monoLeading true true spare = 0 := by
+  rfl
+
+/-- Vertical center alignment has the same balance as horizontal center alignment. -/
+theorem vertical_center (spare : Nat) :
+    monoLeading true false spare = monoLeading false false spare := by
+  rfl
+
+/-- The horizontal counterexample uses a reading half as wide as the base. -/
+private theorem horizontal_center_witness :
+    2 * monoLeading false true 500 ≤ 500 ∧ 500 ≤ 2 * monoLeading false true 500 + 1 :=
+  horizontal_center true 500
+
+/-- The same spare width admits the vertical shoulder placement. -/
+private theorem vertical_shoulder_witness : monoLeading true true 500 = 0 :=
+  vertical_shoulder 500
+
+/-- An odd width exercises the rounding direction. -/
+private theorem vertical_center_witness :
+    monoLeading true false 501 = monoLeading false false 501 :=
+  vertical_center 501
+
 end Jlreq.LineComposition
