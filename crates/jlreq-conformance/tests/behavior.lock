@@ -7,7 +7,7 @@ suite/3.1.3/vertical-decimal-middle-dot-withdraws-quarter-ems c283174e9e79f32a9d
 suite/3.1.3/vertical-decimal-point-at-line-end 776dfcfce59e205a598e5ebf26dd0339fffc89e782ef1a154b2ccf7fd9e3f88b
 suite/3.1.3/vertical-digit-group-comma-withdraws-half-em 8a954843c2c736de70bc977ff8a626c828b35a98a5cd1d98d81e591b83fbf115
 suite/3.1.3/vertical-group-separator-keeps-the-neighbors-space aba6ac73c119ac52186b22079c9404a8eab1e88128b5cdbf1a7b2b7167ca9257
-suite/3.1.4/middle-dot-pair-reduces df03b4f0b7be087d7fa27453a1197425aaa7ee240090a30d4b91c9446b1b9a50
+suite/3.1.4/middle-dot-pair-reduces d3cf03585fd6cf008a935bccd3cff1a47ee40553ae7238f06efb8b066f960b6e
 suite/3.1.5/nothing-before-the-line-head/pattern-3-under-a-first-line-indent-below-half-an-em 055fec072bb00e6b2923ee8cb424e1ccbfd5b22d5a6f56222fa46596d880553d
 suite/3.1.5/pattern-2-first-and-wrapped-opening-brackets 307ab52bf3429ed90403d566ed43333ca6c46f0c872a9b07523050d1bfd0e6c2
 suite/3.1.5/pattern-2-rounds-an-odd-half-em-up aaf6343f20fceefaf9e7b4078ad39a5edfe1d55656910794e22b400f5f5edd4c
@@ -23,6 +23,8 @@ suite/3.1.6/sentence-terminator-one-em-is-the-authors-ideographic-space 53cc3ba9
 suite/3.1.6/sentence-terminator-space-is-withdrawn-at-wrap 22c4aa73ec3703650798130331939fbd00036cb3b976f558e53480fda5210309
 suite/3.1.7/warichu-closing-bracket-begins-no-line-at-very-loose 53bc9512d26cbb7a0ff7065c0d254b95ca6d8c7ec268b0203a9142066a39cbd8
 suite/3.1.8/warichu-opening-bracket-ends-no-line-at-very-loose cfe2442f87166052b7ef1563d49ddc8fa8200521ac498fc56be959db59cce917
+suite/3.1.9/final-middle-dot-no-intermediate-spacing b5f96d153bf54e6be4da142851566b125102b263e95e2e9c9b382e3af201f895
+suite/3.1.9/final-middle-dot-retains-both-quarters f977887a2b39de9c5f7abd3da38074666ae40c8deaa0151007e0e1462b158a5c
 suite/3.1.9/jis-comma-policy-keeps-bracket-space c315543f447f2a2fdfe98e4611fccd1c8ff8b1c8f83a4c15f0a00bf7a70ee573
 suite/3.1.9/line-end-full-stop-comma-jis 5334a1431d6e91ba3f2675b1e78bc8447b3512aeae870fb5a102b8ab588b03f9
 suite/3.1.9/line-end-full-stop-comma-preferred 0e18d8d742e02be72fb2e3ecf9390fc9ac0f18cb657b3fe8cc0af1cb623f50ee
@@ -95,7 +97,7 @@ suite/3.8.2/adjustment-preference/least-adjustment 447c5ac8acf525272d2a7be1bc17e
 suite/3.8.2/hanging-closes-the-post-reduction-shortfall aa562248145709112d250762f549cd739f5f97ac7087e6e4dc9955a9fd8b06ad
 suite/3.8.3/nothing-before-the-line-head/middle-dot-after-a-line-head-one-em 2a1457b59686f78a55280fb661058ba916fcebc345880779b422789c6d3a12b9
 suite/3.8.3/nothing-before-the-line-head/opening-bracket-after-a-line-head-word-space 9badb7547992df1ae243201d2efc90a136d2e8be41be49583e9891fcb5454342
-suite/3.8.3/terminator-reduction-stops-at-the-table-capacity bb21c45b18fb9b744adec43cdad53d52e228e8003dbdc398be3b26d39c7265dd
+suite/3.8.3/terminator-reduction-stops-at-the-table-capacity 171b12d953a6bacaba9abb53fbaddc40ee7831e9290951e54f88d405cc9b08e3
 suite/3.8.4/japanese-latin-expansion-ceiling/half-em d7f67f4f1ad790d9938cd06b69ed26dedaa19b5616a41337262b570a8d489a14
 suite/3.8.4/japanese-latin-expansion-ceiling/rigid ce1909cf6dbeaadda3405820655fb75484ac09d63ec408e50ab60d19f143f781
 suite/3.8.4/japanese-latin-expansion-ceiling/third-em f5652fb12fe3916ec3a62f64bfe2c444c66bbab8aa22a160ae8d05a0e582c636
@@ -147,9 +149,9 @@ suite/C.3/profile-jis-reading 461b10a1a2af09677591c849eb16f0e0d35c04e6c37f9f41f4
 suite/C.3/profile-jlreq-beside-them cc2f1e68e134c4d0ce7f07534f9aee333d898d2eb0a5358ae7e9c91a5fad661b
 suite/C.3/profile-magazine 2381dd779af244a3050d533a5c1745302ab277f0cd997134b930d01d768b1293
 suite/C/table-two-closing-bracket-common-to-all-levels fe9bae4fa50623f85fa2c9dcf9b55d549c60f52efeed4da95079b83d082f5221
-suite/D.2-note-2/full-stop-middle-dot-reduction d345b9c8b4b7f86a3012a6fcd4735234de25f476ef2d0366429962cce71dfabe
-suite/D.2-note-3/comma-middle-dot-reduction-stages e4b5fce16515e737e5e2d97ffc645c5e9f93577013754633e66280ebcbbd6b90
-suite/D.2-note-5/table-3-reduces-middle-dot-line-end 2ed0baa638d2a6cde0078110240f532f3f21fbe81eb628de32ae9cebba08675d
+suite/D.2-note-2/full-stop-middle-dot-reduction 0a157270c9000db18b10e67363182d29b7d3efdcf80ec963a9522fe0db2bb8ed
+suite/D.2-note-3/comma-middle-dot-reduction-stages 9014cd1f6e29f65844b4e6820dfebf490ae99a230eae8126e11c0fa37e7c094c
+suite/D.2-note-5/table-3-reduces-middle-dot-line-end 46570827a1d7e0d51faa1325d0a37c8540224f081b0a9dbf323ea4c9c3f9cd34
 suite/D/line-end-full-stop-table-3-reduces 839bba61b20c3a084d1b3d0408d8dda30ebf116e323c0d00858544ba7b98850e
 suite/D/line-end-full-stop-table-4-is-rigid 9173370eef0a754311cc0bb2b54dad0a605d807073797be055f2a082e1a2eb2b
 suite/E.1/quarter-em-expansion-expands-under-table-3 4f860d1c4b56fdba587eca013114582afc0a60e1907331a2007c73bc589ff7bd

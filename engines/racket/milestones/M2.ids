@@ -19,6 +19,8 @@ C.3/kinsoku-level-strict
 3.1.9/line-end-full-stop-comma-preferred
 3.1.9/line-end-full-stop-comma-jis
 3.1.9/jis-comma-policy-keeps-bracket-space
+3.1.9/final-middle-dot-no-intermediate-spacing
+3.1.9/final-middle-dot-retains-both-quarters
 3.8.4/remainder-leading
 3.8.4/remainder-trailing
 C.3/profile-book
