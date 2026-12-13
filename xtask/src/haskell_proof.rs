@@ -2024,6 +2024,23 @@ mod tests {
     }
 
     #[test]
+    fn cost_sharing_preserves_measurement() {
+        let root = shared::workspace_root().expect("workspace root");
+        let before = fs::read_to_string(root.join(super::COST_BASELINE)).expect("cost baseline");
+        let current = fs::read_to_string(root.join(super::module_path("Core"))).expect("Core");
+        let measurement = |source: &str| {
+            let (_, body) = source.split_once("\nmeasure ::").expect("measurement");
+            super::sha256(body.as_bytes())
+        };
+        assert_eq!(
+            measurement(&before),
+            measurement(&current),
+            "measurement differs outside the shared line cost"
+        );
+        assert_eq!(super::sha256(before.as_bytes()), super::COST_BASELINE_SHA);
+    }
+
+    #[test]
     fn changed_compiler_entrypoint_cannot_verify_the_old_source() {
         let root = shared::workspace_root().expect("workspace root");
         let scratch = write::Scratch::empty("haskell-proof-entrypoint").expect("fixture");
