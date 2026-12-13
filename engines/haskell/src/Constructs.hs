@@ -448,7 +448,7 @@ annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeig
                   width = sum (map clusterAdvance cs)
                   jis = kind == Jukugo || setting (requestStyle req) "ruby.group_distribution" /= "flush"
                   mono = kind == Mono || kind == Jukugo && length ps == 0 || null ps && width > baseWidth
-                  katatsuki = setting (requestStyle req) "ruby.alignment" == "katatsuki"
+                  katatsuki = requestWritingMode req == VerticalRl && setting (requestStyle req) "ruby.alignment" == "katatsuki"
                   delta = baseWidth-width
                   internal = rubyWeights (if jis then 2 else 1) (map (rubyTextClass req shape source) cs)
                   shares = if jis || not (null internal) && not (any (>0) internal) then weighted req (max 0 delta) (1:internal ++ [1]) else 0:weighted req (max 0 delta) internal ++ [0]
