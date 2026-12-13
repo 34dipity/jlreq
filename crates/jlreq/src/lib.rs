@@ -42,6 +42,9 @@ mod engine;
 mod error;
 mod flow;
 mod font;
+mod generated {
+    pub(crate) mod ideograph;
+}
 mod options;
 pub mod replay;
 mod result;

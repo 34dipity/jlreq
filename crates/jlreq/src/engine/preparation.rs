@@ -385,7 +385,58 @@ pub(super) struct PreparedText {
     pub(super) bidi: super::bidi::ParagraphLevels,
 }
 
+fn is_ideograph(text: &str) -> bool {
+    let Some(base) = text.chars().next() else {
+        return false;
+    };
+    let scalar = u32::from(base);
+    crate::generated::ideograph::RANGES
+        .iter()
+        .any(|range| (range.first..=range.last).contains(&scalar))
+}
+
 impl PreparedText {
+    pub(super) fn repeat_line_heads(&mut self, source: &str, layout: &jlreq_core::Layout) {
+        for line in layout.lines() {
+            self.repeat_ideograph_at(source, line.range().start);
+        }
+    }
+
+    /// B.2 note 14 changes the drawn character at a break.
+    /// The mark keeps its own source bytes, placement, and editing cell.
+    fn repeat_ideograph_at(&mut self, source: &str, head: usize) {
+        if !source
+            .get(head..)
+            .is_some_and(|tail| tail.starts_with('々'))
+        {
+            return;
+        }
+        let at = self
+            .clusters
+            .partition_point(|cluster| cluster.range.start < head);
+        let Some((preceding, rest)) = self.clusters.split_at_mut_checked(at) else {
+            return;
+        };
+        let (Some(base), Some(mark)) = (preceding.last(), rest.first_mut()) else {
+            return;
+        };
+        if base.range.end != head
+            || mark.range.start != head
+            || source.get(mark.range.clone()) != Some("々")
+            || !source.get(base.range.clone()).is_some_and(is_ideograph)
+        {
+            return;
+        }
+        let ([original], [target]) = (base.glyphs.as_slice(), mark.glyphs.as_mut_slice()) else {
+            return;
+        };
+        if original.glyph_id != 0 {
+            target.font_id.clone_from(&original.font_id);
+            target.glyph_id = original.glyph_id;
+            mark.variations = Arc::clone(&base.variations);
+        }
+    }
+
     pub(super) fn to_core(
         &self,
         source: &str,

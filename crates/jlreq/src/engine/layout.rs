@@ -487,6 +487,11 @@ impl LayoutEngine {
             trace,
         )?;
         state.record_core_diagnostics(&composed.layout, segment);
+        if plan.policy(options).iteration_mark_at_line_head()
+            == jlreq_core::style::IterationMarkAtLineHead::Replaced
+        {
+            prepared.repeat_line_heads(content, &composed.layout);
+        }
         let paragraph_lines = place_paragraph(
             &composed,
             PreparedParagraph {
