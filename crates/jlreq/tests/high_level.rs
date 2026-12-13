@@ -155,6 +155,50 @@ fn a_sentence_final_mark_opens_one_em_without_the_author_saying_so() -> Result<(
 }
 
 #[test]
+fn only_a_replaced_iteration_mark_draws_the_preceding_ideograph_at_line_head()
+-> Result<(), Box<dyn Error>> {
+    use jlreq::style::IterationMarkAtLineHead::{Permitted, Replaced};
+
+    let mut fonts = FontLibrary::new();
+    fonts.register_font(bytes(font_test_data::varc::CJK_6868))?;
+    let replaced = jlreq::Style::builder()
+        .iteration_mark_at_line_head(Replaced)
+        .build()?;
+    let permitted = jlreq::Style::builder()
+        .iteration_mark_at_line_head(Permitted)
+        .build()?;
+    let source = "桨々";
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for (paragraph, width, at_head, repeat) in [
+            (replaced, 16.0, true, true),
+            (permitted, 16.0, true, false),
+            (replaced, 80.0, false, false),
+        ] {
+            let mut document = DocumentBuilder::new(source);
+            document.discretionary_break("桨".len())?;
+            document.paragraph_style(
+                0..source.len(),
+                jlreq::ParagraphStyle::new().with_style(paragraph),
+            )?;
+            let layout = jlreq::layout_document(
+                &document.build()?,
+                &fonts,
+                LayoutOptions::try_new(width, 16.0)?.with_writing_mode(mode),
+            )?;
+            ensure_eq!(layout.lines().len(), if at_head { 2 } else { 1 });
+            let glyphs: Vec<_> = layout.glyphs().collect();
+            let [base, mark] = glyphs.as_slice() else {
+                return Err("expected one glyph per character".into());
+            };
+            ensure_ne!(base.glyph_id(), 0_u32);
+            ensure_eq!(mark.source_range(), "桨".len()..source.len());
+            ensure_eq!(mark.glyph_id() == base.glyph_id(), repeat);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn bidi_fallback_and_missing_glyphs_preserve_source_ranges() -> Result<(), Box<dyn Error>> {
     let (fonts, arabic, emoji) = fixture_fonts()?;
     let text = "日本語 abc مرحبا 🇪🇨";
