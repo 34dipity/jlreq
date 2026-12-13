@@ -65,7 +65,11 @@ suite/3.3.9/emphasis-horizontal-mixed-size e0ef35348dc2b2f5859f387e1fe639bca40b5
 suite/3.3.9/emphasis-vertical-mixed-size fe98e59414e7b4aa6c49e81bbf35fa211b224a792d03153786d354fdbf0f971e
 suite/3.4.1/warichu-two-balanced-sublines-horizontal e13f961dc9ac0b55df0b7fe6c55573860fd5ed0d65162e907231355f47c508fa
 suite/3.4.1/warichu-two-balanced-sublines-vertical d17f1ab2f17ab88be931554bad51ad4531cdd1150cd5b614c9507b0126ae347e
+suite/3.4.2/warichu-automatic-strict-horizontal 6b4042c9d96766cb366f470fcbd67a985e9db1a16a5e193ff2585f82f9c6847a
+suite/3.4.2/warichu-automatic-very-strict-horizontal 7859b0b8e81c89aa38994891dba1bcdd1fb5ae81a272e495e6b16dc80a6f7563
 suite/3.4.2/warichu-bracket-role-suppresses-its-own-space 7ccf11fa51b6733ef5b0cf9d8630b045fe20e0b4529b6f5ff0a9f04d7a983ac5
+suite/3.4.2/warichu-offered-strict-vertical 79ffb2fc62f4ce1ed6ea4f7ce1f8dd21a6c469e0c7b930c11b4d930cbb9d203b
+suite/3.4.2/warichu-offered-very-strict-vertical adc33de8b61e3d738bece2a221a2e044e60b6abb8b3800deee619977a5fe8262
 suite/3.4.3/broken-warichu-ends-at-the-subline-body 4ac658c8a71f9f78d5d63d87b1e85602536de7ea35720ec7f0db28b5f2863cf8
 suite/3.4.3/warichu-straddles-balanced-main-lines 40f66bf8b8250ae3b34be919cff49c30a928b0a10081b58e5c7e6ac7a20c49fc
 suite/3.5.3/end-alignment-shifts-origin-without-changing-extent 64e34d205f6f58c66302d3f9680ccf00e7f4e7a8ba052c1f59ff8503de5ef213
