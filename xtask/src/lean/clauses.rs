@@ -426,6 +426,12 @@ fn tab_order(en: &str, ja: &str) -> bool {
         && ja.contains("末尾以降にある最初のタブ位置が対応する")
 }
 
+fn no_tab_position(en: &str, ja: &str) -> bool {
+    tab_order(en, ja)
+        && en.contains("If there is no tab position corresponding to the target string")
+        && ja.contains("タブ処理の対象となる文字列に対応するタブ位置がない場合")
+}
+
 fn tate_chu_yoko(en: &str, ja: &str) -> bool {
     en.contains(concat!(
         "first set from left to right using solid setting, ",
@@ -463,6 +469,12 @@ fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
         "Jlreq.LineComposition.tab_first",
         "nextTab",
         tab_order,
+    );
+    require(
+        "3.6.3",
+        "Jlreq.LineComposition.tab_exhausted",
+        "nextTab",
+        no_tab_position,
     );
     for theorem in [
         "Jlreq.LineComposition.tcy_center",

@@ -573,4 +573,20 @@ private theorem tab_first_witness :
       (([499, 500, 501, 750] : List Int).take 2).all (fun past => decide (past ≤ 500)) = true :=
   tab_first 500 [499, 500, 501, 750] 2
 
+/-- Figure 169 has no corresponding stop exactly when no unused position lies ahead. -/
+theorem tab_exhausted (cursor : Int) (unused : List Int) :
+    nextTab cursor unused = none ↔ unused.all (fun pos => decide (pos ≤ cursor)) = true := by
+  induction unused with
+  | nil => simp [nextTab]
+  | cons p rest ih =>
+    by_cases ahead : cursor < p
+    · simp [-List.all_eq_true, nextTab, ahead, Int.not_le.mpr ahead]
+    · simp [-List.all_eq_true, nextTab, ahead, Int.le_of_not_gt ahead, ih]
+
+/-- The only tab position lies inside the indentation. -/
+private theorem tab_exhausted_witness :
+    nextTab 500 [499] = none ↔
+      ([499] : List Int).all (fun pos => decide (pos ≤ 500)) = true :=
+  tab_exhausted 500 [499]
+
 end Jlreq.LineComposition
