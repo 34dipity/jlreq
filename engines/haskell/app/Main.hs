@@ -1,7 +1,6 @@
 -- SPDX-FileCopyrightText: 2026 jlreq contributors
 --
 -- SPDX-License-Identifier: MIT OR Apache-2.0
-{-# LANGUAGE BangPatterns #-}
 module Main (main) where
 
 import Control.Exception (IOException, catch)
@@ -34,7 +33,7 @@ run = do
   loop 1
 
 loop :: Int -> IO ()
-loop !line = do
+loop line = do
   done <- hIsEOF stdin
   unless done $ do
     bytes <- ByteLines.hGetLine stdin
@@ -47,7 +46,7 @@ loop !line = do
           Right response -> do
             Bytes.hPut stdout (Encoding.encodeUtf8 (Text.pack (encodeResponse identifier response ++ "\n")))
             hFlush stdout
-    loop (line + 1)
+    loop $! line + 1
 
 fatal :: String -> IO a
 fatal message = do

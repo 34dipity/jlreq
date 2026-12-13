@@ -89,7 +89,7 @@ fn chunk_accounting_accepts_exactly_representable_in_limit_sums() {
     kani::cover!(true, "jlreq-law-reached");
 }
 
-// RFC 3629 section 4 gives disjoint ranges for the leading and second bytes.
+/// RFC 3629 section 4 gives disjoint ranges for the leading and second bytes.
 fn well_formed(mut bytes: &[u8]) -> bool {
     while !bytes.is_empty() {
         bytes = match bytes {
