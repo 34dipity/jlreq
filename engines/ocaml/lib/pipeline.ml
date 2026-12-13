@@ -820,24 +820,10 @@ let stated_splits (paragraph : Paragraph.t) ~(first : int) ~(last : int) : int l
          if ordinal > first && ordinal < last then Some ordinal else None)
        (Array.to_list paragraph.Paragraph.breaks))
 
-(** §3.4.2's division of a warichu into its two lines.
-
-    "The length of the two lines of the inline cutting note should be as near as possible the same.
-    When the inline cutting note can be set in one kihon-hanmen line, the whole inline note text should be broken at a position where line breaking is permitted, and where the two resulting lines are as close as possible to the same length.
-    The length of the second line should not be longer than the length of the first line."
-
-    Three readings of that are answers rather than transcriptions, and all three are observable.
-
-    {b "A position where line breaking is permitted" is a position the caller stated}
-    -- one of the request's own break opportunities -- and not one Table 2 permits.
-    A warichu whose text the caller offered no break inside is still divided, at whichever cluster boundary balances it best, so the sentence is read as a restriction where the caller made one and as nothing where the caller did not.
-
-    {b The second sentence is a preference and not a bound.}
-    Where every stated position leaves the second line longer than the first, the least unbalanced of them is still taken rather than the note being left on one line.
-
-    {b Two positions that balance equally are settled by the earlier one.} *)
-let warichu_sublines (paragraph : Paragraph.t) (style : Style.t) ~(first : int) ~(last : int) :
-    (int * int) array =
+(** Section 3.4.2 applies paragraph break rules before balancing the two lines.
+    Prefer a second line no longer than the first and use the earliest tie. *)
+let warichu_sublines (paragraph : Paragraph.t) (style : Style.t) ~(permitted : int -> bool)
+    ~(first : int) ~(last : int) : (int * int) array =
   if last - first <= 1 then [| (first, last) |]
   else begin
     let stated = stated_splits paragraph ~first ~last in
@@ -848,7 +834,8 @@ let warichu_sublines (paragraph : Paragraph.t) (style : Style.t) ~(first : int) 
     let score split =
       let head = run_extent paragraph style ~first ~last:split ~is_line:false in
       let tail = run_extent paragraph style ~first:split ~last ~is_line:false in
-      ((if tail > head then 1 else 0), abs (head - tail))
+      let offset = paragraph.Paragraph.text.clusters.(split).first in
+      (not (permitted offset), tail > head, abs (head - tail))
     in
     let best =
       List.fold_left
@@ -875,8 +862,8 @@ let furiwake_sublines (paragraph : Paragraph.t) ~(first : int) ~(last : int) : (
   in
   Array.of_list (List.filter (fun (left, right) -> right > left) (pairs edges))
 
-let line_stacks (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~(line_end : int)
-    : stack list =
+let line_stacks (paragraph : Paragraph.t) (style : Style.t) ~(permitted : int -> bool)
+    ~(line_start : int) ~(line_end : int) : stack list =
   let out = ref [] in
   Array.iter
     (fun (construct : Construct.t) ->
@@ -899,8 +886,8 @@ let line_stacks (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) 
       in
       match construct.Construct.kind with
       | Construct.Warichu ->
-        add ~trim_brackets:true ~sublines:(warichu_sublines paragraph style) ~gap:0
-          ~in_extent:false
+        add ~trim_brackets:true ~sublines:(warichu_sublines paragraph style ~permitted)
+          ~gap:0 ~in_extent:false
       | Construct.Furiwake { line_gap; _ } ->
         add ~trim_brackets:false ~sublines:(furiwake_sublines paragraph) ~gap:line_gap
           ~in_extent:true
@@ -2696,7 +2683,9 @@ let measure_line (paragraph : Paragraph.t) (style : Style.t) ~(start : int) ~(fi
   let line_start = Paragraph.cluster_index_at_or_after paragraph start in
   let line_end = Paragraph.cluster_index_at_or_after paragraph finish in
   let indent = line_head_indent paragraph style ~line_start ~line_end ~line_index in
-  let stacks = line_stacks paragraph style ~line_start ~line_end in
+  let stacks =
+    line_stacks paragraph style ~permitted:(break_is_legal paragraph style) ~line_start ~line_end
+  in
   let ruby_head =
     (ruby_gaps ~line_start ~line_end
        (ruby_spans paragraph style ~line_start ~line_end ~indent)).(0)
@@ -3062,7 +3051,9 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     ~(line_index : int) ~(block_origin : int64) ~(is_last : bool) : placed_line =
   let text = paragraph.Paragraph.text in
   let count = Num.usub line_end line_start in
-  let stacks = line_stacks paragraph style ~line_start ~line_end in
+  let stacks =
+    line_stacks paragraph style ~permitted:(break_is_legal paragraph style) ~line_start ~line_end
+  in
   let advances, _, pads = line_advances paragraph style ~stacks ~line_start ~line_end ~line_index in
   let indent = line_head_indent paragraph style ~line_start ~line_end ~line_index in
   let spans = ruby_spans paragraph style ~line_start ~line_end ~indent in
