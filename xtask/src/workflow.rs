@@ -159,11 +159,16 @@ impl<'source> Job<'source> {
     /// The job-level condition.
     #[must_use]
     pub fn condition(&self) -> Option<String> {
+        self.field("if").map(str::to_owned)
+    }
+
+    /// Read a direct job field without matching nested matrix or step values.
+    pub(crate) fn field(&self, key: &str) -> Option<&'source str> {
         self.head
             .iter()
             .filter(|line| indentation(line) == JOB_FIELD_INDENT)
-            .find_map(|line| line.trim().strip_prefix("if:"))
-            .map(|condition| condition.trim().to_owned())
+            .filter_map(|line| line.trim().split_once(':'))
+            .find_map(|(name, value)| (name == key).then(|| value.trim()))
     }
 
     /// The job's steps.

@@ -28,17 +28,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
-        with:
-          toolchain: "1.98.1"
-          components: llvm-tools-preview
+      - run: rustup toolchain install 1.98.1 --profile minimal --component llvm-tools-preview
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
       - run: just mutation-setup
-      - run: just _mutants '${{ matrix.package }}' '${{ matrix.shard }}/4' '${{ github.run_id }}-${{ matrix.package }}-${{ matrix.shard }}of4'
-        continue-on-error: true
+      - name: Test one mutation shard
+        env:
+          PACKAGE: ${{ matrix.package }}
+          SHARD: ${{ matrix.shard }}/4
+          RUN_ID: ${{ github.run_id }}-${{ matrix.package }}-${{ matrix.shard }}of4
+        run: just _mutants "$PACKAGE" "$SHARD" "$RUN_ID"
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -50,14 +51,14 @@ jobs:
   result:
     name: result
     needs: full
+    if: always()
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
-        with:
-          toolchain: "1.98.1"
+      - run: rustup toolchain install 1.98.1 --profile minimal
       - uses: taiki-e/install-action@b6ff580856c41316412a0b9b60540fbc6f8c82cc # v2.86.7
         with:
           tool: just@1.50.0
@@ -67,7 +68,7 @@ jobs:
           pattern: mutants-*-of-4
           path: reports/mutation/
           merge-multiple: true
-      - run: just mutants-merge '${{ github.run_id }}-*of4'
+      - run: just mutants-merge "$GITHUB_RUN_ID-*of4"
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

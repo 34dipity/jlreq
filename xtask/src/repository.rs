@@ -727,10 +727,7 @@ const CI_WORKFLOW: &str = ".github/workflows/ci.yml";
 /// The project aggregate whose success the required status bridge preserves.
 const REQUIRED_JOB: &str = "ci-required";
 
-/// Require every job in the CI workflow to be one `ci-required` waits for.
-///
-/// Branch protection references one status context, which is the reason a job can be added without the ruleset being touched — and the reason a job can be added without being required by anything.
-/// The aggregation job's `needs` list is hand-written, so a new job that is left out of it runs, reports, and blocks nothing; nobody reading the workflow would see the difference.
+/// Follow the Linux result through both mandatory status checks.
 fn ci_required_violations(root: &Path) -> io::Result<Vec<String>> {
     let source = fs::read_to_string(root.join(CI_WORKFLOW))?;
     Ok(ci_job_violations(&source))
@@ -738,58 +735,49 @@ fn ci_required_violations(root: &Path) -> io::Result<Vec<String>> {
 
 fn ci_job_violations(source: &str) -> Vec<String> {
     let workflow = Workflow::parse(source);
-    let jobs = workflow.jobs();
-    let mut violations = Vec::new();
-    if jobs.is_empty() {
+    let [linux, aggregate, bridge] = workflow.jobs() else {
         return vec![format!(
-            "{CI_WORKFLOW}: names no job; this check cannot state that a merge is held to \
-             them and therefore does not"
-        )];
-    }
-    let Some(required) = jobs.iter().find(|job| job.name() == REQUIRED_JOB) else {
-        return vec![format!(
-            "{CI_WORKFLOW}: has no `{REQUIRED_JOB}` job holding the project's required checks"
+            "{CI_WORKFLOW}: expected one Linux job and two status checks"
         )];
     };
-    let needs: BTreeSet<&str> = required.needs().iter().copied().collect();
-    if !jobs.iter().any(|job| job.name() == "required") {
-        violations.push(format!("{CI_WORKFLOW}: has no `required` status bridge"));
-    }
-    if needs.contains("required") {
+    let mut violations = Vec::new();
+    if linux.name() != "linux"
+        || linux.field("runs-on") != Some("ubuntu-latest")
+        || linux.field("if").is_some()
+        || linux.field("strategy").is_some()
+        || linux.field("continue-on-error").is_some()
+        || !linux.steps().iter().any(|step| {
+            step.value("run").as_deref() == Some("just ci")
+                && step.value("if").is_none()
+                && step.value("continue-on-error").is_none()
+                && step.value("uses").is_none()
+        })
+    {
         violations.push(format!(
-            "{CI_WORKFLOW}: `{REQUIRED_JOB}` cannot wait on its `required` status bridge"
+            "{CI_WORKFLOW}: Linux must run `just ci` unconditionally"
         ));
     }
-    for job in jobs {
-        if job.name() == "required" {
-            if !required_bridge(job) {
-                violations.push(format!("{CI_WORKFLOW}: `required` must run always, wait only for `{REQUIRED_JOB}`, and accept only its success"));
-            }
-            continue;
-        }
-        if job.name() == REQUIRED_JOB || needs.contains(job.name()) {
-            continue;
-        }
-        violations.push(format!(
-            "{CI_WORKFLOW}:{line}: `{name}` is not in `{REQUIRED_JOB}`'s `needs`, so it \
-             reports and blocks nothing",
-            line = job.line(),
-            name = job.name()
-        ));
-    }
-    for need in needs {
-        if !jobs.iter().any(|job| job.name() == need) {
+    for (job, name, dependency) in [
+        (aggregate, REQUIRED_JOB, "linux"),
+        (bridge, "required", REQUIRED_JOB),
+    ] {
+        if !requires_success(job, name, dependency) {
             violations.push(format!(
-                "{CI_WORKFLOW}: `{REQUIRED_JOB}` waits for `{need}`, which is not a job of \
-                 this workflow"
+                "{CI_WORKFLOW}: `{name}` must always require the success of `{dependency}`"
             ));
         }
     }
     violations
 }
 
-fn required_bridge(job: &Job<'_>) -> bool {
-    if job.condition().as_deref() != Some("always()") || job.needs() != [REQUIRED_JOB] {
+fn requires_success(job: &Job<'_>, name: &str, dependency: &str) -> bool {
+    if job.name() != name
+        || job.field("name") != Some(name)
+        || job.field("if") != Some("always()")
+        || job.field("continue-on-error").is_some()
+        || job.field("strategy").is_some()
+        || job.needs() != [dependency]
+    {
         return false;
     }
     let [step] = job.steps() else {
@@ -802,7 +790,7 @@ fn required_bridge(job: &Job<'_>) -> bool {
         && step.value("run").as_deref()
             == Some(concat!(
                 "echo \"${RESULTS}\"\n",
-                "jq -e 'all(.[]; . == \"success\")' <<< \"${RESULTS}\""
+                "jq -e 'length == 1 and all(.[]; . == \"success\")' <<< \"${RESULTS}\""
             ))
 }
 
