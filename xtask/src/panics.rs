@@ -106,12 +106,14 @@ fn measure(root: &Path) -> io::Result<BTreeMap<String, usize>> {
     let arguments = [
         "clippy",
         "--quiet",
+        "--color",
+        "never",
         "--workspace",
         "--lib",
         "--bins",
         "--all-features",
         "--",
-        "-W",
+        "--force-warn",
         "clippy::indexing_slicing",
     ]
     .map(OsStr::new);
