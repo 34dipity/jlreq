@@ -387,4 +387,40 @@ private theorem warichu_member_witness :
       [⟨1, false, 1, 2⟩, ⟨2, false, 2, 1⟩] :=
   warichu_member ⟨1, false, 1, 2⟩ [⟨2, false, 2, 1⟩]
 
+/-- The chosen division has the best tier and the smallest gap within that tier. -/
+private theorem best_division (first : Division) (rest : List Division) (candidate : Division)
+    (offered : candidate ∈ first :: rest) :
+    tier (warichuSplit first rest) < tier candidate ∨
+      (tier (warichuSplit first rest) = tier candidate ∧
+        gap (warichuSplit first rest) ≤ gap candidate) := by
+  induction rest generalizing first with
+  | nil =>
+    simp only [List.mem_singleton] at offered
+    subst candidate
+    simp [warichuSplit]
+  | cons next rest ih =>
+    rw [warichuSplit]
+    rcases List.mem_cons.mp offered with equal | later
+    · subst candidate
+      split <;> omega
+    · have bound := ih next later
+      split <;> omega
+
+/-- A permitted candidate outranks every prohibited candidate. -/
+theorem warichu_permitted (first : Division) (rest : List Division) (candidate : Division)
+    (offered : candidate ∈ first :: rest) (allowed : candidate.permitted = true) :
+    (warichuSplit first rest).permitted = true := by
+  have bound := best_division first rest candidate offered
+  by_cases legal : (warichuSplit first rest).permitted = true
+  · exact legal
+  · unfold tier at bound
+    rw [ite_eq_left allowed, ite_eq_right legal] at bound
+    split at bound <;> split at bound <;> omega
+
+/-- The only permitted break wins even if the second line is longer. -/
+private theorem warichu_permitted_witness :
+    (warichuSplit ⟨1, true, 1, 3⟩ [⟨2, false, 2, 2⟩]).permitted = true :=
+  warichu_permitted ⟨1, true, 1, 3⟩ [⟨2, false, 2, 2⟩] ⟨1, true, 1, 3⟩
+    List.mem_cons_self rfl
+
 end Jlreq.LineComposition

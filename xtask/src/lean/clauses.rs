@@ -437,12 +437,12 @@ fn replacement(en: &str, ja: &str) -> bool {
 }
 
 fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
-    require(
-        "3.4.2",
+    for theorem in [
         "Jlreq.LineComposition.warichu_member",
-        "warichuSplit",
-        warichu,
-    );
+        "Jlreq.LineComposition.warichu_permitted",
+    ] {
+        require("3.4.2", theorem, "warichuSplit", warichu);
+    }
     require(
         "3.1.9",
         "Jlreq.Appendix.final_punctuation",
