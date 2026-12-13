@@ -1075,13 +1075,10 @@ pub(super) fn break_is_legal(paragraph: &Paragraph, style: &Style, offset: usize
         return false;
     }
 
-    let identical = paragraph.text.source().get(before_cluster.range())
-        == paragraph.text.source().get(after_cluster.range());
     if c_3_relaxes_boundary(
         style,
         crate::spec::ClassPair::new(raw_before, raw_after),
         (before_character, after_character),
-        identical,
     ) {
         return true;
     }
@@ -1171,13 +1168,14 @@ pub(super) fn reclassified_break_class(style: &Style, class: u8, character: Opti
 /// A level relaxes what its list names, on either side of the boundary.
 /// An entry that names a character names it as a member of a class — the middle dot of cl-05, the two leaders of cl-08, the iteration mark of cl-09 and the percent sign of cl-13 — and reaches it only where it has that class on the line, so a character a construct or a declared role has put in another class is not relaxed on its account; `characters` are the two single code points, and a Wide or Narrow form stands for the character the classification reads it as.
 /// The entries §C.2 notes 1 to 3 restate as a reclassification — U+3005 at loose and strict, a prolonged sound mark (cl-10) and a small kana (cl-11) at every level that lists them — relax a boundary here only under `kinsoku.relaxation_mechanism = matrix`; under `reclassify` [`reclassified_break_class`] is the whole of them.
-/// At very loose U+3005 is relaxed as a member of the iteration marks (cl-09), the class that list names, under either answer; two characters that are both cl-08 and of the same kind are relaxed; and so are two occurrences of the same character, whatever their class, which `identical` says: the two clusters' text is the same, code point for code point, with no folding and no normalization.
+/// At `very-loose`, U+3005 belongs to the listed iteration marks under either mechanism.
+/// The same-kind exception requires two cl-08 members.
+/// C.2 note 12 keeps consecutive Western characters together even when their text repeats.
 /// The prohibitions [`common_prohibition`] states are asked before this and are never relaxed ([line-break-relaxation-reach](https://github.com/P4suta/jlreq/blob/main/docs/decisions/line-break-relaxation-reach.md)).
 pub(super) fn c_3_relaxes_boundary(
     style: &Style,
     pair: crate::spec::ClassPair,
     characters: (Option<char>, Option<char>),
-    identical: bool,
 ) -> bool {
     let crate::spec::ClassPair { before, after } = pair;
 
@@ -1214,7 +1212,6 @@ pub(super) fn c_3_relaxes_boundary(
                 || (before == crate::spec::INSEPARABLE
                     && after == crate::spec::INSEPARABLE
                     && cl_08_same_kind(style, before_character, after_character))
-                || identical
         },
         KinsokuLevel::Loose => {
             either_class(&[crate::spec::HYPHEN])

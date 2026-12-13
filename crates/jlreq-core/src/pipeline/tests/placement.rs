@@ -1895,19 +1895,16 @@ fn very_loose_relaxation_uses_the_expected_classes() {
         &very_loose,
         crate::spec::ClassPair::new(3, 19),
         (None, None),
-        false
     ));
     assert!(c_3_relaxes_boundary(
         &very_loose,
         crate::spec::ClassPair::new(8, 8),
         (Some('〳'), Some('〵')),
-        false
     ));
     assert!(!c_3_relaxes_boundary(
         &very_loose,
         crate::spec::ClassPair::new(19, 19),
         (Some('日'), Some('本')),
-        false
     ));
 }
 
@@ -1929,7 +1926,6 @@ fn loose_relaxation_matches_character_and_class_pairs() {
             &loose,
             crate::spec::ClassPair::new(pair.0, pair.1),
             (pair.2, pair.3),
-            false
         ));
     }
     for pair in [
@@ -1942,14 +1938,12 @@ fn loose_relaxation_matches_character_and_class_pairs() {
             &loose,
             crate::spec::ClassPair::new(pair.0, pair.1),
             (pair.2, pair.3),
-            false
         ));
     }
     assert!(!c_3_relaxes_boundary(
         &loose,
         crate::spec::ClassPair::new(27, 27),
         (Some('a'), Some('a')),
-        true
     ));
 }
 
@@ -1963,19 +1957,16 @@ fn very_loose_same_kind_requires_two_inseparable_characters() {
         &very_loose,
         crate::spec::ClassPair::new(27, 27),
         (None, None),
-        true
     ));
     assert!(!c_3_relaxes_boundary(
         &very_loose,
         crate::spec::ClassPair::new(8, 20),
         (Some('〳'), Some('〵')),
-        false
     ));
     assert!(!c_3_relaxes_boundary(
         &very_loose,
         crate::spec::ClassPair::new(27, 27),
         (Some('a'), Some('a')),
-        false
     ));
 }
 
@@ -1998,19 +1989,16 @@ fn matrix_relaxation_differs_from_level_reclassification() {
         &matrix,
         crate::spec::ClassPair::new(10, 19),
         (None, None),
-        false
     ));
     assert!(!c_3_relaxes_boundary(
         &strict,
         crate::spec::ClassPair::new(10, 19),
         (None, None),
-        false
     ));
     assert!(!c_3_relaxes_boundary(
         &very_strict,
         crate::spec::ClassPair::new(3, 10),
         (Some('々'), Some('%')),
-        false
     ));
 }
 
@@ -2025,13 +2013,11 @@ fn iteration_matrix_relaxation_keeps_iteration_classes_distinct() {
         &iteration,
         crate::spec::ClassPair::new(19, 19),
         (Some('々'), None),
-        false
     ));
     assert!(!c_3_relaxes_boundary(
         &iteration,
         crate::spec::ClassPair::new(19, 19),
         (None, Some('々')),
-        false
     ));
     let iteration_matrix = Style::builder()
         .iteration_mark_at_line_head(IterationMarkAtLineHead::Permitted)
@@ -2042,37 +2028,31 @@ fn iteration_matrix_relaxation_keeps_iteration_classes_distinct() {
         &iteration_matrix,
         crate::spec::ClassPair::new(9, 19),
         (Some('々'), None),
-        false
     ));
     assert!(c_3_relaxes_boundary(
         &iteration_matrix,
         crate::spec::ClassPair::new(19, 9),
         (None, Some('々')),
-        false
     ));
     assert!(!c_3_relaxes_boundary(
         &iteration_matrix,
         crate::spec::ClassPair::new(21, 4),
         (Some('々'), Some('？')),
-        false
     ));
     assert!(!c_3_relaxes_boundary(
         &iteration_matrix,
         crate::spec::ClassPair::new(19, 20),
         (Some('日'), Some('々')),
-        false
     ));
     assert!(!c_3_relaxes_boundary(
         &strict,
         crate::spec::ClassPair::new(19, 19),
         (Some('々'), None),
-        false
     ));
     assert!(!c_3_relaxes_boundary(
         &iteration,
         crate::spec::ClassPair::new(19, 19),
         (Some('日'), Some('本')),
-        false
     ));
 }
 
@@ -2087,7 +2067,6 @@ fn loose_matrix_relaxation_uses_its_declared_pair() {
         &loose_matrix,
         crate::spec::ClassPair::new(10, 19),
         (None, None),
-        false
     ));
 }
 
