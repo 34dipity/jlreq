@@ -156,14 +156,16 @@ Presenting a procedure as a gate would be the same species of overclaim as calli
 
 ### Provenance per cell
 
-Every row records the source file, the table number, the row label and the column label,
-and the legend token verbatim.
+Each row records its source file, table number, position, spacing or break rule, and any qualifying note.
+For a cell that prints only a note number, the token represents the rule in the note.
 A cell without provenance fails the build.
-Because the axis types differ per appendix — Table 1 and Tables 3 through 5 are 31 × 31 with a `line-head` row and a `line-end` column, Table 2 and Table 6 are 30 × 30 with no line-edge axes at all — a cell whose labels do not exist in that appendix has no provenance to record and is rejected.
+The six tables omit the two mathematical classes cl-17 and cl-18 from §3.7.4.
+Tables 2 and 6 cover 28 rows and 28 columns.
+Tables 1, 3, 4 and 5 add a `line-head` row and a `line-end` column.
+The gate requires every coordinate on the published axes and rejects all others.
 
 The two line-edge labels are written `line-head` and `line-end`, hyphenated, which is how the address space spells them and therefore how they are spelled in `rules.tsv`, in a `JLReq:` line and in a case file.
 The published matrices print them as prose labels and give them no identifier, so one spelling is chosen once, here, and [ADR 0013](../adr/0013-rules-are-addressed-by-specification-address.md)'s claim that a rule has one spelling in all four artifacts holds with nothing left to translate.
-A uniform 33 × 33 shape would have required roughly 890 fabricated provenance entries across the six matrices.
 
 ```text
 # spec/captured/table1.en.tsv
@@ -174,26 +176,27 @@ table_en2.pdf	1	cl-02	line-end	1/2 be	B.2#2
 
 ### Cross-table invariants
 
-Agreement between two transcriptions catches a slip.
-A systematic error survives it, so the capture must additionally satisfy invariants derived from prose that *is* machine-readable.
-Each cites the sentence justifying it, and each is also a conformance case, so the redundancy is published rather than private.
+The Lean model computes each cell from the class pair without reading either transcription.
+`just attest` compares the tokens and note numbers with the output of the model.
+`just lean-gate` rebuilds the proofs, regenerates the expected values and compares them with the Rust functions.
+The catalogue links each theorem to its source and test.
 
-1. A `×` at a coordinate is a `×` at that coordinate in every table that has it — the legend defines it identically in each.
-   (§B.1, §C.1, §D.1, §E.1)
-2. A blank in Table 6 faces a "not" in Table 2: §E.1's legend defines the blank as "expansion is not allowed because there is no line break opportunity".
-   (§E.1)
-3. Tables 3, 4 and 5's non-reducible amounts equal Table 1's: "the default unadjusted spacing shall be determined according to §B".
-   (§D.1)
+1. The tables agree on prohibitions except at cl-28 × cl-26.
+   At a warichu head, B.2 note 13 and D.2 note 4 give the word space zero width.
+   Tables 2 and 6 mark the pair with `×`.
+2. A blank in Table 6 excludes a break in Table 2 under §E.1.
+   At cl-24 × cl-27, C.2 note 10 offers both choices.
+3. Under §D.1 each unadjusted amount in Tables 3 through 5 matches the Table 1 total or one of its components.
 4. No reduction opportunity in the `line-head` row of any of Tables 3, 4 and 5. (§D.1)
 5. Table 4 additionally has none in the `line-end` column.
    (§D.1)
 6. Table 2 and Table 6 have no line-edge axes at all.
    (§C.1, §E.1)
 7. Row cl-01 of Table 2 is "not" throughout, and columns cl-02, cl-06 and cl-07 are "not" throughout: §C.3's preamble says these are "prohibited at all levels".
-8. §3.1.7's ten line-start-prohibited classes are exactly the Table 2 columns that are "not" throughout at the Very strict level.
-   (§3.1.7, §C.3)
-9. §3.1.8's two line-end-prohibited classes are the corresponding rows.
-   (§3.1.8)
+8. At `very-strict`, Table 2 blocks every break before the ten classes in §3.1.7.
+   Section 3.1.10 adds reference marks in cl-20.
+9. Table 2 blocks every break after the two classes in §3.1.8 and after a prefixed abbreviation in cl-12.
+   Section 3.1.10 describes the numeral case for prefixed abbreviations.
 10. The five-rule punctuation pattern §3.2.4, §3.2.5 and §3.2.6 state verbatim three times holds in Table 1's cl-19, cl-30 and cl-27 rows and columns, with the single documented variation against cl-15, cl-16 and cl-19.
 11. A `hang` token sits only on a cell whose amount is `1/2` or `1/4`; `ruby hang` sits only on a solid cell.
     (§B.1)
