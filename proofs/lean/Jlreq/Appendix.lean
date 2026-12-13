@@ -475,4 +475,64 @@ private theorem jis_end_witness :
       if [1, 12, 28].contains a then .impossible else if a == 6 then .fixed 4 else .blank)) = true :=
   jis_end
 
+/-- Table 6 before the exceptions in §E.2.
+The stages distinguish expansion at a mixed boundary, in solid text, and at residual sites. -/
+def expansion (a b : Nat) : Adjustment :=
+  let second := Adjustment.move 2 4 2 false
+  let third := Adjustment.move 0 2 3 false
+  if tableTwo a b == .impossible then .impossible
+  else if cannotEnd a || b == 2 || b == 29 then .blank
+  else if a == 26 || b == 26 then .residual
+  else if [3, 4, 5, 6, 7, 20].contains b then .blank
+  else if [2, 3, 4, 5, 6, 7, 14].contains a then
+    if [9, 10, 11].contains b then .blank
+    else if a == 4 && western b then second else .residual
+  else if a == 12 then
+    if [1, 14, 24].contains b then .blank else third
+  else if b == 1 || b == 14 then .residual
+  else if (a == 24 && [13, 24, 27].contains b) ||
+      ((a == 25 || a == 27) && (b == 25 || b == 27)) ||
+      (a == 27 && b == 24) then .blank
+  else if (a == 8 && (b == 24 || b == 25)) || ([9, 10, 11].contains a && b == 8) ||
+      (a == 24 && b == 25) || (a == 25 && b == 24) then .residual
+  else if ((japanese a || a == 29) && western b) ||
+      (western a && (japanese b || (b == 28 && a != 21))) then second
+  else third
+
+/-- Only a grouped numeral before Western text pairs a blank expansion cell with a possible break.
+C.2 note 10 and E.2 note 9 offer alternatives. -/
+theorem blank_expansion :
+    classes.flatMap (fun a => (classes.filter (fun b =>
+      decide (expansion a b = .blank) && tableTwo a b == .opportunity)).map (fun b => (a, b))) =
+      [(24, 27)] := by
+  decide +kernel
+
+/-- The exceptional pair has a fixed order. -/
+private theorem blank_expansion_witness :
+    classes.flatMap (fun a => (classes.filter (fun b =>
+      decide (expansion a b = .blank) && tableTwo a b == .opportunity)).map (fun b => (a, b))) =
+      [(24, 27)] :=
+  blank_expansion
+
+/-- The six tables disagree on a cross only for a word space after a warichu opening bracket.
+Tables 2 and 6 have no rows or columns for ordinary line edges. -/
+theorem prohibition_difference :
+    classes.flatMap (fun a => (classes.filter (fun b =>
+      let cross := decide (tableOne a b = .impossible)
+      (tableTwo a b == .impossible) != cross ||
+      decide (expansion a b = .impossible) != cross ||
+      [Ladder.jlreq, .jis, .book].any (fun t => decide (reduction t a b = .impossible) != cross)
+    )).map (fun b => (a, b))) = [(28, 26)] := by
+  decide +kernel
+
+/-- The reversed warichu edge has no such discrepancy. -/
+private theorem prohibition_difference_witness :
+    classes.flatMap (fun a => (classes.filter (fun b =>
+      let cross := decide (tableOne a b = .impossible)
+      (tableTwo a b == .impossible) != cross ||
+      decide (expansion a b = .impossible) != cross ||
+      [Ladder.jlreq, .jis, .book].any (fun t => decide (reduction t a b = .impossible) != cross)
+    )).map (fun b => (a, b))) = [(28, 26)] :=
+  prohibition_difference
+
 end Jlreq.Appendix
