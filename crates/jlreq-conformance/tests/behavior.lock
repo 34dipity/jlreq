@@ -51,6 +51,7 @@ suite/3.3.9/emphasis-horizontal-mixed-size e0ef35348dc2b2f5859f387e1fe639bca40b5
 suite/3.3.9/emphasis-vertical-mixed-size fe98e59414e7b4aa6c49e81bbf35fa211b224a792d03153786d354fdbf0f971e
 suite/3.4.1/warichu-two-balanced-sublines-horizontal e13f961dc9ac0b55df0b7fe6c55573860fd5ed0d65162e907231355f47c508fa
 suite/3.4.1/warichu-two-balanced-sublines-vertical d17f1ab2f17ab88be931554bad51ad4531cdd1150cd5b614c9507b0126ae347e
+suite/3.4.2/warichu-bracket-role-suppresses-its-own-space 7ccf11fa51b6733ef5b0cf9d8630b045fe20e0b4529b6f5ff0a9f04d7a983ac5
 suite/3.4.3/warichu-straddles-balanced-main-lines 40f66bf8b8250ae3b34be919cff49c30a928b0a10081b58e5c7e6ac7a20c49fc
 suite/3.5.3/end-alignment-shifts-origin-without-changing-extent 64e34d205f6f58c66302d3f9680ccf00e7f4e7a8ba052c1f59ff8503de5ef213
 suite/3.5.4/widow-is-never-bought-with-an-overrun 5c0ef618548d4ef95cd78a762b2254102e6503d1fb721acdb2cfd3b2b8244145
