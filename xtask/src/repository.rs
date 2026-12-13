@@ -1907,7 +1907,56 @@ mod tests {
         assert_eq!(suite_error.to_string(), "unreadable suite");
     }
 
-    /// Every manifest of this tree names what the tree holds, and every engine it describes is partitioned and listed.
+    /// Replacing a gate with output or another engine must invalidate its declaration.
+    #[test]
+    fn a_required_engine_must_run_its_own_suite() -> io::Result<()> {
+        let root = shared::workspace_root()?;
+        let relative = tracked_files(&root)?
+            .iter()
+            .map(|file| shared::repository_path(file, &root))
+            .collect::<io::Result<Vec<_>>>()?;
+        let read = |path: &str| fs::read_to_string(root.join(path));
+        let (manifests, _) = engines::discover(&relative, read)?;
+        let justfile = read("Justfile")?;
+        require(!manifests.is_empty(), "no engines to check".to_owned())?;
+        for manifest in &manifests {
+            let name = &manifest.name;
+            let current = format!("engines/{name}/milestones/CURRENT");
+            let incomplete = milestone_partition_violations(&relative, &manifests, |path| {
+                if path == current {
+                    Ok("0".to_owned())
+                } else {
+                    read(path)
+                }
+            })?;
+            require(
+                incomplete.iter().any(|message| message.contains(&current)),
+                format!("accepted {current} = 0"),
+            )?;
+            let gate = format!("    just {name}-milestone ");
+            let milestone = format!("    just _engine-milestone {name} ");
+            for (before, after) in [
+                (gate.as_str(), "    @echo "),
+                (gate.as_str(), "    true # "),
+                (milestone.as_str(), "    just _engine-milestone other "),
+                (
+                    "    cargo run --quiet -p jlreq-conformance -- run \"$executable\"",
+                    "    true # ",
+                ),
+            ] {
+                let changed = justfile.replace(before, after);
+                let violations = manifest_violations(&manifests, &changed, read)?;
+                require(
+                    violations
+                        .iter()
+                        .any(|message| message.contains(&manifest.gate)),
+                    format!("{name}: accepted {before} => {after}"),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn the_engine_manifests_hold_over_this_tree() -> io::Result<()> {
         let root = shared::workspace_root()?;
