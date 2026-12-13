@@ -649,6 +649,30 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "3.2.6",
+            0,
+            "members of the Western characters (cl-27) class",
+            "members of the grouped numerals (cl-24) class",
+        ),
+        (
+            "3.2.6",
+            0,
+            "members of the grouped numerals (cl-24) class",
+            "members of the Western characters (cl-27) class",
+        ),
+        (
+            "3.2.6",
+            1,
+            "欧文用文字（cl-27）として扱う",
+            "連数字中の文字（cl-24）として扱う",
+        ),
+        (
+            "3.2.6",
+            1,
+            "連数字中の文字（cl-24）として扱う",
+            "欧文用文字（cl-27）として扱う",
+        ),
+        (
             "3.2.4",
             0,
             "ideographic characters (cl-19) class",
