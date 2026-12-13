@@ -353,6 +353,24 @@ mod tests {
             "a line break opportunity",
         ),
         ("C.2#12", 1, "分割不可", "分割可能"),
+        (
+            "3.1.6",
+            0,
+            "at the end of a sentence and add one em",
+            "at the end of a sentence and add a half em",
+        ),
+        (
+            "3.1.6",
+            1,
+            "がくる場合は，この字間はベタ組",
+            "がくる場合は，全角アキ",
+        ),
+        (
+            "3.1.6",
+            0,
+            "full-width ideographic space (cl-14)",
+            "Western word space (cl-26)",
+        ),
         ("3.1.6", 1, "12倍の位置", "13倍の位置"),
         (
             "3.1.6",
@@ -361,8 +379,21 @@ mod tests {
             "13th character position",
         ),
         ("3.3.5", 0, "should not be adopted", "should be adopted"),
+        (
+            "3.3.5",
+            0,
+            "vertical center matches",
+            "vertical top matches",
+        ),
         ("3.1.9", 1, "一緒にベタ組", "個別にベタ組"),
+        (
+            "3.1.9",
+            0,
+            "only half em spacing or solid",
+            "only quarter em spacing or solid",
+        ),
         ("D.2#5", 1, "第3段階", "第4段階"),
+        ("B.2#14", 1, "元の漢字に変更", "元の漢字を維持"),
     ];
 
     fn published() -> (super::Prose, Vec<super::Entry>) {
