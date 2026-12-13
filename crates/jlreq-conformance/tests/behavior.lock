@@ -125,6 +125,7 @@ suite/C.2-note-10/grouped-numeral-before-western/breakable ac79c7a005bf7589aadf3
 suite/C.2-note-10/grouped-numeral-before-western/unbreakable 278cd626dbc4a21f123fa29edc395d631cae78d80a0e15a8d5dbe7aab1ae7e6b
 suite/C.2-note-10/grouped-numeral-western-default 9ab6defd36e96897e13fd637863c1a3bbee00399c547f4f324446b57b83149d1
 suite/C.2-note-11/quantity-symbol-is-unbreakable 8e87ca365898be4b709c70e3f565713745fd23dd38c50121bb7267afbda43cdf
+suite/C.2-note-12/repeated-western-clusters-stay-together 7445318d168dc38e2ee1eb6a4c58bfa0cb8dc388aadcae3376a6a2f151efd3a1
 suite/C.2-note-13/break-inside-a-horizontal-tate-chu-yoko-run-is-refused 6af4f592a1fe9c563a240c458e6f706eec48efe454a5784942e7831009313892
 suite/C.2-note-13/break-inside-a-tate-chu-yoko-run-is-refused 6af4f592a1fe9c563a240c458e6f706eec48efe454a5784942e7831009313892
 suite/C.2-note-13/tate-chu-yoko-runs-govern-breaks bf04cdca501334cf3ec8362f2febcf9b399c8ae903f7c4e16b750b293dd62353
@@ -135,7 +136,6 @@ suite/C.2-note-5/two-upper-halves-are-not-a-listed-pair 7a6c36815835ecaba675a80c
 suite/C.2-note-6/ornamented-runs-govern-breaks 1388e2eddc050c76f4847701fdba6ce25177fd97faedb2e77e2e4dc1acfcd859
 suite/C.2-note-7/ruby-runs-govern-breaks b3f6e17731bf5971b629b550e8a06b5d728618fcd0c79785e6efcce999e9fd77
 suite/C.2-note-9/grouped-numeral-percent-stays-together 29f79c8313f97b38a1dd7fec1d0a25cb0ca7bb8e4ebe696ad465bb08fb0903fc
-suite/C.3/identical-multi-scalar-clusters-relax 5ae46b85e07c606980b8a9c8ef858222be72b5dd33a3a359ef9b13e04c21eeb1
 suite/C.3/kinsoku-level-loose 2381dd779af244a3050d533a5c1745302ab277f0cd997134b930d01d768b1293
 suite/C.3/kinsoku-level-strict 3d486ad9031fbc3da59c1f2e9f65e9b423f81601affe2e029c86db1942d4e376
 suite/C.3/kinsoku-level-very-loose eadbf95051122b18215a416fb7afaba1b687bdab83776bb193a674f65108650f

@@ -698,13 +698,13 @@ let named_entry_reach () =
       ("U+3035 before U+3033", kunoji_lower, kunoji_upper);
       ("U+3035 before U+3034", kunoji_lower, kunoji_voiced_upper);
     ];
-  Check.equal_bool "two U+3035 with a reference mark over the second are still one character"
-    ~expected:true
+  Check.equal_bool "a reference mark puts the second U+3035 outside cl-08"
+    ~expected:false
     ~actual:
       (breaks_before ~style:very_loose ~constructs:(reference_over 1) 1
          [ p kunoji_lower; p kunoji_lower ])
 
-(** docs/decisions/line-break-relaxation-reach.md on the identical pair at very loose: two occurrences are one character when their clusters hold the same text, code point for code point, with no Wide or Narrow form folded and nothing normalized. *)
+(** Repetition outside cl-08 grants no extra break under C.3. *)
 let identical_pair_reach () =
   let very_loose = Style.build [ ("kinsoku.level", "very-loose") ] in
   let loose = Style.build [ ("kinsoku.level", "loose") ] in
@@ -719,8 +719,8 @@ let identical_pair_reach () =
       List.iter
         (fun (where, first, second) ->
           Check.equal_bool
-            (Printf.sprintf "%s break at very-loose, %s" where name)
-            ~expected:true ~actual:(breaks_before ~style:very_loose 1 (pair first second));
+            (Printf.sprintf "%s stay together at very-loose, %s" where name)
+            ~expected:false ~actual:(breaks_before ~style:very_loose 1 (pair first second));
           Check.equal_bool
             (Printf.sprintf "%s do not at loose, %s" where name)
             ~expected:false ~actual:(breaks_before ~style:loose 1 (pair first second)))

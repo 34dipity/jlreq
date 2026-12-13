@@ -2655,7 +2655,7 @@ fn a_named_middle_dot_percent_sign_or_leader_is_relaxed_only_in_its_own_class() 
         );
     }
     assert!(
-        construct_pair_breaks("〵〵", 1, reference_mark, &mark_family)
+        !construct_pair_breaks("〵〵", 1, reference_mark, &mark_family)
             .expect("construct pair has a valid association and break")
     );
 }
@@ -2693,7 +2693,7 @@ fn proportional_pair(
 }
 
 #[test]
-fn two_occurrences_are_one_character_when_their_clusters_hold_the_same_text() {
+fn repeated_western_letters_numerals_and_unit_symbols_stay_together() {
     use crate::style::{IterationMarkAtLineHead, KinsokuLevel, RelaxationMechanism};
 
     let very_loose = relaxation_style(
@@ -2722,7 +2722,7 @@ fn two_occurrences_are_one_character_when_their_clusters_hold_the_same_text() {
             let pair = proportional_pair(first, second, role)
                 .expect("proportional fixture contains two valid clusters");
             assert!(
-                break_is_legal(&pair, &very_loose, first.len()),
+                !break_is_legal(&pair, &very_loose, first.len()),
                 "{first}{second}, {role:?}"
             );
             assert!(

@@ -999,11 +999,10 @@
           (list "℧℧" (unit 0 3) (unit 3 6))
           (list "aa" (western 0 1) (western 1 2))))
   (for ([pair : SameUnitCase (in-list same-unit-cases)])
-    (check-equal? (two-units (first pair) (second pair) (third pair) "very-loose") 2
-                  (format "~a is two occurrences of one character, which very-loose relaxes whatever their class"
-                          (first pair)))
+    (check-equal? (two-units (first pair) (second pair) (third pair) "very-loose") 1
+                  (format "~a lies outside the same-kind exception for cl-08" (first pair)))
     (check-equal? (two-units (first pair) (second pair) (third pair) "loose") 1
-                  (format "~a stays together at loose, which relaxes no identical pair" (first pair))))
+                  (format "~a stays together at loose" (first pair))))
   (check-equal? (two-units "1A" (numeral 0 1) (western 1 2) "very-loose"
                            'kinsoku.grouped_numeral_before_western "unbreakable")
                 1
@@ -1050,8 +1049,8 @@
                 "under matrix strict relaxes the boundary before a prolonged sound mark after an ornamented character complex")
   (check-equal? (beside-construct "日ー" (annotation "script" 0 3) "very-strict") 1
                 "very-strict relaxes nothing")
-  (check-equal? (beside-construct "日日" (annotation "reference-mark" 3 6) "very-loose") 2
-                "two occurrences of one character are relaxed at very-loose though the second is a reference mark")
+  (check-equal? (beside-construct "日日" (annotation "reference-mark" 3 6) "very-loose") 1
+                "a repeated ideograph stays attached to its reference mark at very loose")
   (check-equal? (beside-construct "日月" (annotation "reference-mark" 3 6) "very-loose") 1
                 "two different ideographs before a reference mark are not relaxed at very-loose")
 
@@ -1156,8 +1155,8 @@
                   (format "very-loose relaxes ~a, one kind under mark-family" pair))
     (check-equal? (apply beside-construct pair (annotation "reference-mark" 3 6) "very-loose" family) 1
                   (format "and not with a reference mark over the second character of ~a, which is then not cl-08" pair)))
-  (check-equal? (beside-construct "〵〵" (annotation "reference-mark" 3 6) "very-loose") 2
-                "two occurrences of one character are still one character under a reference mark")
+  (check-equal? (beside-construct "〵〵" (annotation "reference-mark" 3 6) "very-loose") 1
+                "a reference mark puts the second U+3035 outside cl-08")
 
   (define (proportional-pair [first-text : String] [second-text : String]
                              [role : (Option String)] [level : String]) : Natural
@@ -1171,8 +1170,8 @@
     (for ([pair : (List String String)
                 (in-list (list (list "a" "a") (list "e\u0301" "e\u0301")
                                (list "1\uFE0F" "1\uFE0F") (list "\u00E9" "\u00E9")))])
-      (check-equal? (proportional-pair (first pair) (second pair) role "very-loose") 2
-                    (format "~a~a is two clusters of one text, which very-loose relaxes, role ~a" (first pair) (second pair) role))
+      (check-equal? (proportional-pair (first pair) (second pair) role "very-loose") 1
+                    (format "~a~a stays together at very-loose, role ~a" (first pair) (second pair) role))
       (check-equal? (proportional-pair (first pair) (second pair) role "loose") 1
                     (format "~a~a stays together at loose, role ~a" (first pair) (second pair) role)))
     (for ([pair (in-list (list (list "Ａ" "A") (list "A" "Ａ") (list "１" "1") (list "1" "１")
