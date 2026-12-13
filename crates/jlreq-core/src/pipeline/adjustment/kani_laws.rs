@@ -9,6 +9,77 @@ use crate::style::Remainder;
 use super::{distribute_reduction_with_scratch, weighted_shares_into};
 
 #[kani::proof]
+#[kani::unwind(10)]
+fn final_dot_reduces_both_quarters_together_at_step_three() {
+    use crate::spec::MIDDLE_DOT;
+    use crate::style::ReductionTable;
+
+    let previous = kani::any::<i32>();
+    let quarter = kani::any::<i32>();
+    kani::assume(previous > 0 && quarter > 0);
+    let comma = kani::any::<bool>();
+    let prior = ReductionSite {
+        boundary: 0,
+        weight: previous,
+        capacity: previous,
+        stage: if comma { 5 } else { 4 },
+        discrete: false,
+    };
+    let incoming = ReductionSite {
+        weight: quarter,
+        capacity: quarter,
+        stage: 4,
+        ..prior
+    };
+    let cell = crate::spec::reduction_cell(ReductionTable::Table3, MIDDLE_DOT, 0);
+    kani::assert(
+        cell.is_some_and(|cell| cell.limit == Some(0)),
+        "jlreq-law-assertion:final-dot-solid-floor",
+    );
+    let Some(cell) = cell else { return };
+    let trailing = ReductionSite {
+        boundary: 1,
+        stage: cell.stage,
+        discrete: cell.two_valued,
+        ..incoming
+    };
+    let mut sites = [prior, incoming];
+    super::pair_final_dot(&mut sites, MIDDLE_DOT, trailing);
+    let [left, right] = sites;
+    kani::assert(
+        left == prior,
+        "jlreq-law-assertion:previous-component-keeps-its-step",
+    );
+    let shortage = i64::from(kani::any::<u32>());
+    let earlier = i64::from(kani::any::<u32>());
+    let need = shortage - earlier;
+    let mut adjustments = [0_i32; 2];
+    let rest = super::apply_discrete_stage(3, &[left, right, trailing], need, &mut adjustments);
+    let [before, after] = adjustments;
+    kani::assert(
+        if shortage <= earlier {
+            before == 0 && after == 0 && rest.is_none()
+        } else {
+            before == -quarter && after == -quarter && rest == Some(need - 2 * i64::from(quarter))
+        },
+        "jlreq-law-assertion:final-dot-paired-reduction",
+    );
+    kani::cover!(
+        need == 1 && quarter > 1 && comma,
+        "jlreq-law-branch:below-one-quarter"
+    );
+    kani::cover!(
+        need == 0 && !comma,
+        "jlreq-law-branch:earlier-steps-suffice"
+    );
+    kani::cover!(
+        need > 2 * i64::from(quarter),
+        "jlreq-law-branch:later-steps-needed"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn rendered_unit_priority_keeps_the_first_actual_head() {
     let furiwake = kani::any::<bool>();
     let warichu = kani::any::<bool>();
