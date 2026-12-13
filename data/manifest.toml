@@ -199,7 +199,7 @@ sha256 = "04de33c78ddaa62152b8809d47ac7aeb31865f5bb877a33d6c62d961769692ab"
 
 [[file]]
 path = "xtask/src/attest.rs"
-sha256 = "db7805c23da5613ce755ecd00cba15780a28827aa7b14b8fa6252b764c9a4686"
+sha256 = "c37ff406aa9b61d976887ec6e4e9c477b1b3e9015aaf18ddc1d70a4286476d8b"
 
 [[file]]
 path = "xtask/src/classes.rs"

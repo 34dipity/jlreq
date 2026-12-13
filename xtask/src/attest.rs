@@ -15,10 +15,8 @@
 //!
 //! # What it examines
 //!
-//! Every run prints a census: how many cells were read, of how many the six matrices hold;
-//! how many invariants ran and which of them await an input a later milestone emits; and which control files were absent.
-//! Until the transcription lands there is nothing to object to, and the census is what makes that different from reporting that a check passed.
-//! No check is conditioned on a milestone: each one runs the moment its subject exists.
+//! A missing table or coordinate fails the gate before any cross-table check runs.
+//! The census distinguishes the historical case check from checks on the six published tables.
 //!
 //! # The formats this gate reads
 //!
@@ -334,6 +332,40 @@ fn matrix_classes() -> impl Iterator<Item = Axis> {
 fn full_size(table: u8) -> usize {
     let axis = || matrix_classes().chain(has_line_edge_axes(table).then_some(Axis::LineHead));
     axis().flat_map(|_| axis()).count()
+}
+
+/// Compare coordinates even when both transcriptions omit the same row or column.
+fn complete_matrices(capture: &Capture, findings: &mut Findings) -> bool {
+    let mut complete = true;
+    for table in 1..=6 {
+        let Some(cells) = capture.tables.get(&table) else {
+            findings.push("matrix-domain", format!("Table {table} is missing"));
+            complete = false;
+            continue;
+        };
+        let edges = has_line_edge_axes(table);
+        let rows = matrix_classes().chain(edges.then_some(Axis::LineHead));
+        let columns = matrix_classes()
+            .chain(edges.then_some(Axis::LineEnd))
+            .collect::<Vec<_>>();
+        let expected: BTreeSet<_> = rows
+            .flat_map(|row| columns.iter().map(move |column| (row, *column)))
+            .collect();
+        let actual = cells.keys().copied().collect::<BTreeSet<_>>();
+        for (before, after) in expected.symmetric_difference(&actual) {
+            let problem = if actual.contains(&(*before, *after)) {
+                "unexpected"
+            } else {
+                "missing"
+            };
+            findings.push(
+                "matrix-domain",
+                format!("Table {table} has a {problem} cell at {before} × {after}"),
+            );
+            complete = false;
+        }
+    }
+    complete
 }
 
 /// An amount as the table prints it: a fraction of one neighbor's em.
@@ -1442,6 +1474,10 @@ const INVARIANTS: &[Invariant] = &[
 
 /// Run every invariant that has something to run over, and say which did not.
 fn run_invariants(evidence: &Evidence<'_>, findings: &mut Findings, census: &mut Vec<String>) {
+    if !complete_matrices(evidence.capture, findings) {
+        census.push("Incomplete matrix coordinates prevented the cross-table checks".to_owned());
+        return;
+    }
     let mut ran = 0usize;
     for invariant in INVARIANTS {
         let Check::Whole { run } = &invariant.check;
