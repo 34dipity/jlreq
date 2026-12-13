@@ -228,7 +228,7 @@
 "xtask/src/placeholder.rs" = 38
 "xtask/src/policy.rs" = 3
 "xtask/src/purity.rs" = 51
-"xtask/src/repository.rs" = 15
+"xtask/src/repository.rs" = 14
 "xtask/src/shared.rs" = 2
 "xtask/src/spacing.rs" = 11
 "xtask/src/strict.rs" = 16
@@ -236,8 +236,8 @@
 "xtask/src/vocabulary.rs" = 11
 "xtask/tests/comments.rs" = 4
 "xtask/tests/fuzz.rs" = 1
-"xtask/tests/tasks.rs" = 5
-"xtask/tests/workflows.rs" = 5
+"xtask/tests/tasks.rs" = 4
+"xtask/tests/workflows.rs" = 2
 
 [wrapping-counter]
 
