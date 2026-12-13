@@ -5,6 +5,48 @@
 use super::{LineFit, candidate_fitting_width};
 
 #[kani::proof]
+#[kani::unwind(1)]
+fn tate_chu_yoko_gives_the_odd_unit_to_the_right() {
+    use super::{BlockExtent, WideExtent, WideOffset, WritingMode, construct_block_start};
+    let line = kani::any::<i32>();
+    let run = kani::any::<i32>();
+    kani::assume(line > 0 && run >= 0 && run <= line);
+    let width = BlockExtent::from_units(run);
+    let edge = construct_block_start(
+        WritingMode::VerticalRl,
+        BlockExtent::from_units(line),
+        width,
+    );
+    let origin = WideOffset::zero();
+    let left = i64::from(line) + origin.extent_to(edge).units();
+    let right = edge
+        .advanced_by(WideExtent::from_extent(width))
+        .extent_to(origin)
+        .units();
+    let free = i64::from(line) - i64::from(run);
+    kani::assert(
+        left >= 0 && left + right == free,
+        "jlreq-law-assertion:tcy-margins-conserve-free-space",
+    );
+    kani::assert(
+        left <= right && right <= left + 1,
+        "jlreq-law-assertion:tcy-margins-balanced",
+    );
+    kani::assert(
+        right - left == free % 2,
+        "jlreq-law-assertion:tcy-right-gains-odd-unit",
+    );
+    kani::cover!(free == 0, "jlreq-law-branch:tcy-exact-fit");
+    kani::cover!(free > 0 && free % 2 == 0, "jlreq-law-branch:tcy-even");
+    kani::cover!(line == 1_000 && run == 733, "jlreq-law-branch:tcy-odd");
+    kani::cover!(
+        line == i32::MAX && run == 0,
+        "jlreq-law-branch:tcy-largest-margin"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(4)]
 fn body_pressure_requires_one_wide_nonnegative_consumed_head() {
     use crate::axis::{Inline, WideExtent};
