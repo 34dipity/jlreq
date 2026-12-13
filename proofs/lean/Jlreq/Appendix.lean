@@ -237,4 +237,82 @@ private theorem stop_and_comma_end_witness :
     unadjustedEnd .jis true true 7 1001 = (if true then 0 else (1001 + 1) / 2) :=
   stop_and_comma_end .jis true true 1001
 
+/-- An Appendix D or E cell in eighths of an em. -/
+inductive Adjustment where
+  /-- The adjacency is impossible. -/
+  | impossible
+  /-- The space stays fixed. -/
+  | blank
+  /-- The specified amount stays fixed. -/
+  | fixed (amount : Nat)
+  /-- The initial value and limit are the only choices for a discrete step. -/
+  | move (initial limit stage : Nat) (discrete : Bool)
+  /-- The last expansion step has no finite upper limit. -/
+  | residual
+  deriving DecidableEq
+
+private def bracket (order : Ladder) : Adjustment :=
+  match order with
+  | .jlreq => .move 4 0 5 false
+  | .jis => .move 4 0 3 false
+  | .book => .move 4 2 3 false
+
+private def mixed (order : Ladder) : Adjustment :=
+  match order with
+  | .jlreq => .move 2 1 6 false
+  | .jis => .move 2 1 4 false
+  | .book => .fixed 2
+
+private def interiorDot (order : Ladder) (amount floor : Nat) : Adjustment :=
+  match order with
+  | .jlreq => .move amount floor 4 false
+  | .jis => .move amount floor 2 false
+  | .book => if amount == 2 then .fixed 2 else .blank
+
+private def lineEnd (order : Ladder) (a : Nat) : Adjustment :=
+  if a == 5 then if order == .jlreq then .move 2 0 3 true else .blank
+  else if order == .jis then if a == 6 then .fixed 4 else .blank
+  else if [2, 6, 7].contains a then .move 4 0 2 true else .blank
+
+/-- Tables 3 through 5 take the initial terms from Table 1.
+D.2 note 3 gives the comma and dot separate priorities in Table 3.
+The cell records their cumulative floor at the later stage.
+An empty range next to a word space stays blank in Tables 4 and 5. -/
+def reduction (order : Ladder) (a b : Nat) : Adjustment :=
+  if impossible a b then .impossible
+  else if b == 0 then lineEnd order a
+  else if (a == 26 || b == 26) && (order != .jlreq || a == 6) then .blank
+  else match interiorSpace order a b with
+    | .impossible => .impossible
+    | .solid _ => .blank
+    | .pair 2 => interiorDot order 4 0
+    | .pair _ =>
+      if a == 7 && order == .jlreq then .move 6 0 5 false
+      else if a == 7 && order == .book then bracket order
+      else interiorDot order 6 4
+    | .preceding 4 _ => if a == 6 then .fixed 4 else bracket order
+    | .following 4 _ => bracket order
+    | .preceding _ _ | .following _ _ =>
+      if a == 5 || b == 5 then interiorDot order 2 0
+      else if a == 24 && b == 25 then .fixed 2
+      else mixed order
+
+/-- The quarter belongs to the dot.
+Only the full stop keeps its half.
+Both gaps can give up exactly the dot's quarter at step 2. -/
+theorem jis_comma_dot (left right : Nat) :
+    components (interiorSpace .jis 7 5) left right = (0, right * 2) ∧
+    components (interiorSpace .jis 6 5) left right = (left * 4, right * 2) ∧
+    reduction .jis 7 5 = .move 2 0 2 false ∧
+    reduction .jis 6 5 = .move 6 4 2 false := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+/-- The dot is half the size of the preceding punctuation. -/
+private theorem jis_comma_dot_witness :
+    components (interiorSpace .jis 7 5) 1000 500 = (0, 1000) ∧
+    components (interiorSpace .jis 6 5) 1000 500 = (4000, 1000) ∧
+    reduction .jis 7 5 = .move 2 0 2 false ∧
+    reduction .jis 6 5 = .move 6 4 2 false :=
+  jis_comma_dot 1000 500
+
 end Jlreq.Appendix
