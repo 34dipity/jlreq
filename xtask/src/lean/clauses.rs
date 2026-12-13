@@ -649,8 +649,13 @@ mod tests {
         ("D.2#3", 1, "二分アキを四分アキまで", "二分アキをベタ組まで"),
         ("D.2#3", 0, "fifth in Table 3", "fourth in Table 3"),
         ("D.2#3", 1, "（表4では後ろ", "（表5では後ろ"),
+        ("B.2#3", 0, "of the preceding", "of the trailing"),
+        ("B.2#4", 0, "quarter em", "half em"),
+        ("B.2#5", 1, "二分アキ＋", "四分アキ＋"),
         ("B.2#5", 0, "just the quarter em", "also a quarter em"),
+        ("B.2#6", 0, "is solid", "is a half em"),
         ("B.2#14", 1, "元の漢字に変更", "元の漢字を維持"),
+        ("D.1", 0, "supposed to have no spacing", "spaced"),
     ];
 
     fn published() -> (super::Prose, Vec<super::Entry>) {
