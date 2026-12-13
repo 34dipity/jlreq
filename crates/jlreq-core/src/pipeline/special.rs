@@ -289,7 +289,7 @@ struct WarichuDivision {
 }
 
 impl WarichuDivision {
-    fn improves(self, earlier: Self) -> bool {
+    const fn improves(self, earlier: Self) -> bool {
         if self.permitted != earlier.permitted {
             return self.permitted;
         }
