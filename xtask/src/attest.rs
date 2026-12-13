@@ -3157,6 +3157,26 @@ mod tests {
     }
 
     #[test]
+    fn matrix_domain_rejects_a_missing_table_and_a_substituted_axis() {
+        let spec = shared::workspace_root().expect("workspace").join("spec");
+        let mut findings = Findings::default();
+        let mut matrices =
+            super::read_capture(&spec, &mut findings, &mut Vec::new()).expect("published captures");
+        matrices.tables.remove(&4);
+        let cells = matrices.tables.get_mut(&2).expect("Table 2");
+        let real = cells
+            .remove(&(Axis::Class(19), Axis::Class(19)))
+            .expect("ideographs");
+        cells.insert((Axis::Class(17), Axis::Class(19)), real);
+        super::run_invariants(&evidence(&matrices), &mut findings, &mut Vec::new());
+        let report = reported(findings);
+        assert!(
+            report.contains("Table 4") && report.contains("cl-17") && report.contains("cl-19"),
+            "{report}"
+        );
+    }
+
+    #[test]
     fn the_line_edge_prohibitions_are_counted_over_a_complete_table() {
         let ten = [2u8, 3, 4, 5, 6, 7, 9, 10, 11, 29];
         {
