@@ -860,23 +860,13 @@ fn prepare_line_reductions_with_scratch(
         trace,
     } = recorder;
     for stage in 1_u8..=6 {
-        if need <= 0 {
-            break;
-        }
-
         let stage_need = need;
-        for site in scratch
-            .reduction_sites
-            .iter()
-            .copied()
-            .filter(|site| site.stage == stage && site.discrete)
-        {
-            if need <= 0 {
-                break;
-            }
-            apply_reduction(site.boundary, i64::from(site.capacity), adjustments);
-            need = need.saturating_sub(i64::from(site.capacity));
-        }
+        let Some(remaining) =
+            apply_discrete_stage(stage, &scratch.reduction_sites, need, adjustments)
+        else {
+            break;
+        };
+        need = remaining;
         let discrete_taken = stage_need.saturating_sub(need);
 
         if need <= 0 {
@@ -921,6 +911,25 @@ fn prepare_line_reductions_with_scratch(
             );
         }
     }
+}
+
+/// D.2 note 5 makes the two sides of a final middle dot one choice in step three.
+fn apply_discrete_stage(
+    stage: u8,
+    sites: &[ReductionSite],
+    mut need: i64,
+    adjustments: &mut [i32],
+) -> Option<i64> {
+    if need <= 0 {
+        return None;
+    }
+    for site in sites {
+        if site.stage == stage && site.discrete {
+            apply_reduction(site.boundary, i64::from(site.capacity), adjustments);
+            need = need.saturating_sub(i64::from(site.capacity));
+        }
+    }
+    Some(need)
 }
 
 fn prepare_reduction_stage(scratch: &mut LineScratch, stage: u8) -> i64 {
@@ -1061,16 +1070,30 @@ pub(super) fn append_line_end_reduction_site(
         .unwrap_or_else(|| paragraph.text.size());
     let current = line_end_space_after(paragraph, style, ordinal);
     let floor = crate::spec::scale_spec_units(size.inline_units(), limit);
-    push_reduction_site(
-        sites,
-        ReductionSite {
-            boundary,
-            weight: size.inline_units(),
-            capacity: current.saturating_sub(floor),
-            stage: cell.stage,
-            discrete: cell.two_valued,
-        },
-    );
+    let trailing = ReductionSite {
+        boundary,
+        weight: size.inline_units(),
+        capacity: current.saturating_sub(floor),
+        stage: cell.stage,
+        discrete: cell.two_valued,
+    };
+    pair_final_dot(sites, before, trailing);
+    push_reduction_site(sites, trailing);
+}
+
+/// The last component before a final dot belongs to the dot.
+/// A preceding comma or dot keeps its own component at its original step.
+fn pair_final_dot(sites: &mut [ReductionSite], before: u8, site: ReductionSite) {
+    if let Some(incoming) = sites.last_mut().filter(|incoming| {
+        before == crate::spec::MIDDLE_DOT
+            && site.discrete
+            && site.capacity > 0_i32
+            && incoming.boundary.checked_add(1) == Some(site.boundary)
+            && incoming.stage == 4
+    }) {
+        incoming.stage = site.stage;
+        incoming.discrete = true;
+    }
 }
 
 pub(super) fn hanging_amount(
