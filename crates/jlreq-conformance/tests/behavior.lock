@@ -9,6 +9,7 @@ suite/3.1.4/middle-dot-pair-reduces df03b4f0b7be087d7fa27453a1197425aaa7ee240090
 suite/3.1.5/nothing-before-the-line-head/pattern-3-under-a-first-line-indent-below-half-an-em 055fec072bb00e6b2923ee8cb424e1ccbfd5b22d5a6f56222fa46596d880553d
 suite/3.1.5/pattern-2-first-and-wrapped-opening-brackets 307ab52bf3429ed90403d566ed43333ca6c46f0c872a9b07523050d1bfd0e6c2
 suite/3.1.5/pattern-2-rounds-an-odd-half-em-up aaf6343f20fceefaf9e7b4078ad39a5edfe1d55656910794e22b400f5f5edd4c
+suite/3.1.6/closing-bracket-follows-a-terminator-without-a-gap cd8205c2702b6646e515cb911b96b90612587803b732c90d4f9517569a214c3c
 suite/3.1.6/medial-mark-respects-the-opening-bracket-space 5a673a3b7c2ecca3ac9980c0f27872a6e325d868c56163af18fe79b84ea441ea
 suite/3.1.6/sentence-medial-role-opens-quarter-em-on-both-sides 1103695df286db64fe1ea0c4a3a0207ada0f577672327024c643c2f5191b29fa
 suite/3.1.6/sentence-terminator-inserts-one-em 2a0b91dfda21dd322797b4a0f3c1918853396d6e35374bad32127f7bb0d53fc2
