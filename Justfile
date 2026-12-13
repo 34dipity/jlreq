@@ -96,7 +96,7 @@ lint: && strict-clippy
 # `--files <path>...` lists every finding in those paths instead, and `--bless` records a fall and never a rise.
 # A toolchain bump reseeds the ledger and its ceiling instead, the way xtask/src/strict.rs describes.
 strict-clippy *arguments:
-    cargo run --quiet -p xtask -- strict-clippy {{arguments}}
+    cargo run --quiet -p xtask -- strict-clippy {{ arguments }}
 
 # Run the workspace suite. Nextest runs ordinary harnessed tests process-per-test. Cargo
 # separately runs the harness-free synthetic transport executable and doctests, neither of
@@ -148,35 +148,35 @@ examples:
 # exact-version core dependency before the initial release reaches the registry.
 package:
     cargo fetch --locked
-    cargo package -p jlreq-core --locked {{package_dirty}}
-    cargo package -p jlreq --locked {{package_dirty}} --offline --config .cargo/initial-release-patch.toml
-    cargo package -p jlreq-conformance --locked {{package_dirty}} --offline --config .cargo/initial-release-patch.toml
+    cargo package -p jlreq-core --locked {{ package_dirty }}
+    cargo package -p jlreq --locked {{ package_dirty }} --offline --config .cargo/initial-release-patch.toml
+    cargo package -p jlreq-conformance --locked {{ package_dirty }} --offline --config .cargo/initial-release-patch.toml
     sh scripts/verify-crates.sh
 
 # Ask Cargo to execute its complete crates.io publication preflight while retaining the
 # upload locally. The patch validates jlreq and jlreq-conformance before their first
 # dependencies have appeared in the index; published metadata still carries only version 0.1.0.
 publish-dry-run:
-    cargo publish --dry-run --locked {{package_dirty}} -p jlreq-core
-    cargo publish --dry-run --locked {{package_dirty}} -p jlreq --config .cargo/initial-release-patch.toml
-    cargo publish --dry-run --locked {{package_dirty}} -p jlreq-conformance --config .cargo/initial-release-patch.toml
+    cargo publish --dry-run --locked {{ package_dirty }} -p jlreq-core
+    cargo publish --dry-run --locked {{ package_dirty }} -p jlreq --config .cargo/initial-release-patch.toml
+    cargo publish --dry-run --locked {{ package_dirty }} -p jlreq-conformance --config .cargo/initial-release-patch.toml
 
 # Compile no-default, every individual feature, and representative feature pairs.
 feature-matrix:
     cargo hack check --workspace --all-targets --each-feature
-    cargo hack check {{core_crates}} --feature-powerset --depth 2
+    cargo hack check {{ core_crates }} --feature-powerset --depth 2
 
 # Prove that the layout core remains no_std. This is the mechanical half of
 # docs/adr/0001; `just purity` is the declarative half.
 no-std:
     rustup target add thumbv7em-none-eabi
-    cargo build {{core_crates}} --target thumbv7em-none-eabi --no-default-features
+    cargo build {{ core_crates }} --target thumbv7em-none-eabi --no-default-features
 
 # Prove the core builds for the browser, which no font- or IO-coupled layout
 # engine can do (docs/adr/0003).
 wasm:
     rustup target add wasm32-unknown-unknown
-    cargo check {{core_crates}} --target wasm32-unknown-unknown --no-default-features
+    cargo check {{ core_crates }} --target wasm32-unknown-unknown --no-default-features
 
 # Prove the core *behaves* the same with no operating system under it.
 #
@@ -193,7 +193,7 @@ wasm:
 wasm-run:
     rustup target add wasm32-wasip1
     CARGO_TARGET_WASM32_WASIP1_RUNNER="wasmtime --dir=/" \
-        cargo test {{core_crates}} --target wasm32-wasip1 --all-features
+        cargo test {{ core_crates }} --target wasm32-wasip1 --all-features
 
 # Hold every fuzz harness to the lint table the workspace is held to.
 #
@@ -244,13 +244,13 @@ _target-dir:
 # A single bounded fuzz target with reviewed inputs and disposable runtime corpora.
 [private]
 _fuzz-target target seconds: _target-dir
-    mkdir -p target/fuzz-corpus/{{target}}
+    mkdir -p target/fuzz-corpus/{{ target }}
     {{ if target =~ "^(rust_source|workflow)$" { "cp fuzz/corpus/" + target + "/* target/fuzz-corpus/" + target + "/" } else { "cp fuzz/seeds/" + target + "/* target/fuzz-corpus/" + target + "/" } }}
-    cargo +nightly fuzz run {{target}} target/fuzz-corpus/{{target}} --fuzz-dir fuzz {{ if os() == "linux" { "--target x86_64-unknown-linux-gnu" } else { "" } }} -- -max_total_time={{seconds}} -timeout=10
+    cargo +nightly fuzz run {{ target }} target/fuzz-corpus/{{ target }} --fuzz-dir fuzz {{ if os() == "linux" { "--target x86_64-unknown-linux-gnu" } else { "" } }} -- -max_total_time={{ seconds }} -timeout=10
 
 [private]
 _fuzz-target-linux target seconds:
-    just _fuzz-target {{target}} {{seconds}}
+    just _fuzz-target {{ target }} {{ seconds }}
 
 # Scheduled sanitizer budget: fifteen minutes for each independent failure domain.
 fuzz-scheduled:
@@ -324,19 +324,19 @@ smt-selftest:
 # A corpus grows monotonically while fuzzing and most of it is redundant; `cmin` is what
 # keeps the next run's budget spent on new shapes rather than on re-reaching old ones.
 fuzz-cmin target: _target-dir
-    mkdir -p target/fuzz-corpus/{{target}}
+    mkdir -p target/fuzz-corpus/{{ target }}
     {{ if target =~ "^(rust_source|workflow)$" { "cp fuzz/corpus/" + target + "/* target/fuzz-corpus/" + target + "/" } else { "cp fuzz/seeds/" + target + "/* target/fuzz-corpus/" + target + "/" } }}
-    cargo +nightly fuzz cmin {{target}} target/fuzz-corpus/{{target}}
+    cargo +nightly fuzz cmin {{ target }} target/fuzz-corpus/{{ target }}
 
 # Report what a fuzz corpus actually reaches, as an HTML line-and-region profile.
 #
 # A target that has run for hours and reaches one branch is worth knowing about, and nothing
 # else in this workspace can say so: `just coverage` measures the tests.
 fuzz-coverage target:
-    cargo +nightly fuzz coverage {{target}} target/fuzz-corpus/{{target}}
-    cargo cov -- show target/*/coverage/*/release/{{target}} \
-        --instr-profile=fuzz/coverage/{{target}}/coverage.profdata \
-        --format=html --output-dir=target/fuzz-coverage/{{target}} \
+    cargo +nightly fuzz coverage {{ target }} target/fuzz-corpus/{{ target }}
+    cargo cov -- show target/*/coverage/*/release/{{ target }} \
+        --instr-profile=fuzz/coverage/{{ target }}/coverage.profdata \
+        --format=html --output-dir=target/fuzz-coverage/{{ target }} \
         --ignore-filename-regex='(/rustc/|/.cargo/registry/)'
 
 # Replay one recorded input against its target, which is what a crash artifact is for.
@@ -344,12 +344,12 @@ fuzz-coverage target:
 # `cargo fuzz fmt` prints the input as the target itself decoded it, so a reproduction can
 # be read before it is run.
 fuzz-replay target input:
-    cargo +nightly fuzz fmt {{target}} {{input}}
-    cargo +nightly fuzz run {{target}} {{input}}
+    cargo +nightly fuzz fmt {{ target }} {{ input }}
+    cargo +nightly fuzz run {{ target }} {{ input }}
 
 # Shrink a crashing input to the smallest one that still crashes.
 fuzz-tmin target input:
-    cargo +nightly fuzz tmin {{target}} {{input}}
+    cargo +nightly fuzz tmin {{ target }} {{ input }}
 
 # Reject std, I/O, and font dependencies in the layout core (docs/adr/0001).
 purity:
@@ -659,7 +659,7 @@ lints:
 # with no `target/` yet (CI, before any cargo build has made one) fails before dune gets a
 # chance to build anything. Creating it first makes this recipe work on its own.
 ocaml-build: _target-dir
-    mkdir -p {{DUNE_BUILD_DIR}}
+    mkdir -p {{ DUNE_BUILD_DIR }}
     dune build engines/ocaml
 
 # Build the OCaml engine and run its own unit tests: the startup census of the
@@ -674,7 +674,7 @@ ocaml-test: ocaml-build
 # the JSON or the specification tables are broken. `ocaml-gate` is what gates a merge, and
 # at M9 it becomes this recipe by construction.
 conform-ocaml: ocaml-build
-    cargo run --quiet -p jlreq-conformance -- run {{ocaml_engine}}
+    cargo run --quiet -p jlreq-conformance -- run {{ ocaml_engine }}
 
 # Run the cases of milestones M1 through M<m> against the OCaml engine: everything the
 # engine claims to answer bit for bit, and nothing it does not. `m` is `0` until M1 lands,
@@ -700,7 +700,7 @@ ocaml-gate:
 build-engine-racket:
     mkdir -p engines/racket/bin
     raco make engines/racket/main.rkt
-    raco exe -o {{racket_engine}} engines/racket/main.rkt
+    raco exe -o {{ racket_engine }} engines/racket/main.rkt
 
 # Build the Racket engine and run its own unit tests: the integer contract, the TSV reader, the envelope, the startup census of the specification tables, and the cross-check of the Japanese transcription against the English one this engine reads.
 # The executable is built first, as `ocaml-test` builds the OCaml one, so that this is the one recipe engines/racket/engine.toml names for both.
@@ -720,7 +720,7 @@ test-engine-racket: build-engine-racket
 # the JSON or the specification tables are broken. `racket-gate` is what gates a merge,
 # and at M9 it becomes this recipe by construction.
 conform-racket: build-engine-racket
-    cargo run --quiet -p jlreq-conformance -- run {{racket_engine}}
+    cargo run --quiet -p jlreq-conformance -- run {{ racket_engine }}
 
 # Run the cases of milestones M1 through M<m> against the Racket engine: everything the
 # engine claims to answer bit for bit, and nothing it does not. `m` is `0` until M1 lands,
@@ -746,17 +746,17 @@ reference-tab-proof:
 # Build the independent Haskell reference using only the compiler's bundled packages.
 haskell-build: _target-dir
     mkdir -p target/haskell/engine
-    ghc --make -O1 -Wall -Wcompat -Werror -Wincomplete-uni-patterns -Wincomplete-record-updates -Wmissing-export-lists -odir target/haskell/engine -hidir target/haskell/engine -iengines/haskell/src -o {{haskell_engine}} engines/haskell/app/Main.hs
+    ghc --make -O1 -Wall -Wcompat -Werror -Wincomplete-uni-patterns -Wincomplete-record-updates -Wmissing-export-lists -odir target/haskell/engine -hidir target/haskell/engine -iengines/haskell/src -o {{ haskell_engine }} engines/haskell/app/Main.hs
 
 # Compile and run the Haskell protocol, specification, and layout checks.
 haskell-test: haskell-build
     mkdir -p target/haskell/test
     ghc --make -O1 -Wall -Wcompat -Werror -Wincomplete-uni-patterns -Wincomplete-record-updates -Wmissing-export-lists -odir target/haskell/test -hidir target/haskell/test -iengines/haskell/src -iengines/haskell/test -o target/haskell/jlreq-haskell-tests engines/haskell/test/Main.hs
-    target/haskell/jlreq-haskell-tests {{haskell_engine}}
+    target/haskell/jlreq-haskell-tests {{ haskell_engine }}
 
 # Run the complete public protocol suite against the independent Haskell engine.
 conform-haskell: haskell-build
-    cargo run --quiet -p jlreq-conformance -- run {{haskell_engine}}
+    cargo run --quiet -p jlreq-conformance -- run {{ haskell_engine }}
 
 # Require the cumulative Haskell milestone cases after the engine's own tests.
 haskell-milestone m: haskell-test
@@ -847,7 +847,7 @@ _conform-engines:
 # Explain one case's difference by JSON path; exits 1 when the answers differ.
 diffcase case *arguments: ocaml-build
     cargo build --quiet -p jlreq-conformance --bins
-    {{diffcase_probe}} {{case}} --engine {{ocaml_engine}} --reference {{sample_engine}} --suite crates/jlreq-conformance/suite.ndjson {{arguments}}
+    {{ diffcase_probe }} {{ case }} --engine {{ ocaml_engine }} --reference {{ sample_engine }} --suite crates/jlreq-conformance/suite.ndjson {{ arguments }}
 
 # The Rust sample engine every census and probe compares against, where `sample_engine` says.
 # `xtask engines --census-args` names this recipe as the one that builds it.
@@ -855,21 +855,9 @@ diffcase case *arguments: ocaml-build
 _sample-engine:
     cargo build --quiet -p jlreq-conformance --bins
 
-# Generate one synthetic census, run it through the Rust sample engine and one reference engine, and report how many answers disagree.
-# `engine` is a directory under engines/, and its manifest names the recipe that builds it and the executable that answers.
-# `kind` is one of the names the probe's own `kinds` subcommand prints; the registry behind it is `kinds` in `engines/ocaml/probe/census.ml` and nothing else knows the list, which is why this comment does not repeat it.
-#
-#   just census-engine racket spacing
-#   census spacing against racket: 3174 request(s), 0 differing response(s) -- target/census/spacing.racket.diff
-#
-# The generator and the canonicalizer are `engines/ocaml/probe/census.ml` whichever engine is asked, reused rather than reimplemented: a census is a stream of requests and a normalizer for the answers, neither of which is an implementation of JLReq, so writing a second one would test two probes against each other instead of two engines.
-# The independence rule is about the layout logic (docs/design/conformance.md), and this borrows none of it — which is why this recipe needs the OCaml toolchain whichever engine it asks.
-#
-# The two answer streams are canonicalized before `diff` sees them, because the engines write the same object with different key orders -- the Rust side's serde_json sorts the keys, the OCaml side writes `lines` before `diagnostics` -- and a raw textual diff would report every line as different.
-# Canonicalization parses arbitrary protocol JSON, so an in-band `refusal` is compared by the same path rather than being mistaken for a missing layout.
-# `diff` compares the Rust answer against the engine's, so a `<` line is what was expected and a `>` line is what the engine said.
-#
-# Generate one synthetic class-pair census and diff one engine's answers against the Rust ones.
+# The selected manifest names the build recipe and executable.
+# The OCaml probe supplies the common request stream.
+# Compare responses by request ID and retain each mismatch with its first differing field.
 census-engine engine kind: ocaml-build _sample-engine
     #!/bin/sh
     set -eu
@@ -883,17 +871,9 @@ census-engine engine kind: ocaml-build _sample-engine
     {{ census_probe }} generate "$kind" > "$requests"
     "$executable" < "$requests" > "{{ census_dir }}/$kind.$engine.raw"
     {{ sample_engine }} < "$requests" > "{{ census_dir }}/$kind.rust.raw"
-    {{ census_probe }} normalize < "{{ census_dir }}/$kind.$engine.raw" > "{{ census_dir }}/$kind.$engine.ndjson"
-    {{ census_probe }} normalize < "{{ census_dir }}/$kind.rust.raw" > "{{ census_dir }}/$kind.rust.ndjson"
-    diff "{{ census_dir }}/$kind.rust.ndjson" "{{ census_dir }}/$kind.$engine.ndjson" > "{{ census_dir }}/$kind.$engine.diff" || true
-    echo "census $kind against $engine: $(wc -l < "$requests" | tr -d ' ') request(s), $(grep -c '^<' "{{ census_dir }}/$kind.$engine.diff" || true) differing response(s) -- {{ census_dir }}/$kind.$engine.diff"
+    cargo run --quiet -p xtask -- census "$requests" "{{ census_dir }}/$kind.rust.raw" "{{ census_dir }}/$kind.$engine.raw" "{{ census_dir }}/$kind.$engine.diff"
 
-# `census-engine` against the OCaml engine, under the name every document that quotes a census uses.
-#
-#   just census spacing
-#   census spacing against ocaml: 3174 request(s), 0 differing response(s) -- target/census/spacing.ocaml.diff
-#
-# Generate one synthetic class-pair census and diff the OCaml engine's answers against the Rust ones.
+# Compare the OCaml engine with the Rust sample engine.
 census kind:
     just census-engine ocaml {{ quote(kind) }}
 
@@ -902,14 +882,9 @@ census kind:
 #
 # Print the representative code point a census addresses each character class by, as TSV.
 census-classes: ocaml-build
-    {{census_probe}} classes
+    {{ census_probe }} classes
 
-# `census-engine` against the Racket engine.
-#
-#   just census-racket spacing
-#   census spacing against racket: 3174 request(s), 0 differing response(s) -- target/census/spacing.racket.diff
-#
-# Generate one synthetic class-pair census and diff the Racket engine's answers against the Rust ones.
+# Compare the Racket engine with the Rust sample engine.
 census-racket kind:
     just census-engine racket {{ quote(kind) }}
 
@@ -922,10 +897,10 @@ census-racket kind:
 #
 # Compare every complete engine with every other at every generated census request.
 census-all: ocaml-build _target-dir
-    mkdir -p {{census_dir}}
-    cargo run --quiet -p xtask -- engines --census-args {{census_dir}}/engines.txt
-    while read -r recipe _; do just "$recipe" < /dev/null || exit 1; done < {{census_dir}}/engines.txt
-    sh engines/census-all.sh {{census_probe}} {{census_summary}} $(cut -d ' ' -f 2 {{census_dir}}/engines.txt)
+    mkdir -p {{ census_dir }}
+    cargo run --quiet -p xtask -- engines --census-args {{ census_dir }}/engines.txt
+    while read -r recipe _; do just "$recipe" < /dev/null || exit 1; done < {{ census_dir }}/engines.txt
+    sh engines/census-all.sh {{ census_probe }} {{ census_summary }} $(cut -d ' ' -f 2 {{ census_dir }}/engines.txt)
 
 # The gates that hold the design itself, all of them reading the tree and none of them needing the network (ARCHITECTURE.md, "Mechanical enforcement").
 design: purity placeholder api direction derive-check generate-check attest conform vocabulary repository facts engines-check comments panics lints

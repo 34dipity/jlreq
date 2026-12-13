@@ -25,6 +25,8 @@ use std::path::{Path, PathBuf};
 use crate::deferral::{self, LEDGER, Ledger, Milestones};
 use crate::shared::{self, Gate};
 
+pub(crate) mod census;
+
 /// The `conform` gate, as the dispatcher sees it.
 pub(crate) const GATE: Gate = Gate {
     name: "conform",

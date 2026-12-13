@@ -227,7 +227,7 @@ fn build_identity(root: &Path) -> io::Result<()> {
         ),
         (
             "build-engine-racket:\n",
-            "mkdir -p engines/racket/bin\nraco make engines/racket/main.rkt\nraco exe -o {{racket_engine}} engines/racket/main.rkt",
+            "mkdir -p engines/racket/bin\nraco make engines/racket/main.rkt\nraco exe -o {{ racket_engine }} engines/racket/main.rkt",
         ),
     ] {
         let (_, rest) = recipes

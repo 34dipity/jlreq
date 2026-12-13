@@ -129,7 +129,7 @@ const NORMALIZE: &str = "engines/haskell/src/Normalize.hs";
 const SOURCE_WRAPPER: &str = "sourceSlice txt range = preparedSlice (prepareSource txt) range";
 const HISTORICAL_SOURCE: &str = "sourceSlice txt (Range a b) = Encoding.decodeUtf8 (BS.take (b-a) (BS.drop a (Encoding.encodeUtf8 txt)))";
 const AUDIT: &str = include_str!("../../engines/haskell/proof/audit.tsv");
-const BUILD: &str = "ghc --make -O1 -Wall -Wcompat -Werror -Wincomplete-uni-patterns -Wincomplete-record-updates -Wmissing-export-lists -odir target/haskell/engine -hidir target/haskell/engine -iengines/haskell/src -o {{haskell_engine}} engines/haskell/app/Main.hs";
+const BUILD: &str = "ghc --make -O1 -Wall -Wcompat -Werror -Wincomplete-uni-patterns -Wincomplete-record-updates -Wmissing-export-lists -odir target/haskell/engine -hidir target/haskell/engine -iengines/haskell/src -o {{ haskell_engine }} engines/haskell/app/Main.hs";
 
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())

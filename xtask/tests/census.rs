@@ -86,8 +86,10 @@ fn envelope(id: &str, key: &str, body: &str) -> String {
     )
 }
 
+#[track_caller]
 fn compare(requests: &str, left: &str, right: &str, report: &str) -> io::Result<(Output, String)> {
-    let scratch = write::Scratch::empty("census-answers")?;
+    let caller = std::panic::Location::caller();
+    let scratch = write::Scratch::empty(&format!("census-answers-{}", caller.line()))?;
     for (file, contents) in [("requests", requests), ("left", left), ("right", right)] {
         write::file(&scratch.path().join(file), contents.as_bytes())?;
     }
@@ -106,47 +108,60 @@ fn compare(requests: &str, left: &str, right: &str, report: &str) -> io::Result<
 
 #[test]
 fn census_pairs_responses_by_request_id_and_preserves_array_order() -> io::Result<()> {
-    let requests = envelope("a", "request", "{}") + &envelope("b", "request", "{}");
+    let requests = [
+        envelope("a", "request", "{}"),
+        envelope("b", "request", "{}"),
+    ]
+    .concat();
     let layout = envelope("a", "response", r#"{"lines":[1,2],"diagnostics":[]}"#);
     let refusal = envelope(
         "b",
         "response",
         r#"{"refusal":{"code":"break","range":[0,1]}}"#,
     );
-    let left = layout + &refusal;
-    let reordered =
-        refusal.clone() + &envelope("a", "response", r#"{"diagnostics":[],"lines":[1,2]}"#);
-    let (same, diff) = compare(&requests, &left, &reordered, "result")?;
+    let left = format!("{layout}{refusal}");
+    let reordered = [
+        refusal,
+        envelope("a", "response", r#"{"diagnostics":[],"lines":[1,2]}"#),
+    ]
+    .concat();
+    let (same, empty) = compare(&requests, &left, &reordered, "result")?;
     ensure!(same.status.success(), "{}", diagnostic(&same)?);
-    ensure!(diff.is_empty());
+    ensure!(empty.is_empty());
     let reversed = reordered.replace("[1,2]", "[2,1]");
     let (different, diff) = compare(&requests, &left, &reversed, "result")?;
     ensure!(!different.status.success());
     ensure!(diagnostic(&different)?.contains("1 differing response"));
-    ensure!(diff.contains("a") && diff.contains("[1,2]") && diff.contains("[2,1]"));
+    ensure!(
+        diff.contains("a $.response.lines[0]") && diff.contains("[1,2]") && diff.contains("[2,1]")
+    );
     ensure!(!diff.contains("refusal"));
-    let (different, diff) = compare(
+    let (refused, codes) = compare(
         &requests,
         &left,
         &reordered.replace("break", "range"),
         "result",
     )?;
-    ensure!(!different.status.success());
-    ensure!(diff.contains("refusal") && diff.contains("break"));
+    ensure!(!refused.status.success());
+    ensure!(codes.contains("b $.response.refusal.code") && codes.contains("break"));
     Ok(())
 }
 
 #[test]
 fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
     let request = envelope("a", "request", "{}");
-    let requests = request.clone() + &envelope("b", "request", "{}");
+    let requests = [request.as_str(), &envelope("b", "request", "{}")].concat();
     let first = envelope("a", "response", r#"{"lines":[]}"#);
-    let answers = first.clone() + &envelope("b", "response", r#"{"lines":[]}"#);
+    let answers = [
+        first.as_str(),
+        &envelope("b", "response", r#"{"lines":[]}"#),
+    ]
+    .concat();
     for (candidate, reason) in [
-        (first.clone() + &first, "duplicate response"),
+        (first.repeat(2), "duplicate response"),
         (first.clone(), "missing response"),
         (
-            first + &envelope("c", "response", "{}"),
+            [first, envelope("c", "response", "{}")].concat(),
             "unexpected response",
         ),
         (String::from("{\n"), "invalid JSON"),
@@ -161,7 +176,7 @@ fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
     }
     for (input, reason) in [
         (String::new(), "empty"),
-        (request.clone() + &request, "duplicate request"),
+        (request.repeat(2), "duplicate request"),
     ] {
         let (output, _) = compare(&input, &answers, &answers, "result")?;
         let said = diagnostic(&output)?;

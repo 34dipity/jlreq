@@ -1,0 +1,114 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Match the two answer streams to the generated request IDs before comparing layouts.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
+use std::io::{self, BufRead as _, BufReader, BufWriter, Write as _};
+use std::path::Path;
+
+use super::{Json, PROTOCOL, SPECIFICATION, difference};
+use crate::{Gate, write};
+
+pub(crate) const GATE: Gate = Gate {
+    name: "census",
+    purpose: "both engines returned the same answer exactly once per request ID",
+    reference: "docs/design/conformance.md",
+    run,
+};
+
+fn invalid(message: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+fn records(
+    path: &str,
+    key: &str,
+    mut accept: impl FnMut(&str, String, &Json) -> io::Result<()>,
+) -> io::Result<BTreeSet<String>> {
+    let mut ids = BTreeSet::new();
+    let input = File::open(path)
+        .map_err(|error| io::Error::new(error.kind(), format!("{path}: {error}")))?;
+    for (index, line) in BufReader::new(input).lines().enumerate() {
+        let line = line?;
+        let at = format!("{path}:{}", index.saturating_add(1));
+        let value = Json::parse(&line)
+            .map_err(|error| invalid(format!("{at}: invalid JSON: {}", error.message())))?;
+        let id = value
+            .get("id")
+            .and_then(Json::as_text)
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| invalid(format!("{at}: absent or empty {key} ID")))?;
+        if value.get("protocol").and_then(Json::as_text) != Some(PROTOCOL)
+            || value.get("spec").and_then(Json::as_text) != Some(SPECIFICATION)
+            || value.get(key).and_then(Json::as_object).is_none()
+            || value.as_object().is_none_or(|fields| fields.len() != 4)
+        {
+            return Err(invalid(format!("{at}: invalid {key} envelope for {id}")));
+        }
+        if !ids.insert(id.to_owned()) {
+            return Err(invalid(format!("{at}: duplicate {key} ID {id}")));
+        }
+        accept(id, line, &value)?;
+    }
+    Ok(ids)
+}
+
+fn answers(
+    path: &str,
+    requests: &BTreeSet<String>,
+    mut accept: impl FnMut(&str, String, &Json) -> io::Result<()>,
+) -> io::Result<()> {
+    let seen = records(path, "response", |id, line, value| {
+        if !requests.contains(id) {
+            return Err(invalid(format!("{path}: unexpected response ID {id}")));
+        }
+        accept(id, line, value)
+    })?;
+    if let Some(id) = requests.difference(&seen).next() {
+        return Err(invalid(format!("{path}: missing response ID {id}")));
+    }
+    Ok(())
+}
+
+fn run(arguments: &[String]) -> io::Result<Vec<String>> {
+    let [requests, left, right, report] = arguments else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "usage: census REQUESTS LEFT RIGHT DIFF",
+        ));
+    };
+    let requests = records(requests, "request", |_, _, _| Ok(()))?;
+    if requests.is_empty() {
+        return Err(invalid("empty request stream".to_owned()));
+    }
+    let mut reference = BTreeMap::new();
+    answers(left, &requests, |id, line, _| {
+        reference.insert(id.to_owned(), line);
+        Ok(())
+    })?;
+    let mut output = BufWriter::new(write::capture_file(Path::new(report))?);
+    let mut mismatches = 0_usize;
+    answers(right, &requests, |id, line, value| {
+        let expected = reference
+            .remove(id)
+            .ok_or_else(|| invalid(format!("{left}: missing response ID {id}")))?;
+        let parsed = Json::parse(&expected).map_err(|error| invalid(error.message()))?;
+        if let Some(field) = difference(&parsed, value, &[], "$") {
+            writeln!(output, "{id} {field}\n< {expected}\n> {line}")?;
+            mismatches = mismatches.saturating_add(1);
+        }
+        Ok(())
+    })?;
+    output.flush()?;
+    let count = requests.len();
+    let summary = format!("{count} requests, {mismatches} differing responses in {report}");
+    if mismatches == 0 {
+        println!("{summary}");
+        Ok(Vec::new())
+    } else {
+        Ok(vec![summary])
+    }
+}
