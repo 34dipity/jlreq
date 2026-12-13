@@ -94,7 +94,8 @@ pub(super) fn fast_measure_line(prepared: &PreparedParagraph, input: LineInput<'
             start.saturating_add(1),
         ));
     }
-    extent.saturating_add(i64::from(line_head_indent(paragraph, style, line)))
+    let occupied = extent.saturating_add(i64::from(line_head_indent(paragraph, style, line)));
+    super::ruby::width_with_sentence_space(input, occupied).0
 }
 
 pub(super) fn fast_width_after_available_reduction(

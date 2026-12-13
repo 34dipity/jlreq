@@ -39,7 +39,7 @@ use super::placement::{
 };
 use super::ruby::{
     class_of_cluster, class_of_cluster_with_style, listed_class_of_cluster,
-    ruby_line_leading_separation, sets_nothing_at_a_line_head,
+    ruby_line_leading_separation, sets_nothing_at_a_line_head, width_with_sentence_space,
 };
 use super::search::{
     check_limit, cluster_index_at_or_after, fast_measure_line, fast_minimum_width,
@@ -372,6 +372,7 @@ struct LinePreparation<'a> {
 
 struct LineFit {
     content_width: i64,
+    sentence_space: InlineExtent,
     available: i64,
     remaining: i64,
     alignment_offset: i64,
@@ -457,13 +458,25 @@ fn natural_line_body(preparation: &LinePreparation<'_>) -> Result<NaturalLineBod
     })
 }
 
-fn line_fit(
-    paragraph: &Paragraph,
-    context: LineContext,
-    is_last: bool,
-    content_width: i64,
-) -> LineFit {
+fn advances_with_sentence_space(
+    advances: &[InlineExtent],
+    space: InlineExtent,
+) -> impl Iterator<Item = InlineExtent> + '_ {
+    let mut body = advances.iter().copied();
+    let ending = body.next_back().map(|last| last.clamped_add(space));
+    body.chain(ending)
+}
+
+fn line_fit(preparation: &LinePreparation<'_>, occupied: i64) -> LineFit {
     const HALVES_PER_WHOLE: i64 = 2;
+    let &LinePreparation {
+        paragraph,
+        style,
+        context,
+        is_last,
+    } = preparation;
+    let (content_width, sentence_space) =
+        width_with_sentence_space(context.with_style(paragraph, style), occupied);
     let available = i64::from(paragraph.line_extent_units());
     let remaining = available.saturating_sub(content_width);
     let alignment_offset = match paragraph.alignment {
@@ -482,6 +495,7 @@ fn line_fit(
     );
     LineFit {
         content_width,
+        sentence_space,
         available,
         remaining,
         alignment_offset,
@@ -1428,10 +1442,10 @@ impl Composer {
             paragraph,
             style,
             context,
-            is_last,
+            ..
         } = preparation;
         let natural = natural_line_body(preparation)?;
-        let fit = line_fit(paragraph, context, is_last, natural.content_width);
+        let fit = line_fit(preparation, natural.content_width);
         record_line_fit(preparation, &fit, trace);
         trace_line_spacing(paragraph, style, context, trace);
         prepare_line_adjustments_with_scratch(
@@ -1473,8 +1487,10 @@ impl Composer {
             },
         )?;
         self.line_advances.clear();
-        self.line_advances
-            .extend(resolved.advances.iter().copied().map(InlineExtent::units));
+        self.line_advances.extend(
+            advances_with_sentence_space(&resolved.advances, fit.sentence_space)
+                .map(InlineExtent::units),
+        );
         let rendered = render_line_body(
             &LineBodyInput {
                 paragraph,

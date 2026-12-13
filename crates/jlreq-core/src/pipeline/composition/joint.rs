@@ -87,6 +87,7 @@ enum RubyEnclosure {
 struct PassInputs<'a> {
     adjustments: &'a [i32],
     alignment: i64,
+    sentence_space: InlineExtent,
     trace: &'a Trace,
 }
 
@@ -150,13 +151,14 @@ pub(super) fn prepare(
     let natural_inputs = PassInputs {
         adjustments: &[],
         alignment: 0,
+        sentence_space: InlineExtent::zero(),
         trace: &silent,
     };
     let initial = render(input, &state, &natural_inputs)?;
     freeze_distributions(input, &initial.ruby, &mut state)?;
     let natural = settle(composer, input, &mut state, &natural_inputs)?;
     let content_width = occupied_width(input, &natural.pass.body, 0);
-    let fit = line_fit(input.paragraph, input.context, input.is_last, content_width);
+    let fit = line_fit(input, content_width);
     record_line_fit(input, &fit, trace);
     trace_line_spacing(input.paragraph, input.style, input.context, trace);
     prepare_line_adjustments_with_scratch(
@@ -182,6 +184,7 @@ pub(super) fn prepare(
         &PassInputs {
             adjustments: &adjustments,
             alignment: fit.alignment_offset,
+            sentence_space: fit.sentence_space,
             trace,
         },
     )?;
@@ -278,10 +281,7 @@ fn render(
             reservations: &state.reservations,
         },
     )?;
-    let advances: Vec<_> = tabs
-        .advances
-        .iter()
-        .copied()
+    let advances: Vec<_> = super::advances_with_sentence_space(&tabs.advances, pass.sentence_space)
         .map(InlineExtent::units)
         .collect();
     let mut recording = Trace::with_categories(if pass.trace.wants(Categories::STRUCTURE) {

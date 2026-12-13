@@ -128,6 +128,7 @@ fn body_pressure_requires_one_wide_nonnegative_consumed_head() {
 fn candidate_width_keeps_incomplete_and_physical_overflow_unfitting() {
     let fit = LineFit {
         content_width: kani::any(),
+        sentence_space: crate::axis::inline_extent(kani::any()),
         available: kani::any(),
         remaining: kani::any(),
         alignment_offset: kani::any(),

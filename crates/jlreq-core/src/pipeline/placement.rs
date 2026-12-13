@@ -935,9 +935,10 @@ pub(super) fn measure_line(
     if !resolved.complete {
         return Ok(i64::MAX);
     }
-    Ok(resolved.advances.iter().fold(cursor, |sum, advance| {
+    let occupied = resolved.advances.iter().fold(cursor, |sum, advance| {
         sum.saturating_add(i64::from(advance.units()))
-    }))
+    });
+    Ok(super::ruby::width_with_sentence_space(line.with_style(paragraph, style), occupied).0)
 }
 
 /// Say which stop a tab reached and what the reach cost.

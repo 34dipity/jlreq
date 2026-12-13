@@ -2445,6 +2445,55 @@ pub(super) fn is_sentence_final_one_em(
         && shares_inline_layout_context(paragraph, mark, ordinal)
 }
 
+/// Section 3.1.6, Figure 75 reserves a whole em after a sentence ends at a wrap if it fits.
+/// The decision uses the mark's local em and the space left before justification.
+pub(super) fn width_with_sentence_space(
+    input: LineInput<'_>,
+    occupied: i64,
+) -> (i64, InlineExtent) {
+    let LineInput {
+        paragraph,
+        style,
+        context,
+    } = input;
+    let clusters = paragraph.text.clusters();
+    let Some(last) = context
+        .end
+        .checked_sub(1)
+        .filter(|&last| context.start <= last && context.end < clusters.len())
+    else {
+        return (occupied, InlineExtent::zero());
+    };
+    let Some(mark) = clusters.get(last) else {
+        return (occupied, InlineExtent::zero());
+    };
+    if mark.role() != Some(ClusterRole::SentenceTerminator)
+        || class_of_cluster_with_style(paragraph, style, last) != crate::spec::DIVIDING_PUNCTUATION
+        || class_of_cluster_with_style(paragraph, style, context.end)
+            == crate::spec::CLOSING_BRACKET
+        || !shares_inline_layout_context(paragraph, last, context.end)
+    {
+        return (occupied, InlineExtent::zero());
+    }
+    let size = mark
+        .size_override()
+        .unwrap_or_else(|| paragraph.text.size());
+    fit_sentence_space(occupied, paragraph.line_extent(), size)
+}
+
+fn fit_sentence_space(
+    occupied: i64,
+    measure: InlineExtent,
+    size: crate::model::Size,
+) -> (i64, InlineExtent) {
+    match occupied.checked_add(i64::from(size.inline_units())) {
+        Some(total) if WideExtent::from_wide(total) <= WideExtent::from_extent(measure) => {
+            (total, size.inline())
+        },
+        _ => (occupied, InlineExtent::zero()),
+    }
+}
+
 /// Whether the cluster at `ordinal`, where it opens a line, is set with no width and takes the boundary after it with it.
 ///
 /// Two clusters are: a Western word space, which §3.2.2 sets solid at the line head (`docs/decisions/line-edge-word-space.md`), and the ideographic space that is a sentence-final dividing mark's one em, which §3.1.6 does not carry to the next line's head (`docs/decisions/sentence-final-one-em-realization.md`).
