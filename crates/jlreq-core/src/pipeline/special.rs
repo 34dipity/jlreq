@@ -278,6 +278,26 @@ pub(super) fn warichu_segment(
     }
 }
 
+#[derive(Clone, Copy)]
+struct WarichuDivision {
+    permitted: bool,
+    first: i32,
+    second: i32,
+}
+
+impl WarichuDivision {
+    fn improves(self, earlier: Self) -> bool {
+        let score = |d: Self| {
+            (
+                !d.permitted,
+                d.second > d.first,
+                d.first.saturating_sub(d.second).saturating_abs(),
+            )
+        };
+        score(self) < score(earlier)
+    }
+}
+
 pub(super) fn choose_warichu_split(
     paragraph: &Paragraph,
     style: &Style,
@@ -302,15 +322,13 @@ pub(super) fn choose_warichu_split(
             if require_declared != declared {
                 continue;
             }
-            let first = warichu_lane_width(paragraph, &(interior.start..split));
-            let second = warichu_lane_width(paragraph, &(split..interior.end));
-            let score = (
-                !break_is_legal(paragraph, style, offset),
-                second > first,
-                first.saturating_sub(second).saturating_abs(),
-            );
-            if best.is_none_or(|(_, best_score)| score < best_score) {
-                best = Some((split, score));
+            let division = WarichuDivision {
+                permitted: break_is_legal(paragraph, style, offset),
+                first: warichu_lane_width(paragraph, &(interior.start..split)),
+                second: warichu_lane_width(paragraph, &(split..interior.end)),
+            };
+            if best.is_none_or(|(_, earlier)| division.improves(earlier)) {
+                best = Some((split, division));
             }
         }
         if best.is_some() {
