@@ -1838,6 +1838,23 @@ mod tests {
     }
 
     #[test]
+    fn tcy_margin_must_come_from_the_native_expression() {
+        let row = "Constructs.tateChuYokoRightMargin\t(surplus - (Int.tdiv surplus (2 : Int)))\n";
+        let rows = native_inventory_rows();
+        assert!(translate(&rows.replace(row, "")).is_err());
+        assert!(translate(&format!("{rows}{row}")).is_err());
+        let lean = translate(&rows).expect("the complete native inventory translates");
+        assert!(lean.contains(
+            "def productionTcyRightMargin (surplus : Int) : Int := (surplus - (Int.tdiv surplus (2 : Int)))"
+        ));
+        assert!(
+            super::COUNTEREXAMPLES
+                .iter()
+                .any(|case| { case.theorem == "tcy_margins" && case.path == super::CONSTRUCTS })
+        );
+    }
+
+    #[test]
     fn native_inventory_is_complete_unique_and_closed() {
         let rows = native_inventory_rows();
         assert!(
