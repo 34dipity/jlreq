@@ -2003,3 +2003,27 @@ witness = "Jlreq.Appendix.prohibition_difference_witness"
 rust = "table_one_space_components"
 vectors = "appendix_tables.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.note_five_scope"
+module = "Jlreq.Appendix"
+statement = ": [3, 4, 5].flatMap (fun t => (axes t).flatMap (fun a => ((axes t).filter (fun b => note t a b == 5)).map (fun b => (t, a, b)))) = [(3, 5, 0)]"
+type = "@Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (@List.flatMap.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (fun (t : Nat) => @List.flatMap.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (fun (a : Nat) => @List.map.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (fun (b : Nat) => @Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) t (@Prod.mk.{0, 0} Nat Nat a b)) (@List.filter.{0} Nat (fun (b : Nat) => @BEq.beq.{0} Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) (Jlreq.Appendix.note t a b) (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5)))) (Jlreq.Appendix.axes t))) (Jlreq.Appendix.axes t)) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5))) (@List.nil.{0} Nat))))) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3))) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))) (@List.nil.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))))"
+model = "Jlreq.Appendix.note"
+spec = "D.2#5"
+witness = "Jlreq.Appendix.note_five_scope_witness"
+rust = "reduction_cell"
+vectors = "appendix_tables.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.unit_symbol_order"
+module = "Jlreq.Appendix"
+statement = ": reduction .jlreq 24 25 = .fixed 2 ∧ reduction .jis 24 25 = .fixed 2 ∧ reduction .jlreq 25 24 = .move 2 1 6 false ∧ reduction .jis 25 24 = .move 2 1 4 false"
+type = "And (@Eq.{1} Jlreq.Appendix.Adjustment (Jlreq.Appendix.reduction Jlreq.Appendix.Ladder.jlreq (@OfNat.ofNat.{0} Nat (nat_lit 24) (instOfNatNat (nat_lit 24))) (@OfNat.ofNat.{0} Nat (nat_lit 25) (instOfNatNat (nat_lit 25)))) (Jlreq.Appendix.Adjustment.fixed (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))) (And (@Eq.{1} Jlreq.Appendix.Adjustment (Jlreq.Appendix.reduction Jlreq.Appendix.Ladder.jis (@OfNat.ofNat.{0} Nat (nat_lit 24) (instOfNatNat (nat_lit 24))) (@OfNat.ofNat.{0} Nat (nat_lit 25) (instOfNatNat (nat_lit 25)))) (Jlreq.Appendix.Adjustment.fixed (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))) (And (@Eq.{1} Jlreq.Appendix.Adjustment (Jlreq.Appendix.reduction Jlreq.Appendix.Ladder.jlreq (@OfNat.ofNat.{0} Nat (nat_lit 25) (instOfNatNat (nat_lit 25))) (@OfNat.ofNat.{0} Nat (nat_lit 24) (instOfNatNat (nat_lit 24)))) (Jlreq.Appendix.Adjustment.move (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 6) (instOfNatNat (nat_lit 6))) Bool.false)) (@Eq.{1} Jlreq.Appendix.Adjustment (Jlreq.Appendix.reduction Jlreq.Appendix.Ladder.jis (@OfNat.ofNat.{0} Nat (nat_lit 25) (instOfNatNat (nat_lit 25))) (@OfNat.ofNat.{0} Nat (nat_lit 24) (instOfNatNat (nat_lit 24)))) (Jlreq.Appendix.Adjustment.move (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) Bool.false))))"
+model = "Jlreq.Appendix.reduction"
+spec = "D.1"
+witness = "Jlreq.Appendix.unit_symbol_order_witness"
+rust = "reduction_cell"
+vectors = "appendix_tables.tsv"
+exported = true
