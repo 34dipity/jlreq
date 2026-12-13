@@ -170,6 +170,58 @@ fn break_classes(mut require: impl FnMut(&str, &str, &str, Premise)) {
     );
 }
 
+fn kinsoku(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "C.3",
+        "Jlreq.LineComposition.same_kind_scope",
+        "exception",
+        |en, ja| {
+            let classes = [3, 4, 5, 8, 9, 10, 11, 12, 13];
+            let list = |text: &str, start: &str, end: &str, scope: &str| {
+                text.split_once(start)
+                    .and_then(|(_, tail)| tail.split_once(end))
+                    .is_some_and(|(section, _)| {
+                        section.contains(scope) && exact_classes(section, &classes)
+                    })
+            };
+            list(
+                en,
+                "Very loose",
+                "Loose (Magazines)",
+                "Inseparable characters (cl-08) of the same kind",
+            ) && list(
+                ja,
+                "レベル1",
+                "レベル2",
+                "同一の種類の分離禁止文字（cl-08）",
+            )
+        },
+    );
+    require(
+        "C.3",
+        "Jlreq.LineComposition.common_priority",
+        "exception",
+        |en, ja| {
+            en.contains("after opening brackets (cl-01) and before closing brackets (cl-02), full stops (cl-06) or commas (cl-07) is prohibited at all levels")
+            && ja.contains("どんなレベルでも，始め括弧類（cl-01）")
+            && ja.contains("終わり括弧類（cl-02），句点類（cl-06）若しくは読点類（cl-07）")
+            && ja.contains("分割することを許容することはない")
+        },
+    );
+    require(
+        "C.2#12",
+        "Jlreq.LineComposition.western_word",
+        "exception",
+        |en, ja| {
+            en.contains(
+                "no line break opportunity between two consecutive Western characters (cl-27)",
+            ) && en.contains("adding HYPHEN")
+                && ja.contains("欧文用文字（cl-27）との字間では，分割不可")
+                && ja.contains("行末にハイフン")
+        },
+    );
+}
+
 fn line_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     require(
         "3.1.7",
@@ -255,7 +307,8 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
         }
     };
     line_rules(&mut require);
-    break_classes(require);
+    break_classes(&mut require);
+    kinsoku(require);
     violations
 }
 
