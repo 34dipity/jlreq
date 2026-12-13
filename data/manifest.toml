@@ -19,7 +19,7 @@ sha256 = "e3f90966ff5c56d9719c52bbe0690578df01725b2d951cd8d2b6d7ae5cd79f95"
 
 [[file]]
 path = "crates/jlreq-conformance/suite.ndjson"
-sha256 = "67a7a2b37f996b57ef1134b9978b6f4c1b6ebf9329e5361274f4702328fb5b3f"
+sha256 = "97cfdf28fae11d30dd6f7619947dd7fca219cec56a6b3edc49a9d4fed12e75c5"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/appendix_a.rs"
@@ -203,7 +203,7 @@ sha256 = "42ef2e1c4f73ab3bf27462032bb981f2af71356ac358cc8092ac001a9c53a0a5"
 
 [[file]]
 path = "xtask/src/conform.rs"
-sha256 = "767cec584de641e410239104efd1c898c056153e391ee6834ab264807032881f"
+sha256 = "5979c969145ddfb8d971778c66cad477468f927e0e111abdce5928eaf39691d8"
 
 [[file]]
 path = "xtask/src/defects.rs"
