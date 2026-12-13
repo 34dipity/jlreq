@@ -619,6 +619,10 @@ pub(super) const fn emphasis_size(
 #[cfg(kani)]
 mod kani_laws;
 
+#[cfg(test)]
+#[cfg(jlreq_lean_vectors)]
+mod lean_vectors;
+
 #[derive(Debug, Clone)]
 pub(super) struct ParagraphSegment {
     pub(super) content: Range<usize>,
