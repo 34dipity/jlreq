@@ -80,6 +80,98 @@ fn diagnostic(output: &Output) -> io::Result<String> {
     String::from_utf8(output.stderr.clone()).map_err(io::Error::other)
 }
 
+fn envelope(id: &str, key: &str, body: &str) -> String {
+    format!(
+        "{{\"id\":\"{id}\",\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"{key}\":{body}}}\n"
+    )
+}
+
+fn compare(requests: &str, left: &str, right: &str, report: &str) -> io::Result<(Output, String)> {
+    let scratch = write::Scratch::empty("census-answers")?;
+    for (file, contents) in [("requests", requests), ("left", left), ("right", right)] {
+        write::file(&scratch.path().join(file), contents.as_bytes())?;
+    }
+    let output = command(OsStr::new(env!("CARGO_BIN_EXE_xtask")), &[])
+        .args(["census", "requests", "left", "right", report])
+        .current_dir(scratch.path())
+        .output()?;
+    let path = scratch.path().join(report);
+    let difference = if path.is_file() {
+        fs::read_to_string(path)?
+    } else {
+        String::new()
+    };
+    Ok((output, difference))
+}
+
+#[test]
+fn census_pairs_responses_by_request_id_and_preserves_array_order() -> io::Result<()> {
+    let requests = envelope("a", "request", "{}") + &envelope("b", "request", "{}");
+    let layout = envelope("a", "response", r#"{"lines":[1,2],"diagnostics":[]}"#);
+    let refusal = envelope(
+        "b",
+        "response",
+        r#"{"refusal":{"code":"break","range":[0,1]}}"#,
+    );
+    let left = layout + &refusal;
+    let reordered =
+        refusal.clone() + &envelope("a", "response", r#"{"diagnostics":[],"lines":[1,2]}"#);
+    let (same, diff) = compare(&requests, &left, &reordered, "result")?;
+    ensure!(same.status.success(), "{}", diagnostic(&same)?);
+    ensure!(diff.is_empty());
+    let reversed = reordered.replace("[1,2]", "[2,1]");
+    let (different, diff) = compare(&requests, &left, &reversed, "result")?;
+    ensure!(!different.status.success());
+    ensure!(diagnostic(&different)?.contains("1 differing response"));
+    ensure!(diff.contains("a") && diff.contains("[1,2]") && diff.contains("[2,1]"));
+    ensure!(!diff.contains("refusal"));
+    let (different, diff) = compare(
+        &requests,
+        &left,
+        &reordered.replace("break", "range"),
+        "result",
+    )?;
+    ensure!(!different.status.success());
+    ensure!(diff.contains("refusal") && diff.contains("break"));
+    Ok(())
+}
+
+#[test]
+fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
+    let request = envelope("a", "request", "{}");
+    let requests = request.clone() + &envelope("b", "request", "{}");
+    let first = envelope("a", "response", r#"{"lines":[]}"#);
+    let answers = first.clone() + &envelope("b", "response", r#"{"lines":[]}"#);
+    for (candidate, reason) in [
+        (first.clone() + &first, "duplicate response"),
+        (first.clone(), "missing response"),
+        (
+            first + &envelope("c", "response", "{}"),
+            "unexpected response",
+        ),
+        (String::from("{\n"), "invalid JSON"),
+        (request.clone(), "invalid response"),
+    ] {
+        for (left, right) in [(&answers, &candidate), (&candidate, &answers)] {
+            let (output, _) = compare(&requests, left, right, "result")?;
+            let said = diagnostic(&output)?;
+            ensure!(!output.status.success() && said.contains(reason), "{said}");
+            ensure!(!said.contains("differing response"), "{said}");
+        }
+    }
+    for (input, reason) in [
+        (String::new(), "empty"),
+        (request.clone() + &request, "duplicate request"),
+    ] {
+        let (output, _) = compare(&input, &answers, &answers, "result")?;
+        let said = diagnostic(&output)?;
+        ensure!(!output.status.success() && said.contains(reason), "{said}");
+    }
+    let (failed, _) = compare(&requests, &answers, &answers, ".")?;
+    ensure!(!failed.status.success() && diagnostic(&failed)?.contains("could not run"));
+    Ok(())
+}
+
 #[test]
 fn a_difference_keeps_the_actual_diff_and_fails_the_census() -> io::Result<()> {
     let census = Census::new("exec /usr/bin/diff \"$@\"")?;
