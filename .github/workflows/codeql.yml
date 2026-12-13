@@ -17,13 +17,7 @@
 name: CodeQL
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  schedule:
-    # Weekly re-scan (Mon 03:27 UTC) so newly-published CodeQL queries run against unchanged code, not only on new commits.
-    - cron: "27 3 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read

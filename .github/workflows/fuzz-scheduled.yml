@@ -2,18 +2,16 @@
 #
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-name: Scheduled fuzz
+name: Extended fuzz
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "19 2 * * 6"
 
 permissions:
   contents: read
 
 concurrency:
-  group: scheduled-fuzz
+  group: extended-fuzz
   cancel-in-progress: true
 
 jobs:

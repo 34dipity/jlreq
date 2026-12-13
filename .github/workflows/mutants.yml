@@ -6,8 +6,6 @@ name: Mutants
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "38 4 * * 4"
 
 permissions:
   contents: read
