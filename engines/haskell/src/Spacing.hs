@@ -56,8 +56,8 @@ naturalGap req a next
   | ca == 30 || cb == 30 = if ca `elem` [2,6,7] || cb == 1 then if ca == 30 then parts eb 360 else parts ea 360 else 0
   | Just b <- next, mathBoundary a b = if displayFormula && (ca == 17 || cb == 17) && not (ca `elem` [17,18] && cb `elem` [17,18]) then parts (if ca == 17 then ea else eb) 180 else 0
   | ca == 4 && atomRole a == SentenceTerminator = if cb `elem` [2,14,31] then 0 else ea
-  | cb == 31 && ca `elem` [2,6,7] && setting st "spacing.line_end_punctuation" == "solid" = 0
-  | cb == 31 && ca `elem` [2,7] && setting st "spacing.line_end_full_stop_comma" == "jis" = 0
+  | cb == 31 && ca == 2 && setting st "spacing.line_end_punctuation" == "solid" = 0
+  | cb == 31 && ca == 7 && setting st "spacing.line_end_full_stop_comma" == "jis" = 0
   | cell 1 ca cb == "blank" && setting st "spacing.sentence_medial_dividing_mark" == "quarter-em" = medial
   | otherwise = tableAmount
   where
