@@ -118,6 +118,58 @@ fn final_dot_priority(en: &str, ja: &str) -> bool {
 
 type Premise = fn(&str, &str) -> bool;
 
+fn break_classes(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "C.2#1",
+        "Jlreq.LineComposition.iteration_class",
+        "breakClass",
+        |en, ja| {
+            en.contains("IDEOGRAPHIC ITERATION MARK \"々\" is allowed to appear at the line head")
+                && en.contains(
+                    "shall be treated as a member of the ideographic character (cl-19) class",
+                )
+                && ja.contains("行頭又は割注行頭に配置することを許容する場合")
+                && ja.contains("は漢字等（cl-19）の文字クラスに含める")
+        },
+    );
+    require(
+        "C.2#2",
+        "Jlreq.LineComposition.prolonged_class",
+        "breakClass",
+        |en, ja| {
+            en.contains("a prolonged sound mark (cl-10) is allowed to appear at the head")
+                && en.contains("shall be treated as a member of the katakana (cl-16) class")
+                && ja.contains("長音記号（cl-10）を行頭又は割注行頭に配置することを許容する場合")
+                && ja.contains("片仮名（cl-16）の文字クラスに含める")
+        },
+    );
+    require(
+        "C.2#3",
+        "Jlreq.LineComposition.small_kana_class",
+        "breakClass",
+        |en, ja| {
+            en.contains("small kana (cl-11) are allowed to appear at the head")
+                && en.contains("hiragana (cl-15) or katakana (cl-16) classes accordingly, depending on the script")
+                && ja.contains("小書きの平仮名は平仮名（cl-15）の文字クラスに含め")
+                && ja.contains("小書きの片仮名は片仮名（cl-16）の文字クラスに含める")
+        },
+    );
+    require(
+        "C.3",
+        "Jlreq.LineComposition.strictest_class",
+        "breakClass",
+        |en, ja| {
+            en.contains("Very strict (General publications)")
+                && en.contains(
+                    "not allowed for any place where Table 2 prohibits it (no alternate rule",
+                )
+                && ja.contains("レベル4（一般の書籍）")
+                && ja.contains("表2で禁止とされているすべての字間で2行に分割することを禁止")
+                && ja.contains("で説明している許容はしない")
+        },
+    );
+}
+
 fn line_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     require(
         "3.1.7",
@@ -192,7 +244,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
             "{CATALOGUE} must connect {rounding} to {RESOLUTION}"
         ));
     }
-    let require = |address: &str, theorem: &str, model: &str, holds: Premise| {
+    let mut require = |address: &str, theorem: &str, model: &str, holds: Premise| {
         if !prose.get(address).is_some_and(|[en, ja]| holds(en, ja)) {
             violations.push(format!(
                 "§{address} no longer states the premises of {theorem} in both languages"
@@ -202,7 +254,8 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
             violations.push(format!("{CATALOGUE} must connect {theorem} and {model} to §{address} and its Rust vector test"));
         }
     };
-    line_rules(require);
+    line_rules(&mut require);
+    break_classes(require);
     violations
 }
 
