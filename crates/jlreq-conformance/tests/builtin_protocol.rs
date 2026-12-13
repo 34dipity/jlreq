@@ -15,6 +15,7 @@ use std::{
 mod common;
 
 use common::parse_json;
+use serde_json::{Value, json};
 
 fn temporary_suite(label: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
@@ -123,6 +124,81 @@ fn wire_rejects_invalid_utf8_in_the_id_and_preserves_earlier_responses() {
     }
 }
 
+fn wire_layout(id: &str, request: &Value) -> io::Result<Value> {
+    let message = json!({
+        "protocol": "jlreq.conformance/1",
+        "spec": "jlreq-2020-08-11+unicode-17.0.0",
+        "id": id,
+        "request": request,
+    });
+    let output = output_with_stdin(wire_engine(), id, format!("{message}\n").as_bytes())?;
+    if !output.status.success() || !output.stderr.is_empty() {
+        return Err(io::Error::other(format!(
+            "{id}: {}: {}",
+            output.status,
+            utf8(&output.stderr)
+        )));
+    }
+    let envelope = parse_json(&utf8(&output.stdout))?;
+    if envelope.get("id").and_then(Value::as_str) != Some(id) {
+        return Err(io::Error::other(format!(
+            "response for {id} has the wrong id"
+        )));
+    }
+    envelope
+        .get("response")
+        .cloned()
+        .ok_or_else(|| io::Error::other("missing response"))
+}
+
+fn center_request(first: &str, mode: &str, measure: u32, terminal: u32) -> Value {
+    let line_end = first.len();
+    let source = format!("{first}X");
+    let mut text = source.char_indices();
+    let mut clusters = Vec::new();
+    while let Some((start, ch)) = text.next() {
+        let end = text.offset();
+        let advance = match ch {
+            '\t' => 123,
+            _ if end == line_end => terminal,
+            _ => 1000,
+        };
+        clusters.push(json!({"range": [start, end], "advance": advance}));
+    }
+    json!({
+        "source": source, "size": {"inline": 1000, "block": 1000}, "frame": "full-em",
+        "clusters": clusters, "line_extent": measure, "writing_mode": mode,
+        "tab_stops": [
+            {"position": 4000, "alignment": "character", "character": "う"},
+            {"position": 8000, "alignment": "center"},
+        ],
+        "alignment": "justify", "breaks": [{"offset": line_end, "kind": "mandatory"}],
+    })
+}
+
+#[test]
+fn wire_center_tab_justifies_the_field_without_moving_the_earlier_marker() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (measure, terminal, origin) in [
+            (10000, 1000, 6001),
+            (10000, 1001, 6001),
+            (10500, 1000, 6000),
+        ] {
+            let request = center_request("あ\tいうえ\tおか", mode, measure, terminal);
+            let response = wire_layout("center-suffix", &request).expect("centered field");
+            let line = &response["lines"][0];
+            let clusters = &line["clusters"];
+            assert_eq!(line["inline_extent"], measure, "{mode} {terminal} {line}");
+            assert_eq!(clusters[3]["inline"], 4000, "{mode} {measure} {terminal}");
+            assert_eq!(clusters[6]["inline"], origin, "{mode} {measure} {terminal}");
+            assert_eq!(
+                clusters[7]["inline"],
+                measure.checked_sub(terminal).expect("terminal fits")
+            );
+        }
+    }
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
@@ -186,14 +262,14 @@ fn sample_engine_rejects_an_oversize_input_line() {
 
 #[test]
 fn runner_returns_one_when_an_engine_differs() {
-    let mut case: serde_json::Value = parse_json(
+    let mut case: Value = parse_json(
         include_str!("../suite.ndjson")
             .lines()
             .next()
             .expect("the built-in suite has a first case"),
     )
     .expect("the first built-in case is JSON");
-    case["expected"]["lines"][0]["inline_extent"] = serde_json::Value::from(3999);
+    case["expected"]["lines"][0]["inline_extent"] = Value::from(3999);
 
     let output = with_suite("mismatch", format!("{case}\n").as_bytes(), |path| {
         conformance()
@@ -255,7 +331,7 @@ fn cli_help_version_and_stdin_contract_are_executable() {
     assert_eq!(version.status.code(), Some(0));
     assert_eq!(utf8(&version.stdout).trim(), "jlreq-conformance 0.1.0");
 
-    let mut request: serde_json::Value = parse_json(
+    let mut request: Value = parse_json(
         include_str!("../suite.ndjson")
             .lines()
             .next()
