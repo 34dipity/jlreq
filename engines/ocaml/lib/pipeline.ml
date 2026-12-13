@@ -1619,14 +1619,15 @@ let reclassified_break_class (style : Style.t) (klass : int) (scalar : int optio
     A level relaxes what its list names and nothing else, on either side of the boundary, whatever stands on the other side (docs/decisions/line-break-relaxation-reach.md).
     An entry that names a character reaches it only where the character has, on the line, the class the entry names it in, which is how the Japanese text states each of them: the middle dot of cl-05, the two leaders of cl-08, the iteration mark of cl-09 and the percent sign of cl-13.
     A character a construct or a declared role has put in another class is not relaxed on its account, and a Wide or Narrow form is the character the classification reads it as, so U+FF05 is the percent sign and U+FF65 the middle dot.
-    Very loose names cl-03, cl-04, cl-05, cl-09, cl-12 and cl-13, U+3005 among the cl-09 characters whatever either iteration question answers; two characters that are both cl-08 and of the same kind, {!cl_08_same_kind}; and two occurrences of the same character whatever their class, which [identical] says: the two clusters hold the same text, code point for code point, with no folding and no normalization.
+    Very loose names cl-03, cl-04, cl-05, cl-09, cl-12 and cl-13, including U+3005 under either iteration policy.
+    The same-kind exception requires two cl-08 characters.
     Loose names cl-03, U+30FB where it is cl-05, U+2026 before U+2026 and U+2025 before U+2025 where both are cl-08, and the percent sign in both widths where it is cl-13.
     Loose and strict name U+3005 where it is cl-09, and every level but very strict names cl-10 and cl-11; those go through [kinsoku.relaxation_mechanism].
     Under [matrix] the boundary on either side of the character is relaxed here; under [reclassify] none is relaxed on the character's account, and Table 2 is asked at the class {!reclassified_break_class} gives it.
     Where [kinsoku.iteration_mark_at_line_head] answers [prohibited], loose and strict do not relax U+3005 under either answer.
     Very strict relaxes nothing. *)
 let c_3_relaxes_boundary (style : Style.t) ~(before : int) ~(after : int)
-    ~(before_scalar : int option) ~(after_scalar : int option) ~(identical : bool) : bool =
+    ~(before_scalar : int option) ~(after_scalar : int option) : bool =
   let either_class classes = List.mem before classes || List.mem after classes in
   let named own scalar klass members =
     own = klass && match scalar with Some scalar -> List.mem scalar members | None -> false
@@ -1650,7 +1651,6 @@ let c_3_relaxes_boundary (style : Style.t) ~(before : int) ~(after : int)
     || matrix_kana
     || (before = Spec.inseparable && after = Spec.inseparable
        && cl_08_same_kind style before_scalar after_scalar)
-    || identical
   | "loose" ->
     either_class [ 3 ]
     || either_member Spec.middle_dot [ katakana_middle_dot; halfwidth_katakana_middle_dot ]
@@ -1696,15 +1696,9 @@ let break_is_legal (paragraph : Paragraph.t) (style : Style.t) (offset : int) : 
       let raw_after = class_of_cluster paragraph style after_ordinal in
       let before_scalar = single_scalar paragraph text.clusters.(before_ordinal) in
       let after_scalar = single_scalar paragraph text.clusters.(after_ordinal) in
-      let identical =
-        String.equal
-          (piece_of paragraph text.clusters.(before_ordinal))
-          (piece_of paragraph text.clusters.(after_ordinal))
-      in
       if common_prohibition ~before:raw_before ~after:raw_after then false
       else if
         c_3_relaxes_boundary style ~before:raw_before ~after:raw_after ~before_scalar ~after_scalar
-          ~identical
       then true
       else begin
         let before = reclassified_break_class style raw_before before_scalar in
