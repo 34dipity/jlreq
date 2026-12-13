@@ -693,6 +693,16 @@
       (end-contributions (trailing-edge one) style writing-mode
                          (and (< (add1 last) (vector-length items)) (vector-ref items (add1 last))))))
 
+(: sentence-at-wrap? (-> Items Natural Boolean))
+(define (sentence-at-wrap? items last)
+  (define mark (vector-ref items last))
+  (and (eq? (item-role mark) 'sentence-terminator)
+       (= (item-class mark) 4)
+       (< (add1 last) (vector-length items))
+       (let ([following (vector-ref items (add1 last))])
+         (and (not (= (item-class following) 2))
+              (same-line-context? mark following)))))
+
 (: measure-line (-> paragraph Style Items Natural Natural Boolean Boolean Alignment Boolean shape))
 (define (measure-line para style items first last first-line? last-line? alignment placing?)
   (unless (<= first last)
@@ -761,12 +771,17 @@
   (define forced
     (for/fold ([sum : Integer 0]) ([one : Integer (in-vector fixed)]) (chk+ sum one)))
   (define raw-advances (vector-copy advances))
-  (define natural
+  (define occupied
     (+ indent
        forced
        (for/fold ([sum : Integer 0]) ([one : Integer (in-vector advances)]) (chk+ sum one))
        (for/fold ([sum : Integer 0]) ([one : Integer (in-vector gaps)]) (chk+ sum one))))
   (define measure (paragraph-line-extent para))
+  (define em (item-em (vector-ref items last)))
+  (define natural
+    (if (and (sentence-at-wrap? items last) (<= (+ occupied em) measure))
+        (begin (vector-set! gaps count em) (+ occupied em))
+        occupied))
   (define room (- measure natural))
   (cond
     [(negative? room)
@@ -1898,9 +1913,11 @@
              [(collapses-at-edge? one (or (= offset 0) (= offset (sub1 count)))) 0]
              [(collapses-at-head? items first offset) 0]
              [else (item-advance one)]))
-         (chk+ (chk+ own (if (closes-structure? one)
-                             0
-                             (designed-gap para style items first last offset count)))
+         (chk+ (chk+ own (cond
+                           [(closes-structure? one) 0]
+                           [(and (= (add1 offset) count) (sentence-at-wrap? items last))
+                            (vector-ref gaps count)]
+                           [else (designed-gap para style items first last offset count)]))
                (vector-ref fixed (add1 offset)))])))
   (let: walk : (Values (Listof placed) (Listof attached))
     ([offset : Natural 0]
