@@ -622,6 +622,15 @@
                                                     'adjustment.reduction_table "table-4")))
                 '(((0 6) 0 2000 ((0 0 1000) (1 1000 1000)))))
 
+  (check-equal? (layout-of (request "、・"
+                                    (list (cluster* 0 3 500 #:frame "half-em")
+                                          (cluster* 3 6 250 #:frame "half-em" #:size 500))
+                                    800
+                                    #:alignment "start"
+                                    #:style "jis-reading-2020"))
+                '(((0 6) 0 800 ((0 0 625) (1 550 250))))
+                "Table 4 reduces only the following quarter in B.2 note 5")
+
   (check-equal? (layout-of (request "、・末"
                                     (list (cluster* 0 3 500 #:frame "half-em")
                                           (cluster* 3 6 500 #:frame "half-em")

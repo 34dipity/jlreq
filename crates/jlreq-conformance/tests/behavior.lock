@@ -120,6 +120,7 @@ suite/B.2-note-16/small-kana-reclassifies-by-script cfbd5ab2c1b303cbe447869c602d
 suite/B.2-note-2/closing-bracket-at-line-end 913731086f726c3eb288d689507a7096e73cc3a542b5bb32a0e187aa14882307
 suite/B.2-note-4/jis-final-middle-dot 0eb58a72c2e0f8cb5559ac152aa9c1b1a7dc2e32b104c376eb02e24d7fd6b318
 suite/B.2-note-4/table-4-final-middle-dot 0eb58a72c2e0f8cb5559ac152aa9c1b1a7dc2e32b104c376eb02e24d7fd6b318
+suite/B.2-note-5/jis-quarter-em-before-middle-dot 0151b069960012a215f21b238f0f91fe1fa45149243eb206d987378d85038651
 suite/B.2-note-7/any-ruby-overhang-includes-non-japanese-character 4fa204e7ceacca2c18a1fd6b94d3f03fc454b48243e0f140943d70f1b44ea393
 suite/B.2-note-8/ideographic-space-allows-ruby-overhang ee31bb093bce7f76dc7e59e17ae1671a06f3370a5fffbbae76b4446200ba0b9a
 suite/B.2-note-8/paragraph-indent-can-prohibit-ruby-overhang ca3a9c49c939dce5b79c4f4e6443d2c7daa21e8d882a4877bacc8ebea41f6a10
@@ -152,7 +153,9 @@ suite/C.3/profile-jlreq-beside-them cc2f1e68e134c4d0ce7f07534f9aee333d898d2eb0a5
 suite/C.3/profile-magazine 2381dd779af244a3050d533a5c1745302ab277f0cd997134b930d01d768b1293
 suite/C/table-two-closing-bracket-common-to-all-levels fe9bae4fa50623f85fa2c9dcf9b55d549c60f52efeed4da95079b83d082f5221
 suite/D.2-note-2/full-stop-middle-dot-reduction 0a157270c9000db18b10e67363182d29b7d3efdcf80ec963a9522fe0db2bb8ed
+suite/D.2-note-2/table-4-retains-the-full-stop-half 8e92d4df5bc06e2e17186ebc91921eac009e72ab27a0ea3980e5c9350cda8d7c
 suite/D.2-note-3/comma-middle-dot-reduction-stages 9014cd1f6e29f65844b4e6820dfebf490ae99a230eae8126e11c0fa37e7c094c
+suite/D.2-note-3/table-4-reduces-the-following-quarter b2352232d3d7b24c603659404b57b3c0d4da14074eb1cfdd86fffdb4b17478c8
 suite/D.2-note-5/table-3-reduces-middle-dot-line-end 46570827a1d7e0d51faa1325d0a37c8540224f081b0a9dbf323ea4c9c3f9cd34
 suite/D/line-end-full-stop-table-3-reduces 839bba61b20c3a084d1b3d0408d8dda30ebf116e323c0d00858544ba7b98850e
 suite/D/line-end-full-stop-table-4-is-rigid 9173370eef0a754311cc0bb2b54dad0a605d807073797be055f2a082e1a2eb2b
