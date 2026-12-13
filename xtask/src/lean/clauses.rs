@@ -414,6 +414,15 @@ fn appendix(mut require: impl FnMut(&str, &str, &str, Premise)) {
     });
 }
 
+fn tate_chu_yoko(en: &str, ja: &str) -> bool {
+    en.contains(concat!(
+        "first set from left to right using solid setting, ",
+        "then align the whole string to the center of the vertical line"
+    )) && ja.contains(
+        "縦中横に配置する文字列は，横方向（左から右方向）にベタ組で配置し，その文字列全体を行の中央に配置する",
+    )
+}
+
 fn warichu(en: &str, ja: &str) -> bool {
     en.contains(concat!(
         "When the inline cutting note can be set in one kihon-hanmen line, ",
@@ -597,6 +606,12 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
             && ja.contains("半角のアラビア数字がある．このアラビア数字の文字クラスは，この文書では連数字中の文字（cl-24）として扱う")
     }) {
         violations.push("§3.2.6 no longer distinguishes cl-27 from cl-24 numerals".to_owned());
+    }
+    if !prose
+        .get("3.2.5")
+        .is_some_and(|[en, ja]| tate_chu_yoko(en, ja))
+    {
+        violations.push("§3.2.5 no longer centers a solid left-to-right run".to_owned());
     }
     let rounding = "Jlreq.Appendix.least_units";
     if !links(entries, rounding, RESOLUTION, "layoutUnits") {

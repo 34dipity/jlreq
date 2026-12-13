@@ -468,7 +468,7 @@ The block origin is the right edge.
 The project gives the right margin the odd unit.
 The line has grown to fit the run before placement. -/
 def tcyEdge (line run through : Int) : Int :=
-  -line + (line - run + 1) / 2 + through
+  -line + (line - run) / 2 + through
 
 /-- With 267 spare units, the right edges of the two cells differ by 433 units. -/
 private theorem tcy_odd_example :
