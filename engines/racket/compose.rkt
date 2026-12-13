@@ -559,7 +559,7 @@
       (balanced-split count
                       (lambda ([rank : Natural])
                         (cons (length-of 0 rank) (length-of rank count)))
-                      (offered-divisions para items members)))
+                      (warichu-divisions para style items members)))
     (define rows : (Listof IndexPair)
       (if (< split count)
           (list (cons 0 split) (cons split count))
@@ -580,19 +580,25 @@
                  (max most (length-of (car row) (cdr row))))))
   (values spots widths))
 
-;;; The ranks of a warichu's interior on one line, `members`, at which the request states a break of any kind: §3.4.2's "a position where line breaking is permitted", which is a position the caller stated and not one Table 2 permits (docs/decisions/stacked-structure-geometry.md).
-;;; Where it states none inside the interior the list is empty, and every boundary of the interior is a candidate.
-(: offered-divisions (-> paragraph Items (Vectorof Natural) (Listof Natural)))
-(define (offered-divisions para items members)
+;;; Section 3.4.2 applies paragraph break rules before balancing a warichu.
+(: warichu-divisions (-> paragraph Style Items (Vectorof Natural) (Listof Natural)))
+(define (warichu-divisions para style items members)
   (define offsets : (Immutable-HashTable Natural True)
     (for/hash : (Immutable-HashTable Natural True)
       ([one : brk (in-list (paragraph-breaks para))])
       (values (brk-offset one) #t)))
-  (for/list : (Listof Natural)
-    ([index : Natural (in-vector members)] [rank : Natural (in-naturals)]
-     #:when (and (> rank 0)
-                 (hash-has-key? offsets (item-start (vector-ref items index)))))
-    rank))
+  (: member-at (-> Integer item))
+  (define (member-at rank) (vector-ref items (vector-ref members rank)))
+  (define ranks
+    (for/list : (Listof Natural) ([rank : Natural (in-range 1 (vector-length members))]) rank))
+  (define offered
+    (filter (lambda ([rank : Natural]) (hash-has-key? offsets (item-start (member-at rank)))) ranks))
+  (define candidates (if (null? offered) ranks offered))
+  (define permitted
+    (filter (lambda ([rank : Natural])
+              (breakable? para style (member-at (sub1 rank)) (member-at rank)))
+            candidates))
+  (if (null? permitted) offered permitted))
 
 ;;; How a warichu's interior on one line, the items `members` in line order, is measured on its sublines, as two procedures (docs/decisions/stacked-structure-geometry.md).
 ;;;
