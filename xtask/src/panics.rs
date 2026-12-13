@@ -217,6 +217,34 @@ mod tests {
 
     use super::{LEDGER, render, render_into, serialize};
 
+    #[test]
+    fn ci_counts_indexing_sites_with_color_and_denied_warnings() -> std::io::Result<()> {
+        let root = crate::write::Scratch::new(
+            "indexing-budget",
+            &[
+                (
+                    "Cargo.toml",
+                    "[package]\nname = \"indexing-budget\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+                ),
+                (
+                    ".cargo/config.toml",
+                    "[build]\nrustflags = [\"-D\", \"warnings\"]\n[term]\ncolor = \"always\"\n",
+                ),
+                (
+                    "src/lib.rs",
+                    "pub fn at(bytes: &[u8], i: usize) -> u8 { bytes[i] }\n",
+                ),
+            ],
+        )?;
+        let counts = super::measure(root.path())?;
+        if !counts.values().copied().eq([1]) {
+            return Err(std::io::Error::other(format!(
+                "expected one site: {counts:?}"
+            )));
+        }
+        Ok(())
+    }
+
     struct RejectAfter {
         bytes: usize,
     }
