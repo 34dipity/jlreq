@@ -6,6 +6,68 @@ use crate::style::Remainder;
 
 use super::{annotation_transform, proportional_shares};
 
+#[kani::proof]
+#[kani::unwind(10)]
+fn common_prohibitions_and_word_pairs_survive_every_level() {
+    use crate::spec::ClassPair;
+    use crate::style::{
+        InseparableKind, IterationMarkAtLineHead, KinsokuLevel, RelaxationMechanism, Style,
+    };
+
+    let before = kani::any::<u8>();
+    let after = kani::any::<u8>();
+    let protected = matches!(before, 1 | 28) || matches!(after, 2 | 6 | 7 | 29);
+    let word = before == after && matches!(before, 24 | 25 | 27);
+    kani::assume(protected || word);
+    let keys = (char::from_u32(kani::any()), char::from_u32(kani::any()));
+    let style = Style {
+        kinsoku_level: match kani::any::<u8>() & 3 {
+            0 => KinsokuLevel::VeryLoose,
+            1 => KinsokuLevel::Loose,
+            2 => KinsokuLevel::Strict,
+            _ => KinsokuLevel::VeryStrict,
+        },
+        relaxation_mechanism: if kani::any() {
+            RelaxationMechanism::Matrix
+        } else {
+            RelaxationMechanism::Reclassify
+        },
+        iteration_mark_at_line_head: match kani::any::<u8>() {
+            0 => IterationMarkAtLineHead::Prohibited,
+            1 => IterationMarkAtLineHead::Permitted,
+            _ => IterationMarkAtLineHead::Replaced,
+        },
+        inseparable_kind: if kani::any() {
+            InseparableKind::Member
+        } else {
+            InseparableKind::MarkFamily
+        },
+        ..Style::jlreq_2020()
+    };
+    kani::assert(
+        !super::class_pair_allows_break(&style, ClassPair::new(before, after), keys, None),
+        "jlreq-law-assertion:common-and-word-prohibitions",
+    );
+    kani::cover!(
+        before == 27
+            && keys == (Some('a'), Some('a'))
+            && word
+            && style.kinsoku_level() == KinsokuLevel::VeryLoose,
+        "jlreq-law-branch:repeated-western-letter-at-very-loose"
+    );
+    kani::cover!(before == 24 && word, "jlreq-law-branch:grouped-numerals");
+    kani::cover!(before == 25 && word, "jlreq-law-branch:unit-symbols");
+    kani::cover!(
+        before == 28 && after == 3,
+        "jlreq-law-branch:warichu-before-hyphen"
+    );
+    kani::cover!(
+        before == 10 && after == 7,
+        "jlreq-law-branch:prolonged-sound-before-comma"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
 fn overhang_span(
     base_body: Option<super::RubyBodyInterval>,
     reading_hull: Option<super::RubyBodyInterval>,
