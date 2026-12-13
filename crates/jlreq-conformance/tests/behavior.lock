@@ -62,6 +62,7 @@ suite/3.5.4/widow-is-never-bought-with-an-overrun 5c0ef618548d4ef95cd78a762b2254
 suite/3.5.4/widow-keeps-two-clusters-on-last-line 1df35cd668cad4af22ec842b1363197f30e66fc030aa3aba8b80b73b1351bf00
 suite/3.6.2/specified-character-tab-is-direction-independent e5fff8f53b08cfcb315dc7074a00f7878d44f37a8322283901d10085c198575b
 suite/3.6.3/exhausted-stop-continues-at-next-line-first-stop 956b5e6894e4a94dff2383afe8f2952ca1733312454fe348edc48cbcb2fb4b95
+suite/3.6.3/exhausted-tab-splits-an-emphasis-run 5096272d897d91d51ae918d9068f5a1862c25dde47fce8cfeed27277bc0ea601
 suite/3.7.2/furiwake-declared-sublines-horizontal 9cfc1b207555625b3b91f9a750bcb072f1e506f5e111d1a02b1b0bcc86d9b2af
 suite/3.7.2/furiwake-declared-sublines-vertical 772def876c3f2ea3863a0858f1e58e8430d57074b8cdc2f8f2fa0b5e3fd4528c
 suite/3.7.3/break-at-a-ruby-run-boundary-inside-a-jidori-is-refused 201e4d3faf6748ecb9cca78b86af5696fc789b91dd75628974ab788e328b6e02
