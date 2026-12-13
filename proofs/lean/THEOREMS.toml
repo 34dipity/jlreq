@@ -1763,3 +1763,27 @@ witness = "Jlreq.NativeStep.step_exact_preserves_witness"
 rust = "for_weights"
 vectors = "none"
 exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.prohibited_columns"
+module = "Jlreq.Appendix"
+statement = ": classes.filter (fun b => classes.all (fun a => tableTwo a b != .opportunity)) = [2, 3, 4, 5, 6, 7, 9, 10, 11, 20, 29]"
+type = "@Eq.{1} (List.{0} Nat) (@List.filter.{0} Nat (fun (b : Nat) => @List.all.{0} Nat Jlreq.Appendix.classes fun (a : Nat) => @bne.{0} Jlreq.Appendix.Break Jlreq.Appendix.instBEqBreak (Jlreq.Appendix.tableTwo a b) Jlreq.Appendix.Break.opportunity) Jlreq.Appendix.classes) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 6) (instOfNatNat (nat_lit 6))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 7) (instOfNatNat (nat_lit 7))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 9) (instOfNatNat (nat_lit 9))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 10) (instOfNatNat (nat_lit 10))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 11) (instOfNatNat (nat_lit 11))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 20) (instOfNatNat (nat_lit 20))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 29) (instOfNatNat (nat_lit 29))) (@List.nil.{0} Nat))))))))))))"
+model = "Jlreq.Appendix.tableTwo"
+spec = "3.1.7"
+witness = "Jlreq.Appendix.prohibited_columns_witness"
+rust = "table_two_cell"
+vectors = "appendix_tables.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.prohibited_rows"
+module = "Jlreq.Appendix"
+statement = ": classes.filter (fun a => classes.all (fun b => tableTwo a b != .opportunity)) = [1, 12, 28]"
+type = "@Eq.{1} (List.{0} Nat) (@List.filter.{0} Nat (fun (a : Nat) => @List.all.{0} Nat Jlreq.Appendix.classes fun (b : Nat) => @bne.{0} Jlreq.Appendix.Break Jlreq.Appendix.instBEqBreak (Jlreq.Appendix.tableTwo a b) Jlreq.Appendix.Break.opportunity) Jlreq.Appendix.classes) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 12) (instOfNatNat (nat_lit 12))) (@List.cons.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 28) (instOfNatNat (nat_lit 28))) (@List.nil.{0} Nat))))"
+model = "Jlreq.Appendix.tableTwo"
+spec = "3.1.8"
+witness = "Jlreq.Appendix.prohibited_rows_witness"
+rust = "table_two_cell"
+vectors = "appendix_tables.tsv"
+exported = true
