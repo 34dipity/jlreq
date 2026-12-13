@@ -21,7 +21,7 @@
 "crates/jlreq-core/src/paragraph.rs" = 5
 "crates/jlreq-core/src/pipeline/adjustment.rs" = 8
 "crates/jlreq-core/src/pipeline/composition.rs" = 34
-"crates/jlreq-core/src/pipeline/placement.rs" = 3
+"crates/jlreq-core/src/pipeline/placement.rs" = 2
 "crates/jlreq-core/src/pipeline/ruby.rs" = 3
 "crates/jlreq-core/src/pipeline/special.rs" = 8
 "crates/jlreq-core/src/spec.rs" = 5
