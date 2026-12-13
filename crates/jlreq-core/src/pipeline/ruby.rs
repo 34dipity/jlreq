@@ -1322,7 +1322,7 @@ fn parallel_ruby_body(
         source: members, ..
     } = unit
     {
-        let segment = warichu_segment(paragraph, style, members, line.start, line.end);
+        let segment = warichu_segment(paragraph, style, members, line.clone());
         place_warichu_segment(
             ConstructPlacement {
                 paragraph,

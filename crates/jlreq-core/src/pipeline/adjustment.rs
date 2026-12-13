@@ -2044,7 +2044,7 @@ pub(super) fn effective_cluster_advance_on_line_without_ruby(
             return 0;
         }
         return segment_units(
-            warichu_segment(paragraph, style, group, line_start, line_end).advance,
+            warichu_segment(paragraph, style, group, line_start..line_end).advance,
         );
     }
     if (ordinal == line_start && sets_nothing_at_a_line_head(paragraph, style, ordinal))

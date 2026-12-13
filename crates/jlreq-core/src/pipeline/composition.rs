@@ -1840,8 +1840,7 @@ fn render_parallel_body(
                 input.paragraph,
                 input.style,
                 group,
-                input.context.start,
-                input.context.end,
+                input.context.start..input.context.end,
             );
             if trace.wants(Categories::STRUCTURE) {
                 trace.push(

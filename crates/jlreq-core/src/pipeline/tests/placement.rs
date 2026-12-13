@@ -398,7 +398,7 @@ fn warichu_declared_and_automatic_splits_trim_brackets() {
     .constructs([Construct::warichu(0..6)])
     .build()
     .expect("valid declared warichu split");
-    let segment = warichu_segment(&declared, &Style::default(), 0..6, 0, 6);
+    let segment = warichu_segment(&declared, &Style::default(), 0..6, 0..6);
     assert_eq!(segment.range, 0..6);
     assert_eq!(segment.leading_bracket, Some(0));
     assert_eq!(segment.first_lane, 1..3);
@@ -437,7 +437,7 @@ fn warichu_splits_keep_nested_constructs_whole_and_resolve_ties() {
         3,
         "a boundary inside tate-chu-yoko is not a legal lane split"
     );
-    let nested_segment = warichu_segment(&nested_tate_chu_yoko, &Style::default(), 0..4, 0, 4);
+    let nested_segment = warichu_segment(&nested_tate_chu_yoko, &Style::default(), 0..4, 0..4);
     assert_eq!(nested_segment.first_lane, 0..3);
     assert_eq!(nested_segment.second_lane, 3..4);
 
@@ -463,7 +463,7 @@ fn horizontal_warichu_lanes_have_exact_geometry() {
     )
     .build()
     .expect("valid two-member warichu fixture");
-    let two_segment = warichu_segment(&two, &Style::default(), 0..2, 0, 2);
+    let two_segment = warichu_segment(&two, &Style::default(), 0..2, 0..2);
     let mut placed = PlacedBody::default();
 
     place_warichu_segment(
@@ -500,7 +500,7 @@ fn vertical_warichu_lanes_have_exact_geometry() {
     .writing_mode(WritingMode::VerticalRl)
     .build()
     .expect("valid vertical two-member fixture");
-    let vertical_segment = warichu_segment(&vertical_two, &Style::default(), 0..2, 0, 2);
+    let vertical_segment = warichu_segment(&vertical_two, &Style::default(), 0..2, 0..2);
     let mut vertical_placed = PlacedBody::default();
     place_warichu_segment(
         ConstructPlacement {
@@ -543,13 +543,13 @@ fn warichu_outer_boundaries_stay_outside_the_body() {
     .build()
     .expect("valid outer-boundary warichu fixture");
     assert_eq!(
-        warichu_segment(&outer, &Style::default(), 0..2, 0, 2)
+        warichu_segment(&outer, &Style::default(), 0..2, 0..2)
             .advance
             .units(),
         1_000_i32
     );
     assert_eq!(
-        warichu_segment(&outer, &Style::default(), 0..2, 0, 3)
+        warichu_segment(&outer, &Style::default(), 0..2, 0..3)
             .advance
             .units(),
         1_250_i32

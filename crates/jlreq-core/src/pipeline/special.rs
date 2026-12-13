@@ -227,10 +227,9 @@ pub(super) fn warichu_segment(
     paragraph: &Paragraph,
     style: &Style,
     full_range: Range<usize>,
-    line_start: usize,
-    line_end: usize,
+    line: Range<usize>,
 ) -> WarichuSegment {
-    let range = full_range.start.max(line_start)..full_range.end.min(line_end);
+    let range = full_range.start.max(line.start)..full_range.end.min(line.end);
     let clusters = paragraph.text.clusters();
     let leading_bracket = (range.start == full_range.start)
         .then_some(range.start)
@@ -258,7 +257,7 @@ pub(super) fn warichu_segment(
         leading_bracket.map_or(0_i32, |ordinal| cluster_own_advance(paragraph, ordinal));
     let trailing_width =
         trailing_bracket.map_or(0_i32, |ordinal| cluster_own_advance(paragraph, ordinal));
-    let outer_space = if range.end < line_end {
+    let outer_space = if range.end < line.end {
         boundary_space_after(paragraph, range.end.saturating_sub(1))
     } else {
         0_i32
