@@ -491,6 +491,40 @@ fn ruby_body_envelopes_and_owner_clearance_are_exact() {
 }
 
 #[kani::proof]
+fn a_wrapped_dividing_mark_keeps_one_em_exactly_when_it_fits() {
+    use crate::axis::inline_extent;
+
+    let occupied = kani::any::<i64>();
+    let measure = kani::any::<i32>();
+    let em = kani::any::<i32>();
+    kani::assume(occupied >= 0 && measure > 0 && em > 0);
+    let Ok(size) = crate::model::Size::square(em) else {
+        return;
+    };
+    let (resolved, trailing) = super::fit_sentence_space(occupied, inline_extent(measure), size);
+    let total = i128::from(occupied) + i128::from(em);
+    let limit = i128::from(measure);
+    kani::assert(
+        if total <= limit {
+            i128::from(resolved) == total && trailing == inline_extent(em)
+        } else {
+            resolved == occupied && trailing == crate::axis::InlineExtent::zero()
+        },
+        "jlreq-law-assertion:whole-em-exactly-when-it-fits",
+    );
+    kani::cover!(total == limit, "jlreq-law-branch:exact-fit");
+    kani::cover!(
+        total == limit + 1 && measure == i32::MAX,
+        "jlreq-law-branch:one-unit-too-long"
+    );
+    kani::cover!(
+        total > i128::from(i64::MAX),
+        "jlreq-law-branch:wide-addition-overflow"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(12)]
 fn mono_ruby_uses_the_leading_edge_only_for_vertical_katatsuki() {
     use crate::axis::{WideExtent, inline_extent};
