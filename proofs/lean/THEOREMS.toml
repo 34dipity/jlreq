@@ -2325,5 +2325,5 @@ model = "Jlreq.LineComposition.warichuSplit"
 spec = "3.4.2"
 witness = "Jlreq.LineComposition.warichu_prohibitions_witness"
 rust = "choose_warichu_split"
-vectors = "warichu_split.tsv"
+vectors = "warichu_prohibitions.tsv"
 exported = true

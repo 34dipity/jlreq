@@ -891,13 +891,16 @@ def tcyVectors : List String :=
         Jlreq.LineComposition.tcyEdge line run (advances.take (i + 1)).sum
       s!"{em}\t{numbersField advances}\t{line}\t{integersField edges}"
 
-private def noteBoundary (level : Jlreq.LineComposition.Level)
-    (classes widths : List Nat) (ordinal : Nat) : Jlreq.LineComposition.Division :=
+private def notePermission (level : Jlreq.LineComposition.Level)
+    (classes : List Nat) (ordinal : Nat) : Bool :=
   let a := classes[ordinal - 1]?.getD 0
   let b := classes[ordinal]?.getD 0
-  let permitted := Jlreq.Appendix.tableTwo a b == .opportunity ||
+  Jlreq.Appendix.tableTwo a b == .opportunity ||
     Jlreq.LineComposition.exception level true false false a b 0 0
-  ⟨ordinal, permitted, (widths.take ordinal).sum, (widths.drop ordinal).sum⟩
+
+private def noteBoundary (level : Jlreq.LineComposition.Level)
+    (classes widths : List Nat) (ordinal : Nat) : Jlreq.LineComposition.Division :=
+  ⟨ordinal, notePermission level classes ordinal, (widths.take ordinal).sum, (widths.drop ordinal).sum⟩
 
 /-- Each subset of the three internal boundaries can precede small kana.
 Use each set of offered breaks with equal widths, unequal widths, and a tie. -/
@@ -922,6 +925,40 @@ def warichuVectors : List String :=
 
 private def levels : List Jlreq.LineComposition.Level :=
   [.veryLoose, .loose, .strict, .veryStrict]
+
+/-- Each full em measures 500 units.
+Punctuation occupies half an em and Table 1 adds space inside each line. -/
+private def noteWidth : List Nat → Nat
+  | [] => 0
+  | a :: rest =>
+    let body := if [1, 2, 6, 7].contains a then 250 else 500
+    let gap := match rest with
+      | [] => 0
+      | b :: _ =>
+        let (left, right) := Jlreq.Appendix.components (Jlreq.Appendix.tableOne a b) 500 500
+        Jlreq.Appendix.layoutUnits left + Jlreq.Appendix.layoutUnits right
+    body + gap + noteWidth rest
+
+/-- Each passage has at least one legal division.
+The last pair contrasts a comma with an ordinary kana at the same position. -/
+def warichuProhibitionVectors : List String :=
+  let cases : List (String × List Nat) :=
+    [("〉〈あ", [2,1,15]), ("日あ」", [19,15,2]), ("日あ。", [19,15,6]),
+     ("日あ、", [19,15,7]), ("日ab", [19,27,27]), ("あ、い", [15,7,15]),
+     ("あいう、え", [15,15,15,7,15]), ("あいうおえ", [15,15,15,15,15])]
+  "source\tlevel\tordinal\tpermitted\tfirst\tsecond\tselected" ::
+    cases.flatMap fun (source, classes) =>
+    levels.zipIdx.flatMap fun (level, index) =>
+      let positions := (List.range (classes.length - 1)).map (· + 1)
+      let choices := positions.map fun i =>
+        (⟨i, notePermission level classes i, noteWidth (classes.take i),
+          noteWidth (classes.drop i)⟩ : Jlreq.LineComposition.Division)
+      match choices with
+      | [] => []
+      | first :: rest =>
+        let chosen := Jlreq.LineComposition.warichuSplit first rest
+        choices.map fun d =>
+          s!"{source}\t{index}\t{d.ordinal}\t{d.permitted}\t{d.first}\t{d.second}\t{chosen.ordinal}"
 
 private def iterations : List Jlreq.LineComposition.Iteration :=
   [.prohibited, .permitted, .replaced]
@@ -1114,7 +1151,8 @@ def files : List (String × List String) :=
     ("iteration_source", iterationVectors), ("line_end", lineEndVectors),
     ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors),
     ("book_comma_gap", bookCommaVectors), ("break_class", breakClassVectors),
-    ("kinsoku", kinsokuVectors), ("warichu_split", warichuVectors), ("tcy_edges", tcyVectors)]
+    ("kinsoku", kinsokuVectors), ("warichu_split", warichuVectors),
+    ("warichu_prohibitions", warichuProhibitionVectors), ("tcy_edges", tcyVectors)]
 
 /-- The text of a file of `lines`, each ended by a line feed. -/
 def contents (lines : List String) : String :=

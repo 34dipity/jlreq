@@ -77,6 +77,9 @@ fn figure_75(en: &str, ja: &str) -> bool {
 fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
         "monoLeading" => ("ruby_reading_plan", "ruby_reading_plan.tsv"),
+        "warichuSplit" if theorem == "Jlreq.LineComposition.warichu_prohibitions" => {
+            ("choose_warichu_split", "warichu_prohibitions.tsv")
+        },
         "warichuSplit" => ("choose_warichu_split", "warichu_split.tsv"),
         "tcyEdge" => ("compose", "tcy_edges.tsv"),
         "sentenceEnd" => ("compose", "sentence_wrap.tsv"),

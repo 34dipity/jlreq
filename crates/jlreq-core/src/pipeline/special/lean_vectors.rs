@@ -58,3 +58,72 @@ fn choose_warichu_split_obeys_paragraph_rules_before_balancing() -> Result<(), V
     }
     Ok(())
 }
+
+#[test]
+fn choose_warichu_split_respects_forbidden_pairs_before_balancing() -> Result<(), VectorError> {
+    const VECTORS: &str =
+        include_str!("../../../../../proofs/lean/vectors/warichu_prohibitions.tsv");
+    const HEADER: &str = "source\tlevel\tordinal\tpermitted\tfirst\tsecond\tselected";
+    for input in rows(VECTORS, HEADER, 79)? {
+        let [source, level, ordinal, permitted, first, second, selected] = input.fields()?;
+        let level = input.number::<usize>("level", level)?;
+        let style = Style {
+            kinsoku_level: *input.require(
+                "level",
+                KinsokuLevel::ALL.get(level),
+                "unknown level",
+            )?,
+            relaxation_mechanism: RelaxationMechanism::Matrix,
+            ..Style::jlreq_2020()
+        };
+        let ordinal = input.number::<usize>("ordinal", ordinal)?;
+        let count = source.chars().count();
+        let (offset, _) = input.require(
+            "ordinal",
+            source.char_indices().nth(ordinal),
+            "missing boundary",
+        )?;
+        let ends = source
+            .char_indices()
+            .skip(1)
+            .map(|(i, _)| i)
+            .chain(core::iter::once(source.len()));
+        let clusters = source.char_indices().zip(ends).map(|((start, ch), end)| {
+            let cluster = Cluster::new(start..end, InlineExtent::from_units(500));
+            if ch.is_ascii_alphabetic() {
+                cluster.with_frame(Frame::Proportional)
+            } else {
+                cluster
+            }
+        });
+        let size = Size::square(500).map_err(|error| input.error("em", source, error))?;
+        let text = ShapedText::new(source, size, Frame::FullEm, clusters)
+            .map_err(|error| input.error("clusters", source, error))?;
+        let paragraph = Paragraph::builder(text, InlineExtent::from_units(2000))
+            .constructs([Construct::warichu(0..source.len())])
+            .build()
+            .map_err(|error| input.error("warichu", source, error))?;
+        input.equal(
+            &super::break_is_legal(&paragraph, &style, offset),
+            &input.flag("permitted", permitted)?,
+            "Table 2 and C.3 at the split",
+        )?;
+        input.equal(
+            &(
+                super::warichu_lane_width(&paragraph, &(0..ordinal)),
+                super::warichu_lane_width(&paragraph, &(ordinal..count)),
+            ),
+            &(
+                input.number("first", first)?,
+                input.number("second", second)?,
+            ),
+            "lengths after division",
+        )?;
+        input.equal(
+            &choose_warichu_split(&paragraph, &style, 0..count),
+            &input.number("selected", selected)?,
+            "chosen boundary",
+        )?;
+    }
+    Ok(())
+}
