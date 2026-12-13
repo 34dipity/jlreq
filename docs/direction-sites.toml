@@ -250,6 +250,13 @@ rule = "3.3.5"
 names = 1
 
 [[site]]
+file = "crates/jlreq-core/src/pipeline/ruby/lean_vectors.rs"
+item = "mono_reading_obeys_the_proved_alignment_in_each_writing_mode"
+kind = "rule"
+rule = "3.3.5"
+names = 2
+
+[[site]]
 file = "crates/jlreq-core/src/pipeline/ruby.rs"
 item = "tate_chu_yoko_boundary_space_after"
 kind = "rule"

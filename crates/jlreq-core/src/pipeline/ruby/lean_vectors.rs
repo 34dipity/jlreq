@@ -39,6 +39,59 @@ use super::{
 const VECTORS: &str = include_str!("../../../../../proofs/lean/vectors/half_rounded_up.tsv");
 
 #[test]
+fn mono_reading_obeys_the_proved_alignment_in_each_writing_mode() -> Result<(), VectorError> {
+    use crate::WritingMode;
+    use crate::style::RubyAlignment;
+
+    const PLACEMENTS: &str =
+        include_str!("../../../../../proofs/lean/vectors/ruby_reading_plan.tsv");
+    const WIDTH: i32 = 500;
+    for input in rows(PLACEMENTS, "vertical\tshoulder\tspare\tleading", 47)? {
+        let [vertical, shoulder, spare, leading] = input.fields()?;
+        let mode = if input.flag("vertical", vertical)? {
+            WritingMode::VerticalRl
+        } else {
+            WritingMode::HorizontalTb
+        };
+        let alignment = if input.flag("shoulder", shoulder)? {
+            RubyAlignment::Katatsuki
+        } else {
+            RubyAlignment::Nakatsuki
+        };
+        let style = Style::builder()
+            .ruby_alignment(alignment)
+            .build()
+            .map_err(|error| input.error("style", input.text, error))?;
+        let text = input.shaped(
+            "reading",
+            VectorText {
+                character: 'ち',
+                advances: &[WIDTH],
+                em: WIDTH,
+            },
+        )?;
+        let base = i64::from(WIDTH) + i64::from(input.number::<i32>("spare", spare)?);
+        let plan = super::ruby_reading_plan(
+            &style,
+            mode,
+            super::RubyReading {
+                text: &text,
+                range: &(0..text.source().len()),
+                distribution: None,
+            },
+            WideExtent::from_wide(base),
+        )
+        .map_err(|error| input.error("placement", input.text, error))?;
+        input.equal(
+            &plan.leading.units(),
+            &input.number::<i64>("leading", leading)?,
+            "§3.3.5 mono-ruby placement",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn malformed_lean_vector_input_reports_ruby_errors() {
     let input = VectorLine {
         number: 23,

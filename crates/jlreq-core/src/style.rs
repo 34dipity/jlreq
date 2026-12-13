@@ -94,7 +94,8 @@ pub enum RubyOverhangIndent {
 pub enum RubyAlignment {
     /// Center the reading on the base.
     Nakatsuki,
-    /// Align the reading at the inline start.
+    /// Align the reading at the top in vertical writing.
+    /// Section 3.3.5 keeps the reading centered in horizontal writing.
     Katatsuki,
 }
 
