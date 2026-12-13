@@ -3216,6 +3216,30 @@ mod tests {
     }
 
     #[test]
+    fn equally_wrong_captures_cannot_change_a_spacing_term_or_its_note() {
+        let spec = shared::workspace_root().expect("workspace").join("spec");
+        let mut findings = Findings::default();
+        let mut matrices =
+            super::read_capture(&spec, &mut findings, &mut Vec::new()).expect("published captures");
+        let cells = matrices.tables.get_mut(&1).expect("Table 1");
+        let pair = cells
+            .get_mut(&(Axis::Class(15), Axis::Class(15)))
+            .expect("hiragana");
+        pair.token = "1/4 be".to_owned();
+        pair.value = parse_value(1, &pair.token).expect("valid fraction");
+        let marked = cells
+            .get_mut(&(Axis::Class(1), Axis::Class(22)))
+            .expect("ruby");
+        marked.note = "B.2#7".to_owned();
+        super::run_invariants(&evidence(&matrices), &mut findings, &mut Vec::new());
+        let report = reported(findings);
+        assert!(
+            report.contains("cl-15 × cl-15") && report.contains("B.2#1"),
+            "{report}"
+        );
+    }
+
+    #[test]
     fn the_line_edge_prohibitions_are_counted_over_a_complete_table() {
         let ten = [2u8, 3, 4, 5, 6, 7, 9, 10, 11, 29];
         {
