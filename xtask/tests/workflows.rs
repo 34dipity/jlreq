@@ -537,6 +537,12 @@ fn release_acceptance_keeps_the_other_two_test_platforms() -> Result<(), TestErr
         .find(|job| job.name() == "platform-tests")
         .ok_or("missing release platform tests")?;
     ensure!(
+        platforms.scripts().any(|script| {
+            script.starts_with("rustup toolchain install ") && script.contains("--component clippy")
+        }),
+        "the indexing budget test needs Clippy on both release platforms"
+    );
+    ensure!(
         platforms.condition().is_none()
             && source.contains("os: [windows-latest, macos-latest]")
             && platforms.steps().iter().any(|step| {
