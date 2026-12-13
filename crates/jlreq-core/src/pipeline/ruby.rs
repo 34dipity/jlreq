@@ -984,11 +984,11 @@ pub(super) fn ruby_reading_plan(
                 }
             },
         }
+    } else if mode == WritingMode::VerticalRl && style.ruby_alignment() == RubyAlignment::Katatsuki
+    {
+        RubyReadingOffset::Leading.apply(surplus)
     } else {
-        match style.ruby_alignment() {
-            RubyAlignment::Nakatsuki => RubyReadingOffset::Centered.apply(surplus),
-            RubyAlignment::Katatsuki => RubyReadingOffset::Leading.apply(surplus),
-        }
+        RubyReadingOffset::Centered.apply(surplus)
     };
     let extent = gaps.iter().fold(reading_extent, |held, gap| {
         held.clamped_add(WideExtent::from_extent(InlineExtent::from_units(*gap)))

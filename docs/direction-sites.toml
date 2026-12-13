@@ -244,6 +244,13 @@ names = 2
 
 [[site]]
 file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "ruby_reading_plan"
+kind = "rule"
+rule = "3.3.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
 item = "tate_chu_yoko_boundary_space_after"
 kind = "rule"
 rule = "3.2.5"

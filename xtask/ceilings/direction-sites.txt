@@ -4,4 +4,4 @@
 
 # The total of `names` in docs/direction-sites.toml, which `cargo run -p xtask -- lints` holds this number to.
 # The two change together, by hand, in the change a reviewer reads: a new direction site raises both, and removing one lowers both.
-132
+133
