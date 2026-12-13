@@ -167,8 +167,10 @@ Coverage and explicit classifications are held by the conformance ledger and gen
 
 ## Mechanical enforcement
 
-Every gate below but CodeQL is a `Justfile` recipe, and CI runs the same recipes rather than commands of its own.
-`just design` runs every gate that reads nothing but the tree, and `just ci` runs everything CI does; [CONTRIBUTING.md](CONTRIBUTING.md) says how to run them.
+`just design` checks the source tree offline.
+`just ci` runs the Linux merge checks, including the Haskell gate.
+`just local-check` adds the OCaml and Racket gates, the full census, proofs, and mutation testing.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the commands.
 
 - `purity`: every crate declares only its ordinary or development-only [crate graph](docs/design/api-spine.md#crate-graph) dependencies; `jlreq-core` admits none, while `xtask` admits `proc-macro2`, `sha2`, and `syn` ordinarily and `quote` only for development ([ADR 0044](docs/adr/0044-development-only-ast-printing.md)).
   The core has no `std`, I/O, fonts, or floating point, and names Kani only in its `cfg(kani)` harness modules.
@@ -186,17 +188,20 @@ Every gate below but CodeQL is a `Justfile` recipe, and CI runs the same recipes
 - `verify`, `examples`, `no-std`, `wasm`, and `wasm-run`: every layout the workspace builds is sound and the behavior lock holds, every documentation example compiles and runs, and the core builds for a bare-metal target and for the browser and passes its whole suite inside a WebAssembly sandbox.
 - `kani`: every `#[kani::proof]` harness in a `cfg(kani)` `kani_laws.rs` module is proved under the pinned Kani, and its report is held to the source: every harness succeeded, every labeled assertion was reached, every cover was satisfied, and no loop ran past its bound (`xtask/src/kani.rs`).
 - `lean` and `lean-selftest`: the Lean theorem layer under `proofs/lean` builds under the options its Lake file sets, every declaration rests on no axiom but Lean's three standard ones and replays in the kernel, `proofs/lean/THEOREMS.toml` is every exported theorem at the statement and the type it freezes, with a witness that applies it and the Rust test that holds the function it is about to the proved model's vectors, and the audit rejects its canary ([proofs/lean/README.md](proofs/lean/README.md), [ADR 0038](docs/adr/0038-the-lean-theorem-layer.md)).
-- `mutants`: njutest tests the three Rust products configured in `.rust-mutants.toml`; pull requests test changed files, while weekly and release runs test the full catalog.
 - `package`: all three archives are extracted into isolated Cargo homes after a locked fetch, then built, tested, documented, and installed offline.
 - `engines` and `engines-check`: every directory under `engines/` is an engine its `engine.toml` describes, the recipes that enumerate the engines read those manifests, and [docs/generated/engines.md](docs/generated/engines.md) is written from them.
-  Each engine's gate runs in its own required job, and the required `census` job compares every pair of complete engines at every generated request.
-- `repository`, REUSE, deny, CodeQL, actionlint, shellcheck, and zizmor hold publication state, licensing, dependency policy, links, each engine manifest's recipes and jobs, workflow pinning, and security hygiene.
+  Each manifest names the first verification stage that requires the engine.
+  The full census compares every pair of engines on each generated request.
 - `facts`: every figure and transcription locale a document, data file or source comment restates is the one the tree derives, no document but `docs/generated/engines.md` holds a milestone table or a table of `spec/derived/`, every census table is the census summary, and every path an accepted ADR or design document names exists, is listed under its header's `Not built:` or `Retired:` bullet, or is one git ignores.
-- `committed`: every commit message a pull request brings follows `committed.toml`, as the commit-msg hook holds each one as it is written.
+
+`mutants` tests all three Rust products in `.rust-mutants.toml` during full verification.
+`committed` checks each commit after a local base under the rules in `committed.toml`.
+`repository`, `reuse`, deny, CodeQL, actionlint, shellcheck, and zizmor check release state, licensing, dependency policy, links, engine recipes, verification stages, and workflows.
 
 `xtask/tests/tasks.rs` and `xtask/tests/workflows.rs` hold the `Justfile`, the workflows and the pins to one another.
-Every verification job runs a recipe and nothing but an installer besides, every recipe an aggregate names is run by a required job or stood in for by one that is, every tool and action is the version the tree pins, and `ci-required` passes a skipped job only when that job's own `if:` skipped it.
-The `required` job maps that aggregate to the common branch-protection status and passes only when `ci-required` succeeds.
+The tests reject missing recipes, empty engine gates, and broken job dependencies.
+`ci-required` needs a successful Linux job.
+The `required` status for branch protection needs a successful `ci-required` job.
 
 `smt` checks source-derived cost expressions over the admitted shortfall domain with the pinned Z3.
 `miri-check` interprets the selected arithmetic, region, and SFNT tests under a pinned nightly and refuses incomplete test reports.

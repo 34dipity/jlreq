@@ -27,7 +27,7 @@ All layout calculations use exact integers, with the public integer contract app
 `milestones/CURRENT` records the earned cumulative milestone.
 Compiler checks, independent transcription checks, boundary tests, and the cumulative conformance gate provide executable evidence.
 They are not a proof of equivalence over all admitted inputs.
-[The source proof gate](proof/README.md) establishes the checked construct classifier and integer tab-gap contracts through native GHC AST extraction and Lean kernel proofs.
+[The source proof gate](proof/README.md) uses GHC and Lean to check the construct classifier, integer tab gap, and tate-chu-yoko margins.
 The full census, mutation campaign, and wider source-bound proof obligations remain separate verification work.
 The full census must also regenerate `docs/generated/conformance-summary.md` before the summary includes this engine.
 Local compiler and conformance results do not establish hosted CI or cross-platform success.

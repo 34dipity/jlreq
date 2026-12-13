@@ -8,37 +8,41 @@ mise run hooks          # install the git hooks
 mise exec -- just       # list the available commands
 ```
 
-`mise install` covers everything ordinary Rust development needs.
-Working on an independent reference engine under [`engines/`](engines/) additionally needs that engine's own toolchain: GHC for `engines/haskell/`, OCaml and `dune` for `engines/ocaml/`, and Racket and `raco` for `engines/racket/`.
-`mise.toml` deliberately does not manage those toolchains ([ADR 0024](docs/adr/0024-independent-reference-engines.md)).
-The pinned version of each is recorded in `.github/workflows/ci.yml`, which is the single source of truth for it; without the toolchain installed, `just conform-engines` (part of `just ci`) prints a `SKIPPED` line for that engine and stays green rather than failing.
+`mise install` installs Rust, GHC, Cabal, Racket, opam, and the project tools.
+For full verification, select an OCaml 5.5.0 switch with Dune and install the Racket collections listed in the [release workflow](.github/workflows/release-check.yml).
+Install elan so that `lake` can select the compiler in `proofs/lean/lean-toolchain`.
 
-Each engine is described by its own `engine.toml`: the command its toolchain is found by, the recipes that build, test, gate and census it, the executable the conformance runner is handed, the transcriptions it reads and cross-checks, and the CI job that runs its gate.
-`just conform-engines`, `just census-engine <engine> <kind>` and `just census-all` read those manifests rather than naming the engines, and `just census <kind>` and `just census-racket <kind>` are `census-engine` for one engine each, under the names the documents quote.
-`just engines` writes [docs/generated/engines.md](docs/generated/engines.md), each engine's milestones, gate and transcriptions, from the manifests, the milestone files and `spec/`; `just engines-check`, inside `just design`, fails when that file is stale, and `just repository` holds each manifest to the recipes, the CI job and the build files it names.
+Each reference engine declares its build, tests, executable, and first required verification stage in `engine.toml`.
+Run `just engines` to update the [engine inventory](docs/generated/engines.md) after changing a manifest or milestone.
+The `repository` and `engines-check` recipes check the manifests and the generated inventory.
+The optional `just conform-engines` shortcut skips missing toolchains.
+Required checks call the individual gates directly.
 
 ## The loop
 
 ```sh
-mise exec -- just check  # fast deterministic gates
-mise exec -- just verify # every soundness invariant, over every layout the workspace builds
-mise exec -- just ci     # everything CI runs, locally
+mise x -- just check        # Fast checks during development
+mise x -- just verify       # Layout invariants and behavior locks
+mise x -- just ci           # Required Linux checks
+mise x -- just local-check  # Full verification before release
 ```
 
-Gates are run as `mise exec -- just <recipe>`, never as a bare `just`.
-`mise.toml` pins the version of every gate tool, and `mise exec` is what puts those pinned versions in front of whatever else the shell can see.
-Measured on a developer machine: a bare `just` found no `zizmor` at all and reached a stray `typos` binary ahead of the pinned one.
-Either way the answer is not the answer CI gets, which makes it worthless in both directions.
+Use `mise x --` to run project commands with the versions in `mise.toml`.
+Keep the Rust release in `rust-toolchain.toml`, `mise.toml`, and the workflows in sync.
+Give compiler upgrades their own commit.
 
-The compiler is pinned the same way, to one release rather than `stable`, and the release is named in three places.
-`rust-toolchain.toml` names it for rustup; `mise.toml` names it again, because `mise exec` exports `RUSTUP_TOOLCHAIN` for its own `rust` entry and rustup ranks that variable above the file; and every stable job in `.github/workflows/` installs it through its `toolchain:` input.
-A toolchain bump is therefore a commit of its own that changes all three together, so that the behavior lock below never has to tell a new compiler's answer from a new line of code.
+A pull request or merge group runs `just ci` on Linux.
+The recipe requires `check`, `test-ci`, `deny`, and `haskell-gate`.
+Use `just verify` to run the workspace [invariants](docs/design/invariants.md) and behavior locks in isolation.
 
-`just verify` is inside `just ci` and is broken out because it answers one question on its own: is every layout this workspace can build *sound* — no cluster outside its line, no annotation outside the room its line reserved, no trim off a character the line does not carry, coverage that partitions the source.
-It runs the published conformance suite in process, which is the only place a `Layout` from the suite exists; see [docs/design/invariants.md](docs/design/invariants.md).
+Run `just local-check` on Linux or macOS with all reference toolchains available.
+The recipe includes `ci`, the OCaml and Racket gates, proofs, fuzzing, Miri, coverage, the full census, and mutation tests.
+The manual **Release check** workflow runs `just release-check` on a clean candidate and runs `just test-ci` on Windows and macOS.
+Release verification requires identical layout results on Linux, Windows, and macOS.
+Investigate any difference in the integer coordinates.
+See the [verification stages](docs/adr/verify-reference-engines-by-stage.md).
 
-`mise exec -- just ci` is also what the pre-push hook runs, on the commit being pushed rather than on the working tree.
-If it passes there it passes in CI; if it fails, fix the cause rather than narrowing the gate.
+The pre-push hook runs `mise x -- just ci` on the commit you push.
 
 The hook is [`scripts/pre-push-check.sh`](scripts/pre-push-check.sh), and it holds four things.
 
@@ -62,9 +66,8 @@ The hook is [`scripts/pre-push-check.sh`](scripts/pre-push-check.sh), and it hol
 - It keeps time.
   A push runs the complete `just ci` once, including compilation, with its output visible and its failures preserved.
   It warns when that execution takes longer than `JLREQ_PUSH_EXPECTED_SECONDS` (default 3600) and stops it, with every process it started, once it reaches `JLREQ_PUSH_BUDGET_SECONDS` (default 7200).
-  These defaults are planning limits, not measurements of a successful end-to-end run.
-  The selected Miri suites include several-minute groups, and native Kani proofs depend on solver workload, so the budget reserves time for the complete required checks.
-  Build artifacts remain reusable, while the proofs and interpreted tests execute against the current source on every push.
+  The time limits apply to the merge checks.
+  Run `just local-check` for full verification.
   Revise either limit in a commit that records end-to-end timing and explains the new budget.
 - It leaves the tree as it found it.
   After the run the rendered tree must still be at the pushed commit, with `git status --porcelain` empty, because a gate that writes into the tree it is judging has changed the question.
@@ -72,10 +75,9 @@ The hook is [`scripts/pre-push-check.sh`](scripts/pre-push-check.sh), and it hol
 The pre-commit hook only rewrites what it can fix — `cargo fmt`, `taplo fmt` and `typos --write-changes`, each staged back — so a commit never waits on a gate.
 Clippy, `just purity` and `just reuse` run once, at the push, inside `just ci`.
 
-CI runs the same recipes, and two test files of `xtask` hold the two to each other.
-[`xtask/tests/tasks.rs`](xtask/tests/tasks.rs) requires every required job to run a recipe and nothing but an installer besides, and every recipe `just ci`, `just check` or `just design` names to be run by a required job, or stood in for by one that is, with the reason written beside it.
-[`xtask/tests/workflows.rs`](xtask/tests/workflows.rs) requires every action to be pinned to a full commit, every stable Rust toolchain and tool a workflow installs to be the release `rust-toolchain.toml` or `mise.toml` pins, each engine's toolchain to be one version in every workflow, and `ci-required` to pass a skipped job only when that job's own `if:` skipped it.
-A new CI job therefore starts as a recipe, and a new tool as a pin.
+[Task tests](xtask/tests/tasks.rs) check the required recipes and reject empty checks.
+[Workflow tests](xtask/tests/workflows.rs) check triggers, job dependencies, tool versions, and action pins.
+The `ci-required` and `required` jobs each require one successful dependency.
 The repository gate requires the `shellcheck` recipe to name every repository `.sh` file exactly once in path order, including a new nonignored script before it is committed.
 
 `just fuzz-check` compiles the nine separate nightly harnesses on Windows and runs each for 30 seconds with libFuzzer and sanitizers on Unix.
@@ -90,7 +92,7 @@ Four recipes take a corpus further than a timed run: `just fuzz-cmin <target>` s
 There is no `proptest`, and the properties it would have carried are stated anyway.
 Five were wanted: that lines partition the source, that `compose` and `compose_traced` answer identically, that `jlreq::layout` and a reused `LayoutEngine` answer identically, that a resource refusal leaves no partial state and the engine still answers as a fresh one would,
 and ADR 0017's own — that the same text declared on either metric frame is one geometry.
-Each is asserted inside a fuzz target, over generated inputs, on every push.
+The fuzz targets check each property on generated inputs during full verification.
 
 What `proptest` would add is a declarative generator vocabulary and automatic shrinking of it.
 Shrinking already exists twice here and both are better fitted: `cargo fuzz tmin` for a byte input, and `jlreq::replay::shrink` for a document, which knows that a construct can be dropped and that deleting text means moving every range after it.
@@ -103,7 +105,7 @@ A property that generated inputs cannot settle — one that has to hold for ever
 
 `just kani` proves every harness: a `#[kani::proof]` function in a `kani_laws.rs` module its parent declares under `#[cfg(kani)]`, with the runnable inventory read from source.
 It fails on a harness that did not succeed, a labeled assertion never reached, a cover no input satisfies, and a loop past its unwinding bound ([`xtask/src/kani.rs`](xtask/src/kani.rs)).
-It runs the Kani release `mise.toml` pins, and `just kani-setup` puts in place the bundle and the nightly toolchain Kani builds with; Kani runs on Linux and macOS only, so on Windows both recipes skip loudly and the required `kani` job is the gate.
+Run `just kani-setup` on Linux or macOS to install the pinned Kani bundle and its nightly compiler.
 Only `cargo kani` compiles a harness module, so no test build reaches one, and mutation testing excludes every harness file.
 `just kani-runner` proves and audits the conformance runner's byte bounds and completion decisions without running the complete proof inventory.
 The gate selects a library or the validated `default-run` binary from Cargo metadata.
@@ -114,24 +116,24 @@ It reads a restricted Rust AST and refuses unsupported expressions; the translat
 `just smt-selftest` requires the actual solver to reject a source mutation that removes the squared shortfall.
 `just miri-check` interprets the selected arithmetic, automatic break-boundary, tab-reservation, region, and SFNT tests under `nightly-2026-10-01` and requires every named test to run successfully.
 Install that interpreter with `rustup toolchain install nightly-2026-10-01 --component miri`.
-These checks run in `just ci` and required CI jobs.
+`just local-check` runs the solver and interpreter checks.
 [ADR 0039](docs/adr/0039-complementary-verification.md) records their contracts and limits.
 
-`just haskell-proof` checks the independent Haskell engine's production construct classifier and integer tab gap through its native GHC AST and the pinned Lean kernel.
+`just haskell-proof` uses the GHC syntax tree and the Lean kernel to check the classifier, tab spacing, and tate-chu-yoko margins.
 It requires the exact theorem inventory, source identity, changed-source refusals, broken-implementation controls, and restored proofs.
-The local `ci` recipe and required Lean CI job run this gate; Windows skips it explicitly while CI enforces it on Linux.
+`just local-check` and manual release acceptance require the proof.
 [The proof contract](engines/haskell/proof/README.md) states the admitted fragment and unfinished wider obligations.
 
 `just reference-tab-proof` checks the production OCaml and Racket Jidori reservation helpers through native compiler and reader bindings and the pinned Lean kernel.
-It requires OCaml 5.5.0, Dune, Racket 9.3, and Lean, and runs in the local `ci` recipe and the required Lean CI job.
+Full verification requires OCaml 5.5.0, Dune, Racket 9.3, and Lean for the proof.
 The gate checks both languages, their native integer domains, exact theorem statements, changed-source refusals, and broken-implementation controls.
 [The reference proof contract](proofs/reference-tabs/README.md) describes the scalar guarantee and the remaining layout obligations.
 
 A property that has to hold with no bound at all — for any number of cells, any length of paragraph — is a theorem, and those come from the Lean theorem layer in [`proofs/lean`](proofs/lean/README.md) ([ADR 0038](docs/adr/0038-the-lean-theorem-layer.md)).
 `just lean` builds it, audits every declaration down to its axioms and refuses any but Lean's three standard ones, replays it in the kernel, holds [`proofs/lean/THEOREMS.toml`](proofs/lean/THEOREMS.toml) to the audit and to the sources in both directions ([`xtask/src/lean.rs`](xtask/src/lean.rs)), and runs the Rust tests that hold each function to the vectors its proved model wrote.
 A new theorem starts as an entry in that file, whose statement and witness are reviewed before the proof is written; the entry freezes the statement, so a proof may change and what it proves may not.
-Lean is outside mise, like the engines' toolchains: without elan, `just lean` and `just lean-selftest`, which requires the audit to reject its canary, say SKIPPED.
-The required `lean` job is the gate, and it runs the recipes they wrap, `just lean-gate` and `just lean-selftest-gate`, which fail rather than skip without `lake`.
+The optional `just lean` and `just lean-selftest` recipes skip their checks when `lake` is missing.
+Full verification calls `just lean-gate` and `just lean-selftest-gate` directly and fails if `lake` is unavailable.
 
 The reference engines carry no coverage instrumentation, and that is a decision rather than an omission.
 Neither Racket defect this cycle would have been found by it: one was code that did not exist, which coverage cannot see, and the other was a branch that ran and gave the wrong answer.
@@ -168,7 +170,7 @@ Adopt an intended change with `JLREQ_BLESS=1`, read which items the failure name
 It is an audit rather than a gate and is outside `just ci`: the core's library tests take about eleven hours under the interpreter, so run it when the arithmetic or the slicing has moved and let it run overnight.
 
 `just wasm-run` executes the whole core suite inside a WebAssembly sandbox: `just wasm` and `just no-std` say the target *accepts* the crate, and this says it *behaves* the same with no operating system under it.
-It is a gate, inside `just ci`, and the required `wasm-run` job runs it in CI under the wasmtime release `mise.toml` pins.
+`just local-check` uses the Wasmtime version in `mise.toml`.
 
 ## Performance measurements
 
@@ -193,7 +195,9 @@ target/release/jlreq-conformance run target/release/jlreq-sample-engine
 ## Mutation testing
 
 `just mutation-setup` installs the pinned njutest revision.
-`just mutants` tests all Rust products; `just mutants-smoke BASE` tests changed files.
+Run `just mutants-smoke BASE` for changed files and `just mutants` for all Rust products.
+Use the manual **Mutants** workflow to run the complete set in shards.
+A timeout or execution error leaves the result unresolved.
 Configuration and accepted outcomes belong in [`.rust-mutants.toml`](.rust-mutants.toml).
 
 ## Rules that are not negotiable
@@ -207,11 +211,6 @@ Configuration and accepted outcomes belong in [`.rust-mutants.toml`](.rust-mutan
   `mise exec -- just purity` enforces this; see [ADR 0001](docs/adr/0001-no-std-no-io-no-font-in-core.md),
   [ADR 0005](docs/adr/0005-integer-layout-units.md), and [ADR 0007](docs/adr/0007-two-scalars-and-the-fixed-point-unit.md).
   The gate reads `[dev-dependencies]`, `[build-dependencies]`, and `[target.'cfg(..)'.dependencies]` exactly as it reads `[dependencies]`, so a core crate declares no dev-dependency either and its unit tests live in `#[cfg(test)]` modules inside the crate.
-
-- **A per-OS difference is a bug, never a tolerance.** Layout arithmetic is integer throughout, so `mise exec -- just test-ci` is bit-identical on Linux, Windows, and macOS,
-  and the three-OS matrix in CI exists to catch exactly the case where it is not.
-  Find the difference.
-  An epsilon is not a fix and there is no tolerance to widen.
 
 - **Specification data is generated wherever JLReq is machine-readable.** Appendix A's 1133 keys, the legends, every appendix note, the strictness levels, the adjustment ladders,
   and the rule inventory are produced by a generator from the committed HTML snapshot and the vendored Unicode Character Database extracts.
@@ -301,8 +300,9 @@ When a sentence restates a figure in a phrasing the gate does not know yet, add 
 ## Commits
 
 Conventional Commits, validated by `committed` against `committed.toml`.
-The commit-msg hook checks each message as it is written, and the required `committed` job in CI checks every commit a pull request brings with `just committed`.
-`mise exec -- just committed` checks a branch's own commits against `origin/main` before it is pushed.
+The commit-msg hook checks each message.
+`mise x -- just committed BASE` checks commits since a local base.
+The default base is `origin/main`.
 A merge commit is held to the same rules, so bring a branch up to date by rebasing it onto `main` rather than merging `main` into it.
 For example:
 

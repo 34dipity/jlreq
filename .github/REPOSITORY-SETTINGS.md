@@ -8,10 +8,14 @@ No crate credential belongs in these settings during preparation.
 
 - Require every third-party GitHub Action to be pinned to a full 40-character commit SHA.
   The checked-in workflows already satisfy this; keep the platform setting enabled so a later workflow cannot weaken it.
-- Protect `main` and require the aggregate CI job plus CodeQL, dependency review, REUSE,
-  API/semver, all four mutation shards for all three products, and the manual Release Check used by a candidate.
 - Require the branch to be current before merge and prevent required checks from being bypassed by ordinary maintainers.
 - Confirm Mend-hosted Renovate has no open update pull request and code/dependency scanning has no high or critical alert before approving a release candidate.
+
+Protect `main` with the `required` status.
+It requires `ci-required` to confirm a successful Linux run of `just ci`.
+
+Before publication, verify CodeQL, dependency review, `just reuse`, API compatibility, and the manual **Release check** for the candidate commit.
+Run all four shards for each of the three Rust products in the manual **Mutants** workflow.
 
 ## `release` environment
 

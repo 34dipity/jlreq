@@ -69,7 +69,8 @@ Any tool keyed on the anchor id misnumbers a table.
 
 **Stage 2**, `cargo run -p xtask -- generate`, emits `crates/jlreq-core/src/generated/*.rs` from `spec/derived/` and `spec/captured/`.
 
-Both are byte-identity gates, both use `std` alone, and both run in CI on every commit.
+Both checks compare bytes and use only `std`.
+`just ci` runs both for pull requests and merge groups.
 Adding a derived file is one entry in `DERIVATIONS`; adding a generated one is one entry in `UNITS`; each reader and each generator lives in the `xtask` module that owns its subject.
 The `xtask` binary they run in links `syn` and `proc-macro2`, which its lints read Rust with, and neither stage uses them.
 
@@ -284,7 +285,8 @@ cargo run -p xtask -- attest --digests  # double entry, provenance, invariants, 
 `generate --check` is byte identity, not semantic equivalence: `data/manifest.toml` holds the SHA-256 of every generated file and every input.
 A hand-edited generated file fails immediately.
 `derive --check` is byte identity in the same sense one step earlier, and each derived file carries in its own comment header the SHA-256 of every vendored source it was read from, so the chain from the published document through the tab-separated tables to the emitted Rust is digest-linked at every step.
-Both gates are offline and therefore sit in `ci-required`, which the CI workflow satisfies by running the `design` recipe rather than by listing the gates a second time — the two lists drifted once, and `derive --check`, the only gate that binds `spec/derived/` to the vendored document, was the one that fell through the gap.
+`just ci` calls `just check`, which includes both offline checks through `just design`.
+Keeping the checks in one recipe prevents the workflow from omitting `derive --check`, which ties `spec/derived/` to the vendored document.
 
 Three things the chain would otherwise not cover, and each is a link that was missing:
 

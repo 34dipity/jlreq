@@ -252,7 +252,7 @@ _fuzz-target target seconds: _target-dir
 _fuzz-target-linux target seconds:
     just _fuzz-target {{ target }} {{ seconds }}
 
-# Scheduled sanitizer budget: fifteen minutes for each independent failure domain.
+# The extended manual run gives each target 15 minutes.
 fuzz-scheduled:
     just _fuzz-target-linux workflow 900
     just _fuzz-target-linux rust_source 900
@@ -454,10 +454,9 @@ kani-setup:
     {{ if os() == "windows" { "Write-Output 'SKIPPED kani-setup: Kani does not run on Windows'" } else { "if [ -d " + kani_bundle + " ]; then rustup toolchain install \"$(cat " + kani_bundle + "/rust-toolchain-version)\"; else cargo kani setup; fi" } }}
 
 # The Lean theorem layer: proofs/lean/README.md says what it proves and what it trusts, and docs/adr/0038-the-lean-theorem-layer.md why it is shaped this way.
-# Lean is outside mise, like the engines' toolchains: elan installs the release proofs/lean/lean-toolchain names the first time `lake` runs, and `xtask lean` holds both packages to that release.
-# A developer without elan still passes `just ci`, where `lean` and `lean-selftest` skip loudly.
-# The required `lean` job of .github/workflows/ci.yml is the enforcing gate, and it runs `lean-gate` and `lean-selftest-gate`, which never skip: a runner without `lake` fails them, as a runner without `dune` fails `ocaml-gate`.
-# The recipes are POSIX shell, so on Windows `lean` and `lean-selftest` skip loudly as well.
+# Elan installs the Lean release in proofs/lean/lean-toolchain on the first run.
+# Only the optional shortcuts skip on Windows or when lake is missing.
+# Full verification calls lean-gate and lean-selftest-gate directly.
 #
 # Build, audit and replay the Lean proofs, hold them to THEOREMS.toml, and hold the Rust functions to their vectors; skips loudly without `lake`.
 lean:
@@ -561,14 +560,10 @@ comments:
 typos:
     typos
 
-# The rules are committed.toml's, which the commit-msg hook holds a message to as it is written; this holds commits already made to them, so one made without the hook, or past it, is caught before it merges.
-# The range is every commit `head` has and `base` does not, counted from the commit the two share: by default a branch's own commits against `origin/main`, and in CI's `committed` job a pull request's own against its base branch.
-# A merge commit is held to the same rules, so a branch brought up to date by merging `main` into it fails here where one rebased onto `main` passes.
-# Given no base, as the job is on a push, a merge group or a manual run, there is no range to read, and this says SKIPPED and succeeds.
-#
-# Check the message of every commit a branch adds against the Conventional Commits rules.
+# Check every commit from the selected base through the branch head.
+# Provide an explicit local base in a checkout without origin.
 committed base="origin/main" head="HEAD":
-    {{ if base == "" { "echo 'SKIPPED committed: no base, so no range of commits to check (CI names the base branch on a pull request)'" } else { "committed " + quote(base + ".." + head) } }}
+    {{ if base == "" { "echo 'SKIPPED committed: no base, so no range of commits to check'" } else { "committed " + quote(base + ".." + head) } }}
 
 # Check dependency advisories, bans, licenses, and sources.
 deny:
@@ -597,7 +592,7 @@ zizmor:
     zizmor --offline --persona regular --min-severity high .
 
 # Verify each workspace crate at its own declared MSRV (facade 1.88, core 1.85).
-# Lints are capped at warnings here: an older compiler's lints are not the ones this workspace answers to, `lint` holds the pinned toolchain's, and a lint `[workspace.lints]` denies must not turn a finding only an old release makes into a failure of a job that asks whether the crates compile (the note on `-D warnings` in .github/workflows/ci.yml).
+# Keep compiler-specific warnings on the older target toolchains from failing the compatibility check.
 msrv $RUSTFLAGS="--cap-lints=warn":
     cargo msrv verify --path crates/jlreq
     cargo msrv verify --path crates/jlreq-core
@@ -715,7 +710,7 @@ racket-milestone m: test-engine-racket
 racket-gate:
     just racket-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/racket/milestones/CURRENT)"
 
-# Prove the actual Haskell classifier and tab gap with broken-source negative controls.
+# Check the Haskell source proofs and reject the changes made by the negative controls.
 haskell-proof:
     cargo run --quiet -p xtask -- haskell-proof
 

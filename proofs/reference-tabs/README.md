@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 # Native reference layout fragment proofs
 
 `mise x -- just reference-tab-proof` checks both independent reference engines.
-The required Lean CI job runs the same command with OCaml 5.5.0, Racket 9.3, and the repository's pinned Lean kernel.
+`just local-check` and the manual release check require the proof with OCaml 5.5.0, Racket 9.3, and the pinned Lean kernel.
 A missing compiler, unsupported source shape, failed control, or changed source identity fails the gate.
 
 The [OCaml frontend](../../engines/ocaml/proof/frontend.ml) reads the native typed production module and resolves its operators and constructors through Compiler-libs.

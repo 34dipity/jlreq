@@ -223,8 +223,9 @@ It is never settled by reading the other engine's source and copying its answer,
 ### Milestone gating
 
 A reference engine reaches the full suite through ordered, disjoint milestones; its `milestones/` directory holds the partition and `CURRENT` names the milestone the tree claims.
-The corresponding CI job runs the cumulative suite through `CURRENT`, so `CURRENT` is what a merge is actually held to, and advancing it is part of the pull request that makes the next milestone pass.
-Each engine's milestone table and the gate it runs are in [docs/generated/engines.md](../generated/engines.md), and each engine's README gives the commands.
+The gate runs every case through `CURRENT` and rejects an empty selection.
+Each manifest names the first stage that requires the gate in `verification_stage`.
+The [engine inventory](../generated/engines.md) lists the stages and milestones.
 
 ## Coverage and release status
 
@@ -232,5 +233,13 @@ The coverage gate requires every mechanically observable inventoried rule to hav
 Editorial guidance and statements no layout result can observe carry explicit `editorial` or `non-observable` classifications with evidence; empty cases never count as coverage.
 The bundled sample engine runs the complete protocol-v1 suite as an external process using only this contract.
 
-The census enumerates all fourteen census kinds and compares every pair of complete engines, the Rust sample engine included, in the required `census` job and in `just release-check`.
-Its case counts and zero-difference result are generated, never copied into this document by hand: see the [current census summary](../generated/conformance-summary.md).
+Run `just census-haskell <kind>` to compare one group of generated requests with the Rust sample engine.
+The comparator matches answers by request ID and ignores JSON object key order.
+It preserves array order and compares the entire response, including refusals.
+A difference, duplicate, missing or unexpected ID, malformed record, or file error fails the command.
+For each difference, `target/census/<kind>.haskell.diff` identifies the request and the first field that differs.
+
+`just local-check` and `just release-check` run `just census-all` for all fourteen kinds.
+The [committed summary](../generated/conformance-summary.md) covers only the engines in its header.
+Replace it with `target/census/conformance-summary.md` only after all six pairs agree on the same revision and the only failure reports a stale summary.
+Run `just census-all` again to verify the updated summary.

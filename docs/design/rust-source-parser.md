@@ -11,7 +11,7 @@ The [reviewed corpus](../../fuzz/corpus/rust_source/) contains valid and invalid
 The [replay test](../../xtask/tests/rust_source.rs) requires the complete named corpus and independently stated item kinds and identifiers.
 It rejects missing, added, renamed, or unexpectedly accepted corpus entries.
 `just test-ci` runs that replay as a workspace integration test.
-`just fuzz-check` and the required Linux CI fuzz recipe replay it before running the `rust_source` target.
+During full verification, `just fuzz-check` replays the corpus before running the `rust_source` target.
 Runtime mutations are stored under `target/fuzz-corpus/rust_source/`, leaving the reviewed corpus unchanged.
 
 `Source.text` retains comments, whitespace, a leading byte order mark, and the shebang byte for byte.

@@ -219,9 +219,9 @@ The Rust tests that read the vectors use `--cfg jlreq_lean_vectors`.
 The Lean and mutation recipes pass it; ordinary builds and packaged crates do not need proof vectors above their root.
 `just lint` never passes it, so `just lean` runs Clippy over those tests itself, under `-D warnings`, before it runs them.
 
-Without elan, `just lean` and `just lean-selftest` say SKIPPED and succeed, so a developer's `just ci` passes.
-Each wraps a gate that never skips, `just lean-gate` and `just lean-selftest-gate`, which fail where there is no `lake`.
-The required `lean` job of CI runs those two, so a runner on which elan did not put `lake` on PATH fails the job rather than passing it having run nothing, and `xtask/tests/tasks.rs` holds every required job to running no recipe that skips.
+Without `lake`, the optional `just lean` and `just lean-selftest` recipes report `SKIPPED`.
+`just local-check` and manual release acceptance call `just lean-gate` and `just lean-selftest-gate` directly.
+Both gates fail if `lake` is missing.
 
 ## Adding a theorem
 

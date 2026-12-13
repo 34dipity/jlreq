@@ -57,7 +57,8 @@ The compatibility contract covers the textual code and identifier, while binary 
 ## Where it is asked
 
 `just verify` asks every invariant of the published conformance suite, every recorded trace scenario, and the geometry, construct and matrix corpora the facade builds.
-It is part of `just ci`.
+`just test-ci` includes the same tests in the workspace suite.
+`just local-check` also runs `just verify` directly.
 
 That is the point of stating an invariant as a value rather than as an assertion at one call site: the statement is cheap and the witnesses are what make it worth anything.
 A new invariant arrives with hundreds of witnesses rather than one, and the suite is the widest set of deliberately awkward paragraphs this project has — every case in it exists because some rule is hard there.

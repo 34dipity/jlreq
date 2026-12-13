@@ -12,10 +12,10 @@ Nothing in `just release-check` publishes, tags, chooses a date, creates a GitHu
 
 ## Prepared state
 
-`just release-check` is the complete local acceptance command.
-It requires a clean tracked tree and runs generation/attestation/design gates, tests and doctests, line/region coverage,
-all mutation shards, fuzz compilation, MSRVs (facade 1.88, core 1.85), core `no_std`,
-WASM, semver/API checks, dependency/license checks, package extraction, and the independent engine census.
+Use `mise x -- just release-check` on a clean candidate.
+The command runs `just local-check`, checks the packages with `just publish-dry-run`, and verifies the release state.
+Full verification includes the [merge checks](adr/verify-reference-engines-by-stage.md), independent engine gates, proofs, coverage, Miri, fuzzing, cross-compilation, compatibility checks, and mutations for all three Rust products.
+The census must pass for every engine pair before acceptance.
 
 `just package` first performs `cargo fetch --locked` into an isolated Cargo home.
 It then packages, extracts, builds, tests, documents, and where applicable installs these archives offline:
@@ -24,7 +24,8 @@ It then packages, extracts, builds, tests, documents, and where applicable insta
 2. `jlreq-0.1.0.crate`; and
 3. `jlreq-conformance-0.1.0.crate`.
 
-The manual **Release check** workflow adds one CycloneDX SBOM and provenance attestation per crate.
+The manual **Release check** workflow runs `just release-check` on Linux and `just test-ci` on Windows and macOS.
+It adds one CycloneDX SBOM and provenance attestation per crate.
 Its six target jobs build archives for Linux x86_64 GNU/musl, Linux AArch64 GNU,
 Windows x86_64 MSVC, and macOS x86_64/AArch64.
 Each target archive contains both `jlreq-conformance` and `jlreq-sample-engine`, licenses, and README, with a target checksum, SBOM, and attestations.
@@ -35,12 +36,10 @@ Use `gh attestation verify` against the repository for the corresponding archive
 ## Repository settings before publication
 
 The versioned policy is [`.github/REPOSITORY-SETTINGS.md`](../.github/REPOSITORY-SETTINGS.md).
-A repository administrator must confirm:
-
-- Actions are required to use full commit SHAs;
-- the `release` environment permits deployment from `main` only, has at least one required reviewer, and disallows self-review;
-- required CI, CodeQL, dependency review, REUSE, API, mutation, and Release Check jobs are green; and
-- high/critical security alerts and open dependency-update PRs are zero.
+A repository administrator must confirm that GitHub Actions requires full commit hashes.
+The `release` environment must restrict deployment to `main`, require at least one reviewer, and disallow self-review.
+Verify the `required` merge status, CodeQL, dependency review, `just reuse`, API checks, all mutation shards, and **Release check** for the candidate.
+Resolve all high and critical security alerts and open dependency updates before publication.
 
 Create the environment without a crate token.
 Reviewer identity and organization settings cannot be encoded safely in this repository and must be recorded during the handoff.

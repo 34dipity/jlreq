@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 # Haskell source proofs
 
 Run `mise x -- just haskell-proof` from the repository root.
-The required Lean CI job runs the same gate with GHC 9.14.1 and the existing Lean 4.34.1 pin.
+`just local-check` and the manual release check require the proof with GHC 9.14.1 and Lean 4.34.1.
 No additional Haskell package or Lean dependency is downloaded by this gate.
 
 `mise x -- cargo run --quiet -p xtask -- haskell-proof --priority-controls` provides a focused annotation-control preflight.
