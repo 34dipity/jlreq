@@ -207,6 +207,38 @@ fn census_rejects_broken_id_sets_and_comparison_failures() -> io::Result<()> {
 }
 
 #[test]
+fn matching_counts_and_identical_answers_cannot_hide_a_duplicate_id() -> io::Result<()> {
+    let census = Census::new("exit 2")?;
+    let requests = [
+        envelope("a", "request", "{}"),
+        envelope("b", "request", "{}"),
+    ]
+    .concat();
+    let answer = envelope("a", "response", r#"{"lines":[]}"#);
+    let duplicate = answer.repeat(2);
+    let root = census.root.path();
+    write::file(&root.join("requests"), requests.as_bytes())?;
+    write::file(&root.join("first.answers"), duplicate.as_bytes())?;
+    write::file(&root.join("second.answers"), duplicate.as_bytes())?;
+    let output = census.run()?;
+    let said = diagnostic(&output)?;
+    ensure!(!output.status.success());
+    ensure!(said.contains("duplicate response ID a"), "{said}");
+    ensure!(!said.contains("differs between"), "{said}");
+
+    let valid = [envelope("b", "response", "{}"), answer].concat();
+    write::file(&root.join("first.answers"), valid.as_bytes())?;
+    let second = census.run()?;
+    let said = diagnostic(&second)?;
+    ensure!(!second.status.success());
+    ensure!(
+        said.contains("kind01.second.raw") && said.contains("duplicate response ID a"),
+        "{said}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_difference_keeps_the_actual_diff_and_fails_the_census() -> io::Result<()> {
     let census = Census::new("exec /usr/bin/diff \"$@\"")?;
     let output = census.run()?;
