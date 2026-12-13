@@ -62,6 +62,7 @@ suite/3.7.2/furiwake-declared-sublines-horizontal 9cfc1b207555625b3b91f9a750bcb0
 suite/3.7.2/furiwake-declared-sublines-vertical 772def876c3f2ea3863a0858f1e58e8430d57074b8cdc2f8f2fa0b5e3fd4528c
 suite/3.7.3/break-at-a-ruby-run-boundary-inside-a-jidori-is-refused 201e4d3faf6748ecb9cca78b86af5696fc789b91dd75628974ab788e328b6e02
 suite/3.7.3/jidori-fills-declared-cells e065644dab51a8d9df1f70632b3fe2bda459006b1a8b9011fe197a89bd63ab4c
+suite/3.7.3/jidori-last-advance-includes-the-following-space 3878e8625c5cf65eb9d3c64d4795310359f5548e7df0a9100f155eaa3122e812
 suite/3.7.4/adjacent-math-symbol-and-operator-are-solid da0af53d73d2c1cdedf6c844c1632f1f1a7dc50f1e2280afef9ccd1f677935fe
 suite/3.7.4/break-beside-no-math-token-is-refused 201e4d3faf6748ecb9cca78b86af5696fc789b91dd75628974ab788e328b6e02
 suite/3.7.4/break-beside-no-math-token-is-refused-at-very-loose 201e4d3faf6748ecb9cca78b86af5696fc789b91dd75628974ab788e328b6e02
