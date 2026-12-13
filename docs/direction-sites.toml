@@ -390,6 +390,13 @@ rule = "2.3.1"
 names = 3
 
 [[site]]
+file = "crates/jlreq-core/src/pipeline/composition/kani_laws.rs"
+item = "tate_chu_yoko_gives_the_odd_unit_to_the_right"
+kind = "rule"
+rule = "3.2.5"
+names = 1
+
+[[site]]
 file = "crates/jlreq-core/src/pipeline/placement/kani_laws.rs"
 item = "shaped_annotation_orientation_covers_every_mode_and_metrics_frame"
 kind = "mapping"

@@ -7,33 +7,35 @@ use super::{LineFit, candidate_fitting_width};
 #[kani::proof]
 #[kani::unwind(1)]
 fn tate_chu_yoko_gives_the_odd_unit_to_the_right() {
-    use super::{BlockExtent, WideExtent, WideOffset, WritingMode, construct_block_start};
+    use super::{WideExtent, WideOffset, WritingMode, construct_block_start};
+    use crate::axis::block_extent;
     let line = kani::any::<i32>();
     let run = kani::any::<i32>();
     kani::assume(line > 0 && run >= 0 && run <= line);
-    let width = BlockExtent::from_units(run);
-    let edge = construct_block_start(
-        WritingMode::VerticalRl,
-        BlockExtent::from_units(line),
-        width,
-    );
+    let line_extent = block_extent(line);
+    let run_extent = block_extent(run);
+    let edge = construct_block_start(WritingMode::VerticalRl, line_extent, run_extent);
     let origin = WideOffset::zero();
-    let left = i64::from(line) + origin.extent_to(edge).units();
+    let left = origin
+        .retreated_by(WideExtent::from_extent(line_extent))
+        .extent_to(edge);
     let right = edge
-        .advanced_by(WideExtent::from_extent(width))
-        .extent_to(origin)
-        .units();
+        .advanced_by(WideExtent::from_extent(run_extent))
+        .extent_to(origin);
     let free = i64::from(line) - i64::from(run);
     kani::assert(
-        left >= 0 && left + right == free,
+        left >= WideExtent::zero() && left.checked_add(right) == Some(WideExtent::from_wide(free)),
         "jlreq-law-assertion:tcy-margins-conserve-free-space",
     );
     kani::assert(
-        left <= right && right <= left + 1,
+        left <= right
+            && left
+                .checked_add(WideExtent::from_wide(1))
+                .is_some_and(|limit| right <= limit),
         "jlreq-law-assertion:tcy-margins-balanced",
     );
     kani::assert(
-        right - left == free % 2,
+        left.checked_add(WideExtent::from_wide(free % 2)) == Some(right),
         "jlreq-law-assertion:tcy-right-gains-odd-unit",
     );
     kani::cover!(free == 0, "jlreq-law-branch:tcy-exact-fit");
