@@ -31,6 +31,7 @@ suite/3.2.5/tate-chu-yoko-full-stop-at-line-end-keeps-half-em 690aa4ac6193d58ac5
 suite/3.2.5/tate-chu-yoko-half-em-punctuation-boundaries e863192c38900f84cbaa6597007ce665f6e0e74566565b67438c261f7f83955c
 suite/3.2.5/tate-chu-yoko-hiragana-katakana-neighbors-solid 1cf122935ca66804dbba4af33b2e396fcd1d6cd72f124cdd77d519d83a228943
 suite/3.2.5/tate-chu-yoko-odd-margin 09d7bda120de96c7f4ecbe49740d72c7a92ab94861fc46a05a8a0e9cfa71fe05
+suite/3.2.5/tate-chu-yoko-retains-space-before-a-wrapped-bracket 52f5940dea906f74a32c8ed36d687c1538997f0d27d1983e9c339d40998acfdc
 suite/3.2.5/tate-chu-yoko-reverse-punctuation-boundaries-solid 6a489d6fa15c8720c7cbfc976759a2d986daa745bd1b545d48d240f35396fc1b
 suite/3.2.5/tate-chu-yoko-solid-centered-group 624358fc0c20ce253afeda5205e3a5316087cdf15f4b46d53c4af239e9433ce4
 suite/3.3.1/group-ruby-preserves-whole-word-association cb9f527506ae212b4e820ecf0322e1b18131c6fde880ffa0628cf069f132e456

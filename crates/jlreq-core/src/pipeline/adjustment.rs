@@ -2045,6 +2045,10 @@ pub(super) fn line_end_space_after(paragraph: &Paragraph, style: &Style, ordinal
     let Some(cluster) = paragraph.text.clusters().get(ordinal) else {
         return 0;
     };
+    // The first member carries the whole run's trailing space, even at a wrap.
+    if tate_chu_yoko_cluster_range(paragraph, ordinal).is_some() {
+        return boundary_space_after_with_style(paragraph, style, ordinal);
+    }
     let class = class_of_cluster_with_style(paragraph, style, ordinal);
     if (class == crate::spec::CLOSING_BRACKET
         && style.line_end_punctuation() == LineEndPunctuation::Solid)

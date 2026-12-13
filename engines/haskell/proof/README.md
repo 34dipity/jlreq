@@ -70,7 +70,9 @@ Mutations that take the end offset as a width or drop at the end offset must rea
 The gate also temporarily restores the exact historical `sourceSlice` body, extracts and proves that body, then restores and proves the current wrapper.
 Each extracted-implementation negative control must fail within its named theorem, after successful native extraction.
 It also requires native rejections of changed constructor domains, payload patterns, unsupported expressions, and local operator shadowing.
-The cost-sharing bridge compares the complete desugared `lineCost` and `layout` bodies against the independent historical [Core source](LineCostBefore.hs), whose SHA-256 is pinned in the Rust gate.
+The cost-sharing bridge compares the complete desugared `lineCost` and `layout` bodies against the [Core source before sharing](LineCostBefore.hs), whose SHA-256 is pinned in the Rust gate.
+Apply unrelated layout corrections to both sources and review the resulting diff before updating the digest.
+Only the normalization binding, the extra argument and the function signature may differ.
 The historical cost must bind a unique outer nonrecursive `allAtoms = Normalize.normalize req` for its actual request.
 Native capture-safe substitution promotes only that binder into the second parameter, retaining the entire remaining cost expression.
 The actual layout must supply its unique outer normalization of the same request to its sole complete cost call.
