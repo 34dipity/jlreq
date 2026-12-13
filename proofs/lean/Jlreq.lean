@@ -2,6 +2,7 @@
 --
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 
+import Jlreq.Appendix
 import Jlreq.Bidi
 import Jlreq.Bisect
 import Jlreq.CenterGrowth
