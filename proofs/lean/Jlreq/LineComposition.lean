@@ -253,4 +253,40 @@ private theorem final_dot_priority_witness :
      (100 < 100 ∧ (finalDot 500 250 100 100).2 = 0)) :=
   final_dot_priority 500 250 100 100
 
+/-- Spacing after a sentence-final dividing mark at a wrap and at the next line head.
+The mark and the following text share a line context and no closing bracket intervenes.
+For measures beyond Figure 75 the project keeps one local em exactly when it fits.
+An explicit ideographic space carries the same em. -/
+def sentenceEnd (em measure occupied : Nat) : Nat × Nat :=
+  (if occupied + em ≤ measure then em else 0, 0)
+
+/-- Section 3.1.6, Figure 75 specifies the twelfth and thirteenth positions.
+Neither placement indents the following line. -/
+theorem figure_75 (em : Nat) (positive : 0 < em) :
+    sentenceEnd em (13 * em) (12 * em) = (em, 0) ∧
+    sentenceEnd em (13 * em) (13 * em) = (0, 0) := by
+  have fits : 12 * em + em ≤ 13 * em := by omega
+  have full : ¬ (13 * em + em ≤ 13 * em) := by omega
+  simp [sentenceEnd, fits, full]
+
+/-- The fit policy never inserts a partial em or carries space across the break. -/
+theorem sentence_wrap (em measure occupied : Nat) :
+    (measure < occupied + em ∧ sentenceEnd em measure occupied = (0, 0)) ∨
+    (occupied + em ≤ measure ∧ sentenceEnd em measure occupied = (em, 0)) := by
+  unfold sentenceEnd
+  split
+  · exact Or.inr ⟨by omega, rfl⟩
+  · exact Or.inl ⟨by omega, rfl⟩
+
+/-- The example uses a full em of 1000 units. -/
+private theorem figure_75_witness :
+    sentenceEnd 1000 13000 12000 = (1000, 0) ∧ sentenceEnd 1000 13000 13000 = (0, 0) :=
+  figure_75 1000 (by decide)
+
+/-- One missing unit excludes the full em. -/
+private theorem sentence_wrap_witness :
+    (12999 < 12000 + 1000 ∧ sentenceEnd 1000 12999 12000 = (0, 0)) ∨
+    (12000 + 1000 ≤ 12999 ∧ sentenceEnd 1000 12999 12000 = (1000, 0)) :=
+  sentence_wrap 1000 12999 12000
+
 end Jlreq.LineComposition
