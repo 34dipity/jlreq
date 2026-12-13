@@ -2303,3 +2303,15 @@ witness = "Jlreq.LineComposition.tcy_center_witness"
 rust = "compose"
 vectors = "tcy_edges.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.tcy_solid"
+module = "Jlreq.LineComposition"
+statement = "(line run used advance : Int) (width : 0 ≤ advance) : tcyEdge line run (used + advance) = tcyEdge line run used + advance ∧ tcyEdge line run used ≤ tcyEdge line run (used + advance)"
+type = "∀ (line run used advance : Int) (width : @LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) advance), And (@Eq.{1} Int (Jlreq.LineComposition.tcyEdge line run (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) used advance)) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (Jlreq.LineComposition.tcyEdge line run used) advance)) (@LE.le.{0} Int Int.instLEInt (Jlreq.LineComposition.tcyEdge line run used) (Jlreq.LineComposition.tcyEdge line run (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) used advance)))"
+model = "Jlreq.LineComposition.tcyEdge"
+spec = "3.2.5"
+witness = "Jlreq.LineComposition.tcy_solid_witness"
+rust = "compose"
+vectors = "tcy_edges.tsv"
+exported = true
