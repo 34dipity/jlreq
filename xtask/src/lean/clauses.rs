@@ -413,6 +413,21 @@ fn appendix(mut require: impl FnMut(&str, &str, &str, Premise)) {
     });
 }
 
+fn warichu(en: &str, ja: &str) -> bool {
+    en.contains(concat!(
+        "When the inline cutting note can be set in one kihon-hanmen line, ",
+        "the whole inline note text should be broken at a position where line breaking is permitted, ",
+        "and where the two resulting lines are as close as possible to the same length. ",
+        "The length of the second line should not be longer than the length of the first line. ",
+        "Note that the same line breaking rules are used as for basic text"
+    )) && ja.contains(concat!(
+        "本文の1行の中に割注がすべて配置できる場合は，2行に分割可能な箇所で，",
+        "かつ割注全体の文字列の半分に最も近い位置で分割する",
+        "（この場合の2行に分割するルール（分割可能箇所）も本文と同じである）．",
+        "ただし，割注の2行目の行長を1行目の行長より長くしない"
+    ))
+}
+
 fn replacement(en: &str, ja: &str) -> bool {
     en.contains("head of an inline cutting note")
         && en.contains("Replace IDEOGRAPHIC ITERATION MARK \"々\" with the corresponding character")
@@ -537,6 +552,9 @@ fn line_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
 
 fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     let mut violations = Vec::new();
+    if !prose.get("3.4.2").is_some_and(|[en, ja]| warichu(en, ja)) {
+        violations.push("§3.4.2 no longer states the warichu break and balance rules".to_owned());
+    }
     let rounding = "Jlreq.Appendix.least_units";
     if !links(entries, rounding, RESOLUTION, "layoutUnits") {
         violations.push(format!(
