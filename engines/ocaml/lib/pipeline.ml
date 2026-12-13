@@ -1101,6 +1101,12 @@ let append_line_end_reduction_site (paragraph : Paragraph.t) (style : Style.t) (
         let size = size_of paragraph cluster in
         let current = line_end_space_after paragraph style ordinal in
         let floor = Spec.scale_spec_units size.inline limit in
+        (match !sites with
+        | prior :: rest
+          when before = Spec.middle_dot && cell.Spec.ranged_two_valued && current > floor
+               && prior.site_boundary + 1 = boundary && prior.site_stage = 4 ->
+          sites := { prior with site_stage = cell.Spec.ranged_stage; site_discrete = true } :: rest
+        | _ -> ());
         push_site sites ~boundary ~weight:size.inline ~capacity:(Num.i32_sub current floor)
           ~stage:cell.Spec.ranged_stage ~discrete:cell.Spec.ranged_two_valued
       | _ -> ()))
@@ -1254,13 +1260,10 @@ let prepare_line_reductions (paragraph : Paragraph.t) (style : Style.t) ~(line_s
     let discrete =
       List.filter (fun site -> site.site_stage = !stage && site.site_discrete) sites
     in
-    let discrete = if String.equal remainder "trailing" then List.rev discrete else discrete in
     List.iter
       (fun site ->
-        if not (le !need 0L) then begin
-          apply_reduction site.site_boundary (i64 site.site_capacity) adjustments;
-          need := !need -| i64 site.site_capacity
-        end)
+        apply_reduction site.site_boundary (i64 site.site_capacity) adjustments;
+        need := !need -| i64 site.site_capacity)
       discrete;
     if not (le !need 0L) then begin
       let continuous =
