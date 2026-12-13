@@ -231,10 +231,27 @@ measure req allAtoms original start end expanding = Measured annotated width hei
       a:_ | setting st "adjustment.hanging_punctuation" == "hanging" && atomClass a `elem` [6,7] -> min (atomOwn a) (max 0 (reduced-requestLineExtent req))
       _ -> 0
     reducedWidth = reduced-hanging
-    expansions = if expanding && requestAlignment req == Justify && end /= sourceEnd req && reducedWidth < requestLineExtent req then expandGaps st (requestLineExtent req-reducedWidth) gaps else replicate (length gaps) 0
-    width = reducedWidth+sum expansions
-    adjustments = if rebind then expansions else zipWith (-) expansions reductions
-    positioned = if rebind then physicalPieces else naturalPieces
+    need = requestLineExtent req-reducedWidth
+    justify = expanding && requestAlignment req == Justify && end /= sourceEnd req && need > 0
+    zeros = replicate (length gaps) 0
+    centered = case reverse [(i,at,own) | (i,(p,at,own)) <- zip [0..] naturalPieces,
+                                          plainPiece p, lineTabAtom req (pieceFirst p)] of
+      (i,at,own):_
+        | Just (TabStop stop TabCenter) <- find ((>at) . tabPosition) (sortOn tabPosition (requestTabStops req))
+        , let fieldWidth = occupied-at-own
+        , fieldWidth >= 0, at+own+fieldWidth `quot` 2 == stop ->
+          let amount = min (need+own) (2*need-1+fieldWidth `rem` 2)
+              (prefix,suffix) = splitAt (i+1) gaps
+              deltas = replicate (length prefix) 0 ++ expandGaps st amount suffix
+              widened = zipWith (\g n -> g { gapNatural = gapNatural g+n }) gaps deltas
+              (_,extent,rendered) = walk Positioned indent (zip plannedLine widened)
+          in Just (extent+sentenceSpace,rendered,zeros)
+      _ -> Nothing
+    expansions = if justify then expandGaps st need gaps else zeros
+    (width,positioned,adjustments)
+      | justify, not rebind, Just result <- centered = result
+      | rebind = (reducedWidth+sum expansions,physicalPieces,expansions)
+      | otherwise = (reducedWidth+sum expansions,naturalPieces,zipWith (-) expansions reductions)
     placed = snd (foldl position (0,[]) (zip3 positioned placedGaps adjustments))
     placedGaps = case reverse gaps of
       g:rest | sentenceSpace > 0 -> reverse (g { gapNatural = gapNatural g + sentenceSpace }:rest)

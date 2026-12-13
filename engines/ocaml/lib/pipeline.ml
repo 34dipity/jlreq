@@ -1502,9 +1502,8 @@ let bounded_at (stage : int) (site : expansion_site) : int option =
     {b Which sites step (d) re-levels} is a policy and not a reading.
     §E.1 says the first four stages and the reference implementation includes the second, the third and the residual cells -- but a first-stage Western word space only when Table 6's own cl-26 row makes that same boundary residual, never on the strength of step (a) alone.
     It is observable and it is written down nowhere; see README.md, "Observable policies with no written source". *)
-let prepare_line_expansions (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int)
-    ~(line_end : int) (need : int64) (adjustments : int array) : unit =
-  let sites = expansion_sites paragraph style ~line_start ~line_end in
+let prepare_line_expansions (style : Style.t) (sites : expansion_site list)
+    (need : int64) (adjustments : int array) : unit =
   let remainder = Style.remainder style in
   let need = ref need in
   for stage = 1 to 3 do
@@ -2551,7 +2550,7 @@ let resolve_line_tabs ?adjustments (paragraph : Paragraph.t) (style : Style.t) ~
   (positions, stops, !exhausted)
 
 let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack list)
-    ~(line_start : int) ~(line_end : int) ~(line_index : int) : int array * bool * int array =
+    ~(line_start : int) ~(line_end : int) ~(line_index : int) =
   let count = Num.usub line_end line_start in
   let pads = Array.make count 0 in
   let indent = line_head_indent paragraph style ~line_start ~line_end ~line_index in
@@ -2661,7 +2660,7 @@ let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
          in
          compare (key left) (key right))
        (Array.to_list paragraph.Paragraph.constructs));
-  let positions, _, exhausted = resolve () in
+  let positions, stops, exhausted = resolve () in
   (match cluster_at paragraph (line_end - 1) with
   | Some mark
     when count > 0 && mark.Model.role = Some Model.Sentence_terminator
@@ -2672,7 +2671,30 @@ let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
     if le (positions.(count) +| i64 em) (i64 paragraph.Paragraph.line_extent) then
       advances.(count - 1) <- Num.i32_add advances.(count - 1) em
   | _ -> ());
-  (advances, exhausted, pads)
+  (advances, exhausted, pads, positions, stops)
+
+(** The last centered field can absorb spacing by shortening its tab advance.
+    Choose the smaller amount that reaches the measure with the center pinned or the tab closed. *)
+let centered_expansion paragraph ~line_start positions stops pads gaps need =
+  let count = Array.length stops in
+  let rec last_sign index =
+    if index < 0 then None
+    else if not (is_line_tab paragraph (line_start + index)) then last_sign (index - 1)
+    else match stops.(index) with
+      | Some stop when stop.Paragraph.tab_alignment = Paragraph.Tab_center && index + 1 < count ->
+        let origin = positions.(index + 1) in
+        let width = positions.(count) -| origin -| i64 pads.(count - 1) in
+        let floor = positions.(index) +| i64 gaps.(index + 1) +| i64 pads.(index) in
+        if lt width 0L || lt origin floor
+           || origin +| Int64.div width 2L <> i64 stop.Paragraph.position
+        then None
+        else
+          let pinned = (need *| 2L) -| 1L +| Int64.rem width 2L in
+          let closed = need +| (origin -| floor) in
+          Some (index, min64 pinned closed)
+      | None | Some _ -> None
+  in
+  last_sign (count - 1)
 
 (** How wide the clusters between two offsets set, before adjustment.
     A tab that finds no stop past the cursor makes the line unmeasurable rather than wrong: the width is [i64::MAX], which the cost function reads as a line that cannot be chosen at all.
@@ -2690,7 +2712,7 @@ let measure_line (paragraph : Paragraph.t) (style : Style.t) ~(start : int) ~(fi
     (ruby_gaps ~line_start ~line_end
        (ruby_spans paragraph style ~line_start ~line_end ~indent)).(0)
   in
-  let advances, exhausted, _ =
+  let advances, exhausted, _, _, _ =
     line_advances paragraph style ~stacks ~line_start ~line_end ~line_index
   in
   let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end in
@@ -3054,7 +3076,9 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
   let stacks =
     line_stacks paragraph style ~permitted:(break_is_legal paragraph style) ~line_start ~line_end
   in
-  let advances, _, pads = line_advances paragraph style ~stacks ~line_start ~line_end ~line_index in
+  let advances, _, pads, positions, stops =
+    line_advances paragraph style ~stacks ~line_start ~line_end ~line_index
+  in
   let indent = line_head_indent paragraph style ~line_start ~line_end ~line_index in
   let spans = ruby_spans paragraph style ~line_start ~line_end ~indent in
   let gaps = ruby_gaps ~line_start ~line_end spans in
@@ -3133,11 +3157,21 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     && (not is_last) && lt 0L remaining && count > 1
   in
   let adjustments = Array.make (max count 1) 0 in
+  let center =
+    if justify then centered_expansion paragraph ~line_start positions stops pads gaps remaining
+    else None
+  in
   if count > 0 && lt remaining 0L then
     prepare_line_reductions paragraph style ~line_start ~line_end (Num.sabs remaining) adjustments
-  else if justify then
-    prepare_line_expansions paragraph style ~line_start ~line_end remaining adjustments;
-  if lt remaining 0L && Array.length paragraph.Paragraph.tab_stops > 0 then begin
+  else if justify then begin
+    let sites = expansion_sites paragraph style ~line_start ~line_end in
+    match center with
+    | None -> prepare_line_expansions style sites remaining adjustments
+    | Some (index, amount) ->
+      let suffix = List.filter (fun site -> site.grow_boundary > index) sites in
+      prepare_line_expansions style suffix amount adjustments
+  end;
+  if (lt remaining 0L || center <> None) && Array.length paragraph.Paragraph.tab_stops > 0 then begin
     ignore (resolve_line_tabs ~adjustments paragraph style ~stacks ~line_start ~line_end
               ~line_index ~pads ~fixed_gaps:gaps advances);
     Array.iteri (fun i advance ->

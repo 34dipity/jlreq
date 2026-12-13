@@ -802,10 +802,15 @@
      (shape placed-advances kept-gaps fixed (- reduced hung) (max 0 (- reduced hung measure))
             hung 0 placed-cut?)]
     [(and (positive? room) (eq? alignment 'justify) (not last-line?))
+     (define center (centered-expansion para items first advances gaps fixed pads indent room))
      (define-values (open-advances open-gaps)
-       (expand para style items first last advances gaps raw-gap-terms room))
-     (shape open-advances open-gaps fixed
-            (+ indent forced (sum-of open-advances) (sum-of open-gaps)) 0 0 room cut?)]
+       (expand para style items first last advances gaps raw-gap-terms room center))
+     (define-values (placed-advances placed-cut?)
+       (if center
+           (tab-walk para items first last count open-advances open-gaps fixed indent pads)
+           (values open-advances cut?)))
+     (shape placed-advances open-gaps fixed
+            (+ indent forced (sum-of placed-advances) (sum-of open-gaps)) 0 0 room placed-cut?)]
     [else (shape advances gaps fixed natural 0 0 (max 0 room) cut?)]))
 
 (: jidori-line
@@ -1330,15 +1335,51 @@
        (= index 1)
        (sets-nothing-at-line-head? items first)))
 
+(struct center-plan ([sign : Natural] [suffix : Integer]) #:transparent)
+
+;;; While the center is pinned, two units of spacing move the end by one.
+;;; Once the tab closes, each unit moves the end by one.
+(: centered-expansion
+   (-> paragraph Items Natural IntVector IntVector IntVector IntVector Integer Integer
+       (Option center-plan)))
+(define (centered-expansion para items first advances gaps fixed pads indent room)
+  (define count (vector-length advances))
+  (define sign
+    (for/fold ([found : (Option Natural) #f])
+              ([i : Natural (in-range count)]
+               #:when (line-sign? para (vector-ref items (+ first i))))
+      i))
+  (and sign (< (add1 sign) count)
+       (let ()
+         (define cursor
+           (for/fold ([at : Integer (+ indent (vector-ref gaps 0) (vector-ref fixed 0))])
+                     ([i : Natural (in-range sign)])
+             (+ at (vector-ref advances i) (vector-ref gaps (add1 i)) (vector-ref fixed (add1 i)))))
+         (define stop (findf (lambda ([s : tab-stop]) (> (tab-stop-position s) cursor))
+                             (stops-in-order para)))
+         (and stop (eq? (tab-stop-alignment stop) 'center)
+              (let* ([field (string-after para items first count sign advances gaps fixed pads)]
+                     [width (for/sum : Integer ([span : tab-span (in-list field)])
+                              (tab-span-advance span))]
+                     [gap (vector-ref advances sign)]
+                     [origin (+ cursor gap (vector-ref fixed (add1 sign)))])
+                (and (>= width 0) (>= gap 0) (= origin (tab-target stop field))
+                     (center-plan sign (min (+ room gap) (+ (* 2 room) (if (even? width) -1 0))))))))))
+
 (: expand
-   (-> paragraph Style Items Natural Natural IntVector IntVector ContributionVector Integer
+   (-> paragraph Style Items Natural Natural IntVector IntVector ContributionVector Integer (Option center-plan)
        (Values IntVector IntVector)))
-(define (expand para style items first last advances gaps raw-gap-terms room)
+(define (expand para style items first last advances gaps raw-gap-terms room center)
   (define open-advances : IntVector (vector-copy advances))
   (define open-gaps : IntVector (vector-copy gaps))
-  (define sites (expansion-sites para style items first last advances gaps raw-gap-terms))
+  (define all-sites (expansion-sites para style items first last advances gaps raw-gap-terms))
+  (define sites
+    (if center
+        (filter (lambda ([one : widening]) (> (widening-index one) (center-plan-sign center))) all-sites)
+        all-sites))
   (define trailing? (answer-is? style "adjustment.remainder" "trailing"))
-  (for/fold ([left : Integer room]) ([stage : Positive-Integer (in-range 1 5)])
+  (for/fold ([left : Integer (if center (center-plan-suffix center) room)])
+            ([stage : Positive-Integer (in-range 1 5)])
     (define here : (Listof widening)
       (filter (lambda ([one : widening]) (= (widening-stage one) stage)) sites))
     (if (or (<= left 0) (null? here))
