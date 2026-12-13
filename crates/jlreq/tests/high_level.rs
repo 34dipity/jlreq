@@ -199,6 +199,39 @@ fn only_a_replaced_iteration_mark_draws_the_preceding_ideograph_at_line_head()
 }
 
 #[test]
+fn the_second_warichu_lane_is_a_line_head_for_an_iteration_mark() -> Result<(), Box<dyn Error>> {
+    use jlreq::style::IterationMarkAtLineHead::Replaced;
+
+    let mut fonts = FontLibrary::new();
+    fonts.register_font(bytes(font_test_data::varc::CJK_6868))?;
+    let source = "前桨々後";
+    let mut document = DocumentBuilder::new(source);
+    document.warichu(range_of(source, "桨々")?)?;
+    let document = document.build()?;
+    let style = jlreq::Style::builder()
+        .iteration_mark_at_line_head(Replaced)
+        .build()?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let layout = jlreq::layout_document(
+            &document,
+            &fonts,
+            LayoutOptions::try_new(128.0, 16.0)?
+                .with_style(style)
+                .with_writing_mode(mode),
+        )?;
+        ensure_eq!(layout.lines().len(), 1);
+        let glyphs: Vec<_> = layout.glyphs().collect();
+        let [_, base, mark, _] = glyphs.as_slice() else {
+            return Err("expected both lanes inside the same line".into());
+        };
+        ensure_eq!(mark.source_range(), range_of(source, "々")?);
+        ensure_ne!(base.glyph_id(), 0_u32);
+        ensure_eq!(mark.glyph_id(), base.glyph_id());
+    }
+    Ok(())
+}
+
+#[test]
 fn bidi_fallback_and_missing_glyphs_preserve_source_ranges() -> Result<(), Box<dyn Error>> {
     let (fonts, arabic, emoji) = fixture_fonts()?;
     let text = "日本語 abc مرحبا 🇪🇨";
