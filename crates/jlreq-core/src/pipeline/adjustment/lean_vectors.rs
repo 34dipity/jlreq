@@ -16,7 +16,8 @@
 use alloc::{vec, vec::Vec};
 
 use crate::pipeline::composition::{DistributionScratch, ReductionSite};
-use crate::pipeline::vector_input::{VectorError, rows};
+use crate::pipeline::vector_input::{VectorError, VectorLine, rows};
+use crate::style::ReductionTable;
 
 use super::{capped_round_robin_into, distribute_reduction_with_scratch};
 
@@ -29,6 +30,97 @@ const WEIGHTED: &str =
     include_str!("../../../../../proofs/lean/vectors/distribute_reduction_with_scratch.tsv");
 
 const LEAST_ROWS: usize = 3_500;
+
+fn reduction_table(input: VectorLine<'_>, table: &str) -> Result<ReductionTable, VectorError> {
+    match table {
+        "3" => Ok(ReductionTable::Table3),
+        "4" => Ok(ReductionTable::Table4),
+        "5" => Ok(ReductionTable::Table5),
+        _ => Err(input.error("table", table, "unknown order")),
+    }
+}
+
+#[test]
+fn append_table_reduction_sites_preserves_the_two_punctuation_sizes() -> Result<(), VectorError> {
+    use crate::axis::InlineExtent;
+    use crate::model::{Cluster, Frame, ShapedText, Size};
+    use crate::paragraph::Paragraph;
+    use crate::style::Style;
+
+    const DOTS: &str = include_str!("../../../../../proofs/lean/vectors/dot_spacing.tsv");
+    const HEADER: &str = "table\tclass\tleft\tright\tbefore\tafter\tstages\tweights\tcapacities";
+    for input in rows(DOTS, HEADER, 44)? {
+        let [
+            table,
+            class,
+            left,
+            right,
+            before,
+            after,
+            stages,
+            weights,
+            capacities,
+        ] = input.fields()?;
+        let style = Style::builder()
+            .reduction_table(reduction_table(input, table)?)
+            .build()
+            .map_err(|error| input.error("style", input.text, error))?;
+        let pair = match class {
+            "5" => "・・",
+            "6" => "。・",
+            "7" => "、・",
+            _ => return Err(input.error("class", class, "unexpected pair")),
+        };
+        let left = input.number::<i32>("left", left)?;
+        let right = input.number::<i32>("right", right)?;
+        let size = |em| Size::square(em).map_err(|error| input.error("em", input.text, error));
+        let text = ShapedText::new(
+            pair,
+            size(left)?,
+            Frame::HalfEm,
+            [
+                Cluster::new(0..3, InlineExtent::from_units(left.div_euclid(2))),
+                Cluster::new(3..6, InlineExtent::from_units(right.div_euclid(2)))
+                    .with_size(size(right)?),
+            ],
+        )
+        .map_err(|error| input.error("text", pair, error))?;
+        let paragraph = Paragraph::builder(text, InlineExtent::from_units(3000))
+            .build()
+            .map_err(|error| input.error("paragraph", pair, error))?;
+        let mut sites = Vec::new();
+        super::append_table_reduction_sites(
+            super::ParagraphInput {
+                paragraph: &paragraph,
+                style: &style,
+            },
+            0,
+            0,
+            &mut sites,
+        );
+        input.equal(
+            &super::boundary_space_after_with_style(&paragraph, &style, 0),
+            &(input.number::<i32>("before", before)? + input.number::<i32>("after", after)?),
+            "B.2 unadjusted punctuation spacing",
+        )?;
+        input.equal(
+            &sites.iter().map(|site| site.stage).collect::<Vec<_>>(),
+            &input.numbers::<u8>("stages", stages)?,
+            "D.2 reduction priorities",
+        )?;
+        input.equal(
+            &sites.iter().map(|site| site.weight).collect::<Vec<_>>(),
+            &input.numbers::<i32>("weights", weights)?,
+            "D.2 character sizes",
+        )?;
+        input.equal(
+            &sites.iter().map(|site| site.capacity).collect::<Vec<_>>(),
+            &input.numbers::<i32>("capacities", capacities)?,
+            "D.2 reduction capacities",
+        )?;
+    }
+    Ok(())
+}
 
 #[test]
 fn capped_round_robin_into_answers_every_row_as_the_lean_model_does() -> Result<(), VectorError> {
