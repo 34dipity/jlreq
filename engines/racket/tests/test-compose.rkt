@@ -850,7 +850,7 @@
                    ((0 0 1000) (1 1000 1000) (2 2000 1000) (3 1000 1000) (4 2000 1000)
                     (5 3000 1000)))))
 
-  (define (note-with-a-gap [extent : Integer]) : JsonObject
+  (define (note-with-a-gap [extent : Integer] #:breaks [breaks : (Listof Json) '()]) : JsonObject
     (request "※〉〈あ※"
              (list (cluster* 0 3 1000)
                    (cluster* 3 6 500 #:size 500)
@@ -859,12 +859,16 @@
                    (cluster* 12 15 1000))
              extent
              #:alignment "start"
+             #:breaks breaks
              #:constructs (list (hasheq 'kind "warichu" 'range '(3 12)))))
-  (check-equal? (layout-of (note-with-a-gap 6000))
-                '(((0 15) 0 2750
-                   ((0 0 1000) (1 1000 500) (2 1500 250) (3 1000 500) (4 1750 1000)))))
-
-  (check-equal? (layout-of (note-with-a-gap 3000))
+  (for ([extent (in-list '(6000 3000))])
+    (define note (note-with-a-gap extent))
+    (check-equal? (layout-of note)
+                  '(((0 15) 0 2750
+                     ((0 0 1000) (1 1000 250) (2 1000 250) (3 1250 500) (4 1750 1000)))))
+    (check-equal? (blocks-of note) '((0 1000 (0 0 500 500 0)))
+                  "An opening bracket stays with the following character."))
+  (check-equal? (layout-of (note-with-a-gap 3000 #:breaks (list (break* 9 "allowed"))))
                 '(((0 15) 0 2750
                    ((0 0 1000) (1 1000 500) (2 1500 250) (3 1000 500) (4 1750 1000)))))
   (check-equal? (notes-of (note-with-a-gap 3000)) '())
