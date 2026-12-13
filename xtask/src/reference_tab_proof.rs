@@ -177,7 +177,7 @@ fn snapshot(root: &Path, destination: &Path) -> io::Result<String> {
             "dune",
             "dune-project",
             "Justfile",
-            ".github/workflows/ci.yml",
+            ".github/workflows/release-check.yml",
             "engines/ocaml/engine.toml",
             "engines/racket/engine.toml",
             "proofs/reference-tabs/ReferenceTabs.lean",
@@ -223,7 +223,7 @@ fn build_identity(root: &Path) -> io::Result<()> {
     for (name, expected) in [
         (
             "ocaml-build: _target-dir\n",
-            "mkdir -p {{DUNE_BUILD_DIR}}\ndune build engines/ocaml",
+            "mkdir -p {{ DUNE_BUILD_DIR }}\ndune build engines/ocaml",
         ),
         (
             "build-engine-racket:\n",
