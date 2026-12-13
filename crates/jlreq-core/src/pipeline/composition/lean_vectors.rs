@@ -457,7 +457,7 @@ fn compose_restarts_at_the_first_stop_only_when_the_tab_can_move() -> Result<(),
     let mut composer = Composer::new();
     for input in rows(TABS, "kind\tprefix\tstops\trestart\ttarget", 69)? {
         let [kind, prefix, stops, restart, target] = input.fields()?;
-        let width = input.number("prefix", prefix)?;
+        let prefix_advance = InlineExtent::from_units(input.number("prefix", prefix)?);
         let source = if kind == "head" { "\tB" } else { "A\tB" };
         let construct = match kind {
             "plain" | "head" => None,
@@ -469,14 +469,11 @@ fn compose_restarts_at_the_first_stop_only_when_the_tab_can_move() -> Result<(),
         let mut clusters = Vec::new();
         while let Some((start, ch)) = characters.next() {
             let advance = match ch {
-                'A' => width,
-                '\t' => 10_i32,
-                _ => EM,
+                'A' => prefix_advance,
+                '\t' => InlineExtent::from_units(10),
+                _ => InlineExtent::from_units(EM),
             };
-            clusters.push(Cluster::new(
-                start..characters.offset(),
-                InlineExtent::from_units(advance),
-            ));
+            clusters.push(Cluster::new(start..characters.offset(), advance));
         }
         let size = Size::square(EM).map_err(|error| input.error("em", input.text, error))?;
         let text = ShapedText::new(source, size, Frame::Proportional, clusters)
