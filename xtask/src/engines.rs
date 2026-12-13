@@ -1809,6 +1809,13 @@ mod tests {
             lines.next(),
             Some("_sample-engine Rust=target/debug/jlreq-sample-engine")
         );
-        assert!(lines.count() >= 1, "{written}");
+        let references = lines.collect::<Vec<_>>();
+        for engine in [
+            "haskell-test Haskell=target/haskell/jlreq-engine-haskell",
+            "ocaml-test OCaml=target/dune/default/engines/ocaml/bin/jlreq_ocaml_engine.exe",
+            "test-engine-racket Racket=engines/racket/bin/jlreq-engine-racket",
+        ] {
+            assert!(references.contains(&engine), "{written} omits {engine}");
+        }
     }
 }

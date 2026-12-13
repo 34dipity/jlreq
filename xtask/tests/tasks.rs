@@ -452,6 +452,49 @@ fn every_recipe_an_aggregate_names_is_one_a_required_job_runs() -> Result<(), Te
 }
 
 #[test]
+fn required_checks_reach_the_test_and_comparison_commands() -> Result<(), TestError> {
+    let recipes = recipes(&read("Justfile")?);
+    for (name, command) in [
+        (
+            "test-ci",
+            "cargo nextest run --profile ci --workspace --all-features",
+        ),
+        ("deny", "cargo run --quiet -p xtask -- deny"),
+        (
+            "haskell-test",
+            "target/haskell/jlreq-haskell-tests {{ haskell_engine }}",
+        ),
+        ("ocaml-test", "dune runtest engines/ocaml"),
+        ("test-engine-racket", "raco test engines/racket/tests"),
+        ("_engine-milestone", r#"test -s "$directory/ids.txt""#),
+        (
+            "census-all",
+            "cargo run --quiet -p xtask -- engines --census-args {{ census_dir }}/engines.txt",
+        ),
+        (
+            "census-all",
+            "sh engines/census-all.sh {{ census_probe }} {{ census_summary }} $(cut -d ' ' -f 2 {{ census_dir }}/engines.txt)",
+        ),
+        (
+            "haskell-proof",
+            "cargo run --quiet -p xtask -- haskell-proof",
+        ),
+        (
+            "reference-tab-proof",
+            "cargo run --quiet -p xtask -- reference-tab-proof",
+        ),
+    ] {
+        let recipe = recipes.get(name).ok_or_else(|| format!("missing {name}"))?;
+        ensure!(
+            recipe.body.iter().any(|line| line == command)
+                && !recipe.body.iter().any(|line| line == "exit 0"),
+            "{name} must run {command} without an early success"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn normal_ci_requires_only_the_four_merge_checks() -> Result<(), TestError> {
     let recipes = recipes(&read("Justfile")?);
     let ci = recipes.get("ci").ok_or_else(|| "missing ci".to_owned())?;
