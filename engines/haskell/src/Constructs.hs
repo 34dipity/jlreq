@@ -38,8 +38,11 @@ data JidoriPlan = JidoriPlan
   , jidoriInitialCursor :: !Unit
   } deriving (Eq, Show)
 
-tabBreakAllowed :: Request -> Atom -> Bool
-tabBreakAllowed req atom = lineTabAtom req atom && not (any (inside (rangeStart (atomRange atom)) . constructRange) (requestConstructs req))
+tabBreakAllowed :: Request -> [Atom] -> Atom -> Bool
+tabBreakAllowed req atoms atom = lineTabAtom req atom && all permits (requestConstructs req)
+  where
+    offset = rangeStart (atomRange atom)
+    permits k = not (inside offset (constructRange k)) || canSplitConstruct atoms k offset
 
 data TabTarget = TabBoundary | TabText !Text.Text !Unit deriving (Eq, Show)
 

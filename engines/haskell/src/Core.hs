@@ -57,7 +57,7 @@ layout req
     inFuriwake :: Int -> Bool
     inFuriwake o = any (\k -> case k of Furiwake r _ _ -> inside o r; _ -> False) (requestConstructs req)
     lineTab :: Atom -> Bool
-    lineTab = tabBreakAllowed req
+    lineTab = tabBreakAllowed req atoms
     permitted :: Candidate -> Bool
     permitted c
       | candidateKind c == Mandatory || candidateTab c = True
@@ -201,7 +201,7 @@ measure req allAtoms original start end expanding = Measured annotated width hei
           Unpositioned -> pieceAt req at field originalPiece
           Positioned -> bindPieceField req at field originalPiece
         isTab = plainPiece planned && lineTabAtom req (pieceFirst planned)
-        exhausted = tabBreakAllowed req (pieceFirst planned) && at /= indent && tabAdvance req at field == Nothing
+        exhausted = tabBreakAllowed req allAtoms (pieceFirst planned) && at /= indent && tabAdvance req at field == Nothing
         (ok,own) | not isTab = (not exhausted,pieceWidth planned)
                  | Just advance <- tabAdvance req at field = (True,advance)
                  | not exhausted = (True,em)
