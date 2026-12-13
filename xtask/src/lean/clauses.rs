@@ -697,6 +697,18 @@ mod tests {
         (
             "3.6.3",
             0,
+            "no tab position corresponding to the target string",
+            "one tab position corresponding to the target string",
+        ),
+        (
+            "3.6.3",
+            1,
+            "対応するタブ位置がない場合",
+            "対応するタブ位置がある場合",
+        ),
+        (
+            "3.6.3",
+            0,
             "after the end of the preceding string",
             "at the end of the preceding string",
         ),

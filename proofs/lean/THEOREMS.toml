@@ -2339,3 +2339,15 @@ witness = "Jlreq.LineComposition.tab_first_witness"
 rust = "select_tab_stop"
 vectors = "tab_positions.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.tab_exhausted"
+module = "Jlreq.LineComposition"
+statement = "(cursor : Int) (unused : List Int) : nextTab cursor unused = none ↔ unused.all (fun pos => decide (pos ≤ cursor)) = true"
+type = "∀ (cursor : Int) (unused : List.{0} Int), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.LineComposition.nextTab cursor unused) (@Option.none.{0} Nat)) (@Eq.{1} Bool (@List.all.{0} Int unused fun (pos : Int) => @Decidable.decide (@LE.le.{0} Int Int.instLEInt pos cursor) (Int.decLe pos cursor)) Bool.true)"
+model = "Jlreq.LineComposition.nextTab"
+spec = "3.6.3"
+witness = "Jlreq.LineComposition.tab_exhausted_witness"
+rust = "select_tab_stop"
+vectors = "tab_positions.tsv"
+exported = true
