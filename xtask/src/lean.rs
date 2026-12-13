@@ -1726,10 +1726,10 @@ mod tests {
             .find(|entry| entry.name == name)
             .expect("final dot");
         entry.spec = "D.2#4".to_owned();
-        let findings = super::spec_findings(&tree, &redirected);
+        let wrong_note = super::spec_findings(&tree, &redirected);
         assert!(
-            findings.iter().any(|line| line.contains(name)),
-            "accepted D.2 note 4 for {name}: {findings:?}"
+            wrong_note.iter().any(|line| line.contains(name)),
+            "accepted D.2 note 4 for {name}: {wrong_note:?}"
         );
         let html = include_str!("../../spec/snapshot/index.html");
         tree.texts.insert(
