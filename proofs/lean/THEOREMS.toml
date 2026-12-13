@@ -1871,3 +1871,51 @@ witness = "Jlreq.Appendix.jis_comma_dot_witness"
 rust = "table_one_space_components"
 vectors = "dot_spacing.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.comma_dot_steps"
+module = "Jlreq.Appendix"
+statement = "(left right : Nat) : dotSteps .jlreq 7 left right = [(5, left, layoutUnits (left * 4)), (4, right, layoutUnits (right * 2))] ∧ dotSteps .jis 7 left right = [(2, right, layoutUnits (right * 2))] ∧ dotSteps .book 7 left right = [(3, left, layoutUnits (left * 4) - layoutUnits (2 * left))]"
+type = "∀ (left right : Nat), And (@Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (Jlreq.Appendix.dotSteps Jlreq.Appendix.Ladder.jlreq (@OfNat.ofNat.{0} Nat (nat_lit 7) (instOfNatNat (nat_lit 7))) left right) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5))) (@Prod.mk.{0, 0} Nat Nat left (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) left (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))))))) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) (@Prod.mk.{0, 0} Nat Nat right (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) right (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))))) (@List.nil.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)))))) (And (@Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (Jlreq.Appendix.dotSteps Jlreq.Appendix.Ladder.jis (@OfNat.ofNat.{0} Nat (nat_lit 7) (instOfNatNat (nat_lit 7))) left right) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@Prod.mk.{0, 0} Nat Nat right (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) right (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))))) (@List.nil.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))))) (@Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (Jlreq.Appendix.dotSteps Jlreq.Appendix.Ladder.book (@OfNat.ofNat.{0} Nat (nat_lit 7) (instOfNatNat (nat_lit 7))) left right) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3))) (@Prod.mk.{0, 0} Nat Nat left (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) left (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))))) (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) left))))) (@List.nil.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))))))"
+model = "Jlreq.Appendix.dotSteps"
+spec = "D.2#3"
+witness = "Jlreq.Appendix.comma_dot_steps_witness"
+rust = "append_table_reduction_sites"
+vectors = "dot_spacing.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.consecutive_dot_steps"
+module = "Jlreq.Appendix"
+statement = "(left right : Nat) : dotSteps .jlreq 5 left right = [(4, left, layoutUnits (left * 2)), (4, right, layoutUnits (right * 2))] ∧ dotSteps .jis 5 left right = [(2, left, layoutUnits (left * 2)), (2, right, layoutUnits (right * 2))] ∧ dotSteps .book 5 left right = []"
+type = "∀ (left right : Nat), And (@Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (Jlreq.Appendix.dotSteps Jlreq.Appendix.Ladder.jlreq (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5))) left right) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) (@Prod.mk.{0, 0} Nat Nat left (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) left (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))))) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) (@Prod.mk.{0, 0} Nat Nat right (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) right (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))))) (@List.nil.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)))))) (And (@Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (Jlreq.Appendix.dotSteps Jlreq.Appendix.Ladder.jis (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5))) left right) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@Prod.mk.{0, 0} Nat Nat left (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) left (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))))) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@Prod.mk.{0, 0} Nat Nat right (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) right (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))))) (@List.nil.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)))))) (@Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (Jlreq.Appendix.dotSteps Jlreq.Appendix.Ladder.book (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5))) left right) (@List.nil.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)))))"
+model = "Jlreq.Appendix.dotSteps"
+spec = "D.2#1"
+witness = "Jlreq.Appendix.consecutive_dot_steps_witness"
+rust = "append_table_reduction_sites"
+vectors = "dot_spacing.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.stop_dot_steps"
+module = "Jlreq.Appendix"
+statement = "(left right : Nat) : dotSteps .jlreq 6 left right = [(4, right, layoutUnits (right * 2))] ∧ dotSteps .jis 6 left right = [(2, right, layoutUnits (right * 2))] ∧ dotSteps .book 6 left right = []"
+type = "∀ (left right : Nat), And (@Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (Jlreq.Appendix.dotSteps Jlreq.Appendix.Ladder.jlreq (@OfNat.ofNat.{0} Nat (nat_lit 6) (instOfNatNat (nat_lit 6))) left right) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) (@Prod.mk.{0, 0} Nat Nat right (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) right (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))))) (@List.nil.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))))) (And (@Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (Jlreq.Appendix.dotSteps Jlreq.Appendix.Ladder.jis (@OfNat.ofNat.{0} Nat (nat_lit 6) (instOfNatNat (nat_lit 6))) left right) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@Prod.mk.{0, 0} Nat Nat right (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) right (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))))) (@List.nil.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))))) (@Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (Jlreq.Appendix.dotSteps Jlreq.Appendix.Ladder.book (@OfNat.ofNat.{0} Nat (nat_lit 6) (instOfNatNat (nat_lit 6))) left right) (@List.nil.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)))))"
+model = "Jlreq.Appendix.dotSteps"
+spec = "D.2#2"
+witness = "Jlreq.Appendix.stop_dot_steps_witness"
+rust = "append_table_reduction_sites"
+vectors = "dot_spacing.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.book_comma_floor"
+module = "Jlreq.Appendix"
+statement = "(left right shortage : Nat) : layoutUnits (left * 2) + layoutUnits (right * 2) ≤ bookCommaGap left right shortage ∧ (bookCommaGap left right shortage = layoutUnits (left * 2) + layoutUnits (right * 2) ↔ layoutUnits (left * 4) - layoutUnits (left * 2) ≤ shortage)"
+type = "∀ (left right shortage : Nat), And (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) left (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))) (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) right (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))))) (Jlreq.Appendix.bookCommaGap left right shortage)) (Iff (@Eq.{1} Nat (Jlreq.Appendix.bookCommaGap left right shortage) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) left (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))) (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) right (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))))) (@LE.le.{0} Nat instLENat (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) left (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))))) (Jlreq.Appendix.layoutUnits (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) left (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))))) shortage))"
+model = "Jlreq.Appendix.bookCommaGap"
+spec = "D.2#3"
+witness = "Jlreq.Appendix.book_comma_floor_witness"
+rust = "compose"
+vectors = "book_comma_gap.tsv"
+exported = true
