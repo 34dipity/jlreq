@@ -223,6 +223,20 @@ mod tests {
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         ("3.1.7", 0_usize, "cl-29", "cl-20"),
         ("3.1.8", 1, "cl-28", "cl-12"),
+        (
+            "C.2#1",
+            0,
+            "ideographic character (cl-19)",
+            "ideographic character (cl-09)",
+        ),
+        ("C.2#2", 1, "片仮名（cl-16）", "平仮名（cl-15）"),
+        (
+            "C.2#3",
+            1,
+            "小書きの平仮名は平仮名",
+            "小書きの平仮名は片仮名",
+        ),
+        ("C.3", 0, "no alternate rule", "an alternate rule"),
         ("3.1.6", 1, "12倍の位置", "13倍の位置"),
         (
             "3.1.6",
