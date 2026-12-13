@@ -110,6 +110,7 @@ pub(super) fn boundary_expansion_site(
         contextual_punctuation_is_solid(paragraph, after_cluster, character)
     });
     let boundary = crate::spec::TableOneBoundary {
+        order: style.reduction_table(),
         classes: crate::spec::ClassPair {
             before: before_class,
             after: after_class,
@@ -691,6 +692,7 @@ pub(super) fn trace_line_spacing(
             .is_some_and(|character| contextual_punctuation_is_solid(paragraph, after, character));
         let [before_term, after_term] =
             crate::spec::table_one_space_components(crate::spec::TableOneBoundary {
+                order: style.reduction_table(),
                 classes: crate::spec::ClassPair {
                     before: before_class,
                     after: after_class,
@@ -1181,6 +1183,7 @@ pub(super) fn append_table_reduction_sites(
         contextual_punctuation_is_solid(paragraph, after_cluster, character)
     });
     let components = crate::spec::table_one_space_components(crate::spec::TableOneBoundary {
+        order: style.reduction_table(),
         classes: crate::spec::ClassPair { before, after },
         before_size,
         after_size,
@@ -2080,6 +2083,7 @@ pub(super) fn line_end_space_after(paragraph: &Paragraph, style: &Style, ordinal
     let solid = character
         .is_some_and(|character| contextual_punctuation_is_solid(paragraph, cluster, character));
     crate::spec::table_one_space(crate::spec::TableOneBoundary {
+        order: style.reduction_table(),
         classes: crate::spec::ClassPair {
             before: class,
             after: 0,

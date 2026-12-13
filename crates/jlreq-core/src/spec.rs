@@ -204,6 +204,7 @@ impl ClassPair {
 
 #[derive(Clone, Copy)]
 pub(crate) struct TableOneBoundary {
+    pub(crate) order: ReductionTable,
     pub(crate) classes: ClassPair,
     pub(crate) before_size: Size,
     pub(crate) after_size: Size,
@@ -216,8 +217,10 @@ pub(crate) fn table_one_space(boundary: TableOneBoundary) -> i32 {
         .fold(0_i32, i32::saturating_add)
 }
 
+/// Under Table 4 only the middle dot contributes space after a comma, as B.2 note 5 specifies.
 pub(crate) fn table_one_space_components(boundary: TableOneBoundary) -> [i32; 2] {
     let TableOneBoundary {
+        order,
         classes: ClassPair { before, after },
         before_size,
         after_size,
@@ -226,9 +229,14 @@ pub(crate) fn table_one_space_components(boundary: TableOneBoundary) -> [i32; 2]
     let Some(cell) = crate::generated::table1::cell(before, after) else {
         return [0, 0];
     };
+    let omit_before = solid.before
+        || matches!(
+            (order, before, after),
+            (ReductionTable::Table4, COMMA, MIDDLE_DOT)
+        );
     let mut components = [0_i32; 2];
     for term in cell.terms {
-        if (term.trailing && solid.after) || (!term.trailing && solid.before) {
+        if (term.trailing && solid.after) || (!term.trailing && omit_before) {
             continue;
         }
         let size = if term.trailing {

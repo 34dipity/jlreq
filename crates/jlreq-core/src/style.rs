@@ -25,6 +25,8 @@ pub enum ReductionTable {
     /// JLReq's adopted method.
     Table3,
     /// The alternative JLReq records from JIS X 4051.
+    /// Section D.1 sets the initial space after a final middle dot to zero.
+    /// Under B.2 note 5 only the dot contributes a quarter em after a comma.
     Table4,
     /// A further method seen in books.
     Table5,

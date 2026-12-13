@@ -2335,6 +2335,7 @@ fn ordinary_boundary_space_after(paragraph: &Paragraph, ordinal: usize) -> i32 {
         .size_override()
         .unwrap_or_else(|| paragraph.text.size());
     crate::spec::table_one_space(crate::spec::TableOneBoundary {
+        order: Style::jlreq_2020().reduction_table(),
         classes: crate::spec::ClassPair {
             before: class_of_cluster(paragraph, ordinal),
             after: class_of_cluster(paragraph, ordinal.saturating_add(1)),
@@ -2388,6 +2389,7 @@ pub(super) fn ordinary_boundary_space_after_with_style(
         };
     }
     let table = crate::spec::table_one_space(crate::spec::TableOneBoundary {
+        order: style.reduction_table(),
         classes: crate::spec::ClassPair { before, after },
         before_size: current_size,
         after_size: following_size,
