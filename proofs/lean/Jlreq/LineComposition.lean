@@ -443,4 +443,24 @@ private theorem warichu_order_witness :
   warichu_order ⟨1, true, 9, 11⟩ [⟨2, true, 13, 7⟩] ⟨2, true, 13, 7⟩
     (List.mem_cons_of_mem _ List.mem_cons_self) rfl (by decide)
 
+/-- Among permitted divisions with the longer line first, minimize the difference in lengths. -/
+theorem warichu_nearest (first : Division) (rest : List Division) (candidate : Division)
+    (offered : candidate ∈ first :: rest) (allowed : candidate.permitted = true)
+    (ordered : candidate.second ≤ candidate.first) :
+    (warichuSplit first rest).first - (warichuSplit first rest).second ≤
+      candidate.first - candidate.second := by
+  have legal := warichu_permitted first rest candidate offered allowed
+  have ok := warichu_order first rest candidate offered allowed ordered
+  have bound := best_division first rest candidate offered
+  unfold tier gap at bound
+  rw [ite_eq_left allowed, ite_eq_left ordered, ite_eq_left legal, ite_eq_left ok] at bound
+  omega
+
+/-- The middle division is closest to equal lengths. -/
+private theorem warichu_nearest_witness :
+    (warichuSplit ⟨2, true, 10, 10⟩ [⟨3, true, 15, 5⟩]).first -
+      (warichuSplit ⟨2, true, 10, 10⟩ [⟨3, true, 15, 5⟩]).second ≤ 15 - 5 :=
+  warichu_nearest ⟨2, true, 10, 10⟩ [⟨3, true, 15, 5⟩] ⟨3, true, 15, 5⟩
+    (List.mem_cons_of_mem _ List.mem_cons_self) rfl (by decide)
+
 end Jlreq.LineComposition
