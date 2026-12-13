@@ -172,4 +172,36 @@ private theorem least_units_witness :
     1006 ≤ 8 * layoutUnits 1006 ∧ 8 * layoutUnits 1006 < 1014 :=
   least_units 1006
 
+/-- The three published reduction orders. -/
+inductive Ladder where
+  /-- Table 3 in JLReq. -/
+  | jlreq
+  /-- Table 4 follows `JIS X 4051`. -/
+  | jis
+  /-- Table 5 for the book convention. -/
+  | book
+  deriving BEq, DecidableEq
+
+/-- The ordinary gap inside a line, before any reduction.
+For Table 4 the project follows B.2 note 5 and the priorities of D.2 note 3.
+The English parenthesis of D.2 note 3 also mentions a half em after the comma.
+B.2 assigns that half only to the default reading of this pair. -/
+def interiorSpace (order : Ladder) (a b : Nat) : Space :=
+  if order = .jis ∧ a = 7 ∧ b = 5 then .following 2 false else tableOne a b
+
+/-- The change applies to this ordered pair alone, including at mixed sizes. -/
+theorem table_four_exception (order : Ladder) (a b : Nat) :
+    interiorSpace order a b ≠ tableOne a b ↔ order = .jis ∧ a = 7 ∧ b = 5 := by
+  unfold interiorSpace
+  split
+  · rename_i hit
+    obtain ⟨rfl, rfl, rfl⟩ := hit
+    decide
+  · simp_all
+
+/-- A comma before a middle dot has a different gap under Table 4. -/
+private theorem table_four_exception_witness :
+    interiorSpace .jis 7 5 ≠ tableOne 7 5 ↔ Ladder.jis = .jis ∧ 7 = 7 ∧ 5 = 5 :=
+  table_four_exception .jis 7 5
+
 end Jlreq.Appendix
