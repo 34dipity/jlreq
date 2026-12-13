@@ -315,4 +315,88 @@ private theorem jis_comma_dot_witness :
     reduction .jis 6 5 = .move 6 4 2 false :=
   jis_comma_dot 1000 500
 
+/-- Each entry gives the reduction step, the governing em, and the capacity in layout units for D.2 notes 1 through 3.
+The last step printed in a cell need not be the first step at the boundary. -/
+def dotSteps (order : Ladder) (a left right : Nat) : List (Nat × Nat × Nat) :=
+  let (p, q) := components (interiorSpace order a 5) left right
+  match reduction order a 5 with
+  | .move _ limit stage _ =>
+    if a == 5 then [(stage, left, layoutUnits p), (stage, right, layoutUnits q)]
+    else if a == 7 && order == .jlreq then
+      [(stage, left, layoutUnits p), (4, right, layoutUnits q)]
+    else if a == 7 && order == .book then [(stage, left, layoutUnits p - layoutUnits (limit * left))]
+    else [(stage, right, layoutUnits q)]
+  | _ => []
+
+/-- Two consecutive dots can give up both quarters in Tables 3 and 4. -/
+theorem consecutive_dot_steps (left right : Nat) :
+    dotSteps .jlreq 5 left right = [(4, left, layoutUnits (left * 2)), (4, right, layoutUnits (right * 2))] ∧
+    dotSteps .jis 5 left right = [(2, left, layoutUnits (left * 2)), (2, right, layoutUnits (right * 2))] ∧
+    dotSteps .book 5 left right = [] :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- A full stop keeps its half at every stage. -/
+theorem stop_dot_steps (left right : Nat) :
+    dotSteps .jlreq 6 left right = [(4, right, layoutUnits (right * 2))] ∧
+    dotSteps .jis 6 left right = [(2, right, layoutUnits (right * 2))] ∧
+    dotSteps .book 6 left right = [] :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- Table 3 gives the dot priority over the comma.
+In Table 5 the comma can shrink only to its own quarter, and the dot stays fixed. -/
+theorem comma_dot_steps (left right : Nat) :
+    dotSteps .jlreq 7 left right = [(5, left, layoutUnits (left * 4)), (4, right, layoutUnits (right * 2))] ∧
+    dotSteps .jis 7 left right = [(2, right, layoutUnits (right * 2))] ∧
+    dotSteps .book 7 left right = [(3, left, layoutUnits (left * 4) - layoutUnits (2 * left))] :=
+  ⟨rfl, rfl, rfl⟩
+
+/-- D.2 note 3 leaves the trailing quarter untouched in Table 5.
+Only the reading of the first component supplies capacity at this boundary. -/
+def bookCommaGap (left right shortage : Nat) : Nat :=
+  let (p, q) := components (interiorSpace .book 7 5) left right
+  let capacity := (dotSteps .book 7 left right).foldl (fun acc step => acc + step.2.2) 0
+  layoutUnits p - min shortage capacity + layoutUnits q
+
+/-- The two independently rounded quarters are a lower bound for all shortages.
+The gap reaches the bound exactly when the comma exhausts its capacity. -/
+theorem book_comma_floor (left right shortage : Nat) :
+    layoutUnits (left * 2) + layoutUnits (right * 2) ≤ bookCommaGap left right shortage ∧
+    (bookCommaGap left right shortage = layoutUnits (left * 2) + layoutUnits (right * 2) ↔
+      layoutUnits (left * 4) - layoutUnits (left * 2) ≤ shortage) := by
+  unfold bookCommaGap
+  rw [(comma_dot_steps left right).2.2]
+  have start : components (interiorSpace .book 7 5) left right = (left * 4, right * 2) := rfl
+  simp only [start, List.foldl, Nat.zero_add, Nat.mul_comm 2 left]
+  have halves : layoutUnits (left * 2) ≤ layoutUnits (left * 4) := by
+    unfold layoutUnits
+    omega
+  omega
+
+/-- A shortage of 251 exhausts the comma and still leaves 375 units between the marks. -/
+private theorem book_comma_floor_witness :
+    375 ≤ bookCommaGap 1000 500 251 ∧
+    (bookCommaGap 1000 500 251 = 375 ↔ 250 ≤ 251) :=
+  book_comma_floor 1000 500 251
+
+/-- Unequal em sizes give unequal capacities. -/
+private theorem consecutive_dot_steps_witness :
+    dotSteps .jlreq 5 1001 503 = [(4, 1001, 251), (4, 503, 126)] ∧
+    dotSteps .jis 5 1001 503 = [(2, 1001, 251), (2, 503, 126)] ∧
+    dotSteps .book 5 1001 503 = [] :=
+  consecutive_dot_steps 1001 503
+
+/-- Only the smaller em gives up space. -/
+private theorem stop_dot_steps_witness :
+    dotSteps .jlreq 6 1001 503 = [(4, 503, 126)] ∧
+    dotSteps .jis 6 1001 503 = [(2, 503, 126)] ∧
+    dotSteps .book 6 1001 503 = [] :=
+  stop_dot_steps 1001 503
+
+/-- The comma keeps 251 of its 501 units in Table 5. -/
+private theorem comma_dot_steps_witness :
+    dotSteps .jlreq 7 1001 503 = [(5, 1001, 501), (4, 503, 126)] ∧
+    dotSteps .jis 7 1001 503 = [(2, 503, 126)] ∧
+    dotSteps .book 7 1001 503 = [(3, 1001, 250)] :=
+  comma_dot_steps 1001 503
+
 end Jlreq.Appendix
