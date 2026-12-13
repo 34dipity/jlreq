@@ -236,6 +236,88 @@ fn compose_keeps_both_quarters_at_the_table_five_minimum() -> Result<(), VectorE
 }
 
 #[test]
+fn compose_obeys_both_sides_of_the_final_dot() -> Result<(), VectorError> {
+    use crate::axis::InlineExtent;
+    use crate::paragraph::Alignment;
+
+    const DOTS: &str = include_str!("../../../../../proofs/lean/vectors/final_dot.tsv");
+    const HALF: i32 = 500;
+    const QUARTER: i32 = 250;
+    const WORD_SPACE: i32 = 350;
+    let mut composer = Composer::new();
+    for input in rows(DOTS, "source\tshortage\tbefore\tafter", 49)? {
+        let [source, shortage, before, after] = input.fields()?;
+        let shortage = input.number::<i32>("shortage", shortage)?;
+        let (body, frame, previous) = match source {
+            "日・" => (EM, Frame::FullEm, 0_i32),
+            "。・" | "、・" => (HALF, Frame::HalfEm, HALF),
+            "・・" => (HALF, Frame::HalfEm, QUARTER),
+            "A B・" => (HALF, Frame::Proportional, 0_i32),
+            _ => return Err(input.error("source", source, "unexpected pair")),
+        };
+        let split = input
+            .require("source", source.strip_suffix('・'), "expected a final dot")?
+            .len();
+        let mut clusters = Vec::new();
+        let (base, prefix, earlier) = if source.starts_with("A ") {
+            clusters.push(Cluster::new(0..1, InlineExtent::from_units(HALF)).with_frame(frame));
+            clusters
+                .push(Cluster::new(1..2, InlineExtent::from_units(WORD_SPACE)).with_frame(frame));
+            (2, HALF + WORD_SPACE, WORD_SPACE - QUARTER)
+        } else {
+            (0, 0_i32, 0_i32)
+        };
+        clusters.extend([
+            Cluster::new(base..split, InlineExtent::from_units(body)).with_frame(frame),
+            Cluster::new(split..source.len(), InlineExtent::from_units(HALF)),
+        ]);
+        let text = ShapedText::new(
+            String::from(source),
+            Size::square(EM).map_err(|error| input.error("size", source, error))?,
+            Frame::HalfEm,
+            clusters,
+        )
+        .map_err(|error| input.error("clusters", source, error))?;
+        let available = (prefix + body + previous + EM)
+            .checked_sub(shortage)
+            .ok_or_else(|| input.error("shortage", input.text, "line measure overflow"))?;
+        let paragraph = Paragraph::builder(text, InlineExtent::from_units(available))
+            .alignment(Alignment::Start)
+            .build()
+            .map_err(|error| input.error("line", source, error))?;
+        let layout = composer
+            .compose(&paragraph, &Style::default())
+            .map_err(|error| input.error("compose", source, error))?;
+        let [line] = layout.lines() else {
+            return Err(input.error("lines", source, "expected a single line"));
+        };
+        let [.., prior, dot] = line.clusters() else {
+            return Err(input.error("placements", source, "expected a final pair"));
+        };
+        let origin = i64::from(prior.inline().units());
+        input.equal(
+            &origin,
+            &(i64::from(prefix) - i64::from(shortage.min(earlier))),
+            "§3.8.3 word space reduction precedes middle dot reduction",
+        )?;
+        let start = i64::from(dot.inline().units());
+        let end = i64::from(line.inline_extent().units());
+        input.equal(
+            &(
+                start - origin - i64::from(body),
+                end - start - i64::from(HALF),
+            ),
+            &(
+                input.number::<i64>("before", before)?,
+                input.number::<i64>("after", after)?,
+            ),
+            "§3.1.9 final middle dot",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn compose_cuts_every_paragraph_into_the_lines_the_lean_model_cuts() -> Result<(), VectorError> {
     let mut composer = Composer::new();
     for input in rows(VECTORS, COLUMNS, 900)? {
