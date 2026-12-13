@@ -80,22 +80,14 @@ const WRAPPER: &str = "opam exec -- ";
 ///
 /// A job that runs anything but a recipe runs a gate a developer cannot run before pushing, unless all it does is install a tool a recipe after it uses.
 /// These are the ones that do only that.
-const INSTALLS: [(&str, &str); 4] = [
+const INSTALLS: [(&str, &str); 2] = [
     (
-        "raco pkg install ",
-        "the Racket collections the engine is built and tested with, which the minimal distribution leaves out",
+        "rustup toolchain install ",
+        "the pinned Rust compiler with Clippy and rustfmt",
     ),
     (
         "asset=\"actionlint_",
-        "actionlint, from the release asset whose published digest the step checks, which no installer here verifies",
-    ),
-    (
-        "asset=\"elan-",
-        "elan, from the release asset whose published digest the step checks, which installs the Lean release proofs/lean/lean-toolchain names the first time `lake` runs",
-    ),
-    (
-        "asset=\"z3-",
-        "Z3, from its official release archive with the published SHA256 digest checked before extraction",
+        "the checksum-verified actionlint archive",
     ),
 ];
 
@@ -342,23 +334,28 @@ fn release_acceptance_runs_the_full_local_checks() -> Result<(), TestError> {
 #[test]
 fn every_recipe_a_workflow_runs_is_one_the_justfile_declares() -> Result<(), TestError> {
     let recipes = recipes(&read("Justfile")?);
-    let mut asked = 0_usize;
+    let mut asked = BTreeSet::new();
     let mut unknown = Vec::new();
     for (file, source) in workflows()? {
         let workflow = Workflow::parse(&source);
         for job in workflow.jobs() {
             for name in job.scripts().flat_map(|script| invoked(&script)) {
-                asked = asked.saturating_add(1);
+                asked.insert(name.clone());
                 if !recipes.contains_key(&name) {
                     unknown.push(format!("{file}: {}: just {name}", job.name()));
                 }
             }
         }
     }
-    ensure!(
-        asked > 20,
-        "the workflows run {asked} recipe(s), which is not the pipeline this reads"
-    );
+    for recipe in [
+        "ci",
+        "release-check",
+        "fuzz-scheduled",
+        "_mutants",
+        "mutants-merge",
+    ] {
+        ensure!(asked.contains(recipe), "no workflow runs just {recipe}");
+    }
     ensure!(
         unknown.is_empty(),
         "a workflow runs a recipe the Justfile does not declare, so the job fails for a reason that is not the gate it names: {unknown:#?}"
@@ -602,18 +599,23 @@ fn check_mutation_scope_and_shards() -> Result<(), TestError> {
         "3".to_owned(),
         "4".to_owned(),
     ]);
-    for path in [CI, ".github/workflows/mutants.yml"] {
-        let workflow = read(path)?;
-        if bracketed_values(&workflow, "package: ")? != packages {
-            return Err(format!("{path}: mutation packages differ").into());
-        }
-        if bracketed_values(&workflow, "shard: ")? != shards {
-            return Err(format!("{path}: mutation shards differ").into());
-        }
-        if !workflow.contains("${{ matrix.shard }}/4") {
-            return Err(format!("{path}: mutation shard denominator is absent").into());
-        }
-    }
+    let path = ".github/workflows/mutants.yml";
+    let workflow = read(path)?;
+    ensure_eq!(
+        bracketed_values(&workflow, "package: ")?,
+        packages,
+        "mutation packages"
+    );
+    ensure_eq!(
+        bracketed_values(&workflow, "shard: ")?,
+        shards,
+        "mutation shards"
+    );
+    ensure!(
+        workflow.contains("SHARD: ${{ matrix.shard }}/4")
+            && workflow.contains("just _mutants \"$PACKAGE\" \"$SHARD\" \"$RUN_ID\""),
+        "the manual workflow must pass the shard to the mutation runner"
+    );
     Ok(())
 }
 

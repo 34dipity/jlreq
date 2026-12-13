@@ -1671,32 +1671,48 @@ mod tests {
     }
 
     #[test]
-    fn only_the_exact_required_status_bridge_is_outside_the_project_aggregate() {
+    fn both_status_checks_require_a_successful_linux_run() {
         let sound = concat!(
-            "jobs:\n  fmt:\n    steps:\n      - run: just fmt-check\n",
-            "  ci-required:\n    if: always()\n    needs:\n      - fmt\n",
-            "    steps:\n      - run: verify\n",
-            "  required:\n    if: always()\n    needs:\n      - ci-required\n",
-            "    steps:\n      - name: Require the project aggregate to succeed\n",
+            "jobs:\n  linux:\n    runs-on: ubuntu-latest\n    steps:\n      - run: just ci\n",
+            "  ci-required:\n    name: ci-required\n    if: always()\n    needs:\n      - linux\n",
+            "    steps:\n      - name: Check Linux\n",
             "        env:\n          RESULTS: ${{ toJSON(needs.*.result) }}\n",
             "        run: |\n          echo \"${RESULTS}\"\n",
-            "          jq -e 'all(.[]; . == \"success\")' <<< \"${RESULTS}\"\n",
+            "          jq -e 'length == 1 and all(.[]; . == \"success\")' <<< \"${RESULTS}\"\n",
+            "  required:\n    name: required\n    if: always()\n    needs:\n      - ci-required\n",
+            "    steps:\n      - name: Check aggregate\n",
+            "        env:\n          RESULTS: ${{ toJSON(needs.*.result) }}\n",
+            "        run: |\n          echo \"${RESULTS}\"\n",
+            "          jq -e 'length == 1 and all(.[]; . == \"success\")' <<< \"${RESULTS}\"\n",
         );
-        assert!(
-            ci_job_violations(sound).is_empty(),
-            "{:?}",
-            ci_job_violations(sound)
-        );
+        assert_eq!(ci_job_violations(sound), Vec::<String>::new());
         for (before, after) in [
+            ("ubuntu-latest", "windows-latest"),
+            ("    runs-on:", "    if: false\n    runs-on:"),
+            ("    runs-on:", "    continue-on-error: true\n    runs-on:"),
             (
-                "  required:\n    if: always()",
-                "  required:\n    if: success()",
+                "    runs-on:",
+                "    strategy:\n      matrix:\n        os: [a, b]\n    runs-on:",
             ),
-            ("      - ci-required\n", "      - fmt\n"),
+            ("just ci", "echo just ci"),
+            ("just ci", "just ci || true"),
+            ("just ci", "true"),
+            ("      - run:", "      - if: false\n        run:"),
+            (
+                "      - run:",
+                "      - continue-on-error: true\n        run:",
+            ),
+            ("name: ci-required", "name: skipped"),
+            ("name: required", "name: other"),
+            ("if: always()", "if: success()"),
+            ("      - ci-required\n", "      - linux\n"),
+            ("      - linux\n", "      - missing\n"),
+            ("      - linux\n", ""),
             (
                 "      - ci-required\n",
-                "      - ci-required\n      - fmt\n",
+                "      - ci-required\n      - linux\n",
             ),
+            ("length == 1 and ", ""),
             (". == \"success\"", ". == \"success\" or . == \"skipped\""),
             ("${{ toJSON(needs.*.result) }}", "${{ toJSON(needs) }}"),
             ("      - name:", "      - if: success()\n        name:"),
@@ -1705,21 +1721,15 @@ mod tests {
                 "      - continue-on-error: true\n        name:",
             ),
             ("  required:", "  another-aggregate:"),
-            ("      - fmt\n", "      - missing\n"),
-            ("      - fmt\n", "      - fmt\n      - required\n"),
         ] {
-            let changed = sound.replace(before, after);
+            let changed = sound.replacen(before, after, 1);
             assert!(
                 !ci_job_violations(&changed).is_empty(),
                 "accepted {before} => {after}"
             );
         }
         let orphan = format!("{sound}\n  unrequired:\n    steps:\n      - run: true\n");
-        assert!(
-            ci_job_violations(&orphan)
-                .iter()
-                .any(|finding| finding.contains("`unrequired` is not in"))
-        );
+        assert!(!ci_job_violations(&orphan).is_empty());
     }
 
     /// A recipe is its name at the first column before a colon, and an assignment is not one.

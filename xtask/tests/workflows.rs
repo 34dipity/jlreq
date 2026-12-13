@@ -84,7 +84,11 @@ const INSTALLER_NAMES: [(&str, &str); 3] = [
 /// Tools `mise.toml` pins that no workflow installs, each with why none needs to.
 ///
 /// `rust` is not among them: every stable job installs it, and `every_stable_toolchain_is_the_release_rust_toolchain_toml_pins` holds that pin.
-const LOCAL_ONLY: [(&str, &str); 2] = [
+const LOCAL_ONLY: [(&str, &str); 3] = [
+    (
+        "committed",
+        "the commit hook and the local range check validate commit messages",
+    ),
     (
         "cargo-binstall",
         "it is how mise installs the `cargo:` tools, which a workflow installs through `taiki-e/install-action` instead",
@@ -215,24 +219,23 @@ fn a_reference_names_one_commit_or_it_is_not_pinned() {
 
 #[test]
 fn every_checkout_discards_its_credentials() -> Result<(), TestError> {
-    let mut checked = 0_usize;
     let mut persisted = Vec::new();
     for (file, source) in workflows()? {
         let workflow = Workflow::parse(&source);
         for job in workflow.jobs() {
+            let expected = usize::from(!matches!(job.name(), AGGREGATOR | "required"));
+            ensure_eq!(
+                job.using("actions/checkout@").count(),
+                expected,
+                "checkout count in {file} {}",
+                job.name()
+            );
             for step in job.using("actions/checkout@") {
-                checked = checked.saturating_add(1);
                 if !step.discards_checkout_credentials() {
                     persisted.push(format!("{file}: {}", job.name()));
                 }
             }
         }
-    }
-    if checked <= 30 {
-        return Err(format!(
-            "the workflows use checkout {checked} time(s), which is not the pipeline this reads"
-        )
-        .into());
     }
     if persisted.is_empty() {
         Ok(())
@@ -247,7 +250,6 @@ fn every_checkout_discards_its_credentials() -> Result<(), TestError> {
 #[test]
 fn every_action_a_workflow_uses_is_pinned_to_one_commit_and_says_which_release()
 -> Result<(), TestError> {
-    let mut used = 0_usize;
     let mut loose = Vec::new();
     let mut commits: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (file, source) in workflows()? {
@@ -261,7 +263,6 @@ fn every_action_a_workflow_uses_is_pinned_to_one_commit_and_says_which_release()
             if reference.starts_with("./") {
                 continue;
             }
-            used = used.saturating_add(1);
             let place = format!("{file}:{}", offset.saturating_add(1));
             if !pinned(reference) || release.trim().is_empty() {
                 loose.push(format!("{place}: {reference}"));
@@ -276,10 +277,13 @@ fn every_action_a_workflow_uses_is_pinned_to_one_commit_and_says_which_release()
             }
         }
     }
-    ensure!(
-        used > 50,
-        "the workflows use {used} action(s), which is not the pipeline this reads"
-    );
+    for name in [
+        "actions/checkout",
+        "taiki-e/install-action",
+        "haskell-actions/setup",
+    ] {
+        ensure!(commits.contains_key(name), "missing pinned action {name}");
+    }
     ensure!(
         loose.is_empty(),
         "an action is used by a tag, a branch or an abbreviated commit, any of which can come to name other code without this tree changing, or by a commit with no comment saying which release it is; pin the full commit and name its release in a trailing comment: {loose:#?}"
@@ -309,33 +313,43 @@ fn every_stable_toolchain_is_the_release_rust_toolchain_toml_pins() -> Result<()
         Some(&channel),
         "mise.toml's `rust` is what picks the compiler under `mise exec`, because mise exports RUSTUP_TOOLCHAIN and rustup ranks that above rust-toolchain.toml"
     );
-    let mut installed = 0_usize;
-    let mut adrift = Vec::new();
     for (file, source) in workflows()? {
         let workflow = Workflow::parse(&source);
         for job in workflow.jobs() {
+            let mut installed = BTreeSet::new();
             for step in job.using("dtolnay/rust-toolchain@") {
-                installed = installed.saturating_add(1);
-                let toolchain = step.value("toolchain");
-                if toolchain.as_deref() != Some(channel.as_str())
-                    && toolchain.as_deref() != Some(NIGHTLY)
-                    && !(matches!(job.name(), "miri" | "acceptance")
-                        && toolchain.as_deref() == Some(xtask::MIRI_TOOLCHAIN)
-                        && step.value("components").as_deref() == Some("miri"))
+                installed.insert(step.value("toolchain").unwrap_or_default());
+            }
+            for script in job.scripts() {
+                for line in script
+                    .lines()
+                    .filter_map(|line| line.trim().strip_prefix("rustup toolchain install "))
                 {
-                    adrift.push(format!("{file}: {}: {toolchain:?}", job.name()));
+                    let version = line.split_whitespace().next().unwrap_or_default();
+                    if version == xtask::MIRI_TOOLCHAIN {
+                        ensure!(line.ends_with("--component miri"), "missing Miri in {file}");
+                    }
+                    installed.insert(version.to_owned());
                 }
             }
+            let expected = match (file.as_str(), job.name()) {
+                ("ci.yml", AGGREGATOR | "required") | ("codeql.yml", "analyze") => BTreeSet::new(),
+                ("fuzz-scheduled.yml", "fuzz") => BTreeSet::from([NIGHTLY.to_owned()]),
+                ("release-check.yml", "acceptance") => BTreeSet::from([
+                    channel.clone(),
+                    NIGHTLY.to_owned(),
+                    xtask::MIRI_TOOLCHAIN.to_owned(),
+                ]),
+                _ => BTreeSet::from([channel.clone()]),
+            };
+            ensure_eq!(
+                installed,
+                expected,
+                "Rust versions in {file} {}",
+                job.name()
+            );
         }
     }
-    ensure!(
-        installed > 20,
-        "the workflows install a toolchain {installed} time(s), which is not the pipeline this reads"
-    );
-    ensure!(
-        adrift.is_empty(),
-        "a job installs a toolchain other than `{channel}` or `{NIGHTLY}`, or leaves the action to pick one, so CI compiles with a release no developer has; give its `toolchain:` input the release rust-toolchain.toml pins: {adrift:#?}"
-    );
     Ok(())
 }
 
@@ -421,11 +435,6 @@ fn installs(
 fn every_tool_a_workflow_installs_is_the_version_mise_pins() -> Result<(), TestError> {
     let tools = mise()?;
     let installs = installs(&tools)?;
-    ensure!(
-        installs.len() > 30,
-        "the workflows install {} tool(s), which is not the pipeline this reads",
-        installs.len()
-    );
     let adrift: Vec<String> = installs
         .iter()
         .filter(|(_, name, version)| version.is_none() || tools.get(name) != version.as_ref())
@@ -492,48 +501,29 @@ fn every_engine_toolchain_is_one_version_in_every_workflow() -> Result<(), TestE
 }
 
 #[test]
-fn ci_required_passes_a_skipped_job_only_when_that_job_says_when_it_runs() -> Result<(), TestError>
-{
-    let workflow = read(CI)?;
-    let workflow = Workflow::parse(&workflow);
-    let jobs = workflow.jobs();
-    let aggregator = jobs
-        .iter()
-        .find(|job| job.name() == AGGREGATOR)
-        .ok_or_else(|| format!("{CI} has no `{AGGREGATOR}` job"))?;
+fn the_only_required_job_runs_the_ci_recipe() -> Result<(), TestError> {
+    let source = read(CI)?;
+    let workflow = Workflow::parse(&source);
+    let [linux, aggregate, required] = workflow.jobs() else {
+        return Err("CI must contain one Linux job and two status checks".into());
+    };
+    ensure_eq!(linux.name(), "linux", "unexpected CI runner");
+    ensure_eq!(aggregate.name(), AGGREGATOR, "missing project aggregate");
     ensure_eq!(
-        aggregator.condition().as_deref(),
-        Some("always()"),
-        "without `if: always()` a failed job skips `{AGGREGATOR}` instead of failing it, and branch protection reads a skipped check as a pass"
+        required.name(),
+        "required",
+        "missing branch protection check"
     );
-    let conditional: BTreeSet<String> = jobs
-        .iter()
-        .filter(|job| aggregator.needs().contains(&job.name()) && job.condition().is_some())
-        .map(|job| job.name().to_owned())
-        .collect();
-    let step = aggregator
-        .steps()
-        .iter()
-        .find(|step| step.value("CONDITIONAL").is_some())
-        .ok_or_else(|| format!("`{AGGREGATOR}` names no CONDITIONAL jobs"))?;
-    let excused: BTreeSet<String> = step
-        .value("CONDITIONAL")
-        .unwrap_or_default()
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
+    ensure_eq!(aggregate.needs(), ["linux"], "unexpected required job");
     ensure_eq!(
-        excused,
-        conditional,
-        "`{AGGREGATOR}` may pass a skipped job only when that job's own `if:` is what skipped it; any other skip is a job that did not run, and a merge it passes is a merge nothing checked"
+        required.needs(),
+        [AGGREGATOR],
+        "unexpected status dependency"
     );
-    let script = step.value("run").unwrap_or_default();
-    ensure!(
-        script.contains("$CONDITIONAL")
-            && script.contains("= success")
-            && !script.contains("failure")
-            && !script.contains("cancelled"),
-        "`{AGGREGATOR}` must name what passes — success, and a skip for a CONDITIONAL job — rather than what fails, because a list of failing results lets every result it does not list through: {script}"
-    );
+    let commands: Vec<_> = linux
+        .scripts()
+        .filter(|script| script.starts_with("just "))
+        .collect();
+    ensure_eq!(commands, ["just ci"], "CI must run exactly one recipe");
     Ok(())
 }
