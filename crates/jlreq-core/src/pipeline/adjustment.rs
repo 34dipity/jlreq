@@ -2055,6 +2055,8 @@ pub(super) fn effective_cluster_advance_on_line_without_ruby(
 
 /// Return the trailing space retained at a line break.
 /// In tate-chu-yoko, the first member carries the trailing space for the entire run.
+/// D.1 starts Table 4 with no space after a final middle dot.
+/// B.2 notes 2 and 6 have separate style choices for closing brackets and commas.
 pub(super) fn line_end_space_after(paragraph: &Paragraph, style: &Style, ordinal: usize) -> i32 {
     let Some(cluster) = paragraph.text.clusters().get(ordinal) else {
         return 0;
@@ -2065,6 +2067,7 @@ pub(super) fn line_end_space_after(paragraph: &Paragraph, style: &Style, ordinal
     let class = class_of_cluster_with_style(paragraph, style, ordinal);
     if (class == crate::spec::CLOSING_BRACKET
         && style.line_end_punctuation() == LineEndPunctuation::Solid)
+        || (class == crate::spec::MIDDLE_DOT && style.reduction_table() == ReductionTable::Table4)
         || (class == crate::spec::COMMA
             && style.line_end_full_stop_comma() == LineEndFullStopComma::Jis)
     {
