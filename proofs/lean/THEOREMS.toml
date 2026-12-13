@@ -1979,3 +1979,27 @@ witness = "Jlreq.Appendix.word_space_edges_witness"
 rust = "reduction_cell"
 vectors = "appendix_tables.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.blank_expansion"
+module = "Jlreq.Appendix"
+statement = ": classes.flatMap (fun a => (classes.filter (fun b => decide (expansion a b = .blank) && tableTwo a b == .opportunity)).map (fun b => (a, b))) = [(24, 27)]"
+type = "@Eq.{1} (List.{0} (Prod.{0, 0} Nat Nat)) (@List.flatMap.{0, 0} Nat (Prod.{0, 0} Nat Nat) (fun (a : Nat) => @List.map.{0, 0} Nat (Prod.{0, 0} Nat Nat) (fun (b : Nat) => @Prod.mk.{0, 0} Nat Nat a b) (@List.filter.{0} Nat (fun (b : Nat) => Bool.and (@Decidable.decide (@Eq.{1} Jlreq.Appendix.Adjustment (Jlreq.Appendix.expansion a b) Jlreq.Appendix.Adjustment.blank) (Jlreq.Appendix.instDecidableEqAdjustment (Jlreq.Appendix.expansion a b) Jlreq.Appendix.Adjustment.blank)) (@BEq.beq.{0} Jlreq.Appendix.Break Jlreq.Appendix.instBEqBreak (Jlreq.Appendix.tableTwo a b) Jlreq.Appendix.Break.opportunity)) Jlreq.Appendix.classes)) Jlreq.Appendix.classes) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 24) (instOfNatNat (nat_lit 24))) (@OfNat.ofNat.{0} Nat (nat_lit 27) (instOfNatNat (nat_lit 27)))) (@List.nil.{0} (Prod.{0, 0} Nat Nat)))"
+model = "Jlreq.Appendix.expansion"
+spec = "E.1"
+witness = "Jlreq.Appendix.blank_expansion_witness"
+rust = "expansion_cell"
+vectors = "appendix_tables.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.prohibition_difference"
+module = "Jlreq.Appendix"
+statement = ": classes.flatMap (fun a => (classes.filter (fun b => let cross := decide (tableOne a b = .impossible) (tableTwo a b == .impossible) != cross || decide (expansion a b = .impossible) != cross || [Ladder.jlreq, .jis, .book].any (fun t => decide (reduction t a b = .impossible) != cross) )).map (fun b => (a, b))) = [(28, 26)]"
+type = "@Eq.{1} (List.{0} (Prod.{0, 0} Nat Nat)) (@List.flatMap.{0, 0} Nat (Prod.{0, 0} Nat Nat) (fun (a : Nat) => @List.map.{0, 0} Nat (Prod.{0, 0} Nat Nat) (fun (b : Nat) => @Prod.mk.{0, 0} Nat Nat a b) (@List.filter.{0} Nat (fun (b : Nat) => have cross : Bool := @Decidable.decide (@Eq.{1} Jlreq.Appendix.Space (Jlreq.Appendix.tableOne a b) Jlreq.Appendix.Space.impossible) (Jlreq.Appendix.instDecidableEqSpace (Jlreq.Appendix.tableOne a b) Jlreq.Appendix.Space.impossible); Bool.or (Bool.or (@bne.{0} Bool (@instBEqOfDecidableEq.{0} Bool instDecidableEqBool) (@BEq.beq.{0} Jlreq.Appendix.Break Jlreq.Appendix.instBEqBreak (Jlreq.Appendix.tableTwo a b) Jlreq.Appendix.Break.impossible) cross) (@bne.{0} Bool (@instBEqOfDecidableEq.{0} Bool instDecidableEqBool) (@Decidable.decide (@Eq.{1} Jlreq.Appendix.Adjustment (Jlreq.Appendix.expansion a b) Jlreq.Appendix.Adjustment.impossible) (Jlreq.Appendix.instDecidableEqAdjustment (Jlreq.Appendix.expansion a b) Jlreq.Appendix.Adjustment.impossible)) cross)) (@List.any.{0} Jlreq.Appendix.Ladder (@List.cons.{0} Jlreq.Appendix.Ladder Jlreq.Appendix.Ladder.jlreq (@List.cons.{0} Jlreq.Appendix.Ladder Jlreq.Appendix.Ladder.jis (@List.cons.{0} Jlreq.Appendix.Ladder Jlreq.Appendix.Ladder.book (@List.nil.{0} Jlreq.Appendix.Ladder)))) fun (t : Jlreq.Appendix.Ladder) => @bne.{0} Bool (@instBEqOfDecidableEq.{0} Bool instDecidableEqBool) (@Decidable.decide (@Eq.{1} Jlreq.Appendix.Adjustment (Jlreq.Appendix.reduction t a b) Jlreq.Appendix.Adjustment.impossible) (Jlreq.Appendix.instDecidableEqAdjustment (Jlreq.Appendix.reduction t a b) Jlreq.Appendix.Adjustment.impossible)) cross)) Jlreq.Appendix.classes)) Jlreq.Appendix.classes) (@List.cons.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 28) (instOfNatNat (nat_lit 28))) (@OfNat.ofNat.{0} Nat (nat_lit 26) (instOfNatNat (nat_lit 26)))) (@List.nil.{0} (Prod.{0, 0} Nat Nat)))"
+model = "Jlreq.Appendix.tableOne"
+spec = "B.2#13"
+witness = "Jlreq.Appendix.prohibition_difference_witness"
+rust = "table_one_space_components"
+vectors = "appendix_tables.tsv"
+exported = true
