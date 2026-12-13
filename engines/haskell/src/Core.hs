@@ -173,9 +173,11 @@ measure req allAtoms original start end expanding = Measured annotated width hei
     padAfter p = after p + maybe 0 before (find (\q -> rangeStart (atomRange (pieceFirst q)) == rangeEnd (atomRange (pieceLast p))) pieces)
     gap :: Piece -> Maybe Piece -> Gap
     gap p Nothing
-      | atomClass (pieceLast p) == 30
+      | Just (TateChuYoko {},_) <- pieceStructure p
       , Just following <- find ((==end) . rangeStart . atomRange) allAtoms =
           (solid (sizeInline (atomSize following))) { gapNatural = naturalGap req (pieceLast p) (Just following) }
+      | Just (k,_) <- pieceStructure p, offLineConstruct (requestWritingMode req) k =
+          solid (sizeInline (atomSize (pieceLast p)))
     gap p next
       | collapsed (pieceLast p) = solid (sizeInline (atomSize (pieceLast p)))
       | maybe False (collapsed . pieceFirst) next = (solid (sizeInline (atomSize (pieceLast p)))) { gapNatural = naturalGap req (pieceLast p) (pieceFirst <$> next) }
