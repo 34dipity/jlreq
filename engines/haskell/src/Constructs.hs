@@ -378,15 +378,15 @@ scriptRanges = foldr entry [] (rows $(embed "spec/derived/scripts.tsv"))
     hex t = case readHex (Text.unpack t) of [(n,"")] -> Just n; _ -> Nothing
 
 overhang :: Request -> [Atom] -> Bool -> Atom -> Unit -> Unit
-overhang req atoms before base rubyEm = case neighbor of
-  Nothing -> if before && rangeStart (atomRange base) == 0 && setting st "ruby.overhang_indent" == "permitted" then min rubyEm (requestFirstLineIndent req) else 0
+overhang req atoms before base rubyEm = min rubyEm $ case neighbor of
+  Nothing -> if before && rangeStart (atomRange base) == 0 && setting st "ruby.overhang_indent" == "permitted" then requestFirstLineIndent req else 0
   Just a
-    | atomClass a == 8 -> min rubyEm (atomOwn a)
+    | atomClass a == 8 -> atomOwn a
     | atomClass a == 14 -> rubyEm
     | kana a -> if setting st "ruby.overhang_kana" == "none" || setting st "ruby.overhang_kana" == "jis" && kanaScript a /= "Hiragana" then 0 else rubyEm
     | setting st "ruby.overhang_kana" == "any" -> rubyEm
     | before && atomClass a `elem` [2,6,7] || not before && atomClass a == 1 -> gap a
-    | before && atomClass a == 1 || not before && atomClass a `elem` [2,6,7] -> min rubyEm (atomOwn a)
+    | before && atomClass a == 1 || not before && atomClass a `elem` [2,6,7] -> atomOwn a
     | atomClass a == 5 -> gap a + parts rubyEm 360
     | otherwise -> 0
   where
