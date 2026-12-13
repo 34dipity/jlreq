@@ -11,6 +11,7 @@ C/table-two-closing-bracket-common-to-all-levels
 C.2-note-11/quantity-symbol-is-unbreakable
 3.1.5/pattern-2-first-and-wrapped-opening-brackets
 3.1.6/sentence-medial-role-opens-quarter-em-on-both-sides
+3.1.6/medial-mark-respects-the-opening-bracket-space
 3.9.2/unlisted-code-point-ideographic-override
 3.9.2/ambiguous-context-highest-class-override
 3.9.2/vertical-quote-keeps-its-only-listed-class
