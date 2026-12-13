@@ -605,7 +605,7 @@ fn spec_findings(tree: &Tree, entries: &[Entry]) -> Vec<String> {
         .filter(|line| !line.starts_with('#'))
         .filter_map(|line| line.split('\t').next())
         .collect();
-    entries
+    let mut findings: Vec<_> = entries
         .iter()
         .filter(|entry| !cites(tree, &known, &entry.spec))
         .map(|entry| {
@@ -614,7 +614,12 @@ fn spec_findings(tree: &Tree, entries: &[Entry]) -> Vec<String> {
                 entry.line, entry.spec
             )
         })
-        .collect()
+        .collect();
+    if tree.paths.contains("proofs/lean/Jlreq/Appendix.lean") {
+        let decision = tree.text(clauses::RESOLUTION).unwrap_or_default();
+        findings.extend(clauses::rounding(decision, entries));
+    }
+    findings
 }
 
 /// Whether `spec` is an address in `known`, in its canonical spelling, or a Markdown document under `docs/` that `tree` holds, with no fragment or with the anchor of one of its headings.
