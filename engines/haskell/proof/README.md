@@ -11,9 +11,10 @@ The required Lean CI job runs the same gate with GHC 9.14.1 and the existing Lea
 No additional Haskell package or Lean dependency is downloaded by this gate.
 
 `mise x -- cargo run --quiet -p xtask -- haskell-proof --priority-controls` provides a focused annotation-control preflight.
-It requires the same source snapshot, native extraction, complete positive forty-one-theorem kernel and axiom audit, four actual-source theorem refusals, and a restored complete proof after each refusal.
-It also checks final source equality.
-This mode does not run the eighty-five native refusal controls, historical refinements, or the remaining sixteen extracted controls, and does not replace the required no-argument canonical gate.
+It checks four changes to the annotation rules.
+Use `mise x -- cargo run --quiet -p xtask -- haskell-proof --tcy-controls` to check the two margin inputs and a reversed allocation.
+Both commands check the full theorem inventory before the mutation and after restoring the source.
+The full gate also checks the other mutations and historical refinements.
 Unknown or combined arguments fail before preparation.
 
 The native GHC frontend loads the production application entrypoint and checks its ten-module source graph.
@@ -46,7 +47,7 @@ Its production connection checks the actual `Attachment` cluster, paragraph mode
 Ruby, script, reference-mark, and phonetic attachment placement share this path, while repeated emphasis symbols retain their separate upright path.
 These are checks of producer identities and expression forms, not proofs of the complete producer traversals.
 The shared Lean axiom audit checks every generated declaration and the exact theorem inventory in [audit.tsv](audit.tsv).
-The gate checks forty-one named declarations.
+The gate checks 42 named declarations.
 Its actual-source negative controls cover a false classifier branch, removed clamps, zeroed reservation or centering helpers, inverted adjacent equality, omitted sorting, duplicated trim sides, and an incorrect key length, followed by restored proofs.
 They also alter a protected Western class, assign a nonzero protected slot, and remove clockwise annotation rotation.
 Two further obligations compare the extracted prepared-source slice and compatibility wrapper with the historical encode, drop, take, and decode composition.
@@ -81,10 +82,15 @@ It is not a byte equality claim about coercion proofs or a verification of GHC.
 Two kernel theorems establish pointwise equality of the defined pure old let and supplied-producer forms and lift it through an arbitrary unchanged context by function extensionality and congruence.
 Their source connection requires every preceding native check; a generic theorem without the complete body and caller comparison is insufficient.
 The gate admits a renamed cache parameter and rejects changed request ownership, an eager force, selected-list substitutions, a changed penalty, discarded cost, changed tie selection, and a modified unchanged helper.
-The eighty-five native refusal controls and twenty extracted-implementation theorem refusals are followed by restoration checks.
+The gate restores the source after each of 87 native checks and 21 mutations that must fail a proof.
 These refactoring obligations do not establish the correctness of the owned cost algorithms, complete layout semantics, termination, exception behavior, or a performance bound.
 The source digest includes production modules, embedded specification inputs, compiler entrypoints, the frontend, the theorem template, the inventory, the audit, and the Rust gate.
 Source changes during a run fail the gate.
+
+For tate-chu-yoko, GHC checks that the margin uses the line body depth and the raw advances of the selected members.
+Lean proves that the left and right margins use all the free space and differ by at most one unit.
+The right margin gets the extra unit when the free space is odd.
+The margin theorem covers every nonnegative integer surplus.
 
 The TCY fragment extracts both recursive equations of the private `tateChuYokoExtent` helper over the actual native `Normalize.Atom` type and builtin `Integer` result.
 Its empty result is zero, and its recursive result compares the current member's effective block size with the complete strict tail.

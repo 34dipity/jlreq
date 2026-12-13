@@ -77,7 +77,7 @@ extract output = do
   core <- selected summaries "Core" >>= parseModule >>= typecheckModule >>= renamed
   coreSummary <- selected summaries "Core"
   mapM_ (uncurry (checkIntegerType group))
-    [("Constructs.tabGap", 3), ("Constructs.extentResidual", 2), ("Constructs.reservedEndGap", 5), ("Constructs.reservedCenterGap", 5), ("Constructs.centeredBlockOffset", 2)]
+    [("Constructs.tabGap", 3), ("Constructs.extentResidual", 2), ("Constructs.reservedEndGap", 5), ("Constructs.reservedCenterGap", 5), ("Constructs.centeredBlockOffset", 2), ("Constructs.tateChuYokoRightMargin", 1)]
   mapM_ (\name -> checkIntegerType normalize ("Normalize." ++ name) 1) ["middleDotTrimBefore", "middleDotTrimAfter"]
   mapM_ (\name -> checkFunctionType protocol ("Protocol." ++ name) (mkVisFunTysMany [mkListTy integerTy] boolTy)) ["adjacentDifferent", "distinctPositions"]
   checkKeyType modelGroup protocol
@@ -101,7 +101,7 @@ extract output = do
   liftIO $ either fail pure (classCallerBindings lists classPrimitives normalize)
   liftIO $ either fail pure (classRangeProducer modelGroup)
   costSharing coreSummary
-  liftIO $ case sequence [classifier modelGroup, arithmetic group "tabGap" 3, arithmetic group "extentResidual" 2, reserved group "reservedEndGap", reserved group "reservedCenterGap", scalar group "Constructs.centeredBlockOffset" ["lineDepth", "blockDepth"], scalar normalize "Normalize.middleDotTrimBefore" ["surplus"], scalar normalize "Normalize.middleDotTrimAfter" ["surplus"], adjacent protocol, distinct protocol, clusterKey protocol, rubySolid group, rubyWeight group, annotationOrientation group, tcyAggregate group, classFragments lists normalize, classCoverage lists normalize, sourceFragments sourceNames normalize] of
+  liftIO $ case sequence [classifier modelGroup, arithmetic group "tabGap" 3, arithmetic group "extentResidual" 2, reserved group "reservedEndGap", reserved group "reservedCenterGap", scalar group "Constructs.centeredBlockOffset" ["lineDepth", "blockDepth"], scalar group "Constructs.tateChuYokoRightMargin" ["surplus"], scalar normalize "Normalize.middleDotTrimBefore" ["surplus"], scalar normalize "Normalize.middleDotTrimAfter" ["surplus"], adjacent protocol, distinct protocol, clusterKey protocol, rubySolid group, rubyWeight group, annotationOrientation group, tcyAggregate group, classFragments lists normalize, classCoverage lists normalize, sourceFragments sourceNames normalize] of
     Left problem -> fail problem
     Right branches -> mapM_ putStrLn (concat branches)
   liftIO (putStrLn "costSharing\tchecked")
@@ -806,6 +806,35 @@ tcyCallerBindings lists wireOperators normalize protocol group = do
         _ -> Left "TCY render branch must be unique and consume its actual construct"
     _ -> Left "TCY rendering must scrutinize its actual construct"
   checkTcyStructure lists group
+  checkTcyMargin group
+
+checkTcyMargin :: HsGroup GhcRn -> Either String ()
+checkTcyMargin group = do
+  let caller = "Constructs.annotate"
+  arguments <- functionArguments group caller
+  depth <- namedOuter group caller "baseHeight"
+  values <- consumedExpressions group caller
+  case (arguments,namedCalls "Constructs.tateChuYokoRightMargin" 1 values) of
+    ([_request,atoms,_placements],[[input]])
+      | Just (clamp,[zero,difference]) <- applicationView (unLoc input)
+      , standard clamp eqName "max",isZero (unLoc zero)
+      , OpApp _ line (L _ (HsVar _ minus)) width <- stripExpression (unLoc difference)
+      , unWithUserRdr (unLoc minus) == minusName,expressionName line == Just depth
+      , Just (total,[members]) <- applicationView (unLoc width)
+      , samePackage total eqName,occurrence total == "sum"
+      , HsDo _ ListComp parts <- stripExpression (unLoc members)
+      , [BindStmt _ pattern source,BodyStmt _ condition _ _,LastStmt _ advance _ _] <- map unLoc (unLoc parts)
+      , expressionName source == Just atoms,Right atom <- patternVariable pattern
+      , projectionOf "Normalize.atomRaw" atom advance
+      , Just (contains,[range,member]) <- applicationView (unLoc condition)
+      , qualified contains == "Normalize.contains",projectionOf "Normalize.atomRange" atom member
+      , Just selectedRange <- expressionName range
+      , [selectedRange] == [name | HsCase _ _ (MG _ alternatives) <- values
+          , L _ Match {m_pats=patterns} <- unLoc alternatives
+          , [L _ ConPat {pat_args=PrefixCon [L _ (ParPat _ (L _ ConPat {pat_con=constructor,pat_args=PrefixCon [field]}))]}] <- [unLoc patterns]
+          , qualified (unWithUserRdr (unLoc constructor)) == "Model.TateChuYoko"
+          , Right name <- [patternVariable field]] -> pure ()
+    _ -> Left "TCY right margin must consume the line depth and the selected members' raw advances"
 
 checkTcyWireSize :: (Name,Name) -> HsGroup GhcRn -> Either String ()
 checkTcyWireSize (mapper,apply) protocol = do

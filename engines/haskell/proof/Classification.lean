@@ -55,6 +55,7 @@ def productionCenter (_ _ _ _ _ : Int) : Int := 0
 def productionTrimBefore (_ : Int) : Int := 0
 def productionTrimAfter (_ : Int) : Int := 0
 def productionBlockOffset (_ _ : Int) : Int := 0
+def productionTcyRightMargin (_ : Int) : Int := 0
 def productionAdjacent : List Int → Bool
   | [] => false
   | [_] => false
@@ -336,6 +337,19 @@ theorem trim_balanced (surplus : Int) (nonnegative : 0 ≤ surplus) :
 private theorem trim_balanced_witness : 0 ≤ productionTrimBefore 3 ∧ productionTrimBefore 3 ≤ productionTrimAfter 3 ∧
     productionTrimAfter 3 ≤ productionTrimBefore 3 + 1 :=
   trim_balanced 3 (by decide)
+
+theorem tcy_margins (surplus : Int) (nonnegative : 0 ≤ surplus) :
+    let left := surplus / 2
+    let right := productionTcyRightMargin surplus
+    left + right = surplus ∧ 0 ≤ left ∧ left ≤ right ∧ right ≤ left + 1 ∧ right - left = surplus % 2 := by
+  simp only [productionTcyRightMargin, Int.tdiv_eq_ediv_of_nonneg nonnegative]
+  omega
+
+private theorem tcy_margins_witness :
+    let left := (267 : Int) / 2
+    let right := productionTcyRightMargin 267
+    left + right = 267 ∧ 0 ≤ left ∧ left ≤ right ∧ right ≤ left + 1 ∧ right - left = 267 % 2 :=
+  tcy_margins 267 (by decide)
 
 theorem block_offset_exact (lineDepth blockDepth : Int) :
     productionBlockOffset lineDepth blockDepth = Int.tdiv (lineDepth - blockDepth) 2 := by

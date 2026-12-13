@@ -47,7 +47,7 @@ const KINDS: [&str; 9] = [
 ];
 const COST_BASELINE: &str = "engines/haskell/proof/LineCostBefore.hs";
 const COST_BASELINE_SHA: &str = "4a26ebedffe39712c840f9882b299fea18c08ef3b16dd84505cc38afc960652d";
-const THEOREMS: [&str; 41] = [
+const THEOREMS: [&str; 42] = [
     "HaskellClassification.adjacent_correct",
     "HaskellClassification.annotation_first_exact",
     "HaskellClassification.annotation_first_prefix",
@@ -86,6 +86,7 @@ const THEOREMS: [&str; 41] = [
     "HaskellClassification.tcy_extent_least",
     "HaskellClassification.tcy_extent_nonnegative",
     "HaskellClassification.tcy_extent_upper_bound",
+    "HaskellClassification.tcy_margins",
     "HaskellClassification.trim_balanced",
     "HaskellClassification.trim_before_exact",
     "HaskellClassification.trim_conservation",
@@ -105,7 +106,7 @@ const CLASSIFIER: &str = "engines/haskell/src/Model.hs";
 const CONSTRUCTS: &str = "engines/haskell/src/Constructs.hs";
 const TEMPLATE: &str = include_str!("../../engines/haskell/proof/Classification.lean");
 const PRODUCTION_DEFAULTS: &str = "def production (_ : Kind) : Expression := .constant false\ndef productionGap : Gap := .unclamped\ndef productionResidual : Gap := .unclamped\ndef productionEnd (_ _ _ _ _ : Int) : Int := 0\ndef productionCenter (_ _ _ _ _ : Int) : Int := 0";
-const RUNTIME_DEFAULTS: &str = "def productionTrimBefore (_ : Int) : Int := 0\ndef productionTrimAfter (_ : Int) : Int := 0\ndef productionBlockOffset (_ _ : Int) : Int := 0\ndef productionAdjacent : List Int → Bool\n  | [] => false\n  | [_] => false\n  | _ :: second :: rest => productionAdjacent (second :: rest)\ndef productionDistinct (sorter : List Int → List Int) (values : List Int) : Bool :=\n  productionAdjacent (sorter values)";
+const RUNTIME_DEFAULTS: &str = "def productionTrimBefore (_ : Int) : Int := 0\ndef productionTrimAfter (_ : Int) : Int := 0\ndef productionBlockOffset (_ _ : Int) : Int := 0\ndef productionTcyRightMargin (_ : Int) : Int := 0\ndef productionAdjacent : List Int → Bool\n  | [] => false\n  | [_] => false\n  | _ :: second :: rest => productionAdjacent (second :: rest)\ndef productionDistinct (sorter : List Int → List Int) (values : List Int) : Bool :=\n  productionAdjacent (sorter values)";
 const KEY_DEFAULT: &str = "def productionKey (_ : KeyFrame) (_ : Int) (_ : Bool) : Bool := false";
 const RUBY_DEFAULT: &str = "def productionRubySolid (_ _ : Int) : Bool := false\ndef productionRubyWeight (_ _ _ : Int) : Int := 0\ndef productionAnnotation (_ : Mode) (_ : KeyFrame) : AnnotationTransform := .identity";
 const TCY_DEFAULT: &str = "def productionTcyExtent : List Int → Int\n  | [] => 0\n  | _ :: rest => productionTcyExtent rest";
@@ -299,6 +300,7 @@ fn parse_native(report: &str) -> io::Result<NativeFragments<'_>> {
             "Normalize.middleDotTrimBefore"
                 | "Normalize.middleDotTrimAfter"
                 | "Constructs.centeredBlockOffset"
+                | "Constructs.tateChuYokoRightMargin"
                 | "adjacentEmpty"
                 | "adjacentSingleton"
                 | "adjacentStep"
@@ -640,6 +642,11 @@ fn runtime_definitions(terms: &BTreeMap<&str, &str>) -> io::Result<String> {
             "productionBlockOffset",
             "lineDepth blockDepth",
         ),
+        (
+            "Constructs.tateChuYokoRightMargin",
+            "productionTcyRightMargin",
+            "surplus",
+        ),
     ] {
         writeln!(
             &mut definitions,
@@ -677,7 +684,19 @@ fn extract(root: &Path) -> io::Result<process::Finished> {
     )
 }
 
-const REJECTIONS: [(&str, &str, &str, &str); 85] = [
+const REJECTIONS: [(&str, &str, &str, &str); 87] = [
+    (
+        CONSTRUCTS,
+        "tateChuYokoRightMargin (max 0 (baseHeight-sum",
+        "tateChuYokoRightMargin (max 0 (room-sum",
+        "TCY right margin must consume the line depth",
+    ),
+    (
+        CONSTRUCTS,
+        "baseHeight-sum [atomRaw a | a <- atoms,contains r",
+        "baseHeight-sum [atomOwn a | a <- atoms,contains r",
+        "TCY right margin must consume the line depth",
+    ),
     (
         CLASSIFIER,
         "data RubyKind = Mono | Group | Jukugo deriving (Eq, Show)",
@@ -1190,8 +1209,11 @@ const REJECTIONS: [(&str, &str, &str, &str); 85] = [
     ),
 ];
 
-fn source_rejections(root: &Path) -> io::Result<()> {
+fn source_rejections(root: &Path, mode: &ProofMode) -> io::Result<()> {
     for (file, before, after, expected) in REJECTIONS {
+        if *mode == ProofMode::TcyControls && !expected.starts_with("TCY right margin") {
+            continue;
+        }
         let path = root.join(file);
         let original = fs::read_to_string(&path)?;
         if original.matches(before).count() != 1 {
@@ -1302,7 +1324,20 @@ struct Counterexample {
     theorem: &'static str,
 }
 
-const COUNTEREXAMPLES: [Counterexample; 20] = [
+const COUNTEREXAMPLES: [Counterexample; 21] = [
+    Counterexample {
+        path: CONSTRUCTS,
+        theorem: "tcy_margins",
+        source: (
+            "tateChuYokoRightMargin surplus = surplus - surplus `quot` 2",
+            "tateChuYokoRightMargin surplus = surplus `quot` 2",
+        ),
+        generated: (
+            "def productionTcyRightMargin (surplus : Int) : Int := (surplus - (Int.tdiv surplus (2 : Int)))",
+            "def productionTcyRightMargin (surplus : Int) : Int := (Int.tdiv surplus (2 : Int))",
+        ),
+        diagnostics: &["omega could not prove", "surplus"],
+    },
     Counterexample {
         path: NORMALIZE,
         theorem: "annotation_leaf_exact",
@@ -1662,14 +1697,16 @@ fn cost_alpha_refinement(root: &Path, admitted: &str) -> io::Result<()> {
 enum ProofMode {
     Canonical,
     PriorityControls,
+    TcyControls,
 }
 
 fn proof_mode(arguments: &[String]) -> io::Result<ProofMode> {
     match arguments {
         [] => Ok(ProofMode::Canonical),
         [flag] if flag == "--priority-controls" => Ok(ProofMode::PriorityControls),
+        [flag] if flag == "--tcy-controls" => Ok(ProofMode::TcyControls),
         _ => Err(invalid(
-            "haskell-proof accepts only no arguments or --priority-controls",
+            "haskell-proof accepts no arguments, --priority-controls or --tcy-controls",
         )),
     }
 }
@@ -1687,8 +1724,8 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     let scratch = write::Scratch::empty("haskell-classification")?;
     let digest = snapshot(&root, scratch.path())?;
     prepare(scratch.path())?;
-    if mode == ProofMode::Canonical {
-        source_rejections(scratch.path())?;
+    if mode != ProofMode::PriorityControls {
+        source_rejections(scratch.path(), &mode)?;
     }
     let source = frontend(scratch.path())?;
     prove(scratch.path(), &source)?;
@@ -1696,19 +1733,22 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
         cost_alpha_refinement(scratch.path(), &source)?;
         historical_source_refinement(scratch.path(), &source)?;
     }
+    let selected: Option<&[&str]> = match mode {
+        ProofMode::Canonical => None,
+        ProofMode::PriorityControls => Some(&PRIORITY_CONTROLS),
+        ProofMode::TcyControls => Some(&["tcy_margins"]),
+    };
     let controls: Vec<_> = COUNTEREXAMPLES
         .iter()
-        .filter(|case| mode == ProofMode::Canonical || PRIORITY_CONTROLS.contains(&case.theorem))
+        .filter(|case| selected.is_none_or(|names| names.contains(&case.theorem)))
         .collect();
-    if mode == ProofMode::PriorityControls
-        && !controls
+    if selected.is_some_and(|names| {
+        !controls
             .iter()
             .map(|case| case.theorem)
-            .eq(PRIORITY_CONTROLS)
-    {
-        return Err(invalid(
-            "annotation preflight actual control inventory differs",
-        ));
+            .eq(names.iter().copied())
+    }) {
+        return Err(invalid("selected source control inventory differs"));
     }
     for case in controls {
         negative_control(scratch.path(), &source, case)
@@ -1720,11 +1760,11 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
             "production or verifier sources changed during proof",
         ));
     }
-    if mode == ProofMode::PriorityControls {
+    if let Some(names) = selected {
         println!(
-            "haskell-proof priority preflight only: {} positive kernel-checked theorems, {} actual source theorem refusals and restored proofs; source sha256 {digest}; canonical source refusals, historical refinements and remaining controls were not run",
+            "haskell-proof {mode:?} only: {} kernel-checked theorems, {} actual source theorem refusals and restored proofs, source sha256 {digest}",
             THEOREMS.len(),
-            PRIORITY_CONTROLS.len()
+            names.len()
         );
         return Ok(Vec::new());
     }
@@ -1760,6 +1800,10 @@ mod tests {
             proof_mode(&["--priority-controls".to_owned()]).expect("priority preflight mode"),
             ProofMode::PriorityControls
         );
+        assert_eq!(
+            proof_mode(&["--tcy-controls".to_owned()]).expect("TCY margin controls"),
+            ProofMode::TcyControls
+        );
         for arguments in [
             vec!["unknown".to_owned()],
             vec!["--priority-controls".to_owned(), "extra".to_owned()],
@@ -1772,7 +1816,7 @@ mod tests {
                 proof_mode(&arguments)
                     .expect_err("unknown or compound scopes fail before preparation")
                     .to_string(),
-                "haskell-proof accepts only no arguments or --priority-controls"
+                "haskell-proof accepts no arguments, --priority-controls or --tcy-controls"
             );
         }
     }
@@ -1822,6 +1866,9 @@ mod tests {
         let mut rows = KINDS.map(|kind| format!("{kind}\tfalse\n")).join("");
         rows.push_str("tabGap\tclamped\n");
         rows.push_str("extentResidual\tclamped\n");
+        rows.push_str(
+            "Constructs.tateChuYokoRightMargin\t(surplus - (Int.tdiv surplus (2 : Int)))\n",
+        );
         rows.push_str("reservedEndGap\t(0 : Int)\n");
         rows.push_str("reservedCenterGap\t(0 : Int)\n");
         rows.push_str("Normalize.middleDotTrimBefore\t(0 : Int)\nNormalize.middleDotTrimAfter\t(0 : Int)\nConstructs.centeredBlockOffset\t(0 : Int)\nadjacentEmpty\ttrue\nadjacentSingleton\ttrue\nadjacentStep\ttrue\ndistinctPositions\tsorted\n");
@@ -1841,8 +1888,13 @@ mod tests {
     fn tcy_margin_must_come_from_the_native_expression() {
         let row = "Constructs.tateChuYokoRightMargin\t(surplus - (Int.tdiv surplus (2 : Int)))\n";
         let rows = native_inventory_rows();
-        assert!(translate(&rows.replace(row, "")).is_err());
-        assert!(translate(&format!("{rows}{row}")).is_err());
+        let missing = translate(&rows.replace(row, "")).expect_err("missing margin");
+        assert_eq!(missing.to_string(), "native runtime fragment absent");
+        let duplicate = translate(&format!("{rows}{row}")).expect_err("duplicate margin");
+        assert_eq!(
+            duplicate.to_string(),
+            "empty or duplicate native runtime fragment"
+        );
         let lean = translate(&rows).expect("the complete native inventory translates");
         assert!(lean.contains(
             "def productionTcyRightMargin (surplus : Int) : Int := (surplus - (Int.tdiv surplus (2 : Int)))"
