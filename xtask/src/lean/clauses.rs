@@ -222,6 +222,73 @@ fn kinsoku(mut require: impl FnMut(&str, &str, &str, Premise)) {
     );
 }
 
+fn table_edges(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "D.1",
+        "Jlreq.Appendix.no_head_reduction",
+        "reduction",
+        |en, ja| {
+            en.contains("Tables 3, 4 and 5 all prohibit spacing reduction at line head")
+                && ja.contains(
+                    "行頭については，表3，表4及び表5ともに，詰める処理の対象箇所としていない",
+                )
+        },
+    );
+    require(
+        "D.1",
+        "Jlreq.Appendix.unit_symbol_order",
+        "reduction",
+        |en, ja| {
+            en.contains(r#"labeled "before", lists preceding character classes"#)
+                && en.contains(r#"labeled "after", lists trailing character classes"#)
+                && ja.contains("“before”（表の左端）と示した欄に，前に配置する文字クラス")
+                && ja.contains("“after”（表の上端）と示した欄に，後ろに配置する文字クラス")
+        },
+    );
+    require(
+        "E.1",
+        "Jlreq.Appendix.blank_expansion",
+        "expansion",
+        |en, ja| {
+            en.contains(
+                "spacing expansion is not allowed because there is no line break opportunity",
+            ) && ja.contains("無印：分割不可とする箇所であり，空ける処理の対象としない")
+        },
+    );
+    require(
+        "D.2#4",
+        "Jlreq.Appendix.word_space_edges",
+        "reduction",
+        |en, ja| {
+            en.contains("no opportunity for space reduction for a Western word space (cl-26)")
+                && en.contains("line head or the line end of warichu")
+                && ja.contains("空き量を0とするので，詰める処理の対象にならない")
+                && ja.contains("割注の行頭又は行末")
+        },
+    );
+    require(
+        "B.2#13",
+        "Jlreq.Appendix.prohibition_difference",
+        "tableOne",
+        |en, ja| {
+            en.contains("no visible space occupied by Western word space (cl-26)")
+                && en.contains("the line end and that of warichu")
+                && ja.contains("行頭，割注行頭，行末及び割注行末の欧文間隔（cl-26）は，空き量を0")
+        },
+    );
+    require(
+        "D.1",
+        "Jlreq.Appendix.discrete_scope",
+        "reduction",
+        |en, ja| {
+            en.contains("Table 4 prohibits spacing reduction at line end")
+                && en.contains("Tables 3 and 5 allow it for several character classes at line end")
+                && ja.contains("行末については，表4では詰める処理の対象箇所としていない")
+                && ja.contains("表3及び表5では，行末の一部の箇所で可能")
+        },
+    );
+}
+
 fn replacement(en: &str, ja: &str) -> bool {
     en.contains("head of an inline cutting note")
         && en.contains("Replace IDEOGRAPHIC ITERATION MARK \"々\" with the corresponding character")
@@ -364,6 +431,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     };
     line_rules(&mut require);
     composition(&mut require);
+    table_edges(&mut require);
     break_classes(&mut require);
     kinsoku(require);
     violations
