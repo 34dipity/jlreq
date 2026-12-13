@@ -45,7 +45,7 @@ harness = false
 jlreq-core = { version = "0.1.0", path = "../jlreq-core" }
 serde = "1.0"
 serde_json = "1.0"
-tokio = { version = "=1.53.2", default-features = false, features = [
+tokio = { version = "=1.53.3", default-features = false, features = [
   "io-util",
   "process",
   "rt",
@@ -54,7 +54,7 @@ tokio = { version = "=1.53.2", default-features = false, features = [
 ] }
 
 [target.'cfg(windows)'.dependencies]
-tokio = { version = "=1.53.2", default-features = false, features = ["net"] }
+tokio = { version = "=1.53.3", default-features = false, features = ["net"] }
 
 [dev-dependencies]
 harfrust = "=0.13.3"
