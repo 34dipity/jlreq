@@ -278,6 +278,9 @@
     [(and (= (item-class last-item) 2)
           (answer-is? style "spacing.line_end_punctuation" "solid"))
      '()]
+    [(and (= (item-class last-item) 5)
+          (answer-is? style "adjustment.reduction_table" "table-4"))
+     '()]
     [(and (= (item-class last-item) 7)
           (answer-is? style "spacing.line_end_full_stop_comma" "jis"))
      '()]
