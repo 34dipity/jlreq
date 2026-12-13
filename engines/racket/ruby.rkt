@@ -158,8 +158,8 @@
 
 
 (: plan-ruby
-   (-> ruby (Vectorof base) (-> Positive-Integer Integer) (-> Positive-Integer Integer) Style plan))
-(define (plan-ruby one bases lead trail style)
+   (-> ruby (Vectorof base) (-> Positive-Integer Integer) (-> Positive-Integer Integer) Style WritingMode plan))
+(define (plan-ruby one bases lead trail style mode)
   (define compound? : Boolean
     (and (eq? (ruby-kind one) 'jukugo)
          (for/or : Boolean ([piece : run (in-list (ruby-runs one))])
@@ -175,7 +175,7 @@
          [_ (fail-input "internal.ruby-without-runs")]))
      (plan-distributed one bases (run-annotations first-run) lead trail style
                        (answer-is? style "ruby.group_distribution" "flush"))]
-    [else (plan-per-run one bases lead trail style)]))
+    [else (plan-per-run one bases lead trail style mode)]))
 
 (: whole-reading (-> ruby (Listof annotation)))
 (define (whole-reading one)
@@ -213,9 +213,9 @@
 
 
 (: plan-per-run
-   (-> ruby (Vectorof base) (-> Positive-Integer Integer) (-> Positive-Integer Integer) Style plan))
-(define (plan-per-run one bases lead trail style)
-  (define katatsuki? (answer-is? style "ruby.alignment" "katatsuki"))
+   (-> ruby (Vectorof base) (-> Positive-Integer Integer) (-> Positive-Integer Integer) Style WritingMode plan))
+(define (plan-per-run one bases lead trail style mode)
+  (define katatsuki? (and (eq? mode 'vertical-rl) (answer-is? style "ruby.alignment" "katatsuki")))
   (define separations : (HashTable Natural Integer) (make-hash))
   (define tails : (HashTable Natural Integer) (make-hash))
   (define attachments : (Listof (Listof attachment))

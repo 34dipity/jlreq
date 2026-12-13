@@ -1564,7 +1564,7 @@
                         (hang-before para style ornamented first-index em))
                       (lambda ([em : Positive-Integer])
                         (hang-after para style ornamented last-index em))
-                      style))
+                      style (paragraph-writing-mode para)))
          (for ([(index amount) (in-hash (plan-separations found))])
            (hash-update! separations index
                          (lambda ([standing : Integer]) (max standing amount))
