@@ -847,6 +847,60 @@ def rubySpanOverhangVectors : List String :=
     let (before, after) := halve rem (reading.sum - base)
     s!"{remainderField rem}\t{base}\t{numbersField reading}\t{before}\t{after}"
 
+private def levels : List Jlreq.LineComposition.Level :=
+  [.veryLoose, .loose, .strict, .veryStrict]
+
+private def iterations : List Jlreq.LineComposition.Iteration :=
+  [.prohibited, .permitted, .replaced]
+
+/-- Table 2 reads the occurrence's class after the permitted substitutions.
+The same U+3005 key also occurs in the reference mark and ruby classes. -/
+def breakClassVectors : List String :=
+  let basic := Jlreq.Appendix.classes.map fun c => (c, 0x3005, false)
+  let cases := basic ++ [(9, 0x309D, true), (9, 0x303B, false), (10, 0x30FC, false),
+    (10, 0xFF70, false), (11, 0x3041, true), (11, 0x3063, true), (11, 0x30A1, false),
+    (11, 0xFF67, false)]
+  "class\tkey\tresolved" :: cases.map fun (c, key, hiragana) =>
+    let results := levels.flatMap fun level =>
+      [false, true].flatMap fun matrix =>
+      iterations.map fun policy =>
+        toString (Jlreq.LineComposition.breakClass level matrix policy c key hiragana)
+    s!"{c}\t{key}\t{field results}"
+
+private def memberKey (c : Nat) : Nat :=
+  match c with
+  | 5 => 0x30FB
+  | 8 => 0x2026
+  | 9 => 0x3005
+  | 13 => 0x25
+  | 24 => 0x31
+  | 25 => 0x2127
+  | 27 => 0x61
+  | _ => 0
+
+/-- Each class pair crosses each level, mechanism, iteration permission and kind choice.
+The additional pairs distinguish a list of members from a list of classes. -/
+def kinsokuVectors : List String :=
+  let matrix := Jlreq.Appendix.classes.flatMap fun a =>
+    Jlreq.Appendix.classes.map fun b => (a, b, memberKey a, memberKey b)
+  let cases := matrix ++ [
+    (27, 27, 0, 0), (27, 27, 97, 98), (8, 20, 0x3035, 0x3035),
+    (8, 8, 0x3033, 0x3035), (8, 8, 0x3034, 0x3035), (8, 8, 0x2014, 0x2014),
+    (8, 8, 0x2025, 0x2025), (8, 8, 0x2025, 0x2026), (19, 9, 0, 0x309D),
+    (19, 5, 0, 0xFF65), (19, 5, 0, 0xFF1A), (24, 13, 0, 0xFF05),
+    (24, 13, 0, 0x2030), (19, 20, 0, 0x3005), (25, 25, 0x30FB, 0x30FB)]
+  "before\tafter\tfirst\tsecond\tprotected\texceptions" :: cases.map fun (a, b, x, y) =>
+    let protected_ := Jlreq.LineComposition.protectedPair a b
+    let marks := [0x3033, 0x3034, 0x3035]
+    let flags := levels.flatMap fun level =>
+      [false, true].flatMap fun direct =>
+      iterations.flatMap fun policy =>
+      [false, true].map fun family =>
+        let permit := decide (policy ≠ .prohibited)
+        let same := (x != 0 && x == y) || (family && marks.contains x && marks.contains y)
+        if Jlreq.LineComposition.exception level direct permit same a b x y then '1' else '0'
+    s!"{a}\t{b}\t{x}\t{y}\t{protected_}\t{String.ofList flags}"
+
 /-- All combinations of the three reduction tables and the two line-end choices. -/
 def lineEndVectors : List String :=
   "table\tbracket\tcomma\tclass\tem\ttrailing" ::
@@ -967,7 +1021,8 @@ def files : List (String × List String) :=
     ("base_distribution_plan", baseDistributionPlanVectors), ("place_ruby_span", placeRubySpanVectors),
     ("ruby_span_overhang", rubySpanOverhangVectors), ("line_end", lineEndVectors),
     ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors),
-    ("book_comma_gap", bookCommaVectors)]
+    ("book_comma_gap", bookCommaVectors), ("break_class", breakClassVectors),
+    ("kinsoku", kinsokuVectors)]
 
 /-- The text of a file of `lines`, each ended by a line feed. -/
 def contents (lines : List String) : String :=
