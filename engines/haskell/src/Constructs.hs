@@ -381,6 +381,7 @@ overhang :: Request -> [Atom] -> Bool -> Atom -> Unit -> Unit
 overhang req atoms before base rubyEm = case neighbor of
   Nothing -> if before && rangeStart (atomRange base) == 0 && setting st "ruby.overhang_indent" == "permitted" then min rubyEm (requestFirstLineIndent req) else 0
   Just a
+    | atomClass a == 8 -> min rubyEm (atomOwn a)
     | atomClass a == 14 -> rubyEm
     | kana a -> if setting st "ruby.overhang_kana" == "none" || setting st "ruby.overhang_kana" == "jis" && kanaScript a /= "Hiragana" then 0 else rubyEm
     | setting st "ruby.overhang_kana" == "any" -> rubyEm
