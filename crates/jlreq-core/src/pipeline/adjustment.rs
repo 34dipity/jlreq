@@ -94,7 +94,7 @@ pub(super) fn boundary_expansion_site(
             return ExpansionSite::None;
         }
     }
-    let Some(cell) = crate::generated::table6::cell(before_class, after_class) else {
+    let Some(cell) = crate::spec::expansion_cell(before_class, after_class) else {
         return ExpansionSite::None;
     };
     let before_size = cluster
@@ -204,8 +204,7 @@ fn western_space_expansion_site(
         .saturating_sub(effective_cluster_body_advance(paragraph, before))
         .max(0_i32);
     let after_class = class_of_cluster_with_style(paragraph, style, after);
-    let residual =
-        crate::generated::table6::cell(26, after_class).is_some_and(|cell| cell.residual);
+    let residual = crate::spec::expansion_cell(26, after_class).is_some_and(|cell| cell.residual);
     ExpansionSite::Site {
         weight: size,
         bounded: (cap > 0).then_some((cap, 1)),
@@ -1054,12 +1053,7 @@ pub(super) fn append_line_end_reduction_site(
         return;
     };
     let before = class_of_cluster_with_style(paragraph, style, ordinal);
-    let cell = match style.reduction_table() {
-        ReductionTable::Table3 => crate::generated::table3::cell(before, 0),
-        ReductionTable::Table4 => crate::generated::table4::cell(before, 0),
-        ReductionTable::Table5 => crate::generated::table5::cell(before, 0),
-    };
-    let Some(cell) = cell else {
+    let Some(cell) = crate::spec::reduction_cell(style.reduction_table(), before, 0) else {
         return;
     };
     let Some(limit) = cell.limit.filter(|_| cell.stage != 0) else {
@@ -1213,12 +1207,7 @@ pub(super) fn append_table_reduction_sites(
         return;
     }
 
-    let cell = match style.reduction_table() {
-        ReductionTable::Table3 => crate::generated::table3::cell(before, after),
-        ReductionTable::Table4 => crate::generated::table4::cell(before, after),
-        ReductionTable::Table5 => crate::generated::table5::cell(before, after),
-    };
-    let Some(cell) = cell else {
+    let Some(cell) = crate::spec::reduction_cell(style.reduction_table(), before, after) else {
         return;
     };
     let active = match components {

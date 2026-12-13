@@ -10,9 +10,11 @@ use crate::generated::appendix_a::{LISTINGS, MAX_KEY_LEN};
 use crate::generated::folding::FOLDS;
 use crate::generated::ideograph::RANGES as IDEOGRAPH_RANGES;
 use crate::generated::script::{HIRAGANA, KATAKANA, RANGES as SCRIPT_RANGES};
-use crate::generated::{RawBreakCell, UNITS_PER_EM};
+use crate::generated::{RawBreakCell, RawRangedCell, UNITS_PER_EM};
 use crate::model::{ClusterRole, Frame, Size, WritingMode};
-use crate::style::{AmbiguousContext, GroupedNumeralQualification, UnlistedCodePoint};
+use crate::style::{
+    AmbiguousContext, GroupedNumeralQualification, ReductionTable, UnlistedCodePoint,
+};
 
 #[cfg(kani)]
 mod kani_laws;
@@ -242,6 +244,22 @@ pub(crate) fn table_one_space_components(boundary: TableOneBoundary) -> [i32; 2]
 
 pub(crate) fn table_two_cell(before: u8, after: u8) -> Option<RawBreakCell> {
     crate::generated::table2::cell(before, after).copied()
+}
+
+pub(crate) fn reduction_cell(
+    order: ReductionTable,
+    before: u8,
+    after: u8,
+) -> Option<&'static RawRangedCell> {
+    match order {
+        ReductionTable::Table3 => crate::generated::table3::cell(before, after),
+        ReductionTable::Table4 => crate::generated::table4::cell(before, after),
+        ReductionTable::Table5 => crate::generated::table5::cell(before, after),
+    }
+}
+
+pub(crate) fn expansion_cell(before: u8, after: u8) -> Option<&'static RawRangedCell> {
+    crate::generated::table6::cell(before, after)
 }
 
 const fn class_bit(class: u8) -> u32 {
