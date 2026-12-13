@@ -351,7 +351,7 @@ structure Division where
   second : Nat
 
 private def tier (d : Division) : Nat :=
-  if d.second ≤ d.first then 0 else 1
+  (if d.permitted then 0 else 2) + (if d.second ≤ d.first then 0 else 1)
 
 private def gap (d : Division) : Nat :=
   d.first - d.second + (d.second - d.first)
