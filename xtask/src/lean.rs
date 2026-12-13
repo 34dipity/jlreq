@@ -1704,6 +1704,26 @@ mod tests {
     }
 
     #[test]
+    fn a_real_document_cannot_replace_the_rounding_decision() {
+        let root = workspace_root().expect("workspace");
+        let tree = Tree::load(&root).expect("repository");
+        let mut errors = Vec::new();
+        let mut catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        let name = "Jlreq.Appendix.least_units";
+        let entry = catalogue
+            .iter_mut()
+            .find(|entry| entry.name == name)
+            .expect("rounding theorem");
+        entry.spec = "docs/adr/0038-the-lean-theorem-layer.md".to_owned();
+        let findings = super::spec_findings(&tree, &catalogue);
+        assert!(
+            findings.iter().any(|finding| finding.contains(name)),
+            "accepted an unrelated ADR for {name}: {findings:?}"
+        );
+    }
+
+    #[test]
     fn the_package_in_this_tree_holds_given_an_audit_that_lists_every_entry() {
         let root = workspace_root().expect("the workspace root");
         let tree = Tree::load(&root).expect("the tree reads");
