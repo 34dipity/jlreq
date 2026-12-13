@@ -643,6 +643,18 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "3.2.4",
+            0,
+            "ideographic characters (cl-19) class",
+            "grouped numerals (cl-24) class",
+        ),
+        (
+            "3.2.4",
+            1,
+            "漢字等（cl-19）として扱う",
+            "連数字中の文字（cl-24）として扱う",
+        ),
+        (
             "3.1.10",
             0,
             "there will be no line break between them",
