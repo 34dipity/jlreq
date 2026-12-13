@@ -535,4 +535,76 @@ private theorem prohibition_difference_witness :
     )).map (fun b => (a, b))) = [(28, 26)] :=
   prohibition_difference
 
+private def wordSpaceAtEdge (a b : Nat) : Bool :=
+  ((a == 0 || a == 28) && b == 26) || (a == 26 && (b == 0 || b == 29))
+
+private def spacingNote (a b : Nat) : Nat :=
+  if a == 1 && ruby b then 1
+  else if a == 2 && b == 0 then 2
+  else if a == 5 && b == 5 then 3
+  else if a == 5 && b == 0 then 4
+  else if (a == 6 || a == 7) && b == 5 then 5
+  else if (a == 6 || a == 7) && b == 0 then 6
+  else if (ruby a && [10, 11, 16].contains b) || (ruby b && [10, 11, 16].contains a) then 7
+  else if (ruby a && b == 14) || (ruby b && a == 14) then 8
+  else if a == b && [21, 22, 23].contains a then a - 12
+  else if a == 25 && b == 5 then 12
+  else if wordSpaceAtEdge a b then 13
+  else if (a == 0 || a == 28) && [9, 10, 11].contains b then b + 5
+  else if a == 0 && b == 1 then 17
+  else 0
+
+private def breakNote (a b : Nat) : Nat :=
+  match a, b with
+  | 4, 14 => 4
+  | 8, 8 => 5
+  | 21, 21 => 6
+  | 22, 22 => 7
+  | 23, 23 => 8
+  | 24, 13 => 9
+  | 24, 27 => 10
+  | 27, 13 => 11
+  | 27, 27 => 12
+  | 30, 30 => 13
+  | _, _ => 0
+
+/-- The note governing a class pair, or zero when the table gives no marker. -/
+def note (table a b : Nat) : Nat :=
+  if table == 1 then spacingNote a b
+  else if table == 2 then breakNote a b
+  else if table == 6 then
+    if breakNote a b ≥ 5 then breakNote a b - 1 else 0
+  else if b == 5 && [5, 6, 7].contains a then a - 4
+  else if wordSpaceAtEdge a b then 4
+  else if table == 3 && a == 5 && b == 0 then 5
+  else 0
+
+/-- D.2 note 5 has a single coordinate and a single reduction order.
+The note leaves interior dots and both alternative tables unchanged. -/
+theorem note_five_scope :
+    [3, 4, 5].flatMap (fun t => (axes t).flatMap (fun a =>
+      ((axes t).filter (fun b => note t a b == 5)).map (fun b => (t, a, b)))) =
+        [(3, 5, 0)] := by
+  decide +kernel
+
+/-- The line end is column zero. -/
+private theorem note_five_scope_witness :
+    [3, 4, 5].flatMap (fun t => (axes t).flatMap (fun a =>
+      ((axes t).filter (fun b => note t a b == 5)).map (fun b => (t, a, b)))) =
+        [(3, 5, 0)] :=
+  note_five_scope
+
+/-- Tables 3 and 4 distinguish the two orders of a grouped numeral and a unit symbol.
+Only a unit symbol followed by a grouped numeral can shrink to an eighth here. -/
+theorem unit_symbol_order :
+    reduction .jlreq 24 25 = .fixed 2 ∧ reduction .jis 24 25 = .fixed 2 ∧
+    reduction .jlreq 25 24 = .move 2 1 6 false ∧ reduction .jis 25 24 = .move 2 1 4 false := by
+  decide
+
+/-- The mixed boundary has a different stage in each order. -/
+private theorem unit_symbol_order_witness :
+    reduction .jlreq 24 25 = .fixed 2 ∧ reduction .jis 24 25 = .fixed 2 ∧
+    reduction .jlreq 25 24 = .move 2 1 6 false ∧ reduction .jis 25 24 = .move 2 1 4 false :=
+  unit_symbol_order
+
 end Jlreq.Appendix
