@@ -68,7 +68,10 @@ naturalGap req a next
     cb = maybe 31 atomClass next
     ea = sizeInline (atomSize a)
     eb = maybe ea (sizeInline . atomSize) next
-    tableAmount = tokenSpace ea eb (cell 1 ca cb)
+    tableEm x
+      | atomRole x == WarichuBracket && atomClass x `elem` [1,2,28,29] = 0
+      | otherwise = sizeInline (atomSize x)
+    tableAmount = tokenSpace (tableEm a) (maybe ea tableEm next) (cell 1 ca cb)
     medial = (if ca == 4 && atomRole a == SentenceMedial && cb /= 31 then parts ea 180 else 0) + (if maybe False (\b -> atomClass b == 4 && atomRole b == SentenceMedial) next then parts eb 180 else 0)
     displayFormula = any (\k -> case k of Formula r -> r == Range 0 (sourceEnd req); _ -> False) (requestConstructs req)
     mathBoundary :: Atom -> Atom -> Bool

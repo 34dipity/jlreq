@@ -96,6 +96,11 @@ When no listing matches the declared frame, the project keeps an ordinary Append
 For example, U+0022 has only cl-27, so vertical writing alone cannot turn it into cl-19.
 A full-width Latin letter with its own cl-19 listing still takes the spacing in §3.2.4.
 
+The project applies the [warichu bracket listing](../decisions/warichu-bracket-listing.md) before resolving Table 1 spacing.
+The `warichu-bracket` role suppresses terms measured in the bracket's own em.
+The adjacent character keeps its own terms.
+For example, the brackets in `日〈注〉` keep cl-01 and cl-02 and their frame trims, with no extra half em at either edge.
+
 ## Response model
 
 A response is a layout or a refusal.
