@@ -419,6 +419,23 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
             "{CATALOGUE} must connect {rounding} to {RESOLUTION}"
         ));
     }
+    let pair = "前に配置する連数字中の文字（cl-24）と後ろに配置する欧文用文字（cl-27）との字間で";
+    if !prose.get("C.2#10").is_some_and(|[en, ja]| {
+        en.contains("allow a line to break between preceding grouped numerals (cl-24) and trailing Western characters (cl-27), and the other is not to")
+            && ja.starts_with(pair)
+            && ja.ends_with("は，分割可とする方法と，分割不可とする方法とがある．")
+    }) {
+        violations.push("§C.2#10 no longer offers both break choices at cl-24 × cl-27".to_owned());
+    }
+    if !prose.get("E.2#9").is_some_and(|[en, ja]| {
+        en.contains("alternative way to give a third order opportunity for inter-character spacing expansion")
+            && en.contains("maximum of a quarter em space, with respect to the corresponding character size")
+            && en.contains("between a preceding grouped numeral (cl-24) and a trailing Western character (cl-27)")
+            && ja.starts_with(pair)
+            && ja.ends_with("優先順位が第3段階の最大で四分アキまで文字サイズ比で均等に空ける処理は可とする方法もある．")
+    }) {
+        violations.push("§E.2#9 no longer offers optional third stage expansion up to a quarter em at cl-24 × cl-27".to_owned());
+    }
     let mut require = |address: &str, theorem: &str, model: &str, holds: Premise| {
         if !prose.get(address).is_some_and(|[en, ja]| holds(en, ja)) {
             violations.push(format!(
