@@ -3130,6 +3130,28 @@ mod tests {
     }
 
     #[test]
+    fn the_final_middle_dot_has_no_intermediate_width() {
+        for (token, accepted) in [
+            ("1/4=0 stage 3", true),
+            ("1/4-0 stage 3", false),
+            ("1/4=0 stage 4", false),
+            ("1/2=0 stage 3", false),
+        ] {
+            let mut cells = capture(&[(3, "cl-05", "line-end", token)]);
+            cells
+                .tables
+                .get_mut(&3)
+                .expect("table 3")
+                .get_mut(&(Axis::Class(5), Axis::LineEnd))
+                .expect("final middle dot")
+                .note = "D.2#5".to_owned();
+            let mut findings = Findings::default();
+            super::priority_ordinals_agree_with_the_notes(&evidence(&cells), &mut findings);
+            assert_eq!(reported(findings).is_empty(), accepted, "{token}");
+        }
+    }
+
+    #[test]
     fn table4_states_the_jis_reading_of_the_line_end() {
         assert_eq!(
             run_over(
