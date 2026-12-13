@@ -33,7 +33,10 @@ fn records(
         .map_err(|error| io::Error::new(error.kind(), format!("{path}: {error}")))?;
     for (index, line) in BufReader::new(input).lines().enumerate() {
         let line = line?;
-        let at = format!("{path}:{}", index.saturating_add(1));
+        let number = index
+            .checked_add(1)
+            .ok_or_else(|| invalid(format!("{path}: line number overflow")))?;
+        let at = format!("{path}:{number}");
         let value = Json::parse(&line)
             .map_err(|error| invalid(format!("{at}: invalid JSON: {}", error.message())))?;
         let id = value
@@ -98,7 +101,9 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
         let parsed = Json::parse(&expected).map_err(|error| invalid(error.message()))?;
         if let Some(field) = difference(&parsed, value, &[], "$") {
             writeln!(output, "{id} {field}\n< {expected}\n> {line}")?;
-            mismatches = mismatches.saturating_add(1);
+            mismatches = mismatches
+                .checked_add(1)
+                .ok_or_else(|| invalid("mismatch count overflow".to_owned()))?;
         }
         Ok(())
     })?;
