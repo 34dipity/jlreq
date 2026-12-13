@@ -503,4 +503,44 @@ private theorem tcy_solid_witness :
       tcyEdge 1000 733 300 ≤ tcyEdge 1000 733 (300 + 433) :=
   tcy_solid 1000 733 300 433 (by decide)
 
+/-- A legal alternative excludes each position that the main text rules protect.
+At the position in question Table 2 and C.3 supply the permission.
+The Western case assumes that the word has no hyphenation point. -/
+theorem warichu_prohibitions (first : Division) (rest : List Division) (candidate : Division)
+    (offered : candidate ∈ first :: rest) (allowed : candidate.permitted = true)
+    (level : Level) (matrix permit sameKind : Bool) (a b x y ordinal : Nat)
+    (boundary : ∀ d ∈ first :: rest, d.ordinal = ordinal →
+      d.permitted = (Jlreq.Appendix.tableTwo a b == .opportunity ||
+        exception level matrix permit sameKind a b x y))
+    (held : (a = 1 ∨ a = 28 ∨ b = 2 ∨ b = 6 ∨ b = 7 ∨ b = 29) ∨ (a = 27 ∧ b = 27)) :
+    (warichuSplit first rest).ordinal ≠ ordinal := by
+  intro chosen
+  have selection := warichu_permitted first rest candidate offered allowed
+  rw [boundary _ (warichu_member first rest) chosen] at selection
+  rcases held with common | ⟨rfl, rfl⟩
+  · have blocked : (Jlreq.Appendix.tableTwo a b == .opportunity) = false := by
+      unfold Jlreq.Appendix.tableTwo
+      split
+      · rfl
+      · rcases common with h | h | h | h | h | h <;>
+          simp [Jlreq.Appendix.cannotEnd, Jlreq.Appendix.cannotStart, h] <;> rfl
+    rw [blocked, common_priority level matrix permit sameKind a b x y common] at selection
+    contradiction
+  · obtain ⟨joined, fixed⟩ := western_word level matrix permit sameKind x y
+    rw [joined, fixed] at selection
+    contradiction
+
+/-- A break after the opening bracket would halve the difference in length. -/
+private theorem warichu_prohibitions_witness :
+    (warichuSplit ⟨1, true, 250, 750⟩ [⟨2, false, 750, 500⟩]).ordinal ≠ 2 :=
+  warichu_prohibitions ⟨1, true, 250, 750⟩ [⟨2, false, 750, 500⟩]
+    ⟨1, true, 250, 750⟩ List.mem_cons_self rfl .veryLoose true false false 1 15 0x3008 0x3042 2
+    (by
+      intro d member here
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+      rcases member with rfl | rfl
+      · contradiction
+      · rfl)
+    (Or.inl (Or.inl rfl))
+
 end Jlreq.LineComposition
