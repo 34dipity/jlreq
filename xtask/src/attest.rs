@@ -1448,14 +1448,20 @@ fn run_invariants(evidence: &Evidence<'_>, findings: &mut Findings, census: &mut
     ));
 }
 
-/// A `×` at a coordinate is a `×` at that coordinate in every table that has it — unless a table's own cell there carries the specific appendix note that states a *different* fact than the legend's bare `×`.
-/// cl-28×cl-26 (and its three siblings cl-26×cl-29, cl-26×line- end, line-head×cl-26) is the only case: Tables 1, 3, 4 and 5 read `blank` there under B.2 note 13 or D.2 note 4, which explain the amount is zero because the position is a warichu line edge, not that the adjacency is impossible — a different claim than Tables 2 and 6's unqualified `×` at the same coordinates, so the two are not in tension and the noted tables are silent on breakability rather than contradicting it.
-/// This exemption is deliberately narrow — a cell with *some other* note is not exempted by this check, on the same reasoning `table6_blank_faces_table2_not`'s own narrow exemption states.
+/// Tables 2 and 6 print a cross only at the opening edge of the warichu next to a word space.
+/// At cl-28 × cl-26 the spacing tables state zero width under B.2 note 13 and D.2 note 4.
+/// At cl-26 × cl-29 Table 2 prints a break prohibition and Table 6 is blank.
 fn prohibition_agrees_across_tables(evidence: &Evidence<'_>, findings: &mut Findings) {
     let mut seen: BTreeMap<Coordinate, (Vec<u8>, Vec<u8>)> = BTreeMap::new();
     for (number, cells) in &evidence.capture.tables {
         for (coordinate, cell) in cells {
-            if cell.note == "B.2#13" || cell.note == "D.2#4" {
+            if *coordinate == (Axis::Class(28), Axis::Class(26))
+                && cell.value == Value::Blank
+                && matches!(
+                    (*number, cell.note.as_str()),
+                    (1, "B.2#13") | (3..=5, "D.2#4")
+                )
+            {
                 continue;
             }
             let entry = seen.entry(*coordinate).or_default();
