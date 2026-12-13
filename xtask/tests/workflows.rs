@@ -84,7 +84,11 @@ const INSTALLER_NAMES: [(&str, &str); 3] = [
 /// Tools `mise.toml` pins that no workflow installs, each with why none needs to.
 ///
 /// `rust` is not among them: every stable job installs it, and `every_stable_toolchain_is_the_release_rust_toolchain_toml_pins` holds that pin.
-const LOCAL_ONLY: [(&str, &str); 3] = [
+const LOCAL_ONLY: [(&str, &str); 4] = [
+    (
+        "opam",
+        "the OCaml setup action manages its own switch on the release runner",
+    ),
     (
         "committed",
         "the commit hook and the local range check validate commit messages",
@@ -99,7 +103,7 @@ const LOCAL_ONLY: [(&str, &str); 3] = [
     ),
 ];
 
-/// The keys a workflow pins a toolchain outside mise under, which no file but the workflows pins: a reference engine's, and elan, which installs the Lean release `proofs/lean/lean-toolchain` names.
+/// Workflow fields that select the reference compilers and the Lean installer.
 const ENGINE_PINS: [&str; 5] = [
     "ocaml-compiler",
     "RACKET_VERSION",
@@ -411,6 +415,29 @@ fn installs(
                     found.push((file.clone(), pinned_as(tools, name), version));
                 }
             }
+            for step in job.using("haskell-actions/setup@") {
+                let ghc = step
+                    .value("ghc-version")
+                    .map(|version| format!("ref:{version}"));
+                found.push((file.clone(), "ghc".to_owned(), ghc));
+                found.push((
+                    file.clone(),
+                    "cabal".to_owned(),
+                    step.value("cabal-version"),
+                ));
+            }
+            for step in job.using("Bogdanp/setup-racket@") {
+                ensure_eq!(
+                    step.value("version").as_deref(),
+                    Some("${{ env.RACKET_VERSION }}"),
+                    "Racket must use its declared version"
+                );
+                let version = source
+                    .lines()
+                    .find_map(|line| line.trim().strip_prefix("RACKET_VERSION: "))
+                    .map(|value| value.trim_matches('"').to_owned());
+                found.push((file.clone(), "racket".to_owned(), version));
+            }
             for step in job.using("astral-sh/setup-uv@") {
                 found.push((file.clone(), "uv".to_owned(), step.value("version")));
             }
@@ -494,7 +521,7 @@ fn every_engine_toolchain_is_one_version_in_every_workflow() -> Result<(), TestE
         ensure_eq!(
             versions.len(),
             1,
-            "`{key}` is the one place a toolchain outside mise is pinned, and the workflows give it {versions:#?}"
+            "expected one version for {key} across workflows, found {versions:#?}"
         );
     }
     Ok(())
@@ -508,6 +535,11 @@ fn the_only_required_job_runs_the_ci_recipe() -> Result<(), TestError> {
         return Err("CI must contain one Linux job and two status checks".into());
     };
     ensure_eq!(linux.name(), "linux", "unexpected CI runner");
+    ensure_eq!(
+        linux.using("haskell-actions/setup@").count(),
+        1,
+        "CI requires GHC"
+    );
     ensure_eq!(aggregate.name(), AGGREGATOR, "missing project aggregate");
     ensure_eq!(
         required.name(),
