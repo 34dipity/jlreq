@@ -167,6 +167,9 @@
   (define stated
     (cond
       [(or (tab? before) (tab? after)) '()]
+      [(and (= (item-class before) 7) (= (item-class after) 5)
+            (answer-is? style "adjustment.reduction_table" "table-4"))
+       (without (table-one-terms before after) 'before)]
       [literal?
        (cell-contributions (item-class before) (item-class after) (item-em before) (item-em after))]
       [else (or (formula-terms before after) (table-one-terms before after))]))
