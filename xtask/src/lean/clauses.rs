@@ -595,6 +595,61 @@ mod tests {
     }
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
+        (
+            "3.4.2",
+            0,
+            "When the inline cutting note can be set in one kihon-hanmen line",
+            "When the inline cutting note spans two kihon-hanmen lines",
+        ),
+        (
+            "3.4.2",
+            1,
+            "本文の1行の中に割注がすべて配置できる場合は",
+            "本文の2行に割注が分かれる場合は",
+        ),
+        (
+            "3.4.2",
+            0,
+            "should be broken at a position where line breaking is permitted",
+            "should be broken at a position where line breaking is forbidden",
+        ),
+        ("3.4.2", 1, "2行に分割可能な箇所で", "任意の箇所で"),
+        (
+            "3.4.2",
+            0,
+            "the same line breaking rules are used as for basic text",
+            "different line breaking rules are used from basic text",
+        ),
+        (
+            "3.4.2",
+            1,
+            "分割するルール（分割可能箇所）も本文と同じである",
+            "分割するルール（分割可能箇所）は本文と異なる",
+        ),
+        (
+            "3.4.2",
+            0,
+            "the two resulting lines are as close as possible to the same length",
+            "the two resulting lines differ in length",
+        ),
+        (
+            "3.4.2",
+            1,
+            "割注全体の文字列の半分に最も近い位置で分割する",
+            "割注全体の文字列の半分から最も遠い位置で分割する",
+        ),
+        (
+            "3.4.2",
+            0,
+            "The length of the second line should not be longer than the length of the first line",
+            "The length of the second line should be longer than the length of the first line",
+        ),
+        (
+            "3.4.2",
+            1,
+            "割注の2行目の行長を1行目の行長より長くしない",
+            "割注の2行目の行長を1行目の行長より長くする",
+        ),
         ("3.1.7", 0_usize, "cl-29", "cl-20"),
         ("3.1.8", 1, "cl-28", "cl-12"),
         (
