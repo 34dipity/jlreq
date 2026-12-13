@@ -123,6 +123,60 @@ fn append_table_reduction_sites_preserves_the_two_punctuation_sizes() -> Result<
 }
 
 #[test]
+fn line_end_space_after_obeys_each_punctuation_choice() -> Result<(), VectorError> {
+    use crate::axis::InlineExtent;
+    use crate::model::{Cluster, Frame, ShapedText, Size};
+    use crate::paragraph::Paragraph;
+    use crate::style::{LineEndFullStopComma, LineEndPunctuation, Style};
+
+    const ENDS: &str = include_str!("../../../../../proofs/lean/vectors/line_end.tsv");
+    const HEADER: &str = "table\tbracket\tcomma\tclass\tem\ttrailing";
+    for input in rows(ENDS, HEADER, 191)? {
+        let [table, bracket, comma, class, em, trailing] = input.fields()?;
+        let style = Style::builder()
+            .reduction_table(reduction_table(input, table)?)
+            .line_end_punctuation(if input.flag("bracket", bracket)? {
+                LineEndPunctuation::Solid
+            } else {
+                LineEndPunctuation::HalfEm
+            })
+            .line_end_full_stop_comma(if input.flag("comma", comma)? {
+                LineEndFullStopComma::Jis
+            } else {
+                LineEndFullStopComma::Preferred
+            })
+            .build()
+            .map_err(|error| input.error("style", input.text, error))?;
+        let mark = match class {
+            "2" => "」",
+            "5" => "・",
+            "6" => "。",
+            "7" => "、",
+            _ => return Err(input.error("class", class, "unexpected punctuation")),
+        };
+        let em = input.number::<i32>("em", em)?;
+        let size = Size::square(em).map_err(|error| input.error("size", input.text, error))?;
+        let advance = InlineExtent::from_units(em.div_euclid(2));
+        let text = ShapedText::new(
+            alloc::string::String::from(mark),
+            size,
+            Frame::HalfEm,
+            [Cluster::new(0..mark.len(), advance)],
+        )
+        .map_err(|error| input.error("mark", mark, error))?;
+        let paragraph = Paragraph::builder(text, size.inline())
+            .build()
+            .map_err(|error| input.error("paragraph", mark, error))?;
+        input.equal(
+            &super::line_end_space_after(&paragraph, &style, 0),
+            &input.number::<i32>("trailing", trailing)?,
+            "§B.2 and §D.1 trailing space before reduction",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn capped_round_robin_into_answers_every_row_as_the_lean_model_does() -> Result<(), VectorError> {
     let mut shares = Vec::new();
     for input in rows(
