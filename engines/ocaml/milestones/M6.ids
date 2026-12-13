@@ -8,6 +8,8 @@ F.4/four-ruby-run-expands-only-eligible-base
 F.1/two-or-fewer-stay-with-base
 3.3.4/ruby-above-horizontal-mixed-size
 3.3.4/ruby-right-vertical-mixed-size
+3.3.5/horizontal-katatsuki-keeps-the-center
+3.3.5/vertical-katatsuki-aligns-the-head
 3.3.1/mono-ruby-preserves-per-base-associations
 3.3.1/group-ruby-preserves-whole-word-association
 3.3.1/jukugo-ruby-splits-only-at-run-boundary

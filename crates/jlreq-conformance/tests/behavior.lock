@@ -47,6 +47,8 @@ suite/3.3.1/mono-ruby-internal-boundary-expands 7f63983c66e39a6f66d097a9b4a643ba
 suite/3.3.1/mono-ruby-preserves-per-base-associations 0e0569be8ad896e2fd775270c093b5b2dbd89f8c5086f05fe319a062b1cee7f7
 suite/3.3.4/ruby-above-horizontal-mixed-size 0fb5e694ca700c52db91ed6612290bd60cfd877b6d03afa6e5e188ee7a597424
 suite/3.3.4/ruby-right-vertical-mixed-size 4b79f8a90c1c07a3d93c6bc5705886f496d3b91033e0cfca428cd9f62dbd7a77
+suite/3.3.5/horizontal-katatsuki-keeps-the-center e3058e06a77ba89251a241a52a2e71051a0f4640334e13e3fd37b337a8da3168
+suite/3.3.5/vertical-katatsuki-aligns-the-head d24ccd2aac780569fe2e9d25a75e7b83f38fcb87e27d8dcd53c2901f6ce41783
 suite/3.3.6/group-ruby-flush-distributes-only-interior-space db3e9c758bde0d37efeda2e4c07541b37eaa099ab17ced33dc9515a641dce643
 suite/3.3.6/group-ruby-single-character-flush-start-aligned 269a6b4a3ab5fecbcc4845a28650ac9abfdf497858555dd75927f572f6324952
 suite/3.3.6/long-group-ruby-flush-distributes-only-the-base-interior 02eb62efd6dd29febe85a77a6e51b30a689bbacc3badfde657be979a99dd1dbf
