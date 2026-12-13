@@ -43,6 +43,99 @@ use super::RubySpanContext;
 use super::RubySpanId;
 use super::{clamp_i32, place_ruby_span, proportional_shares};
 
+#[test]
+fn reclassified_break_class_applies_only_the_permitted_c_2_notes() -> Result<(), VectorError> {
+    const VECTORS: &str = include_str!("../../../../../proofs/lean/vectors/break_class.tsv");
+    let styles = kinsoku_styles();
+    for input in rows(VECTORS, "class\tkey\tresolved", 35)? {
+        let [class, key, resolved] = input.fields()?;
+        let class = input.number::<u8>("class", class)?;
+        let key = input.number::<u32>("key", key)?;
+        let character = input.require("key", char::from_u32(key), "invalid scalar")?;
+        let actual = styles
+            .iter()
+            .filter(|style| style.inseparable_kind() == crate::style::InseparableKind::Member)
+            .map(|style| super::reclassified_break_class(style, class, Some(character)))
+            .collect::<Vec<_>>();
+        input.equal(
+            &actual,
+            &input.numbers::<u8>("resolved", resolved)?,
+            "C.2 notes 1 through 3 and the strictest level of C.3",
+        )?;
+    }
+    Ok(())
+}
+
+fn kinsoku_styles() -> Vec<Style> {
+    use crate::style::{
+        InseparableKind, IterationMarkAtLineHead, KinsokuLevel, RelaxationMechanism,
+    };
+
+    let mut styles = Vec::new();
+    for level in KinsokuLevel::ALL {
+        for mechanism in RelaxationMechanism::ALL {
+            for iteration in IterationMarkAtLineHead::ALL {
+                for kind in InseparableKind::ALL {
+                    styles.push(Style {
+                        kinsoku_level: level,
+                        relaxation_mechanism: mechanism,
+                        iteration_mark_at_line_head: iteration,
+                        inseparable_kind: kind,
+                        ..Style::jlreq_2020()
+                    });
+                }
+            }
+        }
+    }
+    styles
+}
+
+#[test]
+fn c_3_relaxes_boundary_only_within_the_selected_list() -> Result<(), VectorError> {
+    const VECTORS: &str = include_str!("../../../../../proofs/lean/vectors/kinsoku.tsv");
+    const HEADER: &str = "before\tafter\tfirst\tsecond\tprotected\texceptions";
+    let styles = kinsoku_styles();
+    for input in rows(VECTORS, HEADER, 798)? {
+        let [before, after, first, second, protected, flags] = input.fields()?;
+        let before = input.number::<u8>("before", before)?;
+        let after = input.number::<u8>("after", after)?;
+        let key = |value| -> Result<Option<char>, VectorError> {
+            match input.number::<u32>("key", value)? {
+                0 => Ok(None),
+                n => input
+                    .require("key", char::from_u32(n), "invalid scalar")
+                    .map(Some),
+            }
+        };
+        let pair = crate::spec::ClassPair::new(before, after);
+        let keys = (key(first)?, key(second)?);
+        let held = super::common_prohibition(before, after);
+        input.equal(
+            &held,
+            &input.flag("protected", protected)?,
+            "common prohibitions",
+        )?;
+        input.equal(&flags.len(), &styles.len(), "all C.3 choices")?;
+        for (style, flag) in styles.iter().zip(flags.bytes()) {
+            let expected = match flag {
+                b'1' => true,
+                b'0' => false,
+                _ => return Err(input.error("exceptions", flags, "expected binary choices")),
+            };
+            let relaxed = !held && super::c_3_relaxes_boundary(style, pair, keys);
+            input.equal(&relaxed, &expected, "scope of C.3 exceptions")?;
+            if held || expected || (before == 27 && after == 27) {
+                input.equal(
+                    &super::class_pair_allows_break(style, pair, keys, None),
+                    &expected,
+                    "common prohibitions, direct permissions and Western words",
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The vectors, as the oracle wrote them: a line naming the columns, then one input and the model's answer to a line.
 const VECTORS: &str = include_str!("../../../../../proofs/lean/vectors/clamp_i32.tsv");
 

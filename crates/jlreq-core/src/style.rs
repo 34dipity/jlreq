@@ -275,6 +275,9 @@ pub enum RelaxationMechanism {
 }
 
 impl KinsokuLevel {
+    #[cfg(jlreq_lean_vectors)]
+    test_unit_variants!(pub(crate) const ALL = [VeryLoose, Loose, Strict, VeryStrict]);
+
     const fn answer(self) -> &'static str {
         match self {
             Self::VeryLoose => "very-loose",
@@ -457,6 +460,9 @@ impl JukugoRubyLayout {
 }
 
 impl IterationMarkAtLineHead {
+    #[cfg(jlreq_lean_vectors)]
+    test_unit_variants!(pub(crate) const ALL = [Prohibited, Permitted, Replaced]);
+
     const fn answer(self) -> &'static str {
         match self {
             Self::Prohibited => "prohibited",
@@ -546,6 +552,9 @@ impl JapaneseLatinExpansionCeiling {
 }
 
 impl InseparableKind {
+    #[cfg(jlreq_lean_vectors)]
+    test_unit_variants!(pub(crate) const ALL = [Member, MarkFamily]);
+
     const fn answer(self) -> &'static str {
         match self {
             Self::MarkFamily => "mark-family",
@@ -665,6 +674,9 @@ impl GroupedNumeralQualification {
 }
 
 impl RelaxationMechanism {
+    #[cfg(jlreq_lean_vectors)]
+    test_unit_variants!(pub(crate) const ALL = [Reclassify, Matrix]);
+
     const fn answer(self) -> &'static str {
         match self {
             Self::Reclassify => "reclassify",
