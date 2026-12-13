@@ -1823,3 +1823,15 @@ witness = "Jlreq.Appendix.least_units_witness"
 rust = "scale_spec_units"
 vectors = "appendix_tables.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.table_four_exception"
+module = "Jlreq.Appendix"
+statement = "(order : Ladder) (a b : Nat) : interiorSpace order a b ≠ tableOne a b ↔ order = .jis ∧ a = 7 ∧ b = 5"
+type = "∀ (order : Jlreq.Appendix.Ladder) (a b : Nat), Iff (@Ne.{1} Jlreq.Appendix.Space (Jlreq.Appendix.interiorSpace order a b) (Jlreq.Appendix.tableOne a b)) (And (@Eq.{1} Jlreq.Appendix.Ladder order Jlreq.Appendix.Ladder.jis) (And (@Eq.{1} Nat a (@OfNat.ofNat.{0} Nat (nat_lit 7) (instOfNatNat (nat_lit 7)))) (@Eq.{1} Nat b (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5))))))"
+model = "Jlreq.Appendix.interiorSpace"
+spec = "B.2#5"
+witness = "Jlreq.Appendix.table_four_exception_witness"
+rust = "table_one_space_components"
+vectors = "dot_spacing.tsv"
+exported = true
