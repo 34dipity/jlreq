@@ -1709,6 +1709,37 @@ mod tests {
     }
 
     #[test]
+    fn the_final_dot_priority_requires_the_right_note_and_its_wording() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("repository");
+        let mut errors = Vec::new();
+        let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        let name = "Jlreq.LineComposition.final_dot_priority";
+        let mut redirected = catalogue.clone();
+        let entry = redirected
+            .iter_mut()
+            .find(|entry| entry.name == name)
+            .expect("final dot");
+        entry.spec = "D.2#4".to_owned();
+        let findings = super::spec_findings(&tree, &redirected);
+        assert!(
+            findings.iter().any(|line| line.contains(name)),
+            "accepted D.2 note 4 for {name}: {findings:?}"
+        );
+        let html = include_str!("../../spec/snapshot/index.html");
+        tree.texts.insert(
+            "spec/snapshot/index.html".to_owned(),
+            html.replace("優先順位は第3段階", "優先順位は第4段階"),
+        );
+        let findings = super::spec_findings(&tree, &catalogue);
+        assert!(
+            findings.iter().any(|line| line.contains(name)),
+            "accepted a different priority for {name}: {findings:?}"
+        );
+    }
+
+    #[test]
     fn a_real_document_cannot_replace_the_rounding_decision() {
         let root = workspace_root().expect("workspace");
         let tree = Tree::load(&root).expect("repository");
