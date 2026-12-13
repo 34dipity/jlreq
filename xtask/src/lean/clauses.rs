@@ -222,6 +222,79 @@ fn kinsoku(mut require: impl FnMut(&str, &str, &str, Premise)) {
     );
 }
 
+fn dot_priorities(en: &str, ja: &str) -> bool {
+    en.contains("fourth in Table 3, and it is the second priority in Table 4")
+        && ja.contains("表3の優先順位は第4段階，表4の優先順位は第2段階")
+}
+
+/// A revision of the conflicting English parenthesis in D.2 note 3 requires a fresh reading.
+fn dot_notes(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "B.2#5",
+        "Jlreq.Appendix.table_four_exception",
+        "interiorSpace",
+        |en, ja| {
+            en.contains("JIS X 4051 classifies commas (cl-07) as a subset of closing brackets")
+            && en.contains("just the quarter em spacing of the following middle dot")
+            && ja.contains("読点類（cl-07）の後ろに中点類（cl-05）を配置する場合は，中点類（cl-05）の文字サイズの四分アキ")
+        },
+    );
+    require(
+        "D.2#1",
+        "Jlreq.Appendix.consecutive_dot_steps",
+        "dotSteps",
+        |en, ja| {
+            dot_priorities(en, ja)
+                && en.contains("two instances of quarter em space to be reduced")
+                && ja.contains("2つの四分アキをベタ組まで詰める")
+        },
+    );
+    require(
+        "D.2#2",
+        "Jlreq.Appendix.stop_dot_steps",
+        "dotSteps",
+        |en, ja| {
+            dot_priorities(en, ja)
+                && en.contains(
+                    "quarter em space accompanying the trailing middle dot (cl-05) to be reduced",
+                )
+                && ja.contains("後ろに配置する中点類（cl-05）の四分アキをベタ組まで詰める")
+        },
+    );
+    require(
+        "D.2#3",
+        "Jlreq.Appendix.jis_comma_dot",
+        "interiorSpace",
+        |en, ja| {
+            en.contains("in Table 4, the conditional half space accompanying preceding comma")
+                && en.contains("trailing middle dot (cl-05) can be reduced to solid setting")
+                && ja.contains("（表4では後ろに配置する中点類（cl-05）の文字サイズの四分アキ）")
+                && ja.contains("表4では，後ろに配置する中点類（cl-05）の四分アキをベタ組まで詰める")
+        },
+    );
+    require(
+        "D.2#3",
+        "Jlreq.Appendix.book_comma_floor",
+        "bookCommaGap",
+        |en, ja| {
+            en.contains("Table 5 allows the conditional half em space accompanying preceding comma (cl-07) to be reduced to a quarter space as a minimum")
+                && ja.contains("表5では，前に配置する読点類（cl-07）の二分アキを四分アキまで詰める調整が可能")
+        },
+    );
+    require(
+        "D.2#3",
+        "Jlreq.Appendix.comma_dot_steps",
+        "dotSteps",
+        |en, ja| {
+            en.contains("middle dots (cl-05) is the fourth in Table 3 and the second in Table 4")
+                && en.contains("comma (cl-07) is the fifth in Table 3 and the third in Table 5")
+                && en.contains("to be reduced to a quarter space as a minimum")
+                && ja.contains("中点類（cl-05）の調整の優先順位は，表3は第4段階，表4は第2段階")
+                && ja.contains("読点類（cl-07）の調整の優先順位は，表3は第5段階，表5は第3段階")
+        },
+    );
+}
+
 fn table_edges(mut require: impl FnMut(&str, &str, &str, Premise)) {
     require(
         "D.1",
@@ -449,6 +522,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     line_rules(&mut require);
     composition(&mut require);
     table_edges(&mut require);
+    dot_notes(&mut require);
     break_classes(&mut require);
     kinsoku(require);
     violations
