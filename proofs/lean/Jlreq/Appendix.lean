@@ -158,4 +158,18 @@ private theorem stop_dot_witness :
     components (tableOne 7 5) 1001 503 = (4004, 1006) :=
   stop_dot 1001 503
 
+/-- The project rounds each eighth-unit amount up independently. -/
+def layoutUnits (eighths : Nat) : Nat := (eighths + 7) / 8
+
+/-- Rounding up adds less than one unit. -/
+theorem least_units (eighths : Nat) :
+    eighths ≤ 8 * layoutUnits eighths ∧ 8 * layoutUnits eighths < eighths + 8 := by
+  unfold layoutUnits
+  omega
+
+/-- A fraction of a unit rounds up. -/
+private theorem least_units_witness :
+    1006 ≤ 8 * layoutUnits 1006 ∧ 8 * layoutUnits 1006 < 1014 :=
+  least_units 1006
+
 end Jlreq.Appendix
