@@ -693,8 +693,8 @@
       (end-contributions (trailing-edge one) style writing-mode
                          (and (< (add1 last) (vector-length items)) (vector-ref items (add1 last))))))
 
-(: measure-line (-> paragraph Style Items Natural Natural Boolean Boolean Alignment shape))
-(define (measure-line para style items first last first-line? last-line? alignment)
+(: measure-line (-> paragraph Style Items Natural Natural Boolean Boolean Alignment Boolean shape))
+(define (measure-line para style items first last first-line? last-line? alignment placing?)
   (unless (<= first last)
     (fail-input "internal.line: the first item follows the last item"))
   (define count : Positive-Integer (max 1 (add1 (- last first))))
@@ -756,7 +756,7 @@
         [else
          (max (item-tail (vector-ref items (+ first (sub1 index))))
               (item-separation (vector-ref items (+ first index))))])))
-  (define-values (advances cut?)
+  (define-values (advances cut? pads)
     (jidori-line para style items first last count shaped gaps fixed indent))
   (define forced
     (for/fold ([sum : Integer 0]) ([one : Integer (in-vector fixed)]) (chk+ sum one)))
@@ -772,10 +772,14 @@
     [(negative? room)
      (define-values (kept-advances kept-gaps left)
        (reduce para style items first last advances gaps raw-advances raw-gap-terms (- room)))
-     (define reduced (+ indent forced (sum-of kept-advances) (sum-of kept-gaps)))
+     (define-values (placed-advances placed-cut?)
+       (if (and placing? (< left (- room)))
+           (tab-walk para items first last count kept-advances kept-gaps fixed indent pads)
+           (values kept-advances cut?)))
+     (define reduced (+ indent forced (sum-of placed-advances) (sum-of kept-gaps)))
      (define hung (hang-of para style items last (- reduced measure)))
-     (shape kept-advances kept-gaps fixed (- reduced hung) (max 0 (- reduced hung measure))
-            hung 0 cut?)]
+     (shape placed-advances kept-gaps fixed (- reduced hung) (max 0 (- reduced hung measure))
+            hung 0 placed-cut?)]
     [(and (positive? room) (eq? alignment 'justify) (not last-line?))
      (define-values (open-advances open-gaps)
        (expand para style items first last advances gaps raw-gap-terms room))
@@ -785,7 +789,7 @@
 
 (: jidori-line
    (-> paragraph Style Items Natural Natural Natural IntVector IntVector IntVector Integer
-       (Values IntVector Boolean)))
+       (Values IntVector Boolean IntVector)))
 (define (jidori-line para style items first last count shaped gaps fixed indent)
   (define pads : IntVector (make-vector (add1 count) 0))
   (define-values (initial initial-cut?)
@@ -929,7 +933,9 @@
           (tab-walk para items first last count unreserved gaps fixed indent pads))
         reserved))
       (values reserved next-held)])))
-  (tab-walk para items first last count advances gaps fixed indent pads))
+  (define-values (out cut?)
+    (tab-walk para items first last count advances gaps fixed indent pads))
+  (values out cut? pads))
 
 (: tab-walk
    (-> paragraph Items Natural Natural Natural IntVector IntVector IntVector Integer IntVector
@@ -1690,7 +1696,7 @@
        (Option Positive-Integer) ClusterCount cost))
 (define (line-cost para style items first last last-line? alignment charged wanted held)
   (define found
-    (measure-line para style items first last (= first 0) last-line? alignment))
+    (measure-line para style items first last (= first 0) last-line? alignment #f))
   (define measure (paragraph-line-extent para))
   (define width (costed-width found measure))
   (define parts (shortfall-parts width measure (extent-inline (paragraph-size para))))
@@ -1789,7 +1795,7 @@
        (define first (car (car rest)))
        (define last (cdr (car rest)))
        (define last-line? (= (add1 index) count))
-       (define found (measure-line para style items first last (= first 0) last-line? alignment))
+       (define found (measure-line para style items first last (= first 0) last-line? alignment #t))
        (define extent (shape-extent found))
        (define origin
          (case alignment

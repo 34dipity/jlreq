@@ -191,7 +191,8 @@ measure req allAtoms original start end expanding = Measured annotated width hei
       _ -> ordinaryIndent
     ordinaryIndent = if start == 0 then requestFirstLineIndent req else 0
     (_,_,plannedPieces) = walk Unpositioned indent (zip pieces gaps)
-    (valid,natural,naturalPieces) = walk Positioned indent (zip [p | (p,_,_) <- plannedPieces] gaps)
+    plannedLine = [p | (p,_,_) <- plannedPieces]
+    (valid,natural,naturalPieces) = walk Positioned indent (zip plannedLine gaps)
     walk :: FieldPhase -> Unit -> [(Piece,Gap)] -> (Bool,Unit,[(Piece,Unit,Unit)])
     walk _ cursor [] = (True,cursor,[])
     walk phase cursor ((originalPiece,g):rest) = (ok && restValid,remaining,(planned,at,own):following)
@@ -209,15 +210,22 @@ measure req allAtoms original start end expanding = Measured annotated width hei
                  | otherwise = (False,em)
         (restValid,remaining,following) = walk phase (at+own+gapNatural g+after planned) rest
     reductions = reduceGaps st (max 0 (natural-requestLineExtent req)) gaps
-    reduced = natural - if expanding then sum reductions else min (max 0 (natural-requestLineExtent req)) (sum [capacity | g <- gaps, (_,capacity,_) <- gapReductions g])
+    rebind = expanding && any (>0) reductions && any (lineTabAtom req) atoms
+    shortened = zipWith (\g n -> g { gapNatural = gapNatural g-n }) gaps reductions
+    (_,physical,physicalPieces) = walk Positioned indent (zip plannedLine shortened)
+    reduced
+      | rebind = physical
+      | expanding = natural-sum reductions
+      | otherwise = natural-min (max 0 (natural-requestLineExtent req)) (sum [capacity | g <- gaps, (_,capacity,_) <- gapReductions g])
     hanging = case reverse atoms of
       a:_ | setting st "adjustment.hanging_punctuation" == "hanging" && atomClass a `elem` [6,7] -> min (atomOwn a) (max 0 (reduced-requestLineExtent req))
       _ -> 0
     reducedWidth = reduced-hanging
     expansions = if expanding && requestAlignment req == Justify && end /= sourceEnd req && reducedWidth < requestLineExtent req then expandGaps st (requestLineExtent req-reducedWidth) gaps else replicate (length gaps) 0
     width = reducedWidth+sum expansions
-    adjustments = zipWith (-) expansions reductions
-    placed = snd (foldl position (0,[]) (zip3 naturalPieces gaps adjustments))
+    adjustments = if rebind then expansions else zipWith (-) expansions reductions
+    positioned = if rebind then physicalPieces else naturalPieces
+    placed = snd (foldl position (0,[]) (zip3 positioned gaps adjustments))
     position :: (Unit,[Placement]) -> ((Piece,Unit,Unit),Gap,Unit) -> (Unit,[Placement])
     position (delta,ps) ((p,at,own),g,adjustment) = (delta+adjustment,ps ++ local)
       where

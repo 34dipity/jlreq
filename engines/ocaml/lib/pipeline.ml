@@ -2495,11 +2495,14 @@ let line_steps (paragraph : Paragraph.t) (style : Style.t) (advances : int array
     stacks;
   steps
 
-let resolve_line_tabs (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack list)
+let resolve_line_tabs ?adjustments (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack list)
     ~(line_start : int) ~(line_end : int) ~(line_index : int) ~(pads : int array)
     ~(fixed_gaps : int array) (advances : int array) : int64 array * Paragraph.tab_stop option array * bool =
   let count = Array.length advances in
   let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end in
+  Option.iter
+    (fun deltas -> Array.iteri (fun i step -> steps.(i) <- Num.i32_add step deltas.(i)) steps)
+    adjustments;
   let positions = Array.make (count + 1) 0L in
   let stops = Array.make count None in
   let exhausted = ref false in
@@ -2554,7 +2557,7 @@ let resolve_line_tabs (paragraph : Paragraph.t) (style : Style.t) ~(stacks : sta
   (positions, stops, !exhausted)
 
 let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack list)
-    ~(line_start : int) ~(line_end : int) ~(line_index : int) : int array * bool =
+    ~(line_start : int) ~(line_end : int) ~(line_index : int) : int array * bool * int array =
   let count = Num.usub line_end line_start in
   let pads = Array.make count 0 in
   let indent = line_head_indent paragraph style ~line_start ~line_end ~line_index in
@@ -2665,7 +2668,7 @@ let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
          compare (key left) (key right))
        (Array.to_list paragraph.Paragraph.constructs));
   let _, _, exhausted = resolve () in
-  (advances, exhausted)
+  (advances, exhausted, pads)
 
 (** How wide the clusters between two offsets set, before adjustment.
     A tab that finds no stop past the cursor makes the line unmeasurable rather than wrong: the width is [i64::MAX], which the cost function reads as a line that cannot be chosen at all.
@@ -2681,7 +2684,7 @@ let measure_line (paragraph : Paragraph.t) (style : Style.t) ~(start : int) ~(fi
     (ruby_gaps ~line_start ~line_end
        (ruby_spans paragraph style ~line_start ~line_end ~indent)).(0)
   in
-  let advances, exhausted =
+  let advances, exhausted, _ =
     line_advances paragraph style ~stacks ~line_start ~line_end ~line_index
   in
   let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end in
@@ -3043,7 +3046,7 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
   let text = paragraph.Paragraph.text in
   let count = Num.usub line_end line_start in
   let stacks = line_stacks paragraph style ~line_start ~line_end in
-  let advances, _ = line_advances paragraph style ~stacks ~line_start ~line_end ~line_index in
+  let advances, _, pads = line_advances paragraph style ~stacks ~line_start ~line_end ~line_index in
   let indent = line_head_indent paragraph style ~line_start ~line_end ~line_index in
   let spans = ruby_spans paragraph style ~line_start ~line_end ~indent in
   let gaps = ruby_gaps ~line_start ~line_end spans in
@@ -3126,6 +3129,12 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     prepare_line_reductions paragraph style ~line_start ~line_end (Num.sabs remaining) adjustments
   else if justify then
     prepare_line_expansions paragraph style ~line_start ~line_end remaining adjustments;
+  if lt remaining 0L && Array.length paragraph.Paragraph.tab_stops > 0 then begin
+    ignore (resolve_line_tabs ~adjustments paragraph style ~stacks ~line_start ~line_end
+              ~line_index ~pads ~fixed_gaps:gaps advances);
+    Array.iteri (fun i advance ->
+      if is_line_tab paragraph (line_start + i) then steps.(i) <- advance) advances
+  end;
   let placed = ref [] in
   let cursor = ref (i64 indent +| i64 gaps.(0) +| alignment_offset) in
   let block_extent = ref text.size.block in

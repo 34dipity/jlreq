@@ -105,6 +105,10 @@ For [ruby overhang](../decisions/ruby-overhang-permission.md), the project appli
 Even `any` keeps the reading within the adjacent body or the space that the rule names.
 The largest em in the reading run caps each side.
 
+A line tab offers a [break at a permitted construct boundary](../adr/tab-breaks-follow-construct-permissions.md).
+On the selected line, [tab targets follow the reduced cursor](../decisions/tab-targets-after-reduction.md).
+The physical extent determines whether the engine reports `layout.overfull`.
+
 ## Response model
 
 A response is a layout or a refusal.
