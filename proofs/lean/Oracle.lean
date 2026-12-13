@@ -79,6 +79,16 @@ def halfRoundedUpVectors : List String :=
   "value\thalf\tleading" :: i32Inputs.map fun value =>
     s!"{value}\t{halfRoundedUp value}\t{leadingHalfField value}"
 
+/-- One hiragana reading in both writing modes under both alignment requests. -/
+def monoPlacementVectors : List String :=
+  let widths := List.range 8 ++ [499, 500, 501, 2147483147]
+  "vertical\tshoulder\tspare\tleading" ::
+    [false, true].flatMap fun vertical =>
+    [false, true].flatMap fun shoulder =>
+    widths.map fun spare =>
+      let leading := Jlreq.LineComposition.monoLeading vertical shoulder spare
+      s!"{vertical}\t{shoulder}\t{spare}\t{leading}"
+
 /-- A list as one field of a vector file: its items separated by commas, or `none` when it has none. -/
 def field (items : List String) : String :=
   if items.isEmpty then "none" else ",".intercalate items
@@ -1019,10 +1029,10 @@ def files : List (String × List String) :=
     ("apportion_phonetic_expansion", apportionPhoneticExpansionVectors),
     ("build_phonetic_jukugo_plan", buildPhoneticJukugoPlanVectors),
     ("base_distribution_plan", baseDistributionPlanVectors), ("place_ruby_span", placeRubySpanVectors),
-    ("ruby_span_overhang", rubySpanOverhangVectors), ("line_end", lineEndVectors),
-    ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors),
-    ("book_comma_gap", bookCommaVectors), ("break_class", breakClassVectors),
-    ("kinsoku", kinsokuVectors)]
+    ("ruby_span_overhang", rubySpanOverhangVectors), ("ruby_reading_plan", monoPlacementVectors),
+    ("line_end", lineEndVectors), ("appendix_tables", appendixVectors),
+    ("dot_spacing", dotSpacingVectors), ("book_comma_gap", bookCommaVectors),
+    ("break_class", breakClassVectors), ("kinsoku", kinsokuVectors)]
 
 /-- The text of a file of `lines`, each ended by a line feed. -/
 def contents (lines : List String) : String :=
