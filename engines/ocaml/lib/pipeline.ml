@@ -619,8 +619,13 @@ let ordinary_boundary_space_after (paragraph : Paragraph.t) (style : Style.t) (o
       else current_size.inline
     else begin
       let table =
+        let jis_comma =
+          before = Spec.comma && after = Spec.middle_dot
+          && Style.reduction_table style = "table-4"
+        in
         Spec.table_one_space ~before ~after ~before_size:current_size ~after_size:following_size
-          ~before_solid:(is_solid paragraph current) ~after_solid:(is_solid paragraph following)
+          ~before_solid:(jis_comma || is_solid paragraph current)
+          ~after_solid:(is_solid paragraph following)
       in
       if
         (not (Spec.table_one_is_blank ~before ~after))
