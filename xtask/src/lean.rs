@@ -1366,6 +1366,22 @@ mod tests {
             &[Change::Edit(
                 CATALOGUE,
                 "spec = \"3.3.8\"",
+                "spec = \"3.3.8#99\"",
+            )],
+            "`3.3.8#99` is neither an address",
+        ),
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "spec = \"3.3.8\"",
+                "spec = \"3.3.8@cl-05,cl-05\"",
+            )],
+            "`3.3.8@cl-05,cl-05` is neither an address",
+        ),
+        (
+            &[Change::Edit(
+                CATALOGUE,
+                "spec = \"3.3.8\"",
                 "spec = \"docs/design/missing.md\"",
             )],
             "`docs/design/missing.md` is neither an address",
