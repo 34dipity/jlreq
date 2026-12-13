@@ -222,6 +222,62 @@ fn kinsoku(mut require: impl FnMut(&str, &str, &str, Premise)) {
     );
 }
 
+fn replacement(en: &str, ja: &str) -> bool {
+    en.contains("head of an inline cutting note")
+        && en.contains("Replace IDEOGRAPHIC ITERATION MARK \"々\" with the corresponding character")
+        && ja.contains("行頭又は割注行頭")
+        && ja.contains("元の漢字に変更")
+}
+
+fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "3.1.9",
+        "Jlreq.Appendix.final_punctuation",
+        "reduction",
+        |en, ja| {
+            en.contains(
+                "closing brackets (cl-02), commas (cl-07) or full stops (cl-06) at the line end",
+            ) && en.contains("the possibilities are only half em spacing or solid")
+                && ja.contains("空き量を二分アキにするか又はベタ組にするかのどちらか")
+        },
+    );
+    require(
+        "3.3.5",
+        "Jlreq.LineComposition.vertical_center",
+        "monoLeading",
+        |en, ja| {
+            en.contains("its vertical center matches that of the base character")
+                && ja.contains("親文字の天地中央とルビ文字の天地中央をそろえて配置")
+        },
+    );
+    for theorem in [
+        "Jlreq.LineComposition.iteration_head_iff",
+        "Jlreq.LineComposition.iteration_keeps_source",
+    ] {
+        require("B.2#14", theorem, "repeatedSource", replacement);
+    }
+    require(
+        "D.2#5",
+        "Jlreq.Appendix.note_five_scope",
+        "note",
+        final_dot_priority,
+    );
+    require(
+        "3.1.6",
+        "Jlreq.LineComposition.sentence_wrap",
+        "sentenceEnd",
+        |en, ja| {
+            figure_75(en, ja)
+                && en.contains("dividing punctuation marks (cl-04) at the end of a sentence and add one em spacing after them")
+                && en.contains("when a closing bracket (cl-02) follows right after the dividing punctuation mark, add no spacing after the dividing punctuation mark")
+                && en.contains("full-width ideographic space (cl-14) for the one em spacing")
+                && ja.contains("文末にくる区切り約物（cl-04）の前はベタ組とし，区切り約物（cl-04）の後ろは全角アキ")
+                && ja.contains("終わり括弧類（cl-02）がくる場合は，この字間はベタ組")
+                && ja.contains("全角の和字間隔（cl-14）を用いて空けている")
+        },
+    );
+}
+
 fn line_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     require(
         "3.1.7",
@@ -307,6 +363,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
         }
     };
     line_rules(&mut require);
+    composition(&mut require);
     break_classes(&mut require);
     kinsoku(require);
     violations
