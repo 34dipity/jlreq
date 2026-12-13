@@ -291,8 +291,15 @@ splitNote req atoms = case candidates of
     candidates = [(rank n,n) | n <- selected]
     endAt :: Int -> Int
     endAt n = foldl (\_ a -> rangeEnd (atomRange a)) 0 (take n atoms)
-    rank :: Int -> (Bool,Unit,Int)
-    rank n = let (_,a,_) = row req (take n atoms); (_,b,_) = row req (drop n atoms) in (b>a,abs (a-b),n)
+    rank :: Int -> (Bool,Bool,Unit,Int)
+    rank n = (not permitted,b>a,abs (a-b),n)
+      where
+        (before,after) = splitAt n atoms
+        (_,a,_) = row req before
+        (_,b,_) = row req after
+        permitted = case (reverse before,after) of
+          (x:_,y:_) -> breakLegal (requestStyle req) x y
+          _ -> False
     crossesTcy :: [Atom] -> [Atom] -> Bool
     crossesTcy xs ys = case (reverse xs,ys) of
       (a:_,b:_) -> any (\(i,k) -> case k of TateChuYoko {} -> any ((==i) . fst) (atomConstructs b); _ -> False) (atomConstructs a)
