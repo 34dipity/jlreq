@@ -2116,6 +2116,12 @@ mod tests {
     }
 
     #[test]
+    fn the_proof_accepts_both_production_builds() {
+        let root = shared::workspace_root().expect("workspace root");
+        build_identity(&root).expect("the OCaml and Racket recipes match their proof inputs");
+    }
+
+    #[test]
     fn changed_entrypoint_cannot_verify_existing_old_source() {
         let root = shared::workspace_root().expect("workspace root");
         let scratch = write::Scratch::empty("reference-proof-entrypoint").expect("fixture");
