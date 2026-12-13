@@ -1859,3 +1859,15 @@ witness = "Jlreq.Appendix.stop_and_comma_end_witness"
 rust = "line_end_space_after"
 vectors = "line_end.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.jis_comma_dot"
+module = "Jlreq.Appendix"
+statement = "(left right : Nat) : components (interiorSpace .jis 7 5) left right = (0, right * 2) ∧ components (interiorSpace .jis 6 5) left right = (left * 4, right * 2) ∧ reduction .jis 7 5 = .move 2 0 2 false ∧ reduction .jis 6 5 = .move 6 4 2 false"
+type = "∀ (left right : Nat), And (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.Appendix.components (Jlreq.Appendix.interiorSpace Jlreq.Appendix.Ladder.jis (@OfNat.ofNat.{0} Nat (nat_lit 7) (instOfNatNat (nat_lit 7))) (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5)))) left right) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) right (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))))) (And (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.Appendix.components (Jlreq.Appendix.interiorSpace Jlreq.Appendix.Ladder.jis (@OfNat.ofNat.{0} Nat (nat_lit 6) (instOfNatNat (nat_lit 6))) (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5)))) left right) (@Prod.mk.{0, 0} Nat Nat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) left (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4)))) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) right (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))))) (And (@Eq.{1} Jlreq.Appendix.Adjustment (Jlreq.Appendix.reduction Jlreq.Appendix.Ladder.jis (@OfNat.ofNat.{0} Nat (nat_lit 7) (instOfNatNat (nat_lit 7))) (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5)))) (Jlreq.Appendix.Adjustment.move (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) Bool.false)) (@Eq.{1} Jlreq.Appendix.Adjustment (Jlreq.Appendix.reduction Jlreq.Appendix.Ladder.jis (@OfNat.ofNat.{0} Nat (nat_lit 6) (instOfNatNat (nat_lit 6))) (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5)))) (Jlreq.Appendix.Adjustment.move (@OfNat.ofNat.{0} Nat (nat_lit 6) (instOfNatNat (nat_lit 6))) (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) Bool.false))))"
+model = "Jlreq.Appendix.interiorSpace"
+spec = "D.2#3"
+witness = "Jlreq.Appendix.jis_comma_dot_witness"
+rust = "table_one_space_components"
+vectors = "dot_spacing.tsv"
+exported = true
