@@ -20,6 +20,9 @@ C.2-note-11/quantity-symbol-is-unbreakable
 3.9.2/unit-symbol-role-observes-proportional-remark
 3.1.6/sentence-terminator-inserts-one-em
 3.1.6/sentence-terminator-space-is-withdrawn-at-wrap
+3.1.6/sentence-terminator-keeps-one-em-when-it-fits
+3.1.6/figure-75-position-12
+3.1.6/figure-75-position-13
 3.1.6/sentence-terminator-one-em-is-the-authors-ideographic-space
 3.1.6/sentence-terminator-one-em-is-not-carried-to-the-next-line-head
 3.5.3/end-alignment-shifts-origin-without-changing-extent

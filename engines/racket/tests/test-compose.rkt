@@ -547,7 +547,8 @@
                                     3000
                                     #:alignment "start"
                                     #:breaks (list (break* 6 "allowed"))))
-                '(((0 6) 0 2000 ((0 0 1000) (1 1000 1000))) ((6 9) 0 1000 ((2 0 1000)))))
+                '(((0 6) 0 3000 ((0 0 1000) (1 1000 2000))) ((6 9) 0 1000 ((2 0 1000))))
+                "Figure 75 keeps the whole em when it fits at the wrap")
 
   (check-equal? (layout-of (request "A？　日"
                                     (list (cluster* 0 1 500 #:size 500)

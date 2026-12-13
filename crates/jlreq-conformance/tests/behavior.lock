@@ -12,12 +12,15 @@ suite/3.1.5/nothing-before-the-line-head/pattern-3-under-a-first-line-indent-bel
 suite/3.1.5/pattern-2-first-and-wrapped-opening-brackets 307ab52bf3429ed90403d566ed43333ca6c46f0c872a9b07523050d1bfd0e6c2
 suite/3.1.5/pattern-2-rounds-an-odd-half-em-up aaf6343f20fceefaf9e7b4078ad39a5edfe1d55656910794e22b400f5f5edd4c
 suite/3.1.6/closing-bracket-follows-a-terminator-without-a-gap cd8205c2702b6646e515cb911b96b90612587803b732c90d4f9517569a214c3c
+suite/3.1.6/figure-75-position-12 0b0751129f92a06df1942d3910193fde5508eb07c1507b90d1cb6e8cc1aca519
+suite/3.1.6/figure-75-position-13 dd0c58f2d64463d2830ac2e82171042e4fdfe48f9620befea44ac72f78771b5b
 suite/3.1.6/medial-mark-respects-the-opening-bracket-space 5a673a3b7c2ecca3ac9980c0f27872a6e325d868c56163af18fe79b84ea441ea
 suite/3.1.6/sentence-medial-role-opens-quarter-em-on-both-sides 1103695df286db64fe1ea0c4a3a0207ada0f577672327024c643c2f5191b29fa
 suite/3.1.6/sentence-terminator-inserts-one-em 2a0b91dfda21dd322797b4a0f3c1918853396d6e35374bad32127f7bb0d53fc2
+suite/3.1.6/sentence-terminator-keeps-one-em-when-it-fits e810029c439765db79ca2aae27741a85289cf2c7f38b76c1b2116bcb4910cb28
 suite/3.1.6/sentence-terminator-one-em-is-not-carried-to-the-next-line-head 16c86f88a55514a4af5f490d541562a2029c8b81a7c58ffca44086e75316d2c6
 suite/3.1.6/sentence-terminator-one-em-is-the-authors-ideographic-space 53cc3ba9cba53ca1c57a4fca4657d1ba5f540abf72e0496cd7bcafe69beabf5d
-suite/3.1.6/sentence-terminator-space-is-withdrawn-at-wrap 9ad5d86221a99ea26202466769aa9c4934944ed4f61634322b072f766a4c0ef6
+suite/3.1.6/sentence-terminator-space-is-withdrawn-at-wrap 22c4aa73ec3703650798130331939fbd00036cb3b976f558e53480fda5210309
 suite/3.1.7/warichu-closing-bracket-begins-no-line-at-very-loose 53bc9512d26cbb7a0ff7065c0d254b95ca6d8c7ec268b0203a9142066a39cbd8
 suite/3.1.8/warichu-opening-bracket-ends-no-line-at-very-loose cfe2442f87166052b7ef1563d49ddc8fa8200521ac498fc56be959db59cce917
 suite/3.1.9/jis-comma-policy-keeps-bracket-space c315543f447f2a2fdfe98e4611fccd1c8ff8b1c8f83a4c15f0a00bf7a70ee573

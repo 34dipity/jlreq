@@ -416,13 +416,9 @@ fn a_line_may_hang_its_whole_tail_past_the_measure() -> Result<(), Box<dyn std::
     Ok(())
 }
 
-/// `docs/adr/0032`: the line a forced break leaves behind reports an inline extent shorter than the text it holds, and says nothing about it.
-///
-/// Both numbers are pinned because the pair is the defect: 1024 is the measure to the unit, which is what keeps `inline_extent > line_extent` false in the composer and `layout.overfull` silent about this line.
-/// The layout itself is sound — every cell is where the composer put it — so no `Fault` reports this and nothing but an exact assertion can.
-///
-/// It fails when `jlreq-core`'s composer is corrected.
-/// That is when ADR-0032 closes; the numbers below are then the ones to update or delete.
+/// ADR 0032 excludes the collapsed word space from the width available for reduction.
+/// The second line starts with that space and ends with a sentence terminator.
+/// The project extends Figure 75 to a line of two ems and a line one unit shorter.
 #[test]
 fn a_forced_break_leaves_a_line_that_accounts_for_itself() -> Result<(), Box<dyn std::error::Error>>
 {
@@ -432,47 +428,53 @@ fn a_forced_break_leaves_a_line_that_accounts_for_itself() -> Result<(), Box<dyn
 
     let mut builder = DocumentBuilder::new(text);
     builder.discretionary_break(8)?;
-    let broken = jlreq::layout_document(&builder.build()?, &fonts, options.clone())?;
+    let document = builder.build()?;
+    for (width, measure, second) in [(16.0, 1024, 1024), (16.0 - 1.0 / 64.0, 1023, 512)] {
+        let broken = jlreq::layout_document(
+            &document,
+            &fonts,
+            LayoutOptions::try_new(width, 8.0)?.with_writing_mode(WritingMode::HorizontalTb),
+        )?;
 
-    for line in broken.lines() {
-        let mut previous: Option<i32> = None;
-        for glyph in line.glyphs() {
-            let (x, _, _, _) = glyph.cell_bounds().as_26_6();
-            if let Some(before) = previous {
+        for line in broken.lines() {
+            let mut previous: Option<i32> = None;
+            for glyph in line.glyphs() {
+                let (x, _, _, _) = glyph.cell_bounds().as_26_6();
+                if let Some(before) = previous {
+                    ensure!(
+                        x >= before,
+                        "line {}: a cell at {x} follows one at {before}",
+                        line.index()
+                    );
+                }
+                previous = Some(x);
+            }
+        }
+
+        ensure_eq!(
+            broken
+                .lines()
+                .iter()
+                .map(|line| (line.range(), line.inline_extent_fixed().units()))
+                .collect::<Vec<_>>(),
+            vec![(0..8, 1845), (8..10, second), (10..13, 512)]
+        );
+        for line in broken.lines() {
+            if line.inline_extent_fixed().units() > measure {
                 ensure!(
-                    x >= before,
-                    "line {}: a cell at {x} follows one at {before}",
-                    line.index()
+                    broken
+                        .diagnostics()
+                        .iter()
+                        .filter(|diagnostic| diagnostic.code() == "layout.overfull")
+                        .any(|diagnostic| diagnostic.range() == Some(line.range())),
+                    "line {} reports {} against a measure of {measure} and no diagnostic names it",
+                    line.index(),
+                    line.inline_extent_fixed().units()
                 );
             }
-            previous = Some(x);
         }
+        ensure!(jlreq::verify::inspect(&broken).is_sound());
     }
-
-    ensure_eq!(
-        broken
-            .lines()
-            .iter()
-            .map(|line| (line.range(), line.inline_extent_fixed().units()))
-            .collect::<Vec<_>>(),
-        vec![(0..8, 1845), (8..10, 512), (10..13, 512)]
-    );
-    for line in broken.lines() {
-        let measure = 1024;
-        if line.inline_extent_fixed().units() > measure {
-            ensure!(
-                broken
-                    .diagnostics()
-                    .iter()
-                    .filter(|diagnostic| diagnostic.code() == "layout.overfull")
-                    .any(|diagnostic| diagnostic.range() == Some(line.range())),
-                "line {} reports {} against a measure of {measure} and no diagnostic names it",
-                line.index(),
-                line.inline_extent_fixed().units()
-            );
-        }
-    }
-    ensure!(jlreq::verify::inspect(&broken).is_sound());
 
     let whole = jlreq::layout(text, &fonts, options)?;
     for line in whole.lines() {

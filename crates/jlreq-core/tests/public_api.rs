@@ -522,7 +522,7 @@ fn sentence_medial_dividing_mark_choice_requires_the_declared_role() {
 }
 
 #[test]
-fn sentence_terminator_space_is_inserted_and_withdrawn_at_a_wrap() {
+fn a_wrapped_sentence_terminator_keeps_a_whole_em_only_when_it_fits() {
     let text = ShapedText::new(
         "日？日",
         Size::square(1_000).expect("positive size"),
@@ -555,14 +555,17 @@ fn sentence_terminator_space_is_inserted_and_withdrawn_at_a_wrap() {
         );
     }
 
-    {
-        let wrapped = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(3_000))
-            .breaks([Break::allowed(6)])
-            .build()
-            .expect("valid wrapping paragraph");
+    for (measure, end) in [(3_000, 3_000), (2_999, 2_000), (2_000, 2_000)] {
+        let wrapped =
+            Paragraph::builder(text.clone(), jlreq_core::InlineExtent::from_units(measure))
+                .breaks([Break::allowed(6)])
+                .build()
+                .expect("valid wrapping paragraph");
         let layout = compose_ok!(&wrapped, &Style::default());
         assert_eq!(layout.lines().len(), 2);
-        assert_eq!(layout.lines()[0].inline_extent().units(), 2_000);
+        assert_eq!(layout.lines()[0].range(), 0..6);
+        assert_eq!(layout.lines()[0].inline_extent().units(), end, "{measure}");
+        assert_eq!(layout.lines()[1].range(), 6..9);
         assert_eq!(layout.lines()[1].clusters()[0].inline().units(), 0);
     }
 }
