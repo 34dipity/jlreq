@@ -45,6 +45,7 @@ const KINDS: [&str; 9] = [
     "ReferenceMark",
     "Script",
 ];
+const FORMULA_LOOKUP: &str = "find ((==end) . rangeStart . atomRange) allAtoms >>= mathClass";
 const COST_BASELINE: &str = "engines/haskell/proof/LineCostBefore.hs";
 const COST_BASELINE_SHA: &str = "7cd0fb791acc38bc458cf4e81f3d829bf556f1a5f1d2fc38f7cb2bdeddfb61c4";
 const THEOREMS: [&str; 42] = [
@@ -927,8 +928,8 @@ const REJECTIONS: [(&str, &str, &str, &str); 87] = [
     ),
     (
         "engines/haskell/src/Core.hs",
-        "find ((==end) . rangeStart . atomRange) allAtoms",
-        "find ((==end) . rangeStart . atomRange) atoms",
+        FORMULA_LOOKUP,
+        "find ((==end) . rangeStart . atomRange) atoms >>= mathClass",
         "complete lineCost Core differs from the authenticated let lift",
     ),
     (
@@ -1667,8 +1668,8 @@ fn cost_alpha_refinement(root: &Path, admitted: &str) -> io::Result<()> {
             "let members = filter (contains r . atomRange) fullAtoms",
         ),
         (
-            "find ((==end) . rangeStart . atomRange) allAtoms",
-            "find ((==end) . rangeStart . atomRange) fullAtoms",
+            FORMULA_LOOKUP,
+            "find ((==end) . rangeStart . atomRange) fullAtoms >>= mathClass",
         ),
     ];
     let path = root.join("engines/haskell/src/Core.hs");
