@@ -40,7 +40,14 @@
   (define found (tables:cell-at table before after))
   (cond
     [(tables:movable? found)
-     (reduction (floor-of terms (- (tables:movable-amount found) (tables:movable-limit found)))
+     (define floor
+       (if (and (= (tables:matrix-number table) 5) (= before 7) (= after 5))
+           (for/fold ([kept : Integer 0]) ([one (in-list terms)])
+             (chk+ kept (if (eq? (contribution-owner one) 'before)
+                            (em-amount (tables:movable-limit found) (contribution-em one))
+                            (contribution-amount one))))
+           (floor-of terms (- (tables:movable-amount found) (tables:movable-limit found)))))
+     (reduction floor
                 (tables:movable-stage found)
                 (tables:movable-two-valued? found))]
     [else (reduction (total-of terms) #f #f)]))
