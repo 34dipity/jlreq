@@ -83,4 +83,79 @@ private theorem prohibited_rows_witness :
       [1, 12, 28] :=
   prohibited_rows
 
+private def western (c : Nat) : Bool :=
+  [21, 24, 25, 27].contains c
+
+private def japanese (c : Nat) : Bool :=
+  [9, 10, 11, 15, 16, 19, 30].contains c || ruby c
+
+/-- Table 1 in eighths of each character's own em.
+An overhang can cover either a character or a conditional space. -/
+inductive Space where
+  /-- An adjacency marked with a cross. -/
+  | impossible
+  /-- No space, with or without permission to extend ruby over the character. -/
+  | solid (overCharacter : Bool)
+  /-- A contribution from the preceding character. -/
+  | preceding (amount : Nat) (overSpace : Bool)
+  /-- A contribution from the following character. -/
+  | following (amount : Nat) (overSpace : Bool)
+  /-- A middle dot follows another dot, a full stop, or a comma. -/
+  | pair (precedingAmount : Nat)
+  deriving DecidableEq
+
+/-- Table 1 before the occurrence and profile choices of §B.2. -/
+def tableOne (a b : Nat) : Space :=
+  if impossible a b then .impossible
+  else if a == 5 then
+    if b == 5 then .pair 2 else .preceding 2 (ruby b)
+  else if [2, 6, 7].contains a then
+    if b == 5 then (if a == 2 then .following 2 false else .pair 4)
+    else if [2, 6, 7, 20].contains b || (a == 2 && (b == 14 || b == 29)) then .solid false
+    else .preceding 4 (ruby b)
+  else if b == 5 then .following 2 (ruby a)
+  else if b == 1 && ![0, 1, 14, 28].contains a then .following 4 (ruby a)
+  else if western b && (japanese a || a == 4) then .preceding 2 (ruby a)
+  else if western a && japanese b then .following 2 (ruby b)
+  else if a == 29 && western b then .following 2 false
+  else if (western a && b == 28) || ((a == 24 || a == 27) && b == 25) ||
+      (a == 25 && b == 24) then .preceding 2 false
+  else .solid ((ruby b && [1, 8, 10, 11, 14, 15, 16].contains a) ||
+    (ruby a && [2, 6, 7, 8, 10, 11, 14, 15, 16].contains b))
+
+/-- Section B.2 assigns each component to its own character.
+The arguments use layout units and the result counts eighths of a unit.
+This representation keeps the specified fractions exact before integer placement. -/
+def components (space : Space) (left right : Nat) : Nat × Nat :=
+  match space with
+  | .impossible | .solid _ => (0, 0)
+  | .preceding n _ => (left * n, 0)
+  | .following n _ => (0, right * n)
+  | .pair n => (left * n, right * 2)
+
+/-- B.2 note 3 keeps two independent quarters even at different sizes. -/
+theorem consecutive_dots (left right : Nat) :
+    components (tableOne 5 5) left right = (2 * left, 2 * right) := by
+  change (left * 2, right * 2) = _
+  congr 1 <;> omega
+
+/-- B.2 note 5 keeps the preceding punctuation's half and the following dot's quarter. -/
+theorem stop_dot (left right : Nat) :
+    components (tableOne 6 5) left right = (4 * left, 2 * right) ∧
+    components (tableOne 7 5) left right = (4 * left, 2 * right) := by
+  have result : (left * 4, right * 2) = (4 * left, 2 * right) := by
+    congr 1 <;> omega
+  exact ⟨result, result⟩
+
+/-- The two odd em sizes give different quarters. -/
+private theorem consecutive_dots_witness :
+    components (tableOne 5 5) 1001 503 = (2002, 1006) :=
+  consecutive_dots 1001 503
+
+/-- The full stop and comma use the same preceding size. -/
+private theorem stop_dot_witness :
+    components (tableOne 6 5) 1001 503 = (4004, 1006) ∧
+    components (tableOne 7 5) 1001 503 = (4004, 1006) :=
+  stop_dot 1001 503
+
 end Jlreq.Appendix
