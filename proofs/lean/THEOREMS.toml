@@ -2341,6 +2341,18 @@ vectors = "tab_positions.tsv"
 exported = true
 
 [[theorem]]
+name = "Jlreq.LineComposition.tab_restart"
+module = "Jlreq.LineComposition"
+statement = "(start sign : Nat) (canBreak : Bool) (cursor : Int) (unused : List Int) : tabRestart start sign canBreak cursor unused = true ↔ start < sign ∧ canBreak = true ∧ unused.all (fun pos => decide (pos ≤ cursor)) = true"
+type = "∀ (start sign : Nat) (canBreak : Bool) (cursor : Int) (unused : List.{0} Int), Iff (@Eq.{1} Bool (Jlreq.LineComposition.tabRestart start sign canBreak cursor unused) Bool.true) (And (@LT.lt.{0} Nat instLTNat start sign) (And (@Eq.{1} Bool canBreak Bool.true) (@Eq.{1} Bool (@List.all.{0} Int unused fun (pos : Int) => @Decidable.decide (@LE.le.{0} Int Int.instLEInt pos cursor) (Int.decLe pos cursor)) Bool.true)))"
+model = "Jlreq.LineComposition.tabRestart"
+spec = "3.6.3"
+witness = "Jlreq.LineComposition.tab_restart_witness"
+rust = "compose"
+vectors = "tab_restart.tsv"
+exported = true
+
+[[theorem]]
 name = "Jlreq.LineComposition.tab_exhausted"
 module = "Jlreq.LineComposition"
 statement = "(cursor : Int) (unused : List Int) : nextTab cursor unused = none ↔ unused.all (fun pos => decide (pos ≤ cursor)) = true"

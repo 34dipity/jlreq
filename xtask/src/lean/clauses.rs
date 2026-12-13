@@ -709,6 +709,18 @@ mod tests {
         (
             "3.6.3",
             0,
+            "from the tab position of the next line",
+            "from the tab position of the current line",
+        ),
+        (
+            "3.6.3",
+            1,
+            "次行の先頭のタブ位置から順番に対応",
+            "次行の末尾のタブ位置から順番に対応",
+        ),
+        (
+            "3.6.3",
+            0,
             "no tab position corresponding to the target string",
             "one tab position corresponding to the target string",
         ),
