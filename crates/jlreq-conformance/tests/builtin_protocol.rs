@@ -41,6 +41,38 @@ fn utf8(bytes: &[u8]) -> Cow<'_, str> {
     }
 }
 
+fn wire_engine() -> Command {
+    match std::env::var_os("JLREQ_TEST_ENGINE") {
+        Some(path) => Command::new(path),
+        None => Command::new(env!("CARGO_BIN_EXE_jlreq-sample-engine")),
+    }
+}
+
+#[test]
+fn wire_skips_only_json_whitespace() -> io::Result<()> {
+    let blank = output_with_stdin(wire_engine(), "blank", b"\n \t\r\n\t \r")?;
+    assert_eq!(blank.status.code(), Some(0), "{}", utf8(&blank.stderr));
+    assert!(blank.stdout.is_empty());
+    for whitespace in ["\u{3000}", "\u{c}", "\u{b}", "\u{a0}", "\u{2028}"] {
+        let line = format!("{whitespace}\n");
+        let output = output_with_stdin(wire_engine(), "non-json-space", line.as_bytes())?;
+        assert_eq!(output.status.code(), Some(2), "accepted {whitespace:?}");
+        assert!(output.stdout.is_empty());
+        assert!(!output.stderr.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn validator_reports_ideographic_space_as_invalid_json() -> io::Result<()> {
+    let mut validator = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"));
+    validator.arg("validate");
+    let output = output_with_stdin(validator, "ideographic-space", "\u{3000}\n".as_bytes())?;
+    assert_eq!(output.status.code(), Some(2));
+    assert!(utf8(&output.stderr).contains("line 1: invalid JSON"));
+    Ok(())
+}
+
 #[test]
 fn sample_engine_matches_the_builtin_black_box_suite() {
     let status = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"))

@@ -64,6 +64,7 @@ fn transport_regressions() -> io::Result<()> {
     )?;
     assert_protocol_error("midway-stop", &many, "engine")?;
     assert_protocol_error("invalid-utf8", &pair, "engine line 1 is not UTF-8")?;
+    assert_protocol_error("ideographic-space", &pair, "engine line 1: invalid JSON")?;
     assert_protocol_error("truncated-response", &pair, "engine line 2: invalid JSON")?;
     assert_protocol_error("malformed-live", &pair, "engine line 1: invalid JSON")?;
     assert_protocol_error("complete-then-fail", &pair, "engine exited with")?;
@@ -184,9 +185,8 @@ fn synthetic_engine(mode: &str) -> io::Result<()> {
         "stall" => loop {
             std::thread::park();
         },
-        "invalid-utf8" | "truncated-response" | "malformed-live" | "partial-stall" => {
-            malformed_stdout(mode)
-        },
+        "invalid-utf8" | "ideographic-space" | "truncated-response" | "malformed-live"
+        | "partial-stall" => malformed_stdout(mode),
         "complete-then-fail" | "invalid-stderr" => {
             respond_to_input(ResponsePlan::Normal)?;
             if mode == "invalid-stderr" {
@@ -255,6 +255,7 @@ fn malformed_stdout(mode: &str) -> io::Result<()> {
     }
     let bytes: &[u8] = match mode {
         "invalid-utf8" => b"\xff\n",
+        "ideographic-space" => "\u{3000}\n".as_bytes(),
         "malformed-live" => b"{\n",
         _ => b"{",
     };

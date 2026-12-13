@@ -765,6 +765,7 @@ _engine-milestone engine m: _target-dir
         exit 1
     fi
     executable=$(just _manifest "$engine" executable)
+    JLREQ_TEST_ENGINE="$PWD/$executable" cargo test --quiet -p jlreq-conformance --test builtin_protocol wire_
     directory=target/$engine-milestone
     mkdir -p "$directory"
     : > "$directory/ids.txt"
