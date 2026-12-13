@@ -59,6 +59,7 @@ naturalGap req a next
   | cb == 31 && ca == 2 && setting st "spacing.line_end_punctuation" == "solid" = 0
   | cb == 31 && ca == 5 && setting st "adjustment.reduction_table" == "table-4" = 0
   | cb == 31 && ca == 7 && setting st "spacing.line_end_full_stop_comma" == "jis" = 0
+  | ca == 7 && cb == 5 && setting st "adjustment.reduction_table" == "table-4" = parts (maybe ea tableEm next) 180
   | cell 1 ca cb == "blank" && setting st "spacing.sentence_medial_dividing_mark" == "quarter-em" = medial
   | otherwise = tableAmount
   where
