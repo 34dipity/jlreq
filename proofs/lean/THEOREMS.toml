@@ -1811,3 +1811,15 @@ witness = "Jlreq.Appendix.stop_dot_witness"
 rust = "table_one_space_components"
 vectors = "appendix_tables.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.Appendix.least_units"
+module = "Jlreq.Appendix"
+statement = "(eighths : Nat) : eighths ≤ 8 * layoutUnits eighths ∧ 8 * layoutUnits eighths < eighths + 8"
+type = "∀ (eighths : Nat), And (@LE.le.{0} Nat instLENat eighths (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8))) (Jlreq.Appendix.layoutUnits eighths))) (@LT.lt.{0} Nat instLTNat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8))) (Jlreq.Appendix.layoutUnits eighths)) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) eighths (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8)))))"
+model = "Jlreq.Appendix.layoutUnits"
+spec = "docs/adr/0007-two-scalars-and-the-fixed-point-unit.md"
+witness = "Jlreq.Appendix.least_units_witness"
+rust = "scale_spec_units"
+vectors = "appendix_tables.tsv"
+exported = true
