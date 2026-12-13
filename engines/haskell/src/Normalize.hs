@@ -146,7 +146,6 @@ breakLegal :: Style -> Atom -> Atom -> Bool
 breakLegal st a b
   | Just Formula {} <- sharedConstruct a b, mathClass (atomText a) /= Nothing || mathClass (atomText b) /= Nothing = True
   | ca `elem` [1,28] || cb `elem` [2,6,7,29] = False
-  | level == "very-loose" && atomText a == atomText b = True
   | relaxed a || relaxed b || relaxedPair = True
   | ca == 8 && cb == 8 = (atomText a,atomText b) `notElem`
       [("—","—"),("…","…"),("‥","‥"),("〳","〵"),("〴","〵")]
