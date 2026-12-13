@@ -891,6 +891,21 @@ def tcyVectors : List String :=
         Jlreq.LineComposition.tcyEdge line run (advances.take (i + 1)).sum
       s!"{em}\t{numbersField advances}\t{line}\t{integersField edges}"
 
+/-- Figure 167 skips positions the preceding string has reached.
+Each stop already assigned to a field remains unavailable. -/
+def tabPositionVectors : List String :=
+  let examples : List (List Int) := [[], [500], [499,500,501,750], [1,2147483646]]
+  let cursors : List Int :=
+    [-9223372036854775808,0,1,498,499,500,501,750,2147483645,9223372036854775807]
+  "stops\tused\tcursor\tindex\tposition" ::
+    examples.flatMap fun stops =>
+    [0,1,2,4].flatMap fun used =>
+    cursors.map fun cursor =>
+      let selected := (Jlreq.LineComposition.nextTab cursor (stops.drop used)).map (used + ·)
+      let index := (selected.map toString).getD "none"
+      let pos := (selected.bind fun i => stops[i]?).map toString
+      s!"{integersField stops}\t{used}\t{cursor}\t{index}\t{pos.getD "none"}"
+
 private def notePermission (level : Jlreq.LineComposition.Level)
     (classes : List Nat) (ordinal : Nat) : Bool :=
   let a := classes[ordinal - 1]?.getD 0
@@ -1151,7 +1166,7 @@ def files : List (String × List String) :=
     ("iteration_source", iterationVectors), ("line_end", lineEndVectors),
     ("appendix_tables", appendixVectors), ("dot_spacing", dotSpacingVectors),
     ("book_comma_gap", bookCommaVectors), ("break_class", breakClassVectors),
-    ("kinsoku", kinsokuVectors), ("warichu_split", warichuVectors),
+    ("tab_positions", tabPositionVectors), ("kinsoku", kinsokuVectors), ("warichu_split", warichuVectors),
     ("warichu_prohibitions", warichuProhibitionVectors), ("tcy_edges", tcyVectors)]
 
 /-- The text of a file of `lines`, each ended by a line feed. -/

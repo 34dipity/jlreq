@@ -81,6 +81,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
             ("choose_warichu_split", "warichu_prohibitions.tsv")
         },
         "warichuSplit" => ("choose_warichu_split", "warichu_split.tsv"),
+        "nextTab" => ("select_tab_stop", "tab_positions.tsv"),
         "tcyEdge" => ("compose", "tcy_edges.tsv"),
         "sentenceEnd" => ("compose", "sentence_wrap.tsv"),
         "repeatedSource" => ("repeat_line_heads", "iteration_source.tsv"),
@@ -418,6 +419,13 @@ fn appendix(mut require: impl FnMut(&str, &str, &str, Premise)) {
     });
 }
 
+fn tab_order(en: &str, ja: &str) -> bool {
+    en.contains("first tab sign to the next tab sign in the second tab position")
+        && en.contains("after the end of the preceding string")
+        && ja.contains("タブ処理として指定された配置位置（タブ位置）を，順番に対応させて配置する")
+        && ja.contains("末尾以降にある最初のタブ位置が対応する")
+}
+
 fn tate_chu_yoko(en: &str, ja: &str) -> bool {
     en.contains(concat!(
         "first set from left to right using solid setting, ",
@@ -450,6 +458,12 @@ fn replacement(en: &str, ja: &str) -> bool {
 }
 
 fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "3.6.3",
+        "Jlreq.LineComposition.tab_first",
+        "nextTab",
+        tab_order,
+    );
     for theorem in [
         "Jlreq.LineComposition.tcy_center",
         "Jlreq.LineComposition.tcy_solid",

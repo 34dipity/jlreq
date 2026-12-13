@@ -543,4 +543,34 @@ private theorem warichu_prohibitions_witness :
       · rfl)
     (Or.inl (Or.inl rfl))
 
+/-- The remaining stops follow line order.
+The English text of Figure 167 places the stop after the preceding string.
+The project skips a position equal to the cursor. -/
+def nextTab (cursor : Int) : List Int → Option Nat
+  | [] => none
+  | pos :: rest =>
+    if cursor < pos then some 0 else (nextTab cursor rest).map Nat.succ
+
+/-- The chosen stop lies strictly ahead and every earlier stop has been reached. -/
+theorem tab_first (cursor : Int) (unused : List Int) (index : Nat) :
+    nextTab cursor unused = some index ↔
+      (∃ pos, unused[index]? = some pos ∧ cursor < pos) ∧
+      (unused.take index).all (fun past => decide (past ≤ cursor)) = true := by
+  induction unused generalizing index with
+  | nil => simp [nextTab]
+  | cons p rest ih =>
+    cases index with
+    | zero => simp [nextTab]
+    | succ i =>
+      by_cases ahead : cursor < p
+      · simp [-List.all_eq_true, nextTab, ahead, Int.not_le.mpr ahead]
+      · simp [-List.all_eq_true, nextTab, ahead, Int.le_of_not_gt ahead, ← ih]
+
+/-- A stop at the cursor is unavailable even if it has never been used. -/
+private theorem tab_first_witness :
+    nextTab 500 [499, 500, 501, 750] = some 2 ↔
+      (∃ pos, ([499, 500, 501, 750] : List Int)[2]? = some pos ∧ 500 < pos) ∧
+      (([499, 500, 501, 750] : List Int).take 2).all (fun past => decide (past ≤ 500)) = true :=
+  tab_first 500 [499, 500, 501, 750] 2
+
 end Jlreq.LineComposition

@@ -473,3 +473,38 @@ fn place_ruby_span_sets_every_row_as_the_lean_models_do() -> Result<(), VectorEr
     }
     Ok(())
 }
+
+#[test]
+fn select_tab_stop_uses_the_first_unused_position_past_the_cursor() -> Result<(), VectorError> {
+    use crate::axis::InlineExtent;
+    use crate::paragraph::{TabAlignment, TabStop};
+
+    const POSITIONS: &str = include_str!("../../../../../proofs/lean/vectors/tab_positions.tsv");
+    for input in rows(POSITIONS, "stops\tused\tcursor\tindex\tposition", 159)? {
+        let [stops, used, cursor, index, position] = input.fields()?;
+        let stops = input
+            .numbers::<i32>("stops", stops)?
+            .into_iter()
+            .map(|p| {
+                TabStop::new(InlineExtent::from_units(p), TabAlignment::Start)
+                    .map_err(|error| input.error("stops", stops, error))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let used = input.number("used", used)?;
+        let cursor = WideOffset::from_wide(input.number("cursor", cursor)?);
+        let expected = match (index, position) {
+            ("none", "none") => None,
+            _ => Some((
+                input.number("index", index)?,
+                input.number("position", position)?,
+            )),
+        };
+        let chosen = super::select_tab_stop(&stops, used, cursor);
+        input.equal(
+            &chosen.map(|(i, stop)| (i, stop.position_units())),
+            &expected,
+            "tab stop in line order",
+        )?;
+    }
+    Ok(())
+}
