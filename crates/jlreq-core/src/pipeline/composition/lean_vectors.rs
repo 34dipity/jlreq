@@ -318,6 +318,80 @@ fn compose_obeys_both_sides_of_the_final_dot() -> Result<(), VectorError> {
 }
 
 #[test]
+fn compose_keeps_the_sentence_space_on_the_first_line_only_when_it_fits() -> Result<(), VectorError>
+{
+    use crate::axis::InlineExtent;
+    use crate::model::ClusterRole;
+    use crate::paragraph::Alignment;
+
+    const WRAPS: &str = include_str!("../../../../../proofs/lean/vectors/sentence_wrap.tsv");
+    const HEADER: &str = "em\tmeasure\tposition\texplicit\ttrailing\thead";
+    let mut composer = Composer::new();
+    for input in rows(WRAPS, HEADER, 35)? {
+        let [em, measure, position, explicit, trailing, head] = input.fields()?;
+        let em = input.number::<i32>("em", em)?;
+        let measure = input.number::<i32>("measure", measure)?;
+        let position = input.number::<u8>("position", position)?;
+        let occupied = i32::from(position)
+            .checked_mul(em)
+            .ok_or_else(|| input.error("position", input.text, "line measure overflow"))?;
+        let preceding = input.require(
+            "position",
+            position.checked_sub(1),
+            "positions start at one",
+        )?;
+        let mut source = "日".repeat(usize::from(preceding));
+        source.push('？');
+        let wrap = source.len();
+        if input.flag("explicit", explicit)? {
+            source.push('　');
+        }
+        source.push('日');
+        let source = source.as_str();
+        let mut clusters = Vec::new();
+        let mut characters = source.char_indices();
+        while let Some((start, character)) = characters.next() {
+            let end = characters.offset();
+            let cluster = Cluster::new(start..end, InlineExtent::from_units(em));
+            clusters.push(if character == '？' {
+                cluster.with_role(ClusterRole::SentenceTerminator)
+            } else {
+                cluster
+            });
+        }
+        let text = ShapedText::new(
+            String::from(source),
+            Size::square(em).map_err(|error| input.error("em", source, error))?,
+            Frame::FullEm,
+            clusters,
+        )
+        .map_err(|error| input.error("clusters", source, error))?;
+        let paragraph = Paragraph::builder(text, InlineExtent::from_units(measure))
+            .alignment(Alignment::Start)
+            .breaks([Break::mandatory(wrap)])
+            .build()
+            .map_err(|error| input.error("line", source, error))?;
+        let layout = composer
+            .compose(&paragraph, &Style::default())
+            .map_err(|error| input.error("compose", source, error))?;
+        let [first, second] = layout.lines() else {
+            return Err(input.error("lines", source, "expected two lines"));
+        };
+        let next = input.require("head", second.clusters().last(), "missing next character")?;
+        let kept = i64::from(first.inline_extent().units()) - i64::from(occupied);
+        input.equal(
+            &(kept, next.inline().units()),
+            &(
+                input.number::<i64>("trailing", trailing)?,
+                input.number::<i32>("head", head)?,
+            ),
+            "§3.1.6 space after the mark and before the next character",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn compose_cuts_every_paragraph_into_the_lines_the_lean_model_cuts() -> Result<(), VectorError> {
     let mut composer = Composer::new();
     for input in rows(VECTORS, COLUMNS, 900)? {
