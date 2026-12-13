@@ -224,7 +224,9 @@ measure req allAtoms original start end expanding = Measured annotated width hei
                         , placementTransform = rotation q }
         advance q
           | plainPiece p && lineTabAtom req (pieceFirst p) = own+padAfter p
-          | placementOrigin q == ClusterOrigin (atomIndex (pieceLast p)) && plainPiece p = placementAdvance q+gapNatural g+padAfter p
+          | placementOrigin q /= ClusterOrigin (atomIndex (pieceLast p)) = placementAdvance q
+          | plainPiece p = placementAdvance q+gapNatural g+padAfter p
+          | Just (Jidori {},_) <- pieceStructure p = placementAdvance q+gapNatural g
           | otherwise = placementAdvance q
         rotation q | placementTransform q /= Identity = placementTransform q
                    | requestWritingMode req == VerticalRl && placementFrame q == Proportional = RotateClockwise

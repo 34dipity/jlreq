@@ -46,7 +46,7 @@ const KINDS: [&str; 9] = [
     "Script",
 ];
 const COST_BASELINE: &str = "engines/haskell/proof/LineCostBefore.hs";
-const COST_BASELINE_SHA: &str = "b8feae154af54cdb15be80d5e8cc9c04e89ac994d2222b8ab56d6a4f8834ce13";
+const COST_BASELINE_SHA: &str = "d618c901eb6f06a99f91eab7b3274b4485f40ca72656747a455342eb56008690";
 const THEOREMS: [&str; 42] = [
     "HaskellClassification.adjacent_correct",
     "HaskellClassification.annotation_first_exact",
