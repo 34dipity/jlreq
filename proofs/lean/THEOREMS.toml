@@ -2147,3 +2147,27 @@ witness = "Jlreq.LineComposition.vertical_shoulder_witness"
 rust = "ruby_reading_plan"
 vectors = "ruby_reading_plan.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.final_dot_pairs"
+module = "Jlreq.LineComposition"
+statement = "(previous quarter shortage earlier : Nat) : finalDot previous quarter shortage earlier = (previous + quarter, quarter) ∨ finalDot previous quarter shortage earlier = (previous, 0)"
+type = "∀ (previous quarter shortage earlier : Nat), Or (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.LineComposition.finalDot previous quarter shortage earlier) (@Prod.mk.{0, 0} Nat Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) previous quarter) quarter)) (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.LineComposition.finalDot previous quarter shortage earlier) (@Prod.mk.{0, 0} Nat Nat previous (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))))"
+model = "Jlreq.LineComposition.finalDot"
+spec = "3.1.9"
+witness = "Jlreq.LineComposition.final_dot_pairs_witness"
+rust = "compose"
+vectors = "final_dot.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.final_dot_priority"
+module = "Jlreq.LineComposition"
+statement = "(previous quarter shortage earlier : Nat) : (finalDot previous quarter shortage earlier).1 = previous + (finalDot previous quarter shortage earlier).2 ∧ ((shortage ≤ earlier ∧ (finalDot previous quarter shortage earlier).2 = quarter) ∨ (earlier < shortage ∧ (finalDot previous quarter shortage earlier).2 = 0))"
+type = "∀ (previous quarter shortage earlier : Nat), And (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat Nat (Jlreq.LineComposition.finalDot previous quarter shortage earlier)) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) previous (@Prod.snd.{0, 0} Nat Nat (Jlreq.LineComposition.finalDot previous quarter shortage earlier)))) (Or (And (@LE.le.{0} Nat instLENat shortage earlier) (@Eq.{1} Nat (@Prod.snd.{0, 0} Nat Nat (Jlreq.LineComposition.finalDot previous quarter shortage earlier)) quarter)) (And (@LT.lt.{0} Nat instLTNat earlier shortage) (@Eq.{1} Nat (@Prod.snd.{0, 0} Nat Nat (Jlreq.LineComposition.finalDot previous quarter shortage earlier)) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))))"
+model = "Jlreq.LineComposition.finalDot"
+spec = "D.2#5"
+witness = "Jlreq.LineComposition.final_dot_priority_witness"
+rust = "compose"
+vectors = "final_dot.tsv"
+exported = true
