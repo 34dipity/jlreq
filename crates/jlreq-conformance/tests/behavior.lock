@@ -87,6 +87,7 @@ suite/3.9.2/ambiguous-context-highest-class-override b20c46cee245c246b00221d7869
 suite/3.9.2/grouped-numeral-by-role-without-role-is-western 644f62158bc5db446c2a143a339c018d525dab86d7eb7a90f68e9a412463f273
 suite/3.9.2/unit-symbol-role-observes-proportional-remark c1bc386c5afd17469a1c84cf00e3629a528664878eb7e460afecf93fd082a67e
 suite/3.9.2/unlisted-code-point-ideographic-override c22a79ef56d5b8558fc11e389007e559bff58e60e943e7fe3a6ce950668f0d54
+suite/3.9.2/vertical-quote-keeps-its-only-listed-class a18261155208bd5e9bed14afc8f5cbdba3755391a3490272ea0087300f4655bd
 suite/B.2-note-1/opening-bracket-allows-ruby-overhang ae2d9ec71eceb1527467a66215dd1e2085111dec00891728656ad3a72452e2be
 suite/B.2-note-11/jukugo-ruby-complex-run-aware-expansion 04d36652c67aa2ce9969999fad3209e819398a23951e931f93943c590fdb048d
 suite/B.2-note-12/unit-symbol-before-middle-dot 1e76537a2fd53d18e98907e42e15379263024c38eea9c7e2bdf833f7de8e3008

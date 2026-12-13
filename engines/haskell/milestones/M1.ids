@@ -13,6 +13,7 @@ C.2-note-11/quantity-symbol-is-unbreakable
 3.1.6/sentence-medial-role-opens-quarter-em-on-both-sides
 3.9.2/unlisted-code-point-ideographic-override
 3.9.2/ambiguous-context-highest-class-override
+3.9.2/vertical-quote-keeps-its-only-listed-class
 3.9.2/grouped-numeral-by-role-without-role-is-western
 3.9.2/unit-symbol-role-observes-proportional-remark
 3.1.6/sentence-terminator-inserts-one-em
