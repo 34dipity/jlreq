@@ -447,12 +447,12 @@ fn replacement(en: &str, ja: &str) -> bool {
 }
 
 fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
-    require(
-        "3.2.5",
+    for theorem in [
         "Jlreq.LineComposition.tcy_center",
-        "tcyEdge",
-        tate_chu_yoko,
-    );
+        "Jlreq.LineComposition.tcy_solid",
+    ] {
+        require("3.2.5", theorem, "tcyEdge", tate_chu_yoko);
+    }
     for theorem in [
         "Jlreq.LineComposition.warichu_member",
         "Jlreq.LineComposition.warichu_permitted",

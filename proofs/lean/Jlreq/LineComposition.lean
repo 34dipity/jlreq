@@ -490,4 +490,17 @@ private theorem tcy_center_witness :
         (133 : Int) ≤ 134 ∧ (134 : Int) ≤ 133 + 1 :=
   tcy_center 1000 733 133 134 (by decide)
 
+/-- Adjacent cells share an edge and advance to the right. -/
+theorem tcy_solid (line run used advance : Int) (width : 0 ≤ advance) :
+    tcyEdge line run (used + advance) = tcyEdge line run used + advance ∧
+      tcyEdge line run used ≤ tcyEdge line run (used + advance) := by
+  unfold tcyEdge
+  omega
+
+/-- The second member advances by 433 units. -/
+private theorem tcy_solid_witness :
+    tcyEdge 1000 733 (300 + 433) = tcyEdge 1000 733 300 + 433 ∧
+      tcyEdge 1000 733 300 ≤ tcyEdge 1000 733 (300 + 433) :=
+  tcy_solid 1000 733 300 433 (by decide)
+
 end Jlreq.LineComposition
