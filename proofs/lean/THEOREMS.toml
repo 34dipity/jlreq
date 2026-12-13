@@ -2111,3 +2111,39 @@ witness = "Jlreq.LineComposition.strictest_class_witness"
 rust = "reclassified_break_class"
 vectors = "break_class.tsv"
 exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.horizontal_center"
+module = "Jlreq.LineComposition"
+statement = "(shoulder : Bool) (spare : Nat) : 2 * monoLeading false shoulder spare ≤ spare ∧ spare ≤ 2 * monoLeading false shoulder spare + 1"
+type = "∀ (shoulder : Bool) (spare : Nat), And (@LE.le.{0} Nat instLENat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (Jlreq.LineComposition.monoLeading Bool.false shoulder spare)) spare) (@LE.le.{0} Nat instLENat spare (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (Jlreq.LineComposition.monoLeading Bool.false shoulder spare)) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))))"
+model = "Jlreq.LineComposition.monoLeading"
+spec = "3.3.5"
+witness = "Jlreq.LineComposition.horizontal_center_witness"
+rust = "ruby_reading_plan"
+vectors = "ruby_reading_plan.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.vertical_center"
+module = "Jlreq.LineComposition"
+statement = "(spare : Nat) : monoLeading true false spare = monoLeading false false spare"
+type = "∀ (spare : Nat), @Eq.{1} Nat (Jlreq.LineComposition.monoLeading Bool.true Bool.false spare) (Jlreq.LineComposition.monoLeading Bool.false Bool.false spare)"
+model = "Jlreq.LineComposition.monoLeading"
+spec = "3.3.5"
+witness = "Jlreq.LineComposition.vertical_center_witness"
+rust = "ruby_reading_plan"
+vectors = "ruby_reading_plan.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.LineComposition.vertical_shoulder"
+module = "Jlreq.LineComposition"
+statement = "(spare : Nat) : monoLeading true true spare = 0"
+type = "∀ (spare : Nat), @Eq.{1} Nat (Jlreq.LineComposition.monoLeading Bool.true Bool.true spare) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))"
+model = "Jlreq.LineComposition.monoLeading"
+spec = "3.3.5"
+witness = "Jlreq.LineComposition.vertical_shoulder_witness"
+rust = "ruby_reading_plan"
+vectors = "ruby_reading_plan.tsv"
+exported = true
