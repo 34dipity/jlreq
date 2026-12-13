@@ -66,9 +66,7 @@ const CI: &str = ".github/workflows/ci.yml";
 /// The project aggregate whose `needs` list names the checks the required status bridge preserves.
 const AGGREGATOR: &str = "ci-required";
 
-/// The recipes that run other recipes and nothing of their own, which a developer runs in place of the pipeline.
-///
-/// `CONTRIBUTING.md` calls `just ci` everything CI runs, and `just check` the fast half of it.
+/// Expand the merge checks through each group of recipes.
 const AGGREGATES: [&str; 3] = ["ci", "check", "design"];
 
 /// The prefix a CI step may put before `just`.

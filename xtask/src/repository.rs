@@ -222,8 +222,6 @@ fn declared_example_names(manifest: &str) -> Vec<String> {
     names
 }
 
-/// `ASan` cannot fuzz a statically linked musl target.
-/// `cargo-fuzz` distributed by cargo-binstall is itself a musl binary and otherwise mistakes that build triple for the target, so every Linux path through the aggregate `just ci` gate must pin the GNU host.
 /// Files that exist twice on purpose, and must stay byte-identical.
 ///
 /// A published crate carries its own tests and nothing above its own root, so a `#[path]` reaching into a sibling crate compiles in the workspace and fails the moment `cargo package` extracts the archive — which is where `scripts/verify-crates.sh` runs the suite.
@@ -458,6 +456,8 @@ fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
     Ok(violations)
 }
 
+/// Pin the Linux target because a musl build of `cargo-fuzz` can select its own target.
+/// `AddressSanitizer` can't fuzz a statically linked musl target.
 fn fuzz_target_violations(root: &Path) -> io::Result<Vec<String>> {
     let source = fs::read_to_string(root.join("Justfile"))?;
 

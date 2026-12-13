@@ -4,14 +4,9 @@
 
 //! Committed decision traces, held byte for byte.
 //!
-//! The three-implementation census is the project's strongest oracle, and these goldens hold what it cannot reach.
-//! The census compares answers; a trace compares reasoning.
-//! A change that reorders the adjustment ladder, or charges a different surcharge, or stops the search one candidate earlier, moves a golden even where the final geometry happens to agree — and geometry agreeing by coincidence is exactly the case a person would otherwise ship.
-//!
-//! The census also needs OCaml and Racket toolchains `mise` does not manage, so a contributor may not have it to hand; a golden needs nothing but `cargo test`.
-//!
-//! Composition is integer-only, so a golden is identical on Linux, Windows, and macOS;
-//! the three-OS matrix holds that as it holds every other layout number.
+//! The census compares engine responses during full verification.
+//! A trace can detect a change in spacing rules, surcharge, or search depth even when the layout stays the same.
+//! The Rust tests check identical traces on Linux, Windows, and macOS.
 //!
 //! To adopt an intended change, run the suite with `JLREQ_BLESS=1` and read the diff before committing it.
 //! A golden that changes without a reason stated in the commit message is the finding, not the noise.

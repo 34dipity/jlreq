@@ -217,6 +217,10 @@ No crate upload, tag, or GitHub Release has occurred.
 
 ### Changed
 
+Pull requests and merge groups run `just ci` on Linux with the Haskell conformance gate.
+`just local-check` and manual release verification also require OCaml, Racket, the full census, formal proofs, and mutation testing.
+`just census-haskell <kind>` now checks answers by request ID and reports missing, duplicate, unexpected, or differing responses.
+
 - The unpublished facade API groups related parameters in `FontFaceOptions`, `LayoutContext`, and `RubyOptions`.
   Font registration, traced layout, and explicit ruby construction use these types; untraced layout and the ruby convenience methods retain their call shapes.
   Examples and documentation use the same signatures.
@@ -298,6 +302,10 @@ No crate upload, tag, or GitHub Release has occurred.
   Future publication order is `jlreq-core`, registry visibility, then `jlreq` and `jlreq-conformance`.
 
 ### Fixed
+
+Rust retains the half-em space after a single tate-chu-yoko character when the opening bracket wraps to the next line.
+Haskell places the odd unit of free space on the right of a vertical tate-chu-yoko run.
+The reference engines recompute tab advances after reducing the preceding space.
 
 - Filled selection rectangles include empty paragraphs whose source position falls inside the selected half-open range.
   Horizontal and vertical layouts preserve the document-end boundary and reject invalid source ranges.

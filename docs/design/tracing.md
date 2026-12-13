@@ -247,10 +247,9 @@ One reader, written twice only because a published crate's tests reach nothing a
 `crates/jlreq-core/tests/goldens/` holds a rendered trace per scenario, byte for byte,
 checked by `crates/jlreq-core/tests/trace_goldens.rs` on every `just test`.
 
-This is the project's drift oracle for reasoning.
-The census of every pair of engines ([ADR 0024](../adr/0024-independent-reference-engines.md)) is stronger about answers, but it needs OCaml and Racket toolchains `mise` does not manage, so it runs in CI's `census` job and on a machine that has both installed.
-The goldens run everywhere, on all three operating systems, and compare *reasoning* rather than answers — so a change that reorders the ladder or charges a different surcharge moves a golden even where the final geometry agrees.
-Geometry agreeing by coincidence is the case that would otherwise ship unnoticed.
+The [census](../adr/0024-independent-reference-engines.md) compares the answers of every engine pair during [full verification](../adr/verify-reference-engines-by-stage.md).
+`just test-ci` checks the traces on Linux before merge and on Windows and macOS during release verification.
+Changing the order of spacing rules or a surcharge can change a trace even when the final geometry stays the same.
 
 To adopt an intended change:
 

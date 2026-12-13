@@ -37,15 +37,11 @@ haskell_engine := "target/haskell/jlreq-engine-haskell"
 # platform: it starts the engine with `Command::new(path)` and no interpreter of its own.
 # Both this path and the `compiled/` directories `raco make` writes are gitignored.
 #
-# `racket` and `raco` are deliberately not resolved here. The engines' toolchains are
-# outside mise (the version of record is the RACKET_VERSION in .github/workflows/ci.yml
-# and engines/racket/README.md), so a developer who has installed Racket puts it on PATH
-# and one who has not gets the loud SKIPPED line from `conform-engines`.
+# mise.toml pins the Racket release for local checks.
+# The manual release workflow installs the same version and the build collections.
 racket_engine := "engines" / "racket/bin/jlreq-engine-racket"
 
-# The development probes (engines/ocaml/probe/). They are not the engine and no gate
-# builds them: `diffcase` explains one case's difference field by field, and `census`
-# generates the synthetic pair suites a milestone is debugged against.
+# The OCaml probes explain individual differences and generate census requests.
 diffcase_probe := dune_build_dir / "default/engines/ocaml/probe/diffcase.exe"
 census_probe := dune_build_dir / "default/engines/ocaml/probe/census.exe"
 
@@ -643,7 +639,7 @@ lints:
 
 # Build the independent OCaml reference engine (engines/ocaml/README.md).
 # The engines are outside the Cargo workspace, so the recipes below are the only things that build, test or run them.
-# They are POSIX shell scripts; `conform-engines` is the one `just ci` calls and the one that knows about Windows.
+# Only the optional conform-engines shortcut can skip a missing toolchain.
 #
 # Every engine is described by its engines/<engine>/engine.toml, which names the recipes of its own that build, test, gate and census it (docs/generated/engines.md).
 # `_engine-milestone`, `census-engine`, `conform-engines` and `census-all` read those manifests rather than naming the engines, so another engine joins by adding its directory and those recipes of its own, and none of these four changes.
