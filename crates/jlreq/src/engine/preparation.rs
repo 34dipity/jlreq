@@ -819,6 +819,26 @@ mod tests {
     }
 
     #[test]
+    fn repeated_base_is_a_unified_ideograph_without_compatibility_folding() {
+        for text in ["国", "𠀀", "國\u{e0101}", "\u{fa0e}", "\u{33479}"] {
+            assert!(super::is_ideograph(text), "{text:?}");
+        }
+        for text in [
+            "\u{fa10}",
+            "\u{2f800}",
+            "々",
+            "〻",
+            "あ",
+            "A",
+            "",
+            "国語",
+            "国A",
+        ] {
+            assert!(!super::is_ideograph(text), "{text:?}");
+        }
+    }
+
+    #[test]
     fn style_resolver_scans_forward_and_shares_one_effective_style_per_span() {
         let options = LayoutOptions::try_new(300.0, 16.0).unwrap();
         let spans = vec![
