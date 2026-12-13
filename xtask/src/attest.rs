@@ -1478,6 +1478,7 @@ fn run_invariants(evidence: &Evidence<'_>, findings: &mut Findings, census: &mut
         census.push("Incomplete matrix coordinates prevented the cross-table checks".to_owned());
         return;
     }
+    compare_appendix(evidence.capture, APPENDIX, findings);
     let mut ran = 0usize;
     for invariant in INVARIANTS {
         if invariant.id == "conformance-cases-agree-with-the-cells" && evidence.cases.is_empty() {
@@ -1491,6 +1492,76 @@ fn run_invariants(evidence: &Evidence<'_>, findings: &mut Findings, census: &mut
         "{total} invariant(s) registered, {ran} of which ran over the transcription",
         total = INVARIANTS.len()
     ));
+}
+
+/// The Lean oracle computes the six matrices without reading the captures.
+const APPENDIX: &str = include_str!("../../proofs/lean/vectors/appendix_tables.tsv");
+
+/// Check every cell and its qualifying note even when both transcriptions agree.
+/// The Rust vector test checks the resolved distances after the colon in Table 1.
+fn compare_appendix(capture: &Capture, model: &str, findings: &mut Findings) {
+    let mut rows = model.lines();
+    let columns = (0..=CLASS_COUNT)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>()
+        .join("\t");
+    let header = format!("table\tbefore\t{columns}");
+    if rows.next() != Some(header.as_str()) {
+        findings.push(
+            "appendix-model",
+            "Unexpected class order in the Lean model".to_owned(),
+        );
+        return;
+    }
+    for (table, cells) in &capture.tables {
+        let edge = has_line_edge_axes(*table).then_some(Axis::LineHead);
+        for before in edge.into_iter().chain(matrix_classes()) {
+            let mut fields = rows.next().unwrap_or_default().split('\t');
+            let row = match before {
+                Axis::Class(number) => number,
+                Axis::LineHead | Axis::LineEnd => 0,
+            };
+            if fields.next().map(str::parse::<u8>) != Some(Ok(*table))
+                || fields.next().map(str::parse::<u8>) != Some(Ok(row))
+            {
+                findings.push(
+                    "appendix-model",
+                    format!("Expected Table {table} row {before} in the Lean model"),
+                );
+                return;
+            }
+            for column in 0..=CLASS_COUNT {
+                let after = if column == 0 {
+                    Axis::LineEnd
+                } else {
+                    Axis::Class(column)
+                };
+                let field = fields.next().unwrap_or_default();
+                let (value, note) = field.split_once('@').unwrap_or((field, ""));
+                let token = if *table == 1 {
+                    value.split_once(':').map_or(value, |(token, _)| token)
+                } else {
+                    value
+                };
+                match cells.get(&(before, after)) {
+                    Some(cell) if cell.token == token && cell.note == note => {},
+                    None if field == "-" => {},
+                    _ => findings.push("appendix-model", format!(
+                        "Table {table} {before} × {after} disagrees with the Lean model, which gives `{field}`"
+                    )),
+                }
+            }
+            if fields.next().is_some() {
+                findings.push(
+                    "appendix-model",
+                    format!("Extra column in Table {table} row {before}"),
+                );
+            }
+        }
+    }
+    if rows.next().is_some() {
+        findings.push("appendix-model", "Extra row in the Lean model".to_owned());
+    }
 }
 
 /// Tables 2 and 6 print a cross only at the opening edge of the warichu next to a word space.

@@ -847,6 +847,87 @@ def rubySpanOverhangVectors : List String :=
     let (before, after) := halve rem (reading.sum - base)
     s!"{remainderField rem}\t{base}\t{numbersField reading}\t{before}\t{after}"
 
+/-- The contributions and reduction sites where punctuation precedes a middle dot. -/
+def dotSpacingVectors : List String :=
+  "table\tclass\tleft\tright\tbefore\tafter\tstages\tweights\tcapacities" ::
+    [(3, Jlreq.Appendix.Ladder.jlreq), (4, .jis), (5, .book)].flatMap fun (table, order) =>
+    [5, 6, 7].flatMap fun a =>
+    [(2, 3), (999, 1000), (1000, 500), (1001, 503), (503, 1001)].map fun (left, right) =>
+      let parts := Jlreq.Appendix.components (Jlreq.Appendix.interiorSpace order a 5) left right
+      let before := Jlreq.Appendix.layoutUnits parts.1
+      let after := Jlreq.Appendix.layoutUnits parts.2
+      let sites := (Jlreq.Appendix.dotSteps order a left right).filter (fun s => s.2.2 > 0)
+      let stages := field (sites.map fun s => toString s.1)
+      let weights := field (sites.map fun s => toString s.2.1)
+      let capacities := field (sites.map fun s => toString s.2.2)
+      s!"{table}\t{a}\t{left}\t{right}\t{before}\t{after}\t{stages}\t{weights}\t{capacities}"
+
+private def amountField (eighths : Nat) : String :=
+  match eighths with
+  | 0 => "0"
+  | 2 => "1/4"
+  | 4 => "1/2"
+  | 6 => "3/4"
+  | n => s!"{n}/8"
+
+private def spacingField (space : Jlreq.Appendix.Space) : String :=
+  let suffix (hang : Bool) := if hang then " hang" else ""
+  match space with
+  | .impossible => "×"
+  | .solid over => if over then "ruby hang" else "blank"
+  | .preceding n hang => amountField n ++ " be" ++ suffix hang
+  | .following n hang => amountField n ++ " af" ++ suffix hang
+  | .pair n => amountField n ++ " be + 1/4 af"
+
+private def adjustmentField (cell : Jlreq.Appendix.Adjustment) : String :=
+  match cell with
+  | .impossible => "×"
+  | .blank => "blank"
+  | .fixed n => amountField n
+  | .move n limit stage discrete =>
+    let symbol := if discrete then "=" else "-"
+    s!"{amountField n}{symbol}{amountField limit} stage {stage}"
+  | .residual => "residual"
+
+private def tableField (t a b : Nat) : String :=
+  let marker := Jlreq.Appendix.note t a b
+  let label := match t with
+    | 1 => "B.2"
+    | 2 => "C.2"
+    | 6 => "E.2"
+    | _ => "D.2"
+  let annotation := if marker == 0 then "" else s!"@{label}#{marker}"
+  let cell := match t with
+    | 1 =>
+      let space := Jlreq.Appendix.tableOne a b
+      let parts := Jlreq.Appendix.components space 1001 503
+      let left := Jlreq.Appendix.layoutUnits parts.1
+      let right := Jlreq.Appendix.layoutUnits parts.2
+      s!"{spacingField space}:{left},{right}"
+    | 2 =>
+      match Jlreq.Appendix.tableTwo a b with
+      | .impossible => "×"
+      | .joined => "not"
+      | .opportunity => "blank"
+    | 3 => adjustmentField (Jlreq.Appendix.reduction .jlreq a b)
+    | 4 => adjustmentField (Jlreq.Appendix.reduction .jis a b)
+    | 5 => adjustmentField (Jlreq.Appendix.reduction .book a b)
+    | _ => adjustmentField (Jlreq.Appendix.expansion a b)
+  cell ++ annotation
+
+/-- All six matrices in class order, with the applicable note at each coordinate.
+A dash marks an omitted axis.
+Table 1 also gives the two resolved contributions at distinct odd em sizes. -/
+def appendixVectors : List String :=
+  let columns := List.range 31
+  ("table\tbefore\t" ++ "\t".intercalate (columns.map toString)) ::
+    [1, 2, 3, 4, 5, 6].flatMap fun table =>
+      let labels := Jlreq.Appendix.axes table
+      labels.map fun a =>
+        let cells := columns.map fun b =>
+          if labels.contains b then tableField table a b else "-"
+        s!"{table}\t{a}\t" ++ "\t".intercalate cells
+
 /-- Every vector file, by the name of the Rust function it holds to its model, and its lines.
 
 `clamp_i32` and `clamp` are one narrowing written in two layers, so their files hold the same rows, each named for the function whose test reads it.
@@ -861,7 +942,8 @@ def files : List (String × List String) :=
     ("apportion_phonetic_expansion", apportionPhoneticExpansionVectors),
     ("build_phonetic_jukugo_plan", buildPhoneticJukugoPlanVectors),
     ("base_distribution_plan", baseDistributionPlanVectors), ("place_ruby_span", placeRubySpanVectors),
-    ("ruby_span_overhang", rubySpanOverhangVectors)]
+    ("ruby_span_overhang", rubySpanOverhangVectors), ("appendix_tables", appendixVectors),
+    ("dot_spacing", dotSpacingVectors)]
 
 /-- The text of a file of `lines`, each ended by a line feed. -/
 def contents (lines : List String) : String :=
