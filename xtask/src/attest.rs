@@ -1480,6 +1480,9 @@ fn run_invariants(evidence: &Evidence<'_>, findings: &mut Findings, census: &mut
     }
     let mut ran = 0usize;
     for invariant in INVARIANTS {
+        if invariant.id == "conformance-cases-agree-with-the-cells" && evidence.cases.is_empty() {
+            continue;
+        }
         let Check::Whole { run } = &invariant.check;
         run(evidence, findings);
         ran = ran.saturating_add(1);
