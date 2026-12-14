@@ -87,7 +87,9 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
         let Ok(source) = std::str::from_utf8(&bytes) else {
             continue;
         };
-        utf8_files = utf8_files.saturating_add(1);
+        utf8_files = utf8_files
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("repository count exceeds the host range"))?;
         let relative_path = shared::repository_path(file, &root)?;
         if source.contains('\r') {
             violations.push(format!(
@@ -97,9 +99,13 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
         if file.extension().is_none_or(|extension| extension != "md") {
             continue;
         }
-        documents = documents.saturating_add(1);
+        documents = documents
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("repository count exceeds the host range"))?;
         for link in local_links(source) {
-            links = links.saturating_add(1);
+            links = links
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("repository count exceeds the host range"))?;
             if let Some(message) = unresolved_link(&root, file, &link.target)? {
                 violations.push(format!("{relative_path}:{}: {message}", link.line));
             }
@@ -441,9 +447,9 @@ fn fuzz_harness_violations(root: &Path) -> io::Result<Vec<String>> {
     }
     let stated = fs::read_to_string(root.join("CONTRIBUTING.md"))?;
     let counted = [
-        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
     ]
-    .get(targets.len().saturating_sub(1))
+    .get(targets.len())
     .copied()
     .unwrap_or_default();
     if !stated.contains(&format!("the {counted} separate nightly harnesses")) {
@@ -586,14 +592,16 @@ fn census_figure_violations(root: &Path, files: &[PathBuf]) -> io::Result<Vec<St
             continue;
         };
         let lines: Vec<&str> = source.lines().collect();
-        for (offset, line) in lines.iter().copied().enumerate() {
-            let number = offset.saturating_add(1);
+        for (number, line) in (1_usize..).zip(lines.iter().copied()) {
             for (kind, expected) in &counts {
                 let Some(at) = line.find(&format!("census {kind}")) else {
                     continue;
                 };
 
-                let tail = line.get(at.saturating_add("census ".len())..).unwrap_or("");
+                let tail = line
+                    .get(at..)
+                    .and_then(|value| value.strip_prefix("census "))
+                    .unwrap_or_default();
                 let stop = tail.find("census ").unwrap_or(tail.len());
                 for figure in figures(tail.get(..stop).unwrap_or(tail)) {
                     if figure >= MIN_CENSUS_FIGURE && figure != *expected {
@@ -606,7 +614,7 @@ fn census_figure_violations(root: &Path, files: &[PathBuf]) -> io::Result<Vec<St
             }
 
             let mut stated = request_figures(line);
-            if let Some(next) = lines.get(offset.saturating_add(1)) {
+            if let Some(next) = lines.get(number) {
                 let joined = format!("{line} {next}");
                 let alone = request_figures(next);
                 let hidden: Vec<u64> = request_figures(&joined)
@@ -653,23 +661,17 @@ fn census_counts(summary: &str) -> (BTreeMap<String, u64>, u64) {
 
 /// Every integer written on a line, comma grouping allowed.
 fn figures(line: &str) -> Vec<u64> {
-    let mut found = Vec::new();
-    let mut digits = String::new();
-    for character in line.chars() {
-        if character.is_ascii_digit() {
-            digits.push(character);
-        } else if character == ',' && !digits.is_empty() {
-        } else {
-            if let Ok(value) = digits.parse::<u64>() {
-                found.push(value);
-            }
-            digits.clear();
-        }
+    line.split(|c: char| !c.is_ascii_digit() && c != ',')
+        .filter_map(figure)
+        .collect()
+}
+
+/// Decimal figures in prose can contain thousands separators.
+fn figure(text: &str) -> Option<u64> {
+    match text.replace(',', "").parse::<u64>() {
+        Ok(value) => Some(value),
+        Err(_) => None,
     }
-    if let Ok(value) = digits.parse::<u64>() {
-        found.push(value);
-    }
-    found
 }
 
 /// The phrasings a line writes a census count in.
@@ -688,31 +690,20 @@ const CENSUS_MARKERS: [&str; 4] = ["request", "-request", "-case", "census reque
 fn request_figures(line: &str) -> Vec<u64> {
     let mut found: Vec<(usize, u64)> = Vec::new();
     for marker in CENSUS_MARKERS {
-        let mut consumed: usize = 0;
-        let mut rest = line;
-        while let Some(at) = rest.find(marker) {
-            let whole = rest.get(..at).unwrap_or("");
+        for (at, _) in line.match_indices(marker) {
+            let whole = line.get(..at).unwrap_or("");
             let before = if marker.starts_with('-') {
                 whole
             } else {
                 whole.trim_end()
             };
-            let digits: String = before
-                .chars()
-                .rev()
-                .take_while(|character| character.is_ascii_digit() || *character == ',')
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
-            if let Ok(value) = digits.replace(',', "").parse::<u64>() {
-                if value >= MIN_REQUEST_FIGURE {
-                    found.push((consumed.saturating_add(at), value));
-                }
+            let digits = before
+                .rsplit(|c: char| !c.is_ascii_digit() && c != ',')
+                .next()
+                .unwrap_or_default();
+            if let Some(value) = figure(digits).filter(|&n| n >= MIN_REQUEST_FIGURE) {
+                found.push((at, value));
             }
-            let step = at.saturating_add(marker.len());
-            consumed = consumed.saturating_add(step);
-            rest = rest.get(step..).unwrap_or("");
         }
     }
 
@@ -953,13 +944,10 @@ fn justfile_recipes(source: &str) -> BTreeSet<String> {
         {
             continue;
         }
-        let Some(at) = line.find(':') else {
+        let Some((_, tail)) = line.split_once(':') else {
             continue;
         };
-        if line
-            .get(at.saturating_add(1)..)
-            .is_some_and(|rest| rest.starts_with('='))
-        {
+        if tail.starts_with('=') {
             continue;
         }
         recipes.insert(
@@ -1196,7 +1184,7 @@ struct Link {
 fn local_links(source: &str) -> Vec<Link> {
     let mut links = Vec::new();
     let mut fenced = false;
-    for (index, line) in source.lines().enumerate() {
+    for (number, line) in (1_usize..).zip(source.lines()) {
         let trimmed = line.trim_start();
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             fenced = !fenced;
@@ -1215,7 +1203,7 @@ fn local_links(source: &str) -> Vec<Link> {
             let target = markdown_target(raw_target);
             if is_local_target(target) {
                 links.push(Link {
-                    line: index.saturating_add(1),
+                    line: number,
                     target: target.to_owned(),
                 });
             }
@@ -1225,7 +1213,7 @@ fn local_links(source: &str) -> Vec<Link> {
                 let target = markdown_target(raw_target);
                 if is_local_target(target) {
                     links.push(Link {
-                        line: index.saturating_add(1),
+                        line: number,
                         target: target.to_owned(),
                     });
                 }
@@ -1773,13 +1761,10 @@ mod tests {
                 .join("\n")
         };
         let mut files: BTreeMap<String, String> = BTreeMap::new();
-        for (table, file) in engines::SAMPLE.files.iter().enumerate() {
+        for (table, file) in (1_usize..).zip(engines::SAMPLE.files.iter()) {
             files.insert(
                 (*file).to_owned(),
-                format!(
-                    "//! - Source: `spec/captured/table{}.en.tsv`\n",
-                    table.saturating_add(1)
-                ),
+                format!("//! - Source: `spec/captured/table{table}.en.tsv`\n"),
             );
         }
         files.insert("engines/a/build".to_owned(), embed("ja"));

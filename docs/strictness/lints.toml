@@ -58,15 +58,12 @@
 "crates/jlreq-core/tests/error_reachability.rs" = 6
 "crates/jlreq-core/tests/style_sensitivity.rs" = 1
 "fuzz/fuzz_targets/high_level_layout.rs" = 2
-"xtask/src/repository.rs" = 3
-"xtask/src/vocabulary.rs" = 1
 
 [dropped-computation]
 
 [ignored-computation]
 "crates/jlreq-core/tests/trace_addresses.rs" = 2
 "crates/jlreq-core/tests/trace_goldens.rs" = 1
-"xtask/src/vocabulary.rs" = 1
 
 [direct-json-input]
 
@@ -120,8 +117,6 @@
 "crates/jlreq-core/tests/style_sensitivity.rs" = 3
 "crates/jlreq-core/tests/trace_addresses.rs" = 1
 "crates/jlreq-core/tests/trace_goldens.rs" = 1
-"xtask/src/repository.rs" = 14
-"xtask/src/vocabulary.rs" = 7
 
 [wrapping-counter]
 

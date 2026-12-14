@@ -167,8 +167,10 @@ fn run(_arguments: &[String]) -> io::Result<Vec<String>> {
         if EXEMPT.iter().any(|prefix| name.starts_with(prefix)) {
             continue;
         }
-        if let Ok(text) = fs::read_to_string(path) {
-            corpus.push((name, text));
+        match fs::read_to_string(path) {
+            Ok(text) => corpus.push((name, text)),
+            Err(error) if error.kind() == io::ErrorKind::InvalidData => {},
+            Err(error) => return Err(error),
         }
     }
 
@@ -256,7 +258,7 @@ fn glossary(root: &Path) -> io::Result<Glossary> {
             continue;
         }
         let fields: Vec<&str> = line.split('\t').collect();
-        let [anchor, english, japanese, romaji, key, words, _kana] = fields.as_slice() else {
+        let [anchor, english, japanese, romaji, key, words, _] = fields.as_slice() else {
             return Err(io::Error::other(format!(
                 "{GLOSSARY} has a row of {count} field(s); every row has seven",
                 count = fields.len()
@@ -320,8 +322,7 @@ fn parse(text: &str) -> (Vec<Entry>, Vec<String>) {
     let mut problems = Vec::new();
     let mut draft: Option<Entry> = None;
 
-    for (offset, raw) in text.lines().enumerate() {
-        let line = offset.saturating_add(1);
+    for (line, raw) in (1_usize..).zip(text.lines()) {
         let content = before_comment(raw).trim();
         if content.is_empty() {
             continue;
@@ -552,7 +553,9 @@ fn check_respellings(
         for (name, text) in corpus {
             let occurrences = mask(text, &term.japanese).matches(&skeleton).count();
             if occurrences > 0 {
-                count = count.saturating_add(occurrences);
+                count = count
+                    .checked_add(occurrences)
+                    .ok_or_else(|| io::Error::other("too many term occurrences"))?;
                 files.insert(name.clone());
             }
         }
@@ -584,8 +587,7 @@ fn check_typos_allowlist(
     let text = fs::read_to_string(root.join(TYPOS))?;
     let declared: BTreeSet<String> = entries.iter().map(|entry| fold(entry.term())).collect();
     let mut inside = false;
-    for (offset, raw) in text.lines().enumerate() {
-        let line = offset.saturating_add(1);
+    for (line, raw) in (1_usize..).zip(text.lines()) {
         let content = before_comment(raw).trim();
         if content.starts_with('[') {
             inside = content == "[default.extend-words]";
@@ -796,20 +798,16 @@ fn check_trace_addresses(root: &Path, violations: &mut Vec<String>) -> io::Resul
 
     let relative = "crates/jlreq-core/src/generated/rule_address.rs";
     let source = fs::read_to_string(root.join(relative))?;
-    for (offset, line) in source.lines().enumerate() {
+    for (number, line) in (1_usize..).zip(source.lines()) {
         let line = line.trim();
         let address = line
             .strip_prefix("address: \"")
             .and_then(|rest| rest.split_once('"').map(|(address, _)| address))
             .or_else(|| {
-                line.find("TableAddress(\"").and_then(|start| {
-                    line[start.saturating_add("TableAddress(\"".len())..]
-                        .split_once('"')
-                        .map(|(address, _)| address)
-                })
+                line.split_once("TableAddress(\"")
+                    .and_then(|(_, rest)| rest.split_once('"').map(|(address, _)| address))
             });
         if address.is_some_and(|address| !known.contains(address)) {
-            let number = offset.saturating_add(1);
             violations.push(format!(
                 "{relative}:{number}: the generated trace address does not resolve in {RULES} or {ANCHORS}"
             ));
@@ -878,7 +876,7 @@ fn one_edit(left: &str, right: &str) -> bool {
     } else {
         (&right, &left)
     };
-    if long.len().saturating_sub(short.len()) > 1 {
+    if long.len().abs_diff(short.len()) > 1 {
         return false;
     }
     if short.len() == long.len() {
@@ -889,13 +887,14 @@ fn one_edit(left: &str, right: &str) -> bool {
             .count()
             == 1;
     }
-    let mut index = 0_usize;
+    let mut expected = short.iter().peekable();
     let mut skipped = false;
     for character in long {
-        match short.get(index) {
-            Some(expected) if expected == character => index = index.saturating_add(1),
-            _ if skipped => return false,
-            _ => skipped = true,
+        if expected.next_if(|c| *c == character).is_none() {
+            if skipped {
+                return false;
+            }
+            skipped = true;
         }
     }
     true
