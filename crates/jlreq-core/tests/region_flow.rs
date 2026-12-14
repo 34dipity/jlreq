@@ -119,6 +119,39 @@ fn page_grid_locates_the_first_cell_of_each_line() -> Result<(), FixtureError> {
     Ok(())
 }
 
+/// A spread starts at the verso and page one has no preceding verso in the document.
+#[test]
+fn grid_positions_cover_the_recto_and_the_next_spread() -> Result<(), FixtureError> {
+    use WritingMode::{HorizontalTb, VerticalRl};
+    let grid = PageGrid::new(8, 3, 2, 2)?.with_gaps(block(4), InlineExtent::from_units(16))?;
+    for (ordinal, page, spread, column, vertical_left) in [
+        (0, 1, 0, 0, true),
+        (1, 1, 0, 1, true),
+        (2, 2, 1, 0, false),
+        (3, 2, 1, 1, false),
+        (4, 3, 1, 0, true),
+        (6, 4, 2, 0, false),
+    ] {
+        for (mode, left) in [(VerticalRl, vertical_left), (HorizontalTb, !vertical_left)] {
+            let placed = grid.position(mode, ordinal, 1);
+            ensure_eq!(
+                placed.map(|p| (p.page(), p.spread(), p.column(), p.is_left())),
+                Some((page, spread, column, left))
+            );
+            ensure_eq!(
+                placed.map(|p| p.origin()),
+                grid.line_origin(mode, column, 1)
+            );
+        }
+    }
+    ensure_eq!(grid.position(VerticalRl, 3, 2), None);
+    ensure_eq!(
+        PageGrid::new(1, 1, 1, 1)?.position(HorizontalTb, usize::MAX, 0),
+        None
+    );
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }

@@ -996,6 +996,70 @@ fn wire_document_keeps_local_byte_ranges_in_logical_block_order() {
     }
 }
 
+fn document_body(label: &str, request: &Value) -> io::Result<Value> {
+    let message = document_message(label, "request", request);
+    let output = document_exchange(label, format!("{message}\n").as_bytes())?;
+    if !output.status.success() || !output.stderr.is_empty() {
+        return Err(io::Error::other(utf8(&output.stderr).to_owned()));
+    }
+    let body: Value = serde_json::from_slice(&output.stdout)?;
+    body.get("response")
+        .cloned()
+        .ok_or_else(|| io::Error::other("missing document response"))
+}
+
+fn one_cell(id: &str) -> Value {
+    measured_block(
+        id,
+        &json!({
+            "source":"日", "size":{"inline":8,"block":8}, "frame":"full-em",
+            "clusters":[{"range":[0,3],"advance":8}]
+        }),
+    )
+}
+
+#[test]
+fn wire_document_orders_three_pages_in_two_spreads() {
+    for (mode, recto, verso, cells) in [
+        (
+            "horizontal-tb",
+            "right",
+            "left",
+            [(0, 0), (0, 12), (40, 0), (40, 12)],
+        ),
+        (
+            "vertical-rl",
+            "left",
+            "right",
+            [(12, 0), (0, 0), (12, 40), (0, 40)],
+        ),
+    ] {
+        let mut request = page_request(mode, [8, 3, 2, 2], [4, 16]);
+        let blocks = (1..=9).map(|i| one_cell(&format!("p{i}"))).collect();
+        request["blocks"] = Value::Array(blocks);
+        let body = document_body(mode, &request).expect("paginated blocks");
+        let spreads = json!([
+            {"index":0, "pages":[
+                {"number":1, "side":recto, "columns":[{"index":0,"lines":[0,2]},{"index":1,"lines":[2,4]}]}
+            ]},
+            {"index":1, "pages":[
+                {"number":2, "side":verso, "columns":[{"index":0,"lines":[4,6]},{"index":1,"lines":[6,8]}]},
+                {"number":3, "side":recto, "columns":[{"index":0,"lines":[8,9]}]}
+            ]}
+        ]);
+        assert_eq!(body["spreads"], spreads);
+        let lines = body["lines"].as_array().expect("lines");
+        assert_eq!(lines.len(), 9);
+        for (index, (row, (x, y))) in lines.iter().zip(cells.into_iter().cycle()).enumerate() {
+            assert_eq!(row["block_id"], format!("p{}", index + 1));
+            assert_eq!(row["line"]["range"], json!([0, 3]));
+            assert_eq!(row["page"], index / 4 + 1);
+            assert_eq!(row["column"], (index / 2) % 2);
+            assert_eq!((&row["x"], &row["y"]), (&json!(x), &json!(y)));
+        }
+    }
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
