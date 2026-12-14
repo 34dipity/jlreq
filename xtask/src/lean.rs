@@ -3297,6 +3297,74 @@ mod tests {
     }
 
     #[test]
+    fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production request");
+        for (file, edits) in [
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    ("PROTOCOL | DOCUMENT_PROTOCOL", "PROTOCOL"),
+                    ("specification != Some(SPEC)", "specification == Some(SPEC)"),
+                    (
+                        ".filter(|value| !value.is_empty())\n        .ok_or(IdentityError::Identifier)",
+                        ".filter(|value| value.is_empty())\n        .ok_or(IdentityError::Identifier)",
+                    ),
+                    (
+                        ".ok_or(IdentityError::Protocol)?",
+                        ".ok_or(IdentityError::Identifier)?",
+                    ),
+                    (
+                        "return Err(IdentityError::Specification);",
+                        "return Err(IdentityError::Protocol);",
+                    ),
+                    ("Ok((version, name))", "Ok((name, version))"),
+                    ("\"jlreq.conformance/2\"", "\"jlreq.conformance/3\""),
+                ][..],
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                &[
+                    ("request_header(&envelope)", "request_header(&Value::Null)"),
+                    (
+                        ".ok_or(EnvelopeError::Object)?",
+                        ".ok_or(EnvelopeError::Body)?",
+                    ),
+                    (".map_err(EnvelopeError::Identity)?", "?"),
+                    ("if !request.is_object() {", "if request.is_object() {"),
+                    (
+                        ".ok_or(EnvelopeError::MissingRequest)?",
+                        ".ok_or(EnvelopeError::ExtraField)?",
+                    ),
+                    ("fields.keys().any", "fields.keys().all"),
+                    (
+                        "fields.contains_key(\"expected\") !=",
+                        "fields.contains_key(\"expected\") ==",
+                    ),
+                    ("\"id must be a non-empty string\"", "\"empty\""),
+                    ("Ok((protocol, id, request))", "Ok((id, protocol, request))"),
+                ][..],
+            ),
+        ] {
+            let original = tree.text(file).expect("engine").to_owned();
+            for &(before, after) in edits {
+                assert_eq!(original.matches(before).count(), 1, "{before}");
+                tree.texts
+                    .insert(file.to_owned(), original.replace(before, after));
+                assert!(
+                    super::wire::check(&tree, &list).is_err(),
+                    "accepted {after}"
+                );
+            }
+            tree.texts.insert(file.to_owned(), original);
+        }
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
