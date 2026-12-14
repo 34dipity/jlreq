@@ -57,6 +57,9 @@ use super::special::{
 mod lean_vectors;
 mod pagination;
 
+#[cfg(test)]
+mod tests;
+
 #[cfg(kani)]
 mod kani_laws;
 
