@@ -1017,6 +1017,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.heading_prefix"
+module = "Jlreq.PageGrid"
+statement = "(room gap first : Nat) (front suffix : List Nat) (positive : 0 < first) (nonzero : front.all (fun n => decide (0 < n)) = true) (fits : (headingLeading room gap first (front ++ suffix)).isSome = true) : headingLeading room gap first front = some ((room - (first + front.sum + front.length * gap)) / 2)"
+type = ""
+model = "Jlreq.PageGrid.headingLeading"
+spec = "4.1.6"
+witness = "Jlreq.PageGrid.heading_prefix_witness"
+rust = "leading"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

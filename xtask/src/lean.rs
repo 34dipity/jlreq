@@ -2054,6 +2054,28 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "cursor.heading(heading, depths)?",
+            "cursor.heading(heading, &[])?",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "after.used.checked_sub(heading.line_span())?",
+            "after.used.checked_add(heading.line_span())?",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "self.fit(at, reservation)?",
+            "self.fit(start, reservation)?",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "at.used < self.grid.lines_per_column()",
+            "at.used <= self.grid.lines_per_column()",
+        ),
+        (CURSOR, "slot: at.used,", "slot: 0,"),
+        (CURSOR, "used: self.slot,", "used: 0,"),
+        (
             "crates/jlreq/src/result/page_geometry.rs",
             "x.checked_add(em)",
             "x.checked_sub(em)",
@@ -2538,6 +2560,26 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        ("state.heading.is_empty()", "true"),
+        (
+            "let keep = line.is_last && work.plan.has_room(strip.after);",
+            "let keep = false;",
+        ),
+        (
+            "edge.state.heading = depths;",
+            "edge.state.heading = Vec::new();",
+        ),
+        ("strip.after = strip.at;", "strip.at = strip.after;"),
+        (
+            "edge.step.heading = Some(positions);",
+            "edge.step.heading = None;",
+        ),
+        (
+            "let mut depths = state.heading.clone();",
+            "let mut depths = Vec::new();",
+        ),
+        ("at.used == 0_i32 || state.keep", "at.used == 0_i32"),
+        ("result.positions = group;", "result.positions.clear();"),
         (
             "if capped.overrun { 0 } else { path.cost.overrun }",
             "if capped.overrun { path.cost.overrun } else { 0 }",
