@@ -310,4 +310,57 @@ private theorem backtrack_exact_witness :
       Route (fun n => some (n / 2)) 3 [0, 1, 3] :=
   backtrack_exact (fun n => some (n / 2)) 3 [0, 1, 3]
 
+/-- Keep only deadlines that later lines might still satisfy. -/
+def outstanding (seen : Nat) (limits : List Nat) : List Nat :=
+  limits.filter fun deadline => decide (seen < deadline)
+
+/-- The queue may discard fulfilled obligations before learning about later column breaks. -/
+theorem expiry (seen total : Nat) (earlier later : List Nat) (monotone : seen ≤ total) :
+    outstanding total (outstanding seen earlier ++ later) =
+      outstanding total (earlier ++ later) := by
+  induction earlier with
+  | nil => rfl
+  | cons head rest ih =>
+    by_cases past : seen < head
+    · simp [outstanding, List.filter, past] at ih ⊢
+      split <;> simp_all
+    · have expired : ¬total < head := by omega
+      simp [outstanding, List.filter, past, expired] at ih ⊢
+      exact ih
+
+/-- Prepending new obligations and appending them give the same charge. -/
+theorem native_deadlines (seen : Nat) (limits : List Nat) :
+    (outstanding seen limits.reverse).length = (outstanding seen limits).length := by
+  simp [outstanding, List.filter_reverse]
+
+/-- Every charged break has strictly fewer than the requested number of trailing lines. -/
+theorem short_suffix (total target : Nat) (cuts : List Nat)
+    (valid : ∀ cut ∈ cuts, cut ≤ total) :
+    (outstanding total (cuts.map (fun cut => cut + target))).length =
+      (cuts.filter (fun cut => decide (total - cut < target))).length := by
+  induction cuts with
+  | nil => rfl
+  | cons cut rest ih =>
+    have here := valid cut (by simp)
+    have tail := ih (by intro c mem; exact valid c (by simp [mem]))
+    have charge : total < cut + target ↔ total - cut < target := by omega
+    simp [outstanding, List.filter, charge] at tail ⊢
+    split <;> simp_all
+
+/-- One deadline expires at the boundary, one later, and the last one remains due. -/
+private theorem expiry_witness :
+    outstanding 5 (outstanding 3 [3, 4] ++ [6]) = outstanding 5 ([3, 4] ++ [6]) :=
+  expiry 3 5 [3, 4] [6] (by decide)
+
+/-- Reversing three deadlines preserves two charges. -/
+private theorem native_deadlines_witness :
+    (outstanding 3 [3, 4, 6].reverse).length = (outstanding 3 [3, 4, 6]).length :=
+  native_deadlines 3 [3, 4, 6]
+
+/-- A four-line paragraph ending after three cuts still owes for the last two. -/
+private theorem short_suffix_witness :
+    (outstanding 4 ([1, 2, 3].map (fun cut => cut + 3))).length =
+      ([1, 2, 3].filter (fun cut => decide (4 - cut < 3))).length :=
+  short_suffix 4 3 [1, 2, 3] (by simp)
+
 end Jlreq.Search

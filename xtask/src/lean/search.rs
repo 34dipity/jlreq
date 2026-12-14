@@ -26,6 +26,9 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     }
     for (suffix, binding) in [
         ("carried_split", "advance"),
+        ("expiry", "advance"),
+        ("native_deadlines", "advance"),
+        ("short_suffix", "advance"),
         ("prefix_priority", "page_search"),
         ("projected_score", "compare"),
         ("capped_frontier", "keep"),
@@ -289,6 +292,9 @@ def keepPrefixes (head : Nat × Nat × Nat × Nat)
     (tail : List (Nat × Nat × Nat × Nat)) : List (Nat × Nat × Nat × Nat) :=
   [choosePrefix false false head tail, choosePrefix false true head tail,
    choosePrefix true false head tail, choosePrefix true true head tail]
+
+def outstanding (seen : Nat) (limits : List Nat) : List Nat :=
+  limits.filter fun deadline => decide (seen < deadline)
 
 def splitCost (moved carried : Bool) (head total first last : Nat) : Nat :=
   let start := if head ≠ 0 ∧ head < first then 1 else 0

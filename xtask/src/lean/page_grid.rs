@@ -53,6 +53,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, CURSOR)?, HEADING)?;
     primitives(required(tree, PLAN)?, HEADING_PLAN)?;
     primitives(required(tree, PLAN)?, LINE_PLAN)?;
+    primitives(required(tree, PLAN)?, BREAK_COST)?;
     primitives(required(tree, FOOTNOTES)?, NOTES)?;
     primitives(required(tree, FIGURE)?, ILLUSTRATION)?;
     primitives(required(tree, TABLE)?, TABLE_FLOW)?;
@@ -1790,6 +1791,51 @@ impl PagePlan {
     }
 }
 "#;
+
+const BREAK_COST: &str = r"
+impl PagePlan {
+    #[must_use]
+    pub const fn with_minima(mut self, orphan: u16, widow: u16) -> Self {
+        self.orphan = orphan;
+        self.widow = widow;
+        self
+    }
+
+    pub(crate) fn break_cost(
+        &self,
+        at: PageSlot,
+        lines: usize,
+        remaining: Option<BlockExtent>,
+    ) -> Option<u128> {
+        let occupied = self.occupied(at)?;
+        let slack = slack_demerits(
+            ExactBlockExtent::from_extent(self.available(at, remaining)?),
+            ExactBlockExtent::from_extent(occupied),
+            false,
+        );
+        slack.checked_add(self.orphan_cost(lines))
+    }
+
+    pub(crate) fn orphan_cost(&self, lines: usize) -> u128 {
+        if lines != 0 && lines < usize::from(self.orphan) {
+            BREAK_PENALTY
+        } else {
+            0
+        }
+    }
+
+    pub(crate) const fn widow(&self) -> u16 {
+        self.widow
+    }
+
+    pub(crate) fn widow_cost(count: usize) -> Option<u128> {
+        let Ok(n) = u128::try_from(count) else {
+            return None;
+        };
+        n.checked_mul(BREAK_PENALTY)
+    }
+}
+";
 
 const LINE_PLAN: &str = r"
 impl PagePlan {
