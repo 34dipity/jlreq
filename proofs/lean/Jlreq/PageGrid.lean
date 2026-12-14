@@ -1212,4 +1212,47 @@ private theorem outer_label_witness :
     origin.1 = (9 : Nat) ∧ -origin.2 - (8 : Nat) = (9 : Nat) :=
   outer_label true true 298 468 9 9 36 8 (by decide)
 
+/-- Displace the head toward the spine by the folio advance and an integral pair gap. -/
+def pairInset (narrow : Bool) (edge folio em : Nat) : Nat :=
+  edge + folio + (em + if narrow then (em + 1) / 2 else em)
+
+/-- The fore edge uses two insets and reserves both measured runs. -/
+def foreEdge (height em head folio : Nat) : Option (Nat × Nat) :=
+  if 4 * em + head + folio + 5 * em ≤ height then some (4 * em, height - 5 * em - folio)
+  else none
+
+/-- Both horizontal arrangements place the number toward the outer edge with the same gap. -/
+theorem paired_labels (narrow left : Bool) (width inset folio em head : Nat)
+    (fit : pairInset narrow inset folio em + head ≤ width) :
+    (let distance := pairInset narrow inset folio em
+     let x := (marginOrigin left true width 0 distance 0 head em).1
+     let y := (marginOrigin left true width 0 inset 0 folio em).1
+     let space := if left then x - y - folio else y - x - head
+     0 ≤ x ∧ x + head ≤ width ∧
+     (if narrow then 3 * em ≤ 2 * space ∧ 2 * space < 3 * em + 2 else space = 2 * em)) := by
+  cases left <;> cases narrow <;> simp [marginOrigin,pairInset] at * <;> omega
+
+/-- The vertical labels touch exactly at the capacity limit and never overlap. -/
+theorem fore_labels (height em head folio start stop : Nat) :
+    foreEdge height em head folio = some (start,stop) ↔
+      start = 4 * em ∧ start + head ≤ stop ∧ stop + folio + 5 * em = height := by
+  unfold foreEdge
+  split <;> simp <;> omega
+
+/-- A seven-unit em gives an eleven-unit gap under the narrower option. -/
+private theorem paired_labels_witness :
+    (let distance := pairInset true 9 12 7
+     let x := (marginOrigin true true 180 0 distance 0 36 7).1
+     let y := (marginOrigin true true 180 0 9 0 12 7).1
+     let space := x - y - (12 : Nat)
+     0 ≤ x ∧ x + (36 : Nat) ≤ (180 : Nat) ∧
+     3 * (7 : Nat) ≤ 2 * space ∧ 2 * space < 3 * (7 : Nat) + 2) :=
+  paired_labels true true 180 9 12 7 36 (by decide)
+
+/-- The two origins on the fifty-two-character page have the prescribed insets. -/
+private theorem fore_labels_witness :
+    foreEdge 468 9 36 12 = some (36,411) ↔
+      36 = 4 * 9 ∧ 36 + 36 ≤ 411 ∧ 411 + 12 + 5 * 9 = 468 :=
+  fore_labels 468 9 36 12 36 411
+
 end Jlreq.PageGrid

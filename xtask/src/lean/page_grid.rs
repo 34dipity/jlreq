@@ -150,6 +150,13 @@ def lineOrigin (vertical : Bool) (em width lines columns leading gutter column l
 def columnAddress (columns ordinal : Nat) : Nat × Nat :=
   (ordinal / columns + 1, ordinal % columns)
 
+def pairInset (narrow : Bool) (edge folio em : Nat) : Nat :=
+  edge + folio + (em + if narrow then (em + 1) / 2 else em)
+
+def foreEdge (height em head folio : Nat) : Option (Nat × Nat) :=
+  if 4 * em + head + folio + 5 * em ≤ height then some (4 * em, height - 5 * em - folio)
+  else none
+
 def marginGap (vertical : Bool) (em : Nat) (specified : Option Nat) : Option Nat :=
   match specified with
   | none => some (if vertical then em else em + (em + 1) / 2)

@@ -2049,6 +2049,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.paired_labels"
+module = "Jlreq.PageGrid"
+statement = "(narrow left : Bool) (width inset folio em head : Nat) (fit : pairInset narrow inset folio em + head ≤ width) : (let distance := pairInset narrow inset folio em let x := (marginOrigin left true width 0 distance 0 head em).1 let y := (marginOrigin left true width 0 inset 0 folio em).1 let space := if left then x - y - folio else y - x - head 0 ≤ x ∧ x + head ≤ width ∧ (if narrow then 3 * em ≤ 2 * space ∧ 2 * space < 3 * em + 2 else space = 2 * em))"
+type = "∀ (narrow left : Bool) (width inset folio em head : Nat) (fit : @LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (Jlreq.PageGrid.pairInset narrow inset folio em) head) width), have distance : Nat := Jlreq.PageGrid.pairInset narrow inset folio em; have x : Int := @Prod.fst.{0, 0} Int Int (Jlreq.PageGrid.marginOrigin left Bool.true width (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) distance (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) head em); have y : Int := @Prod.fst.{0, 0} Int Int (Jlreq.PageGrid.marginOrigin left Bool.true width (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) inset (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) folio em); have space : Int := @ite.{1} Int (@Eq.{1} Bool left Bool.true) (instDecidableEqBool left Bool.true) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) x y) (@Nat.cast.{0} Int instNatCastInt folio)) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) y x) (@Nat.cast.{0} Int instNatCastInt head)); And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) x) (And (@LE.le.{0} Int Int.instLEInt (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) x (@Nat.cast.{0} Int instNatCastInt head)) (@Nat.cast.{0} Int instNatCastInt width)) (@ite.{1} Prop (@Eq.{1} Bool narrow Bool.true) (instDecidableEqBool narrow Bool.true) (And (@LE.le.{0} Int Int.instLEInt (@HMul.hMul.{0, 0, 0} Int Int Int (@instHMul.{0} Int Int.instMul) (@OfNat.ofNat.{0} Int (nat_lit 3) (@instOfNat (nat_lit 3))) (@Nat.cast.{0} Int instNatCastInt em)) (@HMul.hMul.{0, 0, 0} Int Int Int (@instHMul.{0} Int Int.instMul) (@OfNat.ofNat.{0} Int (nat_lit 2) (@instOfNat (nat_lit 2))) space)) (@LT.lt.{0} Int Int.instLTInt (@HMul.hMul.{0, 0, 0} Int Int Int (@instHMul.{0} Int Int.instMul) (@OfNat.ofNat.{0} Int (nat_lit 2) (@instOfNat (nat_lit 2))) space) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@HMul.hMul.{0, 0, 0} Int Int Int (@instHMul.{0} Int Int.instMul) (@OfNat.ofNat.{0} Int (nat_lit 3) (@instOfNat (nat_lit 3))) (@Nat.cast.{0} Int instNatCastInt em)) (@OfNat.ofNat.{0} Int (nat_lit 2) (@instOfNat (nat_lit 2)))))) (@Eq.{1} Int space (@HMul.hMul.{0, 0, 0} Int Int Int (@instHMul.{0} Int Int.instMul) (@OfNat.ofNat.{0} Int (nat_lit 2) (@instOfNat (nat_lit 2))) (@Nat.cast.{0} Int instNatCastInt em)))))"
+model = "Jlreq.PageGrid.pairInset"
+spec = "2.6.1"
+witness = "Jlreq.PageGrid.paired_labels_witness"
+rust = "separate"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.fore_labels"
+module = "Jlreq.PageGrid"
+statement = "(height em head folio start stop : Nat) : foreEdge height em head folio = some (start,stop) ↔ start = 4 * em ∧ start + head ≤ stop ∧ stop + folio + 5 * em = height"
+type = "∀ (height em head folio start stop : Nat), Iff (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.foreEdge height em head folio) (@Option.some.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat start stop))) (And (@Eq.{1} Nat start (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) em)) (And (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) start head) stop) (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) stop folio) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 5) (instOfNatNat (nat_lit 5))) em)) height)))"
+model = "Jlreq.PageGrid.foreEdge"
+spec = "2.6.1"
+witness = "Jlreq.PageGrid.fore_labels_witness"
+rust = "fore_edge"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

@@ -212,6 +212,8 @@ fn figure_75(en: &str, ja: &str) -> bool {
 
 fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
+        "pairInset" => ("separate", "none"),
+        "foreEdge" => ("fore_edge", "none"),
         "marginGap" => ("clearance", "none"),
         "marginOrigin" => ("horizontal", "none"),
         "lineOrigin" => ("line_origin", "none"),
@@ -1301,6 +1303,40 @@ fn line_spacing(mut require: impl FnMut(&str, &str, &str, Premise)) {
 }
 
 fn label_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.paired_labels", "pairInset"),
+        ("Jlreq.PageGrid.fore_labels", "foreEdge"),
+    ] {
+        require("2.6.1", name, model, |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "double or one and a half times the character size",
+                        "文字サイズの2倍アキ又は1.5倍アキ",
+                    ),
+                    (
+                        "page number should be set on the left side",
+                        "左ページではノンブルを左側に",
+                    ),
+                    (
+                        "page number should be set on the right side",
+                        "右ページではノンブルを右側に",
+                    ),
+                    ("same as that of the line gap", "基本版面の行間とする"),
+                    (
+                        "approximately four kihon-hanmen characters",
+                        "天から基本版面の文字サイズで4倍くらい",
+                    ),
+                    (
+                        "approximately five kihon-hanmen characters",
+                        "地から基本版面の文字サイズで5倍くらい",
+                    ),
+                ],
+            )
+        });
+    }
     for (name, model) in [
         ("Jlreq.PageGrid.label_gap", "marginGap"),
         ("Jlreq.PageGrid.label_default", "marginGap"),
