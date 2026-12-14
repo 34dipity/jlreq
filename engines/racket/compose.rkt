@@ -709,8 +709,8 @@
          (and (not (= (item-class following) 2))
               (same-line-context? mark following)))))
 
-(: measure-line (-> paragraph Style Items Natural Natural Boolean Boolean Alignment Boolean shape))
-(define (measure-line para style items first last first-line? last-line? alignment placing?)
+(: measure-line (-> paragraph Style Items Natural Natural Boolean Boolean Alignment shape))
+(define (measure-line para style items first last first-line? last-line? alignment)
   (unless (<= first last)
     (fail-input "internal.line: the first item follows the last item"))
   (define count : Positive-Integer (max 1 (add1 (- last first))))
@@ -794,13 +794,13 @@
      (define-values (kept-advances kept-gaps left)
        (reduce para style items first last advances gaps raw-advances raw-gap-terms (- room)))
      (define-values (placed-advances placed-cut?)
-       (if (and placing? (< left (- room)))
+       (if (< left (- room))
            (tab-walk para items first last count kept-advances kept-gaps fixed indent pads)
            (values kept-advances cut?)))
      (define reduced (+ indent forced (sum-of placed-advances) (sum-of kept-gaps)))
      (define hung (hang-of para style items last (- reduced measure)))
      (shape placed-advances kept-gaps fixed (- reduced hung) (max 0 (- reduced hung measure))
-            hung 0 placed-cut?)]
+            hung (max 0 (- measure (- reduced hung))) placed-cut?)]
     [(and (positive? room) (eq? alignment 'justify) (not last-line?))
      (define-values (cutoff center) (tab-expansion para items first advances gaps fixed pads indent room))
      (define-values (open-advances open-gaps)
@@ -1825,7 +1825,7 @@
        (Option Positive-Integer) ClusterCount cost))
 (define (line-cost para style items first last last-line? alignment charged wanted held)
   (define found
-    (measure-line para style items first last (= first 0) last-line? alignment #f))
+    (measure-line para style items first last (= first 0) last-line? alignment))
   (define measure (paragraph-line-extent para))
   (define width (costed-width found measure))
   (define parts (shortfall-parts width measure (extent-inline (paragraph-size para))))
@@ -1924,7 +1924,7 @@
        (define first (car (car rest)))
        (define last (cdr (car rest)))
        (define last-line? (= (add1 index) count))
-       (define found (measure-line para style items first last (= first 0) last-line? alignment #t))
+       (define found (measure-line para style items first last (= first 0) last-line? alignment))
        (define extent (shape-extent found))
        (define origin
          (case alignment

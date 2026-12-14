@@ -2750,7 +2750,8 @@ let centered_expansion paragraph ~line_start positions stops pads gaps need =
   in
   last_sign (count - 1)
 
-(** How wide the clusters between two offsets set, before adjustment.
+(** The fitting width after reduction and before expansion.
+    Resolving a centered tab again can absorb part of a reduction.
     A tab that finds no stop past the cursor makes the line unmeasurable rather than wrong: the width is [i64::MAX], which the cost function reads as a line that cannot be chosen at all.
     The space a reading forces between two base characters (§3.3.6, §F.3) is part of what the line sets and not an adjustment of it, so it is counted here: a line whose ruby does not fit is a line that is too wide, and the search has to see that before it chooses.
     So is the width of a warichu or a furiwake, which is the whole point of dividing one into sublines: a note that would not fit on the line written straight out fits when it is written on two. *)
@@ -2762,17 +2763,32 @@ let measure_line (paragraph : Paragraph.t) (style : Style.t) ~(start : int) ~(fi
   let stacks =
     line_stacks paragraph style ~permitted:(break_is_legal paragraph style) ~line_start ~line_end
   in
-  let ruby_head =
-    (ruby_gaps ~line_start ~line_end
-       (ruby_spans paragraph style ~line_start ~line_end ~indent)).(0)
+  let fixed_gaps =
+    ruby_gaps ~line_start ~line_end (ruby_spans paragraph style ~line_start ~line_end ~indent)
   in
-  let advances, exhausted, _, _, _ =
+  let advances, exhausted, pads, _, stops =
     line_advances paragraph style ~stacks ~line_start ~line_end ~line_index
   in
   let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end in
-  let cursor = ref (i64 indent +| i64 ruby_head) in
-  Array.iter (fun step -> cursor := !cursor +| i64 step) steps;
-  if exhausted then Num.i64_max else !cursor
+  let natural = Array.fold_left (fun at step -> at +| i64 step)
+      (i64 indent +| i64 fixed_gaps.(0)) steps in
+  let available = i64 paragraph.Paragraph.line_extent in
+  if exhausted then Num.i64_max
+  else if le natural available then natural
+  else if not (Array.exists Option.is_some stops) then
+    width_after_available_reduction paragraph style ~start ~finish natural available
+  else
+    let count = Array.length advances in
+    let adjustments = Array.make count 0 in
+    prepare_line_reductions paragraph style ~line_start ~line_end (natural -| available) adjustments;
+    let positions, _, incomplete =
+      resolve_line_tabs ~adjustments paragraph style ~stacks ~line_start ~line_end ~line_index
+        ~pads ~fixed_gaps advances
+    in
+    if incomplete then Num.i64_max
+    else
+      let occupied = positions.(count) in
+      occupied -| hanging_amount paragraph style ~line_end occupied available
 
 (** §3.2's orientation of one cluster.
     Horizontal composition sets everything upright, and a cluster's own writing mode is the paragraph's.
@@ -3046,10 +3062,7 @@ let line_cost (paragraph : Paragraph.t) (style : Style.t) (widow : Paragraph.wid
   in
   if Int64.equal measured Num.i64_max then { overrun = Num.cost_ceiling; rest = charges }
   else
-    let width =
-      width_after_available_reduction paragraph style ~start:start_offset ~finish:finish_offset
-        measured measure
-    in
+    let width = measured in
     let parts = shortfall_parts ~em:paragraph.Paragraph.text.size.inline ~width ~measure in
     {
       overrun = line_overrun ~width ~measure;

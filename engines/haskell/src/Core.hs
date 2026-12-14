@@ -220,7 +220,7 @@ measure req allAtoms original start end expanding = Measured annotated width hei
                  | otherwise = (False,em)
         (restValid,remaining,following) = walk phase (at+own+gapNatural g+after planned) rest
     reductions = reduceGaps st (max 0 (natural-requestLineExtent req)) gaps
-    rebind = expanding && any (>0) reductions && any (lineTabAtom req) atoms
+    rebind = any (>0) reductions && any (lineTabAtom req) atoms
     shortened = zipWith (\g n -> g { gapNatural = gapNatural g-n }) gaps reductions
     (_,physical,physicalPieces) = walk Positioned indent (zip plannedLine shortened)
     reduced
@@ -232,7 +232,7 @@ measure req allAtoms original start end expanding = Measured annotated width hei
       _ -> 0
     reducedWidth = reduced-hanging
     need = requestLineExtent req-reducedWidth
-    justify = expanding && requestAlignment req == Justify && end /= sourceEnd req && need > 0
+    justify = expanding && not rebind && requestAlignment req == Justify && end /= sourceEnd req && need > 0
     zeros = replicate (length gaps) 0
     stopAfter at = find ((>at) . tabPosition) (sortOn tabPosition (requestTabStops req))
     isSign p = plainPiece p && lineTabAtom req (pieceFirst p)
@@ -276,8 +276,8 @@ measure req allAtoms original start end expanding = Measured annotated width hei
     widened = zipWith (\g n -> g { gapNatural = gapNatural g+n }) gaps expansions
     (_,extent,rendered) = walk Positioned indent (zip plannedLine widened)
     (width,positioned,adjustments)
-      | justify, not rebind, not (null signs) = (extent+sentenceSpace,rendered,zeros)
-      | rebind = (reducedWidth+sum expansions,physicalPieces,expansions)
+      | rebind = (reducedWidth,physicalPieces,zeros)
+      | justify, not (null signs) = (extent+sentenceSpace,rendered,zeros)
       | otherwise = (reducedWidth+sum expansions,naturalPieces,zipWith (-) expansions reductions)
     placed = snd (foldl position (0,[]) (zip3 positioned placedGaps adjustments))
     placedGaps = case reverse gaps of
