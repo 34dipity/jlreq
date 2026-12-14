@@ -399,6 +399,7 @@ impl LayoutEngine {
         validate_mandatory_graphemes(document)?;
         if document.text.is_empty() {
             return Ok(TextLayout {
+                blocks: Vec::new(),
                 pages: Vec::new(),
                 source: String::new(),
                 lines: Vec::new(),
@@ -1752,6 +1753,7 @@ impl LayoutState<'_> {
             .filter_map(|id| fonts.get(id).cloned())
             .collect();
         TextLayout {
+            blocks: document.blocks.clone(),
             pages: self.pages,
             source: document.text.clone(),
             lines: self.lines,

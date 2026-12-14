@@ -55,8 +55,8 @@ mod units;
 pub mod verify;
 
 pub use document::{
-    Document, DocumentBuilder, InlineConstruct, MetricsFrame, ParagraphStyle, RubyKind,
-    RubyOptions, RubyRun, ScriptPosition, SpanStyle, TextRole,
+    Document, DocumentBlock, DocumentBuilder, InlineConstruct, MetricsFrame, ParagraphStyle,
+    RubyKind, RubyOptions, RubyRun, ScriptPosition, SpanStyle, TextRole,
 };
 pub use engine::{LayoutContext, LayoutEngine};
 pub use error::{LayoutError, OptionKind, Resource};

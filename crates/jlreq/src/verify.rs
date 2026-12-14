@@ -843,6 +843,7 @@ mod tests {
 
     fn layout(source: &str, lines: Vec<TextLine>) -> TextLayout {
         TextLayout {
+            blocks: Vec::new(),
             pages: Vec::new(),
             source: source.to_owned(),
             lines,

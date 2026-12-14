@@ -14,34 +14,9 @@ use crate::document::DocumentConstruct;
 use crate::{Alignment, Document, LayoutError, LayoutOptions};
 
 pub(super) fn paragraph_segments(text: &str) -> Vec<ParagraphSegment> {
-    let mut result = Vec::new();
-    let mut start = 0;
-    let mut indices = text.char_indices().peekable();
-    while let Some((offset, character)) = indices.next() {
-        let mut separator_end = offset.saturating_add(character.len_utf8());
-        let separator = match character {
-            '\r' => {
-                if indices.peek().is_some_and(|(_, next)| *next == '\n')
-                    && let Some((next_offset, next)) = indices.next()
-                {
-                    separator_end = next_offset.saturating_add(next.len_utf8());
-                }
-                true
-            },
-            '\n' | '\u{2028}' | '\u{2029}' => true,
-            _ => false,
-        };
-        if separator {
-            result.push(ParagraphSegment {
-                content: start..offset,
-            });
-            start = separator_end;
-        }
-    }
-    result.push(ParagraphSegment {
-        content: start..text.len(),
-    });
-    result
+    crate::document::paragraph_ranges(text)
+        .map(|content| ParagraphSegment { content })
+        .collect()
 }
 
 pub(super) struct CollectedBreaks {

@@ -28,6 +28,7 @@ items = [
   "Diagnostic",
   "DiagnosticSeverity",
   "Document",
+  "DocumentBlock",
   "DocumentBuilder",
   "DocumentLayout",
   "FontFaceOptions",

@@ -213,10 +213,27 @@ fn witnesses() -> Result<Vec<Attempt>, WitnessError> {
     construct_parameter_witnesses(&mut found);
     ruby_run_witnesses(&mut found)?;
     paragraph_witnesses(&mut found, &fonts)?;
+    block_witnesses(&mut found)?;
     page_witnesses(&mut found, &fonts)?;
     font_witnesses(&mut found)?;
     resource_witnesses(&mut found, &fonts)?;
     Ok(found)
+}
+
+fn block_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {
+    let mut builder = DocumentBuilder::new(BASE_SOURCE);
+    found.push((
+        "document.invalid-block-id",
+        code_of(builder.paragraph("", 0..BASE_SOURCE.len())),
+    ));
+    builder.paragraph("partial", 0..FIRST_BASE_END)?;
+    found.push(("document.invalid-block-range", code_of(builder.build())));
+    let mut twice = DocumentBuilder::new(BASE_SOURCE);
+    twice
+        .paragraph("body", 0..BASE_SOURCE.len())?
+        .paragraph("body", 0..BASE_SOURCE.len())?;
+    found.push(("document.duplicate-block-id", code_of(twice.build())));
+    Ok(())
 }
 
 fn page_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), WitnessError> {

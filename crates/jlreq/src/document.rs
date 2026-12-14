@@ -728,9 +728,79 @@ impl InlineConstruct<'_> {
     }
 }
 
+/// A named paragraph in the original source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentBlock {
+    id: String,
+    pub(crate) range: Range<usize>,
+}
+
+impl DocumentBlock {
+    /// The name used by references to the paragraph.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Original byte offsets excluding the paragraph separator.
+    #[must_use]
+    pub fn range(&self) -> Range<usize> {
+        self.range.clone()
+    }
+}
+
+/// Treat a carriage return followed by a line feed as a single separator.
+pub(crate) fn paragraph_ranges(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
+    let mut chars = text.char_indices();
+    let mut start = Some(0_usize);
+    std::iter::from_fn(move || {
+        let first = start.take()?;
+        while let Some((end, ch)) = chars.next() {
+            if matches!(ch, '\r' | '\n' | '\u{2028}' | '\u{2029}') {
+                if ch == '\r' && chars.as_str().starts_with('\n') {
+                    chars.next()?;
+                }
+                start = Some(chars.offset());
+                return Some(first..end);
+            }
+        }
+        Some(first..text.len())
+    })
+}
+
+const fn invalid_block_range(range: Range<usize>) -> LayoutError {
+    LayoutError::invalid_document(
+        "document.invalid-block-range",
+        Some(range),
+        "a block must name one complete paragraph",
+    )
+}
+
+fn validate_blocks(text: &str, blocks: &mut [DocumentBlock]) -> Result<(), LayoutError> {
+    let mut ids = std::collections::BTreeSet::new();
+    for block in blocks.iter() {
+        if !ids.insert(block.id()) {
+            return Err(LayoutError::invalid_document(
+                "document.duplicate-block-id",
+                Some(block.range()),
+                "a block name occurs more than once",
+            ));
+        }
+    }
+    blocks.sort_by_key(|block| block.range.start);
+    let mut ranges = paragraph_ranges(text);
+    for block in blocks {
+        if !ranges.any(|range| range == block.range) {
+            return Err(invalid_block_range(block.range()));
+        }
+    }
+    Ok(())
+}
+
 /// Validated styled text and typed inline constructs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Document {
+    pub(crate) blocks: Vec<DocumentBlock>,
     pub(crate) text: String,
     pub(crate) spans: Vec<(Range<usize>, SpanStyle)>,
     pub(crate) paragraph_styles: Vec<(Range<usize>, ParagraphStyle)>,
@@ -741,6 +811,12 @@ pub struct Document {
 }
 
 impl Document {
+    /// Named paragraphs in source order.
+    #[must_use]
+    pub fn blocks(&self) -> &[DocumentBlock] {
+        &self.blocks
+    }
+
     /// Original UTF-8 source.
     #[must_use]
     pub fn text(&self) -> &str {
@@ -802,6 +878,7 @@ impl Document {
 /// Incrementally builds a [`Document`] while preserving UTF-8 ranges.
 #[derive(Debug, Clone)]
 pub struct DocumentBuilder {
+    blocks: Vec<DocumentBlock>,
     text: String,
     spans: Vec<(Range<usize>, SpanStyle)>,
     paragraph_styles: Vec<(Range<usize>, ParagraphStyle)>,
@@ -817,6 +894,7 @@ impl DocumentBuilder {
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
+            blocks: Vec::new(),
             spans: Vec::new(),
             paragraph_styles: Vec::new(),
             constructs: Vec::new(),
@@ -824,6 +902,32 @@ impl DocumentBuilder {
             discretionary_breaks: Vec::new(),
             prohibited_breaks: Vec::new(),
         }
+    }
+
+    /// Name one paragraph by its byte range, excluding the paragraph separator.
+    ///
+    /// # Errors
+    ///
+    /// Rejects empty names and empty or invalid UTF-8 ranges.
+    /// [`Self::build`] checks name uniqueness and whole paragraph boundaries.
+    pub fn paragraph(
+        &mut self,
+        id: impl Into<String>,
+        range: Range<usize>,
+    ) -> Result<&mut Self, LayoutError> {
+        let id = id.into();
+        if id.is_empty() {
+            return Err(LayoutError::invalid_document(
+                "document.invalid-block-id",
+                Some(range),
+                "a block needs a nonempty name",
+            ));
+        }
+        if range.is_empty() || self.text.get(range.clone()).is_none() {
+            return Err(invalid_block_range(range));
+        }
+        self.blocks.push(DocumentBlock { id, range });
+        Ok(self)
     }
 
     /// Add a non-overlapping span style.
@@ -1236,6 +1340,7 @@ impl DocumentBuilder {
     /// `document.invalid-ruby-run` when a run does not advance on character boundaries.
     /// `document.incomplete-ruby-runs` when the runs stop short of the base or annotation end.
     pub fn build(mut self) -> Result<Document, LayoutError> {
+        validate_blocks(&self.text, &mut self.blocks)?;
         self.spans.sort_by_key(|(range, _)| range.start);
         self.paragraph_styles.sort_by_key(|(range, _)| range.start);
         self.constructs.sort_by_key(|construct| {
@@ -1278,6 +1383,7 @@ impl DocumentBuilder {
             }
         }
         Ok(Document {
+            blocks: self.blocks,
             text: self.text,
             spans: self.spans,
             paragraph_styles: self.paragraph_styles,
