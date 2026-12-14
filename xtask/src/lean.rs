@@ -2916,6 +2916,17 @@ mod tests {
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
         (
+            "type Graph = BTreeMap<(usize, usize), Layer>;",
+            "type Graph = BTreeMap<(usize, usize), Vec<Layer>>;",
+        ),
+        ("graph.last_key_value()", "graph.first_key_value()"),
+        ("|(&(index, _), _)| index", "|(&(_, index), _)| index"),
+        (
+            "self.unplaced = graph.last_key_value()",
+            "self.transitions = graph.last_key_value()",
+        ),
+        ("self.unplaced\n    }", "None\n    }"),
+        (
             "tables.after.ordinal != edge.step.at.ordinal",
             "tables.after.ordinal == edge.step.at.ordinal",
         ),
@@ -3079,6 +3090,14 @@ mod tests {
                 "accepted {after}"
             );
         }
+        tree.texts.insert(file.to_owned(), original);
+        let composer = "crates/jlreq-core/src/pipeline/composition.rs";
+        let stale = tree
+            .text(composer)
+            .expect("composer")
+            .replace("self.unplaced = None;", "self.unplaced = Some(0);");
+        tree.texts.insert(composer.to_owned(), stale);
+        assert!(super::search::check(&tree, &list).is_err());
     }
 
     #[test]
