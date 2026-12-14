@@ -469,6 +469,27 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::process::Command;
 
+    #[test]
+    fn excess_stderr_bytes_must_have_an_exact_count() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        let mut captured = StderrCapture {
+            retained: vec![b'a'; crate::STDERR_RETAIN_BYTES],
+            discarded: usize::MAX - 1,
+        };
+        runtime
+            .block_on(drain_stderr(b"x".as_slice(), &mut captured))
+            .expect("the last byte fits");
+        assert_eq!(captured.discarded, usize::MAX);
+        let failure = runtime
+            .block_on(drain_stderr(b"y".as_slice(), &mut captured))
+            .expect_err("one more byte must fail");
+        assert_eq!(failure.to_string(), "engine stderr byte count overflow");
+        assert_eq!(captured.retained.len(), crate::STDERR_RETAIN_BYTES);
+        assert_eq!(captured.discarded, usize::MAX);
+    }
+
     struct ReadyFlood {
         started: Instant,
     }
