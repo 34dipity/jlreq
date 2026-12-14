@@ -1195,6 +1195,13 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_site_at_the_largest_offset_preserves_both_endpoints() {
+        let end = usize::MAX;
+        let site = Site::paragraph(end..end, 0..0);
+        assert_eq!(format!("{site}"), format!("P   c{end}..{end} b0..0"));
+    }
+
+    #[test]
     fn a_site_names_a_single_cluster_without_a_range() {
         assert_eq!(
             format!("{}", Site::paragraph(4..5, 12..15)),
