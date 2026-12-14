@@ -1272,6 +1272,76 @@ fn wire_document_counts_the_heading_reservation_when_closing_a_page() {
     );
 }
 
+fn footnote(id: &str, block_id: &str, count: usize) -> Value {
+    let clusters = (0..count)
+        .map(|i| json!({"range":[i*3,i*3+3],"advance":6}))
+        .collect::<Vec<_>>();
+    let breaks = (1..count)
+        .map(|i| json!({"offset":i*3,"kind":"mandatory"}))
+        .collect::<Vec<_>>();
+    json!({
+        "id":id,"kind":"footnote","anchor":{"block_id":block_id,"offset":0},
+        "text":{
+            "source":"注".repeat(count), "size":{"inline":6,"block":6}, "frame":"full-em",
+            "clusters":clusters,"breaks":breaks,
+        }
+    })
+}
+
+#[test]
+fn wire_document_carries_a_split_footnote_before_the_next_mark() {
+    for (columns, page, column, next_x) in [(1, 2, 0, 0), (2, 1, 1, 40)] {
+        let mut request = page_request("horizontal-tb", [8, 4, 4, columns], [4, 8]);
+        request["blocks"] = json!([one_cell("a"), one_cell("b")]);
+        request["notes"] = json!([footnote("local", "b", 1), footnote("split", "a", 4)]);
+        let body = document_body("carry-note", &request).expect("page with a continued footnote");
+        let rows = body["lines"].as_array().expect("placed lines");
+        let coords = rows
+            .iter()
+            .map(|r| json!([r["block_id"], r["page"], r["column"], r["x"], r["y"]]))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            Value::Array(coords),
+            json!([
+                ["a", 1, 0, 0, 0],
+                ["split", 1, 0, 2, 20],
+                ["split", 1, 0, 2, 29],
+                ["split", 1, 0, 2, 38],
+                ["b", page, column, next_x, 0],
+                ["split", page, column, next_x + 2, 29],
+                ["local", page, column, next_x + 2, 38]
+            ])
+        );
+        let ranges = rows
+            .iter()
+            .filter(|row| row["block_id"] == "split")
+            .map(|row| row["line"]["range"].clone())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            Value::Array(ranges),
+            json!([[0, 3], [3, 6], [6, 9], [9, 12]])
+        );
+        assert_eq!(
+            body["lines"][1]["footnote"]["rule"],
+            json!({"x":0,"y":15,"length":10,"thickness":1})
+        );
+        assert_eq!(body["lines"][3]["footnote"]["next"], json!([page, column]));
+        assert_eq!(body["lines"][5]["footnote"]["previous"], json!([1, 0]));
+        assert_eq!(
+            body["lines"][5]["footnote"]["anchor"],
+            json!({"block_id":"a","offset":0})
+        );
+        assert_eq!(
+            body["lines"][5]["footnote"]["rule"],
+            json!({"x":next_x,"y":24,"length":10,"thickness":1})
+        );
+        assert_eq!(
+            body["lines"][6]["footnote"]["anchor"],
+            json!({"block_id":"b","offset":0})
+        );
+    }
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();

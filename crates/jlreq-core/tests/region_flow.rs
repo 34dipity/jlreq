@@ -255,6 +255,42 @@ fn footnotes_fit_whole_characters_and_keep_the_right_edge() -> Result<(), Fixtur
     Ok(())
 }
 
+#[test]
+fn footnote_carry_runs_before_new_marks_and_never_loses_a_line() -> Result<(), FixtureError> {
+    use jlreq_core::{FootnoteLine, FootnotePlacement};
+    let grid = PageGrid::new(8, 4, 4, 2)?.with_gaps(block(4), InlineExtent::from_units(8))?;
+    let note = |anchor| FootnoteLine::new(anchor, InlineExtent::from_units(6), block(6));
+    let lines = [note(0)?, note(0)?, note(0)?, note(0)?, note(1)?];
+    let body = [
+        FlowLine::new(0..3, block(8), 0)?,
+        FlowLine::new(0..3, block(8), 1)?,
+    ];
+    let placed = grid.place_footnotes(&body, &lines)?;
+    let notes = placed
+        .iter()
+        .filter_map(|row| match row {
+            FootnotePlacement::Note {
+                index, position, ..
+            } => Some((*index, position.origin().coordinates())),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    ensure_eq!(
+        notes,
+        [
+            (0, (2, 20)),
+            (1, (2, 29)),
+            (2, (2, 38)),
+            (3, (42, 29)),
+            (4, (42, 38))
+        ]
+    );
+    ensure_eq!(placed.len(), 7);
+    ensure!(grid.place_footnotes(&[], &lines).is_err());
+    ensure!(grid.place_footnotes(&body, &[note(1)?, note(0)?]).is_err());
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }
