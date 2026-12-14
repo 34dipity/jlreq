@@ -257,7 +257,7 @@ fn every_action_a_workflow_uses_is_pinned_to_one_commit_and_says_which_release()
     let mut loose = Vec::new();
     let mut commits: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (file, source) in workflows()? {
-        for (offset, line) in source.lines().enumerate() {
+        for (number, line) in (1_usize..).zip(source.lines()) {
             let (_, text) = workflow::keyed(line);
             let Some(rest) = text.strip_prefix("uses:") else {
                 continue;
@@ -267,7 +267,7 @@ fn every_action_a_workflow_uses_is_pinned_to_one_commit_and_says_which_release()
             if reference.starts_with("./") {
                 continue;
             }
-            let place = format!("{file}:{}", offset.saturating_add(1));
+            let place = format!("{file}:{number}");
             if !pinned(reference) || release.trim().is_empty() {
                 loose.push(format!("{place}: {reference}"));
                 continue;
@@ -508,13 +508,13 @@ fn every_engine_toolchain_is_one_version_in_every_workflow() -> Result<(), TestE
         let label = format!("{key}:");
         let mut versions: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (file, source) in &sources {
-            for (offset, line) in source.lines().enumerate() {
+            for (number, line) in (1_usize..).zip(source.lines()) {
                 let (_, text) = workflow::keyed(line);
                 if let Some(version) = text.strip_prefix(&label) {
                     versions
                         .entry(version.trim().trim_matches('"').to_owned())
                         .or_default()
-                        .push(format!("{file}:{}", offset.saturating_add(1)));
+                        .push(format!("{file}:{number}"));
                 }
             }
         }

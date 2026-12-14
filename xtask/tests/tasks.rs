@@ -174,7 +174,7 @@ fn header(line: &str) -> Option<(String, Vec<String>)> {
     }
     let at = colon?;
     let signature = line.get(..at)?;
-    let rest = line.get(at.saturating_add(1)..)?;
+    let rest = line.get(at..)?.strip_prefix(':')?;
     let name = signature.split_whitespace().next()?.trim_start_matches('@');
     let mut dependencies = Vec::new();
     let mut arguments = false;
@@ -209,7 +209,8 @@ fn invoked(text: &str) -> Vec<String> {
             continue;
         }
         let after = text
-            .get(at.saturating_add("just ".len())..)
+            .get(at..)
+            .and_then(|tail| tail.strip_prefix("just "))
             .unwrap_or_default();
         let name: String = after
             .chars()
@@ -706,7 +707,8 @@ fn attributes(tokens: TokenStream, found: &mut Vec<usize>) {
             continue;
         };
         let attribute = group.delimiter() == Delimiter::Bracket
-            && (mark(at, '#') || (mark(at, '!') && mark(at.saturating_sub(1), '#')));
+            && (mark(at, '#')
+                || (mark(at, '!') && at.checked_sub(1).is_some_and(|before| mark(before, '#'))));
         if attribute {
             expectations(group.stream(), found);
         }
@@ -730,7 +732,7 @@ fn expectations(tokens: TokenStream, found: &mut Vec<usize>) {
         if !leads {
             continue;
         }
-        let list = match trees.get(at.saturating_add(1)) {
+        let list = match at.checked_add(1).and_then(|next| trees.get(next)) {
             Some(TokenTree::Group(group)) if group.delimiter() == Delimiter::Parenthesis => {
                 Some(group.stream())
             },

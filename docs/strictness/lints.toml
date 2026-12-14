@@ -28,8 +28,6 @@
 "crates/jlreq-core/tests/error_reachability.rs" = 4
 "crates/jlreq-core/tests/frame_normalization.rs" = 1
 "crates/jlreq-core/tests/trace_addresses.rs" = 1
-"xtask/tests/fuzz.rs" = 1
-"xtask/tests/syntax.rs" = 1
 
 [trait-object-alias]
 
@@ -63,7 +61,6 @@
 "xtask/src/panics.rs" = 1
 "xtask/src/repository.rs" = 3
 "xtask/src/vocabulary.rs" = 1
-"xtask/tests/fuzz.rs" = 1
 
 [dropped-computation]
 
@@ -131,9 +128,6 @@
 "xtask/src/repository.rs" = 14
 "xtask/src/shared.rs" = 2
 "xtask/src/vocabulary.rs" = 11
-"xtask/tests/fuzz.rs" = 1
-"xtask/tests/tasks.rs" = 4
-"xtask/tests/workflows.rs" = 2
 
 [wrapping-counter]
 

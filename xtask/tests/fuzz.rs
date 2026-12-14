@@ -54,11 +54,11 @@ const ROOT_TABLE: &[&str] = &["workspace", "lints"];
 const FUZZ_TABLE: &[&str] = &["lints"];
 
 /// The contents of a file, named relative to the repository root.
-fn read(relative: &str) -> Result<String, Box<dyn Error>> {
+fn read(relative: &str) -> std::io::Result<String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .ok_or("`xtask` is not inside the repository")?;
-    Ok(fs::read_to_string(root.join(relative))?)
+        .ok_or_else(|| std::io::Error::other("`xtask` is not inside the repository"))?;
+    fs::read_to_string(root.join(relative))
 }
 
 /// Every entry of the table at `table` in `manifest`, or the reason the manifest cannot be read.
@@ -67,8 +67,7 @@ fn lint_table(manifest: &str, table: &[&str]) -> Result<LintTable, ManifestError
     let mut entries = LintTable::new();
     let mut header: Vec<String> = Vec::new();
     let mut statement = Statement::default();
-    for (index, line) in manifest.lines().enumerate() {
-        let number = index.saturating_add(1);
+    for (number, line) in (1_usize..).zip(manifest.lines()) {
         statement
             .read(line)
             .map_err(|reason| format!("line {number}: {reason}"))?;
@@ -356,7 +355,7 @@ fn what_the_reader_cannot_read_is_refused() {
             "line 1: `lints..rust` has an empty segment",
         ),
     ] {
-        let refusal = lint_table(manifest, table).err().unwrap_or_default();
+        let refusal = lint_table(manifest, table).expect_err("the manifest is invalid");
         assert!(
             refusal.0.starts_with(reason),
             "{manifest}\nwas refused with `{refusal}`, not `{reason}`"

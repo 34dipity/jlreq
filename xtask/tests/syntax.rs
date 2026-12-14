@@ -17,11 +17,11 @@ use std::path::Path;
 use xtask::syntax::{parse_file, token_ranges};
 
 /// This crate's own root, which holds a line comment, doc comments, items and string literals.
-fn library_root() -> Result<String, Box<dyn Error>> {
+fn library_root() -> std::io::Result<String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
         .join("lib.rs");
-    Ok(fs::read_to_string(path)?)
+    fs::read_to_string(path)
 }
 
 #[test]
