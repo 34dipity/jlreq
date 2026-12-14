@@ -2892,6 +2892,43 @@ mod tests {
     }
 
     #[test]
+    fn transport_reports_the_first_excess_byte_at_every_read_boundary() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        let file = "crates/jlreq-conformance/src/transport.rs";
+        let original = tree.text(file).expect("transport").to_owned();
+        let rejects = |source: &Tree| {
+            super::rust_findings(source, &list, &BTreeMap::new())
+                .iter()
+                .any(|message| message.contains("Jlreq.Wire:"))
+        };
+        assert!(!rejects(&tree));
+        for (before, after) in [
+            ("message < stream", "message <= stream"),
+            ("counts.content > left", "counts.content >= left"),
+            ("counts.consumed > left", "counts.consumed >= left"),
+            ("!over_stream ||", "over_stream ||"),
+            (".checked_sub(counts.line)", ".checked_sub(counts.total)"),
+            (
+                ".checked_add(counts.consumed)",
+                ".checked_add(counts.content)",
+            ),
+            ("content: bytes.len()", "content: chunk.len()"),
+            ("reader.consume(consumed)", "reader.consume(1)"),
+            ("!line.is_empty()", "line.is_empty()"),
+            ("bytes = terminated.unwrap_or(chunk)", "bytes = chunk"),
+        ] {
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(file.to_owned(), original.replace(before, after));
+            assert!(rejects(&tree), "accepted {after}");
+        }
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

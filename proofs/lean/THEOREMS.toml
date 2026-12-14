@@ -1101,6 +1101,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.charge_first"
+module = "Jlreq.Wire"
+statement = "(line stream content extra : Nat) : charge (.inr (line, stream)) content extra = .inl false ↔ stream + 1 ≤ content + extra ∧ (line + 1 > content ∨ stream + 1 ≤ line + 1)"
+type = ""
+model = "Jlreq.Wire.charge"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.charge_first_witness"
+rust = "account_chunk"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.charge_split"
+module = "Jlreq.Wire"
+statement = "(start : Capacity) (left right extra : Nat) : charge (charge start left 0) right extra = charge start (left + right) extra"
+type = ""
+model = "Jlreq.Wire.charge"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.charge_split_witness"
+rust = "append_limited_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
