@@ -162,6 +162,7 @@ Its `previous` and `next` values link split fragments by page number and column 
 The first note in each column supplies the `rule` with `x`, `y`, `length`, and `thickness`.
 Round the rule length down to a third of the column, with at least one unit.
 Use `null` for an absent link or rule.
+If a line can't fit an empty column, return `layout.footnote-does-not-fit` with its block identifier and byte range.
 
 ## Commands
 

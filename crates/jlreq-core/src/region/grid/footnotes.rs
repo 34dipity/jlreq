@@ -52,6 +52,12 @@ impl FootnoteLine {
         })
     }
 
+    /// Whether an empty column has room for a cell, the line and its separator.
+    #[must_use]
+    pub fn fits_column(self, grid: PageGrid) -> bool {
+        self.cell <= grid.line_extent && self.take(grid.size.block(), true).is_some()
+    }
+
     fn take(self, free: BlockExtent, first: bool) -> Option<BlockExtent> {
         let available = free.checked_sub(self.depth)?;
         let mut remaining = available.checked_sub(self.depth.half_rounded_up())?;

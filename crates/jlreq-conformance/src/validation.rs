@@ -585,6 +585,11 @@ fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
         only_fields(response, &["refusal"], "document refusal")?;
         let mut body = object(refusal, "refusal")?.clone();
         non_empty_string(body.remove("block_id").as_ref(), "block id")?;
+        if body.get("code").and_then(Value::as_str) == Some("layout.footnote-does-not-fit") {
+            only_fields(&body, &["code", "range"], "footnote refusal")?;
+            range(required(&body, "range")?, "footnote range")?;
+            return Ok(());
+        }
         if body.get("code").and_then(Value::as_str) == Some("layout.heading-does-not-fit") {
             only_fields(&body, &["code", "range"], "heading refusal")?;
             let (start, _) = offset_pair(required(&body, "range")?, "heading range")?;

@@ -95,6 +95,25 @@ impl<'a> Contents<'a> {
         Ok(None)
     }
 
+    fn overflow(&self, grid: PageGrid) -> Option<Value> {
+        let body = self
+            .body
+            .iter()
+            .position(|line| line.block_extent() > grid.size().block());
+        let first_unplaced = self.notes.iter().find(|part| !part.model.fits_column(grid));
+        let (id, line) = match (body, first_unplaced) {
+            (Some(index), part) if part.is_none_or(|note| note.anchor >= index) => {
+                let row = self.lines.get(index)?;
+                (row.get("block_id")?.as_str()?, row.get("line")?)
+            },
+            (_, Some(note)) => (note.note.id, &note.line),
+            _ => return None,
+        };
+        Some(
+            json!({"refusal":{"block_id":id,"code":"layout.footnote-does-not-fit","range":line.get("range")?}}),
+        )
+    }
+
     fn append(
         &mut self,
         note: &'a NoteInput<'a>,
@@ -206,6 +225,9 @@ pub(super) fn respond(
     let mut contents = Contents::default();
     if let Some(answer) = contents.collect(input)? {
         return Ok(answer);
+    }
+    if let Some(refused) = contents.overflow(grid) {
+        return Ok(refused);
     }
     let notes = contents
         .notes

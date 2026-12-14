@@ -35,6 +35,33 @@ fn a_note_line_and_separator_fit_exactly_when_their_sum_does() {
 }
 
 #[kani::proof]
+fn an_empty_column_checks_both_axes_and_the_full_separator_charge() {
+    let em: i32 = kani::any();
+    let depth: i32 = kani::any();
+    let cell: i32 = kani::any();
+    kani::assume(em > 0 && depth > 0 && cell > 0);
+    let grid = PageGrid::new(em, 1, 1, 1).expect("positive square");
+    let note =
+        FootnoteLine::new(0, inline_extent(cell), block_extent(depth)).expect("positive note");
+    let needed = i64::from(depth) + (i64::from(depth) + 1) / 2 + 2;
+    let enough = needed <= i64::from(em);
+    kani::assert(
+        note.fits_column(grid) == (cell <= em && enough),
+        "jlreq-law-assertion:no-line-lost-on-an-empty-page",
+    );
+    kani::cover!(
+        needed == i64::from(em) && cell == em,
+        "jlreq-law-branch:exact"
+    );
+    kani::cover!(cell > em && enough, "jlreq-law-branch:wide");
+    kani::cover!(
+        needed == i64::from(em) + 1 && cell <= em,
+        "jlreq-law-branch:deep"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn three_carried_lines_leave_room_for_a_new_mark_only_after_the_pending_prefix() {
     let count: u8 = kani::any();
     kani::assume(count <= 3);
