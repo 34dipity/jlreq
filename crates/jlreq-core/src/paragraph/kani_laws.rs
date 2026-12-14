@@ -7,6 +7,40 @@ use alloc::vec;
 use super::{BoundaryRule, Break, automatic_boundary_allowed, merge_automatic_breaks};
 
 #[kani::proof]
+#[kani::unwind(5)]
+fn tab_eligibility_requires_every_started_lane_to_have_ended() {
+    let [first, second, third]: [usize; 3] = kani::any();
+    let ends = [first, second, third];
+    let mut outside = super::outside_lanes(&ends);
+    let at_start = outside.next();
+    let at_middle = outside.next();
+    let at_end = outside.next();
+    kani::assert(at_start == Some(first == 0), "jlreq-law-assertion:start");
+    kani::assert(
+        at_middle == Some(first <= 1 && second <= 1),
+        "jlreq-law-assertion:middle",
+    );
+    kani::assert(
+        at_end == Some(first <= 2 && second <= 2 && third <= 2),
+        "jlreq-law-assertion:end",
+    );
+    kani::assert(outside.next().is_none(), "jlreq-law-assertion:count");
+    kani::cover!(
+        first == 3 && second == 2 && third == 0 && at_end == Some(false),
+        "jlreq-law-branch:nested"
+    );
+    kani::cover!(
+        first == 1 && second == 2 && third == 0 && at_end == Some(true),
+        "jlreq-law-branch:adjacent"
+    );
+    kani::cover!(
+        first == 0 && second == 0 && third == 0 && at_start == Some(true),
+        "jlreq-law-branch:empty"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn automatic_candidates_require_a_noninitial_unblocked_nonlane_boundary() {
     let offset: usize = kani::any();
     let blocked_index: Option<usize> = kani::any();

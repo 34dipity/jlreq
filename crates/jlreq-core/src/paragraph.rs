@@ -71,7 +71,7 @@ impl ConstructLookup {
 
         let mut innermost = IndexVec::from_vec(vec![None; text.clusters().len()]);
         stack.clear();
-        let mut next = 0_usize;
+        let mut starting = ranges.iter().peekable();
         for cluster in 0..innermost.len() {
             let cluster = ClusterIndex::new(cluster);
             while stack
@@ -80,9 +80,8 @@ impl ConstructLookup {
             {
                 stack.pop();
             }
-            while ranges.get(next).is_some_and(|range| range.0 == cluster) {
-                stack.push(ranges[next].2);
-                next = next.saturating_add(1);
+            while let Some(range) = starting.next_if(|range| range.0 == cluster) {
+                stack.push(range.2);
             }
             if let Some(slot) = innermost.get_mut(cluster) {
                 *slot = stack.last().copied();
@@ -649,11 +648,8 @@ fn validate_construct(text: &ShapedText, construct: &Construct) -> Result<(), In
                 ));
             }
             if ruby.kind() == crate::RubyKind::Mono
-                && text
-                    .cluster_ordinal(run.base().end)
-                    .unwrap_or(usize::MAX)
-                    .saturating_sub(text.cluster_ordinal(run.base().start).unwrap_or(usize::MAX))
-                    != 1
+                && cluster_span(text, &run.base()).and_then(|(start, end)| end.checked_sub(start))
+                    != Some(1)
             {
                 return Err(InputError::new(
                     InputErrorCode::MonoRubyRunShape,
@@ -757,7 +753,7 @@ fn validate_breaks(
     breaks.sort_by_key(|opportunity| opportunity.offset);
     if breaks
         .windows(2)
-        .any(|pair| pair[0].offset == pair[1].offset)
+        .any(|pair| matches!(pair, [before, after] if before.offset == after.offset))
     {
         return Err(InputError::new(
             InputErrorCode::DuplicateBreak,
@@ -902,11 +898,9 @@ fn validate_construct_breaks(
         let ConstructKind::Furiwake { range, columns, .. } = construct.structure() else {
             continue;
         };
-        let cluster_count = text
-            .cluster_ordinal(range.end)
-            .unwrap_or(0)
-            .saturating_sub(text.cluster_ordinal(range.start).unwrap_or(0));
-        if usize::from(*columns) > cluster_count {
+        let cluster_count =
+            cluster_span(text, range).and_then(|(start, end)| end.checked_sub(start));
+        if cluster_count.is_none_or(|count| usize::from(*columns) > count) {
             return Err(InputError::new(
                 InputErrorCode::FuriwakeEmptySubline,
                 Some(range.clone()),
@@ -915,8 +909,10 @@ fn validate_construct_breaks(
         }
         let first_split = breaks.partition_point(|opportunity| opportunity.offset <= range.start);
         let after_last_split = breaks.partition_point(|opportunity| opportunity.offset < range.end);
-        let split_count = after_last_split.saturating_sub(first_split);
-        if split_count != usize::from(columns.saturating_sub(1)) {
+        let sublines = after_last_split
+            .checked_sub(first_split)
+            .and_then(|splits| splits.checked_add(1));
+        if sublines != Some(usize::from(*columns)) {
             return Err(InputError::new(
                 InputErrorCode::FuriwakeSplitCount,
                 Some(range.clone()),
@@ -928,7 +924,7 @@ fn validate_construct_breaks(
 }
 
 fn single_cluster_character(text: &ShapedText, cluster: &crate::Cluster) -> Option<char> {
-    let mut characters = text.source()[cluster.range()].chars();
+    let mut characters = text.source().get(cluster.range())?.chars();
     let character = characters.next()?;
     characters.next().is_none().then_some(character)
 }
@@ -946,7 +942,7 @@ fn validate_tab_stops(line_extent: InlineExtent, stops: &mut [TabStop]) -> Resul
     }
     if stops
         .windows(2)
-        .any(|pair| pair[0].position == pair[1].position)
+        .any(|pair| matches!(pair, [before,after] if before.position == after.position))
     {
         return Err(InputError::new(
             InputErrorCode::DuplicateTabStop,
@@ -963,27 +959,24 @@ fn validate_tabs(
     line_tabs: &[bool],
     stops: &[TabStop],
 ) -> Result<(), InputError> {
-    let mut tab_count = 0_usize;
+    let mut available = stops.iter();
     let mut mandatory = breaks
         .iter()
         .filter(|opportunity| opportunity.is_mandatory())
         .peekable();
     for (ordinal, cluster) in text.clusters().iter().enumerate() {
-        if line_tabs.get(ordinal).copied().unwrap_or(false) {
-            tab_count = tab_count.saturating_add(1);
-            if tab_count > stops.len() {
-                return Err(InputError::new(
-                    InputErrorCode::InsufficientTabStops,
-                    Some(cluster.range()),
-                    "each tab character needs a declared stop on its mandatory-delimited line",
-                ));
-            }
+        if line_tabs.get(ordinal).copied().unwrap_or(false) && available.next().is_none() {
+            return Err(InputError::new(
+                InputErrorCode::InsufficientTabStops,
+                Some(cluster.range()),
+                "each tab character needs a declared stop on its mandatory-delimited line",
+            ));
         }
         if mandatory
             .next_if(|opportunity| opportunity.offset() == cluster.range().end)
             .is_some()
         {
-            tab_count = 0;
+            available = stops.iter();
         }
     }
     Ok(())
@@ -994,36 +987,31 @@ fn line_tab_mask(
     constructs: &[Construct],
     writing_mode: WritingMode,
 ) -> Vec<bool> {
-    let cluster_count = text.clusters().len();
-    let mut difference = vec![0_i32; cluster_count.saturating_add(1)];
+    let mut ends = vec![0_usize; text.clusters().len()];
     for construct in constructs {
         if !stacks_text_off_the_line(construct, writing_mode) {
             continue;
         }
-        let range = construct.range();
-        let (Some(start), Some(end)) = (
-            text.cluster_ordinal(range.start),
-            text.cluster_ordinal(range.end),
-        ) else {
-            continue;
-        };
-        if let Some(value) = difference.get_mut(start) {
-            *value = value.saturating_add(1);
-        }
-        if let Some(value) = difference.get_mut(end) {
-            *value = value.saturating_sub(1);
+        if let Some((start, end)) = cluster_span(text, &construct.range()) {
+            if let Some(last) = ends.get_mut(start) {
+                *last = (*last).max(end);
+            }
         }
     }
-
-    let mut depth = 0_i32;
     text.clusters()
         .iter()
-        .enumerate()
-        .map(|(ordinal, cluster)| {
-            depth = depth.saturating_add(difference.get(ordinal).copied().unwrap_or(0_i32));
-            depth == 0_i32 && &text.source()[cluster.range()] == "\t"
-        })
+        .zip(outside_lanes(&ends))
+        .map(|(cluster, outside)| outside && text.source().get(cluster.range()) == Some("\t"))
         .collect()
+}
+
+/// A tab consumes a line stop once all lanes that started at or before its cluster have ended.
+fn outside_lanes(ends: &[usize]) -> impl Iterator<Item = bool> {
+    let mut reached = 0_usize;
+    ends.iter().enumerate().map(move |(ordinal, &end)| {
+        reached = reached.max(end);
+        ordinal >= reached
+    })
 }
 
 #[cfg(kani)]
@@ -1043,11 +1031,13 @@ mod tests {
     use crate::model::{Cluster, Frame, Size};
 
     fn text(source: &str) -> ShapedText {
-        let clusters = source.char_indices().map(|(start, character)| {
-            Cluster::new(
-                start..start.saturating_add(character.len_utf8()),
+        let mut scalars = source.char_indices();
+        let clusters = core::iter::from_fn(|| {
+            let (start, _) = scalars.next()?;
+            Some(Cluster::new(
+                start..scalars.offset(),
                 InlineExtent::from_units(500),
-            )
+            ))
         });
         ShapedText::new(
             source,

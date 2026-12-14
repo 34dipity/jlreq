@@ -24,10 +24,6 @@
 [files."crates/jlreq-conformance/tests/transport.rs"]
 "clippy::disallowed_methods" = 4
 
-[files."crates/jlreq-core/src/paragraph.rs"]
-"clippy::indexing_slicing" = 5
-"clippy::string_slice" = 2
-
 [files."crates/jlreq-core/src/pipeline/adjustment.rs"]
 "clippy::indexing_slicing" = 8
 
