@@ -33,7 +33,7 @@ use core::fmt;
 use std::ops::Range;
 
 use crate::result::{GlyphPlacement, Rect, TextLayout, TextLine};
-use crate::units::{raw_block_extent, raw_inline_extent};
+use crate::units::{raw_block_extent, raw_difference, raw_inline_extent, raw_sum};
 use crate::{Affinity, Point, WritingMode};
 
 /// One way a layout's geometry failed to agree with itself.
@@ -394,7 +394,7 @@ fn check_progression(layout: &TextLayout, report: &mut Report) {
         }
         let origin = block_origin(line, mode);
         if let Some(previous) = previous {
-            let step = origin.saturating_sub(previous);
+            let step = raw_difference(origin, previous);
             let sign = step.signum();
             if sign != 0_i32 {
                 if established != 0_i32 && sign != established {
@@ -653,7 +653,7 @@ const fn body_cell(line: &TextLine) -> Rect {
     let inline = raw_inline_extent(line.inline_extent_fixed());
     let block = raw_block_extent(line.block_extent_fixed());
     match line.writing_mode() {
-        WritingMode::VerticalRl => Rect::from_fixed(x.saturating_sub(block), y, block, inline),
+        WritingMode::VerticalRl => Rect::from_fixed(raw_difference(x, block), y, block, inline),
         WritingMode::HorizontalTb => Rect::from_fixed(x, y, inline, block),
     }
 }
@@ -675,8 +675,8 @@ const fn block_origin(line: &TextLine, mode: WritingMode) -> i32 {
 fn cell_corner(glyph: &GlyphPlacement) -> (i32, i32) {
     let (x, y, width, height) = glyph.cell_bounds().as_26_6();
     match glyph.writing_mode() {
-        WritingMode::VerticalRl => (x.saturating_add(width), y),
-        WritingMode::HorizontalTb => (x, y.saturating_add(height)),
+        WritingMode::VerticalRl => (raw_sum(x, width), y),
+        WritingMode::HorizontalTb => (x, raw_sum(y, height)),
     }
 }
 
@@ -696,41 +696,51 @@ fn center(cell: Rect) -> Option<Point> {
     ))
 }
 
-/// Does `inner` stay inside `outer` along the axis lines progress down?
-const fn within_block(mode: WritingMode, outer: Rect, inner: Rect) -> bool {
-    let (ox, oy, ow, oh) = outer.as_26_6();
-    let (inner_x, inner_y, inner_width, inner_height) = inner.as_26_6();
-    match mode {
-        WritingMode::VerticalRl => {
-            inner_x >= ox && inner_x.saturating_add(inner_width) <= ox.saturating_add(ow)
-        },
-        WritingMode::HorizontalTb => {
-            inner_y >= oy && inner_y.saturating_add(inner_height) <= oy.saturating_add(oh)
-        },
+/// The two representable edges of a cell on one axis.
+#[derive(Clone, Copy)]
+struct Interval {
+    start: i32,
+    end: i32,
+}
+
+impl Interval {
+    const fn encloses(self, inner: Self) -> bool {
+        self.start <= inner.start && inner.end <= self.end
+    }
+
+    const fn overlaps(self, other: Self) -> bool {
+        self.start < other.end && other.start < self.end
     }
 }
 
-/// Does `inner` stay inside `outer` along the axis a line runs along?
-const fn within_inline(mode: WritingMode, outer: Rect, inner: Rect) -> bool {
-    let (ox, oy, ow, oh) = outer.as_26_6();
-    let (inner_x, inner_y, inner_width, inner_height) = inner.as_26_6();
+/// Return the block interval first and the inline interval second.
+const fn axes(mode: WritingMode, cell: Rect) -> (Interval, Interval) {
+    let (x, y, width, height) = cell.as_26_6();
+    let horizontal = Interval {
+        start: x,
+        end: raw_sum(x, width),
+    };
+    let vertical = Interval {
+        start: y,
+        end: raw_sum(y, height),
+    };
     match mode {
-        WritingMode::VerticalRl => {
-            inner_y >= oy && inner_y.saturating_add(inner_height) <= oy.saturating_add(oh)
-        },
-        WritingMode::HorizontalTb => {
-            inner_x >= ox && inner_x.saturating_add(inner_width) <= ox.saturating_add(ow)
-        },
+        WritingMode::VerticalRl => (horizontal, vertical),
+        WritingMode::HorizontalTb => (vertical, horizontal),
     }
+}
+
+const fn within_block(mode: WritingMode, outer: Rect, inner: Rect) -> bool {
+    axes(mode, outer).0.encloses(axes(mode, inner).0)
+}
+
+const fn within_inline(mode: WritingMode, outer: Rect, inner: Rect) -> bool {
+    axes(mode, outer).1.encloses(axes(mode, inner).1)
 }
 
 const fn contains(outer: Rect, inner: Rect) -> bool {
-    let (ox, oy, ow, oh) = outer.as_26_6();
-    let (inner_x, inner_y, inner_width, inner_height) = inner.as_26_6();
-    inner_x >= ox
-        && inner_y >= oy
-        && inner_x.saturating_add(inner_width) <= ox.saturating_add(ow)
-        && inner_y.saturating_add(inner_height) <= oy.saturating_add(oh)
+    within_block(WritingMode::HorizontalTb, outer, inner)
+        && within_inline(WritingMode::HorizontalTb, outer, inner)
 }
 
 /// How far a cell reaches along the inline axis, whichever axis that is.
@@ -752,12 +762,7 @@ const fn inline_start(mode: WritingMode, cell: Rect) -> i32 {
 }
 
 const fn overlaps_block(mode: WritingMode, left: Rect, right: Rect) -> bool {
-    let (lx, ly, lw, lh) = left.as_26_6();
-    let (rx, ry, rw, rh) = right.as_26_6();
-    match mode {
-        WritingMode::VerticalRl => lx < rx.saturating_add(rw) && rx < lx.saturating_add(lw),
-        WritingMode::HorizontalTb => ly < ry.saturating_add(rh) && ry < ly.saturating_add(lh),
-    }
+    axes(mode, left).0.overlaps(axes(mode, right).0)
 }
 
 #[cfg(test)]
@@ -811,23 +816,18 @@ mod tests {
     }
 
     fn line(index: usize, range: std::ops::Range<usize>, glyphs: Vec<GlyphPlacement>) -> TextLine {
-        let inline_extent = match i32::try_from(glyphs.len()) {
-            Ok(extent) => extent,
-            Err(_) => 0,
+        fn coordinate(index: usize) -> i32 {
+            i32::try_from(index)
+                .expect("the fixture indices fit i32")
+                .checked_mul(EM)
+                .expect("the fixture coordinates fit the grid")
         }
-        .saturating_mul(EM);
+        let inline_extent = coordinate(glyphs.len());
         let hit_bounds = TextLine::hit_bounds_for(&glyphs);
         TextLine {
             trims: Vec::new(),
             range,
-            origin: Point::from_fixed(
-                0,
-                match i32::try_from(index) {
-                    Ok(index) => index,
-                    Err(_) => 0,
-                }
-                .saturating_mul(EM),
-            ),
+            origin: Point::from_fixed(0, coordinate(index)),
             inline_extent: inline_value(inline_extent),
             block_extent: block_value(EM),
             writing_mode: WritingMode::HorizontalTb,

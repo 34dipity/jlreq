@@ -142,9 +142,6 @@
 [files."crates/jlreq/src/replay.rs"]
 "clippy::map_err_ignore" = 2
 
-[files."crates/jlreq/src/verify.rs"]
-"clippy::suspicious_operation_groupings" = 5
-
 [files."crates/jlreq/tests/behavior_support/lock.rs"]
 "clippy::disallowed_methods" = 2
 
