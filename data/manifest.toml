@@ -35,7 +35,7 @@ sha256 = "e22acfc03d0c0a676d614f3cbd39e78d2638207975f9c5104158f3ca990c36b9"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/rule_address.rs"
-sha256 = "7d8adae360b9d96e983029fd437196e3bd085e1c50893792c3d9896a39d3ff09"
+sha256 = "4f57add74f5311bcd18ce5598a778d5425ce8700571df2293bdb196ff1905aba"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/script.rs"
@@ -75,7 +75,7 @@ sha256 = "c9749e496296f5fcd08710b512350903daadf712f4cd6920965f419dd26879b1"
 
 [[file]]
 path = "docs/public-api.toml"
-sha256 = "5327dd1367147f49a0730028a5454dac0ca7ca27807e768ba685297cced415cb"
+sha256 = "b2da7bc824f3326d60f62b5aa992d51f77231fb42a5f6372a8eb7b71c2a3e096"
 
 [[file]]
 path = "spec/PROVENANCE.toml"
@@ -135,7 +135,7 @@ sha256 = "4cf9bc40c71990ac577d8504674253dc04d878f556602749d8d0707af2fbd874"
 
 [[file]]
 path = "spec/derived/anchors.tsv"
-sha256 = "f69ba3d56c399f3a833d40335c5b53b9ef67876ce456abe014fd1b2e7714df4c"
+sha256 = "9ec976baf12ea1a22fe8f7fae700c46055cd1d2b4c968b27e8f2082472a47d72"
 
 [[file]]
 path = "spec/derived/appendix-a.tsv"
@@ -159,15 +159,15 @@ sha256 = "7040a5b079cab2fec52620eedc0dd56d309929765cedb8722ffbeb7d5a671f9a"
 
 [[file]]
 path = "spec/derived/notes.tsv"
-sha256 = "f8d5d9d596e19816ce9fd5d4920c1c7c0527a87bd43bd1814833e7431a6e12c1"
+sha256 = "6af110bee252369bccd409099c151e1a0fca9dc0a436171256612c7472e79d82"
 
 [[file]]
 path = "spec/derived/questions.tsv"
-sha256 = "ce995fab56f8b1768c70b0d21e8b26ed124c084a62ffc9d224a4fe609fb2f006"
+sha256 = "a67d86d8449ab0e88a661caaf87fd49763925eea7f21d018f6503c50dca34603"
 
 [[file]]
 path = "spec/derived/rules.tsv"
-sha256 = "71395b9e2c5224992d8cbe7caa929ac4dbb277ea4c9af3058f0057907d3591d0"
+sha256 = "1e12c3cba740a457bfd321e435c0e21f3498d6358de3bce90a80c9fe625ee0f6"
 
 [[file]]
 path = "spec/derived/scripts.tsv"
@@ -227,7 +227,7 @@ sha256 = "36fea75a66ff21456bbf18c3dd326eefae02505c6e4c319436e46bd169b5d453"
 
 [[file]]
 path = "xtask/src/inventory.rs"
-sha256 = "15cf1648b9ff10eb4c3295eba1a4946a53bd3a9e021d90cb8124332c51d11c36"
+sha256 = "e7450889e1a21f1bd6f00e29505a218a703078601d3afbc2d74a713e1544676f"
 
 [[file]]
 path = "xtask/src/policy.rs"
