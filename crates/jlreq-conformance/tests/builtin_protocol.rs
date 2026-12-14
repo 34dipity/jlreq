@@ -3223,6 +3223,75 @@ fn wire_document_prices_short_paragraphs_in_the_space_left_by_notes() {
 }
 
 #[test]
+fn wire_document_splits_a_table_between_a_wrapped_figure_and_footnotes() {
+    let anchor = json!({"block_id":"p","offset":0});
+    let mut request = page_request("horizontal-tb", [8, 4, 5, 2], [4, 8]);
+    request["blocks"] = json!([wrap_paragraph(6)]);
+    request["illustrations"] = json!([{
+        "id":"figure","anchor":anchor,"size":{"inline":8,"block":20},
+        "wrap":{"side":"inline-start","minimum_cells":2}
+    }]);
+    request["notes"] = json!([footnote("n", "p", 1)]);
+    request["tables"] =
+        json!([{"id":"t","anchor":anchor,"inline":32,"rows":[10,10,10,10],"header":[4]}]);
+    let response =
+        document_body("table-inside-wrapped-column", &request).expect("reserve all marked objects");
+    let rows = response["lines"]
+        .as_array()
+        .expect("place both table fragments");
+    let coords = rows
+        .iter()
+        .map(|row| json!([row["block_id"], row["x"], row["y"]]))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        Value::Array(coords),
+        json!([
+            ["figure", 0, 0],
+            ["p", 16, 0],
+            ["t", 0, 24],
+            ["n", 2, 50],
+            ["t", 40, 0],
+            ["p", 40, 48]
+        ])
+    );
+    assert_eq!(rows[1]["line"]["range"], json!([0, 6]));
+    assert_eq!(rows[2]["table"]["rows"], json!([0, 1]));
+    assert_eq!(rows[2]["table"]["next"], json!([1, 1]));
+    assert_eq!(rows[3]["footnote"]["rule"]["y"], 45);
+    assert_eq!(rows[4]["table"]["rows"], json!([1, 4]));
+    assert_eq!(rows[4]["table"]["header"], true);
+    assert_eq!(rows[4]["table"]["previous"], json!([1, 0]));
+    assert_eq!(rows[5]["measure"], 32);
+}
+
+#[test]
+fn wire_document_counts_a_table_continuation_as_a_paragraph_split() {
+    let mut pair = wrap_paragraph(2);
+    pair["text"]["breaks"] = json!([{"offset":3,"kind":"mandatory"}]);
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        let mut request = page_request(mode, [8, 4, 4, 1], [4, 0]);
+        request["blocks"] = json!([one_cell("lead"), one_cell("prior"), pair]);
+        request["tables"] =
+            json!([{"id":"t","anchor":{"block_id":"p","offset":0},"inline":32,"rows":[8,8]}]);
+        request["page"]["orphan_minimum_lines"] = json!(2);
+        let response =
+            document_body("table-break", &request).expect("price the split at the table");
+        let rows = response["lines"]
+            .as_array()
+            .expect("place a whole paragraph");
+        let placed = rows
+            .iter()
+            .map(|row| json!([row["block_id"], row["page"]]))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            Value::Array(placed),
+            json!([["lead", 1], ["prior", 1], ["p", 2], ["t", 2], ["p", 2]])
+        );
+        assert_eq!(rows[3]["table"]["rows"], json!([0, 2]));
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
