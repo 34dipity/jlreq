@@ -22,6 +22,9 @@ const GROWTH: &str = "crates/jlreq-core/src/pipeline/adjustment/center_growth.rs
 const PLACEMENT: &str = "crates/jlreq-core/src/pipeline/placement.rs";
 const AXIS: &str = "crates/jlreq-core/src/axis.rs";
 const MODEL: &str = "proofs/lean/Jlreq/NativeCenter.lean";
+const PLAN: &str = "crates/jlreq-core/src/pipeline/adjustment/expansion_plan.rs";
+const COMPOSITION: &str = "crates/jlreq-core/src/pipeline/composition.rs";
+const CAPACITY: &str = "proofs/lean/Jlreq/CenterCapacity.lean";
 
 #[derive(Debug)]
 pub(super) enum Error {
@@ -50,13 +53,17 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for name in [
-        "inverse_exact",
-        "origin_exact",
-        "end_exact",
-        "reaches_measure",
-        "strict_shortfall",
+        "NativeCenter.inverse_exact",
+        "NativeCenter.origin_exact",
+        "NativeCenter.end_exact",
+        "NativeCenter.reaches_measure",
+        "NativeCenter.strict_shortfall",
+        "CenterCapacity.fold_exact",
+        "CenterCapacity.allocation_exact",
+        "CenterCapacity.allocation_fits",
+        "CenterCapacity.fitting_exact",
     ] {
-        let expected = format!("Jlreq.NativeCenter.{name}");
+        let expected = format!("Jlreq.{name}");
         if !entries.iter().any(|entry| entry.name == expected) {
             return Err(Error::Missing(expected));
         }
@@ -65,8 +72,10 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         (LIBRARY, "axis"),
         (LIBRARY, "pipeline"),
         (PIPELINE, "placement"),
+        (PIPELINE, "composition"),
         (PIPELINE, "adjustment"),
         (ADJUSTMENT, "center_growth"),
+        (ADJUSTMENT, "expansion_plan"),
     ] {
         smt::core_module_link(required(tree, path)?, child)
             .map_err(|error| Error::Syntax(format!("{path}: {error}")))?;
@@ -74,7 +83,16 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     primitives(required(tree, AXIS)?, AXIS_OPERATIONS)?;
     primitives(required(tree, PLACEMENT)?, TAB_OPERATIONS)?;
     let projected = project(required(tree, GROWTH)?)?;
-    definitions(required(tree, MODEL)?, &projected)
+    definitions(tree, MODEL, "NativeCenter", &projected)?;
+    primitives(required(tree, COMPOSITION)?, FITTING)?;
+    let plan = required(tree, PLAN)?;
+    for (method, operator) in [("clamped_add", "+"), ("clamped_sub", "-")] {
+        if primitives(plan, &ALLOCATION.replace("COMBINE", method)).is_ok() {
+            let terms = CAPACITY_TERMS.replace("COMBINE", operator);
+            return definitions(tree, CAPACITY, "CenterCapacity", &terms);
+        }
+    }
+    Err(Error::Unsupported("projected capacity or allocation"))
 }
 
 fn required<'a>(tree: &'a Tree, path: &str) -> Result<&'a str, Error> {
@@ -86,6 +104,8 @@ fn required<'a>(tree: &'a Tree, path: &str) -> Result<&'a str, Error> {
 fn matches_item(actual: &Item, expected: &Item) -> bool {
     match (actual, expected) {
         (Item::Fn(left), Item::Fn(right)) => left.sig.ident == right.sig.ident,
+        (Item::Const(left), Item::Const(right)) => left.ident == right.ident,
+        (Item::Enum(left), Item::Enum(right)) => left.ident == right.ident,
         (Item::Struct(left), Item::Struct(right)) => left.ident == right.ident,
         (Item::Type(left), Item::Type(right)) => left.ident == right.ident,
         (Item::Impl(left), Item::Impl(right)) => {
@@ -156,8 +176,9 @@ fn project(text: &str) -> Result<String, Error> {
 }
 
 /// Compare whole active definitions, including punctuation and their indentation.
-fn definitions(text: &str, projected: &str) -> Result<(), Error> {
-    let reading = source::read(MODEL, Part::Library, text);
+fn definitions(tree: &Tree, path: &str, module: &str, projected: &str) -> Result<(), Error> {
+    let text = required(tree, path)?;
+    let reading = source::read(path, Part::Library, text);
     let lexemes = comments::lean_lexemes(text).map_err(|error| Error::Syntax(error.to_string()))?;
     let code = source::masked(
         text,
@@ -168,7 +189,7 @@ fn definitions(text: &str, projected: &str) -> Result<(), Error> {
             .split_whitespace()
             .nth(1)
             .ok_or(Error::Unsupported("model name"))?;
-        let qualified = format!("Jlreq.NativeCenter.{name}");
+        let qualified = format!("Jlreq.{module}.{name}");
         let mut matches = reading
             .definitions
             .iter()
@@ -376,3 +397,209 @@ def fieldStart (f : Frame) (amount : Int) : Int :=
 
 def fieldEnd (f : Frame) (amount : Int) : Int :=
   advance (fieldStart f amount) (clamp32 (clamp64 (f.width + amount))) f.meaning f.trailing";
+
+const FITTING: &str = r"
+struct LineFit {
+    content_width: i64,
+    sentence_space: InlineExtent,
+    available: i64,
+    remaining: i64,
+    alignment_offset: i64,
+    justify: bool,
+    need: i64,
+}
+const fn candidate_fitting_width(fit: &LineFit, actual_width: i64, complete: bool) -> i64 {
+    if !complete {
+        i64::MAX
+    } else if fit.need < 0 || actual_width > fit.available {
+        actual_width
+    } else {
+        fit.content_width
+    }
+}
+";
+
+const ALLOCATION: &str = r"
+use super::center_growth::CenterGrowth;
+use super::{ExpansionSite, ExpansionWindow};
+use crate::axis::{Inline, WideExtent, WideOffset};
+const STRICT_STOP_MARGIN: i64 = 1;
+const FIRST_RESIDUAL_STAGE: u8 = 2;
+const LAST_RESIDUAL_STAGE: u8 = 3;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExpansionResponse {
+    Linear,
+    Center {
+        growth: CenterGrowth,
+        prefix: Option<PrefixExpansion>,
+    },
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::pipeline) struct PrefixExpansion {
+    first: usize,
+    end: usize,
+    limit: WideExtent<Inline>,
+}
+impl PrefixExpansion {
+    pub(in crate::pipeline) fn new(
+        first: usize,
+        end: usize,
+        cursor: WideOffset<Inline>,
+        stop: WideOffset<Inline>,
+    ) -> Option<Self> {
+        (first < end && cursor < stop).then(|| Self {
+            first,
+            end,
+            limit: cursor
+                .extent_to(stop)
+                .clamped_sub(WideExtent::from_wide(STRICT_STOP_MARGIN)),
+        })
+    }
+    pub(in crate::pipeline) const fn project(
+        self,
+        boundary: usize,
+        site: ExpansionSite,
+    ) -> ExpansionSite {
+        if boundary >= self.first && boundary < self.end {
+            site
+        } else {
+            ExpansionSite::None
+        }
+    }
+    const fn capacity(self) -> i64 {
+        self.limit.units()
+    }
+}
+pub(in crate::pipeline) struct ExpansionAllocation {
+    pub(in crate::pipeline) suffix: i64,
+    pub(in crate::pipeline) prefix: Option<(PrefixExpansion, i64)>,
+}
+fn site_capacity(site: ExpansionSite) -> i64 {
+    match site {
+        ExpansionSite::None => 0,
+        ExpansionSite::Site {
+            bounded, residual, ..
+        } => {
+            if residual
+                || bounded.is_some_and(|(_, stage)| {
+                    (FIRST_RESIDUAL_STAGE..=LAST_RESIDUAL_STAGE).contains(&stage)
+                })
+            {
+                i64::from(i32::MAX)
+            } else {
+                bounded
+                    .filter(|(_, stage)| *stage == 1)
+                    .map_or(0_i64, |(cap, _)| i64::from(cap.max(0_i32)))
+            }
+        },
+    }
+}
+fn site_capacity_sum(
+    sites: &[ExpansionSite],
+    project: impl Fn(usize, ExpansionSite) -> ExpansionSite,
+) -> i64 {
+    sites
+        .iter()
+        .enumerate()
+        .fold(WideExtent::<Inline>::zero(), |sum, (boundary, site)| {
+            sum.COMBINE(WideExtent::from_wide(site_capacity(project(
+                boundary, *site,
+            ))))
+        })
+        .units()
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::pipeline) struct ExpansionPlan {
+    window: ExpansionWindow,
+    hard_window: ExpansionWindow,
+    response: ExpansionResponse,
+}
+impl ExpansionPlan {
+    pub(in crate::pipeline) const fn project(
+        self,
+        boundary: usize,
+        site: ExpansionSite,
+    ) -> ExpansionSite {
+        self.window.project(boundary, site)
+    }
+    pub(in crate::pipeline) fn spacing_for(self, need: i64) -> i64 {
+        match self.response {
+            ExpansionResponse::Linear => need,
+            ExpansionResponse::Center { growth, .. } => growth.spacing_for(need),
+        }
+    }
+    pub(in crate::pipeline) fn allocation_for(
+        self,
+        need: i64,
+        sites: &[ExpansionSite],
+    ) -> ExpansionAllocation {
+        let spacing = self.spacing_for(need);
+        let ExpansionResponse::Center {
+            growth,
+            prefix: Some(prefix),
+        } = self.response
+        else {
+            return ExpansionAllocation {
+                suffix: spacing,
+                prefix: None,
+            };
+        };
+        let suffix_capacity =
+            site_capacity_sum(sites, |boundary, site| self.project(boundary, site));
+        if need <= 0 || suffix_capacity >= spacing {
+            return ExpansionAllocation {
+                suffix: spacing,
+                prefix: None,
+            };
+        }
+        let prefix_capacity =
+            site_capacity_sum(sites, |boundary, site| prefix.project(boundary, site))
+                .min(prefix.capacity());
+        let total = growth.floor_spacing_for(need);
+        ExpansionAllocation {
+            suffix: suffix_capacity,
+            prefix: Some((
+                prefix,
+                WideExtent::<Inline>::from_wide(total)
+                    .clamped_sub(WideExtent::from_wide(suffix_capacity))
+                    .min(WideExtent::from_wide(prefix_capacity))
+                    .units(),
+            )),
+        }
+    }
+}
+";
+
+const CAPACITY_TERMS: &str = r"def total (sites : List Nat) : Int :=
+  sites.foldl (fun sum (site : Nat) => clamp64 (sum COMBINE site)) 0
+
+def preferred (f : Frame) : Int :=
+  response f.width (floorOf f) (excluded f) f.stop f.measure
+
+def closed (f : Frame) : Int :=
+  CenterPrefix.budget f.width (floorOf f) (excluded f) f.measure
+
+def quota (f : Frame) : Int := CenterPrefix.selectorLimit f.cursor f.stop
+
+def allocation (f : Frame) (pre post : List Nat) : Int × Int :=
+  let spacing := (choose f).getD 0
+  let suffix := total post
+  let need := f.measure - naturalEnd f.width f.stop (excluded f)
+  if need ≤ 0 ∨ suffix ≥ spacing then (0, spacing) else
+    let cap := min (total pre) (quota f)
+    let required := clamp64 (need + (f.stop - f.width / 2 - floorOf f))
+    (min (clamp64 (required - suffix)) cap, suffix)
+
+def requested (f : Frame) (pre post : List Nat) : Int × Int :=
+  if preferred f ≤ post.sum then (0, preferred f)
+  else (min (closed f - post.sum) (min (pre.sum : Int) (quota f)), post.sum)
+
+def sufficient (f : Frame) (pre post : List Nat) : Prop :=
+  preferred f ≤ post.sum ∨ closed f ≤ min (pre.sum : Int) (quota f) + (post.sum : Int)
+
+def finish (f : Frame) (amounts : Int × Int) : Int :=
+  CenterPrefix.renderedEnd f.width (floorOf f) (excluded f) f.stop amounts.1 amounts.2
+
+def fitting (complete : Bool) (need available natural actual : Int) : Int :=
+  if !complete then 9223372036854775807
+  else if need < 0 ∨ actual > available then actual else natural";

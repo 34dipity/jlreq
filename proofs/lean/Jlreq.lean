@@ -5,6 +5,7 @@
 import Jlreq.Appendix
 import Jlreq.Bidi
 import Jlreq.Bisect
+import Jlreq.CenterCapacity
 import Jlreq.CenterGrowth
 import Jlreq.CenterPrefix
 import Jlreq.Contract.Basic

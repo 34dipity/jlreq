@@ -129,6 +129,54 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.CenterCapacity.fold_exact"
+module = "Jlreq.CenterCapacity"
+statement = "(sites : List Nat) : total sites = min 9223372036854775807 (sites.sum : Int)"
+type = "∀ (sites : List.{0} Nat), @Eq.{1} Int (Jlreq.CenterCapacity.total sites) (@Min.min.{0} Int Int.instMin (@OfNat.ofNat.{0} Int (nat_lit 9223372036854775807) (@instOfNat (nat_lit 9223372036854775807))) (@Nat.cast.{0} Int instNatCastInt (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) sites)))"
+model = "Jlreq.CenterCapacity.total"
+spec = "docs/adr/0049-effective-prefix-capacity-for-terminal-center-tabs.md"
+witness = "Jlreq.CenterCapacity.fold_exact_witness"
+rust = "site_capacity_sum"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.CenterCapacity.allocation_exact"
+module = "Jlreq.CenterCapacity"
+statement = "(f : Frame) (pre post : List Nat) (valid : eligible f) (ahead : f.cursor < f.stop) : allocation f pre post = requested f pre post"
+type = "∀ (f : Jlreq.NativeCenter.Frame) (pre post : List.{0} Nat) (valid : Jlreq.NativeCenter.eligible f) (ahead : @LT.lt.{0} Int Int.instLTInt (Jlreq.NativeCenter.Frame.cursor f) (Jlreq.NativeCenter.Frame.stop f)), @Eq.{1} (Prod.{0, 0} Int Int) (Jlreq.CenterCapacity.allocation f pre post) (Jlreq.CenterCapacity.requested f pre post)"
+model = "Jlreq.CenterCapacity.allocation"
+spec = "docs/adr/0049-effective-prefix-capacity-for-terminal-center-tabs.md"
+witness = "Jlreq.CenterCapacity.allocation_exact_witness"
+rust = "allocation_for"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.CenterCapacity.allocation_fits"
+module = "Jlreq.CenterCapacity"
+statement = "(f : Frame) (pre post : List Nat) (valid : eligible f) (ahead : f.cursor < f.stop) : f.cursor + (allocation f pre post).1 < f.stop ∧ finish f (allocation f pre post) ≤ f.measure ∧ (finish f (allocation f pre post) = f.measure ↔ sufficient f pre post)"
+type = "∀ (f : Jlreq.NativeCenter.Frame) (pre post : List.{0} Nat) (valid : Jlreq.NativeCenter.eligible f) (ahead : @LT.lt.{0} Int Int.instLTInt (Jlreq.NativeCenter.Frame.cursor f) (Jlreq.NativeCenter.Frame.stop f)), And (@LT.lt.{0} Int Int.instLTInt (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (Jlreq.NativeCenter.Frame.cursor f) (@Prod.fst.{0, 0} Int Int (Jlreq.CenterCapacity.allocation f pre post))) (Jlreq.NativeCenter.Frame.stop f)) (And (@LE.le.{0} Int Int.instLEInt (Jlreq.CenterCapacity.finish f (Jlreq.CenterCapacity.allocation f pre post)) (Jlreq.NativeCenter.Frame.measure f)) (Iff (@Eq.{1} Int (Jlreq.CenterCapacity.finish f (Jlreq.CenterCapacity.allocation f pre post)) (Jlreq.NativeCenter.Frame.measure f)) (Jlreq.CenterCapacity.sufficient f pre post)))"
+model = "Jlreq.CenterCapacity.allocation"
+spec = "docs/adr/0049-effective-prefix-capacity-for-terminal-center-tabs.md"
+witness = "Jlreq.CenterCapacity.allocation_fits_witness"
+rust = "allocation_for"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.CenterCapacity.fitting_exact"
+module = "Jlreq.CenterCapacity"
+statement = "(complete : Bool) (need available natural actual : Int) : fitting complete need available natural actual = if complete then if need < 0 then actual else if available < actual then actual else natural else 9223372036854775807"
+type = "∀ (complete : Bool) (need available natural actual : Int), @Eq.{1} Int (Jlreq.CenterCapacity.fitting complete need available natural actual) (@ite.{1} Int (@Eq.{1} Bool complete Bool.true) (instDecidableEqBool complete Bool.true) (@ite.{1} Int (@LT.lt.{0} Int Int.instLTInt need (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0)))) (Int.decLt need (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0)))) actual (@ite.{1} Int (@LT.lt.{0} Int Int.instLTInt available actual) (Int.decLt available actual) actual natural)) (@OfNat.ofNat.{0} Int (nat_lit 9223372036854775807) (@instOfNat (nat_lit 9223372036854775807))))"
+model = "Jlreq.CenterCapacity.fitting"
+spec = "docs/adr/0049-effective-prefix-capacity-for-terminal-center-tabs.md"
+witness = "Jlreq.CenterCapacity.fitting_exact_witness"
+rust = "candidate_fitting_width"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
