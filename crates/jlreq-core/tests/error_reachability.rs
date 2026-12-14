@@ -612,6 +612,16 @@ fn page_witnesses() -> Result<Vec<Witness>, InputError> {
         IllustrationSide::InlineEnd,
     );
     let mut found = Vec::new();
+    let labels = jlreq_core::PageLabels::new(Some(Size::square(1_001)?), None);
+    let label_result = grid.place_labels(jlreq_core::WritingMode::HorizontalTb, 1, labels);
+    let produced = match label_result {
+        Ok(_) => Vec::new(),
+        Err(error) => vec![error.code().to_owned()],
+    };
+    found.push(Witness {
+        code: "layout.label-does-not-fit",
+        produced,
+    });
     for (code, plan) in [
         (
             "input.invalid-footnote-anchor",

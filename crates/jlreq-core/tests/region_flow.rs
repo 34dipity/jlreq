@@ -781,7 +781,7 @@ fn page_grid_places_running_heads_and_numbers_at_the_outer_edge() -> Result<(), 
     ] {
         let placed = grid
             .place_labels(mode, page, labels)
-            .ok_or(FixtureError::Missing("page labels"))?;
+            .map_err(|e| FixtureError::Mismatch(e.to_string()))?;
         ensure_eq!(placed.running_head().map(PagePoint::coordinates), Some(top));
         ensure_eq!(
             placed.page_number().map(PagePoint::coordinates),
@@ -793,7 +793,7 @@ fn page_grid_places_running_heads_and_numbers_at_the_outer_edge() -> Result<(), 
         .with_gap(block(12));
     let placed = vertical
         .place_labels(VerticalRl, 2, flush)
-        .ok_or(FixtureError::Missing("running head"))?;
+        .map_err(|e| FixtureError::Mismatch(e.to_string()))?;
     ensure_eq!(
         placed.running_head().map(PagePoint::coordinates),
         Some((262, -20))
@@ -804,7 +804,7 @@ fn page_grid_places_running_heads_and_numbers_at_the_outer_edge() -> Result<(), 
         .with_gap(block(10));
     let folio = horizontal
         .place_labels(HorizontalTb, 1, inset)
-        .ok_or(FixtureError::Missing("page number"))?;
+        .map_err(|e| FixtureError::Mismatch(e.to_string()))?;
     ensure_eq!(folio.running_head(), None);
     ensure_eq!(
         folio.page_number().map(PagePoint::coordinates),
@@ -819,33 +819,33 @@ fn page_grid_rejects_clipped_or_overflowing_margin_labels() -> Result<(), Fixtur
     use jlreq_core::{PageLabels, Size};
     let grid = PageGrid::new(9, 35, 28, 1)?;
     let labels = PageLabels::new(Some(Size::square(9)?), Some(Size::square(8)?));
-    ensure!(grid.place_labels(VerticalRl, 0, labels).is_none());
+    ensure!(grid.place_labels(VerticalRl, 0, labels).is_err());
     ensure!(
         grid.place_labels(VerticalRl, 1, labels.with_gap(block(8)))
-            .is_none()
+            .is_err()
     );
     ensure!(
         grid.place_labels(HorizontalTb, 2, labels.with_gap(block(9)))
-            .is_none()
+            .is_err()
     );
     ensure!(
         grid.place_labels(VerticalRl, 1, labels.with_gap(block(i32::MAX)))
-            .is_none()
+            .is_err()
     );
     let full = PageLabels::new(
         Some(Size::new(InlineExtent::from_units(252), block(5))?),
         None,
     );
-    ensure!(grid.place_labels(VerticalRl, 2, full).is_none());
+    ensure!(grid.place_labels(VerticalRl, 2, full).is_err());
     ensure!(
         grid.place_labels(VerticalRl, 2, full.with_inset(false))
-            .is_some()
+            .is_ok()
     );
     let huge = PageGrid::new(1, 80, i32::MAX, 1)?;
-    ensure!(huge.place_labels(HorizontalTb, 1, labels).is_none());
+    ensure!(huge.place_labels(HorizontalTb, 1, labels).is_err());
     ensure!(
         huge.place_labels(HorizontalTb, 1, PageLabels::new(None, None))
-            .is_some()
+            .is_ok()
     );
     Ok(())
 }
@@ -904,7 +904,7 @@ fn page_grid_pairs_a_number_with_a_head_on_either_margin() -> Result<(), Fixture
         };
         let placed = grid
             .place_labels(mode, page, pair)
-            .ok_or(FixtureError::Missing("pair"))?;
+            .map_err(|e| FixtureError::Mismatch(e.to_string()))?;
         ensure_eq!(placed.running_head().map(PagePoint::coordinates), Some(h));
         ensure_eq!(placed.page_number().map(PagePoint::coordinates), Some(n));
     }
@@ -912,16 +912,16 @@ fn page_grid_pairs_a_number_with_a_head_on_either_margin() -> Result<(), Fixture
     ensure!(
         narrow
             .place_labels(HorizontalTb, 1, labels.with_positions(TopOuter, TopOuter))
-            .is_none()
+            .is_err()
     );
     ensure!(
         narrow
             .place_labels(HorizontalTb, 1, labels.with_positions(TopCenter, TopOuter))
-            .is_none()
+            .is_err()
     );
     ensure!(
         grid.place_labels(HorizontalTb, 1, labels.with_positions(TopCenter, TopCenter))
-            .is_none()
+            .is_err()
     );
     Ok(())
 }
@@ -940,19 +940,19 @@ fn page_grid_sets_vertical_labels_on_the_fore_edge() -> Result<(), FixtureError>
     for (page, h, n) in [(1, (-15, 36), (-14, 411)), (2, (306, 36), (306, 411))] {
         let placed = grid
             .place_labels(VerticalRl, page, labels)
-            .ok_or(FixtureError::Missing("fore edge"))?;
+            .map_err(|e| FixtureError::Mismatch(e.to_string()))?;
         ensure_eq!(placed.running_head().map(PagePoint::coordinates), Some(h));
         ensure_eq!(placed.page_number().map(PagePoint::coordinates), Some(n));
     }
-    ensure!(grid.place_labels(HorizontalTb, 1, labels).is_none());
+    ensure!(grid.place_labels(HorizontalTb, 1, labels).is_err());
     ensure!(
         grid.place_labels(VerticalRl, 1, labels.with_gap(block(7)))
-            .is_none()
+            .is_err()
     );
     let short = PageGrid::new(9, 14, 3, 1)?;
-    ensure!(short.place_labels(VerticalRl, 1, labels).is_none());
+    ensure!(short.place_labels(VerticalRl, 1, labels).is_err());
     let enough = PageGrid::new(9, 15, 3, 1)?;
-    ensure!(enough.place_labels(VerticalRl, 1, labels).is_some());
+    ensure!(enough.place_labels(VerticalRl, 1, labels).is_ok());
     Ok(())
 }
 
