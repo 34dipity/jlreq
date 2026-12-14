@@ -1366,7 +1366,7 @@ let page_search grid inputs =
       | Some _ | None -> natural
     else natural) (search (Array.make count false))
 
-let wrapped_response grid geometry paragraphs pictures =
+let paginated_response grid geometry paragraphs pictures =
   let refuse key code range =
     Json.Object [("refusal",Json.Object [("block_id",Json.String key);("code",Json.String code);
       ("range",json_of_range range)])] in
@@ -1404,14 +1404,23 @@ let wrapped_response grid geometry paragraphs pictures =
            position_row ~inset grid ordinal (at*grid.line_step) pic.dimensions.Model.block
              [("block_id",Json.String pic.picture_id);("illustration",meta)] in
          let row step line =
-           let fields = [("block_id",Json.String key);("measure",Json.of_int step.available);("line",json_of_line line)] in
+           let fields = [("block_id",Json.String key);("line",json_of_line line)] @
+               (if List.is_empty pictures then [] else [("measure",Json.of_int step.available)]) in
            let main = position_row ~inset:step.shift grid step.absolute (step.row*grid.line_step) grid.em fields in
            List.map (picture step.absolute) step.images @ [main] in
          let rows = List.concat (List.map2 row steps output.Layout.lines) in
          let tag d = Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic d)] in
-         rows, List.map tag output.Layout.diagnostics in
-       let placed, reports = Array.mapi render groups |> Array.to_list |> List.split in
-       let rows = List.concat placed in
+         let shallow = List.for_all (fun one -> one.Layout.block_extent <= grid.em) output.Layout.lines in
+         (rows, List.map tag output.Layout.diagnostics), shallow in
+       let data, shallow = Array.mapi render groups |> Array.to_list |> List.split in
+       let placed, reports = List.split data in
+       let ordered = List.concat placed in
+       let rows =
+         if List.is_empty pictures && List.for_all Fun.id shallow then
+           let count = List.length ordered in
+           let finish = count / grid.capacity, count mod grid.capacity in
+           List.rev (balance_ending (Some grid) (0,0) finish (List.rev ordered))
+         else ordered in
        Json.Object [("grid",geometry);("diagnostics",Json.Array (List.concat reports));
          ("lines",Json.Array (List.map snd rows));("spreads",Json.Array (document_spreads grid rows))]))
   | Some pic,_ -> refuse pic.picture_id "layout.illustration-does-not-fit" (0,0)
@@ -1896,13 +1905,16 @@ let document_response number body =
          compose source next (List.rev_append placed prior) diagnostics rest)
   in
   match footnotes,plan with
+  | [],Some page when List.is_empty pictures && List.is_empty tables && not (List.is_empty paragraphs)
+                     && List.for_all (fun (_,(h,_,_)) -> Option.is_none h) paragraphs ->
+    paginated_response page grid paragraphs []
   | [],_ when List.is_empty pictures && List.is_empty tables -> compose (0, 0) (0, 0) [] [] paragraphs
   | [],None when not (List.is_empty tables) -> fail "a table requires a page"
   | [],None -> fail "an illustration requires a page"
   | _,Some page when List.is_empty footnotes || not page.vertical ->
     valid_marks blocks footnotes pictures tables;
     if List.exists (fun pic -> Option.is_some pic.wrap) pictures then
-      wrapped_response page grid (if List.is_empty footnotes && List.is_empty tables then paragraphs else []) pictures
+      paginated_response page grid (if List.is_empty footnotes && List.is_empty tables then paragraphs else []) pictures
     else noted_response page grid paragraphs footnotes pictures tables
   | _, (None | Some _) -> fail "a footnote requires a horizontal page"
 

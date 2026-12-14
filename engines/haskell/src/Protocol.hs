@@ -366,7 +366,10 @@ documentResponse compose line input = do
   ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) "a footnote must reference the start of a body cluster"
   case (footnotes,plan) of
     (_,Just settings) | any (isJust . wrapSpec) figures ->
-      wrappedResponse compose settings grid (if null footnotes && null tables then paragraphs else []) figures
+      paginatedResponse compose settings grid (if null footnotes && null tables then paragraphs else []) figures
+    ([],Just settings) | null figures && null tables && not (null paragraphs) &&
+                         all (\(_,heading,_) -> heading == Nothing) paragraphs ->
+      paginatedResponse compose settings grid paragraphs []
     ([],Just settings) | not (null figures && null tables) -> composeNotes compose settings grid paragraphs [] figures tables
     ([],Nothing) | not (null tables) -> Left "a table requires a page"
     ([],Nothing) | not (null figures) -> Left "an illustration requires a page"
@@ -763,9 +766,9 @@ shortFinal req steps = case (requestWidowMinimum req,reverse steps) of
   (Just limit,PageCut s e _ _ _ _ _:_) -> length (Core.slice (normalize req) s e) < limit
   _ -> False
 
-wrappedResponse :: (Request -> Either EngineError Response) -> PageGrid -> Json
+paginatedResponse :: (Request -> Either EngineError Response) -> PageGrid -> Json
                 -> [(String,Maybe Heading,Request)] -> [Picture] -> Either String Json
-wrappedResponse compose grid geometry paragraphs figures =
+paginatedResponse compose grid geometry paragraphs figures =
   let refused key code r = Right (Object [("refusal", Object [("block_id", StringValue key), ("code", StringValue code), ("range",rangeJson r)])])
       oversized pic = sizeInline (plateSize pic) > pageMeasure grid ||
         sizeBlock (plateSize pic) > (columnLines grid - 1)*lineStep grid + pageEm grid
@@ -798,15 +801,17 @@ wrappedResponse compose grid geometry paragraphs figures =
                   meta = Object [("anchor",mark),("placement",StringValue side),("size",sizeJson (plateSize pic))]
               in position col at (if side == "inline-start" then 0 else pageMeasure grid-breadth) depth
                    [("block_id",StringValue (plateId pic)),("illustration",meta)]
-            row (origin,acc,ds) (PageCut s e col at inset width new) =
+            row (origin,acc,ds,fits) (PageCut s e col at inset width new) =
               let (next,ls,more) = Core.renderAt (req {requestLineExtent=width}) atoms (origin,[],[]) (s,e)
-                  body = [position col at inset (pageEm grid)
-                           [("block_id",StringValue key),("line",lineJson line),("measure",Number width)] | line <- ls]
-              in (next,acc ++ map (picture col) new ++ body,ds ++ more)
-            (_,placed,notes) = foldl row (0,[],[]) steps
+                  fields one = [("block_id",StringValue key),("line",lineJson one)] ++
+                               [("measure",Number width) | not (null figures)]
+                  body = [position col at inset (pageEm grid) (fields one) | one <- ls]
+              in (next,acc ++ map (picture col) new ++ body,ds ++ more,
+                  fits && all ((<= pageEm grid) . lineBlockExtent) ls)
+            (_,placed,notes,shallow) = foldl row (0,[],[],True) steps
             widow = [Diagnostic (Text.pack "layout.widow") Warning (Just (Range s e)) (Text.pack "3.5.4")
                     | shortFinal req steps, PageCut s e _ _ _ _ _ <- take 1 (reverse steps)]
-        in (placed,[Object [("block_id",StringValue key),("diagnostic",diagnosticJson d)] | d <- notes ++ widow])
+        in (placed,[Object [("block_id",StringValue key),("diagnostic",diagnosticJson d)] | d <- notes ++ widow],shallow)
       validate ((key,req):rest) = case compose req of
         Left (EngineError message) -> Left (Text.unpack message)
         Right (Refusal r) -> refused key "input.break-inside-construct" r
@@ -814,8 +819,11 @@ wrappedResponse compose grid geometry paragraphs figures =
       validate [] = case (inputs,chosen) of
         ((key,req):_,Nothing) -> refused key "layout.line-does-not-fit" (Range 0 (Spacing.sourceEnd req))
         (_,Just groups) ->
-          let (placed,reports) = unzip (zipWith renderParagraph inputs groups)
-              rows = concat placed
+          let (placed,reports,shallow) = unzip3 (zipWith renderParagraph inputs groups)
+              ordered = concat placed
+              rows | null figures && and shallow =
+                       reverse (balanceEnding (Just grid) 0 (toInteger (length ordered)) (reverse ordered))
+                   | otherwise = ordered
           in Right (Object [("grid",geometry),("lines",Array (map snd rows)),
                ("spreads",Array (documentSpreads grid rows)),("diagnostics",Array (concat reports))])
         ([],Nothing) -> invalid

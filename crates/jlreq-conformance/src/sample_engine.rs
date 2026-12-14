@@ -215,7 +215,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
     });
     if input.figures.iter().any(|(_, _, wrap)| wrap.is_some()) {
-        return footnotes::wrapped(&input, grid.as_ref().ok_or("missing illustration grid")?);
+        return footnotes::paginate(&input, grid.as_ref().ok_or("missing illustration grid")?);
     }
     let kinds = [
         !input.tables.is_empty(),
@@ -223,6 +223,12 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
         !input.notes.is_empty(),
         input.blocks.iter().any(|b| b.heading.is_some()),
     ];
+    if let Some(geometry) = &grid
+        && !input.blocks.is_empty()
+        && !kinds.contains(&true)
+    {
+        return footnotes::paginate(&input, geometry);
+    }
     if kinds.into_iter().filter(|yes| *yes).count() > 1 {
         return footnotes::combined(
             &input,

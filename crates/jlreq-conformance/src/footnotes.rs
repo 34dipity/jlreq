@@ -245,15 +245,21 @@ pub(super) fn respond(
     Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":contents.reports}))
 }
 
-pub(super) fn wrapped(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
-    let (grid, _) = input.grid.ok_or("missing illustration grid")?;
-    let first = input.figures.first().ok_or("missing illustration")?;
-    let impossible = || refusal(first.0.id, "layout.illustration-does-not-fit", 0..0);
+pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
+    let (grid, mode) = input.grid.ok_or("missing page grid")?;
+    let impossible = || {
+        let first = input.figures.first().ok_or("missing illustration")?;
+        Ok(refusal(
+            first.0.id,
+            "layout.illustration-does-not-fit",
+            0..0,
+        ))
+    };
     if input.blocks.iter().any(|b| b.heading.is_some())
         || !input.notes.is_empty()
         || !input.tables.is_empty()
     {
-        return Ok(impossible());
+        return impossible();
     }
     let mut paragraphs = Vec::new();
     let mut indexes = BTreeMap::new();
@@ -269,7 +275,7 @@ pub(super) fn wrapped(input: &DocumentInput<'_>, geometry: &Value) -> Result<Val
     let mut plan = jlreq_core::PagePlan::new(grid);
     for (anchor, item, wrap) in &input.figures {
         let Some((_, wrapped_item)) = wrap else {
-            return Ok(impossible());
+            return impossible();
         };
         if item.position(grid, grid.size().block()).is_none() {
             return Ok(refusal(anchor.id, "layout.illustration-does-not-fit", 0..0));
@@ -292,12 +298,23 @@ pub(super) fn wrapped(input: &DocumentInput<'_>, geometry: &Value) -> Result<Val
             ));
         },
     };
-    let mut out = WrappedRows::default();
+    let mut out = PageRows::default();
     for (block, result) in input.blocks.iter().zip(&results) {
         out.push(input, block.id, result)?;
     }
     if out.count != input.figures.len() || results.len() != input.blocks.len() {
         return Err("unplaced illustration or paragraph".into());
+    }
+    if input.figures.is_empty()
+        && results
+            .iter()
+            .flat_map(|layout| layout.layout().lines())
+            .all(|line| line.block_extent().units() <= grid.em())
+    {
+        super::close_columns(
+            Some((jlreq_core::PageCursor::new(grid, mode), 0)),
+            &mut out.positions,
+        )?;
     }
     position_rows(&mut out.rows, &out.positions)?;
     let spreads = spreads_json(&out.positions)?;
@@ -305,14 +322,14 @@ pub(super) fn wrapped(input: &DocumentInput<'_>, geometry: &Value) -> Result<Val
 }
 
 #[derive(Default)]
-struct WrappedRows {
+struct PageRows {
     rows: Vec<Value>,
     diagnostics: Vec<Value>,
     positions: Vec<PagePosition>,
     count: usize,
 }
 
-impl WrappedRows {
+impl PageRows {
     fn push(
         &mut self,
         input: &DocumentInput<'_>,
@@ -350,8 +367,12 @@ impl WrappedRows {
                 figures.next().ok_or("missing illustration")?;
                 self.count = self.count.checked_add(1).ok_or("too many illustrations")?;
             }
-            self.rows
-                .push(json!({"block_id":id,"line":line,"measure":measure.units()}));
+            let mut row = json!({"block_id":id,"line":line});
+            if !input.figures.is_empty() {
+                let fields = row.as_object_mut().ok_or("missing document row")?;
+                fields.insert("measure".into(), Value::from(measure.units()));
+            }
+            self.rows.push(row);
             self.positions.push(*position);
         }
         if figures.next().is_some() {

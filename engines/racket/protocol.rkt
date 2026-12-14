@@ -1001,8 +1001,8 @@
                 (for/fold ([acc : (Listof Json) reports]) ([report (in-list (cdr result))])
                   (cons (hasheq 'block_id key 'diagnostic (diagnostic->json report)) acc)))])])))
 
-(: wrapped-answer (-> measured-document page-grid Json (Pairof picture (Listof picture)) JsonObject))
-(define (wrapped-answer doc grid geometry pictures)
+(: paginated-answer (-> measured-document page-grid Json (Listof picture) JsonObject))
+(define (paginated-answer doc grid geometry pictures)
   (define blocks (measured-document-blocks doc))
   (define step (page-grid-line-step grid))
   (define width (page-grid-measure grid))
@@ -1034,7 +1034,9 @@
                                                   [one (in-list (paginated-lines result))])
           (define col (page-cut-column cut))
           (define fields : JsonObject
-            (hasheq 'line (line->json one) 'block_id id 'measure (page-cut-measure cut)))
+            (if (null? pictures)
+               (hasheq 'line (line->json one) 'block_id id)
+               (hasheq 'line (line->json one) 'block_id id 'measure (page-cut-measure cut))))
           (define body (position-inset-row grid col (* step (page-cut-slot cut)) em (page-cut-inset cut) fields))
           (cons body (for/fold ([prior : (Listof page-row) acc]) ([image (in-list (page-cut-images cut))])
                        (cons (graphic col image) prior))))))
@@ -1057,7 +1059,14 @@
           (define results (compose-pages (reverse inputs) grid))
           (cond
             [results
-             (define rows (apply append (map placed blocks results)))
+             (define placed-rows (apply append (map placed blocks results)))
+             (define rows
+               (if (and (null? pictures)
+                        (andmap (lambda ([part : paginated])
+                                  (andmap (lambda ([one : line]) (<= (line-block-extent one) em))
+                                          (paginated-lines part))) results))
+                   (reverse (balance-ending grid 0 (length placed-rows) (reverse placed-rows)))
+                   placed-rows))
              (define reports (apply append (map reported blocks results)))
              (hasheq 'grid geometry 'lines (map page-row-data rows)
                      'spreads (document-spreads grid rows) 'diagnostics reports)]
@@ -1067,7 +1076,7 @@
              (hasheq 'refusal (hasheq 'block_id (measured-block-id block)
                                       'code "layout.line-does-not-fit" 'range (list 0 end)))])]))]
     [else
-     (hasheq 'refusal (hasheq 'block_id (picture-id (or large (car pictures)))
+     (hasheq 'refusal (hasheq 'block_id (picture-id (or large (and (pair? pictures) (car pictures)) (fail "missing illustration")))
                               'code "layout.illustration-does-not-fit" 'range (list 0 0)))]))
 
 (: document-answer (-> measured-document JsonObject))
@@ -1080,7 +1089,11 @@
         'null))
   (define pictures (measured-document-pictures document))
   (cond
-    [(and grid (pair? pictures) (ormap picture-wrap pictures)) (wrapped-answer document grid geometry pictures)]
+    [(and grid (or (ormap picture-wrap pictures)
+                   (and (null? pictures) (pair? (measured-document-blocks document))
+                        (not (ormap measured-block-heading (measured-document-blocks document)))
+                        (null? (measured-document-notes document)) (null? (measured-document-tables document)))))
+     (paginated-answer document grid geometry pictures)]
     [(and grid (or (pair? (measured-document-notes document)) (pair? pictures)
                    (pair? (measured-document-tables document)))) (footnote-answer document grid geometry)]
     [else (block-answer document grid geometry)]))

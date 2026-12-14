@@ -2955,7 +2955,7 @@ fn wire_document_reserves_the_whole_measured_depth_before_a_column_break() {
         assert_eq!(rows[1]["y"], 24);
         assert_eq!(rows[2]["y"], 0);
         assert_eq!(rows[2]["page"], if columns == 1 { 2 } else { 1 });
-        assert_eq!(rows[2]["column"], if columns == 1 { 0 } else { 1 });
+        assert_eq!(rows[2]["column"], i32::from(columns != 1));
     }
     let mut request = page_request("horizontal-tb", [8, 4, 3, 1], [4, 4]);
     block["text"]["size"]["block"] = json!(33);
