@@ -179,6 +179,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         },
         "warichuSplit" => ("choose_warichu_split", "warichu_split.tsv"),
         "tabRestart" => ("compose", "tab_restart.tsv"),
+        "laneReach" => ("outside_lanes", "none"),
         "nextTab" => ("select_tab_stop", "tab_positions.tsv"),
         "tcyEdge" => ("compose", "tcy_edges.tsv"),
         "sentenceEnd" => ("compose", "sentence_wrap.tsv"),
@@ -518,6 +519,104 @@ fn appendix(mut require: impl FnMut(&str, &str, &str, Premise)) {
     });
 }
 
+/// Check which text shares the line's tab stops, including the open end of each lane.
+pub(super) fn tab_lanes(tree: &super::Tree) -> Result<(), super::center::Error> {
+    const RUST: &str = "crates/jlreq-core/src/paragraph.rs";
+    const MODEL: &str = "proofs/lean/Jlreq/LineComposition.lean";
+    if !tree.paths.contains(RUST) && !tree.paths.contains(MODEL) {
+        return Ok(());
+    }
+    super::center::primitives(super::center::required(tree, RUST)?, LINE_TABS)?;
+    super::center::definitions(tree, MODEL, "LineComposition", LANE_MODEL)
+}
+
+const LINE_TABS: &str = r#"fn cluster_span(text: &ShapedText, range: &core::ops::Range<usize>) -> Option<(usize, usize)> {
+    Some((
+        text.cluster_ordinal(range.start)?,
+        text.cluster_ordinal(range.end)?,
+    ))
+}
+
+fn line_tab_mask(
+    text: &ShapedText,
+    constructs: &[Construct],
+    writing_mode: WritingMode,
+) -> Vec<bool> {
+    let mut ends = vec![0_usize; text.clusters().len()];
+    for construct in constructs {
+        if !stacks_text_off_the_line(construct, writing_mode) {
+            continue;
+        }
+        if let Some((start, end)) = cluster_span(text, &construct.range()) {
+            if let Some(last) = ends.get_mut(start) {
+                *last = (*last).max(end);
+            }
+        }
+    }
+    text.clusters()
+        .iter()
+        .zip(outside_lanes(&ends))
+        .map(|(cluster, outside)| outside && text.source().get(cluster.range()) == Some("\t"))
+        .collect()
+}
+
+/// A tab consumes a line stop once all lanes that started at or before its cluster have ended.
+fn outside_lanes(ends: &[usize]) -> impl Iterator<Item = bool> {
+    let mut reached = 0_usize;
+    ends.iter().enumerate().map(move |(ordinal, &end)| {
+        reached = reached.max(end);
+        ordinal >= reached
+    })
+}
+
+/// Whether `construct` sets its text somewhere other than along the line, so that the line holds it at one position however many characters it holds.
+///
+/// A tate-chu-yoko run runs across the line and a warichu's and a furiwake's sublines run beside it; a tate-chu-yoko construct in horizontal composition sets its text along the line like any other text, which is what the rest of this engine reads it as (`docs/decisions/tab-line-correspondence.md`).
+pub(crate) fn stacks_text_off_the_line(construct: &Construct, writing_mode: WritingMode) -> bool {
+    match construct.structure() {
+        ConstructKind::TateChuYoko(_) => writing_mode == WritingMode::VerticalRl,
+        ConstructKind::Warichu(_) | ConstructKind::Furiwake { .. } => true,
+        ConstructKind::Ruby(_)
+        | ConstructKind::Emphasis { .. }
+        | ConstructKind::Jidori { .. }
+        | ConstructKind::ReferenceMark { .. }
+        | ConstructKind::Script { .. }
+        | ConstructKind::Formula(_) => false,
+    }
+}
+
+fn validate_tabs(
+    text: &ShapedText,
+    breaks: &[Break],
+    line_tabs: &[bool],
+    stops: &[TabStop],
+) -> Result<(), InputError> {
+    let mut available = stops.iter();
+    let mut mandatory = breaks
+        .iter()
+        .filter(|opportunity| opportunity.is_mandatory())
+        .peekable();
+    for (ordinal, cluster) in text.clusters().iter().enumerate() {
+        if line_tabs.get(ordinal).copied().unwrap_or(false) && available.next().is_none() {
+            return Err(InputError::new(
+                InputErrorCode::InsufficientTabStops,
+                Some(cluster.range()),
+                "each tab character needs a declared stop on its mandatory-delimited line",
+            ));
+        }
+        if mandatory
+            .next_if(|opportunity| opportunity.offset() == cluster.range().end)
+            .is_some()
+        {
+            available = stops.iter();
+        }
+    }
+    Ok(())
+}"#;
+
+const LANE_MODEL: &str = "def laneReach (initial : Nat) (ends : List Nat) : Nat :=
+  ends.foldl max initial";
+
 fn tab_order(en: &str, ja: &str) -> bool {
     en.contains("first tab sign to the next tab sign in the second tab position")
         && en.contains("after the end of the preceding string")
@@ -563,6 +662,12 @@ fn replacement(en: &str, ja: &str) -> bool {
 }
 
 fn composition(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for name in [
+        "Jlreq.LineComposition.exposed_sign",
+        "Jlreq.LineComposition.held_sign",
+    ] {
+        require("3.6.3", name, "laneReach", tab_order);
+    }
     require(
         "3.6.3",
         "Jlreq.LineComposition.tab_first",
