@@ -1203,4 +1203,337 @@ private theorem haskell_count_safe_witness :
     0 < haskellLoop.request ∧ 268435456 + 0 + 16384 + 1 < 2 ^ 31 ∧ 268435456 + haskellLoop.limit < 2 ^ 31 :=
   haskell_count_safe 268435456 0 16384 (by decide) (by decide)
 
+/-- One uninterrupted part of a record, paired with the presence of an LF. -/
+abbrev Part := List UInt8 × Bool
+
+/-- Put the delimiter back when reconstructing the underlying stream. -/
+def rawPart (part : Part) : List UInt8 := part.1 ++ if part.2 then [10] else []
+
+/-- Break one read at every LF and keep an unfinished payload at the end. -/
+def recordParts : List UInt8 → List Part
+  | [] => []
+  | b :: rest =>
+    if b = 10 then ([], true) :: recordParts rest else
+    match recordParts rest with
+    | [] => [([b], false)]
+    | (bytes, last) :: tail => (b :: bytes, last) :: tail
+
+/-- Each part is a delimiter-free prefix of the remaining input. -/
+private theorem parts_exact (input : List UInt8) :
+    (recordParts input).flatMap rawPart = input ∧
+      (recordParts input).all (fun p => !p.1.contains 10) = true := by
+  induction input with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons b rest ih =>
+    rw [recordParts]
+    by_cases lf : b = 10
+    · simpa [lf, rawPart] using ih
+    · rw [ite_eq_right lf]
+      cases pieces : recordParts rest with
+      | nil =>
+        rw [pieces] at ih
+        simp [rawPart, Ne.symm lf, ← ih.1]
+      | cons first tail =>
+        obtain ⟨bytes,last⟩ := first
+        rw [pieces] at ih
+        simpa [rawPart, Ne.symm lf] using ih
+
+/-- Every byte survives a sequence of reads, including empty records and missing final LF. -/
+theorem break_chunks (chunks : List (List UInt8)) :
+    (chunks.flatMap recordParts).flatMap rawPart = chunks.flatten ∧
+    (chunks.flatMap recordParts).all (fun p => !p.1.contains 10) = true := by
+  induction chunks with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons first tail ih =>
+    have one := parts_exact first
+    simp only [List.flatMap_cons, List.flatMap_append, List.all_append, List.flatten_cons,
+      one.1, one.2, ih.1, ih.2, Bool.and_self, and_self]
+
+/-- Interpret the reverse list of byte strings accumulated by the Haskell reader. -/
+def gather (pieces : List (List UInt8)) : List UInt8 := pieces.reverse.flatten
+
+/-- One more chunk appends its bytes after the previous payload. -/
+theorem gather_chunks (pieces : List (List UInt8)) (part : List UInt8) :
+    gather (part :: pieces) = gather pieces ++ part := by
+  simp [gather]
+
+/-- The second read starts with LF and ends with an unfinished record. -/
+private theorem break_chunks_witness :
+    ([[1], [10, 10, 2]].flatMap recordParts).flatMap rawPart =
+      ([[1], [10, 10, 2]] : List (List UInt8)).flatten ∧
+    ([[1], [10, 10, 2]].flatMap recordParts).all (fun p => !p.1.contains 10) = true :=
+  break_chunks [[1], [10, 10, 2]]
+
+/-- Three chunks complete a scalar. -/
+private theorem gather_chunks_witness :
+    gather ([128] :: [[128], [227]]) = gather [[128], [227]] ++ [128] :=
+  gather_chunks [[128], [227]] [128]
+
+/-- Lines, diagnostic bytes, and the process exit code. -/
+abbrev Transcript := List (List UInt8) × List UInt8 × Nat
+
+/-- Rust charges the pending payload as it appends each part. -/
+def rustCharge (s : Reader) (n : Nat) (lf : Bool) : Capacity :=
+  charge (.inr (1048576 - s.bytes.length, s.stream)) n (if lf then 1 else 0)
+
+/-- Preserve all previous outputs when an input bound is exceeded. -/
+def overflow (s : Reader) (line : Bool) : Transcript :=
+  (s.replies.reverse, diagnostic (if line then "input message exceeds the 1048576 byte line limit"
+    else "input exceeds the 268435456 byte total limit"), 2)
+
+/-- Reconstruct a record and dispatch it exactly at a delimiter. -/
+def afterPart (answer : Handler) (s : Reader) (bytes : List UInt8) (lf : Bool) (stream : Nat) : Reader :=
+  let next := { s with stream, bytes := bytes.reverse }
+  if lf then dispatch answer next else next
+
+/-- The byte loop observes the first failure within a part, before the suffix. -/
+private theorem part_result (answer : Handler) (s : Reader) (bytes tail : List UInt8) (lf : Bool)
+    (live : s.error = none) (length : s.bytes.length ≤ 1048576) (line : 10 ∉ bytes) :
+    close answer (feed answer s (rawPart (bytes,lf) ++ tail)) =
+      match rustCharge s bytes.length lf with
+      | .inl err => overflow s err
+      | .inr (_, budget) =>
+        close answer (feed answer (afterPart answer s (s.bytes.reverse ++ bytes) lf budget) tail) := by
+  induction bytes generalizing s with
+  | nil =>
+    cases lf with
+    | false => simp [rawPart, rustCharge, charge, afterPart]
+    | true =>
+      have step : feed answer s (rawPart ([],true) ++ tail) = feed answer (byteStep answer s 10) tail := rfl
+      rw [step]
+      by_cases exhausted : s.stream = 0
+      · have stopNow : byteStep answer s 10 = stop s "input exceeds the 268435456 byte total limit" := by
+          simp [byteStep, live, exhausted]
+        rw [stopNow, stream_error answer _ _ tail rfl]
+        simp [rustCharge, charge, overflow, exhausted, stop]
+      · have ok : ¬ 1 > s.stream := by omega
+        simp [byteStep, rustCharge, afterPart, live, exhausted, charge, ok]
+  | cons b rest ih =>
+    have notLF : b ≠ 10 := by intro h; exact line (by simp [h])
+    have noLF : 10 ∉ rest := by simpa [Ne.symm notLF] using line
+    have step : feed answer s (rawPart (b :: rest,lf) ++ tail) =
+        feed answer (byteStep answer s b) (rawPart (rest,lf) ++ tail) := rfl
+    rw [step]
+    unfold rustCharge
+    rw [List.length_cons, Nat.add_comm rest.length, ← charge_split]
+    by_cases exhausted : s.stream = 0
+    · have stopNow : byteStep answer s b = stop s "input exceeds the 268435456 byte total limit" := by
+        simp [byteStep, live, exhausted]
+      rw [stopNow, stream_error answer _ _ _ rfl]
+      simp [charge, overflow, exhausted, stop]
+    have ok : ¬ 1 > s.stream := by omega
+    by_cases full : s.bytes.length = 1048576
+    · have stopNow : byteStep answer s b = stop s "input message exceeds the 1048576 byte line limit" := by
+        simp [byteStep, live, exhausted, notLF, full]
+      rw [stopNow, stream_error answer _ _ _ rfl]
+      simp [charge, overflow, ok, full, stop]
+    have room : ¬ 1 > 1048576 - s.bytes.length := by omega
+    have accept : byteStep answer s b = { s with stream := s.stream - 1, bytes := b :: s.bytes } := by
+      simp [byteStep, live, exhausted, notLF, full]
+    rw [accept, ih { s with stream := s.stream - 1, bytes := b :: s.bytes } live (by simp; omega) noLF]
+    have left : 1048576 - (s.bytes.length + 1) = 1048576 - s.bytes.length - 1 := by omega
+    simp only [rustCharge, List.length_cons, left, List.reverse_cons, List.append_assoc,
+      List.cons_append, List.nil_append, charge, Nat.add_zero, room, ok, false_and, ↓reduceIte]
+    rfl
+
+/-- The two pending-record representations used by the chunk readers. -/
+inductive Buffer where
+  /-- The contiguous prefix appended to the Rust vector. -/
+  | vector (bytes : List UInt8)
+  /-- The most recent Haskell read comes first. -/
+  | pieces (parts : List (List UInt8))
+
+/-- Recover the wire order before the guard or the final unterminated record. -/
+def Buffer.payload : Buffer → List UInt8
+  | .vector bytes => bytes
+  | .pieces parts => gather parts
+
+/-- A delimiter retires the partial record. -/
+def Buffer.next (buffer : Buffer) (bytes : List UInt8) (lf : Bool) : Buffer :=
+  match buffer with
+  | .vector old => .vector (if lf then [] else old ++ bytes)
+  | .pieces parts => .pieces (if lf then [] else bytes :: parts)
+
+/-- Form the bytes delivered to the decoder. -/
+def Buffer.finish (buffer : Buffer) (bytes : List UInt8) : List UInt8 :=
+  (buffer.next bytes false).payload
+
+/-- The Haskell loop starts its total at the end of the preceding record. -/
+def Buffer.check (buffer : Buffer) (s : Reader) (n : Nat) (lf : Bool) : Capacity :=
+  match buffer with
+  | .vector _ => rustCharge s n lf
+  | .pieces _ =>
+    haskellCharge haskellLoop (268435456 - (s.stream + s.bytes.length)) s.bytes.length n lf
+
+/-- Process parts in wire order and never invoke a handler after the first failure. -/
+def readParts (answer : Handler) (s : Reader) (buffer : Buffer) : List Part → Transcript
+  | [] => close answer { s with bytes := buffer.payload.reverse }
+  | (bytes,lf) :: tail =>
+    if s.error.isSome then close answer s else
+    match buffer.check s bytes.length lf with
+    | .inl err => overflow s err
+    | .inr (_, budget) =>
+      let next := afterPart answer s (buffer.finish bytes) lf budget
+      readParts answer next (buffer.next bytes lf) tail
+
+/-- Each record must leave both counters in range if reading continues. -/
+private def Ready (s : Reader) (buffer : Buffer) : Prop :=
+  s.error = none → s.bytes.length ≤ 1048576 ∧ s.stream + s.bytes.length ≤ 268435456 ∧
+    buffer.payload = s.bytes.reverse
+
+/-- Both chunk loops admit precisely the same payload and delimiter. -/
+private theorem check_part (s : Reader) (buffer : Buffer) (n : Nat) (lf : Bool)
+    (size : s.bytes.length ≤ 1048576) (input : s.stream + s.bytes.length ≤ 268435456) :
+    buffer.check s n lf = rustCharge s n lf := by
+  cases buffer with
+  | vector _ => rfl
+  | pieces _ =>
+    let total := 268435456 - (s.stream + s.bytes.length)
+    have bound : total + s.bytes.length ≤ 268435456 := by unfold total; omega
+    have left : 268435456 - (total + s.bytes.length) = s.stream := by unfold total; omega
+    unfold Buffer.check rustCharge
+    rw [(haskell_charge total s.bytes.length n lf size bound).2, left]
+
+/-- Appending to either buffer preserves the order of the previous bytes. -/
+private theorem finish_part (buffer : Buffer) (bytes : List UInt8) :
+    buffer.finish bytes = buffer.payload ++ bytes := by
+  cases buffer with
+  | vector _ => rfl
+  | pieces parts => exact gather_chunks parts bytes
+
+/-- A successful dispatch resets the record for the next read. -/
+private theorem dispatch_empty (answer : Handler) (s : Reader)
+    (success : (dispatch answer s).error = none) : (dispatch answer s).bytes = [] := by
+  unfold dispatch at *
+  dsimp only at *
+  split at success <;> simp_all [stop]
+  split at success <;> simp_all
+  split at success <;> simp_all
+  split at success <;> simp_all
+
+/-- A successful part always yields another well-formed loop state. -/
+private theorem next_ready (answer : Handler) (s : Reader) (buffer : Buffer) (bytes : List UInt8)
+    (lf : Bool) (live : s.error = none) (ready : Ready s buffer)
+    (pair : Nat × Nat) (accepted : rustCharge s bytes.length lf = .inr pair) :
+    Ready (afterPart answer s (s.bytes.reverse ++ bytes) lf pair.2) (buffer.next bytes lf) := by
+  obtain ⟨size,input,same⟩ := ready live
+  have room : s.bytes.length + bytes.length ≤ 1048576 ∧
+      pair.2 + (s.bytes.length + bytes.length) ≤ 268435456 := by
+    unfold rustCharge at accepted
+    generalize (if lf then 1 else 0) = extra at accepted
+    rw [charge] at accepted
+    split at accepted
+    · contradiction
+    split at accepted
+    · contradiction
+    injection accepted with value
+    subst pair
+    dsimp only
+    omega
+  cases lf with
+  | false =>
+    have payload := finish_part buffer bytes
+    unfold Buffer.finish at payload
+    simp [Ready, afterPart, live, payload, same]
+    omega
+  | true =>
+    have reset : (buffer.next bytes true).payload = [] := by cases buffer <;> rfl
+    intro ok
+    have clear := dispatch_empty answer _ ok
+    simp only [afterPart, ↓reduceIte, clear, reset, (dispatch_count answer _).1,
+      List.length_nil, Nat.add_zero, List.reverse_nil]
+    exact ⟨by decide, by omega, trivial⟩
+
+/-- Induct over every part without making assumptions about the line handler. -/
+private theorem parts_result (answer : Handler) (s : Reader) (buffer : Buffer) (parts : List Part)
+    (ready : Ready s buffer) (clean : parts.all (fun p => !p.1.contains 10) = true) :
+    readParts answer s buffer parts = close answer (feed answer s (parts.flatMap rawPart)) := by
+  induction parts generalizing s buffer with
+  | nil =>
+    cases state : s.error with
+    | some err => simp [readParts, feed, close, state]
+    | none => simp [readParts, feed, (ready state).2.2]
+  | cons p tail ih =>
+    obtain ⟨bytes,lf⟩ := p
+    rw [List.flatMap_cons, readParts]
+    cases state : s.error with
+    | some err =>
+      rw [stream_error answer _ _ _ state]
+      simp [close, state]
+    | none =>
+      obtain ⟨size,input,same⟩ := ready state
+      have data : 10 ∉ bytes ∧ tail.all (fun p => !p.1.contains 10) = true := by
+        simpa using clean
+      rw [part_result answer s bytes _ lf state size data.1, check_part s buffer _ lf size input]
+      simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, finish_part, same]
+      cases accepted : rustCharge s bytes.length lf with
+      | inl _ => rfl
+      | inr pair => exact ih _ _ (next_ready answer s buffer bytes lf state ready pair accepted) data.2
+
+/-- Run the Rust vector loop with its initial capacities. -/
+def rustInput (answer : Handler) (chunks : List (List UInt8)) : Transcript :=
+  readParts answer ⟨268435456,200000,1,[],[],none⟩ (.vector []) (chunks.flatMap recordParts)
+
+/-- Run the Haskell loop with an empty list of previous reads. -/
+def haskellInput (answer : Handler) (chunks : List (List UInt8)) : Transcript :=
+  readParts answer ⟨268435456,200000,1,[],[],none⟩ (.pieces []) (chunks.flatMap recordParts)
+
+/-- Run the OCaml loop and close any final partial record. -/
+def ocamlInput (answer : Handler) (chunks : List (List UInt8)) : Transcript :=
+  close answer (remaining (countedInput ocamlLoop answer chunks))
+
+/-- Run the expanded Racket loop and close any final partial record. -/
+def racketInput (answer : Handler) (chunks : List (List UInt8)) : Transcript :=
+  close answer (remaining (countedInput racketLoop answer chunks))
+
+/-- Rust vector appends agree with byte-at-a-time processing across arbitrary reads. -/
+theorem rust_records (answer : Handler) (chunks : List (List UInt8)) :
+    rustInput answer chunks = readStream answer chunks := by
+  unfold rustInput readStream
+  rw [parts_result answer _ _ _ (by intro; exact ⟨by decide, by decide, rfl⟩) (break_chunks chunks).2,
+    (break_chunks chunks).1, read_chunks]
+
+/-- The Haskell reverse accumulator agrees with byte-at-a-time processing across arbitrary reads. -/
+theorem haskell_records (answer : Handler) (chunks : List (List UInt8)) :
+    haskellInput answer chunks = readStream answer chunks := by
+  unfold haskellInput readStream
+  rw [parts_result answer _ _ _ (by intro; exact ⟨by decide, by decide, rfl⟩) (break_chunks chunks).2,
+    (break_chunks chunks).1, read_chunks]
+
+/-- A delimiter starts the second read. -/
+private theorem rust_records_witness :
+    rustInput (fun _ _ => .inr [10]) [[65],[10]] = readStream (fun _ _ => .inr [10]) [[65],[10]] :=
+  rust_records (fun _ _ => .inr [10]) [[65],[10]]
+
+/-- A record ends in the middle of the last read. -/
+private theorem haskell_records_witness :
+    haskellInput (fun _ _ => .inr [10]) [[65],[66,10,67]] =
+      readStream (fun _ _ => .inr [10]) [[65],[66,10,67]] :=
+  haskell_records (fun _ _ => .inr [10]) [[65],[66,10,67]]
+
+/-- Each pair of framing algorithms agrees for a common handler and independently split reads. -/
+theorem framing_pairs (answer : Handler) (r h o k : List (List UInt8))
+    (hs : r.flatten = h.flatten) (ml : r.flatten = o.flatten) (rk : r.flatten = k.flatten) :
+    rustInput answer r = haskellInput answer h ∧
+    rustInput answer r = ocamlInput answer o ∧
+    rustInput answer r = racketInput answer k ∧
+    haskellInput answer h = ocamlInput answer o ∧
+    haskellInput answer h = racketInput answer k ∧
+    ocamlInput answer o = racketInput answer k := by
+  unfold ocamlInput racketInput
+  rw [rust_records, haskell_records, ocaml_records, racket_records,
+    ← stream_partition answer r h hs, ← stream_partition answer r o ml, ← stream_partition answer r k rk]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- Four different partitions of one valid record and one invalid scalar. -/
+private theorem framing_pairs_witness :
+    rustInput (fun _ _ => .inr [10]) [[65],[10,255]] = haskellInput (fun _ _ => .inr [10]) [[65,10],[255]] ∧
+    rustInput (fun _ _ => .inr [10]) [[65],[10,255]] = ocamlInput (fun _ _ => .inr [10]) [[65],[10],[255]] ∧
+    rustInput (fun _ _ => .inr [10]) [[65],[10,255]] = racketInput (fun _ _ => .inr [10]) [[65,10,255]] ∧
+    haskellInput (fun _ _ => .inr [10]) [[65,10],[255]] = ocamlInput (fun _ _ => .inr [10]) [[65],[10],[255]] ∧
+    haskellInput (fun _ _ => .inr [10]) [[65,10],[255]] = racketInput (fun _ _ => .inr [10]) [[65,10,255]] ∧
+    ocamlInput (fun _ _ => .inr [10]) [[65],[10],[255]] = racketInput (fun _ _ => .inr [10]) [[65,10,255]] :=
+  framing_pairs (fun _ _ => .inr [10]) [[65],[10,255]] [[65,10],[255]] [[65],[10],[255]] [[65,10,255]]
+    rfl rfl rfl
+
 end Jlreq.Wire
