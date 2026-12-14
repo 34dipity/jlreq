@@ -844,6 +844,7 @@ mod tests {
     fn layout(source: &str, lines: Vec<TextLine>) -> TextLayout {
         TextLayout {
             illustrations: Vec::new(),
+            tables: Vec::new(),
             footnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),

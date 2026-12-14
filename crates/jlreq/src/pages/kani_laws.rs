@@ -41,3 +41,63 @@ fn footnote_rows_merge_only_in_the_same_page_and_column() {
     kani::cover!(column == 2, "jlreq-law-branch:continued-on-another-page");
     kani::cover!(true, "jlreq-law-reached");
 }
+
+fn table_column(column: usize) -> (bool, usize) {
+    use super::Page;
+    let grid = PageGrid::new(8, 4, 3, 2).expect("grid");
+    let place = |n| {
+        grid.position(WritingMode::HorizontalTb, n, 0)
+            .expect("column")
+    };
+    let mut pages = Vec::with_capacity(2);
+    let mut columns = Vec::with_capacity(2);
+    columns.push(super::PageColumn {
+        index: 0,
+        lines: 0..1,
+    });
+    pages.push(Page {
+        number: 1,
+        spread: 0,
+        left: false,
+        columns,
+        lines: 0..1,
+    });
+    Page::include(&mut pages, place(column), 1..1).expect("table");
+    let first = pages.first().expect("body page");
+    let end = pages.last().expect("table page");
+    let target = end.columns().last().expect("column");
+    let valid = first.lines() == (0..1)
+        && first.columns().first().is_some_and(|c| c.lines() == (0..1))
+        && pages.len() == if column == 2 { 2 } else { 1 }
+        && end.lines() == (if column == 2 { 1 } else { 0 }..1)
+        && target.index() == if column == 1 { 1 } else { 0 }
+        && target.lines() == (if column == 0 { 0 } else { 1 }..1);
+    (valid, target.lines().len())
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn a_table_shares_the_last_text_column() {
+    let (valid, lines) = table_column(0);
+    kani::assert(valid, "jlreq-law-assertion:preserved-text-range");
+    kani::cover!(lines == 1, "jlreq-law-branch:table-after-text");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn an_empty_text_column_contains_a_table() {
+    let (valid, lines) = table_column(1);
+    kani::assert(valid, "jlreq-law-assertion:empty-column-range");
+    kani::cover!(lines == 0, "jlreq-law-branch:table-only-column");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn an_empty_text_page_contains_a_table() {
+    let (valid, lines) = table_column(2);
+    kani::assert(valid, "jlreq-law-assertion:empty-page-range");
+    kani::cover!(lines == 0, "jlreq-law-branch:table-only-page");
+    kani::cover!(true, "jlreq-law-reached");
+}

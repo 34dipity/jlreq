@@ -309,6 +309,15 @@ impl Page {
         index: usize,
     ) -> Result<(), LayoutError> {
         let end = index.checked_add(1).ok_or_else(invalid_page)?;
+        Self::include(pages, at, index..end)
+    }
+
+    pub(crate) fn include(
+        pages: &mut Vec<Self>,
+        at: jlreq_core::PagePosition,
+        lines: Range<usize>,
+    ) -> Result<(), LayoutError> {
+        let Range { start: index, end } = lines;
         for index_before in pages.len()..at.page() {
             let number = index_before.checked_add(1).ok_or_else(invalid_page)?;
             pages.push(Self {

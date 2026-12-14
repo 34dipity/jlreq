@@ -85,6 +85,8 @@ items = [
   "StyleError",
   "TabAlignment",
   "TabStop",
+  "Table",
+  "TableFragment",
   "TextLayout",
   "TextLine",
   "TextRole",

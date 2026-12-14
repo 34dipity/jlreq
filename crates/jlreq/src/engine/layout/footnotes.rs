@@ -166,6 +166,7 @@ impl Rows {
         let length = raw_inline_extent(grid.line_extent())
             .div_euclid(3_i32)
             .max(1_i32);
+        let mut tables = state.tables.iter().map(|t| t.part.position()).peekable();
         for Row {
             mut line,
             position,
@@ -174,6 +175,13 @@ impl Rows {
         {
             let index = state.lines.len();
             line.on_page(position, grid.em())?;
+            while tables
+                .peek()
+                .is_some_and(|t| (t.page(), t.column()) < (position.page(), position.column()))
+            {
+                let at = tables.next().ok_or_else(incomplete_page)?;
+                Page::include(&mut state.pages, at, index..index)?;
+            }
             Page::record(&mut state.pages, position, index)?;
             if let Some((id, rule)) = note {
                 let source = notes.get_mut(id).ok_or_else(incomplete_page)?;
@@ -189,6 +197,10 @@ impl Rows {
                 )?;
             }
             state.lines.push(line);
+        }
+        let index = state.lines.len();
+        for at in tables {
+            Page::include(&mut state.pages, at, index..index)?;
         }
         Ok(())
     }

@@ -60,7 +60,7 @@ pub mod verify;
 pub use document::{
     Anchor, Document, DocumentBlock, DocumentBuilder, Illustration, InlineConstruct, MetricsFrame,
     ParagraphStyle, PlacedIllustration, RubyKind, RubyOptions, RubyRun, ScriptPosition, SpanStyle,
-    TextRole,
+    Table, TableFragment, TextRole,
 };
 pub use engine::{LayoutContext, LayoutEngine};
 pub use error::{LayoutError, OptionKind, Resource};

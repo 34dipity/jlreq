@@ -1004,6 +1004,7 @@ impl EditingCell {
 /// Carets, hit testing, and selections therefore retain the positions inside a ligature.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextLayout {
+    pub(crate) tables: Vec<crate::TableFragment>,
     pub(crate) footnotes: Vec<crate::FootnoteFragment>,
     pub(crate) source_order: Vec<usize>,
     pub(crate) illustrations: Vec<crate::PlacedIllustration>,
@@ -1020,6 +1021,12 @@ pub struct TextLayout {
 mod page_geometry;
 
 impl TextLayout {
+    /// Table fragments in page and column order.
+    #[must_use]
+    pub fn tables(&self) -> &[crate::TableFragment] {
+        &self.tables
+    }
+
     /// Footnote fragments in page and column order.
     #[must_use]
     pub fn footnotes(&self) -> &[crate::FootnoteFragment] {
@@ -2386,6 +2393,7 @@ mod tests {
     fn empty_layout_geometry_queries_are_total() {
         let empty = TextLayout {
             illustrations: Vec::new(),
+            tables: Vec::new(),
             footnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -2549,6 +2557,7 @@ mod tests {
     fn geometry_layout() -> TextLayout {
         TextLayout {
             illustrations: Vec::new(),
+            tables: Vec::new(),
             footnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -2611,6 +2620,7 @@ mod tests {
     fn empty_line_carets_preserve_both_writing_mode_origins() {
         let empty_horizontal = TextLayout {
             illustrations: Vec::new(),
+            tables: Vec::new(),
             footnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -2713,6 +2723,7 @@ mod tests {
         let bottom_glyphs = vec![bottom];
         TextLayout {
             illustrations: Vec::new(),
+            tables: Vec::new(),
             footnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -2785,6 +2796,7 @@ mod tests {
         };
         TextLayout {
             illustrations: Vec::new(),
+            tables: Vec::new(),
             footnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -2851,6 +2863,7 @@ mod tests {
         };
         let layout = TextLayout {
             illustrations: Vec::new(),
+            tables: Vec::new(),
             footnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -2922,6 +2935,7 @@ mod tests {
         }
         TextLayout {
             illustrations: Vec::new(),
+            tables: Vec::new(),
             footnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -2975,6 +2989,7 @@ mod tests {
         }
         TextLayout {
             illustrations: Vec::new(),
+            tables: Vec::new(),
             footnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -3212,6 +3227,7 @@ mod tests {
         }
         let layout = TextLayout {
             illustrations: Vec::new(),
+            tables: Vec::new(),
             footnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),

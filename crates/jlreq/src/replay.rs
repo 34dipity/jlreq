@@ -466,11 +466,49 @@ fn write_records(out: &mut String, document: &Document) {
         out.push('\n');
     }
     write_images(out, document);
+    write_tables(out, document);
     write_spans(out, document);
     write_paragraphs(out, document);
     write_breaks(out, document);
     for construct in &document.constructs {
         write_construct(out, construct);
+    }
+}
+
+fn write_tables(out: &mut String, document: &Document) {
+    use TableField as Key;
+    for (name, anchor, t) in document.tables() {
+        out.push_str(RecordKind::Table.name());
+        field_quoted(out, Key::Id, name);
+        field_quoted(out, Key::Target, anchor.block_id());
+        field_usize(out, Key::Offset, anchor.offset());
+        field_i32(out, Key::Inline, crate::units::raw_inline_extent(t.inline));
+        for (field, lines) in [
+            (Key::Rows, &t.rows),
+            (Key::Header, &t.header),
+            (Key::Caption, &t.caption),
+        ] {
+            if lines.is_empty() {
+                continue;
+            }
+            field_start(out, field);
+            for (i, &depth) in lines.iter().enumerate() {
+                if i != 0 {
+                    out.push(',');
+                }
+                out.push_str(&crate::units::raw_block_extent(depth).to_string());
+            }
+        }
+        if let Some(gap) = t.gap {
+            field_i32(out, Key::Gap, crate::units::raw_block_extent(gap));
+        }
+        if t.repeat {
+            field_name(out, Key::Repeat, "every");
+        }
+        if t.both {
+            field_name(out, Key::Rules, "both");
+        }
+        out.push('\n');
     }
 }
 
@@ -1011,6 +1049,7 @@ named!(RecordKind {
     Face => "face",
     Block => "block",
     Illustration => "illustration",
+    Table=>"table",
     Span => "span",
     ParagraphStyle => "paragraph-style",
     ParagraphTabStop => "paragraph-tab-stop",
@@ -1079,6 +1118,18 @@ named!(FaceField {
     Variations => "variations",
     Embolden => "embolden",
     Skew => "skew",
+});
+named!(TableField {
+    Id=>"id",
+    Target=>"target",
+    Offset=>"offset",
+    Inline=>"inline",
+    Rows=>"rows",
+    Header=>"header",
+    Caption=>"caption",
+    Gap=>"gap",
+    Repeat=>"repeat-header",
+    Rules=>"split-rule",
 });
 named!(ImageField {
     Id => "id",
@@ -1332,6 +1383,7 @@ struct Reader {
     spans: Vec<(core::ops::Range<usize>, SpanStyle)>,
     blocks: Vec<crate::DocumentBlock>,
     images: Vec<crate::document::Anchored<crate::Illustration>>,
+    tables: Vec<crate::document::Anchored<crate::Table>>,
     paragraphs: ParagraphGroups,
     breaks: Vec<(BreakKind, usize)>,
     constructs: Vec<DocumentConstruct>,
@@ -1352,6 +1404,7 @@ impl Reader {
             spans: Vec::new(),
             blocks: Vec::new(),
             images: Vec::new(),
+            tables: Vec::new(),
             paragraphs: ParagraphGroups::new(),
             breaks: Vec::new(),
             constructs: Vec::new(),
@@ -1380,6 +1433,13 @@ impl Reader {
             RecordKind::TabStop => self.read_tab_stop(rest),
             RecordKind::Face => self.read_face(rest),
             RecordKind::Block => self.read_block(rest),
+            RecordKind::Table => {
+                if !self.document_format {
+                    return Err(unknown_field());
+                }
+                self.tables.push(read_table(rest)?);
+                Ok(())
+            },
             RecordKind::Illustration => {
                 if !self.document_format {
                     return Err(unknown_field());
@@ -1802,6 +1862,9 @@ impl Reader {
         for block in self.blocks {
             builder.block(block)?;
         }
+        for table in self.tables {
+            builder.table(table.id, table.anchor, table.item)?;
+        }
         for image in self.images {
             builder.illustration(image.id, image.anchor, image.item)?;
         }
@@ -1826,6 +1889,54 @@ impl Reader {
             faces: self.faces,
         })
     }
+}
+
+fn read_table(rest: &str) -> Result<crate::document::Anchored<crate::Table>, LayoutError> {
+    use TableField as Key;
+    let fields = fields_of::<Key>(rest)?;
+    let get = |key| {
+        fields
+            .get(key)
+            .ok_or_else(|| malformed("a table field is missing"))
+    };
+    let target = crate::Anchor::new(get(Key::Target)?, number(get(Key::Offset)?)?);
+    let size = |text: &str| positive_units(text, OptionKind::ConstructGeometry);
+    let rows = |text: &str| {
+        text.split(',')
+            .map(|v| size(v).map(Positive26_6::block_extent))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let mut item = crate::Table::from_dimensions(
+        size(get(Key::Inline)?)?.inline_extent(),
+        rows(get(Key::Rows)?)?,
+    )?;
+    if let Some(v) = fields.get(Key::Header) {
+        item.header = rows(v)?;
+    }
+    if let Some(v) = fields.get(Key::Caption) {
+        item.caption = rows(v)?;
+    }
+    if let Some(v) = fields.get(Key::Gap) {
+        item.gap = Some(crate::units::block_extent(non_negative_units(
+            v,
+            OptionKind::ConstructGeometry,
+        )?));
+    }
+    item.repeat = match fields.get(Key::Repeat) {
+        None | Some("page") => false,
+        Some("every") => true,
+        _ => return Err(unknown_field()),
+    };
+    item.both = match fields.get(Key::Rules) {
+        None | Some("continuation") => false,
+        Some("both") => true,
+        _ => return Err(unknown_field()),
+    };
+    Ok(crate::document::Anchored {
+        id: get(Key::Id)?.to_owned(),
+        anchor: target,
+        item,
+    })
 }
 
 fn read_image(rest: &str) -> Result<crate::document::Anchored<crate::Illustration>, LayoutError> {
@@ -2572,6 +2683,9 @@ mod tests {
         }
         names!(RecordKind, BreakKind, ConstructKind);
         names!(
+            super::BlockField,
+            super::ImageField,
+            super::TableField,
             OptionField,
             LimitField,
             TabStopField,
@@ -2586,6 +2700,9 @@ mod tests {
             ScriptField,
         );
         fields!(
+            super::BlockField,
+            super::ImageField,
+            super::TableField,
             OptionField,
             LimitField,
             TabStopField,

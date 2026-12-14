@@ -6,8 +6,10 @@
 mod kani_laws;
 
 mod illustrations;
+mod tables;
 pub(crate) use illustrations::Anchored;
 pub use illustrations::{Anchor, Illustration, PlacedIllustration};
+pub use tables::{Table, TableFragment};
 
 use std::ops::Range;
 
@@ -876,6 +878,7 @@ fn validate_blocks(
     text: &str,
     blocks: &mut [DocumentBlock],
     images: &[Anchored<Illustration>],
+    tables: &[Anchored<Table>],
 ) -> Result<(), LayoutError> {
     let mut ids = std::collections::BTreeSet::new();
     for block in blocks.iter() {
@@ -883,6 +886,9 @@ fn validate_blocks(
     }
     for picture in images {
         check_name(&picture.id, None, &mut ids)?;
+    }
+    for table in tables {
+        check_name(&table.id, None, &mut ids)?;
     }
     blocks.sort_by_key(|block| block.range.start);
     let mut ranges = paragraph_ranges(text);
@@ -897,6 +903,7 @@ fn validate_blocks(
 /// Validated styled text and typed inline constructs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Document {
+    pub(crate) tables: Vec<(Anchored<Table>, usize)>,
     pub(crate) images: Vec<(Anchored<Illustration>, usize)>,
     pub(crate) blocks: Vec<DocumentBlock>,
     pub(crate) text: String,
@@ -909,6 +916,13 @@ pub struct Document {
 }
 
 impl Document {
+    /// Names, references, and measured tables in registration order.
+    pub fn tables(&self) -> impl Iterator<Item = (&str, &Anchor, &Table)> {
+        self.tables
+            .iter()
+            .map(|(item, _)| (item.id.as_str(), &item.anchor, &item.item))
+    }
+
     /// Illustration names, references, and dimensions in registration order.
     pub fn illustrations(&self) -> impl Iterator<Item = (&str, &Anchor, Illustration)> {
         self.images
@@ -992,6 +1006,7 @@ impl Document {
 /// Incrementally builds a [`Document`] while preserving UTF-8 ranges.
 #[derive(Debug, Clone)]
 pub struct DocumentBuilder {
+    tables: Vec<Anchored<Table>>,
     images: Vec<Anchored<Illustration>>,
     blocks: Vec<DocumentBlock>,
     text: String,
@@ -1010,6 +1025,7 @@ impl DocumentBuilder {
         Self {
             text: text.into(),
             images: Vec::new(),
+            tables: Vec::new(),
             blocks: Vec::new(),
             spans: Vec::new(),
             paragraph_styles: Vec::new(),
@@ -1018,6 +1034,30 @@ impl DocumentBuilder {
             discretionary_breaks: Vec::new(),
             prohibited_breaks: Vec::new(),
         }
+    }
+
+    /// Anchor a measured table to a body cluster.
+    ///
+    /// # Errors
+    ///
+    /// Refuses an empty name.
+    /// Building the document checks name uniqueness and reference positions.
+    pub fn table(
+        &mut self,
+        id: impl Into<String>,
+        anchor: Anchor,
+        item: Table,
+    ) -> Result<&mut Self, LayoutError> {
+        let id = id.into();
+        if id.is_empty() {
+            return Err(LayoutError::invalid_document(
+                "document.invalid-block-id",
+                None,
+                "a table needs a nonempty name",
+            ));
+        }
+        self.tables.push(Anchored { id, anchor, item });
+        Ok(self)
     }
 
     /// Anchor a measured picture to a named paragraph.
@@ -1526,16 +1566,18 @@ impl DocumentBuilder {
     /// `document.invalid-ruby-run` when a run does not advance on character boundaries.
     /// `document.incomplete-ruby-runs` when the runs stop short of the base or annotation end.
     pub fn build(mut self) -> Result<Document, LayoutError> {
-        validate_blocks(&self.text, &mut self.blocks, &self.images)?;
-        let images = if self.images.is_empty() && self.blocks.iter().all(|b| b.footnote().is_none())
+        validate_blocks(&self.text, &mut self.blocks, &self.images, &self.tables)?;
+        let (images, tables) = if self.images.is_empty()
+            && self.tables.is_empty()
+            && self.blocks.iter().all(|b| b.footnote().is_none())
         {
-            Vec::new()
+            (Vec::new(), Vec::new())
         } else {
             let refs = References::new(&self.text, &self.blocks);
             for anchor in self.blocks.iter().filter_map(DocumentBlock::footnote) {
                 refs.resolve(anchor)?;
             }
-            refs.bind(self.images)?
+            (refs.bind(self.images)?, refs.bind(self.tables)?)
         };
         self.spans.sort_by_key(|(range, _)| range.start);
         self.paragraph_styles.sort_by_key(|(range, _)| range.start);
@@ -1580,6 +1622,7 @@ impl DocumentBuilder {
         }
         Ok(Document {
             images,
+            tables,
             blocks: self.blocks,
             text: self.text,
             spans: self.spans,

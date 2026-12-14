@@ -404,6 +404,7 @@ impl LayoutEngine {
                 blocks: Vec::new(),
                 pages: Vec::new(),
                 footnotes: Vec::new(),
+                tables: Vec::new(),
                 source_order: Vec::new(),
                 illustrations: Vec::new(),
                 source: String::new(),
@@ -434,6 +435,7 @@ impl LayoutEngine {
             },
         );
         let mut state = LayoutState {
+            tables: Vec::new(),
             footnotes: Vec::new(),
             pages: Vec::new(),
             illustrations: Vec::new(),
@@ -537,7 +539,7 @@ impl LayoutEngine {
             }
         }
         let pages = footnotes::reserve(pages, &measured, &notes, state.document)?;
-        let pages = add_pictures(pages, state.document, &measured)?;
+        let pages = add_objects(pages, state.document, &measured)?;
         let inputs = measured
             .iter()
             .map(|m| (&m.paragraph, m.plan.policy(options)))
@@ -563,23 +565,19 @@ impl LayoutEngine {
             .charge_core_operations(self.composer.search_transitions(), options.limits)?;
         let mut placed = footnotes::Rows::default();
         for (source, result) in pair_placements(measured, results)? {
-            for &(index, position) in result.illustrations() {
-                let picture = state
-                    .document
-                    .images
-                    .get(index)
-                    .ok_or_else(incomplete_page)?;
-                state.illustrations.push(crate::PlacedIllustration::place(
-                    picture,
-                    position,
-                    options.writing_mode,
-                ));
-            }
+            state.record_objects(&result)?;
             let rows = state.render(source, result.layout(), trace)?;
             placed.add(rows, &result, &mut notes)?;
         }
         placed.finish(state, &mut notes, format.grid)?;
-        if state.illustrations.len() != state.document.images.len() {
+        let completed = state
+            .tables
+            .iter()
+            .filter(|part| part.next().is_none())
+            .count();
+        if state.illustrations.len() != state.document.images.len()
+            || completed != state.document.tables.len()
+        {
             return Err(incomplete_page());
         }
         Ok(())
@@ -1591,23 +1589,32 @@ where
     Ok(sources.into_iter().zip(destinations))
 }
 
-fn add_pictures(
+fn add_objects(
     mut pages: jlreq_core::PagePlan,
     document: &Document,
     measured: &[MeasuredParagraph<'_>],
 ) -> Result<jlreq_core::PagePlan, LayoutError> {
-    for (picture, offset) in &document.images {
-        let index = measured.partition_point(|m| m.plan.segment.content.end <= *offset);
+    let locate = |anchor: &crate::Anchor, offset: usize| {
+        let index = measured.partition_point(|m| m.plan.segment.content.end <= offset);
         let p = measured.get(index).ok_or_else(incomplete_page)?;
-        let byte = picture.anchor.offset();
-        let clusters = p.paragraph.text().clusters();
-        if clusters
+        let byte = anchor.offset();
+        if p.paragraph
+            .text()
+            .clusters()
             .binary_search_by_key(&byte, |c| c.range().start)
             .is_err()
         {
             return Err(crate::document::invalid_anchor());
         }
+        Ok((index, byte))
+    };
+    for (picture, offset) in &document.images {
+        let (index, byte) = locate(&picture.anchor, *offset)?;
         pages = pages.with_block_illustration(index, byte, picture.item.core()?);
+    }
+    for (table, offset) in &document.tables {
+        let (index, byte) = locate(&table.anchor, *offset)?;
+        pages = pages.with_table(index, byte, table.item.core());
     }
     Ok(pages)
 }
@@ -1621,6 +1628,7 @@ const fn incomplete_page() -> LayoutError {
 }
 
 struct LayoutState<'a> {
+    tables: Vec<crate::TableFragment>,
     footnotes: Vec<crate::FootnoteFragment>,
     illustrations: Vec<crate::PlacedIllustration>,
     pages: Vec<crate::Page>,
@@ -1726,6 +1734,29 @@ impl ParagraphPlan<'_> {
     }
 }
 impl LayoutState<'_> {
+    fn record_objects(&mut self, result: &jlreq_core::PageLayout) -> Result<(), LayoutError> {
+        let mode = self.options.writing_mode;
+        for &(index, position) in result.illustrations() {
+            let picture = self
+                .document
+                .images
+                .get(index)
+                .ok_or_else(incomplete_page)?;
+            self.illustrations
+                .push(crate::PlacedIllustration::place(picture, position, mode));
+        }
+        for (index, part) in result.tables() {
+            let table = self
+                .document
+                .tables
+                .get(*index)
+                .ok_or_else(incomplete_page)?;
+            crate::TableFragment::record(&mut self.tables, table, part, mode)
+                .ok_or_else(incomplete_page)?;
+        }
+        Ok(())
+    }
+
     fn render(
         &mut self,
         mut source: MeasuredParagraph<'_>,
@@ -1833,6 +1864,7 @@ impl LayoutState<'_> {
             blocks: document.blocks.clone(),
             pages: self.pages,
             footnotes: self.footnotes,
+            tables: self.tables,
             source_order,
             illustrations: self.illustrations,
             source: document.text.clone(),

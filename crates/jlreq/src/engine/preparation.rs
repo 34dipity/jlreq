@@ -652,7 +652,9 @@ pub(super) fn validate_call(
         .iter()
         .filter_map(crate::DocumentBlock::footnote)
         .count();
-    if options.page_format.is_none() && (notes != 0 || !document.images.is_empty()) {
+    if options.page_format.is_none()
+        && (notes != 0 || !document.images.is_empty() || !document.tables.is_empty())
+    {
         return Err(LayoutError::invalid_document(
             "document.requires-pages",
             None,
@@ -665,6 +667,7 @@ pub(super) fn validate_call(
         .len()
         .checked_add(document.images.len())
         .and_then(|n| n.checked_add(notes))
+        .and_then(|n| n.checked_add(document.tables.len()))
         .ok_or_else(|| LayoutError::resource(Resource::Constructs, limit, usize::MAX))?;
     check_limit(Resource::Constructs, limit, count)
 }
