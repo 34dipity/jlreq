@@ -234,6 +234,27 @@ fn published_rows(table: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+#[test]
+fn only_the_diagnostic_table_assigns_layout_rule_addresses() {
+    let table = concat!(
+        "## Composition errors\n\n",
+        "| `layout.line-does-not-fit` | A page error. |\n",
+        "| `layout.table-does-not-fit` | A table error. |\n",
+        "## Layout diagnostics\n\n",
+        "| `layout.widow` | §3.5.4 | A short line. |\n",
+        "| `layout.unknown` | none | An unrecognized code. |\n",
+        "## Other errors\n\n",
+        "| `layout.invalid-option` | An option error. |\n",
+    );
+    assert_eq!(
+        published_rows(table),
+        [
+            ("layout.widow".to_owned(), "§3.5.4".to_owned()),
+            ("layout.unknown".to_owned(), "none".to_owned()),
+        ]
+    );
+}
+
 /// The inputs that reach every diagnostic this crate reports, each the smallest that reaches its code.
 ///
 /// They are the inputs `tests/error_reachability.rs` witnesses the codes with: two ideographs on a measure of one, one cluster under a widow minimum of two, and a comma on the ideographic frame at an advance of 400, composed; and three lines of 1,000 flowed into regions of 500 and into a single region of 1,000.
