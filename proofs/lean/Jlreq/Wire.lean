@@ -227,4 +227,46 @@ private theorem reciprocal_witness :
       (1, 0) ≠ ((1, 1) : Nat × Nat)) := by
   exact reciprocal (1, 0) (1, 1)
 
+/-- Diagnostic for a repeated identifier in the document namespace. -/
+def duplicateName : String := "duplicate block identifier"
+
+/-- Check all names before looking up any byte offset in the body. -/
+def referenceError (ids : List String) (body refs : List (String × Nat)) : Option String :=
+  if ids.Nodup then
+    if refs.all (fun mark => body.contains mark) then none
+    else some "a footnote must reference the start of a body cluster"
+  else some duplicateName
+
+/-- A document passes exactly when every name is unique and every reference is a body mark. -/
+theorem valid_references (ids : List String) (body refs : List (String × Nat)) :
+    referenceError ids body refs = none ↔ ids.Nodup ∧ refs ⊆ body := by
+  have marks : refs.all (fun mark => body.contains mark) = true ↔ refs ⊆ body := by
+    simp only [List.all_eq_true, List.contains_iff_mem]
+    exact ⟨fun h _ hx => h _ hx, fun h _ hx => h hx⟩
+  by_cases unique : ids.Nodup
+  · unfold referenceError
+    rw [ite_eq_left unique]
+    by_cases present : refs ⊆ body
+    · rw [ite_eq_left (marks.mpr present)]
+      exact iff_of_true rfl ⟨unique, present⟩
+    · rw [ite_eq_right (fun ok => present (marks.mp ok))]
+      exact iff_of_false (by decide) (fun pair => present pair.2)
+  · simp [referenceError, unique]
+
+/-- A duplicate name takes priority even if the first note has a broken reference. -/
+theorem name_priority (id : String) (middle tail : List String) (body refs : List (String × Nat)) :
+    referenceError (id :: (middle ++ id :: tail)) body refs = some duplicateName := by
+  simp [referenceError, List.nodup_cons]
+
+/-- A valid mark at the start of a second cluster. -/
+private theorem valid_references_witness :
+    referenceError ["p", "note"] [("p", 0), ("p", 3)] [("p", 3)] = none ↔
+      ["p", "note"].Nodup ∧ [("p", 3)] ⊆ ([("p", 0), ("p", 3)] : List (String × Nat)) :=
+  valid_references ["p", "note"] [("p", 0), ("p", 3)] [("p", 3)]
+
+/-- A duplicate block identifier and missing reference together. -/
+private theorem name_priority_witness :
+    referenceError ["p", "note", "p"] [("p", 0)] [("absent", 1)] = some duplicateName :=
+  name_priority "p" ["note"] [] [("p", 0)] [("absent", 1)]
+
 end Jlreq.Wire

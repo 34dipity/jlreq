@@ -78,7 +78,7 @@ documentResponse compose input = do
   paragraphs <- traverse (measuredBlock mode measure) blocks
   footnotes <- defaulted "notes" [] (array (readFootnote measure)) document
   let ids = [key | (key,_,_) <- paragraphs] ++ map noteKey footnotes
-  ensure (length ids == Set.size (Set.fromList ids)) "Duplicate block identifier."
+  ensure (length ids == Set.size (Set.fromList ids)) "duplicate block identifier"
   case plan of
     Nothing -> ensure (all (\(_, heading, _) -> heading == Nothing) paragraphs) "Heading needs a page grid."
     Just _ -> pure ()
@@ -86,7 +86,7 @@ documentResponse compose input = do
     ([],_) -> assemble plan grid 0 0 [] [] paragraphs
     (_,Just settings) | not (verticalPage settings) -> do
       let marks = Set.fromList [(key,rangeStart (clusterRange c)) | (key,_,req) <- paragraphs, c <- shapedClusters (requestText req)]
-      ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) "Invalid note mark."
+      ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) "a footnote must reference the start of a body cluster"
       composeNotes compose settings grid paragraphs footnotes
     _ -> Left "A footnote needs a horizontal page."
   where

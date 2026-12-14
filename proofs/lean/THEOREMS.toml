@@ -705,6 +705,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.valid_references"
+module = "Jlreq.Wire"
+statement = "(ids : List String) (body refs : List (String × Nat)) : referenceError ids body refs = none ↔ ids.Nodup ∧ refs ⊆ body"
+type = "∀ (ids : List.{0} String) (body refs : List.{0} (Prod.{0, 0} String Nat)), Iff (@Eq.{1} (Option.{0} String) (Jlreq.Wire.referenceError ids body refs) (@Option.none.{0} String)) (And (@List.Nodup.{0} String ids) (@HasSubset.Subset.{0} (List.{0} (Prod.{0, 0} String Nat)) (@List.instHasSubset.{0} (Prod.{0, 0} String Nat)) refs body))"
+model = "Jlreq.Wire.referenceError"
+spec = "docs/design/conformance.md#horizontal-footnotes"
+witness = "Jlreq.Wire.valid_references_witness"
+rust = "none"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.name_priority"
+module = "Jlreq.Wire"
+statement = "(id : String) (middle tail : List String) (body refs : List (String × Nat)) : referenceError (id :: (middle ++ id :: tail)) body refs = some duplicateName"
+type = "∀ (id : String) (middle tail : List.{0} String) (body refs : List.{0} (Prod.{0, 0} String Nat)), @Eq.{1} (Option.{0} String) (Jlreq.Wire.referenceError (@List.cons.{0} String id (@HAppend.hAppend.{0, 0, 0} (List.{0} String) (List.{0} String) (List.{0} String) (@instHAppendOfAppend.{0} (List.{0} String) (@List.instAppend.{0} String)) middle (@List.cons.{0} String id tail))) body refs) (@Option.some.{0} String Jlreq.Wire.duplicateName)"
+model = "Jlreq.Wire.referenceError"
+spec = "docs/design/conformance.md#horizontal-footnotes"
+witness = "Jlreq.Wire.name_priority_witness"
+rust = "none"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

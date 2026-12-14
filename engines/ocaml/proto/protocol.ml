@@ -819,7 +819,7 @@ let valid_marks blocks notes =
   List.iter (fun (_, mark, _) ->
     match By_id.find_opt mark.target anchors with
     | Some seen when Int_set.mem mark.byte seen -> ()
-    | Some _ | None -> fail "invalid footnote mark") notes
+    | Some _ | None -> fail "a footnote must reference the start of a body cluster") notes
 
 let note_events layouts paragraphs notes =
   let by_target = List.fold_left (fun acc (key, mark, _) ->
