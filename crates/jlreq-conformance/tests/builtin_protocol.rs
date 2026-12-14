@@ -621,6 +621,36 @@ fn wire_initial_mono_moves_the_tab_without_changing_source_advances() {
 }
 
 #[test]
+fn wire_odd_mono_distinguishes_centering_from_distributed_clearance() {
+    let stop = json!({"alignment": "start", "position": 5000});
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for rem in ["leading", "trailing"] {
+            for tabbed in [false, true] {
+                let mut request = terminal_mono(mode, &stop, false);
+                request["style"] = json!({"adjustment.remainder": rem});
+                if !tabbed {
+                    request["source"] = json!("a");
+                    request["clusters"] = json!([{"range": [0, 1], "advance": 1000}]);
+                    request["tab_stops"] = json!([]);
+                }
+                let reading = &mut request["constructs"][0];
+                reading["range"] = json!([0, 1]);
+                reading["runs"][0]["base"] = json!([0, 1]);
+                reading["annotation"]["clusters"][0]["advance"] = json!(1665);
+                let response = wire_layout("odd-mono", &request).expect("odd mono ruby");
+                let line = &response["lines"][0];
+                let shift = i32::from(!tabbed && rem == "leading");
+                let advance = if tabbed { 1000 } else { 1333 - shift };
+                assert_eq!(line["clusters"][0]["inline"], 332 + shift, "{line}");
+                assert_eq!(line["clusters"][0]["advance"], advance);
+                assert_eq!(line["attachments"][0]["inline"], shift);
+                assert_eq!(line["inline_extent"], if tabbed { 6000 } else { 1665 });
+            }
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
