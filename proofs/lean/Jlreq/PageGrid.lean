@@ -767,4 +767,42 @@ private theorem nine_cell_strip_witness :
     wrapMeasure 288 190 9 9 9 = some (81, 207 - 190) ↔ 190 ≤ 190 ∧ 190 ≤ 198 :=
   nine_cell_strip 190
 
+/-- Select references in a half-open source interval. -/
+def releases (first after anchor : Nat) : Bool :=
+  decide (¬ anchor < first ∧ anchor < after)
+
+/-- Splitting at any seam releases every in-range illustration exactly once. -/
+theorem unique_release (first cut after anchor : Nat)
+    (left : first ≤ cut) (right : cut ≤ after) :
+    (releases first cut anchor || releases cut after anchor) = releases first after anchor ∧
+      ¬ (releases first cut anchor = true ∧ releases cut after anchor = true) := by
+  unfold releases
+  constructor
+  · apply Bool.eq_iff_iff.mpr
+    simp only [Bool.or_eq_true, decide_eq_true_eq]
+    omega
+  · simp only [decide_eq_true_eq]
+    omega
+
+/-- Intersect reserved grid slots with all cells occupied by the current line. -/
+def overlapsBand (first after used stop : Nat) : Bool :=
+  decide (first < stop ∧ used < after)
+
+/-- The line can touch either edge without sharing a slot. -/
+theorem exclusive_edges (first after used stop : Nat) :
+    overlapsBand first after used stop = false ↔ stop ≤ first ∨ after ≤ used := by
+  simp only [overlapsBand, decide_eq_false_iff_not]
+  omega
+
+/-- A reference at the cut belongs to the second line. -/
+private theorem unique_release_witness :
+    (releases 0 12 12 || releases 12 18 12) = releases 0 18 12 ∧
+      ¬ (releases 0 12 12 = true ∧ releases 12 18 12 = true) :=
+  unique_release 0 12 18 12 (by decide) (by decide)
+
+/-- The fourth cell starts exactly where the illustration ends. -/
+private theorem exclusive_edges_witness :
+    overlapsBand 1 3 3 4 = false ↔ 4 ≤ 1 ∨ 3 ≤ 3 :=
+  exclusive_edges 1 3 3 4
+
 end Jlreq.PageGrid

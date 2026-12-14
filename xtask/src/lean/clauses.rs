@@ -85,6 +85,8 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "columnAddress" | "spreadSide" | "keepsIllustration" => ("position", "none"),
         "alignPage" | "pageStart" => ("heading_start", "none"),
         "noteRoom" => ("take", "none"),
+        "releases" => ("release", "none"),
+        "overlapsBand" => ("intersects", "none"),
         "wrapMeasure" => ("wrap_with", "none"),
         "movableOrigin" => ("first_movable", "none"),
         "admitNote" => ("note_room", "none"),
@@ -892,6 +894,24 @@ fn dividable_table_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
 }
 
 fn illustration_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "4.3.2",
+        "Jlreq.PageGrid.unique_release",
+        "releases",
+        |en, ja| {
+            en.contains("are as close as possible to each other")
+                && ja.contains("同一ページのできるだけ近い位置が望ましい")
+        },
+    );
+    require(
+        "4.3.3",
+        "Jlreq.PageGrid.exclusive_edges",
+        "overlapsBand",
+        |en, ja| {
+            en.contains("If base text is placed around illustrations")
+                && ja.contains("図版を配置した周囲に本文のテキストを配置する場合")
+        },
+    );
     for name in [
         "Jlreq.PageGrid.wrap_clearance",
         "Jlreq.PageGrid.nine_cell_strip",

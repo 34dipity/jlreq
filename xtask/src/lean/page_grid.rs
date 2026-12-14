@@ -20,6 +20,8 @@ const TABLE: &str = "crates/jlreq-core/src/region/grid/cursor/table.rs";
 const FIGURE: &str = "crates/jlreq-core/src/region/grid/illustration.rs";
 const FOOTNOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
 const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
+const PLAN: &str = "crates/jlreq-core/src/region/page_plan.rs";
+const WRAPPING: &str = "crates/jlreq-core/src/region/page_plan/wrapping.rs";
 const MODEL: &str = "proofs/lean/Jlreq/PageGrid.lean";
 
 pub(super) fn check(tree: &Tree) -> Result<(), Error> {
@@ -29,6 +31,8 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     for (file, module) in [
         (ROOT, "region"),
         (REGION, "grid"),
+        (REGION, "page_plan"),
+        (PLAN, "wrapping"),
         (GRID, "cursor"),
         (CURSOR, "table"),
         (CURSOR, "elements"),
@@ -44,6 +48,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, FIGURE)?, ILLUSTRATION)?;
     primitives(required(tree, TABLE)?, TABLE_FLOW)?;
     primitives(required(tree, ELEMENTS)?, COLUMN)?;
+    primitives(required(tree, WRAPPING)?, WRAP_SLOTS)?;
     let axis = required(tree, AXIS)?;
     for decrement in ["0", "1"] {
         if primitives(axis, &EXTENT.replace("SUBTRACT", decrement)).is_ok() {
@@ -178,7 +183,173 @@ def wrapMeasure (width figure gap cell least : Nat) : Option (Nat × Nat) :=
   let room := width - figure - gap
   let text := room - room % cell
   if cell = 0 ∨ least = 0 ∨ text < least * cell ∨ 4 * text ≤ width then none
-  else some (text, width - figure - text)";
+  else some (text, width - figure - text)
+
+def releases (first after anchor : Nat) : Bool :=
+  decide (¬ anchor < first ∧ anchor < after)
+
+def overlapsBand (first after used stop : Nat) : Bool :=
+  decide (first < stop ∧ used < after)";
+
+const WRAP_SLOTS: &str = r"
+impl WrappedIllustration {
+    fn inset(self, grid: PageGrid) -> Option<InlineExtent> {
+        let remaining = grid.line_extent().checked_sub(self.item.size().inline())?;
+        if remaining.is_negative() {
+            return None;
+        }
+        Some(match self.side {
+            IllustrationSide::InlineStart => InlineExtent::zero(),
+            IllustrationSide::InlineEnd => remaining,
+        })
+    }
+
+    fn restrict(self, grid: PageGrid, edges: &mut Range<InlineExtent>) -> Option<()> {
+        let (measure, _) = match self.clearance {
+            None => self.item.wrap_measure(grid),
+            Some((gap, least)) => self.item.wrap_with(grid, gap, least),
+        }?;
+        match self.side {
+            IllustrationSide::InlineStart => {
+                edges.start = edges.start.max(grid.line_extent().checked_sub(measure)?);
+            },
+            IllustrationSide::InlineEnd => edges.end = edges.end.min(measure),
+        }
+        (!edges.is_empty()).then_some(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Reservation {
+    index: usize,
+    first: i32,
+    end: i32,
+}
+
+impl Reservation {
+    const fn intersects(self, used: i32, after: i32) -> bool {
+        self.first < after && used < self.end
+    }
+
+    const fn remains(self, after: i32) -> bool {
+        self.end > after
+    }
+}
+
+pub(crate) struct LineSpace {
+    pub(crate) at: PageSlot,
+    pub(crate) after: PageSlot,
+    pub(crate) inset: InlineExtent,
+    pub(crate) measure: InlineExtent,
+    pub(crate) active: Vec<Reservation>,
+    pub(crate) released: Vec<Reservation>,
+}
+
+impl PagePlan {
+    #[must_use]
+    pub fn with_illustration(mut self, offset: usize, item: WrappedIllustration) -> Self {
+        let index = self.illustrations.len();
+        let at = self
+            .illustrations
+            .partition_point(|(anchor, _, _)| *anchor <= offset);
+        self.illustrations.insert(at, (offset, index, item));
+        self
+    }
+
+    pub(crate) fn valid_anchors(&self, text: &ShapedText) -> bool {
+        self.illustrations.iter().all(|(offset, _, _)| {
+            text.clusters()
+                .binary_search_by_key(offset, |cluster| cluster.range().start)
+                .is_ok()
+        })
+    }
+
+    pub(crate) fn picture(
+        &self,
+        at: PageSlot,
+        mode: WritingMode,
+        band: Reservation,
+    ) -> Option<(usize, PagePosition)> {
+        let (_, index, item) = self.illustrations.get(band.index)?;
+        let slot = PageSlot {
+            used: band.first,
+            ..at
+        };
+        let bounds = (item.inset(self.grid)?, item.item.size().block());
+        Some((*index, self.grid.locate(mode, slot, bounds)?))
+    }
+
+    fn release(
+        &self,
+        at: PageSlot,
+        range: Range<usize>,
+        active: &[Reservation],
+    ) -> Option<Vec<Reservation>> {
+        let start = self
+            .illustrations
+            .partition_point(|(offset, _, _)| *offset < range.start);
+        let items = self
+            .illustrations
+            .iter()
+            .enumerate()
+            .skip(start)
+            .take_while(|(_, (offset, _, _))| *offset < range.end);
+        let mut first = Self::reserved(at, active).used;
+        let mut result = Vec::new();
+        for (index, (_, _, item)) in items {
+            item.inset(self.grid)?;
+            let depth = item.item.size().block();
+            let count = depth.covering_cells(block_extent(self.grid.em()), self.grid.line_gap())?;
+            let end = first.checked_add(count)?;
+            if end > self.grid.lines_per_column() {
+                return None;
+            }
+            result.push(Reservation { index, first, end });
+            first = end;
+        }
+        Some(result)
+    }
+
+    pub(crate) fn reserved(at: PageSlot, active: &[Reservation]) -> PageSlot {
+        let used = active.last().map_or(at.used, |band| at.used.max(band.end));
+        PageSlot { used, ..at }
+    }
+
+    pub(crate) fn line_space(
+        &self,
+        mut at: PageSlot,
+        line: (Range<usize>, BlockExtent),
+        open: &[Reservation],
+    ) -> Option<LineSpace> {
+        let (range, depth) = line;
+        let released = self.release(at, range, open)?;
+        let mut active = open.to_vec();
+        active.extend_from_slice(&released);
+        'place: loop {
+            let (after, measure) = self.fit(at, depth)?;
+            let mut edges = InlineExtent::zero()..self.grid.line_extent();
+            for band in &active {
+                if band.intersects(at.used, after.used) {
+                    let (_, _, picture) = self.illustrations.get(band.index)?;
+                    if picture.restrict(self.grid, &mut edges).is_none() {
+                        at.used = band.end;
+                        continue 'place;
+                    }
+                }
+            }
+            active.retain(|band| band.remains(after.used));
+            return Some(LineSpace {
+                at,
+                after,
+                inset: edges.start,
+                measure: measure.min(edges.end.checked_sub(edges.start)?),
+                active,
+                released,
+            });
+        }
+    }
+}
+";
 
 const COLUMN: &str = r"
 impl Column {
