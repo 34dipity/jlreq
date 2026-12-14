@@ -818,4 +818,109 @@ private theorem first_leaf_witness :
       0 = 0 ∧ 1 = 1 ∧ [(1, 2, false)] = leaves 2 (!true) [(1, 2, false)].length :=
   first_leaf 0 1 true [(1, 2, false)]
 
+/-- The Haskell membership section after the delimiter has left the record. -/
+def haskellBlank (chars : List Char) : Bool :=
+  chars.all [Char.ofNat 32, Char.ofNat 9, Char.ofNat 13].contains
+
+/-- Recover the scalars when all bytes are drawn from the four ASCII spaces. -/
+private theorem encode_spaces (bs : List UInt8) (good : blank bs = true) :
+    (bs.map (fun b => Char.ofNat b.toNat)).utf8Encode = bs.toByteArray := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih =>
+    have member := (blank_exact _).mp good (List.mem_cons_self (a := b) (l := bs))
+    have rest : blank bs = true := by simp [blank] at good ⊢; exact good.2
+    have one : [Char.ofNat b.toNat].utf8Encode = [b].toByteArray := by
+      simp at member
+      rcases member with rfl | rfl | rfl | rfl <;> decide
+    rw [List.map_cons, List.utf8Encode_cons, one, ih rest, ← List.toByteArray_append]
+    rfl
+
+/-- A run of accepted characters can only contribute whitespace bytes. -/
+private theorem scalar_spaces (chars : List Char)
+    (good : chars ⊆ [Char.ofNat 32, Char.ofNat 9, Char.ofNat 10, Char.ofNat 13]) :
+    blank chars.utf8Encode.data.toList = true := by
+  induction chars with
+  | nil => rfl
+  | cons c cs ih =>
+    have member := good (List.mem_cons_self (a := c) (l := cs))
+    have first : blank [c].utf8Encode.data.toList = true := by
+      simp at member
+      rcases member with rfl | rfl | rfl | rfl <;> decide
+    rw [List.utf8Encode_cons, ByteArray.toList_data_append, blank_append, first]
+    exact ih (fun _ h => good (List.mem_cons_of_mem c h))
+
+/-- Testing the decoded characters uses the same alphabet as scanning the original record bytes. -/
+theorem haskell_blank (bs : List UInt8) (chars : List Char)
+    (decoded : decode bs.toByteArray = some chars) (line : 10 ∉ bs) :
+    haskellBlank chars = blank bs := by
+  apply Bool.eq_iff_iff.mpr
+  constructor
+  · intro good
+    have alphabet : chars ⊆ [Char.ofNat 32, Char.ofNat 9, Char.ofNat 10, Char.ofNat 13] := by
+      intro c hc
+      have member := (List.all_eq_true.mp good) c hc
+      simp at member ⊢
+      grind
+    have result := scalar_spaces chars alphabet
+    rw [(decode_exact _ _).mp decoded, List.toList_data_toByteArray] at result
+    exact result
+  · intro good
+    have equal := (decode_exact _ _).mpr (encode_spaces bs good)
+    rw [decoded] at equal
+    cases Option.some.inj equal
+    apply List.all_eq_true.mpr
+    intro c hc
+    obtain ⟨b, inside, rfl⟩ := List.mem_map.mp hc
+    have member := (blank_exact bs).mp good inside
+    simp at member
+    rcases member with rfl | rfl | rfl | rfl
+    · decide
+    · decide
+    · exact (line inside).elim
+    · decide
+
+/-- A horizontal tab followed by a carriage return. -/
+private theorem haskell_blank_witness :
+    haskellBlank [Char.ofNat 9, Char.ofNat 13] = blank [9, 13] :=
+  haskell_blank [9, 13] [Char.ofNat 9, Char.ofNat 13] (by decide) (by decide)
+
+/-- A dispatched record never carries the delimiter into the next test. -/
+private theorem dispatch_payload (answer : Handler) (s : Reader) (line : 10 ∉ s.bytes) :
+    10 ∉ (dispatch answer s).bytes := by
+  unfold dispatch
+  dsimp only
+  split <;> first | exact line | skip
+  split
+  · simp
+  split
+  · exact line
+  split
+  · exact line
+  · simp
+
+/-- Every complete or partial record excludes LF at every read boundary. -/
+theorem line_payload (answer : Handler) (s : Reader) (input : List UInt8) (line : 10 ∉ s.bytes) :
+    10 ∉ (feed answer s input).bytes := by
+  induction input generalizing s with
+  | nil => exact line
+  | cons b rest ih =>
+    apply ih (byteStep answer s b)
+    unfold byteStep
+    split
+    · exact line
+    split
+    · exact line
+    dsimp only
+    split
+    · exact dispatch_payload answer _ line
+    split
+    · exact line
+    · simp_all [Ne.symm]
+
+/-- Feed one complete message and one partial message. -/
+private theorem line_payload_witness :
+    10 ∉ (feed (fun _ _ => .inr [10]) ⟨6, 2, 1, [], [], none⟩ [97, 10, 98]).bytes :=
+  line_payload (fun _ _ => .inr [10]) ⟨6, 2, 1, [], [], none⟩ [97, 10, 98] (by decide)
+
 end Jlreq.Wire

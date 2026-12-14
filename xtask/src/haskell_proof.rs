@@ -2069,10 +2069,10 @@ mod tests {
         let main = project.join(super::module_path("Main"));
         let source = fs::read_to_string(&main).expect("entry point");
         let pattern = "Text.all (`elem` \" \\t\\r\") text";
-        assert_eq!(
-            extract().expect("resolved reader"),
-            "all-chars\t32\t9\t13\n"
-        );
+        let native = extract().expect("resolved reader");
+        assert_eq!(native, "all-chars\t32\t9\t13\n");
+        crate::reader_proof::check(project, &native, crate::reader_proof::Outcome::Accepted)
+            .expect("prove production");
         for (before, after, expected) in [
             (
                 pattern,
@@ -2093,7 +2093,16 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&main, source.replace(before, after).as_bytes()).expect("reader change");
             match expected {
-                Some(program) => assert_eq!(extract().expect("changed expression"), program),
+                Some(program) => {
+                    let altered = extract().expect("changed expression");
+                    assert_eq!(altered, program);
+                    crate::reader_proof::check(
+                        project,
+                        &altered,
+                        crate::reader_proof::Outcome::Counterexample,
+                    )
+                    .expect("reject altered theorem");
+                },
                 None => assert!(
                     extract()
                         .expect_err("unverified caller")
@@ -2104,10 +2113,10 @@ mod tests {
             }
         }
         write::file(&main, source.as_bytes()).expect("restore");
-        assert_eq!(
-            extract().expect("restored reader"),
-            "all-chars\t32\t9\t13\n"
-        );
+        let restored = extract().expect("restored reader");
+        assert_eq!(restored, native);
+        crate::reader_proof::check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("reprove restored source");
     }
 
     #[test]

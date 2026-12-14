@@ -1437,6 +1437,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.haskell_blank"
+module = "Jlreq.Wire"
+statement = "(bs : List UInt8) (chars : List Char) (decoded : decode bs.toByteArray = some chars) (line : 10 ∉ bs) : haskellBlank chars = blank bs"
+type = "∀ (bs : List.{0} UInt8) (chars : List.{0} Char) (decoded : @Eq.{1} (Option.{0} (List.{0} Char)) (Jlreq.Wire.decode (List.toByteArray bs)) (@Option.some.{0} (List.{0} Char) chars)) (line : Not (@Membership.mem.{0, 0} UInt8 (List.{0} UInt8) (@List.instMembership.{0} UInt8) bs (@OfNat.ofNat.{0} UInt8 (nat_lit 10) (@UInt8.instOfNat (nat_lit 10))))), @Eq.{1} Bool (Jlreq.Wire.haskellBlank chars) (Jlreq.Wire.blank bs)"
+model = "Jlreq.Wire.haskellBlank"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.haskell_blank_witness"
+rust = "blank_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_payload"
+module = "Jlreq.Wire"
+statement = "(answer : Handler) (s : Reader) (input : List UInt8) (line : 10 ∉ s.bytes) : 10 ∉ (feed answer s input).bytes"
+type = "∀ (answer : Jlreq.Wire.Handler) (s : Jlreq.Wire.Reader) (input : List.{0} UInt8) (line : Not (@Membership.mem.{0, 0} UInt8 (List.{0} UInt8) (@List.instMembership.{0} UInt8) (Jlreq.Wire.Reader.bytes s) (@OfNat.ofNat.{0} UInt8 (nat_lit 10) (@UInt8.instOfNat (nat_lit 10))))), Not (@Membership.mem.{0, 0} UInt8 (List.{0} UInt8) (@List.instMembership.{0} UInt8) (Jlreq.Wire.Reader.bytes (Jlreq.Wire.feed answer s input)) (@OfNat.ofNat.{0} UInt8 (nat_lit 10) (@UInt8.instOfNat (nat_lit 10))))"
+model = "Jlreq.Wire.feed"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.line_payload_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

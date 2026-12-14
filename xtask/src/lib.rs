@@ -56,6 +56,8 @@ mod placeholder;
 mod policy;
 mod process;
 mod purity;
+#[cfg(test)]
+mod reader_proof;
 mod reference_tab_proof;
 mod repository;
 mod rule_address;
