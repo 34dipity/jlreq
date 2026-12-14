@@ -54,13 +54,11 @@ impl CallState {
     }
 
     pub(super) const fn charge_run(&mut self) -> Result<(), LayoutError> {
-        self.runs = self.runs.saturating_add(1);
-        check_limit(Resource::Runs, self.max_runs, self.runs)
+        charge_count(&mut self.runs, 1, Resource::Runs, self.max_runs)
     }
 
     pub(super) const fn charge_glyphs(&mut self, amount: usize) -> Result<(), LayoutError> {
-        self.glyphs = self.glyphs.saturating_add(amount);
-        check_limit(Resource::Glyphs, self.max_glyphs, self.glyphs)
+        charge_count(&mut self.glyphs, amount, Resource::Glyphs, self.max_glyphs)
     }
 
     pub(super) fn core_limits(
@@ -670,6 +668,20 @@ pub(super) fn validate_call(
         .and_then(|n| n.checked_add(document.tables.len()))
         .ok_or_else(|| LayoutError::resource(Resource::Constructs, limit, usize::MAX))?;
     check_limit(Resource::Constructs, limit, count)
+}
+
+/// Record the exact charge for diagnostics whenever the counter can hold it.
+const fn charge_count(
+    current: &mut usize,
+    amount: usize,
+    resource: Resource,
+    limit: usize,
+) -> Result<(), LayoutError> {
+    let Some(total) = current.checked_add(amount) else {
+        return Err(LayoutError::resource(resource, limit, usize::MAX));
+    };
+    *current = total;
+    check_limit(resource, limit, total)
 }
 
 pub(super) const fn check_limit(

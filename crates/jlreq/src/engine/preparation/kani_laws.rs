@@ -59,3 +59,38 @@ fn emphasis_metrics_preserve_the_reserved_ceil_half_on_both_axes() {
     );
     kani::cover!(true, "jlreq-law-reached");
 }
+
+#[kani::proof]
+fn layout_charges_compare_the_wide_total_before_accepting() {
+    let initial = kani::any::<usize>();
+    let amount = kani::any::<usize>();
+    let limit = kani::any::<usize>();
+    let mut current = initial;
+    let charged = super::charge_count(&mut current, amount, crate::Resource::Glyphs, limit);
+    let total = u128::try_from(initial).expect("usize fits u128")
+        + u128::try_from(amount).expect("usize fits u128");
+    let fits = total <= u128::try_from(limit).expect("usize fits u128");
+    let overflow = total > u128::try_from(usize::MAX).expect("usize fits u128");
+    kani::assert(
+        charged.is_ok() == fits,
+        "jlreq-law-assertion:budget-matches-wide-total",
+    );
+    kani::assert(
+        if overflow {
+            current == initial
+        } else {
+            u128::try_from(current).expect("usize fits u128") == total
+        },
+        "jlreq-law-assertion:record-only-representable-total",
+    );
+    kani::cover!(
+        fits && total == u128::try_from(limit).expect("usize fits u128"),
+        "jlreq-law-branch:exact-budget"
+    );
+    kani::cover!(!fits && !overflow, "jlreq-law-branch:past-budget");
+    kani::cover!(
+        overflow && limit == usize::MAX,
+        "jlreq-law-branch:past-counter"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
