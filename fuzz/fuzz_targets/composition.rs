@@ -10,6 +10,8 @@
 
 #![no_main]
 
+mod entry;
+
 mod support;
 
 use std::hint::black_box;
@@ -19,7 +21,6 @@ use jlreq_core::{
     Alignment, Break, Cluster, Composer, CompositionLimits, Construct, Frame, Paragraph, Ruby,
     RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop, Widow, WritingMode,
 };
-use libfuzzer_sys::fuzz_target;
 use support::{assert_ok, byte_text};
 
 const MAX_TRACED_CLUSTERS: usize = 24;
@@ -89,9 +90,9 @@ const fn style(selector: u8) -> Style {
     }
 }
 
-fuzz_target!(|data: &[u8]| {
+fn shaped_sample(data: &[u8]) -> Option<(ShapedText, usize)> {
     if data.is_empty() {
-        return;
+        return None;
     }
 
     let repeated = (0..=byte(data, 1) % 64).len();
@@ -102,7 +103,7 @@ fuzz_target!(|data: &[u8]| {
         _ => "零幅病的入力".repeat(repeated),
     };
     if source.is_empty() {
-        return;
+        return None;
     }
 
     let advance = match byte(data, 2) % 5 {
@@ -115,32 +116,32 @@ fuzz_target!(|data: &[u8]| {
     let clusters = character_ranges(&source)
         .map(|range| Cluster::new(range, jlreq_core::InlineExtent::from_units(advance)))
         .collect::<Vec<_>>();
-    let Some(first) = clusters.first() else {
-        return;
-    };
+    let first = clusters.first()?;
     let base_end = first.range().end;
-    let Some(size) = assert_ok(
+    let size = assert_ok(
         Size::square(match byte(data, 3) % 3 {
             0 => 1,
             1 => 1_000,
             _ => i32::MAX,
         }),
         "a positive em is a size",
-    ) else {
-        return;
-    };
+    )?;
     let frame = if byte(data, 4) & 1 == 0 {
         Frame::FullEm
     } else {
         Frame::Proportional
     };
-    let Some(text) = assert_ok(
-        ShapedText::new(source.clone(), size, frame, clusters),
+    let text = assert_ok(
+        ShapedText::new(source, size, frame, clusters),
         "one cluster per character is a shaped text, whatever its advance",
-    ) else {
-        return;
-    };
+    )?;
 
+    Some((text, base_end))
+}
+
+fn sample_paragraph(data: &[u8]) -> Option<Paragraph> {
+    let (text, base_end) = shaped_sample(data)?;
+    let source = text.source();
     let use_structure = byte(data, 5) & 1 != 0;
     let breaks = if use_structure {
         Vec::new()
@@ -203,9 +204,16 @@ fuzz_target!(|data: &[u8]| {
         WritingMode::VerticalRl
     })
     .build() else {
-        return;
+        return None;
     };
 
+    Some(paragraph)
+}
+
+fn exercise(data: &[u8]) {
+    let Some(paragraph) = sample_paragraph(data) else {
+        return;
+    };
     let limits = if byte(data, 12) & 1 == 0 {
         CompositionLimits::default()
     } else {
@@ -251,7 +259,7 @@ fuzz_target!(|data: &[u8]| {
             );
         },
     }
-});
+}
 
 /// What a layout states about one line: its range, inline and block origin, inline and block extent, and how many clusters and attachments it carries.
 type LineFacts = (core::ops::Range<usize>, i32, i32, i32, i32, usize, usize);

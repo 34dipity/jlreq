@@ -8,13 +8,14 @@ use std::{
     env, fs,
     io::{self, BufRead, BufReader, BufWriter, Write},
     path::PathBuf,
-    process::{Command, Output},
+    process::Output,
     str,
 };
 
 use serde_json::{Value, json};
 
 mod common;
+mod fixture_process;
 
 use common::parse_json;
 
@@ -28,7 +29,12 @@ const STDERR_FLOOD_BYTES: usize = 2_097_152;
 const MAX_RETAINED_STDERR_BYTES: usize = 1_052_672;
 
 fn main() -> io::Result<()> {
-    match env::var(MODE_ENV) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "The transport entry point selects its child or test role at startup."
+    )]
+    let role = env::var(MODE_ENV);
+    match role {
         Ok(mode) => synthetic_engine(&mode),
         Err(env::VarError::NotPresent) => transport_regressions(),
         Err(error) => Err(invalid_data(error)),
@@ -117,16 +123,20 @@ fn assert_protocol_error(mode: &str, contents: &str, expected: &str) -> io::Resu
 
 fn run(mode: &str, contents: &str) -> io::Result<Output> {
     let path = temporary_suite(mode);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "The transport fixture supplies its synthetic suite to the runner as a temporary file."
+    )]
     fs::write(&path, contents)?;
     let executable = env::current_exe()?;
-    let mut command = Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"));
+    let mut command = fixture_process::conformance();
     command.args(["--timeout-seconds", "1"]).env(MODE_ENV, mode);
     if matches!(mode, "extra-response" | "normal-limit") {
         command.args(["--max-cases", "1"]);
     }
     command.arg("run").arg(executable).arg(&path);
     let output = command.output();
-    let removed = fs::remove_file(path);
+    let removed = fixture_process::remove_suite(&path);
     match (output, removed) {
         (Ok(output), Ok(())) => Ok(output),
         (Err(error), _) | (Ok(_), Err(error)) => Err(error),

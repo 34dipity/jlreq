@@ -12,6 +12,8 @@
 
 #![no_main]
 
+mod entry;
+
 mod support;
 
 #[path = "../../crates/jlreq/tests/annotation_support/mod.rs"]
@@ -24,7 +26,6 @@ use jlreq::{
     Affinity, BaseDirection, DocumentBuilder, FontLibrary, LayoutEngine, LayoutOptions,
     ParagraphStyle, ResourceLimits, SpanStyle, TabAlignment, TabStop, Widow, WritingMode,
 };
-use libfuzzer_sys::fuzz_target;
 use support::{assert_ok, byte_text};
 
 const MAX_TEXT_BYTES: usize = 16 * 1024;
@@ -97,20 +98,7 @@ fn check_result(result: Result<jlreq::TextLayout, jlreq::LayoutError>) {
     }
 }
 
-fuzz_target!(|data: &[u8]| {
-    let annotations = annotation_support::exercise(data);
-    assert!(
-        annotations
-            .as_ref()
-            .is_ok_and(|report| report == &annotation_support::EXPECTED),
-        "mandatory SDK annotation exercise failed: {annotations:?}"
-    );
-    let controls = data.get(..8).unwrap_or(data);
-    let body = data.get(controls.len()..).unwrap_or_default();
-    let text_bytes = body
-        .get(..body.len().min(MAX_TEXT_BYTES))
-        .unwrap_or_default();
-    let text = byte_text(text_bytes);
+fn sample_options(controls: &[u8], text_length: usize) -> Option<LayoutOptions> {
     let byte = |index: usize| controls.get(index).copied().unwrap_or_default();
     let line_extent = match byte(0) % 5 {
         0 => f32::NAN,
@@ -126,7 +114,7 @@ fuzz_target!(|data: &[u8]| {
         _ => f32::from(byte(3)).mul_add(0.25, 4.0),
     };
     let Ok(options) = LayoutOptions::try_new(line_extent, font_size) else {
-        return;
+        return None;
     };
     let options = options
         .with_writing_mode(if byte(4) & 1 == 0 {
@@ -141,7 +129,7 @@ fuzz_target!(|data: &[u8]| {
         })
         .with_limits(
             ResourceLimits::default()
-                .with_max_input_bytes(text.len().max(MAX_TEXT_BYTES))
+                .with_max_input_bytes(text_length.max(MAX_TEXT_BYTES))
                 .with_max_fonts(4)
                 .with_max_font_bytes(2 * 1024 * 1024)
                 .with_max_paragraphs(512)
@@ -151,7 +139,7 @@ fuzz_target!(|data: &[u8]| {
                 .with_max_core_operations(250_000),
         );
 
-    let Some(options) = assert_ok(
+    let options = assert_ok(
         options
             .with_widow(if byte(6) & 1 == 0 {
                 Widow::Allow
@@ -160,20 +148,73 @@ fuzz_target!(|data: &[u8]| {
             })
             .with_first_line_indent(f32::from(byte(7) % 32)),
         "an indent between 0 and 31 is representable",
-    ) else {
-        return;
-    };
-    let Some(stop) = assert_ok(
+    )?;
+    let stop = assert_ok(
         TabStop::try_new(
             f32::from(byte(5)).mul_add(4.0, 1.0),
             TabAlignment::Character('.'),
         ),
         "a tab position between 1 and 1021 is positive and representable",
+    )?;
+    Some(options.with_tab_stops([stop]))
+}
+
+fn sample_document(text: &str, controls: &[u8]) -> Result<jlreq::Document, jlreq::LayoutError> {
+    let byte = |index: usize| controls.get(index).copied().unwrap_or_default();
+    let mut builder = DocumentBuilder::new(text);
+    let half = text.len() / 2;
+    check_setup(builder.span(0..half.max(1), SpanStyle::plain().with_family("Fuzz")));
+    check_setup(builder.paragraph_style(
+        0..text.len().max(1),
+        ParagraphStyle::new().with_alignment(jlreq::Alignment::Center),
+    ));
+    check_setup(builder.furiwake(0..half.max(1), 2 + u16::from(byte(0) % 3), 0.5));
+    check_setup(builder.discretionary_break(usize::from(byte(4))));
+    builder.build()
+}
+
+fn check_replay(
+    engine: &mut LayoutEngine,
+    document: &jlreq::Document,
+    valid_fonts: &FontLibrary,
+    options: &LayoutOptions,
+) {
+    check_result(black_box(engine.layout_document(
+        document,
+        valid_fonts,
+        options.clone(),
+    )));
+
+    let written = jlreq::replay::write(document, options, valid_fonts);
+    let Some(bundle) = assert_ok(
+        jlreq::replay::read(&written),
+        "a bundle this crate wrote is one it reads",
     ) else {
         return;
     };
-    let options = options.with_tab_stops([stop]);
+    assert_eq!(bundle.document(), document, "{written}");
+    assert_eq!(bundle.options(), options, "{written}");
+    assert!(bundle.mismatched_faces(valid_fonts).is_empty(), "{written}");
+}
 
+fn exercise(data: &[u8]) {
+    let annotations = annotation_support::exercise(data);
+    assert!(
+        annotations
+            .as_ref()
+            .is_ok_and(|report| report == &annotation_support::EXPECTED),
+        "mandatory SDK annotation exercise failed: {annotations:?}"
+    );
+    let controls = data.get(..8).unwrap_or(data);
+    let body = data.get(controls.len()..).unwrap_or_default();
+    let text_bytes = body
+        .get(..body.len().min(MAX_TEXT_BYTES))
+        .unwrap_or_default();
+    let text = byte_text(text_bytes);
+    let byte = |index: usize| controls.get(index).copied().unwrap_or_default();
+    let Some(options) = sample_options(controls, text.len()) else {
+        return;
+    };
     let mut valid_fonts = FontLibrary::new();
     if valid_fonts
         .register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))
@@ -214,37 +255,10 @@ fuzz_target!(|data: &[u8]| {
             "the engine answered differently after what it was asked before"
         );
 
-        let mut builder = DocumentBuilder::new(text.as_str());
-        let half = text.len() / 2;
-        check_setup(builder.span(0..half.max(1), SpanStyle::plain().with_family("Fuzz")));
-        check_setup(builder.paragraph_style(
-            0..text.len().max(1),
-            ParagraphStyle::new().with_alignment(jlreq::Alignment::Center),
-        ));
-        check_setup(builder.furiwake(0..half.max(1), 2 + u16::from(byte(0) % 3), 0.5));
-        check_setup(builder.discretionary_break(usize::from(byte(4))));
-        match builder.build() {
+        match sample_document(&text, controls) {
             Err(error) => assert!(!error.code().is_empty()),
             Ok(document) => {
-                check_result(black_box(engine.layout_document(
-                    &document,
-                    &valid_fonts,
-                    options.clone(),
-                )));
-
-                let written = jlreq::replay::write(&document, &options, &valid_fonts);
-                let Some(bundle) = assert_ok(
-                    jlreq::replay::read(&written),
-                    "a bundle this crate wrote is one it reads",
-                ) else {
-                    return;
-                };
-                assert_eq!(bundle.document(), &document, "{written}");
-                assert_eq!(bundle.options(), &options, "{written}");
-                assert!(
-                    bundle.mismatched_faces(&valid_fonts).is_empty(),
-                    "{written}"
-                );
+                check_replay(&mut engine, &document, &valid_fonts, &options);
             },
         }
     }
@@ -263,4 +277,4 @@ fuzz_target!(|data: &[u8]| {
         assert!(black_box(arbitrary_fonts.get(&foreign)).is_none());
         check_result(black_box(jlreq::layout(&text, &arbitrary_fonts, options)));
     }
-});
+}

@@ -6,12 +6,39 @@
 
 #![no_main]
 
+mod entry;
+
 use quote::ToTokens as _;
 use xtask::lints::Source;
 
 const PATH: &str = "fuzz/source.rs";
 
-libfuzzer_sys::fuzz_target!(|data: &[u8]| {
+fn check_style_helpers(style_helpers: [String; 2], printed_text: &str) {
+    for (expanded, printed) in style_helpers
+        .into_iter()
+        .zip(xtask::expand_style_answer_helpers(printed_text))
+    {
+        let expanded_parse = xtask::syntax::parse_file(&expanded);
+        let printed = xtask::syntax::parse_file(&printed);
+        assert!(
+            expanded_parse.is_ok(),
+            "Style helper expansion made valid Rust unparsable: {expanded_parse:?}\n{expanded}"
+        );
+        assert!(
+            printed.is_ok(),
+            "printed Style helper expansion is unparsable: {printed:?}"
+        );
+        let (Ok(expanded_parse), Ok(printed)) = (expanded_parse, printed) else {
+            return;
+        };
+        assert_eq!(
+            expanded_parse, printed,
+            "printing changed the source-bound Style helper projection"
+        );
+    }
+}
+
+fn exercise(data: &[u8]) {
     let Ok(raw_source) = std::str::from_utf8(data) else {
         return;
     };
@@ -73,28 +100,7 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
             xtask::native_sum::step::translate(&round_trip.text),
             "printing changed the typed allocator transition translation"
         );
-        for (expanded, printed) in style_helpers
-            .into_iter()
-            .zip(xtask::expand_style_answer_helpers(&round_trip.text))
-        {
-            let expanded_parse = xtask::syntax::parse_file(&expanded);
-            let printed = xtask::syntax::parse_file(&printed);
-            assert!(
-                expanded_parse.is_ok(),
-                "Style helper expansion made valid Rust unparsable: {expanded_parse:?}\n{expanded}"
-            );
-            assert!(
-                printed.is_ok(),
-                "printed Style helper expansion is unparsable: {printed:?}"
-            );
-            let (Ok(expanded_parse), Ok(printed)) = (expanded_parse, printed) else {
-                continue 'source;
-            };
-            assert_eq!(
-                expanded_parse, printed,
-                "printing changed the source-bound Style helper projection"
-            );
-        }
+        check_style_helpers(style_helpers, &round_trip.text);
         let ranges = xtask::syntax::token_ranges(&tokens);
         assert!(ranges.is_ok(), "native AST tokens did not lex");
         let Ok(ranges) = ranges else {
@@ -107,4 +113,4 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
             "a token range is outside UTF-8 boundaries"
         );
     }
-});
+}

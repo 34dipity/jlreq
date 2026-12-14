@@ -639,7 +639,7 @@ mod tests {
             "{}",
             added.stderr_text().expect("git writes UTF-8")
         );
-        std::fs::remove_file(scratch.path().join("k/src/gone.rs")).expect("removed");
+        crate::write::remove_file(&scratch.path().join("k/src/gone.rs")).expect("removed");
         let universe = read(scratch.path()).expect("the universe is read");
         assert_eq!(universe.violations.len(), 2, "{:?}", universe.violations);
         assert!(universe.violations[0].starts_with("k/src/link.rs: is a symbolic link"));

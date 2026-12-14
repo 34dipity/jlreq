@@ -9,9 +9,9 @@
 
 #![no_main]
 
-use std::{hint::black_box, str};
+mod entry;
 
-use libfuzzer_sys::fuzz_target;
+use std::{hint::black_box, str};
 
 #[path = "../../crates/jlreq-conformance/src/strict_json.rs"]
 mod strict_json;
@@ -22,7 +22,7 @@ mod validation;
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 const MAX_CASES: usize = 200_000;
 
-fuzz_target!(|data: &[u8]| {
+fn exercise(data: &[u8]) {
     for line in data.split(|byte| *byte == b'\n').take(MAX_CASES + 1) {
         if line.is_empty() || line.len() > MAX_MESSAGE_BYTES {
             continue;
@@ -36,4 +36,4 @@ fuzz_target!(|data: &[u8]| {
         black_box(validation::validate_envelope(&value, false).is_ok());
         black_box(validation::validate_envelope(&value, true).is_ok());
     }
-});
+}

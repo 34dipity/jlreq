@@ -13,6 +13,9 @@ use std::{
 };
 
 mod common;
+mod fixture_process;
+
+use fixture_process::conformance;
 
 use common::parse_json;
 use serde_json::{Value, json};
@@ -34,7 +37,7 @@ fn with_suite(
     let written = file.write_all(input);
     drop(file);
     let output = written.and_then(|()| run(&path));
-    let cleanup = fs::remove_file(path);
+    let cleanup = fixture_process::remove_suite(&path);
     match (output, cleanup) {
         (Ok(output), Ok(())) => Ok(output),
         (Err(error), _) | (_, Err(error)) => Err(error),
@@ -47,12 +50,8 @@ fn output_with_stdin(mut command: Command, label: &str, input: &[u8]) -> io::Res
     })
 }
 
-fn conformance() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_jlreq-conformance"))
-}
-
 fn sample_engine() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_jlreq-sample-engine"))
+    fixture_process::executable(Path::new(env!("CARGO_BIN_EXE_jlreq-sample-engine")))
 }
 
 fn utf8(bytes: &[u8]) -> Cow<'_, str> {
@@ -64,13 +63,9 @@ fn utf8(bytes: &[u8]) -> Cow<'_, str> {
 
 fn wire_engine() -> Command {
     match option_env!("JLREQ_TEST_ENGINE") {
-        Some(path) => reference_engine(Path::new(path)),
+        Some(path) => fixture_process::executable(Path::new(path)),
         None => sample_engine(),
     }
-}
-
-fn reference_engine(path: &Path) -> Command {
-    Command::new(path)
 }
 
 #[test]
@@ -793,7 +788,7 @@ fn document_exchange(label: &str, input: &[u8]) -> io::Result<Output> {
     if let Some(paths) = option_env!("JLREQ_DOCUMENT_PEERS") {
         let mut earlier = vec![&output];
         let peers = std::env::split_paths(paths)
-            .map(|path| output_with_stdin(reference_engine(&path), label, input))
+            .map(|path| output_with_stdin(fixture_process::executable(&path), label, input))
             .collect::<io::Result<Vec<_>>>()?;
         if peers.len() != 3 {
             return Err(io::Error::other("three reference engines are required"));

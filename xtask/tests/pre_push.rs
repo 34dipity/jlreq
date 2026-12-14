@@ -20,7 +20,7 @@ use std::io;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use xtask::write;
 
@@ -125,9 +125,18 @@ fn stderr(output: &Output) -> Result<String, TestError> {
     Ok(String::from_utf8(output.stderr.clone())?)
 }
 
+/// Read the timestamp used to detect an unnecessary checkout.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "The test compares modification times to detect a rewritten checkout file."
+)]
+fn fixture_modified(path: &Path) -> io::Result<std::time::SystemTime> {
+    fs::metadata(path)?.modified()
+}
+
 /// Make a file something a shell will run.
 fn executable(path: &Path, text: &str) -> io::Result<()> {
-    fs::write(path, text)?;
+    write::file(path, text.as_bytes())?;
     let mut permissions = fs::metadata(path)?.permissions();
     permissions.set_mode(0o755);
     fs::set_permissions(path, permissions)
@@ -158,7 +167,7 @@ impl Scratch {
         let commands = root.path().join("bin");
         let mut paths = vec![commands.clone()];
         paths.extend(std::env::split_paths(
-            &std::env::var_os("PATH").unwrap_or_default(),
+            &xtask::environment("PATH").unwrap_or_default(),
         ));
         let scratch = Self {
             work: root.path().join("work"),
@@ -201,14 +210,14 @@ impl Scratch {
         let hooks = hooks.to_str().ok_or("a scratch path that is not UTF-8")?;
         scratch.git(&scratch.work, &["config", "core.hooksPath", hooks])?;
         scratch.git(&scratch.work, &["remote", "add", "origin", "../remote.git"])?;
-        fs::write(scratch.work.join(".gitignore"), "/target\nlocal-only\n")?;
+        write::file(&scratch.work.join(".gitignore"), b"/target\nlocal-only\n")?;
         scratch.commit("before")?;
         Ok(scratch)
     }
 
     /// A command in `directory` that sees this scratch directory's `PATH`, temporary directory and git identity, and nothing of the repository or settings it was started from.
     fn command(&self, program: &str, directory: &Path) -> Command {
-        let mut command = Command::new(program);
+        let mut command = xtask::command(program.as_ref(), &[]);
         command
             .current_dir(directory)
             .env("PATH", &self.path)
@@ -241,7 +250,7 @@ impl Scratch {
 
     /// Commit `tracked` reading `text` in `directory` and return the commit.
     fn commit_in(&self, directory: &Path, text: &str) -> Result<String, TestError> {
-        fs::write(directory.join("tracked"), format!("{text}\n"))?;
+        write::file(&directory.join("tracked"), format!("{text}\n").as_bytes())?;
         self.git(directory, &["add", "--all"])?;
         self.git(directory, &["commit", "--quiet", "--message", text])?;
         self.git(directory, &["rev-parse", "HEAD"])
@@ -404,10 +413,10 @@ fn the_next_push_reuses_the_tree_and_its_build_directory() -> Result<(), TestErr
     let tree = scratch.tree()?;
     let build = scratch.work.join("target").join("pre-push");
     ensure_eq!(fs::read_link(tree.join("target"))?, build);
-    let shared = fs::metadata(tree.join(".gitignore"))?.modified()?;
+    let shared = fixture_modified(&tree.join(".gitignore"))?;
 
-    fs::write(build.join("built-by-an-earlier-push"), "")?;
-    fs::write(tree.join("local-only"), "built by an earlier run\n")?;
+    write::file(&build.join("built-by-an-earlier-push"), b"")?;
+    write::file(&tree.join("local-only"), b"built by an earlier run\n")?;
     let head = scratch.commit("after")?;
     let second = scratch.push(&scratch.work, &["origin", "HEAD:refs/heads/main"], &[])?;
     ensure!(second.status.success(), "{}", stderr(&second)?);
@@ -419,7 +428,7 @@ fn the_next_push_reuses_the_tree_and_its_build_directory() -> Result<(), TestErr
         fs::read_to_string(tree.join("local-only"))?,
         "built by an earlier run\n"
     );
-    ensure_eq!(fs::metadata(tree.join(".gitignore"))?.modified()?, shared);
+    ensure_eq!(fixture_modified(&tree.join(".gitignore"))?, shared);
     ensure_eq!(fs::read_to_string(tree.join("tracked"))?, "after\n");
     ensure_eq!(scratch.remote_branch("main"), Some(head));
     Ok(())
@@ -458,7 +467,7 @@ fn a_tree_that_vanished_is_rendered_again() -> Result<(), TestError> {
     let first = scratch.push(&scratch.work, &["origin", "HEAD:refs/heads/main"], &[])?;
     ensure!(first.status.success(), "{}", stderr(&first)?);
     let tree = scratch.tree()?;
-    fs::remove_dir_all(tree.parent().ok_or("the tree has no parent")?)?;
+    write::remove_directory_tree(tree.parent().ok_or("the tree has no parent")?)?;
 
     let head = scratch.commit("after")?;
     let second = scratch.push(&scratch.work, &["origin", "HEAD:refs/heads/main"], &[])?;
@@ -482,8 +491,8 @@ fn a_tree_that_lost_its_repository_is_rendered_again() -> Result<(), TestError> 
     let first = scratch.push(&scratch.work, &["origin", "HEAD:refs/heads/main"], &[])?;
     ensure!(first.status.success(), "{}", stderr(&first)?);
     let tree = scratch.tree()?;
-    fs::write(tree.join(".git"), "gitdir: /nonexistent\n")?;
-    fs::write(tree.join("stray"), "from before\n")?;
+    write::file(&tree.join(".git"), b"gitdir: /nonexistent\n")?;
+    write::file(&tree.join("stray"), b"from before\n")?;
 
     let head = scratch.commit("after")?;
     let second = scratch.push(&scratch.work, &["origin", "HEAD:refs/heads/main"], &[])?;
@@ -681,9 +690,9 @@ fn edits_beside_the_commit_cannot_reach_the_check() -> Result<(), TestError> {
     let scratch = Scratch::new(
         "test ! -e local-only && test ! -e adjacent && test \"$(cat tracked)\" = before",
     )?;
-    fs::write(scratch.work.join("tracked"), "edited\n")?;
-    fs::write(scratch.work.join("local-only"), "ignored input\n")?;
-    fs::write(scratch.work.join("adjacent"), "untracked input\n")?;
+    write::file(&scratch.work.join("tracked"), b"edited\n")?;
+    write::file(&scratch.work.join("local-only"), b"ignored input\n")?;
+    write::file(&scratch.work.join("adjacent"), b"untracked input\n")?;
     let output = scratch.push(&scratch.work, &["origin", "HEAD:refs/heads/main"], &[])?;
 
     ensure!(output.status.success(), "{}", stderr(&output)?);
@@ -758,7 +767,7 @@ fn a_target_directory_in_the_environment_does_not_reach_the_check() -> Result<()
 fn a_check_past_its_budget_is_stopped_with_everything_it_started() -> Result<(), TestError> {
     let scratch = Scratch::new("sleep 45 & wait")?;
     let head = scratch.git(&scratch.work, &["rev-parse", "HEAD"])?;
-    let started = Instant::now();
+    let started = xtask::clock();
     let output = scratch.feed(
         &format!("refs/heads/main {head} refs/heads/main {ABSENT}\n"),
         &[("JLREQ_PUSH_BUDGET_SECONDS", "1")],

@@ -9,6 +9,8 @@
 
 #![no_main]
 
+mod entry;
+
 use std::hint::black_box;
 use std::num::NonZeroUsize;
 
@@ -16,7 +18,6 @@ use jlreq_core::{
     Alignment, BlockExtent, Break, Cluster, Construct, Frame, InlineExtent, Paragraph, Ruby,
     RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop, Widow, WritingMode,
 };
-use libfuzzer_sys::fuzz_target;
 
 const SOURCES: &[&str] = &[
     "",
@@ -178,45 +179,55 @@ fn style(selector: u8) -> Style {
     }
 }
 
-fuzz_target!(|data: &[u8]| {
-    if data.is_empty() {
-        return;
-    }
-
-    let mut cursor = 0;
-    let Some(source) = cyclic(SOURCES, usize::from(take(data, &mut cursor))) else {
-        return;
-    };
-    let selected_size = match take(data, &mut cursor) % 4 {
+fn shaped_sample(data: &[u8], cursor: &mut usize) -> Option<ShapedText> {
+    let source = cyclic(SOURCES, usize::from(take(data, cursor)))?;
+    let selected_size = match take(data, cursor) % 4 {
         0 => Size::new(
-            InlineExtent::from_units(take_i32(data, &mut cursor)),
-            BlockExtent::from_units(take_i32(data, &mut cursor)),
+            InlineExtent::from_units(take_i32(data, cursor)),
+            BlockExtent::from_units(take_i32(data, cursor)),
         ),
         1 => Size::square(1),
         2 => Size::square(1_000),
         _ => Size::square(i32::MAX),
     };
     let Ok(size) = selected_size else {
-        return;
+        return None;
     };
-    let selected_frame = frame(take(data, &mut cursor));
-    let clusters = if take(data, &mut cursor) & 1 == 0 {
-        raw_clusters(source, data, &mut cursor)
+    let selected_frame = frame(take(data, cursor));
+    let clusters = if take(data, cursor) & 1 == 0 {
+        raw_clusters(source, data, cursor)
     } else {
-        valid_clusters(source, data, &mut cursor)
+        valid_clusters(source, data, cursor)
     };
     let Ok(text) = ShapedText::new(source, size, selected_frame, clusters) else {
-        return;
+        return None;
     };
 
-    let extent = match take(data, &mut cursor) % 6 {
+    Some(text)
+}
+
+const fn sample_extent(selection: u8) -> i32 {
+    match selection % 6 {
         0 => -1,
         1 => 0,
         2 => 1,
         3 => 1_000,
         4 => 4_000,
         _ => i32::MAX,
+    }
+}
+
+fn exercise(data: &[u8]) {
+    if data.is_empty() {
+        return;
+    }
+
+    let mut cursor = 0;
+    let Some(text) = shaped_sample(data, &mut cursor) else {
+        return;
     };
+    let source = text.source();
+    let extent = sample_extent(take(data, &mut cursor));
     let mut breaks = Vec::new();
     for _ in 0..usize::from(take(data, &mut cursor) % 7) {
         let offset = sample_offset(source.len(), take(data, &mut cursor));
@@ -288,4 +299,4 @@ fuzz_target!(|data: &[u8]| {
         paragraph.writing_mode(),
         style(take(data, &mut cursor)),
     ));
-});
+}

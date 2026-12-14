@@ -95,12 +95,19 @@ pub(crate) fn git_with_input(
         .stdin
         .take()
         .ok_or_else(|| io::Error::other("git was started without a standard input"))?;
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let output = child.wait_with_output()?;
-    writer
-        .join()
-        .map_err(|_| io::Error::other("the thread writing to git's standard input panicked"))??;
-    Ok(Finished::from(output))
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.write_all(input.as_bytes()));
+        let pending = child.wait_with_output();
+        let result = writer.join();
+        let output = pending?;
+        let Ok(written) = result else {
+            return Err(io::Error::other(
+                "the thread writing to git's standard input panicked",
+            ));
+        };
+        written?;
+        Ok(Finished::from(output))
+    })
 }
 
 /// Every existing path under `pathspecs` that belongs to the repository at `root`.
@@ -220,6 +227,10 @@ fn cargo_command_without(directory: &Path, arguments: &[&OsStr], removed: &[&str
 
 /// Read one process environment variable without requiring UTF-8.
 #[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "The process adapter reads the requested environment variable for its caller."
+)]
 pub fn environment(variable: &str) -> Option<OsString> {
     std::env::var_os(variable)
 }
@@ -231,6 +242,10 @@ fn cargo_executable() -> OsString {
 /// Prepare a command with its initial arguments without starting it.
 #[must_use]
 pub fn command(executable: &OsStr, arguments: &[&OsStr]) -> Command {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Only the process adapter constructs commands to run external programs."
+    )]
     let mut command = Command::new(executable);
     command.args(arguments);
     command
@@ -238,10 +253,18 @@ pub fn command(executable: &OsStr, arguments: &[&OsStr]) -> Command {
 
 /// Read the monotonic clock for bounded process supervision.
 #[must_use]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Process deadlines use a monotonic clock."
+)]
 pub fn clock() -> std::time::Instant {
     std::time::Instant::now()
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "The child status poll waits between attempts until the process exits or the deadline expires."
+)]
 fn wait_for(duration: std::time::Duration) {
     std::thread::park_timeout(duration);
 }
@@ -993,7 +1016,6 @@ pub mod nextest_leaks {
 #[cfg(test)]
 mod tests {
     use std::ffi::OsStr;
-    use std::fs;
     use std::path::Path;
 
     use super::{
@@ -1125,7 +1147,7 @@ mod tests {
                 .expect("git runs")
                 .succeeded()
         );
-        fs::remove_file(root.join("deleted.md")).expect("the tracked file is removed");
+        crate::write::remove_file(&root.join("deleted.md")).expect("the tracked file is removed");
 
         let mut paths = tracked_paths(root, &["*.md"]).expect("git lists");
         paths.sort();

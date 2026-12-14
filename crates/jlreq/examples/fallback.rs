@@ -4,12 +4,14 @@
 
 //! Register several faces, steer fallback, and address one by family.
 
+mod arguments;
+
 use std::error::Error;
 
 use jlreq::{DocumentBuilder, FontLibrary, LayoutOptions, SpanStyle};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut arguments = std::env::args().skip(1);
+    let mut arguments = arguments::read();
     let primary_path = arguments
         .next()
         .ok_or("pass one or two font paths (Japanese first)")?;

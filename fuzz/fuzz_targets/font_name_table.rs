@@ -9,11 +9,12 @@
 
 #![no_main]
 
+mod entry;
+
 use std::hint::black_box;
 use std::sync::Arc;
 
 use jlreq::FontLibrary;
-use libfuzzer_sys::fuzz_target;
 
 const TABLE_TAGS: [&[u8; 4]; 5] = [b"name", b"head", b"hhea", b"OS/2", b"post"];
 
@@ -40,14 +41,15 @@ fn check_font(data: &[u8]) {
     }
 }
 
-fuzz_target!(|data: &[u8]| {
+fn exercise(data: &[u8]) {
     check_font(data);
 
     let payload = data.get(1..).unwrap_or_default();
-    let tag_count = usize::from(data.first().copied().unwrap_or_default() % 6);
+    let count = u16::from(data.first().copied().unwrap_or_default() % 6);
+    let tag_count = usize::from(count);
     let mut font = Vec::new();
     font.extend_from_slice(&0x0001_0000_u32.to_be_bytes());
-    font.extend_from_slice(&u16::try_from(tag_count).unwrap_or_default().to_be_bytes());
+    font.extend_from_slice(&count.to_be_bytes());
     font.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
     let Some(header) = tag_count
         .checked_mul(16)
@@ -55,16 +57,19 @@ fuzz_target!(|data: &[u8]| {
     else {
         return;
     };
+    let Ok(offset) = u32::try_from(header) else {
+        return;
+    };
+    let length = match u32::try_from(payload.len()) {
+        Ok(length) => length,
+        Err(_) => 0,
+    };
     for tag in TABLE_TAGS.iter().take(tag_count) {
         font.extend_from_slice(*tag);
         font.extend_from_slice(&[0, 0, 0, 0]);
-        font.extend_from_slice(&u32::try_from(header).unwrap_or_default().to_be_bytes());
-        font.extend_from_slice(
-            &u32::try_from(payload.len())
-                .unwrap_or_default()
-                .to_be_bytes(),
-        );
+        font.extend_from_slice(&offset.to_be_bytes());
+        font.extend_from_slice(&length.to_be_bytes());
     }
     font.extend_from_slice(payload);
     check_font(&font);
-});
+}

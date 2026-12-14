@@ -4,13 +4,15 @@
 
 //! Center a heading, indent body text, and narrow a quotation in one document.
 
+mod arguments;
+
 use std::error::Error;
 
 use jlreq::{Alignment, DocumentBuilder, FontLibrary, LayoutOptions, ParagraphStyle, Widow};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let path = std::env::args()
-        .nth(1)
+    let path = arguments::read()
+        .next()
         .ok_or("pass a TTF, OTF, or TTC path")?;
 
     let heading = "組版の見出し";

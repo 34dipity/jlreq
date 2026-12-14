@@ -6,6 +6,8 @@
 
 #![no_main]
 
+mod entry;
+
 use xtask::workflow::{Job, Workflow};
 
 const JOBS_HEADER: &str = "jobs:\n";
@@ -45,7 +47,7 @@ fn same_job(before: &Job<'_>, after: &Job<'_>) {
     }
 }
 
-libfuzzer_sys::fuzz_target!(|data: &[u8]| {
+fn exercise(data: &[u8]) {
     let Ok(source) = std::str::from_utf8(data) else {
         return;
     };
@@ -86,4 +88,4 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         };
         same_job(job, first);
     }
-});
+}

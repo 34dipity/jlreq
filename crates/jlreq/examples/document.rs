@@ -4,6 +4,8 @@
 
 //! Build all nine typed inline constructs and inspect what came back.
 
+mod arguments;
+
 use std::error::Error;
 use std::ops::Range;
 
@@ -19,8 +21,8 @@ const SUBSCRIPT_RANGE: Range<usize> = 45..48;
 const FORMULA_RANGE: Range<usize> = 49..52;
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let path = std::env::args()
-        .nth(1)
+    let path = arguments::read()
+        .next()
         .ok_or("pass a TTF, OTF, or TTC path")?;
 
     let text = "漢字12 注記 割注 振分け 字取り * H2O x+y";

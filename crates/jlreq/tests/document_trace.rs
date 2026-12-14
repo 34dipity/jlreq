@@ -21,6 +21,7 @@
 mod boundary_support;
 mod condition_support;
 mod equality_support;
+mod golden_support;
 
 use boundary_support::FixtureError;
 use condition_support::ensure;
@@ -43,7 +44,7 @@ use jlreq::{
 use trace_support as trace_diff;
 
 /// The environment variable that rewrites the goldens instead of comparing them.
-const BLESS: &str = "JLREQ_BLESS";
+use golden_support::BLESS;
 
 /// One recorded scenario: a name, a document, and the options it is laid out under.
 struct Scenario {
@@ -264,15 +265,15 @@ fn goldens() -> PathBuf {
 #[test]
 fn every_recorded_trace_matches_its_golden() -> Result<(), Box<dyn Error>> {
     let directory = goldens();
-    fs::create_dir_all(&directory)?;
-    let bless = std::env::var_os(BLESS).is_some();
+    golden_support::directory(&directory)?;
+    let bless = golden_support::blessing();
     let mut expected = BTreeSet::new();
     for scenario in corpus()? {
         let path = directory.join(format!("{name}.txt", name = scenario.name));
         expected.insert(path.clone());
         let recorded = record(&scenario)?;
         if bless {
-            fs::write(&path, recorded.as_bytes())?;
+            golden_support::record(&path, recorded.as_bytes())?;
             continue;
         }
         let golden = fs::read_to_string(&path).map_err(|error| {

@@ -9,11 +9,12 @@
 
 #![no_main]
 
+mod entry;
+
 use std::hint::black_box;
 
 use jlreq::core::verify::inspect_flow;
 use jlreq::core::{FlowLine, RegionPlan, flow};
-use libfuzzer_sys::fuzz_target;
 
 /// The most lines one run holds, so that the quadratic search stays a fuzz target rather than a timeout.
 const MAX_LINES: usize = 512;
@@ -45,7 +46,7 @@ fn region_depth(value: u8) -> Option<jlreq_core::BlockExtent> {
         .map(jlreq_core::BlockExtent::from_units)
 }
 
-fuzz_target!(|data: &[u8]| {
+fn exercise(data: &[u8]) {
     let byte = |index: usize| data.get(index).copied().unwrap_or_default();
     let Some(depth) = region_depth(byte(REGION_EXTENT_INDEX)) else {
         return;
@@ -127,4 +128,4 @@ fuzz_target!(|data: &[u8]| {
         flowed.placed().end <= run.len(),
         "a flow placed lines the run does not have: {flowed:?}"
     );
-});
+}

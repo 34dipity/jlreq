@@ -13,6 +13,8 @@
 //!
 //! and it writes the bundle, reads it back, and reports whether the replayed layout is the one it started from.
 
+mod arguments;
+
 use std::error::Error;
 use std::ops::Range;
 
@@ -25,7 +27,7 @@ const LINE_EXTENT: f32 = 160.0;
 const FONT_SIZE: f32 = 16.0;
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut arguments = std::env::args().skip(1);
+    let mut arguments = arguments::read();
     let font = arguments
         .next()
         .ok_or("pass a TTF, OTF, or TTC path, and optionally where to write the bundle")?;
@@ -48,6 +50,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let bundle = replay::write(&document, &options, &fonts);
     match destination {
         Some(path) => {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "The replay example writes a file only when the caller supplies a destination."
+            )]
             std::fs::write(&path, &bundle)?;
             println!("wrote {} byte(s) to {path}", bundle.len());
         },

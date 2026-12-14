@@ -14,6 +14,8 @@
 //! Drawing only the union would hide the very thing this file exists to show: a union contains every cell by construction, so a cell that left its line would still look enclosed.
 //! Ruby stands outside the solid box on purpose; a body cell outside it is a defect, and `jlreq::verify` names it.
 
+mod arguments;
+
 use std::error::Error;
 use std::fmt::{self, Write as _};
 
@@ -67,12 +69,9 @@ impl Error for SvgError {
 const ANNOTATIONS: [&str; 3] = ["にほんご", "", ""];
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let path = std::env::args()
-        .nth(1)
-        .ok_or("pass a TTF, OTF, or TTC path")?;
-    let out = std::env::args()
-        .nth(2)
-        .unwrap_or_else(|| "layout.svg".to_owned());
+    let mut arguments = arguments::read();
+    let path = arguments.next().ok_or("pass a TTF, OTF, or TTC path")?;
+    let out = arguments.next().unwrap_or_else(|| "layout.svg".to_owned());
 
     let face = std::fs::read(&path)?;
     let mut fonts = FontLibrary::new();
@@ -137,6 +136,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     )?;
 
     writeln!(svg, "</svg>")?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "The SVG example writes the drawing to its selected output path."
+    )]
     std::fs::write(&out, svg)?;
     println!("wrote {out}");
     Ok(())

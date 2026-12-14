@@ -10,6 +10,10 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "The entry point reads command line arguments once for the task dispatcher."
+    )]
     let mut arguments = std::env::args().skip(1);
     let Some(task) = arguments.next() else {
         eprint!("{}", xtask::usage());

@@ -349,7 +349,12 @@ fn measure_core(samples: usize) -> Result<(), BenchmarkError> {
 }
 
 fn sample_count() -> usize {
-    let parsed = match env::var("JLREQ_BENCH_SAMPLES") {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "The benchmark runner reads its requested sample count before timing operations."
+    )]
+    let samples = env::var("JLREQ_BENCH_SAMPLES");
+    let parsed = match samples {
         Ok(raw) => match raw.parse::<usize>() {
             Ok(parsed) => Some(parsed),
             Err(_) => None,
@@ -371,6 +376,10 @@ fn measure(
     }
     let mut elapsed = Vec::with_capacity(samples);
     for _ in 0..samples {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "The benchmark measures elapsed time for each operation."
+        )]
         let started = Instant::now();
         black_box(operation()?);
         elapsed.push(started.elapsed());

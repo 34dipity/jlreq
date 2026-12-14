@@ -356,12 +356,21 @@ pub(crate) fn hold(
         return Err(LockError::InvalidName(name.clone()));
     }
     let rendered = render(observed);
-    if std::env::var_os(BLESS).is_some() {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "The lock runner reads the request to replace a complete lock."
+    )]
+    let update = std::env::var_os(BLESS).is_some();
+    if update {
         if !unexamined.is_empty() {
             return Err(LockError::IncompleteBless(
                 unexamined.iter().map(|item| (*item).to_owned()).collect(),
             ));
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "The lock runner writes only after checking that every item was examined."
+        )]
         fs::write(path, rendered.as_bytes()).map_err(|source| LockError::Write {
             path: path.to_owned(),
             source,

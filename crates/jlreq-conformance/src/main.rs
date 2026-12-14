@@ -31,7 +31,12 @@ const WATCHDOG_TICK: Duration = Duration::from_millis(100);
 const USAGE_ERROR_STATUS: u8 = 2;
 
 fn main() -> ExitCode {
-    match parse_invocation(env::args().skip(1)) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "The entry point supplies the command line to the invocation parser."
+    )]
+    let arguments = env::args().skip(1);
+    match parse_invocation(arguments) {
         Ok(Invocation::Help) => {
             print_help();
             ExitCode::SUCCESS
@@ -546,7 +551,7 @@ mod tests {
     /// An activity mark last moved five seconds ago.
     fn stale_mark() -> Mutex<Instant> {
         Mutex::new(
-            Instant::now()
+            crate::runner::process::clock()
                 .checked_sub(Duration::from_secs(5))
                 .expect("five seconds before now is representable"),
         )

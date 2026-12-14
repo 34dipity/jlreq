@@ -76,7 +76,7 @@ async fn run_process(
     cases: &[Case],
     options: &Options,
 ) -> Result<usize, RunnerError> {
-    let activity = Mutex::new(Instant::now());
+    let activity = Mutex::new(clock());
     let mut responses = Responses::new(cases);
     let mut captured = StderrCapture {
         retained: Vec::new(),
@@ -423,8 +423,16 @@ pub(crate) fn watchdog_wait(
 /// # Errors
 ///
 /// [`ActivityPoisoned`] when a panicking thread has poisoned the mark, which is then never moved again.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "The process watchdog uses monotonic time to enforce its deadline."
+)]
+pub(crate) fn clock() -> Instant {
+    Instant::now()
+}
+
 pub(crate) fn mark_activity(activity: &Mutex<Instant>) -> Result<(), ActivityPoisoned> {
-    *activity.lock()? = Instant::now();
+    *activity.lock()? = clock();
     Ok(())
 }
 
@@ -472,7 +480,7 @@ fn diagnostic_text(bytes: &[u8]) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Options, Responses, StderrCapture, Workers, drain_stderr, drive_io, read_responses,
+        Options, Responses, StderrCapture, Workers, clock, drain_stderr, drive_io, read_responses,
         stop_child, write_requests,
     };
     use std::{
@@ -530,7 +538,7 @@ mod tests {
             .build()
             .expect("the test runtime starts")
             .block_on(async {
-                let started = Instant::now();
+                let started = clock();
                 let activity = Mutex::new(started);
                 let mut captured = StderrCapture {
                     retained: Vec::new(),
@@ -569,7 +577,7 @@ mod tests {
         let mut stderr = io::stderr().lock();
         stderr.write_all(b"x")?;
         io::stdin().lock().read_exact(&mut [0])?;
-        let started = Instant::now();
+        let started = clock();
         while started.elapsed() < Duration::from_millis(200) {
             stderr.write_all(&[b'x'; 8192])?;
         }
@@ -598,7 +606,7 @@ mod tests {
                     retained: ready.to_vec(),
                     discarded: 0,
                 };
-                let started = Instant::now();
+                let started = clock();
                 let activity = Mutex::new(started);
                 let outcome = drive_io(
                     Workers {
@@ -643,7 +651,7 @@ mod tests {
                     .expect("the built-in suite is valid");
                 cases.truncate(1);
                 let (input, mut peer) = tokio::io::duplex(1);
-                let activity = Mutex::new(Instant::now());
+                let activity = Mutex::new(clock());
                 let outcome = drive_io(
                     Workers {
                         writer: write_requests(input, &cases, &activity),
@@ -682,7 +690,7 @@ mod tests {
             .block_on(async {
                 let (output, mut peer) = tokio::io::duplex(8);
                 peer.write_all(b"{").await?;
-                let activity = Mutex::new(Instant::now());
+                let activity = Mutex::new(clock());
                 let mut responses = Responses::new(&[]);
                 let options = Options::standard();
                 let outcome = drive_io(
@@ -720,7 +728,7 @@ mod tests {
             .block_on(async {
                 let (stderr, mut peer) = tokio::io::duplex(32);
                 peer.write_all(b"before failure").await?;
-                let activity = Mutex::new(Instant::now());
+                let activity = Mutex::new(clock());
                 let mut captured = StderrCapture {
                     retained: Vec::new(),
                     discarded: 0,
@@ -774,7 +782,7 @@ mod tests {
                     retained: Vec::new(),
                     discarded: 0,
                 };
-                let started = Instant::now();
+                let started = clock();
                 let activity = Mutex::new(started);
                 let checked = async {
                     let outcome = drive_io(

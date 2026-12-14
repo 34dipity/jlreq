@@ -21,6 +21,7 @@
 
 mod boundary_support;
 mod equality_support;
+mod golden_support;
 
 use boundary_support::FixtureError;
 use equality_support::ensure_eq;
@@ -39,7 +40,7 @@ use jlreq::{
 };
 
 /// The environment variable that rewrites the golden instead of comparing it.
-const BLESS: &str = "JLREQ_BLESS";
+use golden_support::BLESS;
 
 /// Where the counts live.
 /// Where the counts live.
@@ -218,9 +219,9 @@ fn the_work_one_layout_costs_is_the_work_it_cost_before() -> Result<(), Box<dyn 
     }
 
     let path = golden_path();
-    if std::env::var_os(BLESS).is_some() {
-        fs::create_dir_all(path.parent().unwrap_or_else(|| Path::new(".")))?;
-        fs::write(&path, &rendered)?;
+    if golden_support::blessing() {
+        golden_support::directory(path.parent().unwrap_or_else(|| Path::new(".")))?;
+        golden_support::record(&path, rendered.as_bytes())?;
         return Ok(());
     }
     let stored = fs::read_to_string(&path).map_err(|error| {

@@ -8,7 +8,8 @@
 //! A trace can detect a change in spacing rules, surcharge, or search depth even when the layout stays the same.
 //! The Rust tests check identical traces on Linux, Windows, and macOS.
 //!
-//! To adopt an intended change, run the suite with `JLREQ_BLESS=1` and read the diff before committing it.
+//! Cargo builds the recorder when `JLREQ_BLESS=1` is set for the test command.
+//! Run the test through Cargo so a change in the variable rebuilds the executable.
 //! A golden that changes without a reason stated in the commit message is the finding, not the noise.
 
 mod text_support;
@@ -349,6 +350,43 @@ fn corpus() -> Result<Vec<Scenario>, InputError> {
     Ok(scenarios)
 }
 
+/// The fixture writer exists only in an update build of the trace test.
+mod recording {
+    use std::fs;
+    use std::io::{self, Write as _};
+    use std::path::Path;
+
+    pub(super) struct Recorder<'a>(&'a Path);
+
+    impl<'a> Recorder<'a> {
+        pub(super) fn requested(directory: &'a Path) -> io::Result<Option<Self>> {
+            if option_env!("JLREQ_BLESS").is_none() {
+                return Ok(None);
+            }
+            match fs::DirBuilder::new().recursive(false).create(directory) {
+                Ok(()) => {},
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    if !fs::symlink_metadata(directory)?.is_dir() {
+                        return Err(error);
+                    }
+                },
+                Err(error) => return Err(error),
+            }
+            Ok(Some(Self(directory)))
+        }
+
+        pub(super) fn record(&self, name: &str, rendered: &str) -> io::Result<()> {
+            let path = self.0.join(name);
+            fs::File::options()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(path)?
+                .write_all(rendered.as_bytes())
+        }
+    }
+}
+
 fn goldens_directory() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -390,23 +428,18 @@ fn render(scenario: &Scenario) -> Result<String, fmt::Error> {
 #[test]
 fn every_recorded_trace_matches_its_golden() -> Result<(), Box<dyn Error>> {
     let directory = goldens_directory();
-    let blessing = std::env::var_os(BLESS).is_some();
-    if blessing {
-        fs::create_dir_all(&directory)?;
-    }
-
+    let recorder = recording::Recorder::requested(&directory)?;
     let mut differences = Vec::new();
     let mut expected_names = Vec::new();
     for scenario in corpus()? {
-        let path = directory.join(format!("{}.txt", scenario.name));
-        expected_names.push(format!("{}.txt", scenario.name));
+        let name = format!("{}.txt", scenario.name);
         let rendered = render(&scenario)?;
-
-        if blessing {
-            fs::write(&path, rendered.as_bytes())?;
+        if let Some(writer) = &recorder {
+            writer.record(&name, &rendered)?;
             continue;
         }
-
+        let path = directory.join(&name);
+        expected_names.push(name);
         match fs::read_to_string(&path) {
             Ok(stored) if stored == rendered => {},
             Ok(stored) => differences.push(format!(
@@ -427,7 +460,7 @@ fn every_recorded_trace_matches_its_golden() -> Result<(), Box<dyn Error>> {
         }
     }
 
-    if !blessing {
+    if recorder.is_none() {
         let mut stray = Vec::new();
         for entry in fs::read_dir(&directory)? {
             let name = entry?.file_name().into_string().map_err(|name| {

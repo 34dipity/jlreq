@@ -6,13 +6,15 @@
 //!
 //! Run with `cargo run --example system_fonts --features system-fonts -- "Family Name"`.
 
+mod arguments;
+
 use std::error::Error;
 
 use jlreq::{FontLibrary, FontStyle, LayoutOptions};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let family = std::env::args()
-        .nth(1)
+    let family = arguments::read()
+        .next()
         .ok_or("pass an installed family name, e.g. \"Yu Gothic\"")?;
 
     let mut fonts = FontLibrary::new();

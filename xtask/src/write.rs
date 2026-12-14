@@ -18,8 +18,34 @@ use std::path::{Path, PathBuf};
 /// # Errors
 ///
 /// Returns the filesystem error.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "The file writer creates missing directories for its output paths."
+)]
 pub fn directory(path: &Path) -> io::Result<()> {
     fs::create_dir_all(path)
+}
+
+/// Remove a single file from a generated directory or fixture.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "The file writer removes generated files individually to preserve unrelated directories."
+)]
+pub(crate) fn remove_file(path: &Path) -> io::Result<()> {
+    fs::remove_file(path)
+}
+
+/// Remove a scratch directory and its contents.
+///
+/// # Errors
+///
+/// Returns the filesystem error if any entry cannot be removed.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Scratch cleanup removes only the directory allocated for the run."
+)]
+pub fn remove_directory_tree(path: &Path) -> io::Result<()> {
+    fs::remove_dir_all(path)
 }
 
 /// Write `contents` to the file at `path`, replacing whatever it held, and create the directories above it first.
@@ -31,6 +57,10 @@ pub fn file(path: &Path, contents: &[u8]) -> io::Result<()> {
     capture_file(path)?.write_all(contents)
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Only the file writer opens an output file for replacement."
+)]
 pub(crate) fn capture_file(path: &Path) -> io::Result<fs::File> {
     if let Some(parent) = path.parent() {
         directory(parent)?;
@@ -44,7 +74,7 @@ pub(crate) fn capture_file(path: &Path) -> io::Result<fs::File> {
 pub(crate) fn emptied_directory(directory: &Path) -> io::Result<()> {
     self::directory(directory)?;
     for entry in fs::read_dir(directory)? {
-        fs::remove_file(entry?.path())?;
+        remove_file(&entry?.path())?;
     }
     Ok(())
 }
@@ -118,7 +148,7 @@ impl Scratch {
             ));
         }
         Self::location(label)
-            .and_then(|root| Self::recreate(root, |path| fs::remove_dir_all(path), directory))
+            .and_then(|root| Self::recreate(root, remove_directory_tree, directory))
     }
 
     fn recreate(
@@ -200,7 +230,7 @@ fn exclusive_directory(base: &Path, check: impl Fn() -> io::Result<()>) -> io::R
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        if let Err(error) = fs::remove_dir_all(&self.0) {
+        if let Err(error) = remove_directory_tree(&self.0) {
             eprintln!(
                 "could not remove the scratch directory {}: {error}",
                 self.0.display()

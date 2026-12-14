@@ -13,17 +13,18 @@
 
 #![no_main]
 
+mod entry;
+
 mod support;
 
 use std::hint::black_box;
 
 use jlreq::replay;
-use libfuzzer_sys::fuzz_target;
 use support::{assert_ok, byte_text};
 
 const MAX_SHRINK_ATTEMPTS: usize = 64;
 
-fuzz_target!(|data: &[u8]| {
+fn exercise(data: &[u8]) {
     let text = byte_text(data);
     let Ok(bundle) = black_box(replay::read(&text)) else {
         return;
@@ -93,4 +94,4 @@ fuzz_target!(|data: &[u8]| {
             "{shrunk_written}"
         );
     }
-});
+}
