@@ -590,6 +590,37 @@ fn wire_tab_measures_the_reserved_width_of_a_following_jidori() {
 }
 
 #[test]
+fn wire_initial_mono_moves_the_tab_without_changing_source_advances() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (align, gap) in [("start", 2000), ("center", 1500), ("end", 1000)] {
+            let stop = json!({"alignment": align, "position": 5000});
+            for cells in [0, 3, 6, 9] {
+                let mut request = terminal_mono(mode, &stop, cells > 0);
+                let reading = &mut request["constructs"][0];
+                reading["range"] = json!([0, 1]);
+                reading["runs"][0]["base"] = json!([0, 1]);
+                if cells > 0 {
+                    request["constructs"][1]["cells"] = json!(cells);
+                }
+                let response = wire_layout("initial-mono", &request).expect("initial mono ruby");
+                let line = &response["lines"][0];
+                let base = &line["clusters"];
+                let floor = (cells * 1000).max(4000 + gap);
+                let extent = if cells == 0 { floor } else { 1000 + floor };
+                assert_eq!(base[0]["inline"], 1000);
+                assert_eq!(base[0]["advance"], 1000, "{line}");
+                assert_eq!(base[1]["inline"], 3000);
+                assert_eq!(base[1]["advance"], gap);
+                assert_eq!(base[2]["inline"], 3000 + gap);
+                assert_eq!(base[2]["advance"], floor - 3000 - gap);
+                assert_eq!(line["inline_extent"], extent);
+                assert_eq!(line["attachments"][0]["inline"], 0);
+            }
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");

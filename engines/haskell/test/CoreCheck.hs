@@ -321,8 +321,8 @@ rubyTabChecks = do
       Right (Layout [first,second] []) -> check ("Ruby pressure stays within its mandatory line " ++ show mode) (map placementInline (lineClusters first) == [0,1000,4000] && lineInlineExtent first == 6000 && map placementInline (lineClusters second) == [1000] && lineInlineExtent second == 3000)
       answer -> fail ("Unexpected ruby line boundary: " ++ show answer)
     cases =
-      [("Ruby pressure before a plain tab reaches its actual cursor",request 0 [] (TabStop 5000 TabStart),[1000,3000,5000],[2000,2000,1000],6000)
-      ,("Ruby pressure inside jidori reaches its tab cursor",request 0 [Jidori (Range 0 3) 6] (TabStop 5000 TabStart),[1000,3000,5000],[2000,2000,2000],7000)
+      [("Ruby pressure before a plain tab reaches its actual cursor",request 0 [] (TabStop 5000 TabStart),[1000,3000,5000],[1000,2000,1000],6000)
+      ,("Ruby pressure inside jidori reaches its tab cursor",request 0 [Jidori (Range 0 3) 6] (TabStop 5000 TabStart),[1000,3000,5000],[1000,2000,1000],7000)
       ,("End alignment keeps the trailing reading outside the tab field",request 2 [] (TabStop 3000 TabEnd),[0,1000,2000],[1000,1000,1000],4000)
       ,("Ruby pressure inside jidori participates in end alignment",request 2 [Jidori (Range 0 3) 6] (TabStop 3000 TabEnd),[0,1000,2000],[1000,1000,4000],6000)
       ,("Ruby pressure after a plain tab is counted once",request 2 [] (TabStop 5000 TabEnd),[0,1000,4000],[1000,3000,1000],6000)

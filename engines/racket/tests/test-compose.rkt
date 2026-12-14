@@ -75,7 +75,7 @@
                        10000 #:constructs (list (hasheq 'kind "jidori" 'range '(0 3) 'cells 6)
                                                (ruby-over 0 1 6 500))
                        #:tab-stops (list (stop* 5000))))
-   '(((0 3) 0 7000 ((0 1000 2000) (1 3000 2000) (2 5000 2000))))
+   '(((0 3) 0 7000 ((0 1000 1000) (1 3000 2000) (2 5000 1000))))
    "forced ruby space precedes the tab's actual cursor exactly once")
   (check-equal?
    (layout-of (request "a\tb" (list (cluster* 0 1 1000) (cluster* 1 2 10) (cluster* 2 3 1000))
