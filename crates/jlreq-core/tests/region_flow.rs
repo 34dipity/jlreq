@@ -295,6 +295,21 @@ fn footnote_carry_runs_before_new_marks_and_never_loses_a_line() -> Result<(), F
     Ok(())
 }
 
+#[test]
+fn an_empty_column_still_needs_room_for_the_first_note_separator() -> Result<(), FixtureError> {
+    use jlreq_core::FootnoteLine;
+    let line = FootnoteLine::new(0, InlineExtent::from_units(6), block(6))?;
+    let grid = PageGrid::new(11, 1, 1, 1)?;
+    ensure!(line.fits_column(grid));
+    ensure!(!line.fits_column(PageGrid::new(10, 1, 1, 1)?));
+    ensure!(!FootnoteLine::new(0, InlineExtent::from_units(12), block(6))?.fits_column(grid));
+    let body = [FlowLine::new(0..3, block(8), 0)?];
+    let output = grid.place_footnotes(&body, &[line])?;
+    ensure_eq!(output.len(), 2);
+    ensure_eq!(output.last().map(|row| row.position().page()), Some(2));
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }

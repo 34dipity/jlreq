@@ -1399,6 +1399,30 @@ fn validator_keeps_footnote_links_reciprocal_and_anchors_in_the_body() {
 }
 
 #[test]
+fn wire_document_refuses_a_footnote_too_deep_for_an_empty_column_and_continues() {
+    let empty = page_request("horizontal-tb", [8, 4, 1, 1], [4, 0]);
+    let mut request = empty.clone();
+    request["blocks"] = json!([one_cell("p")]);
+    request["notes"] = json!([footnote("large", "p", 1)]);
+    let refused = document_message("overflow", "request", &request);
+    let kept = document_message("after", "request", &empty);
+    let output = document_exchange("note-refusal", format!("{refused}\n{kept}\n").as_bytes())
+        .expect("compare refusals");
+    let refusal =
+        json!({"refusal":{"block_id":"large","code":"layout.footnote-does-not-fit","range":[0,3]}});
+    let answer = json!({"grid":{"width":32,"height":8,"line_extent":32},"spreads":[],"lines":[],"diagnostics":[]});
+    let before = document_message("overflow", "response", &refusal);
+    let after = document_message("after", "response", &answer);
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    assert_eq!(utf8(&output.stdout), format!("{before}\n{after}\n"));
+    let mut check = conformance();
+    check.arg("validate");
+    let validated =
+        output_with_stdin(check, "note-refusal", &output.stdout).expect("validate refusal");
+    assert!(validated.status.success(), "{}", utf8(&validated.stderr));
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
