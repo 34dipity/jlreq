@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 use super::{ChunkCounts, ChunkLimit, LineLimits, account_chunk, blank_line, decode_line};
+use crate::strict_json::number_syntax;
 
 #[kani::proof]
 #[kani::unwind(3)]
@@ -21,6 +22,36 @@ fn blank_lines_accept_only_rfc_whitespace() {
     );
     kani::cover!(blank_line(&[a, b]), "jlreq-law-branch:blank");
     kani::cover!(space(a) && !space(b), "jlreq-law-branch:nonblank-suffix");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn short_number_tokens_require_a_digit_and_disallow_leading_zeroes() {
+    let first: u8 = kani::any();
+    let last: u8 = kani::any();
+    let one = [first];
+    let two = [first, last];
+    let digit = |byte| (48..=57).contains(&byte);
+    let both = number_syntax(&two);
+    let pair = (first == 45 || (49..=57).contains(&first)) && digit(last);
+    kani::assert(
+        !number_syntax(b"") && number_syntax(&one) == digit(first),
+        "jlreq-law-assertion:one-digit",
+    );
+    kani::assert(both == pair, "jlreq-law-assertion:paired-digits-or-sign");
+    kani::cover!(
+        both && first == 45 && last == 48,
+        "jlreq-law-branch:signed-zero"
+    );
+    kani::cover!(
+        !both && first == 48 && digit(last),
+        "jlreq-law-branch:leading-zero"
+    );
+    kani::cover!(
+        both && first == 57 && last == 57,
+        "jlreq-law-branch:two-digits"
+    );
     kani::cover!(true, "jlreq-law-reached");
 }
 

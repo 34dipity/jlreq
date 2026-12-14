@@ -3040,10 +3040,13 @@ mod tests {
             ("if outside {", "if !outside {"),
             ("token == \"-0\"", "token == \"-1\""),
             ("token.parse::<i64>()", "token.parse::<i32>()"),
-            ("&& number_syntax(&token)", "|| number_syntax(&token)"),
-            ("rest.strip_prefix('.')", "rest.strip_prefix(',')"),
             (
-                "after_digits(magnitude) == Some(\"\")",
+                "&& number_syntax(token.as_bytes())",
+                "|| number_syntax(token.as_bytes())",
+            ),
+            ("[b'.', decimal @ ..]", "[b',', decimal @ ..]"),
+            (
+                "matches!(after_digits(magnitude), Some([]))",
                 "after_digits(magnitude).is_some()",
             ),
             ("rest.len() < input.len()", "rest.len() <= input.len()"),

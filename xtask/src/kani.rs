@@ -1298,6 +1298,7 @@ mod tests {
             [
                 "runner::process::kani_laws::failed_or_completed_engine_work_is_terminal",
                 "transport::kani_laws::blank_lines_accept_only_rfc_whitespace",
+                "transport::kani_laws::short_number_tokens_require_a_digit_and_disallow_leading_zeroes",
                 "transport::kani_laws::chunk_accounting_accepts_exactly_representable_in_limit_sums",
                 "transport::kani_laws::decoding_agrees_with_rfc_3629_through_four_bytes",
             ]
@@ -2058,6 +2059,7 @@ fn helper() -> bool { true }
             [
                 "runner::process::kani_laws::failed_or_completed_engine_work_is_terminal",
                 "transport::kani_laws::blank_lines_accept_only_rfc_whitespace",
+                "transport::kani_laws::short_number_tokens_require_a_digit_and_disallow_leading_zeroes",
                 "transport::kani_laws::chunk_accounting_accepts_exactly_representable_in_limit_sums",
                 "transport::kani_laws::decoding_agrees_with_rfc_3629_through_four_bytes",
             ]

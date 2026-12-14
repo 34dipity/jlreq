@@ -390,29 +390,38 @@ pub(crate) fn parse_json(source: &str) -> Result<Value, serde_json::Error> {
     Ok(value)
 }
 
-fn after_digits(input: &str) -> Option<&str> {
-    let rest = input.trim_start_matches(|c: char| c.is_ascii_digit());
+fn after_digits(input: &[u8]) -> Option<&[u8]> {
+    let mut rest = input;
+    while let [b'0'..=b'9', tail @ ..] = rest {
+        rest = tail;
+    }
     (rest.len() < input.len()).then_some(rest)
 }
 
-fn number_syntax(token: &str) -> bool {
-    let digits = token.strip_prefix('-').unwrap_or(token);
-    let mut rest = if let Some(zero) = digits.strip_prefix('0') {
-        zero
+pub(super) fn number_syntax(token: &[u8]) -> bool {
+    let digits = match token {
+        [b'-', rest @ ..] => rest,
+        _ => token,
+    };
+    let mut rest = if let [b'0', tail @ ..] = digits {
+        tail
     } else if let Some(end) = after_digits(digits) {
         end
     } else {
         return false;
     };
-    if let Some(decimal) = rest.strip_prefix('.') {
+    if let [b'.', decimal @ ..] = rest {
         let Some(end) = after_digits(decimal) else {
             return false;
         };
         rest = end;
     }
-    if let Some(exponent) = rest.strip_prefix(['e', 'E']) {
-        let magnitude = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
-        return after_digits(magnitude) == Some("");
+    if let [b'e' | b'E', exponent @ ..] = rest {
+        let magnitude = match exponent {
+            [b'+' | b'-', tail @ ..] => tail,
+            _ => exponent,
+        };
+        return matches!(after_digits(magnitude), Some([]));
     }
     rest.is_empty()
 }
@@ -451,7 +460,7 @@ fn check_numbers(source: &str) -> (String, bool) {
                 }
                 if token == "-0" {
                     text.push('0');
-                } else if token.parse::<INTEGER>().is_err() && number_syntax(&token) {
+                } else if token.parse::<INTEGER>().is_err() && number_syntax(token.as_bytes()) {
                     outside = true;
                     text.push('0');
                 } else {

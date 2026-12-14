@@ -5,11 +5,7 @@
 //! Versioned NDJSON black-box conformance runner.
 
 mod strict_json;
-/// The bounded line reader, which the sample engine declares as a module of its own too.
-///
-/// It is declared ahead of the runner's stages on purpose.
-/// `xtask panics` counts the one slice it holds from the warnings of both binaries, and cargo merges the two only when they render alike.
-/// rustc attaches a note to the first `clippy::indexing_slicing` warning of a compilation, so they render alike only when this is the first module each binary lints.
+/// The runner and sample engine share the bounded line reader.
 mod transport;
 mod validation;
 
