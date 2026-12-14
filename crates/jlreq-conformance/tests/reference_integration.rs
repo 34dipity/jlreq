@@ -52,21 +52,13 @@ fn aggregate_glyph_clusters(
             .ok_or(AdapterError::AdvanceOverflow)?;
     }
 
-    let starts: Vec<usize> = advances.keys().copied().collect();
-    let mut clusters = Vec::with_capacity(starts.len());
-    for (index, start) in starts.iter().copied().enumerate() {
-        let end = starts
-            .get(index.saturating_add(1))
-            .copied()
-            .unwrap_or(source.len());
-        let advance = advances
-            .get(&start)
-            .copied()
-            .and_then(|value| match i32::try_from(value) {
-                Ok(advance) => Some(advance),
-                Err(_) => None,
-            })
-            .ok_or(AdapterError::AdvanceWidth)?;
+    let mut clusters = Vec::with_capacity(advances.len());
+    let mut ordered = advances.into_iter().peekable();
+    while let Some((start, value)) = ordered.next() {
+        let end = ordered.peek().map_or(source.len(), |(next, _)| *next);
+        let Ok(advance) = i32::try_from(value) else {
+            return Err(AdapterError::AdvanceWidth);
+        };
         if advance < 0 {
             return Err(AdapterError::NegativeAdvance);
         }
@@ -87,7 +79,7 @@ fn icu4x_byte_offsets_feed_breaks_without_conversion() {
 
     let clusters = source.char_indices().map(|(start, character)| {
         Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
+            start..start + character.len_utf8(),
             jlreq_core::InlineExtent::from_units(1_000),
         )
     });

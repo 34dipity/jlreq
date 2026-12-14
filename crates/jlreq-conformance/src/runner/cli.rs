@@ -117,7 +117,7 @@ pub(crate) fn parse_invocation(
             suite: positional.get(1).cloned(),
         },
         "run" if (2..=3).contains(&positional.len()) => CliCommand::Run {
-            engine: positional[1].clone(),
+            engine: positional.get(1).ok_or("missing engine path")?.clone(),
             suite: positional.get(2).cloned(),
         },
         "validate" => return Err("usage: jlreq-conformance validate [SUITE.ndjson|-]".into()),

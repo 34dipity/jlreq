@@ -13,23 +13,14 @@
 [files."crates/jlreq-conformance/src/main.rs"]
 "clippy::disallowed_methods" = 2
 
-[files."crates/jlreq-conformance/src/runner/cli.rs"]
-"clippy::indexing_slicing" = 1
-
 [files."crates/jlreq-conformance/src/runner/process.rs"]
 "clippy::disallowed_methods" = 9
-
-[files."crates/jlreq-conformance/tests/behavior_lock.rs"]
-"clippy::indexing_slicing" = 2
 
 [files."crates/jlreq-conformance/tests/builtin_protocol.rs"]
 "clippy::disallowed_methods" = 4
 
 [files."crates/jlreq-conformance/tests/lock_support/mod.rs"]
 "clippy::disallowed_methods" = 2
-
-[files."crates/jlreq-conformance/tests/suite_soundness.rs"]
-"clippy::indexing_slicing" = 3
 
 [files."crates/jlreq-conformance/tests/transport.rs"]
 "clippy::disallowed_methods" = 4

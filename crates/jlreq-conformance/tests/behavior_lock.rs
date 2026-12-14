@@ -29,33 +29,17 @@ use check_support::check;
 #[path = "../src/sample_engine/protocol.rs"]
 mod protocol;
 
-use common::parse_json;
+mod published;
 use lock::Record;
 use lock_support as lock;
 use protocol::{Unanswered, layout_json, parse_request, refusal_json};
-
-/// The published suite, one case per line.
-const SUITE: &str = include_str!("../suite.ndjson");
+use published::cases;
 
 /// Where this half of the lock lives, relative to this crate.
 const LOCK: &str = "tests/behavior.lock";
 
-/// Every case of the suite, as `(id, request)`.
-fn cases() -> Result<Vec<(String, Value)>, Box<dyn Error>> {
-    let mut cases = Vec::new();
-    for line in SUITE.lines().filter(|line| !line.trim().is_empty()) {
-        let case = parse_json(line)?;
-        let id = case["id"]
-            .as_str()
-            .ok_or("a published case has no string id")?
-            .to_owned();
-        cases.push((id, case["request"].clone()));
-    }
-    Ok(cases)
-}
-
-/// What the sample engine answers one request, and everything the core says about it besides.
-fn answer(request: &Value) -> Result<Record, Box<dyn Error>> {
+/// Record the sample response and the corresponding core trace.
+fn answer(request: &Value) -> serde_json::Result<Record> {
     let mut record = Record::new();
     let (paragraph, style) = match parse_request(request) {
         Ok(parsed) => parsed,
@@ -96,7 +80,7 @@ fn every_published_case_answers_as_it_did() -> Result<(), Box<dyn Error>> {
     let cases = cases()?;
     check!(cases.len() > 80, "the built-in suite is present");
     let mut digests = BTreeMap::new();
-    for (id, request) in &cases {
+    for (id, request, _) in &cases {
         let digest = answer(request)?.digest();
         if digests.insert(format!("suite/{id}"), digest).is_some() {
             return Err(format!("the suite states the case {id} twice").into());

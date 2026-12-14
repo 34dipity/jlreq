@@ -15,8 +15,6 @@
 
 use std::error::Error;
 
-use serde_json::Value;
-
 mod check_support;
 mod common;
 
@@ -26,28 +24,9 @@ use check_support::check;
 #[path = "../src/sample_engine/protocol.rs"]
 mod protocol;
 
-use common::parse_json;
+mod published;
 use protocol::{Unanswered, layout_json, parse_request, refusal_json};
-
-const SUITE: &str = include_str!("../suite.ndjson");
-
-/// Every case of the built-in suite, as `(id, request, expected)`.
-///
-/// Fallible rather than panicking, because it is a plain function and this workspace holds a plain function to the no-unwrap rule wherever it stands.
-fn cases() -> Result<Vec<(String, Value, Value)>, serde_json::Error> {
-    SUITE
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| {
-            let case = parse_json(line)?;
-            Ok((
-                case["id"].as_str().unwrap_or_default().to_owned(),
-                case["request"].clone(),
-                case["expected"].clone(),
-            ))
-        })
-        .collect()
-}
+use published::cases;
 
 #[test]
 fn every_published_case_composes_a_sound_layout() -> Result<(), Box<dyn Error>> {

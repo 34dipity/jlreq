@@ -253,13 +253,17 @@ async fn read_responses(
         if total == previous_total {
             return Err("engine stdout reader made no progress".into());
         }
-        line_number = line_number.saturating_add(1);
+        line_number = line_number
+            .checked_add(1)
+            .ok_or("engine line count overflow")?;
         let Some(line) = decode_line(&line)
             .map_err(|error| format!("engine line {line_number} is not UTF-8: {error}"))?
         else {
             continue;
         };
-        response_count = response_count.saturating_add(1);
+        response_count = response_count
+            .checked_add(1)
+            .ok_or("engine response count overflow")?;
         if response_count > options.max_cases {
             return Err(format!(
                 "engine stdout exceeds the {} response limit",
@@ -407,10 +411,11 @@ pub(crate) fn watchdog_wait(
     timeout: Duration,
 ) -> Result<Duration, WatchdogStop> {
     let idle = activity_elapsed(activity)?;
-    if idle >= timeout {
-        return Err(WatchdogStop::NoProgress(timeout));
-    }
-    Ok(WATCHDOG_TICK.min(timeout.saturating_sub(idle)))
+    let remaining = timeout
+        .checked_sub(idle)
+        .filter(|span| !span.is_zero())
+        .ok_or(WatchdogStop::NoProgress(timeout))?;
+    Ok(WATCHDOG_TICK.min(remaining))
 }
 
 /// Move the activity mark to now, as the stdin writer and the stdout reader do after every line.

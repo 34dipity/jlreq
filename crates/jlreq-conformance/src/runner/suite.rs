@@ -35,27 +35,22 @@ pub(crate) enum Envelope {
     ProtocolMessage,
 }
 
-fn suite_reader(
-    path: Option<&str>,
-    builtin_when_absent: bool,
-) -> Result<Box<dyn BufRead>, RunnerError> {
-    match path {
-        None if builtin_when_absent => Ok(Box::new(Cursor::new(BUILTIN_SUITE.as_bytes()))),
-        Some("-") | None => Ok(Box::new(BufReader::new(io::stdin()))),
-        Some(path) => Ok(fs::File::open(Path::new(path))
-            .map(|file| -> Box<dyn BufRead> { Box::new(BufReader::new(file)) })
-            .map_err(|error| format!("could not open suite {path:?}: {error}"))?),
-    }
-}
-
 pub(crate) fn read_messages(
     path: Option<&str>,
     builtin_when_absent: bool,
     envelope: Envelope,
     options: &Options,
 ) -> Result<Vec<Value>, RunnerError> {
-    let mut reader = suite_reader(path, builtin_when_absent)?;
-    parse_reader(&mut *reader, envelope, options, "suite")
+    let parse = |source: &mut dyn BufRead| parse_reader(source, envelope, options, "suite");
+    match path {
+        None if builtin_when_absent => parse(&mut Cursor::new(BUILTIN_SUITE.as_bytes())),
+        Some("-") | None => parse(&mut io::stdin().lock()),
+        Some(path) => {
+            let file = fs::File::open(Path::new(path))
+                .map_err(|error| format!("could not open suite {path:?}: {error}"))?;
+            parse(&mut BufReader::new(file))
+        },
+    }
 }
 
 fn parse_reader(
@@ -87,7 +82,9 @@ fn parse_reader(
         if total == previous_total {
             return Err(format!("{stream_name} reader made no progress").into());
         }
-        line_number = line_number.saturating_add(1);
+        line_number = line_number
+            .checked_add(1)
+            .ok_or("suite line count overflow")?;
         let Some(line) = decode_line(&line)
             .map_err(|error| format!("line {line_number}: input is not UTF-8: {error}"))?
         else {
