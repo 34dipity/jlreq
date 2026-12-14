@@ -261,6 +261,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Jidori.initial_floor"
+module = "Jlreq.Jidori"
+statement = "(lead tailSpace gap : Nat) : initialRepair lead tailSpace gap = lead - (lead + tailSpace - gap) ∧ (initialRepair lead tailSpace gap = 0 ↔ lead = 0 ∨ gap ≤ tailSpace)"
+type = "∀ (lead tailSpace gap : Nat), And (@Eq.{1} Nat (Jlreq.Jidori.initialRepair lead tailSpace gap) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) lead (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) lead tailSpace) gap))) (Iff (@Eq.{1} Nat (Jlreq.Jidori.initialRepair lead tailSpace gap) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (Or (@Eq.{1} Nat lead (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@LE.le.{0} Nat instLENat gap tailSpace)))"
+model = "Jlreq.Jidori.initialRepair"
+spec = "docs/adr/0047-source-member-annotation-metrics.md"
+witness = "Jlreq.Jidori.initial_floor_witness"
+rust = "jidori_repairs"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

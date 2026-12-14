@@ -183,4 +183,23 @@ private theorem external_alignment_witness :
     externalStart 1000 7000 1000 3000 false + 1500 = 7000 :=
   external_alignment 1000 7000 1000 3000
 
+/-- A tab consumes the two exterior spaces before a run can lose length.
+The repair is the missing length measured from the displaced first body. -/
+def initialRepair (lead tailSpace gap : Nat) : Nat :=
+  let remaining := gap - (lead + tailSpace)
+  gap - (tailSpace + remaining)
+
+/-- Only the unabsorbed displacement of the first body needs a further reservation. -/
+theorem initial_floor (lead tailSpace gap : Nat) :
+    initialRepair lead tailSpace gap = lead - (lead + tailSpace - gap) ∧
+    (initialRepair lead tailSpace gap = 0 ↔ lead = 0 ∨ gap ≤ tailSpace) := by
+  dsimp [initialRepair]
+  omega
+
+/-- A start stop at 5000 after one body leaves a gap of 4000 before clearance. -/
+private theorem initial_floor_witness :
+    initialRepair 1000 1000 4000 = 1000 ∧
+    (initialRepair 1000 1000 4000 = 0 ↔ 1000 = 0 ∨ 4000 ≤ 1000) :=
+  initial_floor 1000 1000 4000
+
 end Jlreq.Jidori

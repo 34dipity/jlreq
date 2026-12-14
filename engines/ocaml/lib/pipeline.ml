@@ -2649,6 +2649,16 @@ let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
   let indent = line_head_indent paragraph style ~line_start ~line_end ~line_index in
   let spans = ruby_spans paragraph style ~stacks ~line_start ~line_end ~indent in
   let fixed_gaps = ruby_gaps ~line_start ~line_end spans in
+  let initial =
+    if count > 1 && is_line_tab paragraph (line_start + 1)
+       && List.exists (fun span -> span.span_anchor = line_start && not span.span_distributed) spans
+    then begin
+      let edges = (fixed_gaps.(0), fixed_gaps.(1)) in
+      fixed_gaps.(0) <- 0;
+      fixed_gaps.(1) <- 0;
+      Some edges
+    end else None
+  in
   let advances =
     Array.init count (fun local ->
         Num.i32_add fixed_gaps.(local + 1)
@@ -2751,6 +2761,10 @@ let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
          in
          compare (key left) (key right))
        (Array.to_list paragraph.Paragraph.constructs));
+  Option.iter (fun (leading, trailing) ->
+      fixed_gaps.(0) <- leading;
+      fixed_gaps.(1) <- trailing;
+      advances.(0) <- Num.i32_add advances.(0) trailing) initial;
   let positions, stops, exhausted = resolve () in
   (match cluster_at paragraph (line_end - 1) with
   | Some mark
@@ -2763,6 +2777,16 @@ let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
       advances.(count - 1) <- Num.i32_add advances.(count - 1) em
   | _ -> ());
   let pressure = clear_tab_fields paragraph ~line_start spans positions advances in
+  Option.iter (fun (_, tail_space) ->
+      pressure.(0) <- Num.i32_add pressure.(0) tail_space;
+      List.iter (fun (low, high, floor) ->
+          if low = 0 then begin
+            let occupied = positions.(high) -| positions.(low) -| i64 (trailing high) in
+            let extra = Num.clamp_i32 (max 0L (floor -| occupied)) in
+            pressure.(high - 1) <- Num.i32_add pressure.(high - 1) extra;
+            advances.(high - 1) <- Num.i32_add advances.(high - 1) extra;
+            for i = high to count do positions.(i) <- positions.(i) +| i64 extra done
+          end) !held) initial;
   (advances, exhausted, pads, positions, stops, pressure)
 
 let tab_marker paragraph ~line_start ~last scalar first =

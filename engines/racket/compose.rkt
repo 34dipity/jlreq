@@ -823,9 +823,37 @@
          (max (item-tail (vector-ref items (+ first (sub1 index))))
               (item-separation (vector-ref items (+ first index))))])))
   (define fields (mono-field-edges para items first count fixed))
-  (define-values (advances cut? pads)
+  (define initial
+    (and (> count 1)
+         (line-sign? para (vector-ref items (add1 first)))
+         (pair? (item-attachments (vector-ref items first)))
+         (cons (vector-ref fixed 0) (vector-ref fixed 1))))
+  (when initial
+    (vector-set! fixed 0 0)
+    (vector-set! fixed 1 0))
+  (define-values (baseline exhausted? pads)
     (jidori-line para style items first last count shaped gaps fixed indent))
+  (define-values (advances cut?)
+    (cond
+      [initial
+       (vector-set! gaps 0 (+ (vector-ref gaps 0) (car initial)))
+       (vector-set! gaps 1 (+ (vector-ref gaps 1) (cdr initial)))
+       (tab-walk para items first last count baseline gaps fixed indent pads)]
+      [else (values baseline exhausted?)]))
   (clear-tab-fields! para items first fields advances gaps fixed)
+  (when initial
+    (for ([one : construct (in-list (paragraph-constructs para))]
+          #:when (and (eq? (construct-kind one) 'jidori)
+                      (= (construct-start one) (item-start (vector-ref items first)))
+                      (> (construct-end one) (item-start (vector-ref items (add1 first))))))
+      (define high
+        (for/sum : Natural ([i : Natural (in-range first (add1 last))]
+                            #:when (< (item-start (vector-ref items i)) (construct-end one)))
+          1))
+      (define lost
+        (for/sum : Integer ([i : Natural (in-range high)])
+          (- (vector-ref baseline i) (vector-ref advances i))))
+      (vector-set! gaps high (+ (vector-ref gaps high) (max 0 (- lost (cdr initial)))))))
   (define forced
     (for/fold ([sum : Integer 0]) ([one : Integer (in-vector fixed)]) (chk+ sum one)))
   (define raw-advances (vector-copy advances))

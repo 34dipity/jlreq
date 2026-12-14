@@ -379,7 +379,7 @@ rubyPlan req atoms = (concatMap fst others ++ mergedMono,concatMap snd others)
       first:rest
         | excess <= 0 -> ([],[])
         | any (lineTabAtom req) atoms && all (parallelAtom req) bases -> ([],[])
-        | kind == Mono && singleTabField req atoms (rubyBase r) -> ([],[])
+        | kind == Mono && (singleTabField req atoms (rubyBase r) || initialReserved first) -> ([],[])
         | any (>0) internal && kind /= Mono ->
             let weights = if jis then 1:internal ++ [1] else 0:internal ++ [0]
                 shares = weighted req excess weights
@@ -394,6 +394,9 @@ rubyPlan req atoms = (concatMap fst others ++ mergedMono,concatMap snd others)
                 trailing = max 0 (after-overhang req atoms False lastBase rubyEm)
             in ([(atomIndex first,leading,0),(atomIndex lastBase,0,trailing)],[])
       where
+        initialReserved first = case initialMono req atoms of
+          Just (base,_,_,Just _) -> base == atomRange first
+          _ -> False
         bases = filter (contains (rubyBase r) . atomRange) atoms
         cs = annotationClusters shape (rubyAnnotation r)
         rubyEm = maximum (0:map (sizeInline . fromMaybe (shapedSize shape) . clusterSize) cs)
@@ -407,11 +410,30 @@ singleTabField req atoms range = any precedes atoms && all endsField atoms
     precedes a = rangeEnd (atomRange a) == rangeStart range && lineTabAtom req a
     endsField a = rangeStart (atomRange a) /= rangeEnd range || lineTabAtom req a
 
+-- | A reading before the first tab has two exterior clearances.
+-- | Inside jidori the tab and the run floor are first measured without either clearance.
+initialMono :: Request -> [Atom] -> Maybe (Range,Unit,Unit,Maybe Range)
+initialMono req atoms@(a:sign:_) | lineTabAtom req sign, not (parallelAtom req a) =
+  case excesses of
+    [] -> Nothing
+    xs -> let excess = maximum xs
+              lead = excess `quot` 2
+              run = find (\r -> r `contains` atomRange sign) [r | (_,Jidori r _) <- atomConstructs a]
+              room = overhang req atoms True a (sizeInline (atomSize a) `quot` 2)
+          in Just (atomRange a,max 0 (lead-room),excess-lead,run)
+  where
+    excesses = [excess | Ruby _ Mono shape runs <- requestConstructs req, r <- runs
+               , rubyBase r == atomRange a
+               , let excess = sum (map clusterAdvance (annotationClusters shape (rubyAnnotation r)))-atomOwn a
+               , excess > 0]
+initialMono _ _ = Nothing
+
 clearTabFields :: Request -> [Atom] -> [Placement] -> ([Placement],Unit)
 clearTabFields req atoms placements
-  | Map.null demands = (placements,0)
+  | Map.null demands && initial == Nothing = (placements,0)
   | otherwise = walk 0 placements
   where
+    initial = initialMono req atoms
     demands = Map.fromListWith max
       [(rubyBase r,excess) | Ruby _ Mono shape runs <- requestConstructs req, r <- runs
       , singleTabField req atoms (rubyBase r)
@@ -424,18 +446,28 @@ clearTabFields req atoms placements
     walk displacement [] = ([],displacement)
     walk displacement (p:ps) = (adjusted:rest,total)
       where
-        (rest,total) = walk next ps
+        (rest,total) = walk held ps
+        held = case initial of
+          Just (_,lead,_,Just run) | rangeEnd run == rangeEnd range -> max lead next
+          _ -> next
         range = placementRange p
         raw = placementAdvance p
         shifted = p { placementInline=placementInline p+displacement }
         leading = case ps of
           q:_ -> Map.findWithDefault 0 (placementRange q) demands `quot` 2
           _ -> 0
-        gap = max 0 (raw-displacement)
+        gap
+          | displacement > 0 && all ((<=placementInline shifted) . tabPosition) (requestTabStops req) =
+              sizeInline (shapedSize (requestText req))
+          | otherwise = max 0 (raw-displacement)
         excess = Map.findWithDefault 0 range demands
         trailing = excess-excess `quot` 2
         body = Map.findWithDefault 0 range bodies
         (adjusted,next)
+          | Just (base,lead,tailSpace,run) <- initial, base == range =
+              case run of
+                Nothing -> (shifted { placementAdvance=raw-tailSpace },displacement)
+                Just _ -> (shifted { placementInline=placementInline shifted+lead },displacement+lead+tailSpace)
           | Map.member range signs =
               (shifted { placementAdvance=if gap < leading then 0 else gap }, displacement+max gap leading-raw)
           | excess > 0 = (shifted,displacement+max 0 (body+trailing-raw))
