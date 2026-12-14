@@ -1000,9 +1000,9 @@ fn document_body(label: &str, request: &Value) -> io::Result<Value> {
     let message = document_message(label, "request", request);
     let output = document_exchange(label, format!("{message}\n").as_bytes())?;
     if !output.status.success() || !output.stderr.is_empty() {
-        return Err(io::Error::other(utf8(&output.stderr).to_owned()));
+        return Err(io::Error::other(utf8(&output.stderr).into_owned()));
     }
-    let body: Value = serde_json::from_slice(&output.stdout)?;
+    let body = parse_json(std::str::from_utf8(&output.stdout).map_err(io::Error::other)?)?;
     body.get("response")
         .cloned()
         .ok_or_else(|| io::Error::other("missing document response"))
@@ -1057,6 +1057,45 @@ fn wire_document_orders_three_pages_in_two_spreads() {
             assert_eq!(row["column"], (index / 2) % 2);
             assert_eq!((&row["x"], &row["y"]), (&json!(x), &json!(y)));
         }
+    }
+}
+
+#[test]
+fn validator_checks_a_single_contiguous_partition_of_the_document_lines() {
+    let mut request = page_request("vertical-rl", [8, 3, 1, 2], [4, 16]);
+    request["blocks"] = json!([one_cell("a"), one_cell("b")]);
+    let body = document_body("partition", &request).expect("two columns");
+    let valid = document_message("partition", "response", &body);
+    for (path, replacement) in [
+        ("", Value::Null),
+        ("/response/spreads/0/pages/0/columns/1/lines", json!([0, 2])),
+        ("/response/spreads/0/pages/0/columns/0/lines", json!([1, 2])),
+        ("/response/spreads/0/pages/0/columns/1/lines", json!([1, 3])),
+        ("/response/spreads/0/pages/0/number", json!(2)),
+        ("/response/spreads/0/index", json!(1)),
+        ("/response/lines/1/column", json!(0)),
+        ("/response/lines/0/page", json!(2)),
+        ("/response/lines/0/y", json!(-1)),
+        ("/response/spreads", json!([])),
+    ] {
+        let mut message = valid.clone();
+        let status = if path.is_empty() {
+            0
+        } else {
+            *message.pointer_mut(path).expect("field") = replacement;
+            2
+        };
+        let mut command = conformance();
+        command.arg("validate");
+        let output =
+            output_with_stdin(command, "page-partition", format!("{message}\n").as_bytes())
+                .expect("validation");
+        assert_eq!(
+            output.status.code(),
+            Some(status),
+            "{path}: {}",
+            utf8(&output.stderr)
+        );
     }
 }
 
