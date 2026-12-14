@@ -312,6 +312,10 @@ impl State {
         }
     }
 
+    const fn carried(&self) -> bool {
+        self.at.used == 0_i32 && self.remaining.is_some()
+    }
+
     fn advance(
         &self,
         work: &Work<'_>,
@@ -332,16 +336,18 @@ impl State {
         };
         let mut pending = self.pending.clone();
         let mut space = 0;
-        if step.at.ordinal != self.at.ordinal && (self.at.used > 0_i32 || self.remaining.is_some())
-        {
+        let moved = step.at.ordinal != self.at.ordinal;
+        if moved && (self.at.used > 0_i32 || self.remaining.is_some()) {
             space = plan.break_cost(
                 PagePlan::reserved(self.at, &self.active),
                 self.lines,
                 self.remaining,
             )?;
-            if self.lines > 0 {
-                pending.push(self.lines.checked_add(usize::from(plan.widow()))?);
-            }
+        } else if self.carried() {
+            space = plan.orphan_cost(self.lines);
+        }
+        if self.lines > 0 && (moved || self.carried()) {
+            pending.push(self.lines.checked_add(usize::from(plan.widow()))?);
         }
         let lines = self.lines.checked_add(1)?;
         pending.retain(|n| *n > lines);

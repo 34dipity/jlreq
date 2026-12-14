@@ -304,11 +304,15 @@ impl PagePlan {
             ExactBlockExtent::from_extent(occupied),
             false,
         );
-        slack.checked_add(if lines != 0 && lines < usize::from(self.orphan) {
+        slack.checked_add(self.orphan_cost(lines))
+    }
+
+    pub(crate) fn orphan_cost(&self, lines: usize) -> u128 {
+        if lines != 0 && lines < usize::from(self.orphan) {
             BREAK_PENALTY
         } else {
             0
-        })
+        }
     }
 
     pub(crate) const fn widow(&self) -> u16 {

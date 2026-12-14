@@ -60,6 +60,51 @@ fn a_retained_order_stays_optimal_for_a_common_suffix() {
 }
 
 #[kani::proof]
+#[kani::unwind(2)]
+fn a_body_split_after_carry_prices_the_existing_prefix_once() {
+    use super::{PagePlan, PageSlot, State};
+    use crate::axis::block_extent;
+    use crate::region::PageGrid;
+
+    let grid = PageGrid::new(1_000, 4, 4, 1).expect("grid");
+    let lines: usize = kani::any();
+    let minimum: u16 = kani::any();
+    let plan = PagePlan::new(grid).with_minima(minimum, 1);
+    let used: i32 = kani::any();
+    kani::assume((0..=3).contains(&used));
+    let state = State {
+        at: PageSlot { ordinal: 1, used },
+        lines,
+        remaining: Some(block_extent(3_000)),
+        ..State::default()
+    };
+    let cost = if state.carried() {
+        plan.orphan_cost(lines)
+    } else {
+        0
+    };
+    let orphan = used == 0 && lines > 0 && lines < usize::from(minimum);
+    kani::assert(
+        cost == if orphan { 1_000_000_000 } else { 0 },
+        "jlreq-law-assertion:carry-charges-one-paragraph-boundary",
+    );
+    kani::cover!(orphan, "jlreq-law-branch:orphan-after-carry");
+    kani::cover!(
+        used == 0 && lines == usize::from(minimum) && minimum > 0,
+        "jlreq-law-branch:exact-paragraph-minimum"
+    );
+    kani::cover!(
+        used == 0 && lines == 0 && minimum > 0,
+        "jlreq-law-branch:paragraph-already-ended"
+    );
+    kani::cover!(
+        used > 0 && lines == 1 && minimum > 1,
+        "jlreq-law-branch:next-body-line-still-fits"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn extending_a_prefix_strictly_increases_queue_priority() {
     let prefix = cost();
     let added = cost();
