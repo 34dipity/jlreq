@@ -17,6 +17,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 mod footnotes;
+mod relative;
 mod tables;
 mod wrapping;
 pub(crate) use footnotes::NoteRow;
@@ -37,6 +38,7 @@ pub struct PagePlan {
     grid: PageGrid,
     bands: Vec<Band>,
     notes: Vec<footnotes::Note>,
+    relative: Vec<relative::Relative>,
     tables: Vec<tables::Table>,
     headings: BTreeMap<usize, BlockHeading>,
     illustrations: Vec<((usize, usize), usize, WrappedIllustration)>,
@@ -55,6 +57,7 @@ pub struct PageLayout {
     pub(crate) positions: Vec<PagePosition>,
     pub(crate) measures: Vec<InlineExtent>,
     pub(crate) illustrations: Vec<(usize, PagePosition)>,
+    pub(crate) relative: Vec<(usize, PagePosition, super::IllustrationPosition)>,
 }
 
 impl PageLayout {
@@ -87,6 +90,14 @@ impl PageLayout {
     #[must_use]
     pub fn footnotes(&self) -> &[(usize, FootnotePlacement)] {
         &self.footnotes
+    }
+
+    /// Relative illustrations released by this paragraph, including displaced references.
+    ///
+    /// Each entry gives the zero-based registration index, the position, and the placement rule.
+    #[must_use]
+    pub fn relative_illustrations(&self) -> &[(usize, PagePosition, super::IllustrationPosition)] {
+        &self.relative
     }
 
     /// Illustration indices in placement order, paired with their physical origins.
@@ -181,6 +192,7 @@ impl PagePlan {
             grid,
             bands: Vec::new(),
             notes: Vec::new(),
+            relative: Vec::new(),
             tables: Vec::new(),
             headings: BTreeMap::new(),
             illustrations: Vec::new(),
@@ -195,6 +207,7 @@ impl PagePlan {
             || (self.orphan, self.widow) != (1, 1)
             || !self.bands.is_empty()
             || !self.illustrations.is_empty()
+            || !self.relative.is_empty()
             || !self.notes.is_empty()
             || !self.tables.is_empty()
         {

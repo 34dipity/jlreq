@@ -14,8 +14,8 @@ use crate::layout::{Diagnostic, DiagnosticCode, Layout, Severity};
 use crate::limits::{ComposeError, InvariantId};
 use crate::paragraph::{Paragraph, Widow};
 use crate::region::{
-    BlockHeading, HeadingStart, LineSpace, NoteRow, PageError, PageLayout, PagePlan, PagePosition,
-    PageSlot, Reservation,
+    BlockHeading, HeadingStart, Illustration, IllustrationPosition, LineSpace, NoteRow, PageError,
+    PageLayout, PagePlan, PagePosition, PageSlot, Reservation,
 };
 use crate::style::Style;
 use crate::trace::{SearchCost, Trace};
@@ -36,6 +36,15 @@ struct State {
     keep: bool,
     table_split: bool,
     remaining: Option<BlockExtent>,
+    trail: Vec<Trail>,
+    booked: Option<PageSlot>,
+}
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+struct Trail {
+    slot: i32,
+    paragraph: usize,
+    line: usize,
 }
 
 #[derive(Clone)]
@@ -49,6 +58,7 @@ struct Step {
     heading: Option<Vec<PagePosition>>,
     notes: Vec<NoteRow>,
     tables: Vec<(usize, crate::region::TableFragment)>,
+    pictures: Vec<(usize, PagePosition, IllustrationPosition)>,
 }
 
 #[derive(Clone, Default)]
@@ -75,6 +85,7 @@ struct Work<'a> {
 struct Advance {
     state: State,
     step: Step,
+    shift: Option<i32>,
     cost: SearchCost,
     space: u128,
 }
@@ -105,6 +116,122 @@ struct Ceilings {
     rest: bool,
 }
 
+impl Advance {
+    fn record_line(&mut self, work: &Work<'_>, movable: bool) -> Option<()> {
+        let start = (work.index, self.step.line.source_start);
+        if movable
+            && self.step.notes.is_empty()
+            && self.step.released.is_empty()
+            && self.state.active.is_empty()
+            && work.plan.may_displace(start)
+        {
+            self.state.trail.push(Trail {
+                slot: self.step.at.used,
+                paragraph: work.index,
+                line: self.state.lines.checked_sub(1)?,
+            });
+        } else {
+            self.state.trail.clear();
+        }
+        Some(())
+    }
+
+    fn split_cost(&mut self, plan: &PagePlan, first: Trail) -> Option<()> {
+        if first.line == 0 {
+            return Some(());
+        }
+        let until = first.line.checked_add(usize::from(plan.widow()))?;
+        let mut cost = plan.orphan_cost(first.line);
+        if first.paragraph == self.step.paragraph_index && !self.step.line.is_last {
+            if until > self.state.lines {
+                self.state.pending.push(until);
+            }
+        } else {
+            let short = self
+                .state
+                .trail
+                .iter()
+                .filter(|row| row.paragraph == first.paragraph && row.slot >= first.slot)
+                .count()
+                < usize::from(plan.widow());
+            cost = cost.checked_add(PagePlan::widow_cost(usize::from(short))?)?;
+        }
+        self.space = self.space.checked_add(cost)?;
+        Some(())
+    }
+
+    fn enter_booked(&mut self, plan: &PagePlan) -> Option<()> {
+        if let Some(slot) = self.state.booked.take() {
+            let used = PagePlan::reserved(self.state.at, &self.state.active);
+            let spare = plan.break_cost(used, 0, self.state.remaining)?;
+            self.space = self.space.checked_add(spare)?;
+            self.state.at = slot;
+            self.state.remaining = None;
+            self.state.active.clear();
+            self.state.trail.clear();
+            self.state.table_split = true;
+            self.state.keep = false;
+        }
+        Some(())
+    }
+
+    fn picture(&mut self, work: &Work<'_>, id: usize, picture: Illustration) -> Option<()> {
+        let plan = work.plan;
+        self.enter_booked(plan)?;
+        let used = PagePlan::reserved(self.state.at, &self.state.active);
+        let (bottom, room) = plan.relative_room(used, self.state.remaining);
+        let placement = plan.relative_choice(picture, room)?;
+        let mode = work.paragraph.writing_mode;
+        let mut position = placement;
+        let first = if placement == IllustrationPosition::ColumnFoot {
+            self.state
+                .trail
+                .iter()
+                .rev()
+                .copied()
+                .find(|row| plan.relative_space(bottom, row.slot) >= picture.size().block())
+        } else {
+            None
+        };
+        let at = if let Some(row) = first {
+            self.split_cost(plan, row)?;
+            self.shift = Some(row.slot);
+            self.state.at = PageSlot {
+                used: used.used.checked_sub(row.slot)?,
+                ..used.next()?
+            };
+            self.state.remaining = None;
+            PageSlot {
+                used: row.slot,
+                ..used
+            }
+        } else if placement == IllustrationPosition::AfterReference {
+            used
+        } else {
+            position = IllustrationPosition::NextColumn;
+            used.next()?
+        };
+        let limit = if position == IllustrationPosition::NextColumn {
+            plan.relative_room(at, None).0
+        } else {
+            bottom
+        };
+        let (point, after) = plan.place_relative(mode, at, (picture, position, limit))?;
+        self.step.pictures.push((id, point, position));
+        self.state.trail.clear();
+        match position {
+            IllustrationPosition::AfterReference => {
+                self.state.at = after;
+                self.state.active.clear();
+                self.state.keep &= plan.has_room(after);
+            },
+            IllustrationPosition::NextColumn => self.state.booked = Some(after),
+            IllustrationPosition::ColumnFoot => {},
+        }
+        Some(())
+    }
+}
+
 impl Path {
     fn compare(&self, other: &Self, capped: Ceilings) -> Ordering {
         let key = |path: &Self| {
@@ -125,6 +252,20 @@ impl Path {
     fn extend(&self, edge: &Advance) -> Option<Self> {
         let mut steps = self.steps.clone();
         steps.push(edge.step.clone());
+        if let Some(first) = edge.shift {
+            let source = edge.step.at.ordinal;
+            for step in steps
+                .iter_mut()
+                .rev()
+                .take_while(|s| s.at.ordinal == source && s.at.used >= first)
+            {
+                let start = step.at.used.checked_sub(first)?;
+                step.at = PageSlot {
+                    used: start,
+                    ..step.at.next()?
+                };
+            }
+        }
         Some(Self {
             cost: cost_sum(self.cost, edge.cost),
             space: self.space.checked_add(edge.space)?,
@@ -196,6 +337,7 @@ impl State {
             heading: None,
             notes: Vec::new(),
             tables: Vec::new(),
+            pictures: Vec::new(),
         };
         let mut pending = self.pending.clone();
         let mut space = 0;
@@ -208,6 +350,11 @@ impl State {
             )?;
         } else if self.carried() {
             space = plan.orphan_cost(self.lines);
+        }
+        if let Some(booked) = self.booked
+            && step.at.ordinal > booked.ordinal
+        {
+            space = space.checked_add(plan.break_cost(booked, 0, None)?)?;
         }
         if self.lines > 0 && (moved || self.carried()) {
             pending.push(self.lines.checked_add(usize::from(plan.widow()))?);
@@ -225,10 +372,17 @@ impl State {
                 keep: false,
                 table_split: false,
                 remaining: self.remaining_at(strip.at),
+                booked: if moved { None } else { self.booked },
+                trail: if moved {
+                    Vec::new()
+                } else {
+                    self.trail.clone()
+                },
                 lines,
                 pending,
             },
             step,
+            shift: None,
             cost,
             space,
         })
@@ -392,7 +546,9 @@ impl Composer {
                 self.unplaced_table = Some(id);
                 error
             })?;
-        if !plan.valid_anchors(|i| paragraphs.get(i).map(|(p, _)| &p.text)) {
+        if !plan.valid_anchors(|i| paragraphs.get(i).map(|(p, _)| &p.text))
+            || !plan.relative_anchors(|i| paragraphs.get(i).map(|(p, _)| &p.text))
+        {
             return Err(PageError::InvalidIllustrationAnchor);
         }
         if !plan.valid_headings(|i| {
@@ -542,9 +698,10 @@ impl Composer {
         let next = if (at.used == 0_i32 && state.remaining.is_none()) || state.keep {
             None
         } else {
-            at.next()
+            state.booked.or_else(|| at.next())
         };
-        for start in [Some(at), next].into_iter().flatten() {
+        let beyond = state.booked.and_then(PageSlot::next);
+        for start in [Some(at), next, beyond].into_iter().flatten() {
             self.charge_line(work, line)?;
             let Some((_, initial)) = work.plan.fit(start, work.paragraph.text.size().block())
             else {
@@ -570,11 +727,38 @@ impl Composer {
             }
             let mut edge = self.price_slot(work, state, (line, strip))?;
             self.attach_notes(work, occupied, &mut edge)?;
+            if edge.state.booked.is_some() && edge.state.at.ordinal != start.ordinal {
+                continue;
+            }
+            self.attach_pictures(work, &mut edge, !state.keep && active.is_empty())?;
             if self.attach_tables(work, &mut edge)? {
                 out.push(edge);
             }
         }
         Ok(out)
+    }
+
+    fn attach_pictures(
+        &mut self,
+        work: &Work<'_>,
+        edge: &mut Advance,
+        movable: bool,
+    ) -> Result<(), PageError> {
+        let line = edge.step.line;
+        let start = if edge.step.heading.is_some() {
+            0
+        } else {
+            line.source_start
+        };
+        let range = (work.index, start)..(work.index, line.candidate.offset);
+        edge.record_line(work, movable)
+            .ok_or(PageError::NoPlacement)?;
+        for (id, picture) in work.plan.relative_between(range) {
+            self.charge_transitions(edge.state.trail.len().checked_add(1).ok_or_else(invalid)?)?;
+            edge.picture(work, id, picture)
+                .ok_or(PageError::NoPlacement)?;
+        }
+        Ok(())
     }
 
     fn attach_tables(
@@ -585,6 +769,9 @@ impl Composer {
         let index = work.index;
         let line = edge.step.line;
         let range = (index, line.source_start)..(index, line.candidate.offset);
+        if edge.state.booked.is_some() && work.plan.has_table(&range) {
+            edge.enter_booked(work.plan).ok_or(PageError::NoPlacement)?;
+        }
         let occupied = PagePlan::reserved(edge.state.at, &edge.state.active);
         let tables = match work.plan.place_tables(
             (occupied, edge.state.remaining),
@@ -599,6 +786,7 @@ impl Composer {
         };
         if !tables.parts.is_empty() {
             self.charge_transitions(tables.rows)?;
+            edge.state.trail.clear();
             edge.state.table_split = tables.after.ordinal != edge.step.at.ordinal;
             edge.state.at = tables.after;
             edge.state.remaining = tables.remaining;
@@ -652,7 +840,11 @@ impl Composer {
         let optional = heading.start() == HeadingStart::Auto
             && state.heading.is_empty()
             && (first.used > 0_i32 || state.remaining.is_some());
-        let next = if optional { first.next() } else { None };
+        let next = if optional {
+            state.booked.or_else(|| first.next())
+        } else {
+            None
+        };
         for start in [Some(first), next].into_iter().flatten() {
             self.charge_line(work, line)?;
             self.charge_transitions(state.heading.len())?;
@@ -674,6 +866,12 @@ impl Composer {
             {
                 continue;
             }
+            if state
+                .booked
+                .is_some_and(|slot| slot.ordinal == strip.at.ordinal && strip.at.used < slot.used)
+            {
+                continue;
+            }
             if out.iter().any(|edge: &Advance| edge.step.at == strip.at) {
                 continue;
             }
@@ -685,6 +883,7 @@ impl Composer {
             edge.state.keep = keep;
             if line.is_last {
                 edge.step.heading = Some(positions);
+                self.attach_pictures(work, &mut edge, false)?;
             } else {
                 edge.state.heading = depths;
             }
@@ -740,6 +939,7 @@ impl Composer {
             positions: Vec::new(),
             measures: Vec::new(),
             illustrations: Vec::new(),
+            relative: Vec::new(),
             footnotes: Vec::new(),
             tables: Vec::new(),
         };
@@ -753,6 +953,7 @@ impl Composer {
                 .position(step.at, mode, step.inset)
                 .ok_or(PageError::NoPlacement)?;
             result.tables.extend(step.tables);
+            result.relative.extend(step.pictures);
             for band in step.released {
                 let picture = work
                     .plan

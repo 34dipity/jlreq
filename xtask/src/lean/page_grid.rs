@@ -1710,6 +1710,15 @@ impl PagePlan {
         Ok(())
     }
 
+    pub(crate) fn has_table(&self, range: &Range<(usize, usize)>) -> bool {
+        self.tables
+            .get(
+                self.tables
+                    .partition_point(|table| table.mark < range.start),
+            )
+            .is_some_and(|table| table.mark < range.end)
+    }
+
     pub(crate) fn place_tables(
         &self,
         from: (PageSlot, Option<BlockExtent>),
@@ -1922,6 +1931,7 @@ impl PagePlan {
             grid,
             bands: Vec::new(),
             notes: Vec::new(),
+            relative: Vec::new(),
             tables: Vec::new(),
             headings: BTreeMap::new(),
             illustrations: Vec::new(),
@@ -1950,6 +1960,7 @@ impl PagePlan {
             || (self.orphan, self.widow) != (1, 1)
             || !self.bands.is_empty()
             || !self.illustrations.is_empty()
+            || !self.relative.is_empty()
             || !self.notes.is_empty()
             || !self.tables.is_empty()
         {

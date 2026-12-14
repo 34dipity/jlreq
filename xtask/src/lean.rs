@@ -3562,7 +3562,9 @@ mod tests {
             "step.at.ordinal != self.at.ordinal",
             "step.at.ordinal == self.at.ordinal",
         ),
-        ("[Some(at), next]", "[Some(at), None]"),
+        ("[Some(at), next, beyond]", "[Some(at), None, beyond]"),
+        ("[Some(at), next, beyond]", "[Some(at), next, None]"),
+        ("plan.break_cost(booked, 0, None)?", "0"),
         (
             "work.paragraph.line_extent = measure;",
             "work.paragraph.line_extent = initial;",

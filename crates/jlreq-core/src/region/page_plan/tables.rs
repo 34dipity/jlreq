@@ -165,6 +165,15 @@ impl PagePlan {
         Ok(())
     }
 
+    pub(crate) fn has_table(&self, range: &Range<(usize, usize)>) -> bool {
+        self.tables
+            .get(
+                self.tables
+                    .partition_point(|table| table.mark < range.start),
+            )
+            .is_some_and(|table| table.mark < range.end)
+    }
+
     pub(crate) fn place_tables(
         &self,
         from: (PageSlot, Option<BlockExtent>),

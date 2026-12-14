@@ -4535,7 +4535,7 @@ fn page_sequence_preserves_the_anchor_when_a_relative_picture_moves_text() {
                 assert_eq!(block.positions().len(), 1);
                 assert_eq!(block.relative_illustrations().len(), usize::from(i == 5));
                 let at = block.positions()[0];
-                assert_eq!(at.page(), 1);
+                assert_eq!(at.page(), 1, "{mode:?} {depth} {i}");
                 assert_eq!(at.column(), i32::from(i >= first_after));
             }
             let edge = out[first_after].positions()[0].origin().coordinates();
