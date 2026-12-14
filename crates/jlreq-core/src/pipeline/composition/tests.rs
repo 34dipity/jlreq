@@ -142,3 +142,41 @@ fn incomplete_candidates_cannot_place_a_missing_break() {
         ))
     ));
 }
+
+#[test]
+fn rendered_lines_reject_stale_cluster_endpoints() {
+    let paragraph = one_cell();
+    let style = crate::Style::default();
+    let mut work = Composer::new();
+    work.prepare_candidates(&paragraph);
+    work.prepare_indexes(&paragraph, &style);
+    let mut trace = crate::trace::Trace::off();
+    let mut preparation = super::LinePreparation {
+        paragraph: &paragraph,
+        style: &style,
+        context: super::LineContext {
+            start: 0,
+            end: 1,
+            index: 0,
+        },
+        is_last: true,
+    };
+    let body = work
+        .prepare_line_body(&preparation, &mut trace)
+        .expect("one rendered cell");
+    preparation.context.end = usize::MAX;
+    let answer = work.finish_placed_line(
+        &preparation,
+        super::PositionedLine {
+            body,
+            block_origin: super::WideOffset::zero(),
+        },
+        &mut trace,
+    );
+    assert!(matches!(
+        answer,
+        Err(crate::ComposeError::Invariant(
+            crate::InvariantId::ClusterSourceInvalid
+        ))
+    ));
+}
