@@ -429,82 +429,188 @@
           (define placed (position-inset-row grid (quotient first count) at depth inset fields))
           (place (+ first cells) taken rest (cdr marks) (cons placed prior))])])))
 
-(: table-parts (-> page-grid measured-table Integer (Listof page-row)
-                   (Values (Option Integer) (Listof page-row))))
-(define (table-parts grid item start prior)
+(define-type PageItem (U measured-block marked-line measured-table picture))
+(define-type PageMarks (Listof (Pairof Natural (Listof PageItem))))
+
+(: combined-items (-> measured-document ComposedBlocks (Listof PageItem)))
+(define (combined-items doc layouts)
+  (define marks : (HashTable String PageMarks) (make-hash))
+  (define (add! [key : String] [index : Natural] [items : (Listof PageItem)]) : Void
+    (define entry : (Pairof Natural (Listof PageItem)) (cons index items))
+    (define prior : PageMarks (hash-ref marks key (lambda () '())))
+    (hash-set! marks key (cons entry prior)))
+  (for ([note (in-list (measured-document-notes doc))])
+    (define id (measured-block-id (measured-note-block note)))
+    (add! (measured-note-target note) (measured-note-offset note)
+          (for/list : (Listof PageItem) ([one (in-list (hash-ref layouts id))]) (marked-line id one note))))
+  (for ([pic (in-list (measured-document-pictures doc))])
+    (add! (picture-target pic) (picture-offset pic) (list pic)))
+  (for ([item (in-list (measured-document-tables doc))])
+    (add! (measured-table-target item) (measured-table-offset item) (list item)))
+  (define (earlier? [a : (Pairof Natural (Listof PageItem))] [b : (Pairof Natural (Listof PageItem))]) : Boolean
+    (< (car a) (car b)))
+  (reverse
+   (for/fold ([acc : (Listof PageItem) '()]) ([block (in-list (measured-document-blocks doc))])
+     (define key (measured-block-id block))
+     (define refs (sort (reverse (hash-ref marks key (lambda () '()))) earlier?))
+     (cond
+       [(measured-block-heading block)
+        (for/fold ([result : (Listof PageItem) (cons block acc)]) ([entry (in-list refs)])
+          (append (reverse (cdr entry)) result))]
+       [else
+        (let body : (Listof PageItem) ([rows : (Listof line) (hash-ref layouts key)]
+                                        [pending : PageMarks refs] [done : (Listof PageItem) acc])
+          (cond
+            [(null? rows) (if (null? pending) done (fail "unplaced reference"))]
+            [else
+             (define one (car rows))
+             (let attach : (Listof PageItem) ([items : PageMarks pending]
+                                             [out : (Listof PageItem) (cons (marked-line key one #f) done)])
+               (if (and (pair? items) (< (caar items) (line-end one)))
+                   (attach (cdr items) (append (reverse (cdar items)) out))
+                   (body (cdr rows) items out)))]))]))))
+
+(struct working-column ([ordinal : Integer] [slot : Integer] [free : Integer] [foot : (Listof marked-line)]
+                        [rows : (Listof page-row)] [pending : (Option picture)]) #:transparent)
+(struct unplaced ([id : String] [code : String] [start : Integer] [end : Integer]) #:transparent)
+(define-type PageAnswer (U unplaced (Listof page-row)))
+
+(: picture-row (-> page-grid Integer Integer picture String page-row))
+(define (picture-row grid ordinal at pic label)
+  (define width (extent-inline (picture-size pic)))
+  (define depth (extent-block (picture-size pic)))
+  (define mark : Json (hasheq 'block_id (picture-target pic) 'offset (picture-offset pic)))
+  (define data : Json (hasheq 'anchor mark 'placement label 'size (hasheq 'inline width 'block depth)))
+  (define fields : JsonObject (hasheq 'block_id (picture-id pic) 'illustration data))
+  (position-inset-row grid ordinal at depth (quotient (- (page-grid-measure grid) width) 2) fields))
+
+(: combined-rows (-> page-grid ComposedBlocks (Listof PageItem) PageAnswer))
+(define (combined-rows grid layouts items)
   (define count (page-grid-lines grid))
   (define step (page-grid-line-step grid))
   (define gap (- step (page-grid-em grid)))
   (define capacity (- (* count step) gap))
-  (define width (measured-table-width item))
-  (define mark : Json (hasheq 'block_id (measured-table-target item) 'offset (measured-table-offset item)))
+  (define (cells [depth : Integer]) : Integer (add1 (quotient (sub1 (+ depth gap)) step)))
+  (define (used [n : Integer]) : Integer (if (zero? n) 0 (- (* n step) gap)))
+  (define (limit [col : working-column]) : Integer
+    (- (working-column-free col) (if (null? (working-column-foot col)) 0 gap)))
+  (define (finish [col : working-column]) : (Listof page-row)
+    (append (reverse (bottom-notes grid (working-column-ordinal col) (working-column-foot col)))
+            (working-column-rows col)))
+  (define (move [col : working-column]) : working-column
+    (define n (add1 (working-column-ordinal col)))
+    (define pic (working-column-pending col))
+    (if pic
+        (working-column n (cells (extent-block (picture-size pic))) capacity '()
+                        (cons (picture-row grid n 0 pic "next-column") (finish col)) #f)
+        (working-column n 0 capacity '() (finish col) #f)))
   (define (take-rows [left : Integer] [index : Integer] [rows : (Listof Integer)])
     : (Values Integer Integer (Listof Integer))
     (if (and (pair? rows) (<= (car rows) left))
         (take-rows (- left (car rows)) (add1 index) (cdr rows))
         (values index left rows)))
-  (let piece : (Values (Option Integer) (Listof page-row))
-    ([slot : Integer start] [first : Integer 0] [rows : (Listof Integer) (measured-table-rows item)]
-     [done : (Listof page-row) prior])
-    (define ordinal (quotient slot count))
-    (define line (remainder slot count))
+  (define (fragment [item : measured-table] [col : working-column] [first : Integer] [rows : (Listof Integer)])
+    : (Option working-column)
+    (define ordinal (working-column-ordinal col))
+    (define slot (working-column-slot col))
     (define page (add1 (quotient ordinal (page-grid-columns grid))))
-    (define edge (* count (add1 ordinal)))
+    (define width (measured-table-width item))
     (define show? (or (zero? first) (measured-table-every? item) (even? page)
                       (eq? (page-grid-mode grid) 'horizontal-tb)))
     (define header (if show? (measured-table-header item) 0))
     (define caption (if (zero? first) (measured-table-caption item) 0))
-    (define at (if (zero? line) 0 (+ (- (* line step) gap) (or (measured-table-gap item) gap))))
-    (define-values (end rest later) (take-rows (- capacity at caption header) first rows))
+    (define at (if (zero? slot) 0 (+ (used slot) (or (measured-table-gap item) gap))))
+    (define-values (end rest later) (take-rows (- (limit col) at caption header) first rows))
     (cond
-      [(or (> width (page-grid-measure grid)) (and (= end first) (zero? line))) (values #f prior)]
-      [(= end first) (piece edge first rows done)]
+      [(or (> width (page-grid-measure grid))
+           (and (= end first) (zero? slot) (null? (working-column-foot col)))) #f]
+      [(or (= end first) (>= slot count)) (fragment item (move col) first rows)]
       [else
-       (define depth (- capacity at rest))
-       (define prev (if (zero? first) 'null (column-address grid (sub1 ordinal))))
-       (define next (if (null? later) 'null (column-address grid (add1 ordinal))))
+       (define depth (- (limit col) at rest))
+       (define mark : Json (hasheq 'block_id (measured-table-target item) 'offset (measured-table-offset item)))
        (define data : Json
          (hasheq 'anchor mark 'rows (list first end) 'size (hasheq 'inline width 'block depth)
                  'caption (positive? caption) 'header (positive? header)
                  'leading_rule #t 'trailing_rule (or (measured-table-both? item) (null? later))
-                 'previous prev 'next next))
+                 'previous (if (zero? first) 'null (column-address grid (sub1 ordinal)))
+                 'next (if (null? later) 'null (column-address grid (add1 ordinal)))))
        (define fields : JsonObject (hasheq 'block_id (measured-table-id item) 'table data))
-       (define placed (cons (position-row grid ordinal at depth fields) done))
-       (if (null? later)
-           (values (+ (* count ordinal) 1 (quotient (sub1 (+ at depth gap)) step)) placed)
-           (piece edge end later placed))])))
-
-(: tabulated-rows (-> page-grid (Listof marked-line) (Listof measured-table) (U measured-table (Listof page-row))))
-(define (tabulated-rows grid rows tables)
-  (define count (page-grid-lines grid))
-  (define marks : (HashTable String (Listof measured-table)) (make-hash))
-  (define (earlier? [a : measured-table] [b : measured-table]) : Boolean
-    (< (measured-table-offset a) (measured-table-offset b)))
-  (for ([item (in-list (reverse (sort tables earlier?)))])
-    (define key (measured-table-target item))
-    (hash-set! marks key (cons item (hash-ref marks key (lambda () '())))))
-  (let body : (U measured-table (Listof page-row)) ([left : (Listof marked-line) rows] [slot : Integer 0]
-                                                     [out : (Listof page-row) '()])
+       (define placed (cons (position-row grid ordinal at depth fields) (working-column-rows col)))
+       (define after (working-column ordinal (cells (+ at depth)) (working-column-free col)
+                                     (working-column-foot col) placed #f))
+       (if (null? later) after (fragment item (move after) end later))]))
+  (let walk : PageAnswer ([col : working-column (working-column 0 0 capacity '() '() #f)]
+                          [left : (Listof PageItem) items])
+    (define ordinal (working-column-ordinal col))
+    (define slot (working-column-slot col))
+    (define free (working-column-free col))
+    (define foot (working-column-foot col))
+    (define rows (working-column-rows col))
+    (define pending (working-column-pending col))
     (cond
-      [(null? left)
-       (unless (zero? (hash-count marks)) (fail "unplaced table"))
-       (reverse out)]
+      [(null? left) (reverse (finish (if pending (move col) col)))]
       [else
-       (define one (car left))
-       (define key (marked-line-id one))
-       (define end (line-end (marked-line-item one)))
-       (define at (* (remainder slot count) (page-grid-line-step grid)))
-       (define row (position-row grid (quotient slot count) at (page-grid-em grid) (marked-data one)))
-       (let place : (U measured-table (Listof page-row))
-         ([pending : (Listof measured-table) (hash-ref marks key (lambda () '()))]
-          [start : Integer (add1 slot)] [done : (Listof page-row) (cons row out)])
-         (cond
-           [(and (pair? pending) (< (measured-table-offset (car pending)) end))
-            (define-values (after placed) (table-parts grid (car pending) start done))
-            (if after (place (cdr pending) after placed) (car pending))]
-           [else
-            (if (null? pending) (hash-remove! marks key) (hash-set! marks key pending))
-            (body (cdr left) start done)]))])))
+       (define event (car left))
+       (define rest (cdr left))
+       (cond
+         [(marked-line? event)
+          (define text (marked-line-item event))
+          (define note (marked-line-note event))
+          (define depth (line-block-extent text))
+          (define id (marked-line-id event))
+          (cond
+            [note
+             (define cost (+ depth (note-gap event)))
+             (define after (- free cost (if (null? foot) 2 0)))
+             (cond
+               [(or (<= depth 0) (> (+ cost 2) capacity)
+                    (>= (measured-note-inset note) (page-grid-measure grid)))
+                (unplaced id "layout.footnote-does-not-fit" (line-start text) (line-end text))]
+               [(< after (* slot step)) (walk (move col) left)]
+               [else (walk (working-column ordinal slot after (cons event foot) rows pending) rest)])]
+            [else
+             (define after (+ slot (cells depth)))
+             (cond
+               [(or (<= depth 0) (> depth capacity))
+                (unplaced id "layout.line-does-not-fit" (line-start text) (line-end text))]
+               [(or (> after count) (> (used after) (limit col))) (walk (move col) left)]
+               [else
+                (define row (position-row grid ordinal (* slot step) depth (marked-data event)))
+                (walk (working-column ordinal after free foot (cons row rows) pending) rest)])])]
+         [pending (walk (move col) left)]
+         [(measured-block? event)
+          (define id (measured-block-id event))
+          (define title (measured-block-heading event))
+          (unless title (fail "missing heading"))
+          (define placed (place-heading grid (+ (* ordinal count) slot) title id (hash-ref layouts id)))
+          (cond
+            [(not placed)
+             (unplaced id "layout.heading-does-not-fit" 0 (bytes-length (paragraph-source (measured-block-text event))))]
+            [else
+             (define dest (quotient (sub1 (car placed)) count))
+             (define after (- (car placed) (* count dest)))
+             (define reversed (reverse (cdr placed)))
+             (cond
+               [(not (= dest ordinal))
+                (walk (working-column dest after capacity '() (append reversed (finish col)) #f) rest)]
+               [(and (pair? foot) (>= (used after) (limit col))) (walk (move col) left)]
+               [else (walk (working-column ordinal after free foot (append reversed rows) #f) rest)])])]
+         [(picture? event)
+          (define depth (extent-block (picture-size event)))
+          (define room (- (limit col) (* slot step)))
+          (cond
+            [(or (> depth capacity) (> (extent-inline (picture-size event)) (page-grid-measure grid)))
+             (unplaced (picture-id event) "layout.illustration-does-not-fit" 0 0)]
+            [(> depth room) (walk (working-column ordinal slot free foot rows event) rest)]
+            [else
+             (define slots (cells depth))
+             (define at (+ (* slot step) (quotient (- (min room (used slots)) depth) 2)))
+             (define row (picture-row grid ordinal at event "after-reference"))
+             (walk (working-column ordinal (+ slot slots) free foot (cons row rows) #f) rest)])]
+         [else
+          (define after (fragment event col 0 (measured-table-rows event)))
+          (if after (walk after rest)
+              (unplaced (measured-table-id event) "layout.table-does-not-fit" 0 0))])])))
 
 (: footnote-answer (-> measured-document page-grid Json JsonObject))
 (define (footnote-answer doc grid geometry)
@@ -516,14 +622,16 @@
        (define events (footnote-events doc layouts))
        (define pictures (measured-document-pictures doc))
        (define tables (measured-document-tables doc))
+       (define heading? (ormap measured-block-heading (measured-document-blocks doc)))
        (define ordered
-         (cond [(pair? tables) (tabulated-rows grid events tables)]
+         (cond [(or (pair? tables) heading? (and (pair? pictures) (pair? (measured-document-notes doc))))
+                (combined-rows grid layouts (combined-items doc layouts))]
                [(pair? pictures) (illustrated-rows grid events pictures)]
                [else (noted-columns grid events)]))
        (cond
-         [(measured-table? ordered)
-          (hasheq 'refusal (hasheq 'block_id (measured-table-id ordered) 'code "layout.table-does-not-fit"
-                                   'range '(0 0)))]
+         [(unplaced? ordered)
+          (hasheq 'refusal (hasheq 'block_id (unplaced-id ordered) 'code (unplaced-code ordered)
+                                   'range (list (unplaced-start ordered) (unplaced-end ordered))))]
          [(picture? ordered)
           (hasheq 'refusal (hasheq 'block_id (picture-id ordered) 'code "layout.illustration-does-not-fit"
                                    'range '(0 0)))]

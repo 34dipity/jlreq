@@ -222,58 +222,122 @@ readTable value = do
   both <- defaulted "split_rule" False (enum [("continuation",False),("both",True)]) fields
   pure (Dividable key target index width (sum caption) (sum header) rows gap every both)
 
-tabulatedRows :: PageGrid -> [Row] -> [Dividable] -> Either String [PlacedRow]
-tabulatedRows grid source tables = walk 0 [] source
+data PageItem = TextLine String Line | Title String Heading [Line] Int
+  | NoteLine Footnote Line | Plate Picture | GridTable Dividable
+
+data Column = Column Integer Integer Unit [Row] [PlacedRow] (Maybe Picture)
+
+pageItems :: [(String,Maybe Heading,Request)] -> Map.Map String [Line] -> [Footnote] -> [Picture] -> [Dividable] -> [PageItem]
+pageItems paragraphs layouts notes figures tables =
+  let marks = [(noteTarget n,(noteByte n,[NoteLine n ln | ln <- rows (noteKey n)])) | n <- notes]
+           ++ [(plateTarget p,(plateOffset p,[Plate p])) | p <- figures]
+           ++ [(tableTarget t,(tableByte t,[GridTable t])) | t <- tables]
+      groups = Map.fromListWith (++) [(key,[item]) | (key,item) <- reverse marks]
+      rows key = Map.findWithDefault [] key layouts
+      body _ _ [] = []
+      body key pending (ln:rest) =
+        let (here,later) = span ((< rangeEnd (lineRange ln)) . fst) pending
+        in TextLine key ln : concatMap snd here ++ body key later rest
+      block (key,heading,request) =
+        let refs = sortOn fst (Map.findWithDefault [] key groups)
+            bytes = sum (map utf8Width (Text.unpack (shapedSource (requestText request))))
+        in case heading of
+          Just title -> Title key title (rows key) bytes : concatMap snd refs
+          Nothing -> body key refs (rows key)
+  in concatMap block paragraphs
+
+combinedRows :: PageGrid -> [PageItem] -> Either (String,String,Range) [PlacedRow]
+combinedRows grid = walk (Column 0 0 capacity [] [] Nothing)
   where
-    locations = Map.fromList [((key,rangeStart (lineRange ln)),()) | Row key ln _ <- source]
-    locate item = fst <$> Map.lookupLE (tableTarget item,tableByte item) locations
-    groups = Map.fromListWith (++) [(pos,[item]) | item <- reverse (sortOn tableByte tables), Just pos <- [locate item]]
     cap = columnLines grid
     step = lineStep grid
     gap = step - pageEm grid
     capacity = cap * step - gap
-    address n = Array [Number (n `div` pageColumns grid+1), Number (n `mod` pageColumns grid)]
-    place ordinal at depth fields =
+    used n = if n == 0 then 0 else n*step-gap
+    cells n = 1+(n+gap-1) `div` step
+    edge (Column _ _ space notes _ _) = if null notes then space else space-gap
+    address n = Array [Number (n `div` pageColumns grid+1),Number (n `mod` pageColumns grid)]
+    position ordinal at depth inset fields =
       let (page,column) = ordinal `divMod` pageColumns grid
-          inline = column * columnStep grid
+          inline = column * columnStep grid + inset
           (x,y) = if verticalPage grid then (capacity-at-depth,inline) else (inline,at)
       in (ordinal,Object ([("page",Number (page+1)),("column",Number column),("x",Number x),("y",Number y)] ++ fields))
-    walk _ acc [] = Right (reverse acc)
-    walk slot acc (Row key ln _:rest) =
-      let (ordinal,local) = slot `divMod` cap
-          line = place ordinal (local*step) (pageEm grid) [("block_id",StringValue key),("line",lineJson ln)]
-          items = Map.findWithDefault [] (key,rangeStart (lineRange ln)) groups
-      in attach (slot+1) (line:acc) rest items
-    attach slot acc rest [] = walk slot acc rest
-    attach slot acc rest (item:items)
-      | tableWidth item > pageMeasure grid = Left (tableId item)
-      | otherwise = fragment slot acc 0 (tableRows item)
-      where
-        fragment position earlier start remaining =
-          let (ordinal,local) = position `divMod` cap
-              page = ordinal `div` pageColumns grid + 1
-              at = if local == 0 then 0 else local*step-gap+fromMaybe gap (tableGap item)
-              caption = if start == 0 then tableCaption item else 0
-              shown = start == 0 || everyHeader item || not (verticalPage grid) || even page
-              header = if shown then tableHeader item else 0
-              room = capacity - at - caption - header
-              (end,unused,tailRows) = takeRows room start remaining
-              depth = capacity - at - unused
-              lastPart = null tailRows
-              mark = Object [("block_id",StringValue (tableTarget item)),("offset",indexJson (tableByte item))]
-              dataFields = Object [("anchor",mark),("rows",Array [Number start,Number end]),
-                ("size",sizeJson (Size (tableWidth item) depth)),("header",Boolean (header > 0)),
-                ("caption",Boolean (caption > 0)),("leading_rule",Boolean True),
-                ("trailing_rule",Boolean (bothRules item || lastPart)),
-                ("previous",if start == 0 then Null else address (ordinal-1)),
-                ("next",if lastPart then Null else address (ordinal+1))]
-              part = place ordinal at depth [("block_id",StringValue (tableId item)),("table",dataFields)]
-              nextSlot = (ordinal+1)*cap
-              after = ordinal*cap + 1 + (at + depth + gap - 1) `div` step
-          in if end == start then
-               if local == 0 then Left (tableId item) else fragment nextSlot earlier start remaining
-             else if lastPart then attach after (part:earlier) rest items
-             else fragment nextSlot (part:earlier) end tailRows
+    picture ordinal at pic kind =
+      let Size width depth = plateSize pic
+          mark = Object [("block_id",StringValue (plateTarget pic)),("offset",indexJson (plateOffset pic))]
+          meta = Object [("anchor",mark),("size",sizeJson (plateSize pic)),("placement",StringValue kind)]
+      in position ordinal at depth ((pageMeasure grid-width) `div` 2)
+           [("block_id",StringValue (plateId pic)),("illustration",meta)]
+    finish (Column ordinal _ _ notes acc _) = reverse (renderColumn grid ordinal [] notes) ++ acc
+    advance state@(Column ordinal _ _ _ _ pending) =
+      let next = ordinal+1
+          prior = finish state
+      in case pending of
+        Nothing -> Column next 0 capacity [] prior Nothing
+        Just pic -> Column next (cells (sizeBlock (plateSize pic))) capacity []
+                    (picture next 0 pic "next-column":prior) Nothing
+    walk state@(Column _ _ _ _ _ (Just _)) [] = walk (advance state) []
+    walk state [] = Right (reverse (finish state))
+    walk state@(Column ordinal slot space notes acc pending) allItems@(event:rest) = case event of
+      TextLine key ln ->
+        let depth = lineBlockExtent ln
+            after = slot + cells depth
+            row = position ordinal (slot*step) depth 0 [("block_id",StringValue key),("line",lineJson ln)]
+        in if depth <= 0 || depth > capacity then Left (key,"layout.line-does-not-fit",lineRange ln)
+           else if after > cap || used after > edge state then walk (advance state) allItems
+           else walk (Column ordinal after space notes (row:acc) pending) rest
+      NoteLine note ln ->
+        let depth = lineBlockExtent ln
+            cost = depth + (depth+1) `div` 2
+            after = space - cost - (if null notes then 2 else 0)
+            key = noteKey note
+        in if depth <= 0 || cost+2 > capacity || noteIndent note >= pageMeasure grid
+           then Left (key,"layout.footnote-does-not-fit",lineRange ln)
+           else if after < used slot + (if slot == 0 then 0 else gap) then walk (advance state) allItems
+           else walk (Column ordinal slot after (Row key ln (Just note):notes) acc pending) rest
+      _ | Just _ <- pending -> walk (advance state) allItems
+      Title key title ls bytes ->
+        case placeBlock (Just grid) (ordinal*cap+slot) key (Just title) ls of
+          Nothing -> Left (key,"layout.heading-does-not-fit",Range 0 bytes)
+          Just (end,placed) ->
+            let dest = (end-1) `div` cap
+                after = end - dest*cap
+            in if dest /= ordinal then walk (Column dest after capacity [] (reverse placed ++ finish state) Nothing) rest
+               else if not (null notes) && used after >= edge state then walk (advance state) allItems
+               else walk (Column ordinal after space notes (reverse placed ++ acc) Nothing) rest
+      Plate pic ->
+        let Size width depth = plateSize pic
+            room = max 0 (edge state - slot*step)
+            reserved = cells depth
+            at = slot*step + (min room (used reserved)-depth) `div` 2
+        in if width > pageMeasure grid || depth > capacity then Left (plateId pic,"layout.illustration-does-not-fit",Range 0 0)
+           else if depth > room then walk (Column ordinal slot space notes acc (Just pic)) rest
+           else walk (Column ordinal (slot+reserved) space notes (picture ordinal at pic "after-reference":acc) Nothing) rest
+      GridTable item -> fragment state item 0 (tableRows item) rest
+    fragment state@(Column ordinal slot space notes acc _) item start remaining rest =
+      let page = ordinal `div` pageColumns grid + 1
+          at = if slot == 0 then 0 else used slot + fromMaybe gap (tableGap item)
+          caption = if start == 0 then tableCaption item else 0
+          shown = start == 0 || everyHeader item || not (verticalPage grid) || even page
+          header = if shown then tableHeader item else 0
+          room = edge state - at - caption - header
+          (end,unused,tailRows) = takeRows room start remaining
+          depth = edge state - at - unused
+          lastPart = null tailRows
+          mark = Object [("block_id",StringValue (tableTarget item)),("offset",indexJson (tableByte item))]
+          dataFields = Object [("anchor",mark),("rows",Array [Number start,Number end]),
+            ("size",sizeJson (Size (tableWidth item) depth)),("header",Boolean (header > 0)),
+            ("caption",Boolean (caption > 0)),("leading_rule",Boolean True),
+            ("trailing_rule",Boolean (bothRules item || lastPart)),
+            ("previous",if start == 0 then Null else address (ordinal-1)),
+            ("next",if lastPart then Null else address (ordinal+1))]
+          part = position ordinal at depth 0 [("block_id",StringValue (tableId item)),("table",dataFields)]
+          placed = Column ordinal (cells (at+depth)) space notes (part:acc) Nothing
+      in if tableWidth item > pageMeasure grid || (end == start && slot == 0 && null notes)
+         then Left (tableId item,"layout.table-does-not-fit",Range 0 0)
+         else if end == start then fragment (advance state) item start remaining rest
+         else if lastPart then walk placed rest
+         else fragment (advance placed) item end tailRows rest
     takeRows space index (h:hs) | h <= space = takeRows (space-h) (index+1) hs
     takeRows space index hs = (index,space,hs)
 
@@ -432,9 +496,11 @@ composeNotes compose grid geometry paragraphs notes figures tables =
       prepare results ds [] =
         let events = footnoteEvents paragraphs notes results
             rowCount = sum (map length (Map.elems results))
+            hasHead = any (\(_,heading,_) -> heading /= Nothing) paragraphs
+            together = not (null tables) || hasHead || not (null figures || null notes)
         in if length events /= rowCount then Left "Unplaced footnote mark."
-           else if not (null tables) then case tabulatedRows grid events tables of
-             Left key -> refusal key "layout.table-does-not-fit" (Range 0 0)
+           else if together then case combinedRows grid (pageItems paragraphs results notes figures tables) of
+             Left (key,code,r) -> refusal key code r
              Right placed -> layout ds 0 (reverse placed) []
            else if null figures then layout ds 0 [] events
            else case illustratedRows grid events figures of

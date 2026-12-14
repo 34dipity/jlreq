@@ -117,6 +117,12 @@ A heading fixes the preceding content and reserves at least one following line w
 A forced column break keeps the unused space before it.
 Vertical columns fill in reading order.
 
+A reference can release two or more objects on the same line.
+The engine reserves footnotes at the bottom of the column before placing illustrations and then tables.
+Objects of the same kind follow their reference offsets and preserve input order at a shared offset.
+Carried notes reserve space before the first body line in the next column.
+A refusal names the object that can't fit and replaces the entire layout.
+
 ### Block headings
 
 For a centered heading, set `kind` to `heading` and add a positive `line_span` to a measured block.

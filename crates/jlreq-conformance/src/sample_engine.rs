@@ -215,6 +215,18 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
         let (width, height) = page.dimensions(mode);
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
     });
+    let kinds = [
+        !input.tables.is_empty(),
+        !input.figures.is_empty(),
+        !input.notes.is_empty(),
+        input.blocks.iter().any(|b| b.heading.is_some()),
+    ];
+    if kinds.into_iter().filter(|yes| *yes).count() > 1 {
+        return footnotes::combined(
+            &input,
+            grid.as_ref().ok_or("missing grid for anchored items")?,
+        );
+    }
     if !input.tables.is_empty() {
         return footnotes::tabulated(&input, grid.as_ref().ok_or("missing table geometry")?);
     }

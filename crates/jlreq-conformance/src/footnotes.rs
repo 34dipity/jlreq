@@ -4,10 +4,11 @@
 
 //! Connect measured lines to footnote marks and physical continuations.
 
-use super::validation::{DocumentInput, FigureInput, NoteInput};
+use super::validation::{DocumentInput, FigureInput, NoteInput, TableInput};
 use super::{RunError, Unanswered, compose_block, layout_json, position_rows, spreads_json};
 use jlreq_core::{
-    FlowLine, FootnoteLine, FootnotePlacement, InlineExtent, PageGrid, PagePoint, PagePosition,
+    BlockExtent, FlowLine, FootnoteLine, FootnotePlacement, InlineExtent, PageElement,
+    PageElementKind, PageGrid, PagePoint, PagePosition, PlacedElement,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -244,8 +245,220 @@ pub(super) fn respond(
     Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":contents.reports}))
 }
 
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    Text(usize),
+    Note(usize),
+    Picture(&'a FigureInput<'a>),
+    Table(&'a TableInput<'a>),
+}
+
+type Timeline<'a> = Vec<(Source<'a>, PageElement<'a>)>;
+
+struct Sequence<'a> {
+    contents: &'a Contents<'a>,
+    input: &'a DocumentInput<'a>,
+    depths: Vec<BlockExtent>,
+}
+
+impl<'a> Sequence<'a> {
+    fn timeline(&'a self) -> Result<Timeline<'a>, RunError> {
+        let mut marks = BTreeMap::<usize, Vec<_>>::new();
+        for (index, note) in self.contents.notes.iter().enumerate() {
+            marks.entry(note.anchor).or_default().push((
+                note.note.byte,
+                Source::Note(index),
+                PageElement::Footnote(note.model),
+            ));
+        }
+        for picture in &self.input.figures {
+            let line = self.contents.target(picture.0.target, picture.0.byte)?;
+            marks.entry(line).or_default().push((
+                picture.0.byte,
+                Source::Picture(picture),
+                PageElement::Illustration(picture.1),
+            ));
+        }
+        for table in &self.input.tables {
+            let line = self.contents.target(table.mark.target, table.mark.byte)?;
+            marks.entry(line).or_default().push((
+                table.mark.byte,
+                Source::Table(table),
+                PageElement::Table(table.into()),
+            ));
+        }
+        let mut events = Vec::new();
+        let mut first = 0_usize;
+        for rows in self
+            .contents
+            .body
+            .chunk_by(|a, b| a.paragraph() == b.paragraph())
+        {
+            let source = rows.first().ok_or("empty run")?.paragraph();
+            let block = self
+                .input
+                .blocks
+                .get(source)
+                .ok_or("missing source block")?;
+            let end = first.checked_add(rows.len()).ok_or("too many rows")?;
+            if let Some(head) = block.heading {
+                let sizes = self
+                    .depths
+                    .get(first..end)
+                    .ok_or("missing heading depths")?;
+                events.push((Source::Text(first), PageElement::Heading(head, sizes)));
+            }
+            for i in first..end {
+                if block.heading.is_none() {
+                    events.push((
+                        Source::Text(i),
+                        PageElement::Line(*self.depths.get(i).ok_or("missing line depth")?),
+                    ));
+                }
+                if let Some(mut here) = marks.remove(&i) {
+                    here.sort_by_key(|(offset, _, _)| *offset);
+                    events.extend(here.into_iter().map(|(_, key, element)| (key, element)));
+                }
+            }
+            first = end;
+        }
+        if !marks.is_empty() {
+            return Err("an anchor has no placement".into());
+        }
+        Ok(events)
+    }
+
+    fn refused(&self, event: &(Source<'a>, PageElement<'a>)) -> Result<Value, RunError> {
+        Ok(match event.0 {
+            Source::Note(i) => {
+                let part = self.contents.notes.get(i).ok_or("missing note")?;
+                json!({"refusal":{"block_id":part.note.id,"code":"layout.footnote-does-not-fit","range":part.line.get("range")}})
+            },
+            Source::Table(table) => refusal(table.mark.id, "layout.table-does-not-fit", 0..0),
+            Source::Picture((mark, _)) => {
+                refusal(mark.id, "layout.illustration-does-not-fit", 0..0)
+            },
+            Source::Text(i) => {
+                let row = self.contents.body.get(i).ok_or("missing line")?;
+                let block = self
+                    .input
+                    .blocks
+                    .get(row.paragraph())
+                    .ok_or("missing block")?;
+                let end = block
+                    .paragraph
+                    .get("source")
+                    .and_then(Value::as_str)
+                    .ok_or("missing text")?
+                    .len();
+                if block.heading.is_some() {
+                    refusal(block.id, "layout.heading-does-not-fit", 0..end)
+                } else {
+                    refusal(block.id, "layout.line-does-not-fit", row.range())
+                }
+            },
+        })
+    }
+}
+
+type Links = (Option<[usize; 2]>, Option<[usize; 2]>);
+
+fn table_links(placed: &[PlacedElement]) -> Vec<Links> {
+    let mut links = vec![(None, None); placed.len()];
+    let mut last = BTreeMap::<usize, (usize, PagePosition)>::new();
+    for (i, row) in placed.iter().enumerate() {
+        if matches!(row.kind(), PageElementKind::Table(_)) {
+            let at = row.position();
+            if let Some((prior, other)) = last.insert(row.index(), (i, at)) {
+                if let Some(link) = links.get_mut(prior) {
+                    link.1 = address(Some(&at), other);
+                }
+                if let Some(link) = links.get_mut(i) {
+                    link.0 = address(Some(&other), at);
+                }
+            }
+        }
+    }
+    links
+}
+
+fn render_elements(
+    contents: &Contents<'_>,
+    grid: PageGrid,
+    events: &Timeline<'_>,
+    placed: &[PlacedElement],
+) -> Result<Vec<Value>, RunError> {
+    let mut occurrences = Vec::new();
+    for row in placed {
+        if let PageElementKind::Footnote(rule) = row.kind() {
+            let Some((Source::Note(index), _)) = events.get(row.index()) else {
+                return Err("missing footnote source".into());
+            };
+            occurrences.push(FootnotePlacement::Note {
+                index: *index,
+                position: row.position(),
+                rule: *rule,
+            });
+        }
+    }
+    let mut notes = place(contents, &occurrences, grid)?.into_iter();
+    let mut rows = Vec::new();
+    for (item, (previous, next)) in placed.iter().zip(table_links(placed)) {
+        let (source, _) = events.get(item.index()).ok_or("unknown source item")?;
+        let line = match (source, item.kind()) {
+            (Source::Text(i), PageElementKind::Heading(n)) => contents
+                .lines
+                .get(i.checked_add(*n).ok_or("too many heading lines")?)
+                .ok_or("missing heading")?
+                .clone(),
+            (Source::Text(i), PageElementKind::Line) => {
+                contents.lines.get(*i).ok_or("missing body")?.clone()
+            },
+            (Source::Picture(picture), PageElementKind::Illustration(placement)) => {
+                figure_row(picture, *placement)?
+            },
+            (Source::Note(_), PageElementKind::Footnote(_)) => {
+                notes.next().ok_or("missing note")?
+            },
+            (Source::Table(table), PageElementKind::Table(part)) => {
+                fragment_row(table, part, previous, next)
+            },
+            _ => return Err("changed source identity".into()),
+        };
+        rows.push(line);
+    }
+    Ok(rows)
+}
+
+pub(super) fn combined(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
+    let (grid, mode) = input.grid.ok_or("missing page")?;
+    let mut contents = Contents::default();
+    if let Some(answer) = contents.collect(input)? {
+        return Ok(answer);
+    }
+    let sequence = Sequence {
+        input,
+        contents: &contents,
+        depths: contents.body.iter().map(FlowLine::block_extent).collect(),
+    };
+    let events = sequence.timeline()?;
+    let elements = events.iter().map(|(_, item)| *item).collect::<Vec<_>>();
+    let placed = match grid.place_elements(mode, &elements) {
+        Ok(items) => items,
+        Err(error) => return sequence.refused(events.get(error.index()).ok_or("unknown refusal")?),
+    };
+    let mut rows = render_elements(&contents, grid, &events, &placed)?;
+    let positions = placed
+        .iter()
+        .map(PlacedElement::position)
+        .collect::<Vec<_>>();
+    position_rows(&mut rows, &positions)?;
+    let spreads = spreads_json(&positions)?;
+    Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":contents.reports}))
+}
+
 fn fragment_row(
-    table: &super::validation::TableInput<'_>,
+    table: &TableInput<'_>,
     part: &jlreq_core::TableFragment,
     previous: Option<[usize; 2]>,
     next: Option<[usize; 2]>,

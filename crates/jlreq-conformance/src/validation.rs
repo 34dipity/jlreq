@@ -734,6 +734,9 @@ impl<'a> Footnotes<'a> {
             offset(row.get("column"), "column")?,
         );
         let id = non_empty_string(row.get("block_id"), "block id")?;
+        if row.contains_key("illustration") || row.contains_key("table") {
+            return Ok(());
+        }
         let line = required(row, "line")?;
         let Some(data) = row.get("footnote") else {
             return self.body_line(id, line, at);
@@ -854,7 +857,16 @@ fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
             }
             return Ok(());
         }
-        if body.get("code").and_then(Value::as_str) == Some("layout.footnote-does-not-fit") {
+        if body
+            .get("code")
+            .and_then(Value::as_str)
+            .is_some_and(|code| {
+                matches!(
+                    code,
+                    "layout.footnote-does-not-fit" | "layout.line-does-not-fit"
+                )
+            })
+        {
             only_fields(&body, &["code", "range"], "footnote refusal")?;
             range(required(&body, "range")?, "footnote range")?;
             return Ok(());
