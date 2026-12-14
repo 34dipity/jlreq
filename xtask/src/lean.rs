@@ -3486,6 +3486,29 @@ mod tests {
     }
 
     #[test]
+    fn the_reader_proof_needs_both_the_delimiter_invariant_and_decoded_guard() {
+        let root = workspace_root().expect("workspace");
+        let tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let mut list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("complete reader proof");
+        for theorem in ["haskell_blank", "line_payload"] {
+            let full = format!("Jlreq.Wire.{theorem}");
+            let index = list
+                .iter()
+                .position(|entry| entry.name == full)
+                .expect("reader theorem");
+            let record = list.remove(index);
+            assert!(
+                super::wire::check(&tree, &list).is_err(),
+                "accepted missing {theorem}"
+            );
+            list.insert(index, record);
+        }
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
