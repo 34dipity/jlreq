@@ -21,8 +21,6 @@ use crate::shared::{self, Gate};
 const DECIMAL_RADIX: usize = 10;
 const HUNDRED: usize = 100;
 const MAX_SPELLED_COUNT: usize = 999;
-const ESCAPE_CHARACTERS: usize = 2;
-const COMMENT_DELIMITER_CHARACTERS: usize = 2;
 const MIN_ESCAPE_CLOSING_QUOTE_OFFSET: usize = 3;
 const MAX_ESCAPE_CLOSING_QUOTE_OFFSET: usize = 6;
 const SIMPLE_CHARACTER_CLOSING_QUOTE_OFFSET: usize = 2;
@@ -169,34 +167,41 @@ fn inspect(
     }
     violations.extend(carrier_violations(&facts, &templates, &documents));
 
+    let files = |kind| {
+        documents
+            .iter()
+            .filter(|document| document.kind == kind)
+            .count()
+    };
     let mut inspection = Inspection {
         facts: facts.values.len(),
         templates: templates.len(),
+        markdown: files(Kind::Markdown),
+        data: files(Kind::Data),
+        sources: files(Kind::Source),
         ..Inspection::default()
     };
     let derived = derived_tables(tracked);
-    for document in &documents {
-        match document.kind {
-            Kind::Markdown => inspection.markdown = inspection.markdown.saturating_add(1),
-            Kind::Data => {
-                inspection.data = inspection.data.saturating_add(1);
-                continue;
-            },
-            Kind::Source => {
-                inspection.sources = inspection.sources.saturating_add(1);
-                continue;
-            },
-        }
+    for document in documents
+        .iter()
+        .filter(|document| document.kind == Kind::Markdown)
+    {
         if document.relative != engines::GENERATED {
             let (table_count, problems) =
                 restated_table_violations(&document.relative, &document.text, &derived);
-            inspection.tables = inspection.tables.saturating_add(table_count);
+            inspection.tables = inspection
+                .tables
+                .checked_add(table_count)
+                .ok_or_else(|| io::Error::other("count exceeds the host range"))?;
             violations.extend(problems);
         }
         if document.relative != CENSUS_SUMMARY {
             let (found, problems) =
                 census_table_violations(&document.relative, &document.text, &facts.census);
-            inspection.census_tables = inspection.census_tables.saturating_add(found);
+            inspection.census_tables = inspection
+                .census_tables
+                .checked_add(found)
+                .ok_or_else(|| io::Error::other("count exceeds the host range"))?;
             violations.extend(problems);
         }
     }
@@ -220,7 +225,7 @@ enum Value {
     /// A count.
     Count(u64),
     /// A transcription locale.
-    Locale(Locale),
+    LocaleCode(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,7 +243,7 @@ impl Value {
                 Ok(small) => spelled(small).unwrap_or_else(|| count.to_string()),
                 Err(_) => count.to_string(),
             },
-            Self::Locale(locale) => locale.code().to_owned(),
+            Self::LocaleCode(code) => code.to_owned(),
         }
     }
 
@@ -267,8 +272,8 @@ impl Value {
                 }
                 Judgment::NotClaim
             },
-            Self::Locale(locale) => Locale::read(token).map_or(Judgment::NotClaim, |read| {
-                if read == locale {
+            Self::LocaleCode(locale) => Locale::read(token).map_or(Judgment::NotClaim, |read| {
+                if read.code() == locale {
                     Judgment::Correct
                 } else {
                     Judgment::Stale
@@ -284,7 +289,7 @@ impl Value {
                 Ok(small) => spelled(small),
                 Err(_) => None,
             },
-            Self::Locale(_) => None,
+            Self::LocaleCode(_) => None,
         }
     }
 }
@@ -382,28 +387,7 @@ impl Facts {
             rules,
         );
 
-        let ledger = ledger_tables(&read(RULE_LEDGER)?);
-        let of = |table: &str| ledger.get(table).copied().unwrap_or(0);
-        facts.insert(
-            FactName::new("owned", "rules a published case covers"),
-            RULE_LEDGER,
-            count(of("owned")),
-        );
-        facts.insert(
-            FactName::new("editorial", "rules classified editorial"),
-            RULE_LEDGER,
-            count(of("editorial")),
-        );
-        facts.insert(
-            FactName::new("non-observable", "rules classified non-observable"),
-            RULE_LEDGER,
-            count(of("non-observable")),
-        );
-        facts.insert(
-            FactName::new("classified", "rules classified editorial or non-observable"),
-            RULE_LEDGER,
-            count(of("editorial").saturating_add(of("non-observable"))),
-        );
+        facts.derive_ledger(&read(RULE_LEDGER)?)?;
 
         let (census, total) = census_counts(&read(CENSUS_SUMMARY)?);
         if census.is_empty() {
@@ -431,7 +415,7 @@ impl Facts {
                     &format!("the transcription the {} engine reads", sample.label),
                 ),
                 sample.files.first().copied().unwrap_or_default(),
-                Value::Locale(locale),
+                Value::LocaleCode(locale.code()),
             ),
             Err(problem) => problems.push(problem.to_string()),
         }
@@ -441,6 +425,39 @@ impl Facts {
             facts.derive_engine(manifest, &mut read, &mut problems)?;
         }
         Ok((facts, problems))
+    }
+
+    /// Read the counts for covered and classified rules from the same ledger.
+    fn derive_ledger(&mut self, source: &str) -> io::Result<()> {
+        let ledger = ledger_tables(source);
+        let of = |table: &str| ledger.get(table).copied().unwrap_or(0);
+        self.insert(
+            FactName::new("owned", "rules a published case covers"),
+            RULE_LEDGER,
+            count(of("owned")),
+        );
+        self.insert(
+            FactName::new("editorial", "rules classified editorial"),
+            RULE_LEDGER,
+            count(of("editorial")),
+        );
+        self.insert(
+            FactName::new("non-observable", "rules classified non-observable"),
+            RULE_LEDGER,
+            count(of("non-observable")),
+        );
+        self.insert(
+            FactName::new("classified", "rules classified editorial or non-observable"),
+            RULE_LEDGER,
+            count(
+                of("editorial")
+                    .checked_add(of("non-observable"))
+                    .ok_or_else(|| {
+                        io::Error::other("the classification total exceeds the host range")
+                    })?,
+            ),
+        );
+        Ok(())
     }
 
     /// Derive the transcription one reference engine's build selects.
@@ -459,7 +476,7 @@ impl Facts {
                     &format!("the transcription the {} engine reads", manifest.label),
                 ),
                 &manifest.reads_site,
-                Value::Locale(locale),
+                Value::LocaleCode(locale.code()),
             ),
             Err(problem) => problems.push(problem.to_string()),
         }
@@ -509,20 +526,21 @@ fn tsv_rows(source: &str) -> usize {
     source
         .lines()
         .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
+        .skip(1)
         .count()
-        .saturating_sub(1)
 }
 
 /// How many `[[table]]` entries of each name a TOML ledger holds.
 fn ledger_tables(source: &str) -> BTreeMap<String, usize> {
-    let mut tables: BTreeMap<String, usize> = BTreeMap::new();
-    for line in source.lines() {
-        if let Some(name) = shared::array_header(shared::before_comment(line).trim()) {
-            let entry = tables.entry(name.to_owned()).or_default();
-            *entry = entry.saturating_add(1);
-        }
-    }
-    tables
+    let mut names = source
+        .lines()
+        .filter_map(|line| shared::array_header(shared::before_comment(line).trim()))
+        .collect::<Vec<_>>();
+    names.sort_unstable();
+    names
+        .chunk_by(|a, b| a == b)
+        .filter_map(|run| run.first().map(|&name| (name.to_owned(), run.len())))
+        .collect()
 }
 
 /// Every census kind the summary tabulates, with its count, and the total.
@@ -685,8 +703,7 @@ impl Flattened {
 pub(crate) fn flattened(source: &str) -> Flattened {
     let mut text = String::new();
     let mut lines = Vec::new();
-    for (offset, line) in source.lines().enumerate() {
-        let number = offset.saturating_add(1);
+    for (number, line) in (1_usize..).zip(source.lines()) {
         let mut rest = line.trim_start();
         for marker in ["//!", "///", "//", ";;", "(**", "*)", "#"] {
             if let Some(stripped) = rest.strip_prefix(marker) {
@@ -796,8 +813,13 @@ impl Template {
         let mut found = Vec::new();
         let mut from = 0_usize;
         while let Some(offset) = text.get(from..).and_then(|rest| rest.find(literal)) {
-            let at = from.saturating_add(offset);
-            from = at.saturating_add(step);
+            let Some(at) = from.checked_add(offset) else {
+                break;
+            };
+            let Some(next) = at.checked_add(step) else {
+                break;
+            };
+            from = next;
             if let Some(filled) = self.match_at(text, anchor, at) {
                 found.push(filled);
             }
@@ -841,20 +863,18 @@ impl Template {
         filled: &mut Vec<Filled<'t>>,
     ) -> Option<usize> {
         let (anchor, at) = position;
-        let mut end = at.saturating_add(literal_len(self.pieces.get(anchor)?));
-        for index in anchor.saturating_add(1)..self.pieces.len() {
-            match self.pieces.get(index)? {
+        let mut end = at.checked_add(literal_len(self.pieces.get(anchor)?))?;
+        let mut following = self.pieces.get(anchor.checked_add(1)?..)?.iter().peekable();
+        while let Some(piece) = following.next() {
+            match piece {
                 Piece::Literal(literal) => {
                     if !text.get(end..)?.starts_with(literal.as_str()) {
                         return None;
                     }
-                    end = end.saturating_add(literal.len());
+                    end = end.checked_add(literal.len())?;
                 },
                 Piece::Slot(key) => {
-                    let next = self
-                        .pieces
-                        .get(index.saturating_add(1))
-                        .and_then(literal_of);
+                    let next = following.peek().copied().and_then(literal_of);
                     let stop = forward_token(text, end, next)?;
                     filled.push(Filled {
                         key,
@@ -986,7 +1006,7 @@ fn forward_token(text: &str, from: usize, next: Option<&str>) -> Option<usize> {
             .and_then(|previous| characters.get(previous))
             .map(|(_, each)| *each);
         let after = characters
-            .get(position.saturating_add(1))
+            .get(position.checked_add(1)?)
             .map(|(_, each)| *each);
         if !continues_token(before, *character, after) {
             run = *index;
@@ -1006,7 +1026,7 @@ fn forward_token(text: &str, from: usize, next: Option<&str>) -> Option<usize> {
         })?,
         None => run,
     };
-    (stop > 0).then(|| from.saturating_add(stop))
+    from.checked_add(stop).filter(|at| *at > from)
 }
 
 /// Where a token that ends at `to` begins, given the verbatim text that has to precede it.
@@ -1020,10 +1040,10 @@ fn backward_token(text: &str, to: usize, previous: Option<&str>) -> Option<usize
             .and_then(|earlier| characters.get(earlier))
             .map(|(_, each)| *each);
         let after = characters
-            .get(position.saturating_add(1))
+            .get(position.checked_add(1)?)
             .map(|(_, each)| *each);
         if !continues_token(before, *character, after) {
-            run = index.saturating_add(character.len_utf8());
+            run = index.checked_add(character.len_utf8())?;
             break;
         }
     }
@@ -1310,67 +1330,67 @@ fn comment_start(line: &str, marker: &str) -> Option<usize> {
 fn ocaml_comments(source: &str) -> String {
     let characters: Vec<char> = source.chars().collect();
     let mut prose = String::with_capacity(source.len());
-    let mut depth = 0_usize;
+    let mut comments = Vec::new();
     let mut inside_string = false;
-    let mut index = 0_usize;
-    while let Some(&character) = characters.get(index) {
-        let next = characters.get(index.saturating_add(1)).copied();
-        let keep = |output: &mut String, kept: char, level: usize| {
-            output.push(if level > 0 || kept == '\n' { kept } else { ' ' });
+    let mut remaining = characters.as_slice();
+    while let Some((&character, tail)) = remaining.split_first() {
+        let keep = |c| {
+            if !comments.is_empty() || c == '\n' {
+                c
+            } else {
+                ' '
+            }
         };
         if inside_string {
+            prose.push(keep(character));
+            remaining = tail;
             if character == '\\' {
-                keep(&mut prose, character, depth);
-                if let Some(escaped) = next {
-                    keep(&mut prose, escaped, depth);
+                if let Some((&escaped, rest)) = tail.split_first() {
+                    prose.push(keep(escaped));
+                    remaining = rest;
                 }
-                index = index.saturating_add(ESCAPE_CHARACTERS);
-                continue;
-            }
-            if character == '"' {
+            } else if character == '"' {
                 inside_string = false;
             }
-            keep(&mut prose, character, depth);
-            index = index.saturating_add(1);
             continue;
         }
-        if character == '(' && next == Some('*') {
-            depth = depth.saturating_add(1);
+        if let Some(rest) = remaining.strip_prefix(&['(', '*']) {
+            comments.push(());
             prose.push_str("  ");
-            index = index.saturating_add(COMMENT_DELIMITER_CHARACTERS);
+            remaining = rest;
             continue;
         }
-        if depth > 0 && character == '*' && next == Some(')') {
-            depth = depth.saturating_sub(1);
-            prose.push_str("  ");
-            index = index.saturating_add(COMMENT_DELIMITER_CHARACTERS);
-            continue;
-        }
-        if depth == 0 && character == '"' {
+        if !comments.is_empty() {
+            if let Some(rest) = remaining.strip_prefix(&['*', ')']) {
+                comments.pop();
+                prose.push_str("  ");
+                remaining = rest;
+                continue;
+            }
+        } else if character == '"' {
             inside_string = true;
-        } else if depth == 0 && character == '\'' {
-            let skip = character_literal(&characters, index);
-            if skip > 0 {
-                for _ in 0..skip {
-                    prose.push(' ');
-                }
-                index = index.saturating_add(skip);
+        } else if character == '\'' {
+            let length = character_literal(remaining);
+            if length > 0 {
+                prose.extend(std::iter::repeat_n(' ', length));
+                remaining = remaining.get(length..).unwrap_or_default();
                 continue;
             }
         }
-        keep(&mut prose, character, depth);
-        index = index.saturating_add(1);
+        prose.push(keep(character));
+        remaining = tail;
     }
     prose
 }
 
 /// How many characters an OCaml character literal opening at `index` spans, or zero when the quote opens none — a type variable such as `'a`.
-fn character_literal(characters: &[char], index: usize) -> usize {
-    let at = |offset: usize| characters.get(index.saturating_add(offset)).copied();
+fn character_literal(characters: &[char]) -> usize {
+    let at = |offset: usize| characters.get(offset).copied();
     if at(1) == Some('\\') {
         return (MIN_ESCAPE_CLOSING_QUOTE_OFFSET..=MAX_ESCAPE_CLOSING_QUOTE_OFFSET)
             .find(|offset| at(*offset) == Some('\''))
-            .map_or(0, |offset| offset.saturating_add(1));
+            .and_then(|offset| offset.checked_add(1))
+            .unwrap_or_default();
     }
     if at(SIMPLE_CHARACTER_CLOSING_QUOTE_OFFSET) == Some('\'') {
         return SIMPLE_CHARACTER_LITERAL_CHARACTERS;
@@ -1394,7 +1414,7 @@ fn markdown_tables(source: &str) -> Vec<MarkdownTable> {
     let mut tables = Vec::new();
     let mut current: Option<MarkdownTable> = None;
     let mut fenced = false;
-    for (offset, line) in source.lines().enumerate() {
+    for (number, line) in (1_usize..).zip(source.lines()) {
         let trimmed = line.trim();
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             fenced = !fenced;
@@ -1412,13 +1432,13 @@ fn markdown_tables(source: &str) -> Vec<MarkdownTable> {
         match current.as_mut() {
             None => {
                 current = Some(MarkdownTable {
-                    line: offset.saturating_add(1),
+                    line: number,
                     header: cells,
                     rows: Vec::new(),
                 });
             },
             Some(_) if separator => {},
-            Some(table) => table.rows.push((offset.saturating_add(1), cells)),
+            Some(table) => table.rows.push((number, cells)),
         }
     }
     if let Some(table) = current {
@@ -1531,20 +1551,20 @@ fn census_table_violations(
     source: &str,
     census: &BTreeMap<String, u64>,
 ) -> (usize, Vec<String>) {
-    let mut found = 0_usize;
     let mut violations = Vec::new();
-    for table in markdown_tables(source) {
-        if table.header.first().map(String::as_str) != Some("Census") {
-            continue;
-        }
-        let Some(column) = table
-            .header
-            .iter()
-            .position(|cell| cell == "Requests" || cell == "Cases")
-        else {
-            continue;
-        };
-        found = found.saturating_add(1);
+    let tables = markdown_tables(source);
+    let relevant = tables
+        .iter()
+        .filter(|table| table.header.first().map(String::as_str) == Some("Census"))
+        .filter_map(|table| {
+            table
+                .header
+                .iter()
+                .position(|cell| cell == "Requests" || cell == "Cases")
+                .map(|column| (table, column))
+        });
+    let found = relevant.clone().count();
+    for (table, column) in relevant {
         let mut seen = BTreeSet::new();
         for (line, cells) in &table.rows {
             let name = cells.first().map(String::as_str).unwrap_or_default();
@@ -1719,8 +1739,8 @@ fn component_glob(pattern: &str, part: &str) -> bool {
         return rest.is_empty();
     };
     for piece in middle {
-        match rest.find(piece) {
-            Some(at) => rest = rest.get(at.saturating_add(piece.len())..).unwrap_or(""),
+        match rest.split_once(*piece) {
+            Some((_, after)) => rest = after,
             None => return false,
         }
     }
@@ -1751,8 +1771,7 @@ fn path_document(source: &str, tree: &Tree) -> PathDocument {
     let mut in_header = true;
     let mut bullet = "";
     let mut fenced = false;
-    for (offset, line) in source.lines().enumerate() {
-        let number = offset.saturating_add(1);
+    for (number, line) in (1_usize..).zip(source.lines()) {
         if line.starts_with("## ") {
             in_header = false;
         }
@@ -1837,8 +1856,14 @@ fn held_path_violations(
         if document.superseded {
             continue;
         }
-        report.documents = report.documents.saturating_add(1);
-        report.named = report.named.saturating_add(document.named.len());
+        report.documents = report
+            .documents
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("count exceeds the host range"))?;
+        report.named = report
+            .named
+            .checked_add(document.named.len())
+            .ok_or_else(|| io::Error::other("count exceeds the host range"))?;
         let absent: BTreeSet<&str> = document
             .absent
             .iter()
@@ -1986,7 +2011,7 @@ mod tests {
             facts.insert(
                 super::FactName::new(&format!("locale.{engine}"), "a locale"),
                 "a reader",
-                Value::Locale(locale),
+                Value::LocaleCode(locale.code()),
             );
         }
         facts.engines = vec![
@@ -2124,7 +2149,7 @@ mod tests {
             "not a figure at all"
         );
         assert_eq!(Value::Count(174_570).judge("174,570"), Judgment::Correct);
-        let locale = Value::Locale(Locale::English);
+        let locale = Value::LocaleCode(Locale::English.code());
         assert_eq!(locale.judge("english"), Judgment::Correct);
         assert_eq!(locale.judge("ja"), Judgment::Stale);
         assert_eq!(locale.judge("same"), Judgment::NotClaim);

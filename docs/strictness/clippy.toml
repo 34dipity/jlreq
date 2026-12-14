@@ -113,9 +113,6 @@
 [files."crates/jlreq/tests/workload.rs"]
 "clippy::disallowed_methods" = 3
 
-[files."xtask/src/facts.rs"]
-"variant_size_differences" = 1
-
 [files."xtask/src/lints/universe.rs"]
 "clippy::disallowed_methods" = 1
 

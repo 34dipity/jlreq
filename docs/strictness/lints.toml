@@ -138,7 +138,6 @@
 "xtask/src/comments/shell.rs" = 6
 "xtask/src/engines.rs" = 4
 "xtask/src/examples.rs" = 5
-"xtask/src/facts.rs" = 37
 "xtask/src/kani.rs" = 2
 "xtask/src/lints/catalogue.rs" = 3
 "xtask/src/lints/ledger.rs" = 4
