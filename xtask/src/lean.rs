@@ -2482,6 +2482,87 @@ mod tests {
         }
     }
 
+    const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        (
+            "if capped.overrun { 0 } else { path.cost.overrun }",
+            "if capped.overrun { path.cost.overrun } else { 0 }",
+        ),
+        (
+            "if capped.rest { 0 } else { path.cost.rest }",
+            "path.cost.rest",
+        ),
+        (
+            "let dest = state.next_paragraph();",
+            "let dest = State::default();",
+        ),
+        (
+            "if start == last || block.paragraph.text.clusters().is_empty()",
+            "if start == last",
+        ),
+        ("after.paragraph_index == before.paragraph_index", "true"),
+        (
+            "let next = (index.checked_add(1).ok_or_else(invalid)?, 0);",
+            "let next = (index, 0);",
+        ),
+        (
+            "lines: 0,\n            pending: Vec::new(),",
+            "lines: self.lines,\n            pending: Vec::new(),",
+        ),
+        (
+            "queue.extend([(cost, space, next, dest)])",
+            "queue.extend([(cost, 0, next, dest)])",
+        ),
+        ("(work.index, line.source_start)", "(0, line.source_start)"),
+        (
+            "step.paragraph_index == index",
+            "step.paragraph_index != index",
+        ),
+        ("if self.lines > 0", "if self.lines == 0"),
+        ("key(self).cmp(&key(other))", "key(other).cmp(&key(self))"),
+        ("for overrun in [false, true]", "for overrun in [false]"),
+        ("for rest in [false, true]", "for rest in [true]"),
+        ("left.compare(right, capped)", "right.compare(left, capped)"),
+        (
+            "winners.contains(&id).then_some(path)",
+            "(!winners.contains(&id)).then_some(path)",
+        ),
+        ("cost_sum(self.cost, edge.cost)", "edge.cost"),
+        ("self.space.checked_add(edge.space)?", "edge.space"),
+        (
+            "pending.retain(|n| *n > lines)",
+            "pending.retain(|n| *n >= lines)",
+        ),
+        (
+            "step.at.ordinal != self.at.ordinal",
+            "step.at.ordinal == self.at.ordinal",
+        ),
+        ("[Some(at), next]", "[Some(at), None]"),
+        (
+            "work.paragraph.line_extent = measure;",
+            "work.paragraph.line_extent = initial;",
+        ),
+        (
+            "if line.candidate.mandatory",
+            "if !line.candidate.mandatory",
+        ),
+        (
+            "l.compare(r, Ceilings::default())",
+            "r.compare(l, Ceilings::default())",
+        ),
+        (
+            "if bought.steps.len() == path.steps.len()",
+            "if bought.steps.len() != path.steps.len()",
+        ),
+        (
+            "let depth = self.page_depth(work, line)?;",
+            "let depth = block_extent(1);",
+        ),
+        (
+            "work.paragraph.line_extent = step.measure;",
+            "work.paragraph.line_extent = work.plan.grid.line_extent();",
+        ),
+    ];
+
     #[test]
     fn page_search_requires_the_same_cost_order_and_available_measures() {
         let root = workspace_root().expect("workspace");
@@ -2492,86 +2573,7 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
         super::search::check(&tree, &list).expect("production search");
         let original = tree.text(file).expect("paginated search").to_owned();
-        for (before, after) in [
-            (
-                "if capped.overrun { 0 } else { path.cost.overrun }",
-                "if capped.overrun { path.cost.overrun } else { 0 }",
-            ),
-            (
-                "if capped.rest { 0 } else { path.cost.rest }",
-                "path.cost.rest",
-            ),
-            (
-                "let dest = state.next_paragraph();",
-                "let dest = State::default();",
-            ),
-            (
-                "if start == last || block.paragraph.text.clusters().is_empty()",
-                "if start == last",
-            ),
-            ("after.paragraph_index == before.paragraph_index", "true"),
-            (
-                "let next = (index.checked_add(1).ok_or_else(invalid)?, 0);",
-                "let next = (index, 0);",
-            ),
-            (
-                "lines: 0,\n            pending: Vec::new(),",
-                "lines: self.lines,\n            pending: Vec::new(),",
-            ),
-            (
-                "queue.extend([(cost, space, next, dest)])",
-                "queue.extend([(cost, 0, next, dest)])",
-            ),
-            ("(work.index, line.source_start)", "(0, line.source_start)"),
-            (
-                "step.paragraph_index == index",
-                "step.paragraph_index != index",
-            ),
-            ("if self.lines > 0", "if self.lines == 0"),
-            ("key(self).cmp(&key(other))", "key(other).cmp(&key(self))"),
-            ("for overrun in [false, true]", "for overrun in [false]"),
-            ("for rest in [false, true]", "for rest in [true]"),
-            ("left.compare(right, capped)", "right.compare(left, capped)"),
-            (
-                "winners.contains(&id).then_some(path)",
-                "(!winners.contains(&id)).then_some(path)",
-            ),
-            ("cost_sum(self.cost, edge.cost)", "edge.cost"),
-            ("self.space.checked_add(edge.space)?", "edge.space"),
-            (
-                "pending.retain(|n| *n > lines)",
-                "pending.retain(|n| *n >= lines)",
-            ),
-            (
-                "step.at.ordinal != self.at.ordinal",
-                "step.at.ordinal == self.at.ordinal",
-            ),
-            ("[Some(at), next]", "[Some(at), None]"),
-            (
-                "work.paragraph.line_extent = measure;",
-                "work.paragraph.line_extent = initial;",
-            ),
-            (
-                "if line.candidate.mandatory",
-                "if !line.candidate.mandatory",
-            ),
-            (
-                "l.compare(r, Ceilings::default())",
-                "r.compare(l, Ceilings::default())",
-            ),
-            (
-                "if bought.steps.len() == path.steps.len()",
-                "if bought.steps.len() != path.steps.len()",
-            ),
-            (
-                "let depth = self.page_depth(work, line)?;",
-                "let depth = block_extent(1);",
-            ),
-            (
-                "work.paragraph.line_extent = step.measure;",
-                "work.paragraph.line_extent = work.plan.grid.line_extent();",
-            ),
-        ] {
+        for &(before, after) in SEQUENCE_REWRITES {
             assert_eq!(original.matches(before).count(), 1, "{before}");
             tree.texts
                 .insert(file.to_owned(), original.replace(before, after));

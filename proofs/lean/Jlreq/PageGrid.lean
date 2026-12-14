@@ -805,4 +805,22 @@ private theorem exclusive_edges_witness :
     overlapsBand 1 3 3 4 = false ↔ 4 ≤ 1 ∨ 3 ≤ 3 :=
   exclusive_edges 1 3 3 4
 
+/-- Compare paragraph ordinals before comparing offsets in the same source. -/
+def atReference (paragraph first after source byte : Nat) : Bool :=
+  decide (¬ (source < paragraph ∨ (source = paragraph ∧ byte < first)) ∧
+    (source < paragraph ∨ (source = paragraph ∧ byte < after)))
+
+/-- A line can release references in its own paragraph only. -/
+theorem block_release (paragraph first after source byte : Nat) :
+    atReference paragraph first after source byte =
+      (decide (source = paragraph) && releases first after byte) := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [atReference, releases, Bool.and_eq_true, decide_eq_true_eq]
+  omega
+
+/-- A byte offset shared by adjacent paragraphs retains its source identity. -/
+private theorem block_release_witness :
+    atReference 1 0 6 0 0 = (decide (0 = (1 : Nat)) && releases 0 6 0) :=
+  block_release 1 0 6 0 0
+
 end Jlreq.PageGrid

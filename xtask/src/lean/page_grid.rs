@@ -189,7 +189,11 @@ def releases (first after anchor : Nat) : Bool :=
   decide (¬ anchor < first ∧ anchor < after)
 
 def overlapsBand (first after used stop : Nat) : Bool :=
-  decide (first < stop ∧ used < after)";
+  decide (first < stop ∧ used < after)
+
+def atReference (paragraph first after source byte : Nat) : Bool :=
+  decide (¬ (source < paragraph ∨ (source = paragraph ∧ byte < first)) ∧
+    (source < paragraph ∨ (source = paragraph ∧ byte < after)))";
 
 const WRAP_SLOTS: &str = r"
 impl WrappedIllustration {

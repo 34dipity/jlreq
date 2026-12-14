@@ -972,7 +972,7 @@ exported = true
 name = "Jlreq.PageGrid.block_release"
 module = "Jlreq.PageGrid"
 statement = "(paragraph first after source byte : Nat) : atReference paragraph first after source byte = (decide (source = paragraph) && releases first after byte)"
-type = ""
+type = "∀ (paragraph first after source byte : Nat), @Eq.{1} Bool (Jlreq.PageGrid.atReference paragraph first after source byte) (Bool.and (@Decidable.decide (@Eq.{1} Nat source paragraph) (instDecidableEqNat source paragraph)) (Jlreq.PageGrid.releases first after byte))"
 model = "Jlreq.PageGrid.atReference"
 spec = "4.3.2"
 witness = "Jlreq.PageGrid.block_release_witness"
