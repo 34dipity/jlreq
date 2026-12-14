@@ -2052,6 +2052,56 @@ mod tests {
     }
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
+        (
+            ELEMENTS,
+            "self.trailing.iter().enumerate().rev()",
+            "self.trailing.iter().enumerate()",
+        ),
+        (
+            ELEMENTS,
+            "BlockOffset::zero().extent_to(before) > limit",
+            "BlockOffset::zero().extent_to(before) >= limit",
+        ),
+        (
+            ELEMENTS,
+            "self.trailing.split_off(first)",
+            "self.trailing.split_off(0)",
+        ),
+        (
+            ELEMENTS,
+            "self.rows.len().checked_sub(moved.len())?",
+            "self.rows.len()",
+        ),
+        (
+            ELEMENTS,
+            "for (source, _, depth) in moved",
+            "for (source, _, depth) in moved.into_iter().rev()",
+        ),
+        (
+            ELEMENTS,
+            "return self.displace(index, item);",
+            "return Some(());",
+        ),
+        (
+            ELEMENTS,
+            "let limit = self.edge()?.checked_sub(item.size().block())?;",
+            "let limit = self.remaining.checked_sub(item.size().block())?;",
+        ),
+        (
+            ELEMENTS,
+            "self.trailing.push((index, self.cursor.slot, depth))",
+            "self.trailing.push((index, last, depth))",
+        ),
+        (
+            ELEMENTS,
+            "self.insert_figure(index, item, IllustrationPosition::ColumnFoot)?",
+            "self.insert_figure(index, item, IllustrationPosition::NextColumn)?",
+        ),
+        (
+            MODEL,
+            "decide (start + depth ≤ edge)",
+            "decide (start + depth < edge)",
+        ),
         (ELEMENTS, "if has_notes", "if !has_notes"),
         (
             ELEMENTS,
