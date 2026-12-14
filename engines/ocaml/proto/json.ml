@@ -54,7 +54,7 @@ let is_null = function
   | Bool _ | Int _ | String _ | Array _ | Object _ -> false
 
 
-type reader = { text : string; mutable at : int }
+type reader = { text : string; mutable at : int; mutable repeated : bool }
 
 let peek reader = if reader.at < String.length reader.text then Some reader.text.[reader.at] else None
 
@@ -197,12 +197,13 @@ let read_number reader =
   | Some value -> Int value
   | None -> fail "byte %d: `%s` does not fit in 64 bits" start text
 
-let rec read_value reader =
+let rec read_value reader depth =
   skip_space reader;
   match peek reader with
   | None -> fail "byte %d: the message ends where a value belongs" reader.at
-  | Some '{' -> read_object reader
-  | Some '[' -> read_array reader
+  | Some ('{' | '[') when depth = 0 -> fail "too many nested objects or arrays"
+  | Some '{' -> read_object reader (depth - 1)
+  | Some '[' -> read_array reader (depth - 1)
   | Some '"' -> String (read_string reader)
   | Some 't' -> literal reader "true" (Bool true)
   | Some 'f' -> literal reader "false" (Bool false)
@@ -210,7 +211,7 @@ let rec read_value reader =
   | Some ('-' | '0' .. '9') -> read_number reader
   | Some character -> fail "byte %d: `%c` starts no JSON value" reader.at character
 
-and read_array reader =
+and read_array reader depth =
   expect reader '[';
   skip_space reader;
   if peek reader = Some ']' then begin
@@ -220,7 +221,7 @@ and read_array reader =
   else begin
     let items = ref [] in
     let rec step () =
-      items := read_value reader :: !items;
+      items := read_value reader depth :: !items;
       skip_space reader;
       match peek reader with
       | Some ',' ->
@@ -234,7 +235,7 @@ and read_array reader =
     Array (List.rev !items)
   end
 
-and read_object reader =
+and read_object reader depth =
   expect reader '{';
   skip_space reader;
   if peek reader = Some '}' then begin
@@ -243,13 +244,14 @@ and read_object reader =
   end
   else begin
     let fields = ref [] in
+    let names = Hashtbl.create 8 in
     let rec step () =
       skip_space reader;
       let name = read_string reader in
-      if List.mem_assoc name !fields then fail "the object states `%s` twice" name;
+      if Hashtbl.mem names name then reader.repeated <- true else Hashtbl.add names name ();
       skip_space reader;
       expect reader ':';
-      let value = read_value reader in
+      let value = read_value reader depth in
       fields := (name, value) :: !fields;
       skip_space reader;
       match peek reader with
@@ -267,12 +269,17 @@ and read_object reader =
 (** One whole JSON value, with nothing but whitespace after it.
 
     @raise Invalid on anything else. *)
-let parse (text : string) : t =
-  let reader = { text; at = 0 } in
-  let value = read_value reader in
-  skip_space reader;
-  if reader.at <> String.length text then
-    fail "byte %d: the message continues after its value ends" reader.at;
+let parse ?(number = 1) (text : string) : t =
+  let reader = { text; at = 0; repeated = false } in
+  let value =
+    try
+      let value = read_value reader 127 in
+      skip_space reader;
+      if reader.at <> String.length text then fail "trailing text";
+      value
+    with Invalid _ -> fail "line %d: invalid JSON" number
+  in
+  if reader.repeated then fail "line %d: object key appears more than once" number;
   value
 
 

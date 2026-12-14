@@ -2,36 +2,39 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use std::fmt;
+use std::{cell::Cell, fmt};
 
 use serde::de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value, map::Entry};
 
 pub(crate) fn parse_json(source: &str) -> Result<Value, serde_json::Error> {
     let mut deserializer = serde_json::Deserializer::from_str(source);
-    let value = StrictValue.deserialize(&mut deserializer)?;
+    let repeated = Cell::new(false);
+    let value = StrictValue(&repeated).deserialize(&mut deserializer)?;
     deserializer.end()?;
+    if repeated.get() {
+        return Err(serde_json::Error::custom(
+            "object key appears more than once",
+        ));
+    }
     Ok(value)
 }
 
 #[derive(Debug, Clone, Copy)]
-struct StrictValue;
+struct StrictValue<'a>(&'a Cell<bool>);
 
-impl<'de> DeserializeSeed<'de> for StrictValue {
+impl<'de> DeserializeSeed<'de> for StrictValue<'_> {
     type Value = Value;
 
     fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        deserializer.deserialize_any(StrictVisitor)
+        deserializer.deserialize_any(self)
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct StrictVisitor;
-
-impl<'de> Visitor<'de> for StrictVisitor {
+impl<'de> Visitor<'de> for StrictValue<'_> {
     type Value = Value;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -100,14 +103,14 @@ impl<'de> Visitor<'de> for StrictVisitor {
     where
         D: serde::Deserializer<'de>,
     {
-        StrictValue.deserialize(deserializer)
+        self.deserialize(deserializer)
     }
 
     fn visit_newtype_struct<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        StrictValue.deserialize(deserializer)
+        self.deserialize(deserializer)
     }
 
     fn visit_seq<A>(self, mut sequence: A) -> Result<Self::Value, A::Error>
@@ -115,7 +118,7 @@ impl<'de> Visitor<'de> for StrictVisitor {
         A: SeqAccess<'de>,
     {
         let mut values = Vec::new();
-        while let Some(value) = sequence.next_element_seed(StrictValue)? {
+        while let Some(value) = sequence.next_element_seed(self)? {
             values.push(value);
         }
         Ok(Value::Array(values))
@@ -127,16 +130,12 @@ impl<'de> Visitor<'de> for StrictVisitor {
     {
         let mut object = Map::new();
         while let Some(name) = members.next_key::<String>()? {
+            let value = members.next_value_seed(self)?;
             match object.entry(name) {
                 Entry::Vacant(entry) => {
-                    entry.insert(members.next_value_seed(StrictValue)?);
+                    entry.insert(value);
                 },
-                Entry::Occupied(entry) => {
-                    return Err(A::Error::custom(format!(
-                        "object key {:?} appears more than once",
-                        entry.key()
-                    )));
-                },
+                Entry::Occupied(_) => self.0.set(true),
             }
         }
         Ok(Value::Object(object))

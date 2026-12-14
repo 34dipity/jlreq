@@ -1536,7 +1536,7 @@ let request_of_line ?(number = 1) ?(at_limit = false) (line : string) : request 
   if not (Utf8.is_valid line) then fail "line %d: input is not UTF-8" number;
   if String.for_all Json.is_space line then None
   else if at_limit then fail "input exceeds the 200000 message limit"
-  else Some (request_of_json (Json.parse line))
+  else Some (request_of_json (Json.parse ~number line))
 
 (** Read one request, compose it, and answer it: with a layout, or with a refusal when the request states a break strictly inside an indivisible construct.
     A refusal is an answer like a layout, so the engine goes on to the next request after it.

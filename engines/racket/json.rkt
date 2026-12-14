@@ -141,8 +141,10 @@
     (fail "an invalid JSON value appears at byte ~a" start))
   (values value end))
 
-(: parse-array (-> String Natural (Values (Listof Json) Natural)))
-(define (parse-array text start)
+(define repeated-name? : (Parameterof Boolean) (make-parameter #f))
+
+(: parse-array (-> String Natural Natural (Values (Listof Json) Natural)))
+(define (parse-array text start depth)
   (let loop ([at : Natural (skip-whitespace text (add1 start))]
              [items : (Listof Json) '()]
              [empty? : Boolean #t])
@@ -152,7 +154,7 @@
         (if empty?
             (values (reverse items) (add1 at))
             (fail "a JSON array has a trailing comma at byte ~a" at))
-        (let-values ([(value next) (parse-value text at)])
+        (let-values ([(value next) (parse-value text at depth)])
           (define separator (skip-whitespace text next))
           (when (>= separator (string-length text))
             (fail "an unterminated JSON array starts at byte ~a" start))
@@ -161,8 +163,8 @@
             [(#\,) (loop (skip-whitespace text (add1 separator)) (cons value items) #f)]
             [else (fail "a JSON array expects `,` or `]` at byte ~a" separator)])))))
 
-(: parse-object (-> String Natural (Values JsonObject Natural)))
-(define (parse-object text start)
+(: parse-object (-> String Natural Natural (Values JsonObject Natural)))
+(define (parse-object text start depth)
   (let loop ([at : Natural (skip-whitespace text (add1 start))]
              [object : JsonObject (hasheq)]
              [empty? : Boolean #t])
@@ -175,11 +177,11 @@
         (let-values ([(key-text after-key) (parse-string text at)])
           (define key (string->symbol key-text))
           (when (hash-has-key? object key)
-            (fail "the JSON object states `~a` twice" key-text))
+            (repeated-name? #t))
           (define colon (skip-whitespace text after-key))
           (unless (and (< colon (string-length text)) (char=? (string-ref text colon) #\:))
             (fail "a JSON object expects `:` at byte ~a" colon))
-          (define-values (value next) (parse-value text (skip-whitespace text (add1 colon))))
+          (define-values (value next) (parse-value text (skip-whitespace text (add1 colon)) depth))
           (define separator (skip-whitespace text next))
           (when (>= separator (string-length text))
             (fail "an unterminated JSON object starts at byte ~a" start))
@@ -189,15 +191,17 @@
             [(#\,) (loop (skip-whitespace text (add1 separator)) extended #f)]
             [else (fail "a JSON object expects `,` or `}` at byte ~a" separator)])))))
 
-(: parse-value (-> String Natural (Values Json Natural)))
-(define (parse-value text start)
+(: parse-value (-> String Natural Natural (Values Json Natural)))
+(define (parse-value text start depth)
   (define at (skip-whitespace text start))
   (when (>= at (string-length text))
     (fail "a JSON value was expected"))
+  (when (and (= depth 127) (memv (string-ref text at) '(#\[ #\{)))
+    (fail "too many nested objects or arrays"))
   (case (string-ref text at)
     [(#\") (parse-string text at)]
-    [(#\[) (parse-array text at)]
-    [(#\{) (parse-object text at)]
+    [(#\[) (parse-array text at (add1 depth))]
+    [(#\{) (parse-object text at (add1 depth))]
     [(#\t) (consume-literal text at "true" #t)]
     [(#\f) (consume-literal text at "false" #f)]
     [(#\n) (consume-literal text at "null" 'null)]
@@ -206,13 +210,17 @@
          (parse-number text at)
          (fail "an invalid JSON value appears at byte ~a" at))]))
 
-(: parse-json (-> String Json))
-(define (parse-json text)
-  (define-values (value next) (parse-value text 0))
-  (define end (skip-whitespace text next))
-  (unless (= end (string-length text))
-    (fail "the line carries more than one JSON value"))
-  value)
+(: parse-json (->* (String) (Positive-Integer) Json))
+(define (parse-json text [number 1])
+  (parameterize ([repeated-name? #f])
+    (define result
+      (with-handlers ([exn:fail? (lambda ([_ : exn:fail]) (fail "line ~a: invalid JSON" number))])
+        (define-values (value next) (parse-value text 0 0))
+        (unless (= (skip-whitespace text next) (string-length text))
+          (fail "trailing text"))
+        value))
+    (when (repeated-name?) (fail "line ~a: object key appears more than once" number))
+    result))
 
 (: write-string (-> String Output-Port Void))
 (define (write-string value out)

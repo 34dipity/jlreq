@@ -24,16 +24,18 @@ data Json = Object [(String, Json)] | Array [Json] | StringValue String | Number
 
 decodeRequest :: String -> Either String (String, Request)
 decodeRequest input = do
-  (version, identifier, body) <- decodeEnvelope input
+  (version, identifier, body) <- decodeEnvelope 1 input
   ensure (version == "jlreq.conformance/1") "Expected a paragraph."
   request <- paragraphRequest body
   pure (identifier, request)
 
-decodeEnvelope :: String -> Either String (String, String, Json)
-decodeEnvelope input = do
-  value <- case readP_to_S (spaces *> json <* spaces <* eof) input of
+decodeEnvelope :: Int -> String -> Either String (String, String, Json)
+decodeEnvelope line input = do
+  let failure reason = "line " ++ show line ++ ": " ++ reason
+  value <- case readP_to_S (spaces *> json 127 <* spaces <* eof) input of
     [(result, "")] -> Right result
-    _ -> Left "Invalid JSON or non-integer number."
+    _ -> Left (failure "invalid JSON")
+  ensure (uniqueKeys value) (failure "object key appears more than once")
   envelope <- object ["protocol", "spec", "id", "request"] value
   protocol <- required "protocol" stringValue envelope
   specification <- required "spec" stringValue envelope
@@ -50,9 +52,9 @@ paragraphRequest body = do
   validateRequest request
   pure request
 
-respondWith :: (Request -> Either EngineError Response) -> String -> Either String String
-respondWith compose input = do
-  (version, identifier, body) <- decodeEnvelope input
+respondWith :: (Request -> Either EngineError Response) -> Int -> String -> Either String String
+respondWith compose line input = do
+  (version, identifier, body) <- decodeEnvelope line input
   if version == "jlreq.conformance/2" then
     encodeEnvelope version identifier <$> documentResponse compose body
   else do
@@ -779,24 +781,32 @@ spaces = () <$ munch (`elem` " \t\r\n")
 token :: ReadP a -> ReadP a
 token parser = parser <* spaces
 
-json :: ReadP Json
-json = token (objectParser <++ arrayParser <++ (StringValue <$> quoted) <++ (Number <$> integerParser) <++ (string "true" >> pure (Boolean True)) <++ (string "false" >> pure (Boolean False)) <++ (string "null" >> pure Null))
+uniqueKeys :: Json -> Bool
+uniqueKeys (Object fields) =
+  length fields == Set.size (Set.fromList (map fst fields)) && all (uniqueKeys . snd) fields
+uniqueKeys (Array items) = all uniqueKeys items
+uniqueKeys _ = True
 
-objectParser :: ReadP Json
-objectParser = do
+json :: Int -> ReadP Json
+json depth = token (objectParser depth <++ arrayParser depth <++ (StringValue <$> quoted) <++ (Number <$> integerParser) <++ (string "true" >> pure (Boolean True)) <++ (string "false" >> pure (Boolean False)) <++ (string "null" >> pure Null))
+
+objectParser :: Int -> ReadP Json
+objectParser 0 = pfail
+objectParser depth = do
   _ <- token (char '{')
   fields <- sepBy field (token (char ','))
   _ <- char '}'
-  if length (map fst fields) == Set.size (Set.fromList (map fst fields)) then pure (Object fields) else pfail
+  pure (Object fields)
   where
     field = do
       key <- token quoted
       _ <- token (char ':')
-      value <- json
+      value <- json (depth - 1)
       pure (key, value)
 
-arrayParser :: ReadP Json
-arrayParser = Array <$> between (token (char '[')) (char ']') (sepBy json (token (char ',')))
+arrayParser :: Int -> ReadP Json
+arrayParser 0 = pfail
+arrayParser depth = Array <$> between (token (char '[')) (char ']') (sepBy (json (depth - 1)) (token (char ',')))
 
 integerParser :: ReadP Integer
 integerParser = do

@@ -37,19 +37,13 @@
 (define (member* object name)
   (hash-ref object name (lambda () absent)))
 
-(: line->request (->* (String) (Boolean) (Option request)))
-(define (line->request line [at-limit? #f])
+(: line->request (->* (String) (Boolean Positive-Integer) (Option request)))
+(define (line->request line [at-limit? #f] [number 1])
   (cond
     [(json-blank? line) #f]
     [at-limit? (fail "input exceeds the 200000 message limit")]
-    [else (envelope->request (parse-one-json line))]))
+    [else (envelope->request (parse-json line number))]))
 
-(: parse-one-json (-> String Json))
-(define (parse-one-json text)
-  (with-handlers ([exn:fail?
-                   (lambda ([raised : exn:fail])
-                     (fail "the line is not JSON: ~a" (exn-message raised)))])
-    (parse-json text)))
 
 (: exact-string (-> JsonObject Symbol String Void))
 (define (exact-string envelope name wanted)

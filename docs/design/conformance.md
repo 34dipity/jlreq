@@ -40,6 +40,12 @@ Check the byte limits before decoding UTF-8, including on blank lines and a fina
 Count up to 200,000 nonblank messages after decoding UTF-8 and before parsing JSON.
 The [byte budget decision](../adr/report-the-first-byte-over-budget.md) explains how the rule applies across reads.
 
+Check the [syntax of the complete line](../adr/check-json-syntax-before-object-keys.md) before reporting a repeated key.
+The limit is 127 nested arrays and objects combined.
+Pair surrogate escapes and compare keys within each object after decoding escapes.
+On line 3, report `jlreq: line 3: invalid JSON` for a syntax error.
+For a repeated key in a complete text, report `jlreq: line 3: object key appears more than once`.
+
 Write each response as compact UTF-8 followed by one line feed.
 Order the keys of every object by the UTF-8 bytes of the decoded key.
 Keep arrays in their original order.

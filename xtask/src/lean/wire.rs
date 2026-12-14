@@ -237,8 +237,13 @@ fn run_stream(
             .checked_add(1)
             .filter(|count| *count <= max_messages)
             .ok_or_else(|| format!("input exceeds the {max_messages} message limit"))?;
-        let envelope: Value =
-            parse_json(line).map_err(|error| format!("line {line_number}: {error}"))?;
+        let envelope: Value = parse_json(line).map_err(|error| {
+            if error.is_data() {
+                format!("line {line_number}: {error}")
+            } else {
+                format!("line {line_number}: invalid JSON")
+            }
+        })?;
         validate_envelope(&envelope, false)?;
         let object = object(&envelope, "message")?;
         let id = string(object, "id")?;

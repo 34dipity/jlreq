@@ -41,7 +41,7 @@ loop line total remaining rest = do
         Right text
           | Text.all (`elem` " \t\r") text -> pure remaining
           | remaining == 0 -> fatal "input exceeds the 200000 message limit"
-          | otherwise -> case respondWith layout (Text.unpack text) of
+          | otherwise -> case respondWith layout line (Text.unpack text) of
               Left message -> fatal message
               Right response -> do
                 Bytes.hPut stdout (Encoding.encodeUtf8 (Text.pack (response ++ "\n")))

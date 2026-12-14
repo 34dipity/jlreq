@@ -41,7 +41,7 @@
   (let loop ([number : Positive-Integer 1] [total : Natural 0] [messages : Natural 0])
     (define-values (line consumed) (read-record in total))
     (when line
-      (define one (line->request (decode-line line number) (= messages 200000)))
+      (define one (line->request (decode-line line number) (= messages 200000) number))
       (when one
         (write-response (answer one) out)
         (flush-output out))
