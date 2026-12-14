@@ -176,6 +176,24 @@ fn an_unsuitable_heading_reservation_leaves_the_cursor_unchanged() -> Result<(),
     Ok(())
 }
 
+#[test]
+fn a_recto_start_skips_exactly_the_unoccupied_verso() -> Result<(), FixtureError> {
+    use jlreq_core::{BlockHeading, HeadingStart, PageCursor};
+    let grid = PageGrid::new(8, 3, 4, 1)?;
+    let mut cursor = PageCursor::new(grid, WritingMode::VerticalRl);
+    let heading = BlockHeading::new(2)?.with_start(HeadingStart::Recto);
+    for page in [1, 3, 5] {
+        let rows = cursor.heading(heading, &blocks([8]));
+        let first = rows.as_deref().and_then(|v| v.first());
+        ensure_eq!(first.map(|row| row.page()), Some(page));
+        ensure_eq!(
+            cursor.body_line().map(jlreq_core::PagePosition::page),
+            Some(page)
+        );
+    }
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }

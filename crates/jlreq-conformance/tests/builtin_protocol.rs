@@ -1159,6 +1159,51 @@ fn wire_document_centers_measured_headings_and_refuses_a_lost_block() {
 }
 
 #[test]
+fn wire_document_honors_heading_starts_and_preserves_blank_leaves() {
+    for (mode, before, columns, boundary, page, column) in [
+        ("vertical-rl", 0, 1, "recto", 1, 0),
+        ("vertical-rl", 1, 1, "recto", 3, 0),
+        ("vertical-rl", 5, 1, "recto", 3, 0),
+        ("vertical-rl", 8, 1, "recto", 3, 0),
+        ("horizontal-tb", 0, 1, "verso", 2, 0),
+        ("horizontal-tb", 1, 1, "page", 2, 0),
+        ("horizontal-tb", 1, 1, "recto", 3, 0),
+        ("vertical-rl", 1, 2, "column", 1, 1),
+        ("vertical-rl", 4, 2, "column", 1, 1),
+        ("vertical-rl", 5, 2, "page", 2, 0),
+        ("vertical-rl", 1, 2, "recto", 3, 0),
+        ("vertical-rl", 1, 2, "auto", 1, 0),
+    ] {
+        let mut request = page_request(mode, [8, 3, 4, columns], [2, 4]);
+        let mut blocks = (0..before)
+            .map(|i| one_cell(&format!("b{i}")))
+            .collect::<Vec<_>>();
+        let mut heading = heading_block(2, false);
+        heading["break_before"] = json!(boundary);
+        blocks.push(heading);
+        blocks.push(one_cell("after"));
+        request["blocks"] = Value::Array(blocks);
+        let body = document_body("start-heading", &request).expect("document with section break");
+        let rows = body["lines"].as_array().expect("all lines");
+        let title = rows.get(before).expect("placed heading");
+        assert_eq!(title["page"], page, "{mode} {before} {boundary}");
+        assert_eq!(title["column"], column, "{mode} {before} {boundary}");
+        let pages = body["spreads"]
+            .as_array()
+            .expect("spreads")
+            .iter()
+            .flat_map(|spread| spread["pages"].as_array().into_iter().flatten())
+            .collect::<Vec<_>>();
+        assert_eq!(pages.len(), page);
+        for (i, p) in pages.iter().enumerate() {
+            assert_eq!(p["number"], i + 1);
+            let blank = rows.iter().all(|line| line["page"] != i + 1);
+            assert_eq!(p["columns"] == json!([]), blank);
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
