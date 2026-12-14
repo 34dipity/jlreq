@@ -4605,6 +4605,68 @@ fn page_sequence_skips_a_booked_column_for_a_forced_heading() {
 }
 
 #[test]
+fn page_sequence_keeps_run_in_headings_with_text_at_the_column_foot() {
+    use jlreq_core::{BlockHeading, InlineExtent, InlineHeading, PageGrid, PagePlan};
+    let grid = PageGrid::new(1_000, 4, 2, 1).expect("two lines");
+    let style = Style::default();
+    let mut composer = Composer::new();
+    let default = InlineHeading::run_in();
+    let plan = PagePlan::new(grid)
+        .with_inline_heading(1, default)
+        .expect("heading");
+    for mode in [WritingMode::VerticalRl, WritingMode::HorizontalTb] {
+        let extent = InlineExtent::from_units;
+        let [one, title, body, wide] = ["日", "題目", "一二三四五", "第一章"].map(|s| {
+            Paragraph::builder(
+                shaped(s, Frame::FullEm, 1_000).expect("text"),
+                extent(4_000),
+            )
+            .writing_mode(mode)
+            .breaks((s.len() > 9).then_some(Break::mandatory(3)))
+            .build()
+            .expect("paragraph")
+        });
+        let blocks = [(&one, &style), (&title, &style), (&body, &style)];
+        let pages = composer
+            .compose_page_sequence(&blocks, &plan)
+            .expect("last slot");
+        assert_eq!(pages[1].positions()[0].page(), 1);
+        assert_eq!(pages[2].positions()[0].page(), 1);
+        assert_eq!(pages[2].positions()[1].page(), 2);
+        assert_eq!(pages[2].measures(), [extent(1_000), extent(4_000)]);
+        let start = pages[1].positions()[0].origin().coordinates();
+        let after = pages[2].positions()[0].origin().coordinates();
+        let pair = if mode == WritingMode::VerticalRl {
+            ((0, 0), (0, 3_000))
+        } else {
+            ((0, 1_000), (3_000, 1_000))
+        };
+        assert_eq!((start, after), pair);
+        assert!(composer.compose_page_sequence(&blocks[..2], &plan).is_err());
+        let long = [(&one, &style), (&wide, &style), (&one, &style)];
+        assert!(composer.compose_page_sequence(&long, &plan).is_err());
+        let flush = default.with_gap(extent(0)).expect("no gap");
+        let compact = PagePlan::new(grid)
+            .with_inline_heading(1, flush)
+            .expect("flush");
+        assert_eq!(
+            composer
+                .compose_page_sequence(&long, &compact)
+                .expect("four cells")[2]
+                .measures(),
+            [extent(1_000)]
+        );
+    }
+    assert!(default.with_gap(InlineExtent::from_units(-1)).is_err());
+    assert!(
+        plan.clone()
+            .with_heading(1, BlockHeading::new(2).expect("two slots"))
+            .is_err()
+    );
+    assert!(plan.with_inline_heading(1, default).is_err());
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
