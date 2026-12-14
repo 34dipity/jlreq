@@ -7,8 +7,8 @@ mod kani_laws;
 
 mod illustrations;
 mod tables;
-pub(crate) use illustrations::Anchored;
 pub use illustrations::{Anchor, Illustration, PlacedIllustration};
+pub(crate) use illustrations::{Anchored, PictureFlow};
 pub use tables::{Table, TableFragment};
 
 use std::ops::Range;

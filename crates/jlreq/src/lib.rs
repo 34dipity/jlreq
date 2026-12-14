@@ -36,8 +36,8 @@ pub use jlreq_core as core;
 /// `jlreq::style::KinsokuLevel` is the same type as `jlreq_core::style::KinsokuLevel`.
 pub use jlreq_core::style;
 pub use jlreq_core::{
-    BlockExtent, BlockHeading, HeadingStart, IllustrationSide, InlineExtent, LabelPosition, Style,
-    StyleBuilder, StyleError, TrimSide,
+    BlockExtent, BlockHeading, HeadingStart, IllustrationPosition, IllustrationSide, InlineExtent,
+    LabelPosition, Style, StyleBuilder, StyleError, TrimSide,
 };
 
 mod document;

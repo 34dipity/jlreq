@@ -580,15 +580,23 @@ fn write_images(out: &mut String, document: &Document) {
             ImageField::Block,
             crate::units::raw_block_extent(item.size.block()),
         );
-        let side = if item.side == crate::IllustrationSide::InlineStart {
-            "inline-start"
-        } else {
-            "inline-end"
-        };
-        field_name(out, ImageField::Side, side);
-        if let Some((gap, minimum)) = item.clearance {
-            field_i32(out, ImageField::Gap, crate::units::raw_inline_extent(gap));
-            field_i32(out, ImageField::Cells, minimum);
+        match item.flow {
+            crate::document::PictureFlow::Wrap { side, clearance } => {
+                let side = if side == crate::IllustrationSide::InlineStart {
+                    "inline-start"
+                } else {
+                    "inline-end"
+                };
+                field_name(out, ImageField::Side, side);
+                if let Some((gap, minimum)) = clearance {
+                    field_i32(out, ImageField::Gap, crate::units::raw_inline_extent(gap));
+                    field_i32(out, ImageField::Cells, minimum);
+                }
+            },
+            crate::document::PictureFlow::Relative { inside, outside } => {
+                field_i32(out, ImageField::Inside, inside);
+                field_i32(out, ImageField::Outside, outside);
+            },
         }
         out.push('\n');
     }
@@ -1212,6 +1220,8 @@ named!(ImageField {
     Side => "side",
     Gap => "gap",
     Cells => "minimum-cells",
+    Inside => "inside-weight",
+    Outside => "outside-weight",
 });
 named!(BlockField {
     Target => "footnote-of",
@@ -2097,11 +2107,6 @@ fn read_image(rest: &str) -> Result<crate::document::Anchored<crate::Illustratio
     let dimension = |key| positive_units(get(key)?, OptionKind::ConstructGeometry);
     let image =
         crate::Illustration::from_dimensions(dimension(Key::Inline)?, dimension(Key::Block)?)?;
-    let side = match get(Key::Side)? {
-        "inline-start" => crate::IllustrationSide::InlineStart,
-        "inline-end" => crate::IllustrationSide::InlineEnd,
-        _ => return Err(unknown_field()),
-    };
     let clearance = match (fields.get(Key::Gap), fields.get(Key::Cells)) {
         (None, None) => None,
         (Some(gap), Some(count)) => Some((
@@ -2117,7 +2122,22 @@ fn read_image(rest: &str) -> Result<crate::document::Anchored<crate::Illustratio
     Ok(crate::document::Anchored {
         id: get(Key::Id)?.to_owned(),
         anchor: target,
-        item: image.wrapped(side, clearance)?,
+        item: match (
+            fields.get(Key::Side),
+            fields.get(Key::Inside),
+            fields.get(Key::Outside),
+        ) {
+            (Some("inline-start"), None, None) => {
+                image.wrapped(crate::IllustrationSide::InlineStart, clearance)?
+            },
+            (Some("inline-end"), None, None) => {
+                image.wrapped(crate::IllustrationSide::InlineEnd, clearance)?
+            },
+            (None, Some(inside), Some(outside)) if clearance.is_none() => {
+                image.with_weight(number(inside)?, number(outside)?)?
+            },
+            _ => return Err(unknown_field()),
+        },
     })
 }
 

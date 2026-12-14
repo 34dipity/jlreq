@@ -578,6 +578,12 @@ impl LayoutEngine {
         state
             .call
             .charge_core_operations(self.composer.search_transitions(), options.limits)?;
+        state.illustrations = crate::PlacedIllustration::collect(
+            &state.document.images,
+            &results,
+            options.writing_mode,
+        )
+        .ok_or_else(incomplete_page)?;
         let mut placed = footnotes::Rows::default();
         for (source, result) in pair_placements(measured, results)? {
             state.record_objects(&result)?;
@@ -1618,7 +1624,7 @@ fn add_objects(
     };
     for (picture, offset) in &document.images {
         let (index, byte) = locate(&picture.anchor, *offset)?;
-        pages = pages.with_block_illustration(index, byte, picture.item.core()?);
+        pages = picture.item.register(pages, index, byte)?;
     }
     for (table, offset) in &document.tables {
         let (index, byte) = locate(&table.anchor, *offset)?;
@@ -1747,15 +1753,6 @@ impl ParagraphPlan<'_> {
 impl LayoutState<'_> {
     fn record_objects(&mut self, result: &jlreq_core::PageLayout) -> Result<(), LayoutError> {
         let mode = self.options.writing_mode;
-        for &(index, position) in result.illustrations() {
-            let picture = self
-                .document
-                .images
-                .get(index)
-                .ok_or_else(incomplete_page)?;
-            self.illustrations
-                .push(crate::PlacedIllustration::place(picture, position, mode));
-        }
         for (index, part) in result.tables() {
             let table = self
                 .document

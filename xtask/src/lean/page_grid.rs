@@ -454,7 +454,14 @@ impl Rows {
         let length = raw_inline_extent(grid.line_extent())
             .div_euclid(3_i32)
             .max(1_i32);
-        let mut tables = state.tables.iter().map(|t| t.part.position()).peekable();
+        let mut objects = state
+            .tables
+            .iter()
+            .map(|t| t.part.position())
+            .chain(state.illustrations.iter().map(|p| p.position))
+            .collect::<Vec<_>>();
+        objects.sort_by_key(|p| (p.page(), p.column()));
+        let mut objects = objects.into_iter().peekable();
         for Row {
             mut line,
             position,
@@ -463,11 +470,11 @@ impl Rows {
         {
             let index = state.lines.len();
             line.on_page(position, grid.em())?;
-            while tables
+            while objects
                 .peek()
                 .is_some_and(|t| (t.page(), t.column()) < (position.page(), position.column()))
             {
-                let at = tables.next().ok_or_else(incomplete_page)?;
+                let at = objects.next().ok_or_else(incomplete_page)?;
                 PageBody::include(&mut state.pages, at, index..index)?;
             }
             PageBody::record(&mut state.pages, position, index)?;
@@ -487,7 +494,7 @@ impl Rows {
             state.lines.push(line);
         }
         let index = state.lines.len();
-        for at in tables {
+        for at in objects {
             PageBody::include(&mut state.pages, at, index..index)?;
         }
         Ok(())
