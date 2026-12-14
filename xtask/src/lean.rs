@@ -2053,6 +2053,16 @@ mod tests {
     }
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
+        (
+            WRAPPING,
+            "let offset = (paragraph_index, byte);",
+            "let offset = (0, byte);",
+        ),
+        (
+            WRAPPING,
+            "source(*block).is_some_and",
+            "source(0).is_some_and",
+        ),
         (WRAPPING, "*anchor <= offset", "*anchor < offset"),
         (WRAPPING, "*offset < range.start", "*offset <= range.start"),
         (WRAPPING, "*offset < range.end", "*offset <= range.end"),
@@ -2491,6 +2501,33 @@ mod tests {
                 "if capped.rest { 0 } else { path.cost.rest }",
                 "path.cost.rest",
             ),
+            (
+                "let dest = state.next_paragraph();",
+                "let dest = State::default();",
+            ),
+            (
+                "if start == last || block.paragraph.text.clusters().is_empty()",
+                "if start == last",
+            ),
+            ("after.paragraph_index == before.paragraph_index", "true"),
+            (
+                "let next = (index.checked_add(1).ok_or_else(invalid)?, 0);",
+                "let next = (index, 0);",
+            ),
+            (
+                "lines: 0,\n            pending: Vec::new(),",
+                "lines: self.lines,\n            pending: Vec::new(),",
+            ),
+            (
+                "queue.extend([(cost, space, next, dest)])",
+                "queue.extend([(cost, 0, next, dest)])",
+            ),
+            ("(work.index, line.source_start)", "(0, line.source_start)"),
+            (
+                "step.paragraph_index == index",
+                "step.paragraph_index != index",
+            ),
+            ("if self.lines > 0", "if self.lines == 0"),
             ("key(self).cmp(&key(other))", "key(other).cmp(&key(self))"),
             ("for overrun in [false, true]", "for overrun in [false]"),
             ("for rest in [false, true]", "for rest in [true]"),
