@@ -2082,6 +2082,7 @@ fn helper() -> bool { true }
                 "comments::scan::kani_laws::one_scalar_advances_to_the_end_exactly_once",
                 "conform::kani_laws::the_reader_counts_only_consumed_line_feeds",
                 "defects::kani_laws::a_table_reference_is_exactly_one_above_the_caption",
+                "engines::kani_laws::a_prefix_adds_two_unrestricted_partition_sizes",
                 "kani_container::policy::kani_laws::normalized_durations_keep_exact_deadlines_operation_caps_and_cleanup_reserve",
                 "kani_container::policy::kani_laws::completion_keeps_all_four_result_states_and_exact_payloads",
                 "purity::kani_laws::development_only_dependencies_keep_their_scope",

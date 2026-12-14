@@ -24,6 +24,9 @@ use std::path::Path;
 
 use crate::repository;
 use crate::shared::{self, Gate};
+
+#[cfg(kani)]
+mod kani_laws;
 use crate::write;
 
 const LOCALE_COUNT: usize = 2;
@@ -694,11 +697,13 @@ pub(crate) struct Milestones {
 
 impl Milestones {
     /// How many cases the cumulative suite `M1..Mn` holds.
-    pub(crate) fn through(&self, milestone: usize) -> u64 {
+    pub(crate) fn through(&self, milestone: usize) -> u128 {
         self.counts
             .iter()
             .take(milestone)
-            .fold(0_u64, |sum, count| sum.saturating_add(*count))
+            .copied()
+            .map(u128::from)
+            .sum()
     }
 
     /// Whether `CURRENT` claims the last milestone, and with it the whole suite.
@@ -767,10 +772,7 @@ pub(crate) fn milestones(
             .into()));
         }
         let source = read(path)?;
-        counts.push(match u64::try_from(ids_count(&source)) {
-            Ok(count) => count,
-            Err(_) => u64::MAX,
-        });
+        counts.push(u64::try_from(ids_count(&source)).map_err(io::Error::other)?);
     }
     let current = read(&format!("{directory}CURRENT"))?;
     let Some(current) = current_milestone(&current) else {
