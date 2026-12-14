@@ -298,6 +298,68 @@ fn generated_step_claim(expression: &str) -> String {
 }
 
 #[cfg(test)]
+fn allocation_source(source: &str) -> io::Result<&str> {
+    let file = crate::syntax::parse_file(source).map_err(io::Error::other)?;
+    let ordinary = |attrs: &[syn::Attribute]| attrs.iter().all(|a| a.path().is_ident("doc"));
+    let mut declarations = file.items.iter().filter_map(|item| {
+        let syn::Item::Mod(module) = item else {
+            return None;
+        };
+        (module.ident == "allocation").then_some(module)
+    });
+    let (Some(module), None) = (declarations.next(), declarations.next()) else {
+        return Err(io::Error::other("expected a unique allocation module"));
+    };
+    if !ordinary(&file.attrs) || !ordinary(&module.attrs) || module.unsafety.is_some() {
+        return Err(io::Error::other("unsupported allocation module context"));
+    }
+    let (brace, _) = module
+        .content
+        .as_ref()
+        .ok_or_else(|| io::Error::other("expected inline allocation arithmetic"))?;
+    let range = brace.span.open().byte_range().end..brace.span.close().byte_range().start;
+    source
+        .get(range)
+        .ok_or_else(|| io::Error::other("allocation module exceeds its source range"))
+}
+
+#[cfg(test)]
+fn production_level() -> &'static str {
+    allocation_source(include_str!("../../crates/jlreq-core/src/arith.rs"))
+        .expect("one active arithmetic module")
+}
+
+#[cfg(test)]
+mod allocation_tests {
+    use super::{allocation_source, comparison, production_level, step, translation};
+
+    #[test]
+    fn the_arithmetic_module_supplies_all_four_expressions() {
+        let level = production_level();
+        translation::translate(level).expect("capacity sum");
+        translation::translate_denominator(level).expect("weight sum");
+        comparison::translate(level).expect("ceiling");
+        step::translate(level).expect("settled level");
+    }
+
+    #[test]
+    fn the_allocation_module_cannot_be_missing_rebound_or_conditional() {
+        for source in [
+            "mod spare {}",
+            "mod allocation;",
+            "mod allocation {} mod allocation {}",
+            "#[cfg(any())] mod allocation {}",
+            "#[path = \"spare.rs\"] mod allocation {}",
+            "#![cfg(any())] mod allocation {}",
+            "mod allocation { #![cfg(any())] }",
+            "mod outer { mod allocation {} }",
+        ] {
+            assert!(allocation_source(source).is_err(), "{source}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::{
         generated_comparison_claim, generated_module, generated_step_claim,
