@@ -4343,6 +4343,53 @@ fn page_sequence_places_continuations_before_later_marks_and_assigns_one_rule() 
 }
 
 #[test]
+fn page_sequence_prices_the_body_break_forced_by_a_continuing_footnote() {
+    use jlreq_core::{BlockExtent, InlineExtent, PageGrid, PagePlan};
+    let grid = PageGrid::new(1_000, 4, 4, 1).expect("grid");
+    let em = InlineExtent::from_units;
+    let style = Style::default();
+    let first = Paragraph::builder(shaped("日", Frame::FullEm, 1_000).expect("text"), em(4_000))
+        .build()
+        .expect("one line");
+    let pair = Paragraph::builder(
+        shaped("月火", Frame::FullEm, 1_000).expect("text"),
+        em(4_000),
+    )
+    .breaks([Break::mandatory(3)])
+    .build()
+    .expect("two lines");
+    let input = [
+        (&first, &style),
+        (&first, &style),
+        (&first, &style),
+        (&pair, &style),
+    ];
+    for (head, tail, expected) in [
+        (1, 1, [1, 2]),
+        (2, 1, [2, 2]),
+        (1, 2, [2, 2]),
+        (2, 2, [2, 2]),
+    ] {
+        let plan = PagePlan::new(grid)
+            .with_minima(head, tail)
+            .with_footnote(3, 0, &[(em(500), BlockExtent::from_units(500))])
+            .expect("note");
+        let docs = Composer::new()
+            .compose_page_sequence(&input, &plan)
+            .expect("body pages");
+        assert_eq!(
+            docs[3]
+                .positions()
+                .iter()
+                .map(|p| p.page())
+                .collect::<Vec<_>>(),
+            expected,
+            "minima {head} and {tail}"
+        );
+    }
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
