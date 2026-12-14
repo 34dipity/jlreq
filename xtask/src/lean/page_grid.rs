@@ -96,7 +96,11 @@ def pageStart (first : Nat) (recto : Option Bool) : Nat :=
     if (oddPage && first % 2 == 1) || (!oddPage && first % 2 == 0) then first + 1 else first
 
 def closingHeight (total columns reserved : Nat) : Nat :=
-  max (alignPage total columns) (reserved + 1)";
+  max (alignPage total columns) (reserved + 1)
+
+def noteMeasure (available cell : Nat) : Option (Nat × Nat) :=
+  if cell = 0 ∨ available < cell then none
+  else some (available - available % cell, available % cell)";
 
 const HEADING: &str = r"
 impl PageCursor {
@@ -229,6 +233,18 @@ impl BlockHeading {
 
 const EXTENT: &str = r"
 impl<A: Axis> Extent<A> {
+    #[must_use]
+    pub const fn is_positive(self) -> bool {
+        self.units > 0
+    }
+
+    pub(crate) fn whole_cells(self, cell: Self) -> Option<(Self, Self)> {
+        if !cell.is_positive() || cell > self {
+            return None;
+        }
+        let spare = Self::from_units(self.units.checked_rem(cell.units)?);
+        Some((self.checked_sub(spare)?, spare))
+    }
     pub(crate) fn grid_span(self, count: i32, gap: Self) -> Option<Self> {
         if !self.is_positive() || !count.is_positive() || gap.is_negative() {
             return None;
@@ -244,6 +260,13 @@ impl<A: Axis> Extent<A> {
         }
         let end = self.grid_span(index.checked_add(1)?, gap)?;
         end.units.checked_sub(self.units).map(Offset::from_units)
+    }
+    #[must_use]
+    pub const fn checked_sub(self, other: Self) -> Option<Self> {
+        match self.units.checked_sub(other.units) {
+            Some(units) => Some(Self::from_units(units)),
+            None => None,
+        }
     }
 }
 
@@ -316,6 +339,10 @@ impl PageGrid {
             left,
             origin,
         })
+    }
+    #[must_use]
+    pub fn footnote_measure(self, cell: InlineExtent) -> Option<(InlineExtent, InlineExtent)> {
+        self.line_extent.whole_cells(cell)
     }
     pub fn new(em: i32, characters: i32, lines: i32, columns: i32) -> Result<Self, InputError> {
         let cell = Size::square(em)?;

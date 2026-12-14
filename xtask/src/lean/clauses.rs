@@ -79,6 +79,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "lineOrigin" => ("line_origin", "none"),
         "columnAddress" | "spreadSide" => ("position", "none"),
         "alignPage" | "pageStart" => ("heading_start", "none"),
+        "noteMeasure" => ("footnote_measure", "none"),
         "closingHeight" => ("closing_height", "none"),
         "headingLeading" => ("leading", "none"),
         "headingFits" => ("fits", "none"),
@@ -819,6 +820,38 @@ fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for name in [
+        "Jlreq.PageGrid.whole_footnote_cells",
+        "Jlreq.PageGrid.no_footnote_cell",
+    ] {
+        require("4.2.5", name, "noteMeasure", |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "line length of footnotes should be multiples of the character size",
+                        "脚注の行長は，脚注の文字サイズの整数倍",
+                    ),
+                    (
+                        "the insertion of left side spacing",
+                        "行長との差は，左端にとり",
+                    ),
+                    (
+                        "306 point = 7 point × 43 characters + 5 point",
+                        "306ポイント＝7ポイント×43字＋5ポイント",
+                    ),
+                    (
+                        "315 point = 7 point × 45 characters",
+                        "315ポイント＝7ポイント×45字",
+                    ),
+                ],
+            )
+        });
+    }
+}
+
 fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for name in [
         "Jlreq.PageGrid.closing_capacity",
@@ -934,6 +967,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
         }
     };
     page_rules(&mut require);
+    footnote_rules(&mut require);
     heading_rules(&mut require);
     line_rules(&mut require);
     mono_ruby(&mut require);

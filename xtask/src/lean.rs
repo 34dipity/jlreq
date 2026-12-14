@@ -2045,91 +2045,93 @@ mod tests {
         }
     }
 
+    const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
+        (AXIS, "cell > self", "cell >= self"),
+        (
+            AXIS,
+            "self.units.checked_rem(cell.units)?",
+            "self.units.checked_div(cell.units)?",
+        ),
+        (
+            GRID,
+            "self.line_extent.whole_cells(cell)",
+            "cell.whole_cells(self.line_extent)",
+        ),
+        (
+            MODEL,
+            "available - available % cell, available % cell",
+            "available, available % cell",
+        ),
+        (
+            CURSOR,
+            "start.mode == WritingMode::VerticalRl",
+            "start.mode == WritingMode::HorizontalTb",
+        ),
+        (
+            CURSOR,
+            "total.div_ceil(columns)",
+            "total.div_euclid(columns)",
+        ),
+        (
+            CURSOR,
+            "reserved.checked_add(1)?",
+            "reserved.checked_add(0)?",
+        ),
+        (CURSOR, "row.checked_rem(rows)?", "row.checked_div(rows)?"),
+        (
+            MODEL,
+            "max (alignPage total columns) (reserved + 1)\n",
+            "min (alignPage total columns) (reserved + 1)\n",
+        ),
+        (
+            CURSOR,
+            "self.slot == self.grid.lines",
+            "self.slot < self.grid.lines",
+        ),
+        (
+            CURSOR,
+            "self.ordinal.checked_add(1)?",
+            "self.ordinal.checked_add(2)?",
+        ),
+        (CURSOR, "cursor.slot == 0_i32", "cursor.slot != 0_i32"),
+        (
+            CURSOR,
+            "boundary == HeadingStart::Column",
+            "boundary != HeadingStart::Column",
+        ),
+        (
+            CURSOR,
+            "aligned.ordinal.div_ceil(columns)",
+            "aligned.ordinal.div_euclid(columns)",
+        ),
+        (
+            CURSOR,
+            "HeadingStart::Recto && page % 2 == 1",
+            "HeadingStart::Recto && page % 2 == 0",
+        ),
+        (
+            CURSOR,
+            "HeadingStart::Verso && page % 2 == 0",
+            "HeadingStart::Verso && page % 2 == 1",
+        ),
+        (
+            MODEL,
+            "(ordinal + columns - 1) / columns",
+            "ordinal / columns",
+        ),
+        (
+            MODEL,
+            "oddPage && first % 2 == 1",
+            "oddPage && first % 2 == 0",
+        ),
+    ];
+
     #[test]
     fn page_grid_rejects_early_or_skipped_boundaries() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
         super::page_grid::check(&tree).expect("production starts");
-        for (path, before, after) in [
-            (AXIS, "cell > self", "cell >= self"),
-            (
-                AXIS,
-                "self.units.checked_rem(cell.units)?",
-                "self.units.checked_div(cell.units)?",
-            ),
-            (
-                GRID,
-                "self.line_extent.whole_cells(cell)",
-                "cell.whole_cells(self.line_extent)",
-            ),
-            (
-                MODEL,
-                "available - available % cell, available % cell",
-                "available, available % cell",
-            ),
-            (
-                CURSOR,
-                "start.mode == WritingMode::VerticalRl",
-                "start.mode == WritingMode::HorizontalTb",
-            ),
-            (
-                CURSOR,
-                "total.div_ceil(columns)",
-                "total.div_euclid(columns)",
-            ),
-            (
-                CURSOR,
-                "reserved.checked_add(1)?",
-                "reserved.checked_add(0)?",
-            ),
-            (CURSOR, "row.checked_rem(rows)?", "row.checked_div(rows)?"),
-            (
-                MODEL,
-                "max (alignPage total columns) (reserved + 1)\n",
-                "min (alignPage total columns) (reserved + 1)\n",
-            ),
-            (
-                CURSOR,
-                "self.slot == self.grid.lines",
-                "self.slot < self.grid.lines",
-            ),
-            (
-                CURSOR,
-                "self.ordinal.checked_add(1)?",
-                "self.ordinal.checked_add(2)?",
-            ),
-            (CURSOR, "cursor.slot == 0_i32", "cursor.slot != 0_i32"),
-            (
-                CURSOR,
-                "boundary == HeadingStart::Column",
-                "boundary != HeadingStart::Column",
-            ),
-            (
-                CURSOR,
-                "aligned.ordinal.div_ceil(columns)",
-                "aligned.ordinal.div_euclid(columns)",
-            ),
-            (
-                CURSOR,
-                "HeadingStart::Recto && page % 2 == 1",
-                "HeadingStart::Recto && page % 2 == 0",
-            ),
-            (
-                CURSOR,
-                "HeadingStart::Verso && page % 2 == 0",
-                "HeadingStart::Verso && page % 2 == 1",
-            ),
-            (
-                MODEL,
-                "(ordinal + columns - 1) / columns",
-                "ordinal / columns",
-            ),
-            (
-                MODEL,
-                "oddPage && first % 2 == 1",
-                "oddPage && first % 2 == 0",
-            ),
-        ] {
+        for &(path, before, after) in BOUNDARY_REWRITES {
             let original = tree.text(path).expect("module").to_owned();
             assert_eq!(original.matches(before).count(), 1, "{before}");
             tree.texts
