@@ -169,7 +169,7 @@ pub(crate) struct DocumentBlock<'a> {
 }
 
 fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
-    let page = object(value, "page")?;
+    let page = object(value, "page").map_err(|e| e.field("invalid page"))?;
     only_fields(
         page,
         &[
@@ -181,23 +181,24 @@ fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
             "column_gap",
         ],
         "page",
-    )?;
-    let count = |key: &str| positive_i32(page.get(key), key);
-    let grid = jlreq_core::PageGrid::new(
-        count("em")?,
-        count("characters_per_line")?,
-        count("lines_per_column")?,
-        count("columns")?,
     )
-    .map_err(|error| error.to_string())?;
-    grid.with_gaps(
-        jlreq_core::BlockExtent::from_units(non_negative_i32(page.get("line_gap"), "line_gap")?),
-        jlreq_core::InlineExtent::from_units(non_negative_i32(
-            page.get("column_gap"),
-            "column_gap",
-        )?),
-    )
-    .map_err(|error| error.to_string().into())
+    .map_err(|e| e.field("invalid page"))?;
+    let count = |key: &str, reason| positive_i32(page.get(key), key).map_err(|e| e.field(reason));
+    let gap = |key: &str, reason| non_negative_i32(page.get(key), key).map_err(|e| e.field(reason));
+    let em = count("em", "invalid page em")?;
+    let characters = count("characters_per_line", "invalid page characters_per_line")?;
+    let lines = count("lines_per_column", "invalid page lines_per_column")?;
+    let columns = count("columns", "invalid page columns")?;
+    let line_gap = gap("line_gap", "invalid page line_gap")?;
+    let column_gap = gap("column_gap", "invalid page column_gap")?;
+    jlreq_core::PageGrid::new(em, characters, lines, columns)
+        .and_then(|grid| {
+            grid.with_gaps(
+                jlreq_core::BlockExtent::from_units(line_gap),
+                jlreq_core::InlineExtent::from_units(column_gap),
+            )
+        })
+        .map_err(|e| ValidationError::from(e.to_string()).field("page dimension exceeds i32"))
 }
 
 fn block_heading(
@@ -580,6 +581,27 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
     Ok(())
 }
 
+fn document_items<'a>(
+    document: &'a Map<String, Value>,
+    key: &str,
+    reason: &'static str,
+) -> Result<&'a [Value], ValidationError> {
+    match document.get(key) {
+        None => Ok(&[]),
+        Some(items) => array(items, key).map_err(|e| e.field(reason)),
+    }
+}
+
+fn input_writing_mode(value: Option<&Value>) -> Result<&str, ValidationError> {
+    writing_mode(value).map_err(|e| {
+        e.field(if value.is_some_and(Value::is_string) {
+            "invalid writing_mode"
+        } else {
+            "writing_mode must be a string"
+        })
+    })
+}
+
 pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
     let document = object(value, "document")?;
     only_fields(
@@ -594,8 +616,9 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
             "tables",
         ],
         "document",
-    )?;
-    let mode = writing_mode(document.get("writing_mode"))?;
+    )
+    .map_err(|e| e.field("unexpected document field"))?;
+    let mode = input_writing_mode(document.get("writing_mode"))?;
     let (grid, measure) = match (document.get("page"), document.get("line_extent")) {
         (Some(page), None) => {
             let page = page_grid(page)?;
@@ -606,37 +629,41 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
             };
             (Some((page, direction)), page.line_extent().units())
         },
-        (None, Some(width)) => (None, positive_i32(Some(width), "line_extent")?),
-        _ => return Err("expected a page grid or a line extent".into()),
+        (None, Some(width)) => (
+            None,
+            positive_i32(Some(width), "line_extent").map_err(|e| e.field("invalid line_extent"))?,
+        ),
+        _ => {
+            return Err(
+                ValidationError::from("expected a page grid or a line extent")
+                    .field("expected a page grid or a line extent"),
+            );
+        },
     };
-    let blocks = array(required(document, "blocks")?, "blocks")?
+    let blocks = required(document, "blocks")
+        .and_then(|v| array(v, "blocks"))
+        .map_err(|e| e.field("invalid blocks"))?
         .iter()
         .map(|item| paragraph_block(item, mode, measure))
         .collect::<Result<Vec<_>, _>>()?;
     let mut notes = Vec::new();
-    if let Some(input) = document.get("notes") {
-        for item in array(input, "notes")? {
-            let Some((page, jlreq_core::WritingMode::HorizontalTb)) = grid else {
-                return Err("a footnote requires a horizontal page".into());
-            };
-            notes.push(note_input(item, page)?);
-        }
+    for item in document_items(document, "notes", "invalid notes")? {
+        let Some((page, jlreq_core::WritingMode::HorizontalTb)) = grid else {
+            return Err("a footnote requires a horizontal page".into());
+        };
+        notes.push(note_input(item, page)?);
     }
     let mut figures = Vec::new();
-    if let Some(items) = document.get("illustrations") {
-        for picture in array(items, "illustrations")? {
-            let (page, _) = grid.ok_or("an illustration requires a page")?;
-            figures.push(figure_input(picture, page.em())?);
-        }
+    for picture in document_items(document, "illustrations", "invalid illustrations")? {
+        let (page, _) = grid.ok_or("an illustration requires a page")?;
+        figures.push(figure_input(picture, page.em())?);
     }
     let mut tables = Vec::new();
-    if let Some(items) = document.get("tables") {
-        for table in array(items, "tables")? {
-            if grid.is_none() {
-                return Err("a table requires a page".into());
-            }
-            tables.push(table_input(table)?);
+    for table in document_items(document, "tables", "invalid tables")? {
+        if grid.is_none() {
+            return Err("a table requires a page".into());
         }
+        tables.push(table_input(table)?);
     }
     let input = DocumentInput {
         grid,
@@ -1185,13 +1212,7 @@ pub(crate) fn validate_request(value: &Value) -> Result<(), ValidationError> {
             .map_err(|e| e.field("invalid widow_minimum_clusters"))?;
     }
     if let Some(mode) = request.get("writing_mode") {
-        writing_mode(Some(mode)).map_err(|e| {
-            e.field(if mode.is_string() {
-                "invalid writing_mode"
-            } else {
-                "writing_mode must be a string"
-            })
-        })?;
+        input_writing_mode(Some(mode))?;
     }
     if let Some(style) = request.get("style") {
         validate_style(style).map_err(|e| e.field("invalid style"))?;

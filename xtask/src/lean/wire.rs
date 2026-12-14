@@ -427,10 +427,8 @@ fn run_stream(
         let (protocol, id, request) = request_header(&envelope)
             .map_err(|reason| format!("line {line_number}: {}", reason.message()))?;
         validate_envelope(&envelope, false).map_err(|error| match error.wire {
-            Some(reason) if protocol == validation::PROTOCOL => {
-                RunError::Message(format!("line {line_number}: {reason}"))
-            },
-            _ => RunError::Validation(error),
+            Some(reason) => RunError::Message(format!("line {line_number}: {reason}")),
+            None => RunError::Validation(error),
         })?;
         let response = if protocol == DOCUMENT_PROTOCOL {
             document_response(request)?
@@ -1296,6 +1294,16 @@ fn positive_i32(value: Option<&Value>, name: &str) -> Result<i32, ValidationErro
     positive_unit(value.and_then(Value::as_i64)).map_err(|error| error.describe(name))
 }
 
+fn input_writing_mode(value: Option<&Value>) -> Result<&str, ValidationError> {
+    writing_mode(value).map_err(|e| {
+        e.field(if value.is_some_and(Value::is_string) {
+            "invalid writing_mode"
+        } else {
+            "writing_mode must be a string"
+        })
+    })
+}
+
 pub(crate) fn validate_request(value: &Value) -> Result<(), ValidationError> {
     let request = object(value, "request")?;
     only_fields(request, REQUEST_FIELDS, "request")
@@ -1336,13 +1344,7 @@ pub(crate) fn validate_request(value: &Value) -> Result<(), ValidationError> {
             .map_err(|e| e.field("invalid widow_minimum_clusters"))?;
     }
     if let Some(mode) = request.get("writing_mode") {
-        writing_mode(Some(mode)).map_err(|e| {
-            e.field(if mode.is_string() {
-                "invalid writing_mode"
-            } else {
-                "writing_mode must be a string"
-            })
-        })?;
+        input_writing_mode(Some(mode))?;
     }
     if let Some(style) = request.get("style") {
         validate_style(style).map_err(|e| e.field("invalid style"))?;

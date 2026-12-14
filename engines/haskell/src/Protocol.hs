@@ -314,7 +314,7 @@ respondWith :: (Request -> Either EngineError Response) -> Int -> String -> Eith
 respondWith compose line input = do
   (version, identifier, body) <- decodeEnvelope line input
   if version == "jlreq.conformance/2" then
-    encodeEnvelope version identifier <$> documentResponse compose body
+    encodeEnvelope version identifier <$> documentResponse compose line body
   else do
     request <- paragraphAt (\reason -> "line " ++ show line ++ ": " ++ reason) body
     case compose request of
@@ -324,25 +324,32 @@ respondWith compose line input = do
 gridSpan :: Unit -> Unit -> Unit -> Either String Unit
 gridSpan cell countCells gap = do
   let extent = countCells * cell + (countCells - 1) * gap
-  ensure (extent <= 2147483647) "Page dimension exceeds i32."
+  ensure (extent <= 2147483647) "page dimension exceeds i32"
   pure extent
 
-documentResponse :: (Request -> Either EngineError Response) -> Json -> Either String Json
-documentResponse compose input = do
-  document <- object ["page", "line_extent", "writing_mode", "blocks","notes","illustrations","tables"] input
-  mode <- required "writing_mode" stringValue document
-  ensure (mode `elem` ["horizontal-tb", "vertical-rl"]) "Invalid writing mode."
-  blocks <- required "blocks" (array Right) document
+documentField :: String -> Either String a -> Either String a
+documentField reason = either (const (Left reason)) Right
+
+documentResponse :: (Request -> Either EngineError Response) -> Int -> Json -> Either String Json
+documentResponse compose line input = do
+  let explain reason = "line " ++ show line ++ ": " ++ reason
+      field reason = documentField (explain reason)
+  document <- field "unexpected document field" $
+    object ["page","line_extent","writing_mode","blocks","notes","illustrations","tables"] input
+  mode <- field "writing_mode must be a string" (required "writing_mode" stringValue document)
+  ensure (mode `elem` ["horizontal-tb", "vertical-rl"]) (explain "invalid writing_mode")
   (measure, grid, plan) <- case (lookup "page" document, lookup "line_extent" document) of
-    (Just _, Nothing) -> pageGeometry document mode
+    (Just _, Nothing) -> either (Left . explain) Right (pageGeometry document mode)
     (Nothing, Just extent) -> do
-      width <- positive extent
+      width <- field "invalid line_extent" (positive extent)
       pure (width, Null, Nothing)
-    _ -> Left "Expected a page grid or a line extent."
+    _ -> Left (explain "expected a page grid or a line extent")
+  let items key = field ("invalid " ++ key) (defaulted key [] (array Right) document)
+  blocks <- field "invalid blocks" (required "blocks" (array Right) document)
   paragraphs <- traverse (measuredBlock mode measure) blocks
-  footnotes <- defaulted "notes" [] (array (readFootnote measure)) document
-  figures <- defaulted "illustrations" [] (array readPicture) document
-  tables <- defaulted "tables" [] (array readTable) document
+  footnotes <- items "notes" >>= traverse (readFootnote measure)
+  figures <- items "illustrations" >>= traverse readPicture
+  tables <- items "tables" >>= traverse readTable
   let ids = [key | (key,_,_) <- paragraphs] ++ map noteKey footnotes ++ map plateId figures ++ map tableId tables
   ensure (length ids == Set.size (Set.fromList ids)) "duplicate block identifier"
   case plan of
@@ -1018,13 +1025,15 @@ documentSpreads grid rows =
 
 pageGeometry :: [(String, Json)] -> String -> Either String (Unit, Json, Maybe PageGrid)
 pageGeometry document mode = do
-  fields <- required "page" (object ["em", "characters_per_line", "lines_per_column", "columns", "line_gap", "column_gap"]) document
-  em <- required "em" positive fields
-  characters <- required "characters_per_line" positive fields
-  linesPerColumn <- required "lines_per_column" positive fields
-  columns <- required "columns" positive fields
-  lineGap <- required "line_gap" nonNegative fields
-  columnGap <- required "column_gap" nonNegative fields
+  fields <- documentField "invalid page" $
+    required "page" (object ["em", "characters_per_line", "lines_per_column", "columns", "line_gap", "column_gap"]) document
+  let field name check = documentField ("invalid page " ++ name) (required name check fields)
+  em <- field "em" positive
+  characters <- field "characters_per_line" positive
+  linesPerColumn <- field "lines_per_column" positive
+  columns <- field "columns" positive
+  lineGap <- field "line_gap" nonNegative
+  columnGap <- field "column_gap" nonNegative
   measure <- gridSpan em characters 0
   inline <- gridSpan measure columns columnGap
   block <- gridSpan em linesPerColumn lineGap

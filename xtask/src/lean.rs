@@ -3474,8 +3474,8 @@ mod tests {
             "crates/jlreq-conformance/src/sample_engine.rs",
             &[
                 (
-                    "Some(reason) if protocol == validation::PROTOCOL",
-                    "Some(reason) if protocol != validation::PROTOCOL",
+                    "Some(reason) => RunError::Message",
+                    "Some(reason) if protocol == validation::PROTOCOL => RunError::Message",
                 ),
                 (
                     "validate_recorded_document(request, expected).is_err()",

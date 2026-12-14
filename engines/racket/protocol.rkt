@@ -417,7 +417,7 @@
 (define (answer one)
   (if (document-request? one)
       (hasheq 'protocol document-protocol 'spec specification 'id (request-id one)
-              'response (document-answer (parse-document (request-body one))))
+              'response (document-answer (parse-document (request-body one) (wire-request-number one))))
       (paragraph-answer one)))
 
 (struct page-row ([ordinal : Integer] [data : JsonObject]) #:transparent)

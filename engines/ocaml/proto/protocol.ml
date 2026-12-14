@@ -894,15 +894,32 @@ let document_spreads grid lines =
   in
   columns |> List.map column |> grouped |> include_blanks 1 [] |> List.map page |> grouped |> List.map spread
 
+let measured_field reason check =
+  try check ()
+  with Invalid _ | Normalize.Invalid _ | Style.Invalid _ -> fail "%s" reason
+
 let page_geometry body =
-  let page = required "document" body "page" in
-  closed "page" page
-    [ "em"; "characters_per_line"; "lines_per_column"; "columns"; "line_gap"; "column_gap" ];
-  let field = integer_field "page" page in
-  let em = field "em" in
-  let measure = grid_span em (field "characters_per_line") 0 in
-  let inline = grid_span measure (field "columns") (field "column_gap") in
-  let block = grid_span em (field "lines_per_column") (field "line_gap") in
+  let page = measured_field "invalid page" (fun () ->
+    let page = required "document" body "page" in
+    if Option.is_none (Json.object_value page) then fail "expected a page";
+    closed "page" page
+      [ "em"; "characters_per_line"; "lines_per_column"; "columns"; "line_gap"; "column_gap" ];
+    page) in
+  let field minimum name =
+    measured_field ("invalid page " ^ name) (fun () ->
+      let value = integer_field "page" page name in
+      if value < minimum then fail "invalid page field";
+      value)
+  in
+  let em = field 1 "em" in
+  let characters = field 1 "characters_per_line" in
+  let capacity = field 1 "lines_per_column" in
+  let columns = field 1 "columns" in
+  let line_gap = field 0 "line_gap" in
+  let column_gap = field 0 "column_gap" in
+  let measure = grid_span em characters 0 in
+  let inline = grid_span measure columns column_gap in
+  let block = grid_span em capacity line_gap in
   let width, height =
     match string_field "document" body "writing_mode" with
     | "horizontal-tb" -> (inline, block)
@@ -919,17 +936,13 @@ let page_geometry body =
       em;
       measure;
       vertical = String.equal (string_field "document" body "writing_mode") "vertical-rl";
-      columns = field "columns";
-      capacity = field "lines_per_column";
-      column_step = measure + field "column_gap";
-      line_step = em + field "line_gap";
+      columns;
+      capacity;
+      column_step = measure + column_gap;
+      line_step = em + line_gap;
     }
   in
   (measure, grid, Some plan)
-
-let measured_field reason check =
-  try check ()
-  with Invalid _ | Normalize.Invalid _ | Style.Invalid _ -> fail "%s" reason
 
 let check_construct source value =
   let open Construct in
@@ -1792,26 +1805,35 @@ let noted_response grid geometry paragraphs notes pictures tables =
   in
   prepare By_id.empty [] blocks
 
-let document_response body =
-  closed "document" body [ "writing_mode"; "line_extent"; "page"; "blocks"; "notes"; "illustrations"; "tables" ];
-  let blocks = array_field "document" body "blocks" in
-  let mode = string_field "document" body "writing_mode" in
-  let _direction = writing_mode_of_string "document" mode in
+let document_response number body =
+  let field reason read =
+    try measured_field reason read with Invalid message -> fail "line %d: %s" number message
+  in
+  field "unexpected document field" (fun () ->
+    closed "document" body [ "writing_mode"; "line_extent"; "page"; "blocks"; "notes"; "illustrations"; "tables" ]);
+  let mode = field "writing_mode must be a string" (fun () ->
+    string_field "document" body "writing_mode") in
+  let _direction = field "invalid writing_mode" (fun () -> writing_mode_of_string "document" mode) in
   let measure, grid, plan =
     match Json.has "page" body, Json.has "line_extent" body with
-    | true, false -> page_geometry body
+    | true, false ->
+        (try page_geometry body with Invalid message -> fail "line %d: %s" number message)
     | false, true ->
-      let extent = integer_field "document" body "line_extent" in
-      if extent <= 0 then fail "invalid line extent";
-      (extent, Json.Null, None)
-    | _ -> fail "expected a page grid or a line extent"
+        let extent = field "invalid line_extent" (fun () ->
+          let extent = integer_field "document" body "line_extent" in
+          if extent <= 0 then fail "invalid line extent";
+          extent) in
+        (extent, Json.Null, None)
+    | _ -> fail "line %d: expected a page grid or a line extent" number
   in
+  let blocks = field "invalid blocks" (fun () -> array_field "document" body "blocks") in
+  let items name = field ("invalid " ^ name) (fun () -> optional_array "document" body name) in
   let paragraphs = List.map (document_block mode measure) blocks in
   if Option.is_none plan && List.exists (fun (_, (h, _, _)) -> Option.is_some h) paragraphs
   then fail "a block heading needs a page grid";
-  let footnotes = List.map (read_note measure) (optional_array "document" body "notes") in
-  let pictures = List.map read_picture (optional_array "document" body "illustrations") in
-  let tables = List.map read_table (optional_array "document" body "tables") in
+  let footnotes = List.map (read_note measure) (items "notes") in
+  let pictures = List.map read_picture (items "illustrations") in
+  let tables = List.map read_table (items "tables") in
   let ids = List.map fst paragraphs @ List.map (fun (key,_,_) -> key) footnotes
     @ List.map (fun pic -> pic.picture_id) pictures @ List.map (fun item -> item.table_id) tables in
   if Block_ids.cardinal (Block_ids.of_list ids) <> List.length ids then fail "duplicate block identifier";
@@ -1876,7 +1898,7 @@ let request_of_line ?(number = 1) ?(at_limit = false) (line : string) : request 
     Every other invalid request still raises, and ends the run. *)
 let answer (request : request) : Json.t =
   let response =
-    if String.equal request.version document_protocol then document_response request.body
+    if String.equal request.version document_protocol then document_response request.number request.body
     else (
       (try measured_fields request.body
        with Invalid reason -> fail "line %d: %s" request.number reason);

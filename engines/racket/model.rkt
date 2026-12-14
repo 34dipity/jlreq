@@ -234,22 +234,34 @@
   (unless (i32? result) (fail-input "page dimension exceeds i32"))
   result)
 
-(: parse-page (-> JsonObject WritingMode page-grid))
-(define (parse-page request mode)
-  (define body (want-object "page" (require-field request 'page)))
-  (closed! "page" body '(em characters_per_line lines_per_column columns line_gap column_gap))
+(: parse-page (-> JsonObject WritingMode (Option Positive-Integer) page-grid))
+(define (parse-page request mode line)
+  (define body
+    (measured-field line "invalid page"
+      (lambda ()
+        (define page (want-object "page" (require-field request 'page)))
+        (closed! "page" page '(em characters_per_line lines_per_column columns line_gap column_gap))
+        page)))
   (define (count [name : Symbol]) : Positive-Integer
-    (want-positive (symbol->string name) (require-field body name)))
+    (measured-field line (format "invalid page ~a" name)
+      (lambda () (want-positive (symbol->string name) (require-field body name)))))
   (define (gap [name : Symbol]) : Natural
-    (want-non-negative (symbol->string name) (require-field body name)))
+    (measured-field line (format "invalid page ~a" name)
+      (lambda () (want-non-negative (symbol->string name) (require-field body name)))))
   (define em (count 'em))
-  (define measure (grid-span em (count 'characters_per_line) 0))
-  (define inline (grid-span measure (count 'columns) (gap 'column_gap)))
-  (define block (grid-span em (count 'lines_per_column) (gap 'line_gap)))
-  (define vertical? (eq? mode 'vertical-rl))
-  (page-grid (if vertical? block inline) (if vertical? inline block) measure mode
-             em (count 'lines_per_column) (count 'columns)
-             (+ em (gap 'line_gap)) (+ measure (gap 'column_gap))))
+  (define characters (count 'characters_per_line))
+  (define lines (count 'lines_per_column))
+  (define columns (count 'columns))
+  (define line-gap (gap 'line_gap))
+  (define column-gap (gap 'column_gap))
+  (measured-field line "page dimension exceeds i32"
+    (lambda ()
+      (define measure (grid-span em characters 0))
+      (define inline (grid-span measure columns column-gap))
+      (define block (grid-span em lines line-gap))
+      (define vertical? (eq? mode 'vertical-rl))
+      (page-grid (if vertical? block inline) (if vertical? inline block) measure mode
+                 em lines columns (+ em line-gap) (+ measure column-gap)))))
 
 (struct block-heading ([span : Positive-Integer] [move-even? : Boolean] [boundary : String]) #:transparent)
 (struct measured-block ([id : String] [text : paragraph] [heading : (Option block-heading)]) #:transparent)
@@ -357,27 +369,40 @@
   (measured-table id target byte-index width (apply + (depths 'caption)) (apply + (depths 'header)) row-depths gap
                   (alternative? 'repeat_header "page" "every") (alternative? 'split_rule "continuation" "both")))
 
-(: parse-document (-> JsonObject measured-document))
-(define (parse-document request)
-  (closed! "document" request '(writing_mode page line_extent blocks notes illustrations tables))
-  (define mode (want-enum "writing_mode" (require-field request 'writing_mode) writing-modes))
+(: parse-document (->* (JsonObject) ((Option Positive-Integer)) measured-document))
+(define (parse-document request [line #f])
+  (measured-field line "unexpected document field"
+    (lambda () (closed! "document" request '(writing_mode page line_extent blocks notes illustrations tables))))
+  (define mode
+    (measured-field line (if (string? (field request 'writing_mode))
+                             "invalid writing_mode" "writing_mode must be a string")
+      (lambda () (want-enum "writing_mode" (require-field request 'writing_mode) writing-modes))))
   (when (equal? (hash-has-key? request 'page) (hash-has-key? request 'line_extent))
-    (fail-input "expected a page grid or a line extent"))
-  (define grid (and (hash-has-key? request 'page) (parse-page request mode)))
-  (define measure (if grid (page-grid-measure grid)
-                      (want-positive "line_extent" (require-field request 'line_extent))))
+    (measured-field line "expected a page grid or a line extent"
+      (lambda () (fail-input "expected a page grid or a line extent"))))
+  (define grid (and (hash-has-key? request 'page) (parse-page request mode line)))
+  (define measure
+    (if grid (page-grid-measure grid)
+        (measured-field line "invalid line_extent"
+          (lambda () (want-positive "line_extent" (require-field request 'line_extent))))))
+  (define (items [name : Symbol]) : (Listof Json)
+    (measured-field line (format "invalid ~a" name)
+      (lambda ()
+        (want-array (symbol->string name)
+                    (if (eq? name 'blocks) (require-field request name)
+                        (hash-ref request name (lambda () '())))))))
   (define blocks
-    (for/list : (Listof measured-block) ([value (in-list (want-array "blocks" (require-field request 'blocks)))])
+    (for/list : (Listof measured-block) ([value (in-list (items 'blocks))])
       (parse-block value (symbol->string mode) measure)))
   (define notes
-    (for/list : (Listof measured-note) ([item (in-list (want-array "notes" (hash-ref request 'notes (lambda () '()))))])
+    (for/list : (Listof measured-note) ([item (in-list (items 'notes))])
       (parse-note item grid)))
   (define pictures
-    (for/list : (Listof picture) ([item (in-list (want-array "illustrations" (hash-ref request 'illustrations (lambda () '()))))])
+    (for/list : (Listof picture) ([item (in-list (items 'illustrations))])
       (unless grid (fail-input "an illustration requires a page"))
       (parse-picture item)))
   (define tables
-    (for/list : (Listof measured-table) ([item (in-list (want-array "tables" (hash-ref request 'tables (lambda () '()))))])
+    (for/list : (Listof measured-table) ([item (in-list (items 'tables))])
       (unless grid (fail-input "a table requires a page"))
       (parse-table item)))
   (define seen : (HashTable String Boolean) (make-hash))
