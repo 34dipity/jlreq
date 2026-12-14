@@ -1971,6 +1971,33 @@ fn wire_document_charges_the_line_limit_before_utf8_even_without_lf() {
 }
 
 #[test]
+fn wire_counts_nonblank_messages_before_parsing_the_last_json_text() {
+    let request = document_message(
+        "limit",
+        "request",
+        &json!({"writing_mode":"horizontal-tb","line_extent":8,"blocks":[]}),
+    );
+    let line = format!("{request}\n");
+    let expected = output_with_stdin(wire_engine(), "single-message", line.as_bytes())
+        .expect("the engine answers a valid document");
+    assert_eq!(expected.status.code(), Some(0));
+    let mut input = format!("\t \r\n\n{}", line.repeat(200_000));
+    input.push_str("\t \r\n\n{");
+    let output = output_with_stdin(wire_engine(), "message-limit", input.as_bytes())
+        .expect("the engine reaches the message limit");
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        utf8(&output.stderr),
+        "jlreq: input exceeds the 200000 message limit\n"
+    );
+    assert!(!expected.stdout.is_empty());
+    let mut replies = output.stdout.chunks_exact(expected.stdout.len());
+    assert!(replies.remainder().is_empty());
+    assert_eq!(replies.len(), 200_000);
+    assert!(replies.all(|reply| reply == expected.stdout));
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
