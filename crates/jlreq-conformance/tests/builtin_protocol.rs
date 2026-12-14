@@ -1747,19 +1747,15 @@ fn wire_document_combines_heading_footnote_carry_and_an_illustration() {
 
 #[test]
 fn wire_document_preserves_the_weighted_figure_boundary_after_a_heading() {
-    for (mode, cols, depth, weights, placement, page, column, x, y, mark_page, mark_column) in [
+    for (mode, cols, depth, weights, placement, position, mark) in [
         (
             "horizontal-tb",
             1,
             66,
             [2, 1],
             "column-foot",
-            1,
-            0,
-            8,
-            50,
-            2,
-            0,
+            [1, 0, 8, 50],
+            [2, 0],
         ),
         (
             "horizontal-tb",
@@ -1767,12 +1763,8 @@ fn wire_document_preserves_the_weighted_figure_boundary_after_a_heading() {
             67,
             [2, 1],
             "next-column",
-            2,
-            0,
-            8,
-            0,
-            1,
-            0,
+            [2, 0, 8, 0],
+            [1, 0],
         ),
         (
             "horizontal-tb",
@@ -1780,12 +1772,8 @@ fn wire_document_preserves_the_weighted_figure_boundary_after_a_heading() {
             67,
             [1, 1],
             "column-foot",
-            1,
-            0,
-            8,
-            49,
-            1,
-            1,
+            [1, 0, 8, 49],
+            [1, 1],
         ),
         (
             "vertical-rl",
@@ -1793,12 +1781,8 @@ fn wire_document_preserves_the_weighted_figure_boundary_after_a_heading() {
             66,
             [2, 1],
             "column-foot",
-            1,
-            0,
-            0,
-            8,
-            2,
-            0,
+            [1, 0, 0, 8],
+            [2, 0],
         ),
     ] {
         let mut request = illustrated_page(mode, cols, depth);
@@ -1817,7 +1801,7 @@ fn wire_document_preserves_the_weighted_figure_boundary_after_a_heading() {
         assert_eq!(plate["illustration"]["placement"], placement);
         assert_eq!(
             json!([plate["page"], plate["column"], plate["x"], plate["y"]]),
-            json!([page, column, x, y])
+            json!(position)
         );
         let text = rows
             .iter()
@@ -1827,10 +1811,7 @@ fn wire_document_preserves_the_weighted_figure_boundary_after_a_heading() {
         for (i, line) in text.iter().skip(1).enumerate() {
             assert_eq!(line["block_id"], format!("p{i}"));
         }
-        assert_eq!(
-            json!([text[4]["page"], text[4]["column"]]),
-            json!([mark_page, mark_column])
-        );
+        assert_eq!(json!([text[4]["page"], text[4]["column"]]), json!(mark));
     }
 }
 

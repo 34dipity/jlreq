@@ -724,7 +724,7 @@ fn a_weighted_illustration_can_displace_body_lines_after_a_heading() -> Result<(
         let moved = placed
             .iter()
             .filter(|p| p.position().page() == 2)
-            .map(|p| p.index())
+            .map(jlreq_core::PlacedElement::index)
             .collect::<Vec<_>>();
         ensure_eq!(moved, (5 - count..5).collect::<Vec<_>>());
     }

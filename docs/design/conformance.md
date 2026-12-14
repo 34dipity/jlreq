@@ -182,7 +182,9 @@ The default is `[2,1]`.
 If an illustration fits, center it in the smallest band of whole lines that holds it.
 On overflow, keep the illustration at the foot when the ratio reaches the threshold and the band is free.
 Move displaced body lines to the next column, even if they contain the reference.
-Below the threshold, move the illustration to the next column and fill the remaining space with body lines.
+Keep every earlier heading, table, illustration, and footnote reference in place.
+If the band intersects any of those items or the ratio falls below the threshold, move the illustration to the next column.
+Fill the remaining space with body lines.
 
 An illustration row replaces `line` with `illustration`.
 It repeats the `anchor` and `size` and reports the `placement` as `after-reference`, `column-foot`, or `next-column`.

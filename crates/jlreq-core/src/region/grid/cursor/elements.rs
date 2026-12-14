@@ -92,6 +92,7 @@ struct Column {
     numbers: Vec<usize>,
     notes: Vec<FootnoteLine>,
     rows: Vec<PlacedElement>,
+    trailing: Vec<(usize, i32, BlockExtent)>,
     deferred: Option<(usize, Illustration)>,
 }
 
@@ -103,6 +104,7 @@ impl Column {
             numbers: Vec::new(),
             notes: Vec::new(),
             rows: Vec::new(),
+            trailing: Vec::new(),
             deferred: None,
         }
     }
@@ -165,6 +167,7 @@ impl Column {
 
     fn advance(&mut self) -> Option<()> {
         self.close_notes()?;
+        self.trailing.clear();
         self.cursor = self.cursor.next_column()?;
         if let Some((index, item)) = self.deferred.take() {
             self.insert_figure(index, item, IllustrationPosition::NextColumn)?;
@@ -189,6 +192,7 @@ impl Column {
                     position,
                     kind: PageElementKind::Line,
                 });
+                self.trailing.push((index, self.cursor.slot, depth));
                 self.cursor.slot = last;
                 return Some(());
             }
@@ -284,6 +288,40 @@ impl Column {
         }
     }
 
+    fn first_movable(&self, item: Illustration) -> Option<usize> {
+        let grid = self.cursor.grid;
+        let cell = block_extent(grid.em);
+        let limit = self.edge()?.checked_sub(item.size().block())?;
+        for (first, &(_, slot, _)) in self.trailing.iter().enumerate().rev() {
+            let before = cell.grid_origin(slot, grid.lines, grid.line_gap)?;
+            if BlockOffset::zero().extent_to(before) > limit {
+                continue;
+            }
+            return Some(first);
+        }
+        Some(self.trailing.len())
+    }
+
+    fn displace(&mut self, index: usize, item: Illustration) -> Option<()> {
+        let first = self.first_movable(item)?;
+        if first < self.trailing.len() {
+            let slot = self.trailing.get(first)?.1;
+            let moved = self.trailing.split_off(first);
+            self.rows
+                .truncate(self.rows.len().checked_sub(moved.len())?);
+            self.cursor.slot = slot;
+            self.insert_figure(index, item, IllustrationPosition::ColumnFoot)?;
+            self.advance()?;
+            for (source, _, depth) in moved {
+                self.line(source, depth)?;
+            }
+            return Some(());
+        }
+        self.trailing.clear();
+        self.deferred = Some((index, item));
+        Some(())
+    }
+
     fn figure(&mut self, index: usize, item: Illustration) -> Option<()> {
         if self.deferred.is_some() {
             self.advance()?;
@@ -303,6 +341,10 @@ impl Column {
             BlockExtent::zero()
         };
         let placement = item.position(grid, room)?;
+        if placement == IllustrationPosition::ColumnFoot {
+            return self.displace(index, item);
+        }
+        self.trailing.clear();
         if placement == IllustrationPosition::AfterReference {
             return self.insert_figure(index, item, placement);
         }
@@ -332,10 +374,14 @@ impl Column {
         }
         let available = cell.grid_span(count, grid.line_gap)?.min(spare);
         let extra = available.checked_sub(depth)?;
-        let start = if placement == IllustrationPosition::NextColumn {
-            origin
-        } else {
-            origin.advanced_by(extra.checked_sub(extra.half_rounded_up())?)
+        let start = match placement {
+            IllustrationPosition::ColumnFoot => {
+                BlockOffset::zero().advanced_by(self.edge()?.checked_sub(depth)?)
+            },
+            IllustrationPosition::NextColumn => origin,
+            IllustrationPosition::AfterReference => {
+                origin.advanced_by(extra.checked_sub(extra.half_rounded_up())?)
+            },
         };
         let mut position = self.cursor.on_line(start, depth)?;
         let side = grid.line_extent.checked_sub(item.size().inline())?;
@@ -361,6 +407,9 @@ impl Column {
     }
 
     fn insert(&mut self, index: usize, item: PageElement<'_>) -> Option<()> {
+        if !matches!(item, PageElement::Line(_) | PageElement::Illustration(_)) {
+            self.trailing.clear();
+        }
         match item {
             PageElement::Line(depth) => self.line(index, depth),
             PageElement::Heading(heading, lines) => self.heading(index, heading, lines),

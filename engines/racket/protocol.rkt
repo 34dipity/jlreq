@@ -470,6 +470,7 @@
                    (attach (cdr items) (append (reverse (cdar items)) out))
                    (body (cdr rows) items out)))]))]))))
 
+(struct previous-line ([slot : Integer] [row : marked-line]) #:transparent)
 (struct working-column ([ordinal : Integer] [slot : Integer] [free : Integer] [foot : (Listof marked-line)]
                         [rows : (Listof page-row)] [pending : (Option picture)]) #:transparent)
 (struct unplaced ([id : String] [code : String] [start : Integer] [end : Integer]) #:transparent)
@@ -539,8 +540,9 @@
        (define after (working-column ordinal (cells (+ at depth)) (working-column-free col)
                                      (working-column-foot col) placed #f))
        (if (null? later) after (fragment item (move after) end later))]))
-  (let walk : PageAnswer ([col : working-column (working-column 0 0 capacity '() '() #f)]
-                          [left : (Listof PageItem) items])
+  (define (walk [col : working-column] [left : (Listof PageItem)]) : PageAnswer
+    (scan-items col '() left))
+  (define (scan-items [col : working-column] [trail : (Listof previous-line)] [left : (Listof PageItem)]) : PageAnswer
     (define ordinal (working-column-ordinal col))
     (define slot (working-column-slot col))
     (define free (working-column-free col))
@@ -576,7 +578,8 @@
                [(or (> after count) (> (used after) (limit col))) (walk (move col) left)]
                [else
                 (define row (position-row grid ordinal (* slot step) depth (marked-data event)))
-                (walk (working-column ordinal after free foot (cons row rows) pending) rest)])])]
+                (scan-items (working-column ordinal after free foot (cons row rows) pending)
+                            (cons (previous-line slot event) trail) rest)])])]
          [pending (walk (move col) left)]
          [(measured-block? event)
           (define id (measured-block-id event))
@@ -601,6 +604,23 @@
           (cond
             [(or (> depth capacity) (> (extent-inline (picture-size event)) (page-grid-measure grid)))
              (unplaced (picture-id event) "layout.illustration-does-not-fit" 0 0)]
+            [(and (> depth room) (positive? room)
+                  (>= (* room (picture-outside event)) (* (- depth room) (picture-inside event))))
+             (define at (- (limit col) depth))
+             (let displace : PageAnswer ([remaining : (Listof previous-line) trail]
+                                        [prior : (Listof page-row) rows]
+                                        [moved : (Listof PageItem) rest])
+               (cond
+                 [(or (null? remaining) (null? prior))
+                  (walk (working-column ordinal slot free foot rows event) rest)]
+                 [else
+                  (define before (previous-line-slot (car remaining)))
+                  (define later (cons (previous-line-row (car remaining)) moved))
+                  (cond
+                    [(> (* before step) at) (displace (cdr remaining) (cdr prior) later)]
+                    [else
+                     (define row (picture-row grid ordinal at event "column-foot"))
+                     (walk (move (working-column ordinal before free foot (cons row (cdr prior)) #f)) later)])]))]
             [(> depth room) (walk (working-column ordinal slot free foot rows event) rest)]
             [else
              (define slots (cells depth))
@@ -610,7 +630,8 @@
          [else
           (define after (fragment event col 0 (measured-table-rows event)))
           (if after (walk after rest)
-              (unplaced (measured-table-id event) "layout.table-does-not-fit" 0 0))])])))
+              (unplaced (measured-table-id event) "layout.table-does-not-fit" 0 0))])]))
+  (walk (working-column 0 0 capacity '() '() #f) items))
 
 (: footnote-answer (-> measured-document page-grid Json JsonObject))
 (define (footnote-answer doc grid geometry)

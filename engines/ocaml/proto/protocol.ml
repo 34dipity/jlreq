@@ -1135,7 +1135,8 @@ let combined_rows grid elements =
       let placed = {state with slot=cells (at+height); result=row :: state.result} in
       if last then Ok placed else fragment item (move placed) finish later
   in
-  let rec walk state = function
+  let rec walk state = scan_items state []
+  and scan_items state trail = function
     | [] ->
       let last = if Option.is_some state.pending then move state else state in
       Ok (List.rev (finish last))
@@ -1149,7 +1150,7 @@ let combined_rows grid elements =
         else if after > grid.capacity || used after > edge state then walk (move state) all
         else
           let row = position_row grid ordinal (slot*step) size (text key one) in
-          walk {state with slot=after;result=row :: state.result} tail
+          scan_items {state with slot=after;result=row :: state.result} ((slot,event) :: trail) tail
       | Footnote_line (row,mark) ->
         let height = row.item.Layout.block_extent in
         let cost = height + ((height+1)/2) in
@@ -1174,6 +1175,17 @@ let combined_rows grid elements =
         let room = edge state - (step*slot) in
         if height > depth || pic.dimensions.Model.inline > grid.measure
         then Error (pic.picture_id,"layout.illustration-does-not-fit",(0,0))
+        else if height > room && room > 0 && room * pic.outside >= (height-room) * pic.inside then
+          let at = edge state - height in
+          let rec displace pending rows moved =
+            match pending,rows with
+            | (before,body) :: earlier,_ :: prior ->
+              if before * step > at then displace earlier prior (body :: moved)
+              else
+                let row = picture ordinal at pic "column-foot" in
+                walk (move {state with slot=before;result=row :: prior}) (body :: moved)
+            | _ -> walk {state with pending=Some pic} tail
+          in displace trail state.result tail
         else if height > room then walk {state with pending=Some pic} tail
         else
           let count = cells height in

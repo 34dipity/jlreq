@@ -231,6 +231,7 @@ impl Column {
 
     fn advance(&mut self) -> Option<()> {
         self.close_notes()?;
+        self.trailing.clear();
         self.cursor = self.cursor.next_column()?;
         if let Some((index, item)) = self.deferred.take() {
             self.insert_figure(index, item, IllustrationPosition::NextColumn)?;
@@ -255,6 +256,7 @@ impl Column {
                     position,
                     kind: PageElementKind::Line,
                 });
+                self.trailing.push((index, self.cursor.slot, depth));
                 self.cursor.slot = last;
                 return Some(());
             }
@@ -347,6 +349,137 @@ impl Column {
                 return Some(());
             }
             self.advance()?;
+        }
+    }
+
+    fn first_movable(&self, item: Illustration) -> Option<usize> {
+        let grid = self.cursor.grid;
+        let cell = block_extent(grid.em);
+        let limit = self.edge()?.checked_sub(item.size().block())?;
+        for (first, &(_, slot, _)) in self.trailing.iter().enumerate().rev() {
+            let before = cell.grid_origin(slot, grid.lines, grid.line_gap)?;
+            if BlockOffset::zero().extent_to(before) > limit {
+                continue;
+            }
+            return Some(first);
+        }
+        Some(self.trailing.len())
+    }
+
+    fn displace(&mut self, index: usize, item: Illustration) -> Option<()> {
+        let first = self.first_movable(item)?;
+        if first < self.trailing.len() {
+            let slot = self.trailing.get(first)?.1;
+            let moved = self.trailing.split_off(first);
+            self.rows
+                .truncate(self.rows.len().checked_sub(moved.len())?);
+            self.cursor.slot = slot;
+            self.insert_figure(index, item, IllustrationPosition::ColumnFoot)?;
+            self.advance()?;
+            for (source, _, depth) in moved {
+                self.line(source, depth)?;
+            }
+            return Some(());
+        }
+        self.trailing.clear();
+        self.deferred = Some((index, item));
+        Some(())
+    }
+
+    fn figure(&mut self, index: usize, item: Illustration) -> Option<()> {
+        if self.deferred.is_some() {
+            self.advance()?;
+        }
+        let grid = self.cursor.grid;
+        let cell = block_extent(grid.em);
+        let start = cell.grid_origin(self.cursor.slot, grid.lines, grid.line_gap);
+        let room = if let Some(origin) = start {
+            let distance = BlockOffset::zero().extent_to(origin);
+            let edge = self.edge()?;
+            if edge > distance {
+                edge.checked_sub(distance)?
+            } else {
+                BlockExtent::zero()
+            }
+        } else {
+            BlockExtent::zero()
+        };
+        let placement = item.position(grid, room)?;
+        if placement == IllustrationPosition::ColumnFoot {
+            return self.displace(index, item);
+        }
+        self.trailing.clear();
+        if placement == IllustrationPosition::AfterReference {
+            return self.insert_figure(index, item, placement);
+        }
+        self.deferred = Some((index, item));
+        Some(())
+    }
+
+    fn insert_figure(
+        &mut self,
+        index: usize,
+        item: Illustration,
+        placement: IllustrationPosition,
+    ) -> Option<()> {
+        let grid = self.cursor.grid;
+        let cell = block_extent(grid.em);
+        let depth = item.size().block();
+        let count = depth.covering_cells(cell, grid.line_gap)?;
+        let end = self.cursor.slot.checked_add(count)?;
+        if end > grid.lines {
+            return None;
+        }
+        let origin = cell.grid_origin(self.cursor.slot, grid.lines, grid.line_gap)?;
+        let before = BlockOffset::zero().extent_to(origin);
+        let spare = self.edge()?.checked_sub(before)?;
+        if spare < depth {
+            return None;
+        }
+        let available = cell.grid_span(count, grid.line_gap)?.min(spare);
+        let extra = available.checked_sub(depth)?;
+        let start = match placement {
+            IllustrationPosition::ColumnFoot => {
+                BlockOffset::zero().advanced_by(self.edge()?.checked_sub(depth)?)
+            },
+            IllustrationPosition::NextColumn => origin,
+            IllustrationPosition::AfterReference => {
+                origin.advanced_by(extra.checked_sub(extra.half_rounded_up())?)
+            },
+        };
+        let mut position = self.cursor.on_line(start, depth)?;
+        let side = grid.line_extent.checked_sub(item.size().inline())?;
+        let inline = grid
+            .line_extent
+            .grid_origin(position.column(), grid.columns, grid.column_gap)?
+            .advanced_by(side.checked_sub(side.half_rounded_up())?);
+        position.origin = match self.cursor.mode {
+            WritingMode::HorizontalTb => PagePoint::horizontal(inline, start),
+            WritingMode::VerticalRl => {
+                let far = BlockOffset::zero().advanced_by(grid.size.block());
+                let across = start.extent_to(far).checked_sub(depth)?;
+                PagePoint::vertical(BlockOffset::zero().advanced_by(across), inline)
+            },
+        };
+        self.rows.push(PlacedElement {
+            index,
+            position,
+            kind: PageElementKind::Illustration(placement),
+        });
+        self.cursor.slot = end;
+        Some(())
+    }
+
+    fn insert(&mut self, index: usize, item: PageElement<'_>) -> Option<()> {
+        if !matches!(item, PageElement::Line(_) | PageElement::Illustration(_)) {
+            self.trailing.clear();
+        }
+        match item {
+            PageElement::Line(depth) => self.line(index, depth),
+            PageElement::Heading(heading, lines) => self.heading(index, heading, lines),
+            PageElement::Footnote(note) => self.note(index, note),
+            PageElement::Illustration(picture) => self.figure(index, picture),
+            PageElement::Table(table) => self.table(index, table),
         }
     }
 }

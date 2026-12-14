@@ -276,16 +276,17 @@ combinedRows grid = walk (Column 0 0 capacity [] [] Nothing)
         Nothing -> Column next 0 capacity [] prior Nothing
         Just pic -> Column next (cells (sizeBlock (plateSize pic))) capacity []
                     (picture next 0 pic "next-column":prior) Nothing
-    walk state@(Column _ _ _ _ _ (Just _)) [] = walk (advance state) []
-    walk state [] = Right (reverse (finish state))
-    walk state@(Column ordinal slot space notes acc pending) allItems@(event:rest) = case event of
+    walk state = scanItems state []
+    scanItems state@(Column _ _ _ _ _ (Just _)) _ [] = walk (advance state) []
+    scanItems state _ [] = Right (reverse (finish state))
+    scanItems state@(Column ordinal slot space notes acc pending) trail allItems@(event:rest) = case event of
       TextLine key ln ->
         let depth = lineBlockExtent ln
             after = slot + cells depth
             row = position ordinal (slot*step) depth 0 [("block_id",StringValue key),("line",lineJson ln)]
         in if depth <= 0 || depth > capacity then Left (key,"layout.line-does-not-fit",lineRange ln)
            else if after > cap || used after > edge state then walk (advance state) allItems
-           else walk (Column ordinal after space notes (row:acc) pending) rest
+           else scanItems (Column ordinal after space notes (row:acc) pending) ((slot,event):trail) rest
       NoteLine note ln ->
         let depth = lineBlockExtent ln
             cost = depth + (depth+1) `div` 2
@@ -311,9 +312,20 @@ combinedRows grid = walk (Column 0 0 capacity [] [] Nothing)
             reserved = cells depth
             at = slot*step + (min room (used reserved)-depth) `div` 2
         in if width > pageMeasure grid || depth > capacity then Left (plateId pic,"layout.illustration-does-not-fit",Range 0 0)
+           else if depth > room && room * outsideWeight pic >= (depth-room) * insideWeight pic
+             then displace state pic trail acc [] rest
            else if depth > room then walk (Column ordinal slot space notes acc (Just pic)) rest
            else walk (Column ordinal (slot+reserved) space notes (picture ordinal at pic "after-reference":acc) Nothing) rest
       GridTable item -> fragment state item 0 (tableRows item) rest
+    displace state@(Column ordinal slot space notes acc _) pic trail rows moved rest =
+      let at = edge state - sizeBlock (plateSize pic)
+      in case (trail,rows) of
+        ((before,event):earlier,_:prior)
+          | before*step <= at ->
+              let here = picture ordinal at pic "column-foot"
+              in walk (advance (Column ordinal before space notes (here:prior) Nothing)) (event:moved ++ rest)
+          | otherwise -> displace state pic earlier prior (event:moved) rest
+        _ -> walk (Column ordinal slot space notes acc (Just pic)) rest
     fragment state@(Column ordinal slot space notes acc _) item start remaining rest =
       let page = ordinal `div` pageColumns grid + 1
           at = if slot == 0 then 0 else used slot + fromMaybe gap (tableGap item)

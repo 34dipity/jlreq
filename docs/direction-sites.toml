@@ -131,6 +131,20 @@ rule = "4.2.5"
 names = 1
 
 [[site]]
+file = "crates/jlreq-core/src/region/grid/cursor/elements/kani_laws.rs"
+item = "displacing_the_suffix_preserves_the_heading_and_body_order"
+kind = "mapping"
+rule = "4.3.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/region/grid/cursor/elements/kani_laws.rs"
+item = "the_latest_free_origin_is_the_first_displaced_line"
+kind = "mapping"
+rule = "4.3.5"
+names = 1
+
+[[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
 item = "PageGrid::dimensions"
 kind = "mapping"
