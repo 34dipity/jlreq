@@ -6,6 +6,7 @@
 
 use alloc::vec::Vec;
 
+use super::super::PageSlot;
 use super::{PageGrid, PagePosition};
 use crate::axis::{BlockExtent, BlockOffset, PagePoint, block_extent};
 use crate::model::{InputError, InputErrorCode, WritingMode};
@@ -144,6 +145,22 @@ impl PageCursor {
             mode,
             ordinal: 0,
             slot: 0,
+        }
+    }
+
+    pub(crate) const fn resume(grid: PageGrid, mode: WritingMode, at: PageSlot) -> Self {
+        Self {
+            grid,
+            mode,
+            ordinal: at.ordinal,
+            slot: at.used,
+        }
+    }
+
+    pub(crate) const fn slot(self) -> PageSlot {
+        PageSlot {
+            ordinal: self.ordinal,
+            used: self.slot,
         }
     }
 

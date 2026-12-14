@@ -4188,9 +4188,25 @@ fn page_sequence_reserves_one_heading_span_for_every_candidate_in_the_group() {
         let small = PagePlan::new(grid)
             .with_heading(1, BlockHeading::new(1).expect("short"))
             .expect("plan");
-        assert!(composer.compose_page_sequence(&blocks, &small).is_err());
-        assert!(plan.clone().with_heading(1, heading).is_err());
-        assert!(composer.compose_page_sequence(&blocks[..1], &plan).is_err());
+        assert_eq!(
+            composer
+                .compose_page_sequence(&blocks, &small)
+                .expect_err("no split"),
+            jlreq_core::PageError::NoPlacement
+        );
+        assert_eq!(
+            plan.clone()
+                .with_heading(1, heading)
+                .expect_err("duplicate span")
+                .code(),
+            InputErrorCode::CrossingConstructs
+        );
+        assert_eq!(
+            composer
+                .compose_page_sequence(&blocks[..1], &plan)
+                .expect_err("unknown paragraph"),
+            jlreq_core::PageError::NoPlacement
+        );
     }
 }
 

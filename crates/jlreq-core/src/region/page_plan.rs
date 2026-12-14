@@ -4,11 +4,12 @@
 
 //! Finite variations in the available line measure of a repeating page grid.
 
-use super::{BREAK_PENALTY, PageGrid, PagePosition, slack_demerits};
+use super::{BREAK_PENALTY, BlockHeading, PageCursor, PageGrid, PagePosition, slack_demerits};
 use crate::axis::{BlockExtent, ExactBlockExtent, InlineExtent, block_extent};
 use crate::layout::Layout;
 use crate::limits::ComposeError;
 use crate::model::{InputError, InputErrorCode, WritingMode};
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::ops::Range;
 
@@ -29,6 +30,7 @@ struct Band {
 pub struct PagePlan {
     grid: PageGrid,
     bands: Vec<Band>,
+    headings: BTreeMap<usize, BlockHeading>,
     illustrations: Vec<((usize, usize), usize, WrappedIllustration)>,
     orphan: u16,
     widow: u16,
@@ -137,10 +139,73 @@ impl PagePlan {
         Self {
             grid,
             bands: Vec::new(),
+            headings: BTreeMap::new(),
             illustrations: Vec::new(),
             orphan: 1,
             widow: 1,
         }
+    }
+
+    /// Reserve a group of body slots for a zero-based paragraph ordinal.
+    ///
+    /// # Errors
+    ///
+    /// A paragraph can have only one heading reservation.
+    pub fn with_heading(mut self, index: usize, heading: BlockHeading) -> Result<Self, InputError> {
+        if self.headings.insert(index, heading).is_some() {
+            return Err(InputError::new(
+                InputErrorCode::CrossingConstructs,
+                None,
+                "a paragraph already has a heading reservation",
+            ));
+        }
+        Ok(self)
+    }
+
+    pub(crate) fn heading(&self, index: usize) -> Option<BlockHeading> {
+        self.headings.get(&index).copied()
+    }
+
+    pub(crate) fn valid_headings(&self, nonempty: impl Fn(usize) -> bool) -> bool {
+        self.headings.keys().all(|index| nonempty(*index))
+            && self
+                .illustrations
+                .iter()
+                .all(|((block, _), _, _)| !self.headings.contains_key(block))
+    }
+
+    pub(crate) fn heading_space(
+        &self,
+        head: (BlockHeading, WritingMode),
+        start: PageSlot,
+        depths: &[BlockExtent],
+    ) -> Option<(LineSpace, Vec<PagePosition>)> {
+        let (heading, mode) = head;
+        let mut cursor = PageCursor::resume(self.grid, mode, start);
+        let positions = cursor.heading(heading, depths)?;
+        let after = cursor.slot();
+        let at = PageSlot {
+            used: after.used.checked_sub(heading.line_span())?,
+            ..after
+        };
+        let reservation: BlockExtent =
+            block_extent(self.grid.em()).grid_span(heading.line_span(), self.grid.line_gap())?;
+        let (_, measure) = self.fit(at, reservation)?;
+        Some((
+            LineSpace {
+                at,
+                after,
+                measure,
+                inset: InlineExtent::zero(),
+                active: Vec::new(),
+                released: Vec::new(),
+            },
+            positions,
+        ))
+    }
+
+    pub(crate) const fn has_room(&self, at: PageSlot) -> bool {
+        at.used < self.grid.lines_per_column()
     }
 
     /// Set the paragraph line counts preferred before and after a column break.

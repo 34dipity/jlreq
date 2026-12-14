@@ -13,7 +13,10 @@ use crate::axis::{Block, BlockExtent, InlineExtent, WideOffset};
 use crate::layout::{Diagnostic, DiagnosticCode, Layout, Severity};
 use crate::limits::{ComposeError, InvariantId};
 use crate::paragraph::{Paragraph, Widow};
-use crate::region::{LineSpace, PageError, PageLayout, PagePlan, PageSlot, Reservation};
+use crate::region::{
+    BlockHeading, HeadingStart, LineSpace, PageError, PageLayout, PagePlan, PagePosition, PageSlot,
+    Reservation,
+};
 use crate::style::Style;
 use crate::trace::{SearchCost, Trace};
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -29,6 +32,8 @@ struct State {
     lines: usize,
     pending: Vec<usize>,
     active: Vec<Reservation>,
+    heading: Vec<BlockExtent>,
+    keep: bool,
 }
 
 #[derive(Clone)]
@@ -39,6 +44,7 @@ struct Step {
     measure: InlineExtent,
     inset: InlineExtent,
     released: Vec<Reservation>,
+    heading: Option<Vec<PagePosition>>,
 }
 
 #[derive(Clone, Default)]
@@ -173,10 +179,11 @@ impl State {
             measure: strip.measure,
             inset: strip.inset,
             released: strip.released,
+            heading: None,
         };
         let mut pending = self.pending.clone();
         let mut space = 0;
-        if step.at.ordinal != self.at.ordinal {
+        if step.at.ordinal != self.at.ordinal && self.at.used > 0_i32 {
             space = plan.break_cost(PagePlan::reserved(self.at, &self.active), self.lines)?;
             if self.lines > 0 {
                 pending.push(self.lines.checked_add(usize::from(plan.widow()))?);
@@ -191,6 +198,8 @@ impl State {
             state: Self {
                 at: strip.after,
                 active: strip.active,
+                heading: Vec::new(),
+                keep: false,
                 lines,
                 pending,
             },
@@ -264,6 +273,13 @@ impl Composer {
         self.reset_for_call();
         if !plan.valid_anchors(|i| paragraphs.get(i).map(|(p, _)| &p.text)) {
             return Err(PageError::InvalidIllustrationAnchor);
+        }
+        if !plan.valid_headings(|i| {
+            paragraphs
+                .get(i)
+                .is_some_and(|(p, _)| !p.text.clusters().is_empty())
+        }) {
+            return Err(PageError::NoPlacement);
         }
         let mut work = Vec::new();
         for (index, &(paragraph, style)) in paragraphs.iter().enumerate() {
@@ -442,20 +458,18 @@ impl Composer {
         state: &State,
         line: CandidateLine,
     ) -> Result<Vec<Advance>, PageError> {
+        if let Some(heading) = work.plan.heading(work.index) {
+            return self.heading_candidates(work, state, (line, heading));
+        }
         let mut out = Vec::new();
         let at = state.at;
-        let next = if at.used == 0_i32 { None } else { at.next() };
+        let next = if at.used == 0_i32 || state.keep {
+            None
+        } else {
+            at.next()
+        };
         for start in [Some(at), next].into_iter().flatten() {
-            self.charge_transitions(1)?;
-            if !self.prepared.regular {
-                let amount = line
-                    .context
-                    .end
-                    .checked_sub(line.context.start)
-                    .and_then(|n| n.checked_add(work.paragraph.constructs.len()))
-                    .ok_or_else(invalid)?;
-                self.charge_transitions(amount)?;
-            }
+            self.charge_line(work, line)?;
             let Some((_, initial)) = work.plan.fit(start, work.paragraph.text.size().block())
             else {
                 continue;
@@ -471,23 +485,92 @@ impl Composer {
             let Some(strip) = work.plan.line_space(start, (range, depth), active) else {
                 continue;
             };
-            let measure = strip.measure;
-            work.paragraph.line_extent = measure;
-            let pass = SearchPass {
-                input: work.input(),
-                widow: work.widow,
-                em: paragraph_em(&work.paragraph),
-                prunes: false,
-            };
-            let fit = self.measure_candidate_line(pass.input, line)?;
-            let cost = Self::candidate_charges(&pass, line, &fit).edge_cost;
-            out.push(
-                state
-                    .advance(work, strip, (line, cost))
-                    .ok_or(PageError::NoPlacement)?,
-            );
+            out.push(self.price_slot(work, state, (line, strip))?);
         }
         Ok(out)
+    }
+
+    fn heading_candidates(
+        &mut self,
+        work: &mut Work<'_>,
+        state: &State,
+        row: (CandidateLine, BlockHeading),
+    ) -> Result<Vec<Advance>, PageError> {
+        let (line, heading) = row;
+        let head = (heading, work.paragraph.writing_mode);
+        let mut out = Vec::new();
+        let first = PagePlan::reserved(state.at, &state.active);
+        let optional =
+            heading.start() == HeadingStart::Auto && state.heading.is_empty() && first.used > 0_i32;
+        let next = if optional { first.next() } else { None };
+        for start in [Some(first), next].into_iter().flatten() {
+            self.charge_line(work, line)?;
+            self.charge_transitions(state.heading.len())?;
+            let mut depths = state.heading.clone();
+            depths.push(work.paragraph.text.size().block());
+            let Some((initial, _)) = work.plan.heading_space(head, start, &depths) else {
+                continue;
+            };
+            work.paragraph.line_extent = initial.measure;
+            let measured = self.page_depth(work, line)?;
+            *depths.last_mut().ok_or_else(invalid)? = measured;
+            let Some((mut strip, positions)) = work.plan.heading_space(head, start, &depths) else {
+                continue;
+            };
+
+            if out.iter().any(|edge: &Advance| edge.step.at == strip.at) {
+                continue;
+            }
+            let keep = line.is_last && work.plan.has_room(strip.after);
+            if !line.is_last {
+                strip.after = strip.at;
+            }
+            let mut edge = self.price_slot(work, state, (line, strip))?;
+            edge.state.keep = keep;
+            if line.is_last {
+                edge.step.heading = Some(positions);
+            } else {
+                edge.state.heading = depths;
+            }
+            out.push(edge);
+        }
+        Ok(out)
+    }
+
+    fn charge_line(&mut self, work: &Work<'_>, line: CandidateLine) -> Result<(), ComposeError> {
+        self.charge_transitions(1)?;
+        if !self.prepared.regular {
+            let amount = line
+                .context
+                .end
+                .checked_sub(line.context.start)
+                .and_then(|n| n.checked_add(work.paragraph.constructs.len()))
+                .ok_or_else(invalid)?;
+            self.charge_transitions(amount)?;
+        }
+        Ok(())
+    }
+
+    fn price_slot(
+        &mut self,
+        work: &mut Work<'_>,
+        state: &State,
+        placement: (CandidateLine, LineSpace),
+    ) -> Result<Advance, PageError> {
+        let (line, strip) = placement;
+        let measure = strip.measure;
+        work.paragraph.line_extent = measure;
+        let pass = SearchPass {
+            input: work.input(),
+            widow: work.widow,
+            em: paragraph_em(&work.paragraph),
+            prunes: false,
+        };
+        let fit = self.measure_candidate_line(pass.input, line)?;
+        let cost = Self::candidate_charges(&pass, line, &fit).edge_cost;
+        state
+            .advance(work, strip, (line, cost))
+            .ok_or(PageError::NoPlacement)
     }
 
     fn place_page(
@@ -537,6 +620,9 @@ impl Composer {
             result.layout.lines.push(line);
             result.measures.push(step.measure);
             result.positions.push(position);
+            if let Some(group) = step.heading {
+                result.positions = group;
+            }
         }
         add_widow_diagnostic(&work.paragraph, &mut result.layout);
         Ok(result)
