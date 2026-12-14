@@ -172,7 +172,13 @@ def admitNote (first : Bool) (free used gap depth : Nat) : Option Nat :=
     if (used : Int) ≤ bodyLimit rest gap (decide (used > 0)) then some rest else none
 
 def movableOrigin (edge depth : Nat) (origins : List Nat) : Option Nat :=
-  origins.find? (fun start => decide (start + depth ≤ edge))";
+  origins.find? (fun start => decide (start + depth ≤ edge))
+
+def wrapMeasure (width figure gap cell least : Nat) : Option (Nat × Nat) :=
+  let room := width - figure - gap
+  let text := room - room % cell
+  if cell = 0 ∨ least = 0 ∨ text < least * cell ∨ 4 * text ≤ width then none
+  else some (text, width - figure - text)";
 
 const COLUMN: &str = r"
 impl Column {
@@ -681,6 +687,31 @@ impl Illustration {
     #[must_use]
     pub const fn size(self) -> Size {
         self.size
+    }
+
+    #[must_use]
+    pub fn wrap_measure(self, grid: PageGrid) -> Option<(InlineExtent, InlineExtent)> {
+        self.wrap_with(grid, inline_extent(grid.em), 9)
+    }
+
+    #[must_use]
+    pub fn wrap_with(
+        self,
+        grid: PageGrid,
+        gap: InlineExtent,
+        least: i32,
+    ) -> Option<(InlineExtent, InlineExtent)> {
+        if gap.is_negative() {
+            return None;
+        }
+        let cell = inline_extent(grid.em);
+        let lower = cell.grid_span(least, InlineExtent::zero())?;
+        let room = grid.line_extent.checked_sub(self.size.inline())?;
+        let (measure, _) = room.checked_sub(gap)?.whole_cells(cell)?;
+        if measure < lower || measure.weighted(4)? <= grid.line_extent.weighted(1)? {
+            return None;
+        }
+        Some((measure, room.checked_sub(measure)?))
     }
 
     #[must_use]

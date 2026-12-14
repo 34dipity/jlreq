@@ -85,6 +85,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "columnAddress" | "spreadSide" | "keepsIllustration" => ("position", "none"),
         "alignPage" | "pageStart" => ("heading_start", "none"),
         "noteRoom" => ("take", "none"),
+        "wrapMeasure" => ("wrap_with", "none"),
         "movableOrigin" => ("first_movable", "none"),
         "admitNote" => ("note_room", "none"),
         "bodyLimit" => ("bottom", "none"),
@@ -891,6 +892,25 @@ fn dividable_table_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
 }
 
 fn illustration_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for name in [
+        "Jlreq.PageGrid.wrap_clearance",
+        "Jlreq.PageGrid.nine_cell_strip",
+    ] {
+        require("4.3.3", name, "wrapMeasure", |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "an integral multiple of the character size in use",
+                        "使用する文字サイズの整数倍",
+                    ),
+                    ("1/4 of the line length", "行長の1/4"),
+                    ("less than 9 characters", "9字以下"),
+                ],
+            )
+        });
+    }
     for (name, model) in [
         ("Jlreq.PageGrid.illustration_ratio", "keepsIllustration"),
         ("Jlreq.PageGrid.illustration_boundary", "keepsIllustration"),

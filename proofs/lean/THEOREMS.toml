@@ -885,6 +885,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.wrap_clearance"
+module = "Jlreq.PageGrid"
+statement = "(width figure gap cell least text space : Nat) (fits : wrapMeasure width figure gap cell least = some (text, space)) : text = (width - figure - gap) / cell * cell ∧ least * cell ≤ text ∧ width < 4 * text ∧ text + space + figure = width ∧ gap ≤ space ∧ space < gap + cell"
+type = "∀ (width figure gap cell least text space : Nat) (fits : @Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.wrapMeasure width figure gap cell least) (@Option.some.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat text space))), And (@Eq.{1} Nat text (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) width figure) gap) cell) cell)) (And (@LE.le.{0} Nat instLENat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) least cell) text) (And (@LT.lt.{0} Nat instLTNat width (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) text)) (And (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) text space) figure) width) (And (@LE.le.{0} Nat instLENat gap space) (@LT.lt.{0} Nat instLTNat space (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) gap cell))))))"
+model = "Jlreq.PageGrid.wrapMeasure"
+spec = "4.3.3"
+witness = "Jlreq.PageGrid.wrap_clearance_witness"
+rust = "wrap_with"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.nine_cell_strip"
+module = "Jlreq.PageGrid"
+statement = "(figure : Nat) : wrapMeasure 288 figure 9 9 9 = some (81, 207 - figure) ↔ 190 ≤ figure ∧ figure ≤ 198"
+type = "∀ (figure : Nat), Iff (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.wrapMeasure (@OfNat.ofNat.{0} Nat (nat_lit 288) (instOfNatNat (nat_lit 288))) figure (@OfNat.ofNat.{0} Nat (nat_lit 9) (instOfNatNat (nat_lit 9))) (@OfNat.ofNat.{0} Nat (nat_lit 9) (instOfNatNat (nat_lit 9))) (@OfNat.ofNat.{0} Nat (nat_lit 9) (instOfNatNat (nat_lit 9)))) (@Option.some.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 81) (instOfNatNat (nat_lit 81))) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@OfNat.ofNat.{0} Nat (nat_lit 207) (instOfNatNat (nat_lit 207))) figure)))) (And (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 190) (instOfNatNat (nat_lit 190))) figure) (@LE.le.{0} Nat instLENat figure (@OfNat.ofNat.{0} Nat (nat_lit 198) (instOfNatNat (nat_lit 198)))))"
+model = "Jlreq.PageGrid.wrapMeasure"
+spec = "4.3.3"
+witness = "Jlreq.PageGrid.nine_cell_strip_witness"
+rust = "wrap_with"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

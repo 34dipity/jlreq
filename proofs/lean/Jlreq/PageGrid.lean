@@ -724,4 +724,47 @@ private theorem fixed_band_witness :
       [60].all (fun p => decide (116 < p + 66)) = true :=
   fixed_band 116 66 [60]
 
+/-- Fit whole characters after subtracting the figure and its smallest gap. -/
+def wrapMeasure (width figure gap cell least : Nat) : Option (Nat × Nat) :=
+  let room := width - figure - gap
+  let text := room - room % cell
+  if cell = 0 ∨ least = 0 ∨ text < least * cell ∨ 4 * text ≤ width then none
+  else some (text, width - figure - text)
+
+/-- The text stops on a cell boundary and the actual gap cannot hold another cell. -/
+theorem wrap_clearance (width figure gap cell least text space : Nat)
+    (fits : wrapMeasure width figure gap cell least = some (text, space)) :
+    text = (width - figure - gap) / cell * cell ∧ least * cell ≤ text ∧
+      width < 4 * text ∧ text + space + figure = width ∧ gap ≤ space ∧ space < gap + cell := by
+  unfold wrapMeasure at fits
+  dsimp only at fits
+  split at fits
+  · contradiction
+  · rename_i accept
+    simp only [Option.some.injEq, Prod.mk.injEq] at fits
+    have positive : 0 < cell := by omega
+    have lower : 0 < least * cell := Nat.mul_pos (by omega) positive
+    have exactSum := Nat.div_add_mod (width - figure - gap) cell
+    have short := Nat.mod_lt (width - figure - gap) positive
+    rw [Nat.mul_comm] at exactSum
+    omega
+
+/-- An eligible strip includes exactly nine cells when the quarter rule permits them. -/
+theorem nine_cell_strip (figure : Nat) :
+    wrapMeasure 288 figure 9 9 9 = some (81, 207 - figure) ↔ 190 ≤ figure ∧ figure ≤ 198 := by
+  unfold wrapMeasure
+  dsimp only
+  split <;> simp <;> omega
+
+/-- The last usable nine-cell strip has no excess spacing. -/
+private theorem wrap_clearance_witness :
+    81 = (288 - 198 - 9) / 9 * 9 ∧ 9 * 9 ≤ 81 ∧ 288 < 4 * 81 ∧
+      81 + 9 + 198 = 288 ∧ 9 ≤ 9 ∧ 9 < 9 + 9 :=
+  wrap_clearance 288 198 9 9 9 81 9 (by decide)
+
+/-- The first usable nine-cell strip has a seventeen-point gap. -/
+private theorem nine_cell_strip_witness :
+    wrapMeasure 288 190 9 9 9 = some (81, 207 - 190) ↔ 190 ≤ 190 ∧ 190 ≤ 198 :=
+  nine_cell_strip 190
+
 end Jlreq.PageGrid
