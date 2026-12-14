@@ -24,6 +24,7 @@
 mod catalogue;
 mod center;
 pub(crate) mod clauses;
+mod expansion;
 mod rust;
 mod source;
 
@@ -559,6 +560,9 @@ fn rust_findings(
     let mut findings = Vec::new();
     if let Err(error) = center::check(tree, entries) {
         findings.push(format!("Jlreq.NativeCenter: {error}"));
+    }
+    if let Err(error) = expansion::check(tree, entries) {
+        findings.push(format!("Jlreq.Expansion: {error}"));
     }
     for entry in entries {
         let at = format!("{CATALOGUE}:{}", entry.line);

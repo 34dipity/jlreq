@@ -971,7 +971,7 @@ pub(crate) fn core_source_identity(root: &Path) -> io::Result<()> {
 
 pub(crate) fn core_module_link(source: &str, name: &str) -> io::Result<()> {
     let file = syntax::parse_file(source).map_err(io::Error::other)?;
-    if matches!(name, "pipeline" | "axis") {
+    if matches!(name, "pipeline" | "axis" | "arith") {
         library_attributes(&file).map_err(io::Error::other)?;
     } else if !documentation_only(&file.attrs) {
         return Err(io::Error::other(

@@ -95,7 +95,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     Err(Error::Unsupported("projected capacity or allocation"))
 }
 
-fn required<'a>(tree: &'a Tree, path: &str) -> Result<&'a str, Error> {
+pub(super) fn required<'a>(tree: &'a Tree, path: &str) -> Result<&'a str, Error> {
     tree.text(path)
         .ok_or_else(|| Error::Missing(path.to_owned()))
 }
@@ -116,7 +116,11 @@ fn matches_item(actual: &Item, expected: &Item) -> bool {
 }
 
 fn matches_method(actual: &ImplItem, expected: &ImplItem) -> bool {
-    matches!((actual, expected), (ImplItem::Fn(left), ImplItem::Fn(right)) if left.sig.ident == right.sig.ident)
+    match (actual, expected) {
+        (ImplItem::Fn(left), ImplItem::Fn(right)) => left.sig.ident == right.sig.ident,
+        (ImplItem::Const(left), ImplItem::Const(right)) => left.ident == right.ident,
+        _ => false,
+    }
 }
 
 fn primitive_items(text: &str) -> Result<Vec<Item>, Error> {
@@ -131,14 +135,14 @@ fn documentation(attribute: &syn::Attribute) -> bool {
     attribute.path().is_ident("doc")
 }
 
-fn primitives(text: &str, grammar: &str) -> Result<(), Error> {
+pub(super) fn primitives(text: &str, grammar: &str) -> Result<(), Error> {
     let mut items = primitive_items(text)?;
     for expected in primitive_items(grammar)? {
         let mut candidates = items
             .iter_mut()
             .filter(|item| matches_item(item, &expected));
         let (Some(actual), None) = (candidates.next(), candidates.next()) else {
-            return Err(Error::Missing("center primitive".to_owned()));
+            return Err(Error::Missing("numeric primitive".to_owned()));
         };
         match (&mut *actual, &expected) {
             (Item::Struct(item), _) => item.attrs.retain(|attr| !documentation(attr)),
@@ -156,7 +160,7 @@ fn primitives(text: &str, grammar: &str) -> Result<(), Error> {
         }
         if *actual != expected {
             return Err(Error::Unsupported(
-                "center primitive signature or expression",
+                "numeric primitive signature or expression",
             ));
         }
     }
@@ -176,7 +180,12 @@ fn project(text: &str) -> Result<String, Error> {
 }
 
 /// Compare whole active definitions, including punctuation and their indentation.
-fn definitions(tree: &Tree, path: &str, module: &str, projected: &str) -> Result<(), Error> {
+pub(super) fn definitions(
+    tree: &Tree,
+    path: &str,
+    module: &str,
+    projected: &str,
+) -> Result<(), Error> {
     let text = required(tree, path)?;
     let reading = source::read(path, Part::Library, text);
     let lexemes = comments::lean_lexemes(text).map_err(|error| Error::Syntax(error.to_string()))?;
