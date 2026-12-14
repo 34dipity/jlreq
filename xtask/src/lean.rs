@@ -2084,6 +2084,76 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq/src/document/illustrations.rs",
+            "matches!(image.0.item.flow, PictureFlow::Wrap { .. })",
+            "!matches!(image.0.item.flow, PictureFlow::Wrap { .. })",
+        ),
+        (
+            "crates/jlreq/src/document/illustrations.rs",
+            "wrapped.get(index)?",
+            "relative.get(index)?",
+        ),
+        (
+            "crates/jlreq/src/document/illustrations.rs",
+            "relative.get(index)?",
+            "wrapped.get(index)?",
+        ),
+        (
+            "crates/jlreq/src/document/illustrations.rs",
+            "ordered.sort_by_key(Self::reference);",
+            "ordered.reverse();",
+        ),
+        (
+            "crates/jlreq/src/document/illustrations.rs",
+            "let mut placed = vec![None; images.len()];",
+            "let mut placed = vec![None; 1];",
+        ),
+        (
+            "crates/jlreq/src/document/illustrations.rs",
+            "pages.with_block_illustration(index, byte, placed)",
+            "pages.with_block_illustration(0, byte, placed)",
+        ),
+        (
+            "crates/jlreq/src/document/illustrations.rs",
+            "mode, Some(kind)",
+            "mode, None",
+        ),
+        (
+            "crates/jlreq/src/engine/layout.rs",
+            "pages = picture.item.register(pages, index, byte)?;",
+            "pages = picture.item.register(pages, index, 1)?;",
+        ),
+        (
+            "crates/jlreq/src/replay.rs",
+            "field_i32(out, ImageField::Inside, inside);",
+            "field_i32(out, ImageField::Inside, outside);",
+        ),
+        (
+            "crates/jlreq/src/replay.rs",
+            "image.with_weight(number(inside)?, number(outside)?)?",
+            "image.with_weight(number(outside)?, number(inside)?)?",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/footnotes.rs",
+            ".chain(state.illustrations.iter().map(|p| p.position))",
+            ".chain(None)",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "let mut plates = result.relative_illustrations().iter().peekable();",
+            "let mut plates = None;",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "pic.0.byte >= body.range().end",
+            "pic.0.byte > body.range().end",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "plan.with_relative_illustration(*index, anchor.byte, *item)",
+            "plan.with_relative_illustration(*index, 0, *item)",
+        ),
+        (
             "crates/jlreq-core/src/region/page_plan/relative.rs",
             "entry.mark <= mark",
             "entry.mark < mark",
