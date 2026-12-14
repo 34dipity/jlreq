@@ -3439,6 +3439,147 @@ fn wire_document_places_labels_after_validating_measured_runs() {
 }
 
 #[test]
+fn wire_document_respects_label_positions_and_pair_spacing() {
+    for (mode, head, number, gap, inset, narrow, odd, even) in [
+        (
+            "horizontal-tb",
+            "top-outer",
+            "top-outer",
+            12,
+            false,
+            false,
+            [84, -17, 106, -16],
+            [18, -18, 0, -16],
+        ),
+        (
+            "horizontal-tb",
+            "bottom-outer",
+            "bottom-outer",
+            13,
+            true,
+            true,
+            [78, 81, 98, 81],
+            [23, 81, 8, 81],
+        ),
+        (
+            "vertical-rl",
+            "bottom-center",
+            "top-outer",
+            8,
+            false,
+            false,
+            [28, 120, 0, -12],
+            [30, 120, 62, -12],
+        ),
+        (
+            "vertical-rl",
+            "top-outer",
+            "top-center",
+            9,
+            true,
+            true,
+            [8, -14, 31, -13],
+            [51, -15, 31, -13],
+        ),
+        (
+            "vertical-rl",
+            "fore-edge",
+            "fore-edge",
+            2,
+            false,
+            false,
+            [-7, 32, -6, 66],
+            [70, 32, 70, 66],
+        ),
+    ] {
+        let mut request = page_request(mode, [8, 14, 7, 1], [2, 4]);
+        let mut labels = measured_labels();
+        labels["head_position"] = json!(head);
+        labels["number_position"] = json!(number);
+        labels["gap"] = json!(gap);
+        labels["inset"] = json!(inset);
+        labels["pair_spacing"] = json!(if narrow { "one-and-half" } else { "double" });
+        request["page"]["labels"] = labels;
+        request["blocks"] = Value::Array((0..8).map(|i| one_cell(&format!("p{i}"))).collect());
+        let result = document_body("label-placements", &request).expect("placed pair");
+        let direction = if head == "fore-edge" {
+            "vertical-rl"
+        } else {
+            "horizontal-tb"
+        };
+        for (spread, [x, y, u, v]) in [odd, even].into_iter().enumerate() {
+            let page = &result["spreads"][spread]["pages"][0];
+            let title = &page["running_head"];
+            let folio = &page["page_number"];
+            assert_eq!(
+                json!([title["x"], title["y"], folio["x"], folio["y"]]),
+                json!([x, y, u, v]),
+                "{mode} {head} {number} {spread}"
+            );
+            assert_eq!(title["writing_mode"], direction);
+            assert_eq!(folio["writing_mode"], direction);
+        }
+    }
+}
+
+#[test]
+fn wire_document_respects_label_clearance_and_checked_edges() {
+    for (mode, choices) in [
+        ("horizontal-tb", json!({"head_position":"fore-edge"})),
+        ("horizontal-tb", json!({"gap":8})),
+        ("vertical-rl", json!({"gap":7})),
+        ("horizontal-tb", json!({"gap":2_147_483_647})),
+        (
+            "vertical-rl",
+            json!({"head_position":"fore-edge","number_position":"fore-edge","gap":1}),
+        ),
+        (
+            "vertical-rl",
+            json!({"head_position":"fore-edge","number_position":"fore-edge"}),
+        ),
+        (
+            "vertical-rl",
+            json!({"head_position":"top-center","number_position":"top-center"}),
+        ),
+        (
+            "horizontal-tb",
+            json!({"head_position":"top-center","number_position":"top-outer","inset":true}),
+        ),
+    ] {
+        let mut request = page_request(mode, [8, 4, 4, 1], [2, 4]);
+        let mut labels = measured_labels();
+        labels
+            .as_object_mut()
+            .expect("labels")
+            .extend(choices.as_object().expect("choices").clone());
+        request["page"]["labels"] = labels;
+        request["blocks"] = json!([one_cell("p")]);
+        let response = document_body("label-collision", &request).expect("label geometry");
+        assert_eq!(
+            response,
+            json!({"refusal":{"block_id":"p","code":"layout.label-does-not-fit","range":[0,0]}})
+        );
+    }
+    for choice in [
+        json!({"head_position":"inside"}),
+        json!({"number_position":null}),
+        json!({"inset":0}),
+        json!({"gap":-1}),
+        json!({"pair_spacing":"single"}),
+    ] {
+        let mut request = page_request("horizontal-tb", [8, 4, 4, 1], [2, 4]);
+        let mut labels = measured_labels();
+        labels
+            .as_object_mut()
+            .expect("labels")
+            .extend(choice.as_object().expect("choice").clone());
+        request["page"]["labels"] = labels;
+        check_document_failure("label-choices", &request, "invalid page labels")
+            .expect("invalid label arm");
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
