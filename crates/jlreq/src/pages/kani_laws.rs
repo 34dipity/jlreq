@@ -42,6 +42,33 @@ fn footnote_rows_merge_only_in_the_same_page_and_column() {
     kani::cover!(true, "jlreq-law-reached");
 }
 
+#[kani::proof]
+fn page_minima_preserve_order_and_dimensions() {
+    use std::num::NonZeroU16;
+    let first: NonZeroU16 = kani::any();
+    let last: NonZeroU16 = kani::any();
+    let em = super::Positive26_6::from_raw(1024).expect("positive em");
+    let page = super::PageFormat::from_cell(em, 4, 3, 2).expect("page grid");
+    let configured = page.with_line_minima(first, last);
+    let (orphan, widow) = configured.line_minima();
+    kani::assert(
+        page.line_minima() == (NonZeroU16::MIN, NonZeroU16::MIN)
+            && configured.grid == page.grid
+            && orphan == first
+            && widow == last,
+        "jlreq-law-assertion:line-minima-preserve-the-grid-and-field-order",
+    );
+    kani::cover!(
+        first == NonZeroU16::MIN && last == NonZeroU16::MAX,
+        "jlreq-law-branch:largest-trailing-count"
+    );
+    kani::cover!(
+        last == NonZeroU16::MIN && first == NonZeroU16::MAX,
+        "jlreq-law-branch:largest-leading-count"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
 fn table_column(column: usize) -> (bool, usize) {
     use super::Page;
     let grid = PageGrid::new(8, 4, 3, 2).expect("grid");

@@ -9,6 +9,7 @@
 //!
 //! Use `jlreq.replay/1` for continuous text and `jlreq.replay/2` for documents with a page grid or named paragraphs.
 //! Replace `line-extent` with `characters-per-line`, `lines-per-column`, `columns`, and `column-gap` for pages.
+//! Page grids accept `orphan-minimum-lines` and `widow-minimum-lines` from 1 to 65535, with a default of 1.
 //! The grid uses the font size as its character size.
 //! It is written by [`write()`], read by [`read()`], and composed again by [`Bundle::replay`].
 //!
@@ -273,6 +274,18 @@ fn write_text(out: &mut String, text: &str) {
     out.push('\n');
 }
 
+fn write_line_minima(out: &mut String, format: crate::PageFormat) {
+    let (orphan, widow) = format.line_minima();
+    for (key, count) in [
+        (OptionField::OrphanLines, orphan),
+        (OptionField::WidowLines, widow),
+    ] {
+        if count.get() != 1 {
+            field_i32(out, key, i32::from(count.get()));
+        }
+    }
+}
+
 fn write_options(out: &mut String, options: &LayoutOptions) {
     out.push_str(RecordKind::Option.name());
     if let Some(format) = options.page_format {
@@ -284,6 +297,7 @@ fn write_options(out: &mut String, options: &LayoutOptions) {
             OptionField::ColumnGap,
             crate::units::raw_inline_extent(format.grid.column_gap()),
         );
+        write_line_minima(out, format);
     } else {
         field_i32(out, OptionField::LineExtent, options.line_extent.raw());
     }
@@ -1083,6 +1097,8 @@ named!(OptionField {
     Lines => "lines-per-column",
     Columns => "columns",
     ColumnGap => "column-gap",
+    OrphanLines => "orphan-minimum-lines",
+    WidowLines => "widow-minimum-lines",
     LineExtent => "line-extent",
     FontSize => "font-size",
     WritingMode => "writing-mode",
@@ -1476,7 +1492,9 @@ impl Reader {
             OptionField::ColumnGap,
         ]
         .map(|key| fields.get(key));
-        let has_page = page.iter().any(Option::is_some);
+        let has_page = page.iter().any(Option::is_some)
+            || fields.get(OptionField::OrphanLines).is_some()
+            || fields.get(OptionField::WidowLines).is_some();
         if has_page && !self.document_format {
             return Err(unknown_field());
         }
@@ -1509,7 +1527,15 @@ impl Reader {
                     crate::units::block_extent(line_gap),
                     crate::units::inline_extent(non_negative_units(gap, OptionKind::ColumnGap)?),
                 )?;
-        Ok(LayoutOptions::for_pages(grid))
+        let minimum = |key| {
+            fields
+                .get(key)
+                .map_or(Ok(std::num::NonZeroU16::MIN), number)
+        };
+        Ok(LayoutOptions::for_pages(grid.with_line_minima(
+            minimum(OptionField::OrphanLines)?,
+            minimum(OptionField::WidowLines)?,
+        )))
     }
 
     fn read_option(&mut self, rest: &str) -> Result<(), LayoutError> {
@@ -1534,7 +1560,9 @@ impl Reader {
                 | OptionField::Characters
                 | OptionField::Lines
                 | OptionField::Columns
-                | OptionField::ColumnGap => {},
+                | OptionField::ColumnGap
+                | OptionField::OrphanLines
+                | OptionField::WidowLines => {},
                 OptionField::TabWidth => options.tab_width = number(&field.value)?,
                 OptionField::FirstLineIndent => {
                     options.first_line_indent =

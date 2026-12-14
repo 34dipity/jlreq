@@ -4,7 +4,7 @@
 
 //! Physical page dimensions and their ranges in the logical line array.
 
-use std::ops::Range;
+use std::{num::NonZeroU16, ops::Range};
 
 use crate::units::{
     Positive26_6, block_extent, inline_extent, non_negative, positive, raw_block_extent,
@@ -21,6 +21,7 @@ pub struct PageFormat {
     pub(crate) grid: jlreq_core::PageGrid,
     pub(crate) em: Positive26_6,
     pub(crate) measure: Positive26_6,
+    minima: (NonZeroU16, NonZeroU16),
 }
 
 impl PageFormat {
@@ -52,7 +53,26 @@ impl PageFormat {
         let grid = jlreq_core::PageGrid::new(em.raw(), characters, lines, columns)?;
         let measure = Positive26_6::from_raw(raw_inline_extent(grid.line_extent()))
             .ok_or_else(invalid_page)?;
-        Self { grid, em, measure }.checked()
+        Self {
+            grid,
+            em,
+            measure,
+            minima: (NonZeroU16::MIN, NonZeroU16::MIN),
+        }
+        .checked()
+    }
+
+    /// Prefer at least the given number of paragraph lines before and after each column or page break.
+    #[must_use]
+    pub const fn with_line_minima(mut self, orphan: NonZeroU16, widow: NonZeroU16) -> Self {
+        self.minima = (orphan, widow);
+        self
+    }
+
+    /// The preferred numbers of lines before and after each break, in that order.
+    #[must_use]
+    pub const fn line_minima(self) -> (NonZeroU16, NonZeroU16) {
+        self.minima
     }
 
     const fn checked(self) -> Result<Self, LayoutError> {

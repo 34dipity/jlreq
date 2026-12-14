@@ -528,7 +528,9 @@ impl LayoutEngine {
         let format = options.page_format.ok_or_else(incomplete_page)?;
         let mut measured = Vec::with_capacity(segments.len());
         let mut notes = Vec::new();
-        let mut pages = jlreq_core::PagePlan::new(format.grid);
+        let (orphan, widow) = format.line_minima();
+        let mut pages =
+            jlreq_core::PagePlan::new(format.grid).with_minima(orphan.get(), widow.get());
         for (index, segment) in segments.iter().enumerate() {
             let block = state.document.block_at(segment.content.start);
             if let Some(title) = block.and_then(crate::DocumentBlock::heading) {
