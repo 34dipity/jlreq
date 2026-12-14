@@ -494,6 +494,11 @@ const fn invalid() -> ComposeError {
 }
 
 impl Composer {
+    #[must_use]
+    pub const fn unplaced_paragraph(&self) -> Option<usize> {
+        self.unplaced
+    }
+
     pub fn compose_pages(
         &mut self,
         paragraph: &Paragraph,
@@ -666,6 +671,7 @@ impl Composer {
             }
             block.exchange(self);
         }
+        self.unplaced = graph.last_key_value().map(|(&(index, _), _)| index);
         Err(PageError::NoPlacement)
     }
 

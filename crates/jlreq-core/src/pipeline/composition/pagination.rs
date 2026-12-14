@@ -262,6 +262,14 @@ const fn invalid() -> ComposeError {
 }
 
 impl Composer {
+    /// Report the first paragraph that no reachable page layout could finish.
+    ///
+    /// The index counts empty paragraphs and resets at the start of each composition.
+    #[must_use]
+    pub const fn unplaced_paragraph(&self) -> Option<usize> {
+        self.unplaced
+    }
+
     /// Choose both line and column boundaries using the measures in the page plan.
     ///
     /// A mandatory break ends a line even if the following text would fit.
@@ -450,6 +458,7 @@ impl Composer {
             }
             block.exchange(self);
         }
+        self.unplaced = graph.last_key_value().map(|(&(index, _), _)| index);
         Err(PageError::NoPlacement)
     }
 

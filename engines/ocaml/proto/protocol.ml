@@ -1314,7 +1314,7 @@ let page_search grid inputs =
     in
     let rec visit () =
       match Agenda.min_elt_opt !agenda with
-      | None -> None
+      | None -> let ((source,_),_),_ = States.max_binding !cache in Error source
       | Some ((price,((source,index) as at),here) as key) ->
         agenda := Agenda.remove key !agenda;
         if source = count then
@@ -1323,7 +1323,7 @@ let page_search grid inputs =
           |> List.find_map (fun (_,steps) ->
               let parts = Array.make count [] in
               List.iter (fun (i,cut) -> parts.(i) <- cut :: parts.(i)) steps;
-              Some parts)
+              Some parts) |> Option.to_result ~none:source
         else begin
           let paths = States.find (at,here) !cache in
           let _,paragraph,style,pictures = inputs.(source) in
@@ -1377,13 +1377,13 @@ let page_search grid inputs =
       Paragraph.cluster_index_at_or_after paragraph cut.slice_end -
       Paragraph.cluster_index_at_or_after paragraph cut.slice_start >= n
     | Paragraph.No_widow, _ | Paragraph.Minimum_clusters _, [] -> true in
-  Option.map (fun natural ->
+  Result.map (fun natural ->
     let retry = Array.mapi (fun i cuts -> not (satisfied i cuts)) natural in
     if Array.exists Fun.id retry then
       match search retry with
-      | Some bought when Array.for_all Fun.id (Array.mapi (fun i cuts ->
+      | Ok bought when Array.for_all Fun.id (Array.mapi (fun i cuts ->
           List.length cuts = List.length natural.(i) && satisfied i cuts) bought) -> bought
-      | Some _ | None -> natural
+      | Ok _ | Error _ -> natural
     else natural) (search (Array.make count false))
 
 let paginated_response grid geometry paragraphs pictures =
@@ -1404,14 +1404,16 @@ let paginated_response grid geometry paragraphs pictures =
         |> List.stable_sort (fun a b -> compare a.offset b.offset) in
       prepare ((key,paragraph,style,ordered)::acc) rest in
   match List.find_opt oversized pictures, paragraphs with
-  | None, (first,(_,bytes,_))::_ when List.for_all (fun p -> Option.is_some p.wrap) pictures &&
+  | None, _::_ when List.for_all (fun p -> Option.is_some p.wrap) pictures &&
         List.for_all (fun (_,(heading,_,_)) -> Option.is_none heading) paragraphs ->
     (match prepare [] paragraphs with
     | Error error -> error
     | Ok sources ->
     (match page_search grid sources with
-     | None -> refuse first "layout.line-does-not-fit" (0,bytes)
-     | Some groups ->
+     | Error index ->
+       let key,paragraph,_,_ = sources.(index) in
+       refuse key "layout.line-does-not-fit" (0,String.length paragraph.Paragraph.text.Model.source)
+     | Ok groups ->
        let render index steps =
          let key,paragraph,style,_ = sources.(index) in
          let cuts = Array.of_list (List.map (fun step -> step.slice_start,step.slice_end,step.available) steps) in

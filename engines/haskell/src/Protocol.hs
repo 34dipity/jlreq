@@ -711,7 +711,7 @@ pageWinners [] = []
 pageWinners paths = Map.elems (Map.fromList [(pageRank False False best,best)
   | a <- [False,True], b <- [False,True], let best = minimumBy (comparing (pageRank a b)) paths])
 
-pageSearch :: PageGrid -> [(String,Request)] -> [Picture] -> Set.Set Int -> Maybe [[PageCut]]
+pageSearch :: PageGrid -> [(String,Request)] -> [Picture] -> Set.Set Int -> Either Int [[PageCut]]
 pageSearch grid paragraphs figures widows = do
   steps <- visit (Set.singleton (zero,(0,0),initial)) (Map.singleton ((0,0),initial) [(zero,[])])
   let bySource = Map.fromListWith (++) [(index,[cut]) | (index,cut) <- reverse steps]
@@ -728,12 +728,13 @@ pageSearch grid paragraphs figures widows = do
     reachable [] = []
     reachable (c:cs) = c : if Core.candidateKind c == Mandatory then [] else reachable cs
     visit queue paths = do
-      ((score,at@(index,s),state),tailQueue) <- Set.minView queue
+      let blocked = maybe 0 (fst . fst . fst) (Map.lookupMax paths)
+      ((score,at@(index,s),state),tailQueue) <- maybe (Left blocked) Right (Set.minView queue)
       let allPaths = Map.findWithDefault [] (at,state) paths
       case Map.lookup index sources of
         Nothing -> do
           let answers = [p | ((i,_),ps) <- Map.toList paths, i == at, p <- ps]
-          snd <$> listToMaybe (sortOn (pageRank False False) answers)
+          maybe (Left blocked) (Right . snd) (listToMaybe (sortOn (pageRank False False) answers))
         Just (req,atoms,candidates,pictures) -> case [steps | (cost,steps) <- allPaths, score == cost] of
           [] -> visit tailQueue paths
           steps:_ ->
@@ -821,9 +822,11 @@ paginatedResponse compose grid geometry paragraphs figures =
         Left (EngineError message) -> Left (Text.unpack message)
         Right (Refusal r) -> refused key "input.break-inside-construct" r
         Right Layout {} -> validate rest
-      validate [] = case (inputs,chosen) of
-        ((key,req):_,Nothing) -> refused key "layout.line-does-not-fit" (Range 0 (Spacing.sourceEnd req))
-        (_,Just groups) ->
+      validate [] = case chosen of
+        Left index -> case drop index inputs of
+          (key,req):_ -> refused key "layout.line-does-not-fit" (Range 0 (Spacing.sourceEnd req))
+          [] -> Left "missing paragraph"
+        Right groups ->
           let (placed,reports,shallow) = unzip3 (zipWith renderParagraph inputs groups)
               ordered = concat placed
               rows | null figures && orphanLines grid == 1 && widowLines grid == 1 && and shallow =
@@ -831,7 +834,6 @@ paginatedResponse compose grid geometry paragraphs figures =
                    | otherwise = ordered
           in Right (Object [("grid",geometry),("lines",Array (map snd rows)),
                ("spreads",Array (documentSpreads grid rows)),("diagnostics",Array (concat reports))])
-        ([],Nothing) -> invalid
   in if null inputs || length inputs /= length paragraphs || any oversized figures || not (all (isJust . wrapSpec) figures)
      then invalid else validate inputs
 

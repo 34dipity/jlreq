@@ -286,11 +286,13 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         plan = plan.with_block_illustration(*index, anchor.byte, *wrapped_item);
     }
     let source = paragraphs.iter().map(|(p, s)| (p, s)).collect::<Vec<_>>();
-    let results = match jlreq_core::Composer::new().compose_page_sequence(&source, &plan) {
+    let mut composer = jlreq_core::Composer::new();
+    let results = match composer.compose_page_sequence(&source, &plan) {
         Ok(results) => results,
         Err(error) => {
-            let block = input.blocks.first().ok_or("missing paragraph")?;
-            let (paragraph, _) = paragraphs.first().ok_or("missing text")?;
+            let index = composer.unplaced_paragraph().unwrap_or(0);
+            let block = input.blocks.get(index).ok_or("missing paragraph")?;
+            let (paragraph, _) = paragraphs.get(index).ok_or("missing text")?;
             return Ok(refusal(
                 block.id,
                 error.code(),

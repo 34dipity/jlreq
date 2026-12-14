@@ -1058,7 +1058,7 @@
          [else
           (define results (compose-pages (reverse inputs) grid))
           (cond
-            [results
+            [(list? results)
              (define placed-rows (apply append (map placed blocks results)))
              (define rows
                (if (and (null? pictures) (= 1 (page-grid-orphans grid) (page-grid-widows grid))
@@ -1071,7 +1071,7 @@
              (hasheq 'grid geometry 'lines (map page-row-data rows)
                      'spreads (document-spreads grid rows) 'diagnostics reports)]
             [else
-             (define block (car blocks))
+             (define block (vector-ref (list->vector blocks) results))
              (define end (bytes-length (paragraph-source (measured-block-text block))))
              (hasheq 'refusal (hasheq 'block_id (measured-block-id block)
                                       'code "layout.line-does-not-fit" 'range (list 0 end)))])]))]

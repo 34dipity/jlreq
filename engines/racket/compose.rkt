@@ -2177,7 +2177,7 @@
 
 (define-type PageGroups (Vectorof (Listof page-cut)))
 
-(: page-search (-> (Vectorof page-source) page-grid (Vectorof Boolean) (Option PageGroups)))
+(: page-search (-> (Vectorof page-source) page-grid (Vectorof Boolean) (U Natural PageGroups)))
 (define (page-search sources grid retry)
   (define size (vector-length sources))
   (define cache : (HashTable page-state (Listof page-path)) (make-hash))
@@ -2236,20 +2236,22 @@
           (attempt! (page-state source first (add1 (page-state-column state)) 0 total '() limits)
                     (+ (* slack slack) orphan))))))
   (offer! (page-state 0 0 0 0 0 '() '()) (page-path zero-cost 0 '()))
-  (let visit : (Option PageGroups) ()
+  (let visit : (U Natural PageGroups) ()
     (define top
       (for/fold ([best : (Option ticket) #f]) ([entry (in-hash-keys pending)])
         (if (or (not best) (earlier-ticket? entry best)) entry best)))
     (cond
-      [(not top) #f]
+      [(not top)
+       (for/fold ([index : Natural 0]) ([state (in-hash-keys cache)])
+         (max index (page-state-source state)))]
       [(= (page-state-source (ticket-state top)) size)
        (define best
          (for*/fold ([kept : (Option page-path) #f])
                     ([(state paths) (in-hash cache)] #:when (= size (page-state-source state))
                      [path (in-list paths)])
            (if (or (not kept) (better-page? path kept #f #f)) path kept)))
-       (and best
-            (let ([parts : PageGroups (make-vector size '())])
+       (let ([best (assert best page-path?)])
+         (let ([parts : PageGroups (make-vector size '())])
               (for ([cut (in-list (reverse (page-path-cuts best)))])
                 (define i (page-cut-source cut))
                 (vector-set! parts i (cons cut (vector-ref parts i))))
@@ -2269,7 +2271,7 @@
 (define current-measures : (Parameterof (Option (Immutable-HashTable Natural Positive-Integer)))
   (make-parameter #f))
 
-(: compose-pages (-> (Listof page-source) page-grid (Option (Listof paginated))))
+(: compose-pages (-> (Listof page-source) page-grid (U Natural (Listof paginated))))
 (define (compose-pages paragraphs grid)
   (define sources (list->vector paragraphs))
   (define (short? [context : page-source] [cuts : (Listof page-cut)]) : Boolean
@@ -2277,12 +2279,12 @@
     (and wanted (pair? cuts)
          (not (widow-satisfied? (map page-cut-span cuts) wanted (page-source-held context)))))
   (define natural (page-search sources grid (make-vector (vector-length sources) #f)))
-  (and natural
+  (if (exact-nonnegative-integer? natural) natural
        (let* ([retry (for/vector : (Vectorof Boolean) ([context (in-vector sources)]
                                                        [cuts (in-vector natural)])
                        (short? context cuts))]
               [bought (and (vector-member #t retry) (page-search sources grid retry))]
-              [chosen (if (and bought
+              [chosen (if (and (vector? bought)
                                (for/and : Boolean ([context (in-vector sources)] [cuts (in-vector bought)]
                                                     [old (in-vector natural)])
                                  (and (= (length old) (length cuts)) (not (short? context cuts)))))

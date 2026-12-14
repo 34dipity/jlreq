@@ -550,6 +550,7 @@ fn record_line_fit(preparation: &LinePreparation<'_>, fit: &LineFit, trace: &mut
 pub struct Composer {
     limits: CompositionLimits,
     pub(super) transitions: usize,
+    unplaced: Option<usize>,
     pub(super) candidates: Vec<Candidate>,
     pub(super) nodes: Vec<Node>,
     /// The first search's nodes while a widow minimum's second search runs, so that a first arrangement that stands is reported with the costs that chose it.
@@ -578,6 +579,7 @@ impl Composer {
         Self {
             limits: CompositionLimits::DEFAULT,
             transitions: 0,
+            unplaced: None,
             candidates: Vec::new(),
             nodes: Vec::new(),
             natural_nodes: Vec::new(),
@@ -597,6 +599,7 @@ impl Composer {
         Self {
             limits,
             transitions: 0,
+            unplaced: None,
             candidates: Vec::new(),
             nodes: Vec::new(),
             natural_nodes: Vec::new(),
@@ -719,6 +722,7 @@ impl Composer {
 
     pub(super) fn reset_for_call(&mut self) {
         self.transitions = 0;
+        self.unplaced = None;
         self.candidates.clear();
         self.nodes.clear();
         self.natural_nodes.clear();

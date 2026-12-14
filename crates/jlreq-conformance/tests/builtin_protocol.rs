@@ -3056,9 +3056,9 @@ fn wire_document_names_the_first_paragraph_that_cannot_be_placed() {
             "id":"margin","anchor":{"block_id":"opening","offset":0},
             "size":{"inline":8,"block":8},"wrap":{"side":"inline-start","minimum_cells":2}
         }]);
-        let body =
+        let wrapped =
             document_body("overflow-after-image", &request).expect("keep the paragraph identity");
-        assert_eq!(body, expected);
+        assert_eq!(wrapped, expected);
     }
 }
 
