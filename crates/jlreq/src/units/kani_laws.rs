@@ -55,6 +55,77 @@ fn core_block_sizes_enter_native_shaping_without_rounding() {
 }
 
 #[kani::proof]
+fn the_shaping_product_fits_across_the_signed_domain() {
+    let value = kani::any::<i32>();
+    let scale = kani::any::<i32>();
+    let product = super::metric_product(value, super::inline_extent(scale));
+    let exact = i64::from(value) * i64::from(scale);
+    kani::assert(product == exact, "jlreq-law-assertion:exact-wide-product");
+    kani::assert(
+        product >= -(1_i64 << 62) && product <= (1_i64 << 62),
+        "jlreq-law-assertion:wide-product-bound",
+    );
+    kani::cover!(
+        value == i32::MIN && scale == i32::MAX,
+        "jlreq-law-branch:lowest-negative-metric"
+    );
+    kani::cover!(
+        value == i32::MIN && scale == i32::MIN,
+        "jlreq-law-branch:highest-positive-product"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+fn the_block_em_gives_an_exact_truncated_quotient() {
+    let product = kani::any::<i64>();
+    let block = kani::any::<i32>();
+    kani::assume(block > 0);
+    let divided = super::metric_quotient(product, super::block_extent(block));
+    let exact = product.checked_div(i64::from(block));
+    kani::assert(
+        Some(divided) == exact,
+        "jlreq-law-assertion:divide-by-block-em",
+    );
+    kani::cover!(
+        product == i64::MIN && block == 1 && divided == i64::MIN,
+        "jlreq-law-branch:lowest-quotient"
+    );
+    kani::cover!(
+        product == i64::MAX && block == i32::MAX && divided > i64::from(i32::MAX),
+        "jlreq-law-branch:still-too-wide"
+    );
+    kani::cover!(
+        product == -17 && block == 2 && divided == -8,
+        "jlreq-law-branch:negative-towards-zero"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+fn metric_quotients_obey_both_signed_bounds() {
+    let exact = kani::any::<i64>();
+    let observed = super::clamp_metric(exact);
+    kani::assert(
+        i64::from(observed) == exact.clamp(i64::from(i32::MIN), i64::from(i32::MAX)),
+        "jlreq-law-assertion:metric-clamps-after-scaling",
+    );
+    kani::cover!(
+        exact < i64::from(i32::MIN) && observed == i32::MIN,
+        "jlreq-law-branch:negative-limit"
+    );
+    kani::cover!(
+        exact > i64::from(i32::MAX) && observed == i32::MAX,
+        "jlreq-law-branch:positive-limit"
+    );
+    kani::cover!(
+        exact < 0 && exact > i64::from(i32::MIN) && i64::from(observed) == exact,
+        "jlreq-law-branch:narrow-negative"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn signed_advances_have_the_nearest_representable_magnitude() {
     let amount = kani::any::<i32>();
     let exact = i64::from(amount).abs();

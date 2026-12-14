@@ -58,6 +58,38 @@ impl Fixed26_6 {
     }
 }
 
+/// Scale a shaping metric by the ratio of the two ems and clamp only the quotient.
+pub(crate) fn scaled_metric(
+    value: i32,
+    inline: jlreq_core::InlineExtent,
+    block: jlreq_core::BlockExtent,
+) -> i32 {
+    clamp_metric(metric_quotient(metric_product(value, inline), block))
+}
+
+/// The product of two signed 32-bit values fits a signed 64-bit integer.
+fn metric_product(value: i32, inline: jlreq_core::InlineExtent) -> i64 {
+    i64::from(value)
+        .checked_mul(i64::from(raw_inline_extent(inline)))
+        .unwrap_or_default()
+}
+
+/// The positive block em prevents both exceptional divisions.
+fn metric_quotient(product: i64, block: jlreq_core::BlockExtent) -> i64 {
+    product
+        .checked_div(i64::from(raw_block_extent(block)))
+        .unwrap_or_default()
+}
+
+/// Keep the near edge of the signed 26.6 range on overflow.
+fn clamp_metric(scaled: i64) -> i32 {
+    match i32::try_from(scaled) {
+        Ok(metric) => metric,
+        Err(_) if scaled.is_negative() => i32::MIN,
+        Err(_) => i32::MAX,
+    }
+}
+
 /// Clamp the unsigned distance of a signed advance to the largest positive 26.6 value.
 pub(crate) const fn advance_magnitude(amount: i32) -> i32 {
     amount.saturating_abs()

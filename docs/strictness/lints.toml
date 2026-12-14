@@ -172,7 +172,7 @@
 "crates/jlreq/examples/paragraph_styles.rs" = 3
 "crates/jlreq/examples/render_svg.rs" = 4
 "crates/jlreq/src/engine/layout.rs" = 9
-"crates/jlreq/src/engine/preparation.rs" = 6
+"crates/jlreq/src/engine/preparation.rs" = 5
 "crates/jlreq/src/engine/shaping.rs" = 1
 "crates/jlreq/src/replay.rs" = 1
 "crates/jlreq/src/replay/shrink.rs" = 9

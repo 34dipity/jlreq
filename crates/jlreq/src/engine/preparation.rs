@@ -353,14 +353,7 @@ impl InlineCondensation {
     }
 
     fn metric(self, value: i32) -> i32 {
-        let scaled = i64::from(value)
-            .saturating_mul(i64::from(crate::units::raw_inline_extent(self.inline)))
-            .checked_div(i64::from(crate::units::raw_block_extent(self.block)))
-            .unwrap_or_default();
-        match i32::try_from(scaled) {
-            Ok(metric) => metric,
-            Err(_) => i32::MAX,
-        }
+        crate::units::scaled_metric(value, self.inline, self.block)
     }
 
     fn extent(self, value: InlineExtent) -> InlineExtent {
@@ -961,12 +954,12 @@ mod tests {
         .unwrap();
         for (amount, expected) in [
             (i32::MIN, i32::MIN),
-            (-1_073_741_825, i32::MIN),
-            (-1_073_741_824, i32::MIN),
-            (-17, -34),
-            (0, 0),
-            (1_073_741_823, 2_147_483_646),
-            (1_073_741_824, i32::MAX),
+            (-1_073_741_825_i32, i32::MIN),
+            (-1_073_741_824_i32, i32::MIN),
+            (-17_i32, -34_i32),
+            (0_i32, 0_i32),
+            (1_073_741_823_i32, 2_147_483_646_i32),
+            (1_073_741_824_i32, i32::MAX),
             (i32::MAX, i32::MAX),
         ] {
             assert_eq!(scale.metric(amount), expected, "{amount}");
