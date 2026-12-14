@@ -2900,6 +2900,48 @@ fn wire_document_requires_valid_illustrations_and_tables_before_resolving_names(
 }
 
 #[test]
+fn wire_document_checks_wide_offsets_only_after_names_and_field_bounds() {
+    let good = document_message(
+        "ok",
+        "request",
+        &page_request("horizontal-tb", [8, 4, 4, 1], [4, 8]),
+    );
+    let first =
+        document_exchange("offset-prefix", format!("{good}\n").as_bytes()).expect("valid page");
+    assert_eq!(first.status.code(), Some(0));
+    let duplicate = "duplicate block identifier";
+    let picture = "an illustration must reference the start of a body cluster";
+    let table = "a table must reference the start of a body cluster";
+    let note = "a footnote must reference the start of a body cluster";
+    for (p, t, n, identifier, reason) in [
+        (i64::MAX, i64::MAX, i64::MAX, "n", picture),
+        (0, i64::MAX, i64::MAX, "n", table),
+        (0, 0, i64::MAX, "n", note),
+        (4_294_967_296, 1, 2, "p", duplicate),
+        (1, 0, 0, "table", duplicate),
+        (0, 2, 3, "n", table),
+        (3, 0, 0, "n", picture),
+    ] {
+        let mut request = page_request("horizontal-tb", [8, 4, 4, 1], [4, 8]);
+        request["blocks"] = json!([one_cell("p")]);
+        request["illustrations"] = json!([{"id":"plate","anchor":{"block_id":"p","offset":p},"size":{"inline":8,"block":8}}]);
+        request["tables"] =
+            json!([{"id":"table","anchor":{"block_id":"p","offset":t},"inline":8,"rows":[8]}]);
+        request["notes"] = json!([footnote(identifier, "p", 1)]);
+        request["notes"][0]["anchor"]["offset"] = json!(n);
+        let invalid = document_message("invalid", "request", &request);
+        let output = document_exchange(
+            "offset-checks",
+            format!("{good}\n{invalid}\n{good}\n").as_bytes(),
+        )
+        .expect("wide offset");
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(output.stdout, first.stdout);
+        assert_eq!(utf8(&output.stderr), format!("jlreq: {reason}\n"));
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
