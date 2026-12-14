@@ -4,7 +4,10 @@
 
 //! Finite variations in the available line measure of a repeating page grid.
 
-use super::{BREAK_PENALTY, BlockHeading, PageCursor, PageGrid, PagePosition, slack_demerits};
+use super::{
+    BREAK_PENALTY, BlockHeading, FootnotePlacement, PageCursor, PageGrid, PagePosition,
+    slack_demerits,
+};
 use crate::axis::{BlockExtent, ExactBlockExtent, InlineExtent, block_extent};
 use crate::layout::Layout;
 use crate::limits::ComposeError;
@@ -13,7 +16,9 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::ops::Range;
 
+mod footnotes;
 mod wrapping;
+pub(crate) use footnotes::NoteRow;
 
 pub use wrapping::{IllustrationSide, WrappedIllustration};
 pub(crate) use wrapping::{LineSpace, Reservation};
@@ -30,6 +35,7 @@ struct Band {
 pub struct PagePlan {
     grid: PageGrid,
     bands: Vec<Band>,
+    notes: Vec<footnotes::Note>,
     headings: BTreeMap<usize, BlockHeading>,
     illustrations: Vec<((usize, usize), usize, WrappedIllustration)>,
     orphan: u16,
@@ -40,6 +46,7 @@ pub struct PagePlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageLayout {
     pub(crate) layout: Layout,
+    pub(crate) footnotes: Vec<(usize, FootnotePlacement)>,
     pub(crate) positions: Vec<PagePosition>,
     pub(crate) measures: Vec<InlineExtent>,
     pub(crate) illustrations: Vec<(usize, PagePosition)>,
@@ -64,6 +71,13 @@ impl PageLayout {
         &self.measures
     }
 
+    /// Footnote registration indices and placed note lines released by this paragraph.
+    /// Both the registration index and the line index within the note start at zero.
+    #[must_use]
+    pub fn footnotes(&self) -> &[(usize, FootnotePlacement)] {
+        &self.footnotes
+    }
+
     /// Illustration indices in placement order, paired with their physical origins.
     /// Indices follow registration order and start at zero.
     #[must_use]
@@ -78,6 +92,8 @@ impl PageLayout {
 pub enum PageError {
     /// An illustration must refer to the start of a source cluster.
     InvalidIllustrationAnchor,
+    /// A footnote needs a reference to a body cluster.
+    InvalidFootnoteAnchor,
     /// A resource or composition failure.
     Composition(ComposeError),
     /// No admissible sequence fits the measured text into the available columns.
@@ -96,6 +112,7 @@ impl PageError {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::InvalidIllustrationAnchor => "input.invalid-illustration-anchor",
+            Self::InvalidFootnoteAnchor => "input.invalid-footnote-anchor",
             Self::Composition(error) => error.code(),
             Self::NoPlacement => "layout.line-does-not-fit",
         }
@@ -105,6 +122,7 @@ impl PageError {
 impl core::fmt::Display for PageError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::InvalidFootnoteAnchor => f.write_str("a footnote requires a body cluster start"),
             Self::InvalidIllustrationAnchor => {
                 f.write_str("illustration anchor is not a cluster start")
             },
@@ -139,6 +157,7 @@ impl PagePlan {
         Self {
             grid,
             bands: Vec::new(),
+            notes: Vec::new(),
             headings: BTreeMap::new(),
             illustrations: Vec::new(),
             orphan: 1,
@@ -273,10 +292,15 @@ impl PagePlan {
         Some((PageSlot { used, ..at }, measure))
     }
 
-    pub(crate) fn break_cost(&self, at: PageSlot, lines: usize) -> Option<u128> {
-        let occupied = block_extent(self.grid.em()).grid_span(at.used, self.grid.line_gap())?;
+    pub(crate) fn break_cost(
+        &self,
+        at: PageSlot,
+        lines: usize,
+        remaining: Option<BlockExtent>,
+    ) -> Option<u128> {
+        let occupied = self.occupied(at)?;
         let slack = slack_demerits(
-            ExactBlockExtent::from_extent(self.grid.size().block()),
+            ExactBlockExtent::from_extent(self.available(at, remaining)?),
             ExactBlockExtent::from_extent(occupied),
             false,
         );

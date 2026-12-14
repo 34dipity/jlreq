@@ -4301,7 +4301,7 @@ fn page_sequence_places_continuations_before_later_marks_and_assigns_one_rule() 
     assert_eq!(docs[1].positions()[0].page(), 2);
     let notes = docs
         .iter()
-        .flat_map(|p| p.footnotes())
+        .flat_map(jlreq_core::PageLayout::footnotes)
         .map(|(id, placement)| {
             let FootnotePlacement::Note {
                 position,

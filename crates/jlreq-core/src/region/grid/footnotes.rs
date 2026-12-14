@@ -58,7 +58,7 @@ impl FootnoteLine {
         self.cell <= grid.line_extent && self.take(grid.size.block(), true).is_some()
     }
 
-    pub(super) fn take(self, free: BlockExtent, first: bool) -> Option<BlockExtent> {
+    pub(in crate::region) fn take(self, free: BlockExtent, first: bool) -> Option<BlockExtent> {
         let available = free.checked_sub(self.depth)?;
         let mut remaining = available.checked_sub(self.depth.half_rounded_up())?;
         if first {
@@ -222,7 +222,7 @@ impl Text<'_> {
 }
 
 impl PageGrid {
-    pub(super) fn bottom_notes(
+    pub(in crate::region) fn bottom_notes(
         self,
         ordinal: usize,
         notes: &[FootnoteLine],

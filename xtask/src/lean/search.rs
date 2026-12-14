@@ -300,6 +300,10 @@ impl Path {
 }
 
 impl State {
+    fn remaining_at(&self, slot: PageSlot) -> Option<BlockExtent> {
+        self.remaining.filter(|_| slot.ordinal == self.at.ordinal)
+    }
+
     fn next_paragraph(self) -> Self {
         Self {
             lines: 0,
@@ -324,11 +328,17 @@ impl State {
             inset: strip.inset,
             released: strip.released,
             heading: None,
+            notes: Vec::new(),
         };
         let mut pending = self.pending.clone();
         let mut space = 0;
-        if step.at.ordinal != self.at.ordinal && self.at.used > 0_i32 {
-            space = plan.break_cost(PagePlan::reserved(self.at, &self.active), self.lines)?;
+        if step.at.ordinal != self.at.ordinal && (self.at.used > 0_i32 || self.remaining.is_some())
+        {
+            space = plan.break_cost(
+                PagePlan::reserved(self.at, &self.active),
+                self.lines,
+                self.remaining,
+            )?;
             if self.lines > 0 {
                 pending.push(self.lines.checked_add(usize::from(plan.widow()))?);
             }
@@ -344,6 +354,7 @@ impl State {
                 active: strip.active,
                 heading: Vec::new(),
                 keep: false,
+                remaining: self.remaining_at(strip.at),
                 lines,
                 pending,
             },
@@ -399,6 +410,7 @@ impl Composer {
         plan: &PagePlan,
     ) -> Result<Vec<PageLayout>, PageError> {
         self.reset_for_call();
+        plan.check_notes(|i| paragraphs.get(i).map(|(p, _)| (&p.text, p.writing_mode)))?;
         if !plan.valid_anchors(|i| paragraphs.get(i).map(|(p, _)| &p.text)) {
             return Err(PageError::InvalidIllustrationAnchor);
         }
@@ -449,6 +461,11 @@ impl Composer {
                 path = bought;
             }
         }
+        let notes = path
+            .steps
+            .iter()
+            .flat_map(|step| step.notes.iter().copied())
+            .collect::<Vec<_>>();
         let mut steps = path.steps.into_iter().peekable();
         let mut laid = Vec::new();
         for block in &mut work {
@@ -460,6 +477,8 @@ impl Composer {
         if steps.next().is_some() {
             return Err(PageError::NoPlacement);
         }
+        plan.place_notes(&notes, &mut laid)
+            .ok_or(PageError::NoPlacement)?;
         Ok(laid)
     }
 
@@ -591,7 +610,7 @@ impl Composer {
         }
         let mut out = Vec::new();
         let at = state.at;
-        let next = if at.used == 0_i32 || state.keep {
+        let next = if (at.used == 0_i32 && state.remaining.is_none()) || state.keep {
             None
         } else {
             at.next()
@@ -613,9 +632,45 @@ impl Composer {
             let Some(strip) = work.plan.line_space(start, (range, depth), active) else {
                 continue;
             };
-            out.push(self.price_slot(work, state, (line, strip))?);
+            let occupied = PagePlan::reserved(strip.after, &strip.active);
+            if !work
+                .plan
+                .above_notes(occupied, state.remaining_at(start), false)
+            {
+                continue;
+            }
+            let mut edge = self.price_slot(work, state, (line, strip))?;
+            self.attach_notes(work, occupied, &mut edge)?;
+            out.push(edge);
         }
         Ok(out)
+    }
+
+    fn attach_notes(
+        &mut self,
+        work: &Work<'_>,
+        occupied: PageSlot,
+        edge: &mut Advance,
+    ) -> Result<(), PageError> {
+        let line = edge.step.line;
+        let index = work.index;
+        let range = (index, line.source_start)..(index, line.candidate.offset);
+        let notes = work
+            .plan
+            .reserve_notes(occupied, edge.state.remaining, range)
+            .ok_or(PageError::NoPlacement)?;
+        self.charge_transitions(notes.placed.len())?;
+        if notes.at.ordinal != occupied.ordinal {
+            edge.state.at = notes.at;
+            edge.state.active.clear();
+            edge.space = edge
+                .space
+                .checked_add(notes.slack)
+                .ok_or(PageError::NoPlacement)?;
+        }
+        edge.state.remaining = notes.remaining;
+        edge.step.notes = notes.placed;
+        Ok(())
     }
 
     fn heading_candidates(
@@ -628,8 +683,9 @@ impl Composer {
         let head = (heading, work.paragraph.writing_mode);
         let mut out = Vec::new();
         let first = PagePlan::reserved(state.at, &state.active);
-        let optional =
-            heading.start() == HeadingStart::Auto && state.heading.is_empty() && first.used > 0_i32;
+        let optional = heading.start() == HeadingStart::Auto
+            && state.heading.is_empty()
+            && (first.used > 0_i32 || state.remaining.is_some());
         let next = if optional { first.next() } else { None };
         for start in [Some(first), next].into_iter().flatten() {
             self.charge_line(work, line)?;
@@ -646,6 +702,12 @@ impl Composer {
                 continue;
             };
 
+            if !work
+                .plan
+                .above_notes(strip.after, state.remaining_at(strip.at), true)
+            {
+                continue;
+            }
             if out.iter().any(|edge: &Advance| edge.step.at == strip.at) {
                 continue;
             }
@@ -711,6 +773,7 @@ impl Composer {
             positions: Vec::new(),
             measures: Vec::new(),
             illustrations: Vec::new(),
+            footnotes: Vec::new(),
         };
         let mut cursor = WideOffset::<Block>::zero();
         let mode = work.paragraph.writing_mode;

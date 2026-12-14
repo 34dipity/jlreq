@@ -2578,7 +2578,10 @@ mod tests {
             "let mut depths = state.heading.clone();",
             "let mut depths = Vec::new();",
         ),
-        ("at.used == 0_i32 || state.keep", "at.used == 0_i32"),
+        (
+            "&& state.remaining.is_none()) || state.keep",
+            "&& state.remaining.is_none())",
+        ),
         ("result.positions = group;", "result.positions.clear();"),
         (
             "if capped.overrun { 0 } else { path.cost.overrun }",

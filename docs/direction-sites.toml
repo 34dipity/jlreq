@@ -152,6 +152,13 @@ rule = "4.3.3"
 names = 2
 
 [[site]]
+file = "crates/jlreq-core/src/region/page_plan/footnotes.rs"
+item = "PagePlan::check_notes"
+kind = "mapping"
+rule = "4.2.5"
+names = 1
+
+[[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
 item = "PageGrid::dimensions"
 kind = "mapping"

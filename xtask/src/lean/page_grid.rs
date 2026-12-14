@@ -1084,7 +1084,7 @@ impl PageGrid {
 
 const NOTES: &str = r"
 impl FootnoteLine {
-    pub(super) fn take(self, free: BlockExtent, first: bool) -> Option<BlockExtent> {
+    pub(in crate::region) fn take(self, free: BlockExtent, first: bool) -> Option<BlockExtent> {
         let available = free.checked_sub(self.depth)?;
         let mut remaining = available.checked_sub(self.depth.half_rounded_up())?;
         if first {
