@@ -567,6 +567,9 @@ fn rust_findings(
     if let Err(error) = expansion::check(tree, entries) {
         findings.push(format!("Jlreq.Expansion: {error}"));
     }
+    if let Err(error) = clauses::pair_lookup(tree) {
+        findings.push(format!("Jlreq.Appendix: {error}"));
+    }
     if let Err(error) = search::check(tree, entries) {
         findings.push(format!("Jlreq.Search: {error}"));
     }

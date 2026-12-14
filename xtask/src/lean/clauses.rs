@@ -22,6 +22,66 @@ fn independent_ceilings(decision: &str) -> bool {
         && decision.contains("Each stated amount is resolved independently.")
 }
 
+fn pair_keys(source: &str) -> bool {
+    let Some((_, tail)) = source.split_once(r#"<h3 id="cl-27">"#) else {
+        return false;
+    };
+    let Some((table, _)) = tail.split_once("</section>") else {
+        return false;
+    };
+    let mut rows = table
+        .split("<tr>")
+        .filter_map(|row| row.split_once("</tr>").map(|(first, _)| first));
+    let single = rows.find(|row| row.contains("<td>02E5</td>"));
+    single.is_some_and(|row| {
+        row.contains("<td>MODIFIER LETTER EXTRA-HIGH TONE BAR</td>")
+            && row.contains("<td>声調記号超高</td>")
+    }) && rows.next().is_some_and(|row| {
+        row.contains("<td>&lt;02E5, 02E9&gt;</td>")
+            && row.contains("<td>&lt;MODIFIER LETTER EXTRA-HIGH TONE BAR, MODIFIER LETTER EXTRA-LOW TONE BAR&gt;</td>")
+            && row.contains("<td>声調記号下降調</td>")
+    })
+}
+
+/// Read the production filter and its ordered pair lookup before accepting the Lean projection.
+pub(super) fn pair_lookup(tree: &super::Tree) -> Result<(), super::center::Error> {
+    const RUST: &str = "crates/jlreq-core/src/spec.rs";
+    const APPENDIX: &str = "proofs/lean/Jlreq/Appendix.lean";
+    if !tree.paths.contains(RUST) && !tree.paths.contains(APPENDIX) {
+        return Ok(());
+    }
+    super::center::primitives(super::center::required(tree, RUST)?, PAIRS)?;
+    super::center::definitions(tree, APPENDIX, "Appendix", KEY_MODEL)
+}
+
+const PAIRS: &str = r"/// Keep the two-scalar keys in the order of the validated Appendix A table.
+const PAIR_KEYS: [[u32; 2]; 25] = {
+    let mut keys = [[0, 0]; 25];
+    let mut slots: &mut [[u32; 2]] = &mut keys;
+    let mut listings = LISTINGS;
+    while let [listing, tail @ ..] = listings {
+        if listing.key_len == 2 {
+            let [slot, rest @ ..] = slots else {
+                break;
+            };
+            *slot = listing.key;
+            slots = rest;
+        }
+        listings = tail;
+    }
+    assert!(listings.is_empty() && slots.is_empty());
+    keys
+};
+
+pub(crate) fn is_pair(first: char, second: char) -> bool {
+    PAIR_KEYS
+        .binary_search(&[u32::from(first), u32::from(second)])
+        .is_ok()
+}";
+
+const KEY_MODEL: &str = "def pairedKeys (rows : List (Nat × Nat × Nat)) : List (Nat × Nat) :=
+  rows.filterMap fun row => if row.1 = 2 then some row.2 else none";
+
 pub(crate) fn check_clauses(root: &Path) -> io::Result<Vec<String>> {
     let mut violations = Vec::new();
     let entries = catalogue::entries(&fs::read_to_string(root.join(CATALOGUE))?, &mut violations);
@@ -36,6 +96,18 @@ pub(super) fn check_sources(source: &str, decision: &str, entries: &[Entry]) -> 
         Ok(prose) => compare(&prose, entries),
         Err(error) => vec![format!("{SNAPSHOT}: {error}")],
     };
+    if !pair_keys(source)
+        || !["pair_membership", "literal_nul"].into_iter().all(|name| {
+            links(
+                entries,
+                &format!("Jlreq.Appendix.{name}"),
+                "A.27",
+                "pairedKeys",
+            )
+        })
+    {
+        violations.push("A.27 must distinguish the tone bar from its two-scalar key".to_owned());
+    }
     if !independent_ceilings(decision) {
         violations.push(format!(
             "{RESOLUTION} no longer requires independent ceilings"
@@ -120,6 +192,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "tableTwo" => ("table_two_cell", "appendix_tables.tsv"),
         "reduction" | "note" => ("reduction_cell", "appendix_tables.tsv"),
         "expansion" => ("expansion_cell", "appendix_tables.tsv"),
+        "pairedKeys" => ("is_pair", "none"),
         "layoutUnits" => ("scale_spec_units", "appendix_tables.tsv"),
         "breakClass" => ("reclassified_break_class", "break_class.tsv"),
         "exception" => match theorem {
