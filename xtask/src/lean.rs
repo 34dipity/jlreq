@@ -3088,6 +3088,53 @@ mod tests {
     }
 
     #[test]
+    fn two_scalar_rows_reject_padding_and_reversed_lookups() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("tracked sources");
+        let mut errors = Vec::new();
+        let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        let rejects = |source: &Tree| {
+            super::rust_findings(source, &catalogue, &BTreeMap::new())
+                .iter()
+                .any(|message| message.contains("Jlreq.Appendix:"))
+        };
+        assert!(!rejects(&tree));
+        let path = "crates/jlreq-core/src/spec.rs";
+        for (file, before, after) in [
+            (path, "if listing.key_len == 2", "if listing.key_len == 1"),
+            (path, "*slot = listing.key;", "*slot = [1, 0];"),
+            (
+                path,
+                "listings.is_empty() && slots.is_empty()",
+                "listings.is_empty() || slots.is_empty()",
+            ),
+            (
+                path,
+                ".binary_search(&[u32::from(first), u32::from(second)])",
+                ".binary_search(&[u32::from(second), u32::from(first)])",
+            ),
+            (
+                path,
+                ".binary_search(&[u32::from(first), u32::from(second)])",
+                ".binary_search(&[u32::from(first), 0])",
+            ),
+            (
+                "proofs/lean/Jlreq/Appendix.lean",
+                "if row.1 = 2 then some row.2",
+                "if row.1 = 1 then some row.2",
+            ),
+        ] {
+            let original = tree.text(file).expect("module").to_owned();
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(file.to_owned(), original.replace(before, after));
+            assert!(rejects(&tree), "accepted {after}");
+            tree.texts.insert(file.to_owned(), original);
+        }
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

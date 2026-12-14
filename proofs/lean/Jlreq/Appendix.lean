@@ -632,4 +632,32 @@ private theorem unit_symbol_order_witness :
     reduction .jlreq 25 24 = .move 2 1 6 false ∧ reduction .jis 25 24 = .move 2 1 4 false :=
   unit_symbol_order
 
+/-- Only rows with two scalars contribute to the pair lookup. -/
+def pairedKeys (rows : List (Nat × Nat × Nat)) : List (Nat × Nat) :=
+  rows.filterMap fun row => if row.1 = 2 then some row.2 else none
+
+/-- A break inside a two-scalar key separates the two code points in its row. -/
+theorem pair_membership (rows : List (Nat × Nat × Nat)) (a b : Nat) :
+    (a, b) ∈ pairedKeys rows ↔ (2, a, b) ∈ rows := by
+  simp [pairedKeys, List.mem_filterMap]
+
+/-- Appendix A.27 includes the high tone bar alone and at the start of a falling tone. -/
+private theorem pair_membership_witness :
+    (741, 745) ∈ pairedKeys [(1, 741, 0), (2, 741, 745)] ↔
+      (2, 741, 745) ∈ [(1, 741, 0), (2, 741, 745)] :=
+  pair_membership [(1, 741, 0), (2, 741, 745)] 741 745
+
+/-- Zero padding on one-scalar rows cannot consume a literal NUL in the input. -/
+theorem literal_nul (rows : List (Nat × Nat × Nat)) (a : Nat)
+    (padding : rows.all (fun row => decide (row.1 = 1 ↔ row.2.2 = 0)) = true) :
+    (a, 0) ∉ pairedKeys rows := by
+  intro found
+  have row := (pair_membership rows a 0).mp found
+  have invalid := List.all_eq_true.mp padding (2, a, 0) row
+  simp at invalid
+
+/-- The single Latin letter has padding in its stored key. -/
+private theorem literal_nul_witness : (97, 0) ∉ pairedKeys [(1, 97, 0), (2, 741, 745)] :=
+  literal_nul [(1, 97, 0), (2, 741, 745)] 97 (by decide)
+
 end Jlreq.Appendix

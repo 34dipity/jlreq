@@ -1181,6 +1181,29 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn two_scalar_rows_require_both_tone_bar_descriptions_and_order() {
+        let html = include_str!("../../../spec/snapshot/index.html");
+        let decision =
+            include_str!("../../../docs/adr/0007-two-scalars-and-the-fixed-point-unit.md");
+        let (_, entries) = published();
+        for fragment in [
+            "<td>02E5</td>",
+            "<td>&lt;02E5, 02E9&gt;</td>",
+            "MODIFIER LETTER EXTRA-HIGH TONE BAR, MODIFIER LETTER EXTRA-LOW TONE BAR",
+            "声調記号超高",
+            "声調記号下降調",
+        ] {
+            assert!(html.contains(fragment));
+            let altered = html.replace(fragment, "absent");
+            let findings = super::check_sources(&altered, decision, &entries);
+            assert!(
+                findings.iter().any(|line| line.contains("A.27")),
+                "accepted {fragment}"
+            );
+        }
+    }
+
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
             "4.3.3",
