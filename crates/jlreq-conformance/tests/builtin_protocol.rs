@@ -2253,6 +2253,82 @@ fn wire_document_checks_legacy_suite_rules_and_response_shapes() -> io::Result<(
 }
 
 #[test]
+fn wire_document_checks_document_suite_data_before_recomputing() {
+    let mut mixed = page_request("horizontal-tb", [8, 4, 6, 1], [4, 8]);
+    mixed["blocks"] = json!([one_cell("a"), one_cell("b")]);
+    let anchor = json!({"block_id":"a","offset":0});
+    mixed["notes"] = json!([footnote("note", "a", 1)]);
+    mixed["illustrations"] =
+        json!([{"id":"plate","anchor":anchor,"size":{"inline":16,"block":20}}]);
+    mixed["tables"] =
+        json!([{"id":"table","anchor":anchor,"inline":32,"rows":[12,12,12],"header":[4]}]);
+
+    let mut carry = page_request("horizontal-tb", [8, 4, 4, 2], [4, 8]);
+    carry["blocks"] = mixed["blocks"].clone();
+    carry["notes"] = json!([footnote("local", "b", 1), footnote("split", "a", 4)]);
+    let continuous =
+        json!({"writing_mode":"vertical-rl","line_extent":16,"blocks":[one_cell("p")]});
+    let mut start = page_request("vertical-rl", [8, 4, 4, 2], [4, 8]);
+    let mut heading = heading_block(2, false);
+    heading["break_before"] = json!("verso");
+    start["blocks"] = json!([heading, one_cell("p")]);
+    let mut refused = mixed.clone();
+    refused["tables"][0]["rows"] = json!([1000]);
+    for request in [mixed, carry, continuous, start, refused] {
+        let answer = document_body("recorded", &request).expect("computed answer");
+        let mut record = document_message("recorded", "request", &request);
+        record["rules"] = json!(["case"]);
+        for expected in [
+            &answer,
+            &json!({"refusal":{"block_id":"x","code":"layout.heading-does-not-fit","range":[0,3]}}),
+        ] {
+            record["expected"] = expected.clone();
+            let result = document_exchange("recorded-suite", record.to_string().as_bytes())
+                .expect("checked record");
+            assert_eq!(result.status.code(), Some(0), "{}", utf8(&result.stderr));
+            assert!(result.stderr.is_empty());
+            let response = document_message("recorded", "response", &answer);
+            assert_eq!(utf8(&result.stdout), format!("{response}\n"));
+        }
+    }
+}
+
+#[test]
+fn wire_document_checks_document_suite_partitions_and_continuations() {
+    let mut request = page_request("horizontal-tb", [8, 4, 4, 1], [4, 8]);
+    request["blocks"] = json!([one_cell("a"), one_cell("b")]);
+    request["notes"] = json!([footnote("local", "b", 1), footnote("split", "a", 4)]);
+    let answer = document_body("carry-answer", &request).expect("continued note");
+    let mut record = document_message("check", "request", &request);
+    record["rules"] = json!(["a"]);
+    for (path, value) in [
+        ("/grid/height", json!(17)),
+        ("/spreads/1/pages/0/side", json!("right")),
+        ("/spreads/0/pages/0/columns/0/lines", json!([0, 3])),
+        ("/lines/0/line/clusters/0/advance", json!(-1)),
+        ("/lines/1/footnote/rule/length", json!(0)),
+        ("/lines/3/footnote/next", Value::Null),
+        ("/lines/5/footnote/previous", Value::Null),
+        ("/lines/6/footnote/anchor/offset", json!(2)),
+        ("/diagnostics", json!([{}])),
+        (
+            "",
+            json!({"refusal":{"block_id":"p","code":"layout.table-does-not-fit","range":[0,1]}}),
+        ),
+    ] {
+        let mut expected = answer.clone();
+        *expected.pointer_mut(path).expect("fixture field") = value;
+        record["expected"] = expected;
+        check_record_failure(
+            "bad-document-suite",
+            &record.to_string(),
+            "invalid expected response",
+        )
+        .expect(path);
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
