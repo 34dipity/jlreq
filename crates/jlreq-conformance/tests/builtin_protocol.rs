@@ -3063,6 +3063,66 @@ fn wire_document_names_the_first_paragraph_that_cannot_be_placed() {
 }
 
 #[test]
+fn wire_document_moves_the_whole_heading_to_avoid_a_short_first_column() {
+    let mut pair = wrap_paragraph(2);
+    pair["text"]["breaks"] = json!([{"offset":3,"kind":"mandatory"}]);
+    for (mode, columns, axis) in [("horizontal-tb", 1, "page"), ("vertical-rl", 2, "column")] {
+        let mut request = page_request(mode, [8, 4, 4, columns], [4, 4]);
+        request["blocks"] = json!([one_cell("lead"), heading_block(2, false), pair]);
+        for (orphan, split) in [(1, true), (2, false)] {
+            request["page"]["orphan_minimum_lines"] = json!(orphan);
+            let body = document_body("heading-and-first-lines", &request).expect("keep the title");
+            let lines = body["lines"].as_array().expect("placed heading and text");
+            assert_eq!(lines.len(), 4);
+            assert_eq!(lines[1][axis], lines[2][axis]);
+            assert_eq!(lines[0][axis] == lines[1][axis], split, "{mode} {orphan}");
+            assert_ne!(lines[0][axis], lines[3][axis]);
+        }
+    }
+}
+
+#[test]
+fn wire_document_reserves_every_heading_line_before_wrapping_the_following_text() {
+    let mut request = page_request("horizontal-tb", [8, 4, 6, 1], [4, 0]);
+    let mut title = heading_block(3, false);
+    title["text"] = wrap_paragraph(2)["text"].clone();
+    title["text"]["breaks"] = json!([{"offset":3,"kind":"mandatory"}]);
+    request["blocks"] = json!([one_cell("front"), title, wrap_paragraph(6)]);
+    request["illustrations"] = json!([{
+        "id":"plate","anchor":{"block_id":"p","offset":0},
+        "size":{"inline":8,"block":8},"wrap":{"side":"inline-start","minimum_cells":2}
+    }]);
+    let result =
+        document_body("title-before-plate", &request).expect("reserve title before a picture");
+    let rows = result["lines"]
+        .as_array()
+        .expect("heading, illustration and body");
+    let actual = rows
+        .iter()
+        .map(|row| json!([row["block_id"], row["x"], row["y"]]))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        actual,
+        [
+            json!(["front", 0, 0]),
+            json!(["heading", 0, 18]),
+            json!(["heading", 0, 30]),
+            json!(["plate", 0, 48]),
+            json!(["p", 16, 48]),
+            json!(["p", 0, 60])
+        ]
+    );
+    assert_eq!(rows[4]["line"]["range"], json!([0, 6]));
+    assert_eq!(rows[5]["line"]["range"], json!([6, 18]));
+    request["blocks"][1]["line_span"] = json!(1);
+    let rejected = document_body("short-title", &request).expect("a title cannot be split");
+    assert_eq!(
+        rejected,
+        json!({"refusal":{"block_id":"heading","code":"layout.heading-does-not-fit","range":[0,6]}})
+    );
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
