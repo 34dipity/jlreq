@@ -60,6 +60,36 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn page_replay_charges_short_paragraphs_on_both_sides_of_the_break() -> Result<(), FixtureError> {
+    let library = fonts()?;
+    let page = PageFormat::try_new(16.0, 1, 2, 1)?;
+    let doc = DocumentBuilder::new("日\n月火").build()?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let options = LayoutOptions::for_pages(page).with_writing_mode(mode);
+        let text = jlreq::replay::write(&doc, &options, &library);
+        let first = jlreq::layout_document(&doc, &library, options)?;
+        ensure_eq!(first.page_for_line(1).map(jlreq::Page::number), Some(1));
+        for name in ["orphan-minimum-lines", "widow-minimum-lines"] {
+            let encoded = text.replacen("column-gap=0", &format!("column-gap=0 {name}=2"), 1);
+            let input = jlreq::replay::read(&encoded)?;
+            let result = input.replay(&library)?;
+            ensure_eq!(result.lines().len(), 3);
+            ensure_eq!(result.page_for_line(1).map(jlreq::Page::number), Some(2));
+            ensure_eq!(result.page_for_line(2).map(jlreq::Page::number), Some(2));
+            ensure_eq!(
+                jlreq::replay::write(&doc, input.options(), &library),
+                encoded
+            );
+            for bad in ["0", "-1", "65536", "two"] {
+                let invalid = encoded.replace(&format!("{name}=2"), &format!("{name}={bad}"));
+                ensure!(jlreq::replay::read(&invalid).is_err());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn table_only_pages_link_to_the_original_rows() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let table = jlreq::Table::try_new(32.0, &[24.0, 40.0, 32.0, 32.0])?
