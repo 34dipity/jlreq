@@ -166,6 +166,13 @@ rule = "4.2.5"
 names = 1
 
 [[site]]
+file = "crates/jlreq-core/src/region/grid/labels.rs"
+item = "PageGrid::place_labels"
+kind = "mapping"
+rule = "2.6.1"
+names = 1
+
+[[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
 item = "PageGrid::dimensions"
 kind = "mapping"

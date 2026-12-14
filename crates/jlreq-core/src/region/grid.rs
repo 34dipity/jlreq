@@ -12,6 +12,7 @@ use crate::model::{InputError, InputErrorCode, Size, WritingMode};
 mod cursor;
 mod footnotes;
 mod illustration;
+mod labels;
 
 pub use cursor::{
     BlockHeading, DividableTable, HeadingStart, PageCursor, PageElement, PageElementKind,
@@ -19,6 +20,7 @@ pub use cursor::{
 };
 pub use footnotes::{FootnoteLine, FootnotePlacement};
 pub use illustration::{IllustratedRow, Illustration, IllustrationPosition};
+pub use labels::{PageLabelPositions, PageLabels};
 
 #[cfg(kani)]
 mod kani_laws;

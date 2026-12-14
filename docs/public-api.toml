@@ -148,6 +148,8 @@ items = [
   "PageElementKind",
   "PageError",
   "PageGrid",
+  "PageLabelPositions",
+  "PageLabels",
   "PageLayout",
   "PagePlan",
   "PagePoint",

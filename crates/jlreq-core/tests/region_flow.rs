@@ -802,12 +802,12 @@ fn page_grid_places_running_heads_and_numbers_at_the_outer_edge() -> Result<(), 
     let inset = PageLabels::new(None, Some(number))
         .with_inset(true)
         .with_gap(block(10));
-    let placed = horizontal
+    let folio = horizontal
         .place_labels(HorizontalTb, 1, inset)
         .ok_or(FixtureError::Missing("page number"))?;
-    ensure_eq!(placed.running_head(), None);
+    ensure_eq!(folio.running_head(), None);
     ensure_eq!(
-        placed.page_number().map(PagePoint::coordinates),
+        folio.page_number().map(PagePoint::coordinates),
         Some((292, 478))
     );
     Ok(())

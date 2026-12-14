@@ -193,6 +193,11 @@ impl<A: Axis> Extent<A> {
         end.units.checked_sub(self.units).map(Offset::from_units)
     }
 
+    /// Add two extents if the coordinate can represent their sum.
+    pub(crate) fn checked_add(self, other: Self) -> Option<Self> {
+        self.units.checked_add(other.units).map(Self::from_units)
+    }
+
     /// Add two extents, saturating at the integer boundary.
     #[must_use]
     pub const fn clamped_add(self, other: Self) -> Self {

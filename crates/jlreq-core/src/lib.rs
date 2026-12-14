@@ -99,9 +99,9 @@ pub use pipeline::Composer;
 pub use region::{
     BlockHeading, DividableTable, Flow, FlowLine, FootnoteLine, FootnotePlacement, HeadingStart,
     IllustratedRow, Illustration, IllustrationPosition, IllustrationSide, PageCursor, PageElement,
-    PageElementKind, PageError, PageGrid, PageLayout, PagePlan, PagePosition, PlacedElement,
-    Region, RegionPlan, RegionPlanBuilder, TableFragment, UnplacedElement, WrappedIllustration,
-    flow,
+    PageElementKind, PageError, PageGrid, PageLabelPositions, PageLabels, PageLayout, PagePlan,
+    PagePosition, PlacedElement, Region, RegionPlan, RegionPlanBuilder, TableFragment,
+    UnplacedElement, WrappedIllustration, flow,
 };
 pub use style::{Style, StyleBuilder, StyleError};
 
