@@ -1924,6 +1924,8 @@ mod tests {
 
     const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
     const NOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
+    const ELEMENTS: &str = "crates/jlreq-core/src/region/grid/cursor/elements.rs";
+
     const TABLE: &str = "crates/jlreq-core/src/region/grid/cursor/table.rs";
 
     const FIGURE: &str = "crates/jlreq-core/src/region/grid/illustration.rs";
@@ -2050,6 +2052,52 @@ mod tests {
     }
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
+        (ELEMENTS, "if has_notes", "if !has_notes"),
+        (
+            ELEMENTS,
+            "note.take(self.remaining, self.notes.is_empty())?",
+            "note.take(self.remaining, true)?",
+        ),
+        (
+            ELEMENTS,
+            "self.used(self.cursor.slot)? <= leading",
+            "self.used(self.cursor.slot)? < leading",
+        ),
+        (
+            ELEMENTS,
+            "table.fragment(self.cursor, start, self.edge()?)",
+            "table.fragment(self.cursor, start, self.remaining)",
+        ),
+        (
+            ELEMENTS,
+            "self.used(next.slot)? >= self.edge()?",
+            "self.used(next.slot)? > self.edge()?",
+        ),
+        (
+            ELEMENTS,
+            "self.used(last)? <= self.edge()?",
+            "self.used(last)? < self.edge()?",
+        ),
+        (
+            TABLE,
+            "cursor.table_room(gap, bottom)?",
+            "cursor.table_room(gap, grid.size.block())?",
+        ),
+        (
+            TABLE,
+            "let edge = bottom.checked_sub(room)?",
+            "let edge = grid.size.block().checked_sub(room)?",
+        ),
+        (
+            MODEL,
+            "if notes then (free : Int) - gap else free",
+            "if notes then (free : Int) + gap else free",
+        ),
+        (
+            MODEL,
+            "(used : Int) ≤ bodyLimit",
+            "(used : Int) < bodyLimit",
+        ),
         (TABLE, "page % 2 == 0", "page % 2 == 1"),
         (TABLE, "first || self.repeat", "!first || self.repeat"),
         (TABLE, "self.inline <= limit", "self.inline < limit"),
