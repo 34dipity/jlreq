@@ -322,6 +322,9 @@ impl Composer {
                 candidates: Vec::new(),
                 prepared: super::PreparedParagraph::new(),
             };
+            if block.paragraph.text.clusters().is_empty() {
+                block.paragraph.widow = Widow::Allow;
+            }
             block.exchange(self);
             work.push(block);
         }

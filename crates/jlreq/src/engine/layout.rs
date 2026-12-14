@@ -1774,6 +1774,9 @@ impl LayoutState<'_> {
     ) -> Result<Vec<TextLine>, LayoutError> {
         let plan = &source.plan;
         self.record_core_diagnostics(layout, plan.segment)?;
+        if plan.content.is_empty() {
+            return Ok(vec![self.blank_line(plan)]);
+        }
         if plan.policy(self.options).iteration_mark_at_line_head()
             == jlreq_core::style::IterationMarkAtLineHead::Replaced
         {
@@ -1784,7 +1787,7 @@ impl LayoutState<'_> {
         place_paragraph(&source, layout, self, trace)
     }
 
-    fn append_empty(&mut self, plan: &ParagraphPlan<'_>) {
+    fn blank_line(&self, plan: &ParagraphPlan<'_>) -> TextLine {
         let options = self.options;
         let paragraph_index = plan.index;
         let segment = plan.segment;
@@ -1804,9 +1807,8 @@ impl LayoutState<'_> {
                 Point::from_fixed(crate::units::raw_block_offset(self.block_offset), inline)
             },
         };
-        self.lines.push(TextLine {
+        TextLine {
             range: segment.content.clone(),
-
             trims: Vec::new(),
             origin,
             inline_extent: jlreq_core::InlineExtent::zero(),
@@ -1819,7 +1821,12 @@ impl LayoutState<'_> {
             paragraph_index,
             first_in_paragraph: true,
             last_in_paragraph: true,
-        });
+        }
+    }
+
+    fn append_empty(&mut self, plan: &ParagraphPlan<'_>) {
+        let options = self.options;
+        self.lines.push(self.blank_line(plan));
         self.block_offset = crate::units::block_offset(advance_block(
             crate::units::raw_block_offset(self.block_offset),
             crate::units::raw_sum(options.font_size.raw(), options.line_gap),
