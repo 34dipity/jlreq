@@ -244,6 +244,48 @@ fn actual_phonetic_positions_preserve_supplied_geometry_and_refusal_witnesses() 
 }
 
 #[kani::proof]
+fn ruby_boundary_never_crosses_the_cluster_count() {
+    let before = kani::any::<usize>();
+    let length = kani::any::<usize>();
+    let window = super::boundary_window(before, length);
+    kani::assert(
+        window.is_ok() == (before < length),
+        "jlreq-law-assertion:preceding-member",
+    );
+    match window {
+        Ok((next, end)) => {
+            kani::assert(
+                next.checked_sub(1) == Some(before) && end <= length,
+                "jlreq-law-assertion:within-members",
+            );
+            kani::assert(
+                if next == length {
+                    end == length
+                } else {
+                    end.checked_sub(1) == Some(next)
+                },
+                "jlreq-law-assertion:following-member",
+            );
+        },
+        Err(error) => kani::assert(
+            matches!(
+                error,
+                crate::ComposeError::Invariant(crate::InvariantId::ClusterSourceInvalid)
+            ),
+            "jlreq-law-assertion:invalid-ordinal",
+        ),
+    }
+    kani::cover!(before == usize::MAX, "jlreq-law-branch:missing-predecessor");
+    kani::cover!(before == 0 && length == 1, "jlreq-law-branch:single-member");
+    kani::cover!(before == 1 && length > 2, "jlreq-law-branch:interior");
+    kani::cover!(
+        before.checked_add(1) == Some(usize::MAX) && length == usize::MAX,
+        "jlreq-law-branch:largest-end"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(6)]
 fn base_members_preserve_both_shaped_endpoints() {
     use crate::axis::InlineExtent;

@@ -1903,6 +1903,20 @@ fn ruby_span_distribution(style: &Style, ruby: &Ruby) -> Option<GroupRubyDistrib
     }
 }
 
+fn boundary_window(before: usize, length: usize) -> Result<(usize, usize), crate::ComposeError> {
+    let invalid = || crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid);
+    let next = before
+        .checked_add(1)
+        .filter(|position| *position <= length)
+        .ok_or_else(invalid)?;
+    let end = if next == length {
+        length
+    } else {
+        next.checked_add(1).ok_or_else(invalid)?
+    };
+    Ok((next, end))
+}
+
 pub(super) fn ruby_boundary_separation_after(
     input: LineInput<'_>,
     before: usize,
@@ -1916,14 +1930,9 @@ pub(super) fn ruby_boundary_separation_after(
 
     let mut required = 0_i32;
     let mut distributed = 0_i32;
+    let (next, boundary_end) = boundary_window(before, paragraph.text.clusters().len())?;
     let boundary_start = parallel_unit_range(paragraph, before, &(line_start..line_end))?
         .map_or(before, |range| range.start);
-    let boundary_end = before
-        .saturating_add(2)
-        .min(paragraph.text.clusters().len());
-    let next = before
-        .checked_add(1)
-        .ok_or_else(|| crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid))?;
     let boundary_end = parallel_unit_range(paragraph, next, &(line_start..line_end))?
         .map_or(boundary_end, |range| boundary_end.max(range.end));
     visit_ruby_spans_overlapping(
@@ -1941,11 +1950,11 @@ pub(super) fn ruby_boundary_separation_after(
                 if plan.base.start < line_start || plan.base.end > line_end {
                     return Ok(());
                 }
-                if plan.base.start == before.saturating_add(1) && before >= line_start {
+                if plan.base.start == next && before >= line_start {
                     distributed = distributed.saturating_add(plan.leading);
                 }
                 distributed = distributed.saturating_add(plan.gap_after(before));
-                if plan.base.end == before.saturating_add(1) {
+                if plan.base.end == next {
                     distributed = distributed.saturating_add(plan.trailing);
                 }
                 return Ok(());
@@ -1954,7 +1963,7 @@ pub(super) fn ruby_boundary_separation_after(
             else {
                 return Ok(());
             };
-            if overhang.base.start == before.saturating_add(1) && before >= line_start {
+            if overhang.base.start == next && before >= line_start {
                 let allowance = ruby_neighbor_overhang_allowance(
                     ParagraphInput { paragraph, style },
                     before,
@@ -1963,7 +1972,7 @@ pub(super) fn ruby_boundary_separation_after(
                 );
                 required = required.max(overhang.leading.saturating_sub(allowance));
             }
-            if overhang.base.end == before.saturating_add(1) {
+            if overhang.base.end == next {
                 let allowance = if overhang.base.end < line_end {
                     ruby_neighbor_overhang_allowance(
                         ParagraphInput { paragraph, style },
