@@ -49,6 +49,62 @@ fn tate_chu_yoko_gives_the_odd_unit_to_the_right() {
 }
 
 #[kani::proof]
+#[kani::unwind(5)]
+fn three_search_nodes_recover_exactly_the_reachable_paths() {
+    use super::{Composer, NOTHING, Node, UNREACHED};
+    let linked = kani::any::<usize>();
+    let first = kani::any::<usize>();
+    let reached = kani::any::<bool>();
+    let origin = Node {
+        cost: NOTHING,
+        edge: NOTHING,
+        previous: 0,
+        line_count: 0,
+    };
+    let mut work = Composer::new();
+    work.nodes = alloc::vec![
+        origin,
+        Node {
+            previous: first,
+            ..origin
+        },
+        Node {
+            previous: linked,
+            cost: if reached { NOTHING } else { UNREACHED },
+            ..origin
+        },
+    ];
+    let found = work.backtrack().is_ok();
+    let direct = reached && linked == 0;
+    let through = reached && linked == 1 && first == 0;
+    kani::assert(
+        found == (direct || through),
+        "jlreq-law-assertion:reachable",
+    );
+    kani::assert(
+        matches!(work.chosen.as_slice(), [0, 2]) == direct,
+        "jlreq-law-assertion:direct",
+    );
+    kani::assert(
+        matches!(work.chosen.as_slice(), [0, 1, 2]) == through,
+        "jlreq-law-assertion:through",
+    );
+    kani::assert(
+        work.chosen.is_empty() == !found,
+        "jlreq-law-assertion:no-partial-path",
+    );
+    kani::cover!(direct, "jlreq-law-branch:direct");
+    kani::cover!(through, "jlreq-law-branch:through");
+    kani::cover!(!reached && linked == 0, "jlreq-law-branch:unreached");
+    kani::cover!(
+        reached && linked == 1 && first == 1,
+        "jlreq-law-branch:cycle"
+    );
+    kani::cover!(reached && linked == usize::MAX, "jlreq-law-branch:past-end");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(4)]
 fn body_pressure_requires_one_wide_nonnegative_consumed_head() {
     use crate::axis::{Inline, WideExtent};

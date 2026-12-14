@@ -30,6 +30,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         ("projected_score", "compare"),
         ("capped_frontier", "keep"),
         ("minimum", "search_candidate_precedes"),
+        ("backtrack_exact", "backtrack"),
         ("tie", "search_candidate_precedes"),
         ("pruning", "search_lower_bound_exceeds"),
         ("same_lines", "buy_off_a_widow"),
@@ -66,7 +67,21 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     Err(Error::Unsupported("candidate comparison or overrun bound"))
 }
 
-const TERMS: &str = "def precedes (a b : Nat × Nat × Nat) : Bool :=
+const TERMS: &str = "def follow (prev : Nat → Option Nat) : Nat → Nat → Option (List Nat)
+  | 0, _ => none
+  | fuel + 1, cursor =>
+    match prev cursor with
+    | none => none
+    | some parent =>
+      if cursor = 0 then some [0]
+      else if parent < cursor then (follow prev fuel parent).map (cursor :: ·)
+      else none
+
+def backtrack (prev : Nat → Option Nat) : Nat → Option (List Nat)
+  | 0 => none
+  | last + 1 => (follow prev (last + 1) last).map List.reverse
+
+def precedes (a b : Nat × Nat × Nat) : Bool :=
   decide (a.1 COMPARE b.1 ∨ (a.1 = b.1 ∧
     (a.2.1 COMPARE b.2.1 ∨ (a.2.1 = b.2.1 ∧ a.2.2 COMPARE b.2.2))))
 
@@ -178,6 +193,29 @@ impl Composer {
         let count = cluster_index_at_or_after(paragraph, end)
             .saturating_sub(cluster_index_at_or_after(paragraph, start));
         count >= usize::from(minimum)
+    }
+
+    fn backtrack(&mut self) -> Result<(), ComposeError> {
+        self.chosen.clear();
+        let Some(mut cursor) = self.nodes.len().checked_sub(1) else {
+            return Err(ComposeError::invariant(InvariantId::SearchOriginMissing));
+        };
+        while let Some(node) = self.nodes.get(cursor) {
+            if node.cost == UNREACHED {
+                break;
+            }
+            self.chosen.push(cursor);
+            if cursor == 0 {
+                self.chosen.reverse();
+                return Ok(());
+            }
+            if node.previous >= cursor {
+                break;
+            }
+            cursor = node.previous;
+        }
+        self.chosen.clear();
+        Err(ComposeError::invariant(InvariantId::SearchOriginMissing))
     }
 }
 ";

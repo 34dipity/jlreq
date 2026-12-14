@@ -231,4 +231,83 @@ private theorem carried_split_witness :
       (if 1 < 2 then 1 else 0) + (if 1 < 2 then 1 else 0) :=
   carried_split true true 1 1 2 2 (by decide) (by decide)
 
+/-- Each successful step consumes one candidate and follows a strictly earlier predecessor.
+An absent predecessor represents a candidate with the unreached cost. -/
+def follow (prev : Nat → Option Nat) : Nat → Nat → Option (List Nat)
+  | 0, _ => none
+  | fuel + 1, cursor =>
+    match prev cursor with
+    | none => none
+    | some parent =>
+      if cursor = 0 then some [0]
+      else if parent < cursor then (follow prev fuel parent).map (cursor :: ·)
+      else none
+
+/-- Return the chosen break positions in source order. -/
+def backtrack (prev : Nat → Option Nat) : Nat → Option (List Nat)
+  | 0 => none
+  | last + 1 => (follow prev (last + 1) last).map List.reverse
+
+/-- A path contains the origin followed by exactly the recorded ascending edges. -/
+inductive Route (prev : Nat → Option Nat) : Nat → List Nat → Prop where
+  /-- The origin must be reachable. -/
+  | origin {root : Nat} : prev 0 = some root → Route prev 0 [0]
+  /-- Append the destination of one recorded forward edge. -/
+  | step {a b : Nat} {xs : List Nat} :
+      prev b = some a → a < b → Route prev a xs → Route prev b (xs ++ [b])
+
+/-- Every returned list starts at the origin and follows the stored edges. -/
+private theorem valid_path (prev : Nat → Option Nat) (fuel last : Nat) (xs : List Nat)
+    (found : (follow prev fuel last).map List.reverse = some xs) : Route prev last xs := by
+  induction fuel generalizing last xs with
+  | zero => simp [follow] at found
+  | succ fuel ih =>
+    cases link : prev last with
+    | none => simp [follow, link] at found
+    | some earlier =>
+      by_cases root : last = 0
+      · subst last
+        simp [follow, link] at found
+        subst xs
+        exact .origin link
+      by_cases smaller : earlier < last
+      · cases tail : follow prev fuel earlier with
+        | none => simp [follow, link, root, smaller, tail] at found
+        | some path =>
+          simp [follow, link, root, smaller, tail] at found
+          subst xs
+          exact .step link smaller (ih earlier path.reverse (by simp [tail]))
+      · simp [follow, link, root, smaller] at found
+
+/-- A candidate index bounds the number of earlier nodes in every valid path. -/
+private theorem complete_path (prev : Nat → Option Nat) (fuel last : Nat) (xs : List Nat)
+    (path : Route prev last xs) (enough : last < fuel) :
+    follow prev fuel last = some xs.reverse := by
+  induction path generalizing fuel with
+  | origin link =>
+    cases fuel with
+    | zero => omega
+    | succ fuel => simp [follow, link]
+  | @step a b xs link smaller _ ih =>
+    cases fuel with
+    | zero => omega
+    | succ fuel =>
+      have positive : b ≠ 0 := by omega
+      simp [follow, link, positive, smaller, ih fuel (by omega)]
+
+/-- Recovery accepts exactly the strictly ascending paths to the last candidate. -/
+theorem backtrack_exact (prev : Nat → Option Nat) (last : Nat) (xs : List Nat) :
+    backtrack prev (last + 1) = some xs ↔ Route prev last xs := by
+  rw [backtrack]
+  constructor
+  · exact valid_path prev (last + 1) last xs
+  · intro path
+    simp [complete_path prev (last + 1) last xs path (by omega)]
+
+/-- The final candidate skips the second break and reaches the origin through the first. -/
+private theorem backtrack_exact_witness :
+    backtrack (fun n => some (n / 2)) 4 = some [0, 1, 3] ↔
+      Route (fun n => some (n / 2)) 3 [0, 1, 3] :=
+  backtrack_exact (fun n => some (n / 2)) 3 [0, 1, 3]
+
 end Jlreq.Search

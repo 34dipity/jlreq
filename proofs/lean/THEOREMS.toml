@@ -1293,6 +1293,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Search.backtrack_exact"
+module = "Jlreq.Search"
+statement = "(prev : Nat → Option Nat) (last : Nat) (xs : List Nat) : backtrack prev (last + 1) = some xs ↔ Route prev last xs"
+type = "∀ (prev : Nat → Option.{0} Nat) (last : Nat) (xs : List.{0} Nat), Iff (@Eq.{1} (Option.{0} (List.{0} Nat)) (Jlreq.Search.backtrack prev (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) last (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (@Option.some.{0} (List.{0} Nat) xs)) (Jlreq.Search.Route prev last xs)"
+model = "Jlreq.Search.backtrack"
+spec = "docs/decisions/line-break-cost.md"
+witness = "Jlreq.Search.backtrack_exact_witness"
+rust = "backtrack"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
