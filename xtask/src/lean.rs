@@ -2054,6 +2054,56 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq-core/src/region/page_plan/tables.rs",
+            "t.mark <= mark",
+            "t.mark < mark",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/tables.rs",
+            "t.mark < range.start",
+            "t.mark <= range.start",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/tables.rs",
+            "t.mark < range.end",
+            "t.mark <= range.end",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/tables.rs",
+            "Some(space) => space.checked_sub(grid.line_gap())?",
+            "Some(space) => space",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/tables.rs",
+            "row = part.rows().end;",
+            "row = part.rows().start;",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/tables.rs",
+            "self.after.next()?",
+            "self.after",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/tables.rs",
+            "self.remaining = None;",
+            "self.remaining = self.remaining;",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/tables.rs",
+            "if row < source.rows.len()",
+            "if row > source.rows.len()",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/tables.rs",
+            "self.parts.push((source.id, part))",
+            "self.parts.push((0, part))",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/tables.rs",
+            "table.rows.iter().any(|&row| row > limit)",
+            "table.rows.iter().any(|&row| row >= limit)",
+        ),
+        (
             "crates/jlreq/src/engine/layout/footnotes.rs",
             "r.position.column(), r.note.is_some()",
             "r.position.column(), r.note.is_none()",
@@ -2675,6 +2725,17 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        (
+            "tables.after.ordinal != edge.step.at.ordinal",
+            "tables.after.ordinal == edge.step.at.ordinal",
+        ),
+        ("result.tables.extend(step.tables);", "drop(step.tables);"),
+        ("edge.state.at = tables.after;", "edge.state.at = occupied;"),
+        (
+            "edge.state.remaining = tables.remaining;",
+            "edge.state.remaining = None;",
+        ),
+        ("self.table_split ||", "!self.table_split ||"),
         (
             "self.at.used == 0_i32 && self.remaining.is_some()",
             "self.at.used > 0_i32 && self.remaining.is_some()",
