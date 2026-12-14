@@ -110,4 +110,30 @@ private theorem independent_shares_witness :
       [2501, 2501].map (fun width => width - 2000) :=
   independent_shares [2501, 2501] 2000 2 .leading .jis (by decide)
 
+/-- A fixed terminal unit shares its reserved space with each overhanging reading.
+Coordinates refer to the same origin in an unsaturated line. -/
+def envelope (body floor : Nat) (ends : List Nat) : Nat :=
+  ends.foldl (fun cursor stop => cursor + (stop - cursor)) (max body floor)
+
+/-- The final cursor is the least bound enclosing the body, the reservation and all readings.
+A reading that already fits adds no extra space. -/
+theorem terminal_extent (body floor : Nat) (ends : List Nat) (bound : Nat) :
+    envelope body floor ends ≤ bound ↔
+      body ≤ bound ∧ floor ≤ bound ∧ ends.all (fun stop => decide (stop ≤ bound)) = true := by
+  induction ends generalizing body with
+  | nil => simp [envelope, Nat.max_le]
+  | cons stop rest ih =>
+    have step : envelope body floor (stop :: rest) = envelope (max body stop) floor rest := by
+      simp only [envelope, List.foldl_cons]
+      congr 1
+      omega
+    rw [step, ih]
+    simp only [Nat.max_le, List.all_cons, Bool.and_eq_true, decide_eq_true_eq, and_assoc, and_left_comm]
+
+/-- A 5000-unit reading ends beyond a 6000-unit reservation at the centered tab. -/
+private theorem terminal_extent_witness :
+    envelope 4500 6000 [5250, 6500] ≤ 6500 ↔ 4500 ≤ 6500 ∧ 6000 ≤ 6500 ∧
+      [5250, 6500].all (fun stop => decide (stop ≤ 6500)) = true :=
+  terminal_extent 4500 6000 [5250, 6500] 6500
+
 end Jlreq.Jidori

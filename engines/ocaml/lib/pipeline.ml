@@ -1922,7 +1922,26 @@ let ruby_solid_pairs (text : Model.shaped_text) (style : Style.t) (mode : Model.
     Where the reading is no longer than the base, the base is set solid and the reading is placed inside it: [Solid] aligns the whole reading (§3.3.5 -- centered under nakatsuki,
     started under katatsuki), [Jis] opens the reading's own gaps in the ratio [1 : 2 : … : 2 : 1] and [Flush] aligns both ends and opens only the interior.
     Where the reading is longer, the reading is set solid and the {i base} is opened up instead, by the same three ratios -- and the leading and the trailing share of that are not always space on the line: §3.3.8 lets the reading hang over what is across the boundary instead, as far as Table 1's own [hang] permission goes. *)
-let place_ruby_span ?inlines (paragraph : Paragraph.t) (style : Style.t) ~(construct : int)
+let parallel_base paragraph style stacks ~line_start ~line_end ~base_first ~base_last =
+  match stack_at stacks base_first with
+  | Some stack when stack.stack_body_first <= base_first && base_last <= stack.stack_body_last ->
+    let left = ref max_int and right = ref 0 in
+    Array.iter
+      (fun (first,last) ->
+        let cursor = ref 0 in
+        for member = first to min last base_last - 1 do
+          if member >= base_first then begin
+            left := min !left !cursor;
+            right := max !right (Num.i32_add !cursor (cluster_body_advance paragraph member))
+          end;
+          cursor := Num.i32_add !cursor
+            (cluster_advance_on_line paragraph style member ~stacks ~line_start ~line_end)
+        done)
+      stack.stack_sublines;
+    if !left <= !right then Some (Num.i32_sub !right !left) else None
+  | _ -> None
+
+let place_ruby_span ?inlines (paragraph : Paragraph.t) (style : Style.t) ~stacks ~(construct : int)
     ~(text : Model.shaped_text) ~(base_first : int) ~(base_last : int) ~(ann_first : int)
     ~(ann_last : int) ~(method_ : ruby_method) ~(line_start : int) ~(line_end : int)
     ~(indent : int) : ruby_span =
@@ -1930,7 +1949,12 @@ let place_ruby_span ?inlines (paragraph : Paragraph.t) (style : Style.t) ~(const
   let annotations = Num.usub ann_last ann_first in
   let bases = Num.usub base_last base_first in
   let reading = annotation_extent text ~first:ann_first ~last:ann_last in
-  let base = base_extent paragraph ~first:base_first ~last:base_last in
+  let parallel = parallel_base paragraph style stacks ~line_start ~line_end ~base_first ~base_last in
+  let base =
+    match parallel with
+    | Some width -> width
+    | None -> base_extent paragraph ~first:base_first ~last:base_last
+  in
   let weights protected weight =
     Array.to_list (Array.map (fun pair -> Ruby_rules.interior_weight pair weight) protected)
   in
@@ -1941,7 +1965,7 @@ let place_ruby_span ?inlines (paragraph : Paragraph.t) (style : Style.t) ~(const
   if reading <= base then begin
     let base =
       match inlines with
-      | Some sites when method_ <> Solid && base_first < base_last ->
+      | Some sites when method_ <> Solid && base_first < base_last && parallel = None ->
         let last = base_last - 1 in
         let finish = sites.(last - line_start) +| i64 (cluster_body_advance paragraph last) in
         Num.clamp_i32 (finish -| sites.(base_first - line_start))
@@ -1997,7 +2021,7 @@ let place_ruby_span ?inlines (paragraph : Paragraph.t) (style : Style.t) ~(const
       ruby_solid_pairs paragraph.Paragraph.text style paragraph.Paragraph.writing_mode
         base_first base_last
     in
-    let method_ = if bases <= 1 || no_open protected then Solid else method_ in
+    let method_ = if bases <= 1 || no_open protected || Option.is_some parallel then Solid else method_ in
     let leading, interior, trailing =
       match method_ with
       | Solid ->
@@ -2040,7 +2064,8 @@ let place_ruby_span ?inlines (paragraph : Paragraph.t) (style : Style.t) ~(const
       span_anchor = base_first;
       span_delta = -centered;
       span_marks = solid_marks text ~first:ann_first ~last:ann_last ~start:0;
-      span_gaps = List.filter (fun (_, amount) -> amount > 0) gaps;
+      span_gaps =
+        (if Option.is_some parallel then [] else List.filter (fun (_, amount) -> amount > 0) gaps);
       span_distributed = method_ <> Solid;
     }
   end
@@ -2194,7 +2219,7 @@ let place_jukugo_phonetic (paragraph : Paragraph.t) (style : Style.t) ~(construc
     §3.3.7's first paragraph is the dispatch a jukugo compound goes through: "if each run of ruby characters ...
     is less than or equal to two, attach each ruby text to the corresponding base ideographic character", which is §3.3.5's mono ruby, one run at a time.
     Only a compound with a run of three or more is set as a whole, by whichever of §3.3.7's second paragraph's two methods the style names -- and its [group] answer forces §3.3.6's [jis] whatever the document answers for ordinary group ruby (docs/decisions/jukugo-group-layout-distribution.md). *)
-let ruby_spans ?inlines (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~(line_end : int)
+let ruby_spans ?inlines (paragraph : Paragraph.t) (style : Style.t) ~stacks ~(line_start : int) ~(line_end : int)
     ~(indent : int) : ruby_span list =
   let runs =
     List.filter
@@ -2203,7 +2228,11 @@ let ruby_spans ?inlines (paragraph : Paragraph.t) (style : Style.t) ~(line_start
   in
   if runs = [] then []
   else begin
-    let group = place_ruby_span ?inlines paragraph style ~line_start ~line_end ~indent in
+    let active =
+      if List.exists (is_line_tab paragraph) (List.init (Num.usub line_end line_start) (( + ) line_start))
+      then stacks else []
+    in
+    let group = place_ruby_span ?inlines paragraph style ~stacks:active ~line_start ~line_end ~indent in
     let ordinals = List.sort_uniq compare (List.map (fun run -> run.rr_construct) runs) in
     List.concat_map
       (fun ordinal ->
@@ -2577,7 +2606,7 @@ let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
   let pads = Array.make count 0 in
   let indent = line_head_indent paragraph style ~line_start ~line_end ~line_index in
   let fixed_gaps =
-    ruby_gaps ~line_start ~line_end (ruby_spans paragraph style ~line_start ~line_end ~indent)
+    ruby_gaps ~line_start ~line_end (ruby_spans paragraph style ~stacks ~line_start ~line_end ~indent)
   in
   let advances =
     Array.init count (fun local ->
@@ -2777,6 +2806,14 @@ let centered_expansion paragraph ~line_start positions stops pads gaps need =
     A tab that finds no stop past the cursor makes the line unmeasurable rather than wrong: the width is [i64::MAX], which the cost function reads as a line that cannot be chosen at all.
     The space a reading forces between two base characters (§3.3.6, §F.3) is part of what the line sets and not an adjustment of it, so it is counted here: a line whose ruby does not fit is a line that is too wide, and the search has to see that before it chooses.
     So is the width of a warichu or a furiwake, which is the whole point of dividing one into sublines: a note that would not fit on the line written straight out fits when it is written on two. *)
+let ruby_occupied ~line_start positions spans occupied =
+  List.fold_left (fun bound span ->
+      let origin = positions.(span.span_anchor - line_start) +| i64 span.span_delta in
+      List.fold_left (fun limit (index, offset) ->
+          max limit (origin +| i64 offset +| i64 span.span_text.clusters.(index).advance))
+        bound span.span_marks)
+    occupied spans
+
 let measure_line (paragraph : Paragraph.t) (style : Style.t) ~(start : int) ~(finish : int)
     ~(line_index : int) : int64 =
   let line_start = Paragraph.cluster_index_at_or_after paragraph start in
@@ -2785,15 +2822,15 @@ let measure_line (paragraph : Paragraph.t) (style : Style.t) ~(start : int) ~(fi
   let stacks =
     line_stacks paragraph style ~permitted:(break_is_legal paragraph style) ~line_start ~line_end
   in
-  let fixed_gaps =
-    ruby_gaps ~line_start ~line_end (ruby_spans paragraph style ~line_start ~line_end ~indent)
-  in
-  let advances, exhausted, pads, _, stops =
+  let spans = ruby_spans paragraph style ~stacks ~line_start ~line_end ~indent in
+  let fixed_gaps = ruby_gaps ~line_start ~line_end spans in
+  let advances, exhausted, pads, positions, stops =
     line_advances paragraph style ~stacks ~line_start ~line_end ~line_index
   in
   let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end in
   let natural = Array.fold_left (fun at step -> at +| i64 step)
       (i64 indent +| i64 fixed_gaps.(0)) steps in
+  let natural = ruby_occupied ~line_start positions spans natural in
   let available = i64 paragraph.Paragraph.line_extent in
   if exhausted then Num.i64_max
   else if le natural available then natural
@@ -2809,7 +2846,7 @@ let measure_line (paragraph : Paragraph.t) (style : Style.t) ~(start : int) ~(fi
     in
     if incomplete then Num.i64_max
     else
-      let occupied = positions.(count) in
+      let occupied = ruby_occupied ~line_start positions spans positions.(count) in
       occupied -| hanging_amount paragraph style ~line_end occupied available
 
 (** §3.2's orientation of one cluster.
@@ -3169,7 +3206,7 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     line_advances paragraph style ~stacks ~line_start ~line_end ~line_index
   in
   let indent = line_head_indent paragraph style ~line_start ~line_end ~line_index in
-  let spans = ruby_spans paragraph style ~line_start ~line_end ~indent in
+  let spans = ruby_spans paragraph style ~stacks ~line_start ~line_end ~indent in
   let gaps = ruby_gaps ~line_start ~line_end spans in
   let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end in
   let line_extent =
@@ -3233,6 +3270,7 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
   let content_width =
     Array.fold_left (fun sum step -> sum +| i64 step) (i64 indent +| i64 gaps.(0)) steps
   in
+  let content_width = ruby_occupied ~line_start positions spans content_width in
   let remaining = i64 paragraph.Paragraph.line_extent -| content_width in
   let non_negative = if lt remaining 0L then 0L else remaining in
   let alignment_offset =
@@ -3294,7 +3332,8 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     let frame = frame_of paragraph cluster in
     if stack_head.(local) then stack_origin := !cursor;
     let block, advance =
-      if in_stack.(local) then (stack_block.(local), advances.(local))
+      if in_stack.(local) then
+        (stack_block.(local), Num.i32_sub advances.(local) pads.(local))
       else
         match tate_chu_yoko_range paragraph ordinal with
         | Some (first, last) ->
@@ -3332,7 +3371,7 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     cursor := !cursor +| i64 adjustments.(local)
   done;
   let attachments =
-    let positioned = ruby_spans ~inlines paragraph style ~line_start ~line_end ~indent in
+    let positioned = ruby_spans ~inlines paragraph style ~stacks ~line_start ~line_end ~indent in
     ruby_attachments paragraph positioned ~line_start ~block_origin inlines
     @ emphasis_attachments paragraph ~line_start ~line_end ~block_origin inlines advances
     @ ornamented_attachments paragraph ~line_start ~line_end ~block_origin inlines advances
@@ -3373,7 +3412,7 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     if count = 0 then (0, 0)
     else (text.clusters.(line_start).first, text.clusters.(line_end - 1).last)
   in
-  let occupied = !cursor -| alignment_offset in
+  let occupied = ruby_occupied ~line_start inlines spans !cursor -| alignment_offset in
   let hanging =
     hanging_amount paragraph style ~line_end occupied (i64 paragraph.Paragraph.line_extent)
   in

@@ -36,6 +36,7 @@ data JidoriPlan = JidoriPlan
   { jidoriFloor :: !Unit, jidoriHasRoom :: !Bool
   , jidoriTerms :: ![(Atom,Unit)], jidoriInitialField :: ![TabTarget]
   , jidoriInitialCursor :: !Unit
+  , jidoriUnits :: ![Piece]
   } deriving (Eq, Show)
 
 tabBreakAllowed :: Request -> [Atom] -> Atom -> Bool
@@ -110,6 +111,9 @@ plainPiece piece = case pieceStructure piece of Nothing -> True; Just _ -> False
 
 tabTargets :: FieldPhase -> Request -> Piece -> Unit -> [TabTarget]
 tabTargets phase req piece trailing = case pieceStructure piece of
+  Just (Jidori {},atoms)
+    | any (parallelAtom req) atoms && not (any (lineTabAtom req) atoms) ->
+        [TabText (Text.concat (map atomText atoms)) (pieceWidth piece+trailing)]
   Just (Jidori {},atoms)
     | phase == Unpositioned && any (lineTabAtom req) atoms -> [target atom (atomOwn atom+naturalGap req atom next+pressure) | (atom,next,pressure) <- zip3 atoms (map Just (drop 1 atoms) ++ [Nothing]) (pieceInteriorSpacing piece)]
     | otherwise -> [target atom (placementAdvance placement+if atomIndex atom == atomIndex (pieceLast piece) then trailing else 0) | (atom,placement) <- zip (pieceAtoms piece) (piecePlacements piece)]
@@ -209,15 +213,21 @@ jidoriAt :: Request -> Unit -> [TabTarget] -> Int -> [Atom] -> [Unit] -> ([Place
 jidoriAt req cursor following cells atoms pressure = renderJidoriPlan req cursor following 0 (planJidori req cursor following cells atoms pressure)
 
 planJidori :: Request -> Unit -> [TabTarget] -> Int -> [Atom] -> [Unit] -> JidoriPlan
-planJidori req cursor following cells atoms pressure = JidoriPlan
+planJidori req cursor following cells members pressure = JidoriPlan
   { jidoriFloor=target, jidoriHasRoom=surplus > 0
   , jidoriTerms=zip atoms (zipWith (+) gaps extras), jidoriInitialField=following
-  , jidoriInitialCursor=cursor
+  , jidoriInitialCursor=cursor, jidoriUnits=units
   }
   where
     em = sizeInline (shapedSize (requestText req))
-    pairs = zip atoms (drop 1 atoms)
-    gaps = zipWith (+) pressure ([naturalGap req a (Just b) | (a,b) <- pairs] ++ [0 | not (null atoms)])
+    units = structuralPieces req members
+    projected piece
+      | plainPiece piece = pieceFirst piece
+      | otherwise = (pieceFirst piece) { atomOwn=pieceWidth piece,atomText=Text.concat (map atomText (pieceAtoms piece)) }
+    atoms = map projected units
+    pairs = zip (map pieceLast units) (drop 1 atoms)
+    pads = Map.fromList (zip (map atomIndex members) pressure)
+    gaps = [naturalGap req a (Just b)+Map.findWithDefault 0 (atomIndex a) pads | (a,b) <- pairs] ++ [0 | not (null atoms)]
     natural = measureJidori req cursor following 0 False (zip atoms gaps)
     target = max (sum natural) (toInteger cells*em)
     surplus = extentResidual target (sum natural)
@@ -239,18 +249,24 @@ measureJidori req cursor following target reserved = walk cursor
         width = own+gap
 
 renderJidoriPlan :: Request -> Unit -> [TabTarget] -> Unit -> JidoriPlan -> ([Placement],Unit,Unit)
-renderJidoriPlan req cursor following reservedExtent plan = (snd (foldl place (0,[]) (zip atoms advances)),sum advances,maximum (baseHeight:map (sizeBlock . atomSize) atoms))
+renderJidoriPlan req cursor following reservedExtent plan = (snd (foldl place (0,[]) (zip units advances)),sum advances,depth)
   where
     terms = jidoriTerms plan
-    atoms = map fst terms
-    baseHeight = sizeBlock (shapedSize (requestText req))
+    units = jidoriUnits plan
+    depth = maximum (sizeBlock (shapedSize (requestText req)):map pieceHeight units)
     target = max (jidoriFloor plan) reservedExtent
     allocated = measureJidori req cursor following target (jidoriHasRoom plan || reservedExtent > 0) terms
     advances = case reverse allocated of
       [] -> []
       lastAdvance:rest -> reverse ((lastAdvance+extentResidual target (sum allocated)):rest)
-    place :: (Unit,[Placement]) -> (Atom,Unit) -> (Unit,[Placement])
-    place (x,ps) (a,w) = (x+w,ps ++ [(plainPlacement req a) { placementInline=x, placementAdvance=w }])
+    place :: (Unit,[Placement]) -> (Piece,Unit) -> (Unit,[Placement])
+    place (x,ps) (piece,w) = (x+w,ps ++ local)
+      where
+        local | plainPiece piece = [(plainPlacement req (pieceFirst piece)) { placementInline=x, placementAdvance=w }]
+              | otherwise = map (movePlacement x 0) (centeredPiecePlacements depth piece)
+
+parallelAtom :: Request -> Atom -> Bool
+parallelAtom req = any (offLineConstruct (requestWritingMode req) . snd) . atomConstructs
 
 tailSums :: [Unit] -> [Unit]
 tailSums xs = drop 1 (scanr (+) 0 xs)
@@ -362,6 +378,7 @@ rubyPlan req atoms = (concatMap fst others ++ mergedMono,concatMap snd others)
       [] -> ([],[])
       first:rest
         | excess <= 0 -> ([],[])
+        | any (lineTabAtom req) atoms && all (parallelAtom req) bases -> ([],[])
         | any (>0) internal && kind /= Mono ->
             let weights = if jis then 1:internal ++ [1] else 0:internal ++ [0]
                 shares = weighted req excess weights

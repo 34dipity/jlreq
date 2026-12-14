@@ -151,7 +151,7 @@ lineCost req allAtoms atoms geometry end kind widow = (overrun,costBound (badnes
     widowCharge = if widow && final then maybe 0 (\n -> 51840000000*toInteger (max 0 (n-length atoms))) (requestWidowMinimum req) else 0
 
 measure :: Request -> [Atom] -> [Atom] -> Int -> Int -> Bool -> Measured
-measure req allAtoms original start end expanding = Measured annotated width height attachments valid
+measure req allAtoms original start end expanding = Measured annotated occupiedWidth height attachments valid
   where
     st = requestStyle req
     em = sizeInline (shapedSize (requestText req))
@@ -300,4 +300,7 @@ measure req allAtoms original start end expanding = Measured annotated width hei
                    | requestWritingMode req == VerticalRl && placementFrame q == Proportional = RotateClockwise
                    | otherwise = Identity
     (annotated,attachments,annotationHeight) = annotate req atoms placed
+    occupiedWidth
+      | any (lineTabAtom req) atoms = maximum (width:[attachmentInline a+attachmentAdvance a | a <- attachments])
+      | otherwise = width
     height = maximum (sizeBlock (shapedSize (requestText req)) : annotationHeight : map pieceHeight pieces)

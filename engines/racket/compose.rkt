@@ -777,11 +777,26 @@
   (define forced
     (for/fold ([sum : Integer 0]) ([one : Integer (in-vector fixed)]) (chk+ sum one)))
   (define raw-advances (vector-copy advances))
-  (define occupied
-    (+ indent
-       forced
-       (for/fold ([sum : Integer 0]) ([one : Integer (in-vector advances)]) (chk+ sum one))
-       (for/fold ([sum : Integer 0]) ([one : Integer (in-vector gaps)]) (chk+ sum one))))
+  (define tabbed?
+    (for/or : Boolean ([i : Natural (in-range first (add1 last))])
+      (line-sign? para (vector-ref items i))))
+  (: occupied-width (-> IntVector IntVector Integer))
+  (define (occupied-width sizes spaces)
+    (define body (+ indent forced (sum-of sizes) (sum-of spaces)))
+    (cond
+      [(not tabbed?) body]
+      [else
+       (define-values (_cursor limit)
+         (for/fold ([cursor : Integer (+ indent (vector-ref spaces 0) (vector-ref fixed 0))]
+                    [bound : Integer body])
+                   ([i : Natural (in-range count)])
+           (define one (vector-ref items (+ first i)))
+           (values (+ cursor (vector-ref sizes i) (vector-ref spaces (add1 i)) (vector-ref fixed (add1 i)))
+                   (for/fold ([end : Integer bound]) ([mark : attachment (in-list (item-attachments one))]
+                                                       #:when (zero? (attachment-span mark)))
+                     (max end (+ cursor (attachment-offset mark) (attachment-advance mark)))))))
+       limit]))
+  (define occupied (occupied-width advances gaps))
   (define measure (paragraph-line-extent para))
   (define em (item-em (vector-ref items last)))
   (define natural
@@ -797,7 +812,7 @@
        (if (< left (- room))
            (tab-walk para items first last count kept-advances kept-gaps fixed indent pads)
            (values kept-advances cut?)))
-     (define reduced (+ indent forced (sum-of placed-advances) (sum-of kept-gaps)))
+     (define reduced (occupied-width placed-advances kept-gaps))
      (define hung (hang-of para style items last (- reduced measure)))
      (shape placed-advances kept-gaps fixed (- reduced hung) (max 0 (- reduced hung measure))
             hung (max 0 (- measure (- reduced hung))) placed-cut?)]
@@ -808,7 +823,7 @@
      (define-values (placed-advances placed-cut?)
        (tab-walk para items first last count open-advances open-gaps fixed indent pads))
      (shape placed-advances open-gaps fixed
-            (+ indent forced (sum-of placed-advances) (sum-of open-gaps)) 0 0 room placed-cut?)]
+            (occupied-width placed-advances open-gaps) 0 0 room placed-cut?)]
     [else (shape advances gaps fixed natural 0 0 (max 0 room) cut?)]))
 
 (: jidori-line
@@ -1659,7 +1674,9 @@
      (define tails : (HashTable Natural Integer) (make-hasheqv))
      (define before-shares : (HashTable Natural Integer) (make-hasheqv))
      (define after-shares : (HashTable Natural Integer) (make-hasheqv))
-     (define pending : (Listof (List Natural Natural plan)) '())
+     (define pending : (HashTable Natural (List Natural Natural plan)) (make-hasheqv))
+     (define tabbed?
+       (for/or : Boolean ([a : item (in-vector ornamented)]) (line-sign? para a)))
      (define attachments : (HashTable Natural (Listof attachment)) (make-hasheqv))
      (for ([one : ornament (in-list ornaments)])
        (define bases : (Vectorof ornament-base)
@@ -1698,14 +1715,20 @@
        (when (positive? (vector-length bases))
          (define first-index (base-index (vector-ref bases 0)))
          (define last-index (base-index (vector-ref bases (sub1 (vector-length bases)))))
-         (define found
+         (define ordinary
            (plan-ruby one bases
                       (lambda ([em : Positive-Integer])
                         (hang-before para style ornamented first-index em))
                       (lambda ([em : Positive-Integer])
                         (hang-after para style ornamented last-index em))
                       style (paragraph-writing-mode para)))
-         (set! pending (cons (list first-index last-index found) pending))
+         (define group-index-at-start (warichu-of (vector-ref ornamented first-index)))
+         (define found
+           (if (and tabbed? group-index-at-start
+                    (equal? group-index-at-start (warichu-of (vector-ref ornamented last-index))))
+               (plan-parallel one bases ordinary)
+               ordinary))
+         (hash-set! pending (ruby-index one) (list first-index last-index found))
          (define (combine [standing : Integer] [amount : Integer]) : Integer
            (if (base-plan? found) (chk+ standing amount) (max standing amount)))
          (for ([(index amount) (in-hash (plan-separations found))])
@@ -1718,7 +1741,8 @@
        (hash-update! separations index (lambda ([n : Integer]) (chk+ n amount)) (lambda () 0)))
      (for ([(index amount) (in-hash after-shares)])
        (hash-update! tails index (lambda ([n : Integer]) (chk+ n amount)) (lambda () 0)))
-     (for ([entry (in-list (reverse pending))])
+     (for ([one : ruby (in-list constructs)] #:when (hash-has-key? pending (ruby-index one)))
+       (define entry (hash-ref pending (ruby-index one)))
        (define first-index (car entry))
        (define last-index (cadr entry))
        (define found (caddr entry))
@@ -1964,7 +1988,7 @@
        (define-values (spots stack-widths)
          (warichu-layout para style items first last))
        (define span : Positive-Integer (max 1 (add1 (- last first))))
-       (define block-extent
+       (define body-depth
          (for/fold ([most : Integer 0]) ([offset : Natural (in-range span)])
            (define one (vector-ref items (+ first offset)))
            (define found (hash-ref spots (+ first offset) #f))
@@ -1974,20 +1998,17 @@
                    (if (= (+ first offset) (spot-run found))
                        (extent-block (paragraph-size para))
                        0)]
-                  [else
-                   (chk+ (block-room one)
-                         (for/fold ([beside : Integer 0])
-                                   ([found : attachment (in-list (item-attachments one))])
-                           (max beside (extent-block (attachment-size found)))))]))))
+                  [else (block-room one)]))))
        (define block-origin block)
        (define-values (raw-placements raw-marks)
-         (place para style items first last found origin block-origin block-extent))
+         (place para style items first last found origin block-origin body-depth))
        (define annotation-room
          (for/fold ([most : Integer 0]) ([offset : Natural (in-range span)])
            (define one (vector-ref items (+ first offset)))
            (for/fold ([beside : Integer most])
                      ([found : attachment (in-list (item-attachments one))])
              (max beside (extent-block (attachment-size found))))))
+       (define block-extent (chk+ body-depth annotation-room))
        (define shift
          (cond
            [(zero? annotation-room) 0]

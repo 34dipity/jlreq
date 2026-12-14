@@ -23,6 +23,7 @@
          ordinary-class
          ruby-class-of
          plan-ruby
+         plan-parallel
          character-hang
          (struct-out base-plan)
          (struct-out reading-plan)
@@ -196,6 +197,22 @@
   (total-of
    (for/list : (Listof Integer) ([found : annotation (in-list (run-annotations piece))])
      (annotation-advance found))))
+
+(: plan-parallel (-> ruby (Vectorof base) plan plan))
+(define (plan-parallel one bases ordinary)
+  (define width
+    (for/fold ([sum : Integer 0]) ([b : base (in-vector bases)])
+      (chk+ sum (base-advance b))))
+  (match (ruby-runs one)
+    [(list piece)
+     (define excess (chk- (reading-width piece) width))
+     (if (positive? excess)
+         (plan (ann (make-hash) (HashTable Natural Integer))
+               (ann (make-hash) (HashTable Natural Integer))
+               (place-annotations (ruby-index one) (base-index (vector-ref bases 0))
+                                  (- (quotient excess 2)) (run-annotations piece)))
+         ordinary)]
+    [_ ordinary]))
 
 (: run-bases (-> run (Vectorof base) (Listof base)))
 (define (run-bases piece bases)

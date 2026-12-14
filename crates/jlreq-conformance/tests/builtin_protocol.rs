@@ -501,8 +501,10 @@ fn wire_tabbed_jidori_keeps_the_parallel_base_and_shares_ruby_clearance() {
                     assert_eq!(base[index]["inline"], start);
                     assert_eq!(base[index]["advance"], 1000);
                 }
-                assert_eq!(base[1]["block"], 0);
-                assert_eq!(base[2]["block"], sign * 1000);
+                assert_eq!(
+                    [&base[1]["block"], &base[2]["block"]],
+                    [&json!(0), &json!(sign * 1000)]
+                );
                 assert_eq!(line["attachments"][0]["inline"], start - side);
                 assert_eq!(line["attachments"][0]["advance"], width);
             }
