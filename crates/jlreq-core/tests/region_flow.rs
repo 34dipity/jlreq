@@ -579,6 +579,118 @@ fn a_table_never_breaks_between_caption_header_and_first_row() -> Result<(), Fix
     Ok(())
 }
 
+#[test]
+fn simultaneous_marks_share_the_column_instead_of_overlapping() -> Result<(), FixtureError> {
+    use jlreq_core::{
+        DividableTable, FootnoteLine, Illustration, PageElement, PageElementKind, Size,
+    };
+    let grid = PageGrid::new(8, 4, 6, 1)?.with_gaps(block(4), InlineExtent::zero())?;
+    let data = blocks([12, 12, 12]);
+    let header = blocks([4]);
+    let table = DividableTable::new(grid.line_extent(), &data).with_header(&header);
+    let note = FootnoteLine::new(0, InlineExtent::from_units(6), block(6))?;
+    let item = Illustration::new(Size::new(InlineExtent::from_units(16), block(20))?);
+    let input = [
+        PageElement::Line(block(8)),
+        PageElement::Footnote(note),
+        PageElement::Illustration(item),
+        PageElement::Table(table),
+        PageElement::Line(block(8)),
+    ];
+    let placed = grid
+        .place_elements(WritingMode::HorizontalTb, &input)
+        .map_err(|_| FixtureError::Missing("simultaneous marks"))?;
+    let actual = placed
+        .iter()
+        .map(|p| {
+            (
+                p.index(),
+                p.position().page(),
+                p.position().origin().coordinates(),
+            )
+        })
+        .collect::<Vec<_>>();
+    ensure_eq!(
+        actual,
+        [
+            (0, 1, (0, 0)),
+            (2, 1, (8, 12)),
+            (3, 1, (0, 36)),
+            (1, 1, (2, 62)),
+            (3, 2, (0, 0)),
+            (4, 2, (0, 36))
+        ]
+    );
+    let ranges = placed
+        .iter()
+        .filter_map(|p| match p.kind() {
+            PageElementKind::Table(t) => Some(t.rows()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    ensure_eq!(ranges, [0..1, 1..3]);
+    let mut invalid = input;
+    let bad = blocks([12, 68]);
+    if let Some(row) = invalid.get_mut(3) {
+        *row =
+            PageElement::Table(DividableTable::new(grid.line_extent(), &bad).with_header(&header));
+    }
+    ensure_eq!(
+        grid.place_elements(WritingMode::HorizontalTb, &invalid)
+            .err()
+            .map(|failure| failure.index()),
+        Some(3)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_heading_precedes_a_complete_split_note_and_inline_picture() -> Result<(), FixtureError> {
+    use jlreq_core::{BlockHeading, FootnoteLine, Illustration, PageElement, Size};
+    let grid = PageGrid::new(8, 4, 6, 1)?.with_gaps(block(4), InlineExtent::zero())?;
+    let note = FootnoteLine::new(1, InlineExtent::from_units(6), block(6))?;
+    let sizes = blocks([8]);
+    let group = PageElement::Heading(BlockHeading::new(2)?, &sizes);
+    let item = Illustration::new(Size::new(InlineExtent::from_units(16), block(20))?);
+    let input = [
+        group,
+        PageElement::Line(block(8)),
+        PageElement::Footnote(note),
+        PageElement::Footnote(note),
+        PageElement::Footnote(note),
+        PageElement::Footnote(note),
+        PageElement::Line(block(8)),
+        PageElement::Illustration(item),
+    ];
+    let placed = grid
+        .place_elements(WritingMode::HorizontalTb, &input)
+        .map_err(|_| FixtureError::Missing("complete split note"))?;
+    let rows = placed
+        .iter()
+        .map(|p| {
+            (
+                p.index(),
+                p.position().page(),
+                p.position().origin().coordinates(),
+            )
+        })
+        .collect::<Vec<_>>();
+    ensure_eq!(
+        rows,
+        [
+            (0, 1, (0, 6)),
+            (1, 1, (0, 24)),
+            (2, 1, (2, 44)),
+            (3, 1, (2, 53)),
+            (4, 1, (2, 62)),
+            (6, 2, (0, 0)),
+            (7, 2, (8, 12)),
+            (5, 2, (2, 62))
+        ]
+    );
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }
