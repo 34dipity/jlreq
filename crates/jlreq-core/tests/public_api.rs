@@ -3922,6 +3922,128 @@ fn page_search_finishes_an_exact_fit_before_more_expensive_prefixes() {
 }
 
 #[test]
+fn page_search_releases_illustrations_at_their_cluster_and_frees_the_strip() {
+    use jlreq_core::{
+        BlockExtent, Illustration, IllustrationSide, InlineExtent, PageGrid, PagePlan,
+        WrappedIllustration,
+    };
+    let cell = InlineExtent::from_units;
+    let pic =
+        Illustration::new(Size::new(cell(1_000), BlockExtent::from_units(2_000)).expect("figure"));
+    let grid = PageGrid::new(1_000, 4, 4, 1).expect("four rows");
+    for (mode, side, origins, graphic) in [
+        (
+            WritingMode::HorizontalTb,
+            IllustrationSide::InlineStart,
+            [(0, 0), (2_000, 1_000), (2_000, 2_000), (0, 3_000)],
+            (0, 1_000),
+        ),
+        (
+            WritingMode::HorizontalTb,
+            IllustrationSide::InlineEnd,
+            [(0, 0), (0, 1_000), (0, 2_000), (0, 3_000)],
+            (3_000, 1_000),
+        ),
+        (
+            WritingMode::VerticalRl,
+            IllustrationSide::InlineStart,
+            [(3_000, 0), (2_000, 2_000), (1_000, 2_000), (0, 0)],
+            (1_000, 0),
+        ),
+        (
+            WritingMode::VerticalRl,
+            IllustrationSide::InlineEnd,
+            [(3_000, 0), (2_000, 0), (1_000, 0), (0, 0)],
+            (1_000, 3_000),
+        ),
+    ] {
+        let item = WrappedIllustration::new(pic, side)
+            .with_clearance(cell(1_000), 2)
+            .expect("half a line");
+        let plan = PagePlan::new(grid).with_illustration(12, item);
+        let text =
+            shaped("あいうえおかきくけこさし", Frame::FullEm, 1_000).expect("twelve clusters");
+        let paragraph = Paragraph::builder(text, cell(4_000))
+            .breaks((3..36).step_by(3).map(Break::allowed))
+            .writing_mode(mode)
+            .build()
+            .expect("every seam");
+        let mut composer = Composer::new();
+        let laid = composer
+            .compose_pages(&paragraph, &Style::default(), &plan)
+            .expect("strip released at byte twelve");
+        assert_eq!(
+            laid.layout()
+                .lines()
+                .iter()
+                .map(jlreq_core::Line::range)
+                .collect::<Vec<_>>(),
+            [0..12, 12..18, 18..24, 24..36]
+        );
+        assert_eq!(
+            laid.measures(),
+            [cell(4_000), cell(2_000), cell(2_000), cell(4_000)]
+        );
+        assert_eq!(
+            laid.positions()
+                .iter()
+                .map(|p| p.origin().coordinates())
+                .collect::<Vec<_>>(),
+            origins
+        );
+        assert_eq!(
+            laid.illustrations()
+                .iter()
+                .map(|(index, p)| (*index, p.page(), p.origin().coordinates()))
+                .collect::<Vec<_>>(),
+            [(0, 1, graphic)]
+        );
+        assert!(laid.layout().diagnostics().is_empty());
+        let wrong = PagePlan::new(grid).with_illustration(13, item);
+        let err = composer
+            .compose_pages(&paragraph, &Style::default(), &wrong)
+            .expect_err("inside the fifth cluster");
+        assert_eq!(err.code(), "input.invalid-illustration-anchor");
+    }
+}
+
+#[test]
+fn page_search_stacks_simultaneous_illustrations_and_clears_short_strips() {
+    use jlreq_core::{
+        Illustration, IllustrationSide, InlineExtent, PageGrid, PagePlan, WrappedIllustration,
+    };
+    let cell = InlineExtent::from_units;
+    let pic = Illustration::new(Size::square(1_000).expect("image"));
+    let start = WrappedIllustration::new(pic, IllustrationSide::InlineStart);
+    let end = WrappedIllustration::new(pic, IllustrationSide::InlineEnd);
+    let grid = PageGrid::new(1_000, 4, 3, 1).expect("grid");
+    let plan = PagePlan::new(grid)
+        .with_illustration(0, start)
+        .with_illustration(0, end);
+    let text = shaped("あいうえ", Frame::FullEm, 1_000).expect("text");
+    let paragraph = Paragraph::builder(text, cell(4_000))
+        .build()
+        .expect("one line");
+    let mut composer = Composer::new();
+    let laid = composer
+        .compose_pages(&paragraph, &Style::default(), &plan)
+        .expect("two image rows then one text row");
+    assert_eq!(
+        laid.illustrations()
+            .iter()
+            .map(|(i, p)| (*i, p.origin().coordinates()))
+            .collect::<Vec<_>>(),
+        [(0, (0, 0)), (1, (3_000, 1_000))]
+    );
+    assert_eq!(laid.positions()[0].origin().coordinates(), (0, 2_000));
+    let crowded = plan.with_illustration(0, end);
+    let err = composer
+        .compose_pages(&paragraph, &Style::default(), &crowded)
+        .expect_err("no room for the reference");
+    assert_eq!(err.code(), "layout.line-does-not-fit");
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
