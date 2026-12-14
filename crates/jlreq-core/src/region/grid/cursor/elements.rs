@@ -358,51 +358,14 @@ impl Column {
         item: Illustration,
         placement: IllustrationPosition,
     ) -> Option<()> {
-        let grid = self.cursor.grid;
-        let cell = block_extent(grid.em);
-        let depth = item.size().block();
-        let count = depth.covering_cells(cell, grid.line_gap)?;
-        let end = self.cursor.slot.checked_add(count)?;
-        if end > grid.lines {
-            return None;
-        }
-        let origin = cell.grid_origin(self.cursor.slot, grid.lines, grid.line_gap)?;
-        let before = BlockOffset::zero().extent_to(origin);
-        let spare = self.edge()?.checked_sub(before)?;
-        if spare < depth {
-            return None;
-        }
-        let available = cell.grid_span(count, grid.line_gap)?.min(spare);
-        let extra = available.checked_sub(depth)?;
-        let start = match placement {
-            IllustrationPosition::ColumnFoot => {
-                BlockOffset::zero().advanced_by(self.edge()?.checked_sub(depth)?)
-            },
-            IllustrationPosition::NextColumn => origin,
-            IllustrationPosition::AfterReference => {
-                origin.advanced_by(extra.checked_sub(extra.half_rounded_up())?)
-            },
-        };
-        let mut position = self.cursor.on_line(start, depth)?;
-        let side = grid.line_extent.checked_sub(item.size().inline())?;
-        let inline = grid
-            .line_extent
-            .grid_origin(position.column(), grid.columns, grid.column_gap)?
-            .advanced_by(side.checked_sub(side.half_rounded_up())?);
-        position.origin = match self.cursor.mode {
-            WritingMode::HorizontalTb => PagePoint::horizontal(inline, start),
-            WritingMode::VerticalRl => {
-                let far = BlockOffset::zero().advanced_by(grid.size.block());
-                let across = start.extent_to(far).checked_sub(depth)?;
-                PagePoint::vertical(BlockOffset::zero().advanced_by(across), inline)
-            },
-        };
+        let position = self
+            .cursor
+            .place_illustration(item, placement, self.edge()?)?;
         self.rows.push(PlacedElement {
             index,
             position,
             kind: PageElementKind::Illustration(placement),
         });
-        self.cursor.slot = end;
         Some(())
     }
 
@@ -417,6 +380,57 @@ impl Column {
             PageElement::Illustration(picture) => self.figure(index, picture),
             PageElement::Table(table) => self.table(index, table),
         }
+    }
+}
+
+impl PageCursor {
+    pub(in crate::region) fn place_illustration(
+        &mut self,
+        item: Illustration,
+        placement: IllustrationPosition,
+        bottom: BlockExtent,
+    ) -> Option<PagePosition> {
+        let grid = self.grid;
+        let cell = block_extent(grid.em);
+        let depth = item.size().block();
+        let count = depth.covering_cells(cell, grid.line_gap)?;
+        let end = self.slot.checked_add(count)?;
+        if end > grid.lines {
+            return None;
+        }
+        let origin = cell.grid_origin(self.slot, grid.lines, grid.line_gap)?;
+        let before = BlockOffset::zero().extent_to(origin);
+        let spare = bottom.checked_sub(before)?;
+        if spare < depth {
+            return None;
+        }
+        let available = cell.grid_span(count, grid.line_gap)?.min(spare);
+        let extra = available.checked_sub(depth)?;
+        let start = match placement {
+            IllustrationPosition::ColumnFoot => {
+                BlockOffset::zero().advanced_by(bottom.checked_sub(depth)?)
+            },
+            IllustrationPosition::NextColumn => origin,
+            IllustrationPosition::AfterReference => {
+                origin.advanced_by(extra.checked_sub(extra.half_rounded_up())?)
+            },
+        };
+        let mut position = self.on_line(start, depth)?;
+        let side = grid.line_extent.checked_sub(item.size().inline())?;
+        let inline = grid
+            .line_extent
+            .grid_origin(position.column(), grid.columns, grid.column_gap)?
+            .advanced_by(side.checked_sub(side.half_rounded_up())?);
+        position.origin = match self.mode {
+            WritingMode::HorizontalTb => PagePoint::horizontal(inline, start),
+            WritingMode::VerticalRl => {
+                let far = BlockOffset::zero().advanced_by(grid.size.block());
+                let across = start.extent_to(far).checked_sub(depth)?;
+                PagePoint::vertical(BlockOffset::zero().advanced_by(across), inline)
+            },
+        };
+        self.slot = end;
+        Some(position)
     }
 }
 

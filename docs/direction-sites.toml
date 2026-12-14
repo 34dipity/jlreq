@@ -111,7 +111,7 @@ names = 1
 
 [[site]]
 file = "crates/jlreq-core/src/region/grid/cursor/elements.rs"
-item = "Column::insert_figure"
+item = "PageCursor::place_illustration"
 kind = "mapping"
 rule = "4.5.3"
 names = 2
