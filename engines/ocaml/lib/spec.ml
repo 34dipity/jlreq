@@ -414,7 +414,7 @@ let class_of ~(piece : string) ~(frame : Model.frame) ~(role : Model.role option
     end
 
 (** Whether two scalars are one of Appendix A's indivisible two-code-point keys. *)
-let is_pair (first : int) (second : int) : bool = listings first second <> []
+let is_pair (first : int) (second : int) : bool = second <> 0 && listings first second <> []
 
 (** [units] of an em, at [size], rounded away from zero.
     Rounding up rather than truncating is what keeps a quarter em of a 1001-unit em from being narrower than a quarter em of a 1000-unit one. *)

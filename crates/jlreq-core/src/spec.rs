@@ -459,7 +459,7 @@ pub(crate) fn single_has_class(character: char, class: u8) -> bool {
 }
 
 pub(crate) fn is_pair(first: char, second: char) -> bool {
-    !listings([u32::from(first), u32::from(second)]).is_empty()
+    second != '\0' && !listings([u32::from(first), u32::from(second)]).is_empty()
 }
 
 pub(crate) fn is_hiragana(character: char) -> bool {
