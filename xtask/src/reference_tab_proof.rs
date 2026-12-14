@@ -2006,10 +2006,14 @@ mod tests {
         let scratch = write::Scratch::empty("racket-line-reader").expect("fixture");
         let project = scratch.path();
         super::snapshot(&root, project).expect("production files");
-        let path = "engines/racket/proof/reader.rkt";
-        super::checked(project, "raco", &["make", path, "engines/racket/main.rkt"])
-            .expect("typed modules");
-        let extract = || super::checked(project, "racket", &[path]);
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let extract = || super::checked(project, "racket", &[frontend]);
         let native = extract().expect("expanded character predicate");
         assert_eq!(native, "skip-chars\t32\t9\t10\t13\n");
         for (path, before, after, expected) in racket_reader_changes() {
