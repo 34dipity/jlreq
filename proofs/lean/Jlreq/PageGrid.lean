@@ -1048,4 +1048,70 @@ private theorem closing_prefix_witness :
      2 / height = 0 ∧ 2 % height = 2) :=
   closing_prefix 2 5 2 (by decide)
 
+/-- Each reference engine charges one trailing gap while it explores the lines of a heading. -/
+private theorem heading_sum (gap initial : Nat) (rest : List Nat) :
+    rest.foldl (fun used depth => used + depth + gap) initial =
+      initial + rest.sum + rest.length * gap := by
+  induction rest generalizing initial with
+  | nil => simp
+  | cons head tail ih =>
+    rw [List.foldl_cons, ih, List.sum_cons, List.length_cons, Nat.succ_mul]
+    omega
+
+/-- The incremental charge fits exactly when the complete heading has a centered position. -/
+theorem heading_charge (room gap first : Nat) (rest : List Nat)
+    (positive : 0 < first) (nonzero : rest.all (fun n => decide (0 < n)) = true) :
+    (first :: rest).foldl (fun used depth => used + depth + gap) 0 ≤ room + gap ↔
+      (headingLeading room gap first rest).isSome = true := by
+  rw [heading_sum, List.sum_cons, List.length_cons, Nat.succ_mul]
+  by_cases fits : first + rest.sum + rest.length * gap ≤ room
+  · rw [centered_heading room gap first rest positive nonzero fits]
+    simp only [Option.isSome_some, iff_true]
+    omega
+  · rw [heading_oversize room gap first rest (by omega)]
+    simp only [Option.isSome_none, Bool.false_eq_true, iff_false]
+    omega
+
+/-- Two eight-unit lines and two gaps fill a two-slot charge, with one gap inside the title. -/
+private theorem heading_charge_witness :
+    [8, 8].foldl (fun used depth => used + depth + 4) 0 ≤ 20 + 4 ↔
+      (headingLeading 20 4 8 [8]).isSome = true :=
+  heading_charge 20 4 8 [8] (by decide) (by decide)
+
+/-- Sequential filling uses the full column, and horizontal balancing uses the smallest permitted height. -/
+theorem closing_grid (vertical : Bool) (total columns reserved index capacity : Nat)
+    (positive : 0 < columns) (valid : index < total)
+    (fits : total ≤ capacity * columns) (free : reserved < capacity) :
+    (let height := if vertical then capacity else closingHeight total columns reserved
+     index / height < columns ∧ index % height < capacity ∧
+       index / height * height + index % height = index ∧
+       (if vertical || decide (index < reserved) then
+         index / height = index / capacity ∧ index % height = index % capacity
+        else height = closingHeight total columns reserved)) := by
+  have allowance := (closing_capacity total columns reserved capacity positive).mpr ⟨fits,free⟩
+  have room := ((closing_capacity total columns reserved _ positive).mp (Nat.le_refl _)).2
+  cases vertical
+  · dsimp
+    obtain ⟨inside, row, cover⟩ := closing_address total columns reserved index positive valid
+    refine ⟨inside, Nat.lt_of_lt_of_le row allowance, cover, ?_⟩
+    by_cases early : index < reserved
+    · simp [early, Nat.div_eq_of_lt (Nat.lt_trans early room), Nat.div_eq_of_lt (Nat.lt_trans early free),
+            Nat.mod_eq_of_lt (Nat.lt_trans early room), Nat.mod_eq_of_lt (Nat.lt_trans early free)]
+    · simp [early]
+  · have nonempty := Nat.lt_of_le_of_lt (Nat.zero_le _) free
+    have inside := Nat.lt_of_lt_of_le valid fits
+    rw [Nat.mul_comm] at inside
+    have cover := Nat.div_add_mod index capacity
+    rw [Nat.mul_comm] at cover
+    exact ⟨(Nat.div_lt_iff_lt_mul nonempty).mpr inside, Nat.mod_lt _ nonempty, cover, by simp⟩
+
+/-- The fourth row stays in the opening column when a vertical page holds five rows. -/
+private theorem closing_grid_witness :
+    (let height := if true then 4 else closingHeight 5 2 0
+     3 / height < 2 ∧ 3 % height < 4 ∧ 3 / height * height + 3 % height = 3 ∧
+       (if true || decide (3 < (0 : Nat)) then
+         3 / height = 3 / 4 ∧ 3 % height = 3 % 4
+        else height = closingHeight 5 2 0)) :=
+  closing_grid true 5 2 0 3 4 (by decide) (by decide) (by decide) (by decide)
+
 end Jlreq.PageGrid

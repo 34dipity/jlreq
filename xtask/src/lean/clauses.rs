@@ -1057,6 +1057,7 @@ fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         "Jlreq.PageGrid.centered_heading",
         "Jlreq.PageGrid.heading_oversize",
         "Jlreq.PageGrid.heading_prefix",
+        "Jlreq.PageGrid.heading_charge",
     ] {
         require("4.1.6", name, "headingLeading", |en, ja| {
             en.contains("(line width in the block direction) × (line number) + (line gap) * (line number − 1)")
@@ -1299,6 +1300,7 @@ fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         "Jlreq.PageGrid.closing_capacity",
         "Jlreq.PageGrid.closing_address",
         "Jlreq.PageGrid.closing_prefix",
+        "Jlreq.PageGrid.closing_grid",
     ] {
         require("4.1.5", name, "closingHeight", |en, ja| {
             ordered_passages(

@@ -1941,6 +1941,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.heading_charge"
+module = "Jlreq.PageGrid"
+statement = "(room gap first : Nat) (rest : List Nat) (positive : 0 < first) (nonzero : rest.all (fun n => decide (0 < n)) = true) : (first :: rest).foldl (fun used depth => used + depth + gap) 0 ≤ room + gap ↔ (headingLeading room gap first rest).isSome = true"
+type = "∀ (room gap first : Nat) (rest : List.{0} Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) first) (nonzero : @Eq.{1} Bool (@List.all.{0} Nat rest fun (n : Nat) => @Decidable.decide (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) n) (Nat.decLt (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) n)) Bool.true), Iff (@LE.le.{0} Nat instLENat (@List.foldl.{0, 0} Nat Nat (fun (used depth : Nat) => @HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) used depth) gap) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@List.cons.{0} Nat first rest)) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) room gap)) (@Eq.{1} Bool (@Option.isSome.{0} Nat (Jlreq.PageGrid.headingLeading room gap first rest)) Bool.true)"
+model = "Jlreq.PageGrid.headingLeading"
+spec = "4.1.6"
+witness = "Jlreq.PageGrid.heading_charge_witness"
+rust = "leading"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.closing_grid"
+module = "Jlreq.PageGrid"
+statement = "(vertical : Bool) (total columns reserved index capacity : Nat) (positive : 0 < columns) (valid : index < total) (fits : total ≤ capacity * columns) (free : reserved < capacity) : (let height := if vertical then capacity else closingHeight total columns reserved index / height < columns ∧ index % height < capacity ∧ index / height * height + index % height = index ∧ (if vertical || decide (index < reserved) then index / height = index / capacity ∧ index % height = index % capacity else height = closingHeight total columns reserved))"
+type = "∀ (vertical : Bool) (total columns reserved index capacity : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) columns) (valid : @LT.lt.{0} Nat instLTNat index total) (fits : @LE.le.{0} Nat instLENat total (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) capacity columns)) (free : @LT.lt.{0} Nat instLTNat reserved capacity), have height : Nat := @ite.{1} Nat (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) capacity (Jlreq.PageGrid.closingHeight total columns reserved); And (@LT.lt.{0} Nat instLTNat (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) index height) columns) (And (@LT.lt.{0} Nat instLTNat (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) index height) capacity) (And (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) index height) height) (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) index height)) index) (@ite.{1} Prop (@Eq.{1} Bool (Bool.or vertical (@Decidable.decide (@LT.lt.{0} Nat instLTNat index reserved) (Nat.decLt index reserved))) Bool.true) (instDecidableEqBool (Bool.or vertical (@Decidable.decide (@LT.lt.{0} Nat instLTNat index reserved) (Nat.decLt index reserved))) Bool.true) (And (@Eq.{1} Nat (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) index height) (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) index capacity)) (@Eq.{1} Nat (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) index height) (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) index capacity))) (@Eq.{1} Nat height (Jlreq.PageGrid.closingHeight total columns reserved)))))"
+model = "Jlreq.PageGrid.closingHeight"
+spec = "4.1.5"
+witness = "Jlreq.PageGrid.closing_grid_witness"
+rust = "closing_height"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
