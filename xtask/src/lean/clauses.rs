@@ -962,6 +962,30 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "4.2.5",
+            0,
+            "the insertion of left side spacing",
+            "the insertion of right side spacing",
+        ),
+        (
+            "4.2.5",
+            1,
+            "行長との差は，左端にとり",
+            "行長との差は，右端にとり",
+        ),
+        (
+            "4.2.5",
+            0,
+            "306 point = 7 point × 43 characters + 5 point",
+            "306 point = 7 point × 43 characters + 6 point",
+        ),
+        (
+            "4.2.5",
+            1,
+            "315ポイント＝7ポイント×45字",
+            "315ポイント＝7ポイント×44字",
+        ),
+        (
             "4.1.5",
             0,
             "the last pages are treated as the same",

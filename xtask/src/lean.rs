@@ -2051,6 +2051,22 @@ mod tests {
         let mut tree = Tree::load(&root).expect("tracked sources");
         super::page_grid::check(&tree).expect("production starts");
         for (path, before, after) in [
+            (AXIS, "cell > self", "cell >= self"),
+            (
+                AXIS,
+                "self.units.checked_rem(cell.units)?",
+                "self.units.checked_div(cell.units)?",
+            ),
+            (
+                GRID,
+                "self.line_extent.whole_cells(cell)",
+                "cell.whole_cells(self.line_extent)",
+            ),
+            (
+                MODEL,
+                "available - available % cell, available % cell",
+                "available, available % cell",
+            ),
             (
                 CURSOR,
                 "start.mode == WritingMode::VerticalRl",
