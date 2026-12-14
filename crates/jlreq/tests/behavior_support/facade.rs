@@ -311,7 +311,7 @@ pub(crate) fn layout(record: &mut Record, value: &TextLayout) -> Result<(), Beha
         diagnostic(record, each);
     }
     editing(record, value);
-    hits(record, value);
+    hits(record, value)?;
     flow(record, value)?;
     Ok(())
 }
@@ -367,7 +367,7 @@ fn editing(record: &mut Record, value: &TextLayout) {
 }
 
 /// Where hit testing lands at every line origin, at every glyph origin up to the cap, and at each corner of the layout's bounds.
-fn hits(record: &mut Record, value: &TextLayout) {
+fn hits(record: &mut Record, value: &TextLayout) -> Result<(), BehaviorError> {
     let mut points: Vec<Point> = value.lines().iter().map(TextLine::origin).collect();
     points.extend(
         value
@@ -384,9 +384,7 @@ fn hits(record: &mut Record, value: &TextLayout) {
             (bounds.x(), bottom),
             (right, bottom),
         ] {
-            if let Ok(corner) = Point::try_new(x, y) {
-                points.push(corner);
-            }
+            points.push(Point::try_new(x, y)?);
         }
     }
     record.label("hits");
@@ -395,6 +393,7 @@ fn hits(record: &mut Record, value: &TextLayout) {
         point(record, each);
         hit(record, value.hit_test(each));
     }
+    Ok(())
 }
 
 /// How a layout flows into fixed regions two lines of the ordinary size tall, holding orphans and widows to two.

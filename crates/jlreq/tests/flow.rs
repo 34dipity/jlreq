@@ -31,7 +31,7 @@ fn fonts() -> Result<FontLibrary, FixtureError> {
 
 /// A paragraph of `lines` lines at a measure of `per_line` characters.
 fn paragraph(lines: usize, per_line: usize) -> String {
-    "あ".repeat(lines.saturating_mul(per_line))
+    "あ".repeat(per_line).repeat(lines)
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn a_caller_states_where_a_region_must_begin() -> Result<(), FixtureError> {
         "six lines fit in one"
     );
 
-    let flowed = layout.flow_breaking_before(&plan, &[first.len().saturating_add(1)])?;
+    let flowed = layout.flow_breaking_before(&plan, &[first.len() + 1])?;
     ensure_eq!(
         flowed
             .regions()

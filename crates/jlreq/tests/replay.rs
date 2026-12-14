@@ -212,17 +212,19 @@ fn a_bundle_carries_every_field_of_the_layout_it_replays() -> Result<(), Box<dyn
         "the limit must be accepted"
     );
     {
-        let refused =
+        let Err(refused) =
             replay::read(&written.replace("wght:22400", &format!("wght:{}", max_26_6 + 1)))
-                .err()
-                .ok_or("one unit past what 26.6 can hold is refused")?;
+        else {
+            return Err("one unit past what 26.6 can hold is refused".into());
+        };
         ensure_eq!(refused.code(), "layout.invalid-option");
     }
 
     ensure!(written.contains(" tab-stops=stated"), "{written}");
-    let refused = replay::read(&written.replace(" tab-stops=stated", " tab-stops=whatever"))
-        .err()
-        .ok_or("a field with a value the format does not define is refused")?;
+    let Err(refused) = replay::read(&written.replace(" tab-stops=stated", " tab-stops=whatever"))
+    else {
+        return Err("a field with a value the format does not define is refused".into());
+    };
     ensure_eq!(refused.code(), "replay.unknown-field");
     ensure_eq!(
         bundle.options(),

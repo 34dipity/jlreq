@@ -123,9 +123,6 @@
 [files."crates/jlreq/tests/behavior_support/lock.rs"]
 "clippy::disallowed_methods" = 2
 
-[files."crates/jlreq/tests/behavior_support/scenarios.rs"]
-"clippy::string_slice" = 1
-
 [files."crates/jlreq/tests/document_trace.rs"]
 "clippy::disallowed_methods" = 3
 

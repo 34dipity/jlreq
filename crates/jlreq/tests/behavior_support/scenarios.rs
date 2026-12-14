@@ -121,14 +121,18 @@ fn document_item(
     Ok(record)
 }
 
+pub(crate) fn character_ranges(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+    let mut characters = text.char_indices();
+    std::iter::from_fn(move || {
+        let (start, _) = characters.next()?;
+        Some(start..characters.offset())
+    })
+}
+
 /// A shaped text of one cluster per character, each an em wide, as the core goldens build it.
 fn shaped(source: &str, frame: Frame) -> Result<ShapedText, InputError> {
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
-            jlreq_core::InlineExtent::from_units(1_000),
-        )
-    });
+    let clusters = character_ranges(source)
+        .map(|range| Cluster::new(range, jlreq_core::InlineExtent::from_units(1_000)));
     ShapedText::new(source, Size::square(1_000)?, frame, clusters)
 }
 
@@ -569,17 +573,13 @@ fn workloads(corpus: &mut Corpus) -> Result<(), BehaviorError> {
 
     let span_text = "日本語ABC".repeat(24);
     let mut spans = DocumentBuilder::new(span_text.clone());
-    let mut at = 0;
-    let mut alternate = false;
-    while at < span_text.len() {
-        let end = span_text[at..]
-            .char_indices()
-            .nth(1)
-            .map_or(span_text.len(), |(offset, _)| at.saturating_add(offset));
-        let family = if alternate { "Tinos" } else { "Noto Sans JP" };
-        spans.span(at..end, SpanStyle::plain().with_family(family))?;
-        alternate = !alternate;
-        at = end;
+    for (ordinal, range) in character_ranges(&span_text).enumerate() {
+        let family = if ordinal.is_multiple_of(2) {
+            "Noto Sans JP"
+        } else {
+            "Tinos"
+        };
+        spans.span(range, SpanStyle::plain().with_family(family))?;
     }
 
     let shapes = [
@@ -787,7 +787,13 @@ fn editing_example(corpus: &mut Corpus, fonts: &FontLibrary) -> Result<(), Behav
         let text = "これは日本語の文章です。ルビ付きの漢字もあります。";
         let mut editing = DocumentBuilder::new(text);
         let kanji = text.find("漢字").ok_or("the editing example's substring")?;
-        editing.group_ruby(kanji..kanji.saturating_add(6), "かんじ")?;
+        editing.group_ruby(
+            kanji
+                ..kanji
+                    .checked_add("漢字".len())
+                    .ok_or("missing end of the base")?,
+            "かんじ",
+        )?;
         let mut record = Record::new();
         let laid_out = jlreq::layout_document(
             &editing.build()?,
@@ -795,11 +801,9 @@ fn editing_example(corpus: &mut Corpus, fonts: &FontLibrary) -> Result<(), Behav
             LayoutOptions::try_new(160.0, 16.0)?,
         );
         facade::outcome(&mut record, &laid_out)?;
-        if let Ok(layout) = &laid_out {
-            match layout.hit_test_xy(40.0, 8.0) {
-                Ok(hit) => record.count(hit.byte_offset()),
-                Err(error) => facade::error(&mut record, &error),
-            }
+        match laid_out?.hit_test_xy(40.0, 8.0) {
+            Ok(hit) => record.count(hit.byte_offset()),
+            Err(error) => facade::error(&mut record, &error),
         }
         corpus.item("example/facade/editing".to_owned(), record)?;
     }
@@ -883,9 +887,12 @@ fn paragraph_style_example(corpus: &mut Corpus) -> Result<(), BehaviorError> {
     let body = "本文の段落は一文字下げから始まり、行末の孤立を避けます。";
     let quote = "引用は狭い版面で組まれます。";
     let styled = format!("{heading}\n{body}\n{quote}");
-    let body_start = heading.len().saturating_add(1);
-    let body_range = body_start..body_start.saturating_add(body.len());
-    let quote_range = body_range.end.saturating_add(1)..styled.len();
+    let body_start = styled.find(body).ok_or("missing body")?;
+    let body_range = body_start
+        ..body_start
+            .checked_add(body.len())
+            .ok_or("invalid body range")?;
+    let quote_range = styled.find(quote).ok_or("missing quote")?..styled.len();
     let mut paragraphs = DocumentBuilder::new(&styled);
     paragraphs.paragraph_style(
         0..heading.len(),
@@ -1112,21 +1119,14 @@ fn document_layout_with(
 
 /// The benchmark's alternating Japanese and Latin spans, one character each.
 fn many_span_document(text: &str) -> Result<Document, BehaviorError> {
-    let mut boundaries: Vec<_> = text.char_indices().map(|(offset, _)| offset).collect();
-    boundaries.push(text.len());
     let mut builder = DocumentBuilder::new(text);
-    for ordinal in (0..boundaries.len().saturating_sub(1)).step_by(2) {
+    for (ordinal, range) in character_ranges(text).enumerate().step_by(2) {
         let family = if ordinal.is_multiple_of(4) {
             "Noto Sans JP"
         } else {
             "Tinos"
         };
-        if let Some((&start, &end)) = boundaries
-            .get(ordinal)
-            .zip(boundaries.get(ordinal.saturating_add(1)))
-        {
-            builder.span(start..end, SpanStyle::plain().with_family(family))?;
-        }
+        builder.span(range, SpanStyle::plain().with_family(family))?;
     }
     Ok(builder.build()?)
 }
@@ -1145,7 +1145,10 @@ fn variable_span_document(text: &str) -> Result<Document, BehaviorError> {
             bold
         };
         builder.span(
-            start..start.saturating_add(segment),
+            start
+                ..start
+                    .checked_add(segment)
+                    .ok_or("invalid variation range")?,
             SpanStyle::plain().with_variation(variation),
         )?;
     }
@@ -1155,27 +1158,24 @@ fn variable_span_document(text: &str) -> Result<Document, BehaviorError> {
 /// The benchmark's repeated segment of every construct kind.
 fn complex_document(repetitions: usize) -> Result<Document, BehaviorError> {
     const SEGMENT: &str = "漢12強注式\t\n";
-    let mut builder = DocumentBuilder::new(SEGMENT.repeat(repetitions));
-    for repetition in 0..repetitions {
-        let base = repetition.saturating_mul(SEGMENT.len());
+    let text = SEGMENT.repeat(repetitions);
+    let mut builder = DocumentBuilder::new(&text);
+    for (repetition, (base, _)) in text.match_indices(SEGMENT).enumerate() {
+        let at = |delta| {
+            base.checked_add(delta)
+                .ok_or("construct offset exceeds the address space")
+        };
         let size = if repetition.is_multiple_of(2) {
             30.0
         } else {
             22.0
         };
-        builder.span(
-            base..base.saturating_add(11),
-            SpanStyle::plain().with_font_size(size)?,
-        )?;
-        builder.group_ruby(base..base.saturating_add(3), "かん")?;
-        builder.tate_chu_yoko(base.saturating_add(3)..base.saturating_add(5))?;
-        builder.emphasis_dots(base.saturating_add(5)..base.saturating_add(8), '・')?;
-        builder.warichu(base.saturating_add(8)..base.saturating_add(11))?;
-        builder.script(
-            base.saturating_add(11)..base.saturating_add(14),
-            "2",
-            ScriptPosition::Superscript,
-        )?;
+        builder.span(base..at(11)?, SpanStyle::plain().with_font_size(size)?)?;
+        builder.group_ruby(base..at(3)?, "かん")?;
+        builder.tate_chu_yoko(at(3)?..at(5)?)?;
+        builder.emphasis_dots(at(5)?..at(8)?, '・')?;
+        builder.warichu(at(8)?..at(11)?)?;
+        builder.script(at(11)?..at(14)?, "2", ScriptPosition::Superscript)?;
     }
     Ok(builder.build()?)
 }
@@ -1183,10 +1183,7 @@ fn complex_document(repetitions: usize) -> Result<Document, BehaviorError> {
 /// The benchmark's core paragraph, with an emphasis construct on every twentieth cluster when asked for one.
 fn core_paragraph(cluster_count: usize, with_constructs: bool) -> Result<Paragraph, BehaviorError> {
     let source = "日".repeat(cluster_count);
-    let ranges: Vec<_> = source
-        .char_indices()
-        .map(|(start, character)| start..start.saturating_add(character.len_utf8()))
-        .collect();
+    let ranges: Vec<_> = character_ranges(&source).collect();
     let clusters = ranges
         .iter()
         .cloned()

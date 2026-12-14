@@ -36,7 +36,7 @@ type Decoder = fn(&[u8]) -> Result<Record, BehaviorError>;
 const HARNESSES: [(&str, Decoder); 4] = [
     ("composition", composition),
     ("high_level_layout", high_level_layout),
-    ("region_flow", |data| Ok(region_flow(data))),
+    ("region_flow", region_flow),
     ("replay_bundle", replay_bundle),
 ];
 
@@ -90,12 +90,8 @@ fn byte(data: &[u8], index: usize) -> u8 {
 
 /// A shaped annotation of half-em clusters.
 fn annotation(source: &str) -> Result<ShapedText, InputError> {
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
-            jlreq_core::InlineExtent::from_units(500),
-        )
-    });
+    let clusters = crate::scenarios::character_ranges(source)
+        .map(|range| Cluster::new(range, jlreq_core::InlineExtent::from_units(500)));
     ShapedText::new(source, Size::square(500)?, Frame::FullEm, clusters)
 }
 
@@ -132,7 +128,7 @@ const fn style(selector: u8) -> Style {
 
 /// The paragraph a composition seed builds, or the refusal building it met.
 fn composition_paragraph(data: &[u8]) -> Result<Result<Paragraph, InputError>, InputError> {
-    let repeated = usize::from(byte(data, 1) % 64).saturating_add(1);
+    let repeated = (0..=byte(data, 1) % 64).len();
     let source = match byte(data, 0) % 4 {
         0 => "日本Latin、組版。".repeat(repeated),
         1 => "12\t34".to_owned(),
@@ -140,14 +136,8 @@ fn composition_paragraph(data: &[u8]) -> Result<Result<Paragraph, InputError>, I
         _ => "零幅病的入力".repeat(repeated),
     };
     let advance = composition_advance(byte(data, 2));
-    let clusters: Vec<Cluster> = source
-        .char_indices()
-        .map(|(start, character)| {
-            Cluster::new(
-                start..start.saturating_add(character.len_utf8()),
-                jlreq_core::InlineExtent::from_units(advance),
-            )
-        })
+    let clusters: Vec<Cluster> = crate::scenarios::character_ranges(&source)
+        .map(|range| Cluster::new(range, jlreq_core::InlineExtent::from_units(advance)))
         .collect();
     let base_end = clusters.first().map_or(0, |cluster| cluster.range().end);
     let text = ShapedText::new(
@@ -374,7 +364,9 @@ fn high_level_layout(data: &[u8]) -> Result<Record, BehaviorError> {
             builder
                 .furiwake(
                     0..half.max(1),
-                    u16::from(byte(0) % 3).saturating_add(2),
+                    u16::from(byte(0) % 3)
+                        .checked_add(2)
+                        .ok_or("invalid split count")?,
                     0.5,
                 )
                 .is_ok(),
@@ -405,36 +397,45 @@ fn high_level_layout(data: &[u8]) -> Result<Record, BehaviorError> {
     Ok(record)
 }
 
+fn line_depth(value: u8) -> Result<jlreq_core::BlockExtent, BehaviorError> {
+    i32::from(value)
+        .checked_mul(16)
+        .and_then(|v| v.checked_add(1))
+        .map(jlreq_core::BlockExtent::from_units)
+        .ok_or_else(|| BehaviorError::from("flow depth overflow"))
+}
+
 /// `fuzz_targets/region_flow.rs`: a run of lines flowed through the plan the seed describes.
-fn region_flow(data: &[u8]) -> Record {
+fn region_flow(data: &[u8]) -> Result<Record, BehaviorError> {
     let mut record = Record::new();
     let byte = |index: usize| data.get(index).copied().unwrap_or_default();
-    let plan = RegionPlan::builder(jlreq_core::BlockExtent::from_units(
-        i32::from(byte(0)).saturating_mul(16).saturating_add(1),
-    ))
-    .line_gap(jlreq_core::BlockExtent::from_units(i32::from(byte(1) % 32)))
-    .orphan(u16::from(byte(2) % 5))
-    .widow(u16::from(byte(3) % 5))
-    .extents(
-        data.get(4..4_usize.saturating_add(usize::from(byte(4) % 4)))
-            .unwrap_or_default()
-            .iter()
-            .map(|each| {
-                jlreq_core::BlockExtent::from_units(
-                    i32::from(*each).saturating_mul(16).saturating_add(1),
-                )
-            }),
-    );
+    let plan = RegionPlan::builder(line_depth(byte(0))?)
+        .line_gap(jlreq_core::BlockExtent::from_units(i32::from(byte(1) % 32)))
+        .orphan(u16::from(byte(2) % 5))
+        .widow(u16::from(byte(3) % 5))
+        .extents(
+            data.get(4..)
+                .and_then(|slice| slice.get(..usize::from(byte(4) % 4)))
+                .unwrap_or_default()
+                .iter()
+                .copied()
+                .map(line_depth)
+                .collect::<Result<Vec<_>, _>>()?,
+        );
     let plan = if byte(5) & 1 == 0 {
         plan
     } else {
-        plan.count(usize::from(byte(6)).saturating_add(1))
+        plan.count(
+            usize::from(byte(6))
+                .checked_add(1)
+                .ok_or("flow count overflow")?,
+        )
     };
     let plan = match plan.build() {
         Ok(plan) => plan,
         Err(error) => {
             input_error(&mut record, &error);
-            return record;
+            return Ok(record);
         },
     };
 
@@ -442,14 +443,16 @@ fn region_flow(data: &[u8]) -> Record {
     let mut run = Vec::new();
     let mut paragraph = 0_usize;
     for (at, chunk) in body.chunks(2).take(512).enumerate() {
-        let extent = i32::from(chunk.first().copied().unwrap_or_default()).saturating_mul(8);
+        let extent = i32::from(chunk.first().copied().unwrap_or_default())
+            .checked_mul(8)
+            .ok_or("extent overflow")?;
         let control = chunk.get(1).copied().unwrap_or_default();
         if control & 0x40 != 0 {
-            paragraph = paragraph.saturating_add(1);
+            paragraph = paragraph.checked_add(1).ok_or("paragraph overflow")?;
         }
-        let start = at.saturating_mul(3);
+        let start = at.checked_mul(3).ok_or("line offset overflow")?;
         match FlowLine::new(
-            start..start.saturating_add(3),
+            start..start.checked_add(3).ok_or("invalid line end")?,
             jlreq_core::BlockExtent::from_units(extent),
             paragraph,
         ) {
@@ -480,7 +483,7 @@ fn region_flow(data: &[u8]) -> Record {
         },
         Err(error) => lock::core_refusal(&mut record, &error),
     }
-    record
+    Ok(record)
 }
 
 /// `fuzz_targets/replay_bundle.rs`: the bundle read, written back, and shrunk under the harness's structural predicate.

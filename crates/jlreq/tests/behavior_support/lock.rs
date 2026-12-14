@@ -5,7 +5,6 @@
 //! Canonical behavior-lock encoding and comparison.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::ops::Range;
@@ -383,7 +382,10 @@ pub(crate) fn hold(
             kept.push('\n');
             kept
         });
-    let skipped = stored.lines().count().saturating_sub(kept.lines().count());
+    let skipped = stored
+        .lines()
+        .filter(|line| unexamined.iter().any(|prefix| line.starts_with(prefix)))
+        .count();
     let committed = parse(&kept)?;
 
     let mut moved = Vec::new();
@@ -429,14 +431,20 @@ fn changed_lock(moved: &[&str], gone: &[&str], added: &[&str]) -> LockError {
         ("new", added),
     ] {
         for name in names.iter().take(LISTED) {
-            let _item = writeln!(report, "  {heading}: {name}");
+            report.push_str("  ");
+            report.push_str(heading);
+            report.push_str(": ");
+            report.push_str(name);
+            report.push('\n');
         }
-        if names.len() > LISTED {
-            let _overflow = writeln!(
-                report,
-                "  {heading}: and {more} more",
-                more = names.len().saturating_sub(LISTED)
-            );
+        if let Some(rest) = names.get(LISTED..)
+            && !rest.is_empty()
+        {
+            report.push_str("  ");
+            report.push_str(heading);
+            report.push_str(": and ");
+            report.push_str(&rest.len().to_string());
+            report.push_str(" more\n");
         }
     }
     LockError::Changed(report)
@@ -446,7 +454,10 @@ fn changed_lock(moved: &[&str], gone: &[&str], added: &[&str]) -> LockError {
 fn render(observed: &BTreeMap<String, String>) -> String {
     let mut rendered = String::new();
     for (name, digest) in observed {
-        let _entry = writeln!(rendered, "{name} {digest}");
+        rendered.push_str(name);
+        rendered.push(' ');
+        rendered.push_str(digest);
+        rendered.push('\n');
     }
     rendered
 }
@@ -454,8 +465,7 @@ fn render(observed: &BTreeMap<String, String>) -> String {
 /// Read committed lock lines back, refusing a line that is not `name digest` and a name stated twice.
 fn parse(text: &str) -> Result<BTreeMap<String, String>, LockError> {
     let mut committed = BTreeMap::new();
-    for (index, line) in text.lines().enumerate() {
-        let number = index.saturating_add(1);
+    for (number, line) in (1..).zip(text.lines()) {
         let Some((name, digest)) = line.split_once(' ') else {
             return Err(LockError::MalformedLine {
                 number,
