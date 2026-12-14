@@ -21,6 +21,7 @@ const FIGURE: &str = "crates/jlreq-core/src/region/grid/illustration.rs";
 const FOOTNOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
 const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
 const PLAN: &str = "crates/jlreq-core/src/region/page_plan.rs";
+const DRAWING: &str = "crates/jlreq/src/result/page_geometry.rs";
 const WRAPPING: &str = "crates/jlreq-core/src/region/page_plan/wrapping.rs";
 const MODEL: &str = "proofs/lean/Jlreq/PageGrid.lean";
 
@@ -31,6 +32,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     for (file, module) in [
         (ROOT, "region"),
         (REGION, "grid"),
+        ("crates/jlreq/src/result.rs", "page_geometry"),
         (REGION, "page_plan"),
         (PLAN, "wrapping"),
         (GRID, "cursor"),
@@ -49,10 +51,17 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, TABLE)?, TABLE_FLOW)?;
     primitives(required(tree, ELEMENTS)?, COLUMN)?;
     primitives(required(tree, WRAPPING)?, WRAP_SLOTS)?;
+    let geometry = required(tree, DRAWING)?;
+    let edge = if primitives(geometry, &TRANSLATION.replace("EDGE", "checked_add")).is_ok() {
+        "+"
+    } else {
+        primitives(geometry, &TRANSLATION.replace("EDGE", "checked_sub"))?;
+        "-"
+    };
     let axis = required(tree, AXIS)?;
     for decrement in ["0", "1"] {
         if primitives(axis, &EXTENT.replace("SUBTRACT", decrement)).is_ok() {
-            let projected = TERMS.replace("SUBTRACT", decrement);
+            let projected = TERMS.replace("SUBTRACT", decrement).replace("EDGE", edge);
             return definitions(tree, MODEL, "PageGrid", &projected);
         }
     }
@@ -193,7 +202,76 @@ def overlapsBand (first after used stop : Nat) : Bool :=
 
 def atReference (paragraph first after source byte : Nat) : Bool :=
   decide (¬ (source < paragraph ∨ (source = paragraph ∧ byte < first)) ∧
-    (source < paragraph ∨ (source = paragraph ∧ byte < after)))";
+    (source < paragraph ∨ (source = paragraph ∧ byte < after)))
+
+def onPage (vertical : Bool) (em : Int) (slot origin point : Int × Int) : Int × Int :=
+  if vertical then (point.1 + (slot.1 EDGE em - origin.1), point.2 + slot.2)
+  else (point.1 + slot.1, point.2 + (slot.2 - origin.2))";
+
+const TRANSLATION: &str = r"
+struct Translation {
+    dx: i64,
+    dy: i64,
+}
+
+impl Translation {
+    fn add(value: i32, delta: i64) -> Result<i32, LayoutError> {
+        let translated = i64::from(value).checked_add(delta).ok_or_else(overflow)?;
+        let Ok(result) = i32::try_from(translated) else {
+            return Err(overflow());
+        };
+        Ok(result)
+    }
+
+    fn point(&self, p: Point) -> Result<Point, LayoutError> {
+        Ok(Point::from_fixed(
+            Self::add(p.x.raw(), self.dx)?,
+            Self::add(p.y.raw(), self.dy)?,
+        ))
+    }
+
+    fn rect(&self, r: Rect) -> Result<Rect, LayoutError> {
+        let Point { x, y } = self.point(Point::from_components(r.x, r.y))?;
+        Ok(Rect::from_components(x, y, r.width, r.height))
+    }
+
+    fn between(from: Fixed26_6, to: i32) -> Result<i64, LayoutError> {
+        i64::from(to)
+            .checked_sub(i64::from(from.raw()))
+            .ok_or_else(overflow)
+    }
+}
+
+impl TextLine {
+    pub(crate) fn on_page(
+        &mut self,
+        position: jlreq_core::PagePosition,
+        em: i32,
+    ) -> Result<(), LayoutError> {
+        let (x, y) = position.origin().coordinates();
+        let delta = match self.writing_mode {
+            WritingMode::HorizontalTb => Translation {
+                dx: i64::from(x),
+                dy: Translation::between(self.origin.y, y)?,
+            },
+            WritingMode::VerticalRl => Translation {
+                dx: Translation::between(self.origin.x, x.EDGE(em).ok_or_else(overflow)?)?,
+                dy: i64::from(y),
+            },
+        };
+        self.origin = delta.point(self.origin)?;
+        for glyph in &mut self.glyphs {
+            glyph.x = Translation::add(glyph.x, delta.dx)?;
+            glyph.y = Translation::add(glyph.y, delta.dy)?;
+        }
+        for gap in &mut self.glyphless_cells {
+            gap.cell.bounds = delta.rect(gap.cell.bounds)?;
+        }
+        self.hit_bounds = Self::hit_bounds_for(&self.glyphs);
+        Ok(())
+    }
+}
+";
 
 const WRAP_SLOTS: &str = r"
 impl WrappedIllustration {

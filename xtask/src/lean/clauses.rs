@@ -77,6 +77,7 @@ fn figure_75(en: &str, ja: &str) -> bool {
 fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
         "lineOrigin" => ("line_origin", "none"),
+        "onPage" => ("on_page", "none"),
         "tableHeader" => ("includes_header", "none"),
         "tableCount" => ("fragment", "none"),
         "dataPrefix" => ("data_rows", "none"),
@@ -1069,6 +1070,14 @@ fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         "columnAddress",
         |en, ja| ordered_passages(en, ja, &GRID_PROGRESSION),
     );
+    for name in [
+        "Jlreq.PageGrid.reading_edge",
+        "Jlreq.PageGrid.relative_cells",
+    ] {
+        require("2.3.2", name, "onPage", |en, ja| {
+            ordered_passages(en, ja, &GRID_PROGRESSION)
+        });
+    }
     for name in ["Jlreq.PageGrid.leading_cell", "Jlreq.PageGrid.outside_grid"] {
         require("2.3.2", name, "lineOrigin", |en, ja| {
             ordered_passages(en, ja, &GRID_PROGRESSION)

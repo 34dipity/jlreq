@@ -823,4 +823,35 @@ private theorem block_release_witness :
     atReference 1 0 6 0 0 = (decide (0 = (1 : Nat)) && releases 0 6 0) :=
   block_release 1 0 6 0 0
 
+/-- Express a point in the same coordinate system as the first cell on the page. -/
+def onPage (vertical : Bool) (em : Int) (slot origin point : Int × Int) : Int × Int :=
+  if vertical then (point.1 + (slot.1 + em - origin.1), point.2 + slot.2)
+  else (point.1 + slot.1, point.2 + (slot.2 - origin.2))
+
+/-- A vertical line starts on the right edge and a horizontal line starts at the top. -/
+theorem reading_edge (vertical : Bool) (em : Int) (slot origin : Int × Int) :
+    onPage vertical em slot origin origin =
+      if vertical then (slot.1 + em, origin.2 + slot.2) else (origin.1 + slot.1, slot.2) := by
+  cases vertical <;> simp [onPage] <;> omega
+
+/-- The displacement of any two cells survives a change of page. -/
+theorem relative_cells (vertical : Bool) (em : Int) (slot origin a b : Int × Int) :
+    (onPage vertical em slot origin a).1 - (onPage vertical em slot origin b).1 = a.1 - b.1 ∧
+    (onPage vertical em slot origin a).2 - (onPage vertical em slot origin b).2 = a.2 - b.2 := by
+  cases vertical <;> simp [onPage] <;> omega
+
+/-- The first vertical cell occupies the last sixteen units along the horizontal axis. -/
+private theorem reading_edge_witness :
+    onPage true 16 (20, 40) (0, 0) (0, 0) =
+      if true then (20 + 16, 0 + 40) else (0 + 20, 40) :=
+  reading_edge true 16 (20, 40) (0, 0)
+
+/-- The first cell in a later horizontal column preserves its distance from the next one. -/
+private theorem relative_cells_witness :
+    (onPage false 16 (40, 0) (0, 32) (16, 32)).1 - (onPage false 16 (40, 0) (0, 32) (0, 32)).1 =
+      16 - 0 ∧
+    (onPage false 16 (40, 0) (0, 32) (16, 32)).2 - (onPage false 16 (40, 0) (0, 32) (0, 32)).2 =
+      32 - 32 :=
+  relative_cells false 16 (40, 0) (0, 32) (16, 32) (0, 32)
+
 end Jlreq.PageGrid
