@@ -60,6 +60,62 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn a_selection_and_a_caret_can_address_either_side_of_a_page_break() -> Result<(), FixtureError> {
+    use jlreq::Affinity::{Downstream, Upstream};
+    let fonts = fonts()?;
+    let format = PageFormat::try_new(16.0, 2, 2, 1)?.with_gaps(4.0, 0.0)?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
+        let layout = jlreq::layout(&"字".repeat(10), &fonts, options)?;
+        let mut spreads = layout.spreads();
+        let first = spreads
+            .next()
+            .ok_or_else(|| FixtureError::Mismatch("no opening spread".into()))?;
+        let second = spreads
+            .next()
+            .ok_or_else(|| FixtureError::Mismatch("no second spread".into()))?;
+        ensure_eq!(first.index(), 0);
+        ensure_eq!(first.pages().len(), 1);
+        ensure_eq!(second.index(), 1);
+        ensure_eq!(
+            second
+                .pages()
+                .iter()
+                .map(jlreq::Page::number)
+                .collect::<Vec<_>>(),
+            [2, 3]
+        );
+        let left = if mode == WritingMode::VerticalRl {
+            3
+        } else {
+            2
+        };
+        ensure_eq!(second.left().map(jlreq::Page::number), Some(left));
+        ensure_eq!(second.right().map(jlreq::Page::number), Some(5 - left));
+        ensure!(spreads.next().is_none());
+        ensure_eq!(layout.caret_page(12, Downstream), Some(1));
+        ensure_eq!(layout.caret_page(12, Upstream), Some(2));
+        ensure_eq!(layout.caret_page(11, Upstream), None);
+        ensure_eq!(layout.page_for_line(4).map(jlreq::Page::number), Some(3));
+        ensure!(layout.page_for_line(5).is_none());
+        for (page, range) in [(1, 9..12), (2, 12..24), (3, 24..27)] {
+            ensure_eq!(
+                layout.selection_rects_on_page(page, 9..27),
+                layout.selection_rects(range.clone())
+            );
+            ensure_eq!(
+                layout.selection_rects_filled_on_page(page, 9..27),
+                layout.selection_rects_filled(range)
+            );
+        }
+        ensure!(layout.selection_rects_on_page(1, 12..15).is_empty());
+        ensure!(layout.selection_rects_on_page(3, 11..30).is_empty());
+        ensure!(layout.selection_rects_on_page(4, 0..30).is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn caret_motion_keeps_the_column_relative_inline_offset() -> Result<(), FixtureError> {
     use jlreq::Affinity::Upstream;
     let fonts = fonts()?;
