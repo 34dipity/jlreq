@@ -1846,6 +1846,85 @@ mod tests {
     use crate::{shared, write};
 
     #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn the_typed_reader_tests_the_line_consumed_by_the_ocaml_entry_point() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-line-reader").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        super::prepare(project).expect("typed modules");
+        let extract = || {
+            super::checked(project,"dune",&["build","--root",".","--build-dir","build","-j","2",
+                "engines/ocaml/bin/.jlreq_ocaml_engine.eobjs/byte/dune__exe__Jlreq_ocaml_engine.cmt",
+                "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt",
+                "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt",
+                "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt",
+            ]).expect("all reader dependencies compile");
+            super::checked(project, "./frontend", &["reader"])
+        };
+        let native = extract().expect("resolved byte predicate");
+        assert_eq!(native, "all-bytes\t32\t9\t10\t13\n");
+        let protocol = "engines/ocaml/proto/protocol.ml";
+        let main = "engines/ocaml/bin/jlreq_ocaml_engine.ml";
+        for (path, before, after, expected) in [
+            (
+                "engines/ocaml/proto/json.ml",
+                "character = '\\t'",
+                "character = '\\012'",
+                Some("all-bytes\t32\t12\t10\t13\n"),
+            ),
+            (
+                protocol,
+                "String.for_all Json.is_space line",
+                "String.exists Json.is_space line",
+                None,
+            ),
+            (protocol, "Utf8.is_valid line", "Utf8.is_valid \"\"", None),
+            (
+                protocol,
+                "String.for_all Json.is_space line",
+                "String.for_all Json.is_space \"\"",
+                None,
+            ),
+            (
+                protocol,
+                "Json.parse ~number line",
+                "Json.parse ~number \"{}\"",
+                None,
+            ),
+            (
+                main,
+                "~at_limit:(remaining = 0) line",
+                "~at_limit:(remaining = 0) (line ^ \"x\")",
+                None,
+            ),
+            (
+                main,
+                "try serve () with",
+                "try (if false then serve ()) with",
+                None,
+            ),
+        ] {
+            let file = project.join(path);
+            let original = fs::read_to_string(&file).expect("native source");
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            write::file(&file, original.replace(before, after).as_bytes()).expect("changed reader");
+            match expected {
+                Some(output) => assert_eq!(extract().expect("mutated predicate"), output),
+                None => assert!(
+                    extract()
+                        .expect_err("unverified call")
+                        .to_string()
+                        .contains("reader"),
+                    "{after}"
+                ),
+            }
+            write::file(&file, original.as_bytes()).expect("restore");
+        }
+        assert_eq!(extract().expect("restored predicate"), native);
+    }
+
+    #[test]
     fn annotation_inventory_requires_every_option_and_grouping_case() {
         let mut report = String::new();
         for state in ["ordinary", "tcy"] {
