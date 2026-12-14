@@ -544,8 +544,8 @@ impl fmt::Display for Layout {
             }
             write!(formatter, "{ordinal}: {line}")?;
         }
-        for diagnostic in &self.diagnostics {
-            if !self.lines.is_empty() || diagnostic != &self.diagnostics[0] {
+        for (ordinal, diagnostic) in self.diagnostics.iter().enumerate() {
+            if !self.lines.is_empty() || ordinal > 0 {
                 formatter.write_str("\n")?;
             }
             write!(formatter, "{diagnostic}")?;

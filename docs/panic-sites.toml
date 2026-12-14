@@ -13,7 +13,6 @@
 # A rise fails the gate and names the file.
 
 [files]
-"crates/jlreq-core/src/layout.rs" = 1
 "crates/jlreq-core/src/paragraph.rs" = 5
 "crates/jlreq-core/src/pipeline/adjustment.rs" = 8
 "crates/jlreq-core/src/pipeline/composition.rs" = 34
