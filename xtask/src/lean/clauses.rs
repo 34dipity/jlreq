@@ -77,6 +77,9 @@ fn figure_75(en: &str, ja: &str) -> bool {
 fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
         "lineOrigin" => ("line_origin", "none"),
+        "tableHeader" => ("includes_header", "none"),
+        "tableCount" => ("fragment", "none"),
+        "dataPrefix" => ("data_rows", "none"),
         "coveringLines" => ("covering_cells", "none"),
         "weightedProduct" => ("weighted", "none"),
         "columnAddress" | "spreadSide" | "keepsIllustration" => ("position", "none"),
@@ -824,6 +827,65 @@ fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn dividable_table_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.table_omission", "tableHeader"),
+        ("Jlreq.PageGrid.table_spreads", "tableHeader"),
+        ("Jlreq.PageGrid.data_prefix", "dataPrefix"),
+        ("Jlreq.PageGrid.table_group", "tableCount"),
+    ] {
+        require("4.4.6", name, model, |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "position with specified line direction gap",
+                        "少なくとも指定された空き量を確保して開始する",
+                    ),
+                    (
+                        "The inline length of the table shall not hang out",
+                        "表の基本版面の字詰め方向の幅は，基本版面における行長を超えないようにする",
+                    ),
+                    ("and between lines of the table", "表の行の境界で分割する"),
+                    (
+                        "Captions and header line shall not be divided",
+                        "キャプション及びヘッダー行は，次の箇所で分割してはならない",
+                    ),
+                    (
+                        "Between header with two lines",
+                        "複数行となったキャプションの行間",
+                    ),
+                    (
+                        "Between caption and header column",
+                        "キャプションとヘッダー行との間",
+                    ),
+                    (
+                        "Between header column and the first column of the content",
+                        "ヘッダー行とそれにつづくヘッダーでない行との間",
+                    ),
+                    (
+                        "The same header column shall also be set",
+                        "先頭ページに掲げたものと同じ内容で掲げる",
+                    ),
+                    (
+                        "if the following page is odd, there is usually no header column",
+                        "次のページが奇数ページの場合は，ヘッダー行を掲げない",
+                    ),
+                    (
+                        "the top KEISEN of the divided position shall be invisible",
+                        "先頭側の分割位置の罫線は不可視",
+                    ),
+                    (
+                        "both top and bottom KEISENs are visible",
+                        "両方を可視とする方法もある",
+                    ),
+                ],
+            )
+        });
+    }
+}
+
 fn illustration_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for (name, model) in [
         ("Jlreq.PageGrid.illustration_ratio", "keepsIllustration"),
@@ -1030,6 +1092,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     };
     page_rules(&mut require);
     illustration_rules(&mut require);
+    dividable_table_rules(&mut require);
     footnote_rules(&mut require);
     heading_rules(&mut require);
     line_rules(&mut require);

@@ -15,6 +15,7 @@ const ROOT: &str = "crates/jlreq-core/src/lib.rs";
 const AXIS: &str = "crates/jlreq-core/src/axis.rs";
 const REGION: &str = "crates/jlreq-core/src/region.rs";
 const CURSOR: &str = "crates/jlreq-core/src/region/grid/cursor.rs";
+const TABLE: &str = "crates/jlreq-core/src/region/grid/cursor/table.rs";
 const FIGURE: &str = "crates/jlreq-core/src/region/grid/illustration.rs";
 const FOOTNOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
 const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
@@ -28,6 +29,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         (ROOT, "region"),
         (REGION, "grid"),
         (GRID, "cursor"),
+        (CURSOR, "table"),
         (GRID, "footnotes"),
         (GRID, "illustration"),
     ] {
@@ -38,6 +40,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, CURSOR)?, HEADING)?;
     primitives(required(tree, FOOTNOTES)?, NOTES)?;
     primitives(required(tree, FIGURE)?, ILLUSTRATION)?;
+    primitives(required(tree, TABLE)?, TABLE_FLOW)?;
     let axis = required(tree, AXIS)?;
     for decrement in ["0", "1"] {
         if primitives(axis, &EXTENT.replace("SUBTRACT", decrement)).is_ok() {
@@ -141,7 +144,178 @@ def keepsIllustration (depth room inside outside : Nat) : Bool :=
   else decide (room * outside ≥ (depth - room) * inside)
 
 def coveringLines (depth em gap : Nat) : Nat :=
-  (depth + gap - 1) / (em + gap) + 1";
+  (depth + gap - 1) / (em + gap) + 1
+
+def tableHeader (present first every vertical : Bool) (page : Nat) : Bool :=
+  present && (first || every || !vertical || decide (page % 2 = 0))
+
+def dataPrefix (room : Nat) : List Nat → Nat
+  | [] => 0
+  | row :: rest =>
+    if row > room then 0 else dataPrefix (room - row) rest + 1
+
+def tableCount (room : Nat) (caption header rows : List Nat) : Nat :=
+  if caption.sum > room then 0
+  else if header.sum > room - caption.sum then 0
+  else dataPrefix (room - caption.sum - header.sum) rows";
+
+const TABLE_FLOW: &str = r"
+impl<'a> DividableTable<'a> {
+    #[must_use]
+    pub const fn new(inline: InlineExtent, rows: &'a [BlockExtent]) -> Self {
+        Self {
+            inline,
+            caption: &[],
+            header: &[],
+            rows,
+            gap: None,
+            repeat: false,
+            both: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_caption(mut self, lines: &'a [BlockExtent]) -> Self {
+        self.caption = lines;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_header(mut self, rows: &'a [BlockExtent]) -> Self {
+        self.header = rows;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_gap(mut self, gap: BlockExtent) -> Self {
+        self.gap = Some(gap);
+        self
+    }
+
+    #[must_use]
+    pub const fn repeat_every_header(mut self) -> Self {
+        self.repeat = true;
+        self
+    }
+
+    #[must_use]
+    pub const fn show_both_rules(mut self) -> Self {
+        self.both = true;
+        self
+    }
+
+    fn includes_header(self, first: bool, mode: WritingMode, page: usize) -> bool {
+        !self.header.is_empty()
+            && (first || self.repeat || mode == WritingMode::HorizontalTb || page % 2 == 0)
+    }
+
+    fn valid(self, limit: InlineExtent) -> bool {
+        self.inline.is_positive()
+            && self.inline <= limit
+            && !self.rows.is_empty()
+            && self.gap.is_none_or(|gap| !gap.is_negative())
+            && self
+                .rows
+                .iter()
+                .chain(self.caption)
+                .chain(self.header)
+                .all(|row| row.is_positive())
+    }
+
+    fn fragment(self, cursor: PageCursor, start: usize) -> Option<(TableFragment, PageCursor)> {
+        let grid = cursor.grid;
+        let initial = grid.position(cursor.mode, cursor.ordinal, cursor.slot)?;
+        let caption = start == 0 && !self.caption.is_empty();
+        let header = self.includes_header(start == 0, cursor.mode, initial.page());
+        let gap = self.gap.unwrap_or(grid.line_gap);
+        let room = cursor.table_room(gap)?;
+        let mut free = room;
+        if caption {
+            free = reserve(free, self.caption)?;
+        }
+        if header {
+            free = reserve(free, self.header)?;
+        }
+        let (count, rest) = data_rows(free, self.rows.get(start..)?)?;
+        let end = start.checked_add(count)?;
+        let depth = room.checked_sub(rest)?;
+        let used = grid.size.block().checked_sub(rest)?;
+        let edge = grid.size.block().checked_sub(room)?;
+        let position = cursor.on_line(BlockOffset::zero().advanced_by(edge), depth)?;
+        let slot = used.covering_cells(block_extent(grid.em), grid.line_gap)?;
+        let trailing = self.both || end == self.rows.len();
+        Some((
+            TableFragment {
+                position,
+                rows: start..end,
+                caption,
+                header,
+                depth,
+                rules: (true, trailing),
+            },
+            PageCursor { slot, ..cursor },
+        ))
+    }
+}
+
+fn reserve(mut free: BlockExtent, lines: &[BlockExtent]) -> Option<BlockExtent> {
+    for &line in lines {
+        if line > free {
+            return None;
+        }
+        free = free.checked_sub(line)?;
+    }
+    Some(free)
+}
+
+fn data_rows(mut free: BlockExtent, rows: &[BlockExtent]) -> Option<(usize, BlockExtent)> {
+    let mut count = 0_usize;
+    for &row in rows {
+        if row > free {
+            break;
+        }
+        free = free.checked_sub(row)?;
+        count = count.checked_add(1)?;
+    }
+    (count != 0).then_some((count, free))
+}
+
+impl PageCursor {
+    fn table_room(self, gap: BlockExtent) -> Option<BlockExtent> {
+        let grid = self.grid;
+        let total = grid.size.block();
+        if self.slot == 0_i32 {
+            return Some(total);
+        }
+        let prior = block_extent(grid.em).grid_span(self.slot, grid.line_gap)?;
+        total.checked_sub(prior)?.checked_sub(gap)
+    }
+
+    pub fn table(&mut self, table: DividableTable<'_>) -> Option<Vec<TableFragment>> {
+        if !table.valid(self.grid.line_extent) {
+            return None;
+        }
+        let mut cursor = self.available()?;
+        let mut start = 0;
+        let mut result = Vec::new();
+        loop {
+            let step = table.fragment(cursor, start);
+            let (part, after) = if step.is_none() && cursor.slot != 0_i32 {
+                table.fragment(cursor.next_column()?, start)?
+            } else {
+                step?
+            };
+            start = part.rows.end;
+            result.push(part);
+            if start == table.rows.len() {
+                *self = after;
+                return Some(result);
+            }
+            cursor = after.next_column()?;
+        }
+    }
+}
+";
 
 const ILLUSTRATION: &str = r#"
 impl Illustration {
