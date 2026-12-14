@@ -2637,6 +2637,18 @@ mod tests {
         );
     }
 
+    #[test]
+    fn count_only_decoded_style_keys_in_the_request() {
+        let suite = concat!(
+            r#"{"request":{"style" : { "profile":"}", "ruby.alignment":"x" }}}"#,
+            "\n",
+            r#"{"request":{"style":{"ruby\u002ealignment":"x","kinsoku.level":"strict"}}}"#,
+            "\n",
+            r#"{"request":{"style":{"profile":"jlreq-2020"}},"expected":{"style":{"decoy":"x"}}}"#
+        );
+        assert_eq!(suite_questions(suite), 2);
+    }
+
     /// The small readers the facts are derived with.
     #[test]
     fn the_facts_are_read_from_their_carriers() {
