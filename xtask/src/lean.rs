@@ -3494,6 +3494,8 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
         super::wire::check(&tree, &list).expect("complete reader proof");
         for theorem in [
+            "ocaml_step",
+            "ocaml_records",
             "haskell_blank",
             "ocaml_blank",
             "racket_blank",
