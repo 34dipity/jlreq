@@ -524,4 +524,50 @@ private theorem stream_error_witness :
   stream_error (fun _ _ => .inr [10]) ⟨2, 1, 2, [], [[123, 125, 10]], some [33, 10]⟩
     [33, 10] [10] rfl
 
+/-- Record whether a key repeats in its own object, even in a value below a repeated field. -/
+def repeated : List (List Char) → Bool
+  | [] => false
+  | name :: rest => rest.contains name || repeated rest
+
+/-- Delay the key check until the reader has consumed the whole text. -/
+def jsonFault (complete : Bool) (objects : List (List (List Char))) : Option Bool :=
+  if complete then
+    if objects.any repeated then some true else none
+  else some false
+
+/-- A repeated name occurs precisely when the decoded keys fail pairwise distinction. -/
+theorem repeated_exact (names : List (List Char)) :
+    repeated names = false ↔ names.Nodup := by
+  induction names with
+  | nil => simp [repeated]
+  | cons name rest ih =>
+    simp [repeated, ih, List.nodup_cons]
+
+/-- Checking a complete text allows the same name to appear in separate objects. -/
+theorem key_scope (objects : List (List (List Char))) :
+    jsonFault true objects = none ↔ (objects.all fun names => decide names.Nodup) = true := by
+  simp [jsonFault, List.all_eq_true, repeated_exact]
+
+/-- Even an earlier duplicate cannot hide a broken suffix. -/
+theorem syntax_first (complete : Bool) (objects : List (List (List Char))) :
+    jsonFault complete objects = some false ↔ complete = false := by
+  cases complete <;> cases h : objects.any repeated <;> simp [jsonFault, h]
+
+/-- A supplementary character can be a repeated key. -/
+private theorem repeated_exact_witness :
+    repeated [[Char.ofNat 126980], [Char.ofNat 126980]] = false ↔
+      [[Char.ofNat 126980], [Char.ofNat 126980]].Nodup :=
+  repeated_exact [[Char.ofNat 126980], [Char.ofNat 126980]]
+
+/-- A child can reuse its parent's key. -/
+private theorem key_scope_witness :
+    jsonFault true [[['x']], [['x']]] = none ↔
+      ([[['x']], [['x']]].all fun names => decide names.Nodup) = true :=
+  key_scope [[['x']], [['x']]]
+
+/-- A syntax error wins even when the empty key occurs twice. -/
+private theorem syntax_first_witness :
+    jsonFault false [[[], []]] = some false ↔ false = false :=
+  syntax_first false [[[], []]]
+
 end Jlreq.Wire

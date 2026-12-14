@@ -6,9 +6,11 @@
 
 use super::center::{Error, definitions, primitives, required};
 use super::{Entry, Tree};
+use crate::syntax;
 
 const ROOT: &str = "crates/jlreq-conformance/src/sample_engine.rs";
 const TRANSPORT: &str = "crates/jlreq-conformance/src/transport.rs";
+const JSON: &str = "crates/jlreq-conformance/src/strict_json.rs";
 const MODEL: &str = "proofs/lean/Jlreq/Wire.lean";
 
 pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
@@ -16,6 +18,9 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("repeated_exact", "visit_map"),
+        ("key_scope", "parse_json"),
+        ("syntax_first", "parse_json"),
         ("read_chunks", "run_stream"),
         ("stream_partition", "run"),
         ("stream_error", "run_stream"),
@@ -30,6 +35,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
             return Err(Error::Missing(name));
         }
     }
+    decoded_keys(tree)?;
     let reader = required(tree, TRANSPORT)?;
     primitives(required(tree, ROOT)?, ENTRY)?;
     definitions(tree, MODEL, "Wire", STREAM)?;
@@ -320,3 +326,166 @@ def close (answer : Handler) (s : Reader) : List (List UInt8) × List UInt8 × N
 def readStream (answer : Handler) (chunks : List (List UInt8)) :
     List (List UInt8) × List UInt8 × Nat :=
   close answer (chunks.foldl (feed answer) ⟨268435456, 200000, 1, [], [], none⟩)"#;
+
+fn decoded_keys(tree: &Tree) -> Result<(), Error> {
+    let parse =
+        |text: &str| syntax::parse_file(text).map_err(|error| Error::Syntax(error.to_string()));
+    let production = parse(required(tree, JSON)?)?;
+    for (flag, marked) in [("true", "rest.contains name"), ("false", "false")] {
+        if production == parse(&JSON_READER.replace("FLAG", flag))? {
+            return definitions(tree, MODEL, "Wire", &KEYS.replace("MATCHED", marked));
+        }
+    }
+    Err(Error::Unsupported("JSON reader or key check"))
+}
+
+const KEYS: &str = "def repeated : List (List Char) → Bool
+  | [] => false
+  | name :: rest => MATCHED || repeated rest
+
+def jsonFault (complete : Bool) (objects : List (List (List Char))) : Option Bool :=
+  if complete then
+    if objects.any repeated then some true else none
+  else some false";
+
+const JSON_READER: &str = r#"
+use std::{cell::Cell, fmt};
+
+use serde::de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
+use serde_json::{Map, Number, Value, map::Entry};
+
+pub(crate) fn parse_json(source: &str) -> Result<Value, serde_json::Error> {
+    let mut deserializer = serde_json::Deserializer::from_str(source);
+    let repeated = Cell::new(false);
+    let value = StrictValue(&repeated).deserialize(&mut deserializer)?;
+    deserializer.end()?;
+    if repeated.get() {
+        return Err(serde_json::Error::custom(
+            "object key appears more than once",
+        ));
+    }
+    Ok(value)
+}
+
+#[derive(Debug, Clone, Copy)]
+struct StrictValue<'a>(&'a Cell<bool>);
+
+impl<'de> DeserializeSeed<'de> for StrictValue<'_> {
+    type Value = Value;
+
+    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for StrictValue<'_> {
+    type Value = Value;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("one JSON value without duplicate object keys")
+    }
+
+    fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
+        Ok(Value::Bool(value))
+    }
+
+    fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
+        Ok(Value::Number(Number::from(value)))
+    }
+
+    fn visit_i128<E>(self, value: i128) -> Result<Self::Value, E>
+    where
+        E: serde::de::Error,
+    {
+        Number::from_i128(value)
+            .map(Value::Number)
+            .ok_or_else(|| E::custom("integer is outside JSON's exact range"))
+    }
+
+    fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
+        Ok(Value::Number(Number::from(value)))
+    }
+
+    fn visit_u128<E>(self, value: u128) -> Result<Self::Value, E>
+    where
+        E: serde::de::Error,
+    {
+        Number::from_u128(value)
+            .map(Value::Number)
+            .ok_or_else(|| E::custom("integer is outside JSON's exact range"))
+    }
+
+    fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E>
+    where
+        E: serde::de::Error,
+    {
+        Number::from_f64(value)
+            .map(Value::Number)
+            .ok_or_else(|| E::custom("number is not finite"))
+    }
+
+    fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+    where
+        E: serde::de::Error,
+    {
+        Ok(Value::String(value.to_owned()))
+    }
+
+    fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
+        Ok(Value::String(value))
+    }
+
+    fn visit_none<E>(self) -> Result<Self::Value, E> {
+        Ok(Value::Null)
+    }
+
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(Value::Null)
+    }
+
+    fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        self.deserialize(deserializer)
+    }
+
+    fn visit_newtype_struct<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        self.deserialize(deserializer)
+    }
+
+    fn visit_seq<A>(self, mut sequence: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        let mut values = Vec::new();
+        while let Some(value) = sequence.next_element_seed(self)? {
+            values.push(value);
+        }
+        Ok(Value::Array(values))
+    }
+
+    fn visit_map<A>(self, mut members: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut object = Map::new();
+        while let Some(name) = members.next_key::<String>()? {
+            let value = members.next_value_seed(self)?;
+            match object.entry(name) {
+                Entry::Vacant(entry) => {
+                    entry.insert(value);
+                },
+                Entry::Occupied(_) => self.0.set(FLAG),
+            }
+        }
+        Ok(Value::Object(object))
+    }
+}
+"#;
