@@ -7,7 +7,7 @@
 //! A layout disagreement is only actionable when it can be reproduced, and everything a `TextLayout` was made of is spread across three places: the [`Document`], the [`LayoutOptions`], and the faces the [`FontLibrary`] held.
 //! The conformance protocol carries none of it — a protocol request begins at shaped clusters, which is one whole layer below "this text, in this font, at this measure" — so until now a reporter had to retype the conditions into an issue and hope they had them all.
 //!
-//! Use `jlreq.replay/1` for continuous text and `jlreq.replay/2` for documents with a page grid.
+//! Use `jlreq.replay/1` for continuous text and `jlreq.replay/2` for documents with a page grid or named paragraphs.
 //! Replace `line-extent` with `characters-per-line`, `lines-per-column`, `columns`, and `column-gap` for pages.
 //! The grid uses the font size as its character size.
 //! It is written by [`write()`], read by [`read()`], and composed again by [`Bundle::replay`].
@@ -216,7 +216,7 @@ impl Bundle {
 /// Write a bundle that composes this layout again.
 #[must_use]
 pub fn write(document: &Document, options: &LayoutOptions, fonts: &FontLibrary) -> String {
-    let format = if options.page_format.is_some() {
+    let format = if options.page_format.is_some() || !document.blocks().is_empty() {
         DOCUMENT_FORMAT
     } else {
         FORMAT
@@ -442,6 +442,12 @@ fn write_faces(out: &mut String, fonts: &FontLibrary) {
 }
 
 fn write_records(out: &mut String, document: &Document) {
+    for block in document.blocks() {
+        out.push_str(RecordKind::Block.name());
+        field_range(out, BlockField::Range, &block.range);
+        field_quoted(out, BlockField::Id, block.id());
+        out.push('\n');
+    }
     write_spans(out, document);
     write_paragraphs(out, document);
     write_breaks(out, document);
@@ -955,6 +961,7 @@ named!(RecordKind {
     Variation => "variation",
     TabStop => "tab-stop",
     Face => "face",
+    Block => "block",
     Span => "span",
     ParagraphStyle => "paragraph-style",
     ParagraphTabStop => "paragraph-tab-stop",
@@ -1023,6 +1030,10 @@ named!(FaceField {
     Variations => "variations",
     Embolden => "embolden",
     Skew => "skew",
+});
+named!(BlockField {
+    Range => "range",
+    Id => "id",
 });
 named!(SpanField {
     Families => "families",
@@ -1255,6 +1266,7 @@ struct Reader {
     limits: Once<ResourceLimits>,
     faces: Vec<Face>,
     spans: Vec<(core::ops::Range<usize>, SpanStyle)>,
+    blocks: Vec<(String, core::ops::Range<usize>)>,
     paragraphs: ParagraphGroups,
     breaks: Vec<(BreakKind, usize)>,
     constructs: Vec<DocumentConstruct>,
@@ -1273,6 +1285,7 @@ impl Reader {
             limits: Once::empty(),
             faces: Vec::new(),
             spans: Vec::new(),
+            blocks: Vec::new(),
             paragraphs: ParagraphGroups::new(),
             breaks: Vec::new(),
             constructs: Vec::new(),
@@ -1300,6 +1313,7 @@ impl Reader {
             RecordKind::Variation => self.read_variation(rest),
             RecordKind::TabStop => self.read_tab_stop(rest),
             RecordKind::Face => self.read_face(rest),
+            RecordKind::Block => self.read_block(rest),
             RecordKind::Span => self.read_span(rest),
             RecordKind::ParagraphStyle => self.read_paragraph_style(rest),
             RecordKind::ParagraphTabStop => self.read_paragraph_tab_stop(rest),
@@ -1502,6 +1516,22 @@ impl Reader {
         Ok(())
     }
 
+    fn read_block(&mut self, rest: &str) -> Result<(), LayoutError> {
+        if !self.document_format {
+            return Err(unknown_field());
+        }
+        let fields = fields_of::<BlockField>(rest)?;
+        let range = fields
+            .get(BlockField::Range)
+            .ok_or_else(|| malformed("a block needs a source range"))
+            .and_then(range_of)?;
+        let id = fields
+            .get(BlockField::Id)
+            .ok_or_else(|| malformed("a block needs a name"))?;
+        self.blocks.push((id.to_owned(), range));
+        Ok(())
+    }
+
     fn read_span(&mut self, rest: &str) -> Result<(), LayoutError> {
         let (range, rest) = leading_range(rest)?;
         let mut style = SpanStyle::plain();
@@ -1692,6 +1722,9 @@ impl Reader {
         options.style = self.policy.build().map_err(LayoutError::from)?;
 
         let mut builder = DocumentBuilder::new(text);
+        for (id, range) in self.blocks {
+            builder.paragraph(id, range)?;
+        }
         for (range, style) in self.spans {
             builder.span(range, style)?;
         }

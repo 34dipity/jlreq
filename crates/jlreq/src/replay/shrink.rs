@@ -144,6 +144,7 @@ fn candidates(bundle: &Bundle) -> Vec<Bundle> {
 
 /// The document a bundle holds, taken apart into the pieces a reduction edits.
 struct Parts {
+    blocks: Vec<crate::DocumentBlock>,
     text: String,
     spans: Vec<(Range<usize>, SpanStyle)>,
     paragraphs: Vec<(Range<usize>, ParagraphStyle)>,
@@ -158,6 +159,7 @@ impl Parts {
         let document = bundle.document();
         Self {
             text: document.text().to_owned(),
+            blocks: document.blocks().to_vec(),
             spans: document
                 .spans()
                 .map(|(range, style)| (range, style.clone()))
@@ -178,6 +180,11 @@ impl Parts {
     /// A reduction that produces a document `DocumentBuilder` will not accept is not a reduction; it is simply skipped, which is what keeps every candidate a bundle a caller could have written themselves.
     fn rebuild(self, options: LayoutOptions, faces: Vec<Face>) -> Option<Bundle> {
         let mut builder = DocumentBuilder::new(self.text);
+        for block in self.blocks {
+            if builder.paragraph(block.id(), block.range()).is_err() {
+                return None;
+            }
+        }
         for (kind, offsets) in [
             (MANDATORY_BREAK, &self.mandatory),
             (DISCRETIONARY_BREAK, &self.discretionary),
@@ -277,6 +284,14 @@ fn delete(bundle: &Bundle, cut: &Range<usize>) -> Option<Bundle> {
     text.push_str(held.text.get(cut.end..)?);
     let parts = Parts {
         text,
+        blocks: held
+            .blocks
+            .into_iter()
+            .filter_map(|mut block| {
+                block.range = moved(&block.range, cut)?;
+                Some(block)
+            })
+            .collect(),
         spans: held
             .spans
             .into_iter()
