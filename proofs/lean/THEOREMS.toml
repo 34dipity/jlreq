@@ -789,6 +789,54 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.table_omission"
+module = "Jlreq.PageGrid"
+statement = "(present first every vertical : Bool) (page : Nat) : tableHeader present first every vertical page = false ↔ present = false ∨ (first = false ∧ every = false ∧ vertical = true ∧ page % 2 = 1)"
+type = "∀ (present first every vertical : Bool) (page : Nat), Iff (@Eq.{1} Bool (Jlreq.PageGrid.tableHeader present first every vertical page) Bool.false) (Or (@Eq.{1} Bool present Bool.false) (And (@Eq.{1} Bool first Bool.false) (And (@Eq.{1} Bool every Bool.false) (And (@Eq.{1} Bool vertical Bool.true) (@Eq.{1} Nat (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) page (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))))))"
+model = "Jlreq.PageGrid.tableHeader"
+spec = "4.4.6"
+witness = "Jlreq.PageGrid.table_omission_witness"
+rust = "includes_header"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.table_spreads"
+module = "Jlreq.PageGrid"
+statement = "(spread : Nat) : tableHeader true false false true (2 * spread) = true ∧ tableHeader true false false true (2 * spread + 1) = false ∧ tableHeader true true false true (2 * spread + 1) = true"
+type = "∀ (spread : Nat), And (@Eq.{1} Bool (Jlreq.PageGrid.tableHeader Bool.true Bool.false Bool.false Bool.true (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) spread)) Bool.true) (And (@Eq.{1} Bool (Jlreq.PageGrid.tableHeader Bool.true Bool.false Bool.false Bool.true (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) spread) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) Bool.false) (@Eq.{1} Bool (Jlreq.PageGrid.tableHeader Bool.true Bool.true Bool.false Bool.true (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) spread) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) Bool.true))"
+model = "Jlreq.PageGrid.tableHeader"
+spec = "4.4.6"
+witness = "Jlreq.PageGrid.table_spreads_witness"
+rust = "includes_header"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.data_prefix"
+module = "Jlreq.PageGrid"
+statement = "(room n : Nat) (rows : List Nat) (valid : n ≤ rows.length) : n ≤ dataPrefix room rows ↔ (rows.take n).sum ≤ room"
+type = "∀ (room n : Nat) (rows : List.{0} Nat) (valid : @LE.le.{0} Nat instLENat n (@List.length.{0} Nat rows)), Iff (@LE.le.{0} Nat instLENat n (Jlreq.PageGrid.dataPrefix room rows)) (@LE.le.{0} Nat instLENat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (@List.take.{0} Nat n rows)) room)"
+model = "Jlreq.PageGrid.dataPrefix"
+spec = "4.4.6"
+witness = "Jlreq.PageGrid.data_prefix_witness"
+rust = "data_rows"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.table_group"
+module = "Jlreq.PageGrid"
+statement = "(room n : Nat) (caption header rows : List Nat) (positive : 0 < n) (valid : n ≤ rows.length) : n ≤ tableCount room caption header rows ↔ caption.sum + header.sum + (rows.take n).sum ≤ room"
+type = "∀ (room n : Nat) (caption header rows : List.{0} Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) n) (valid : @LE.le.{0} Nat instLENat n (@List.length.{0} Nat rows)), Iff (@LE.le.{0} Nat instLENat n (Jlreq.PageGrid.tableCount room caption header rows)) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) caption) (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) header)) (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (@List.take.{0} Nat n rows))) room)"
+model = "Jlreq.PageGrid.tableCount"
+spec = "4.4.6"
+witness = "Jlreq.PageGrid.table_group_witness"
+rust = "fragment"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

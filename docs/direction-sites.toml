@@ -89,6 +89,20 @@ rule = "4.3.5"
 names = 2
 
 [[site]]
+file = "crates/jlreq-core/src/region/grid/cursor/table.rs"
+item = "DividableTable::includes_header"
+kind = "mapping"
+rule = "4.4.6"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/region/grid/cursor/table/kani_laws.rs"
+item = "the_first_header_and_every_horizontal_or_even_continuation"
+kind = "mapping"
+rule = "4.4.6"
+names = 2
+
+[[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
 item = "PageGrid::dimensions"
 kind = "mapping"

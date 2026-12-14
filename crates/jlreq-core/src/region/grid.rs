@@ -13,7 +13,7 @@ mod cursor;
 mod footnotes;
 mod illustration;
 
-pub use cursor::{BlockHeading, HeadingStart, PageCursor};
+pub use cursor::{BlockHeading, DividableTable, HeadingStart, PageCursor, TableFragment};
 pub use footnotes::{FootnoteLine, FootnotePlacement};
 pub use illustration::{IllustratedRow, Illustration, IllustrationPosition};
 

@@ -564,4 +564,82 @@ private theorem displaced_reference_witness :
     10 - coveringLines 66 8 4 ≤ 5 ↔ span 8 (10 - (5 + 1)) 4 < 66 :=
   displaced_reference 66 8 4 10 5 (by decide) (by decide) (by decide)
 
+/-- Whether a fragment displays the original header rows. -/
+def tableHeader (present first every vertical : Bool) (page : Nat) : Bool :=
+  present && (first || every || !vertical || decide (page % 2 = 0))
+
+/-- The longest prefix of the remaining data rows that fits. -/
+def dataPrefix (room : Nat) : List Nat → Nat
+  | [] => 0
+  | row :: rest =>
+    if row > room then 0 else dataPrefix (room - row) rest + 1
+
+/-- Reserve complete caption and header groups before fitting data. -/
+def tableCount (room : Nat) (caption header rows : List Nat) : Nat :=
+  if caption.sum > room then 0
+  else if header.sum > room - caption.sum then 0
+  else dataPrefix (room - caption.sum - header.sum) rows
+
+/-- The default omission is confined to odd vertical continuation pages. -/
+theorem table_omission (present first every vertical : Bool) (page : Nat) :
+    tableHeader present first every vertical page = false ↔
+      present = false ∨ (first = false ∧ every = false ∧ vertical = true ∧ page % 2 = 1) := by
+  cases present <;> cases first <;> cases every <;> cases vertical <;>
+    simp [tableHeader] <;> omega
+
+/-- The page numbers in Figure 300 determine the two visible headers. -/
+theorem table_spreads (spread : Nat) :
+    tableHeader true false false true (2 * spread) = true ∧
+    tableHeader true false false true (2 * spread + 1) = false ∧
+    tableHeader true true false true (2 * spread + 1) = true := by
+  simp [tableHeader] <;> omega
+
+/-- The prefix ends exactly where the next measured row would exceed the available space. -/
+theorem data_prefix (room n : Nat) (rows : List Nat) (valid : n ≤ rows.length) :
+    n ≤ dataPrefix room rows ↔ (rows.take n).sum ≤ room := by
+  induction rows generalizing room n with
+  | nil => simp_all [dataPrefix]
+  | cons d ds ih =>
+    cases n with
+    | zero => simp
+    | succ k =>
+      simp only [List.length_cons, Nat.succ_le_succ_iff] at valid
+      have smaller := ih (room - d) k valid
+      rw [dataPrefix, List.take_succ_cons, List.sum_cons]
+      split <;> omega
+
+/-- A nonempty piece includes both intact groups and the full requested prefix. -/
+theorem table_group (room n : Nat) (caption header rows : List Nat) (positive : 0 < n)
+    (valid : n ≤ rows.length) :
+    n ≤ tableCount room caption header rows ↔ caption.sum + header.sum + (rows.take n).sum ≤ room := by
+  have fits := data_prefix (room - caption.sum - header.sum) n rows valid
+  unfold tableCount
+  split
+  · omega
+  · split <;> omega
+
+/-- Page thirteen follows the first page of the example. -/
+private theorem table_omission_witness :
+    tableHeader true false false true 13 = false ↔
+      true = false ∨ (false = false ∧ false = false ∧ true = true ∧ 13 % 2 = 1) :=
+  table_omission true false false true 13
+
+/-- Pages fourteen and fifteen form the second spread. -/
+private theorem table_spreads_witness :
+    tableHeader true false false true (2 * 7) = true ∧
+    tableHeader true false false true (2 * 7 + 1) = false ∧
+    tableHeader true true false true (2 * 7 + 1) = true :=
+  table_spreads 7
+
+/-- Four data rows fit on page thirteen. -/
+private theorem data_prefix_witness :
+    4 ≤ dataPrefix 32 [8,8,8,8,8] ↔ ([8,8,8,8,8].take 4).sum ≤ 32 :=
+  data_prefix 32 4 [8,8,8,8,8] (by decide)
+
+/-- The caption and header leave room for two rows on page twelve. -/
+private theorem table_group_witness :
+    2 ≤ tableCount 32 [4,4] [4,4] [8,8,8] ↔
+      [4,4].sum + [4,4].sum + ([8,8,8].take 2).sum ≤ 32 :=
+  table_group 32 2 [4,4] [4,4] [8,8,8] (by decide) (by decide)
+
 end Jlreq.PageGrid

@@ -12,6 +12,9 @@ use crate::model::{InputError, InputErrorCode, WritingMode};
 
 #[cfg(kani)]
 mod kani_laws;
+mod table;
+
+pub use table::{DividableTable, TableFragment};
 
 /// The boundary that a heading must start on under JLReq §4.1.4.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
