@@ -1099,6 +1099,63 @@ fn validator_checks_a_single_contiguous_partition_of_the_document_lines() {
     }
 }
 
+fn heading_block(span: i32, move_even: bool) -> Value {
+    let mut block = one_cell("heading");
+    block["kind"] = json!("heading");
+    block["line_span"] = json!(span);
+    if move_even {
+        block["even_page_end"] = json!("move");
+    }
+    block
+}
+
+#[test]
+fn wire_document_places_the_heading_as_in_figures_216_and_217() {
+    for (mode, preceding, move_even, page, x, y, following) in [
+        ("vertical-rl", 2, false, 2, 36, 0, 2),
+        ("vertical-rl", 3, false, 2, 36, 0, 2),
+        ("vertical-rl", 7, false, 2, 12, 0, 3),
+        ("vertical-rl", 7, true, 3, 36, 0, 3),
+        ("vertical-rl", 8, false, 3, 36, 0, 3),
+        ("horizontal-tb", 2, false, 2, 0, 12, 2),
+        ("horizontal-tb", 7, false, 3, 0, 12, 3),
+    ] {
+        let mut request = page_request(mode, [8, 4, 5, 1], [4, 0]);
+        let mut blocks: Vec<_> = (0..preceding).map(|i| one_cell(&format!("p{i}"))).collect();
+        blocks.push(heading_block(3, move_even));
+        blocks.push(one_cell("following"));
+        request["blocks"] = Value::Array(blocks);
+        let body = document_body("heading-at-foot", &request).expect("heading layout");
+        let rows = body["lines"].as_array().expect("logical lines");
+        let heading = rows.get(preceding).expect("placed heading");
+        assert_eq!(rows.len(), preceding + 2);
+        assert_eq!(heading["block_id"], "heading");
+        assert_eq!(heading["page"], page, "{mode} {preceding}");
+        assert_eq!(heading["x"], x);
+        assert_eq!(heading["y"], y);
+        assert_eq!(rows.last().expect("main text")["page"], following);
+    }
+}
+
+#[test]
+fn wire_document_centers_measured_headings_and_refuses_a_lost_block() {
+    let mut request = page_request("vertical-rl", [8, 4, 5, 1], [4, 0]);
+    let mut heading = heading_block(2, false);
+    heading["text"]["size"]["block"] = json!(11);
+    request["blocks"] = json!([heading, one_cell("body")]);
+    let body = document_body("even-reservation", &request).expect("center a measured heading");
+    assert_eq!(body["lines"][0]["x"], 41);
+    assert_eq!(body["lines"][1]["x"], 24);
+    for span in [1, 6] {
+        request["blocks"][0]["line_span"] = json!(span);
+        let response = document_body("large-heading", &request).expect("refused heading");
+        assert_eq!(
+            response,
+            json!({"refusal":{"block_id":"heading","code":"layout.heading-does-not-fit","range":[0,3]}})
+        );
+    }
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();

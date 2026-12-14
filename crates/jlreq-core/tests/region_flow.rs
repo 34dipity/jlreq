@@ -152,6 +152,30 @@ fn grid_positions_cover_the_recto_and_the_next_spread() -> Result<(), FixtureErr
     Ok(())
 }
 
+#[test]
+fn an_unsuitable_heading_reservation_leaves_the_cursor_unchanged() -> Result<(), FixtureError> {
+    let grid = PageGrid::new(8, 4, 5, 1)?.with_gaps(block(4), InlineExtent::zero())?;
+    let mut cursor = jlreq_core::PageCursor::new(grid, WritingMode::VerticalRl);
+    let before = cursor;
+    let heading = jlreq_core::BlockHeading::new(3)?;
+    ensure_eq!(cursor.heading(heading, &blocks([20, 20])), None);
+    ensure_eq!(cursor, before);
+    ensure_eq!(cursor.heading(heading, &[]), None);
+    ensure_eq!(cursor, before);
+    let group = cursor.heading(heading, &blocks([8, 10]));
+    let points = group
+        .iter()
+        .flatten()
+        .map(|p| p.origin().coordinates())
+        .collect::<Vec<_>>();
+    ensure_eq!(points, [(43, 0), (29, 0)]);
+    ensure_eq!(
+        cursor.body_line().map(|p| p.origin().coordinates()),
+        Some((12, 0))
+    );
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }
