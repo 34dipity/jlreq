@@ -336,17 +336,6 @@ pub(super) fn respond(
 
 pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
     let (grid, _, minima) = input.grid.ok_or("missing page grid")?;
-    let impossible = || {
-        let first = input.figures.first().ok_or("missing illustration")?;
-        Ok(refusal(
-            first.0.id,
-            "layout.illustration-does-not-fit",
-            0..0,
-        ))
-    };
-    if !input.tables.is_empty() {
-        return impossible();
-    }
     let mut plan = jlreq_core::PagePlan::new(grid).with_minima(minima.0, minima.1);
     let mut paragraphs = Vec::new();
     let mut indexes = BTreeMap::new();
@@ -369,7 +358,7 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
     }
     for (anchor, item, wrap) in &input.figures {
         let Some((_, wrapped_item)) = wrap else {
-            return impossible();
+            return unsupported_illustration(input);
         };
         if item.position(grid, grid.size().block()).is_none() {
             return Ok(refusal(anchor.id, "layout.illustration-does-not-fit", 0..0));
@@ -404,6 +393,15 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         );
     }
     plan = notes.reserve_notes(plan)?;
+    for table in &input.tables {
+        let index = *indexes
+            .get(table.mark.target)
+            .ok_or("missing table source")?;
+        if input.blocks.get(index).is_some_and(|b| b.heading.is_some()) {
+            return Ok(refusal(table.mark.id, "layout.table-does-not-fit", 0..0));
+        }
+        plan = plan.with_table(index, table.mark.byte, table.into());
+    }
     let source = paragraphs.iter().map(|(p, s)| (p, s)).collect::<Vec<_>>();
     let mut composer = jlreq_core::Composer::new();
     let results = match composer.compose_page_sequence(&source, &plan) {
@@ -416,12 +414,37 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
     page_result(input, geometry, &results, notes)
 }
 
+fn unsupported_illustration(input: &DocumentInput<'_>) -> Result<Value, RunError> {
+    let first = input.figures.first().ok_or("missing illustration")?;
+    Ok(refusal(
+        first.0.id,
+        "layout.illustration-does-not-fit",
+        0..0,
+    ))
+}
+
 fn page_failure(
     input: &DocumentInput<'_>,
     index: usize,
     error: &jlreq_core::PageError,
 ) -> Result<Value, RunError> {
     let block = input.blocks.get(index).ok_or("missing paragraph")?;
+    if matches!(
+        error,
+        jlreq_core::PageError::TableDoesNotFit | jlreq_core::PageError::NoPlacement
+    ) {
+        let (grid, mode, _) = input.grid.ok_or("missing table grid")?;
+        let impossible = input.tables.iter().find(|t| {
+            jlreq_core::PageCursor::new(grid, mode)
+                .table((*t).into())
+                .is_none()
+        });
+        if let Some(table) =
+            impossible.or_else(|| input.tables.iter().find(|t| t.mark.target == block.id))
+        {
+            return Ok(refusal(table.mark.id, "layout.table-does-not-fit", 0..0));
+        }
+    }
     let text = block
         .paragraph
         .get("source")
@@ -468,6 +491,23 @@ struct PageRows {
 }
 
 impl PageRows {
+    fn table(&mut self, table: &TableInput<'_>, group: &[(usize, jlreq_core::TableFragment)]) {
+        let mut previous = None;
+        let mut parts = group.iter().peekable();
+        while let Some((_, part)) = parts.next() {
+            let current = part.position();
+            let next = parts.peek().map(|(_, later)| later.position());
+            self.rows.push(fragment_row(
+                table,
+                part,
+                address(previous.as_ref(), current),
+                address(next.as_ref(), current),
+            ));
+            self.positions.push(current);
+            previous = Some(current);
+        }
+    }
+
     fn push(
         &mut self,
         input: &DocumentInput<'_>,
@@ -489,6 +529,7 @@ impl PageRows {
             .and_then(Value::as_array)
             .ok_or("missing line")?;
         let mut figures = result.illustrations().iter().peekable();
+        let mut tables = result.tables().chunk_by(|a, b| a.0 == b.0).peekable();
         for ((line, body), (position, measure)) in lines
             .iter()
             .zip(result.layout().lines())
@@ -513,6 +554,16 @@ impl PageRows {
             }
             self.rows.push(row);
             self.positions.push(*position);
+            while let Some(&(index, _)) = tables.peek().and_then(|g| g.first()) {
+                let table = input.tables.get(index).ok_or("missing table")?;
+                if table.mark.target != id || !body.range().contains(&table.mark.byte) {
+                    break;
+                }
+                self.table(table, tables.next().ok_or("missing table part")?);
+            }
+        }
+        if tables.next().is_some() {
+            return Err("unplaced table".into());
         }
         if figures.next().is_some() {
             return Err("unplaced illustration".into());

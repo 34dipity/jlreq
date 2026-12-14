@@ -366,9 +366,9 @@ documentResponse compose line input = do
   ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) "a footnote must reference the start of a body cluster"
   case (footnotes,plan) of
     (_,Just settings) | any (isJust . wrapSpec) figures ->
-      paginatedResponse compose settings grid (if null tables then paragraphs else []) figures footnotes
-    (_,Just settings) | null figures && null tables && not (null paragraphs) ->
-      paginatedResponse compose settings grid paragraphs [] footnotes
+      paginatedResponse compose settings grid paragraphs figures footnotes tables
+    (_,Just settings) | null figures && not (null paragraphs) ->
+      paginatedResponse compose settings grid paragraphs [] footnotes tables
     ([],Just settings) | not (null figures && null tables) -> composeNotes compose settings grid paragraphs [] figures tables
     ([],Nothing) | not (null tables) -> Left "a table requires a page"
     ([],Nothing) | not (null figures) -> Left "an illustration requires a page"
@@ -670,13 +670,13 @@ readPicture value = do
     _ -> Left "expected two illustration weights"
 
 type Strip = (Integer,Integer,Maybe (Unit,Unit))
-type PageState = (Integer,Integer,Int,[Strip],[Int],Unit,Bool,Maybe Unit)
-data PageCut = PageCut Int Int Integer Integer Unit Unit [(Picture,Integer)] [(Integer,Row)]
+type PageState = (Integer,Integer,Int,[Strip],[Int],Unit,Bool,Maybe Unit,Bool)
+data PageCut = PageCut Int Int Integer Integer Unit Unit [(Picture,Integer)] [(Integer,Row)] [PlacedRow]
 type PathCost = (Unit,Unit,Unit)
 type PagePath = (PathCost,[(Int,PageCut)])
 
 lineStrip :: PageGrid -> [Picture] -> PageState -> (Int,Int,Unit) -> Maybe (PageState,PageCut)
-lineStrip grid pictures (column,slot,totalLines,active,thresholds,_,_,room) (first,after,depth) = do
+lineStrip grid pictures (column,slot,totalLines,active,thresholds,_,_,room,_) (first,after,depth) = do
   let width = pageMeasure grid
       step = lineStep grid
       cell = pageEm grid
@@ -703,12 +703,12 @@ lineStrip grid pictures (column,slot,totalLines,active,thresholds,_,_,room) (fir
               | otherwise = Left b
         in if stop > capacity then Nothing else case fit (0,width) bands of
           Left b -> seek b
-          Right (lo,hi) -> Just ((column,stop,totalLines+1,filter (\(_,b,_) -> stop < b) bands,filter (> totalLines+1) thresholds,0,False,room),
-                                  PageCut first after column at lo (hi-lo) new [])
+          Right (lo,hi) -> Just ((column,stop,totalLines+1,filter (\(_,b,_) -> stop < b) bands,filter (> totalLines+1) thresholds,0,False,room,False),
+                                  PageCut first after column at lo (hi-lo) new [] [])
   if bottom > capacity then Nothing else seek slot
 
 titleStrip :: PageGrid -> Heading -> PageState -> (Int,Int,Unit) -> Bool -> Maybe (PageState,PageCut)
-titleStrip grid title@(Heading slots _ _) (column,slot,total,bands,limits,prior,_,room) (s,e,depth) final = do
+titleStrip grid title@(Heading slots _ _) (column,slot,total,bands,limits,prior,_,room,_) (s,e,depth) final = do
   let cap = columnLines grid
       used = maximum (slot:[end | (_,end,_) <- bands])
       taken = prior + depth + lineStep grid - pageEm grid
@@ -718,8 +718,8 @@ titleStrip grid title@(Heading slots _ _) (column,slot,total,bands,limits,prior,
       stop = if final then at+slots else at
       retained = if ordinal == column then room else Nothing
   guard (not (isJust retained) || vacancy grid (at+slots) retained > 0)
-  pure ((ordinal,stop,total+1,[],filter (> total+1) limits,if final then 0 else taken,final && stop < cap,retained),
-        PageCut s e ordinal at 0 (pageMeasure grid) [] [])
+  pure ((ordinal,stop,total+1,[],filter (> total+1) limits,if final then 0 else taken,final && stop < cap,retained,False),
+        PageCut s e ordinal at 0 (pageMeasure grid) [] [] [])
 
 columnDepth :: PageGrid -> Unit
 columnDepth grid = (columnLines grid-1) * lineStep grid + pageEm grid
@@ -735,7 +735,7 @@ noteDepth leading one = let depth = lineBlockExtent one
                         in depth + (depth+1) `div` 2 + if leading then 2 else 0
 
 releaseNotes :: PageGrid -> [(Int,Row)] -> (PageState,PageCut) -> Maybe (PageState,PageCut,Unit)
-releaseNotes grid marks (state@(base,slot,total,bands,limits,_,_,room),cut@(PageCut s e col at inset width images _)) = do
+releaseNotes grid marks (state@(base,slot,total,bands,limits,_,_,room,_),cut@(PageCut s e col at inset width images _ _)) = do
   let used = maximum (slot:[end | (_,end,_) <- bands])
       reserve (ordinal,edge,left,price,placed) row@(Row _ line _) =
         let after = fromMaybe (columnDepth grid) left - noteDepth (not (isJust left)) line
@@ -749,31 +749,79 @@ releaseNotes grid marks (state@(base,slot,total,bands,limits,_,_,room),cut@(Page
     [] -> pure (state,cut,0)
     _ -> let (dest,_,space,charge,items) = foldl reserve (base,used,room,0,[]) released
              (next,active) = if dest == base then (slot,bands) else (0,[])
-         in pure ((dest,next,total,active,limits,0,False,space),
-                  PageCut s e col at inset width images (reverse items),charge)
+         in pure ((dest,next,total,active,limits,0,False,space,False),
+                  PageCut s e col at inset width images (reverse items) [],charge)
+
+releaseTables :: PageGrid -> [Dividable] -> (PageState,PageCut,Unit) -> Maybe (PageState,PageCut,Unit)
+releaseTables grid tables original@(state,cut,initial) =
+  let (column,slot,total,bands,limits,_,_,room,_) = state
+      PageCut s e origin row inset width images notes _ = cut
+      marked = [table | table <- tables, s <= tableByte table, tableByte table < e]
+      cap = columnLines grid
+      cols = pageColumns grid
+      step = lineStep grid
+      gap = step-pageEm grid
+      used = maximum (slot:[end | (_,end,_) <- bands])
+      address n = Array [Number (n `div` cols+1),Number (n `mod` cols)]
+      advance (ordinal,at,free,price,placed) =
+        let slack = max 0 (vacancy grid at free)
+        in (ordinal+1,0,Nothing,price+slack*slack,placed)
+      consume space index (h:hs) | h <= space = consume (space-h) (index+1) hs
+      consume space index hs = (index,space,hs)
+      insert here item = fragment here item 0 (tableRows item)
+      fragment here@(ordinal,at,free,price,placed) item start rows =
+        let (page,col) = ordinal `divMod` cols
+            caption = if start == 0 then tableCaption item else 0
+            shown = start == 0 || everyHeader item || not (verticalPage grid) || odd page
+            header = if shown then tableHeader item else 0
+            top = if at == 0 then 0 else at*step-gap+fromMaybe gap (tableGap item)
+            edge = maybe (columnDepth grid) (subtract gap) free
+            (end,unused,later) = consume (edge-top-caption-header) start rows
+            depth = edge-top-unused
+            lastPart = null later
+            mark = Object [("block_id",StringValue (tableTarget item)),("offset",indexJson (tableByte item))]
+            fields = Object [("anchor",mark),("rows",Array [Number start,Number end]),
+              ("size",sizeJson (Size (tableWidth item) depth)),("header",Boolean (header > 0)),
+              ("caption",Boolean (caption > 0)),("leading_rule",Boolean True),
+              ("trailing_rule",Boolean (bothRules item || lastPart)),
+              ("previous",if start == 0 then Null else address (ordinal-1)),
+              ("next",if lastPart then Null else address (ordinal+1))]
+            inline = col*columnStep grid
+            (x,y) = if verticalPage grid then (columnDepth grid-top-depth,inline) else (inline,top)
+            entry = (ordinal,Object [("page",Number (page+1)),("column",Number col),("x",Number x),("y",Number y),
+                                    ("block_id",StringValue (tableId item)),("table",fields)])
+            next = (ordinal,(top+depth+gap+step-1) `div` step,free,price,entry:placed)
+        in if at >= cap || end == start then
+             if at == 0 && not (isJust free) then Nothing else fragment (advance here) item start rows
+           else if lastPart then Just next else fragment (advance next) item end later
+  in if null marked then Just original else do
+    (dest,after,left,fee,parts) <- foldM insert (column,used,room,initial,[]) marked
+    pure ((dest,after,total,[],limits,0,False,left,dest /= origin),
+          PageCut s e origin row inset width images notes (reverse parts),fee)
 
 pageRank :: Bool -> Bool -> PagePath -> (PathCost,[(Int,Int,Integer)])
 pageRank over rest ((a,b,c),steps) =
-  ((if over then 0 else a,if rest then 0 else b,c),[(i,e,negate col) | (i,PageCut _ e col _ _ _ _ _) <- steps])
+  ((if over then 0 else a,if rest then 0 else b,c),[(i,e,negate col) | (i,PageCut _ e col _ _ _ _ _ _) <- steps])
 
 pageWinners :: [PagePath] -> [PagePath]
 pageWinners [] = []
 pageWinners paths = Map.elems (Map.fromList [(pageRank False False best,best)
   | a <- [False,True], b <- [False,True], let best = minimumBy (comparing (pageRank a b)) paths])
 
-pageSearch :: PageGrid -> [(String,Maybe Heading,Request)] -> [Picture] -> Map.Map String [(Int,Row)] -> Set.Set Int -> Either Int [[PageCut]]
-pageSearch grid paragraphs figures registrations widows = do
+pageSearch :: PageGrid -> [(String,Maybe Heading,Request)] -> [Picture] -> Map.Map String [(Int,Row)] -> [Dividable] -> Set.Set Int -> Either Int [[PageCut]]
+pageSearch grid paragraphs figures registrations tables widows = do
   steps <- visit (Set.singleton (zero,(0,0),initial)) (Map.singleton ((0,0),initial) [(zero,[])])
   let bySource = Map.fromListWith (++) [(index,[cut]) | (index,cut) <- reverse steps]
   pure [Map.findWithDefault [] i bySource | i <- Map.keys sources]
   where
     zero = (0,0,0)
-    initial = (0,0,0,[],[],0,False,Nothing)
+    initial = (0,0,0,[],[],0,False,Nothing,False)
+    records = Map.map (sortOn tableByte) (Map.fromListWith (++) [(tableTarget t,[t]) | t <- reverse tables])
     groups = Map.fromListWith (++) [(plateTarget p,[p]) | p <- reverse figures]
     prepare (key,title,req) =
       let atoms = normalize req
           pictures = sortOn plateOffset (Map.findWithDefault [] key groups)
-      in (req,title,atoms,Core.choices req atoms,pictures,Map.findWithDefault [] key registrations)
+      in (req,title,atoms,Core.choices req atoms,pictures,Map.findWithDefault [] key registrations,Map.findWithDefault [] key records)
     sources = Map.fromList (zip [0..] (map prepare paragraphs))
     reachable [] = []
     reachable (c:cs) = c : if Core.candidateKind c == Mandatory then [] else reachable cs
@@ -785,43 +833,43 @@ pageSearch grid paragraphs figures registrations widows = do
         Nothing -> do
           let answers = [p | ((i,_),ps) <- Map.toList paths, i == at, p <- ps]
           maybe (Left blocked) (Right . snd) (listToMaybe (sortOn (pageRank False False) answers))
-        Just (req,title,atoms,candidates,pictures,marks) -> case [steps | (cost,steps) <- allPaths, score == cost] of
+        Just (req,title,atoms,candidates,pictures,marks,tabular) -> case [steps | (cost,steps) <- allPaths, score == cost] of
           [] -> visit tailQueue paths
           steps:_ ->
-            let (col,slot,_,bands,_,_,keep,space) = state
+            let (col,slot,_,bands,_,_,keep,space,_) = state
                 options = reachable (dropWhile ((<= s) . Core.candidateOffset) candidates)
                 edges
-                  | s == Spacing.sourceEnd req = [((index+1,0),(col,slot,0,bands,[],0,keep,space),(score,steps))]
-                  | otherwise = concatMap (transitions index req title atoms pictures marks s state (score,steps)) options
+                  | s == Spacing.sourceEnd req = [((index+1,0),(col,slot,0,bands,[],0,keep,space,False),(score,steps))]
+                  | otherwise = concatMap (transitions index req title atoms pictures marks tabular s state (score,steps)) options
                 (next,cache) = foldl retain (tailQueue,paths) edges
             in visit next cache
     retain (queue,paths) (e,state,edge) =
       let winners = pageWinners (edge:Map.findWithDefault [] (e,state) paths)
           pending = if any ((== fst edge) . fst) winners then Set.insert (fst edge,e,state) queue else queue
       in (pending,Map.insert (e,state) winners paths)
-    transitions index req title atoms pictures marks s (column,slot,totalLines,bands,limits,prior,keep,room) ((a,b,c),steps) candidate =
+    transitions index req title atoms pictures marks tabular s (column,slot,totalLines,bands,limits,prior,keep,room,split) ((a,b,c),steps) candidate =
       let e = Core.candidateOffset candidate
           selected = Core.slice atoms s e
           depth = Core.measuredHeight (Core.measure req atoms selected s e True)
           used = maximum (slot:[stop | (_,stop,_) <- bands])
-          slack = vacancy grid used room
-          carried = slot == 0 && isJust room
+          slack = max 0 (vacancy grid used room)
+          carried = split || (slot == 0 && isJust room)
           penalty = 1000000000
           orphan = if 0 < totalLines && totalLines < orphanLines grid then penalty else 0
           pending = [totalLines + widowLines grid | totalLines > 0] ++ limits
           allowBreak = case title of
             Nothing -> (slot > 0 || isJust room) && not keep
             Just (Heading _ _ boundary) -> (used > 0 || isJust room) && prior == 0 && boundary == Automatic
-          here = (column,slot,totalLines,bands,if carried then pending else limits,prior,keep,room)
-          attempts = here : [(column+1,0,totalLines,[],pending,0,False,Nothing) | allowBreak]
+          here = (column,slot,totalLines,bands,if carried then pending else limits,prior,keep,room,False)
+          attempts = here : [(column+1,0,totalLines,[],pending,0,False,Nothing,False) | allowBreak]
           place start = case title of
-            Nothing -> lineStrip grid pictures start (s,e,depth) >>= releaseNotes grid marks
+            Nothing -> lineStrip grid pictures start (s,e,depth) >>= releaseNotes grid marks >>= releaseTables grid tabular
             Just group -> do
               (dest,cut) <- titleStrip grid group start (s,e,depth) (e == Spacing.sourceEnd req)
               pure (dest,cut,0)
       in [((index,e),target,((costBound (a+v),costBound (b+r),c+fee+short+charge),steps++[(index,cut)]))
           | start <- attempts
-          , Just (target@(_,_,_,_,unpaid,_,_,_),cut@(PageCut _ _ ordinal _ _ measure _ _),charge) <- [place start]
+          , Just (target@(_,_,_,_,unpaid,_,_,_,_),cut@(PageCut _ _ ordinal _ _ measure _ _ _),charge) <- [place start]
           , let fee | column /= ordinal && (slot > 0 || isJust room) = slack*slack+orphan
                     | carried = orphan
                     | otherwise = 0
@@ -832,12 +880,12 @@ pageSearch grid paragraphs figures registrations widows = do
 
 shortFinal :: Request -> [PageCut] -> Bool
 shortFinal req steps = case (requestWidowMinimum req,reverse steps) of
-  (Just limit,PageCut s e _ _ _ _ _ _:_) -> length (Core.slice (normalize req) s e) < limit
+  (Just limit,PageCut s e _ _ _ _ _ _ _:_) -> length (Core.slice (normalize req) s e) < limit
   _ -> False
 
 paginatedResponse :: (Request -> Either EngineError Response) -> PageGrid -> Json
-                -> [(String,Maybe Heading,Request)] -> [Picture] -> [Footnote] -> Either String Json
-paginatedResponse compose grid geometry paragraphs figures footnotes =
+                -> [(String,Maybe Heading,Request)] -> [Picture] -> [Footnote] -> [Dividable] -> Either String Json
+paginatedResponse compose grid geometry paragraphs figures footnotes tables =
   let refused key code r = Right (Object [("refusal", Object [("block_id", StringValue key), ("code", StringValue code), ("range",rangeJson r)])])
       oversized pic = sizeInline (plateSize pic) > pageMeasure grid ||
         sizeBlock (plateSize pic) > (columnLines grid - 1)*lineStep grid + pageEm grid
@@ -847,7 +895,7 @@ paginatedResponse compose grid geometry paragraphs figures footnotes =
       titles = Set.fromList [key | (key,Just _,_) <- paragraphs]
       violations groups = Set.fromList [i | (i,((_,_,req),cuts)) <- zip [0::Int ..] (zip paragraphs groups), shortFinal req cuts]
       chosen registrations = do
-        let search = pageSearch grid paragraphs figures registrations
+        let search = pageSearch grid paragraphs figures registrations tables
         natural <- search Set.empty
         let short = violations natural
         if Set.null short then pure natural else do
@@ -870,20 +918,20 @@ paginatedResponse compose grid geometry paragraphs figures footnotes =
                   meta = Object [("anchor",mark),("placement",StringValue side),("size",sizeJson (plateSize pic))]
               in position col at (if side == "inline-start" then 0 else pageMeasure grid-breadth) depth
                    [("block_id",StringValue (plateId pic)),("illustration",meta)]
-            row (origin,acc,ds,linesSoFar) (PageCut s e col at inset width new _) =
+            row (origin,acc,ds,linesSoFar) (PageCut s e col at inset width new _ parts) =
               let (next,ls,more) = Core.renderAt (req {requestLineExtent=width}) atoms (origin,[],[]) (s,e)
                   fields one = [("block_id",StringValue key),("line",lineJson one)] ++
                                [("measure",Number width) | not (null figures)]
                   body = [position col at inset (pageEm grid) (fields one) | one <- ls]
-              in (next,acc ++ map (picture col) new ++ body,ds ++ more,linesSoFar ++ ls)
+              in (next,acc ++ map (picture col) new ++ body ++ parts,ds ++ more,linesSoFar ++ ls)
             (_,placed,notes,measured) = foldl row (0,[],[],[]) steps
             shallow = all ((<= pageEm grid) . lineBlockExtent) measured
             widow = [Diagnostic (Text.pack "layout.widow") Warning (Just (Range s e)) (Text.pack "3.5.4")
-                    | shortFinal req steps, PageCut s e _ _ _ _ _ _ <- take 1 (reverse steps)]
+                    | shortFinal req steps, PageCut s e _ _ _ _ _ _ _ <- take 1 (reverse steps)]
         in do
           rows <- case (title,steps) of
             (Nothing,_) -> Right placed
-            (Just _,PageCut _ _ col slot _ _ _ _:_) ->
+            (Just _,PageCut _ _ col slot _ _ _ _ _:_) ->
               maybe (Left "invalid heading positions") (Right . snd)
                 (placeBlock (Just grid) (col*columnLines grid+slot) key title measured)
             (Just _,[]) -> Left "missing heading"
@@ -892,12 +940,12 @@ paginatedResponse compose grid geometry paragraphs figures footnotes =
       balance parts =
         let (ordinary,remaining) = span (\(title,_,_,_) -> title == Nothing) parts
             ordered = concat [rows | (_,_,rows,_) <- ordinary]
-            starts = [col*columnLines grid+at | (_,cuts,_,_) <- ordinary, PageCut _ _ col at _ _ _ _ <- take 1 cuts]
+            starts = [col*columnLines grid+at | (_,cuts,_,_) <- ordinary, PageCut _ _ col at _ _ _ _ _ <- take 1 cuts]
             closing = case remaining of
               (Just (Heading _ _ b),_,_,_):_ -> b `elem` [NewPage,Recto,Verso]
               _ -> True
             body = case starts of
-              start:_ | closing && null figures && null footnotes && orphanLines grid == 1 && widowLines grid == 1 &&
+              start:_ | closing && null figures && null footnotes && null tables && orphanLines grid == 1 && widowLines grid == 1 &&
                         and [fits | (_,_,_,fits) <- ordinary] ->
                   reverse (balanceEnding (Just grid) start (start + toInteger (length ordered)) (reverse ordered))
               _ -> ordered
@@ -928,16 +976,23 @@ paginatedResponse compose grid geometry paragraphs figures footnotes =
             onTitle = [(key,ln) | (source,Row key ln _) <- ordered, Set.member source titles]
         in case overflow ++ onTitle of
           (key,ln):_ -> refused key "layout.footnote-does-not-fit" (lineRange ln)
-          [] -> finish (concat (reverse reports)) (chosen byTarget)
+          [] -> case filter invalidTable tables of
+            t:_ -> refused (tableId t) "layout.table-does-not-fit" (Range 0 0)
+            [] -> finish (concat (reverse reports)) (chosen byTarget)
+      invalidTable t = Set.member (tableTarget t) titles || tableWidth t > pageMeasure grid ||
+        any (> columnDepth grid) (tableRows t) ||
+        tableCaption t + tableHeader t + sum (take 1 (tableRows t)) > columnDepth grid
       finish noteReports result = case result of
         Left index -> case drop index paragraphs of
-          (key,title,req):_ -> refused key (if isJust title then "layout.heading-does-not-fit" else "layout.line-does-not-fit")
-                                 (Range 0 (Spacing.sourceEnd req))
+          (key,title,req):_ -> case filter ((== key) . tableTarget) tables of
+            t:_ -> refused (tableId t) "layout.table-does-not-fit" (Range 0 0)
+            [] -> refused key (if isJust title then "layout.heading-does-not-fit" else "layout.line-does-not-fit")
+                    (Range 0 (Spacing.sourceEnd req))
           [] -> Left "missing paragraph"
         Right groups -> do
           rendered <- sequence (zipWith renderParagraph paragraphs groups)
           let (placed,reports) = unzip rendered
-              released = Map.fromListWith (++) [(col,[one]) | group <- groups, PageCut _ _ _ _ _ _ _ items <- group, (col,one) <- items]
+              released = Map.fromListWith (++) [(col,[one]) | group <- groups, PageCut _ _ _ _ _ _ _ items _ <- group, (col,one) <- items]
               foot = concat [renderColumn grid col [] backwards | (col,backwards) <- Map.toAscList released]
               rows = sortOn fst (balance placed ++ foot)
           Right (Object [("grid",geometry),("lines",Array (map snd rows)),
