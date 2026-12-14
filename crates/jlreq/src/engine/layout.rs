@@ -498,12 +498,19 @@ impl LayoutEngine {
         let options = state.options;
         let format = options.page_format.ok_or_else(incomplete_page)?;
         let mut measured = Vec::with_capacity(segments.len());
+        let mut pages = jlreq_core::PagePlan::new(format.grid);
         for (index, segment) in segments.iter().enumerate() {
+            if let Some(title) = state
+                .document
+                .block_at(segment.content.start)
+                .and_then(crate::DocumentBlock::heading)
+            {
+                pages = pages.with_heading(index, title)?;
+            }
             let plan = plan_paragraph(state.document, options, ParagraphSite { index, segment })?;
             plan.record(trace);
             measured.push(self.measure_paragraph(state, plan, trace)?);
         }
-        let plan = jlreq_core::PagePlan::new(format.grid);
         let inputs = measured
             .iter()
             .map(|m| (&m.paragraph, m.plan.policy(options)))
@@ -512,7 +519,7 @@ impl LayoutEngine {
             .set_limits(state.call.core_limits(options.limits)?);
         let results = self
             .composer
-            .compose_page_sequence(&inputs, &plan)
+            .compose_page_sequence(&inputs, &pages)
             .map_err(|error| {
                 if let jlreq_core::PageError::Composition(cause) = error {
                     state.call.core_error(cause, options.limits)

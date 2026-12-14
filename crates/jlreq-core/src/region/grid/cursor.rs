@@ -36,6 +36,20 @@ pub enum HeadingStart {
     Verso,
 }
 
+impl HeadingStart {
+    /// Name used by measured documents and replay records.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Column => "column",
+            Self::Page => "page",
+            Self::Recto => "recto",
+            Self::Verso => "verso",
+        }
+    }
+}
+
 /// A centered block heading with a fixed reservation in the body grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BlockHeading {
@@ -83,6 +97,12 @@ impl BlockHeading {
     pub const fn move_from_even_page(mut self) -> Self {
         self.move_even = true;
         self
+    }
+
+    /// Whether an exact fit at the foot of a vertical verso requires a move.
+    #[must_use]
+    pub const fn moves_from_even_page(self) -> bool {
+        self.move_even
     }
 
     /// Body lines reserved by the heading.

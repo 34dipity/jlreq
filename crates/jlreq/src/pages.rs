@@ -224,13 +224,14 @@ impl Page {
         index: usize,
     ) -> Result<(), LayoutError> {
         let end = index.checked_add(1).ok_or_else(invalid_page)?;
-        if pages.last().is_none_or(|page| page.number != at.page()) {
+        for index_before in pages.len()..at.page() {
+            let number = index_before.checked_add(1).ok_or_else(invalid_page)?;
             pages.push(Self {
-                number: at.page(),
-                spread: at.spread(),
-                left: at.is_left(),
+                number,
+                spread: number.div_euclid(2),
+                left: at.is_left() == (number % 2 == at.page() % 2),
                 columns: Vec::new(),
-                lines: index..end,
+                lines: index..index,
             });
         }
         let page = pages.last_mut().ok_or_else(invalid_page)?;

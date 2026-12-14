@@ -35,7 +35,10 @@ pub use jlreq_core as core;
 /// [`Style`] is the knob and this module is its vocabulary, so choosing anything other than the default reading needs no second crate in `Cargo.toml`:
 /// `jlreq::style::KinsokuLevel` is the same type as `jlreq_core::style::KinsokuLevel`.
 pub use jlreq_core::style;
-pub use jlreq_core::{BlockExtent, InlineExtent, Style, StyleBuilder, StyleError, TrimSide};
+pub use jlreq_core::{
+    BlockExtent, BlockHeading, HeadingStart, InlineExtent, Style, StyleBuilder, StyleError,
+    TrimSide,
+};
 
 mod document;
 mod engine;

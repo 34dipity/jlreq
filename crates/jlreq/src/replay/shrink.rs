@@ -181,7 +181,7 @@ impl Parts {
     fn rebuild(self, options: LayoutOptions, faces: Vec<Face>) -> Option<Bundle> {
         let mut builder = DocumentBuilder::new(self.text);
         for block in self.blocks {
-            if builder.paragraph(block.id(), block.range()).is_err() {
+            if builder.block(block).is_err() {
                 return None;
             }
         }

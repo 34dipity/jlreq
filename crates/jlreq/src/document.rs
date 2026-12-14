@@ -734,11 +734,18 @@ impl InlineConstruct<'_> {
 /// A named paragraph in the original source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentBlock {
-    id: String,
+    pub(crate) id: String,
+    pub(crate) heading: Option<crate::BlockHeading>,
     pub(crate) range: Range<usize>,
 }
 
 impl DocumentBlock {
+    /// Reservation used when laying out a block heading on pages.
+    #[must_use]
+    pub const fn heading(&self) -> Option<crate::BlockHeading> {
+        self.heading
+    }
+
     /// The name used by references to the paragraph.
     #[must_use]
     pub fn id(&self) -> &str {
@@ -814,6 +821,15 @@ pub struct Document {
 }
 
 impl Document {
+    pub(crate) fn block_at(&self, offset: usize) -> Option<&DocumentBlock> {
+        let index = self
+            .blocks
+            .partition_point(|block| block.range.start < offset);
+        self.blocks
+            .get(index)
+            .filter(|block| block.range.start == offset)
+    }
+
     /// Named paragraphs in source order.
     #[must_use]
     pub fn blocks(&self) -> &[DocumentBlock] {
@@ -918,18 +934,44 @@ impl DocumentBuilder {
         id: impl Into<String>,
         range: Range<usize>,
     ) -> Result<&mut Self, LayoutError> {
-        let id = id.into();
-        if id.is_empty() {
+        self.block(DocumentBlock {
+            id: id.into(),
+            range,
+            heading: None,
+        })
+    }
+
+    /// Name a paragraph and reserve a group of grid lines for it on pages.
+    /// Continuous layout keeps the name and flows the text at the requested line measure.
+    ///
+    /// # Errors
+    ///
+    /// Applies the same name and range checks as [`Self::paragraph`].
+    pub fn heading(
+        &mut self,
+        id: impl Into<String>,
+        range: Range<usize>,
+        heading: crate::BlockHeading,
+    ) -> Result<&mut Self, LayoutError> {
+        self.block(DocumentBlock {
+            id: id.into(),
+            range,
+            heading: Some(heading),
+        })
+    }
+
+    pub(crate) fn block(&mut self, block: DocumentBlock) -> Result<&mut Self, LayoutError> {
+        if block.id.is_empty() {
             return Err(LayoutError::invalid_document(
                 "document.invalid-block-id",
-                Some(range),
+                Some(block.range),
                 "a block needs a nonempty name",
             ));
         }
-        if range.is_empty() || self.text.get(range.clone()).is_none() {
-            return Err(invalid_block_range(range));
+        if block.range.is_empty() || self.text.get(block.range()).is_none() {
+            return Err(invalid_block_range(block.range));
         }
-        self.blocks.push(DocumentBlock { id, range });
+        self.blocks.push(block);
         Ok(self)
     }
 

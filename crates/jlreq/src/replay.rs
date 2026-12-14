@@ -446,6 +446,19 @@ fn write_records(out: &mut String, document: &Document) {
         out.push_str(RecordKind::Block.name());
         field_range(out, BlockField::Range, &block.range);
         field_quoted(out, BlockField::Id, block.id());
+        if let Some(heading) = block.heading() {
+            field_i32(out, BlockField::Span, heading.line_span());
+            field_name(out, BlockField::Start, heading.start().name());
+            field_name(
+                out,
+                BlockField::Even,
+                if heading.moves_from_even_page() {
+                    "move"
+                } else {
+                    "keep"
+                },
+            );
+        }
         out.push('\n');
     }
     write_spans(out, document);
@@ -1032,6 +1045,9 @@ named!(FaceField {
     Skew => "skew",
 });
 named!(BlockField {
+    Span => "line-span",
+    Start => "break-before",
+    Even => "even-page-end",
     Range => "range",
     Id => "id",
 });
@@ -1266,7 +1282,7 @@ struct Reader {
     limits: Once<ResourceLimits>,
     faces: Vec<Face>,
     spans: Vec<(core::ops::Range<usize>, SpanStyle)>,
-    blocks: Vec<(String, core::ops::Range<usize>)>,
+    blocks: Vec<crate::DocumentBlock>,
     paragraphs: ParagraphGroups,
     breaks: Vec<(BreakKind, usize)>,
     constructs: Vec<DocumentConstruct>,
@@ -1528,7 +1544,11 @@ impl Reader {
         let id = fields
             .get(BlockField::Id)
             .ok_or_else(|| malformed("a block needs a name"))?;
-        self.blocks.push((id.to_owned(), range));
+        self.blocks.push(crate::DocumentBlock {
+            id: id.to_owned(),
+            range,
+            heading: read_heading(&fields)?,
+        });
         Ok(())
     }
 
@@ -1722,8 +1742,8 @@ impl Reader {
         options.style = self.policy.build().map_err(LayoutError::from)?;
 
         let mut builder = DocumentBuilder::new(text);
-        for (id, range) in self.blocks {
-            builder.paragraph(id, range)?;
+        for block in self.blocks {
+            builder.block(block)?;
         }
         for (range, style) in self.spans {
             builder.span(range, style)?;
@@ -1745,6 +1765,36 @@ impl Reader {
             options,
             faces: self.faces,
         })
+    }
+}
+
+fn read_heading(
+    fields: &Fields<'_, BlockField>,
+) -> Result<Option<crate::BlockHeading>, LayoutError> {
+    use crate::HeadingStart;
+    let start = fields.get(BlockField::Start);
+    let even = fields.get(BlockField::Even);
+    let Some(span) = fields.get(BlockField::Span) else {
+        if start.is_some() || even.is_some() {
+            return Err(malformed("a heading requires a line span"));
+        }
+        return Ok(None);
+    };
+    let boundary = [
+        HeadingStart::Auto,
+        HeadingStart::Column,
+        HeadingStart::Page,
+        HeadingStart::Recto,
+        HeadingStart::Verso,
+    ]
+    .into_iter()
+    .find(|value| value.name() == start.unwrap_or("auto"))
+    .ok_or_else(unknown_field)?;
+    let heading = crate::BlockHeading::new(number(span)?)?.with_start(boundary);
+    match even {
+        None | Some("keep") => Ok(Some(heading)),
+        Some("move") => Ok(Some(heading.move_from_even_page())),
+        _ => Err(unknown_field()),
     }
 }
 
