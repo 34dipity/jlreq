@@ -17,7 +17,7 @@
 
 mod grid;
 
-pub use grid::PageGrid;
+pub use grid::{PageGrid, PagePosition};
 
 use alloc::vec;
 use alloc::vec::Vec;

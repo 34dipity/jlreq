@@ -513,6 +513,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.column_partition"
+module = "Jlreq.PageGrid"
+statement = "(columns ordinal : Nat) (positive : 0 < columns) : 0 < (columnAddress columns ordinal).1 ∧ (columnAddress columns ordinal).2 < columns ∧ columns * ((columnAddress columns ordinal).1 - 1) + (columnAddress columns ordinal).2 = ordinal"
+type = "∀ (columns ordinal : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) columns), And (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@Prod.fst.{0, 0} Nat Nat (Jlreq.PageGrid.columnAddress columns ordinal))) (And (@LT.lt.{0} Nat instLTNat (@Prod.snd.{0, 0} Nat Nat (Jlreq.PageGrid.columnAddress columns ordinal)) columns) (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) columns (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@Prod.fst.{0, 0} Nat Nat (Jlreq.PageGrid.columnAddress columns ordinal)) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (@Prod.snd.{0, 0} Nat Nat (Jlreq.PageGrid.columnAddress columns ordinal))) ordinal))"
+model = "Jlreq.PageGrid.columnAddress"
+spec = "2.3.2"
+witness = "Jlreq.PageGrid.column_partition_witness"
+rust = "position"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.paired_sides"
+module = "Jlreq.PageGrid"
+statement = "(vertical : Bool) (index : Nat) : spreadSide vertical (2 * index + 1) = (index, vertical) ∧ spreadSide vertical (2 * index + 2) = (index + 1, !vertical)"
+type = "∀ (vertical : Bool) (index : Nat), And (@Eq.{1} (Prod.{0, 0} Nat Bool) (Jlreq.PageGrid.spreadSide vertical (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) index) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (@Prod.mk.{0, 0} Nat Bool index vertical)) (@Eq.{1} (Prod.{0, 0} Nat Bool) (Jlreq.PageGrid.spreadSide vertical (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) index) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))) (@Prod.mk.{0, 0} Nat Bool (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) index (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (Bool.not vertical)))"
+model = "Jlreq.PageGrid.spreadSide"
+spec = "2.6.2"
+witness = "Jlreq.PageGrid.paired_sides_witness"
+rust = "position"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

@@ -69,13 +69,11 @@ documentResponse compose input = do
   mode <- required "writing_mode" stringValue document
   ensure (mode `elem` ["horizontal-tb", "vertical-rl"]) "Invalid writing mode."
   blocks <- required "blocks" (array Right) document
-  (measure, grid) <- case (lookup "page" document, lookup "line_extent" document) of
-    (Just _, Nothing) -> do
-      ensure (null blocks) "Invalid page block."
-      pageGeometry document mode
+  (measure, grid, plan) <- case (lookup "page" document, lookup "line_extent" document) of
+    (Just _, Nothing) -> pageGeometry document mode
     (Nothing, Just extent) -> do
       width <- positive extent
-      pure (width, Null)
+      pure (width, Null, Nothing)
     _ -> Left "Expected a page grid or a line extent."
   paragraphs <- traverse (measuredBlock mode measure) blocks
   let ids = map fst paragraphs
@@ -85,9 +83,12 @@ documentResponse compose input = do
     (key, r):_ -> pure (Object [("refusal", Object [("block_id", StringValue key), ("code", StringValue "input.break-inside-construct"), ("range", rangeJson r)])])
     [] -> do
       let item key name value = Object [("block_id", StringValue key), (name, value)]
-          rows = [item key "line" (lineJson one) | (key, Layout ls _) <- results, one <- ls]
+          fields = [[("block_id", StringValue key), ("line", lineJson one)] | (key, Layout ls _) <- results, one <- ls]
+          (rows, spreads) = case plan of
+            Nothing -> (map Object fields, [])
+            Just settings -> (zipWith (positionRow settings) [0..] fields, documentSpreads settings (length fields))
           notes = [item key "diagnostic" (diagnosticJson one) | (key, Layout _ ds) <- results, one <- ds]
-      pure (Object [("grid", grid), ("lines", Array rows), ("spreads", Array []), ("diagnostics", Array notes)])
+      pure (Object [("grid", grid), ("lines", Array rows), ("spreads", Array spreads), ("diagnostics", Array notes)])
   where
     renderBlock (key, request) = case compose request of
       Left (EngineError message) -> Left (Text.unpack message)
@@ -109,7 +110,39 @@ measuredBlock mode measure input = do
       pure fields
     textFields _ = Left "Invalid block text."
 
-pageGeometry :: [(String, Json)] -> String -> Either String (Unit, Json)
+data PageGrid = PageGrid
+  { verticalPage :: Bool, pageColumns :: Integer, columnLines :: Integer
+  , columnStep :: Unit, lineStep :: Unit }
+
+positionRow :: PageGrid -> Integer -> [(String, Json)] -> Json
+positionRow grid index fields =
+  let (ordinal, slot) = index `divMod` columnLines grid
+      (page, column) = ordinal `divMod` pageColumns grid
+      inline = column * columnStep grid
+      (x, y) = if verticalPage grid
+               then ((columnLines grid - 1 - slot) * lineStep grid, inline)
+               else (inline, slot * lineStep grid)
+  in Object ([("page", Number (page + 1)), ("column", Number column), ("x", Number x), ("y", Number y)] ++ fields)
+
+documentSpreads :: PageGrid -> Int -> [Json]
+documentSpreads _ 0 = []
+documentSpreads grid totalRows =
+  let n = toInteger totalRows
+      capacity = columnLines grid
+      perPage = pageColumns grid * capacity
+      lastPage = (n - 1) `div` perPage + 1
+      column begin i =
+        let first = begin + i * capacity
+        in Object [("index", Number i), ("lines", Array [Number first, Number (min n (first + capacity))])]
+      page p =
+        let begin = (p - 1) * perPage
+            lastColumn = (min perPage (n - begin) - 1) `div` capacity
+            side = if odd p == verticalPage grid then "left" else "right"
+        in Object [("number", Number p), ("side", StringValue side), ("columns", Array (map (column begin) [0..lastColumn]))]
+      spread i = Object [("index", Number i), ("pages", Array (map page [max 1 (i*2)..min lastPage (i*2+1)]))]
+  in map spread [0..lastPage `div` 2]
+
+pageGeometry :: [(String, Json)] -> String -> Either String (Unit, Json, Maybe PageGrid)
 pageGeometry document mode = do
   fields <- required "page" (object ["em", "characters_per_line", "lines_per_column", "columns", "line_gap", "column_gap"]) document
   em <- required "em" positive fields
@@ -123,7 +156,8 @@ pageGeometry document mode = do
   block <- gridSpan em linesPerColumn lineGap
   let (width, height) = if mode == "vertical-rl" then (block, inline) else (inline, block)
       grid = Object [("width", Number width), ("height", Number height), ("line_extent", Number measure)]
-  pure (measure, grid)
+      settings = PageGrid (mode == "vertical-rl") columns linesPerColumn (measure + columnGap) (em + lineGap)
+  pure (measure, grid, Just settings)
 
 spaces :: ReadP ()
 spaces = () <$ munch (`elem` " \t\r\n")

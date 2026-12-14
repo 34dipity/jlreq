@@ -43,6 +43,44 @@ fn grid_span_agrees_with_the_wide_formula() {
 }
 
 #[kani::proof]
+fn two_columns_group_into_recto_and_verso_pairs() {
+    use crate::{PageGrid, WritingMode};
+    let ordinal: usize = kani::any();
+    let vertical: bool = kani::any();
+    let mode = if vertical {
+        WritingMode::VerticalRl
+    } else {
+        WritingMode::HorizontalTb
+    };
+    let result = PageGrid::new(8, 3, 2, 2)
+        .expect("fixed grid")
+        .position(mode, ordinal, 1);
+    let expected_page = (ordinal >> 1) + 1;
+    let odd = ordinal & 2 == 0;
+    kani::assert(
+        result.is_some_and(|p| {
+            p.page() == expected_page
+                && p.is_left() == (odd == vertical)
+                && p.column() == i32::from(ordinal & 1 == 1)
+                && p.spread() == expected_page >> 1
+        }),
+        "jlreq-law-assertion:pair-pages-after-the-recto",
+    );
+    let single = PageGrid::new(1, 1, 1, 1).expect("single cell");
+    kani::assert(
+        single.position(mode, ordinal, 0).is_none() == (ordinal == usize::MAX),
+        "jlreq-law-assertion:no-page-number-wrap",
+    );
+    kani::cover!(ordinal == 0 && vertical, "jlreq-law-branch:first-left");
+    kani::cover!(ordinal == 3 && !vertical, "jlreq-law-branch:second-left");
+    kani::cover!(
+        ordinal == usize::MAX,
+        "jlreq-law-branch:unrepresentable-page"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn grid_origin_uses_the_end_of_the_indexed_cell() {
     let body = inline_extent(kani::any());
     let gap = inline_extent(kani::any());

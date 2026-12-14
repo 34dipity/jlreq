@@ -36,7 +36,75 @@ pub struct PageGrid {
     size: Size,
 }
 
+/// One line slot in document order, with its physical position on the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PagePosition {
+    page: usize,
+    column: i32,
+    left: bool,
+    origin: PagePoint,
+}
+
+impl PagePosition {
+    /// Physical page number, starting at one on the recto.
+    #[must_use]
+    pub const fn page(self) -> usize {
+        self.page
+    }
+
+    /// Zero-based spread containing the page.
+    #[must_use]
+    pub const fn spread(self) -> usize {
+        self.page.div_euclid(2)
+    }
+
+    /// Zero-based column on the page, in reading order.
+    #[must_use]
+    pub const fn column(self) -> i32 {
+        self.column
+    }
+
+    /// Whether the page is the left leaf of a spread.
+    #[must_use]
+    pub const fn is_left(self) -> bool {
+        self.left
+    }
+
+    /// Top left of the first cell on the line.
+    #[must_use]
+    pub const fn origin(self) -> PagePoint {
+        self.origin
+    }
+}
+
 impl PageGrid {
+    /// Resolve a document-wide column ordinal and a line within that column.
+    ///
+    /// Both indices start at zero.
+    /// The first page begins on the recto as in JLReq §2.3.2.
+    /// Returns `None` for an invalid line or an unrepresentable page number.
+    #[must_use]
+    pub fn position(self, mode: WritingMode, ordinal: usize, line: i32) -> Option<PagePosition> {
+        let Ok(count) = usize::try_from(self.columns) else {
+            return None;
+        };
+        let page = ordinal.checked_div(count)?.checked_add(1)?;
+        let Ok(column) = i32::try_from(ordinal.checked_rem(count)?) else {
+            return None;
+        };
+        let left = match mode {
+            WritingMode::HorizontalTb => page % 2 == 0,
+            WritingMode::VerticalRl => page % 2 == 1,
+        };
+        let origin = self.line_origin(mode, column, line)?;
+        Some(PagePosition {
+            page,
+            column,
+            left,
+            origin,
+        })
+    }
+
     /// Build a solid grid from a square character size and the three counts of JLReq §2.4.1.
     ///
     /// # Errors

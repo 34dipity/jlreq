@@ -71,7 +71,17 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
     }
     let check_request = |request: &Value| {
         if document {
-            read_document(request).map(|_| ())
+            let input = read_document(request)?;
+            if let Some(expected) = object.get("expected").and_then(|body| body.get("grid")) {
+                let grid = input.grid.map(|(page, mode)| {
+                    let (width, height) = page.dimensions(mode);
+                    serde_json::json!({"width":width, "height":height, "line_extent":page.line_extent().units()})
+                });
+                if grid.as_ref().unwrap_or(&Value::Null) != expected {
+                    return Err("the expected grid differs from the request".into());
+                }
+            }
+            Ok(())
         } else {
             validate_request(request)
         }
@@ -190,10 +200,98 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
     if input.blocks.iter().any(|(id, _)| !ids.insert(*id)) {
         return Err("duplicate block identifier".into());
     }
-    if input.grid.is_some() && !input.blocks.is_empty() {
-        return Err("invalid page block".into());
-    }
     Ok(input)
+}
+
+fn validate_columns(
+    columns: &[Value],
+    number: usize,
+    lines: &[Value],
+    cursor: &mut usize,
+) -> Result<(), ValidationError> {
+    for (index, item) in columns.iter().enumerate() {
+        let column = object(item, "column")?;
+        only_fields(column, &["index", "lines"], "column")?;
+        let (start, end) = range(required(column, "lines")?, "column lines")?;
+        if offset(column.get("index"), "column index")? != index || start != *cursor {
+            return Err("columns must partition the lines in order".into());
+        }
+        for row in lines
+            .get(start..end)
+            .ok_or("column exceeds the line array")?
+        {
+            if offset(row.get("page"), "page")? != number
+                || offset(row.get("column"), "column")? != index
+            {
+                return Err("line belongs to a different page or column".into());
+            }
+        }
+        *cursor = end;
+    }
+    Ok(())
+}
+
+fn validate_spreads(spreads: &[Value], lines: &[Value]) -> Result<(), ValidationError> {
+    let mut next = 1_usize;
+    let mut cursor = 0_usize;
+    let mut previous = None;
+    for (index, item) in spreads.iter().enumerate() {
+        let spread = object(item, "spread")?;
+        only_fields(spread, &["index", "pages"], "spread")?;
+        let pages = array(required(spread, "pages")?, "pages")?;
+        if offset(spread.get("index"), "spread index")? != index || pages.is_empty() {
+            return Err("invalid spread".into());
+        }
+        for leaf in pages {
+            let page = object(leaf, "page")?;
+            only_fields(page, &["number", "side", "columns"], "page")?;
+            let side = enum_string(page.get("side"), "side", &["left", "right"])?;
+            if offset(page.get("number"), "page number")? != next
+                || index != next.div_euclid(2)
+                || previous == Some(side)
+            {
+                return Err("invalid page progression".into());
+            }
+            let columns = array(required(page, "columns")?, "columns")?;
+            validate_columns(columns, next, lines, &mut cursor)?;
+            previous = Some(side);
+            next = next.checked_add(1).ok_or("too many pages")?;
+        }
+    }
+    if cursor != lines.len() {
+        return Err("unplaced document line".into());
+    }
+    Ok(())
+}
+
+fn validate_document_rows(
+    response: &Map<String, Value>,
+    paginated: bool,
+) -> Result<(), ValidationError> {
+    let spreads = array(required(response, "spreads")?, "spreads")?;
+    let lines = array(required(response, "lines")?, "lines")?;
+    if paginated {
+        validate_spreads(spreads, lines)?;
+    } else if !spreads.is_empty() {
+        return Err("continuous layout contains pages".into());
+    }
+    for item in lines {
+        let row = object(item, "document line")?;
+        if paginated {
+            only_fields(
+                row,
+                &["block_id", "line", "page", "column", "x", "y"],
+                "document line",
+            )?;
+            non_negative_i32(row.get("x"), "x")?;
+            non_negative_i32(row.get("y"), "y")?;
+        } else {
+            only_fields(row, &["block_id", "line"], "document line")?;
+        }
+        non_empty_string(row.get("block_id"), "block id")?;
+        validate_line(required(row, "line")?)?;
+    }
+    Ok(())
 }
 
 fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
@@ -217,15 +315,7 @@ fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
             positive_i32(grid.get(key), key)?;
         }
     }
-    if !array(required(response, "spreads")?, "spreads")?.is_empty() {
-        return Err("invalid spread".into());
-    }
-    for item in array(required(response, "lines")?, "lines")? {
-        let row = object(item, "document line")?;
-        only_fields(row, &["block_id", "line"], "document line")?;
-        non_empty_string(row.get("block_id"), "block id")?;
-        validate_line(required(row, "line")?)?;
-    }
+    validate_document_rows(response, !grid.is_null())?;
     for item in array(required(response, "diagnostics")?, "diagnostics")? {
         let note = object(item, "document diagnostic")?;
         only_fields(note, &["block_id", "diagnostic"], "document diagnostic")?;

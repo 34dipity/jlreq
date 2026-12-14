@@ -95,6 +95,21 @@ The response still reports the physical dimensions and the measure of each line.
 {"diagnostics":[],"grid":{"height":476,"line_extent":152,"width":320},"lines":[],"spreads":[]}
 ```
 
+Each paginated line adds `page`, `column`, `x`, and `y` to its block identifier and paragraph line.
+The point is the top left of the first character cell in the line, relative to the top left of the grid.
+Coordinates increase to the right and down.
+The line retains the paragraph coordinates of its clusters and attachments.
+Subtract the line origin before placing the contents in the cell.
+
+A spread has an `index` and a `pages` array in reading order.
+A page has a `number`, a `side` of `left` or `right`, and a `columns` array.
+Only occupied columns appear.
+Each column has an `index` and a half-open `lines` range in the logical line array.
+Column and spread indices start at zero.
+The first spread contains page one.
+Each later spread begins on an even page.
+[JLReq §2.3.2](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#major_differences_between_vertical_writing_mode_and_horizontal_writing_mode) places the recto on the left for vertical writing and on the right for horizontal writing.
+
 Both writing modes use positive counts and a positive square em.
 The two gaps must be nonnegative.
 Each resulting dimension must fit a positive signed 32-bit integer.

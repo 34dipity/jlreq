@@ -98,6 +98,49 @@
               'response (document-answer (parse-document (request-body one))))
       (paragraph-answer one)))
 
+(: page-rows (-> page-grid (Listof JsonObject) (Listof JsonObject)))
+(define (page-rows grid rows)
+  (define capacity (page-grid-lines grid))
+  (define columns (page-grid-columns grid))
+  (define vertical? (eq? (page-grid-mode grid) 'vertical-rl))
+  (for/list : (Listof JsonObject) ([row (in-list rows)] [i (in-naturals)])
+    (define ordinal (quotient i capacity))
+    (define column (remainder ordinal columns))
+    (define page (add1 (quotient ordinal columns)))
+    (define slot (remainder i capacity))
+    (define inline (* column (page-grid-column-step grid)))
+    (define block (* (if vertical? (- capacity 1 slot) slot) (page-grid-line-step grid)))
+    (hash-set (hash-set (hash-set (hash-set row 'page page) 'column column)
+                        'x (if vertical? block inline))
+              'y (if vertical? inline block))))
+
+(: document-spreads (-> page-grid Natural (Listof Json)))
+(define (document-spreads grid n)
+  (define capacity (page-grid-lines grid))
+  (define page-size (* capacity (page-grid-columns grid)))
+  (define total (quotient (+ n (sub1 page-size)) page-size))
+  (define (page [number : Integer]) : Json
+    (define start (* (sub1 number) page-size))
+    (define end (min n (+ start page-size)))
+    (define left? (eq? (odd? number) (eq? (page-grid-mode grid) 'vertical-rl)))
+    (define columns
+      (for/list : (Listof Json) ([first (in-range start end capacity)] [column (in-naturals)])
+        (hasheq 'index column 'lines (list first (min end (+ first capacity))))))
+    (hasheq 'number number 'side (if left? "left" "right") 'columns columns))
+  (if (zero? n) '()
+      (for/list : (Listof Json) ([spread (in-range (add1 (quotient total 2)))])
+        (define first (* spread 2))
+        (define pages
+          (for/list : (Listof Json) ([i (in-range (max 1 first) (min (+ first 2) (add1 total)))])
+            (page i)))
+        (hasheq 'index spread 'pages pages))))
+
+(: compose-paragraph (-> paragraph (U refusal (Pairof (Listof line) (Listof Diagnostic)))))
+(define (compose-paragraph para)
+  (with-handlers ([refusal? (lambda ([raised : refusal]) raised)])
+    (define-values (lines diagnostics) (compose para))
+    (cons lines diagnostics)))
+
 (: document-answer (-> measured-document JsonObject))
 (define (document-answer document)
   (define grid (measured-document-grid document))
@@ -107,34 +150,35 @@
                 'line_extent (page-grid-measure grid))
         'null))
   (let loop : JsonObject ([remaining : (Listof measured-block) (measured-document-blocks document)]
-                          [rows : (Listof Json) '()] [notes : (Listof Json) '()])
+                          [rows : (Listof JsonObject) '()] [notes : (Listof Json) '()])
     (cond
       [(null? remaining)
-       (hasheq 'grid geometry 'lines (reverse rows) 'diagnostics (reverse notes) 'spreads '())]
+       (define ordered (reverse rows))
+       (hasheq 'grid geometry 'diagnostics (reverse notes)
+               'lines (if grid (page-rows grid ordered) ordered)
+               'spreads (if grid (document-spreads grid (length rows)) '()))]
       [else
        (define block (car remaining))
        (define id (measured-block-id block))
-       (with-handlers ([refusal?
-                        (lambda ([raised : refusal])
-                          (define at (refusal-offset raised))
-                          (hasheq 'refusal (hasheq 'block_id id 'code (refusal-code raised)
-                                                   'range (list at at))))])
-         (define-values (lines diagnostics) (compose (measured-block-text block)))
-         (loop (cdr remaining)
-               (for/fold ([acc : (Listof Json) rows]) ([row (in-list lines)])
-                 (cons (hasheq 'block_id id 'line (line->json row)) acc))
-               (for/fold ([acc : (Listof Json) notes]) ([note (in-list diagnostics)])
-                 (cons (hasheq 'block_id id 'diagnostic (diagnostic->json note)) acc))))])))
+       (define result (compose-paragraph (measured-block-text block)))
+       (cond
+         [(refusal? result)
+          (define at (refusal-offset result))
+          (hasheq 'refusal (hasheq 'block_id id 'code (refusal-code result) 'range (list at at)))]
+         [else
+          (loop (cdr remaining)
+                (for/fold ([acc : (Listof JsonObject) rows]) ([row (in-list (car result))])
+                  (cons (hasheq 'block_id id 'line (line->json row)) acc))
+                (for/fold ([acc : (Listof Json) notes]) ([note (in-list (cdr result))])
+                  (cons (hasheq 'block_id id 'diagnostic (diagnostic->json note)) acc)))])])))
 
 (: paragraph-answer (-> request JsonObject))
 (define (paragraph-answer one)
-  (define para (parse-request (request-body one)))
-  (response-envelope
-   (request-id one)
-   (with-handlers ([refusal?
-                    (lambda ([raised : refusal]) (refusal->json raised))])
-     (let-values ([(lines diagnostics) (compose para)])
-       (layout->json lines diagnostics)))))
+  (define result (compose-paragraph (parse-request (request-body one))))
+  (response-envelope (request-id one)
+                     (if (refusal? result)
+                         (refusal->json result)
+                         (layout->json (car result) (cdr result)))))
 
 (: refusal->json (-> refusal JsonObject))
 (define (refusal->json one)

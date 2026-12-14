@@ -20,6 +20,20 @@ names = 2
 
 [[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
+item = "PageGrid::position"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/region/grid/kani_laws.rs"
+item = "two_columns_group_into_recto_and_verso_pairs"
+kind = "mapping"
+rule = "2.3.1"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/region/grid.rs"
 item = "PageGrid::dimensions"
 kind = "mapping"
 rule = "2.3.1"

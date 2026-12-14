@@ -150,4 +150,37 @@ private theorem outside_grid_witness :
     lineOrigin true 8 24 2 2 4 16 0 2 = none ↔ 2 ≤ 0 ∨ 2 ≤ 2 :=
   outside_grid true 8 24 2 2 4 16 0 2
 
+/-- The page is one-based and the column within the page is zero-based. -/
+def columnAddress (columns ordinal : Nat) : Nat × Nat :=
+  (ordinal / columns + 1, ordinal % columns)
+
+/-- Spread index and left-hand flag of a page. -/
+def spreadSide (vertical : Bool) (page : Nat) : Nat × Bool :=
+  (page / 2, if vertical then decide (page % 2 = 1) else decide (page % 2 = 0))
+
+/-- Reading the page and column reconstructs every document column exactly. -/
+theorem column_partition (columns ordinal : Nat) (positive : 0 < columns) :
+    0 < (columnAddress columns ordinal).1 ∧ (columnAddress columns ordinal).2 < columns ∧
+    columns * ((columnAddress columns ordinal).1 - 1) + (columnAddress columns ordinal).2 =
+      ordinal := by
+  simp only [columnAddress, Nat.add_sub_cancel]
+  exact ⟨Nat.succ_pos _, Nat.mod_lt ordinal positive, Nat.div_add_mod ordinal columns⟩
+
+/-- Recto and verso switch sides and each new spread begins on the verso. -/
+theorem paired_sides (vertical : Bool) (index : Nat) :
+    spreadSide vertical (2 * index + 1) = (index, vertical) ∧
+    spreadSide vertical (2 * index + 2) = (index + 1, !vertical) := by
+  cases vertical <;> simp [spreadSide] <;> omega
+
+/-- The second column of page two has ordinal three. -/
+private theorem column_partition_witness :
+    0 < (columnAddress 2 3).1 ∧ (columnAddress 2 3).2 < 2 ∧
+    2 * ((columnAddress 2 3).1 - 1) + (columnAddress 2 3).2 = 3 :=
+  column_partition 2 3 (by decide)
+
+/-- Vertical writing starts on the left of the first spread. -/
+private theorem paired_sides_witness :
+    spreadSide true 1 = (0, true) ∧ spreadSide true 2 = (1, false) :=
+  paired_sides true 0
+
 end Jlreq.PageGrid

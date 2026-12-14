@@ -219,7 +219,9 @@
 (define writing-modes '(("horizontal-tb" . horizontal-tb) ("vertical-rl" . vertical-rl)))
 
 (struct page-grid ([width : Positive-Integer] [height : Positive-Integer]
-                   [measure : Positive-Integer]) #:transparent)
+                   [measure : Positive-Integer] [mode : WritingMode]
+                   [lines : Positive-Integer] [columns : Positive-Integer]
+                   [line-step : Positive-Integer] [column-step : Positive-Integer]) #:transparent)
 
 (: grid-span (-> Positive-Integer Positive-Integer Natural Positive-Integer))
 (define (grid-span cell count gap)
@@ -239,9 +241,10 @@
   (define measure (grid-span em (count 'characters_per_line) 0))
   (define inline (grid-span measure (count 'columns) (gap 'column_gap)))
   (define block (grid-span em (count 'lines_per_column) (gap 'line_gap)))
-  (if (eq? mode 'vertical-rl)
-      (page-grid block inline measure)
-      (page-grid inline block measure)))
+  (define vertical? (eq? mode 'vertical-rl))
+  (page-grid (if vertical? block inline) (if vertical? inline block) measure mode
+             (count 'lines_per_column) (count 'columns)
+             (+ em (gap 'line_gap)) (+ measure (gap 'column_gap))))
 
 (struct measured-block ([id : String] [text : paragraph]) #:transparent)
 (struct measured-document ([grid : (Option page-grid)] [blocks : (Listof measured-block)]) #:transparent)
@@ -271,7 +274,6 @@
   (define blocks
     (for/list : (Listof measured-block) ([value (in-list (want-array "blocks" (require-field request 'blocks)))])
       (parse-block value (symbol->string mode) measure)))
-  (when (and grid (pair? blocks)) (fail-input "invalid page block"))
   (define seen : (HashTable String Boolean) (make-hash))
   (for ([one (in-list blocks)])
     (define key (measured-block-id one))

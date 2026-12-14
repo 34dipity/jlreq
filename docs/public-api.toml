@@ -121,6 +121,7 @@ items = [
   "Line",
   "PageGrid",
   "PagePoint",
+  "PagePosition",
   "Paragraph",
   "ParagraphBuilder",
   "Extent",

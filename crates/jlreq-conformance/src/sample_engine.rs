@@ -20,6 +20,7 @@ use std::{
     process::ExitCode,
 };
 
+use jlreq_core::{PageGrid, PagePosition, WritingMode};
 use protocol::{
     RequestError, Unanswered, layout_json, object, parse_request, refusal_json, string,
 };
@@ -115,6 +116,60 @@ fn paragraph_response(request: &Value) -> Result<Value, RunError> {
     }
 }
 
+fn page_json(positions: &[PagePosition], cursor: &mut usize) -> Result<Value, RunError> {
+    let page = positions.first().ok_or("empty page")?;
+    let side = if page.is_left() { "left" } else { "right" };
+    let mut columns = Vec::new();
+    for rows in positions.chunk_by(|a, b| a.column() == b.column()) {
+        let index = rows.first().ok_or("empty column")?.column();
+        let start = *cursor;
+        *cursor = start.checked_add(rows.len()).ok_or("too many lines")?;
+        columns.push(json!({"index":index,"lines":[start, *cursor]}));
+    }
+    Ok(json!({"number":page.page(),"side":side,"columns":columns}))
+}
+
+fn spreads_json(positions: &[PagePosition]) -> Result<Vec<Value>, RunError> {
+    let mut spreads = Vec::new();
+    let mut cursor = 0_usize;
+    for spread in positions.chunk_by(|a, b| a.spread() == b.spread()) {
+        let index = spread.first().ok_or("empty spread")?.spread();
+        let pages = spread
+            .chunk_by(|a, b| a.page() == b.page())
+            .map(|page| page_json(page, &mut cursor))
+            .collect::<Result<Vec<_>, _>>()?;
+        spreads.push(json!({"index":index, "pages":pages}));
+    }
+    Ok(spreads)
+}
+
+fn position_rows(
+    rows: &mut [Value],
+    grid: PageGrid,
+    mode: WritingMode,
+) -> Result<Vec<Value>, RunError> {
+    let count = usize::try_from(grid.lines_per_column())
+        .map_err(|error| format!("invalid grid: {error}"))?;
+    let mut positions = Vec::with_capacity(rows.len());
+    for (ordinal, column) in rows.chunks_mut(count).enumerate() {
+        for (slot, item) in column.iter_mut().enumerate() {
+            let slot =
+                i32::try_from(slot).map_err(|error| format!("invalid line index: {error}"))?;
+            let position = grid
+                .position(mode, ordinal, slot)
+                .ok_or("invalid grid position")?;
+            let (x, y) = position.origin().coordinates();
+            let fields = item.as_object_mut().ok_or("invalid document line")?;
+            fields.insert("page".to_owned(), Value::from(position.page()));
+            fields.insert("column".to_owned(), Value::from(position.column()));
+            fields.insert("x".to_owned(), Value::from(x));
+            fields.insert("y".to_owned(), Value::from(y));
+            positions.push(position);
+        }
+    }
+    spreads_json(&positions)
+}
+
 fn document_response(request: &Value) -> Result<Value, RunError> {
     let input = read_document(request)?;
     let grid = input.grid.map(|(page, mode)| {
@@ -148,7 +203,11 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
                 .map(|note| json!({"block_id": id, "diagnostic": note})),
         );
     }
-    Ok(json!({"grid": grid, "lines": rows, "spreads": [], "diagnostics": diagnostics}))
+    let spreads = match input.grid {
+        None => Vec::new(),
+        Some((page, mode)) => position_rows(&mut rows, page, mode)?,
+    };
+    Ok(json!({"grid": grid, "lines": rows, "spreads": spreads, "diagnostics": diagnostics}))
 }
 
 fn run_stream(

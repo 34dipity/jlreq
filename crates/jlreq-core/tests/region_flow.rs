@@ -139,7 +139,7 @@ fn grid_positions_cover_the_recto_and_the_next_spread() -> Result<(), FixtureErr
                 Some((page, spread, column, left))
             );
             ensure_eq!(
-                placed.map(|p| p.origin()),
+                placed.map(jlreq_core::PagePosition::origin),
                 grid.line_origin(mode, column, 1)
             );
         }
