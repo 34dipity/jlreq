@@ -237,6 +237,24 @@ fn figure_199_leaves_any_shortfall_in_the_last_column() -> Result<(), FixtureErr
     Ok(())
 }
 
+#[test]
+fn footnotes_fit_whole_characters_and_keep_the_right_edge() -> Result<(), FixtureError> {
+    let em = InlineExtent::from_units;
+    for (characters, length, indent) in [(34, 301, 5), (35, 315, 0)] {
+        let grid = PageGrid::new(9, characters, 20, 1)?;
+        ensure_eq!(grid.footnote_measure(em(7)), Some((em(length), em(indent))));
+        for invalid in [-1, 0, 316] {
+            ensure_eq!(grid.footnote_measure(em(invalid)), None);
+        }
+    }
+    let maximum = PageGrid::new(i32::MAX, 1, 1, 1)?;
+    ensure_eq!(
+        maximum.footnote_measure(em(i32::MAX - 1)),
+        Some((em(i32::MAX - 1), em(1)))
+    );
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }
