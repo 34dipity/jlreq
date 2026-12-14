@@ -2942,6 +2942,32 @@ fn wire_document_checks_wide_offsets_only_after_names_and_field_bounds() {
 }
 
 #[test]
+fn wire_document_reserves_the_whole_measured_depth_before_a_column_break() {
+    let mut block = one_cell("tall");
+    block["text"]["size"]["block"] = json!(16);
+    for columns in [1, 2] {
+        let mut request = page_request("horizontal-tb", [8, 4, 3, columns], [4, 4]);
+        request["blocks"] = json!([block, one_cell("second"), one_cell("last")]);
+        let body = document_body("reserved-depth", &request).expect("three measured lines");
+        let rows = body["lines"].as_array().expect("lines");
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0]["y"], 0);
+        assert_eq!(rows[1]["y"], 24);
+        assert_eq!(rows[2]["y"], 0);
+        assert_eq!(rows[2]["page"], if columns == 1 { 2 } else { 1 });
+        assert_eq!(rows[2]["column"], if columns == 1 { 0 } else { 1 });
+    }
+    let mut request = page_request("horizontal-tb", [8, 4, 3, 1], [4, 4]);
+    block["text"]["size"]["block"] = json!(33);
+    request["blocks"] = json!([block]);
+    let body = document_body("line-too-deep", &request).expect("bounded refusal");
+    assert_eq!(
+        body,
+        json!({"refusal":{"block_id":"tall","code":"layout.line-does-not-fit","range":[0,3]}})
+    );
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
