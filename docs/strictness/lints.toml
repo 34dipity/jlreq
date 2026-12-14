@@ -90,7 +90,6 @@
 "crates/jlreq-core/src/pipeline/search.rs" = 16
 "crates/jlreq-core/src/pipeline/special.rs" = 22
 "crates/jlreq-core/src/spec.rs" = 6
-"crates/jlreq-core/src/trace.rs" = 1
 
 [wrapping-counter]
 

@@ -1393,8 +1393,9 @@ mod tests {
     #[test]
     fn kinds_are_unique() {
         let facts = every_fact();
-        for (index, fact) in facts.iter().enumerate() {
-            for other in facts.iter().skip(index.saturating_add(1)) {
+        let mut remaining = facts.iter();
+        while let Some(fact) = remaining.next() {
+            for other in remaining.clone() {
                 assert_ne!(fact.kind(), other.kind());
             }
         }
