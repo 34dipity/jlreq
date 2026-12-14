@@ -1869,6 +1869,52 @@ mod tests {
     }
 
     #[test]
+    fn search_rejects_reversed_ties_unsafe_pruning_and_widow_replacement() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("tracked sources");
+        let mut errors = Vec::new();
+        let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        let search = "crates/jlreq-core/src/pipeline/search.rs";
+        let composition = "crates/jlreq-core/src/pipeline/composition.rs";
+        let cost = "crates/jlreq-core/src/trace.rs";
+        let rejects = |source: &Tree| {
+            super::rust_findings(source, &catalogue, &BTreeMap::new())
+                .iter()
+                .any(|message| message.contains("Jlreq.Search:"))
+        };
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(!rejects(&tree));
+        for (path, before, after) in [
+            (
+                search,
+                "(cost, start) < (current.cost, current.previous)",
+                "(cost, start) > (current.cost, current.previous)",
+            ),
+            (search, "(cost, start) <", "(cost, start) <="),
+            (search, " > best_cost.overrun", " >= best_cost.overrun"),
+            (cost, "pub overrun: u64,", "pub overrun: u32,"),
+            (
+                composition,
+                "self.chosen.len() == natural.len() &&",
+                "self.chosen.len() == natural.len() ||",
+            ),
+            (
+                composition,
+                "count >= usize::from(minimum)",
+                "count > usize::from(minimum)",
+            ),
+            (composition, "if bought {", "if !bought {"),
+        ] {
+            let original = tree.text(path).expect("production module").to_owned();
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(path.to_owned(), original.replace(before, after));
+            assert!(rejects(&tree), "accepted {after} in {path}");
+            tree.texts.insert(path.to_owned(), original);
+        }
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
