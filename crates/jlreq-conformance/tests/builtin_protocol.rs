@@ -2609,9 +2609,9 @@ fn wire_document_reports_the_first_invalid_paragraph_constraint() -> io::Result<
     Ok(())
 }
 
-fn check_document_failure(request: &Value, reason: &str) -> io::Result<()> {
+fn check_document_failure(label: &str, request: &Value, reason: &str) -> io::Result<()> {
     let line = document_message("bad", "request", request);
-    check_record_failure("document-fields", &line.to_string(), reason)
+    check_record_failure(label, &line.to_string(), reason)
 }
 
 #[test]
@@ -2655,7 +2655,7 @@ fn wire_document_checks_page_dimensions_before_content_and_references() -> io::R
             "invalid blocks",
         ),
     ] {
-        check_document_failure(&request, reason)?;
+        check_document_failure("document-fields", &request, reason)?;
     }
     Ok(())
 }
@@ -2699,7 +2699,7 @@ fn wire_document_checks_page_counts_gaps_and_array_types() -> io::Result<()> {
             .expect("page")
             .extend(changes.as_object().expect("changes").clone());
         body["blocks"] = json!(false);
-        check_document_failure(&body, reason)?;
+        check_document_failure("page-fields", &body, reason)?;
     }
     for (changes, reason) in [
         (json!({"notes":null,"illustrations":true}), "invalid notes"),
@@ -2714,7 +2714,7 @@ fn wire_document_checks_page_counts_gaps_and_array_types() -> io::Result<()> {
         body.as_object_mut()
             .expect("document")
             .extend(changes.as_object().expect("changes").clone());
-        check_document_failure(&body, reason)?;
+        check_document_failure("page-fields", &body, reason)?;
     }
     Ok(())
 }
