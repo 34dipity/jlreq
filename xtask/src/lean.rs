@@ -3513,13 +3513,17 @@ mod tests {
 
     #[test]
     fn the_engine_keeps_the_request_header_and_reports_the_first_bad_field() {
+        wire_rejects(HEADER_CHANGES);
+    }
+
+    fn wire_rejects(changes: &[(&str, &[(&str, &str)])]) {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");
         let mut errors = Vec::new();
         let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
         super::wire::check(&tree, &list).expect("production request");
-        for &(file, edits) in HEADER_CHANGES {
+        for &(file, edits) in changes {
             let original = tree.text(file).expect("engine").to_owned();
             for &(before, after) in edits {
                 assert_eq!(original.matches(before).count(), 1, "{before}");
@@ -3614,6 +3618,65 @@ mod tests {
             );
             list.insert(index, record);
         }
+    }
+
+    #[test]
+    fn the_paragraph_checks_precede_an_in_band_refusal() {
+        wire_rejects(&[(
+            "crates/jlreq-core/src/paragraph.rs",
+            &[
+                (
+                    "stop.position >= line_extent",
+                    "stop.position > line_extent",
+                ),
+                (
+                    "validate_constructs(&self.text, &self.constructs)?;",
+                    "validate_constructs(&self.text, &[])?;",
+                ),
+                (
+                    "validate_tabs(&self.text, &self.breaks, &line_tabs, &self.tab_stops)?;",
+                    "validate_tabs(&self.text, &self.breaks, &[], &self.tab_stops)?;",
+                ),
+                (
+                    "validate_tab_stops(self.line_extent, &mut self.tab_stops)?;",
+                    "",
+                ),
+                (
+                    "refuse_breaks_inside_constructs(&self.text, &blocked, &self.breaks)?;",
+                    "",
+                ),
+                ("opportunity.offset != 0);", "opportunity.offset == 0);"),
+                (
+                    "before.offset == after.offset",
+                    "before.offset < after.offset",
+                ),
+                (
+                    "usize::from(*columns) > count",
+                    "usize::from(*columns) >= count",
+                ),
+                (
+                    "before.position == after.position",
+                    "before.position < after.position",
+                ),
+                (
+                    "&& available.next().is_none()",
+                    "&& available.next().is_some()",
+                ),
+                (
+                    "opportunity.offset() == cluster.range().end",
+                    "opportunity.offset() == cluster.range().start",
+                ),
+                (
+                    "InputErrorCode::DuplicateBreak,",
+                    "InputErrorCode::InsufficientTabStops,",
+                ),
+                ("if current.end > open.end", "if current.end >= open.end"),
+                (
+                    ".and_then(|boundary| blocked.get(boundary))",
+                    ".and_then(|boundary| blocked.get(boundary + 1))",
+                ),
+            ],
+        )]);
     }
 
     #[test]
