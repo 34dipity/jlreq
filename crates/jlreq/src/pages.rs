@@ -12,6 +12,9 @@ use crate::units::{
 };
 use crate::{LayoutError, OptionKind, Rect, WritingMode};
 
+#[cfg(kani)]
+mod kani_laws;
+
 /// A character grid in the physical units used for font sizes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageFormat {
@@ -113,6 +116,88 @@ impl PageFormat {
     #[must_use]
     pub fn column_gap(self) -> f32 {
         to_f32(raw_inline_extent(self.grid.column_gap()))
+    }
+}
+
+/// A contiguous part of a footnote in one column.
+/// Links are indices in [`crate::TextLayout::footnotes`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FootnoteFragment {
+    page: usize,
+    column: i32,
+    lines: Range<usize>,
+    previous: Option<usize>,
+    next: Option<usize>,
+    separator: Option<Rect>,
+}
+
+impl FootnoteFragment {
+    /// One-based page number.
+    #[must_use]
+    pub const fn page(&self) -> usize {
+        self.page
+    }
+
+    /// Zero-based column in reading order.
+    #[must_use]
+    pub const fn column(&self) -> i32 {
+        self.column
+    }
+
+    /// Range in [`crate::TextLayout::lines`].
+    #[must_use]
+    pub fn lines(&self) -> Range<usize> {
+        self.lines.clone()
+    }
+
+    /// Previous fragment of the same note.
+    #[must_use]
+    pub const fn previous(&self) -> Option<usize> {
+        self.previous
+    }
+
+    /// Following fragment of the same note.
+    #[must_use]
+    pub const fn next(&self) -> Option<usize> {
+        self.next
+    }
+
+    /// Rule rectangle on the first fragment in the column.
+    #[must_use]
+    pub const fn separator(&self) -> Option<Rect> {
+        self.separator
+    }
+
+    pub(crate) fn record(
+        fragments: &mut Vec<Self>,
+        previous: &mut Option<usize>,
+        placement: (jlreq_core::PagePosition, Option<Rect>),
+        line: usize,
+    ) -> Result<(), LayoutError> {
+        let (at, separator) = placement;
+        let end = line.checked_add(1).ok_or_else(invalid_page)?;
+        let next = fragments.len();
+        if let Some(prior) = *previous {
+            let fragment = fragments.get_mut(prior).ok_or_else(invalid_page)?;
+            if fragment.page == at.page() && fragment.column == at.column() {
+                if fragment.lines.end != line || separator.is_some() {
+                    return Err(invalid_page());
+                }
+                fragment.lines.end = end;
+                return Ok(());
+            }
+            fragment.next = Some(next);
+        }
+        fragments.push(Self {
+            page: at.page(),
+            column: at.column(),
+            lines: line..end,
+            previous: *previous,
+            next: None,
+            separator,
+        });
+        *previous = Some(next);
+        Ok(())
     }
 }
 

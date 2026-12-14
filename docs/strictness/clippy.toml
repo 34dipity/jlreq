@@ -124,7 +124,7 @@
 "clippy::disallowed_methods" = 1
 
 [files."crates/jlreq/src/engine/layout.rs"]
-"clippy::indexing_slicing" = 8
+"clippy::indexing_slicing" = 7
 "clippy::string_slice" = 6
 
 [files."crates/jlreq/src/engine/lowering.rs"]

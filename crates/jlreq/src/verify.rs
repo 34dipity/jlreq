@@ -333,7 +333,7 @@ pub fn inspect(layout: &TextLayout) -> Report {
 /// The lines partition the whole document source.
 /// The core states this one paragraph at a time; only the facade can state it for the document, because only the facade split the paragraphs.
 fn check_coverage(layout: &TextLayout, report: &mut Report) {
-    let Some(first) = layout.lines().first() else {
+    let Some(first) = layout.lines_in_source_order().next() else {
         return;
     };
     if first.range().start != 0 {
@@ -342,7 +342,7 @@ fn check_coverage(layout: &TextLayout, report: &mut Report) {
         });
     }
     let mut previous_end = first.range().start;
-    for line in layout.lines() {
+    for line in layout.lines_in_source_order() {
         let range = line.range();
         if range.start != previous_end && !is_paragraph_separator(layout, previous_end..range.start)
         {
@@ -844,6 +844,8 @@ mod tests {
     fn layout(source: &str, lines: Vec<TextLine>) -> TextLayout {
         TextLayout {
             illustrations: Vec::new(),
+            footnotes: Vec::new(),
+            source_order: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: source.to_owned(),

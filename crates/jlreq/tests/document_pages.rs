@@ -74,6 +74,24 @@ fn a_split_footnote_keeps_both_source_and_page_order() -> Result<(), FixtureErro
     }
     let doc = doc.build()?;
     let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
+    check_fragments(&layout)?;
+    check_note_order(&layout)?;
+    ensure_eq!(layout.caret_page(9, Downstream), Some(1));
+    ensure_eq!(layout.caret_page(9, Upstream), Some(2));
+    let hit = layout
+        .hit_test_on_page(2, Point::try_new(5.0, 55.0)?)
+        .ok_or_else(|| FixtureError::Mismatch("last note cell".into()))?;
+    ensure_eq!(hit.byte_offset(), 9);
+    ensure_eq!(layout.selection_rects_on_page(1, 0..12).len(), 3);
+    ensure_eq!(layout.selection_rects_on_page(2, 0..12).len(), 1);
+    let report = jlreq::verify::inspect(&layout);
+    ensure!(report.is_sound(), "{report}");
+    let saved = jlreq::replay::write(&doc, &options, &fonts);
+    ensure_eq!(jlreq::replay::read(&saved)?.replay(&fonts)?, layout);
+    Ok(())
+}
+
+fn check_fragments(layout: &DocumentLayout) -> Result<(), FixtureError> {
     let [first, last] = layout.footnotes() else {
         return Err(FixtureError::Mismatch("two note fragments".into()));
     };
@@ -82,13 +100,17 @@ fn a_split_footnote_keeps_both_source_and_page_order() -> Result<(), FixtureErro
     ensure_eq!((first.previous(), first.next()), (None, Some(1)));
     ensure_eq!((last.previous(), last.next()), (Some(0), None));
     ensure_eq!(
-        first.separator().map(|r| r.as_26_6()),
+        first.separator().map(jlreq::Rect::as_26_6),
         Some((0, 1214, 1365, 1))
     );
     ensure_eq!(
-        last.separator().map(|r| r.as_26_6()),
+        last.separator().map(jlreq::Rect::as_26_6),
         Some((0, 3134, 1365, 1))
     );
+    Ok(())
+}
+
+fn check_note_order(layout: &DocumentLayout) -> Result<(), FixtureError> {
     let actual = layout
         .lines()
         .iter()
@@ -123,18 +145,6 @@ fn a_split_footnote_keeps_both_source_and_page_order() -> Result<(), FixtureErro
         ensure_eq!(line.is_last_in_paragraph(), line.range().end == 12);
         ensure_eq!(line.origin().x_26_6(), 256);
     }
-    ensure_eq!(layout.caret_page(9, Downstream), Some(1));
-    ensure_eq!(layout.caret_page(9, Upstream), Some(2));
-    let hit = layout
-        .hit_test_on_page(2, Point::try_new(5.0, 55.0)?)
-        .ok_or_else(|| FixtureError::Mismatch("last note cell".into()))?;
-    ensure_eq!(hit.byte_offset(), 9);
-    ensure_eq!(layout.selection_rects_on_page(1, 0..12).len(), 3);
-    ensure_eq!(layout.selection_rects_on_page(2, 0..12).len(), 1);
-    let report = jlreq::verify::inspect(&layout);
-    ensure!(report.is_sound(), "{report}");
-    let saved = jlreq::replay::write(&doc, &options, &fonts);
-    ensure_eq!(jlreq::replay::read(&saved)?.replay(&fonts)?, layout);
     Ok(())
 }
 

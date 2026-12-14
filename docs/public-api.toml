@@ -42,6 +42,7 @@ items = [
   "FontStyle",
   "FontSynthesis",
   "FontVariation",
+  "FootnoteFragment",
   "Flow",
   "GlyphPlacement",
   "GlyphScale",

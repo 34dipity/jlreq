@@ -42,6 +42,8 @@ use crate::{
 #[cfg(kani)]
 mod kani_laws;
 
+mod footnotes;
+
 #[cfg(test)]
 mod reachability;
 
@@ -401,6 +403,8 @@ impl LayoutEngine {
             return Ok(TextLayout {
                 blocks: Vec::new(),
                 pages: Vec::new(),
+                footnotes: Vec::new(),
+                source_order: Vec::new(),
                 illustrations: Vec::new(),
                 source: String::new(),
                 lines: Vec::new(),
@@ -430,6 +434,7 @@ impl LayoutEngine {
             },
         );
         let mut state = LayoutState {
+            footnotes: Vec::new(),
             pages: Vec::new(),
             illustrations: Vec::new(),
             document,
@@ -464,6 +469,23 @@ impl LayoutEngine {
         }
         let measured = self.measure_paragraph(state, plan, trace)?;
         let options = state.options;
+        let paragraph_lines = self.compose_fixed(measured, state, trace)?;
+        state.block_offset = crate::units::block_offset(next_paragraph_block_offset(
+            &paragraph_lines,
+            crate::units::raw_block_offset(state.block_offset),
+            options,
+        ));
+        state.lines.extend(paragraph_lines);
+        Ok(())
+    }
+
+    fn compose_fixed(
+        &mut self,
+        measured: MeasuredParagraph<'_>,
+        state: &mut LayoutState<'_>,
+        trace: &mut DocumentTrace,
+    ) -> Result<Vec<TextLine>, LayoutError> {
+        let options = state.options;
         self.composer
             .set_limits(state.call.core_limits(options.limits)?);
         let mut core_trace = trace.core_trace();
@@ -481,14 +503,7 @@ impl LayoutEngine {
         state
             .call
             .charge_core_operations(self.composer.search_transitions(), options.limits)?;
-        let paragraph_lines = state.render(measured, &layout, trace)?;
-        state.block_offset = crate::units::block_offset(next_paragraph_block_offset(
-            &paragraph_lines,
-            crate::units::raw_block_offset(state.block_offset),
-            options,
-        ));
-        state.lines.extend(paragraph_lines);
-        Ok(())
+        state.render(measured, &layout, trace)
     }
 
     fn layout_pages(
@@ -500,19 +515,28 @@ impl LayoutEngine {
         let options = state.options;
         let format = options.page_format.ok_or_else(incomplete_page)?;
         let mut measured = Vec::with_capacity(segments.len());
+        let mut notes = Vec::new();
         let mut pages = jlreq_core::PagePlan::new(format.grid);
         for (index, segment) in segments.iter().enumerate() {
-            if let Some(title) = state
-                .document
-                .block_at(segment.content.start)
-                .and_then(crate::DocumentBlock::heading)
-            {
-                pages = pages.with_heading(index, title)?;
+            let block = state.document.block_at(segment.content.start);
+            if let Some(title) = block.and_then(crate::DocumentBlock::heading) {
+                pages = pages.with_heading(measured.len(), title)?;
             }
-            let plan = plan_paragraph(state.document, options, ParagraphSite { index, segment })?;
+            let anchor = block.and_then(crate::DocumentBlock::footnote);
+            let mut plan =
+                plan_paragraph(state.document, options, ParagraphSite { index, segment })?;
+            if anchor.is_some() {
+                footnotes::set_measure(&mut plan, state.document, format.grid)?;
+            }
             plan.record(trace);
-            measured.push(self.measure_paragraph(state, plan, trace)?);
+            let source = self.measure_paragraph(state, plan, trace)?;
+            if let Some(mark) = anchor {
+                notes.push(self.compose_note((mark, source), state, trace)?);
+            } else {
+                measured.push(source);
+            }
         }
+        let pages = footnotes::reserve(pages, &measured, &notes, state.document)?;
         let pages = add_pictures(pages, state.document, &measured)?;
         let inputs = measured
             .iter()
@@ -537,6 +561,7 @@ impl LayoutEngine {
         state
             .call
             .charge_core_operations(self.composer.search_transitions(), options.limits)?;
+        let mut placed = footnotes::Rows::default();
         for (source, result) in pair_placements(measured, results)? {
             for &(index, position) in result.illustrations() {
                 let picture = state
@@ -551,12 +576,9 @@ impl LayoutEngine {
                 ));
             }
             let rows = state.render(source, result.layout(), trace)?;
-            for (mut line, &position) in pair_placements(rows, result.positions())? {
-                line.on_page(position, format.grid.em())?;
-                crate::Page::record(&mut state.pages, position, state.lines.len())?;
-                state.lines.push(line);
-            }
+            placed.add(rows, &result, &mut notes)?;
         }
+        placed.finish(state, &mut notes, format.grid)?;
         if state.illustrations.len() != state.document.images.len() {
             return Err(incomplete_page());
         }
@@ -595,7 +617,7 @@ impl LayoutEngine {
         for range in &warichu {
             prepared.reduce_to_half(range);
         }
-        let shaped = prepared.to_core(content, options.font_size.square_size()?)?;
+        let shaped = prepared.to_core(content, plan.cell.square_size()?)?;
         let mut construct_paragraph = ConstructParagraph {
             context: LowerRequest {
                 document,
@@ -1599,6 +1621,7 @@ const fn incomplete_page() -> LayoutError {
 }
 
 struct LayoutState<'a> {
+    footnotes: Vec<crate::FootnoteFragment>,
     illustrations: Vec<crate::PlacedIllustration>,
     pages: Vec<crate::Page>,
     document: &'a Document,
@@ -1615,6 +1638,7 @@ struct ParagraphSite<'a> {
     segment: &'a super::preparation::ParagraphSegment,
 }
 struct ParagraphPlan<'a> {
+    cell: crate::units::Positive26_6,
     index: usize,
     segment: &'a super::preparation::ParagraphSegment,
     content: &'a str,
@@ -1660,6 +1684,7 @@ fn plan_paragraph<'a>(
         .and_then(|style| style.widow)
         .unwrap_or(options.widow);
     Ok(ParagraphPlan {
+        cell: options.font_size,
         index,
         segment,
         content,
@@ -1786,7 +1811,12 @@ impl LayoutState<'_> {
         let document = self.document;
         let fonts = self.fonts;
         let options = self.options;
-        assign_line_metadata(&mut self.lines);
+        let mut source_order = Vec::new();
+        if !self.footnotes.is_empty() {
+            source_order.extend(0..self.lines.len());
+            source_order.sort_by_key(|&i| self.lines.get(i).map(|l| l.range.start));
+        }
+        assign_line_metadata(&mut self.lines, &source_order);
         self.call.diagnostics.sort_by_key(|diagnostic| {
             diagnostic
                 .range
@@ -1802,6 +1832,8 @@ impl LayoutState<'_> {
         TextLayout {
             blocks: document.blocks.clone(),
             pages: self.pages,
+            footnotes: self.footnotes,
+            source_order,
             illustrations: self.illustrations,
             source: document.text.clone(),
             lines: self.lines,
@@ -2077,21 +2109,23 @@ type LoweredConstructs = (
     Vec<(Range<usize>, usize)>,
 );
 
-fn assign_line_metadata(lines: &mut [TextLine]) {
-    let total = lines.len();
-    for index in 0..total {
-        let paragraph = lines[index].paragraph_index;
-        let first = index
-            .checked_sub(1)
-            .and_then(|previous| lines.get(previous))
-            .is_none_or(|previous| previous.paragraph_index != paragraph);
-        let last = lines
-            .get(index.saturating_add(1))
-            .is_none_or(|next| next.paragraph_index != paragraph);
-        if let Some(line) = lines.get_mut(index) {
-            line.index = index;
-            line.first_in_paragraph = first;
-            line.last_in_paragraph = last;
+fn assign_line_metadata(lines: &mut [TextLine], source_order: &[usize]) {
+    let physical = |i: usize| source_order.get(i).copied().unwrap_or(i);
+    for logical in 0..lines.len() {
+        let index = physical(logical);
+        if let Some(line) = lines.get(index) {
+            let different = |i| {
+                lines
+                    .get(physical(i))
+                    .is_none_or(|other| other.paragraph_index != line.paragraph_index)
+            };
+            let first = logical.checked_sub(1).is_none_or(different);
+            let last = logical.checked_add(1).is_none_or(different);
+            if let Some(row) = lines.get_mut(index) {
+                row.index = index;
+                row.first_in_paragraph = first;
+                row.last_in_paragraph = last;
+            }
         }
     }
 }

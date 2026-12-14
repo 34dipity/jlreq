@@ -1004,6 +1004,8 @@ impl EditingCell {
 /// Carets, hit testing, and selections therefore retain the positions inside a ligature.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextLayout {
+    pub(crate) footnotes: Vec<crate::FootnoteFragment>,
+    pub(crate) source_order: Vec<usize>,
     pub(crate) illustrations: Vec<crate::PlacedIllustration>,
     pub(crate) blocks: Vec<crate::DocumentBlock>,
     pub(crate) pages: Vec<crate::Page>,
@@ -1018,6 +1020,21 @@ pub struct TextLayout {
 mod page_geometry;
 
 impl TextLayout {
+    /// Footnote fragments in page and column order.
+    #[must_use]
+    pub fn footnotes(&self) -> &[crate::FootnoteFragment] {
+        &self.footnotes
+    }
+
+    /// Visit each placed line in the order of its bytes in the original document.
+    /// The line index still refers to [`Self::lines`].
+    pub fn lines_in_source_order(&self) -> impl Iterator<Item = &TextLine> {
+        (0..self.lines.len()).filter_map(|i| {
+            let index = self.source_order.get(i).copied().unwrap_or(i);
+            self.lines.get(index)
+        })
+    }
+
     /// Physical illustration rectangles in order of reference.
     #[must_use]
     pub fn illustrations(&self) -> &[crate::PlacedIllustration] {
@@ -1121,6 +1138,14 @@ impl TextLayout {
     pub fn line_index_at(&self, offset: usize) -> Option<usize> {
         if offset > self.source.len() {
             return None;
+        }
+        if !self.source_order.is_empty() {
+            let at = self.source_order.partition_point(|&i| {
+                self.lines
+                    .get(i)
+                    .is_some_and(|line| line.range.start <= offset)
+            });
+            return self.source_order.get(at.checked_sub(1)?).copied();
         }
         self.lines
             .partition_point(|line| line.range.start <= offset)
@@ -2361,6 +2386,8 @@ mod tests {
     fn empty_layout_geometry_queries_are_total() {
         let empty = TextLayout {
             illustrations: Vec::new(),
+            footnotes: Vec::new(),
+            source_order: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: String::new(),
@@ -2522,6 +2549,8 @@ mod tests {
     fn geometry_layout() -> TextLayout {
         TextLayout {
             illustrations: Vec::new(),
+            footnotes: Vec::new(),
+            source_order: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "abXYZq".to_owned(),
@@ -2582,6 +2611,8 @@ mod tests {
     fn empty_line_carets_preserve_both_writing_mode_origins() {
         let empty_horizontal = TextLayout {
             illustrations: Vec::new(),
+            footnotes: Vec::new(),
+            source_order: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "A".into(),
@@ -2682,6 +2713,8 @@ mod tests {
         let bottom_glyphs = vec![bottom];
         TextLayout {
             illustrations: Vec::new(),
+            footnotes: Vec::new(),
+            source_order: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "ab\n".into(),
@@ -2752,6 +2785,8 @@ mod tests {
         };
         TextLayout {
             illustrations: Vec::new(),
+            footnotes: Vec::new(),
+            source_order: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "abcde".into(),
@@ -2816,6 +2851,8 @@ mod tests {
         };
         let layout = TextLayout {
             illustrations: Vec::new(),
+            footnotes: Vec::new(),
+            source_order: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "abcde".into(),
@@ -2885,6 +2922,8 @@ mod tests {
         }
         TextLayout {
             illustrations: Vec::new(),
+            footnotes: Vec::new(),
+            source_order: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "abcdef".to_owned(),
@@ -2936,6 +2975,8 @@ mod tests {
         }
         TextLayout {
             illustrations: Vec::new(),
+            footnotes: Vec::new(),
+            source_order: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "abcdef".to_owned(),
@@ -3171,6 +3212,8 @@ mod tests {
         }
         let layout = TextLayout {
             illustrations: Vec::new(),
+            footnotes: Vec::new(),
+            source_order: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "abcdef".to_owned(),
