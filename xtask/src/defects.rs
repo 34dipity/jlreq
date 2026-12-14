@@ -2262,6 +2262,31 @@ mod tests {
     }
 
     #[test]
+    fn the_caption_and_anchor_must_differ_by_exactly_one_even_at_the_limit() {
+        let source = snapshot();
+        let mut document = Document::read(&source).expect("the snapshot parses");
+        let index = document
+            .headings
+            .iter()
+            .position(|heading| heading.anchor.starts_with("legend_of_table"))
+            .expect("a table legend");
+        for (anchor, shown, valid) in [
+            ("legend_of_table_4294967295", "4294967294", true),
+            ("legend_of_table_4294967295", "4294967295", false),
+            ("legend_of_table_4294967296", "4294967294", false),
+        ] {
+            let heading = &mut document.headings[index];
+            heading.anchor = anchor;
+            heading.title = format!("Legend of Table {shown}");
+            assert_eq!(
+                super::legend_numbering(&document).is_ok(),
+                valid,
+                "{anchor} and {shown}"
+            );
+        }
+    }
+
+    #[test]
     fn numerals_are_read_in_the_order_they_appear() {
         assert_eq!(numerals("legend_of_tables_4_5_6"), vec![4, 5, 6]);
         assert_eq!(numerals("Legend of Tables 3, 4 and 5"), vec![3, 4, 5]);
