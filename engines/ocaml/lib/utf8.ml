@@ -109,7 +109,7 @@ let length (text : string) : int =
 
 (** Whether [text] is well-formed UTF-8 from end to end. *)
 let is_valid (text : string) : bool =
-  match length text with _ -> true | exception Malformed _ -> false
+  String.is_valid_utf_8 text
 
 (** Append the UTF-8 encoding of [code] to [buffer].
 

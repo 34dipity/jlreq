@@ -1071,7 +1071,13 @@ module Reader = struct
         | _ -> refuse "reader entry point bypasses serve")
     | [] -> refuse "reader entry point missing");
     serve bindings service;
-    ignore (annotation utf8 "engines/ocaml/lib/utf8.ml");
+    let decoding = native_bindings (annotation utf8 "engines/ocaml/lib/utf8.ml") in
+    (match function_parts (named_binding decoding "is_valid") with
+    | [text],body ->
+        (match application ["Stdlib";"String";"is_valid_utf_8"] body with
+        | [input] -> check (references text input)
+        | _ -> refuse "reader UTF-8 argument differs")
+    | _ -> refuse "reader UTF-8 validation differs");
     dispatch (native_bindings (annotation protocol "engines/ocaml/proto/protocol.ml"));
     let fields = native_bindings (annotation json "engines/ocaml/proto/json.ml") in
     match function_parts (named_binding fields "is_space") with
