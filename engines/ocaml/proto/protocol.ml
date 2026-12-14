@@ -565,6 +565,7 @@ let grid_span body count gap =
   Int64.to_int total
 
 type page_grid = {
+  em : int;
   vertical : bool;
   columns : int;
   capacity : int;
@@ -572,40 +573,79 @@ type page_grid = {
   line_step : int;
 }
 
-let position_row grid index fields =
-  let ordinal = index / grid.capacity and slot = index mod grid.capacity in
+type heading = { slots : int; move_even : bool }
+
+let position_row grid ordinal at depth fields =
   let column = ordinal mod grid.columns and number = (ordinal / grid.columns) + 1 in
   let inline = column * grid.column_step in
   let x, y =
-    if grid.vertical then ((grid.capacity - 1 - slot) * grid.line_step, inline)
-    else (inline, slot * grid.line_step)
+    if grid.vertical then (((grid.capacity - 1) * grid.line_step) + grid.em - at - depth, inline)
+    else (inline, at)
   in
-  Json.Object
+  (ordinal, Json.Object
     (("page", Json.of_int number) :: ("column", Json.of_int column)
-    :: ("x", Json.of_int x) :: ("y", Json.of_int y) :: fields)
+    :: ("x", Json.of_int x) :: ("y", Json.of_int y) :: fields))
 
-let document_spreads grid n =
-  let per_page = grid.columns * grid.capacity in
-  let page number =
-    let start = (number - 1) * per_page in
-    let used = min per_page (n - start) in
-    let column index =
-      let first = start + (index * grid.capacity) in
-      let last = min n (first + grid.capacity) in
-      Json.Object [ ("index", Json.of_int index); ("lines", json_of_range (first, last)) ]
+let place_block plan start heading rows =
+  match plan, heading with
+  | None, _ -> Some (start, List.map (fun (_, fields) -> (0, Json.Object fields)) rows)
+  | Some grid, None ->
+    let place i (_, fields) =
+      let slot = start + i in
+      position_row grid (slot / grid.capacity) ((slot mod grid.capacity) * grid.line_step)
+        grid.em fields
     in
-    let columns = List.init (((used - 1) / grid.capacity) + 1) column in
-    let side = if Bool.equal grid.vertical (number mod 2 = 1) then "left" else "right" in
-    Json.Object
-      [ ("number", Json.of_int number); ("side", Json.String side); ("columns", Json.Array columns) ]
+    Some (start + List.length rows, List.mapi place rows)
+  | Some grid, Some group ->
+    let fits at =
+      let remaining = grid.capacity - (at mod grid.capacity) in
+      group.slots < remaining ||
+      (group.slots = remaining && not group.move_even && grid.vertical && grid.columns = 1
+        && (at / grid.capacity) mod 2 = 1)
+    in
+    let first = if fits start then start else start + grid.capacity - (start mod grid.capacity) in
+    let gap = grid.line_step - grid.em in
+    if not (fits first) || List.is_empty rows || List.exists (fun (n, _) -> n <= 0) rows then None
+    else
+      let reserved = group.slots * grid.line_step in
+      let spare = List.fold_left (fun free (depth, _) -> free - depth - gap) reserved rows in
+      if spare < 0 then None
+      else
+        let leading = ((first mod grid.capacity) * grid.line_step) + (spare / 2) in
+        let place at (depth, fields) =
+          (at + depth + gap, position_row grid (first / grid.capacity) at depth fields)
+        in
+        let _, placed = List.fold_left_map place leading rows in
+        Some (first + group.slots, placed)
+
+let grouped pairs =
+  let take acc = function
+    | key, value ->
+      (match acc with
+       | (last, values) :: rest when Int.equal key last -> (last, value :: values) :: rest
+       | _ -> (key, [value]) :: acc)
   in
-  let last = if n = 0 then 0 else ((n - 1) / per_page) + 1 in
-  let spread index =
-    let first = max 1 (index * 2) in
-    let pages = if index > 0 && first < last then [ page first; page (first + 1) ] else [ page first ] in
+  List.fold_left take [] (List.rev pairs)
+
+let document_spreads grid lines =
+  let columns = grouped (List.mapi (fun index (ordinal, _) -> (ordinal, index)) lines) in
+  let column (ordinal, indices) =
+    let number = (ordinal / grid.columns) + 1 and index = ordinal mod grid.columns in
+    let bounds = match indices with
+      | [] -> fail "empty column"
+      | first :: _ -> json_of_range (first, first + List.length indices)
+    in
+    (number, Json.Object [ ("index", Json.of_int index); ("lines", bounds) ])
+  in
+  let page (number, columns) =
+    let side = if Bool.equal grid.vertical (number mod 2 = 1) then "left" else "right" in
+    (number / 2, Json.Object
+      [ ("number", Json.of_int number); ("side", Json.String side); ("columns", Json.Array columns) ])
+  in
+  let spread (index, pages) =
     Json.Object [ ("index", Json.of_int index); ("pages", Json.Array pages) ]
   in
-  if last = 0 then [] else List.init ((last / 2) + 1) spread
+  columns |> List.map column |> grouped |> List.map page |> grouped |> List.map spread
 
 let page_geometry body =
   let page = required "document" body "page" in
@@ -629,6 +669,7 @@ let page_geometry body =
   in
   let plan =
     {
+      em;
       vertical = String.equal (string_field "document" body "writing_mode") "vertical-rl";
       columns = field "columns";
       capacity = field "lines_per_column";
@@ -639,10 +680,27 @@ let page_geometry body =
   (measure, grid, Some plan)
 
 let document_block mode measure value =
-  closed "block" value [ "id"; "kind"; "text" ];
+  let heading =
+    match string_field "block" value "kind" with
+    | "paragraph" ->
+      closed "paragraph" value [ "id"; "kind"; "text" ];
+      None
+    | "heading" ->
+      closed "heading" value [ "id"; "kind"; "text"; "line_span"; "even_page_end" ];
+      let slots = integer_field "heading" value "line_span" in
+      if slots <= 0 then fail "invalid line span";
+      let move_even =
+        if not (Json.has "even_page_end" value) then false
+        else match string_field "heading" value "even_page_end" with
+          | "keep" -> false
+          | "move" -> true
+          | _ -> fail "invalid heading option"
+      in
+      Some { slots; move_even }
+    | _ -> fail "unknown block kind"
+  in
   let id = string_field "block" value "id" in
   if String.equal id "" then fail "empty block identifier";
-  exact_string value "kind" "paragraph";
   let text = required "block" value "text" in
   if Json.has "line_extent" text || Json.has "writing_mode" text then
     fail "conflicting document settings";
@@ -659,7 +717,7 @@ let document_block mode measure value =
     | paragraph -> Ok paragraph
     | exception Paragraph.Break_inside_construct offset -> Error offset
   in
-  (id, block)
+  (id, (heading, String.length (string_field "text" text "source"), block))
 
 module Block_ids = Set.Make (String)
 
@@ -680,33 +738,41 @@ let document_response body =
     | _ -> fail "expected a page grid or a line extent"
   in
   let paragraphs = List.map (document_block mode measure) blocks in
+  if Option.is_none plan && List.exists (fun (_, (h, _, _)) -> Option.is_some h) paragraphs
+  then fail "a block heading needs a page grid";
   let identifiers = Block_ids.of_list (List.map fst paragraphs) in
   if Block_ids.cardinal identifiers <> List.length paragraphs then fail "duplicate block identifier";
   let tag id key item = [ ("block_id", Json.String id); (key, item) ] in
-  let rec compose lines notes = function
+  let rec compose slot lines notes = function
     | [] ->
       let ordered = List.rev lines in
-      let rows, spreads =
-        match plan with
-        | None -> (List.map (fun fields -> Json.Object fields) ordered, [])
-        | Some grid -> (List.mapi (position_row grid) ordered, document_spreads grid (List.length ordered))
+      let spreads = match plan with
+        | None -> []
+        | Some grid -> document_spreads grid ordered
       in
+      let rows = List.map snd ordered in
       Json.Object
         [ ("grid", grid); ("diagnostics", Json.Array (List.rev notes));
           ("lines", Json.Array rows); ("spreads", Json.Array spreads) ]
-    | (id, Error offset) :: _ ->
+    | (id, (_, _, Error offset)) :: _ ->
       Json.Object [ ("refusal", Json.Object
         [ ("block_id", Json.String id); ("code", Json.String break_inside_construct);
           ("range", json_of_range (offset, offset)) ]) ]
-    | (id, Ok measured) :: rest ->
+    | (id, (heading, bytes, Ok measured)) :: rest ->
       let layout = compose_paragraph measured in
-      let rows = List.fold_left (fun acc line -> tag id "line" (json_of_line line) :: acc)
-        lines layout.Layout.lines in
-      let diagnostics = List.fold_left (fun acc note -> Json.Object (tag id "diagnostic" (json_of_diagnostic note)) :: acc)
-        notes layout.Layout.diagnostics in
-      compose rows diagnostics rest
+      let fields = List.map
+        (fun line -> (line.Layout.block_extent, tag id "line" (json_of_line line))) layout.Layout.lines
+      in
+      (match place_block plan slot heading fields with
+       | None -> Json.Object [ ("refusal", Json.Object
+          [ ("block_id", Json.String id); ("code", Json.String "layout.heading-does-not-fit");
+            ("range", json_of_range (0, bytes)) ]) ]
+       | Some (next, placed) ->
+         let diagnostics = List.fold_left (fun acc note -> Json.Object (tag id "diagnostic" (json_of_diagnostic note)) :: acc)
+           notes layout.Layout.diagnostics in
+         compose next (List.rev_append placed lines) diagnostics rest)
   in
-  compose [] [] paragraphs
+  compose 0 [] [] paragraphs
 
 (** One NDJSON line as a request, or [None] for a blank line.
     Blank lines are ignored by the protocol, so they are not an error and do not consume an answer. *)

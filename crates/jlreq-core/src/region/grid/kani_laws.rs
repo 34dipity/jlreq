@@ -44,7 +44,7 @@ fn grid_span_agrees_with_the_wide_formula() {
 
 #[kani::proof]
 fn two_columns_group_into_recto_and_verso_pairs() {
-    use crate::{PageGrid, WritingMode};
+    use super::{PageGrid, WritingMode};
     let ordinal: usize = kani::any();
     let vertical: bool = kani::any();
     let mode = if vertical {

@@ -1,0 +1,192 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Allocate contiguous grid lines for body text and block headings.
+
+use alloc::vec::Vec;
+
+use super::{PageGrid, PagePosition};
+use crate::axis::{BlockExtent, BlockOffset, PagePoint, block_extent};
+use crate::model::{InputError, InputErrorCode, WritingMode};
+
+#[cfg(kani)]
+mod kani_laws;
+
+/// A centered block heading with a fixed reservation in the body grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct BlockHeading {
+    span: i32,
+    move_even: bool,
+}
+
+impl BlockHeading {
+    /// Reserve a positive number of body lines for one indivisible heading.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InputErrorCode::InvalidSize`] if the reservation is empty or negative.
+    pub const fn new(span: i32) -> Result<Self, InputError> {
+        if span < 1_i32 {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "a heading requires a positive line span",
+            ));
+        }
+        Ok(Self {
+            span,
+            move_even: false,
+        })
+    }
+
+    /// Choose the alternative in the note to JLReq §4.1.7.
+    #[must_use]
+    pub const fn move_from_even_page(mut self) -> Self {
+        self.move_even = true;
+        self
+    }
+
+    /// Body lines reserved by the heading.
+    #[must_use]
+    pub const fn line_span(self) -> i32 {
+        self.span
+    }
+
+    fn fits(self, cursor: PageCursor) -> bool {
+        let Some(remaining) = cursor.grid.lines.checked_sub(cursor.slot) else {
+            return false;
+        };
+        if self.span != remaining {
+            return self.span < remaining;
+        }
+        !self.move_even
+            && cursor.grid.columns == 1
+            && cursor.mode == WritingMode::VerticalRl
+            && cursor.ordinal % 2 == 1
+    }
+
+    /// Subtract each line and interior gap before centering to avoid an oversized intermediate sum.
+    fn leading(self, grid: PageGrid, lines: &[BlockExtent]) -> Option<BlockExtent> {
+        let mut free = block_extent(grid.em).grid_span(self.span, grid.line_gap)?;
+        let (first, rest) = lines.split_first()?;
+        if !first.is_positive() {
+            return None;
+        }
+        free = free.checked_sub(*first)?;
+        for line in rest {
+            if !line.is_positive() || free.is_negative() {
+                return None;
+            }
+            free = free.checked_sub(grid.line_gap)?.checked_sub(*line)?;
+        }
+        if free.is_negative() {
+            return None;
+        }
+        free.checked_sub(free.half_rounded_up())
+    }
+}
+
+/// The next available line of a fixed grid, including the parity of the current page.
+///
+/// Copy the cursor to examine a placement before committing to a break.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PageCursor {
+    grid: PageGrid,
+    mode: WritingMode,
+    ordinal: usize,
+    slot: i32,
+}
+
+impl PageCursor {
+    /// Begin at the first column on the recto.
+    #[must_use]
+    pub const fn new(grid: PageGrid, mode: WritingMode) -> Self {
+        Self {
+            grid,
+            mode,
+            ordinal: 0,
+            slot: 0,
+        }
+    }
+
+    fn next_column(self) -> Option<Self> {
+        Some(Self {
+            ordinal: self.ordinal.checked_add(1)?,
+            slot: 0,
+            ..self
+        })
+    }
+
+    fn available(self) -> Option<Self> {
+        if self.slot == self.grid.lines {
+            self.next_column()
+        } else {
+            Some(self)
+        }
+    }
+
+    /// Place one body line, moving to the next column as needed.
+    ///
+    /// An unrepresentable page number leaves the cursor unchanged and returns `None`.
+    pub fn body_line(&mut self) -> Option<PagePosition> {
+        let mut cursor = self.available()?;
+        let position = cursor
+            .grid
+            .position(cursor.mode, cursor.ordinal, cursor.slot)?;
+        cursor.slot = cursor.slot.checked_add(1)?;
+        *self = cursor;
+        Some(position)
+    }
+
+    fn on_line(self, first: BlockOffset, size: BlockExtent) -> Option<PagePosition> {
+        let mut position = self.grid.position(self.mode, self.ordinal, self.slot)?;
+        let inline = self.grid.line_extent.grid_origin(
+            position.column,
+            self.grid.columns,
+            self.grid.column_gap,
+        )?;
+        position.origin = match self.mode {
+            WritingMode::HorizontalTb => PagePoint::horizontal(inline, first),
+            WritingMode::VerticalRl => {
+                let far = BlockOffset::zero().advanced_by(self.grid.size.block());
+                let rest = first.extent_to(far).checked_sub(size)?;
+                PagePoint::vertical(BlockOffset::zero().advanced_by(rest), inline)
+            },
+        };
+        Some(position)
+    }
+
+    /// Center the measured lines of a heading inside its reservation.
+    ///
+    /// Adjacent lines use the grid gap.
+    /// A heading that fails to fit returns `None` without consuming any space.
+    pub fn heading(
+        &mut self,
+        heading: BlockHeading,
+        lines: &[BlockExtent],
+    ) -> Option<Vec<PagePosition>> {
+        let mut cursor = self.available()?;
+        if !heading.fits(cursor) {
+            cursor = cursor.next_column()?;
+            if !heading.fits(cursor) {
+                return None;
+            }
+        }
+        let leading = heading.leading(cursor.grid, lines)?;
+        let mut start = block_extent(cursor.grid.em)
+            .grid_origin(cursor.slot, cursor.grid.lines, cursor.grid.line_gap)?
+            .advanced_by(leading);
+        let mut placed = Vec::with_capacity(lines.len());
+        for (index, &size) in lines.iter().enumerate() {
+            if index != 0 {
+                start = start.advanced_by(cursor.grid.line_gap);
+            }
+            placed.push(cursor.on_line(start, size)?);
+            start = start.advanced_by(size);
+        }
+        cursor.slot = cursor.slot.checked_add(heading.span)?;
+        *self = cursor;
+        Some(placed)
+    }
+}

@@ -94,7 +94,8 @@ pub use model::{
 pub use paragraph::{Alignment, Break, Paragraph, ParagraphBuilder, TabAlignment, TabStop, Widow};
 pub use pipeline::Composer;
 pub use region::{
-    Flow, FlowLine, PageGrid, PagePosition, Region, RegionPlan, RegionPlanBuilder, flow,
+    BlockHeading, Flow, FlowLine, PageCursor, PageGrid, PagePosition, Region, RegionPlan,
+    RegionPlanBuilder, flow,
 };
 pub use style::{Style, StyleBuilder, StyleError};
 

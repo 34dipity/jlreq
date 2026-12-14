@@ -1101,10 +1101,12 @@ fn validator_checks_a_single_contiguous_partition_of_the_document_lines() {
 
 fn heading_block(span: i32, move_even: bool) -> Value {
     let mut block = one_cell("heading");
-    block["kind"] = json!("heading");
-    block["line_span"] = json!(span);
-    if move_even {
-        block["even_page_end"] = json!("move");
+    if let Some(fields) = block.as_object_mut() {
+        fields.insert("kind".to_owned(), json!("heading"));
+        fields.insert("line_span".to_owned(), json!(span));
+        if move_even {
+            fields.insert("even_page_end".to_owned(), json!("move"));
+        }
     }
     block
 }

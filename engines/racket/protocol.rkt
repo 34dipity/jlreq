@@ -98,36 +98,90 @@
               'response (document-answer (parse-document (request-body one))))
       (paragraph-answer one)))
 
-(: page-rows (-> page-grid (Listof JsonObject) (Listof JsonObject)))
-(define (page-rows grid rows)
-  (define capacity (page-grid-lines grid))
-  (define columns (page-grid-columns grid))
-  (define vertical? (eq? (page-grid-mode grid) 'vertical-rl))
-  (for/list : (Listof JsonObject) ([row (in-list rows)] [i (in-naturals)])
-    (define ordinal (quotient i capacity))
-    (define column (remainder ordinal columns))
-    (define page (add1 (quotient ordinal columns)))
-    (define slot (remainder i capacity))
-    (define inline (* column (page-grid-column-step grid)))
-    (define block (* (if vertical? (- capacity 1 slot) slot) (page-grid-line-step grid)))
-    (hash-set (hash-set (hash-set (hash-set row 'page page) 'column column)
-                        'x (if vertical? block inline))
-              'y (if vertical? inline block))))
+(struct page-row ([ordinal : Integer] [data : JsonObject]) #:transparent)
 
-(: document-spreads (-> page-grid Natural (Listof Json)))
-(define (document-spreads grid n)
+(: position-row (-> page-grid Integer Integer Integer JsonObject page-row))
+(define (position-row grid ordinal start depth row)
+  (define columns (page-grid-columns grid))
+  (define column (remainder ordinal columns))
+  (define page (add1 (quotient ordinal columns)))
+  (define vertical? (eq? (page-grid-mode grid) 'vertical-rl))
+  (define inline (* column (page-grid-column-step grid)))
+  (define across (- (page-grid-width grid) start depth))
+  (page-row ordinal
+            (hash-set (hash-set (hash-set (hash-set row 'page page) 'column column)
+                                'x (if vertical? across inline))
+                      'y (if vertical? inline start))))
+
+(: place-heading (-> page-grid Integer block-heading String (Listof line)
+                     (Option (Pairof Integer (Listof page-row)))))
+(define (place-heading grid start heading id rows)
+  (define span (block-heading-span heading))
   (define capacity (page-grid-lines grid))
-  (define page-size (* capacity (page-grid-columns grid)))
-  (define total (quotient (+ n (sub1 page-size)) page-size))
+  (define step (page-grid-line-step grid))
+  (define gap (- step (page-grid-em grid)))
+  (define (fits? [slot : Integer]) : Boolean
+    (define remaining (- capacity (remainder slot capacity)))
+    (or (< span remaining)
+        (and (= span remaining) (not (block-heading-move-even? heading))
+             (= (page-grid-columns grid) 1) (eq? (page-grid-mode grid) 'vertical-rl)
+             (odd? (quotient slot capacity)))))
+  (define first (if (fits? start) start (+ start (- capacity (remainder start capacity)))))
+  (define spare
+    (- (* span step) (for/sum : Integer ([one (in-list rows)]) (+ gap (line-block-extent one)))))
+  (and (pair? rows) (fits? first) (>= spare 0)
+       (andmap (lambda ([one : line]) (positive? (line-block-extent one))) rows)
+       (let-values ([(placed end)
+                     (for/fold ([placed : (Listof page-row) '()]
+                                [at : Integer (+ (* (remainder first capacity) step) (quotient spare 2))])
+                               ([one (in-list rows)])
+                       (define depth (line-block-extent one))
+                       (define data : JsonObject (hasheq 'block_id id 'line (line->json one)))
+                       (values (cons (position-row grid (quotient first capacity) at depth data) placed)
+                               (+ at depth gap)))])
+         (cons (+ first span) (reverse placed)))))
+
+(: place-block (-> (Option page-grid) Integer measured-block (Listof line)
+                   (Option (Pairof Integer (Listof page-row)))))
+(define (place-block grid start block rows)
+  (define id (measured-block-id block))
+  (define heading (measured-block-heading block))
+  (cond
+    [(and grid heading) (place-heading grid start heading id rows)]
+    [else
+     (cons (+ start (length rows))
+           (for/list : (Listof page-row) ([one (in-list rows)] [i (in-naturals)])
+             (define data : JsonObject (hasheq 'block_id id 'line (line->json one)))
+             (cond
+               [grid
+                (define capacity (page-grid-lines grid))
+                (define at (+ start i))
+                (position-row grid (quotient at capacity)
+                              (* (remainder at capacity) (page-grid-line-step grid))
+                              (page-grid-em grid) data)]
+               [else (page-row 0 data)])))]))
+
+(: document-spreads (-> page-grid (Listof page-row) (Listof Json)))
+(define (document-spreads grid rows)
+  (define cols (page-grid-columns grid))
+  (define spans : (HashTable Integer (Pairof Integer Integer)) (make-hash))
+  (define last-column
+    (for/fold ([last : Integer -1]) ([row (in-list rows)] [i (in-naturals)])
+      (define k (page-row-ordinal row))
+      (define start (car (hash-ref spans k (lambda () (cons i i)))))
+      (hash-set! spans k (cons start (add1 i)))
+      k))
+  (define total (if (null? rows) 0 (add1 (quotient last-column cols))))
   (define (page [number : Integer]) : Json
-    (define start (* (sub1 number) page-size))
-    (define end (min n (+ start page-size)))
+    (define start (* (sub1 number) cols))
     (define left? (eq? (odd? number) (eq? (page-grid-mode grid) 'vertical-rl)))
     (define columns
-      (for/list : (Listof Json) ([first (in-range start end capacity)] [column (in-naturals)])
-        (hasheq 'index column 'lines (list first (min end (+ first capacity))))))
+      (for/list : (Listof Json) ([k (in-range start (min (add1 last-column) (+ start cols)))]
+                                 #:when (hash-has-key? spans k))
+        (define span (hash-ref spans k))
+        (hasheq 'index (- k start) 'lines (list (car span) (cdr span)))))
     (hasheq 'number number 'side (if left? "left" "right") 'columns columns))
-  (if (zero? n) '()
+  (if (zero? total) '()
       (for/list : (Listof Json) ([spread (in-range (add1 (quotient total 2)))])
         (define first (* spread 2))
         (define pages
@@ -150,13 +204,13 @@
                 'line_extent (page-grid-measure grid))
         'null))
   (let loop : JsonObject ([remaining : (Listof measured-block) (measured-document-blocks document)]
-                          [rows : (Listof JsonObject) '()] [notes : (Listof Json) '()])
+                          [slot : Integer 0] [rows : (Listof page-row) '()] [notes : (Listof Json) '()])
     (cond
       [(null? remaining)
        (define ordered (reverse rows))
        (hasheq 'grid geometry 'diagnostics (reverse notes)
-               'lines (if grid (page-rows grid ordered) ordered)
-               'spreads (if grid (document-spreads grid (length rows)) '()))]
+               'lines (map page-row-data ordered)
+               'spreads (if grid (document-spreads grid ordered) '()))]
       [else
        (define block (car remaining))
        (define id (measured-block-id block))
@@ -166,11 +220,14 @@
           (define at (refusal-offset result))
           (hasheq 'refusal (hasheq 'block_id id 'code (refusal-code result) 'range (list at at)))]
          [else
-          (loop (cdr remaining)
-                (for/fold ([acc : (Listof JsonObject) rows]) ([row (in-list (car result))])
-                  (cons (hasheq 'block_id id 'line (line->json row)) acc))
-                (for/fold ([acc : (Listof Json) notes]) ([note (in-list (cdr result))])
-                  (cons (hasheq 'block_id id 'diagnostic (diagnostic->json note)) acc)))])])))
+          (define placement (place-block grid slot block (car result)))
+          (if placement
+              (loop (cdr remaining) (car placement) (append (reverse (cdr placement)) rows)
+                    (for/fold ([acc : (Listof Json) notes]) ([note (in-list (cdr result))])
+                      (cons (hasheq 'block_id id 'diagnostic (diagnostic->json note)) acc)))
+              (hasheq 'refusal
+                      (hasheq 'block_id id 'code "layout.heading-does-not-fit"
+                              'range (list 0 (bytes-length (paragraph-source (measured-block-text block)))))))])])))
 
 (: paragraph-answer (-> request JsonObject))
 (define (paragraph-answer one)

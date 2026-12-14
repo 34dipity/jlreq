@@ -20,7 +20,7 @@ use std::{
     process::ExitCode,
 };
 
-use jlreq_core::{PageGrid, PagePosition, WritingMode};
+use jlreq_core::{PageCursor, PagePosition};
 use protocol::{
     RequestError, Unanswered, layout_json, object, parse_request, refusal_json, string,
 };
@@ -104,13 +104,15 @@ fn run() -> Result<(), RunError> {
     run_stream(&mut input, &mut output, MAX_MESSAGES)
 }
 
+fn compose_block(request: &Value) -> Result<jlreq_core::Layout, Unanswered> {
+    let (paragraph, style) = parse_request(request)?;
+    Ok(jlreq_core::compose(&paragraph, &style)
+        .map_err(|error| format!("{}: {}", error.code(), error))?)
+}
+
 fn paragraph_response(request: &Value) -> Result<Value, RunError> {
-    match parse_request(request) {
-        Ok((paragraph, style)) => {
-            let layout = jlreq_core::compose(&paragraph, &style)
-                .map_err(|error| format!("{}: {}", error.code(), error))?;
-            Ok(layout_json(&layout))
-        },
+    match compose_block(request) {
+        Ok(layout) => Ok(layout_json(&layout)),
         Err(Unanswered::Refused { code, range }) => Ok(refusal_json(code, &range)),
         Err(Unanswered::Invalid(error)) => Err(error.into()),
     }
@@ -143,31 +145,35 @@ fn spreads_json(positions: &[PagePosition]) -> Result<Vec<Value>, RunError> {
     Ok(spreads)
 }
 
-fn position_rows(
-    rows: &mut [Value],
-    grid: PageGrid,
-    mode: WritingMode,
-) -> Result<Vec<Value>, RunError> {
-    let count = usize::try_from(grid.lines_per_column())
-        .map_err(|error| format!("invalid grid: {error}"))?;
-    let mut positions = Vec::with_capacity(rows.len());
-    for (ordinal, column) in rows.chunks_mut(count).enumerate() {
-        for (slot, item) in column.iter_mut().enumerate() {
-            let slot =
-                i32::try_from(slot).map_err(|error| format!("invalid line index: {error}"))?;
-            let position = grid
-                .position(mode, ordinal, slot)
-                .ok_or("invalid grid position")?;
-            let (x, y) = position.origin().coordinates();
-            let fields = item.as_object_mut().ok_or("invalid document line")?;
-            fields.insert("page".to_owned(), Value::from(position.page()));
-            fields.insert("column".to_owned(), Value::from(position.column()));
-            fields.insert("x".to_owned(), Value::from(x));
-            fields.insert("y".to_owned(), Value::from(y));
-            positions.push(position);
-        }
+fn position_rows(rows: &mut [Value], positions: &[PagePosition]) -> Result<(), RunError> {
+    if rows.len() != positions.len() {
+        return Err("unplaced document line".into());
     }
-    spreads_json(&positions)
+    for (item, position) in rows.iter_mut().zip(positions) {
+        let (x, y) = position.origin().coordinates();
+        let fields = item.as_object_mut().ok_or("invalid document line")?;
+        fields.insert("page".to_owned(), Value::from(position.page()));
+        fields.insert("column".to_owned(), Value::from(position.column()));
+        fields.insert("x".to_owned(), Value::from(x));
+        fields.insert("y".to_owned(), Value::from(y));
+    }
+    Ok(())
+}
+
+fn place_block(
+    cursor: &mut PageCursor,
+    block: &validation::DocumentBlock<'_>,
+    layout: &jlreq_core::Layout,
+) -> Option<Vec<PagePosition>> {
+    if let Some(heading) = block.heading {
+        let sizes = layout
+            .lines()
+            .iter()
+            .map(jlreq_core::Line::block_extent)
+            .collect::<Vec<_>>();
+        return cursor.heading(heading, &sizes);
+    }
+    layout.lines().iter().map(|_| cursor.body_line()).collect()
 }
 
 fn document_response(request: &Value) -> Result<Value, RunError> {
@@ -178,12 +184,34 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
     });
     let mut rows = Vec::new();
     let mut diagnostics = Vec::new();
-    for (id, paragraph) in input.blocks {
-        let mut answer = paragraph_response(&paragraph)?;
-        if let Some(refusal) = answer.get_mut("refusal").and_then(Value::as_object_mut) {
-            refusal.insert("block_id".to_owned(), Value::from(id));
-            return Ok(answer);
+    let mut positions = Vec::new();
+    let mut cursor = input.grid.map(|(page, mode)| PageCursor::new(page, mode));
+    for block in input.blocks {
+        let id = block.id;
+        let layout = match compose_block(&block.paragraph) {
+            Ok(layout) => layout,
+            Err(Unanswered::Refused { code, range }) => {
+                return Ok(
+                    json!({"refusal":{"block_id":id, "code":code, "range":[range.start,range.end]}}),
+                );
+            },
+            Err(Unanswered::Invalid(error)) => return Err(error.into()),
+        };
+        if let Some(active) = &mut cursor {
+            let Some(placed) = place_block(active, &block, &layout) else {
+                let end = block
+                    .paragraph
+                    .get("source")
+                    .and_then(Value::as_str)
+                    .ok_or("missing source")?
+                    .len();
+                return Ok(
+                    json!({"refusal":{"block_id":id, "code":"layout.heading-does-not-fit", "range":[0,end]}}),
+                );
+            };
+            positions.extend(placed);
         }
+        let answer = layout_json(&layout);
         let lines = answer
             .get("lines")
             .and_then(Value::as_array)
@@ -203,10 +231,10 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
                 .map(|note| json!({"block_id": id, "diagnostic": note})),
         );
     }
-    let spreads = match input.grid {
-        None => Vec::new(),
-        Some((page, mode)) => position_rows(&mut rows, page, mode)?,
-    };
+    if cursor.is_some() {
+        position_rows(&mut rows, &positions)?;
+    }
+    let spreads = spreads_json(&positions)?;
     Ok(json!({"grid": grid, "lines": rows, "spreads": spreads, "diagnostics": diagnostics}))
 }
 

@@ -183,4 +183,93 @@ private theorem paired_sides_witness :
     spreadSide true 1 = (0, true) ∧ spreadSide true 2 = (1, false) :=
   paired_sides true 0
 
+/-- A single vertical column can continue across the gutter at the end of a verso. -/
+def headingFits (vertical moveEven : Bool) (columns ordinal lines slot reserved : Nat) : Bool :=
+  let remaining := lines - slot
+  if reserved != remaining then decide (reserved < remaining)
+  else !moveEven && columns == 1 && vertical && ordinal % 2 == 1
+
+/-- Subtract each heading line before halving the remaining space. -/
+def headingLeading (room gap first : Nat) : List Nat → Option Nat
+  | [] =>
+    if first = 0 ∨ room < first then none
+    else some ((room - first) - ((room - first + 1) / 2))
+  | item :: rest =>
+    if first = 0 ∨ room < first + gap then none
+    else headingLeading (room - first - gap) gap item rest
+
+/-- The last slot is available to a heading only under the stated exception. -/
+theorem heading_boundary (vertical moveEven : Bool) (columns ordinal lines slot reserved : Nat)
+    (valid : slot ≤ lines) :
+    headingFits vertical moveEven columns ordinal lines slot reserved = true ↔
+      slot + reserved < lines ∨ (slot + reserved = lines ∧ vertical = true ∧ columns = 1 ∧
+        (ordinal + 1) % 2 = 0 ∧ moveEven = false) := by
+  cases vertical <;> cases moveEven <;> by_cases exactFit : reserved = lines - slot <;>
+    simp [headingFits, exactFit] <;> omega
+
+/-- The two figures and the alternative leave no ambiguity at an exact fit. -/
+theorem heading_figures (index : Nat) :
+    headingFits true false 1 (index * 2) 5 2 3 = false ∧
+    headingFits true false 1 (index * 2 + 1) 5 2 3 = true ∧
+    headingFits true true 1 (index * 2 + 1) 5 2 3 = false ∧
+    headingFits true false 1 (index * 2 + 1) 5 3 3 = false := by
+  simp [headingFits] <;> omega
+
+/-- A heading group consumes its own measures and exactly its interior gaps. -/
+theorem centered_heading (room gap first : Nat) (rest : List Nat) (positive : 0 < first)
+    (nonzero : rest.all (fun n => decide (0 < n)) = true)
+    (fits : first + rest.sum + rest.length * gap ≤ room) :
+    headingLeading room gap first rest = some ((room - (first + rest.sum + rest.length * gap)) / 2) := by
+  induction rest generalizing room first with
+  | nil =>
+    simp at fits
+    simp [headingLeading, Nat.ne_of_gt positive, Nat.not_lt_of_le fits]
+    omega
+  | cons item rest ih =>
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at nonzero
+    simp only [List.sum_cons, List.length_cons, Nat.add_mul, Nat.one_mul] at fits ⊢
+    rw [headingLeading, ite_eq_right (by omega), ih _ _ nonzero.1 nonzero.2 (by omega)]
+    congr 1
+    omega
+
+/-- Insufficient space for any part rejects the group. -/
+theorem heading_oversize (room gap first : Nat) (rest : List Nat)
+    (large : room < first + rest.sum + rest.length * gap) :
+    headingLeading room gap first rest = none := by
+  induction rest generalizing room first with
+  | nil =>
+    simp at large
+    simp [headingLeading, large]
+  | cons item rest ih =>
+    simp only [List.sum_cons, List.length_cons, Nat.add_mul, Nat.one_mul] at large
+    rw [headingLeading]
+    split
+    · rfl
+    · apply ih
+      omega
+
+/-- A three-line heading at the foot of page two. -/
+private theorem heading_boundary_witness :
+    headingFits true false 1 1 5 2 3 = true ↔
+    2 + 3 < 5 ∨ (2 + 3 = 5 ∧ true = true ∧ 1 = 1 ∧ (1 + 1) % 2 = 0 ∧ false = false) :=
+  heading_boundary true false 1 1 5 2 3 (by decide)
+
+/-- The first recto and verso. -/
+private theorem heading_figures_witness :
+    headingFits true false 1 0 5 2 3 = false ∧
+    headingFits true false 1 1 5 2 3 = true ∧
+    headingFits true true 1 1 5 2 3 = false ∧
+    headingFits true false 1 1 5 3 3 = false :=
+  heading_figures 0
+
+/-- An odd remainder puts four units before the group and five after. -/
+private theorem centered_heading_witness :
+    headingLeading 32 4 8 [11] = some 4 :=
+  centered_heading 32 4 8 [11] (by decide) (by decide) (by decide)
+
+/-- A one-unit excess rejects the second line. -/
+private theorem heading_oversize_witness :
+    headingLeading 32 4 8 [21] = none :=
+  heading_oversize 32 4 8 [21] (by decide)
+
 end Jlreq.PageGrid

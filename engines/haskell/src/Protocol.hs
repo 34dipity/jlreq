@@ -5,8 +5,8 @@ module Protocol (decodeRequest, encodeResponse, respondWith, adjacentDifferent, 
 
 import Control.Monad (unless)
 import Data.Char (chr, digitToInt, isHexDigit, ord)
-import Data.List (intercalate, sort, sortOn, tails)
-import Data.Maybe (fromMaybe)
+import Data.List (groupBy, intercalate, sort, sortOn, tails)
+import Data.Maybe (fromMaybe, listToMaybe)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import qualified Data.Text as Text
@@ -76,34 +76,47 @@ documentResponse compose input = do
       pure (width, Null, Nothing)
     _ -> Left "Expected a page grid or a line extent."
   paragraphs <- traverse (measuredBlock mode measure) blocks
-  let ids = map fst paragraphs
+  let ids = [key | (key,_,_) <- paragraphs]
   ensure (length ids == Set.size (Set.fromList ids)) "Duplicate block identifier."
-  results <- traverse renderBlock paragraphs
-  case [(key, r) | (key, Refusal r) <- results] of
-    (key, r):_ -> pure (Object [("refusal", Object [("block_id", StringValue key), ("code", StringValue "input.break-inside-construct"), ("range", rangeJson r)])])
-    [] -> do
-      let item key name value = Object [("block_id", StringValue key), (name, value)]
-          fields = [[("block_id", StringValue key), ("line", lineJson one)] | (key, Layout ls _) <- results, one <- ls]
-          (rows, spreads) = case plan of
-            Nothing -> (map Object fields, [])
-            Just settings -> (zipWith (positionRow settings) [0..] fields, documentSpreads settings (length fields))
-          notes = [item key "diagnostic" (diagnosticJson one) | (key, Layout _ ds) <- results, one <- ds]
-      pure (Object [("grid", grid), ("lines", Array rows), ("spreads", Array spreads), ("diagnostics", Array notes)])
+  case plan of
+    Nothing -> ensure (all (\(_, heading, _) -> heading == Nothing) paragraphs) "Heading needs a page grid."
+    Just _ -> pure ()
+  assemble plan grid 0 [] [] paragraphs
   where
-    renderBlock (key, request) = case compose request of
-      Left (EngineError message) -> Left (Text.unpack message)
-      Right answer -> Right (key, answer)
+    assemble plan grid _ rows notes [] =
+      let ordered = reverse rows
+          spreads = maybe [] (\settings -> documentSpreads settings ordered) plan
+      in Right (Object [("grid", grid), ("lines", Array (map snd ordered)), ("spreads", Array spreads), ("diagnostics", Array (reverse notes))])
+    assemble plan grid slot rows notes ((key, heading, request):rest) =
+      let refusal code r = Right (Object [("refusal", Object [("block_id", StringValue key), ("code", StringValue code), ("range", rangeJson r)])])
+          sourceEnd = sum (map utf8Width (Text.unpack (shapedSource (requestText request))))
+      in case compose request of
+        Left (EngineError message) -> Left (Text.unpack message)
+        Right (Refusal r) -> refusal "input.break-inside-construct" r
+        Right (Layout ls ds) ->
+          let newNotes = [Object [("block_id", StringValue key), ("diagnostic", diagnosticJson one)] | one <- ds]
+          in case placeBlock plan slot key heading ls of
+            Nothing -> refusal "layout.heading-does-not-fit" (Range 0 sourceEnd)
+            Just (next, placed) -> assemble plan grid next (reverse placed ++ rows) (reverse newNotes ++ notes) rest
 
-measuredBlock :: String -> Unit -> Json -> Either String (String, Request)
+data Heading = Heading Integer Bool deriving Eq
+
+measuredBlock :: String -> Unit -> Json -> Either String (String, Maybe Heading, Request)
 measuredBlock mode measure input = do
-  block <- object ["kind", "id", "text"] input
+  block <- object ["kind", "id", "text", "line_span", "even_page_end"] input
   key <- required "id" stringValue block
   ensure (not (null key)) "Empty block identifier."
   kind <- required "kind" stringValue block
-  ensure (kind == "paragraph") "Unknown block kind."
+  heading <- case kind of
+    "paragraph" -> Nothing <$ object ["kind", "id", "text"] input
+    "heading" -> do
+      slots <- required "line_span" positive block
+      moveEven <- defaulted "even_page_end" False (enum [("keep",False),("move",True)]) block
+      pure (Just (Heading slots moveEven))
+    _ -> Left "Unknown block kind."
   fields <- required "text" textFields block
   request <- paragraphRequest (Object (("writing_mode", StringValue mode) : ("line_extent", Number measure) : fields))
-  pure (key, request)
+  pure (key, heading, request)
   where
     textFields (Object fields) = do
       ensure (all ((`notElem` ["line_extent", "writing_mode"]) . fst) fields) "Conflicting document settings."
@@ -112,35 +125,60 @@ measuredBlock mode measure input = do
 
 data PageGrid = PageGrid
   { verticalPage :: Bool, pageColumns :: Integer, columnLines :: Integer
-  , columnStep :: Unit, lineStep :: Unit }
+  , columnStep :: Unit, lineStep :: Unit, pageEm :: Unit }
 
-positionRow :: PageGrid -> Integer -> [(String, Json)] -> Json
-positionRow grid index fields =
-  let (ordinal, slot) = index `divMod` columnLines grid
-      (page, column) = ordinal `divMod` pageColumns grid
-      inline = column * columnStep grid
-      (x, y) = if verticalPage grid
-               then ((columnLines grid - 1 - slot) * lineStep grid, inline)
-               else (inline, slot * lineStep grid)
-  in Object ([("page", Number (page + 1)), ("column", Number column), ("x", Number x), ("y", Number y)] ++ fields)
+type PlacedRow = (Integer, Json)
 
-documentSpreads :: PageGrid -> Int -> [Json]
-documentSpreads _ 0 = []
-documentSpreads grid totalRows =
-  let n = toInteger totalRows
-      capacity = columnLines grid
-      perPage = pageColumns grid * capacity
-      lastPage = (n - 1) `div` perPage + 1
-      column begin i =
-        let first = begin + i * capacity
-        in Object [("index", Number i), ("lines", Array [Number first, Number (min n (first + capacity))])]
-      page p =
-        let begin = (p - 1) * perPage
-            lastColumn = (min perPage (n - begin) - 1) `div` capacity
-            side = if odd p == verticalPage grid then "left" else "right"
-        in Object [("number", Number p), ("side", StringValue side), ("columns", Array (map (column begin) [0..lastColumn]))]
-      spread i = Object [("index", Number i), ("pages", Array (map page [max 1 (i*2)..min lastPage (i*2+1)]))]
-  in map spread [0..lastPage `div` 2]
+placeBlock :: Maybe PageGrid -> Integer -> String -> Maybe Heading -> [Line] -> Maybe (Integer, [PlacedRow])
+placeBlock plan start key heading ls =
+  let fields one = [("block_id", StringValue key), ("line", lineJson one)]
+      after = start + toInteger (length ls)
+  in case plan of
+    Nothing -> Just (after, [(0, Object (fields one)) | one <- ls])
+    Just grid ->
+      let step = lineStep grid
+          cap = columnLines grid
+          cols = pageColumns grid
+          gap = step - pageEm grid
+          position ordinal at depth one =
+            let (page, column) = ordinal `divMod` cols
+                inline = column * columnStep grid
+                (x, y) = if verticalPage grid then (cap * step - gap - at - depth, inline) else (inline, at)
+                values = [("page", Number (page + 1)), ("column", Number column), ("x", Number x), ("y", Number y)]
+            in (ordinal, Object (values ++ fields one))
+          normal i = position (i `div` cap) ((i `mod` cap) * step) (pageEm grid)
+      in case heading of
+        Nothing -> Just (after, zipWith normal [start..] ls)
+        Just (Heading slots moveEven) ->
+          let fits i = let (col, slot) = i `divMod` cap
+                           keep = verticalPage grid && cols == 1 && odd col && not moveEven
+                       in slot + slots < cap || (slot + slots == cap && keep)
+              first = if fits start then start else start + cap - start `mod` cap
+              sizes = map lineBlockExtent ls
+              spare = slots * step - sum (map (+ gap) sizes)
+              begin = first `mod` cap * step + spare `div` 2
+              offsets = scanl (+) begin (map (+ gap) sizes)
+              placed = zipWith3 (position (first `div` cap)) offsets sizes ls
+          in if fits first && not (null ls) && all (>0) sizes && spare >= 0
+             then Just (first + slots, placed)
+             else Nothing
+
+groupRuns :: [(Integer, a)] -> [(Integer, [a])]
+groupRuns pairs = [(k, map snd run) | run@((k,_):_) <- groupBy (\a b -> fst a == fst b) pairs]
+
+documentSpreads :: PageGrid -> [PlacedRow] -> [Json]
+documentSpreads grid rows =
+  let columns = groupRuns (zip (map fst rows) [0 :: Integer ..])
+      column (ordinal, indices) =
+        let (p, i) = ordinal `divMod` pageColumns grid
+            begin = fromMaybe 0 (listToMaybe indices)
+            end = begin + toInteger (length indices)
+        in (p + 1, Object [("index", Number i), ("lines", Array [Number begin,Number end])])
+      page (number, occupied) =
+        let side = if odd number == verticalPage grid then "left" else "right"
+        in (number `div` 2, Object [("number",Number number),("side",StringValue side),("columns",Array occupied)])
+      pages = groupRuns (map column columns)
+  in [Object [("index",Number i), ("pages", Array spread)] | (i,spread) <- groupRuns (map page pages)]
 
 pageGeometry :: [(String, Json)] -> String -> Either String (Unit, Json, Maybe PageGrid)
 pageGeometry document mode = do
@@ -156,7 +194,7 @@ pageGeometry document mode = do
   block <- gridSpan em linesPerColumn lineGap
   let (width, height) = if mode == "vertical-rl" then (block, inline) else (inline, block)
       grid = Object [("width", Number width), ("height", Number height), ("line_extent", Number measure)]
-      settings = PageGrid (mode == "vertical-rl") columns linesPerColumn (measure + columnGap) (em + lineGap)
+      settings = PageGrid (mode == "vertical-rl") columns linesPerColumn (measure + columnGap) (em + lineGap) em
   pure (measure, grid, Just settings)
 
 spaces :: ReadP ()

@@ -32,6 +32,7 @@
          (struct-out tab-stop)
          (struct-out paragraph)
          (struct-out page-grid)
+         (struct-out block-heading)
          (struct-out measured-block)
          (struct-out measured-document)
          parse-document
@@ -220,7 +221,7 @@
 
 (struct page-grid ([width : Positive-Integer] [height : Positive-Integer]
                    [measure : Positive-Integer] [mode : WritingMode]
-                   [lines : Positive-Integer] [columns : Positive-Integer]
+                   [em : Positive-Integer] [lines : Positive-Integer] [columns : Positive-Integer]
                    [line-step : Positive-Integer] [column-step : Positive-Integer]) #:transparent)
 
 (: grid-span (-> Positive-Integer Positive-Integer Natural Positive-Integer))
@@ -243,24 +244,34 @@
   (define block (grid-span em (count 'lines_per_column) (gap 'line_gap)))
   (define vertical? (eq? mode 'vertical-rl))
   (page-grid (if vertical? block inline) (if vertical? inline block) measure mode
-             (count 'lines_per_column) (count 'columns)
+             em (count 'lines_per_column) (count 'columns)
              (+ em (gap 'line_gap)) (+ measure (gap 'column_gap))))
 
-(struct measured-block ([id : String] [text : paragraph]) #:transparent)
+(struct block-heading ([span : Positive-Integer] [move-even? : Boolean]) #:transparent)
+(struct measured-block ([id : String] [text : paragraph] [heading : (Option block-heading)]) #:transparent)
 (struct measured-document ([grid : (Option page-grid)] [blocks : (Listof measured-block)]) #:transparent)
 
 (: parse-block (-> Json String Positive-Integer measured-block))
 (define (parse-block value mode measure)
   (define body (want-object "block" value))
-  (closed! "block" body '(id kind text))
+  (define heading : (Option block-heading)
+    (cond
+      [(equal? (require-field body 'kind) "paragraph")
+       (closed! "paragraph" body '(id kind text))
+       #f]
+      [(equal? (require-field body 'kind) "heading")
+       (closed! "heading" body '(id kind text line_span even_page_end))
+       (define move (hash-ref body 'even_page_end (lambda () "keep")))
+       (unless (or (equal? move "move") (equal? move "keep")) (fail-input "invalid heading option"))
+       (block-heading (want-positive "line_span" (require-field body 'line_span)) (equal? move "move"))]
+      [else (fail-input "unknown block kind")]))
   (define id (want-string "id" (require-field body 'id)))
   (when (string=? id "") (fail-input "empty block identifier"))
-  (unless (equal? (require-field body 'kind) "paragraph") (fail-input "unknown block kind"))
   (define text (want-object "text" (require-field body 'text)))
   (when (or (hash-has-key? text 'line_extent) (hash-has-key? text 'writing_mode))
     (fail-input "conflicting document settings"))
   (define request : JsonObject (hash-set (hash-set text 'line_extent measure) 'writing_mode mode))
-  (measured-block id (parse-request request)))
+  (measured-block id (parse-request request) heading))
 
 (: parse-document (-> JsonObject measured-document))
 (define (parse-document request)
@@ -276,6 +287,7 @@
       (parse-block value (symbol->string mode) measure)))
   (define seen : (HashTable String Boolean) (make-hash))
   (for ([one (in-list blocks)])
+    (when (and (not grid) (measured-block-heading one)) (fail-input "heading needs a page grid"))
     (define key (measured-block-id one))
     (when (hash-has-key? seen key) (fail-input "duplicate block identifier"))
     (hash-set! seen key #t))

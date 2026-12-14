@@ -114,7 +114,13 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
 
 pub(crate) struct DocumentInput<'a> {
     pub(crate) grid: Option<(jlreq_core::PageGrid, jlreq_core::WritingMode)>,
-    pub(crate) blocks: Vec<(&'a str, Value)>,
+    pub(crate) blocks: Vec<DocumentBlock<'a>>,
+}
+
+pub(crate) struct DocumentBlock<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) paragraph: Value,
+    pub(crate) heading: Option<jlreq_core::BlockHeading>,
 }
 
 fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
@@ -149,15 +155,37 @@ fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
     .map_err(|error| error.to_string().into())
 }
 
+fn block_heading(
+    block: &Map<String, Value>,
+) -> Result<Option<jlreq_core::BlockHeading>, ValidationError> {
+    if string(block.get("kind"), "block kind")? == "paragraph" {
+        only_fields(block, &["id", "kind", "text"], "paragraph")?;
+        return Ok(None);
+    }
+    only_fields(
+        block,
+        &["id", "kind", "text", "line_span", "even_page_end"],
+        "heading",
+    )?;
+    required_string(block, "kind", "heading")?;
+    let span = positive_i32(block.get("line_span"), "line_span")?;
+    let mut heading = jlreq_core::BlockHeading::new(span).map_err(|error| error.to_string())?;
+    if let Some(choice) = block.get("even_page_end") {
+        if enum_string(Some(choice), "even_page_end", &["keep", "move"])? == "move" {
+            heading = heading.move_from_even_page();
+        }
+    }
+    Ok(Some(heading))
+}
+
 fn paragraph_block<'a>(
     value: &'a Value,
     mode: &str,
     measure: i32,
-) -> Result<(&'a str, Value), ValidationError> {
+) -> Result<DocumentBlock<'a>, ValidationError> {
     let block = object(value, "block")?;
-    only_fields(block, &["id", "kind", "text"], "block")?;
+    let heading = block_heading(block)?;
     let id = non_empty_string(block.get("id"), "block id")?;
-    required_string(block, "kind", "paragraph")?;
     let fields = object(required(block, "text")?, "text")?;
     if fields.contains_key("line_extent") || fields.contains_key("writing_mode") {
         return Err("block text cannot override document geometry".into());
@@ -166,8 +194,13 @@ fn paragraph_block<'a>(
     paragraph.insert("line_extent".to_owned(), Value::from(measure));
     paragraph.insert("writing_mode".to_owned(), Value::from(mode));
     let text = Value::Object(paragraph);
-    validate_request(&text)?;
-    Ok((id, text))
+    let item = DocumentBlock {
+        id,
+        paragraph: text,
+        heading,
+    };
+    validate_request(&item.paragraph)?;
+    Ok(item)
 }
 
 pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
@@ -197,7 +230,10 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
         .collect::<Result<Vec<_>, _>>()?;
     let input = DocumentInput { grid, blocks };
     let mut ids = BTreeSet::new();
-    if input.blocks.iter().any(|(id, _)| !ids.insert(*id)) {
+    if input.grid.is_none() && input.blocks.iter().any(|block| block.heading.is_some()) {
+        return Err("a block heading needs a page grid".into());
+    }
+    if input.blocks.iter().any(|block| !ids.insert(block.id)) {
         return Err("duplicate block identifier".into());
     }
     Ok(input)
@@ -300,6 +336,14 @@ fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
         only_fields(response, &["refusal"], "document refusal")?;
         let mut body = object(refusal, "refusal")?.clone();
         non_empty_string(body.remove("block_id").as_ref(), "block id")?;
+        if body.get("code").and_then(Value::as_str) == Some("layout.heading-does-not-fit") {
+            only_fields(&body, &["code", "range"], "heading refusal")?;
+            let (start, _) = offset_pair(required(&body, "range")?, "heading range")?;
+            if start != 0 {
+                return Err("partial heading refusal".into());
+            }
+            return Ok(());
+        }
         return validate_response(&serde_json::json!({"refusal":body}));
     }
     only_fields(

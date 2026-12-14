@@ -9,6 +9,10 @@
 use crate::axis::{BlockExtent, InlineExtent, PagePoint, block_extent};
 use crate::model::{InputError, InputErrorCode, Size, WritingMode};
 
+mod cursor;
+
+pub use cursor::{BlockHeading, PageCursor};
+
 #[cfg(kani)]
 mod kani_laws;
 

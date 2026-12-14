@@ -110,6 +110,20 @@ The first spread contains page one.
 Each later spread begins on an even page.
 [JLReq §2.3.2](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#major_differences_between_vertical_writing_mode_and_horizontal_writing_mode) places the recto on the left for vertical writing and on the right for horizontal writing.
 
+### Block headings
+
+For a centered heading, set `kind` to `heading` and add a positive `line_span` to a measured block.
+The span reserves body lines on a page grid.
+Heading lines share the grid gap.
+The engine centers the measured group in the reserved space and puts any indivisible unit after the group.
+The group stays together across a page or column break.
+
+At a page end, [JLReq §4.1.7](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_gyoudori_heading_set_in_the_bottom_of_the_page) calls for space for following text.
+In a single vertical column, `even_page_end` defaults to `keep` because the following line appears on the facing page.
+Use `move` for the alternative in the note to Figure 217.
+The engine moves a heading that leaves no room for text in the other cases.
+If the complete group fails to fit, the engine returns `layout.heading-does-not-fit` with the block identifier and source range.
+
 Both writing modes use positive counts and a positive square em.
 The two gaps must be nonnegative.
 Each resulting dimension must fit a positive signed 32-bit integer.
