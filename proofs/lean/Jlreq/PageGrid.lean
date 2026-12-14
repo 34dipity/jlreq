@@ -1034,4 +1034,18 @@ private theorem measured_clearance_witness :
     coveringLines 16 8 4 ≤ 2 ↔ 16 + 4 ≤ 2 * (8 + 4) :=
   measured_clearance 16 8 4 2 (by decide) (by decide)
 
+/-- The first body line remains below the fixed heading in the same column. -/
+theorem closing_prefix (fixed body columns : Nat) (positive : 0 < columns) :
+    (let height := closingHeight (fixed + body) columns fixed
+     fixed / height = 0 ∧ fixed % height = fixed) := by
+  let height := closingHeight (fixed + body) columns fixed
+  have available := (closing_capacity (fixed + body) columns fixed height positive).mp (Nat.le_refl _)
+  exact ⟨Nat.div_eq_of_lt available.2, Nat.mod_eq_of_lt available.2⟩
+
+/-- The two reserved slots precede a two-line body in the first balanced column. -/
+private theorem closing_prefix_witness :
+    (let height := closingHeight (2 + 5) 2 2
+     2 / height = 0 ∧ 2 % height = 2) :=
+  closing_prefix 2 5 2 (by decide)
+
 end Jlreq.PageGrid

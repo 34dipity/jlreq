@@ -54,6 +54,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, PLAN)?, HEADING_PLAN)?;
     primitives(required(tree, PLAN)?, LINE_PLAN)?;
     primitives(required(tree, PLAN)?, BREAK_COST)?;
+    primitives(required(tree, PLAN)?, CLOSING)?;
     primitives(required(tree, PLAN)?, BLANK_LINES)?;
     primitives(required(tree, FOOTNOTES)?, NOTES)?;
     primitives(required(tree, FIGURE)?, ILLUSTRATION)?;
@@ -1818,6 +1819,61 @@ impl PagePlan {
 
     pub(crate) const fn ends_paragraph(&self, start: usize, last: usize, empty: bool) -> bool {
         start == last || (empty && !self.keep_blanks)
+    }
+}
+";
+
+const CLOSING: &str = r"
+impl PagePlan {
+    pub(crate) fn close_columns(&self, blocks: &mut [PageLayout]) -> Option<()> {
+        if self.grid.columns() == 1_i32
+            || (self.orphan, self.widow) != (1, 1)
+            || !self.bands.is_empty()
+            || !self.illustrations.is_empty()
+            || !self.notes.is_empty()
+            || !self.tables.is_empty()
+        {
+            return Some(());
+        }
+        let mut start = 0;
+        for (&index, heading) in &self.headings {
+            if matches!(
+                heading.start(),
+                super::HeadingStart::Page | super::HeadingStart::Recto | super::HeadingStart::Verso
+            ) {
+                self.close_run(blocks.get_mut(start..index)?)?;
+            }
+            start = index.checked_add(1)?;
+        }
+        self.close_run(blocks.get_mut(start..)?)
+    }
+
+    fn close_run(&self, blocks: &mut [PageLayout]) -> Option<()> {
+        let Some((mode, start)) = blocks.iter().find_map(|block| block.first) else {
+            return Some(());
+        };
+        if blocks.iter().any(|block| {
+            block.first.is_some_and(|(writing, _)| writing != mode)
+                || block
+                    .layout
+                    .lines()
+                    .iter()
+                    .any(|line| line.block_extent() > block_extent(self.grid.em()))
+        }) {
+            return Some(());
+        }
+        let count = blocks.iter().try_fold(0_usize, |total, block| {
+            total.checked_add(block.positions.len())
+        })?;
+        let cursor = PageCursor::resume(self.grid, mode, start);
+        for (index, position) in blocks
+            .iter_mut()
+            .flat_map(|block| &mut block.positions)
+            .enumerate()
+        {
+            *position = cursor.closing_line(index, count)?;
+        }
+        Some(())
     }
 }
 ";

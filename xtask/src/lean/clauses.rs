@@ -1298,6 +1298,7 @@ fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for name in [
         "Jlreq.PageGrid.closing_capacity",
         "Jlreq.PageGrid.closing_address",
+        "Jlreq.PageGrid.closing_prefix",
     ] {
         require("4.1.5", name, "closingHeight", |en, ja| {
             ordered_passages(
