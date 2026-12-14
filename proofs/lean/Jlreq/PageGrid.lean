@@ -854,4 +854,24 @@ private theorem relative_cells_witness :
       32 - 32 :=
   relative_cells false 16 (40, 0) (0, 32) (16, 32) (0, 32)
 
+/-- Every prefix of a fitting heading fits the same reservation. -/
+theorem heading_prefix (room gap first : Nat) (front suffix : List Nat)
+    (positive : 0 < first) (nonzero : front.all (fun n => decide (0 < n)) = true)
+    (fits : (headingLeading room gap first (front ++ suffix)).isSome = true) :
+    headingLeading room gap first front =
+      some ((room - (first + front.sum + front.length * gap)) / 2) := by
+  apply centered_heading _ _ _ _ positive nonzero
+  apply Nat.le_of_not_gt
+  intro short
+  have large : room < first + (front ++ suffix).sum + (front ++ suffix).length * gap := by
+    rw [List.sum_append, List.length_append, Nat.add_mul]
+    omega
+  rw [heading_oversize room gap first (front ++ suffix) large] at fits
+  contradiction
+
+/-- The first two rows can move as a group when a third row completes the heading. -/
+private theorem heading_prefix_witness :
+    headingLeading 32 4 8 [8] = some 6 :=
+  heading_prefix 32 4 8 [8] [8] (by decide) (by decide) (by decide)
+
 end Jlreq.PageGrid

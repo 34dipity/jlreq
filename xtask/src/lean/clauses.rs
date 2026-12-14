@@ -810,6 +810,7 @@ fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for name in [
         "Jlreq.PageGrid.centered_heading",
         "Jlreq.PageGrid.heading_oversize",
+        "Jlreq.PageGrid.heading_prefix",
     ] {
         require("4.1.6", name, "headingLeading", |en, ja| {
             en.contains("(line width in the block direction) × (line number) + (line gap) * (line number − 1)")

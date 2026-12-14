@@ -46,6 +46,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     }
     primitives(required(tree, GRID)?, GEOMETRY)?;
     primitives(required(tree, CURSOR)?, HEADING)?;
+    primitives(required(tree, PLAN)?, HEADING_PLAN)?;
     primitives(required(tree, FOOTNOTES)?, NOTES)?;
     primitives(required(tree, FIGURE)?, ILLUSTRATION)?;
     primitives(required(tree, TABLE)?, TABLE_FLOW)?;
@@ -1150,8 +1151,74 @@ impl Text<'_> {
 }
 ";
 
+const HEADING_PLAN: &str = r"
+impl PagePlan {
+    pub(crate) fn heading(&self, index: usize) -> Option<BlockHeading> {
+        self.headings.get(&index).copied()
+    }
+
+    pub(crate) fn valid_headings(&self, nonempty: impl Fn(usize) -> bool) -> bool {
+        self.headings.keys().all(|index| nonempty(*index))
+            && self
+                .illustrations
+                .iter()
+                .all(|((block, _), _, _)| !self.headings.contains_key(block))
+    }
+
+    pub(crate) fn heading_space(
+        &self,
+        head: (BlockHeading, WritingMode),
+        start: PageSlot,
+        depths: &[BlockExtent],
+    ) -> Option<(LineSpace, Vec<PagePosition>)> {
+        let (heading, mode) = head;
+        let mut cursor = PageCursor::resume(self.grid, mode, start);
+        let positions = cursor.heading(heading, depths)?;
+        let after = cursor.slot();
+        let at = PageSlot {
+            used: after.used.checked_sub(heading.line_span())?,
+            ..after
+        };
+        let reservation: BlockExtent =
+            block_extent(self.grid.em()).grid_span(heading.line_span(), self.grid.line_gap())?;
+        let (_, measure) = self.fit(at, reservation)?;
+        Some((
+            LineSpace {
+                at,
+                after,
+                measure,
+                inset: InlineExtent::zero(),
+                active: Vec::new(),
+                released: Vec::new(),
+            },
+            positions,
+        ))
+    }
+
+    pub(crate) const fn has_room(&self, at: PageSlot) -> bool {
+        at.used < self.grid.lines_per_column()
+    }
+}
+";
+
 const HEADING: &str = r"
 impl PageCursor {
+    pub(crate) const fn resume(grid: PageGrid, mode: WritingMode, at: PageSlot) -> Self {
+        Self {
+            grid,
+            mode,
+            ordinal: at.ordinal,
+            slot: at.used,
+        }
+    }
+
+    pub(crate) const fn slot(self) -> PageSlot {
+        PageSlot {
+            ordinal: self.ordinal,
+            used: self.slot,
+        }
+    }
+
     fn next_column(self) -> Option<Self> {
         Some(Self {
             ordinal: self.ordinal.checked_add(1)?,
@@ -1241,6 +1308,53 @@ impl PageCursor {
             return None;
         };
         self.grid.position(self.mode, ordinal, line)
+    }
+
+    fn on_line(self, first: BlockOffset, size: BlockExtent) -> Option<PagePosition> {
+        let mut position = self.grid.position(self.mode, self.ordinal, self.slot)?;
+        let inline = self.grid.line_extent.grid_origin(
+            position.column,
+            self.grid.columns,
+            self.grid.column_gap,
+        )?;
+        position.origin = match self.mode {
+            WritingMode::HorizontalTb => PagePoint::horizontal(inline, first),
+            WritingMode::VerticalRl => {
+                let far = BlockOffset::zero().advanced_by(self.grid.size.block());
+                let rest = first.extent_to(far).checked_sub(size)?;
+                PagePoint::vertical(BlockOffset::zero().advanced_by(rest), inline)
+            },
+        };
+        Some(position)
+    }
+
+    pub fn heading(
+        &mut self,
+        heading: BlockHeading,
+        lines: &[BlockExtent],
+    ) -> Option<Vec<PagePosition>> {
+        let mut cursor = self.heading_start(heading.start)?;
+        if heading.start == HeadingStart::Auto && !heading.fits(cursor) {
+            cursor = cursor.next_column()?;
+        }
+        if !heading.fits(cursor) {
+            return None;
+        }
+        let leading = heading.leading(cursor.grid, lines)?;
+        let mut start = block_extent(cursor.grid.em)
+            .grid_origin(cursor.slot, cursor.grid.lines, cursor.grid.line_gap)?
+            .advanced_by(leading);
+        let mut placed = Vec::with_capacity(lines.len());
+        for (index, &size) in lines.iter().enumerate() {
+            if index != 0 {
+                start = start.advanced_by(cursor.grid.line_gap);
+            }
+            placed.push(cursor.on_line(start, size)?);
+            start = start.advanced_by(size);
+        }
+        cursor.slot = cursor.slot.checked_add(heading.span)?;
+        *self = cursor;
+        Some(placed)
     }
 }
 
