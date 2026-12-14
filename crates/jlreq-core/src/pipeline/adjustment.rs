@@ -1633,33 +1633,45 @@ pub(super) fn source_member_body_advance(
 }
 
 pub(super) fn nested_cluster_body_advance(paragraph: &Paragraph, ordinal: usize) -> i32 {
+    nested_advance_override(paragraph, ordinal)
+        .unwrap_or_else(|| cluster_own_advance(paragraph, ordinal))
+}
+
+fn nested_advance_override(paragraph: &Paragraph, ordinal: usize) -> Option<i32> {
+    let clusters = paragraph.text.clusters();
+    let Some(cluster) = clusters.get(ordinal) else {
+        return Some(0);
+    };
     if let Some(group) = tate_chu_yoko_cluster_range(paragraph, ordinal) {
         if group.start != ordinal {
-            return 0;
+            return Some(0);
         }
-        paragraph.text.clusters()[group]
-            .iter()
-            .map(|cluster| {
-                cluster
-                    .size_override()
-                    .unwrap_or_else(|| paragraph.text.size())
-                    .block_units()
-            })
-            .max()
-            .unwrap_or(0)
+        let Some(members) = clusters.get(group) else {
+            return Some(0);
+        };
+        Some(
+            members
+                .iter()
+                .map(|member| {
+                    member
+                        .size_override()
+                        .unwrap_or_else(|| paragraph.text.size())
+                        .block_units()
+                })
+                .max()
+                .unwrap_or(0),
+        )
     } else if formula_cluster_range(paragraph, ordinal).is_some()
-        && single_cluster_character(paragraph, &paragraph.text.clusters()[ordinal])
-            .is_some_and(is_math_token)
+        && single_cluster_character(paragraph, cluster).is_some_and(is_math_token)
     {
-        paragraph.text.clusters()[ordinal]
-            .size_override()
-            .unwrap_or_else(|| paragraph.text.size())
-            .inline_units()
+        Some(
+            cluster
+                .size_override()
+                .unwrap_or_else(|| paragraph.text.size())
+                .inline_units(),
+        )
     } else {
-        let cluster = &paragraph.text.clusters()[ordinal];
-        cluster
-            .advance_units()
-            .saturating_sub(frame_trim(paragraph, ordinal).total())
+        None
     }
 }
 

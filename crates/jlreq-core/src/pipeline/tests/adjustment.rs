@@ -1734,8 +1734,8 @@ fn a_missing_nested_member_has_no_body_advance() -> Result<(), AdjustmentFixture
     let paragraph =
         Paragraph::builder(text("日")?, crate::axis::InlineExtent::from_units(3_000)).build()?;
     for ordinal in [1, usize::MAX] {
-        matching(&nested_cluster_body_advance(&paragraph, ordinal), &0)?;
-        matching(&effective_cluster_body_advance(&paragraph, ordinal), &0)?;
+        matching(&nested_cluster_body_advance(&paragraph, ordinal), &0_i32)?;
+        matching(&effective_cluster_body_advance(&paragraph, ordinal), &0_i32)?;
     }
     Ok(())
 }

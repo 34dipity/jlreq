@@ -25,7 +25,7 @@
 "clippy::disallowed_methods" = 4
 
 [files."crates/jlreq-core/src/pipeline/adjustment.rs"]
-"clippy::indexing_slicing" = 8
+"clippy::indexing_slicing" = 4
 
 [files."crates/jlreq-core/tests/trace_goldens.rs"]
 "clippy::disallowed_methods" = 3

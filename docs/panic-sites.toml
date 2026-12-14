@@ -13,4 +13,4 @@
 # A rise fails the gate and names the file.
 
 [files]
-"crates/jlreq-core/src/pipeline/adjustment.rs" = 8
+"crates/jlreq-core/src/pipeline/adjustment.rs" = 4
