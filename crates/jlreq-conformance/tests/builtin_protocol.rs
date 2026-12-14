@@ -3641,6 +3641,68 @@ fn wire_document_orders_all_fields_and_references_before_paragraph_constraints()
 }
 
 #[test]
+fn wire_document_rejects_invalid_paragraphs_even_after_a_refused_break() -> io::Result<()> {
+    let mut body = page_request("horizontal-tb", [8, 4, 8, 1], [4, 0]);
+    let mut split = wrap_paragraph(2);
+    split["text"]["constructs"] = json!([{"kind":"formula","range":[0,6]}]);
+    split["text"]["breaks"][0]["kind"] = json!("mandatory");
+    let mut later = wrap_paragraph(2);
+    later["id"] = json!("second");
+    body["blocks"] = json!([split, later]);
+    let expected =
+        json!({"refusal":{"block_id":"p","code":"input.break-inside-construct","range":[3,3]}});
+    assert_eq!(document_body("only-refusal", &body)?, expected);
+    let stop = "input.tab-stop-outside-line: tab stops must be inside the line extent";
+    let duplicate = "input.duplicate-break: each byte offset may carry only one break kind";
+    let invalid = json!([{"position":32,"alignment":"end"}]);
+    let point = json!({"offset":3,"kind":"mandatory"});
+    let repeated = json!([point, point]);
+    let mut tabs = wrap_paragraph(2);
+    tabs["text"]["tab_stops"] = invalid.clone();
+    later["text"]["breaks"] = repeated.clone();
+    for (label, first, second, reason) in [
+        ("invalid-after-refusal", &split, &later, duplicate),
+        ("tab-before-duplicate", &tabs, &later, stop),
+    ] {
+        body["blocks"] = json!([first, second]);
+        check_diagnostic(
+            label,
+            &document_message(label, "request", &body).to_string(),
+            reason,
+        )?;
+    }
+    tabs["id"] = json!("second");
+    body["blocks"] = json!([split, tabs]);
+    check_diagnostic(
+        "tab-after-refusal",
+        &document_message("bad", "request", &body).to_string(),
+        stop,
+    )?;
+    body["blocks"] = json!([split]);
+    body["notes"] = json!([footnote("note", "p", 2)]);
+    body["notes"][0]["text"]["tab_stops"] = invalid;
+    check_diagnostic(
+        "tab-in-note",
+        &document_message("bad", "request", &body).to_string(),
+        stop,
+    )?;
+    body["notes"][0]["text"]["breaks"] = repeated;
+    check_diagnostic(
+        "errors-in-note",
+        &document_message("bad", "request", &body).to_string(),
+        duplicate,
+    )?;
+    body["notes"][0]["text"]["tab_stops"] = json!([]);
+    body["blocks"] = json!([wrap_paragraph(2)]);
+    body["blocks"][0]["text"]["tab_stops"] = json!([{"position":32,"alignment":"end"}]);
+    check_diagnostic(
+        "body-before-note",
+        &document_message("bad", "request", &body).to_string(),
+        stop,
+    )
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
