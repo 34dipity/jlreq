@@ -15,11 +15,68 @@ mod flow_support;
 use flow_support::{FixtureError, ensure, ensure_eq, refused};
 
 use jlreq_core::{
-    BlockExtent, CompositionLimits, CompositionResource, FlowLine, InputErrorCode, RegionPlan, flow,
+    BlockExtent, CompositionLimits, CompositionResource, FlowLine, InlineExtent, InputErrorCode,
+    PageGrid, RegionPlan, WritingMode, flow,
 };
 
 const fn block(units: i32) -> BlockExtent {
     BlockExtent::from_units(units)
+}
+
+/// All four numerical examples in JLReq §2.4.2 use points as the caller unit.
+#[test]
+fn page_grid_uses_only_the_intervening_gaps_on_each_axis() -> Result<(), FixtureError> {
+    use WritingMode::{HorizontalTb, VerticalRl};
+    for (mode, em, chars, lines, columns, leading, gutter, expected) in [
+        (VerticalRl, 9, 52, 18, 1, 8, 0, (298, 468)),
+        (VerticalRl, 9, 25, 21, 2, 6, 18, (309, 468)),
+        (HorizontalTb, 9, 35, 28, 1, 8, 0, (315, 468)),
+        (HorizontalTb, 8, 19, 40, 2, 4, 16, (320, 476)),
+    ] {
+        let grid = PageGrid::new(em, chars, lines, columns)?
+            .with_gaps(block(leading), InlineExtent::from_units(gutter))?;
+        ensure_eq!(grid.dimensions(mode), expected);
+        ensure_eq!(grid.columns(), columns);
+        ensure_eq!(grid.lines_per_column(), lines);
+        ensure_eq!(grid.characters_per_line(), chars);
+        ensure_eq!(grid.em(), em);
+        ensure_eq!(grid.line_gap(), block(leading));
+        ensure_eq!(grid.column_gap(), InlineExtent::from_units(gutter));
+    }
+    Ok(())
+}
+
+#[test]
+fn page_grid_preserves_a_single_cell_and_rejects_invalid_geometry() -> Result<(), FixtureError> {
+    let maximum = PageGrid::new(i32::MAX, 1, 1, 1)?
+        .with_gaps(block(i32::MAX), InlineExtent::from_units(i32::MAX))?;
+    ensure_eq!(
+        maximum.dimensions(WritingMode::HorizontalTb),
+        (i32::MAX, i32::MAX)
+    );
+    let grid = PageGrid::new(8, 19, 40, 2)?;
+    ensure_eq!(grid.line_extent().units(), 152);
+    ensure_eq!(grid.size().inline().units(), 304);
+    ensure_eq!(grid.size().block().units(), 320);
+    for invalid in [
+        PageGrid::new(0, 1, 1, 1),
+        PageGrid::new(1, 0, 1, 1),
+        PageGrid::new(1, 1, 0, 1),
+        PageGrid::new(1, 1, 1, 0),
+        PageGrid::new(i32::MAX, 2, 1, 1),
+        PageGrid::new(2, 1, i32::MAX, 1),
+        PageGrid::new(2, 1, 1, i32::MAX),
+        grid.with_gaps(block(-1), InlineExtent::zero()),
+        grid.with_gaps(block(0), InlineExtent::from_units(-1)),
+        grid.with_gaps(block(i32::MAX), InlineExtent::zero()),
+        grid.with_gaps(block(0), InlineExtent::from_units(i32::MAX)),
+    ] {
+        ensure_eq!(
+            refused(invalid, "page grid")?.code(),
+            InputErrorCode::InvalidSize
+        );
+    }
+    Ok(())
 }
 
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
