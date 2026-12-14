@@ -60,6 +60,44 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn saved_replays_migrate_to_documents_without_changing_the_request() -> Result<(), FixtureError> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let fixture_error = |error: std::io::Error| FixtureError::Mismatch(error.to_string());
+    if !root.join("Justfile").try_exists().map_err(fixture_error)? {
+        return Ok(());
+    }
+    let read = |name: &str| {
+        std::fs::read_to_string(root.join("fuzz/seeds/replay_bundle").join(name))
+            .map_err(fixture_error)
+    };
+    let fonts = fonts()?;
+    for name in ["minimal.replay", "constructs.replay", "font-state.replay"] {
+        let saved = read(name)?;
+        let legacy = jlreq::replay::read(&saved)?;
+        ensure_eq!(legacy.options().page_format(), None);
+        let migrated = saved.replacen(jlreq::replay::FORMAT, jlreq::replay::DOCUMENT_FORMAT, 1);
+        ensure_eq!(jlreq::replay::read(&migrated)?, legacy);
+        let written = jlreq::replay::write_document(legacy.document(), legacy.options(), &fonts);
+        ensure!(written.starts_with("jlreq.replay/2\n"));
+        let restored = jlreq::replay::read(&written)?;
+        ensure_eq!(restored.options(), legacy.options());
+        ensure_eq!(restored.document(), legacy.document());
+        ensure!(restored.matches_fonts(&fonts));
+        ensure_eq!(restored.replay(&fonts), legacy.replay(&fonts));
+        ensure_eq!(
+            written.replacen(jlreq::replay::DOCUMENT_FORMAT, jlreq::replay::FORMAT, 1),
+            jlreq::replay::write(legacy.document(), legacy.options(), &fonts)
+        );
+    }
+    let malformed = read("malformed.replay")?;
+    ensure_eq!(
+        jlreq::replay::read(&malformed).err().map(|err| err.code()),
+        Some("replay.unknown-format")
+    );
+    Ok(())
+}
+
+#[test]
 fn replay_restores_the_exact_page_grid_before_layout() -> Result<(), FixtureError> {
     let format = PageFormat::try_new(16.125, 3, 2, 2)?.with_gaps(1.5, 7.25)?;
     let fonts = fonts()?;
