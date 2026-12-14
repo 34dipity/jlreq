@@ -2054,7 +2054,7 @@
 (struct page-cut ([source : Natural] [span : BreakRange] [column : Integer] [slot : Integer] [inset : Integer]
                   [measure : Positive-Integer] [images : Images]) #:transparent)
 (struct page-state ([source : Natural] [start : Natural] [column : Integer] [slot : Integer] [total : Integer]
-                    [active : (Listof strip)]) #:transparent)
+                    [active : (Listof strip)] [pending : (Listof Integer)]) #:transparent)
 (struct page-path ([price : cost] [space : Integer] [cuts : (Listof page-cut)]) #:transparent)
 (struct ticket ([state : page-state] [price : cost] [space : Integer]) #:transparent)
 (struct paginated ([cuts : (Listof page-cut)] [lines : (Listof line)]
@@ -2100,7 +2100,9 @@
                 (cond
                   [(null? bands)
                    (define remaining (filter (lambda ([b : strip]) (> (strip-end b) end)) active))
-                   (define next (page-state (page-state-source state) (add1 (cdr span)) col end (add1 (page-state-total state)) remaining))
+                   (define next (page-state (page-state-source state) (add1 (cdr span)) col end (add1 (page-state-total state)) remaining
+                                            (filter (lambda ([n : Integer]) (> n (add1 (page-state-total state))))
+                                                    (page-state-pending state))))
                    (cons next (page-cut (page-state-source state) span col slot lo (assert (- hi lo) exact-positive-integer?) (reverse images)))]
                   [else
                    (define band (car bands))
@@ -2200,7 +2202,7 @@
     (define wanted (and (vector-ref retry source) (paragraph-widow-minimum para)))
     (define first (page-state-start state))
     (when (= first count)
-      (offer! (struct-copy page-state state [source (add1 source)] [start 0] [total 0]) path))
+      (offer! (struct-copy page-state state [source (add1 source)] [start 0] [total 0] [pending '()]) path))
     (define slack (* (- (page-grid-lines grid) (reserved-end state)) (page-grid-line-step grid)))
     (for ([end : Positive-Integer (in-range (add1 first) (add1 count))]
           #:break (< first (lowest-start kinds end)))
@@ -2223,12 +2225,17 @@
             (define price (line-cost narrow style items first last final? alignment charges wanted held))
             (offer! (car found)
                     (page-path (cost-add (page-path-price path) price)
-                               (+ fee (page-path-space path)) (append (page-path-cuts path) (list cut))))))
+                               (+ fee (page-path-space path)
+                                 (if final? (* 1000000000 (length (page-state-pending (car found)))) 0)) (append (page-path-cuts path) (list cut))))))
         (attempt! state 0)
         (when (positive? (page-state-slot state))
-          (attempt! (page-state source first (add1 (page-state-column state)) 0 (page-state-total state) '())
-                    (* slack slack))))))
-  (offer! (page-state 0 0 0 0 0 '()) (page-path zero-cost 0 '()))
+          (define total (page-state-total state))
+          (define pending (page-state-pending state))
+          (define limits (if (zero? total) pending (cons (+ total (page-grid-widows grid)) pending)))
+          (define orphan (if (< 0 total (page-grid-orphans grid)) 1000000000 0))
+          (attempt! (page-state source first (add1 (page-state-column state)) 0 total '() limits)
+                    (+ (* slack slack) orphan))))))
+  (offer! (page-state 0 0 0 0 0 '() '()) (page-path zero-cost 0 '()))
   (let visit : (Option PageGroups) ()
     (define top
       (for/fold ([best : (Option ticket) #f]) ([entry (in-hash-keys pending)])

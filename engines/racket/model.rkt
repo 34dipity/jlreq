@@ -226,7 +226,8 @@
 (struct page-grid ([width : Positive-Integer] [height : Positive-Integer]
                    [measure : Positive-Integer] [mode : WritingMode]
                    [em : Positive-Integer] [lines : Positive-Integer] [columns : Positive-Integer]
-                   [line-step : Positive-Integer] [column-step : Positive-Integer]) #:transparent)
+                   [line-step : Positive-Integer] [column-step : Positive-Integer]
+                   [orphans : Positive-Integer] [widows : Positive-Integer]) #:transparent)
 
 (: grid-span (-> Positive-Integer Positive-Integer Natural Positive-Integer))
 (define (grid-span cell count gap)
@@ -240,7 +241,8 @@
     (measured-field line "invalid page"
       (lambda ()
         (define page (want-object "page" (require-field request 'page)))
-        (closed! "page" page '(em characters_per_line lines_per_column columns line_gap column_gap))
+        (closed! "page" page '(em characters_per_line lines_per_column columns line_gap column_gap
+                              orphan_minimum_lines widow_minimum_lines))
         page)))
   (define (count [name : Symbol]) : Positive-Integer
     (measured-field line (format "invalid page ~a" name)
@@ -254,14 +256,22 @@
   (define columns (count 'columns))
   (define line-gap (gap 'line_gap))
   (define column-gap (gap 'column_gap))
-  (measured-field line "page dimension exceeds i32"
-    (lambda ()
-      (define measure (grid-span em characters 0))
-      (define inline (grid-span measure columns column-gap))
-      (define block (grid-span em lines line-gap))
-      (define vertical? (eq? mode 'vertical-rl))
-      (page-grid (if vertical? block inline) (if vertical? inline block) measure mode
-                 em lines columns (+ em line-gap) (+ measure column-gap)))))
+  (define (minimum [name : Symbol]) : Positive-Integer
+    (measured-field line (format "invalid page ~a" name)
+      (lambda ()
+        (define value (field body name))
+        (if (present? value) (want-count (symbol->string name) value) 1))))
+  (define dimensions
+    (measured-field line "page dimension exceeds i32"
+      (lambda ()
+        (define measure (grid-span em characters 0))
+        (list measure (grid-span measure columns column-gap) (grid-span em lines line-gap)))))
+  (define vertical? (eq? mode 'vertical-rl))
+  (define inline (cadr dimensions))
+  (define block (caddr dimensions))
+  (page-grid (if vertical? block inline) (if vertical? inline block) (car dimensions) mode
+             em lines columns (+ em line-gap) (+ (car dimensions) column-gap)
+             (minimum 'orphan_minimum_lines) (minimum 'widow_minimum_lines)))
 
 (struct block-heading ([span : Positive-Integer] [move-even? : Boolean] [boundary : String]) #:transparent)
 (struct measured-block ([id : String] [text : paragraph] [heading : (Option block-heading)]) #:transparent)

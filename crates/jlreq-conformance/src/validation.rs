@@ -166,8 +166,10 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
     Ok(())
 }
 
+type PageSettings = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
+
 pub(crate) struct DocumentInput<'a> {
-    pub(crate) grid: Option<(jlreq_core::PageGrid, jlreq_core::WritingMode)>,
+    pub(crate) grid: Option<PageSettings>,
     pub(crate) blocks: Vec<DocumentBlock<'a>>,
     pub(crate) notes: Vec<NoteInput<'a>>,
     pub(crate) figures: Vec<FigureInput<'a>>,
@@ -178,6 +180,18 @@ pub(crate) struct DocumentBlock<'a> {
     pub(crate) id: &'a str,
     pub(crate) paragraph: Value,
     pub(crate) heading: Option<jlreq_core::BlockHeading>,
+}
+
+fn line_minima(value: &Value) -> Result<(u16, u16), ValidationError> {
+    let minimum = |field: &str, message| {
+        value.get(field).map_or(Ok(1), |n| {
+            positive_u16(Some(n), field).map_err(|e| e.field(message))
+        })
+    };
+    Ok((
+        minimum("orphan_minimum_lines", "invalid page orphan_minimum_lines")?,
+        minimum("widow_minimum_lines", "invalid page widow_minimum_lines")?,
+    ))
 }
 
 fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
@@ -191,6 +205,8 @@ fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
             "columns",
             "line_gap",
             "column_gap",
+            "orphan_minimum_lines",
+            "widow_minimum_lines",
         ],
         "page",
     )
@@ -645,13 +661,17 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
     let mode = input_writing_mode(document.get("writing_mode"))?;
     let (grid, measure) = match (document.get("page"), document.get("line_extent")) {
         (Some(page), None) => {
-            let page = page_grid(page)?;
+            let dimensions = page_grid(page)?;
+            let limits = line_minima(page)?;
             let direction = match mode {
                 "horizontal-tb" => jlreq_core::WritingMode::HorizontalTb,
                 "vertical-rl" => jlreq_core::WritingMode::VerticalRl,
                 _ => return Err("unknown writing mode".into()),
             };
-            (Some((page, direction)), page.line_extent().units())
+            (
+                Some((dimensions, direction, limits)),
+                dimensions.line_extent().units(),
+            )
         },
         (None, Some(width)) => (
             None,
@@ -671,7 +691,7 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
         .collect::<Result<Vec<_>, _>>()?;
     let mut notes = Vec::new();
     for item in document_items(document, "notes", "invalid notes")? {
-        let Some((page, jlreq_core::WritingMode::HorizontalTb)) = grid else {
+        let Some((page, jlreq_core::WritingMode::HorizontalTb, _)) = grid else {
             return Err(ValidationError::message(
                 "a footnote requires a horizontal page",
             ));
@@ -680,7 +700,7 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
     }
     let mut figures = Vec::new();
     for picture in document_items(document, "illustrations", "invalid illustrations")? {
-        let (page, _) =
+        let (page, _, _) =
             grid.ok_or_else(|| ValidationError::message("an illustration requires a page"))?;
         figures
             .push(figure_input(picture, page.em()).map_err(|e| e.field("invalid illustration"))?);
@@ -993,11 +1013,11 @@ fn validate_document_rows(
 }
 
 pub(crate) fn expected_grid(
-    grid: Option<(jlreq_core::PageGrid, jlreq_core::WritingMode)>,
+    grid: Option<PageSettings>,
     expected: &Value,
 ) -> Result<(), ValidationError> {
     if let Some(dimensions) = expected.get("grid") {
-        let actual = grid.map(|(page, mode)| {
+        let actual = grid.map(|(page, mode, _)| {
             let (width, height) = page.dimensions(mode);
             serde_json::json!({"width":width, "height":height, "line_extent":page.line_extent().units()})
         });

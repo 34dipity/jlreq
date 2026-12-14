@@ -73,7 +73,9 @@
         "lines_per_column": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
         "columns": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
         "line_gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
-        "column_gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"}
+        "column_gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "orphan_minimum_lines": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "widow_minimum_lines": {"type": "integer", "minimum": 1, "maximum": 65535}
       }
     },
     "paragraph": {

@@ -1061,7 +1061,7 @@
             [results
              (define placed-rows (apply append (map placed blocks results)))
              (define rows
-               (if (and (null? pictures)
+               (if (and (null? pictures) (= 1 (page-grid-orphans grid) (page-grid-widows grid))
                         (andmap (lambda ([part : paginated])
                                   (andmap (lambda ([one : line]) (<= (line-block-extent one) em))
                                           (paginated-lines part))) results))

@@ -210,7 +210,7 @@ fn close_columns(
 
 fn document_response(request: &Value) -> Result<Value, RunError> {
     let input = read_document(request)?;
-    let grid = input.grid.map(|(page, mode)| {
+    let grid = input.grid.map(|(page, mode, _)| {
         let (width, height) = page.dimensions(mode);
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
     });
@@ -245,7 +245,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
         );
     }
     if !input.notes.is_empty() {
-        let (page, _) = input.grid.ok_or("missing page for footnotes")?;
+        let (page, _, _) = input.grid.ok_or("missing page for footnotes")?;
         return footnotes::respond(
             &input,
             page,
@@ -262,7 +262,9 @@ fn text_response(
     let mut rows = Vec::new();
     let mut diagnostics = Vec::new();
     let mut positions = Vec::new();
-    let mut cursor = input.grid.map(|(page, mode)| PageCursor::new(page, mode));
+    let mut cursor = input
+        .grid
+        .map(|(page, mode, _)| PageCursor::new(page, mode));
     let mut start = cursor.map(|first| (first, 0));
     for block in input.blocks {
         let id = block.id;

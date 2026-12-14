@@ -766,6 +766,8 @@ type page_grid = {
   capacity : int;
   column_step : int;
   line_step : int;
+  orphan_lines : int;
+  widow_lines : int;
 }
 
 type heading_start = Auto | Column | Page | Recto | Verso
@@ -903,7 +905,8 @@ let page_geometry body =
     let page = required "document" body "page" in
     if Option.is_none (Json.object_value page) then fail "expected a page";
     closed "page" page
-      [ "em"; "characters_per_line"; "lines_per_column"; "columns"; "line_gap"; "column_gap" ];
+      [ "em"; "characters_per_line"; "lines_per_column"; "columns"; "line_gap"; "column_gap";
+        "orphan_minimum_lines"; "widow_minimum_lines" ];
     page) in
   let field minimum name =
     measured_field ("invalid page " ^ name) (fun () ->
@@ -920,6 +923,16 @@ let page_geometry body =
   let measure = grid_span em characters 0 in
   let inline = grid_span measure columns column_gap in
   let block = grid_span em capacity line_gap in
+  let limit name =
+    measured_field ("invalid page " ^ name) (fun () ->
+      match object_field "page" page name with
+      | None -> 1
+      | Some value ->
+        let n = integer name value in
+        if n < 1 || n > 65535 then fail "invalid line minimum";
+        n) in
+  let orphan_lines = limit "orphan_minimum_lines" in
+  let widow_lines = limit "widow_minimum_lines" in
   let width, height =
     match string_field "document" body "writing_mode" with
     | "horizontal-tb" -> (inline, block)
@@ -940,6 +953,8 @@ let page_geometry body =
       capacity;
       column_step = measure + column_gap;
       line_step = em + line_gap;
+      orphan_lines;
+      widow_lines;
     }
   in
   (measure, grid, Some plan)
@@ -1205,7 +1220,7 @@ let read_picture value =
   { picture_id; paragraph_id; offset; dimensions; inside; outside; wrap }
 
 type strip = int * int * (int * int) option
-type page_state = int * int * int * strip list
+type page_state = int * int * int * strip list * int list
 type page_cut = {
   slice_start : int;
   slice_end : int;
@@ -1246,7 +1261,7 @@ let reserve_strip grid active slice_start slice_end pictures slot =
   let bottom,bands,images = List.fold_left reserve (first,[],[]) pictures in
   bottom, active @ List.rev bands, List.rev images
 
-let line_strip grid pictures (column,slot,total,active) slice_start slice_end depth =
+let line_strip grid pictures (column,slot,total,active,limits) slice_start slice_end depth =
   let step = grid.line_step in
   let bottom,bands,images = reserve_strip grid active slice_start slice_end pictures slot in
   let rec seek row =
@@ -1256,7 +1271,7 @@ let line_strip grid pictures (column,slot,total,active) slice_start slice_end de
         let pending = List.filter (fun (_,b,_) -> stop < b) bands in
         let cut = {slice_start;slice_end;absolute = column;row;shift = left;
                    available = right-left;images} in
-        Some ((column,stop,total+1,pending),cut)
+        Some ((column,stop,total+1,pending,List.filter (fun n -> n > total+1) limits),cut)
       | (a,b,limits)::rest ->
         if b <= row || stop <= a then fit left right rest
         else match limits with
@@ -1287,7 +1302,7 @@ let page_search grid inputs =
   let sources = Array.map (fun (_,paragraph,_,_) -> Pipeline.prepare_candidates paragraph) inputs in
   let count = Array.length sources in
   let search retry =
-    let initial = (0,0,0,[]) and zero = (0,0,(0,0)) in
+    let initial = (0,0,0,[],[]) and zero = (0,0,(0,0)) in
     let agenda = ref (Agenda.singleton (zero,(0,0),initial)) in
     let cache = ref (States.singleton ((0,0),initial) [(zero,[])]) in
     let retain finish state ((price,_) as path) =
@@ -1317,9 +1332,9 @@ let page_search grid inputs =
           let offset i = candidates.(i).Pipeline.candidate_offset in
           let widow = if retry.(source) then paragraph.Paragraph.widow else Paragraph.No_widow in
           let extend (((over,rest,space),steps) as path) =
-            let column,slot,total,bands = here in
+            let column,slot,total,bands,limits = here in
             if index = last || String.length paragraph.Paragraph.text.Model.source = 0 then
-              retain (source+1,0) (column,slot,0,bands) path
+              retain (source+1,0) (column,slot,0,bands,[]) path
             else
             let used = List.fold_left (fun edge (_,b,_) -> max b edge) slot bands in
             let slack = (grid.capacity - used) * grid.line_step in
@@ -1329,17 +1344,22 @@ let page_search grid inputs =
               if finish.Pipeline.candidate_mandatory || Pipeline.break_is_legal paragraph style (offset i)
               then begin
                 let depth = Pipeline.page_depth paragraph style ~start:(offset index) ~finish:(offset i) ~line_index ~is_last in
+                let penalty = 1_000_000_000 in
                 let attempt at fee =
                   match line_strip grid pictures at (offset index) (offset i) depth with
                   | None -> ()
-                  | Some (state,cut) ->
+                  | Some (((_,_,_,_,unpaid) as state),cut) ->
+                    let short = if is_last then penalty * List.length unpaid else 0 in
                     let narrowed = {paragraph with Paragraph.line_extent = cut.available} in
                     let line = Pipeline.line_cost narrowed style widow ~start ~finish ~line_index ~is_last in
                     let combined = Pipeline.add_cost {Pipeline.overrun = over; rest} line in
-                    retain (source,i) state ((combined.Pipeline.overrun,combined.Pipeline.rest,add_space space fee),(source,cut)::steps)
+                    retain (source,i) state ((combined.Pipeline.overrun,combined.Pipeline.rest,add_space (add_space space fee) short),(source,cut)::steps)
                 in
                 attempt here 0;
-                if slot > 0 then attempt (column+1,0,total,[]) (slack*slack)
+                if slot > 0 then
+                  let orphan = if total > 0 && total < grid.orphan_lines then penalty else 0 in
+                  let pending = if total = 0 then limits else (total+grid.widow_lines)::limits in
+                  attempt (column+1,0,total,[],pending) (slack*slack+orphan)
               end;
               if i < last && not finish.Pipeline.candidate_mandatory then offer (i+1)
             in
@@ -1416,7 +1436,7 @@ let paginated_response grid geometry paragraphs pictures =
        let placed, reports = List.split data in
        let ordered = List.concat placed in
        let rows =
-         if List.is_empty pictures && List.for_all Fun.id shallow then
+         if List.is_empty pictures && grid.orphan_lines = 1 && grid.widow_lines = 1 && List.for_all Fun.id shallow then
            let count = List.length ordered in
            let finish = count / grid.capacity, count mod grid.capacity in
            List.rev (balance_ending (Some grid) (0,0) finish (List.rev ordered))

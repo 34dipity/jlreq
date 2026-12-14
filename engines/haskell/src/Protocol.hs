@@ -442,7 +442,8 @@ measuredBlock explain mode measure input = do
 
 data PageGrid = PageGrid
   { verticalPage :: Bool, pageColumns :: Integer, columnLines :: Integer
-  , columnStep :: Unit, lineStep :: Unit, pageEm :: Unit, pageMeasure :: Unit }
+  , columnStep :: Unit, lineStep :: Unit, pageEm :: Unit, pageMeasure :: Unit
+  , orphanLines :: Int, widowLines :: Int }
 
 type PlacedRow = (Integer, Json)
 
@@ -664,13 +665,13 @@ readPicture value = do
     _ -> Left "expected two illustration weights"
 
 type Strip = (Integer,Integer,Maybe (Unit,Unit))
-type PageState = (Integer,Integer,Int,[Strip])
+type PageState = (Integer,Integer,Int,[Strip],[Int])
 data PageCut = PageCut Int Int Integer Integer Unit Unit [(Picture,Integer)]
 type PathCost = (Unit,Unit,Unit)
 type PagePath = (PathCost,[(Int,PageCut)])
 
 lineStrip :: PageGrid -> [Picture] -> PageState -> (Int,Int,Unit) -> Maybe (PageState,PageCut)
-lineStrip grid pictures (column,slot,totalLines,active) (first,after,depth) = do
+lineStrip grid pictures (column,slot,totalLines,active,thresholds) (first,after,depth) = do
   let width = pageMeasure grid
       step = lineStep grid
       cell = pageEm grid
@@ -697,7 +698,7 @@ lineStrip grid pictures (column,slot,totalLines,active) (first,after,depth) = do
               | otherwise = Left b
         in if stop > capacity then Nothing else case fit (0,width) bands of
           Left b -> seek b
-          Right (lo,hi) -> Just ((column,stop,totalLines+1,filter (\(_,b,_) -> stop < b) bands),
+          Right (lo,hi) -> Just ((column,stop,totalLines+1,filter (\(_,b,_) -> stop < b) bands,filter (> totalLines+1) thresholds),
                                   PageCut first after column at lo (hi-lo) new)
   if bottom > capacity then Nothing else seek slot
 
@@ -717,7 +718,7 @@ pageSearch grid paragraphs figures widows = do
   pure [Map.findWithDefault [] i bySource | i <- Map.keys sources]
   where
     zero = (0,0,0)
-    initial = (0,0,0,[])
+    initial = (0,0,0,[],[])
     groups = Map.fromListWith (++) [(plateTarget p,[p]) | p <- reverse figures]
     prepare (key,req) =
       let atoms = normalize req
@@ -736,10 +737,10 @@ pageSearch grid paragraphs figures widows = do
         Just (req,atoms,candidates,pictures) -> case [steps | (cost,steps) <- allPaths, score == cost] of
           [] -> visit tailQueue paths
           steps:_ ->
-            let (col,slot,_,bands) = state
+            let (col,slot,_,bands,_) = state
                 options = reachable (dropWhile ((<= s) . Core.candidateOffset) candidates)
                 edges
-                  | s == Spacing.sourceEnd req = [((index+1,0),(col,slot,0,bands),(score,steps))]
+                  | s == Spacing.sourceEnd req = [((index+1,0),(col,slot,0,bands,[]),(score,steps))]
                   | otherwise = concatMap (transitions index req atoms pictures s state (score,steps)) options
                 (next,cache) = foldl retain (tailQueue,paths) edges
             in visit next cache
@@ -747,17 +748,21 @@ pageSearch grid paragraphs figures widows = do
       let winners = pageWinners (edge:Map.findWithDefault [] (e,state) paths)
           pending = if any ((== fst edge) . fst) winners then Set.insert (fst edge,e,state) queue else queue
       in (pending,Map.insert (e,state) winners paths)
-    transitions index req atoms pictures s here@(column,slot,totalLines,bands) ((a,b,c),steps) candidate =
+    transitions index req atoms pictures s here@(column,slot,totalLines,bands,limits) ((a,b,c),steps) candidate =
       let e = Core.candidateOffset candidate
           selected = Core.slice atoms s e
           depth = Core.measuredHeight (Core.measure req atoms selected s e True)
           used = maximum (slot:[stop | (_,stop,_) <- bands])
           slack = (columnLines grid-used)*lineStep grid
-          attempts = (here,0) : [((column+1,0,totalLines,[]),slack*slack) | slot > 0]
-      in [((index,e),target,((costBound (a+v),costBound (b+r),c+fee),steps++[(index,cut)]))
+          penalty = 1000000000
+          orphan = if 0 < totalLines && totalLines < orphanLines grid then penalty else 0
+          pending = [totalLines + widowLines grid | totalLines > 0] ++ limits
+          attempts = (here,0) : [((column+1,0,totalLines,[],pending),slack*slack+orphan) | slot > 0]
+      in [((index,e),target,((costBound (a+v),costBound (b+r),c+fee+short),steps++[(index,cut)]))
           | (start,fee) <- attempts
-          , Just (target,cut@(PageCut _ _ _ _ _ measure _)) <- [lineStrip grid pictures start (s,e,depth)]
-          , let narrowed = req { requestLineExtent = measure }
+          , Just (target@(_,_,_,_,unpaid),cut@(PageCut _ _ _ _ _ measure _)) <- [lineStrip grid pictures start (s,e,depth)]
+          , let short = if e == Spacing.sourceEnd req then penalty * toInteger (length unpaid) else 0
+                narrowed = req { requestLineExtent = measure }
                 geometry = Core.measure narrowed atoms selected s e False
                 (v,r) = Core.lineCost narrowed atoms selected geometry e (Core.candidateKind candidate) (Set.member index widows)]
 
@@ -821,7 +826,7 @@ paginatedResponse compose grid geometry paragraphs figures =
         (_,Just groups) ->
           let (placed,reports,shallow) = unzip3 (zipWith renderParagraph inputs groups)
               ordered = concat placed
-              rows | null figures && and shallow =
+              rows | null figures && orphanLines grid == 1 && widowLines grid == 1 && and shallow =
                        reverse (balanceEnding (Just grid) 0 (toInteger (length ordered)) (reverse ordered))
                    | otherwise = ordered
           in Right (Object [("grid",geometry),("lines",Array (map snd rows)),
@@ -1047,7 +1052,8 @@ documentSpreads grid rows =
 pageGeometry :: [(String, Json)] -> String -> Either String (Unit, Json, Maybe PageGrid)
 pageGeometry document mode = do
   fields <- documentField "invalid page" $
-    required "page" (object ["em", "characters_per_line", "lines_per_column", "columns", "line_gap", "column_gap"]) document
+    required "page" (object ["em", "characters_per_line", "lines_per_column", "columns", "line_gap", "column_gap",
+                               "orphan_minimum_lines", "widow_minimum_lines"]) document
   let field name check = documentField ("invalid page " ++ name) (required name check fields)
   em <- field "em" positive
   characters <- field "characters_per_line" positive
@@ -1058,9 +1064,12 @@ pageGeometry document mode = do
   measure <- gridSpan em characters 0
   inline <- gridSpan measure columns columnGap
   block <- gridSpan em linesPerColumn lineGap
+  let limit key = documentField ("invalid page " ++ key) (defaulted key 1 smallPositive fields)
+  orphans <- limit "orphan_minimum_lines"
+  widows <- limit "widow_minimum_lines"
   let (width, height) = if mode == "vertical-rl" then (block, inline) else (inline, block)
       grid = Object [("width", Number width), ("height", Number height), ("line_extent", Number measure)]
-      settings = PageGrid (mode == "vertical-rl") columns linesPerColumn (measure + columnGap) (em + lineGap) em measure
+      settings = PageGrid (mode == "vertical-rl") columns linesPerColumn (measure + columnGap) (em + lineGap) em measure orphans widows
   pure (measure, grid, Just settings)
 
 spaces :: ReadP ()

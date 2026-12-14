@@ -246,7 +246,7 @@ pub(super) fn respond(
 }
 
 pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
-    let (grid, mode) = input.grid.ok_or("missing page grid")?;
+    let (grid, mode, minima) = input.grid.ok_or("missing page grid")?;
     let impossible = || {
         let first = input.figures.first().ok_or("missing illustration")?;
         Ok(refusal(
@@ -272,7 +272,7 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         indexes.insert(block.id, index);
         paragraphs.push(parts);
     }
-    let mut plan = jlreq_core::PagePlan::new(grid);
+    let mut plan = jlreq_core::PagePlan::new(grid).with_minima(minima.0, minima.1);
     for (anchor, item, wrap) in &input.figures {
         let Some((_, wrapped_item)) = wrap else {
             return impossible();
@@ -306,6 +306,7 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         return Err("unplaced illustration or paragraph".into());
     }
     if input.figures.is_empty()
+        && minima == (1, 1)
         && results
             .iter()
             .flat_map(|layout| layout.layout().lines())
@@ -568,7 +569,7 @@ fn render_elements(
 }
 
 pub(super) fn combined(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
-    let (grid, mode) = input.grid.ok_or("missing page")?;
+    let (grid, mode, _) = input.grid.ok_or("missing page")?;
     let mut contents = Contents::default();
     if let Some(answer) = contents.collect(input)? {
         return Ok(answer);
@@ -613,7 +614,7 @@ fn fragment_row(
 }
 
 pub(super) fn tabulated(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
-    let (grid, mode) = input.grid.ok_or("missing table grid")?;
+    let (grid, mode, _) = input.grid.ok_or("missing table grid")?;
     let mut cursor = jlreq_core::PageCursor::new(grid, mode);
     let mut contents = Contents::default();
     if let Some(answer) = contents.collect(input)? {
@@ -687,7 +688,7 @@ fn illustration(
 }
 
 pub(super) fn illustrated(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
-    let (grid, mode) = input.grid.ok_or("missing grid for an illustration")?;
+    let (grid, mode, _) = input.grid.ok_or("missing grid for an illustration")?;
     let mut contents = Contents::default();
     if let Some(answer) = contents.collect(input)? {
         return Ok(answer);

@@ -157,7 +157,16 @@ The first spread contains page one.
 Each later spread begins on an even page.
 [JLReq §2.3.2](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#major_differences_between_vertical_writing_mode_and_horizontal_writing_mode) places the recto on the left for vertical writing and on the right for horizontal writing.
 
-On the final page and before a forced page break, the engine balances the remaining horizontal columns as in [Figure 199](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#fig3_1_14).
+The optional page settings `orphan_minimum_lines` and `widow_minimum_lines` each accept an integer from 1 through 65535 and default to 1.
+Count the lines on each side of a column or page break within the paragraph.
+Compare the first count with `orphan_minimum_lines` and the second with `widow_minimum_lines`.
+Each short part adds the existing region penalty of 1,000,000,000 to the sum of squared unused depths.
+The engine compares the paragraph costs before the region cost and breaks ties by the sequence of cuts.
+The project defines the penalty.
+A line reserves enough whole grid steps to clear its measured depth and the line gap.
+
+Column balancing applies when each line occupies one grid cell and both settings have their default values.
+The engine balances horizontal columns on the last page and before a forced page break as in [Figure 199](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#fig3_1_14).
 With seven lines and three free columns, the first two columns receive three lines each.
 The last column receives one line.
 A heading fixes the preceding content and reserves at least one following line when body text remains.
