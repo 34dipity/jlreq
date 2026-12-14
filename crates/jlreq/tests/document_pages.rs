@@ -60,6 +60,41 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn caret_motion_keeps_the_column_relative_inline_offset() -> Result<(), FixtureError> {
+    use jlreq::Affinity::Upstream;
+    let fonts = fonts()?;
+    let format = PageFormat::try_new(16.0, 2, 2, 2)?.with_gaps(4.0, 8.0)?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
+        let layout = jlreq::layout(&"字".repeat(16), &fonts, options)?;
+        for (before, after) in [(9, 15), (21, 27), (33, 39)] {
+            let next = layout
+                .caret_next_line(before, Upstream)
+                .ok_or_else(|| FixtureError::Mismatch("missing later line".into()))?;
+            ensure_eq!(next.byte_offset(), after);
+            let previous = layout
+                .caret_previous_line(after, Upstream)
+                .ok_or_else(|| FixtureError::Mismatch("missing earlier line".into()))?;
+            ensure_eq!(previous.byte_offset(), before);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn geometry_inspection_respects_page_and_column_boundaries() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let format = PageFormat::try_new(16.0, 2, 3, 2)?.with_gaps(4.0, 8.0)?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
+        let layout = jlreq::layout(&"字".repeat(24), &fonts, options)?;
+        let report = jlreq::verify::inspect(&layout);
+        ensure!(report.is_sound(), "{report}");
+    }
+    Ok(())
+}
+
+#[test]
 fn repeated_page_positions_preserve_source_bytes_and_column_order() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let grid = PageFormat::try_new(16.0, 2, 2, 2)?.with_gaps(4.0, 8.0)?;
