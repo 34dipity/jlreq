@@ -38,39 +38,41 @@ const PARAGRAPH_START_FLAG: u8 = 0x40;
 const SOURCE_RANGE_STRIDE: usize = 3;
 const REGION_BREAK_FLAG: u8 = 0x80;
 
+fn region_depth(value: u8) -> Option<jlreq_core::BlockExtent> {
+    i32::from(value)
+        .checked_mul(REGION_EXTENT_SCALE)?
+        .checked_add(1)
+        .map(jlreq_core::BlockExtent::from_units)
+}
+
 fuzz_target!(|data: &[u8]| {
     let byte = |index: usize| data.get(index).copied().unwrap_or_default();
-    let plan = RegionPlan::builder(jlreq_core::BlockExtent::from_units(
-        i32::from(byte(REGION_EXTENT_INDEX))
-            .saturating_mul(REGION_EXTENT_SCALE)
-            .saturating_add(1),
-    ))
-    .line_gap(jlreq_core::BlockExtent::from_units(i32::from(
-        byte(LINE_GAP_INDEX) % LINE_GAP_VARIANTS,
-    )))
-    .orphan(u16::from(byte(ORPHAN_INDEX) % PARAGRAPH_MINIMUM_VARIANTS))
-    .widow(u16::from(byte(WIDOW_INDEX) % PARAGRAPH_MINIMUM_VARIANTS))
-    .extents(
-        data.get(
-            EXTENT_LIST_START
-                ..EXTENT_LIST_START.saturating_add(usize::from(
-                    byte(EXTENT_COUNT_INDEX) % EXTENT_COUNT_VARIANTS,
-                )),
-        )
-        .unwrap_or_default()
+    let Some(depth) = region_depth(byte(REGION_EXTENT_INDEX)) else {
+        return;
+    };
+    let tags = data
+        .get(EXTENT_LIST_START..)
+        .and_then(|rest| rest.get(..usize::from(byte(EXTENT_COUNT_INDEX) % EXTENT_COUNT_VARIANTS)))
+        .unwrap_or_default();
+    let Some(extents) = tags
         .iter()
-        .map(|each| {
-            jlreq_core::BlockExtent::from_units(
-                i32::from(*each)
-                    .saturating_mul(REGION_EXTENT_SCALE)
-                    .saturating_add(1),
-            )
-        }),
-    );
+        .copied()
+        .map(region_depth)
+        .collect::<Option<Vec<_>>>()
+    else {
+        return;
+    };
+    let plan = RegionPlan::builder(depth)
+        .line_gap(jlreq_core::BlockExtent::from_units(i32::from(
+            byte(LINE_GAP_INDEX) % LINE_GAP_VARIANTS,
+        )))
+        .orphan(u16::from(byte(ORPHAN_INDEX) % PARAGRAPH_MINIMUM_VARIANTS))
+        .widow(u16::from(byte(WIDOW_INDEX) % PARAGRAPH_MINIMUM_VARIANTS))
+        .extents(extents);
     let plan = if byte(REGION_COUNT_FLAG_INDEX) & REGION_COUNT_FLAG == 0 {
         plan
     } else {
-        plan.count(usize::from(byte(REGION_COUNT_INDEX)).saturating_add(1))
+        plan.count((0..=byte(REGION_COUNT_INDEX)).len())
     };
     let Ok(plan) = plan.build() else {
         return;
@@ -80,15 +82,26 @@ fuzz_target!(|data: &[u8]| {
     let mut run = Vec::new();
     let mut paragraph = 0_usize;
     for (at, chunk) in body.chunks(LINE_CHUNK_BYTES).take(MAX_LINES).enumerate() {
-        let extent =
-            i32::from(chunk.first().copied().unwrap_or_default()).saturating_mul(LINE_EXTENT_SCALE);
+        let Some(extent) =
+            i32::from(chunk.first().copied().unwrap_or_default()).checked_mul(LINE_EXTENT_SCALE)
+        else {
+            return;
+        };
         let control = chunk.get(LINE_CONTROL_INDEX).copied().unwrap_or_default();
         if control & PARAGRAPH_START_FLAG != 0 {
-            paragraph = paragraph.saturating_add(1);
+            let Some(next) = paragraph.checked_add(1) else {
+                return;
+            };
+            paragraph = next;
         }
-        let start = at.saturating_mul(SOURCE_RANGE_STRIDE);
+        let Some(start) = at.checked_mul(SOURCE_RANGE_STRIDE) else {
+            return;
+        };
+        let Some(end) = start.checked_add(SOURCE_RANGE_STRIDE) else {
+            return;
+        };
         let Ok(line) = FlowLine::new(
-            start..start.saturating_add(SOURCE_RANGE_STRIDE),
+            start..end,
             jlreq_core::BlockExtent::from_units(extent),
             paragraph,
         ) else {

@@ -22,7 +22,9 @@ pub(crate) use bytes::byte_text;
 /// No `Err` ever reaches the `None`, because the assertion has failed first.
 /// The `Option` is there because a function that may not use `unwrap`, `expect`, `panic!` or `unreachable!` has no other way to stand in for a value the answer did not carry.
 pub(crate) fn assert_ok<T, E: Debug>(answer: Result<T, E>, claim: &str) -> Option<T> {
-    let refusal = answer.as_ref().err();
-    assert!(refusal.is_none(), "{claim}: {refusal:?}");
-    answer.ok()
+    assert!(answer.is_ok(), "{claim}: {:?}", answer.as_ref().map(|_| ()));
+    let Ok(value) = answer else {
+        return None;
+    };
+    Some(value)
 }

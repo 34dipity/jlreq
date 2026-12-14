@@ -37,15 +37,22 @@ fn cyclic<T: Copy>(items: &[T], index: usize) -> Option<T> {
         .copied()
 }
 
-/// How many offsets a range end or a break is drawn from: every offset of a source `length` bytes long, its end, and one past its end.
-fn offset_count(length: usize) -> NonZeroUsize {
-    NonZeroUsize::MIN.saturating_add(length).saturating_add(1)
+/// The source end and the byte after it are both candidate offsets.
+fn sample_offset(length: usize, byte: u8) -> usize {
+    let value = usize::from(byte);
+    length
+        .checked_add(2)
+        .and_then(|count| value.checked_rem(count))
+        .unwrap_or(value)
 }
 
 /// The byte under the cursor, reading the input round again as often as needed, and 0 for an empty input; the cursor moves on by one.
 fn take(data: &[u8], cursor: &mut usize) -> u8 {
     let value = cyclic(data, *cursor).unwrap_or_default();
-    *cursor = cursor.saturating_add(1);
+    *cursor = cursor
+        .checked_add(1)
+        .filter(|&at| at < data.len())
+        .unwrap_or_default();
     value
 }
 
@@ -77,51 +84,51 @@ fn valid_advance(data: &[u8], cursor: &mut usize) -> i32 {
 }
 
 fn valid_clusters(source: &str, data: &[u8], cursor: &mut usize) -> Vec<Cluster> {
-    source
-        .char_indices()
-        .map(|(start, character)| {
-            Cluster::new(
-                start..start.saturating_add(character.len_utf8()),
-                InlineExtent::from_units(valid_advance(data, cursor)),
-            )
-        })
-        .collect()
+    let mut chars = source.char_indices();
+    let mut result = Vec::new();
+    while let Some((start, _)) = chars.next() {
+        result.push(Cluster::new(
+            start..chars.offset(),
+            InlineExtent::from_units(valid_advance(data, cursor)),
+        ));
+    }
+    result
 }
 
 fn raw_clusters(source: &str, data: &[u8], cursor: &mut usize) -> Vec<Cluster> {
     let count = usize::from(take(data, cursor) % 8);
-    let modulus = offset_count(source.len());
     (0..count)
         .map(|_| {
-            let start = usize::from(take(data, cursor)) % modulus;
-            let end = usize::from(take(data, cursor)) % modulus;
-            Cluster::new(
-                start..end,
-                InlineExtent::from_units(take_i32(data, cursor)),
-            )
-            .with_frame(frame(take(data, cursor)))
+            let start = sample_offset(source.len(), take(data, cursor));
+            let end = sample_offset(source.len(), take(data, cursor));
+            Cluster::new(start..end, InlineExtent::from_units(take_i32(data, cursor)))
+                .with_frame(frame(take(data, cursor)))
         })
         .collect()
 }
 
 fn annotation() -> Option<ShapedText> {
-    let size = Size::square(500).ok()?;
-    ShapedText::new(
+    let square = Size::square(500);
+    assert!(square.is_ok());
+    let Ok(size) = square else {
+        return None;
+    };
+    let reading = ShapedText::new(
         "注",
         size,
         Frame::FullEm,
-        [Cluster::new(
-            0.."注".len(),
-            InlineExtent::from_units(500),
-        )],
-    )
-    .ok()
+        [Cluster::new(0.."注".len(), InlineExtent::from_units(500))],
+    );
+    assert!(reading.is_ok());
+    let Ok(reading) = reading else {
+        return None;
+    };
+    Some(reading)
 }
 
 fn arbitrary_range(source_len: usize, data: &[u8], cursor: &mut usize) -> std::ops::Range<usize> {
-    let modulus = offset_count(source_len);
-    let start = usize::from(take(data, cursor)) % modulus;
-    let end = usize::from(take(data, cursor)) % modulus;
+    let start = sample_offset(source_len, take(data, cursor));
+    let end = sample_offset(source_len, take(data, cursor));
     start..end
 }
 
@@ -137,9 +144,13 @@ fn construct(source_len: usize, data: &[u8], cursor: &mut usize) -> Option<Const
                 _ => RubyKind::Jukugo,
             };
             let run = RubyRun::new(range.clone(), 0..reading.source().len());
-            Ruby::new(kind, range, reading, [run])
-                .ok()
-                .map(Construct::ruby)
+            match Ruby::new(kind, range, reading, [run]) {
+                Ok(ruby) => Some(Construct::ruby(ruby)),
+                Err(error) => {
+                    assert!(!error.code().as_str().is_empty());
+                    None
+                },
+            }
         },
         1 => Some(Construct::tate_chu_yoko(range)),
         2 => Some(Construct::emphasis_dots(range, '・')),
@@ -208,7 +219,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let mut breaks = Vec::new();
     for _ in 0..usize::from(take(data, &mut cursor) % 7) {
-        let offset = usize::from(take(data, &mut cursor)) % offset_count(source.len());
+        let offset = sample_offset(source.len(), take(data, &mut cursor));
         breaks.push(match take(data, &mut cursor) % 3 {
             0 => Break::allowed(offset),
             1 => Break::mandatory(offset),
@@ -231,12 +242,13 @@ fuzz_target!(|data: &[u8]| {
             2 => TabAlignment::End,
             _ => TabAlignment::Character('.'),
         };
-        if let Ok(stop) = TabStop::new(
+        let Ok(stop) = TabStop::new(
             InlineExtent::from_units(take_i32(data, &mut cursor)),
             alignment,
-        ) {
-            tab_stops.push(stop);
-        }
+        ) else {
+            continue;
+        };
+        tab_stops.push(stop);
     }
 
     let alignment = match take(data, &mut cursor) % 4 {

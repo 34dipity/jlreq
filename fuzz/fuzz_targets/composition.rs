@@ -16,9 +16,8 @@ use std::hint::black_box;
 use std::num::NonZeroUsize;
 
 use jlreq_core::{
-    Alignment, Break, Cluster, ComposeError, Composer, CompositionLimits, Construct, Frame,
-    Paragraph, Ruby, RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop, Widow,
-    WritingMode,
+    Alignment, Break, Cluster, Composer, CompositionLimits, Construct, Frame, Paragraph, Ruby,
+    RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment, TabStop, Widow, WritingMode,
 };
 use libfuzzer_sys::fuzz_target;
 use support::{assert_ok, byte_text};
@@ -33,14 +32,18 @@ fn byte(data: &[u8], index: usize) -> u8 {
         .unwrap_or_default()
 }
 
+fn character_ranges(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+    let mut characters = text.char_indices();
+    std::iter::from_fn(move || {
+        let (start, _) = characters.next()?;
+        Some(start..characters.offset())
+    })
+}
+
 /// One full-em cluster of 500 units per character of `source`, at a 500-unit em.
 fn annotation(source: &str) -> Option<ShapedText> {
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
-            jlreq_core::InlineExtent::from_units(500),
-        )
-    });
+    let clusters = character_ranges(source)
+        .map(|range| Cluster::new(range, jlreq_core::InlineExtent::from_units(500)));
     let size = assert_ok(Size::square(500), "a 500-unit em is a size")?;
     assert_ok(
         ShapedText::new(source, size, Frame::FullEm, clusters),
@@ -91,7 +94,7 @@ fuzz_target!(|data: &[u8]| {
         return;
     }
 
-    let repeated = usize::from(byte(data, 1) % 64).saturating_add(1);
+    let repeated = (0..=byte(data, 1) % 64).len();
     let source = match byte(data, 0) % 4 {
         0 => "日本Latin、組版。".repeat(repeated),
         1 => "12\t34".to_owned(),
@@ -109,16 +112,13 @@ fuzz_target!(|data: &[u8]| {
         3 => 1_000,
         _ => i32::MAX,
     };
-    let clusters = source
-        .char_indices()
-        .map(|(start, character)| {
-            Cluster::new(
-                start..start.saturating_add(character.len_utf8()),
-                jlreq_core::InlineExtent::from_units(advance),
-            )
-        })
+    let clusters = character_ranges(&source)
+        .map(|range| Cluster::new(range, jlreq_core::InlineExtent::from_units(advance)))
         .collect::<Vec<_>>();
-    let base_end = clusters[0].range().end;
+    let Some(first) = clusters.first() else {
+        return;
+    };
+    let base_end = first.range().end;
     let Some(size) = assert_ok(
         Size::square(match byte(data, 3) % 3 {
             0 => 1,
@@ -226,7 +226,10 @@ fuzz_target!(|data: &[u8]| {
             if paragraph.text().clusters().len() <= MAX_TRACED_CLUSTERS {
                 let mut trace =
                     jlreq_core::trace::Trace::with_categories(jlreq_core::trace::Categories::ALL);
-                if let Ok(traced) = composer.compose_traced(&paragraph, &chosen, &mut trace) {
+                if let Some(traced) = assert_ok(
+                    composer.compose_traced(&paragraph, &chosen, &mut trace),
+                    "tracing must preserve acceptance",
+                ) {
                     assert_eq!(
                         lines_of(&layout),
                         lines_of(&traced),
@@ -242,8 +245,8 @@ fuzz_target!(|data: &[u8]| {
 
             let again = composer.compose(&paragraph, &chosen);
             assert_eq!(
-                again.err().map(ComposeError::code),
-                Some(error.code()),
+                again.map(|_| ()).map_err(jlreq_core::ComposeError::code),
+                Err(error.code()),
                 "a refused composition did not refuse the same way twice"
             );
         },
@@ -284,7 +287,12 @@ fn assert_frames_agree(
     for line in layout.lines() {
         for trim in line.trims() {
             if let Some(slot) = taken.get_mut(trim.cluster()) {
-                *slot = slot.saturating_add(trim.amount().units());
+                let value = slot.checked_add(trim.amount().units());
+                assert!(value.is_some(), "a trim exceeds the cluster width");
+                let Some(total) = value else {
+                    return;
+                };
+                *slot = total;
                 any = true;
             }
         }
@@ -293,25 +301,23 @@ fn assert_frames_agree(
         return;
     }
     let source = paragraph.text().source();
-    let normalized = paragraph
-        .text()
-        .clusters()
-        .iter()
-        .enumerate()
-        .map(|(ordinal, cluster)| {
-            let amount = taken.get(ordinal).copied().unwrap_or(0);
-            let built = Cluster::new(
-                cluster.range(),
-                jlreq_core::InlineExtent::from_units(
-                    cluster.advance().units().saturating_sub(amount),
-                ),
-            );
-            if amount > 0 {
-                built.with_frame(Frame::HalfEm)
-            } else {
-                built
-            }
+    let mut normalized = Vec::new();
+    for (cluster, amount) in paragraph.text().clusters().iter().zip(taken) {
+        let width = cluster.advance().units().checked_sub(amount);
+        assert!(
+            width.is_some(),
+            "normalizing a cluster exceeded its advance"
+        );
+        let Some(width) = width else {
+            return;
+        };
+        let built = Cluster::new(cluster.range(), jlreq_core::InlineExtent::from_units(width));
+        normalized.push(if amount > 0 {
+            built.with_frame(Frame::HalfEm)
+        } else {
+            built
         });
+    }
     let Ok(text) = ShapedText::new(
         source,
         paragraph.text().size(),

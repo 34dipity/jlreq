@@ -17,9 +17,31 @@ use libfuzzer_sys::fuzz_target;
 
 const TABLE_TAGS: [&[u8; 4]; 5] = [b"name", b"head", b"hhea", b"OS/2", b"post"];
 
+fn check_font(data: &[u8]) {
+    let mut fonts = FontLibrary::new();
+    match black_box(fonts.register_font(Arc::<[u8]>::from(data))) {
+        Ok(id) => {
+            let resource = black_box(fonts.get(&id));
+            assert_eq!(
+                resource.map(jlreq::FontResource::family),
+                fonts
+                    .primary()
+                    .and_then(|primary| fonts.get(primary))
+                    .map(jlreq::FontResource::family)
+            );
+            assert!(resource.is_some_and(|held| {
+                held.id() == &id
+                    && held
+                        .metrics()
+                        .is_none_or(|m| m.ascent().is_finite() && m.descent().is_finite())
+            }));
+        },
+        Err(error) => assert!(!error.code().is_empty()),
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
-    let mut whole = FontLibrary::new();
-    let _registration_attempt = black_box(whole.register_font(Arc::<[u8]>::from(data)));
+    check_font(data);
 
     let payload = data.get(1..).unwrap_or_default();
     let tag_count = usize::from(data.first().copied().unwrap_or_default() % 6);
@@ -27,7 +49,12 @@ fuzz_target!(|data: &[u8]| {
     font.extend_from_slice(&0x0001_0000_u32.to_be_bytes());
     font.extend_from_slice(&u16::try_from(tag_count).unwrap_or_default().to_be_bytes());
     font.extend_from_slice(&[0, 0, 0, 0, 0, 0]);
-    let header = 12_usize.saturating_add(tag_count.saturating_mul(16));
+    let Some(header) = tag_count
+        .checked_mul(16)
+        .and_then(|n| n.checked_add(font.len()))
+    else {
+        return;
+    };
     for tag in TABLE_TAGS.iter().take(tag_count) {
         font.extend_from_slice(*tag);
         font.extend_from_slice(&[0, 0, 0, 0]);
@@ -39,9 +66,5 @@ fuzz_target!(|data: &[u8]| {
         );
     }
     font.extend_from_slice(payload);
-    let mut wrapped = FontLibrary::new();
-    if let Ok(id) = wrapped.register_font(Arc::<[u8]>::from(font.as_slice())) {
-        let resource = black_box(wrapped.get(&id));
-        let _ = black_box(resource.map(|held| (held.family().len(), held.metrics())));
-    }
+    check_font(&font);
 });

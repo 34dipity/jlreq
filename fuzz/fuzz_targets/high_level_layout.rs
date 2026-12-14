@@ -48,6 +48,55 @@ fn check_geometry(layout: &jlreq::TextLayout) {
     assert!(report.is_sound(), "{:?}\n{report}", layout.source());
 }
 
+fn check_editing(layout: &jlreq::TextLayout, offset: usize, affinity: Affinity) {
+    let source = layout.source();
+    if let Some(index) = layout.line_index_at(offset) {
+        assert!(offset <= source.len() && layout.lines().get(index).is_some());
+    }
+    if let Some(next) = layout.next_grapheme_boundary(offset) {
+        assert!(next > offset && source.is_char_boundary(next));
+    }
+    if let Some(prev) = layout.prev_grapheme_boundary(offset) {
+        assert!(prev < offset && source.is_char_boundary(prev));
+    }
+    for range in [
+        layout.word_range_at(offset),
+        layout.sentence_range_at(offset),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        assert!(source.get(range).is_some());
+    }
+    for stop in [
+        layout.next_visual_caret(offset, affinity),
+        layout.prev_visual_caret(offset, affinity),
+        layout.caret_previous_line(offset, affinity),
+        layout.caret_next_line(offset, affinity),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        assert!(source.is_char_boundary(stop.byte_offset()));
+    }
+    for rect in layout.selection_rects_filled(0..offset.min(source.len())) {
+        assert!(rect.width() >= 0.0 && rect.height() >= 0.0);
+    }
+}
+
+fn check_setup<T>(result: Result<T, jlreq::LayoutError>) {
+    if let Err(error) = result {
+        assert!(!error.code().is_empty());
+    }
+}
+
+fn check_result(result: Result<jlreq::TextLayout, jlreq::LayoutError>) {
+    match result {
+        Ok(layout) => check_geometry(&layout),
+        Err(error) => assert!(!error.code().is_empty()),
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     let annotations = annotation_support::exercise(data);
     assert!(
@@ -129,74 +178,68 @@ fuzz_target!(|data: &[u8]| {
         .is_ok()
     {
         let mut engine = LayoutEngine::new();
-        if let Ok(layout) = black_box(engine.layout(&text, &valid_fonts, options.clone())) {
-            check_geometry(&layout);
-
-            assert_eq!(
-                black_box(jlreq::layout(&text, &valid_fonts, options.clone())).ok(),
-                Some(layout.clone()),
-                "the one-shot layout answered differently from the reused engine"
-            );
-
-            let offset = usize::from(byte(1)).saturating_mul(usize::from(byte(3)));
-            let affinity = if byte(2) & 1 == 0 {
-                Affinity::Upstream
-            } else {
-                Affinity::Downstream
-            };
-            let _ = black_box(layout.line_index_at(offset));
-            let _ = black_box(layout.next_grapheme_boundary(offset));
-            let _ = black_box(layout.prev_grapheme_boundary(offset));
-            let _ = black_box(layout.word_range_at(offset));
-            let _ = black_box(layout.sentence_range_at(offset));
-            let _ = black_box(layout.next_visual_caret(offset, affinity));
-            let _ = black_box(layout.prev_visual_caret(offset, affinity));
-            let _ = black_box(layout.caret_previous_line(offset, affinity));
-            let _ = black_box(layout.caret_next_line(offset, affinity));
-            let end = offset.min(layout.source().len());
-            let _queried_selection = black_box(layout.selection_rects_filled(0..end));
+        let result = black_box(engine.layout(&text, &valid_fonts, options.clone()));
+        assert_eq!(
+            result,
+            black_box(jlreq::layout(&text, &valid_fonts, options.clone())),
+            "one-shot and reused layouts differ"
+        );
+        match result {
+            Ok(layout) => {
+                check_geometry(&layout);
+                let Some(offset) = usize::from(byte(1)).checked_mul(usize::from(byte(3))) else {
+                    return;
+                };
+                let affinity = if byte(2) & 1 == 0 {
+                    Affinity::Upstream
+                } else {
+                    Affinity::Downstream
+                };
+                check_editing(&layout, offset, affinity);
+            },
+            Err(error) => assert!(!error.code().is_empty()),
         }
-
         let reference = LayoutOptions::try_new(RECOVERY_LINE_EXTENT, RECOVERY_FONT_SIZE)
             .unwrap_or_else(|_| options.clone())
             .with_limits(ResourceLimits::default());
         assert_eq!(
-            black_box(engine.layout("再利用", &valid_fonts, reference.clone())).ok(),
-            LayoutEngine::new()
-                .layout("再利用", &valid_fonts, reference)
-                .ok(),
+            black_box(engine.layout("再利用", &valid_fonts, reference.clone())),
+            LayoutEngine::new().layout("再利用", &valid_fonts, reference),
             "the engine answered differently after what it was asked before"
         );
 
         let mut builder = DocumentBuilder::new(text.as_str());
         let half = text.len() / 2;
-        let _span_attempt = builder.span(0..half.max(1), SpanStyle::plain().with_family("Fuzz"));
-        let _paragraph_attempt = builder.paragraph_style(
+        check_setup(builder.span(0..half.max(1), SpanStyle::plain().with_family("Fuzz")));
+        check_setup(builder.paragraph_style(
             0..text.len().max(1),
             ParagraphStyle::new().with_alignment(jlreq::Alignment::Center),
-        );
-        let _furiwake_attempt = builder.furiwake(0..half.max(1), 2 + u16::from(byte(0) % 3), 0.5);
-        let _break_attempt = builder.discretionary_break(usize::from(byte(4)));
-        if let Ok(document) = builder.build() {
-            if let Ok(layout) =
-                black_box(engine.layout_document(&document, &valid_fonts, options.clone()))
-            {
-                check_geometry(&layout);
-            }
+        ));
+        check_setup(builder.furiwake(0..half.max(1), 2 + u16::from(byte(0) % 3), 0.5));
+        check_setup(builder.discretionary_break(usize::from(byte(4))));
+        match builder.build() {
+            Err(error) => assert!(!error.code().is_empty()),
+            Ok(document) => {
+                check_result(black_box(engine.layout_document(
+                    &document,
+                    &valid_fonts,
+                    options.clone(),
+                )));
 
-            let written = jlreq::replay::write(&document, &options, &valid_fonts);
-            let Some(bundle) = assert_ok(
-                jlreq::replay::read(&written),
-                "a bundle this crate wrote is one it reads",
-            ) else {
-                return;
-            };
-            assert_eq!(bundle.document(), &document, "{written}");
-            assert_eq!(bundle.options(), &options, "{written}");
-            assert!(
-                bundle.mismatched_faces(&valid_fonts).is_empty(),
-                "{written}"
-            );
+                let written = jlreq::replay::write(&document, &options, &valid_fonts);
+                let Some(bundle) = assert_ok(
+                    jlreq::replay::read(&written),
+                    "a bundle this crate wrote is one it reads",
+                ) else {
+                    return;
+                };
+                assert_eq!(bundle.document(), &document, "{written}");
+                assert_eq!(bundle.options(), &options, "{written}");
+                assert!(
+                    bundle.mismatched_faces(&valid_fonts).is_empty(),
+                    "{written}"
+                );
+            },
         }
     }
 
@@ -205,11 +248,13 @@ fuzz_target!(|data: &[u8]| {
         .register_font(Arc::<[u8]>::from(data))
         .is_ok()
     {
-        if let Ok(foreign) =
-            valid_fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF))
-        {
-            let _ = black_box(arbitrary_fonts.get(&foreign));
-        }
-        let _arbitrary_font_attempt = black_box(jlreq::layout(&text, &arbitrary_fonts, options));
+        let Some(foreign) = assert_ok(
+            valid_fonts.register_font(Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF)),
+            "the reference font registers",
+        ) else {
+            return;
+        };
+        assert!(black_box(arbitrary_fonts.get(&foreign)).is_none());
+        check_result(black_box(jlreq::layout(&text, &arbitrary_fonts, options)));
     }
 });
