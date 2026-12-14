@@ -15,8 +15,8 @@ use icu_segmenter::GraphemeClusterSegmenter;
 use unicode_bidi::{Level, ParagraphBidiInfo};
 
 use super::lowering::{
-    RubyRunSource, annotation_options, collect_breaks, collect_tab_stops, paragraph_segments,
-    paragraph_style_for, ruby_annotation_options, ruby_runs,
+    RubyRunSource, annotation_options, collect_breaks, collect_tab_stops, document_bytes,
+    paragraph_bytes, paragraph_segments, paragraph_style_for, ruby_annotation_options, ruby_runs,
 };
 use super::preparation::{
     AttachmentShape, AttachmentText, CallState, EffectiveStyle, FontCandidateKey, FontSelectionKey,
@@ -226,16 +226,12 @@ impl TraceFrame {
     }
 
     /// The document site a paragraph-local byte range belongs to.
-    fn site(&self, local: &Range<usize>) -> Site {
-        self.attributed.clone().map_or_else(
-            || {
-                Site::in_paragraph(
-                    self.paragraph,
-                    local.start.saturating_add(self.offset)..local.end.saturating_add(self.offset),
-                )
-            },
-            |range| Site::in_paragraph(self.paragraph, range),
-        )
+    fn site(&self, local: &Range<usize>) -> Result<Site, LayoutError> {
+        let range = match &self.attributed {
+            Some(range) => range.clone(),
+            None => document_bytes(local, self.offset)?,
+        };
+        Ok(Site::in_paragraph(self.paragraph, range))
     }
 
     const fn annotation(&self) -> bool {
@@ -611,7 +607,7 @@ impl LayoutEngine {
             trace,
         )?;
 
-        let warichu = warichu_ranges(document, &segment.content);
+        let warichu = warichu_ranges(document, &segment.content)?;
         for range in &warichu {
             prepared.reduce_to_half(range);
         }
@@ -773,7 +769,7 @@ impl LayoutEngine {
             trace,
         )?;
         trace.record(
-            frame.site(&(0..source.len())),
+            frame.site(&(0..source.len()))?,
             Fact::TextItemized {
                 graphemes: graphemes.len(),
                 runs,
@@ -826,8 +822,7 @@ impl LayoutEngine {
         let mut styles = StyleResolver::new(spans, options, global_offset);
         for pair in boundaries.windows(2) {
             let range = pair[0]..pair[1];
-            let global =
-                range.start.saturating_add(global_offset)..range.end.saturating_add(global_offset);
+            let global = document_bytes(&range, global_offset)?;
             let effective = resolve_grapheme_style(request, &global, &mut styles, call)?;
             let level = bidi
                 .levels
@@ -847,7 +842,7 @@ impl LayoutEngine {
                         fonts,
                         style: &effective,
                         direction,
-                        site: frame.site(&range),
+                        site: frame.site(&range)?,
                     },
                     call,
                     trace,
@@ -996,7 +991,7 @@ impl LayoutEngine {
             .insert(first.font_id.slot(), first.font_id.clone());
         call.charge_glyphs(raw.len())?;
         trace.record(
-            frame.site(&run_range),
+            frame.site(&run_range)?,
             Fact::ShapingRun {
                 script: trace_script(first.script),
                 direction: trace_direction(first.direction),
@@ -1546,7 +1541,9 @@ fn next_construct<'a>(
         if global_range.start >= paragraph.range.end {
             return Ok(None);
         }
-        *paragraph.next_construct = paragraph.next_construct.saturating_add(1);
+        *paragraph.next_construct = global_ordinal
+            .checked_add(1)
+            .ok_or_else(|| super::bidi::invalid_state(global_range.clone()))?;
         if !ranges_overlap(&global_range, paragraph.range) {
             continue;
         }
@@ -1557,8 +1554,7 @@ fn next_construct<'a>(
                 "a construct must stay inside one paragraph",
             ));
         }
-        let local_range = global_range.start.saturating_sub(paragraph.range.start)
-            ..global_range.end.saturating_sub(paragraph.range.start);
+        let local_range = paragraph_bytes(&global_range, paragraph.range.start)?;
         return Ok(Some(ConstructInput {
             definition,
             location: ConstructLocation {
@@ -1675,7 +1671,10 @@ fn plan_paragraph<'a>(
     site: ParagraphSite<'a>,
 ) -> Result<ParagraphPlan<'a>, LayoutError> {
     let ParagraphSite { index, segment } = site;
-    let content = &document.text[segment.content.clone()];
+    let content = document
+        .text
+        .get(segment.content.clone())
+        .ok_or_else(|| super::bidi::invalid_state(segment.content.clone()))?;
     let overrides = paragraph_style_for(document, &segment.content)?;
     let line_extent = overrides
         .and_then(|style| style.line_extent)
@@ -1764,7 +1763,7 @@ impl LayoutState<'_> {
         trace: &mut DocumentTrace,
     ) -> Result<Vec<TextLine>, LayoutError> {
         let plan = &source.plan;
-        self.record_core_diagnostics(layout, plan.segment);
+        self.record_core_diagnostics(layout, plan.segment)?;
         if plan.policy(self.options).iteration_mark_at_line_head()
             == jlreq_core::style::IterationMarkAtLineHead::Replaced
         {
@@ -1813,7 +1812,7 @@ impl LayoutState<'_> {
         });
         self.block_offset = crate::units::block_offset(advance_block(
             crate::units::raw_block_offset(self.block_offset),
-            options.font_size.raw().saturating_add(options.line_gap),
+            crate::units::raw_sum(options.font_size.raw(), options.line_gap),
             options.writing_mode,
         ));
     }
@@ -1821,22 +1820,23 @@ impl LayoutState<'_> {
         &mut self,
         core_layout: &jlreq_core::Layout,
         segment: &super::preparation::ParagraphSegment,
-    ) {
+    ) -> Result<(), LayoutError> {
         for diagnostic in core_layout.diagnostics() {
             self.call.diagnostics.push(Diagnostic {
                 code: diagnostic.code(),
 
                 severity: diagnostic_severity(diagnostic.severity()),
-                range: diagnostic.range().map(|range| {
-                    range.start.saturating_add(segment.content.start)
-                        ..range.end.saturating_add(segment.content.start)
-                }),
+                range: diagnostic
+                    .range()
+                    .map(|range| document_bytes(&range, segment.content.start))
+                    .transpose()?,
                 message: core_diagnostic_message(diagnostic.code()),
                 jlreq: diagnostic
                     .jlreq()
                     .and_then(jlreq_core::trace::RuleAddress::section),
             });
         }
+        Ok(())
     }
     fn finish(mut self) -> TextLayout {
         let document = self.document;
@@ -1895,7 +1895,7 @@ fn build_core_paragraph(
         ..
     } = *plan;
     let CoreParagraphInput { shaped, constructs } = input;
-    let breaks = collect_breaks(document, &segment.content, content, prepared);
+    let breaks = collect_breaks(document, &segment.content, content, prepared)?;
     let explicit_stops = overrides
         .and_then(|style| style.tab_stops.as_deref())
         .unwrap_or(&options.tab_stops);
@@ -2171,8 +2171,7 @@ const fn empty_line_inline(
     first_line_indent: jlreq_core::InlineExtent,
     alignment: Alignment,
 ) -> jlreq_core::InlineOffset {
-    let remaining = line_extent
-        .saturating_sub(first_line_indent)
+    let remaining = crate::units::inline_gap(line_extent, first_line_indent)
         .max(jlreq_core::InlineExtent::zero());
     let offset = match alignment {
         Alignment::Start | Alignment::Justify => jlreq_core::InlineExtent::zero(),
@@ -2208,9 +2207,8 @@ fn trace_breaks(
         Site::in_paragraph(paragraph, range.clone()),
         Fact::BreaksCollected {
             allowed: interior
-                .count()
-                .saturating_sub(mandatory)
-                .saturating_sub(discretionary),
+                .filter(|entry| !entry.is_mandatory() && !entry.is_discretionary())
+                .count(),
             discretionary,
             mandatory,
         },
@@ -2260,7 +2258,10 @@ fn core_diagnostic_message(code: &str) -> &'static str {
 /// Every warichu in this paragraph, as byte ranges local to its content.
 ///
 /// Read from the document rather than from the lowered constructs because the clusters have to carry the reduced size *before* they are handed to the composer, and the constructs are lowered after that.
-fn warichu_ranges(document: &Document, content: &Range<usize>) -> Vec<Range<usize>> {
+fn warichu_ranges(
+    document: &Document,
+    content: &Range<usize>,
+) -> Result<Vec<Range<usize>>, LayoutError> {
     document
         .constructs()
         .filter_map(|construct| match construct {
@@ -2275,9 +2276,7 @@ fn warichu_ranges(document: &Document, content: &Range<usize>) -> Vec<Range<usiz
             | crate::InlineConstruct::Formula { .. } => None,
         })
         .filter(|range| content.start <= range.start && range.end <= content.end)
-        .map(|range| {
-            range.start.saturating_sub(content.start)..range.end.saturating_sub(content.start)
-        })
+        .map(|range| paragraph_bytes(&range, content.start))
         .collect()
 }
 

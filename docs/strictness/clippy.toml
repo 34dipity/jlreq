@@ -122,10 +122,7 @@
 
 [files."crates/jlreq/src/engine/layout.rs"]
 "clippy::indexing_slicing" = 7
-"clippy::string_slice" = 6
-
-[files."crates/jlreq/src/engine/lowering.rs"]
-"clippy::indexing_slicing" = 1
+"clippy::string_slice" = 5
 
 [files."crates/jlreq/src/engine/preparation.rs"]
 "clippy::indexing_slicing" = 2

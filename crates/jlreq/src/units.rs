@@ -177,6 +177,21 @@ pub(crate) const fn block_extent(value: i32) -> jlreq_core::BlockExtent {
     jlreq_core::BlockExtent::from_units(value)
 }
 
+/// Clamp the signed gap between two inline advances to the 26.6 range.
+pub(crate) const fn inline_gap(
+    step: jlreq_core::InlineExtent,
+    advance: jlreq_core::InlineExtent,
+) -> jlreq_core::InlineExtent {
+    step.saturating_sub(advance)
+}
+
+/// Accumulate the extra space before a line and clamp the distance to the block axis.
+pub(crate) fn preceding_gaps(gap: i32, line: usize) -> jlreq_core::BlockExtent {
+    jlreq_core::ExactBlockExtent::from_extent(block_extent(gap))
+        .saturating_mul_usize(line)
+        .narrow()
+}
+
 pub(crate) const fn inline_from_block(value: jlreq_core::BlockExtent) -> jlreq_core::InlineExtent {
     jlreq_core::InlineExtent::from_units(value.units())
 }

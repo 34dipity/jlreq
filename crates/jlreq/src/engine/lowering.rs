@@ -13,6 +13,37 @@ use super::result::ranges_overlap;
 use crate::document::DocumentConstruct;
 use crate::{Alignment, Document, LayoutError, LayoutOptions};
 
+/// Map a paragraph's UTF-8 byte positions back to the document without clipping either endpoint.
+pub(super) fn document_bytes(
+    range: &Range<usize>,
+    offset: usize,
+) -> Result<Range<usize>, LayoutError> {
+    offset
+        .checked_add(range.start)
+        .zip(offset.checked_add(range.end))
+        .map(|(start, end)| start..end)
+        .ok_or_else(|| super::bidi::invalid_state(range.clone()))
+}
+
+/// Recover both local endpoints of a construct in a paragraph.
+pub(super) fn paragraph_bytes(
+    range: &Range<usize>,
+    offset: usize,
+) -> Result<Range<usize>, LayoutError> {
+    range
+        .start
+        .checked_sub(offset)
+        .zip(range.end.checked_sub(offset))
+        .map(|(start, end)| start..end)
+        .ok_or_else(|| {
+            LayoutError::invalid_document(
+                "document.invalid-construct-range",
+                Some(range.clone()),
+                "a construct must start inside the paragraph",
+            )
+        })
+}
+
 pub(super) fn paragraph_segments(text: &str) -> Vec<ParagraphSegment> {
     crate::document::paragraph_ranges(text)
         .map(|content| ParagraphSegment { content })
@@ -29,39 +60,42 @@ pub(super) fn collect_breaks(
     paragraph_range: &Range<usize>,
     source: &str,
     prepared: &PreparedText,
-) -> CollectedBreaks {
+) -> Result<CollectedBreaks, LayoutError> {
     let prohibited = sorted_offsets_in_range(&document.prohibited_breaks, paragraph_range);
     let mandatory = sorted_offsets_in_range(&document.mandatory_breaks, paragraph_range);
     let discretionary = sorted_offsets_in_range(&document.discretionary_breaks, paragraph_range);
     let mut breaks = BTreeMap::new();
     let mut automatic = Vec::new();
     for offset in LineSegmenter::new_auto(LineBreakOptions::default()).segment_str(source) {
+        let global = paragraph_range
+            .start
+            .checked_add(offset)
+            .ok_or_else(|| super::bidi::invalid_state(paragraph_range.clone()))?;
         if automatic_break_allowed(
             offset,
             source.len(),
             BoundaryStatus {
                 is_cluster_boundary: prepared.is_boundary(offset, source.len()),
-                is_prohibited: prohibited
-                    .binary_search(&offset.saturating_add(paragraph_range.start))
-                    .is_ok(),
+                is_prohibited: prohibited.binary_search(&global).is_ok(),
             },
         ) {
             automatic.push(offset);
         }
     }
-    for offset in discretionary.iter().copied() {
-        let offset = offset.saturating_sub(paragraph_range.start);
-        if prepared.is_boundary(offset, source.len()) {
-            breaks.insert(offset, BreakStrength::Discretionary);
+    for (offsets, strength) in [
+        (discretionary, BreakStrength::Discretionary),
+        (mandatory, BreakStrength::Mandatory),
+    ] {
+        for &global in offsets {
+            let offset = global
+                .checked_sub(paragraph_range.start)
+                .ok_or_else(|| super::bidi::invalid_state(paragraph_range.clone()))?;
+            if prepared.is_boundary(offset, source.len()) {
+                breaks.insert(offset, strength);
+            }
         }
     }
-    for offset in mandatory.iter().copied() {
-        let offset = offset.saturating_sub(paragraph_range.start);
-        if prepared.is_boundary(offset, source.len()) {
-            breaks.insert(offset, BreakStrength::Mandatory);
-        }
-    }
-    synthesize_furiwake_splits(document, paragraph_range, prepared, &mut breaks);
+    synthesize_furiwake_splits(document, paragraph_range, prepared, &mut breaks)?;
     let explicit = breaks
         .into_iter()
         .map(|(offset, strength)| match strength {
@@ -69,10 +103,10 @@ pub(super) fn collect_breaks(
             BreakStrength::Discretionary => jlreq_core::Break::discretionary(offset),
         })
         .collect();
-    CollectedBreaks {
+    Ok(CollectedBreaks {
         automatic,
         explicit,
-    }
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,7 +125,8 @@ fn synthesize_furiwake_splits(
     paragraph_range: &Range<usize>,
     prepared: &PreparedText,
     breaks: &mut BTreeMap<usize, BreakStrength>,
-) {
+) -> Result<(), LayoutError> {
+    use std::ops::Bound::Excluded;
     for construct in &document.constructs {
         let DocumentConstruct::Furiwake { range, columns, .. } = construct else {
             continue;
@@ -99,10 +134,9 @@ fn synthesize_furiwake_splits(
         if range.start < paragraph_range.start || range.end > paragraph_range.end {
             continue;
         }
-        let local = range.start.saturating_sub(paragraph_range.start)
-            ..range.end.saturating_sub(paragraph_range.start);
+        let local = paragraph_bytes(range, paragraph_range.start)?;
         let has_user_split = breaks
-            .range(local.start.saturating_add(1)..local.end)
+            .range((Excluded(local.start), Excluded(local.end)))
             .next()
             .is_some();
         if has_user_split {
@@ -120,20 +154,26 @@ fn synthesize_furiwake_splits(
             continue;
         }
         let mut cursor = window.start;
-        for lane in 0..columns.saturating_sub(1) {
-            let lane_size = base.saturating_add(usize::from(lane < remainder));
-            cursor = cursor.saturating_add(lane_size);
-            if let Some(cluster) = prepared.clusters.get(cursor) {
-                breaks.insert(cluster.range.start, BreakStrength::Mandatory);
-            }
+        for lane in 1..columns {
+            cursor = cursor
+                .checked_add(base)
+                .and_then(|end| end.checked_add(usize::from(lane <= remainder)))
+                .ok_or_else(|| super::bidi::invalid_state(range.clone()))?;
+            let cluster = prepared
+                .clusters
+                .get(cursor)
+                .ok_or_else(|| super::bidi::invalid_state(range.clone()))?;
+            breaks.insert(cluster.range.start, BreakStrength::Mandatory);
         }
     }
+    Ok(())
 }
 
 fn sorted_offsets_in_range<'a>(offsets: &'a [usize], range: &Range<usize>) -> &'a [usize] {
     let start = offsets.partition_point(|offset| *offset < range.start);
-    let end = offsets.partition_point(|offset| *offset < range.end);
-    &offsets[start..end]
+    let tail = offsets.split_at(start).1;
+    let count = tail.partition_point(|offset| *offset < range.end);
+    tail.split_at(count).0
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -249,17 +289,15 @@ pub(super) fn ruby_runs(
         declared,
     } = source;
     if !declared.is_empty() {
-        return Ok(declared
+        return declared
             .iter()
             .map(|run| {
-                let run_base = run.base();
-                jlreq_core::RubyRun::new(
-                    run_base.start.saturating_sub(paragraph_offset)
-                        ..run_base.end.saturating_sub(paragraph_offset),
+                Ok(jlreq_core::RubyRun::new(
+                    paragraph_bytes(&run.base(), paragraph_offset)?,
                     run.annotation(),
-                )
+                ))
             })
-            .collect());
+            .collect();
     }
     if kind != crate::RubyKind::Mono {
         return Ok(vec![jlreq_core::RubyRun::new(
@@ -277,10 +315,7 @@ pub(super) fn ruby_runs(
     if base_clusters.len() != annotation.clusters.len() || base_clusters.is_empty() {
         return Err(LayoutError::invalid_document(
             "document.mono-ruby-cluster-count",
-            Some(
-                local_base.start.saturating_add(paragraph_offset)
-                    ..local_base.end.saturating_add(paragraph_offset),
-            ),
+            Some(document_bytes(local_base, paragraph_offset)?),
             "mono ruby needs one annotation cluster per base cluster",
         ));
     }
@@ -292,6 +327,9 @@ pub(super) fn ruby_runs(
         })
         .collect())
 }
+
+#[cfg(kani)]
+mod kani_laws;
 
 #[cfg(test)]
 mod tests {
@@ -373,7 +411,7 @@ mod tests {
             bidi: crate::engine::bidi::ParagraphLevels::empty(),
         };
         let plain = DocumentBuilder::new(source).build().unwrap();
-        let breaks = collect_breaks(&plain, &(0..6), source, &prepared);
+        let breaks = collect_breaks(&plain, &(0..6), source, &prepared).unwrap();
         assert_eq!(breaks.automatic, [3]);
         assert!(breaks.explicit.is_empty());
 
@@ -381,6 +419,7 @@ mod tests {
         prohibited.prohibit_break(3).unwrap();
         assert!(
             collect_breaks(&prohibited.build().unwrap(), &(0..6), source, &prepared,)
+                .unwrap()
                 .automatic
                 .is_empty()
         );
@@ -388,7 +427,7 @@ mod tests {
         let mut mandatory = DocumentBuilder::new(source);
         mandatory.mandatory_break(3).unwrap();
         let mandatory_breaks =
-            collect_breaks(&mandatory.build().unwrap(), &(0..6), source, &prepared);
+            collect_breaks(&mandatory.build().unwrap(), &(0..6), source, &prepared).unwrap();
         assert_eq!(mandatory_breaks.automatic, [3]);
         assert_eq!(mandatory_breaks.explicit.len(), 1);
         assert!(mandatory_breaks.explicit[0].is_mandatory());
@@ -405,7 +444,8 @@ mod tests {
 
         let mut discretionary = DocumentBuilder::new(source);
         discretionary.discretionary_break(3).unwrap();
-        let breaks = collect_breaks(&discretionary.build().unwrap(), &(0..6), source, &prepared);
+        let breaks =
+            collect_breaks(&discretionary.build().unwrap(), &(0..6), source, &prepared).unwrap();
         let inserted = breaks
             .explicit
             .iter()
@@ -417,7 +457,8 @@ mod tests {
         let mut both = DocumentBuilder::new(source);
         both.discretionary_break(3).unwrap();
         both.mandatory_break(3).unwrap();
-        let both_breaks = collect_breaks(&both.build().unwrap(), &(0..6), source, &prepared);
+        let both_breaks =
+            collect_breaks(&both.build().unwrap(), &(0..6), source, &prepared).unwrap();
         let both_inserted = both_breaks
             .explicit
             .iter()
