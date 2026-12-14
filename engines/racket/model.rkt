@@ -426,8 +426,8 @@
   (measured-table id target byte-index width (apply + (depths 'caption)) (apply + (depths 'header)) row-depths gap
                   (alternative? 'repeat_header "page" "every") (alternative? 'split_rule "continuation" "both")))
 
-(: parse-document (->* (JsonObject) ((Option Positive-Integer) (-> StyleInput Void)) measured-document))
-(define (parse-document request [line #f] [check-style void])
+(: parse-document (->* (JsonObject) ((Option Positive-Integer) (-> StyleInput Void) (-> paragraph Void)) measured-document))
+(define (parse-document request [line #f] [check-style void] [check-tabs void])
   (measured-field line "unexpected document field"
     (lambda () (closed! "document" request '(writing_mode page line_extent blocks notes illustrations tables))))
   (define mode
@@ -493,9 +493,9 @@
     (unless (hash-has-key? anchors (cons (measured-note-target note) (measured-note-offset note)))
       (fail-input "a footnote must reference the start of a body cluster")))
   (for ([block (in-list blocks)])
-    (validate-paragraph (measured-block-text block)))
+    (check-tabs (validate-paragraph (measured-block-text block))))
   (for ([note (in-list notes)])
-    (validate-paragraph (measured-block-text (measured-note-block note))))
+    (check-tabs (validate-paragraph (measured-block-text (measured-note-block note)))))
   (measured-document grid blocks notes pictures tables))
 
 (: alignments (Listof (Pairof String Alignment)))

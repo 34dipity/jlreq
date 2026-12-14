@@ -426,7 +426,8 @@
       (hasheq 'protocol document-protocol 'spec specification 'id (request-id one)
               'response (document-answer
                          (parse-document (request-body one) (wire-request-number one)
-                                         (lambda ([st : StyleInput]) (void (resolve-style st))))))
+                                         (lambda ([st : StyleInput]) (void (resolve-style st)))
+                                         check-page-tabs)))
       (paragraph-answer one)))
 
 (struct page-row ([ordinal : Integer] [data : JsonObject]) #:transparent)

@@ -2431,8 +2431,20 @@ fn label_leaf(
     Ok(None)
 }
 
+fn check_paragraphs(input: &validation::DocumentInput<'_>) -> Result<(), RunError> {
+    let body = input.blocks.iter().map(|block| &block.paragraph);
+    let notes = input.notes.iter().map(|note| &note.paragraph);
+    for paragraph in body.chain(notes) {
+        if let Err(Unanswered::Invalid(error)) = parse_request(paragraph) {
+            return Err(error.into());
+        }
+    }
+    Ok(())
+}
+
 fn document_response(request: &Value) -> Result<Value, RunError> {
     let input = read_document(request)?;
+    check_paragraphs(&input)?;
     let labels = input.grid.zip(input.labels);
     let mut result = place_document(input)?;
     if let Some(((grid, mode, _), copy)) = labels

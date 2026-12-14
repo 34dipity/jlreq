@@ -27,6 +27,7 @@
 
 (provide compose
          page-source
+         check-page-tabs
          prepare-page-source
          compose-pages
          heading-origin
@@ -2319,6 +2320,14 @@
                      [tables : (Listof measured-table)] [heading : (Option block-heading)]
                      [kinds : BreakMap] [permitted : BreakMap] [held : ClusterCount]
                      [trims : TrimCollector] [contradictions : ContradictionCollector]) #:transparent)
+
+;;; Check tab constraints before any earlier block can yield a refusal.
+(: check-page-tabs (-> paragraph Void))
+(define (check-page-tabs para)
+  (when (or (pair? (paragraph-tab-stops para))
+            (for/or : Boolean ([byte (in-bytes (paragraph-source para))]) (= byte 9)))
+    (define style (resolve-style (paragraph-style para)))
+    (validate-tabs para (normalize-frames para (with-ruby para style (items-of para style))))))
 
 (: prepare-page-source (-> measured-block (Listof picture) (Listof measured-table) page-source))
 (define (prepare-page-source block pictures tables)

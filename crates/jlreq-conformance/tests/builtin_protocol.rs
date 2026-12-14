@@ -3651,7 +3651,12 @@ fn wire_document_rejects_invalid_paragraphs_even_after_a_refused_break() -> io::
     body["blocks"] = json!([split, later]);
     let expected =
         json!({"refusal":{"block_id":"p","code":"input.break-inside-construct","range":[3,3]}});
-    assert_eq!(document_body("only-refusal", &body)?, expected);
+    let observed = document_body("only-refusal", &body)?;
+    if observed != expected {
+        return Err(io::Error::other(format!(
+            "invalid refusal response {observed}"
+        )));
+    }
     let stop = "input.tab-stop-outside-line: tab stops must be inside the line extent";
     let duplicate = "input.duplicate-break: each byte offset may carry only one break kind";
     let invalid = json!([{"position":32,"alignment":"end"}]);
