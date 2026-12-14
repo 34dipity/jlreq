@@ -60,6 +60,45 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn blank_paragraphs_occupy_page_lines_and_keep_their_byte_offsets() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let doc = DocumentBuilder::new("\n前\r\n\r\n後\n").build()?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let format = PageFormat::try_new(16.0, 4, 2, 1)?;
+        let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
+        let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
+        ensure_eq!(layout.lines().len(), 5);
+        ensure_eq!(layout.pages().len(), 3);
+        for (index, (range, number)) in [(0..0, 1), (1..4, 1), (6..6, 2), (8..11, 2), (12..12, 3)]
+            .into_iter()
+            .enumerate()
+        {
+            let line = layout
+                .lines()
+                .get(index)
+                .ok_or_else(|| FixtureError::Mismatch("missing paragraph".into()))?;
+            ensure_eq!(line.range(), range.clone());
+            ensure_eq!(line.paragraph_index(), index);
+            ensure_eq!(
+                layout.page_for_line(index).map(jlreq::Page::number),
+                Some(number)
+            );
+            ensure_eq!(layout.line_index_at(range.start), Some(index));
+            ensure_eq!(
+                layout.caret_page(range.start, jlreq::Affinity::Upstream),
+                Some(number)
+            );
+            ensure_eq!(line.glyphs().is_empty(), range.is_empty());
+        }
+        let report = jlreq::verify::inspect(&layout);
+        ensure!(report.is_sound(), "{report}");
+        let saved = jlreq::replay::write(&doc, &options, &fonts);
+        ensure_eq!(jlreq::replay::read(&saved)?.replay(&fonts)?, layout);
+    }
+    Ok(())
+}
+
+#[test]
 fn page_replay_charges_short_paragraphs_on_both_sides_of_the_break() -> Result<(), FixtureError> {
     let library = fonts()?;
     let page = PageFormat::try_new(16.0, 1, 2, 1)?;
