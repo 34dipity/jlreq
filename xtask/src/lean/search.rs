@@ -138,6 +138,10 @@ pub(super) fn search_lower_bound_exceeds(
 ";
 
 const WIDOW: &str = r"
+const fn missing_origin() -> ComposeError {
+    ComposeError::invariant(InvariantId::SearchOriginMissing)
+}
+
 impl Composer {
     fn buy_off_a_widow(
         &mut self,
@@ -193,6 +197,26 @@ impl Composer {
         let count = cluster_index_at_or_after(paragraph, end)
             .saturating_sub(cluster_index_at_or_after(paragraph, start));
         count >= usize::from(minimum)
+    }
+
+    fn candidate_line(
+        &self,
+        edge: CandidateEdge,
+        index: usize,
+    ) -> Result<CandidateLine, ComposeError> {
+        let ordinals = &self.prepared.candidate_ordinals;
+        let context = LineContext {
+            start: *ordinals.get(edge.start).ok_or_else(missing_origin)?,
+            end: *ordinals.get(edge.end).ok_or_else(missing_origin)?,
+            index,
+        };
+        Ok(CandidateLine {
+            edge,
+            context,
+            source_start: self.candidates.get(edge.start).ok_or_else(missing_origin)?.offset,
+            candidate: *self.candidates.get(edge.end).ok_or_else(missing_origin)?,
+            is_last: edge.end.checked_add(1) == Some(self.candidates.len()),
+        })
     }
 
     fn backtrack(&mut self) -> Result<(), ComposeError> {
@@ -597,7 +621,7 @@ impl Composer {
             block.exchange(self);
             for end in start.checked_add(1).ok_or_else(invalid)?..=last {
                 self.charge_transitions(1)?;
-                let line = self.page_candidate(CandidateEdge { start, end }, state.lines)?;
+                let line = self.candidate_line(CandidateEdge { start, end }, state.lines)?;
                 if self
                     .prepared
                     .legal_candidates
@@ -623,26 +647,6 @@ impl Composer {
             block.exchange(self);
         }
         Err(PageError::NoPlacement)
-    }
-
-    fn page_candidate(
-        &self,
-        edge: CandidateEdge,
-        index: usize,
-    ) -> Result<CandidateLine, ComposeError> {
-        let ordinals = &self.prepared.candidate_ordinals;
-        let context = LineContext {
-            start: *ordinals.get(edge.start).ok_or_else(invalid)?,
-            end: *ordinals.get(edge.end).ok_or_else(invalid)?,
-            index,
-        };
-        Ok(CandidateLine {
-            edge,
-            context,
-            source_start: self.candidates.get(edge.start).ok_or_else(invalid)?.offset,
-            candidate: *self.candidates.get(edge.end).ok_or_else(invalid)?,
-            is_last: edge.end.checked_add(1) == Some(self.candidates.len()),
-        })
     }
 
     fn page_depth(

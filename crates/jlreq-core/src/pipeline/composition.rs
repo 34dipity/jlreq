@@ -342,6 +342,7 @@ struct CandidateEvaluation {
     measurement: CandidateMeasurement,
     charges: CandidateCharges,
     total_cost: SearchCost,
+    best_cost: SearchCost,
     accepted: bool,
 }
 
@@ -557,6 +558,10 @@ pub struct Composer {
     /// It exists in test builds only, so every composition a caller can ask for prunes.
     #[cfg(test)]
     pub(super) exhaustive: bool,
+}
+
+const fn missing_origin() -> ComposeError {
+    ComposeError::invariant(InvariantId::SearchOriginMissing)
 }
 
 impl Composer {
@@ -1012,10 +1017,20 @@ impl Composer {
 
         let mut mandatory_partition_start = 0_usize;
         for end in 1..self.candidates.len() {
-            let candidate = self.candidates[end];
-            if !self.prepared.legal_candidates[end] {
+            let candidate = *self.candidates.get(end).ok_or_else(missing_origin)?;
+            if !self
+                .prepared
+                .legal_candidates
+                .get(end)
+                .copied()
+                .ok_or_else(missing_origin)?
+            {
                 if trace.wants(Categories::KINSOKU) {
-                    let ordinal = self.prepared.candidate_ordinals[end];
+                    let ordinal = *self
+                        .prepared
+                        .candidate_ordinals
+                        .get(end)
+                        .ok_or_else(missing_origin)?;
                     trace.push(
                         Site::paragraph(ordinal..ordinal, candidate.offset..candidate.offset),
                         Fact::SearchCandidateRefused { candidate: end },
@@ -1058,6 +1073,30 @@ impl Composer {
         Ok(())
     }
 
+    fn candidate_line(
+        &self,
+        edge: CandidateEdge,
+        index: usize,
+    ) -> Result<CandidateLine, ComposeError> {
+        let ordinals = &self.prepared.candidate_ordinals;
+        let context = LineContext {
+            start: *ordinals.get(edge.start).ok_or_else(missing_origin)?,
+            end: *ordinals.get(edge.end).ok_or_else(missing_origin)?,
+            index,
+        };
+        Ok(CandidateLine {
+            edge,
+            context,
+            source_start: self
+                .candidates
+                .get(edge.start)
+                .ok_or_else(missing_origin)?
+                .offset,
+            candidate: *self.candidates.get(edge.end).ok_or_else(missing_origin)?,
+            is_last: edge.end.checked_add(1) == Some(self.candidates.len()),
+        })
+    }
+
     fn search_edge(
         &mut self,
         pass: &SearchPass<'_>,
@@ -1065,20 +1104,11 @@ impl Composer {
         trace: &mut Trace,
     ) -> Result<bool, ComposeError> {
         self.charge_transitions(1)?;
-        if self.nodes[edge.start].cost == UNREACHED {
+        let start = *self.nodes.get(edge.start).ok_or_else(missing_origin)?;
+        if start.cost == UNREACHED {
             return Ok(false);
         }
-        let line = CandidateLine {
-            edge,
-            context: LineContext {
-                start: self.prepared.candidate_ordinals[edge.start],
-                end: self.prepared.candidate_ordinals[edge.end],
-                index: self.nodes[edge.start].line_count,
-            },
-            source_start: self.candidates[edge.start].offset,
-            candidate: self.candidates[edge.end],
-            is_last: edge.end.saturating_add(1) == self.candidates.len(),
-        };
+        let line = self.candidate_line(edge, start.line_count)?;
         if !self.prepared.regular {
             self.charge_transitions(
                 line.context
@@ -1089,10 +1119,11 @@ impl Composer {
         }
         let measurement = self.measure_candidate_line(pass.input, line)?;
         let charges = Self::candidate_charges(pass, line, &measurement);
-        let total_cost = cost_sum(self.nodes[edge.start].cost, charges.edge_cost);
-        let accepted = search_candidate_precedes(total_cost, edge.start, self.nodes[edge.end]);
+        let total_cost = cost_sum(start.cost, charges.edge_cost);
+        let current = self.nodes.get_mut(edge.end).ok_or_else(missing_origin)?;
+        let accepted = search_candidate_precedes(total_cost, edge.start, *current);
         if accepted {
-            self.nodes[edge.end] = Node {
+            *current = Node {
                 cost: total_cost,
                 edge: charges.edge_cost,
                 previous: edge.start,
@@ -1104,6 +1135,7 @@ impl Composer {
             measurement,
             charges,
             total_cost,
+            best_cost: current.cost,
             accepted,
         };
         Self::record_candidate(&evaluation, trace);
@@ -1312,7 +1344,7 @@ impl Composer {
         let available = evaluation.measurement.available;
         if pass.prunes {
             let minimum_width = fast_minimum_width(&self.prepared, start_ordinal, end_ordinal);
-            if search_lower_bound_exceeds(minimum_width, available, self.nodes[end].cost) {
+            if search_lower_bound_exceeds(minimum_width, available, evaluation.best_cost) {
                 if trace.wants(Categories::SEARCH_CANDIDATES) {
                     trace.push(
                         Site::paragraph(start_ordinal..end_ordinal, source_start..candidate.offset),
@@ -1321,7 +1353,7 @@ impl Composer {
                             end_candidate: end,
                             minimum_width,
                             available,
-                            best_cost: self.nodes[end].cost,
+                            best_cost: evaluation.best_cost,
                         },
                     );
                 }
@@ -1365,25 +1397,21 @@ impl Composer {
     ) -> Result<Layout, ComposeError> {
         let mut layout = Layout::empty();
         let mut block_cursor = WideOffset::<Block>::zero();
-        for line_index in 0..self.chosen.len().saturating_sub(1) {
-            let start_offset = self.candidates[self.chosen[line_index]].offset;
-            let next_line = line_index.saturating_add(1);
-            let end_offset = self.candidates[self.chosen[next_line]].offset;
-            let start_cluster = cluster_index_at_or_after(paragraph, start_offset);
-            let end_cluster = cluster_index_at_or_after(paragraph, end_offset);
-            let is_last = line_index.saturating_add(2) == self.chosen.len();
-            self.trace_line_choice(line_index, start_cluster..end_cluster, trace);
+        for line_index in 0..self.chosen.windows(2).len() {
+            let Some(&[start, end, ..]) = self.chosen.get(line_index..) else {
+                return Err(missing_origin());
+            };
+            let line = self.candidate_line(CandidateEdge { start, end }, line_index)?;
+            self.trace_line_choice(line, trace)?;
             let block_origin = line_origin(paragraph.writing_mode, block_cursor);
+            let start_cluster = line.context.start;
+            let end_cluster = line.context.end;
             let (line, exact_width, exact_block_extent) = self.place_line(
                 &LinePreparation {
                     paragraph,
                     style,
-                    context: LineContext {
-                        start: start_cluster,
-                        end: end_cluster,
-                        index: line_index,
-                    },
-                    is_last,
+                    context: line.context,
+                    is_last: line.is_last,
                 },
                 block_origin,
                 trace,
@@ -1412,16 +1440,24 @@ impl Composer {
     /// Report one line the search settled on, and what that line alone cost.
     ///
     /// The edge cost is the one the search charged the line when it kept the pair, the term it added to reach the line's end; the running total is recoverable by addition and is not restated here.
-    fn trace_line_choice(&self, line_index: usize, clusters: Range<usize>, trace: &mut Trace) {
+    fn trace_line_choice(
+        &self,
+        choice: CandidateLine,
+        trace: &mut Trace,
+    ) -> Result<(), ComposeError> {
         if !trace.wants(Categories::SEARCH) {
-            return;
+            return Ok(());
         }
-        let next_line = line_index.saturating_add(1);
-        let start_candidate = self.chosen[line_index];
-        let end_candidate = self.chosen[next_line];
-        let edge_cost = self.nodes[end_candidate].edge;
-        let bytes = self.candidates[start_candidate].offset..self.candidates[end_candidate].offset;
-        let line = match u32::try_from(line_index) {
+        let start_candidate = choice.edge.start;
+        let end_candidate = choice.edge.end;
+        let edge_cost = self
+            .nodes
+            .get(end_candidate)
+            .ok_or_else(missing_origin)?
+            .edge;
+        let clusters = choice.context.start..choice.context.end;
+        let bytes = choice.source_start..choice.candidate.offset;
+        let line = match u32::try_from(choice.context.index) {
             Ok(line) => line,
             Err(_) => u32::MAX,
         };
@@ -1434,6 +1470,7 @@ impl Composer {
                 edge_cost,
             },
         );
+        Ok(())
     }
 
     /// Place one line at its exact `block_origin`, and answer the line with its exact width and its exact block extent, in that order, as they are before they are clamped.
