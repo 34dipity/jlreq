@@ -220,6 +220,23 @@ mod tests {
     use super::{LEDGER, render, render_into, serialize};
 
     #[test]
+    fn an_invalid_budget_cannot_skip_or_replace_a_file() -> std::io::Result<()> {
+        for entries in [
+            "\"a.rs\" = invalid",
+            "\"a.rs\" = 1\n\"a.rs\" = 2",
+            &format!("\"a.rs\" = {}\n\"b.rs\" = 1", usize::MAX),
+        ] {
+            let text = format!("[files]\n{entries}\n");
+            let root = crate::write::Scratch::new("invalid-budget", &[(LEDGER, &text)])?;
+            let error = super::read(root.path()).expect_err("the budget must reject invalid rows");
+            if error.kind() != std::io::ErrorKind::InvalidData {
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn ci_counts_indexing_sites_with_color_and_denied_warnings() -> std::io::Result<()> {
         let root = crate::write::Scratch::new(
             "indexing-budget",
