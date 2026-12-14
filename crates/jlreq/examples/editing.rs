@@ -18,7 +18,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let text = "これは日本語の文章です。ルビ付きの漢字もあります。";
     let mut document = DocumentBuilder::new(text);
     let kanji = text.find("漢字").ok_or("substring")?;
-    document.group_ruby(kanji..kanji.saturating_add(6), "かんじ")?;
+    document.group_ruby(
+        kanji
+            ..kanji
+                .checked_add("漢字".len())
+                .ok_or("invalid base range")?,
+        "かんじ",
+    )?;
     let document = document.build()?;
     let layout = jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(160.0, 16.0)?)?;
 
@@ -52,7 +58,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!(
             "word under the caret: {:?} = {:?}",
             word.clone(),
-            &text[word]
+            text.get(word).ok_or("invalid word range")?
         );
     }
 

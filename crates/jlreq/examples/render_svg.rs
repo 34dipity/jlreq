@@ -28,6 +28,7 @@ const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 enum SvgError {
     Format(fmt::Error),
     UnsupportedWritingMode,
+    InvalidCoordinate,
 }
 
 impl From<fmt::Error> for SvgError {
@@ -40,6 +41,9 @@ impl fmt::Display for SvgError {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Format(error) => error.fmt(output),
+            Self::InvalidCoordinate => {
+                output.write_str("SVG line coordinate exceeds the fixed-point range")
+            },
             Self::UnsupportedWritingMode => {
                 output.write_str("unsupported writing mode for SVG condensation")
             },
@@ -51,7 +55,7 @@ impl Error for SvgError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Format(error) => Some(error),
-            Self::UnsupportedWritingMode => None,
+            Self::InvalidCoordinate | Self::UnsupportedWritingMode => None,
         }
     }
 }
@@ -110,7 +114,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         svg,
         "<style>@font-face{{font-family:jlreq-fixture;src:url(data:font/otf;base64,{});}}\
          text{{font-family:jlreq-fixture,sans-serif}}</style>",
-        base64(&face)
+        base64(&face)?
     )?;
 
     draw(
@@ -141,20 +145,21 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// The box a line claims: its origin plus the extents it reports, in 26.6.
 ///
 /// Not [`jlreq::TextLine::bounds`], which unions in every cell it is asked about and so can never show one leaving.
-const fn composed_box(line: &jlreq::TextLine) -> (i32, i32, i32, i32) {
+fn composed_box(line: &jlreq::TextLine) -> Result<(i32, i32, i32, i32), SvgError> {
     let (x, y) = (line.origin().x_26_6(), line.origin().y_26_6());
     let (inline, block) = (
         line.inline_extent_fixed().units(),
         line.block_extent_fixed().units(),
     );
-    let mapped = match line.writing_mode() {
-        WritingMode::VerticalRl => Some((x.saturating_sub(block), y, block, inline)),
-        WritingMode::HorizontalTb => Some((x, y, inline, block)),
-        _ => None,
-    };
-    match mapped {
-        Some(bounds) => bounds,
-        None => (x, y, inline, block),
+    if line.writing_mode() == WritingMode::VerticalRl {
+        Ok((
+            x.checked_sub(block).ok_or(SvgError::InvalidCoordinate)?,
+            y,
+            block,
+            inline,
+        ))
+    } else {
+        Ok((x, y, inline, block))
     }
 }
 
@@ -174,7 +179,7 @@ fn draw(svg: &mut String, layout: &TextLayout, origin: Point, label: &str) -> Re
     )?;
 
     for line in layout.lines() {
-        let claimed = composed_box(line);
+        let claimed = composed_box(line)?;
         writeln!(
             svg,
             "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"none\" \
@@ -294,42 +299,44 @@ fn glyph_text<'a>(layout: &'a TextLayout, glyph: &GlyphPlacement) -> Option<&'a 
 }
 
 /// Minimal RFC 4648 encoder, so the example keeps the workspace's no-extra-dependency rule.
-fn base64(bytes: &[u8]) -> String {
+fn base64(bytes: &[u8]) -> std::io::Result<String> {
     const BYTES_PER_GROUP: usize = 3;
-    const SYMBOLS_PER_GROUP: usize = 4;
+    const SHIFTS: [usize; 4] = [18, 12, 6, 0];
     const ALPHABET_LEN: usize = 64;
     const ALPHABET: &[u8; ALPHABET_LEN] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     const FIRST_OCTET_SHIFT: usize = 16;
     const SECOND_OCTET_SHIFT: usize = 8;
-    const FIRST_SYMBOL_SHIFT: usize = 18;
-    const BITS_PER_SYMBOL: usize = 6;
     const SYMBOL_MASK: usize = 0x3f;
     let mut out = String::with_capacity(
         bytes
             .len()
             .div_ceil(BYTES_PER_GROUP)
-            .saturating_mul(SYMBOLS_PER_GROUP),
+            .checked_mul(SHIFTS.len())
+            .ok_or_else(|| std::io::Error::other("encoded font exceeds the address space"))?,
     );
     for chunk in bytes.chunks(BYTES_PER_GROUP) {
         let mut block = [0_u8; BYTES_PER_GROUP];
-        block[..chunk.len()].copy_from_slice(chunk);
+        for (slot, &byte) in block.iter_mut().zip(chunk) {
+            *slot = byte;
+        }
         let [first, second, third] = block;
         let packed = (usize::from(first) << FIRST_OCTET_SHIFT)
             | (usize::from(second) << SECOND_OCTET_SHIFT)
             | usize::from(third);
-        for index in 0..SYMBOLS_PER_GROUP {
+        for (index, shift) in SHIFTS.into_iter().enumerate() {
             if index <= chunk.len() {
-                let value = (packed
-                    >> FIRST_SYMBOL_SHIFT.saturating_sub(index.saturating_mul(BITS_PER_SYMBOL)))
-                    & SYMBOL_MASK;
-                out.push(char::from(ALPHABET[value]));
+                let value = (packed >> shift) & SYMBOL_MASK;
+                let symbol = ALPHABET
+                    .get(value)
+                    .ok_or_else(|| std::io::Error::other("invalid Base64 symbol"))?;
+                out.push(char::from(*symbol));
             } else {
                 out.push('=');
             }
         }
     }
-    out
+    Ok(out)
 }
 
 fn escape(value: &str) -> String {

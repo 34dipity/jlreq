@@ -44,7 +44,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     for glyph in layout.glyphs().take(6) {
         println!(
             "{:?} -> font {:?}",
-            &text[glyph.source_range()],
+            text.get(glyph.source_range())
+                .ok_or("invalid glyph range")?,
             glyph.font_id()
         );
     }

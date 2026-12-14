@@ -78,7 +78,6 @@
 
 [files."crates/jlreq/examples/benchmark.rs"]
 "clippy::disallowed_methods" = 2
-"clippy::indexing_slicing" = 1
 
 [files."crates/jlreq/examples/diagnostics.rs"]
 "clippy::disallowed_methods" = 1
@@ -88,15 +87,12 @@
 
 [files."crates/jlreq/examples/editing.rs"]
 "clippy::disallowed_methods" = 1
-"clippy::string_slice" = 1
 
 [files."crates/jlreq/examples/explain.rs"]
 "clippy::disallowed_methods" = 1
-"clippy::string_slice" = 1
 
 [files."crates/jlreq/examples/fallback.rs"]
 "clippy::disallowed_methods" = 1
-"clippy::string_slice" = 1
 
 [files."crates/jlreq/examples/paragraph_styles.rs"]
 "clippy::disallowed_methods" = 1
@@ -109,7 +105,6 @@
 
 [files."crates/jlreq/examples/render_svg.rs"]
 "clippy::disallowed_methods" = 3
-"clippy::indexing_slicing" = 2
 
 [files."crates/jlreq/examples/replay_bundle.rs"]
 "clippy::disallowed_methods" = 2

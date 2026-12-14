@@ -38,6 +38,8 @@ enum BenchmarkError {
     Compose(ComposeError),
     EmptyCycle,
     MissingCycleValue,
+    CountOverflow,
+    NoSamples,
 }
 
 impl From<LayoutError> for BenchmarkError {
@@ -64,6 +66,10 @@ impl fmt::Display for BenchmarkError {
             Self::Layout(error) => error.fmt(formatter),
             Self::Input(error) => error.fmt(formatter),
             Self::Compose(error) => error.fmt(formatter),
+            Self::CountOverflow => {
+                formatter.write_str("a benchmark count exceeds the address space")
+            },
+            Self::NoSamples => formatter.write_str("a median requires a sample"),
             Self::EmptyCycle => formatter.write_str("a benchmark value cycle is empty"),
             Self::MissingCycleValue => {
                 formatter.write_str("a benchmark value index is outside its cycle")
@@ -84,7 +90,9 @@ impl Error for BenchmarkError {
             Self::Layout(error) => Some(error),
             Self::Input(error) => Some(error),
             Self::Compose(error) => Some(error),
-            Self::EmptyCycle | Self::MissingCycleValue => None,
+            Self::CountOverflow | Self::NoSamples | Self::EmptyCycle | Self::MissingCycleValue => {
+                None
+            },
         }
     }
 }
@@ -233,17 +241,27 @@ fn measure_plain_queries(
         let mut observed = 0_usize;
         for (ordinal, point) in points.iter().enumerate() {
             let hit = query_layout.hit_test(black_box(*point));
-            observed = observed.saturating_add(hit.byte_offset());
+            observed = observed
+                .checked_add(hit.byte_offset())
+                .ok_or(BenchmarkError::CountOverflow)?;
             let boundary = cyclic_value(&boundaries, ordinal)?;
-            observed = observed.saturating_add(usize::from(
-                query_layout
-                    .caret_rect(black_box(boundary), Affinity::Downstream)
-                    .is_some(),
-            ));
-            let next = cyclic_value(&boundaries, ordinal.saturating_add(1))?;
+            observed = observed
+                .checked_add(usize::from(
+                    query_layout
+                        .caret_rect(black_box(boundary), Affinity::Downstream)
+                        .is_some(),
+                ))
+                .ok_or(BenchmarkError::CountOverflow)?;
+            let next = cyclic_value(
+                &boundaries,
+                ordinal
+                    .checked_add(1)
+                    .ok_or(BenchmarkError::CountOverflow)?,
+            )?;
             let range = boundary.min(next)..boundary.max(next);
-            observed =
-                observed.saturating_add(query_layout.selection_rects(black_box(range)).len());
+            observed = observed
+                .checked_add(query_layout.selection_rects(black_box(range)).len())
+                .ok_or(BenchmarkError::CountOverflow)?;
         }
         Ok(observed)
     })?;
@@ -272,19 +290,30 @@ fn measure_bidi_queries(
         let mut observed = 0_usize;
         for (ordinal, point) in bidi_points.iter().enumerate() {
             let hit = bidi_query_layout.hit_test(black_box(*point));
-            observed = observed.saturating_add(hit.byte_offset());
-            observed = observed.saturating_add(usize::from(
-                bidi_query_layout
-                    .caret_rect(hit.byte_offset(), hit.affinity())
-                    .is_some(),
-            ));
+            observed = observed
+                .checked_add(hit.byte_offset())
+                .ok_or(BenchmarkError::CountOverflow)?;
+            observed = observed
+                .checked_add(usize::from(
+                    bidi_query_layout
+                        .caret_rect(hit.byte_offset(), hit.affinity())
+                        .is_some(),
+                ))
+                .ok_or(BenchmarkError::CountOverflow)?;
             let start = cyclic_value(&bidi_boundaries, ordinal)?;
-            let end = cyclic_value(&bidi_boundaries, ordinal.saturating_add(8))?;
-            observed = observed.saturating_add(
-                bidi_query_layout
-                    .selection_rects(black_box(start.min(end)..start.max(end)))
-                    .len(),
-            );
+            let end = cyclic_value(
+                &bidi_boundaries,
+                ordinal
+                    .checked_add(8)
+                    .ok_or(BenchmarkError::CountOverflow)?,
+            )?;
+            observed = observed
+                .checked_add(
+                    bidi_query_layout
+                        .selection_rects(black_box(start.min(end)..start.max(end)))
+                        .len(),
+                )
+                .ok_or(BenchmarkError::CountOverflow)?;
         }
         Ok(observed)
     })?;
@@ -329,11 +358,7 @@ fn sample_count() -> usize {
     }
     .filter(|value| *value > 0)
     .unwrap_or(9);
-    if parsed.is_multiple_of(2) {
-        parsed.saturating_add(1)
-    } else {
-        parsed
-    }
+    parsed | 1
 }
 
 fn measure(
@@ -351,7 +376,9 @@ fn measure(
         elapsed.push(started.elapsed());
     }
     elapsed.sort_unstable();
-    let median = elapsed[elapsed.len() / 2];
+    let median = *elapsed
+        .get(elapsed.len() / 2)
+        .ok_or(BenchmarkError::NoSamples)?;
     println!("{name:40} {:>12} ns", median.as_nanos());
     Ok(median)
 }
@@ -368,19 +395,19 @@ fn cyclic_value(values: &[usize], index: usize) -> Result<usize, BenchmarkError>
 
 fn fixture_fonts() -> Result<FontLibrary, BenchmarkError> {
     let mut fonts = FontLibrary::new();
-    let _noto = fonts.register_face(
+    fonts.register_face(
         Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF),
         FontFaceOptions::new("Noto Sans JP", FontStyle::NORMAL),
     )?;
-    let _arabic = fonts.register_face(
+    fonts.register_face(
         Arc::<[u8]>::from(rwml_fonts::noto_sans_arabic_subset()),
         FontFaceOptions::new("Vazirmatn", FontStyle::NORMAL),
     )?;
-    let _emoji = fonts.register_face(
+    fonts.register_face(
         Arc::<[u8]>::from(font_test_data::NOTO_COLOR_EMOJI_FLAGS),
         FontFaceOptions::new("Noto Color Emoji", FontStyle::NORMAL),
     )?;
-    let _tinos = fonts.register_face(
+    fonts.register_face(
         Arc::<[u8]>::from(font_test_data::TINOS_SUBSET),
         FontFaceOptions::new("Tinos", FontStyle::NORMAL),
     )?;
@@ -389,27 +416,30 @@ fn fixture_fonts() -> Result<FontLibrary, BenchmarkError> {
 
 fn variable_fonts() -> Result<FontLibrary, BenchmarkError> {
     let mut fonts = FontLibrary::new();
-    let _variable = fonts.register_face(
+    fonts.register_face(
         Arc::<[u8]>::from(font_test_data::VAZIRMATN_VAR),
         FontFaceOptions::new("Vazirmatn", FontStyle::NORMAL),
     )?;
     Ok(fonts)
 }
 
+fn character_ranges(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+    let mut characters = text.char_indices();
+    std::iter::from_fn(move || {
+        let (start, _) = characters.next()?;
+        Some(start..characters.offset())
+    })
+}
+
 fn many_span_document(text: &str) -> Result<Document, BenchmarkError> {
-    let mut boundaries: Vec<_> = text.char_indices().map(|(offset, _)| offset).collect();
-    boundaries.push(text.len());
     let mut builder = DocumentBuilder::new(text);
-    for ordinal in (0..boundaries.len().saturating_sub(1)).step_by(2) {
-        let style = if ordinal.is_multiple_of(4) {
-            SpanStyle::plain().with_family("Noto Sans JP")
+    for (ordinal, range) in character_ranges(text).enumerate().step_by(2) {
+        let family = if ordinal.is_multiple_of(4) {
+            "Noto Sans JP"
         } else {
-            SpanStyle::plain().with_family("Tinos")
+            "Tinos"
         };
-        let next = ordinal.saturating_add(1);
-        if let Some((&start, &end)) = boundaries.get(ordinal).zip(boundaries.get(next)) {
-            builder.span(start..end, style)?;
-        }
+        builder.span(range, SpanStyle::plain().with_family(family))?;
     }
     Ok(builder.build()?)
 }
@@ -427,7 +457,10 @@ fn variable_span_document(text: &str) -> Result<Document, BenchmarkError> {
             bold
         };
         builder.span(
-            start..start.saturating_add(SEGMENT_LEN),
+            start
+                ..start
+                    .checked_add(SEGMENT_LEN)
+                    .ok_or(BenchmarkError::CountOverflow)?,
             SpanStyle::plain().with_variation(variation),
         )?;
     }
@@ -436,26 +469,21 @@ fn variable_span_document(text: &str) -> Result<Document, BenchmarkError> {
 
 fn complex_document(repetitions: usize) -> Result<Document, BenchmarkError> {
     const SEGMENT: &str = "漢12強注式\t\n";
-    let mut builder = DocumentBuilder::new(SEGMENT.repeat(repetitions));
-    for repetition in 0..repetitions {
-        let base = repetition.saturating_mul(SEGMENT.len());
-        builder.span(
-            base..base.saturating_add(11),
-            SpanStyle::plain().with_font_size(if repetition.is_multiple_of(2) {
-                30.0
-            } else {
-                22.0
-            })?,
-        )?;
-        builder.group_ruby(base..base.saturating_add(3), "かん")?;
-        builder.tate_chu_yoko(base.saturating_add(3)..base.saturating_add(5))?;
-        builder.emphasis_dots(base.saturating_add(5)..base.saturating_add(8), '・')?;
-        builder.warichu(base.saturating_add(8)..base.saturating_add(11))?;
-        builder.script(
-            base.saturating_add(11)..base.saturating_add(14),
-            "2",
-            ScriptPosition::Superscript,
-        )?;
+    let text = SEGMENT.repeat(repetitions);
+    let mut builder = DocumentBuilder::new(&text);
+    for (repetition, (base, _)) in text.match_indices(SEGMENT).enumerate() {
+        let at = |delta| base.checked_add(delta).ok_or(BenchmarkError::CountOverflow);
+        let size = if repetition.is_multiple_of(2) {
+            30.0
+        } else {
+            22.0
+        };
+        builder.span(base..at(11)?, SpanStyle::plain().with_font_size(size)?)?;
+        builder.group_ruby(base..at(3)?, "かん")?;
+        builder.tate_chu_yoko(at(3)?..at(5)?)?;
+        builder.emphasis_dots(at(5)?..at(8)?, '・')?;
+        builder.warichu(at(8)?..at(11)?)?;
+        builder.script(at(11)?..at(14)?, "2", ScriptPosition::Superscript)?;
     }
     Ok(builder.build()?)
 }
@@ -465,10 +493,7 @@ fn core_paragraph(
     with_constructs: bool,
 ) -> Result<Paragraph, BenchmarkError> {
     let source = "日".repeat(cluster_count);
-    let ranges: Vec<_> = source
-        .char_indices()
-        .map(|(start, character)| start..start.saturating_add(character.len_utf8()))
-        .collect();
+    let ranges: Vec<_> = character_ranges(&source).collect();
     let clusters = ranges
         .iter()
         .cloned()

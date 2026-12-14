@@ -46,7 +46,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .into());
     }
     for event in faces.events() {
-        let source = &text[event.site().bytes()];
+        let source = text
+            .get(event.site().bytes())
+            .ok_or("invalid event range")?;
         if let Fact::FaceChosen {
             family,
             position,

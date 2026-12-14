@@ -82,7 +82,6 @@
 "crates/jlreq-conformance/tests/lock_support/mod.rs" = 3
 "crates/jlreq-core/tests/trace_addresses.rs" = 2
 "crates/jlreq-core/tests/trace_goldens.rs" = 1
-"crates/jlreq/examples/benchmark.rs" = 5
 "fuzz/fuzz_targets/font_name_table.rs" = 2
 "fuzz/fuzz_targets/high_level_layout.rs" = 16
 "xtask/src/inventory.rs" = 1
@@ -145,10 +144,6 @@
 "crates/jlreq-core/tests/style_sensitivity.rs" = 3
 "crates/jlreq-core/tests/trace_addresses.rs" = 1
 "crates/jlreq-core/tests/trace_goldens.rs" = 1
-"crates/jlreq/examples/benchmark.rs" = 24
-"crates/jlreq/examples/editing.rs" = 1
-"crates/jlreq/examples/paragraph_styles.rs" = 3
-"crates/jlreq/examples/render_svg.rs" = 4
 "fuzz/fuzz_targets/composition.rs" = 5
 "fuzz/fuzz_targets/font_name_table.rs" = 2
 "fuzz/fuzz_targets/high_level_layout.rs" = 1
