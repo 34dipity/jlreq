@@ -3039,6 +3039,30 @@ fn wire_document_prices_only_positive_line_minima() -> io::Result<()> {
 }
 
 #[test]
+fn wire_document_names_the_first_paragraph_that_cannot_be_placed() {
+    let mut tall = wrap_paragraph(2);
+    tall["text"]["size"]["block"] = json!(33);
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        let mut request = page_request(mode, [8, 4, 3, 2], [4, 4]);
+        let mut blank = wrap_paragraph(0);
+        blank["id"] = json!("blank");
+        request["blocks"] = json!([one_cell("opening"), blank, tall, one_cell("after")]);
+        let expected =
+            json!({"refusal":{"block_id":"p","code":"layout.line-does-not-fit","range":[0,6]}});
+        let body = document_body("later-overflow", &request)
+            .expect("report the deepest reachable paragraph");
+        assert_eq!(body, expected);
+        request["illustrations"] = json!([{
+            "id":"margin","anchor":{"block_id":"opening","offset":0},
+            "size":{"inline":8,"block":8},"wrap":{"side":"inline-start","minimum_cells":2}
+        }]);
+        let body =
+            document_body("overflow-after-image", &request).expect("keep the paragraph identity");
+        assert_eq!(body, expected);
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
