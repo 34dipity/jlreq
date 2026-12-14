@@ -2125,6 +2125,10 @@ fn wire_document_uses_the_declared_class_for_long_unlisted_clusters() {
 }
 
 fn check_record_failure(label: &str, line: &str, reason: &str) -> io::Result<()> {
+    check_diagnostic(label, line, &format!("line 3: {reason}"))
+}
+
+fn check_diagnostic(label: &str, line: &str, reason: &str) -> io::Result<()> {
     let first = empty_request(b"before");
     let expected = concat!(
         r#"{"id":"before","protocol":"jlreq.conformance/1","response":{"diagnostics":[],"lines":[]},"spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
@@ -2134,7 +2138,7 @@ fn check_record_failure(label: &str, line: &str, reason: &str) -> io::Result<()>
     let output = document_exchange(label, &input)?;
     if output.status.code() != Some(2)
         || utf8(&output.stdout) != expected
-        || utf8(&output.stderr) != format!("jlreq: line 3: {reason}\n")
+        || utf8(&output.stderr) != format!("jlreq: {reason}\n")
     {
         return Err(io::Error::other(format!(
             "expected {reason} for {line}, got {output:?}"
@@ -3577,6 +3581,63 @@ fn wire_document_respects_label_clearance_and_checked_edges() {
         check_document_failure("label-choices", &request, "invalid page labels")
             .expect("invalid label arm");
     }
+}
+
+#[test]
+fn wire_document_orders_all_fields_and_references_before_paragraph_constraints() -> io::Result<()> {
+    let check = |label: &str, body: &Value, reason: &str| {
+        check_diagnostic(
+            label,
+            &document_message("bad", "request", body).to_string(),
+            reason,
+        )
+    };
+    let mut body = page_request("horizontal-tb", [8, 4, 8, 1], [4, 0]);
+    let mut first = wrap_paragraph(2);
+    let earlier = json!({"offset":3,"kind":"allowed"});
+    first["text"]["breaks"] = json!([earlier, earlier]);
+    body["blocks"] = json!([first, one_cell("other")]);
+    body["notes"] = json!([footnote("n", "p", 1)]);
+    let repeated = "input.duplicate-break: each byte offset may carry only one break kind";
+    check("only-paragraph", &body, repeated)?;
+    for (label, field, value, reason) in [
+        (
+            "duplicate-first",
+            "/blocks/1/id",
+            json!("p"),
+            "duplicate block identifier",
+        ),
+        (
+            "mark-first",
+            "/notes/0/anchor/offset",
+            json!(1),
+            "a footnote must reference the start of a body cluster",
+        ),
+        (
+            "depth-first",
+            "/blocks/1/text/size/block",
+            json!(0),
+            "line 3: invalid size block",
+        ),
+        (
+            "coverage-first",
+            "/notes/0/text/clusters",
+            json!([]),
+            "line 3: invalid request clusters",
+        ),
+    ] {
+        let mut invalid = body.clone();
+        *invalid.pointer_mut(field).expect("fixture field") = value;
+        check(label, &invalid, reason)?;
+    }
+    body["tables"] = json!("table");
+    check("tables-first", &body, "line 3: invalid tables")?;
+    body["blocks"] = json!([wrap_paragraph(1)]);
+    body["notes"] = json!([footnote("n", "p", 2)]);
+    body["notes"][0]["text"]["breaks"] = json!([earlier, earlier]);
+    check("tables-before-note", &body, "line 3: invalid tables")?;
+    body["tables"] = json!([]);
+    check("only-note", &body, repeated)
 }
 
 #[test]
