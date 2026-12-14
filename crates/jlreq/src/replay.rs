@@ -2565,7 +2565,7 @@ mod tests {
     fn a_malformed_bundle_is_refused_by_code() {
         for (text, code) in [
             ("", "replay.unknown-format"),
-            ("jlreq.replay/2\n", "replay.unknown-format"),
+            ("jlreq.replay/9\n", "replay.unknown-format"),
             (
                 concat!("jlreq.replay/1\n", "text \"a\"\n"),
                 "replay.malformed-record",

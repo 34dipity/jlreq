@@ -59,6 +59,54 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
     Ok(())
 }
 
+#[test]
+fn replay_restores_the_exact_page_grid_before_layout() -> Result<(), FixtureError> {
+    let format = PageFormat::try_new(16.125, 3, 2, 2)?.with_gaps(1.5, 7.25)?;
+    let fonts = fonts()?;
+    let doc = DocumentBuilder::new("読み返す\n見開きの各ページ").build()?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
+        let text = jlreq::replay::write(&doc, &options, &fonts);
+        ensure!(text.starts_with("jlreq.replay/2\n"));
+        ensure!(text.contains("option characters-per-line=3 lines-per-column=2 columns=2 column-gap=464 font-size=1032"));
+        ensure!(!text.contains("line-extent="));
+        let bundle = jlreq::replay::read(&text)?;
+        ensure_eq!(bundle.document(), &doc);
+        ensure_eq!(bundle.options(), &options);
+        ensure!(bundle.matches_fonts(&fonts));
+        ensure_eq!(
+            bundle.replay(&fonts)?,
+            jlreq::layout_document(&doc, &fonts, options)?
+        );
+        ensure_eq!(
+            jlreq::replay::write(bundle.document(), bundle.options(), &fonts),
+            text
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn replay_rejects_incomplete_and_ambiguous_page_grids() {
+    for options in [
+        "line-extent=3072 columns=2",
+        "characters-per-line=3 lines-per-column=2 columns=2 column-gap=464 line-extent=3072",
+        "characters-per-line=3 lines-per-column=2 columns=2",
+        "characters-per-line=3 lines-per-column=2 columns=0 column-gap=0",
+        "characters-per-line=3 lines-per-column=2 columns=2 columns=1 column-gap=0",
+        "characters-per-line=3 lines-per-column=2 columns=2 column-gap=-1",
+    ] {
+        let text = format!("jlreq.replay/2\ntext \"あ\"\noption font-size=1024 {options}\n");
+        let error = jlreq::replay::read(&text).expect_err("inconsistent page options");
+        assert_ne!(error.code(), "replay.unknown-format");
+    }
+    let legacy = "jlreq.replay/1\ntext \"a\"\noption font-size=64 characters-per-line=3 lines-per-column=1 columns=1 column-gap=0";
+    assert_eq!(
+        jlreq::replay::read(legacy).expect_err("legacy grid").code(),
+        "replay.unknown-field"
+    );
+}
+
 fn check_sides(layout: &DocumentLayout, mode: WritingMode) -> Result<(), FixtureError> {
     let mut spreads = layout.spreads();
     let first = spreads
