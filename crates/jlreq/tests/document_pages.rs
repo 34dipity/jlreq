@@ -60,6 +60,76 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn block_names_follow_the_original_utf8_paragraphs_across_pages() -> Result<(), FixtureError> {
+    let mut builder = DocumentBuilder::new("日本\r\n日本\u{2029}日本");
+    builder
+        .paragraph("last", 17..23)?
+        .paragraph("first", 0..6)?;
+    let document = builder.build()?;
+    ensure_eq!(
+        document
+            .blocks()
+            .iter()
+            .map(|block| (block.id(), block.range()))
+            .collect::<Vec<_>>(),
+        vec![("first", 0..6), ("last", 17..23)]
+    );
+    for options in [
+        LayoutOptions::try_new(16.0, 16.0)?,
+        LayoutOptions::for_pages(PageFormat::try_new(16.0, 1, 1, 1)?),
+    ] {
+        let layout = jlreq::layout_document(&document, &fonts()?, options)?;
+        ensure_eq!(layout.blocks(), document.blocks());
+        ensure_eq!(layout.lines().len(), 6);
+        let ids = layout
+            .lines()
+            .iter()
+            .map(|line| {
+                layout
+                    .block_for_line(line.index())
+                    .map(jlreq::DocumentBlock::id)
+            })
+            .collect::<Vec<_>>();
+        ensure_eq!(
+            ids,
+            vec![
+                Some("first"),
+                Some("first"),
+                None,
+                None,
+                Some("last"),
+                Some("last")
+            ]
+        );
+        ensure!(layout.block_for_line(usize::MAX).is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn reject_duplicate_names_and_partial_paragraphs() {
+    let text = "日本\r\n語";
+    for (id, range, code) in [
+        ("", 8..11, "document.invalid-block-id"),
+        ("body", 8..11, "document.duplicate-block-id"),
+        ("other", 0..6, "document.invalid-block-range"),
+        ("other", 3..6, "document.invalid-block-range"),
+        ("other", 0..11, "document.invalid-block-range"),
+        ("other", 8..10, "document.invalid-block-range"),
+        ("other", 7..11, "document.invalid-block-range"),
+    ] {
+        let mut builder = DocumentBuilder::new(text);
+        builder.paragraph("body", 0..6).expect("whole paragraph");
+        let error = match builder.paragraph(id, range.clone()) {
+            Ok(_) => builder.build().expect_err("invalid block"),
+            Err(error) => error,
+        };
+        assert_eq!(error.code(), code);
+        assert_eq!(error.range(), Some(range));
+    }
+}
+
+#[test]
 fn saved_replays_migrate_to_documents_without_changing_the_request() -> Result<(), FixtureError> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let fixture_error = |error: std::io::Error| FixtureError::Mismatch(error.to_string());
