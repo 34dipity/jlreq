@@ -1273,6 +1273,27 @@ fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn line_spacing(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "4.5.1",
+        "Jlreq.PageGrid.single_cell",
+        "coveringLines",
+        |en, ja| {
+            en.contains("When setting lines in pages or columns")
+                && ja.contains("各ページや段に行を配置していく場合")
+        },
+    );
+    require(
+        "4.5.2",
+        "Jlreq.PageGrid.measured_clearance",
+        "coveringLines",
+        |en, ja| {
+            en.contains("line gap specified for the paragraphs")
+                && ja.contains("段落で指定されている行間を確保")
+        },
+    );
+}
+
 fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for name in [
         "Jlreq.PageGrid.closing_capacity",
@@ -1420,6 +1441,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
         });
     }
     page_rules(&mut require);
+    line_spacing(&mut require);
     illustration_rules(&mut require);
     dividable_table_rules(&mut require);
     footnote_rules(&mut require);

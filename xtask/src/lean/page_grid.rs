@@ -52,6 +52,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, GRID)?, GEOMETRY)?;
     primitives(required(tree, CURSOR)?, HEADING)?;
     primitives(required(tree, PLAN)?, HEADING_PLAN)?;
+    primitives(required(tree, PLAN)?, LINE_PLAN)?;
     primitives(required(tree, FOOTNOTES)?, NOTES)?;
     primitives(required(tree, FIGURE)?, ILLUSTRATION)?;
     primitives(required(tree, TABLE)?, TABLE_FLOW)?;
@@ -1789,6 +1790,35 @@ impl PagePlan {
     }
 }
 "#;
+
+const LINE_PLAN: &str = r"
+impl PagePlan {
+    pub(crate) fn position(
+        &self,
+        slot: PageSlot,
+        mode: WritingMode,
+        inset: InlineExtent,
+    ) -> Option<PagePosition> {
+        self.grid
+            .locate(mode, slot, (inset, block_extent(self.grid.em())))
+    }
+
+    pub(crate) fn fit(&self, at: PageSlot, depth: BlockExtent) -> Option<(PageSlot, InlineExtent)> {
+        let count = depth.covering_cells(block_extent(self.grid.em()), self.grid.line_gap())?;
+        let used = at.used.checked_add(count)?;
+        if used > self.grid.lines_per_column() {
+            return None;
+        }
+        let mut measure = self.grid.line_extent();
+        for band in &self.bands {
+            if band.ordinal == at.ordinal && band.slots.start < used && at.used < band.slots.end {
+                measure = measure.min(band.measure);
+            }
+        }
+        Some((PageSlot { used, ..at }, measure))
+    }
+}
+";
 
 const HEADING_PLAN: &str = r"
 impl PagePlan {

@@ -1004,4 +1004,34 @@ private theorem scaled_metric_witness :
       min 2147483647 (max (-2147483648) (((-2147483648 : Int) * 2).tdiv 1)) :=
   scaled_metric (-2147483648) 2 1
 
+/-- Balancing by line count is sound for single-cell lines, including small type. -/
+theorem single_cell (depth em gap : Nat) (pos : 0 < depth) (cell : 0 < em) :
+    coveringLines depth em gap = 1 ↔ depth ≤ em := by
+  have fits := covers_exactly depth em gap 1 pos cell
+  simp [span] at fits
+  have atLeast : 0 < coveringLines depth em gap := by
+    exact Nat.succ_pos _
+  omega
+
+/-- A tall line takes the first whole number of steps that clears the specified gap. -/
+theorem measured_clearance (depth em gap slots : Nat) (pos : 0 < depth) (cell : 0 < em) :
+    coveringLines depth em gap ≤ slots ↔ depth + gap ≤ slots * (em + gap) := by
+  rw [covers_exactly depth em gap slots pos cell]
+  cases slots with
+  | zero => simp [span]; omega
+  | succ k =>
+    simp only [span, Nat.succ_sub_one, Nat.mul_succ, Nat.succ_mul, Nat.mul_add]
+    rw [Nat.mul_comm k em, Nat.mul_comm k gap]
+    omega
+
+/-- A smaller measured line can still use a single grid cell. -/
+private theorem single_cell_witness :
+    coveringLines 6 8 4 = 1 ↔ 6 ≤ 8 :=
+  single_cell 6 8 4 (by decide) (by decide)
+
+/-- A depth of sixteen and a gap of four consume two twelve-unit steps. -/
+private theorem measured_clearance_witness :
+    coveringLines 16 8 4 ≤ 2 ↔ 16 + 4 ≤ 2 * (8 + 4) :=
+  measured_clearance 16 8 4 2 (by decide) (by decide)
+
 end Jlreq.PageGrid

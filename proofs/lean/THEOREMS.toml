@@ -1821,6 +1821,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.single_cell"
+module = "Jlreq.PageGrid"
+statement = "(depth em gap : Nat) (pos : 0 < depth) (cell : 0 < em) : coveringLines depth em gap = 1 ↔ depth ≤ em"
+type = "∀ (depth em gap : Nat) (pos : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) depth) (cell : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em), Iff (@Eq.{1} Nat (Jlreq.PageGrid.coveringLines depth em gap) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (@LE.le.{0} Nat instLENat depth em)"
+model = "Jlreq.PageGrid.coveringLines"
+spec = "4.5.1"
+witness = "Jlreq.PageGrid.single_cell_witness"
+rust = "covering_cells"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.measured_clearance"
+module = "Jlreq.PageGrid"
+statement = "(depth em gap slots : Nat) (pos : 0 < depth) (cell : 0 < em) : coveringLines depth em gap ≤ slots ↔ depth + gap ≤ slots * (em + gap)"
+type = "∀ (depth em gap slots : Nat) (pos : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) depth) (cell : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em), Iff (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.coveringLines depth em gap) slots) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) depth gap) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) slots (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) em gap)))"
+model = "Jlreq.PageGrid.coveringLines"
+spec = "4.5.2"
+witness = "Jlreq.PageGrid.measured_clearance_witness"
+rust = "covering_cells"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
