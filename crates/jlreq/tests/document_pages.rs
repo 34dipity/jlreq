@@ -60,6 +60,32 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn empty_paragraphs_have_no_widow_in_continuous_or_page_layout() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let doc = DocumentBuilder::new("\r\n\u{2029}").build()?;
+    for options in [
+        LayoutOptions::try_new(64.0, 16.0)?,
+        LayoutOptions::for_pages(PageFormat::try_new(16.0, 4, 2, 1)?),
+    ] {
+        let format = options
+            .with_widow(jlreq::Widow::MinimumClusters(2))
+            .with_first_line_indent(8.0)?
+            .with_alignment(jlreq::Alignment::Center);
+        let layout = jlreq::layout_document(&doc, &fonts, format)?;
+        ensure_eq!(layout.lines().len(), 3);
+        ensure!(
+            layout.diagnostics().is_empty(),
+            "{:?}",
+            layout.diagnostics()
+        );
+        for line in layout.lines() {
+            ensure_eq!(line.origin().x_26_6(), 2304);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn blank_paragraphs_occupy_page_lines_and_keep_their_byte_offsets() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let doc = DocumentBuilder::new("\n前\r\n\r\n後\n").build()?;
