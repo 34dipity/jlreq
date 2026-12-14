@@ -363,4 +363,40 @@ private theorem closing_address_witness :
      49 / size < 3 ∧ 49 % size < size ∧ 49 / size * size + 49 % size = 49) :=
   closing_address 50 3 0 49 (by decide) (by decide)
 
+/-- Split the column measure into whole footnote cells and the left inset. -/
+def noteMeasure (available cell : Nat) : Option (Nat × Nat) :=
+  if cell = 0 ∨ available < cell then none
+  else some (available - available % cell, available % cell)
+
+/-- No larger integral cell count fits the line. -/
+theorem whole_footnote_cells (available cell : Nat) (positive : 0 < cell) (fits : cell ≤ available) :
+    noteMeasure available cell = some (available / cell * cell, available % cell) ∧
+      available / cell * cell + available % cell = available ∧
+      available < (available / cell + 1) * cell := by
+  have exactSum := Nat.div_add_mod available cell
+  have small := Nat.mod_lt available positive
+  rw [Nat.mul_comm] at exactSum
+  rw [Nat.succ_mul]
+  refine ⟨?_, exactSum, by omega⟩
+  unfold noteMeasure
+  rw [ite_eq_right (by omega)]
+  have used : available - available % cell = available / cell * cell := by omega
+  rw [used]
+
+/-- A column narrower than a footnote character has no usable measure. -/
+theorem no_footnote_cell (available cell : Nat) :
+    noteMeasure available cell = none ↔ cell = 0 ∨ available < cell := by
+  unfold noteMeasure
+  split <;> simp_all
+
+/-- The first worked example leaves five points on the left. -/
+private theorem whole_footnote_cells_witness :
+    noteMeasure 306 7 = some (301, 5) ∧ 301 + 5 = 306 ∧ 306 < 44 * 7 :=
+  whole_footnote_cells 306 7 (by decide) (by decide)
+
+/-- An undersized measure rejects a seven-point footnote. -/
+private theorem no_footnote_cell_witness :
+    noteMeasure 6 7 = none ↔ 7 = 0 ∨ 6 < 7 :=
+  no_footnote_cell 6 7
+
 end Jlreq.PageGrid

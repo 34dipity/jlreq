@@ -43,6 +43,61 @@ fn grid_span_agrees_with_the_wide_formula() {
 }
 
 #[kani::proof]
+fn a_valid_cell_remainder_keeps_the_whole_measure_representable() {
+    let count: i32 = kani::any();
+    let size: i32 = kani::any();
+    let remainder: i32 = kani::any();
+    kani::assume(0 <= remainder && remainder < size && size <= count);
+    let column = inline_extent(count);
+    let spare = inline_extent(remainder);
+    let result = column.checked_sub(spare);
+    kani::assert(
+        result.is_some_and(|body| body.is_positive() && column.checked_sub(body) == Some(spare)),
+        "jlreq-law-assertion:the-fitted-run-preserves-the-exact-measure",
+    );
+    kani::cover!(
+        size == i32::MAX && remainder == 0,
+        "jlreq-law-branch:one-cell"
+    );
+    kani::cover!(
+        size == 7 && remainder == 5 && count == 306,
+        "jlreq-law-branch:five-points"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+fn the_seven_point_footnote_and_all_invalid_sizes() {
+    let count: i32 = kani::any();
+    let size: i32 = kani::any();
+    kani::assume(size == 7 || size <= 0 || count < size);
+    let result = match super::PageGrid::new(1, count, 1, 1) {
+        Ok(grid) => grid.footnote_measure(inline_extent(size)),
+        Err(_) => None,
+    };
+    let exact = if size > 0 && count >= size {
+        let gap = count % 7;
+        match count.checked_sub(gap) {
+            Some(used) => {
+                used == count / 7 * 7 && result == Some((inline_extent(used), inline_extent(gap)))
+            },
+            None => false,
+        }
+    } else {
+        result.is_none()
+    };
+    kani::assert(exact, "jlreq-law-assertion:only-whole-cells-fit-the-column");
+    kani::cover!(
+        count == 306 && size == 7,
+        "jlreq-law-branch:five-point-inset"
+    );
+    kani::cover!(count == 315 && size == 7, "jlreq-law-branch:no-inset");
+    kani::cover!(count == 6 && size == 7, "jlreq-law-branch:too-narrow");
+    kani::cover!(size < 0, "jlreq-law-branch:negative-size");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn two_columns_group_into_recto_and_verso_pairs() {
     use super::{PageGrid, WritingMode};
     let ordinal: usize = kani::any();

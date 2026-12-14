@@ -109,6 +109,15 @@ impl PageGrid {
         })
     }
 
+    /// Return the footnote line extent and its left inset for a horizontal column.
+    ///
+    /// JLReq §4.2.5 aligns the final whole cell with the right edge.
+    /// Returns `None` for a nonpositive cell or a measure that fits no character.
+    #[must_use]
+    pub fn footnote_measure(self, cell: InlineExtent) -> Option<(InlineExtent, InlineExtent)> {
+        self.line_extent.whole_cells(cell)
+    }
+
     /// Build a solid grid from a square character size and the three counts of JLReq §2.4.1.
     ///
     /// # Errors

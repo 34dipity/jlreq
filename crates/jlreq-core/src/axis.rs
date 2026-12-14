@@ -138,6 +138,15 @@ impl<A: Axis> Extent<A> {
         self.units.signum()
     }
 
+    /// Divide the available span into whole cells and a trailing remainder.
+    pub(crate) fn whole_cells(self, cell: Self) -> Option<(Self, Self)> {
+        if !cell.is_positive() || cell > self {
+            return None;
+        }
+        let spare = Self::from_units(self.units.checked_rem(cell.units)?);
+        Some((self.checked_sub(spare)?, spare))
+    }
+
     /// Fit equal cells with a gap only between adjacent cells.
     pub(crate) fn grid_span(self, count: i32, gap: Self) -> Option<Self> {
         if !self.is_positive() || !count.is_positive() || gap.is_negative() {

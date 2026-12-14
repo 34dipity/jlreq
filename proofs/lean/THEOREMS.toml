@@ -633,6 +633,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.whole_footnote_cells"
+module = "Jlreq.PageGrid"
+statement = "(available cell : Nat) (positive : 0 < cell) (fits : cell ≤ available) : noteMeasure available cell = some (available / cell * cell, available % cell) ∧ available / cell * cell + available % cell = available ∧ available < (available / cell + 1) * cell"
+type = "∀ (available cell : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) cell) (fits : @LE.le.{0} Nat instLENat cell available), And (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.noteMeasure available cell) (@Option.some.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) available cell) cell) (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) available cell)))) (And (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) available cell) cell) (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) available cell)) available) (@LT.lt.{0} Nat instLTNat available (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) available cell) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) cell)))"
+model = "Jlreq.PageGrid.noteMeasure"
+spec = "4.2.5"
+witness = "Jlreq.PageGrid.whole_footnote_cells_witness"
+rust = "footnote_measure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.no_footnote_cell"
+module = "Jlreq.PageGrid"
+statement = "(available cell : Nat) : noteMeasure available cell = none ↔ cell = 0 ∨ available < cell"
+type = "∀ (available cell : Nat), Iff (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.noteMeasure available cell) (@Option.none.{0} (Prod.{0, 0} Nat Nat))) (Or (@Eq.{1} Nat cell (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@LT.lt.{0} Nat instLTNat available cell))"
+model = "Jlreq.PageGrid.noteMeasure"
+spec = "4.2.5"
+witness = "Jlreq.PageGrid.no_footnote_cell_witness"
+rust = "footnote_measure"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
