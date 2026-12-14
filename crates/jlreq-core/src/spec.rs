@@ -179,12 +179,13 @@ pub(crate) fn class_of(piece: &str, context: Classification) -> u8 {
     let Some(key) = occurrence_key(first, second) else {
         return unlisted_class(frame, unlisted);
     };
-    let mut candidates = candidates(key);
+    let rows = listings_for_candidate(key);
+    let mut candidates = candidates(key, rows);
     if candidates.is_empty() {
         return unlisted_class(frame, unlisted);
     }
-    candidates = narrow_by_usage(candidates, key, writing_mode);
-    candidates = narrow_by_frame(candidates, key, frame);
+    candidates = narrow_by_usage(candidates, rows, writing_mode);
+    candidates = narrow_by_frame(candidates, rows, frame);
     candidates = narrow_by_role(
         candidates,
         role,
@@ -296,15 +297,7 @@ const fn class_bit(class: u8) -> u32 {
     }
 }
 
-fn candidates(key: [u32; MAX_KEY_LEN]) -> ClassSet {
-    let literal = listings(key);
-    let selected = if literal.is_empty() && key[1] == 0 {
-        char::from_u32(key[0])
-            .and_then(fold)
-            .map_or(literal, |folded| listings([u32::from(folded), 0]))
-    } else {
-        literal
-    };
+fn candidates(key: [u32; MAX_KEY_LEN], selected: &[Listing]) -> ClassSet {
     let mut classes = selected
         .iter()
         .fold(ClassSet::EMPTY, |set, listing| set.insert(listing.class));
@@ -319,15 +312,14 @@ fn candidates(key: [u32; MAX_KEY_LEN]) -> ClassSet {
 
 /// Each generated listing has one remark index, checked when the module is compiled.
 fn entries_with_remarks(
-    key: [u32; MAX_KEY_LEN],
+    rows: &'static [Listing],
 ) -> impl Iterator<Item = (&'static Listing, &'static Remark)> {
-    listings_for_candidate(key)
-        .iter()
+    rows.iter()
         .filter_map(|listing| Some((listing, REMARKS.get(listing.remark)?)))
 }
 
-fn narrow_by_usage(classes: ClassSet, key: [u32; MAX_KEY_LEN], mode: WritingMode) -> ClassSet {
-    let narrowed = entries_with_remarks(key).fold(ClassSet::EMPTY, |set, (listing, remark)| {
+fn narrow_by_usage(classes: ClassSet, rows: &'static [Listing], mode: WritingMode) -> ClassSet {
+    let narrowed = entries_with_remarks(rows).fold(ClassSet::EMPTY, |set, (listing, remark)| {
         let usage = remark.usage;
         let permitted = usage == crate::generated::appendix_a::USAGE_UNQUALIFIED
             || (usage == crate::generated::appendix_a::USAGE_HORIZONTAL_ONLY
@@ -343,13 +335,13 @@ fn narrow_by_usage(classes: ClassSet, key: [u32; MAX_KEY_LEN], mode: WritingMode
     keep(classes, classes.intersect(narrowed))
 }
 
-fn narrow_by_frame(classes: ClassSet, key: [u32; MAX_KEY_LEN], frame: Frame) -> ClassSet {
+fn narrow_by_frame(classes: ClassSet, rows: &'static [Listing], frame: Frame) -> ClassSet {
     let frame_bit = match frame {
         Frame::FullEm => crate::generated::appendix_a::FRAME_FULL_EM,
         Frame::HalfEm => crate::generated::appendix_a::FRAME_HALF_EM,
         Frame::Proportional => crate::generated::appendix_a::FRAME_PROPORTIONAL,
     };
-    let permitted = entries_with_remarks(key).fold(ClassSet::EMPTY, |set, (listing, remark)| {
+    let permitted = entries_with_remarks(rows).fold(ClassSet::EMPTY, |set, (listing, remark)| {
         let frames = remark.frames;
         if frames == crate::generated::appendix_a::FRAMES_UNSTATED || frames & frame_bit != 0 {
             set.insert(listing.class)
@@ -359,7 +351,7 @@ fn narrow_by_frame(classes: ClassSet, key: [u32; MAX_KEY_LEN], frame: Frame) -> 
     });
     let mut narrowed = keep(classes, classes.intersect(permitted));
     let explicitly_stated =
-        entries_with_remarks(key).fold(ClassSet::EMPTY, |set, (listing, remark)| {
+        entries_with_remarks(rows).fold(ClassSet::EMPTY, |set, (listing, remark)| {
             let frames = remark.frames;
             let stated_by_advance = matches!(listing.class, 1 | 2 | 5 | 6 | 7)
                 && matches!(frame, Frame::FullEm | Frame::HalfEm);
@@ -521,9 +513,16 @@ fn is_ideograph(character: char) -> bool {
 }
 
 fn listings(key: [u32; MAX_KEY_LEN]) -> &'static [Listing] {
-    let first = LISTINGS.partition_point(|listing| listing.key < key);
-    let rest = LISTINGS.get(first..).unwrap_or_default();
-    let count = rest.partition_point(|listing| listing.key == key);
+    let [first, second] = key;
+    let start = LISTINGS.partition_point(|listing| {
+        let [major, minor] = listing.key;
+        major < first || (major == first && minor < second)
+    });
+    let rest = LISTINGS.get(start..).unwrap_or_default();
+    let count = rest.partition_point(|listing| {
+        let [major, minor] = listing.key;
+        major == first && minor == second
+    });
     rest.get(..count).unwrap_or_default()
 }
 
@@ -927,7 +926,7 @@ mod tests {
             }
             previous = Some(key);
             assert_eq!(
-                candidates(key).bits(),
+                candidates(key, listings_for_candidate(key)).bits(),
                 ref_candidates(key),
                 "candidates for {key:?}"
             );
@@ -942,14 +941,14 @@ mod tests {
             assert_eq!(actual, expected, "listings for {key:?}");
             for mode in modes {
                 assert_eq!(
-                    narrow_by_usage(ALL_CLASS_SET, key, mode).bits(),
+                    narrow_by_usage(ALL_CLASS_SET, listings_for_candidate(key), mode).bits(),
                     ref_narrow_by_usage(ALL_CLASSES, key, mode),
                     "usage for {key:?} {mode:?}"
                 );
             }
             for frame in frames {
                 assert_eq!(
-                    narrow_by_frame(ALL_CLASS_SET, key, frame).bits(),
+                    narrow_by_frame(ALL_CLASS_SET, listings_for_candidate(key), frame).bits(),
                     ref_narrow_by_frame(ALL_CLASSES, key, frame),
                     "frame for {key:?} {frame:?}"
                 );
@@ -988,12 +987,20 @@ mod tests {
     fn role_narrowing_and_unlisted_shapes_match_the_oracle() {
         assert_eq!(CONSTRUCT_CLASSES.bits(), REFERENCE_CONSTRUCT_CLASSES);
         let ideograph_key = [u32::from('𠀀'), 0];
-        assert_eq!(candidates(ideograph_key).bits(), ref_bit(IDEOGRAPH));
+        assert_eq!(
+            candidates(ideograph_key, listings_for_candidate(ideograph_key)).bits(),
+            ref_bit(IDEOGRAPH)
+        );
 
         let synthetic = [u32::from('🦀'), 0];
         let ideograph_or_western = ref_bit(IDEOGRAPH) | ref_bit(27);
         assert_eq!(
-            narrow_by_frame(ClassSet(ideograph_or_western), synthetic, Frame::HalfEm).bits(),
+            narrow_by_frame(
+                ClassSet(ideograph_or_western),
+                listings_for_candidate(synthetic),
+                Frame::HalfEm
+            )
+            .bits(),
             ideograph_or_western,
             "half-em without a cl-24 candidate keeps an otherwise ambiguous mask"
         );

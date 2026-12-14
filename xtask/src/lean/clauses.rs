@@ -91,12 +91,13 @@ pub(crate) fn class_of(piece: &str, context: Classification) -> u8 {
     let Some(key) = occurrence_key(first, second) else {
         return unlisted_class(frame, unlisted);
     };
-    let mut candidates = candidates(key);
+    let rows = listings_for_candidate(key);
+    let mut candidates = candidates(key, rows);
     if candidates.is_empty() {
         return unlisted_class(frame, unlisted);
     }
-    candidates = narrow_by_usage(candidates, key, writing_mode);
-    candidates = narrow_by_frame(candidates, key, frame);
+    candidates = narrow_by_usage(candidates, rows, writing_mode);
+    candidates = narrow_by_frame(candidates, rows, frame);
     candidates = narrow_by_role(
         candidates,
         role,
