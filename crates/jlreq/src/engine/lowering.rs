@@ -14,7 +14,7 @@ use crate::document::DocumentConstruct;
 use crate::{Alignment, Document, LayoutError, LayoutOptions};
 
 /// Map a paragraph's UTF-8 byte positions back to the document without clipping either endpoint.
-pub(super) fn document_bytes(
+pub(crate) fn document_bytes(
     range: &Range<usize>,
     offset: usize,
 ) -> Result<Range<usize>, LayoutError> {

@@ -100,7 +100,6 @@
 "crates/jlreq-core/tests/trace_addresses.rs" = 2
 "crates/jlreq-core/tests/trace_goldens.rs" = 1
 "crates/jlreq/examples/benchmark.rs" = 5
-"crates/jlreq/src/engine/layout.rs" = 1
 "crates/jlreq/tests/behavior_support/lock.rs" = 3
 "crates/jlreq/tests/document_trace.rs" = 3
 "crates/jlreq/tests/high_level.rs" = 11
@@ -171,12 +170,8 @@
 "crates/jlreq/examples/editing.rs" = 1
 "crates/jlreq/examples/paragraph_styles.rs" = 3
 "crates/jlreq/examples/render_svg.rs" = 4
-"crates/jlreq/src/engine/layout.rs" = 9
-"crates/jlreq/src/engine/preparation.rs" = 5
-"crates/jlreq/src/engine/shaping.rs" = 1
 "crates/jlreq/src/replay.rs" = 1
 "crates/jlreq/src/replay/shrink.rs" = 9
-"crates/jlreq/src/trace.rs" = 6
 "crates/jlreq/tests/behavior_support/lock.rs" = 3
 "crates/jlreq/tests/behavior_support/scenarios.rs" = 21
 "crates/jlreq/tests/behavior_support/seeds.rs" = 14

@@ -239,6 +239,20 @@ impl TraceFrame {
     }
 }
 
+fn source_piece<'a>(source: &'a str, range: &Range<usize>) -> Result<&'a str, LayoutError> {
+    source
+        .get(range.clone())
+        .ok_or_else(|| super::bidi::invalid_state(range.clone()))
+}
+
+/// The segmenter yields both the initial and the terminal byte positions.
+fn grapheme_ranges(source: &str) -> impl Iterator<Item = Range<usize>> + '_ {
+    GraphemeClusterSegmenter::new()
+        .segment_str(source)
+        .skip(1)
+        .scan(0, |start, end| Some(std::mem::replace(start, end)..end))
+}
+
 /// Font resources and validated options for one layout call.
 #[derive(Debug, Clone)]
 pub struct LayoutContext<'a> {
@@ -496,7 +510,7 @@ impl LayoutEngine {
             measured.plan.index,
             measured.plan.segment.content.start,
             &mut core_trace,
-        );
+        )?;
         let layout = composed.map_err(|error| state.call.core_error(error, options.limits))?;
         state
             .call
@@ -698,13 +712,17 @@ impl LayoutEngine {
             .shaper(&font)
             .instance(Some(&instance))
             .build();
-        let mut buffer = take_reserved_unicode_buffer(
-            &mut self.unicode_buffer,
-            source[range.clone()].chars().count(),
-        )?;
+        let piece = source_piece(source, &range)?;
+        let mut buffer =
+            take_reserved_unicode_buffer(&mut self.unicode_buffer, piece.chars().count())?;
         let clusters = HarfRustClusters::new(source.len());
-        for (relative, character) in source[range.clone()].char_indices() {
-            let cluster = clusters.encode(range.start.saturating_add(relative))?;
+        for (relative, character) in piece.char_indices() {
+            let cluster = clusters.encode(
+                range
+                    .start
+                    .checked_add(relative)
+                    .ok_or_else(|| super::bidi::invalid_state(range.clone()))?,
+            )?;
             buffer.add(character, cluster);
         }
         buffer.set_direction(direction);
@@ -815,13 +833,9 @@ impl LayoutEngine {
             BaseDirection::RightToLeft => Some(Level::rtl()),
         };
         let bidi = ParagraphBidiInfo::new(source, base_level);
-        let boundaries: Vec<_> = GraphemeClusterSegmenter::new()
-            .segment_str(source)
-            .collect();
-        let mut graphemes = Vec::with_capacity(boundaries.len().saturating_sub(1));
+        let mut graphemes = Vec::new();
         let mut styles = StyleResolver::new(spans, options, global_offset);
-        for pair in boundaries.windows(2) {
-            let range = pair[0]..pair[1];
+        for range in grapheme_ranges(source) {
             let global = document_bytes(&range, global_offset)?;
             let effective = resolve_grapheme_style(request, &global, &mut styles, call)?;
             let level = bidi
@@ -829,9 +843,10 @@ impl LayoutEngine {
                 .get(range.start)
                 .copied()
                 .ok_or_else(|| super::bidi::invalid_state(range.clone()))?;
-            let script = script_class(&source[range.clone()]);
+            let piece = source_piece(source, &range)?;
+            let script = script_class(piece);
             let direction = shape_direction(options.writing_mode, level, script);
-            let is_tab = &source[range.clone()] == "\t";
+            let is_tab = piece == "\t";
             let (font_id, missing) = if is_tab {
                 (fonts.primary().ok_or(LayoutError::NoFonts)?.clone(), false)
             } else {
@@ -895,11 +910,21 @@ impl LayoutEngine {
             sentences: &sentences,
         };
         let mut clusters = Vec::new();
-        let mut index = 0;
         let mut runs = 0_usize;
-        while index < graphemes.len() {
-            if graphemes[index].is_tab {
-                let item = &graphemes[index];
+        let groups = graphemes.chunk_by(|left, right| {
+            !left.is_tab
+                && !right.is_tab
+                && right.same_run(left)
+                && mandatory_breaks
+                    .binary_search_by_key(&Some(right.range.start), |offset| {
+                        offset.checked_sub(global_offset)
+                    })
+                    .is_err()
+        });
+        for group in groups {
+            if let [item] = group
+                && item.is_tab
+            {
                 let resource = fonts
                     .get(&item.font_id)
                     .ok_or_else(crate::font::unknown_font_id)?;
@@ -913,39 +938,21 @@ impl LayoutEngine {
                     variations: resolved_variations(&item.effective, resource),
                     glyphs: Vec::new(),
                 });
-                index = index.saturating_add(1);
                 continue;
             }
-            let start = index;
-            index = index.saturating_add(1);
-            while index < graphemes.len()
-                && !graphemes[index].is_tab
-                && graphemes[index].same_run(&graphemes[start])
-                && graphemes.get(index).is_some_and(|item| {
-                    mandatory_breaks
-                        .binary_search_by_key(&Some(item.range.start), |offset| {
-                            offset.checked_sub(global_offset)
-                        })
-                        .is_err()
-                })
-            {
-                index = index.saturating_add(1);
-            }
-            runs = runs.saturating_add(1);
-            clusters.extend(
-                self.shape_run(
-                    RunRequest {
-                        text: span_text,
-                        graphemes: graphemes
-                            .get(start..index)
-                            .ok_or_else(|| super::bidi::invalid_state(0..source.len()))?,
-                        fonts,
-                        frame,
-                    },
-                    call,
-                    trace,
-                )?,
-            );
+            runs = runs
+                .checked_add(1)
+                .ok_or_else(|| super::bidi::invalid_state(0..source.len()))?;
+            clusters.extend(self.shape_run(
+                RunRequest {
+                    text: span_text,
+                    graphemes: group,
+                    fonts,
+                    frame,
+                },
+                call,
+                trace,
+            )?);
         }
         Ok((clusters, runs))
     }
@@ -1001,7 +1008,7 @@ impl LayoutEngine {
                 annotation: frame.annotation(),
             },
         );
-        Ok(aggregate_run(
+        aggregate_run(
             span_text,
             ShapedRun {
                 range: run_range,
@@ -1010,7 +1017,7 @@ impl LayoutEngine {
                 direction: first.direction,
                 variations: &variations,
             },
-        ))
+        )
     }
 
     fn select_font(
@@ -1029,7 +1036,7 @@ impl LayoutEngine {
         } = request;
         let candidate_key = FontCandidateKey::new(style);
         let selection_key = FontSelectionKey::new(
-            &source[range.clone()],
+            source_piece(source, &range)?,
             style,
             direction,
             candidate_key.clone(),
@@ -1046,7 +1053,7 @@ impl LayoutEngine {
                 )
             },
         ));
-        for (position, id) in candidates.iter().cloned().enumerate() {
+        for (position, id) in (1_usize..).zip(candidates.iter().cloned()) {
             let resource = fonts.get(&id).ok_or_else(crate::font::unknown_font_id)?;
             let variations = resolved_variations(style, resource);
             #[cfg(test)]
@@ -1067,7 +1074,7 @@ impl LayoutEngine {
                     Fact::FaceChosen {
                         face: id.get(),
                         family: resource.family().to_owned(),
-                        position: position.saturating_add(1),
+                        position,
                         candidates: candidates.len(),
                     },
                 );
@@ -2067,7 +2074,6 @@ fn validate_construct_paragraphs(
 fn ruby_style_associations(
     request: RubyStyleRequest<'_>,
 ) -> Result<Vec<crate::RubyRun>, LayoutError> {
-    const GRAPHEME_RANGE_ENDPOINTS: usize = 2;
     let RubyStyleRequest {
         kind,
         global_base,
@@ -2099,16 +2105,7 @@ fn ruby_style_associations(
         .iter()
         .filter(|cluster| local_start <= cluster.range.start && cluster.range.end <= local_end)
         .collect();
-    let boundaries: Vec<_> = GraphemeClusterSegmenter::new()
-        .segment_str(annotation)
-        .collect();
-    let readings: Vec<_> = boundaries
-        .windows(GRAPHEME_RANGE_ENDPOINTS)
-        .filter_map(|pair| match pair {
-            [start, end] => Some(*start..*end),
-            _ => None,
-        })
-        .collect();
+    let readings: Vec<_> = grapheme_ranges(annotation).collect();
     if kind == crate::RubyKind::Mono && bases.len() == readings.len() {
         return bases
             .iter()
@@ -2355,7 +2352,8 @@ mod tests {
         let mut engine = LayoutEngine::new();
         assert!(format!("{engine:?}").contains("cached_fonts: 0"));
 
-        let _layout = engine.layout("A", &fonts, options).unwrap();
+        let layout = engine.layout("A", &fonts, options).unwrap();
+        assert_eq!(layout.source(), "A");
         let rendered = format!("{engine:?}");
         assert!(rendered.contains("cached_fonts: 1"), "{rendered}");
         assert!(
@@ -2456,7 +2454,7 @@ mod tests {
             assert_eq!(call.font_selections.len(), 1);
             assert_eq!(call.shape_calls, 3, "two fallbacks plus one shaping run");
             assert!(
-                call.shape_calls < 4_usize.saturating_mul(2).saturating_add(1),
+                call.shape_calls < 9,
                 "uncached fallback would shape both faces for every grapheme"
             );
             assert!(

@@ -115,7 +115,10 @@ impl CallState {
 
     #[cfg(test)]
     pub(super) const fn charge_shape(&mut self) {
-        self.shape_calls = self.shape_calls.saturating_add(1);
+        self.shape_calls = self
+            .shape_calls
+            .checked_add(1)
+            .expect("the fixture counts every shaping call");
     }
 }
 
@@ -258,7 +261,10 @@ impl<'a> StyleResolver<'a> {
             .get(self.next)
             .is_some_and(|(range, _)| range.end <= global.start)
         {
-            self.next = self.next.saturating_add(1);
+            self.next = self
+                .next
+                .checked_add(1)
+                .ok_or_else(|| super::bidi::invalid_state(global.clone()))?;
             self.selected = None;
         }
         let Some((range, style)) = self.spans.get(self.next) else {
@@ -521,15 +527,10 @@ impl PreparedText {
     ///
     /// A no-op wherever no span declared one, which is every paragraph that does not — a cluster's two ems are equal unless something set them apart.
     pub(super) fn apply_declared_condensation(&mut self, mode: WritingMode) {
-        for index in 0..self.clusters.len() {
-            let (inline, block) = {
-                let cluster = &self.clusters[index];
-                (cluster.inline_size, cluster.size)
-            };
-            let Some(scale) = InlineCondensation::new(inline, block) else {
+        for cluster in &mut self.clusters {
+            let Some(scale) = InlineCondensation::new(cluster.inline_size, cluster.size) else {
                 continue;
             };
-            let cluster = &mut self.clusters[index];
             cluster.advance = scale.extent(cluster.advance);
             for glyph in &mut cluster.glyphs {
                 match mode {
@@ -638,7 +639,10 @@ pub(super) fn validate_call(
     let font_bytes = fonts
         .fonts()
         .iter()
-        .fold(0_usize, |sum, font| sum.saturating_add(font.bytes().len()));
+        .try_fold(0_usize, |sum, font| sum.checked_add(font.bytes().len()))
+        .ok_or_else(|| {
+            LayoutError::resource(Resource::FontBytes, options.limits.font_bytes, usize::MAX)
+        })?;
     check_limit(Resource::FontBytes, options.limits.font_bytes, font_bytes)?;
     let notes = document
         .blocks
@@ -778,12 +782,7 @@ pub(super) fn resolved_variations(
     style: &EffectiveStyle,
     resource: &FontResource,
 ) -> Arc<[FontVariation]> {
-    let capacity = style
-        .global_variations
-        .len()
-        .saturating_add(resource.default_variations().len())
-        .saturating_add(style.span_variations.len());
-    let mut merged = Vec::with_capacity(capacity);
+    let mut merged = Vec::with_capacity(style.global_variations.len());
     overlay_variations(&mut merged, &style.global_variations);
     overlay_variations(&mut merged, resource.default_variations());
     overlay_variations(&mut merged, &style.span_variations);

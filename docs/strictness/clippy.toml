@@ -120,16 +120,6 @@
 [files."crates/jlreq/examples/vertical.rs"]
 "clippy::disallowed_methods" = 1
 
-[files."crates/jlreq/src/engine/layout.rs"]
-"clippy::indexing_slicing" = 7
-"clippy::string_slice" = 5
-
-[files."crates/jlreq/src/engine/preparation.rs"]
-"clippy::indexing_slicing" = 2
-
-[files."crates/jlreq/src/engine/shaping.rs"]
-"clippy::string_slice" = 6
-
 [files."crates/jlreq/src/font.rs"]
 "clippy::map_err_ignore" = 1
 

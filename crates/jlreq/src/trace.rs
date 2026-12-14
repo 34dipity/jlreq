@@ -517,26 +517,30 @@ impl DocumentTrace {
     }
 
     /// How many more events this trace will hold.
-    pub(crate) const fn remaining(&self) -> usize {
-        self.limit.saturating_sub(self.events.len())
+    pub(crate) fn remaining(&self) -> usize {
+        (self.events.len()..self.limit).len()
     }
 
     /// Take one paragraph's core trace in, shifting every site into document coordinates.
     ///
     /// Called before the composer's result is unwrapped, so a paragraph that refused still leaves behind the reasoning that led to the refusal — which is the case a reader most needs it for.
-    pub(crate) fn absorb(&mut self, paragraph: usize, offset: usize, core: &mut CoreTrace) {
+    pub(crate) fn absorb(
+        &mut self,
+        paragraph: usize,
+        offset: usize,
+        core: &mut CoreTrace,
+    ) -> Result<(), crate::LayoutError> {
         if core.is_truncated() {
             self.truncated = true;
         }
 
         for event in core.take_events() {
             let bytes = event.site().bytes();
-            let site = Site::in_paragraph(
-                paragraph,
-                bytes.start.saturating_add(offset)..bytes.end.saturating_add(offset),
-            );
+            let site =
+                Site::in_paragraph(paragraph, crate::engine::document_bytes(&bytes, offset)?);
             self.push(site, Fact::Core { event });
         }
+        Ok(())
     }
 
     pub(crate) fn core_trace(&self) -> CoreTrace {
@@ -971,7 +975,10 @@ mod tests {
         let source = "日本";
         let clusters = source.char_indices().map(|(start, character)| {
             jlreq_core::Cluster::new(
-                start..start.saturating_add(character.len_utf8()),
+                start
+                    ..start
+                        .checked_add(character.len_utf8())
+                        .expect("the character is in the source"),
                 InlineExtent::from_units(1_000),
             )
         });
@@ -1061,7 +1068,9 @@ mod tests {
             let mut core = document.core_trace();
             compose_fixture(&mut core);
             assert!(!core.events().is_empty(), "the fixture produced nothing");
-            document.absorb(0, 0, &mut core);
+            document
+                .absorb(0, 0, &mut core)
+                .expect("the fixture offsets fit");
             assert!(core.events().is_empty(), "absorb leaves the core drained");
             assert!(
                 !document.events().is_empty(),
@@ -1074,7 +1083,9 @@ mod tests {
             DocumentTrace::with_categories(Categories::ALL, jlreq_core::trace::Categories::NONE);
         let mut core = document.core_trace();
         compose_fixture(&mut core);
-        document.absorb(0, 0, &mut core);
+        document
+            .absorb(0, 0, &mut core)
+            .expect("the fixture offsets fit");
         assert!(document.events().is_empty());
     }
 
@@ -1118,13 +1129,16 @@ mod tests {
             .map(|event| event.site().bytes())
             .collect();
         assert!(!local.is_empty());
-        document.absorb(3, 100, &mut core);
+        document
+            .absorb(3, 100, &mut core)
+            .expect("the fixture offsets fit");
         assert!(core.events().is_empty());
         for (event, expected) in document.events().iter().zip(local) {
             assert_eq!(event.site().paragraph(), Some(3));
             assert_eq!(
                 event.site().bytes(),
-                expected.start.saturating_add(100)..expected.end.saturating_add(100)
+                expected.start.checked_add(100).expect("bounded start")
+                    ..expected.end.checked_add(100).expect("bounded end")
             );
         }
     }

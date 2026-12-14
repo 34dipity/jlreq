@@ -18,6 +18,7 @@ mod result;
 mod shaping;
 
 pub use layout::{LayoutContext, LayoutEngine};
+pub(crate) use lowering::document_bytes;
 
 /// The fonts, glyph and cluster the phases' own tests build on.
 #[cfg(test)]

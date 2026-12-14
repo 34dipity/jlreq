@@ -13,7 +13,7 @@ use unicode_bidi::Level;
 
 use super::preparation::{EffectiveStyle, PreparedCluster, RawGlyph, ScriptClass};
 use crate::document::TextRole;
-use crate::{FontVariation, WritingMode};
+use crate::{FontVariation, LayoutError, WritingMode};
 
 /// The text a run was shaped out of, with what UAX #29 says about its sentences.
 ///
@@ -34,7 +34,10 @@ pub(super) struct ShapedRun<'a> {
     pub(super) variations: &'a Arc<[FontVariation]>,
 }
 
-pub(super) fn aggregate_run(text: SpanText<'_>, run: ShapedRun<'_>) -> Vec<PreparedCluster> {
+pub(super) fn aggregate_run(
+    text: SpanText<'_>,
+    run: ShapedRun<'_>,
+) -> Result<Vec<PreparedCluster>, LayoutError> {
     let ShapedRun {
         range,
         glyphs,
@@ -52,12 +55,11 @@ pub(super) fn aggregate_run(text: SpanText<'_>, run: ShapedRun<'_>) -> Vec<Prepa
     starts.sort_unstable();
     starts.dedup();
     let mut result = Vec::with_capacity(starts.len());
-    for (ordinal, start) in starts.iter().copied().enumerate() {
-        let end = starts
-            .get(ordinal.saturating_add(1))
-            .copied()
-            .unwrap_or(range.end);
-        let piece = &source[start..end];
+    let ends = starts.iter().copied().skip(1).chain([range.end]);
+    for (&start, end) in starts.iter().zip(ends) {
+        let piece = source
+            .get(start..end)
+            .ok_or_else(|| super::bidi::invalid_state(start..end))?;
         result.push(PreparedCluster {
             range: start..end,
             advance: InlineExtent::zero(),
@@ -78,7 +80,7 @@ pub(super) fn aggregate_run(text: SpanText<'_>, run: ShapedRun<'_>) -> Vec<Prepa
             cluster.glyphs.push(glyph);
         }
     }
-    result
+    Ok(result)
 }
 
 fn resolve_frame(asserted: crate::MetricsFrame, piece: &str) -> jlreq_core::Frame {
@@ -147,13 +149,13 @@ fn classify_role(
     if asserted != TextRole::Text {
         return Some(asserted.core());
     }
-    let mut characters = source[range.clone()].chars();
+    let mut characters = source.get(range.clone())?.chars();
     let character = characters.next()?;
     if characters.next().is_some() {
         return None;
     }
-    let previous = source[..range.start].chars().next_back();
-    let next = source[range.end..].chars().next();
+    let previous = source.get(..range.start)?.chars().next_back();
+    let next = source.get(range.end..)?.chars().next();
     if matches!(character, '.' | '．' | '・')
         && previous.is_some_and(char::is_numeric)
         && next.is_some_and(char::is_numeric)
@@ -253,16 +255,18 @@ mod tests {
             Some(jlreq_core::ClusterRole::Formula)
         );
         for text in ["1.2", "1．2", "1・2"] {
-            let start = text.chars().next().unwrap().len_utf8();
-            let end = start + text[start..].chars().next().unwrap().len_utf8();
+            let mut boundaries = text.char_indices().skip(1);
+            let (start, _) = boundaries.next().unwrap();
+            let (end, _) = boundaries.next().unwrap();
             assert_eq!(
                 classify_role(text, start..end, TextRole::Text, &[]),
                 Some(jlreq_core::ClusterRole::DecimalPoint)
             );
         }
         for text in ["1,2", "1，2", "1、2"] {
-            let start = text.chars().next().unwrap().len_utf8();
-            let end = start + text[start..].chars().next().unwrap().len_utf8();
+            let mut boundaries = text.char_indices().skip(1);
+            let (start, _) = boundaries.next().unwrap();
+            let (end, _) = boundaries.next().unwrap();
             assert_eq!(
                 classify_role(text, start..end, TextRole::Text, &[]),
                 Some(jlreq_core::ClusterRole::DigitGroupSeparator)
