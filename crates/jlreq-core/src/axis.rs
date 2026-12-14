@@ -138,6 +138,17 @@ impl<A: Axis> Extent<A> {
         self.units.signum()
     }
 
+    /// Fit equal cells with a gap only between adjacent cells.
+    pub(crate) fn grid_span(self, count: i32, gap: Self) -> Option<Self> {
+        if !self.is_positive() || !count.is_positive() || gap.is_negative() {
+            return None;
+        }
+        let cells = self.units.checked_mul(count)?;
+        let intervals = count.checked_sub(1)?;
+        let spaces = gap.units.checked_mul(intervals)?;
+        cells.checked_add(spaces).map(Self::from_units)
+    }
+
     /// Add two extents, saturating at the integer boundary.
     #[must_use]
     pub const fn clamped_add(self, other: Self) -> Self {

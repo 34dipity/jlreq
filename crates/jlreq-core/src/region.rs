@@ -8,16 +8,16 @@
 //! The inline axis chooses where a line ends; this chooses where a region does — a page, a column, a text frame —
 //! and the two are the same problem asked one dimension apart: a shortest path over the places a break may fall, with a cost that says what a bad break costs.
 //!
-//! **What this is not.** It does not design a page.
-//! JLReq §2 states how a 基本版面 (kihon-hanmen) is specified and §4 how headings, notes, illustrations and tables are placed on one, and this library answers for neither — `xtask/src/inventory.rs` says so,
-//! and the rule inventory is scoped to §3 and Appendices B through F for that reason.
-//! What a caller supplies here is the same kind of thing they supply everywhere else in this crate ([ADR 0002](https://github.com/P4suta/jlreq/blob/main/docs/adr/0002-caller-supplied-metrics.md)):
-//! their own measurements.
-//! How much block extent a region offers, how much stands between two lines, how many lines of a paragraph may be left behind — all of it is stated, none of it derived from a specification this module does not answer for.
+//! [`PageGrid`] derives a kihon-hanmen from the character counts and gaps in JLReq §2.4.2.
+//! [`RegionPlan`] also accepts caller-supplied measurements for independent text frames.
 //!
 //! **What it adds over filling greedily.** Filling until the next line does not fit is a scan, and a scan cannot buy anything: an orphan at the foot of one region and a widow at the head of the next are avoidable only by leaving an *earlier* region short, which means weighing one against the other.
 //! That is a search.
 //! It also reports what it could not do — a line taller than its region, a plan whose region count ran out — rather than silently dropping it, because [ADR 0010](https://github.com/P4suta/jlreq/blob/main/docs/adr/0010-prohibition-is-not-a-penalty-value.md) applies to this axis as much as to the other.
+
+mod grid;
+
+pub use grid::PageGrid;
 
 use alloc::vec;
 use alloc::vec::Vec;

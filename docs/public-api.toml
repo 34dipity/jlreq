@@ -119,6 +119,7 @@ items = [
   "InvariantId",
   "Layout",
   "Line",
+  "PageGrid",
   "Paragraph",
   "ParagraphBuilder",
   "Extent",

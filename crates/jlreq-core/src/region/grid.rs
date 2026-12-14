@@ -1,0 +1,155 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Logical grid and physical dimensions of a kihon-hanmen.
+//!
+//! [JLReq §2.4.1](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#procedure_for_defining_the_kihonhanmen) establishes the grid before placing it within the trim.
+
+use crate::axis::{BlockExtent, InlineExtent};
+use crate::model::{InputError, InputErrorCode, Size, WritingMode};
+
+#[cfg(kani)]
+mod kani_laws;
+
+const fn invalid_grid() -> InputError {
+    InputError::new(
+        InputErrorCode::InvalidSize,
+        None,
+        "page counts and dimensions must be positive i32 values and gaps must be nonnegative",
+    )
+}
+
+/// A fixed character grid for one page, in the units of the measured text.
+///
+/// The line gap runs along the block axis and the column gap along the inline axis.
+/// Only the final conversion to physical width and height depends on writing mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PageGrid {
+    em: i32,
+    characters: i32,
+    lines: i32,
+    columns: i32,
+    line_gap: BlockExtent,
+    column_gap: InlineExtent,
+    line_extent: InlineExtent,
+    size: Size,
+}
+
+impl PageGrid {
+    /// Build a solid grid from a square character size and the three counts of JLReq §2.4.1.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InputErrorCode::InvalidSize`] for nonpositive inputs or an extent beyond i32.
+    pub fn new(em: i32, characters: i32, lines: i32, columns: i32) -> Result<Self, InputError> {
+        let cell = Size::square(em)?;
+        let line_extent = cell
+            .inline()
+            .grid_span(characters, InlineExtent::zero())
+            .ok_or_else(invalid_grid)?;
+        let inline = line_extent
+            .grid_span(columns, InlineExtent::zero())
+            .ok_or_else(invalid_grid)?;
+        let block = cell
+            .block()
+            .grid_span(lines, BlockExtent::zero())
+            .ok_or_else(invalid_grid)?;
+        Ok(Self {
+            em,
+            characters,
+            lines,
+            columns,
+            line_gap: BlockExtent::zero(),
+            column_gap: InlineExtent::zero(),
+            line_extent,
+            size: Size::new(inline, block)?,
+        })
+    }
+
+    /// Replace the gaps on the grid using the formulas in JLReq §2.4.2.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InputErrorCode::InvalidSize`] for negative gaps or an extent beyond i32.
+    pub fn with_gaps(
+        self,
+        line_gap: BlockExtent,
+        column_gap: InlineExtent,
+    ) -> Result<Self, InputError> {
+        let inline = self
+            .line_extent
+            .grid_span(self.columns, column_gap)
+            .ok_or_else(invalid_grid)?;
+        let block = Size::square(self.em)?
+            .block()
+            .grid_span(self.lines, line_gap)
+            .ok_or_else(invalid_grid)?;
+        let size = Size::new(inline, block)?;
+        Ok(Self {
+            line_gap,
+            column_gap,
+            size,
+            ..self
+        })
+    }
+
+    /// Side of a square character cell.
+    #[must_use]
+    pub const fn em(self) -> i32 {
+        self.em
+    }
+
+    /// Character count in a full line.
+    #[must_use]
+    pub const fn characters_per_line(self) -> i32 {
+        self.characters
+    }
+
+    /// Line count in each column.
+    #[must_use]
+    pub const fn lines_per_column(self) -> i32 {
+        self.lines
+    }
+
+    /// Column count on a page.
+    #[must_use]
+    pub const fn columns(self) -> i32 {
+        self.columns
+    }
+
+    /// Gap between adjacent lines.
+    #[must_use]
+    pub const fn line_gap(self) -> BlockExtent {
+        self.line_gap
+    }
+
+    /// Gap between adjacent columns.
+    #[must_use]
+    pub const fn column_gap(self) -> InlineExtent {
+        self.column_gap
+    }
+
+    /// Inline measure of a single column.
+    #[must_use]
+    pub const fn line_extent(self) -> InlineExtent {
+        self.line_extent
+    }
+
+    /// Logical extents of all columns together.
+    #[must_use]
+    pub const fn size(self) -> Size {
+        self.size
+    }
+
+    /// Physical width and height of the grid in the given writing mode.
+    #[must_use]
+    pub const fn dimensions(self, mode: WritingMode) -> (i32, i32) {
+        let inline = self.size.inline_units();
+        let block = self.size.block_units();
+        match mode {
+            WritingMode::HorizontalTb => (inline, block),
+            WritingMode::VerticalRl => (block, inline),
+        }
+    }
+}

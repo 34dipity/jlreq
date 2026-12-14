@@ -381,6 +381,54 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.interior_gaps"
+module = "Jlreq.PageGrid"
+statement = "(body gap n : Nat) : span body (n + 1) gap = n * (body + gap) + body"
+type = "∀ (body gap n : Nat), @Eq.{1} Nat (Jlreq.PageGrid.span body (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) n (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) gap) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) n (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) body gap)) body)"
+model = "Jlreq.PageGrid.span"
+spec = "2.4.2"
+witness = "Jlreq.PageGrid.interior_gaps_witness"
+rust = "grid_span"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.checked_span"
+module = "Jlreq.PageGrid"
+statement = "(body count gap limit : Nat) (positive : 0 < count) : checkedSpan body count gap limit = some (span body count gap) ↔ span body count gap ≤ limit"
+type = "∀ (body count gap limit : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) count), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.checkedSpan body count gap limit) (@Option.some.{0} Nat (Jlreq.PageGrid.span body count gap))) (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.span body count gap) limit)"
+model = "Jlreq.PageGrid.checkedSpan"
+spec = "2.4.2"
+witness = "Jlreq.PageGrid.checked_span_witness"
+rust = "grid_span"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.axis_exchange"
+module = "Jlreq.PageGrid"
+statement = "(em chars lines columns lineGap columnGap : Nat) : dimensions true em chars lines columns lineGap columnGap = (dimensions false em chars lines columns lineGap columnGap).swap"
+type = "∀ (em chars lines columns lineGap columnGap : Nat), @Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.dimensions Bool.true em chars lines columns lineGap columnGap) (@Prod.swap.{0, 0} Nat Nat (Jlreq.PageGrid.dimensions Bool.false em chars lines columns lineGap columnGap))"
+model = "Jlreq.PageGrid.dimensions"
+spec = "2.4.2"
+witness = "Jlreq.PageGrid.axis_exchange_witness"
+rust = "dimensions"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.examples"
+module = "Jlreq.PageGrid"
+statement = "(vertical : Bool) : (if vertical then dimensions true 9 52 18 1 8 0 = (298, 468) ∧ dimensions true 9 25 21 2 6 18 = (309, 468) else dimensions false 9 35 28 1 8 0 = (315, 468) ∧ dimensions false 8 19 40 2 4 16 = (320, 476))"
+type = "∀ (vertical : Bool), @ite.{1} Prop (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) (And (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.dimensions Bool.true (@OfNat.ofNat.{0} Nat (nat_lit 9) (instOfNatNat (nat_lit 9))) (@OfNat.ofNat.{0} Nat (nat_lit 52) (instOfNatNat (nat_lit 52))) (@OfNat.ofNat.{0} Nat (nat_lit 18) (instOfNatNat (nat_lit 18))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 298) (instOfNatNat (nat_lit 298))) (@OfNat.ofNat.{0} Nat (nat_lit 468) (instOfNatNat (nat_lit 468))))) (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.dimensions Bool.true (@OfNat.ofNat.{0} Nat (nat_lit 9) (instOfNatNat (nat_lit 9))) (@OfNat.ofNat.{0} Nat (nat_lit 25) (instOfNatNat (nat_lit 25))) (@OfNat.ofNat.{0} Nat (nat_lit 21) (instOfNatNat (nat_lit 21))) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 6) (instOfNatNat (nat_lit 6))) (@OfNat.ofNat.{0} Nat (nat_lit 18) (instOfNatNat (nat_lit 18)))) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 309) (instOfNatNat (nat_lit 309))) (@OfNat.ofNat.{0} Nat (nat_lit 468) (instOfNatNat (nat_lit 468)))))) (And (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.dimensions Bool.false (@OfNat.ofNat.{0} Nat (nat_lit 9) (instOfNatNat (nat_lit 9))) (@OfNat.ofNat.{0} Nat (nat_lit 35) (instOfNatNat (nat_lit 35))) (@OfNat.ofNat.{0} Nat (nat_lit 28) (instOfNatNat (nat_lit 28))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 315) (instOfNatNat (nat_lit 315))) (@OfNat.ofNat.{0} Nat (nat_lit 468) (instOfNatNat (nat_lit 468))))) (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.dimensions Bool.false (@OfNat.ofNat.{0} Nat (nat_lit 8) (instOfNatNat (nat_lit 8))) (@OfNat.ofNat.{0} Nat (nat_lit 19) (instOfNatNat (nat_lit 19))) (@OfNat.ofNat.{0} Nat (nat_lit 40) (instOfNatNat (nat_lit 40))) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16)))) (@Prod.mk.{0, 0} Nat Nat (@OfNat.ofNat.{0} Nat (nat_lit 320) (instOfNatNat (nat_lit 320))) (@OfNat.ofNat.{0} Nat (nat_lit 476) (instOfNatNat (nat_lit 476))))))"
+model = "Jlreq.PageGrid.dimensions"
+spec = "2.4.2"
+witness = "Jlreq.PageGrid.examples_witness"
+rust = "dimensions"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
