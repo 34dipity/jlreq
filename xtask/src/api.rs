@@ -3278,6 +3278,17 @@ mod tests {
     }
 
     #[test]
+    fn literal_prefixes_are_not_identifiers_and_code_keeps_its_byte_offsets() {
+        let source =
+            "b'x' br#\"/*\"# c\"a\" cr#\"//\"# \"日本語\"\n/** 文 */ pub fn visible<'a>() {}";
+        let code = code_only(source);
+        assert_eq!(code.split_whitespace().next(), Some("pub"));
+        assert_eq!(code.find("visible"), source.find("visible"));
+        assert_eq!(code.lines().count(), source.lines().count());
+        assert!(code.contains("visible<'a>"));
+    }
+
+    #[test]
     fn prose_and_strings_are_not_code() {
         let source = "//! A doc comment naming pub struct Sneaky and a font.\n\
                       /* nested /* block */ comment with pub enum Hidden */\n\

@@ -559,6 +559,17 @@ mod tests {
     }
 
     #[test]
+    fn literal_prefixes_are_not_identifiers_and_code_keeps_its_byte_offsets() {
+        let source =
+            "b'x' br#\"/*\"# c\"a\" cr#\"//\"# \"日本語\"\n/** 文 */ pub fn visible<'a>() {}";
+        let code = without_prose(source);
+        assert_eq!(code.split_whitespace().next(), Some("pub"));
+        assert_eq!(code.find("visible"), source.find("visible"));
+        assert_eq!(code.lines().count(), source.lines().count());
+        assert!(code.contains("visible<'a>"));
+    }
+
+    #[test]
     fn blanking_keeps_every_line_break() {
         let source = "/*\n a\n b\n*/\nlet text = \"x\ny\";\n";
         assert_eq!(

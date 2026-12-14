@@ -1524,6 +1524,17 @@ mod tests {
     }
 
     #[test]
+    fn literal_prefixes_are_not_identifiers_and_code_keeps_its_byte_offsets() {
+        let source =
+            "b'x' br#\"/*\"# c\"a\" cr#\"//\"# \"日本語\"\n/** 文 */ pub fn visible<'a>() {}";
+        let code = code_only(source);
+        assert_eq!(code.split_whitespace().next(), Some("pub"));
+        assert_eq!(code.find("visible"), source.find("visible"));
+        assert_eq!(code.lines().count(), source.lines().count());
+        assert!(code.contains("visible<'a>"));
+    }
+
+    #[test]
     fn prose_mentioning_a_forbidden_token_is_not_a_violation() {
         let source = "//! Callers converting from an f64 pipeline convert once.\nlet em: i32 = 0;";
         assert_eq!(float_token(&code_only(source)), None);
