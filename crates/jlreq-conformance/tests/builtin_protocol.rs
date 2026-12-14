@@ -2388,7 +2388,7 @@ fn wire_document_checks_measured_fields_before_layout() -> io::Result<()> {
         ),
         (json!({"size":{},"frame":"unknown"}), "invalid size inline"),
         (
-            json!({"size":{"inline":2147483648_i64,"block":0}}),
+            json!({"size":{"inline":2_147_483_648_i64,"block":0}}),
             "invalid size inline",
         ),
         (
@@ -2420,7 +2420,10 @@ fn wire_document_checks_measured_fields_before_layout() -> io::Result<()> {
             json!({"line_extent":0,"breaks":false}),
             "invalid line_extent",
         ),
-        (json!({"line_extent":2147483648_i64}), "invalid line_extent"),
+        (
+            json!({"line_extent":2_147_483_648_i64}),
+            "invalid line_extent",
+        ),
     ] {
         let mut request = json!({
             "source":"日", "size":{"inline":8,"block":8}, "frame":"full-em",

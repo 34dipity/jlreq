@@ -956,9 +956,9 @@ module Reader = struct
             check (references line input && references number (some at))
         | _ -> refuse "reader JSON source differs");
         (match (some wrap).exp_desc with
-        | Texp_apply (validate,[(Nolabel,Arg item)]) ->
+        | Texp_apply (validate,[(Optional "number",Arg at); (Nolabel,Arg item)]) ->
             check (references (variable (named_binding bindings "request_of_json").vb_pat) validate
-                   && references (variable parsed.vb_pat) item)
+                   && references number (some at) && references (variable parsed.vb_pat) item)
         | _ -> refuse "reader envelope result differs")
     | _ -> refuse "reader JSON binding differs"
 

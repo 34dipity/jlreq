@@ -456,21 +456,62 @@
      (values start end)]
     [_ (fail-input "~a is not a pair of offsets" what)]))
 
-(: parse-request (-> JsonObject paragraph))
-(define (parse-request body)
-  (closed! "the request"
-           body
-           '(source size frame clusters line_extent breaks constructs tab_stops first_line_indent
-                    alignment widow_minimum_clusters writing_mode style))
-  (define source (string->bytes/utf-8 (want-string "source" (require-field body 'source))))
+(: measured-field (All (A) (-> (Option Positive-Integer) String (-> A) A)))
+(define (measured-field line reason read)
+  (if line
+      (with-handlers ([exn:fail? (lambda ([_e : exn:fail]) (fail-input "line ~a: ~a" line reason))])
+        (read))
+      (read)))
+
+(: input-size (-> JsonObject (Option Positive-Integer) extent))
+(define (input-size body line)
+  (define dimensions
+    (measured-field line "invalid request size"
+      (lambda ()
+        (define size (want-object "size" (require-field body 'size)))
+        (closed! "size" size '(inline block))
+        size)))
+  (define (read [name : Symbol] [reason : String]) : Positive-Integer
+    (measured-field line reason
+      (lambda () (want-positive reason (require-field dimensions name)))))
+  (extent (read 'inline "invalid size inline") (read 'block "invalid size block")))
+
+(: measured-clusters (-> JsonObject Bytes (Vectorof cluster)))
+(define (measured-clusters body source)
   (define limit (bytes-length source))
-  (define size (parse-size "size" (require-field body 'size)))
-  (define frame (want-enum "frame" (require-field body 'frame) frames))
-  (define clusters : (Vectorof cluster)
+  (define entries
     (for/vector : (Vectorof cluster) ([one : Json (in-list (want-array "clusters" (require-field body 'clusters)))]
                                       [index : Natural (in-naturals)])
       (parse-cluster index one limit)))
-  (define line-extent (want-positive "line_extent" (require-field body 'line_extent)))
+  (define end
+    (for/fold ([offset : Natural 0]) ([item (in-vector entries)])
+      (define last (cluster-end item))
+      (unless (and (= offset (cluster-start item)) (< offset last) (utf8-boundary? source last))
+        (fail-input "invalid measured range"))
+      last))
+  (unless (= end limit) (fail-input "incomplete source coverage"))
+  entries)
+
+(: parse-request (->* (JsonObject) ((Option Positive-Integer)) paragraph))
+(define (parse-request body [line #f])
+  (measured-field line "unexpected request field"
+    (lambda ()
+      (closed! "the request" body
+               '(source size frame clusters line_extent breaks constructs tab_stops first_line_indent
+                        alignment widow_minimum_clusters writing_mode style))))
+  (define source
+    (measured-field line "request source must be a string"
+      (lambda () (string->bytes/utf-8 (want-string "source" (require-field body 'source))))))
+  (define limit (bytes-length source))
+  (define size (input-size body line))
+  (define frame
+    (measured-field line "invalid request frame"
+      (lambda () (want-enum "frame" (require-field body 'frame) frames))))
+  (define clusters
+    (measured-field line "invalid request clusters" (lambda () (measured-clusters body source))))
+  (define line-extent
+    (measured-field line "invalid line_extent"
+      (lambda () (want-positive "line_extent" (require-field body 'line_extent)))))
   (define breaks : (Listof brk)
     (let ([stated (field body 'breaks)])
       (if (present? stated)

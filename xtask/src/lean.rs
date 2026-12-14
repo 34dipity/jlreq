@@ -3010,8 +3010,8 @@ mod tests {
             ("decode_line(&line)", "decode_line(&[])"),
             ("parse_json(line)", "parse_json(\"\")"),
             (
-                "validate_envelope(&envelope, false)?",
-                "validate_envelope(&envelope, true)?",
+                "validate_envelope(&envelope, false).map_err",
+                "validate_envelope(&envelope, true).map_err",
             ),
             (".write_all(b\"\\n\")", ".write_all(b\"\\r\")"),
             (

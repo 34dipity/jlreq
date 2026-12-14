@@ -302,8 +302,11 @@ suiteResponse value =
     [ ("code",oneOfNames ["input.break-inside-construct"]), ("range",orderedOffsets (<=)) ])] value
 
 paragraphRequest :: Json -> Either String Request
-paragraphRequest body = do
-  request <- requestValue body
+paragraphRequest = paragraphAt id
+
+paragraphAt :: (String -> String) -> Json -> Either String Request
+paragraphAt describe body = do
+  request <- requestValue describe body
   validateRequest request
   pure request
 
@@ -313,7 +316,7 @@ respondWith compose line input = do
   if version == "jlreq.conformance/2" then
     encodeEnvelope version identifier <$> documentResponse compose body
   else do
-    request <- paragraphRequest body
+    request <- paragraphAt (\reason -> "line " ++ show line ++ ": " ++ reason) body
     case compose request of
       Left (EngineError message) -> Left (Text.unpack message)
       Right response -> Right (encodeResponse identifier response)
@@ -1265,10 +1268,20 @@ style value = do
       ensure (maybe False (name `elem`) (lookup key styleOptions)) "Unknown style setting."
       pure (key, name)
 
-requestValue :: Json -> Either String Request
-requestValue value = do
-  fields <- object ["source", "size", "frame", "clusters", "line_extent", "breaks", "constructs", "tab_stops", "first_line_indent", "alignment", "widow_minimum_clusters", "writing_mode", "style"] value
-  Request <$> shapedFields fields <*> required "line_extent" positive fields <*> defaulted "breaks" [] (array breakValue) fields <*> defaulted "constructs" [] (array construct) fields <*> defaulted "tab_stops" [] (array tabStop) fields <*> defaulted "first_line_indent" 0 nonNegative fields <*> defaulted "alignment" Justify (enum [("start", Start), ("center", Center), ("end", End), ("justify", Justify)]) fields <*> optional "widow_minimum_clusters" smallPositive fields <*> defaulted "writing_mode" HorizontalTb (enum [("horizontal-tb", HorizontalTb), ("vertical-rl", VerticalRl)]) fields <*> defaulted "style" (Style (Text.pack "jlreq-2020") Map.empty) style fields
+requestValue :: (String -> String) -> Json -> Either String Request
+requestValue describe value = do
+  let field reason = either (const (Left (describe reason))) Right
+  fields <- field "unexpected request field" $ object ["source", "size", "frame", "clusters", "line_extent", "breaks", "constructs", "tab_stops", "first_line_indent", "alignment", "widow_minimum_clusters", "writing_mode", "style"] value
+  source <- field "request source must be a string" (required "source" stringValue fields)
+  dimensions <- field "invalid request size" (required "size" (object ["inline","block"]) fields)
+  width <- field "invalid size inline" (required "inline" positive dimensions)
+  depth <- field "invalid size block" (required "block" positive dimensions)
+  metrics <- field "invalid request frame" (required "frame" frame fields)
+  clusters <- field "invalid request clusters" (required "clusters" (array cluster) fields)
+  let measured = ShapedText (Text.pack source) (Size width depth) metrics clusters
+  field "invalid request clusters" (validateCoverage measured)
+  measure <- field "invalid line_extent" (required "line_extent" positive fields)
+  Request measured measure <$> defaulted "breaks" [] (array breakValue) fields <*> defaulted "constructs" [] (array construct) fields <*> defaulted "tab_stops" [] (array tabStop) fields <*> defaulted "first_line_indent" 0 nonNegative fields <*> defaulted "alignment" Justify (enum [("start", Start), ("center", Center), ("end", End), ("justify", Justify)]) fields <*> optional "widow_minimum_clusters" smallPositive fields <*> defaulted "writing_mode" HorizontalTb (enum [("horizontal-tb", HorizontalTb), ("vertical-rl", VerticalRl)]) fields <*> defaulted "style" (Style (Text.pack "jlreq-2020") Map.empty) style fields
 
 utf8Width :: Char -> Int
 utf8Width c | ord c < 0x80 = 1
@@ -1290,14 +1303,17 @@ distinctPositions positions = adjacentDifferent (sort positions)
 clusterKeyAdmitted :: Frame -> Unit -> Bool -> Bool
 clusterKeyAdmitted metricsFrame scalarCount listed = metricsFrame == Proportional || scalarCount == 1 || scalarCount == 2 && listed
 
-validateShaped :: ShapedText -> Either String ()
-validateShaped text = do
+validateCoverage :: ShapedText -> Either String ()
+validateCoverage text = do
   let scalarBoundaries = scanl (+) 0 (map utf8Width (Text.unpack (shapedSource text)))
       scalarEnds = Set.fromList scalarBoundaries
       ranges = map clusterRange (shapedClusters text)
       ends = 0 : map rangeEnd ranges
   ensure (and (zipWith (\previous r -> previous == rangeStart r && rangeStart r < rangeEnd r && Set.member (rangeEnd r) scalarEnds) ends ranges)) "Clusters must cover UTF-8 scalars contiguously with nonempty ranges."
   ensure (sum (map (\r -> rangeEnd r - rangeStart r) ranges) == sum (map utf8Width (Text.unpack (shapedSource text)))) "Clusters must cover the entire source."
+
+validateShaped :: ShapedText -> Either String ()
+validateShaped text = do
   mapM_ validateKey (shapedClusters text)
   where
     source = prepareSource (shapedSource text)
@@ -1326,7 +1342,7 @@ validateRequest request = do
     mandatoryEdges = 0 : sort [breakOffset b | b <- requestBreaks request, breakKind b == Mandatory, breakOffset b > 0]
     mandatorySpans = zip mandatoryEdges (drop 1 mandatoryEdges ++ [sum (map utf8Width (Text.unpack (shapedSource text)))])
     within allowed (Range start end) = ensure (start < end && start `elem` allowed && end `elem` allowed) "Range must have nonempty shaped-cluster coverage."
-    annotation value = validateShaped value >> ensure (not (null (shapedClusters value))) "Annotation must not be empty."
+    annotation value = validateCoverage value >> validateShaped value >> ensure (not (null (shapedClusters value))) "Annotation must not be empty."
     uncrossed (Range a b, Range c d) = not ((a < c && c < b && b < d) || (c < a && a < d && d < b))
     covers (Range start end) ranges = and (zipWith (\previous r -> previous == rangeStart r) (start : map rangeEnd ranges) ranges) && case reverse ranges of
       [] -> start == end

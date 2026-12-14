@@ -447,7 +447,12 @@ fn run_stream(
         })?;
         let (protocol, id, request) = request_header(&envelope)
             .map_err(|reason| format!("line {line_number}: {}", reason.message()))?;
-        validate_envelope(&envelope, false)?;
+        validate_envelope(&envelope, false).map_err(|error| match error.wire {
+            Some(reason) if protocol == validation::PROTOCOL => {
+                RunError::Message(format!("line {line_number}: {reason}"))
+            },
+            _ => RunError::Validation(error),
+        })?;
         let response = if protocol == DOCUMENT_PROTOCOL {
             document_response(request)?
         } else {

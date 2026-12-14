@@ -14,23 +14,36 @@ pub(crate) const DOCUMENT_PROTOCOL: &str = "jlreq.conformance/2";
 pub(crate) const SPEC: &str = jlreq_core::SPECIFICATION;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ValidationError(String);
+pub(crate) struct ValidationError {
+    detail: String,
+    pub(crate) wire: Option<&'static str>,
+}
+
+impl ValidationError {
+    const fn field(mut self, message: &'static str) -> Self {
+        self.wire = Some(message);
+        self
+    }
+}
 
 impl From<String> for ValidationError {
     fn from(message: String) -> Self {
-        Self(message)
+        Self {
+            detail: message,
+            wire: None,
+        }
     }
 }
 
 impl From<&str> for ValidationError {
     fn from(message: &str) -> Self {
-        Self(message.to_owned())
+        Self::from(message.to_owned())
     }
 }
 
 impl fmt::Display for ValidationError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
+        formatter.write_str(&self.detail)
     }
 }
 
@@ -1134,9 +1147,11 @@ const PROFILES: &[&str] = &[
 
 pub(crate) fn validate_request(value: &Value) -> Result<(), ValidationError> {
     let request = object(value, "request")?;
-    only_fields(request, REQUEST_FIELDS, "request")?;
+    only_fields(request, REQUEST_FIELDS, "request")
+        .map_err(|e| e.field("unexpected request field"))?;
     validate_shaped_text(request, "request")?;
-    let line_extent = positive_i32(request.get("line_extent"), "line_extent")?;
+    let line_extent = positive_i32(request.get("line_extent"), "line_extent")
+        .map_err(|e| e.field("invalid line_extent"))?;
 
     let source = string(request.get("source"), "source")?;
     if let Some(breaks) = request.get("breaks") {
@@ -1219,9 +1234,18 @@ pub(crate) fn validate_response(value: &Value) -> Result<(), ValidationError> {
 }
 
 fn validate_shaped_text(shaped: &Map<String, Value>, name: &str) -> Result<(), ValidationError> {
-    let source = string(shaped.get("source"), &format!("{name} source"))?;
-    validate_size(required(shaped, "size")?)?;
-    frame(shaped.get("frame"))?;
+    let source = string(shaped.get("source"), &format!("{name} source"))
+        .map_err(|e| e.field("request source must be a string"))?;
+    let value = required(shaped, "size").map_err(|e| e.field("invalid request size"))?;
+    validate_size(value)?;
+    frame(shaped.get("frame")).map_err(|e| e.field("invalid request frame"))?;
+    validate_input_clusters(shaped, source).map_err(|e| e.field("invalid request clusters"))
+}
+
+fn validate_input_clusters(
+    shaped: &Map<String, Value>,
+    source: &str,
+) -> Result<(), ValidationError> {
     let clusters = array(required(shaped, "clusters")?, "clusters")?;
     let mut expected_start = 0_usize;
     for entry in clusters {
@@ -1549,10 +1573,10 @@ fn validate_diagnostic(value: &Value) -> Result<(), ValidationError> {
 }
 
 fn validate_size(value: &Value) -> Result<(), ValidationError> {
-    let size = object(value, "size")?;
-    only_fields(size, &["inline", "block"], "size")?;
-    positive_i32(size.get("inline"), "size inline")?;
-    positive_i32(size.get("block"), "size block")?;
+    let size = object(value, "size").map_err(|e| e.field("invalid request size"))?;
+    only_fields(size, &["inline", "block"], "size").map_err(|e| e.field("invalid request size"))?;
+    positive_i32(size.get("inline"), "size inline").map_err(|e| e.field("invalid size inline"))?;
+    positive_i32(size.get("block"), "size block").map_err(|e| e.field("invalid size block"))?;
     Ok(())
 }
 

@@ -1857,7 +1857,7 @@ mod tests {
         Option<&'static str>,
     );
 
-    fn ocaml_reader_changes() -> [ReaderChange; 8] {
+    fn ocaml_reader_changes() -> [ReaderChange; 9] {
         let protocol = "engines/ocaml/proto/protocol.ml";
         let main = "engines/ocaml/bin/jlreq_ocaml_engine.ml";
         [
@@ -1884,6 +1884,12 @@ mod tests {
                 protocol,
                 "String.for_all Json.is_space line",
                 "String.for_all Json.is_space \"\"",
+                None,
+            ),
+            (
+                protocol,
+                "request_of_json ~number value",
+                "request_of_json ~number:1 value",
                 None,
             ),
             (

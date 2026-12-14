@@ -24,7 +24,8 @@
 (define specification : String "jlreq-2020-08-11+unicode-17.0.0")
 
 (struct request ([id : String] [body : JsonObject]) #:transparent)
-(struct document-request request () #:transparent)
+(struct wire-request request ([number : Positive-Integer]) #:transparent)
+(struct document-request wire-request () #:transparent)
 (struct missing () #:transparent)
 (define absent (missing))
 (define-type OutputTransform (U 'identity 'rotate-clockwise 'tate-chu-yoko))
@@ -405,7 +406,7 @@
     (define expected (hash-ref envelope 'expected))
     (unless (if document? (suite-document? body expected) (suite-response? expected))
       (fail "line ~a: invalid expected response" number)))
-  (if document? (document-request id body) (request id body)))
+  (if document? (document-request id body number) (wire-request id body number)))
 
 (: empty-layout (-> JsonObject))
 (define (empty-layout)
@@ -1117,7 +1118,8 @@
 
 (: paragraph-answer (-> request JsonObject))
 (define (paragraph-answer one)
-  (define result (compose-paragraph (parse-request (request-body one))))
+  (define number (and (wire-request? one) (wire-request-number one)))
+  (define result (compose-paragraph (parse-request (request-body one) number)))
   (response-envelope (request-id one)
                      (if (refusal? result)
                          (refusal->json result)

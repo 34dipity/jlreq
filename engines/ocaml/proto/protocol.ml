@@ -50,6 +50,7 @@ let fail format = Printf.ksprintf (fun message -> raise (Invalid message)) forma
 type request = {
   id : string;  (** The case identifier, echoed verbatim in the response. *)
   body : Json.t;  (** The [request] object, unexamined at this layer. *)
+  number : int;
   version : string;  (** The version to use for the response. *)
 }
 
@@ -926,8 +927,46 @@ let page_geometry body =
   in
   (measure, grid, Some plan)
 
+(** Inspect the measured fields in protocol order before normalization. *)
+let measured_fields body =
+  let field reason check = try check () with Invalid _ -> fail "%s" reason in
+  field "unexpected request field" (fun () ->
+      closed "request" body
+        [ "source"; "size"; "frame"; "clusters"; "line_extent"; "breaks"; "constructs";
+          "tab_stops"; "first_line_indent"; "alignment"; "widow_minimum_clusters";
+          "writing_mode"; "style" ]);
+  let source = field "request source must be a string" (fun () ->
+      string_field "request" body "source") in
+  let size = field "invalid request size" (fun () ->
+      let size = required "request" body "size" in
+      if Option.is_none (Json.object_value size) then fail "expected a size";
+      closed "size" size [ "inline"; "block" ];
+      size) in
+  let positive value name reason =
+    if not (Option.fold ~none:false ~some:Expected.positive (Json.member name value)) then
+      fail "%s" reason
+  in
+  positive size "inline" "invalid size inline";
+  positive size "block" "invalid size block";
+  field "invalid request frame" (fun () ->
+      ignore (frame_of_string "request" (string_field "request" body "frame")));
+  field "invalid request clusters" (fun () ->
+      let next expected item =
+        let open Model in
+        let cluster = cluster_of_json item in
+        if cluster.first <> expected || cluster.last <= expected
+           || not (Utf8.is_boundary source cluster.last)
+           || Option.fold ~none:false ~some:(fun (s : Model.size) ->
+                s.inline <= 0 || s.block <= 0) cluster.size_override
+        then fail "invalid measured range";
+        cluster.last
+      in
+      let last = List.fold_left next 0 (array_field "request" body "clusters") in
+      if last <> String.length source then fail "incomplete coverage");
+  positive body "line_extent" "invalid line_extent"
+
 (** Check the envelope in field order before reading the paragraph or document. *)
-let request_of_json (envelope : Json.t) : request =
+let request_of_json ?(number = 1) (envelope : Json.t) : request =
   if Option.is_none (Json.object_value envelope) then fail "message must be an object";
   let version =
     match Json.member_string "protocol" envelope with
@@ -969,7 +1008,7 @@ let request_of_json (envelope : Json.t) : request =
               else Expected.document matches_grid result) then
         fail "invalid expected response"
   | _ -> ());
-  { id; body; version }
+  { id; body; number; version }
 
 
 let document_block mode measure value =
@@ -1777,7 +1816,7 @@ let request_of_line ?(number = 1) ?(at_limit = false) (line : string) : request 
   else if at_limit then fail "input exceeds the 200000 message limit"
   else
     let value = Json.parse ~number line in
-    try Some (request_of_json value) with Invalid message -> fail "line %d: %s" number message
+    try Some (request_of_json ~number value) with Invalid message -> fail "line %d: %s" number message
 
 (** Read one request, compose it, and answer it: with a layout, or with a refusal when the request states a break strictly inside an indivisible construct.
     A refusal is an answer like a layout, so the engine goes on to the next request after it.
@@ -1785,9 +1824,11 @@ let request_of_line ?(number = 1) ?(at_limit = false) (line : string) : request 
 let answer (request : request) : Json.t =
   let response =
     if String.equal request.version document_protocol then document_response request.body
-    else
-    match paragraph_of_json request.body with
-    | measured -> json_of_layout (compose_paragraph measured)
-    | exception Paragraph.Break_inside_construct offset -> refusal_response ~offset
+    else (
+      (try measured_fields request.body
+       with Invalid reason -> fail "line %d: %s" request.number reason);
+      match paragraph_of_json request.body with
+      | measured -> json_of_layout (compose_paragraph measured)
+      | exception Paragraph.Break_inside_construct offset -> refusal_response ~offset)
   in
   wrap request.version ~id:request.id ~response
