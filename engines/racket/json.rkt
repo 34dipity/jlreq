@@ -228,7 +228,9 @@
       [(#\tab) (display "\\t" out)]
       [else
        (if (char<? character #\space)
-           (fprintf out "\\u~04x" (char->integer character))
+           (let ([code (char->integer character)])
+             (display (if (< code 16) "\\u000" "\\u00") out)
+             (display (number->string code 16) out))
            (write-char character out))]))
   (write-char #\" out))
 

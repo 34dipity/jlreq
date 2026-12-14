@@ -114,4 +114,51 @@ private theorem key_order_witness :
       (fun a b => a.1 ≤ b.1) :=
   key_order [([230, 151, 165], [49]), ([105, 100], [50])]
 
+/-- A digit of a lowercase hexadecimal escape. -/
+def hex (n : Nat) : UInt8 :=
+  (if n < 10 then n + 48 else n + 87).toUInt8
+
+/-- The wire representation of U+0000 through U+001F. -/
+def escapeControl (control : Fin 32) : List UInt8 :=
+  match control.val with
+  | 8 => [92, 98]
+  | 9 => [92, 116]
+  | 10 => [92, 110]
+  | 12 => [92, 102]
+  | 13 => [92, 114]
+  | n => [92, 117, 48, 48, hex (n / 16), hex (n % 16)]
+
+/-- Read a lowercase hexadecimal digit in a response. -/
+def hexValue (byte : UInt8) : Option Nat :=
+  if 48 ≤ byte ∧ byte ≤ 57 then some (byte.toNat - 48)
+  else if 97 ≤ byte ∧ byte ≤ 102 then some (byte.toNat - 87)
+  else none
+
+/-- Decode a single control escape at a known string boundary. -/
+def readControl (bytes : List UInt8) : Option Nat :=
+  match bytes with
+  | [92, 98] => some 8
+  | [92, 116] => some 9
+  | [92, 110] => some 10
+  | [92, 102] => some 12
+  | [92, 114] => some 13
+  | [92, 117, 48, 48, a, b] => do
+    let hi ← hexValue a
+    let lo ← hexValue b
+    if hi < 2 then some (hi * 16 + lo) else none
+  | _ => none
+
+/-- All 32 controls round trip without placing any raw control byte in the response. -/
+theorem escape_control (control : Fin 32) :
+    readControl (escapeControl control) = some control.val ∧
+    (escapeControl control).all (fun byte => decide (32 ≤ byte.toNat)) = true := by
+  revert control
+  decide
+
+/-- ESC exercises an alphabetic hexadecimal digit. -/
+private theorem escape_control_witness :
+    readControl (escapeControl 27) = some 27 ∧
+    (escapeControl 27).all (fun byte => decide (32 ≤ byte.toNat)) = true :=
+  escape_control 27
+
 end Jlreq.Wire

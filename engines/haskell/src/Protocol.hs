@@ -347,6 +347,11 @@ quote contents = '\x22' : concatMap escaped contents ++ "\""
   where
     escaped '\x22' = "\\\""
     escaped '\\' = "\\\\"
+    escaped '\b' = "\\b"
+    escaped '\t' = "\\t"
+    escaped '\n' = "\\n"
+    escaped '\f' = "\\f"
+    escaped '\r' = "\\r"
     escaped c | ord c < 32 = let digits = showHex (ord c) "" in "\\u" ++ replicate (4 - length digits) '0' ++ digits
               | otherwise = [c]
 

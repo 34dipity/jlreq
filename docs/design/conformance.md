@@ -35,6 +35,10 @@ Earlier responses remain on standard output.
 Write each response as compact UTF-8 followed by one line feed.
 Order the keys of every object by the UTF-8 bytes of the decoded key.
 Keep arrays in their original order.
+Use the five short control escapes `\b`, `\t`, `\n`, `\f`, and `\r`.
+Use four lowercase hexadecimal digits for each remaining control below U+0020.
+Escape quotation marks and reverse solidus characters.
+Write each remaining scalar as UTF-8.
 Object order is a protocol choice.
 The [JSON object model](https://www.rfc-editor.org/rfc/rfc8259.html#section-4) permits other orders.
 

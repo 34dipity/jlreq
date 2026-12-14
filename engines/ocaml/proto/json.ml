@@ -289,7 +289,7 @@ let write_string buffer text =
       | '\r' -> Buffer.add_string buffer "\\r"
       | '\t' -> Buffer.add_string buffer "\\t"
       | character when Char.code character < 0x20 ->
-        Buffer.add_string buffer (Printf.sprintf "\\u%04X" (Char.code character))
+        Buffer.add_string buffer (Printf.sprintf "\\u%04x" (Char.code character))
       | character -> Buffer.add_char buffer character)
     text;
   Buffer.add_char buffer '"'
