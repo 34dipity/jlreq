@@ -102,6 +102,27 @@ fn the_composer_can_be_reused_after_a_source_refusal() {
 }
 
 #[test]
+fn a_ruby_boundary_needs_a_real_preceding_cluster() {
+    let text = shaped().expect("two measured characters");
+    let paragraph = Paragraph::builder(text.clone(), text.size().inline())
+        .build()
+        .expect("valid paragraph");
+    let context = super::LineContext {
+        index: 0,
+        start: 0,
+        end: 2,
+    };
+    let style = Style::default();
+    for before in [2, usize::MAX.checked_sub(1).expect("one less"), usize::MAX] {
+        assert_eq!(
+            super::ruby_boundary_separation_after(context.with_style(&paragraph, &style), before),
+            Err(ComposeError::Invariant(InvariantId::ClusterSourceInvalid)),
+            "{before}"
+        );
+    }
+}
+
+#[test]
 fn a_ruby_base_cannot_end_in_the_middle_of_a_cluster() {
     let text = shaped().expect("two measured characters");
     let paragraph = Paragraph::builder(text.clone(), text.size().inline())
