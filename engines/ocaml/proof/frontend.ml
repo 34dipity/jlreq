@@ -924,6 +924,161 @@ let ruby_callers helper model_path model_source pipeline pipeline_source spec st
   ruby_slot_callers pipeline helper;
   annotation_callers pipeline helper model_path
 
+module Reader = struct
+  let protocol = "build/default/engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt"
+  let json = "build/default/engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt"
+  let utf8 = "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt"
+  let executable = "build/default/engines/ocaml/bin/.jlreq_ocaml_engine.eobjs/byte/dune__exe__Jlreq_ocaml_engine.cmt"
+
+  let check condition = if not condition then refuse "reader binding differs"
+
+  let rec alphabet byte value =
+    builtin Predef.path_bool value.exp_type;
+    match value.exp_desc with
+    | Texp_apply ({exp_desc=Texp_ident (op,_,_); _}, [(Nolabel,Arg a); (Nolabel,Arg b)])
+      when standard op "||" -> alphabet byte a @ alphabet byte b
+    | Texp_apply ({exp_desc=Texp_ident (op,_,_); _},
+                  [(Nolabel,Arg input); (Nolabel,Arg {exp_desc=Texp_constant (Const_char ch); _})])
+      when standard op "=" && references byte input ->
+        builtin Predef.path_char input.exp_type;
+        [string_of_int (Char.code ch)]
+    | _ -> refuse "reader expects byte equality or disjunction"
+
+  let some value = match value.exp_desc with
+    | Texp_construct (_,tag,[field]) when tag.cstr_name = "Some" -> field
+    | _ -> refuse "reader argument missing"
+
+  let decoded_json bindings line number value = match value.exp_desc with
+    | Texp_let (Nonrecursive,[parsed],{exp_desc=Texp_try (wrap,_,[]); _}) ->
+        (match parsed.vb_expr.exp_desc with
+        | Texp_apply (parse,[(Optional "number",Arg at); (Nolabel,Arg input)])
+          when called (exported json "parse") parse ->
+            check (references line input && references number (some at))
+        | _ -> refuse "reader JSON source differs");
+        (match (some wrap).exp_desc with
+        | Texp_apply (validate,[(Nolabel,Arg item)]) ->
+            check (references (variable (named_binding bindings "request_of_json").vb_pat) validate
+                   && references (variable parsed.vb_pat) item)
+        | _ -> refuse "reader envelope result differs")
+    | _ -> refuse "reader JSON binding differs"
+
+  let dispatch bindings =
+    let request = named_binding bindings "request_of_line" in
+    match request.vb_expr.exp_desc with
+    | Texp_function
+        ([{fp_arg_label=Optional "number";fp_kind=Tparam_optional_default (at,_);_};
+          {fp_arg_label=Optional "at_limit";fp_kind=Tparam_optional_default (full,_);_};
+          {fp_arg_label=Nolabel;fp_kind=Tparam_pat input;_}],
+         Tfunction_body {exp_desc=Texp_sequence
+           ({exp_desc=Texp_ifthenelse (malformed,_,None);_},
+            {exp_desc=Texp_ifthenelse (blank,
+              {exp_desc=Texp_construct (_,skip,[]);_},
+              Some {exp_desc=Texp_ifthenelse (limit,_,Some message);_});_});_}) ->
+        let line = variable input in
+        builtin Predef.path_string input.pat_type;
+        (match application ["Stdlib";"not"] malformed with
+        | [test] -> check (direct_call (exported utf8 "is_valid") [line] test)
+        | _ -> refuse "reader UTF-8 test differs");
+        (match application ["Stdlib";"String";"for_all"] blank with
+        | [test;source] -> check (called (exported json "is_space") test && references line source)
+        | _ -> refuse "reader blank test differs");
+        check (skip.cstr_name = "None" && references (variable full) limit);
+        decoded_json bindings line (variable at) message
+    | _ -> refuse "reader checks are absent or reordered"
+
+  let case tag choice =
+    check (Option.is_none choice.c_guard);
+    match choice.c_lhs.pat_desc with
+    | Tpat_value pattern ->
+        let pat = (pattern :> pattern) in
+        (match Types.get_desc pat.pat_type with
+        | Types.Tconstr (path,[_],_) -> check (Path.same path Predef.path_option)
+        | _ -> refuse "reader branch must match an option");
+        (match pat.pat_desc with
+        | Tpat_construct (_,ctor,args,None) when ctor.cstr_name = tag -> args
+        | _ -> refuse "reader branch constructor differs")
+    | _ -> refuse "reader result is not a value"
+
+  let option value = match value.exp_desc with
+    | Texp_match (test,[empty;present],[],Total) ->
+        (match case "None" empty, case "Some" present with
+        | [],[bound] -> test, empty.c_rhs, bound, present.c_rhs
+        | _ -> refuse "reader pattern arity differs")
+    | _ -> refuse "reader option branches differ"
+
+  let continuation identity value = match value.exp_desc with
+    | Texp_apply (callee,[(Nolabel, Arg number); (Nolabel, Arg total); (Nolabel, Arg count)])
+      when references identity callee -> number,total,count
+    | _ -> refuse "reader continuation differs"
+
+  let rec actions value = match value.exp_desc with
+    | Texp_sequence (first,tail) -> first :: actions tail
+    | _ -> [value]
+
+  let deliver loop (number,remaining) (line,consumed) body =
+    let call, skip, request, answer = option body in
+    (match call.exp_desc with
+    | Texp_apply (callee, [(Optional "number",Arg at); (Optional "at_limit",Arg full); (Nolabel,Arg input)])
+      when called (exported protocol "request_of_line") callee ->
+        check (references number (some at) && references line input);
+        (match application ["Stdlib";"="] (some full) with
+        | [count;{exp_desc=Texp_constant (Const_int 0);_}] -> check (references remaining count)
+        | _ -> refuse "reader limit differs")
+    | _ -> refuse "reader executable uses another line source");
+    let _,bytes,left = continuation loop skip in
+    check (references consumed bytes && references remaining left);
+    (match answer.exp_desc with
+    | Texp_let (Nonrecursive,[result],emit) ->
+        check (direct_call (exported protocol "answer") [variable request] result.vb_expr);
+        let tail = match actions emit with
+          | [_;_;_;tail] -> tail
+          | _ -> refuse "reader output sequence differs" in
+        let _,bytes,decrement = continuation loop tail in
+        check (references consumed bytes);
+        (match application ["Stdlib";"-"] decrement with
+        | [count;{exp_desc=Texp_constant (Const_int 1);_}] -> check (references remaining count)
+        | _ -> refuse "reader count differs")
+    | _ -> refuse "reader result is unused")
+
+  let serve bindings service = match service.vb_expr.exp_desc with
+    | Texp_function ([_],Tfunction_body {exp_desc=Texp_let (Nonrecursive,[buffer],
+          {exp_desc=Texp_let (Recursive,[loop],start);_});_}) ->
+        let identity = variable loop.vb_pat in
+        (match continuation identity start with
+        | {exp_desc=Texp_constant (Const_int 1);_}, {exp_desc=Texp_constant (Const_int 0);_},
+          {exp_desc=Texp_constant (Const_int 200000);_} -> ()
+        | _ -> refuse "reader initial state differs");
+        let parameters, body = function_parts loop in
+        let read,_,record,action = option body in
+        (match parameters, read.exp_desc, record.pat_desc with
+        | [number;total;remaining], Texp_apply (callee,[(Nolabel,Arg input);(Nolabel,Arg used)]),
+          Tpat_tuple [None,line;None,consumed] ->
+            check (references (variable (named_binding bindings "read_record").vb_pat) callee
+                   && references (variable buffer.vb_pat) input && references total used);
+            deliver identity (number,remaining) (variable line,variable consumed) action
+        | _ -> refuse "reader input is not the returned record")
+    | _ -> refuse "reader loop is absent"
+
+  let run () =
+    let bindings = native_bindings (annotation executable "engines/ocaml/bin/jlreq_ocaml_engine.ml") in
+    let service = named_binding bindings "serve" in
+    (match List.rev bindings with
+    | entry :: _ ->
+        (match actions entry.vb_expr with
+        | [_;_;_;{exp_desc=Texp_try
+            ({exp_desc=Texp_apply (start,[(Nolabel,Arg {exp_desc=Texp_construct (_,unit,[]);_})]);_},_,[]);_};_] ->
+            check (unit.cstr_name = "()" && references (variable service.vb_pat) start)
+        | _ -> refuse "reader entry point bypasses serve")
+    | [] -> refuse "reader entry point missing");
+    serve bindings service;
+    ignore (annotation utf8 "engines/ocaml/lib/utf8.ml");
+    dispatch (native_bindings (annotation protocol "engines/ocaml/proto/protocol.ml"));
+    let fields = native_bindings (annotation json "engines/ocaml/proto/json.ml") in
+    match function_parts (named_binding fields "is_space") with
+    | [byte],body -> print_endline (String.concat "\t" ("all-bytes" :: alphabet byte body))
+    | _ -> refuse "reader whitespace predicate differs"
+end
+
 let main () =
   if Sys.ocaml_version <> "5.5.0" || Sys.int_size <> 63 then refuse "expected OCaml 5.5.0 int63";
   match Array.to_list Sys.argv with
@@ -940,6 +1095,8 @@ let main () =
     ruby_callers helper model model_source pipeline pipeline_source spec style;
     attachment_output_contract helper layout (annotation pipeline pipeline_source);
     ruby_helpers helper source model model_source layout layout_source
+  | [_; "reader"] ->
+    (try Reader.run () with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
     dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"
       "build/default/engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt"
