@@ -852,6 +852,18 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "2.6.2",
+            0,
+            "the left-hand page is always an odd page",
+            "the left-hand page is always an even page",
+        ),
+        (
+            "2.6.2",
+            1,
+            "左ページは偶数ページ，右ページは奇数ページ",
+            "左ページは奇数ページ，右ページは偶数ページ",
+        ),
+        (
             "2.3.2",
             0,
             "lines are arranged from right to left.",

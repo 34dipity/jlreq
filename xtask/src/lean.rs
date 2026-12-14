@@ -1941,6 +1941,23 @@ mod tests {
         assert!(!rejects(&tree));
         for (path, before, after) in [
             (
+                grid,
+                "ordinal.checked_div(count)?.checked_add(1)?",
+                "ordinal.checked_div(count)?",
+            ),
+            (grid, "self.page.div_euclid(2)", "self.page.div_euclid(3)"),
+            (
+                grid,
+                "WritingMode::VerticalRl => page % 2 == 1",
+                "WritingMode::VerticalRl => page % 2 == 0",
+            ),
+            (model, "ordinal / columns + 1", "ordinal / columns"),
+            (
+                model,
+                "then decide (page % 2 = 1)",
+                "then decide (page % 2 = 0)",
+            ),
+            (
                 axis,
                 "end.units.checked_sub(self.units)",
                 "end.units.checked_add(self.units)",
