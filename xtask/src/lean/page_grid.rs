@@ -2346,9 +2346,6 @@ impl<'a> Contents<'a> {
         results: &[jlreq_core::PageLayout],
         out: &mut PageRows,
     ) -> Result<(), RunError> {
-        if self.notes.is_empty() {
-            return Ok(());
-        }
         let mut parts = Vec::new();
         let mut offsets = Vec::new();
         for (i, part) in self.notes.iter().enumerate() {
@@ -2636,7 +2633,6 @@ fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunErro
     ];
     if let Some(geometry) = &grid
         && !input.blocks.is_empty()
-        && input.figures.is_empty()
     {
         return footnotes::paginate(&input, geometry);
     }
@@ -2691,15 +2687,16 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         paragraphs.push(parts);
     }
     for (anchor, item, wrap) in &input.figures {
-        let Some((_, wrapped_item)) = wrap else {
-            return unsupported_illustration(input);
-        };
         if item.position(grid, grid.size().block()).is_none() {
             return Ok(refusal(anchor.id, "layout.illustration-does-not-fit", 0..0));
         }
         let index = indexes
             .get(anchor.target)
             .ok_or("missing illustration source")?;
+        let Some((_, wrapped_item)) = wrap else {
+            plan = plan.with_relative_illustration(*index, anchor.byte, *item);
+            continue;
+        };
         if input
             .blocks
             .get(*index)
@@ -2742,15 +2739,6 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
     page_result(input, geometry, &results, notes)
 }
 
-fn unsupported_illustration(input: &DocumentInput<'_>) -> Result<Value, RunError> {
-    let first = input.figures.first().ok_or("missing illustration")?;
-    Ok(refusal(
-        first.0.id,
-        "layout.illustration-does-not-fit",
-        0..0,
-    ))
-}
-
 fn page_failure(
     input: &DocumentInput<'_>,
     composer: &jlreq_core::Composer,
@@ -2788,7 +2776,13 @@ fn page_result(
     notes: Contents<'_>,
 ) -> Result<Value, RunError> {
     let (grid, _, _) = input.grid.ok_or("missing grid")?;
-    let mut out = PageRows::default();
+    let (wrapped, relative) = (0..input.figures.len())
+        .partition(|i| input.figures.get(*i).is_some_and(|f| f.2.is_some()));
+    let mut out = PageRows {
+        wrapped,
+        relative,
+        ..PageRows::default()
+    };
     for (block, result) in input.blocks.iter().zip(results) {
         out.push(input, block, result)?;
     }
@@ -2804,6 +2798,8 @@ fn page_result(
 
 #[derive(Default)]
 struct PageRows {
+    wrapped: Vec<usize>,
+    relative: Vec<usize>,
     rows: Vec<Value>,
     diagnostics: Vec<Value>,
     positions: Vec<PagePosition>,
@@ -2849,15 +2845,20 @@ impl PageRows {
             .and_then(Value::as_array)
             .ok_or("missing line")?;
         let mut figures = result.illustrations().iter().peekable();
+        let mut plates = result.relative_illustrations().iter().peekable();
         let mut tables = result.tables().chunk_by(|a, b| a.0 == b.0).peekable();
-        for ((line, body), (position, measure)) in lines
+        for (n, ((line, body), (position, measure))) in lines
             .iter()
             .zip(result.layout().lines())
             .zip(result.positions().iter().zip(result.measures()))
+            .enumerate()
         {
             while let Some(&&(index, at)) = figures.peek() {
-                let (anchor, item, wrap) =
-                    input.figures.get(index).ok_or("missing illustration")?;
+                let (anchor, item, wrap) = self
+                    .wrapped
+                    .get(index)
+                    .and_then(|i| input.figures.get(*i))
+                    .ok_or("missing illustration")?;
                 if anchor.target != id || !body.range().contains(&anchor.byte) {
                     break;
                 }
@@ -2868,12 +2869,29 @@ impl PageRows {
                 self.count = self.count.checked_add(1).ok_or("too many illustrations")?;
             }
             let mut row = json!({"block_id":id,"line":line});
-            if !input.figures.is_empty() && block.heading.is_none() {
+            if !self.wrapped.is_empty() && block.heading.is_none() {
                 let fields = row.as_object_mut().ok_or("missing document row")?;
                 fields.insert("measure".into(), Value::from(measure.units()));
             }
             self.rows.push(row);
             self.positions.push(*position);
+            if block.heading.is_some() && n.checked_add(1) != Some(lines.len()) {
+                continue;
+            }
+            while let Some(&&(index, at, kind)) = plates.peek() {
+                let pic = self
+                    .relative
+                    .get(index)
+                    .and_then(|i| input.figures.get(*i))
+                    .ok_or("missing picture")?;
+                if pic.0.target != id || pic.0.byte >= body.range().end {
+                    break;
+                }
+                self.rows.push(figure_row(pic, kind)?);
+                self.positions.push(at);
+                plates.next().ok_or("missing picture")?;
+                self.count = self.count.checked_add(1).ok_or("too many illustrations")?;
+            }
             while let Some(&(index, _)) = tables.peek().and_then(|g| g.first()) {
                 let table = input.tables.get(index).ok_or("missing table")?;
                 if table.mark.target != id || !body.range().contains(&table.mark.byte) {
@@ -2885,7 +2903,7 @@ impl PageRows {
         if tables.next().is_some() {
             return Err("unplaced table".into());
         }
-        if figures.next().is_some() {
+        if figures.next().is_some() || plates.next().is_some() {
             return Err("unplaced illustration".into());
         }
         Ok(())

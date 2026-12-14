@@ -323,7 +323,6 @@ fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunErro
     ];
     if let Some(geometry) = &grid
         && !input.blocks.is_empty()
-        && input.figures.is_empty()
     {
         return footnotes::paginate(&input, geometry);
     }

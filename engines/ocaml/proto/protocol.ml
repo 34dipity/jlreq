@@ -1303,7 +1303,8 @@ type dividable = {
 }
 
 type strip = int * int * (int * int) option
-type page_state = int * int * int * strip list * int list * int * bool * int option * bool
+type page_state = (int * int * int * strip list * int list * int * bool * int option * bool)
+                  * (int * int * int) list * int option
 type page_cut = {
   slice_start : int;
   slice_end : int;
@@ -1478,7 +1479,58 @@ let release_tables grid tables blocked ((state,cut,cost) as original) =
   | Some (_,_,_,_,[]) -> Some original
   | Some (dest,after,left,fee,parts) ->
     let final = dest,after,total,[],limits,0,false,left,dest <> cut.absolute in
-    Some (final,{cut with tables=List.rev parts},fee)
+    Some (final,{cut with tables=cut.tables @ List.rev parts},fee)
+
+let enter_booking grid ((base,_,reserved,price,entries,shift) as flow) =
+  match reserved with
+  | None -> flow
+  | Some next ->
+    let col,slot,total,bands,limits,_,_,room,_ = base in
+    let used = List.fold_left (fun edge (_,b,_) -> max edge b) slot bands in
+    let slack = max 0 (vacancy grid used room) in
+    (col+1,next,total,[],limits,0,false,None,true),[],None,
+      add_space price (slack*slack),entries,shift
+
+let place_plate grid source final flow pic =
+  let ((column,slot,total,bands,limits,prior,keep,room,split) as state),
+      trail,_,price,parts,shift = enter_booking grid flow in
+  let step = grid.line_step and gap = grid.line_step-grid.em in
+  let height = pic.dimensions.Model.block in
+  let slots = (height+gap+step-1)/step in
+  let used = List.fold_left (fun edge (_,b,_) -> max b edge) slot bands in
+  let bottom = match room with Some free -> max 0 (free-gap) | None -> column_depth grid in
+  let free = max 0 (bottom - used*step) in
+  let draw ordinal at placement =
+    let inset = (grid.measure-pic.dimensions.Model.inline)/2 in
+    let mark = Json.Object [("block_id",Json.String pic.paragraph_id);("offset",Json.Int pic.offset)] in
+    let meta = Json.Object [("anchor",mark);("size",json_of_size pic.dimensions);("placement",Json.String placement)] in
+    position_row ~inset grid ordinal at height
+      [("block_id",Json.String pic.picture_id);("illustration",meta)] :: parts in
+  if height <= free then
+    let top = used*step + (min (slots*step-gap) free-height)/2 in
+    let after = used+slots in
+    (column,after,total,[],limits,prior,keep && after < grid.capacity,room,split),[],None,
+      price,draw column top "after-reference",shift
+  else match List.find_opt (fun (at,_,_) -> height <= bottom-at*step) trail with
+    | Some (at,i,before) when free*pic.outside >= (height-free)*pic.inside ->
+      let running = i = source && not final in
+      let short = List.length (List.filter (fun (n,j,_) -> j = i && n >= at) trail) < grid.widow_lines in
+      let until = before + grid.widow_lines in
+      let pending = if before <> 0 && running && until > total then until::limits else limits in
+      let orphan = if before <> 0 && before < grid.orphan_lines then 1_000_000_000 else 0 in
+      let widow = if before <> 0 && not running && short then 1_000_000_000 else 0 in
+      (column+1,used-at,total,[],pending,prior,keep,None,split),[],None,
+        add_space price (orphan + widow),draw column (bottom-height) "column-foot",Some at
+    | _ -> state,[],Some slots,price,draw (column+1) 0 "next-column",shift
+
+let move_suffix ordinal shift rows =
+  match shift with
+  | None -> rows
+  | Some at ->
+    List.map (fun (i,cut) ->
+      if cut.absolute = ordinal && cut.row >= at then
+        i,{cut with absolute=ordinal+1;row=cut.row-at}
+      else i,cut) rows
 
 let page_search grid inputs registrations tables =
   let records = List.fold_left (fun acc item -> By_id.update item.reference
@@ -1488,8 +1540,12 @@ let page_search grid inputs registrations tables =
          |> List.mapi (fun index table -> index,table)) in
   let sources = Array.map (fun (_,_,paragraph,_,_) -> Pipeline.prepare_candidates paragraph) inputs in
   let count = Array.length sources in
+  let last_plate = Array.mapi (fun index (_,_,_,_,pics) ->
+    List.fold_left (fun start pic ->
+        if Option.is_some pic.wrap then start else max start (Some (index,Int64.to_int pic.offset))) None pics)
+      inputs |> Array.fold_left max None in
   let search retry =
-    let initial = (0,0,0,[],[],0,false,None,false) and zero = (0,0,(0,0)) in
+    let initial = ((0,0,0,[],[],0,false,None,false),[],None) and zero = (0,0,(0,0)) in
     let agenda = ref (Agenda.singleton (zero,(0,0),initial)) in
     let failure = ref None in
     let blocked source index rank key =
@@ -1529,9 +1585,9 @@ let page_search grid inputs registrations tables =
           let offset i = candidates.(i).Pipeline.candidate_offset in
           let widow = if retry.(source) then paragraph.Paragraph.widow else Paragraph.No_widow in
           let extend (((over,rest,space),steps) as path) =
-            let column,slot,total,bands,limits,prior,keep,room,split = here in
+            let (column,slot,total,bands,limits,prior,keep,room,split),trail,booked = here in
             if index = last || String.length paragraph.Paragraph.text.Model.source = 0 then
-              retain (source+1,0) (column,slot,0,bands,[],0,keep,room,false) path
+              retain (source+1,0) ((column,slot,0,bands,[],0,keep,room,false),trail,booked) path
             else
             let used = List.fold_left (fun edge (_,b,_) -> max b edge) slot bands in
             let slack = max 0 (vacancy grid used room) in
@@ -1545,16 +1601,45 @@ let page_search grid inputs registrations tables =
                 let depth = Pipeline.page_depth paragraph style ~start:(offset index) ~finish:(offset i) ~line_index ~is_last in
                 let penalty = 1_000_000_000 in
                 let attempt at =
-                  let found = match heading with
+                  let opened = match heading with
                     | Some group -> title_strip grid group at (offset index) (offset i) depth is_last
                         |> Option.map (fun (state,cut) -> state,cut,space)
                     | None ->
-                      let line = line_strip grid pictures at (offset index) (offset i) depth in
-                      let noted = Option.bind line (release_notes grid marks space) in
-                      Option.bind noted (release_tables grid tabular (blocked source index)) in
+                      let wrapped = List.filter (fun p -> Option.is_some p.wrap) pictures in
+                      let line = line_strip grid wrapped at (offset index) (offset i) depth in
+                      Option.bind line (release_notes grid marks space) in
+                  let next_slot = Option.value ~default:0 booked in
+                  let found = Option.bind opened (fun (((dest,_,_,held,_,_,_,_,_) as base),cut,price) ->
+                    let same = cut.absolute = column in
+                    let waiting = if same then booked else None in
+                    if (Option.is_some waiting && dest <> column) ||
+                       (cut.absolute = column+1 && cut.row < next_slot) then None
+                    else
+                    let bare = Option.is_none heading && not keep && (not same || bands = []) &&
+                               held = [] && cut.images = [] && cut.notes = [] in
+                    let past = if bare && Some (source,cut.slice_start) <= last_plate then
+                        (cut.row,source,total)::(if same then trail else []) else [] in
+                    let first = if Option.is_some heading then 0 else cut.slice_start in
+                    let relative = List.filter (fun p ->
+                      let byte = Int64.to_int p.offset in
+                      Option.is_none p.wrap && (Option.is_none heading || is_last) &&
+                        first <= byte && byte < cut.slice_end) pictures in
+                    let tab = List.exists (fun (_,item) ->
+                      let byte = Int64.to_int item.mark_byte in
+                      cut.slice_start <= byte && byte < cut.slice_end) tabular in
+                    let drawn = List.fold_left (place_plate grid source is_last)
+                      (base,past,waiting,price,[],None) relative in
+                    let step,history,reserved,cost,entries,shift = if tab then enter_booking grid drawn else drawn in
+                    let stamped = {cut with tables=List.rev entries} in
+                    release_tables grid tabular (blocked source index) (step,stamped,cost)
+                    |> Option.map (fun (after,row,charge) ->
+                         ((after,(if tab then [] else history),reserved),row,charge,shift))) in
                   match found with
                   | None -> ()
-                  | Some (((_,_,_,_,unpaid,_,_,_,_) as state),cut,charged) ->
+                  | Some ((((_,_,_,_,unpaid,_,_,_,_),_,_) as state),cut,charged,shift) ->
+                    let skipped = max 0 (vacancy grid next_slot None) in
+                    let charged = if Option.is_some booked && cut.absolute > column+1
+                                  then add_space charged (skipped*skipped) else charged in
                     let orphan = if total > 0 && total < grid.orphan_lines then penalty else 0 in
                     let fee =
                       if cut.absolute <> column && (slot > 0 || Option.is_some room) then slack*slack+orphan
@@ -1563,13 +1648,15 @@ let page_search grid inputs registrations tables =
                     let narrowed = {paragraph with Paragraph.line_extent = cut.available} in
                     let line = Pipeline.line_cost narrowed style widow ~start ~finish ~line_index ~is_last in
                     let combined = Pipeline.add_cost {Pipeline.overrun = over; rest} line in
-                    retain (source,i) state ((combined.Pipeline.overrun,combined.Pipeline.rest,add_space (add_space charged fee) short),(source,cut)::steps)
+                    retain (source,i) state ((combined.Pipeline.overrun,combined.Pipeline.rest,add_space (add_space charged fee) short),move_suffix cut.absolute shift ((source,cut)::steps))
                 in
                 attempt (column,slot,total,bands,(if carried then pending else limits),prior,keep,room,false);
                 let allow = match heading with
                   | None -> (slot > 0 || Option.is_some room) && not keep
                   | Some group -> prior = 0 && (used > 0 || Option.is_some room) && group.boundary = Auto in
-                if allow then attempt (column+1,0,total,[],pending,0,false,None,false)
+                if allow then attempt (column+1,Option.value ~default:0 booked,total,[],pending,0,false,None,false);
+                if Option.is_some booked && Option.is_none heading then
+                  attempt (column+2,0,total,[],pending,0,false,None,false)
               end;
               if i < last && not finish.Pipeline.candidate_mandatory then offer (i+1)
             in
@@ -1674,11 +1761,10 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
       let reports = List.fold_left (fun kept d ->
         Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic d)] :: kept) reports result.Layout.diagnostics in
       register entries reports tail in
-  let invalid = match List.find_opt oversized pictures with
-    | Some pic -> Some pic
-    | None -> List.find_opt (fun pic -> By_id.mem pic.paragraph_id headings) pictures in
+  let invalid = List.find_opt (fun pic -> oversized pic ||
+      (Option.is_some pic.wrap && By_id.mem pic.paragraph_id headings)) pictures in
   match invalid, paragraphs with
-  | None, _::_ when List.for_all (fun p -> Option.is_some p.wrap) pictures ->
+  | None, _::_ ->
     (match prepare [] paragraphs with
     | Error error -> error
     | Ok sources ->
@@ -1714,7 +1800,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
              [("block_id",Json.String pic.picture_id);("illustration",meta)] in
          let row step line =
            let fields = [("block_id",Json.String key);("line",json_of_line line)] @
-               (if List.is_empty pictures then [] else [("measure",Json.of_int step.available)]) in
+               (if List.exists (fun p -> Option.is_some p.wrap) pictures then [("measure",Json.of_int step.available)] else []) in
            let main = position_row ~inset:step.shift grid step.absolute (step.row*grid.line_step) grid.em fields in
            List.map (picture step.absolute) step.images @ (main::step.tables) in
          let rows = match heading,steps with
@@ -1723,7 +1809,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
              let fields = List.map (fun line ->
                line.Layout.block_extent, [("block_id",Json.String key);("line",json_of_line line)]) output.Layout.lines in
              (match place_block (Some grid) (first.absolute,first.row) heading fields with
-              | Some (_,rows) -> rows
+              | Some (_,rows) -> rows @ List.concat_map (fun step -> step.tables) steps
               | None -> fail "invalid heading positions")
            | Some _,[] -> fail "missing heading" in
          let tag d = Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic d)] in
@@ -2272,8 +2358,8 @@ let document_response number body =
          compose source next (List.rev_append placed prior) diagnostics rest)
   in
   let response = match footnotes,plan with
-  | _,Some page when List.is_empty pictures && not (List.is_empty paragraphs) ->
-    paginated_response page grid paragraphs [] footnotes tables
+  | _,Some page when not (List.is_empty paragraphs) ->
+    paginated_response page grid paragraphs pictures footnotes tables
   | [],_ when List.is_empty pictures && List.is_empty tables -> compose (0, 0) (0, 0) [] [] paragraphs
   | [],None when not (List.is_empty tables) -> fail "a table requires a page"
   | [],None -> fail "an illustration requires a page"
