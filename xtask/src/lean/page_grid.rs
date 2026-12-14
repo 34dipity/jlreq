@@ -57,6 +57,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, PLAN)?, HEADING_PLAN)?;
     primitives(required(tree, ENGINE)?, PAGE_DISPATCH)?;
     primitives(required(tree, DOCUMENT)?, PAGE_RESPONSE)?;
+    primitives(required(tree, DOCUMENT)?, NOTE_ROWS)?;
     primitives(required(tree, PLAN)?, LINE_PLAN)?;
     primitives(required(tree, PLAN)?, BREAK_COST)?;
     primitives(required(tree, PLAN)?, CLOSING)?;
@@ -1956,6 +1957,298 @@ impl PagePlan {
     }
 }
 ";
+
+const NOTE_ROWS: &str = r#"
+struct Fragment<'a> {
+    note: &'a NoteInput<'a>,
+    anchor: usize,
+    model: FootnoteLine,
+    size: (InlineExtent, BlockExtent),
+    line: Value,
+    leading: bool,
+    trailing: bool,
+}
+
+#[derive(Default)]
+struct Contents<'a> {
+    marks: BTreeMap<(&'a str, usize), usize>,
+    body: Vec<FlowLine>,
+    lines: Vec<Value>,
+    notes: Vec<Fragment<'a>>,
+    reports: Vec<Value>,
+}
+
+fn refusal(id: &str, code: &str, range: std::ops::Range<usize>) -> Value {
+    json!({"refusal":{"block_id":id,"code":code,"range":[range.start,range.end]}})
+}
+
+impl<'a> Contents<'a> {
+    fn target(&self, target: &str, byte: usize) -> Result<usize, RunError> {
+        let Some((_, &index)) = self.marks.range((target, 0)..=(target, byte)).next_back() else {
+            return Err("missing footnote mark".into());
+        };
+        let row = self.body.get(index).ok_or("missing footnote line")?;
+        if !row.range().contains(&byte) {
+            return Err("unplaced footnote mark".into());
+        }
+        Ok(index)
+    }
+
+    fn collect(&mut self, input: &'a DocumentInput<'a>) -> Result<Option<Value>, RunError> {
+        self.collect_at(input, None)
+    }
+
+    fn collect_at(
+        &mut self,
+        input: &'a DocumentInput<'a>,
+        indexes: Option<&BTreeMap<&str, usize>>,
+    ) -> Result<Option<Value>, RunError> {
+        let body = input
+            .blocks
+            .iter()
+            .filter(|_| indexes.is_none())
+            .map(|b| (b.id, &b.paragraph, None));
+        let notes = input.notes.iter().map(|n| (n.id, &n.paragraph, Some(n)));
+        for (ordinal, (id, text, note)) in body.chain(notes).enumerate() {
+            let layout = match compose_block(text) {
+                Ok(value) => value,
+                Err(Unanswered::Refused { code, range }) => {
+                    return Ok(Some(refusal(id, code, range)));
+                },
+                Err(Unanswered::Invalid(error)) => return Err(error.into()),
+            };
+            let mut response = layout_json(&layout);
+            let reports = response
+                .get("diagnostics")
+                .and_then(Value::as_array)
+                .ok_or("missing diagnostics")?;
+            self.reports.extend(
+                reports
+                    .iter()
+                    .map(|report| json!({"block_id":id,"diagnostic":report})),
+            );
+            let lines = response
+                .get_mut("lines")
+                .and_then(Value::as_array_mut)
+                .ok_or("missing rows")?;
+            if lines.len() != layout.lines().len() {
+                return Err("incomplete layout".into());
+            }
+            for (row, line) in layout.lines().iter().zip(lines.iter_mut()) {
+                let value = line.take();
+                if let Some(mark) = note {
+                    let anchor = if let Some(ids) = indexes {
+                        *ids.get(mark.target).ok_or("missing footnote reference")?
+                    } else {
+                        self.target(mark.target, mark.byte)?
+                    };
+                    self.append((mark, anchor), row, value)?;
+                } else {
+                    self.marks.insert((id, row.range().start), self.body.len());
+                    let model = FlowLine::new(row.range(), row.block_extent(), ordinal)
+                        .map_err(|err| err.to_string())?;
+                    self.body.push(model);
+                    self.lines.push(json!({"block_id":id,"line":value}));
+                }
+            }
+        }
+        self.notes.sort_by_key(|f| (f.anchor, f.note.byte));
+        Ok(None)
+    }
+
+    fn reserve_notes(
+        &self,
+        mut plan: jlreq_core::PagePlan,
+    ) -> Result<jlreq_core::PagePlan, RunError> {
+        for group in self.notes.chunk_by(|a, b| a.note.id == b.note.id) {
+            let first = group.first().ok_or("empty footnote")?;
+            let sizes = group.iter().map(|part| part.size).collect::<Vec<_>>();
+            plan = plan
+                .with_footnote(first.anchor, first.note.byte, &sizes)
+                .map_err(|e| e.code().as_str())?;
+        }
+        Ok(plan)
+    }
+
+    fn output_notes(
+        &self,
+        grid: PageGrid,
+        results: &[jlreq_core::PageLayout],
+        out: &mut PageRows,
+    ) -> Result<(), RunError> {
+        if self.notes.is_empty() {
+            return Ok(());
+        }
+        let mut parts = Vec::new();
+        let mut offsets = Vec::new();
+        for (i, part) in self.notes.iter().enumerate() {
+            if part.leading {
+                offsets.push(i);
+            }
+        }
+        for &(source, item) in results.iter().flat_map(jlreq_core::PageLayout::footnotes) {
+            let FootnotePlacement::Note {
+                index,
+                position,
+                rule,
+            } = item
+            else {
+                return Err("missing placed note".into());
+            };
+            let global = offsets
+                .get(source)
+                .and_then(|i| i.checked_add(index))
+                .ok_or("invalid footnote index")?;
+            if global != parts.len() {
+                return Err("changed footnote order".into());
+            }
+            parts.push(FootnotePlacement::Note {
+                index: global,
+                position,
+                rule,
+            });
+        }
+        if parts.len() != self.notes.len() {
+            return Err("unplaced footnote".into());
+        }
+        out.rows.extend(place(self, &parts, grid)?);
+        out.positions
+            .extend(parts.into_iter().map(FootnotePlacement::position));
+        if out.positions.len() != out.rows.len() {
+            return Err("incomplete positions".into());
+        }
+        let mut ordered = out
+            .positions
+            .drain(..)
+            .zip(out.rows.drain(..))
+            .collect::<Vec<_>>();
+        ordered.sort_by_key(|(at, _)| (at.page(), at.column()));
+        (out.positions, out.rows) = ordered.into_iter().unzip();
+        Ok(())
+    }
+
+    fn overflow(&self, grid: PageGrid) -> Option<Value> {
+        let body = self
+            .body
+            .iter()
+            .position(|line| line.block_extent() > grid.size().block());
+        let first_unplaced = self.notes.iter().find(|part| !part.model.fits_column(grid));
+        let (id, line) = match (body, first_unplaced) {
+            (Some(index), part) if part.is_none_or(|note| note.anchor >= index) => {
+                let row = self.lines.get(index)?;
+                (row.get("block_id")?.as_str()?, row.get("line")?)
+            },
+            (_, Some(note)) => (note.note.id, &note.line),
+            _ => return None,
+        };
+        Some(
+            json!({"refusal":{"block_id":id,"code":"layout.footnote-does-not-fit","range":line.get("range")?}}),
+        )
+    }
+
+    fn append(
+        &mut self,
+        (note, anchor): (&'a NoteInput<'a>, usize),
+        row: &jlreq_core::Line,
+        line: Value,
+    ) -> Result<(), RunError> {
+        let em = note
+            .paragraph
+            .pointer("/size/inline")
+            .and_then(Value::as_i64)
+            .ok_or("missing note size")?;
+        let cell = InlineExtent::from_units(i32::try_from(em).map_err(|e| e.to_string())?);
+        let model =
+            FootnoteLine::new(anchor, cell, row.block_extent()).map_err(|e| e.to_string())?;
+        let end = note
+            .paragraph
+            .get("source")
+            .and_then(Value::as_str)
+            .ok_or("missing note source")?
+            .len();
+        self.notes.push(Fragment {
+            note,
+            model,
+            size: (cell, row.block_extent()),
+            anchor,
+            line,
+            leading: row.range().start == 0,
+            trailing: row.range().end == end,
+        });
+        Ok(())
+    }
+}
+
+fn address(at: Option<&PagePosition>, current: PagePosition) -> Option<[usize; 2]> {
+    let at = at?;
+    if at.column() == current.column() && at.page() == current.page() {
+        return None;
+    }
+    let Ok(column) = usize::try_from(at.column()) else {
+        return None;
+    };
+    Some([at.page(), column])
+}
+
+fn separator(point: PagePoint, grid: PageGrid) -> Value {
+    let (x, y) = point.coordinates();
+    let length = grid.line_extent().units().div_euclid(3).max(1);
+    json!({"x":x,"y":y,"length":length,"thickness":1})
+}
+
+fn place(
+    contents: &Contents<'_>,
+    output: &[FootnotePlacement],
+    grid: PageGrid,
+) -> Result<Vec<Value>, RunError> {
+    let mut addresses = Vec::new();
+    for row in output {
+        if let FootnotePlacement::Note { position, .. } = row {
+            addresses.push(*position);
+        }
+    }
+    let mut rows = Vec::with_capacity(output.len());
+    for row in output {
+        match *row {
+            FootnotePlacement::Body { index, .. } => {
+                rows.push(contents.lines.get(index).ok_or("missing body row")?.clone());
+            },
+            FootnotePlacement::Note {
+                index,
+                position,
+                rule,
+            } => {
+                let part = contents.notes.get(index).ok_or("missing note row")?;
+                let mark = part.note;
+                let previous = if part.leading {
+                    None
+                } else {
+                    address(
+                        index.checked_sub(1).and_then(|i| addresses.get(i)),
+                        position,
+                    )
+                };
+                let next = if part.trailing {
+                    None
+                } else {
+                    address(
+                        index.checked_add(1).and_then(|i| addresses.get(i)),
+                        position,
+                    )
+                };
+                let data = json!({
+                    "previous":previous,"next":next,
+                    "rule":rule.map(|point|separator(point,grid)),
+                    "anchor":{"block_id":mark.target,"offset":mark.byte},
+                });
+                rows.push(json!({"block_id":mark.id,"line":part.line,"footnote":data}));
+            },
+            _ => return Err("unrecognized note placement".into()),
+        }
+    }
+    Ok(rows)
+}
+"#;
 
 const PAGE_DISPATCH: &str = r#"
 fn document_response(request: &Value) -> Result<Value, RunError> {

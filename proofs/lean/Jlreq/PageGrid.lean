@@ -1114,4 +1114,25 @@ private theorem closing_grid_witness :
         else height = closingHeight 5 2 0)) :=
   closing_grid true 5 2 0 3 4 (by decide) (by decide) (by decide) (by decide)
 
+/-- Either kind of content may determine the last occupied row before the notes. -/
+theorem picture_note_prefix (first : Bool) (free body picture gap n : Nat) (ds : List Nat)
+    (positive : ds.all (fun d => decide (0 < d)) = true)
+    (valid : n ≤ ds.length) (bodyLine : 0 < body) (space : max body picture + gap ≤ free) :
+    n ≤ reserveNotes first free (max body picture) gap ds ↔
+      n ≤ reserveNotes first free body gap ds ∧
+      picture + gap + bandCost first (ds.take n) ≤ free := by
+  have bodyNZ : body ≠ 0 := by omega
+  have occupied : max body picture ≠ 0 := by omega
+  rw [reserved_note_prefix _ _ _ _ _ positive, reserved_note_prefix _ _ _ _ _ positive,
+      maximal_note_prefix _ _ _ _ valid, maximal_note_prefix _ _ _ _ valid]
+  simp only [bodyNZ, occupied, ↓reduceIte]
+  omega
+
+/-- Two note lines fit exactly below a picture occupying two basic grid slots. -/
+private theorem picture_note_prefix_witness :
+    2 ≤ reserveNotes true 44 (max 8 20) 4 [6,6,6] ↔
+      2 ≤ reserveNotes true 44 8 4 [6,6,6] ∧
+      20 + 4 + bandCost true ([6,6,6].take 2) ≤ 44 :=
+  picture_note_prefix true 44 8 20 4 2 [6,6,6] (by decide) (by decide) (by decide) (by decide)
+
 end Jlreq.PageGrid

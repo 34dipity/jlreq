@@ -1223,6 +1223,7 @@ fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.carry_first", "notePrefix"),
         ("Jlreq.PageGrid.maximal_note_prefix", "notePrefix"),
         ("Jlreq.PageGrid.reserved_note_prefix", "reserveNotes"),
+        ("Jlreq.PageGrid.picture_note_prefix", "reserveNotes"),
     ] {
         require("4.2.5", name, model, |en, ja| {
             en.contains("the overflowed part of the footnotes is inserted before the footnotes of the next page or next column")
@@ -1234,6 +1235,7 @@ fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for (name, model) in [
         ("Jlreq.PageGrid.note_remainder", "noteRoom"),
         ("Jlreq.PageGrid.reserved_note_prefix", "reserveNotes"),
+        ("Jlreq.PageGrid.picture_note_prefix", "reserveNotes"),
         ("Jlreq.PageGrid.note_clearance", "admitNote"),
     ] {
         require("4.2.5", name, model, |en, ja| {
