@@ -1415,4 +1415,40 @@ private theorem picture_count_witness :
       (pictureStream false [(0,false),(1,true)]).length = [(0,false),(1,true)].length :=
   picture_count [(0,false),(1,true)]
 
+/-- A run-in heading reserves the start of the same line and centers its block extent. -/
+def runInLine (lines slot em depth advance measure : Nat) (gap : Option Nat) :
+    Option (Nat × Nat × Nat × Nat) :=
+  let reserved := advance + gap.getD em
+  if slot < lines ∧ depth ≤ em ∧ reserved < measure ∧ reserved < 2 ^ 31 then
+    some (slot, (em - depth) - ((em - depth + 1) / 2), reserved, measure - reserved)
+  else none
+
+/-- Even the last slot can take a smaller heading followed by the default body em. -/
+theorem run_in_foot (slot em depth advance measure : Nat) (fits : depth ≤ em)
+    (space : advance + em < measure) (bounded : measure < 2 ^ 31) :
+    runInLine (slot + 1) slot em depth advance measure none =
+      some (slot, (em - depth) / 2, advance + em, measure - (advance + em)) := by
+  have bound : advance + em < 2 ^ 31 := by omega
+  simp [runInLine, fits, space, bound]
+  omega
+
+/-- Figure 222 uses a smaller face while keeping the gap at the body size. -/
+private theorem run_in_foot_witness :
+    runInLine 12 11 18 16 48 180 none = some (11, 1, 66, 114) :=
+  run_in_foot 11 18 16 48 180 (by decide) (by decide) (by decide)
+
+/-- The explicit gap must leave a nonempty first line and fit a signed metric. -/
+theorem run_in_limit (lines slot em depth advance measure gap : Nat) :
+    (runInLine lines slot em depth advance measure (some gap)).isSome = true ↔
+      slot < lines ∧ depth ≤ em ∧ advance + gap < measure ∧ advance + gap ≤ 2147483647 := by
+  unfold runInLine
+  simp only [Option.getD_some]
+  split <;> simp_all <;> omega
+
+/-- A four-unit gap leaves five units for the paragraph. -/
+private theorem run_in_limit_witness :
+    (runInLine 2 1 9 9 27 36 (some 4)).isSome = true ↔
+      1 < 2 ∧ 9 ≤ 9 ∧ 27 + 4 < 36 ∧ 27 + 4 ≤ 2147483647 :=
+  run_in_limit 2 1 9 9 27 36 4
+
 end Jlreq.PageGrid

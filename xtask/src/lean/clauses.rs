@@ -210,44 +210,51 @@ fn figure_75(en: &str, ja: &str) -> bool {
         }) && en.contains("do not carry over the one em space") && ja.contains("天付きとする")
 }
 
+fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
+    Some(match model {
+        "pairInset" => "separate",
+        "foreEdge" => "fore_edge",
+        "leafCopy" => "label_leaf",
+        "labelFrame" => "label_options",
+        "bookLabels" if theorem == "Jlreq.PageGrid.unnumbered_heads" => "finish_pages",
+        "bookLabels" => "document_response",
+        "marginGap" => "clearance",
+        "marginOrigin" => "horizontal",
+        "lineOrigin" => "line_origin",
+        "onPage" => "on_page",
+        "afterTable" => "insert",
+        "tableHeader" => "includes_header",
+        "tableCount" => "fragment",
+        "dataPrefix" => "data_rows",
+        "coveringLines" => "covering_cells",
+        "weightedProduct" => "weighted",
+        "columnAddress" | "spreadSide" | "keepsIllustration" => "position",
+        "alignPage" | "pageStart" => "heading_start",
+        "noteRoom" => "take",
+        "releases" | "atReference" => "release",
+        "overlapsBand" => "intersects",
+        "wrapMeasure" => "wrap_with",
+        "movableOrigin" => "first_movable",
+        "pictureRoom" => "relative_space",
+        "pictureStream" => "collect",
+        "displacedSlot" => "extend",
+        "reserveNotes" => "reserve_notes",
+        "admitNote" => "note_room",
+        "bodyLimit" => "bottom",
+        "notePrefix" => "fill",
+        "noteMeasure" => "footnote_measure",
+        "closingHeight" => "closing_height",
+        "runInLine" => "prefix",
+        "headingLeading" => "leading",
+        "headingFits" => "fits",
+        "dimensions" => "dimensions",
+        "span" | "checkedSpan" => "grid_span",
+        _ => return None,
+    })
+}
+
 fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
-        "pairInset" => ("separate", "none"),
-        "foreEdge" => ("fore_edge", "none"),
-        "leafCopy" => ("label_leaf", "none"),
-        "labelFrame" => ("label_options", "none"),
-        "bookLabels" if theorem == "Jlreq.PageGrid.unnumbered_heads" => ("finish_pages", "none"),
-        "bookLabels" => ("document_response", "none"),
-        "marginGap" => ("clearance", "none"),
-        "marginOrigin" => ("horizontal", "none"),
-        "lineOrigin" => ("line_origin", "none"),
-        "onPage" => ("on_page", "none"),
-        "afterTable" => ("insert", "none"),
-        "tableHeader" => ("includes_header", "none"),
-        "tableCount" => ("fragment", "none"),
-        "dataPrefix" => ("data_rows", "none"),
-        "coveringLines" => ("covering_cells", "none"),
-        "weightedProduct" => ("weighted", "none"),
-        "columnAddress" | "spreadSide" | "keepsIllustration" => ("position", "none"),
-        "alignPage" | "pageStart" => ("heading_start", "none"),
-        "noteRoom" => ("take", "none"),
-        "releases" | "atReference" => ("release", "none"),
-        "overlapsBand" => ("intersects", "none"),
-        "wrapMeasure" => ("wrap_with", "none"),
-        "movableOrigin" => ("first_movable", "none"),
-        "pictureRoom" => ("relative_space", "none"),
-        "pictureStream" => ("collect", "none"),
-        "displacedSlot" => ("extend", "none"),
-        "reserveNotes" => ("reserve_notes", "none"),
-        "admitNote" => ("note_room", "none"),
-        "bodyLimit" => ("bottom", "none"),
-        "notePrefix" => ("fill", "none"),
-        "noteMeasure" => ("footnote_measure", "none"),
-        "closingHeight" => ("closing_height", "none"),
-        "headingLeading" => ("leading", "none"),
-        "headingFits" => ("fits", "none"),
-        "dimensions" => ("dimensions", "none"),
-        "span" | "checkedSpan" => ("grid_span", "none"),
         "monoLeading" => ("ruby_reading_plan", "ruby_reading_plan.tsv"),
         "warichuSplit" if theorem == "Jlreq.LineComposition.warichu_prohibitions" => {
             ("choose_warichu_split", "warichu_prohibitions.tsv")
@@ -279,7 +286,13 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
             "Jlreq.LineComposition.western_word" => ("class_pair_allows_break", "kinsoku.tsv"),
             _ => return false,
         },
-        _ => return false,
+        _ => {
+            let method = page_method(theorem, model);
+            let Some(name) = method else {
+                return false;
+            };
+            (name, "none")
+        },
     };
     entries.iter().any(|entry| {
         entry.name == theorem
@@ -1075,6 +1088,14 @@ fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
                 && en.contains("Set the heading text at the center of the space")
                 && ja.contains("行の幅×行数＋行間×（行数－1）")
                 && ja.contains("複数行の領域の中央に配置する")
+        });
+    }
+    for name in ["Jlreq.PageGrid.run_in_foot", "Jlreq.PageGrid.run_in_limit"] {
+        require("4.1.9", name, "runInLine", |en, ja| {
+            en.contains("is usually one em spacing of the base character size")
+                && en.contains("may be set at the last line of the page")
+                && ja.contains("基本版面の文字サイズの全角アキとする")
+                && ja.contains("ページ末及び段組において段末に配置してよい")
         });
     }
     for name in [

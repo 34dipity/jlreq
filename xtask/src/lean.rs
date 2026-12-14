@@ -2084,6 +2084,12 @@ mod tests {
     }
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
+        (
+            MODEL,
+            "reserved < measure ∧ reserved < 2 ^ 31",
+            "reserved ≤ measure ∧ reserved < 2 ^ 31",
+        ),
+        (MODEL, "advance + gap.getD em", "advance + gap.getD 0"),
         (INLINE_HEADING, "prefix < measure", "prefix <= measure"),
         (
             INLINE_HEADING,

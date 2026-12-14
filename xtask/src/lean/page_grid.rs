@@ -46,6 +46,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         (PLAN, "tables"),
         (PLAN, "footnotes"),
         (PLAN, "wrapping"),
+        (PLAN, "inline_heading"),
         (PLAN, "relative"),
         (GRID, "cursor"),
         (CURSOR, "table"),
@@ -147,6 +148,16 @@ fn picture_method(tree: &Tree) -> Result<&'static str, Error> {
 }
 
 fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
+    let source = required(
+        tree,
+        "crates/jlreq-core/src/region/page_plan/inline_heading.rs",
+    )?;
+    let clearance = if primitives(source, &INLINE_LINES.replace("SPACE_FOR_BODY", "<")).is_ok() {
+        "<"
+    } else {
+        primitives(source, &INLINE_LINES.replace("SPACE_FOR_BODY", "<="))?;
+        "≤"
+    };
     let kind = picture_method(tree)?;
     let (fore, flat) = label_axes(tree)?;
     let engine = required(tree, ENGINE)?;
@@ -169,6 +180,7 @@ fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
             let projected = TERMS
                 .replace("SUBTRACT", decrement)
                 .replace("EDGE", edge)
+                .replace("BODY_TEST", clearance)
                 .replace("SAME_KIND", kind)
                 .replace("GAP_TEST", test)
                 .replace("EVEN_PAGE", parity)
@@ -245,6 +257,13 @@ def marginOrigin (left top : Bool) (width height inset gap advance depth : Nat) 
 
 def spreadSide (vertical : Bool) (page : Nat) : Nat × Bool :=
   (page / 2, if vertical then decide (page % 2 = 1) else decide (page % 2 = 0))
+
+def runInLine (lines slot em depth advance measure : Nat) (gap : Option Nat) :
+    Option (Nat × Nat × Nat × Nat) :=
+  let reserved := advance + gap.getD em
+  if slot < lines ∧ depth ≤ em ∧ reserved BODY_TEST measure ∧ reserved < 2 ^ 31 then
+    some (slot, (em - depth) - ((em - depth + 1) / 2), reserved, measure - reserved)
+  else none
 
 def headingFits (vertical moveEven : Bool) (columns ordinal lines slot reserved : Nat) : Bool :=
   let remaining := lines - slot
@@ -1241,6 +1260,110 @@ impl PagePlan {
     }
 }
 ";
+
+const INLINE_LINES: &str = r#"
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InlineHeading {
+    gap: Option<InlineExtent>,
+}
+
+impl InlineHeading {
+    #[must_use]
+    pub const fn run_in() -> Self {
+        Self { gap: None }
+    }
+
+    pub const fn with_gap(mut self, gap: InlineExtent) -> Result<Self, InputError> {
+        if gap.is_negative() {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "an inline heading needs a nonnegative gap",
+            ));
+        }
+        self.gap = Some(gap);
+        Ok(self)
+    }
+
+    #[must_use]
+    pub const fn gap(self) -> Option<InlineExtent> {
+        self.gap
+    }
+
+    fn prefix(
+        self,
+        em: InlineExtent,
+        advance: InlineExtent,
+        measure: InlineExtent,
+    ) -> Option<InlineExtent> {
+        let prefix = advance.checked_add(self.gap.unwrap_or(em))?;
+        (prefix SPACE_FOR_BODY measure).then_some(prefix)
+    }
+}
+
+impl PagePlan {
+    pub fn with_inline_heading(
+        mut self,
+        index: usize,
+        heading: InlineHeading,
+    ) -> Result<Self, InputError> {
+        if self.headings.contains_key(&index)
+            || self.inline_headings.insert(index, heading).is_some()
+        {
+            return Err(InputError::new(
+                InputErrorCode::CrossingConstructs,
+                None,
+                "a paragraph already has a heading reservation",
+            ));
+        }
+        Ok(self)
+    }
+
+    pub(crate) fn inline_heading(&self, index: usize) -> Option<InlineHeading> {
+        self.inline_headings.get(&index).copied()
+    }
+
+    pub(crate) fn unpaired(&self, source: impl Fn(usize) -> Option<WritingMode>) -> Option<usize> {
+        self.inline_headings.keys().copied().find(|&index| {
+            let body = index.checked_add(1).and_then(|next| {
+                if self.headings.contains_key(&next) || self.inline_headings.contains_key(&next) {
+                    return None;
+                }
+                source(next)
+            });
+            body.is_none() || source(index) != body
+        })
+    }
+
+    pub(crate) fn inline_space(
+        &self,
+        at: PageSlot,
+        heading: (InlineHeading, WritingMode),
+        line: &Line,
+    ) -> Option<(LineSpace, PagePosition)> {
+        let (heading, mode) = heading;
+        let (end, measure) = self.fit(at, block_extent(self.grid.em()))?;
+        let advance = InlineOffset::zero()
+            .extent_to(line.inline_origin())
+            .checked_add(line.inline_extent())?;
+        let occupied = heading.prefix(inline_extent(self.grid.em()), advance, measure)?;
+        let position =
+            PageCursor::resume(self.grid, mode, at).run_in_position(line.block_extent())?;
+        let band = Reservation::heading(at.used, end.used, occupied);
+        Some((
+            LineSpace {
+                at,
+                after: at,
+                measure,
+                inset: InlineExtent::zero(),
+                active: vec![band],
+                released: Vec::new(),
+            },
+            position,
+        ))
+    }
+}
+"#;
 
 const WRAP_SLOTS: &str = r"
 impl WrappedIllustration {
