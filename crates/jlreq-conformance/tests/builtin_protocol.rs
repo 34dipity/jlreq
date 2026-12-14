@@ -447,6 +447,69 @@ fn wire_equal_base_ranges_keep_their_own_ruby_distributions() {
     }
 }
 
+fn parallel_group(mode: &str, alignment: &str, reading: u32) -> Value {
+    let (range, cells) = if alignment == "start" {
+        ([1, 3], 3)
+    } else {
+        ([0, 3], 6)
+    };
+    json!({
+        "source": "\tab", "size": {"inline": 1000, "block": 1000}, "frame": "proportional",
+        "clusters": [
+            {"range": [0, 1], "advance": 1000}, {"range": [1, 2], "advance": 1000},
+            {"range": [2, 3], "advance": 1000}
+        ],
+        "line_extent": 8000, "writing_mode": mode, "alignment": "start",
+        "tab_stops": [{"position": 4000, "alignment": alignment}],
+        "style": {"ruby.overhang_indent": "prohibited", "adjustment.hanging_punctuation": "none"},
+        "constructs": [
+            {"kind": "warichu", "range": [1, 3]},
+            {"kind": "jidori", "range": range, "cells": cells},
+            {"kind": "ruby", "range": [1, 3], "ruby_kind": "group",
+             "annotation": {
+                 "source": "r", "size": {"inline": 500, "block": 500}, "frame": "proportional",
+                 "clusters": [{"range": [0, 1], "advance": reading}]
+             },
+             "runs": [{"base": [1, 3], "annotation": [0, 1]}]}
+        ]
+    })
+}
+
+#[test]
+fn wire_tabbed_jidori_keeps_the_parallel_base_and_shares_ruby_clearance() {
+    for (mode, sign) in [("horizontal-tb", 1), ("vertical-rl", -1)] {
+        for (align, start, minimum) in [
+            ("start", 4000, 7000),
+            ("end", 3000, 6000),
+            ("center", 3500, 6000),
+        ] {
+            for (width, side) in [(5000, 2000), (2500, 750), (1000, 0)] {
+                let request = parallel_group(mode, align, width);
+                let response = wire_layout("parallel-group", &request).expect("parallel base");
+                let line = &response["lines"][0];
+                let base = &line["clusters"];
+                assert_eq!(response["diagnostics"], json!([]));
+                assert_eq!(
+                    line["inline_extent"],
+                    minimum.max(start + 1000 + side),
+                    "{line}"
+                );
+                assert_eq!(line["block_extent"], 1500, "{line}");
+                assert_eq!(base[0]["advance"], start);
+                assert_eq!(base[0]["block"], sign * 500);
+                for index in [1, 2] {
+                    assert_eq!(base[index]["inline"], start);
+                    assert_eq!(base[index]["advance"], 1000);
+                }
+                assert_eq!(base[1]["block"], 0);
+                assert_eq!(base[2]["block"], sign * 1000);
+                assert_eq!(line["attachments"][0]["inline"], start - side);
+                assert_eq!(line["attachments"][0]["advance"], width);
+            }
+        }
+    }
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
