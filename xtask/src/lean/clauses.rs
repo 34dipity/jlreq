@@ -932,6 +932,36 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "4.1.5",
+            0,
+            "the last pages are treated as the same",
+            "the last pages are excluded",
+        ),
+        (
+            "4.1.5",
+            1,
+            "改段の場合，その指定直前",
+            "縦組の場合，その指定直前",
+        ),
+        (
+            "4.1.5",
+            0,
+            "There is no need to align line numbers",
+            "Always align line numbers",
+        ),
+        (
+            "4.1.5",
+            0,
+            "the last column may have a smaller number of lines",
+            "the first column may have a smaller number of lines",
+        ),
+        (
+            "4.1.5",
+            1,
+            "最も右にくる段末を空ける",
+            "最も左にくる段末を空ける",
+        ),
+        (
             "4.1.4",
             0,
             "Always begin with odd pages",

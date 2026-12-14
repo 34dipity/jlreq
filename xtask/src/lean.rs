@@ -2053,6 +2053,27 @@ mod tests {
         for (path, before, after) in [
             (
                 CURSOR,
+                "start.mode == WritingMode::VerticalRl",
+                "start.mode == WritingMode::HorizontalTb",
+            ),
+            (
+                CURSOR,
+                "total.div_ceil(columns)",
+                "total.div_euclid(columns)",
+            ),
+            (
+                CURSOR,
+                "reserved.checked_add(1)?",
+                "reserved.checked_add(0)?",
+            ),
+            (CURSOR, "row.checked_rem(rows)?", "row.checked_div(rows)?"),
+            (
+                MODEL,
+                "max (alignPage total columns) (reserved + 1)",
+                "min (alignPage total columns) (reserved + 1)",
+            ),
+            (
+                CURSOR,
                 "self.slot == self.grid.lines",
                 "self.slot < self.grid.lines",
             ),
