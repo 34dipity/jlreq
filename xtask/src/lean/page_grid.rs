@@ -1,0 +1,129 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Map the checked grid products, the count of gaps and the physical axis exchange to Lean.
+//!
+//! The subtraction in the active extent method determines how many gaps enter the model.
+//! The constructors must apply the operation to the line, column and block axes in order.
+
+use super::Tree;
+use super::center::{Error, definitions, primitives, required};
+use crate::smt;
+
+const ROOT: &str = "crates/jlreq-core/src/lib.rs";
+const AXIS: &str = "crates/jlreq-core/src/axis.rs";
+const REGION: &str = "crates/jlreq-core/src/region.rs";
+const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
+const MODEL: &str = "proofs/lean/Jlreq/PageGrid.lean";
+
+pub(super) fn check(tree: &Tree) -> Result<(), Error> {
+    if !tree.paths.contains(ROOT) && !tree.paths.contains(MODEL) {
+        return Ok(());
+    }
+    for (file, module) in [(ROOT, "region"), (REGION, "grid")] {
+        smt::core_module_link(required(tree, file)?, module)
+            .map_err(|error| Error::Syntax(error.to_string()))?;
+    }
+    primitives(required(tree, GRID)?, GEOMETRY)?;
+    let axis = required(tree, AXIS)?;
+    for decrement in ["0", "1"] {
+        if primitives(axis, &EXTENT.replace("SUBTRACT", decrement)).is_ok() {
+            let projected = TERMS.replace("SUBTRACT", decrement);
+            return definitions(tree, MODEL, "PageGrid", &projected);
+        }
+    }
+    Err(Error::Unsupported("checked cell or gap count"))
+}
+
+const TERMS: &str = "def span (body count gap : Nat) : Nat :=
+  body * count + gap * (count - SUBTRACT)
+
+def checkedSpan (body count gap limit : Nat) : Option Nat :=
+  if body * count ≤ limit then
+    if gap * (count - SUBTRACT) ≤ limit then
+      if body * count + gap * (count - SUBTRACT) ≤ limit then
+        some (body * count + gap * (count - SUBTRACT))
+      else none
+    else none
+  else none
+
+def dimensions (vertical : Bool) (em chars lines columns lineGap columnGap : Nat) :
+    Nat × Nat :=
+  let inline := span (span em chars 0) columns columnGap
+  let block := span em lines lineGap
+  if vertical then (block, inline) else (inline, block)";
+
+const EXTENT: &str = r"
+impl<A: Axis> Extent<A> {
+    pub(crate) fn grid_span(self, count: i32, gap: Self) -> Option<Self> {
+        if !self.is_positive() || !count.is_positive() || gap.is_negative() {
+            return None;
+        }
+        let cells = self.units.checked_mul(count)?;
+        let intervals = count.checked_sub(SUBTRACT)?;
+        let spaces = gap.units.checked_mul(intervals)?;
+        cells.checked_add(spaces).map(Self::from_units)
+    }
+}
+";
+
+const GEOMETRY: &str = r"
+impl PageGrid {
+    pub fn new(em: i32, characters: i32, lines: i32, columns: i32) -> Result<Self, InputError> {
+        let cell = Size::square(em)?;
+        let line_extent = cell
+            .inline()
+            .grid_span(characters, InlineExtent::zero())
+            .ok_or_else(invalid_grid)?;
+        let inline = line_extent
+            .grid_span(columns, InlineExtent::zero())
+            .ok_or_else(invalid_grid)?;
+        let block = cell
+            .block()
+            .grid_span(lines, BlockExtent::zero())
+            .ok_or_else(invalid_grid)?;
+        Ok(Self {
+            em,
+            characters,
+            lines,
+            columns,
+            line_gap: BlockExtent::zero(),
+            column_gap: InlineExtent::zero(),
+            line_extent,
+            size: Size::new(inline, block)?,
+        })
+    }
+
+    pub fn with_gaps(
+        self,
+        line_gap: BlockExtent,
+        column_gap: InlineExtent,
+    ) -> Result<Self, InputError> {
+        let inline = self
+            .line_extent
+            .grid_span(self.columns, column_gap)
+            .ok_or_else(invalid_grid)?;
+        let block = Size::square(self.em)?
+            .block()
+            .grid_span(self.lines, line_gap)
+            .ok_or_else(invalid_grid)?;
+        let size = Size::new(inline, block)?;
+        Ok(Self {
+            line_gap,
+            column_gap,
+            size,
+            ..self
+        })
+    }
+    #[must_use]
+    pub const fn dimensions(self, mode: WritingMode) -> (i32, i32) {
+        let inline = self.size.inline_units();
+        let block = self.size.block_units();
+        match mode {
+            WritingMode::HorizontalTb => (inline, block),
+            WritingMode::VerticalRl => (block, inline),
+        }
+    }
+}
+";

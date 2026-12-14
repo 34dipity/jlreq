@@ -76,6 +76,8 @@ fn figure_75(en: &str, ja: &str) -> bool {
 
 fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
+        "dimensions" => ("dimensions", "none"),
+        "span" | "checkedSpan" => ("grid_span", "none"),
         "monoLeading" => ("ruby_reading_plan", "ruby_reading_plan.tsv"),
         "warichuSplit" if theorem == "Jlreq.LineComposition.warichu_prohibitions" => {
             ("choose_warichu_split", "warichu_prohibitions.tsv")
@@ -642,6 +644,109 @@ fn line_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     );
 }
 
+const GRID_CALCULATIONS: [(&str, &str); 20] = [
+    ("Vertical writing mode with one column", "縦組の1段の場合"),
+    (
+        "Width of kihon-hanmen = character size × number of lines per page + line gap × (number of lines per page − 1)",
+        "左右サイズ＝使用する文字サイズ×1ページの行数＋行間×（1ページの行数－1）",
+    ),
+    (
+        "298 point = 9 point × 18 lines + 8 point × (18 lines − 1)",
+        "298ポイント＝9ポイント×18行＋8ポイント×（18行－1）",
+    ),
+    (
+        "Height of kihon-hanmen = character size × number of characters per line",
+        "天地サイズ＝使用する文字サイズ×1行の行長",
+    ),
+    (
+        "468 point = 9 point × 52 characters",
+        "468ポイント＝9ポイント×52字",
+    ),
+    (
+        "Vertical writing mode with multi columns",
+        "縦組の多段の場合",
+    ),
+    (
+        "Width of kihon-hanmen = character size × number of lines per column + line gap × (number of lines per column − 1)",
+        "左右サイズ＝使用する文字サイズ×1段の行数＋行間×（1段の行数－1）",
+    ),
+    (
+        "309 point = 9 point × 21 lines + 6 point × (21 lines − 1)",
+        "309ポイント＝9ポイント×21行＋6ポイント×（21行－1）",
+    ),
+    (
+        "Height of kihon-hanmen = character size × number of characters per line × number of columns + column gap × (number of columns − 1)",
+        "天地サイズ＝使用する文字サイズ×1行の行長×段数＋段間×（段数－1）",
+    ),
+    (
+        "468 point = 9 point × 25 characters × 2 columns + 18 point × (2 columns − 1)",
+        "468ポイント＝9ポイント×25字×2段＋18ポイント×（2段－1）",
+    ),
+    ("Horizontal writing mode with one column", "横組の1段の場合"),
+    (
+        "Width of kihon-hanmen = character size × number of characters per line",
+        "左右サイズ＝使用する文字サイズ×1行の行長",
+    ),
+    (
+        "315 point = 9 point × 35 characters",
+        "315ポイント＝9ポイント×35字",
+    ),
+    (
+        "Height of kihon-hanmen = character size × number of lines per page + line gap × (number of lines per page − 1)",
+        "天地サイズ＝使用する文字サイズ×1ページの行数＋行間×（1ページの行数－1）",
+    ),
+    (
+        "468 point = 9 point × 28 lines + 8 point × (28 lines − 1)",
+        "468ポイント＝9ポイント×28行＋8ポイント×（28行－1）",
+    ),
+    (
+        "Horizontal writing mode with multi columns",
+        "横組の多段の場合",
+    ),
+    (
+        "Width of kihon-hanmen = character size × number of characters per line × number of columns + column gap × (number of columns − 1)",
+        "左右サイズ＝使用する文字サイズ×1行の行長×段数＋段間×（段数－1）",
+    ),
+    (
+        "320 point = 8 point × 19 characters × 2 columns + 16 point × (2 columns − 1)",
+        "320ポイント＝8ポイント×19字×2段＋16ポイント×（2段－1）",
+    ),
+    (
+        "Height of kihon-hanmen = character size × number of lines per column + line gap × (number of lines per column − 1)",
+        "天地サイズ＝使用する文字サイズ×1段の行数＋行間×（1段の行数－1）",
+    ),
+    (
+        "476 point = 8 point × 40 lines + 4 point × (40 lines − 1)",
+        "476ポイント＝8ポイント×40行＋4ポイント×（40行－1）",
+    ),
+];
+
+/// Require both derivations in their published order so equal dimensions in different examples stay distinct.
+fn grid_examples(mut en: &str, mut ja: &str) -> bool {
+    for (english, japanese) in GRID_CALCULATIONS {
+        let Some((_, next_en)) = en.split_once(english) else {
+            return false;
+        };
+        let Some((_, next_ja)) = ja.split_once(japanese) else {
+            return false;
+        };
+        en = next_en;
+        ja = next_ja;
+    }
+    true
+}
+
+fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.examples", "dimensions"),
+        ("Jlreq.PageGrid.interior_gaps", "span"),
+        ("Jlreq.PageGrid.checked_span", "checkedSpan"),
+        ("Jlreq.PageGrid.axis_exchange", "dimensions"),
+    ] {
+        require("2.4.2", name, model, grid_examples);
+    }
+}
+
 fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     let mut violations = Vec::new();
     if !prose.get("3.2.4").is_some_and(|[en, ja]| {
@@ -688,9 +793,10 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
             ));
         }
         if !links(entries, theorem, address, model) {
-            violations.push(format!("{CATALOGUE} must connect {theorem} and {model} to §{address} and its Rust vector test"));
+            violations.push(format!("{CATALOGUE} must connect {theorem} and {model} to §{address} and its Rust implementation"));
         }
     };
+    page_rules(&mut require);
     line_rules(&mut require);
     mono_ruby(&mut require);
     composition(&mut require);

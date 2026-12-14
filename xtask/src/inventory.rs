@@ -441,7 +441,9 @@ pub(crate) fn prose(html: &str) -> Result<BTreeMap<String, [String; 2]>, Specifi
     let headings = headings(html)?;
     let mut found = BTreeMap::new();
     for heading in &headings {
-        let Some(address) = heading.address.as_deref().filter(|it| in_scope(it)) else {
+        let Some(address) = heading.address.as_deref().filter(|it| {
+            in_scope(it) || it.starts_with("2.") || it.starts_with("4.") || it.starts_with("A.")
+        }) else {
             continue;
         };
         let (start, end) = heading.body;

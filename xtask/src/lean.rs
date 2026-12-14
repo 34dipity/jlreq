@@ -25,6 +25,7 @@ mod catalogue;
 mod center;
 pub(crate) mod clauses;
 mod expansion;
+mod page_grid;
 mod rust;
 mod search;
 mod source;
@@ -567,6 +568,9 @@ fn rust_findings(
     }
     if let Err(error) = search::check(tree, entries) {
         findings.push(format!("Jlreq.Search: {error}"));
+    }
+    if let Err(error) = page_grid::check(tree) {
+        findings.push(format!("Jlreq.PageGrid: {error}"));
     }
     for entry in entries {
         let at = format!("{CATALOGUE}:{}", entry.line);
@@ -1927,6 +1931,7 @@ mod tests {
         let grid = "crates/jlreq-core/src/region/grid.rs";
         let axis = "crates/jlreq-core/src/axis.rs";
         let model = "proofs/lean/Jlreq/PageGrid.lean";
+        super::page_grid::check(&tree).expect("production page grid");
         let rejects = |source: &Tree| {
             super::rust_findings(source, &catalogue, &BTreeMap::new())
                 .iter()

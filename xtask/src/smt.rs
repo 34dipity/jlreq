@@ -971,7 +971,7 @@ pub(crate) fn core_source_identity(root: &Path) -> io::Result<()> {
 
 pub(crate) fn core_module_link(source: &str, name: &str) -> io::Result<()> {
     let file = syntax::parse_file(source).map_err(io::Error::other)?;
-    if matches!(name, "pipeline" | "axis" | "arith") {
+    if matches!(name, "pipeline" | "axis" | "arith" | "region") {
         library_attributes(&file).map_err(io::Error::other)?;
     } else if !documentation_only(&file.attrs) {
         return Err(io::Error::other(
@@ -1087,7 +1087,11 @@ mod tests {
 
     #[test]
     fn core_module_links_refuse_disabled_or_rebound_parent_files() {
-        for (parent, child) in [(LIBRARY, "pipeline"), (PIPELINE, "adjustment")] {
+        for (parent, child) in [
+            (LIBRARY, "pipeline"),
+            (LIBRARY, "region"),
+            (PIPELINE, "adjustment"),
+        ] {
             super::core_module_link(parent, child).expect("the production parent is unconditional");
             for attribute in [
                 "#![cfg(any())]",
