@@ -1297,6 +1297,7 @@ mod tests {
             names,
             [
                 "runner::process::kani_laws::failed_or_completed_engine_work_is_terminal",
+                "runner::process::kani_laws::retained_and_discarded_bytes_partition_every_read",
                 "transport::kani_laws::blank_lines_accept_only_rfc_whitespace",
                 "transport::kani_laws::short_number_tokens_require_a_digit_and_disallow_leading_zeroes",
                 "transport::kani_laws::chunk_accounting_accepts_exactly_representable_in_limit_sums",
@@ -2058,6 +2059,7 @@ fn helper() -> bool { true }
                 .collect::<Vec<_>>(),
             [
                 "runner::process::kani_laws::failed_or_completed_engine_work_is_terminal",
+                "runner::process::kani_laws::retained_and_discarded_bytes_partition_every_read",
                 "transport::kani_laws::blank_lines_accept_only_rfc_whitespace",
                 "transport::kani_laws::short_number_tokens_require_a_digit_and_disallow_leading_zeroes",
                 "transport::kani_laws::chunk_accounting_accepts_exactly_representable_in_limit_sums",

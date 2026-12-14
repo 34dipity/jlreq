@@ -107,7 +107,7 @@
 [unchecked-cast]
 
 [unstated-saturation]
-"crates/jlreq-conformance/src/runner/process.rs" = 6
+"crates/jlreq-conformance/src/runner/process.rs" = 3
 "crates/jlreq-conformance/src/runner/suite.rs" = 1
 "crates/jlreq-conformance/tests/lock_support/mod.rs" = 3
 "crates/jlreq-conformance/tests/reference_integration.rs" = 2

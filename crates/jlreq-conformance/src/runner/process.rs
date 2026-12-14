@@ -316,6 +316,13 @@ async fn read_line<R: AsyncRead + Unpin>(
     }
 }
 
+/// Partition one read into a retained prefix and an exactly counted suffix.
+fn stderr_accounting(retained: usize, discarded: usize, read: usize) -> Option<(usize, usize)> {
+    let room = STDERR_RETAIN_BYTES.checked_sub(retained)?;
+    let keep = read.min(room);
+    Some((keep, discarded.checked_add(read.checked_sub(keep)?)?))
+}
+
 async fn drain_stderr(
     mut stderr: impl AsyncRead + Unpin,
     captured: &mut StderrCapture,
@@ -329,10 +336,12 @@ async fn drain_stderr(
         if read == 0 {
             return Ok(());
         }
-        let room = STDERR_RETAIN_BYTES.saturating_sub(captured.retained.len());
-        let keep = read.min(room);
-        captured.retained.extend_from_slice(&buffer[..keep]);
-        captured.discarded = captured.discarded.saturating_add(read.saturating_sub(keep));
+        let (keep, discarded) =
+            stderr_accounting(captured.retained.len(), captured.discarded, read)
+                .ok_or("engine stderr byte count overflow")?;
+        let prefix = buffer.get(..keep).ok_or("invalid stderr read length")?;
+        captured.retained.extend_from_slice(prefix);
+        captured.discarded = discarded;
         tokio::task::yield_now().await;
     }
 }

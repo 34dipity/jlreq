@@ -18,7 +18,6 @@
 
 [files."crates/jlreq-conformance/src/runner/process.rs"]
 "clippy::disallowed_methods" = 9
-"clippy::indexing_slicing" = 1
 
 [files."crates/jlreq-conformance/tests/behavior_lock.rs"]
 "clippy::indexing_slicing" = 2
