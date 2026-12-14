@@ -52,6 +52,46 @@ fn paragraph_ranges_exclude_complete_separators() {
 
 #[kani::proof]
 #[kani::unwind(4)]
+fn a_reference_must_start_a_cluster_inside_the_named_paragraph() {
+    let start: usize = kani::any();
+    let mid: usize = kani::any();
+    let end: usize = kani::any();
+    let offset: usize = kani::any();
+    kani::assume(start < mid && mid < end);
+    let marked = super::References::resolve_in(&(start..end), &[start, mid, end], offset);
+    let expected = if offset == 0 {
+        Some(start)
+    } else if offset == mid - start {
+        Some(mid)
+    } else {
+        None
+    };
+    kani::assert(
+        marked == expected,
+        "jlreq-law-assertion:mark-selects-an-interior-cluster",
+    );
+    kani::cover!(offset == 0, "jlreq-law-branch:mark-at-paragraph-start");
+    kani::cover!(
+        offset == mid - start,
+        "jlreq-law-branch:mark-at-second-cluster"
+    );
+    kani::cover!(
+        offset > 0 && offset < mid - start,
+        "jlreq-law-branch:mark-inside-a-cluster"
+    );
+    kani::cover!(
+        offset == end - start,
+        "jlreq-law-branch:mark-at-paragraph-end"
+    );
+    kani::cover!(
+        offset > usize::MAX - start,
+        "jlreq-law-branch:mark-offset-overflow"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
 fn paragraphs_after_unicode_separators_keep_their_original_offsets() {
     let line: bool = kani::any();
     let mut wide = paragraph_ranges(if line {

@@ -647,7 +647,12 @@ pub(super) fn validate_call(
         .iter()
         .fold(0_usize, |sum, font| sum.saturating_add(font.bytes().len()));
     check_limit(Resource::FontBytes, options.limits.font_bytes, font_bytes)?;
-    if options.page_format.is_none() && !document.images.is_empty() {
+    let notes = document
+        .blocks
+        .iter()
+        .filter_map(crate::DocumentBlock::footnote)
+        .count();
+    if options.page_format.is_none() && (notes != 0 || !document.images.is_empty()) {
         return Err(LayoutError::invalid_document(
             "document.requires-pages",
             None,
@@ -659,6 +664,7 @@ pub(super) fn validate_call(
         .constructs
         .len()
         .checked_add(document.images.len())
+        .and_then(|n| n.checked_add(notes))
         .ok_or_else(|| LayoutError::resource(Resource::Constructs, limit, usize::MAX))?;
     check_limit(Resource::Constructs, limit, count)
 }

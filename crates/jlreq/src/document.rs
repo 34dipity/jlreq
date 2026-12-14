@@ -735,11 +735,18 @@ impl InlineConstruct<'_> {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum BlockRole {
+    Body,
+    Heading(crate::BlockHeading),
+    Footnote(Anchor),
+}
+
 /// A named paragraph in the original source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentBlock {
     pub(crate) id: String,
-    pub(crate) heading: Option<crate::BlockHeading>,
+    pub(crate) role: BlockRole,
     pub(crate) range: Range<usize>,
 }
 
@@ -747,7 +754,19 @@ impl DocumentBlock {
     /// Reservation used when laying out a block heading on pages.
     #[must_use]
     pub const fn heading(&self) -> Option<crate::BlockHeading> {
-        self.heading
+        match self.role {
+            BlockRole::Heading(title) => Some(title),
+            BlockRole::Body | BlockRole::Footnote(_) => None,
+        }
+    }
+
+    /// The reference in the body for a footnote paragraph.
+    #[must_use]
+    pub const fn footnote(&self) -> Option<&Anchor> {
+        match &self.role {
+            BlockRole::Footnote(anchor) => Some(anchor),
+            BlockRole::Body | BlockRole::Heading(_) => None,
+        }
     }
 
     /// The name used by references to the paragraph.
@@ -822,7 +841,7 @@ impl<'a> References<'a> {
     fn new(text: &str, blocks: &'a [DocumentBlock]) -> Self {
         let names = blocks
             .iter()
-            .filter(|block| block.heading().is_none())
+            .filter(|block| matches!(block.role, BlockRole::Body))
             .map(|block| (block.id(), &block.range))
             .collect();
         let boundaries = icu_segmenter::GraphemeClusterSegmenter::new()
@@ -836,10 +855,13 @@ impl<'a> References<'a> {
             .names
             .get(anchor.block_id())
             .ok_or_else(invalid_anchor)?;
+        Self::resolve_in(span, &self.boundaries, anchor.offset()).ok_or_else(invalid_anchor)
+    }
+
+    fn resolve_in(span: &Range<usize>, boundaries: &[usize], offset: usize) -> Option<usize> {
         span.start
-            .checked_add(anchor.offset())
-            .filter(|byte| span.contains(byte) && self.boundaries.binary_search(byte).is_ok())
-            .ok_or_else(invalid_anchor)
+            .checked_add(offset)
+            .filter(|byte| span.contains(byte) && boundaries.binary_search(byte).is_ok())
     }
 
     fn bind<T>(&self, items: Vec<Anchored<T>>) -> Result<Vec<(Anchored<T>, usize)>, LayoutError> {
@@ -1036,7 +1058,7 @@ impl DocumentBuilder {
         self.block(DocumentBlock {
             id: id.into(),
             range,
-            heading: None,
+            role: BlockRole::Body,
         })
     }
 
@@ -1055,7 +1077,27 @@ impl DocumentBuilder {
         self.block(DocumentBlock {
             id: id.into(),
             range,
-            heading: Some(heading),
+            role: BlockRole::Heading(heading),
+        })
+    }
+
+    /// Identify a note paragraph and the body cluster that refers to it.
+    /// The target paragraph can follow the note in the source.
+    ///
+    /// # Errors
+    ///
+    /// Applies the same name and range checks as [`Self::paragraph`].
+    /// [`Self::build`] rejects anchors outside a named body paragraph.
+    pub fn footnote(
+        &mut self,
+        id: impl Into<String>,
+        range: Range<usize>,
+        anchor: Anchor,
+    ) -> Result<&mut Self, LayoutError> {
+        self.block(DocumentBlock {
+            id: id.into(),
+            range,
+            role: BlockRole::Footnote(anchor),
         })
     }
 
@@ -1485,10 +1527,15 @@ impl DocumentBuilder {
     /// `document.incomplete-ruby-runs` when the runs stop short of the base or annotation end.
     pub fn build(mut self) -> Result<Document, LayoutError> {
         validate_blocks(&self.text, &mut self.blocks, &self.images)?;
-        let images = if self.images.is_empty() {
+        let images = if self.images.is_empty() && self.blocks.iter().all(|b| b.footnote().is_none())
+        {
             Vec::new()
         } else {
-            References::new(&self.text, &self.blocks).bind(self.images)?
+            let refs = References::new(&self.text, &self.blocks);
+            for anchor in self.blocks.iter().filter_map(DocumentBlock::footnote) {
+                refs.resolve(anchor)?;
+            }
+            refs.bind(self.images)?
         };
         self.spans.sort_by_key(|(range, _)| range.start);
         self.paragraph_styles.sort_by_key(|(range, _)| range.start);

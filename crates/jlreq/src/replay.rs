@@ -446,6 +446,10 @@ fn write_records(out: &mut String, document: &Document) {
         out.push_str(RecordKind::Block.name());
         field_range(out, BlockField::Range, &block.range);
         field_quoted(out, BlockField::Id, block.id());
+        if let Some(anchor) = block.footnote() {
+            field_quoted(out, BlockField::Target, anchor.block_id());
+            field_usize(out, BlockField::Offset, anchor.offset());
+        }
         if let Some(heading) = block.heading() {
             field_i32(out, BlockField::Span, heading.line_span());
             field_name(out, BlockField::Start, heading.start().name());
@@ -1087,6 +1091,8 @@ named!(ImageField {
     Cells => "minimum-cells",
 });
 named!(BlockField {
+    Target => "footnote-of",
+    Offset => "offset",
     Span => "line-span",
     Start => "break-before",
     Even => "even-page-end",
@@ -1598,7 +1604,7 @@ impl Reader {
         self.blocks.push(crate::DocumentBlock {
             id: id.to_owned(),
             range,
-            heading: read_heading(&fields)?,
+            role: read_role(&fields)?,
         });
         Ok(())
     }
@@ -1856,6 +1862,25 @@ fn read_image(rest: &str) -> Result<crate::document::Anchored<crate::Illustratio
         anchor: target,
         item: image.wrapped(side, clearance)?,
     })
+}
+
+fn read_role(fields: &Fields<'_, BlockField>) -> Result<crate::document::BlockRole, LayoutError> {
+    use crate::document::BlockRole;
+    match (
+        read_heading(fields)?,
+        fields.get(BlockField::Target),
+        fields.get(BlockField::Offset),
+    ) {
+        (None, None, None) => Ok(BlockRole::Body),
+        (Some(title), None, None) => Ok(BlockRole::Heading(title)),
+        (None, Some(target), Some(offset)) => Ok(BlockRole::Footnote(crate::Anchor::new(
+            target,
+            number(offset)?,
+        ))),
+        _ => Err(malformed(
+            "a footnote needs a target and an offset and excludes heading fields",
+        )),
+    }
 }
 
 fn read_heading(
