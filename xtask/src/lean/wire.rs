@@ -18,6 +18,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("skip_prefix", "blank_line"),
+        ("racket_blank", "blank_line"),
         ("ocaml_blank", "blank_line"),
         ("haskell_blank", "blank_line"),
         ("line_payload", "run_stream"),

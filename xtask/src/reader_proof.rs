@@ -26,6 +26,7 @@ fn invalid(problem: impl Into<String>) -> io::Error {
 pub(crate) enum Reader {
     Haskell,
     Ocaml,
+    Racket,
 }
 
 impl Reader {
@@ -35,6 +36,11 @@ impl Reader {
                 "all-chars",
                 "def haskellBlank (chars : List Char) : Bool :=\n",
                 "theorem haskell_blank ",
+            ),
+            Self::Racket => (
+                "skip-chars",
+                "def racketBlank (chars : List Char) : Bool :=\n",
+                "theorem racket_blank ",
             ),
             Self::Ocaml => (
                 "all-bytes",
@@ -52,9 +58,13 @@ impl Reader {
             return Err(invalid("noncanonical reader constant"));
         }
         match self {
-            Self::Haskell if char::from_u32(number).is_some() => Ok(format!("Char.ofNat {number}")),
+            Self::Haskell | Self::Racket if char::from_u32(number).is_some() => {
+                Ok(format!("Char.ofNat {number}"))
+            },
             Self::Ocaml if u8::try_from(number).is_ok() => Ok(field.to_owned()),
-            Self::Haskell | Self::Ocaml => Err(invalid("invalid character in reader program")),
+            Self::Haskell | Self::Ocaml | Self::Racket => {
+                Err(invalid("invalid character in reader program"))
+            },
         }
     }
 
@@ -75,12 +85,18 @@ impl Reader {
         let values = alphabet.join(", ");
         Ok(match self {
             Self::Haskell => format!("  chars.all [{values}].contains"),
+            Self::Racket => format!("  decide (skipChars [{values}] chars 0 = chars.length)"),
             Self::Ocaml => format!("  bytes.all [{values}].contains"),
         })
     }
 
     fn counterexample(self, report: &str) -> bool {
         match self {
+            Self::Racket => {
+                report.contains("is false")
+                    && report.contains("UInt8.toNat 9")
+                    && report.contains("Char.ofNat 12")
+            },
             Self::Haskell => report.contains("is false"),
             Self::Ocaml => {
                 report.contains("unsolved goals")

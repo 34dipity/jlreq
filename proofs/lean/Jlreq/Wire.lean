@@ -938,4 +938,70 @@ private theorem ocaml_blank_witness :
     ocamlBlank [32, 9, 13, 10] = blank [32, 9, 13, 10] :=
   ocaml_blank [32, 9, 13, 10]
 
+/-- Run the expanded Racket scan on the suffix at the current character index. -/
+def skipChars (alphabet : List Char) : List Char → Nat → Nat
+  | [], index => index
+  | c :: cs, index =>
+    if alphabet.contains c then skipChars alphabet cs (index + 1) else index
+
+/-- Each successful iteration consumes one character and the first other character stops the loop. -/
+theorem skip_prefix (alphabet chars : List Char) (index : Nat) :
+    skipChars alphabet chars index = index + (chars.takeWhile alphabet.contains).length := by
+  induction chars generalizing index with
+  | nil => simp [skipChars]
+  | cons c cs ih =>
+    by_cases found : alphabet.contains c = true
+    · rw [skipChars, ite_eq_left found, ih, List.takeWhile_cons_of_pos found, List.length_cons]
+      omega
+    · rw [skipChars, ite_eq_right found, List.takeWhile_cons_of_neg found]
+      rfl
+
+/-- Skip one more tab, leaving the nonspace suffix untouched. -/
+private theorem skip_prefix_witness :
+    skipChars [Char.ofNat 9] [Char.ofNat 9, Char.ofNat 65] 3 =
+      3 + ([Char.ofNat 9, Char.ofNat 65].takeWhile [Char.ofNat 9].contains).length :=
+  skip_prefix [Char.ofNat 9] [Char.ofNat 9, Char.ofNat 65] 3
+
+/-- The scan reaches the end exactly when every character belongs to its alphabet. -/
+private theorem prefix_full (alphabet chars : List Char) :
+    (chars.takeWhile alphabet.contains).length = chars.length ↔ chars ⊆ alphabet := by
+  induction chars with
+  | nil => simp
+  | cons c cs ih =>
+    by_cases found : alphabet.contains c = true
+    · rw [List.takeWhile_cons_of_pos found, List.length_cons, List.length_cons, Nat.succ.injEq, ih]
+      simp [List.subset_def, List.contains_iff_mem.mp found]
+    · rw [List.takeWhile_cons_of_neg found]
+      simp at found
+      simp [List.subset_def, found]
+
+/-- The Racket consumer compares the first unskipped index with the decoded string length. -/
+def racketBlank (chars : List Char) : Bool :=
+  decide (skipChars [Char.ofNat 32, Char.ofNat 9, Char.ofNat 10, Char.ofNat 13] chars 0 = chars.length)
+
+/-- Counting characters in the decoded record recognizes exactly the four ASCII whitespace bytes. -/
+theorem racket_blank (bs : List UInt8) (chars : List Char) (decoded : decode bs.toByteArray = some chars) :
+    racketBlank chars = blank bs := by
+  apply Bool.eq_iff_iff.mpr
+  rw [racketBlank, decide_eq_true_eq, skip_prefix, Nat.zero_add, prefix_full]
+  constructor
+  · intro good
+    have result := scalar_spaces chars good
+    rw [(decode_exact _ _).mp decoded, List.toList_data_toByteArray] at result
+    exact result
+  · intro good
+    have equal := (decode_exact _ _).mpr (encode_spaces bs good)
+    rw [decoded] at equal
+    cases Option.some.inj equal
+    intro c hc
+    obtain ⟨b, inside, rfl⟩ := List.mem_map.mp hc
+    have member := (blank_exact bs).mp good inside
+    simp at member
+    rcases member with rfl | rfl | rfl | rfl <;> decide
+
+/-- An ideographic space stops the scan immediately after the tab. -/
+private theorem racket_blank_witness :
+    racketBlank [Char.ofNat 9, Char.ofNat 12288] = blank [9, 227, 128, 128] :=
+  racket_blank [9, 227, 128, 128] [Char.ofNat 9, Char.ofNat 12288] (by decide)
+
 end Jlreq.Wire

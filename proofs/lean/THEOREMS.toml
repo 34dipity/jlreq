@@ -1473,6 +1473,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.skip_prefix"
+module = "Jlreq.Wire"
+statement = "(alphabet chars : List Char) (index : Nat) : skipChars alphabet chars index = index + (chars.takeWhile alphabet.contains).length"
+type = "∀ (alphabet chars : List.{0} Char) (index : Nat), @Eq.{1} Nat (Jlreq.Wire.skipChars alphabet chars index) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) index (@List.length.{0} Char (@List.takeWhile.{0} Char (@List.contains.{0} Char (@instBEqOfDecidableEq.{0} Char instDecidableEqChar) alphabet) chars)))"
+model = "Jlreq.Wire.skipChars"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.skip_prefix_witness"
+rust = "blank_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.racket_blank"
+module = "Jlreq.Wire"
+statement = "(bs : List UInt8) (chars : List Char) (decoded : decode bs.toByteArray = some chars) : racketBlank chars = blank bs"
+type = "∀ (bs : List.{0} UInt8) (chars : List.{0} Char) (decoded : @Eq.{1} (Option.{0} (List.{0} Char)) (Jlreq.Wire.decode (List.toByteArray bs)) (@Option.some.{0} (List.{0} Char) chars)), @Eq.{1} Bool (Jlreq.Wire.racketBlank chars) (Jlreq.Wire.blank bs)"
+model = "Jlreq.Wire.racketBlank"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.racket_blank_witness"
+rust = "blank_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

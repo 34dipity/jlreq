@@ -2013,27 +2013,46 @@ mod tests {
             &["make", frontend, "engines/racket/main.rkt"],
         )
         .expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
         let extract = || super::checked(project, "racket", &[frontend]);
         let native = extract().expect("expanded character predicate");
         assert_eq!(native, "skip-chars\t32\t9\t10\t13\n");
+        let reader = crate::reader_proof::Reader::Racket;
+        reader
+            .check(project, &native, crate::reader_proof::Outcome::Accepted)
+            .expect("prove production");
         for (path, before, after, expected) in racket_reader_changes() {
             let file = project.join(path);
             let original = fs::read_to_string(&file).expect("native source");
             assert_eq!(original.matches(before).count(), 1, "{before}");
             write::file(&file, original.replace(before, after).as_bytes()).expect("changed reader");
             match expected {
-                Some(output) => assert_eq!(extract().expect("mutated predicate"), output),
+                Some(output) => {
+                    let changed = extract().expect("mutated predicate");
+                    assert_eq!(changed, output);
+                    reader
+                        .check(
+                            project,
+                            &changed,
+                            crate::reader_proof::Outcome::Counterexample,
+                        )
+                        .expect("reject changed alphabet");
+                },
                 None => assert!(
                     extract()
                         .expect_err("unverified call")
                         .to_string()
-                        .contains("reader"),
+                        .contains("reference-tab-proof: reader expression differs"),
                     "{after}"
                 ),
             }
             write::file(&file, original.as_bytes()).expect("restore");
         }
-        assert_eq!(extract().expect("restored reader"), native);
+        let restored = extract().expect("restored reader");
+        assert_eq!(restored, native);
+        reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("reprove restored source");
     }
 
     #[test]
