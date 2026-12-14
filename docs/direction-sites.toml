@@ -146,6 +146,13 @@ names = 1
 
 [[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
+item = "PageGrid::locate"
+kind = "mapping"
+rule = "4.3.3"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/region/grid.rs"
 item = "PageGrid::dimensions"
 kind = "mapping"
 rule = "2.3.1"

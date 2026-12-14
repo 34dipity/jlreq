@@ -12,6 +12,11 @@ use crate::model::{InputError, InputErrorCode, WritingMode};
 use alloc::vec::Vec;
 use core::ops::Range;
 
+mod wrapping;
+
+pub use wrapping::{IllustrationSide, WrappedIllustration};
+pub(crate) use wrapping::{LineSpace, Reservation};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Band {
     ordinal: usize,
@@ -24,6 +29,7 @@ struct Band {
 pub struct PagePlan {
     grid: PageGrid,
     bands: Vec<Band>,
+    illustrations: Vec<(usize, usize, WrappedIllustration)>,
     orphan: u16,
     widow: u16,
 }
@@ -34,6 +40,7 @@ pub struct PageLayout {
     pub(crate) layout: Layout,
     pub(crate) positions: Vec<PagePosition>,
     pub(crate) measures: Vec<InlineExtent>,
+    pub(crate) illustrations: Vec<(usize, PagePosition)>,
 }
 
 impl PageLayout {
@@ -54,12 +61,21 @@ impl PageLayout {
     pub fn measures(&self) -> &[InlineExtent] {
         &self.measures
     }
+
+    /// Illustration indices in placement order, paired with their physical origins.
+    /// Indices follow registration order and start at zero.
+    #[must_use]
+    pub fn illustrations(&self) -> &[(usize, PagePosition)] {
+        &self.illustrations
+    }
 }
 
 /// A page search that could not produce a complete paragraph.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PageError {
+    /// An illustration must refer to the start of a source cluster.
+    InvalidIllustrationAnchor,
     /// A resource or composition failure.
     Composition(ComposeError),
     /// No admissible sequence fits the measured text into the available columns.
@@ -77,6 +93,7 @@ impl PageError {
     #[must_use]
     pub const fn code(&self) -> &'static str {
         match self {
+            Self::InvalidIllustrationAnchor => "input.invalid-illustration-anchor",
             Self::Composition(error) => error.code(),
             Self::NoPlacement => "layout.line-does-not-fit",
         }
@@ -86,6 +103,9 @@ impl PageError {
 impl core::fmt::Display for PageError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::InvalidIllustrationAnchor => {
+                f.write_str("illustration anchor is not a cluster start")
+            },
             Self::Composition(error) => error.fmt(f),
             Self::NoPlacement => f.write_str("no complete placement fits the page grid"),
         }
@@ -117,6 +137,7 @@ impl PagePlan {
         Self {
             grid,
             bands: Vec::new(),
+            illustrations: Vec::new(),
             orphan: 1,
             widow: 1,
         }
@@ -162,8 +183,14 @@ impl PagePlan {
         Ok(self)
     }
 
-    pub(crate) fn position(&self, slot: PageSlot, mode: WritingMode) -> Option<PagePosition> {
-        self.grid.position(mode, slot.ordinal, slot.used)
+    pub(crate) fn position(
+        &self,
+        slot: PageSlot,
+        mode: WritingMode,
+        inset: InlineExtent,
+    ) -> Option<PagePosition> {
+        self.grid
+            .locate(mode, slot, (inset, block_extent(self.grid.em())))
     }
 
     pub(crate) fn fit(&self, at: PageSlot, depth: BlockExtent) -> Option<(PageSlot, InlineExtent)> {

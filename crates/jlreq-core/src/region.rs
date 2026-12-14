@@ -18,8 +18,8 @@
 mod grid;
 mod page_plan;
 
-pub(crate) use page_plan::PageSlot;
-pub use page_plan::{PageError, PageLayout, PagePlan};
+pub use page_plan::{IllustrationSide, PageError, PageLayout, PagePlan, WrappedIllustration};
+pub(crate) use page_plan::{LineSpace, PageSlot, Reservation};
 
 pub use grid::{
     BlockHeading, DividableTable, FootnoteLine, FootnotePlacement, HeadingStart, IllustratedRow,

@@ -6,7 +6,7 @@
 //!
 //! [JLReq §2.4.1](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#procedure_for_defining_the_kihonhanmen) establishes the grid before placing it within the trim.
 
-use crate::axis::{BlockExtent, InlineExtent, PagePoint, block_extent};
+use crate::axis::{BlockExtent, BlockOffset, InlineExtent, PagePoint, block_extent};
 use crate::model::{InputError, InputErrorCode, Size, WritingMode};
 
 mod cursor;
@@ -89,6 +89,30 @@ impl PagePosition {
 }
 
 impl PageGrid {
+    pub(super) fn locate(
+        self,
+        mode: WritingMode,
+        at: super::PageSlot,
+        bounds: (InlineExtent, BlockExtent),
+    ) -> Option<PagePosition> {
+        let (inset, depth) = bounds;
+        let mut position = self.position(mode, at.ordinal, at.used)?;
+        let inline = self
+            .line_extent
+            .grid_origin(position.column, self.columns, self.column_gap)?
+            .advanced_by(inset);
+        let start = block_extent(self.em).grid_origin(at.used, self.lines, self.line_gap)?;
+        position.origin = match mode {
+            WritingMode::HorizontalTb => PagePoint::horizontal(inline, start),
+            WritingMode::VerticalRl => {
+                let far = BlockOffset::zero().advanced_by(self.size.block());
+                let remaining = start.extent_to(far).checked_sub(depth)?;
+                PagePoint::vertical(BlockOffset::zero().advanced_by(remaining), inline)
+            },
+        };
+        Some(position)
+    }
+
     /// Resolve a document-wide column ordinal and a line within that column.
     ///
     /// Both indices start at zero.

@@ -251,7 +251,7 @@ impl Path {
 
     fn extend(&self, edge: &Advance) -> Option<Self> {
         let mut steps = self.steps.clone();
-        steps.push(edge.step);
+        steps.push(edge.step.clone());
         Some(Self {
             cost: cost_sum(self.cost, edge.cost),
             space: self.space.checked_add(edge.space)?,
@@ -297,11 +297,24 @@ impl Path {
 }
 
 impl State {
-    fn advance(&self, plan: &PagePlan, step: Step, cost: SearchCost) -> Option<Advance> {
+    fn advance(
+        &self,
+        plan: &PagePlan,
+        strip: LineSpace,
+        priced: (CandidateLine, SearchCost),
+    ) -> Option<Advance> {
+        let (line, cost) = priced;
+        let step = Step {
+            line,
+            at: strip.at,
+            measure: strip.measure,
+            inset: strip.inset,
+            released: strip.released,
+        };
         let mut pending = self.pending.clone();
         let mut space = 0;
         if step.at.ordinal != self.at.ordinal {
-            space = plan.break_cost(self.at, self.lines)?;
+            space = plan.break_cost(PagePlan::reserved(self.at, &self.active), self.lines)?;
             pending.push(self.lines.checked_add(usize::from(plan.widow()))?);
         }
         let lines = self.lines.checked_add(1)?;
@@ -311,7 +324,8 @@ impl State {
         }
         Some(Advance {
             state: Self {
-                at: step.after,
+                at: strip.after,
+                active: strip.active,
                 lines,
                 pending,
             },
@@ -352,6 +366,9 @@ impl Composer {
         plan: &PagePlan,
     ) -> Result<PageLayout, PageError> {
         self.reset_for_call();
+        if !plan.valid_anchors(&paragraph.text) {
+            return Err(PageError::InvalidIllustrationAnchor);
+        }
         if !paragraph.text.clusters().is_empty() {
             self.check_static_limits(paragraph)?;
         }
@@ -501,9 +518,16 @@ impl Composer {
             };
             work.paragraph.line_extent = initial;
             let depth = self.page_depth(work, line)?;
-            let Some((after, measure)) = work.plan.fit(start, depth) else {
+            let active = if start.ordinal == at.ordinal {
+                state.active.as_slice()
+            } else {
+                &[]
+            };
+            let range = line.source_start..line.candidate.offset;
+            let Some(strip) = work.plan.line_space(start, (range, depth), active) else {
                 continue;
             };
+            let measure = strip.measure;
             work.paragraph.line_extent = measure;
             let pass = SearchPass {
                 input: work.input(),
@@ -513,15 +537,9 @@ impl Composer {
             };
             let fit = self.measure_candidate_line(pass.input, line)?;
             let cost = Self::candidate_charges(&pass, line, &fit).edge_cost;
-            let step = Step {
-                line,
-                at: start,
-                measure,
-                after,
-            };
             out.push(
                 state
-                    .advance(work.plan, step, cost)
+                    .advance(work.plan, strip, (line, cost))
                     .ok_or(PageError::NoPlacement)?,
             );
         }
@@ -533,6 +551,7 @@ impl Composer {
             layout: Layout::empty(),
             positions: Vec::new(),
             measures: Vec::new(),
+            illustrations: Vec::new(),
         };
         let mut cursor = WideOffset::<Block>::zero();
         let mode = work.paragraph.writing_mode;
@@ -540,8 +559,15 @@ impl Composer {
             work.paragraph.line_extent = step.measure;
             let position = work
                 .plan
-                .position(step.at, mode)
+                .position(step.at, mode, step.inset)
                 .ok_or(PageError::NoPlacement)?;
+            for band in step.released {
+                let picture = work
+                    .plan
+                    .picture(step.at, mode, band)
+                    .ok_or(PageError::NoPlacement)?;
+                result.illustrations.push(picture);
+            }
             let origin = super::line_origin(mode, cursor);
             let (line, occupied, depth) =
                 self.place_line(&work.preparation(step.line), origin, &mut Trace::off())?;

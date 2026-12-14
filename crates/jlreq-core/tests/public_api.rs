@@ -3999,11 +3999,6 @@ fn page_search_releases_illustrations_at_their_cluster_and_frees_the_strip() {
             [(0, 1, graphic)]
         );
         assert!(laid.layout().diagnostics().is_empty());
-        let wrong = PagePlan::new(grid).with_illustration(13, item);
-        let err = composer
-            .compose_pages(&paragraph, &Style::default(), &wrong)
-            .expect_err("inside the fifth cluster");
-        assert_eq!(err.code(), "input.invalid-illustration-anchor");
     }
 }
 
@@ -4036,6 +4031,11 @@ fn page_search_stacks_simultaneous_illustrations_and_clears_short_strips() {
         [(0, (0, 0)), (1, (3_000, 1_000))]
     );
     assert_eq!(laid.positions()[0].origin().coordinates(), (0, 2_000));
+    let wrong = PagePlan::new(grid).with_illustration(1, start);
+    let invalid = composer
+        .compose_pages(&paragraph, &Style::default(), &wrong)
+        .expect_err("inside the first cluster");
+    assert_eq!(invalid.code(), "input.invalid-illustration-anchor");
     let crowded = plan.with_illustration(0, end);
     let err = composer
         .compose_pages(&paragraph, &Style::default(), &crowded)
