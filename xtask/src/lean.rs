@@ -2084,6 +2084,31 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "at.used.checked_add(count)?",
+            "at.used.checked_add(1)?",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "if used > self.grid.lines_per_column()",
+            "if used >= self.grid.lines_per_column()",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "depth.covering_cells(block_extent(self.grid.em()), self.grid.line_gap())?",
+            "depth.covering_cells(depth, self.grid.line_gap())?",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "band.slots.start < used && at.used < band.slots.end",
+            "band.slots.start <= used && at.used <= band.slots.end",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "measure.min(band.measure)",
+            "measure.max(band.measure)",
+        ),
+        (
             "crates/jlreq/src/units.rs",
             "metric_quotient(metric_product(value, inline), block)",
             "metric_quotient(metric_product(0, inline), block)",

@@ -1474,6 +1474,30 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "4.5.2",
+            0,
+            "line gap specified for the paragraphs",
+            "arbitrary spacing",
+        ),
+        (
+            "4.5.2",
+            1,
+            "段落で指定されている行間を確保",
+            "図版の幅を確保",
+        ),
+        (
+            "4.5.1",
+            0,
+            "When setting lines in pages or columns",
+            "When measuring decorations",
+        ),
+        (
+            "4.5.1",
+            1,
+            "各ページや段に行を配置していく場合",
+            "図表の場合",
+        ),
+        (
             "3.9.2",
             0,
             "implementation-defined how to handle characters that are not explicitly mentioned",
