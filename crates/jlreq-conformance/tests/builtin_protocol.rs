@@ -200,6 +200,81 @@ fn wire_center_tab_justifies_the_field_without_moving_the_earlier_marker() {
 }
 
 #[test]
+fn wire_center_tab_uses_only_the_effective_prefix_and_keeps_the_strict_stop() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (first, leading, measure, expected, origin) in [
+            (
+                "あ\tいうえ\tお",
+                json!({"alignment":"character","character":"う"}),
+                8999,
+                8999,
+                7999,
+            ),
+            (
+                "あ\tいうえ\tお",
+                json!({"alignment":"character","character":"う"}),
+                9000,
+                8999,
+                7999,
+            ),
+            (
+                "あ\tいうえ\tお",
+                json!({"alignment":"start"}),
+                8999,
+                8999,
+                7999,
+            ),
+            (
+                "あ\tい\tお",
+                json!({"alignment":"character","character":"い"}),
+                8999,
+                8500,
+                7500,
+            ),
+            ("あ\tいう\tお", json!({"alignment":"end"}), 8999, 8500, 7500),
+            (
+                "あ\tいうえ\tお",
+                json!({"alignment":"center"}),
+                8999,
+                8500,
+                7500,
+            ),
+            (
+                "あ\tいうえ\tお",
+                json!({"alignment":"end"}),
+                8999,
+                8999,
+                7999,
+            ),
+            (
+                "あ\tいうえかきく\tお",
+                json!({"alignment":"center"}),
+                8999,
+                8999,
+                7999,
+            ),
+        ] {
+            let mut request = center_request(first, mode, measure, 1000);
+            request["tab_stops"][0] = leading;
+            request["tab_stops"][0]["position"] = json!(4000);
+            let response =
+                wire_layout("center-prefix", &request).expect("center with a short suffix");
+            let line = &response["lines"][0];
+            let clusters = line["clusters"].as_array().expect("first line");
+            assert_eq!(line["inline_extent"], expected, "{mode} {request} {line}");
+            assert_eq!(
+                clusters.last().expect("terminal cluster")["inline"],
+                origin,
+                "{mode} {request}"
+            );
+            if request["tab_stops"][0]["character"] == "う" {
+                assert_eq!(clusters[3]["inline"], 4000, "{mode} {request}");
+            }
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
