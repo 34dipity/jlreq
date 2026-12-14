@@ -1032,7 +1032,7 @@ exported = true
 name = "Jlreq.PageGrid.reserved_note_prefix"
 module = "Jlreq.PageGrid"
 statement = "(first : Bool) (free used gap : Nat) (ds : List Nat) (positive : ds.all (fun d => decide (0 < d)) = true) : reserveNotes first free used gap ds = notePrefix first (free - (used + if used = 0 then 0 else gap)) ds"
-type = ""
+type = "∀ (first : Bool) (free used gap : Nat) (ds : List.{0} Nat) (positive : @Eq.{1} Bool (@List.all.{0} Nat ds fun (d : Nat) => @Decidable.decide (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) d) (Nat.decLt (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) d)) Bool.true), @Eq.{1} Nat (Jlreq.PageGrid.reserveNotes first free used gap ds) (Jlreq.PageGrid.notePrefix first (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) free (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) used (@ite.{1} Nat (@Eq.{1} Nat used (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (instDecidableEqNat used (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) gap))) ds)"
 model = "Jlreq.PageGrid.reserveNotes"
 spec = "4.2.5"
 witness = "Jlreq.PageGrid.reserved_note_prefix_witness"

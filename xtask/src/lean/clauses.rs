@@ -90,6 +90,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "overlapsBand" => ("intersects", "none"),
         "wrapMeasure" => ("wrap_with", "none"),
         "movableOrigin" => ("first_movable", "none"),
+        "reserveNotes" => ("reserve_notes", "none"),
         "admitNote" => ("note_room", "none"),
         "bodyLimit" => ("bottom", "none"),
         "notePrefix" => ("fill", "none"),
@@ -971,11 +972,12 @@ fn illustration_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
 }
 
 fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
-    for name in [
-        "Jlreq.PageGrid.carry_first",
-        "Jlreq.PageGrid.maximal_note_prefix",
+    for (name, model) in [
+        ("Jlreq.PageGrid.carry_first", "notePrefix"),
+        ("Jlreq.PageGrid.maximal_note_prefix", "notePrefix"),
+        ("Jlreq.PageGrid.reserved_note_prefix", "reserveNotes"),
     ] {
-        require("4.2.5", name, "notePrefix", |en, ja| {
+        require("4.2.5", name, model, |en, ja| {
             en.contains("the overflowed part of the footnotes is inserted before the footnotes of the next page or next column")
                 && ja.contains("入りきらない脚注部分を次ページ又は次の段に，そのページ又は段に入る脚注の前に挿入する")
                 && en.contains("The bottom line of footnotes is aligned to the edge")
@@ -984,6 +986,7 @@ fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
     for (name, model) in [
         ("Jlreq.PageGrid.note_remainder", "noteRoom"),
+        ("Jlreq.PageGrid.reserved_note_prefix", "reserveNotes"),
         ("Jlreq.PageGrid.note_clearance", "admitNote"),
     ] {
         require("4.2.5", name, model, |en, ja| {

@@ -874,4 +874,40 @@ private theorem heading_prefix_witness :
     headingLeading 32 4 8 [8] = some 6 :=
   heading_prefix 32 4 8 [8] [8] (by decide) (by decide) (by decide)
 
+/-- Number of footnote rows accepted while a candidate body prefix stays in the column. -/
+def reserveNotes (first : Bool) (free used gap : Nat) : List Nat → Nat
+  | [] => 0
+  | d :: ds =>
+    match admitNote first free used gap d with
+    | none => 0
+    | some rest => reserveNotes false rest used gap ds + 1
+
+/-- Reserving from the bottom admits exactly the rows left by the top reservation. -/
+theorem reserved_note_prefix (first : Bool) (free used gap : Nat) (ds : List Nat)
+    (positive : ds.all (fun d => decide (0 < d)) = true) :
+    reserveNotes first free used gap ds =
+      notePrefix first (free - (used + if used = 0 then 0 else gap)) ds := by
+  induction ds generalizing free first with
+  | nil => rfl
+  | cons d ds ih =>
+    rw [reserveNotes, note_clearance, notePrefix, note_remainder]
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at positive
+    have cost : 0 < noteCost first d := by
+      unfold noteCost
+      omega
+    by_cases enough : used + (if used = 0 then 0 else gap) + noteCost first d ≤ free
+    · rw [ite_eq_left enough, ite_eq_left (by omega)]
+      have smaller := ih false (free - noteCost first d) positive.2
+      rw [show free - (used + if used = 0 then 0 else gap) - noteCost first d =
+        free - noteCost first d - (used + if used = 0 then 0 else gap) from by omega]
+      exact congrArg (· + 1) smaller
+    · have small : free < used + (if used = 0 then 0 else gap) + noteCost first d := by omega
+      rw [ite_eq_right enough, ite_eq_right (by omega)]
+
+/-- Three note lines leave a single unit above their separator. -/
+private theorem reserved_note_prefix_witness :
+    reserveNotes true 4000 1000 0 [666,666,666,666] =
+      notePrefix true (4000 - (1000 + if 1000 = 0 then 0 else 0)) [666,666,666,666] :=
+  reserved_note_prefix true 4000 1000 0 [666,666,666,666] (by decide)
+
 end Jlreq.PageGrid
