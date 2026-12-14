@@ -138,8 +138,6 @@
 [unstated-saturation]
 "crates/jlreq-conformance/src/runner/process.rs" = 6
 "crates/jlreq-conformance/src/runner/suite.rs" = 1
-"crates/jlreq-conformance/src/sample_engine.rs" = 2
-"crates/jlreq-conformance/src/transport.rs" = 1
 "crates/jlreq-conformance/tests/lock_support/mod.rs" = 3
 "crates/jlreq-conformance/tests/reference_integration.rs" = 2
 "crates/jlreq-core/examples/composer.rs" = 1

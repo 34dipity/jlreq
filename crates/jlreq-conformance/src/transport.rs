@@ -100,17 +100,18 @@ pub(crate) fn append_limited_line(
         let available = reader
             .fill_buf()
             .map_err(|error| format!("could not read {stream_name}: {error}"))?;
-        if available.is_empty() {
+        let Some(chunk) = available.split_inclusive(|byte| *byte == b'\n').next() else {
             return Ok(!line.is_empty());
-        }
-        let newline = available.iter().position(|byte| *byte == b'\n');
-        let content = newline.unwrap_or(available.len());
-        let consumed = content.saturating_add(usize::from(newline.is_some()));
+        };
+        let terminated = chunk.strip_suffix(b"\n");
+        let bytes = terminated.unwrap_or(chunk);
+        let complete = terminated.is_some();
+        let consumed = chunk.len();
         *total = account_chunk(
             ChunkCounts {
                 line: line.len(),
                 total: *total,
-                content,
+                content: bytes.len(),
                 consumed,
             },
             limits,
@@ -129,9 +130,9 @@ pub(crate) fn append_limited_line(
                 )
             },
         })?;
-        line.extend_from_slice(&available[..content]);
+        line.extend_from_slice(bytes);
         reader.consume(consumed);
-        if newline.is_some() {
+        if complete {
             return Ok(true);
         }
     }

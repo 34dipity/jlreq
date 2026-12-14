@@ -353,16 +353,18 @@ fn run_stream(
         if total_bytes == previous_total {
             return Err("input reader made no progress".into());
         }
-        line_number = line_number.saturating_add(1);
+        line_number = line_number
+            .checked_add(1)
+            .ok_or("input line count overflow")?;
         let line = match decode_line(&line) {
             Ok(Some(message)) => message,
             Ok(None) => continue,
             Err(_) => return Err(RunError::InvalidUtf8 { line: line_number }),
         };
-        message_count = message_count.saturating_add(1);
-        if message_count > max_messages {
-            return Err(format!("input exceeds the {max_messages} message limit").into());
-        }
+        message_count = message_count
+            .checked_add(1)
+            .filter(|count| *count <= max_messages)
+            .ok_or_else(|| format!("input exceeds the {max_messages} message limit"))?;
         let envelope: Value =
             parse_json(line).map_err(|error| format!("line {line_number}: {error}"))?;
         validate_envelope(&envelope, false)?;
