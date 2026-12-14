@@ -1657,6 +1657,95 @@ fn wire_document_tables_preserve_inseparable_groups_and_report_a_failed_continua
 }
 
 #[test]
+fn wire_document_combines_a_note_illustration_and_table_at_the_same_mark() {
+    let mut request = page_request("horizontal-tb", [8, 4, 6, 1], [4, 8]);
+    request["blocks"] = json!([one_cell("a"), one_cell("b")]);
+    let mark = json!({"block_id":"a","offset":0});
+    request["notes"] = json!([footnote("note", "a", 1)]);
+    request["illustrations"] =
+        json!([{"id":"plate","anchor":mark,"size":{"inline":16,"block":20}}]);
+    request["tables"] =
+        json!([{"id":"table","anchor":mark,"inline":32,"rows":[12,12,12],"header":[4]}]);
+    let result = document_body("same-mark", &request).expect("shared column");
+    let lines = result["lines"].as_array().expect("every element");
+    let positions = lines
+        .iter()
+        .map(|row| json!([row["block_id"], row["page"], row["x"], row["y"]]))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        Value::Array(positions),
+        json!([
+            ["a", 1, 0, 0],
+            ["plate", 1, 8, 12],
+            ["table", 1, 0, 36],
+            ["note", 1, 2, 62],
+            ["table", 2, 0, 0],
+            ["b", 2, 0, 36]
+        ])
+    );
+    assert_eq!(lines[1]["illustration"]["placement"], "after-reference");
+    assert_eq!(lines[2]["table"]["rows"], json!([0, 1]));
+    assert_eq!(lines[2]["table"]["next"], json!([2, 0]));
+    assert_eq!(
+        lines[3]["footnote"]["rule"],
+        json!({"x":0,"y":57,"length":10,"thickness":1})
+    );
+    assert_eq!(lines[4]["table"]["previous"], json!([1, 0]));
+    assert_eq!(lines[4]["table"]["rows"], json!([1, 3]));
+    let answer = document_message("mixed", "response", &result);
+    let mut command = conformance();
+    command.arg("validate");
+    let checked =
+        output_with_stdin(command, "combined", format!("{answer}\n").as_bytes()).expect("validate");
+    assert!(checked.status.success(), "{}", utf8(&checked.stderr));
+    request["tables"][0]["rows"] = json!([12, 68]);
+    assert_eq!(
+        document_body("reject-whole", &request).expect("refusal"),
+        json!({"refusal":{"block_id":"table","code":"layout.table-does-not-fit","range":[0,0]}})
+    );
+}
+
+#[test]
+fn wire_document_combines_heading_footnote_carry_and_an_illustration() {
+    for (columns, page, col, left) in [(1, 2, 0, 0), (2, 1, 1, 40)] {
+        let mut request = page_request("horizontal-tb", [8, 4, 6, columns], [4, 8]);
+        request["blocks"] = json!([heading_block(2, false), one_cell("a"), one_cell("b")]);
+        request["notes"] = json!([footnote("note", "a", 4)]);
+        request["illustrations"] = json!([{"id":"plate","anchor":{"block_id":"b","offset":0},"size":{"inline":16,"block":20}}]);
+        let result = document_body("after-heading", &request).expect("all marks");
+        let lines = result["lines"].as_array().expect("all positions");
+        let positions = lines
+            .iter()
+            .map(|row| {
+                json!([
+                    row["block_id"],
+                    row["page"],
+                    row["column"],
+                    row["x"],
+                    row["y"]
+                ])
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            Value::Array(positions),
+            json!([
+                ["heading", 1, 0, 0, 6],
+                ["a", 1, 0, 0, 24],
+                ["note", 1, 0, 2, 44],
+                ["note", 1, 0, 2, 53],
+                ["note", 1, 0, 2, 62],
+                ["b", page, col, left, 0],
+                ["plate", page, col, left + 8, 12],
+                ["note", page, col, left + 2, 62]
+            ])
+        );
+        assert_eq!(lines[4]["footnote"]["next"], json!([page, col]));
+        assert_eq!(lines[7]["footnote"]["previous"], json!([1, 0]));
+        assert_eq!(lines[7]["line"]["range"], json!([9, 12]));
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
