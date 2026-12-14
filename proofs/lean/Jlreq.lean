@@ -11,6 +11,7 @@ import Jlreq.CenterPrefix
 import Jlreq.Contract.Basic
 import Jlreq.Contract.Int
 import Jlreq.Distribute
+import Jlreq.Jidori
 import Jlreq.LineComposition
 import Jlreq.NativeCenter
 import Jlreq.NativeLevel

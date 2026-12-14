@@ -2260,6 +2260,10 @@ let jidori_extras (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
     ~(line_start : int) ~(line_end : int) ~(natural_steps : int array)
     ~(fixed_gaps : int array) ~(constructs : Construct.t array) : int array =
   let count = Num.usub line_end line_start in
+  let runs = ruby_runs paragraph in
+  let inside_run boundary =
+    List.exists (fun run -> run.rr_base_first < boundary && boundary < run.rr_base_last) runs
+  in
   let out = Array.make (max count 1) 0 in
   Array.iter
     (fun (construct : Construct.t) ->
@@ -2289,6 +2293,7 @@ let jidori_extras (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
                 (fun ordinal ->
                   not (is_line_tab paragraph ordinal)
                   && not (is_line_tab paragraph (ordinal + 1))
+                  && not (inside_run (ordinal + 1))
                   && break_is_legal paragraph style
                        paragraph.Paragraph.text.clusters.(ordinal + 1).first)
                 (List.init (Num.usub (high - 1) low) (fun index -> low + index))

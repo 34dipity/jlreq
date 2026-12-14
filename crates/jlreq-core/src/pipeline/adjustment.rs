@@ -6,7 +6,7 @@ use alloc::{vec, vec::Vec};
 use core::ops::Range;
 
 use crate::axis::{Inline, WideExtent};
-use crate::construct::{ConstructKind, RubyKind, is_math_token};
+use crate::construct::{ConstructKind, RubyKind, RubyRun, is_math_token};
 use crate::layout::{ClusterPlacement, PlacementOrigin};
 use crate::model::{ClusterRole, WritingMode};
 use crate::paragraph::Paragraph;
@@ -1950,6 +1950,25 @@ pub(super) fn jidori_plan(
     ))
 }
 
+/// A validated ruby partitions its base in source order.
+/// A boundary at a run endpoint leaves both neighboring runs intact.
+fn ruby_run_crosses(runs: &[RubyRun], offset: usize) -> bool {
+    let first = runs.partition_point(|run| run.base().end <= offset);
+    runs.get(first).is_some_and(|run| run.base().start < offset)
+}
+
+/// JLReq §3.7.3 keeps unbreakable sequences solid, including the base in Figure 85.
+pub(super) fn jidori_allows_spacing(paragraph: &Paragraph, style: &Style, before: usize) -> bool {
+    let Some(cluster) = paragraph.text.clusters().get(before) else {
+        return false;
+    };
+    let offset = cluster.range().end;
+    break_is_legal(paragraph, style, offset)
+        && paragraph.find_construct_containing(before, |construct| {
+            matches!(construct.structure(), ConstructKind::Ruby(ruby) if ruby_run_crosses(ruby.runs(), offset))
+        }).is_none()
+}
+
 pub(super) fn jidori_plan_from_natural(
     paragraph: &Paragraph,
     style: &Style,
@@ -1963,12 +1982,7 @@ pub(super) fn jidori_plan_from_natural(
     let mut extra_after = vec![0_i32; range.end.saturating_sub(range.start)];
     let mut eligible = Vec::new();
     for before in range.start..range.end.saturating_sub(1) {
-        if paragraph
-            .text
-            .clusters()
-            .get(before)
-            .is_some_and(|cluster| break_is_legal(paragraph, style, cluster.range().end))
-        {
+        if jidori_allows_spacing(paragraph, style, before) {
             eligible.push(before);
         }
     }

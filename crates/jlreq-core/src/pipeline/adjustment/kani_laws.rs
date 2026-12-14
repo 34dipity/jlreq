@@ -9,6 +9,29 @@ use crate::style::Remainder;
 use super::{distribute_reduction_with_scratch, weighted_shares_into};
 
 #[kani::proof]
+#[kani::unwind(4)]
+fn ruby_partitions_spare_every_endpoint_and_only_the_interiors_are_solid() {
+    use crate::construct::RubyRun;
+
+    let [start, middle, end, offset] = kani::any::<[usize; 4]>();
+    kani::assume(start < middle && middle < end);
+    let runs = [
+        RubyRun::new(start..middle, 0..1),
+        RubyRun::new(middle..end, 1..2),
+    ];
+    let solid = super::ruby_run_crosses(&runs, offset);
+    kani::assert(
+        solid == (start < offset && offset < end && offset != middle),
+        "jlreq-law-assertion:only-ruby-interiors-are-solid",
+    );
+    kani::cover!(solid && offset < middle, "jlreq-law-branch:first-run");
+    kani::cover!(solid && offset > middle, "jlreq-law-branch:last-run");
+    kani::cover!(!solid && offset == middle, "jlreq-law-branch:shared-end");
+    kani::cover!(!solid && offset > end, "jlreq-law-branch:after-runs");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(10)]
 fn final_dot_reduces_both_quarters_together_at_step_three() {
     use crate::spec::MIDDLE_DOT;

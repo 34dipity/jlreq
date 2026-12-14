@@ -10,14 +10,14 @@ use crate::paragraph::{Paragraph, TabAlignment};
 use crate::style::{Remainder, Style};
 
 use super::adjustment::{
-    JidoriNatural, effective_cluster_body_advance, jidori_plan_from_natural,
+    JidoriNatural, effective_cluster_body_advance, jidori_allows_spacing, jidori_plan_from_natural,
     ordinary_cluster_advance_on_line, parallel_unit_containing,
 };
 use super::composition::{
     JidoriPlan, LineBodyInput, LineContext, RenderedLineBody, render_line_body,
 };
 use super::placement::{
-    LineTabInputs, PlacedBody, break_is_legal, clamp_i32, is_line_tab_sign, line_head_indent,
+    LineTabInputs, PlacedBody, clamp_i32, is_line_tab_sign, line_head_indent,
     resolve_line_tabs_from_origin,
 };
 use super::ruby::ruby_line_leading_separation;
@@ -769,15 +769,7 @@ fn tabbed_run_boundaries(
         } else {
             None
         };
-        let legal = candidate
-            && context
-                .paragraph
-                .text
-                .clusters()
-                .get(before)
-                .is_some_and(|cluster| {
-                    break_is_legal(context.paragraph, context.style, cluster.range().end)
-                });
+        let legal = candidate && jidori_allows_spacing(context.paragraph, context.style, before);
         if usable_tabbed_boundary(
             after,
             range.end,
