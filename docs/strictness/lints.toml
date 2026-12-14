@@ -178,7 +178,6 @@
 "crates/jlreq/src/engine/shaping.rs" = 1
 "crates/jlreq/src/replay.rs" = 1
 "crates/jlreq/src/replay/shrink.rs" = 9
-"crates/jlreq/src/result.rs" = 52
 "crates/jlreq/src/trace.rs" = 6
 "crates/jlreq/src/verify.rs" = 22
 "crates/jlreq/tests/behavior_support/lock.rs" = 3

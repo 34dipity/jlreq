@@ -58,14 +58,30 @@ impl Fixed26_6 {
     }
 }
 
-#[cfg(kani)]
+/// Add two fixed-point coordinates and clamp the result to the signed 26.6 range.
 pub(crate) const fn fixed_sum(left: Fixed26_6, right: Fixed26_6) -> Fixed26_6 {
     left.saturating_add(right)
 }
 
-#[cfg(kani)]
+/// Subtract fixed-point coordinates and clamp the result to the signed 26.6 range.
 pub(crate) const fn fixed_difference(left: Fixed26_6, right: Fixed26_6) -> Fixed26_6 {
     left.saturating_sub(right)
+}
+
+/// Translate a raw glyph coordinate and clamp it to the signed 26.6 range.
+pub(crate) const fn raw_sum(origin: i32, offset: i32) -> i32 {
+    fixed_sum(Fixed26_6::from_raw(origin), Fixed26_6::from_raw(offset)).raw()
+}
+
+/// Move back from a raw cell edge and clamp it to the signed 26.6 range.
+pub(crate) const fn raw_difference(edge: i32, extent: i32) -> i32 {
+    fixed_difference(Fixed26_6::from_raw(edge), Fixed26_6::from_raw(extent)).raw()
+}
+
+/// Clamp the squared distance to the largest signed 64-bit value.
+/// Two nonnegative 26.6 deltas always fit exactly.
+pub(crate) const fn squared_distance(dx: i64, dy: i64) -> i64 {
+    dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy))
 }
 
 pub(crate) fn partition_fixed_interval(

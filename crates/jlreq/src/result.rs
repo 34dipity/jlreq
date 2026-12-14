@@ -9,7 +9,8 @@ use icu_segmenter::options::{SentenceBreakInvariantOptions, WordBreakInvariantOp
 use icu_segmenter::{GraphemeClusterSegmenter, SentenceSegmenter, WordSegmenter};
 
 use crate::units::{
-    Fixed26_6, finite, partition_fixed_interval, raw_block_extent, raw_inline_extent, to_f32,
+    Fixed26_6, finite, fixed_difference, fixed_sum, partition_fixed_interval, raw_block_extent,
+    raw_difference, raw_inline_extent, raw_sum, squared_distance, to_f32,
 };
 use crate::{FontId, FontResource, LayoutError, LayoutOptions, OptionKind, TrimSide, WritingMode};
 
@@ -167,8 +168,8 @@ impl Rect {
     pub fn contains(self, point: Point) -> bool {
         point.x >= self.x
             && point.y >= self.y
-            && point.x <= self.x.saturating_add(self.width)
-            && point.y <= self.y.saturating_add(self.height)
+            && point.x <= fixed_sum(self.x, self.width)
+            && point.y <= fixed_sum(self.y, self.height)
     }
 
     /// The smallest rectangle holding both, in the same quantized units.
@@ -178,19 +179,13 @@ impl Rect {
     pub const fn union(self, other: Self) -> Self {
         let min_x = self.x.min(other.x);
         let min_y = self.y.min(other.y);
-        let max_x = self
-            .x
-            .saturating_add(self.width)
-            .max(other.x.saturating_add(other.width));
-        let max_y = self
-            .y
-            .saturating_add(self.height)
-            .max(other.y.saturating_add(other.height));
+        let max_x = fixed_sum(self.x, self.width).max(fixed_sum(other.x, other.width));
+        let max_y = fixed_sum(self.y, self.height).max(fixed_sum(other.y, other.height));
         Self::from_components(
             min_x,
             min_y,
-            max_x.saturating_sub(min_x),
-            max_y.saturating_sub(min_y),
+            fixed_difference(max_x, min_x),
+            fixed_difference(max_y, min_y),
         )
     }
 }
@@ -239,7 +234,7 @@ impl FlowRect {
     }
 
     const fn inline_end(self) -> Fixed26_6 {
-        self.inline_start.saturating_add(self.inline_extent)
+        fixed_sum(self.inline_start, self.inline_extent)
     }
 }
 
@@ -403,8 +398,8 @@ impl GlyphPlacement {
     #[must_use]
     pub const fn draw_origin(&self) -> Point {
         Point::from_fixed(
-            self.x.saturating_add(self.offset_x),
-            self.y.saturating_add(self.offset_y),
+            raw_sum(self.x, self.offset_x),
+            raw_sum(self.y, self.offset_y),
         )
     }
 
@@ -533,7 +528,7 @@ impl GlyphPlacement {
             (WritingMode::VerticalRl, GlyphTransform::TateChuYoko) => {
                 let width = self.advance_x.abs().max(1);
                 Rect::from_fixed(
-                    self.x.saturating_sub(width),
+                    raw_difference(self.x, width),
                     self.y,
                     width,
                     raw_inline_extent(self.inline_size),
@@ -541,11 +536,11 @@ impl GlyphPlacement {
             },
             (WritingMode::HorizontalTb, _) => {
                 let width = self.advance_x.abs().max(1);
-                Rect::from_fixed(self.x, self.y.saturating_sub(font_size), width, font_size)
+                Rect::from_fixed(self.x, raw_difference(self.y, font_size), width, font_size)
             },
             (WritingMode::VerticalRl, _) => {
                 let height = self.advance_y.abs().max(1);
-                Rect::from_fixed(self.x.saturating_sub(font_size), self.y, font_size, height)
+                Rect::from_fixed(raw_difference(self.x, font_size), self.y, font_size, height)
             },
         }
     }
@@ -778,9 +773,10 @@ impl TextLine {
                 Fixed26_6::from_raw(raw_block_extent(self.block_extent)),
             ),
             WritingMode::VerticalRl => Rect::from_components(
-                self.origin
-                    .x
-                    .saturating_sub(Fixed26_6::from_raw(raw_block_extent(self.block_extent))),
+                fixed_difference(
+                    self.origin.x,
+                    Fixed26_6::from_raw(raw_block_extent(self.block_extent)),
+                ),
                 self.origin.y,
                 Fixed26_6::from_raw(raw_block_extent(self.block_extent)),
                 Fixed26_6::from_raw(raw_inline_extent(self.inline_extent)),
@@ -1271,7 +1267,7 @@ impl TextLayout {
             Direction::Previous => candidates.max_by_key(|candidate| {
                 (
                     self.rect_inline_start(candidate.rect),
-                    usize::MAX.saturating_sub(candidate.byte_offset),
+                    std::cmp::Reverse(candidate.byte_offset),
                 )
             }),
         };
@@ -1381,10 +1377,10 @@ impl TextLayout {
         let inline = self.neighbor_inline(current, target)?;
         let point = match self.writing_mode {
             WritingMode::HorizontalTb => {
-                Point::from_components(inline, bounds.y.saturating_add(bounds.height.half()))
+                Point::from_components(inline, fixed_sum(bounds.y, bounds.height.half()))
             },
             WritingMode::VerticalRl => {
-                Point::from_components(bounds.x.saturating_add(bounds.width.half()), inline)
+                Point::from_components(fixed_sum(bounds.x, bounds.width.half()), inline)
             },
         };
         Some(if self.pages.is_empty() {
@@ -1506,7 +1502,7 @@ impl TextLayout {
             result.push(
                 FlowRect {
                     inline_start: lead,
-                    inline_extent: trail.saturating_sub(lead),
+                    inline_extent: fixed_difference(trail, lead),
                     ..merged
                 }
                 .physical(self.writing_mode),
@@ -1728,16 +1724,16 @@ impl TextLayout {
 }
 
 fn axis_distance(value: Fixed26_6, start: Fixed26_6, extent: Fixed26_6) -> i64 {
-    let end = start.saturating_add(extent);
-    let before = start.saturating_sub(value).max(Fixed26_6::ZERO);
-    let after = value.saturating_sub(end).max(Fixed26_6::ZERO);
+    let end = fixed_sum(start, extent);
+    let before = fixed_difference(start, value).max(Fixed26_6::ZERO);
+    let after = fixed_difference(value, end).max(Fixed26_6::ZERO);
     i64::from(before.max(after).raw())
 }
 
 fn rect_distance(point: Point, bounds: Rect) -> i64 {
     let dx = axis_distance(point.x, bounds.x, bounds.width);
     let dy = axis_distance(point.y, bounds.y, bounds.height);
-    dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy))
+    squared_distance(dx, dy)
 }
 
 fn nearest_rect_index(point: Point, bounds: impl IntoIterator<Item = Rect>) -> Option<usize> {
@@ -1757,8 +1753,8 @@ fn better_hit(kind: HitKind, distance: i64, old_kind: HitKind, old_distance: i64
 
 fn is_after_visual_midpoint(point: Point, bounds: Rect, mode: WritingMode) -> bool {
     match mode {
-        WritingMode::HorizontalTb => point.x >= bounds.x.saturating_add(bounds.width.half()),
-        WritingMode::VerticalRl => point.y >= bounds.y.saturating_add(bounds.height.half()),
+        WritingMode::HorizontalTb => point.x >= fixed_sum(bounds.x, bounds.width.half()),
+        WritingMode::VerticalRl => point.y >= fixed_sum(bounds.y, bounds.height.half()),
     }
 }
 
@@ -1918,8 +1914,9 @@ mod tests {
         Affinity, AnnotationSource, Diagnostic, DiagnosticSeverity, Fixed26_6, FlowRect, FontId,
         GlyphPlacement, GlyphTransform, HitKind, HitTest, LayoutOptions, Point, Rect, TextLayout,
         TextLine, VisualEdge, WritingMode, axis_distance, better_hit, caret_for_bounds,
-        empty_line_caret, is_after_visual_midpoint, is_logically_after, is_valid_caret_offset,
-        is_valid_selection_range, ranges_overlap, rect_distance, visual_edge,
+        empty_line_caret, fixed_sum, is_after_visual_midpoint, is_logically_after,
+        is_valid_caret_offset, is_valid_selection_range, ranges_overlap, rect_distance,
+        visual_edge,
     };
 
     struct RefusingAfter {
@@ -2097,7 +2094,10 @@ mod tests {
             let kind = HitKind::for_point(point, bounds);
             let dx = axis_distance(point.x, bounds.x, bounds.width);
             let dy = axis_distance(point.y, bounds.y, bounds.height);
-            let distance = dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy));
+            let distance = dx
+                .checked_mul(dx)
+                .and_then(|x| dy.checked_mul(dy).and_then(|y| x.checked_add(y)))
+                .expect("two squared fixed-point deltas fit in i64");
             if best.is_none_or(|(_, old_distance, old_kind)| {
                 better_hit(kind, distance, old_kind, old_distance)
             }) {
@@ -2153,7 +2153,7 @@ mod tests {
                     WritingMode::HorizontalTb => Rect::from_components(
                         match edge {
                             VisualEdge::Start => bounds.x,
-                            VisualEdge::End => bounds.x.saturating_add(bounds.width),
+                            VisualEdge::End => fixed_sum(bounds.x, bounds.width),
                         },
                         bounds.y,
                         Fixed26_6::ONE,
@@ -2163,7 +2163,7 @@ mod tests {
                         bounds.x,
                         match edge {
                             VisualEdge::Start => bounds.y,
-                            VisualEdge::End => bounds.y.saturating_add(bounds.height),
+                            VisualEdge::End => fixed_sum(bounds.y, bounds.height),
                         },
                         bounds.width,
                         Fixed26_6::ONE,
@@ -2766,13 +2766,17 @@ mod tests {
 
     fn bidi_hit_layout() -> TextLayout {
         let mut visual = Vec::new();
-        for (position, (range, level)) in
-            (0_i32..).zip([(0..1, 0), (3..4, 1), (2..3, 1), (1..2, 1), (4..5, 0)])
-        {
+        for (position, range, level) in [
+            (0_i32, 0..1, 0),
+            (64_i32, 3..4, 1),
+            (128_i32, 2..3, 1),
+            (192_i32, 1..2, 1),
+            (256_i32, 4..5, 0),
+        ] {
             let mut placed = glyph(WritingMode::HorizontalTb);
             placed.annotation = None;
             placed.source_range = range;
-            placed.x = position.saturating_mul(64);
+            placed.x = position;
             placed.y = 64_i32;
             placed.advance_x = 64_i32;
             placed.font_size = block(64);
@@ -2816,10 +2820,10 @@ mod tests {
         for glyph in bidi.glyphs() {
             let bounds = glyph.cell_bounds();
             for (x, expected) in [
-                (bounds.x.saturating_add(Fixed26_6::from_raw(16)), bounds.x),
+                (fixed_sum(bounds.x, Fixed26_6::from_raw(16)), bounds.x),
                 (
-                    bounds.x.saturating_add(Fixed26_6::from_raw(48)),
-                    bounds.x.saturating_add(bounds.width),
+                    fixed_sum(bounds.x, Fixed26_6::from_raw(48)),
+                    fixed_sum(bounds.x, bounds.width),
                 ),
             ] {
                 let hit = bidi.hit_test(Point::from_components(x, Fixed26_6::from_raw(32)));
@@ -2840,7 +2844,7 @@ mod tests {
             let mut placed = glyph(WritingMode::HorizontalTb);
             placed.annotation = None;
             placed.source_range = range;
-            placed.x = i32::try_from(position).unwrap().saturating_mul(64);
+            placed.x = i32::try_from(position).unwrap().checked_mul(64).unwrap();
             placed.y = 64_i32;
             placed.advance_x = 64_i32;
             placed.font_size = block(64);
@@ -2900,21 +2904,25 @@ mod tests {
     /// Three stacked lines of two glyphs each: bytes 0..2, 2..4, 4..6.
     fn stacked_layout() -> TextLayout {
         let mut lines = Vec::new();
-        for (index, (range, y)) in [(0..2, 0_i32), (2..4, 64_i32), (4..6, 128_i32)]
-            .into_iter()
-            .enumerate()
+        for (index, (range, split, y, baseline)) in [
+            (0..2, 1, 0_i32, 64_i32),
+            (2..4, 3, 64_i32, 128_i32),
+            (4..6, 5, 128_i32, 192_i32),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let mut left = glyph(WritingMode::HorizontalTb);
             left.annotation = None;
-            left.source_range = range.start..range.start.saturating_add(1);
+            left.source_range = range.start..split;
             left.x = 0_i32;
 
-            left.y = y.saturating_add(64);
+            left.y = baseline;
             left.advance_x = 64_i32;
             left.font_size = block(64);
             left.bidi_level = 0;
             let mut right = left.clone();
-            right.source_range = range.start.saturating_add(1)..range.end;
+            right.source_range = split..range.end;
             right.x = 64_i32;
             let glyphs = vec![left, right];
             lines.push(TextLine {
@@ -2952,13 +2960,14 @@ mod tests {
     /// Three vertical columns of two glyphs each, contiguous and progressing right to left the way `WritingMode::VerticalRl` composes them.
     fn stacked_vertical_layout() -> TextLayout {
         let mut lines = Vec::new();
-        for (index, (range, block_origin)) in [(0..2, 0_i32), (2..4, -64_i32), (4..6, -128_i32)]
-            .into_iter()
-            .enumerate()
+        for (index, (range, split, block_origin)) in
+            [(0..2, 1, 0_i32), (2..4, 3, -64_i32), (4..6, 5, -128_i32)]
+                .into_iter()
+                .enumerate()
         {
             let mut first = glyph(WritingMode::VerticalRl);
             first.annotation = None;
-            first.source_range = range.start..range.start.saturating_add(1);
+            first.source_range = range.start..split;
 
             first.x = block_origin;
             first.y = 0_i32;
@@ -2968,7 +2977,7 @@ mod tests {
             first.bidi_level = 0;
             first.transform = GlyphTransform::Identity;
             let mut second = first.clone();
-            second.source_range = range.start.saturating_add(1)..range.end;
+            second.source_range = split..range.end;
             second.y = 64_i32;
             let glyphs = vec![first, second];
             lines.push(TextLine {
@@ -3011,8 +3020,8 @@ mod tests {
             .iter()
             .map(|line| line.bounds().as_26_6())
             .collect();
-        assert_eq!(bounds[0].0.saturating_add(bounds[0].2), 0_i32);
-        assert_eq!(bounds[1].0.saturating_add(bounds[1].2), bounds[0].0);
+        assert_eq!(bounds[0].0.checked_add(bounds[0].2).unwrap(), 0_i32);
+        assert_eq!(bounds[1].0.checked_add(bounds[1].2).unwrap(), bounds[0].0);
 
         let next = layout
             .caret_next_line(0, Affinity::Upstream)
@@ -3142,8 +3151,9 @@ mod tests {
             spanning[0]
                 .as_26_6()
                 .0
-                .saturating_add(spanning[0].as_26_6().2),
-            bounds[0].0.saturating_add(bounds[0].2),
+                .checked_add(spanning[0].as_26_6().2)
+                .unwrap(),
+            bounds[0].0.checked_add(bounds[0].2).unwrap(),
             "the first line fills to its trailing edge"
         );
         assert_eq!(spanning[1].as_26_6().0, bounds[1].0);
@@ -3151,8 +3161,9 @@ mod tests {
             spanning[1]
                 .as_26_6()
                 .0
-                .saturating_add(spanning[1].as_26_6().2),
-            bounds[1].0.saturating_add(bounds[1].2),
+                .checked_add(spanning[1].as_26_6().2)
+                .unwrap(),
+            bounds[1].0.checked_add(bounds[1].2).unwrap(),
             "the interior line fills both edges"
         );
         assert_eq!(spanning[2].as_26_6().0, bounds[2].0);
@@ -3160,7 +3171,8 @@ mod tests {
             spanning[2]
                 .as_26_6()
                 .0
-                .saturating_add(spanning[2].as_26_6().2),
+                .checked_add(spanning[2].as_26_6().2)
+                .unwrap(),
             64_i32,
             "the last line keeps its own trailing edge"
         );
@@ -3187,7 +3199,8 @@ mod tests {
             flush_end[0]
                 .as_26_6()
                 .0
-                .saturating_add(flush_end[0].as_26_6().2),
+                .checked_add(flush_end[0].as_26_6().2)
+                .unwrap(),
             128_i32,
             "a selection flush with the line end keeps the glyph edge"
         );
@@ -3196,16 +3209,16 @@ mod tests {
     #[test]
     fn indexed_result_queries_match_full_linear_scans_across_lines() {
         let mut lines = Vec::new();
-        for (range, y) in [(0..2, 64_i32), (2..4, 192_i32), (4..6, 320_i32)] {
+        for (range, split, y) in [(0..2, 1, 64_i32), (2..4, 3, 192_i32), (4..6, 5, 320_i32)] {
             let mut left = glyph(WritingMode::HorizontalTb);
             left.annotation = None;
-            left.source_range = range.start..range.start.saturating_add(1);
+            left.source_range = range.start..split;
             left.x = 0_i32;
             left.y = y;
             left.advance_x = 64_i32;
             left.font_size = block(64);
             let mut right = left.clone();
-            right.source_range = range.start.saturating_add(1)..range.end;
+            right.source_range = split..range.end;
             right.x = 64_i32;
             right.bidi_level = u8::from(range.start == 2);
             let glyphs = vec![left, right];
