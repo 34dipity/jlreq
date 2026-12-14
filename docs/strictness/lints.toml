@@ -50,7 +50,6 @@
 [result-alias]
 
 [discarded-result]
-"fuzz/fuzz_targets/high_level_layout.rs" = 2
 
 [dropped-computation]
 

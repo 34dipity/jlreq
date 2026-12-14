@@ -158,19 +158,21 @@ fuzz_target!(|data: &[u8]| {
             } else {
                 Widow::MinimumClusters(u16::from(byte(6)))
             })
-            .with_first_line_indent(f32::from(byte(7) % 32))
-            .or_else(|_| LayoutOptions::try_new(64.0, 8.0)),
-        "a line extent of 64 and a font size of 8 are options",
+            .with_first_line_indent(f32::from(byte(7) % 32)),
+        "an indent between 0 and 31 is representable",
     ) else {
         return;
     };
-    let options = match TabStop::try_new(
-        f32::from(byte(5)).mul_add(4.0, 1.0),
-        TabAlignment::Character('.'),
-    ) {
-        Ok(stop) => options.with_tab_stops([stop]),
-        Err(_) => options,
+    let Some(stop) = assert_ok(
+        TabStop::try_new(
+            f32::from(byte(5)).mul_add(4.0, 1.0),
+            TabAlignment::Character('.'),
+        ),
+        "a tab position between 1 and 1021 is positive and representable",
+    ) else {
+        return;
     };
+    let options = options.with_tab_stops([stop]);
 
     let mut valid_fonts = FontLibrary::new();
     if valid_fonts
@@ -199,9 +201,13 @@ fuzz_target!(|data: &[u8]| {
             },
             Err(error) => assert!(!error.code().is_empty()),
         }
-        let reference = LayoutOptions::try_new(RECOVERY_LINE_EXTENT, RECOVERY_FONT_SIZE)
-            .unwrap_or_else(|_| options.clone())
-            .with_limits(ResourceLimits::default());
+        let Some(reference) = assert_ok(
+            LayoutOptions::try_new(RECOVERY_LINE_EXTENT, RECOVERY_FONT_SIZE),
+            "the recovery check uses a valid fixed measure and font size",
+        ) else {
+            return;
+        };
+        let reference = reference.with_limits(ResourceLimits::default());
         assert_eq!(
             black_box(engine.layout("再利用", &valid_fonts, reference.clone())),
             LayoutEngine::new().layout("再利用", &valid_fonts, reference),
