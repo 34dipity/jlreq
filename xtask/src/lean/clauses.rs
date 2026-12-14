@@ -1128,6 +1128,32 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "4.3.3",
+            0,
+            "an integral multiple of the character size in use",
+            "any multiple of the character size in use",
+        ),
+        (
+            "4.3.3",
+            1,
+            "使用する文字サイズの整数倍",
+            "使用する文字サイズの半分",
+        ),
+        (
+            "4.3.3",
+            0,
+            "1/4 of the line length",
+            "1/3 of the line length",
+        ),
+        ("4.3.3", 1, "行長の1/4", "行長の1/3"),
+        (
+            "4.3.3",
+            0,
+            "less than 9 characters",
+            "less than 8 characters",
+        ),
+        ("4.3.3", 1, "9字以下", "8字以下"),
+        (
             "4.4.6",
             0,
             "if the following page is odd",

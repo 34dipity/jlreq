@@ -2053,6 +2053,38 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            FIGURE,
+            "self.wrap_with(grid, inline_extent(grid.em), 9)",
+            "self.wrap_with(grid, inline_extent(grid.em), 10)",
+        ),
+        (FIGURE, "if gap.is_negative()", "if !gap.is_negative()"),
+        (
+            FIGURE,
+            "cell.grid_span(least, InlineExtent::zero())?",
+            "cell.grid_span(1, InlineExtent::zero())?",
+        ),
+        (
+            FIGURE,
+            "room.checked_sub(gap)?.whole_cells(cell)?",
+            "room.whole_cells(cell)?",
+        ),
+        (FIGURE, "measure < lower", "measure <= lower"),
+        (
+            FIGURE,
+            "measure.weighted(4)? <= grid.line_extent.weighted(1)?",
+            "measure.weighted(4)? < grid.line_extent.weighted(1)?",
+        ),
+        (
+            FIGURE,
+            "Some((measure, room.checked_sub(measure)?))",
+            "Some((measure, gap))",
+        ),
+        (
+            MODEL,
+            "text < least * cell ∨ 4 * text ≤ width",
+            "text ≤ least * cell ∨ 4 * text ≤ width",
+        ),
+        (
             ELEMENTS,
             "self.trailing.iter().enumerate().rev()",
             "self.trailing.iter().enumerate()",
