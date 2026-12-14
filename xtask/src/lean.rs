@@ -2931,6 +2931,54 @@ mod tests {
     }
 
     #[test]
+    fn the_entry_point_checks_utf8_then_counts_messages_before_parsing() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        let file = "crates/jlreq-conformance/src/sample_engine.rs";
+        let original = tree.text(file).expect("engine").to_owned();
+        super::wire::check(&tree, &list).expect("production entry point");
+        for (before, after) in [
+            (
+                "const MAX_MESSAGES: usize = 200_000;",
+                "const MAX_MESSAGES: usize = 200_001;",
+            ),
+            (
+                "const MAX_STREAM_BYTES: usize = 256",
+                "const MAX_STREAM_BYTES: usize = 255",
+            ),
+            (
+                "run_stream(&mut input, &mut output, MAX_MESSAGES)",
+                "run_stream(&mut input, &mut output, 1)",
+            ),
+            ("ExitCode::from(2)", "ExitCode::from(0)"),
+            ("Ok(None) => continue", "Ok(None) => break"),
+            ("*count <= max_messages", "*count < max_messages"),
+            ("decode_line(&line)", "decode_line(&[])"),
+            ("parse_json(line)", "parse_json(\"\")"),
+            (
+                "validate_envelope(&envelope, false)?",
+                "validate_envelope(&envelope, true)?",
+            ),
+            (".write_all(b\"\\n\")", ".write_all(b\"\\r\")"),
+            (
+                "total_bytes == previous_total",
+                "total_bytes != previous_total",
+            ),
+        ] {
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(file.to_owned(), original.replace(before, after));
+            assert!(
+                super::wire::check(&tree, &list).is_err(),
+                "accepted {after}"
+            );
+        }
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
