@@ -731,6 +731,38 @@ fn a_weighted_illustration_can_displace_body_lines_after_a_heading() -> Result<(
     Ok(())
 }
 
+#[test]
+fn figure_268_excludes_a_quarter_line_but_accepts_nine_cells_on_a_shorter_grid()
+-> Result<(), FixtureError> {
+    use jlreq_core::{Illustration, Size};
+    let cell = InlineExtent::from_units;
+    let shape = |width| Size::new(cell(width), block(36)).map(Illustration::new);
+    let grid = PageGrid::new(9, 32, 20, 1)?;
+    let long = PageGrid::new(9, 36, 20, 1)?;
+    let quarter = PageGrid::new(9, 40, 20, 1)?;
+    ensure_eq!(shape(199)?.wrap_measure(grid), None);
+    ensure_eq!(shape(198)?.wrap_measure(grid), Some((cell(81), cell(9))));
+    ensure_eq!(shape(190)?.wrap_measure(grid), Some((cell(81), cell(17))));
+    ensure_eq!(shape(189)?.wrap_measure(grid), Some((cell(90), cell(9))));
+    ensure_eq!(shape(234)?.wrap_measure(long), None);
+    ensure_eq!(shape(261)?.wrap_measure(quarter), None);
+    ensure_eq!(shape(252)?.wrap_measure(quarter), Some((cell(99), cell(9))));
+    ensure_eq!(shape(198)?.wrap_with(grid, cell(9), 10), None);
+    ensure_eq!(
+        shape(199)?.wrap_with(grid, cell(8), 9),
+        Some((cell(81), cell(8)))
+    );
+    ensure_eq!(shape(198)?.wrap_with(grid, cell(-1), 9), None);
+    ensure_eq!(shape(198)?.wrap_with(grid, cell(9), 0), None);
+    ensure_eq!(shape(i32::MAX)?.wrap_with(grid, cell(i32::MAX), 9), None);
+    let large = PageGrid::new(1, i32::MAX, 1, 1)?;
+    ensure_eq!(
+        shape(1)?.wrap_measure(large),
+        Some((cell(i32::MAX - 2), cell(1)))
+    );
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }
