@@ -1077,6 +1077,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.source_order"
+module = "Jlreq.PageGrid"
+statement = "(rows : List (Nat × Nat)) : (bySource rows).Perm rows ∧ (bySource rows).Pairwise (fun a b => a.1 ≤ b.1)"
+type = ""
+model = "Jlreq.PageGrid.bySource"
+spec = "docs/adr/retain-source-order-across-footnote-fragments.md#decision"
+witness = "Jlreq.PageGrid.source_order_witness"
+rust = "lines_in_source_order"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

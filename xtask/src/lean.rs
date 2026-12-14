@@ -2054,6 +2054,51 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq/src/engine/layout/footnotes.rs",
+            "r.position.column(), r.note.is_some()",
+            "r.position.column(), r.note.is_none()",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/footnotes.rs",
+            "note.lines.iter().any(Option::is_some)",
+            "note.lines.iter().any(Option::is_none)",
+        ),
+        (
+            "crates/jlreq/src/engine/layout.rs",
+            "source_order.extend(0..self.lines.len());",
+            "source_order.extend(1..self.lines.len());",
+        ),
+        (
+            "crates/jlreq/src/engine/layout.rs",
+            "self.lines.get(i).map(|l| l.range.start)",
+            "self.lines.get(i).map(|l| l.range.end)",
+        ),
+        (
+            "crates/jlreq/src/engine/layout.rs",
+            "row.index = index;",
+            "row.index = logical;",
+        ),
+        (
+            "crates/jlreq/src/pages.rs",
+            "fragment.column == at.column()",
+            "fragment.column != at.column()",
+        ),
+        (
+            "crates/jlreq/src/pages.rs",
+            "fragment.next = Some(next);",
+            "fragment.next = None;",
+        ),
+        (
+            "crates/jlreq/src/pages.rs",
+            "previous: *previous,",
+            "previous: None,",
+        ),
+        (
+            "crates/jlreq/src/result.rs",
+            "is_some_and(|line| line.range.start <= offset)",
+            "is_some_and(|line| line.range.start < offset)",
+        ),
+        (
             "crates/jlreq-core/src/region/page_plan.rs",
             "lines != 0 && lines < usize::from(self.orphan)",
             "lines != 0 && lines <= usize::from(self.orphan)",
