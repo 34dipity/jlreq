@@ -1413,6 +1413,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.alternating_leaves"
+module = "Jlreq.Wire"
+statement = "(next : Nat) (side : Bool) (pages : List (Nat × Nat × Bool)) : checkLeaves next (some (!side)) pages = true ↔ pages = leaves next side pages.length"
+type = "∀ (next : Nat) (side : Bool) (pages : List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool))), Iff (@Eq.{1} Bool (Jlreq.Wire.checkLeaves next (@Option.some.{0} Bool (Bool.not side)) pages) Bool.true) (@Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool))) pages (Jlreq.Wire.leaves next side (@List.length.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool)) pages)))"
+model = "Jlreq.Wire.checkLeaves"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.alternating_leaves_witness"
+rust = "validate_spreads"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.first_leaf"
+module = "Jlreq.Wire"
+statement = "(index number : Nat) (side : Bool) (rest : List (Nat × Nat × Bool)) : checkLeaves 1 none ((index, number, side) :: rest) = true ↔ index = 0 ∧ number = 1 ∧ rest = leaves 2 (!side) rest.length"
+type = "∀ (index number : Nat) (side : Bool) (rest : List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool))), Iff (@Eq.{1} Bool (Jlreq.Wire.checkLeaves (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@Option.none.{0} Bool) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Bool) index (@Prod.mk.{0, 0} Nat Bool number side)) rest)) Bool.true) (And (@Eq.{1} Nat index (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (And (@Eq.{1} Nat number (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (@Eq.{1} (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool))) rest (Jlreq.Wire.leaves (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (Bool.not side) (@List.length.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Bool)) rest)))))"
+model = "Jlreq.Wire.checkLeaves"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.first_leaf_witness"
+rust = "validate_spreads"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

@@ -26,6 +26,47 @@ fn blank_lines_accept_only_rfc_whitespace() {
 }
 
 #[kani::proof]
+#[kani::unwind(6)]
+fn recorded_pages_follow_both_the_spread_and_the_preceding_side() {
+    let index: usize = kani::any();
+    let next: usize = kani::any();
+    let number: usize = kani::any();
+    let name = |left| if left { "left" } else { "right" };
+    let prior_left: bool = kani::any();
+    let previous = kani::any::<bool>().then_some(name(prior_left));
+    let left: bool = kani::any();
+    let side = name(left);
+    let accepted = !crate::validation::page_out_of_order(index, next, previous, (number, side));
+    let spread = (number >> 1) == index;
+    let alternates = previous.is_none() || prior_left != left;
+    kani::assert(
+        accepted == (number == next && spread && alternates),
+        "jlreq-law-assertion:page-sequence",
+    );
+    kani::cover!(
+        accepted && previous.is_none() && number == 1,
+        "jlreq-law-branch:first"
+    );
+    kani::cover!(
+        accepted && previous.is_some() && number == usize::MAX,
+        "jlreq-law-branch:last"
+    );
+    kani::cover!(
+        number == next && !accepted && !spread && alternates,
+        "jlreq-law-branch:spread"
+    );
+    kani::cover!(
+        number == next && !accepted && spread && !alternates,
+        "jlreq-law-branch:side"
+    );
+    kani::cover!(
+        number != next && !accepted && spread && alternates,
+        "jlreq-law-branch:number"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(40)]
 fn engine_identity_checks_the_version_before_the_revision_and_identifier() {
     use crate::validation::{DOCUMENT_PROTOCOL, IdentityError, PROTOCOL, SPEC, envelope_identity};

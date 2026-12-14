@@ -768,4 +768,54 @@ private theorem suite_priority_witness :
       (["2.4.2", "4.2.5"].all fun label => decide (0 < label.length)) = true ∧ false = false :=
   suite_priority ["2.4.2", "4.2.5"] false
 
+/-- Compare the recorded spread, page number and physical side with the running cursor. -/
+def pageOutOfOrder (index next : Nat) (previous : Option Bool) (page : Nat × Bool) : Bool :=
+  let (number, side) := page
+  number != next || index != next / 2 || previous == some side
+
+/-- Check the leaves in spread order, including leaves with no lines. -/
+def checkLeaves : Nat → Option Bool → List (Nat × Nat × Bool) → Bool
+  | _, _, [] => true
+  | next, previous, (index, number, side) :: rest =>
+    !pageOutOfOrder index next previous (number, side) &&
+      checkLeaves (next + 1) (some side) rest
+
+/-- Generate consecutive numbers and alternating sides for a run of leaves. -/
+def leaves : Nat → Bool → Nat → List (Nat × Nat × Bool)
+  | _, _, 0 => []
+  | number, side, count + 1 =>
+    (number / 2, number, side) :: leaves (number + 1) (!side) count
+
+/-- The page cursor accepts exactly one sequence once the preceding side is fixed. -/
+theorem alternating_leaves (next : Nat) (side : Bool) (pages : List (Nat × Nat × Bool)) :
+    checkLeaves next (some (!side)) pages = true ↔ pages = leaves next side pages.length := by
+  induction pages generalizing next side with
+  | nil => simp [leaves, checkLeaves]
+  | cons page rest ih =>
+    obtain ⟨index, number, here⟩ := page
+    have tail := ih (next + 1) (!here)
+    simp only [Bool.not_not] at tail
+    cases side <;> cases here <;> simp_all [checkLeaves, pageOutOfOrder, leaves, and_comm]
+
+/-- Either binding direction is valid for the first page, which stands alone in spread zero. -/
+theorem first_leaf (index number : Nat) (side : Bool) (rest : List (Nat × Nat × Bool)) :
+    checkLeaves 1 none ((index, number, side) :: rest) = true ↔
+      index = 0 ∧ number = 1 ∧ rest = leaves 2 (!side) rest.length := by
+  have tail := alternating_leaves 2 (!side) rest
+  simp only [Bool.not_not] at tail
+  simp [checkLeaves, pageOutOfOrder, tail, and_comm, and_assoc]
+
+/-- Spreads can change between columns with no change of binding. -/
+private theorem alternating_leaves_witness :
+    checkLeaves 2 (some (!true)) [(1, 2, true), (1, 3, false), (2, 4, true)] = true ↔
+      [(1, 2, true), (1, 3, false), (2, 4, true)] =
+        leaves 2 true [(1, 2, true), (1, 3, false), (2, 4, true)].length :=
+  alternating_leaves 2 true [(1, 2, true), (1, 3, false), (2, 4, true)]
+
+/-- The first two leaves have different sides and spread numbers. -/
+private theorem first_leaf_witness :
+    checkLeaves 1 none ((0, 1, true) :: [(1, 2, false)]) = true ↔
+      0 = 0 ∧ 1 = 1 ∧ [(1, 2, false)] = leaves 2 (!true) [(1, 2, false)].length :=
+  first_leaf 0 1 true [(1, 2, false)]
+
 end Jlreq.Wire

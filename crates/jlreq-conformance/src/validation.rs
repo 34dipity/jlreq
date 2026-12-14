@@ -667,6 +667,16 @@ fn validate_columns(
     Ok(())
 }
 
+pub(crate) fn page_out_of_order(
+    index: usize,
+    next: usize,
+    previous: Option<&str>,
+    page: (usize, &str),
+) -> bool {
+    let (number, side) = page;
+    number != next || index != next.div_euclid(2) || previous == Some(side)
+}
+
 fn validate_spreads(spreads: &[Value], lines: &[Value]) -> Result<(), ValidationError> {
     let mut next = 1_usize;
     let mut cursor = 0_usize;
@@ -682,10 +692,8 @@ fn validate_spreads(spreads: &[Value], lines: &[Value]) -> Result<(), Validation
             let page = object(leaf, "page")?;
             only_fields(page, &["number", "side", "columns"], "page")?;
             let side = enum_string(page.get("side"), "side", &["left", "right"])?;
-            if offset(page.get("number"), "page number")? != next
-                || index != next.div_euclid(2)
-                || previous == Some(side)
-            {
+            let number = offset(page.get("number"), "page number")?;
+            if page_out_of_order(index, next, previous, (number, side)) {
                 return Err("invalid page progression".into());
             }
             let columns = array(required(page, "columns")?, "columns")?;

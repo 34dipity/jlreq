@@ -18,6 +18,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("alternating_leaves", "validate_spreads"),
+        ("first_leaf", "validate_spreads"),
         ("fresh_rules", "validate_rules"),
         ("suite_priority", "request_header"),
         ("identity_exact", "envelope_identity"),
@@ -414,6 +416,7 @@ fn request_fields(tree: &Tree) -> Result<(), Error> {
     let production = required(tree, "crates/jlreq-conformance/src/validation.rs")?;
     primitives(production, IDENTITY)?;
     suite_fields(tree, production)?;
+    recorded_pages(tree, production)?;
     let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
     let parsed = syntax::parse_file(core).map_err(|error| Error::Syntax(error.to_string()))?;
     let mut items = parsed.items.into_iter().filter_map(|item| {
@@ -447,6 +450,463 @@ fn request_fields(tree: &Tree) -> Result<(), Error> {
         &HEADER.replace("SPEC_REVISION", &revision.value()),
     )
 }
+
+fn recorded_pages(tree: &Tree, production: &str) -> Result<(), Error> {
+    for comparison in ["==", "!="] {
+        if primitives(production, &RECORDED.replace("SIDE", comparison)).is_ok() {
+            return definitions(tree, MODEL, "Wire", &LEAVES.replace("SIDE", comparison));
+        }
+    }
+    Err(Error::Unsupported("recorded document placement"))
+}
+
+const LEAVES: &str =
+    "def pageOutOfOrder (index next : Nat) (previous : Option Bool) (page : Nat × Bool) : Bool :=
+  let (number, side) := page
+  number != next || index != next / 2 || previous SIDE some side
+
+def checkLeaves : Nat → Option Bool → List (Nat × Nat × Bool) → Bool
+  | _, _, [] => true
+  | next, previous, (index, number, side) :: rest =>
+    !pageOutOfOrder index next previous (number, side) &&
+      checkLeaves (next + 1) (some side) rest
+
+def leaves : Nat → Bool → Nat → List (Nat × Nat × Bool)
+  | _, _, 0 => []
+  | number, side, count + 1 =>
+    (number / 2, number, side) :: leaves (number + 1) (!side) count";
+
+const RECORDED: &str = r#"fn read_anchor(value: &Value) -> Result<(&str, usize), ValidationError> {
+    let anchor = object(value, "anchor")?;
+    only_fields(anchor, &["block_id", "offset"], "anchor")?;
+    Ok((
+        non_empty_string(anchor.get("block_id"), "anchor block")?,
+        offset(anchor.get("offset"), "anchor offset")?,
+    ))
+}
+
+fn validate_table(value: &Value) -> Result<(), ValidationError> {
+    let data = object(value, "table")?;
+    only_fields(
+        data,
+        &[
+            "anchor",
+            "size",
+            "caption",
+            "header",
+            "rows",
+            "previous",
+            "next",
+            "leading_rule",
+            "trailing_rule",
+        ],
+        "table",
+    )?;
+    read_anchor(required(data, "anchor")?)?;
+    validate_size(required(data, "size")?)?;
+    let (start, _) = range(required(data, "rows")?, "table rows")?;
+    let previous = continuation(required(data, "previous")?)?;
+    let next = continuation(required(data, "next")?)?;
+    let flag = |name: &str| -> Result<bool, ValidationError> {
+        required(data, name)?
+            .as_bool()
+            .ok_or_else(|| "table flag must be boolean".into())
+    };
+    let caption = flag("caption")?;
+    flag("header")?;
+    let trailing = flag("trailing_rule")?;
+    if (start == 0) != previous.is_none()
+        || (start > 0 && caption)
+        || !flag("leading_rule")?
+        || (next.is_none() && !trailing)
+    {
+        return Err("inconsistent table fragment".into());
+    }
+    Ok(())
+}
+
+fn validate_figure(value: &Value) -> Result<(), ValidationError> {
+    let data = object(value, "illustration")?;
+    only_fields(data, &["placement", "anchor", "size"], "illustration")?;
+    let anchor = object(required(data, "anchor")?, "anchor")?;
+    only_fields(anchor, &["block_id", "offset"], "anchor")?;
+    non_empty_string(anchor.get("block_id"), "anchor block")?;
+    offset(anchor.get("offset"), "anchor offset")?;
+    enum_string(
+        data.get("placement"),
+        "placement",
+        &[
+            "after-reference",
+            "column-foot",
+            "next-column",
+            "inline-start",
+            "inline-end",
+        ],
+    )?;
+    validate_size(required(data, "size")?)
+}
+fn validate_columns(
+    columns: &[Value],
+    number: usize,
+    lines: &[Value],
+    cursor: &mut usize,
+) -> Result<(), ValidationError> {
+    for (index, item) in columns.iter().enumerate() {
+        let column = object(item, "column")?;
+        only_fields(column, &["index", "lines"], "column")?;
+        let (start, end) = range(required(column, "lines")?, "column lines")?;
+        if offset(column.get("index"), "column index")? != index || start != *cursor {
+            return Err("columns must partition the lines in order".into());
+        }
+        for row in lines
+            .get(start..end)
+            .ok_or("column exceeds the line array")?
+        {
+            if offset(row.get("page"), "page")? != number
+                || offset(row.get("column"), "column")? != index
+            {
+                return Err("line belongs to a different page or column".into());
+            }
+        }
+        *cursor = end;
+    }
+    Ok(())
+}
+
+pub(crate) fn page_out_of_order(
+    index: usize,
+    next: usize,
+    previous: Option<&str>,
+    page: (usize, &str),
+) -> bool {
+    let (number, side) = page;
+    number != next || index != next.div_euclid(2) || previous SIDE Some(side)
+}
+
+fn validate_spreads(spreads: &[Value], lines: &[Value]) -> Result<(), ValidationError> {
+    let mut next = 1_usize;
+    let mut cursor = 0_usize;
+    let mut previous = None;
+    for (index, item) in spreads.iter().enumerate() {
+        let spread = object(item, "spread")?;
+        only_fields(spread, &["index", "pages"], "spread")?;
+        let pages = array(required(spread, "pages")?, "pages")?;
+        if offset(spread.get("index"), "spread index")? != index || pages.is_empty() {
+            return Err("invalid spread".into());
+        }
+        for leaf in pages {
+            let page = object(leaf, "page")?;
+            only_fields(page, &["number", "side", "columns"], "page")?;
+            let side = enum_string(page.get("side"), "side", &["left", "right"])?;
+            let number = offset(page.get("number"), "page number")?;
+            if page_out_of_order(index, next, previous, (number, side)) {
+                return Err("invalid page progression".into());
+            }
+            let columns = array(required(page, "columns")?, "columns")?;
+            validate_columns(columns, next, lines, &mut cursor)?;
+            previous = Some(side);
+            next = next.checked_add(1).ok_or("too many pages")?;
+        }
+    }
+    if cursor != lines.len() {
+        return Err("unplaced document line".into());
+    }
+    Ok(())
+}
+
+type Address = (usize, usize);
+
+fn continuation(value: &Value) -> Result<Option<Address>, ValidationError> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    offset_pair(value, "footnote continuation").map(Some)
+}
+
+fn validate_separator(value: &Value, top: i32, first: bool) -> Result<(), ValidationError> {
+    if !first {
+        return if value.is_null() {
+            Ok(())
+        } else {
+            Err("repeated footnote separator".into())
+        };
+    }
+    let rule = object(value, "footnote separator")?;
+    only_fields(
+        rule,
+        &["x", "y", "length", "thickness"],
+        "footnote separator",
+    )?;
+    non_negative_i32(rule.get("x"), "separator x")?;
+    positive_i32(rule.get("length"), "separator length")?;
+    let y = non_negative_i32(rule.get("y"), "separator y")?;
+    let thickness = positive_i32(rule.get("thickness"), "separator thickness")?;
+    if y.checked_add(thickness).is_none_or(|edge| edge > top) {
+        return Err("footnote separator overlaps the note".into());
+    }
+    Ok(())
+}
+
+struct Part<'a> {
+    id: &'a str,
+    mark: (&'a str, usize),
+    at: Address,
+    next: Option<Address>,
+    end: usize,
+}
+
+#[derive(Default)]
+struct Footnotes<'a> {
+    marks: BTreeSet<(&'a str, usize)>,
+    ids: BTreeSet<&'a str>,
+    body: BTreeSet<&'a str>,
+    last: Option<Part<'a>>,
+}
+
+impl<'a> Footnotes<'a> {
+    fn body_line(&mut self, id: &'a str, line: &Value, at: Address) -> Result<(), ValidationError> {
+        if self.ids.contains(id) || self.last.as_ref().is_some_and(|last| last.at == at) {
+            return Err("invalid body line after a footnote".into());
+        }
+        self.body.insert(id);
+        let line = object(line, "body line")?;
+        for item in array(required(line, "clusters")?, "body clusters")? {
+            let cluster = object(item, "cluster placement")?;
+            let (start, _) = range(required(cluster, "range")?, "cluster range")?;
+            self.marks.insert((id, start));
+        }
+        Ok(())
+    }
+
+    fn verify_link(
+        &mut self,
+        part: &Part<'a>,
+        start: usize,
+        previous: Option<Address>,
+    ) -> Result<(), ValidationError> {
+        if let Some(last) = &self.last {
+            if last.id == part.id {
+                let moved = last.at != part.at;
+                if last.mark != part.mark
+                    || last.end != start
+                    || last.next != moved.then_some(part.at)
+                    || previous != moved.then_some(last.at)
+                {
+                    return Err("inconsistent footnote continuation".into());
+                }
+                return Ok(());
+            }
+            if last.next.is_some() {
+                return Err("missing footnote continuation".into());
+            }
+        }
+        if start != 0
+            || previous.is_some()
+            || self.body.contains(part.id)
+            || !self.ids.insert(part.id)
+            || !self.marks.contains(&part.mark)
+        {
+            return Err("invalid footnote reference".into());
+        }
+        Ok(())
+    }
+
+    fn record(&mut self, row: &'a Map<String, Value>) -> Result<(), ValidationError> {
+        let at = (
+            offset(row.get("page"), "page")?,
+            offset(row.get("column"), "column")?,
+        );
+        let id = non_empty_string(row.get("block_id"), "block id")?;
+        if row.contains_key("illustration") || row.contains_key("table") {
+            return Ok(());
+        }
+        let line = required(row, "line")?;
+        let Some(data) = row.get("footnote") else {
+            return self.body_line(id, line, at);
+        };
+        let fields = object(data, "footnote")?;
+        only_fields(fields, &["anchor", "previous", "next", "rule"], "footnote")?;
+        let anchor = object(required(fields, "anchor")?, "anchor")?;
+        only_fields(anchor, &["block_id", "offset"], "anchor")?;
+        let mark = (
+            non_empty_string(anchor.get("block_id"), "anchor block")?,
+            offset(anchor.get("offset"), "anchor offset")?,
+        );
+        let (start, end) = range(
+            required(object(line, "footnote line")?, "range")?,
+            "footnote range",
+        )?;
+        let first = self.last.as_ref().is_none_or(|last| last.at != at);
+        validate_separator(
+            required(fields, "rule")?,
+            non_negative_i32(row.get("y"), "y")?,
+            first,
+        )?;
+        let next = continuation(required(fields, "next")?)?;
+        let part = Part {
+            id,
+            mark,
+            at,
+            next,
+            end,
+        };
+        self.verify_link(&part, start, continuation(required(fields, "previous")?)?)?;
+        self.last = Some(part);
+        Ok(())
+    }
+}
+
+fn validate_footnotes(lines: &[Value]) -> Result<(), ValidationError> {
+    if lines.iter().any(|row| row.get("footnote").is_some()) {
+        let mut notes = Footnotes::default();
+        for row in lines {
+            notes.record(object(row, "document line")?)?;
+        }
+        if notes.last.is_some_and(|part| part.next.is_some()) {
+            return Err("dangling footnote continuation".into());
+        }
+    }
+    Ok(())
+}
+
+fn validate_document_rows(
+    response: &Map<String, Value>,
+    paginated: bool,
+) -> Result<(), ValidationError> {
+    let spreads = array(required(response, "spreads")?, "spreads")?;
+    let lines = array(required(response, "lines")?, "lines")?;
+    if paginated {
+        validate_spreads(spreads, lines)?;
+        validate_footnotes(lines)?;
+    } else if !spreads.is_empty() {
+        return Err("continuous layout contains pages".into());
+    }
+    for item in lines {
+        let row = object(item, "document line")?;
+        if paginated {
+            if let Some(table) = row.get("table") {
+                only_fields(
+                    row,
+                    &["block_id", "table", "page", "column", "x", "y"],
+                    "table row",
+                )?;
+                non_empty_string(row.get("block_id"), "table id")?;
+                non_negative_i32(row.get("x"), "x")?;
+                non_negative_i32(row.get("y"), "y")?;
+                validate_table(table)?;
+                continue;
+            }
+            if let Some(figure) = row.get("illustration") {
+                only_fields(
+                    row,
+                    &["block_id", "illustration", "page", "column", "x", "y"],
+                    "illustration row",
+                )?;
+                non_empty_string(row.get("block_id"), "illustration id")?;
+                non_negative_i32(row.get("x"), "x")?;
+                non_negative_i32(row.get("y"), "y")?;
+                validate_figure(figure)?;
+                continue;
+            }
+            if let Some(width) = row.get("measure") {
+                positive_i32(Some(width), "measure")?;
+            }
+            only_fields(
+                row,
+                &[
+                    "block_id", "line", "page", "column", "x", "y", "footnote", "measure",
+                ],
+                "document line",
+            )?;
+            non_negative_i32(row.get("x"), "x")?;
+            non_negative_i32(row.get("y"), "y")?;
+        } else {
+            only_fields(row, &["block_id", "line"], "document line")?;
+        }
+        non_empty_string(row.get("block_id"), "block id")?;
+        validate_line(required(row, "line")?)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn expected_grid(
+    grid: Option<(jlreq_core::PageGrid, jlreq_core::WritingMode)>,
+    expected: &Value,
+) -> Result<(), ValidationError> {
+    if let Some(dimensions) = expected.get("grid") {
+        let actual = grid.map(|(page, mode)| {
+            let (width, height) = page.dimensions(mode);
+            serde_json::json!({"width":width, "height":height, "line_extent":page.line_extent().units()})
+        });
+        if actual.as_ref().unwrap_or(&Value::Null) != dimensions {
+            return Err("the expected grid differs from the request".into());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
+    let response = object(value, "document response")?;
+    if let Some(refusal) = response.get("refusal") {
+        only_fields(response, &["refusal"], "document refusal")?;
+        let mut body = object(refusal, "refusal")?.clone();
+        non_empty_string(body.remove("block_id").as_ref(), "block id")?;
+        if matches!(
+            body.get("code").and_then(Value::as_str),
+            Some("layout.illustration-does-not-fit" | "layout.table-does-not-fit")
+        ) {
+            only_fields(&body, &["code", "range"], "illustration refusal")?;
+            if offset_pair(required(&body, "range")?, "illustration range")? != (0, 0) {
+                return Err("the item has no text range".into());
+            }
+            return Ok(());
+        }
+        if body
+            .get("code")
+            .and_then(Value::as_str)
+            .is_some_and(|code| {
+                matches!(
+                    code,
+                    "layout.footnote-does-not-fit" | "layout.line-does-not-fit"
+                )
+            })
+        {
+            only_fields(&body, &["code", "range"], "footnote refusal")?;
+            range(required(&body, "range")?, "footnote range")?;
+            return Ok(());
+        }
+        if body.get("code").and_then(Value::as_str) == Some("layout.heading-does-not-fit") {
+            only_fields(&body, &["code", "range"], "heading refusal")?;
+            let (start, _) = offset_pair(required(&body, "range")?, "heading range")?;
+            if start != 0 {
+                return Err("partial heading refusal".into());
+            }
+            return Ok(());
+        }
+        return validate_response(&serde_json::json!({"refusal":body}));
+    }
+    only_fields(
+        response,
+        &["grid", "lines", "spreads", "diagnostics"],
+        "document response",
+    )?;
+    let grid = required(response, "grid")?;
+    if !grid.is_null() {
+        let grid = object(grid, "grid")?;
+        only_fields(grid, &["width", "height", "line_extent"], "grid")?;
+        for key in ["width", "height", "line_extent"] {
+            positive_i32(grid.get(key), key)?;
+        }
+    }
+    validate_document_rows(response, !grid.is_null())?;
+    for item in array(required(response, "diagnostics")?, "diagnostics")? {
+        let note = object(item, "document diagnostic")?;
+        only_fields(note, &["block_id", "diagnostic"], "document diagnostic")?;
+        non_empty_string(note.get("block_id"), "block id")?;
+        validate_diagnostic(required(note, "diagnostic")?)?;
+    }
+    Ok(())
+}"#;
 
 fn suite_fields(tree: &Tree, production: &str) -> Result<(), Error> {
     for (guard, predicate) in [
