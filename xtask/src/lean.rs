@@ -3320,6 +3320,36 @@ mod tests {
         (
             "crates/jlreq-conformance/src/validation.rs",
             &[
+                ("index != next.div_euclid(2)", "index == next.div_euclid(2)"),
+                ("previous == Some(side)", "previous != Some(side)"),
+                ("start != *cursor", "start == *cursor"),
+                ("if cursor != lines.len()", "if cursor < lines.len()"),
+                (
+                    "if actual.as_ref().unwrap_or(&Value::Null) != dimensions",
+                    "if actual.as_ref().unwrap_or(&Value::Null) == dimensions",
+                ),
+                ("verify_link(&part, start,", "verify_link(&part, 0,"),
+                (
+                    "last.next != moved.then_some(part.at)",
+                    "last.next == moved.then_some(part.at)",
+                ),
+                (
+                    "!self.marks.contains(&part.mark)",
+                    "self.marks.contains(&part.mark)",
+                ),
+                (
+                    "validate_footnotes(lines)?;",
+                    "let _ = validate_footnotes(lines);",
+                ),
+                (
+                    "(start == 0) != previous.is_none()",
+                    "(start == 0) == previous.is_none()",
+                ),
+                ("edge > top", "edge >= top"),
+                (
+                    "validate_spreads(spreads, lines)?;",
+                    "validate_spreads(&[], lines)?;",
+                ),
                 ("!insert(rule)", "insert(rule)"),
                 ("seen.insert(rule)", "!seen.insert(rule)"),
                 ("!rule.is_empty()", "rule.is_empty()"),
@@ -3356,6 +3386,10 @@ mod tests {
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
             &[
+                (
+                    "validate_recorded_document(request, expected).is_err()",
+                    "validate_recorded_document(request, expected).is_ok()",
+                ),
                 (
                     "validation::validate_rules(rules).is_err()",
                     "validation::validate_rules(rules).is_ok()",
