@@ -609,6 +609,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.closing_capacity"
+module = "Jlreq.PageGrid"
+statement = "(total columns reserved height : Nat) (positive : 0 < columns) : closingHeight total columns reserved ≤ height ↔ total ≤ height * columns ∧ reserved < height"
+type = "∀ (total columns reserved height : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) columns), Iff (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.closingHeight total columns reserved) height) (And (@LE.le.{0} Nat instLENat total (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) height columns)) (@LT.lt.{0} Nat instLTNat reserved height))"
+model = "Jlreq.PageGrid.closingHeight"
+spec = "4.1.5"
+witness = "Jlreq.PageGrid.closing_capacity_witness"
+rust = "closing_height"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.closing_address"
+module = "Jlreq.PageGrid"
+statement = "(total columns reserved index : Nat) (positive : 0 < columns) (valid : index < total) : (let size := closingHeight total columns reserved index / size < columns ∧ index % size < size ∧ index / size * size + index % size = index)"
+type = "∀ (total columns reserved index : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) columns) (valid : @LT.lt.{0} Nat instLTNat index total), have size : Nat := Jlreq.PageGrid.closingHeight total columns reserved; And (@LT.lt.{0} Nat instLTNat (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) index size) columns) (And (@LT.lt.{0} Nat instLTNat (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) index size) size) (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) index size) size) (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) index size)) index))"
+model = "Jlreq.PageGrid.closingHeight"
+spec = "4.1.5"
+witness = "Jlreq.PageGrid.closing_address_witness"
+rust = "closing_height"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

@@ -638,6 +638,33 @@ let place_block plan start heading rows =
         let _, placed = List.fold_left_map place leading rows in
         Some (advance grid first group.slots, placed)
 
+let balance_ending plan ((base, entered) as start) ((next, unused) as finish) rows =
+  match plan with
+  | None -> rows
+  | Some grid when grid.vertical || grid.columns = 1 || start = finish -> rows
+  | Some grid ->
+    let last = if unused = 0 then next - 1 else next in
+    let first = max base (last - (last mod grid.columns)) in
+    let prefix = if first = base then entered else 0 in
+    let available = grid.columns - (first mod grid.columns) in
+    let used = ((next - first) * grid.capacity) + unused in
+    let height = max (prefix + 1) ((used + available - 1) / available) in
+    let keep (name, _) = not (List.mem name [ "page"; "column"; "x"; "y" ]) in
+    let rec move acc i lines =
+      if i < prefix then List.rev_append acc lines
+      else match lines with
+        | (_, row) :: rest ->
+          let fields = match Json.object_value row with
+            | Some fields -> fields
+            | None -> fail "expected closing line"
+          in
+          let position = position_row grid (first + (i / height))
+            ((i mod height) * grid.line_step) grid.em (List.filter keep fields) in
+          move (position :: acc) (i - 1) rest
+        | [] -> fail "missing closing line"
+    in
+    move [] (used - 1) rows
+
 let grouped pairs =
   let take acc = function
     | key, value ->
@@ -778,9 +805,9 @@ let document_response body =
   let identifiers = Block_ids.of_list (List.map fst paragraphs) in
   if Block_ids.cardinal identifiers <> List.length paragraphs then fail "duplicate block identifier";
   let tag id key item = [ ("block_id", Json.String id); (key, item) ] in
-  let rec compose slot lines notes = function
+  let rec compose start slot lines notes = function
     | [] ->
-      let ordered = List.rev lines in
+      let ordered = List.rev (balance_ending plan start slot lines) in
       let spreads = match plan with
         | None -> []
         | Some grid -> document_spreads grid ordered
@@ -805,9 +832,14 @@ let document_response body =
        | Some (next, placed) ->
          let diagnostics = List.fold_left (fun acc note -> Json.Object (tag id "diagnostic" (json_of_diagnostic note)) :: acc)
            notes layout.Layout.diagnostics in
-         compose next (List.rev_append placed lines) diagnostics rest)
+         let source, prior = match heading with
+           | Some {boundary = Page | Recto | Verso; _} -> next, balance_ending plan start slot lines
+           | Some {boundary = Auto | Column; _} -> next, lines
+           | None -> start, lines
+         in
+         compose source next (List.rev_append placed prior) diagnostics rest)
   in
-  compose (0, 0) [] [] paragraphs
+  compose (0, 0) (0, 0) [] [] paragraphs
 
 (** One NDJSON line as a request, or [None] for a blank line.
     Blank lines are ignored by the protocol, so they are not an error and do not consume an answer. *)

@@ -179,6 +179,34 @@
                               (page-grid-em grid) data)]
                [else (page-row 0 data)])))]))
 
+(: balance-ending (-> (Option page-grid) Integer Integer (Listof page-row) (Listof page-row)))
+(define (balance-ending grid start end rows)
+  (cond
+    [(or (not grid) (= start end) (= (page-grid-columns grid) 1)
+         (eq? (page-grid-mode grid) 'vertical-rl)) rows]
+    [else
+     (define columns (page-grid-columns grid))
+     (define capacity (page-grid-lines grid))
+     (define per-page (* capacity columns))
+     (define first (max start (* per-page (quotient (sub1 end) per-page))))
+     (define ordinal (quotient first capacity))
+     (define prefix (remainder first capacity))
+     (define available (- columns (remainder ordinal columns)))
+     (define size (+ prefix (- end first)))
+     (define height (max (add1 prefix) (quotient (+ size (sub1 available)) available)))
+     (let adjust : (Listof page-row) ([remaining : (Listof page-row) rows]
+                                       [at : Integer (sub1 size)]
+                                       [done : (Listof page-row) '()])
+       (cond
+         [(< at prefix) (append (reverse done) remaining)]
+         [(null? remaining) (fail "Missing closing line")]
+         [else
+          (define placed
+            (position-row grid (+ ordinal (quotient at height))
+                          (* (remainder at height) (page-grid-line-step grid))
+                          (page-grid-em grid) (page-row-data (car remaining))))
+          (adjust (cdr remaining) (sub1 at) (cons placed done))]))]))
+
 (: document-spreads (-> page-grid (Listof page-row) (Listof Json)))
 (define (document-spreads grid rows)
   (define cols (page-grid-columns grid))
@@ -223,10 +251,11 @@
                 'line_extent (page-grid-measure grid))
         'null))
   (let loop : JsonObject ([remaining : (Listof measured-block) (measured-document-blocks document)]
-                          [slot : Integer 0] [rows : (Listof page-row) '()] [notes : (Listof Json) '()])
+                          [slot : Integer 0] [start : Integer 0]
+                          [rows : (Listof page-row) '()] [notes : (Listof Json) '()])
     (cond
       [(null? remaining)
-       (define ordered (reverse rows))
+       (define ordered (reverse (balance-ending grid start slot rows)))
        (hasheq 'grid geometry 'diagnostics (reverse notes)
                'lines (map page-row-data ordered)
                'spreads (if grid (document-spreads grid ordered) '()))]
@@ -240,8 +269,13 @@
           (hasheq 'refusal (hasheq 'block_id id 'code (refusal-code result) 'range (list at at)))]
          [else
           (define placement (place-block grid slot block (car result)))
+          (define heading (measured-block-heading block))
+          (define previous
+            (if (and heading (member (block-heading-boundary heading) '("recto" "verso" "page")))
+                (balance-ending grid start slot rows) rows))
           (if placement
-              (loop (cdr remaining) (car placement) (append (reverse (cdr placement)) rows)
+              (loop (cdr remaining) (car placement) (if heading (car placement) start)
+                    (append (reverse (cdr placement)) previous)
                     (for/fold ([acc : (Listof Json) notes]) ([note (in-list (cdr result))])
                       (cons (hasheq 'block_id id 'diagnostic (diagnostic->json note)) acc)))
               (hasheq 'refusal

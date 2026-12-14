@@ -190,6 +190,23 @@ fn place_block(
     layout.lines().iter().map(|_| cursor.body_line()).collect()
 }
 
+fn close_columns(
+    start: Option<(PageCursor, usize)>,
+    positions: &mut [PagePosition],
+) -> Result<(), RunError> {
+    let Some((cursor, offset)) = start else {
+        return Ok(());
+    };
+    let rows = positions.get_mut(offset..).ok_or("invalid column start")?;
+    let count = rows.len();
+    for (index, target) in rows.iter_mut().enumerate() {
+        *target = cursor
+            .closing_line(index, count)
+            .ok_or("invalid closing line")?;
+    }
+    Ok(())
+}
+
 fn document_response(request: &Value) -> Result<Value, RunError> {
     let input = read_document(request)?;
     let grid = input.grid.map(|(page, mode)| {
@@ -200,6 +217,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
     let mut diagnostics = Vec::new();
     let mut positions = Vec::new();
     let mut cursor = input.grid.map(|(page, mode)| PageCursor::new(page, mode));
+    let mut start = cursor.map(|first| (first, 0));
     for block in input.blocks {
         let id = block.id;
         let layout = match compose_block(&block.paragraph) {
@@ -223,7 +241,20 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
                     json!({"refusal":{"block_id":id, "code":"layout.heading-does-not-fit", "range":[0,end]}}),
                 );
             };
+            if block.heading.is_some_and(|heading| {
+                matches!(
+                    heading.start(),
+                    jlreq_core::HeadingStart::Recto
+                        | jlreq_core::HeadingStart::Verso
+                        | jlreq_core::HeadingStart::Page
+                )
+            }) {
+                close_columns(start, &mut positions)?;
+            }
             positions.extend(placed);
+            if block.heading.is_some() {
+                start = Some((*active, positions.len()));
+            }
         }
         let answer = layout_json(&layout);
         let lines = answer
@@ -246,6 +277,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
         );
     }
     if cursor.is_some() {
+        close_columns(start, &mut positions)?;
         position_rows(&mut rows, &positions)?;
     }
     let spreads = spreads_json(&positions)?;

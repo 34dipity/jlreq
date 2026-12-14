@@ -110,6 +110,13 @@ The first spread contains page one.
 Each later spread begins on an even page.
 [JLReq §2.3.2](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#major_differences_between_vertical_writing_mode_and_horizontal_writing_mode) places the recto on the left for vertical writing and on the right for horizontal writing.
 
+On the final page and before a forced page break, the engine balances the remaining horizontal columns as in [Figure 199](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#fig3_1_14).
+With seven lines and three free columns, the first two columns receive three lines each.
+The last column receives one line.
+A heading fixes the preceding content and reserves at least one following line when body text remains.
+A forced column break keeps the unused space before it.
+Vertical columns fill in reading order.
+
 ### Block headings
 
 For a centered heading, set `kind` to `heading` and add a positive `line_span` to a measured block.

@@ -61,6 +61,20 @@ rule = "2.3.1"
 names = 2
 
 [[site]]
+file = "crates/jlreq-core/src/region/grid/cursor.rs"
+item = "PageCursor::closing_line"
+kind = "mapping"
+rule = "4.1.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/region/grid/cursor/kani_laws.rs"
+item = "closing_columns_have_the_smallest_height_that_fits"
+kind = "mapping"
+rule = "4.1.5"
+names = 1
+
+[[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
 item = "PageGrid::dimensions"
 kind = "mapping"

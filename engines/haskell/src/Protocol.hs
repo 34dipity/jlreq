@@ -5,7 +5,7 @@ module Protocol (decodeRequest, encodeResponse, respondWith, adjacentDifferent, 
 
 import Control.Monad (unless)
 import Data.Char (chr, digitToInt, isHexDigit, ord)
-import Data.List (groupBy, intercalate, sort, sortOn, tails)
+import Data.List (genericSplitAt, groupBy, intercalate, sort, sortOn, tails)
 import Data.Maybe (fromMaybe, listToMaybe)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
@@ -81,13 +81,13 @@ documentResponse compose input = do
   case plan of
     Nothing -> ensure (all (\(_, heading, _) -> heading == Nothing) paragraphs) "Heading needs a page grid."
     Just _ -> pure ()
-  assemble plan grid 0 [] [] paragraphs
+  assemble plan grid 0 0 [] [] paragraphs
   where
-    assemble plan grid _ rows notes [] =
-      let ordered = reverse rows
+    assemble plan grid start slot rows notes [] =
+      let ordered = reverse (balanceEnding plan start slot rows)
           spreads = maybe [] (\settings -> documentSpreads settings ordered) plan
       in Right (Object [("grid", grid), ("lines", Array (map snd ordered)), ("spreads", Array spreads), ("diagnostics", Array (reverse notes))])
-    assemble plan grid slot rows notes ((key, heading, request):rest) =
+    assemble plan grid start slot rows notes ((key, heading, request):rest) =
       let refusal code r = Right (Object [("refusal", Object [("block_id", StringValue key), ("code", StringValue code), ("range", rangeJson r)])])
           sourceEnd = sum (map utf8Width (Text.unpack (shapedSource (requestText request))))
       in case compose request of
@@ -97,7 +97,12 @@ documentResponse compose input = do
           let newNotes = [Object [("block_id", StringValue key), ("diagnostic", diagnosticJson one)] | one <- ds]
           in case placeBlock plan slot key heading ls of
             Nothing -> refusal "layout.heading-does-not-fit" (Range 0 sourceEnd)
-            Just (next, placed) -> assemble plan grid next (reverse placed ++ rows) (reverse newNotes ++ notes) rest
+            Just (next, placed) ->
+              let begin = maybe start (const next) heading
+                  prior = case heading of
+                    Just (Heading _ _ b) | b `elem` [NewPage, Recto, Verso] -> balanceEnding plan start slot rows
+                    _ -> rows
+              in assemble plan grid begin next (reverse placed ++ prior) (reverse newNotes ++ notes) rest
 
 data HeadingStart = Automatic | NewColumn | NewPage | Recto | Verso deriving Eq
 data Heading = Heading Integer Bool HeadingStart deriving Eq
@@ -179,6 +184,29 @@ placeBlock plan start key heading ls =
           in if fits first && not (null ls) && all (>0) sizes && spare >= 0
              then Just (first + slots, placed)
              else Nothing
+
+balanceEnding :: Maybe PageGrid -> Integer -> Integer -> [PlacedRow] -> [PlacedRow]
+balanceEnding (Just grid) start end rows
+  | not (verticalPage grid) && pageColumns grid > 1 && start < end =
+      let cap = columnLines grid
+          columns = pageColumns grid
+          perPage = cap * columns
+          first = max start ((end - 1) `div` perPage * perPage)
+          (base, prefix) = first `divMod` cap
+          remaining = columns - base `mod` columns
+          used = prefix + end - first
+          height = max (prefix + 1) ((used + remaining - 1) `div` remaining)
+          (tailRows, before) = genericSplitAt (end - first) rows
+          move i (_, Object fields) =
+            let (delta, line) = i `divMod` height
+                ordinal = base + delta
+                column = ordinal `mod` columns
+                keep (key,_) = key `notElem` ["column","x","y"]
+                coords = [("column",Number column),("x",Number (column * columnStep grid)),("y",Number (line * lineStep grid))]
+            in (ordinal, Object (coords ++ filter keep fields))
+          move _ row = row
+      in zipWith move [used - 1, used - 2..] tailRows ++ before
+balanceEnding _ _ _ rows = rows
 
 groupRuns :: [(Integer, a)] -> [(Integer, [a])]
 groupRuns pairs = [(k, map snd run) | run@((k,_):_) <- groupBy (\a b -> fst a == fst b) pairs]

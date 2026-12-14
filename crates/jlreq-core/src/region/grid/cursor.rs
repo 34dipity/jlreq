@@ -193,6 +193,64 @@ impl PageCursor {
         Some(position)
     }
 
+    /// Place one of the remaining body lines before a page break or the end of the document.
+    ///
+    /// JLReq §4.1.5 balances the last horizontal page.
+    /// A preceding heading keeps its reservation and at least the next line.
+    /// The index starts at zero relative to this cursor.
+    /// Returns `None` outside the run or for unrepresentable positions.
+    #[must_use]
+    pub fn closing_line(self, index: usize, count: usize) -> Option<PagePosition> {
+        if index >= count {
+            return None;
+        }
+        let start = self.available()?;
+        let Ok(capacity) = usize::try_from(start.grid.lines) else {
+            return None;
+        };
+        let Ok(columns) = usize::try_from(start.grid.columns) else {
+            return None;
+        };
+        let Ok(prefix) = usize::try_from(start.slot) else {
+            return None;
+        };
+        let row = prefix.checked_add(index)?;
+        let total = prefix.checked_add(count)?;
+        let last = start
+            .ordinal
+            .checked_add(total.checked_sub(1)?.checked_div(capacity)?)?;
+        let base = last
+            .checked_sub(last.checked_rem(columns)?)?
+            .max(start.ordinal);
+        let prior = base.checked_sub(start.ordinal)?.checked_mul(capacity)?;
+        if row < prior || start.mode == WritingMode::VerticalRl {
+            return start.row_position(row, capacity);
+        }
+        let reserved = if prior == 0 { prefix } else { 0 };
+        let left = columns.checked_sub(base.checked_rem(columns)?)?;
+        let rows = Self::closing_height(total.checked_sub(prior)?, left, reserved)?;
+        Self {
+            ordinal: base,
+            ..start
+        }
+        .row_position(row.checked_sub(prior)?, rows)
+    }
+
+    fn closing_height(total: usize, columns: usize, reserved: usize) -> Option<usize> {
+        if columns == 0 || reserved >= total {
+            return None;
+        }
+        Some(total.div_ceil(columns).max(reserved.checked_add(1)?))
+    }
+
+    fn row_position(self, row: usize, rows: usize) -> Option<PagePosition> {
+        let ordinal = self.ordinal.checked_add(row.checked_div(rows)?)?;
+        let Ok(line) = i32::try_from(row.checked_rem(rows)?) else {
+            return None;
+        };
+        self.grid.position(self.mode, ordinal, line)
+    }
+
     fn on_line(self, first: BlockOffset, size: BlockExtent) -> Option<PagePosition> {
         let mut position = self.grid.position(self.mode, self.ordinal, self.slot)?;
         let inline = self.grid.line_extent.grid_origin(

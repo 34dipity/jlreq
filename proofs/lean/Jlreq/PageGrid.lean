@@ -312,4 +312,55 @@ private theorem first_permitted_side_witness :
       (page = 1 ↔ (1 + 1) % 2 = true.toNat) ∧ pageStart 1 none = 1 :=
   first_permitted_side 1 true
 
+/-- Count the fixed prefix and at least one body line before balancing the remaining columns. -/
+def closingHeight (total columns reserved : Nat) : Nat :=
+  max (alignPage total columns) (reserved + 1)
+
+/-- This is the least height that preserves the fixed prefix and can hold every remaining line. -/
+theorem closing_capacity (total columns reserved height : Nat) (positive : 0 < columns) :
+    closingHeight total columns reserved ≤ height ↔
+    total ≤ height * columns ∧ reserved < height := by
+  obtain ⟨enough, tight⟩ := first_unused_page total columns positive
+  unfold closingHeight
+  have both : max (alignPage total columns) (reserved + 1) ≤ height ↔
+      alignPage total columns ≤ height ∧ reserved < height := by omega
+  rw [both]
+  constructor
+  · rintro ⟨fits, keep⟩
+    exact ⟨Nat.le_trans enough (Nat.mul_le_mul_right columns fits), keep⟩
+  · rintro ⟨fits, keep⟩
+    refine ⟨?_, keep⟩
+    apply Classical.byContradiction
+    intro h
+    have step : height + 1 ≤ alignPage total columns := by omega
+    have large := Nat.mul_le_mul_right columns step
+    rw [Nat.succ_mul] at large
+    omega
+
+/-- Division into equal columns maps every item to an in-bounds slot and recovers its index. -/
+theorem closing_address (total columns reserved index : Nat) (positive : 0 < columns)
+    (valid : index < total) :
+    (let size := closingHeight total columns reserved
+     index / size < columns ∧ index % size < size ∧
+       index / size * size + index % size = index) := by
+  let size := closingHeight total columns reserved
+  have facts := (closing_capacity total columns reserved size positive).mp (Nat.le_refl _)
+  have nonempty : 0 < size := Nat.lt_of_le_of_lt (Nat.zero_le _) facts.2
+  have inside := Nat.lt_of_lt_of_le valid facts.1
+  rw [Nat.mul_comm] at inside
+  have cover := Nat.div_add_mod index size
+  rw [Nat.mul_comm] at cover
+  exact ⟨(Nat.div_lt_iff_lt_mul nonempty).mpr inside, Nat.mod_lt _ nonempty, cover⟩
+
+/-- Equalize the first two columns and leave the two missing lines at the far right. -/
+private theorem closing_capacity_witness :
+    closingHeight 7 3 0 ≤ 3 ↔ 7 ≤ 3 * 3 ∧ 0 < 3 :=
+  closing_capacity 7 3 0 3 (by decide)
+
+/-- The last line of Figure 199 fits the rightmost column. -/
+private theorem closing_address_witness :
+    (let size := closingHeight 50 3 0
+     49 / size < 3 ∧ 49 % size < size ∧ 49 / size * size + 49 % size = 49) :=
+  closing_address 50 3 0 49 (by decide) (by decide)
+
 end Jlreq.PageGrid

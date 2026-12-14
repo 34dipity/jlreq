@@ -217,9 +217,23 @@ fn figure_199_leaves_any_shortfall_in_the_last_column() -> Result<(), FixtureErr
     ensure_eq!(cursor.closing_line(50, 50), None);
     ensure_eq!(cursor.closing_line(0, 0), None);
     let mut heading = cursor;
-    let _ = heading.heading(jlreq_core::BlockHeading::new(3)?, &blocks([8]));
-    ensure_eq!(heading.closing_line(0, 2).map(|p| p.column()), Some(0));
-    ensure_eq!(heading.closing_line(1, 2).map(|p| p.column()), Some(1));
+    ensure!(
+        heading
+            .heading(jlreq_core::BlockHeading::new(3)?, &blocks([8]))
+            .is_some()
+    );
+    ensure_eq!(
+        heading
+            .closing_line(0, 2)
+            .map(jlreq_core::PagePosition::column),
+        Some(0)
+    );
+    ensure_eq!(
+        heading
+            .closing_line(1, 2)
+            .map(jlreq_core::PagePosition::column),
+        Some(1)
+    );
     Ok(())
 }
 

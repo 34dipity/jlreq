@@ -54,6 +54,55 @@ fn only_the_single_vertical_verso_can_end_with_a_heading() {
 }
 
 #[kani::proof]
+fn closing_columns_have_the_smallest_height_that_fits() {
+    let grid = PageGrid::new(8, 3, 4, 3).expect("three columns");
+    let slot: u8 = kani::any();
+    let count: u8 = kani::any();
+    let index: u8 = kani::any();
+    kani::assume(slot < 4 && count > 0 && count <= 24 && index < count);
+    let cursor = PageCursor {
+        grid,
+        mode: WritingMode::HorizontalTb,
+        ordinal: 0,
+        slot: i32::from(slot),
+    };
+    let total = slot + count;
+    let end = (total - 1) / 12;
+    let page = (slot + index) / 12;
+    let used = total - end * 12;
+    let prefix = if end == 0 { slot } else { 0 };
+    let rows = if page < end || used > 9 || prefix == 3 {
+        4
+    } else if used > 6 || prefix == 2 {
+        3
+    } else if used > 3 || prefix == 1 {
+        2
+    } else {
+        1
+    };
+    let item = (slot + index) % 12;
+    let expected = (i32::from(item / rows) * 24, i32::from(item % rows) * 8);
+    let actual = cursor.closing_line(usize::from(index), usize::from(count));
+    kani::assert(
+        actual.is_some_and(|p| {
+            p.page() == usize::from(page) + 1 && p.origin().coordinates() == expected
+        }),
+        "jlreq-law-assertion:all-slots-use-the-shortest-permitted-height",
+    );
+    kani::cover!(
+        slot == 0 && count == 7 && index == 6,
+        "jlreq-law-branch:short-last-column"
+    );
+    kani::cover!(
+        slot == 3 && count == 2 && index == 0,
+        "jlreq-law-branch:reserve-one-body-line"
+    );
+    kani::cover!(page < end, "jlreq-law-branch:previous-page-unchanged");
+    kani::cover!(page == end && page > 0, "jlreq-law-branch:new-page");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn forced_starts_choose_the_first_permitted_boundary() {
     use super::HeadingStart;
     let ordinal: u32 = kani::any();
