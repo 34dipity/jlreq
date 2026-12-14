@@ -79,6 +79,57 @@ fn class_sets_obey_set_and_narrowing_laws() {
 }
 
 #[kani::proof]
+fn literal_nul_never_matches_a_single_scalar_key() {
+    let first: char = kani::any();
+    let second: Option<char> = kani::any();
+    let key = super::occurrence_key(first, second);
+    let expected = match second {
+        None => Some([u32::from(first), 0]),
+        Some('\0') => None,
+        Some(other) => Some([u32::from(first), u32::from(other)]),
+    };
+    kani::assert(
+        key == expected,
+        "jlreq-law-assertion:exact-key-or-literal-nul",
+    );
+    let frame = match kani::any::<u8>() {
+        0 => Frame::FullEm,
+        1 => Frame::HalfEm,
+        _ => Frame::Proportional,
+    };
+    let by_frame: bool = kani::any();
+    let policy = if by_frame {
+        super::UnlistedCodePoint::ByFrame
+    } else {
+        super::UnlistedCodePoint::Ideographic
+    };
+    let class = super::unlisted_class(frame, policy);
+    kani::assert(
+        class
+            == if by_frame && frame == Frame::Proportional {
+                27
+            } else {
+                19
+            },
+        "jlreq-law-assertion:exact-unlisted-class",
+    );
+    kani::cover!(second.is_none(), "jlreq-law-branch:absent-second-scalar");
+    kani::cover!(
+        second.is_some_and(|c| c != '\0'),
+        "jlreq-law-branch:two-ordinary-scalars"
+    );
+    kani::cover!(
+        key.is_none() && class == 27,
+        "jlreq-law-branch:literal-nul-by-frame"
+    );
+    kani::cover!(
+        key.is_none() && class == 19,
+        "jlreq-law-branch:literal-nul-ideograph"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn full_em_trim_weights_have_a_closed_domain() {
     let class = kani::any::<u8>();
     let frame_choice = kani::any::<u8>();

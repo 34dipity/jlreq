@@ -144,6 +144,21 @@ pub(crate) struct Classification {
     pub(crate) grouped: GroupedNumeralQualification,
 }
 
+fn occurrence_key(first: char, second: Option<char>) -> Option<[u32; MAX_KEY_LEN]> {
+    if second == Some('\0') {
+        return None;
+    }
+    Some([u32::from(first), second.map_or(0, u32::from)])
+}
+
+fn unlisted_class(frame: Frame, unlisted: UnlistedCodePoint) -> u8 {
+    if unlisted == UnlistedCodePoint::Ideographic || frame != Frame::Proportional {
+        IDEOGRAPH
+    } else {
+        27
+    }
+}
+
 pub(crate) fn class_of(piece: &str, context: Classification) -> u8 {
     let Classification {
         frame,
@@ -161,14 +176,12 @@ pub(crate) fn class_of(piece: &str, context: Classification) -> u8 {
     if characters.next().is_some() {
         return if frame == Frame::Proportional { 27 } else { 19 };
     }
-    let key = [u32::from(first), second.map_or(0, u32::from)];
+    let Some(key) = occurrence_key(first, second) else {
+        return unlisted_class(frame, unlisted);
+    };
     let mut candidates = candidates(key);
     if candidates.is_empty() {
-        return if unlisted == UnlistedCodePoint::Ideographic || frame != Frame::Proportional {
-            19
-        } else {
-            27
-        };
+        return unlisted_class(frame, unlisted);
     }
     candidates = narrow_by_usage(candidates, key, writing_mode);
     candidates = narrow_by_frame(candidates, key, frame);
@@ -755,7 +768,11 @@ mod tests {
             return if frame == Frame::Proportional { 27 } else { 19 };
         }
         let key = [u32::from(first), second.map_or(0, u32::from)];
-        let mut classes = ref_candidates(key);
+        let mut classes = if second == Some('\0') {
+            0
+        } else {
+            ref_candidates(key)
+        };
         if classes == 0 {
             return if unlisted == UnlistedCodePoint::Ideographic || frame != Frame::Proportional {
                 19
@@ -810,21 +827,24 @@ mod tests {
     #[test]
     fn nul_suffix_does_not_inherit_a_single_key_listing() {
         for listing in LISTINGS.iter().filter(|entry| entry.key_len == 1) {
-            let first = char::from_u32(listing.key[0]).expect("listed scalar");
+            let [code, _] = listing.key;
+            let first = char::from_u32(code).expect("listed scalar");
             let piece = alloc::format!("{first}\0");
             for (unlisted, expected) in [
                 (UnlistedCodePoint::ByFrame, 27_u8),
                 (UnlistedCodePoint::Ideographic, 19_u8),
             ] {
-                let context = super::Classification {
-                    frame: Frame::Proportional,
-                    role: None,
-                    writing_mode: WritingMode::HorizontalTb,
-                    unlisted,
-                    ambiguous: AmbiguousContext::LowestClass,
-                    grouped: GroupedNumeralQualification::ByRole,
-                };
-                assert_eq!(class_of(&piece, context), expected, "{piece:?}");
+                for writing_mode in WritingMode::ALL {
+                    let context = super::Classification {
+                        frame: Frame::Proportional,
+                        role: None,
+                        writing_mode,
+                        unlisted,
+                        ambiguous: AmbiguousContext::LowestClass,
+                        grouped: GroupedNumeralQualification::ByRole,
+                    };
+                    assert_eq!(class_of(&piece, context), expected, "{piece:?}");
+                }
             }
         }
     }

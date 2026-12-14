@@ -400,7 +400,7 @@ let class_of ~(piece : string) ~(frame : Model.frame) ~(role : Model.role option
   | scalars ->
     let first = List.nth scalars 0 in
     let second = if List.length scalars = 2 then List.nth scalars 1 else 0 in
-    let found = candidates first second in
+    let found = match scalars with [ _; 0 ] -> 0 | _ -> candidates first second in
     if found = 0 then
       if unlisted_is_ideographic || frame <> Model.Proportional then ideograph else 27
     else begin
