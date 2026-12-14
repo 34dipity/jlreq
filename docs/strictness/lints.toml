@@ -101,7 +101,6 @@
 "crates/jlreq-core/src/trace.rs" = 1
 "crates/jlreq-core/src/trace/render.rs" = 1
 "crates/jlreq-core/src/verify.rs" = 8
-"crates/jlreq-core/tests/region_flow.rs" = 18
 
 [wrapping-counter]
 

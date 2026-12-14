@@ -767,6 +767,18 @@ fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }
 
+/// Each fixture line covers one three-byte character.
+fn line_range(from: usize, at: usize) -> Result<core::ops::Range<usize>, FixtureError> {
+    let start = at
+        .checked_mul(3)
+        .and_then(|offset| from.checked_add(offset))
+        .ok_or(FixtureError::Missing("line start"))?;
+    let end = start
+        .checked_add(3)
+        .ok_or(FixtureError::Missing("line end"))?;
+    Ok(start..end)
+}
+
 /// `count` lines of `extent`, all in paragraph `paragraph`, numbered from `from`.
 fn lines(
     count: usize,
@@ -776,9 +788,8 @@ fn lines(
 ) -> Result<Vec<FlowLine>, FixtureError> {
     (0..count)
         .map(|at| {
-            let start = from.saturating_add(at.saturating_mul(3));
             FlowLine::new(
-                start..start.saturating_add(3),
+                line_range(from, at)?,
                 BlockExtent::from_units(extent),
                 paragraph,
             )
@@ -1090,27 +1101,22 @@ fn the_search_is_charged_and_can_be_refused() -> Result<(), FixtureError> {
 /// The block axis has one candidate per line boundary and no legality question to ask first, so the whole arrangement space is the power set of the interior boundaries.
 /// That is exactly what makes an exhaustive oracle affordable here, and an exhaustive oracle is what stands in for a second implementation on an axis no second implementation could derive (`jlreq_core::verify::FlowFault`).
 fn every_arrangement(count: usize) -> Vec<Vec<usize>> {
-    let interior = count.saturating_sub(1);
-    let shift = match u32::try_from(interior) {
-        Ok(shift) => shift,
-        Err(_) => 0,
-    };
-    (0..1_u32.checked_shl(shift).unwrap_or(1))
-        .map(|mask| {
-            let mut cuts = vec![0];
-            for at in 0..interior {
-                let bit = match u32::try_from(at) {
-                    Ok(bit) => bit,
-                    Err(_) => 0,
-                };
-                if mask >> bit & 1 == 1 {
-                    cuts.push(at.saturating_add(1));
-                }
-            }
-            cuts.push(count);
-            cuts
-        })
-        .collect()
+    let mut all = vec![vec![0]];
+    for boundary in 1..count {
+        let extra = all
+            .iter()
+            .cloned()
+            .map(|mut cuts| {
+                cuts.push(boundary);
+                cuts
+            })
+            .collect::<Vec<_>>();
+        all.extend(extra);
+    }
+    for cuts in &mut all {
+        cuts.push(count);
+    }
+    all
 }
 
 /// What one arrangement costs, by the rules [ADR 0034](../../docs/adr/0034-the-block-axis-is-a-search-with-no-specification.md) publishes — written here from that page rather than from `region.rs`, so that the two can disagree.
@@ -1122,16 +1128,15 @@ fn cost_of(cuts: &[usize], lines: &[FlowLine], plan: &RegionPlan) -> Option<u128
         let (&start, rest) = pair.split_first()?;
         let &end = rest.first()?;
         let held = lines.get(start..end)?;
-        let own: i64 = held
+        let own: i128 = held
             .iter()
-            .map(|line| i64::from(line.block_extent().units()))
+            .map(|line| i128::from(line.block_extent().units()))
             .sum();
-        let pairs = match i64::try_from(held.len().saturating_sub(1)) {
-            Ok(pairs) => pairs,
-            Err(_) => 0,
+        let Ok(gaps) = i128::try_from(held.windows(2).count()) else {
+            return None;
         };
-        let consumed = own.saturating_add(pairs.saturating_mul(i64::from(plan.line_gap().units())));
-        let offered = i64::from(
+        let consumed = own.checked_add(gaps.checked_mul(i128::from(plan.line_gap().units()))?)?;
+        let offered = i128::from(
             plan.extents()
                 .get(ordinal)
                 .copied()
@@ -1142,15 +1147,12 @@ fn cost_of(cuts: &[usize], lines: &[FlowLine], plan: &RegionPlan) -> Option<u128
             if held.len() > 1 {
                 return None;
             }
-            total = total.saturating_add(OVERFULL);
+            total = total.checked_add(OVERFULL)?;
         }
         let last = end == lines.len();
         if !last {
-            let slack = match u128::try_from(offered.saturating_sub(consumed).max(0)) {
-                Ok(slack) => slack,
-                Err(_) => 0,
-            };
-            total = total.saturating_add(slack.saturating_mul(slack));
+            let slack = offered.max(consumed).abs_diff(consumed);
+            total = total.checked_add(slack.checked_mul(slack)?)?;
         }
 
         if held.iter().skip(1).any(FlowLine::starts_region) {
@@ -1162,16 +1164,14 @@ fn cost_of(cuts: &[usize], lines: &[FlowLine], plan: &RegionPlan) -> Option<u128
         if last || next.starts_region() || previous.paragraph() != next.paragraph() {
             continue;
         }
-        let before = end.saturating_sub(
-            lines
-                .get(..end)
-                .unwrap_or_default()
-                .iter()
-                .rposition(|line| line.paragraph() != previous.paragraph())
-                .map_or(0, |at| at.saturating_add(1)),
-        );
+        let before = lines
+            .get(..end)?
+            .iter()
+            .rev()
+            .take_while(|line| line.paragraph() == previous.paragraph())
+            .count();
         if before < usize::from(plan.orphan()) {
-            total = total.saturating_add(BREAK);
+            total = total.checked_add(BREAK)?;
         }
         let after = lines
             .get(end..)
@@ -1180,7 +1180,7 @@ fn cost_of(cuts: &[usize], lines: &[FlowLine], plan: &RegionPlan) -> Option<u128
             .take_while(|line| line.paragraph() == next.paragraph())
             .count();
         if after < usize::from(plan.widow()) {
-            total = total.saturating_add(BREAK);
+            total = total.checked_add(BREAK)?;
         }
     }
     Some(total)
@@ -1236,9 +1236,8 @@ fn the_search_finds_an_arrangement_no_other_beats() -> Result<(), FixtureError> 
             .iter()
             .enumerate()
             .map(|(at, (paragraph, extent))| {
-                let start = at.saturating_mul(3);
                 FlowLine::new(
-                    start..start.saturating_add(3),
+                    line_range(0, at)?,
                     BlockExtent::from_units(*extent),
                     *paragraph,
                 )
