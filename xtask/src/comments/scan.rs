@@ -187,6 +187,17 @@ mod tests {
     use super::{Cursor, Error, continues_identifier};
 
     #[test]
+    fn a_final_escape_never_moves_the_cursor_past_eof() {
+        let source = "印\\";
+        let mut cursor = Cursor::new(source);
+        cursor.bump();
+        cursor.skip(1);
+        cursor.bump();
+        assert_eq!(cursor.at(), source.len());
+        assert_eq!(cursor.text_since(0), source);
+    }
+
+    #[test]
     fn a_cursor_steps_over_whole_characters_and_knows_its_line() {
         let mut cursor = Cursor::new("字 a\n  b");
         assert!(cursor.line_start() && cursor.blank_before());
