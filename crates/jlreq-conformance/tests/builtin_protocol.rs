@@ -775,6 +775,139 @@ fn wire_escapes_controls_and_preserves_the_scalars_of_an_id() {
     assert_eq!(utf8(&output.stdout), expected);
 }
 
+fn document_message(id: &str, field: &str, body: &Value) -> Value {
+    json!({
+        "protocol": "jlreq.conformance/2",
+        "spec": "jlreq-2020-08-11+unicode-17.0.0",
+        "id": id,
+        (field): body,
+    })
+}
+
+fn document_exchange(label: &str, input: &[u8]) -> io::Result<Output> {
+    let output = output_with_stdin(wire_engine(), label, input)?;
+    if let Some(paths) = option_env!("JLREQ_DOCUMENT_PEERS") {
+        let mut earlier = vec![&output];
+        let peers = std::env::split_paths(paths)
+            .map(|path| output_with_stdin(Command::new(path), label, input))
+            .collect::<io::Result<Vec<_>>>()?;
+        if peers.len() != 3 {
+            return Err(io::Error::other("three reference engines are required"));
+        }
+        for peer in &peers {
+            for previous in &earlier {
+                if previous.status.code() != peer.status.code()
+                    || previous.stdout != peer.stdout
+                    || previous.stderr != peer.stderr
+                {
+                    return Err(io::Error::other(format!(
+                        "{label} differs: {previous:?} and {peer:?}"
+                    )));
+                }
+            }
+            earlier.push(peer);
+        }
+    }
+    Ok(output)
+}
+
+fn page_request(mode: &str, counts: [i32; 4], gaps: [i32; 2]) -> Value {
+    let [em, characters, lines, columns] = counts;
+    let [line_gap, column_gap] = gaps;
+    json!({
+        "writing_mode": mode,
+        "page": {
+            "em": em, "characters_per_line": characters, "lines_per_column": lines,
+            "columns": columns, "line_gap": line_gap, "column_gap": column_gap
+        },
+        "blocks": [],
+    })
+}
+
+#[test]
+fn wire_document_matches_both_writing_modes_and_column_counts() {
+    let mut input = String::new();
+    let mut expected = String::new();
+    for (id, mode, counts, gaps, width, height, measure) in [
+        (
+            "one-v",
+            "vertical-rl",
+            [9, 52, 18, 1],
+            [8, 0],
+            298,
+            468,
+            468,
+        ),
+        (
+            "two-v",
+            "vertical-rl",
+            [9, 25, 21, 2],
+            [6, 18],
+            309,
+            468,
+            225,
+        ),
+        (
+            "one-h",
+            "horizontal-tb",
+            [9, 35, 28, 1],
+            [8, 0],
+            315,
+            468,
+            315,
+        ),
+        (
+            "two-h",
+            "horizontal-tb",
+            [8, 19, 40, 2],
+            [4, 16],
+            320,
+            476,
+            152,
+        ),
+    ] {
+        let request = page_request(mode, counts, gaps);
+        let response = json!({
+            "grid": {"width": width, "height": height, "line_extent": measure},
+            "diagnostics": [], "lines": [], "spreads": []
+        });
+        input.push_str(&document_message(id, "request", &request).to_string());
+        input.push('\n');
+        expected.push_str(&document_message(id, "response", &response).to_string());
+        expected.push('\n');
+    }
+    let output = document_exchange("grid", input.as_bytes()).expect("four page grids");
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    assert!(output.stderr.is_empty());
+    assert_eq!(utf8(&output.stdout), expected);
+}
+
+#[test]
+fn wire_document_runner_preserves_versions_in_a_mixed_suite() {
+    let mut paragraph = parse_json(&utf8(&empty_request(b"paragraph"))).expect("legacy request");
+    paragraph["rules"] = json!(["3.8.1"]);
+    paragraph["expected"] = json!({"diagnostics": [], "lines": []});
+    let mut page = document_message(
+        "page",
+        "request",
+        &page_request("horizontal-tb", [8, 19, 40, 2], [4, 16]),
+    );
+    page["rules"] = json!(["2.4.2"]);
+    page["expected"] = json!({
+        "grid": {"width": 320, "height": 476, "line_extent": 152},
+        "diagnostics": [], "lines": [], "spreads": []
+    });
+    let mut command = conformance();
+    command.arg("run").arg(wire_engine().get_program()).arg("-");
+    let output = output_with_stdin(
+        command,
+        "mixed-suite",
+        format!("{paragraph}\n{page}\n").as_bytes(),
+    )
+    .expect("the runner reads a mixed suite");
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();

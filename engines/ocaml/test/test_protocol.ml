@@ -19,7 +19,7 @@ let run () =
     (Json.member "source" request.Protocol.body = Some (Json.String ""));
 
   Check.raises "another protocol" (fun () ->
-      Protocol.request_of_json (Json.parse (envelope ~protocol:"jlreq.conformance/2" ())));
+      Protocol.request_of_json (Json.parse (envelope ~protocol:"jlreq.conformance/999" ())));
   Check.raises "the old protocol name" (fun () ->
       Protocol.request_of_json (Json.parse (envelope ~protocol:"kumihan.conformance/1" ())));
   Check.raises "another specification revision" (fun () ->

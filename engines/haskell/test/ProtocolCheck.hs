@@ -61,7 +61,7 @@ protocolChecks = do
     , ("escaped duplicate field", "{\"id\":\"x\",\"\\u0069d\":\"y\"}")
     , ("trailing input", oneCluster "" ++ "null")
     , ("trailing comma", envelope (body "a" "[{\"range\":[0,1],\"advance\":0}]" ","))
-    , ("wrong version", "{\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"x\",\"request\":{}}")
+    , ("wrong version", "{\"protocol\":\"jlreq.conformance/999\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"x\",\"request\":{}}")
     , ("empty identifier", "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"\",\"request\":{}}")
     , ("unknown request field", oneCluster ",\"mystery\":1")
     , ("unknown size field", envelope "{\"source\":\"\",\"size\":{\"inline\":1000,\"block\":1000,\"depth\":0},\"frame\":\"full-em\",\"clusters\":[],\"line_extent\":1000}")

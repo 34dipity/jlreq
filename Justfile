@@ -402,6 +402,10 @@ attest:
 conform:
     cargo run --quiet -p xtask -- conform --check
 
+# Compare each document fixture across all six pairs of built engines.
+conform-documents:
+    JLREQ_DOCUMENT_PEERS="$PWD/{{ haskell_engine }}:$PWD/{{ ocaml_engine }}:$PWD/{{ racket_engine }}" cargo test --quiet -p jlreq-conformance --test builtin_protocol wire_document_
+
 # Hold every Japanese term this repository writes to the specification's own spelling of it,
 # every coinage to a declaration naming what it stands for, and the construct vocabulary to
 # one vocabulary across all the layers that publish it (docs/vocabulary.toml).
