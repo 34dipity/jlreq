@@ -142,7 +142,7 @@
 "xtask/src/comments/scan.rs" = 8
 "xtask/src/comments/shell.rs" = 6
 "xtask/src/conform.rs" = 11
-"xtask/src/defects.rs" = 66
+"xtask/src/defects.rs" = 60
 "xtask/src/deferral.rs" = 3
 "xtask/src/engines.rs" = 4
 "xtask/src/examples.rs" = 5

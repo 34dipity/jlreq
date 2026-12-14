@@ -147,7 +147,7 @@ sha256 = "8c43805e5cfc9c15b5bf2056853da0acaa9b6e094823d67cff20a0fb3afbebc1"
 
 [[file]]
 path = "spec/derived/defects.tsv"
-sha256 = "5cfe55908969c3e20b2583f400c4bf6c4f40225bd0d591c3221758580e7b5b08"
+sha256 = "1c0782b3c92c8636749fc84b1b8ec391dd4bdb9f6e84eb12839c3e0b1fc6a836"
 
 [[file]]
 path = "spec/derived/folding.tsv"
@@ -211,7 +211,7 @@ sha256 = "5979c969145ddfb8d971778c66cad477468f927e0e111abdce5928eaf39691d8"
 
 [[file]]
 path = "xtask/src/defects.rs"
-sha256 = "ae42cbe06acfe7da2a6786d6172617c5885cc2ea52cc9f69eb0f6f9fbf442054"
+sha256 = "e3f158317ef7138e5dbcb4311358870a6963a6c11d4d86ef2439f8023fd51ea1"
 
 [[file]]
 path = "xtask/src/deferral.rs"

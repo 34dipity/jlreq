@@ -2078,6 +2078,7 @@ fn helper() -> bool { true }
                 .collect::<Vec<_>>(),
             [
                 "api::source::kani_laws::module_files_require_exactly_one_source",
+                "defects::kani_laws::a_table_reference_is_exactly_one_above_the_caption",
                 "kani_container::policy::kani_laws::normalized_durations_keep_exact_deadlines_operation_caps_and_cleanup_reserve",
                 "kani_container::policy::kani_laws::completion_keeps_all_four_result_states_and_exact_payloads",
                 "purity::kani_laws::development_only_dependencies_keep_their_scope",

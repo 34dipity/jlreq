@@ -45,6 +45,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+#[cfg(kani)]
+mod kani_laws;
+
 use crate::derive::Derivation;
 use crate::specification::SpecificationError;
 
@@ -682,7 +685,7 @@ fn appendix_d_numbering(document: &Document<'_>) -> Result<String, Specification
     };
     let one_higher = |(_, _, number, jis): &(usize, &str, u32, bool)| {
         let caption = if *jis { jis_caption } else { plain_caption };
-        *number == caption.saturating_add(1)
+        one_above(*number, caption)
     };
     if cited.is_empty() || !cited.iter().all(one_higher) {
         return Err(corrected(&format!(
@@ -1113,13 +1116,13 @@ fn legend_numbering(document: &Document<'_>) -> Result<String, SpecificationErro
         if !heading.anchor.starts_with("legend_of_table") {
             continue;
         }
-        let anchor = numerals(heading.anchor);
-        let printed = numerals(&heading.title);
+        let anchor = numerals(heading.anchor)?;
+        let printed = numerals(&heading.title)?;
         if anchor.len() != printed.len()
             || anchor
                 .iter()
                 .zip(&printed)
-                .any(|(slug, shown)| *slug != shown.saturating_add(1))
+                .any(|(slug, shown)| !one_above(*slug, *shown))
         {
             return Err(corrected(&format!(
                 "§{number}'s anchor `{anchor_id}` no longer numbers `{title}` one higher",
@@ -1143,10 +1146,10 @@ fn legend_numbering(document: &Document<'_>) -> Result<String, SpecificationErro
     if all.is_empty()
         || all
             .iter()
-            .any(|block| block.container != block.caption.saturating_add(1))
+            .any(|block| !one_above(block.container, block.caption))
         || all
             .iter()
-            .any(|block| block.file != block.caption.saturating_add(1))
+            .any(|block| !one_above(block.file, block.caption))
     {
         return Err(corrected(
             "a matrix container id or PDF filename no longer numbers its caption one higher",
@@ -2020,28 +2023,19 @@ fn sentences(text: &str) -> Vec<&str> {
 }
 
 /// Every decimal numeral a string holds, in order.
-fn numerals(text: &str) -> Vec<u32> {
-    let mut found = Vec::new();
-    let mut current: Option<u32> = None;
-    for character in text.chars() {
-        match character.to_digit(10) {
-            Some(digit) => {
-                current = Some(
-                    current
-                        .unwrap_or(0)
-                        .saturating_mul(10)
-                        .saturating_add(digit),
-                );
-            },
-            None => {
-                if let Some(number) = current.take() {
-                    found.push(number);
-                }
-            },
-        }
-    }
-    found.extend(current);
-    found
+fn numerals(text: &str) -> Result<Vec<u32>, SpecificationError> {
+    text.split(|character: char| !character.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .map(|digits| {
+            digits.parse::<u32>().map_err(|error| {
+                SpecificationError::from(format!("invalid table number {digits}: {error}"))
+            })
+        })
+        .collect()
+}
+
+fn one_above(reference: u32, caption: u32) -> bool {
+    caption.checked_add(1) == Some(reference)
 }
 
 /// The two-digit ordinal a string opens with.
@@ -2288,8 +2282,14 @@ mod tests {
 
     #[test]
     fn numerals_are_read_in_the_order_they_appear() {
-        assert_eq!(numerals("legend_of_tables_4_5_6"), vec![4, 5, 6]);
-        assert_eq!(numerals("Legend of Tables 3, 4 and 5"), vec![3, 4, 5]);
+        assert_eq!(
+            numerals("legend_of_tables_4_5_6").expect("valid table numbers"),
+            vec![4, 5, 6]
+        );
+        assert_eq!(
+            numerals("Legend of Tables 3, 4 and 5").expect("valid table numbers"),
+            vec![3, 4, 5]
+        );
     }
 
     #[test]
