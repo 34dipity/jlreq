@@ -998,6 +998,36 @@ mod tests {
         (
             "4.2.5",
             0,
+            "the overflowed part of the footnotes is inserted before the footnotes",
+            "the overflowed part of the footnotes is inserted after the footnotes",
+        ),
+        (
+            "4.2.5",
+            1,
+            "そのページ又は段に入る脚注の前に挿入する",
+            "そのページ又は段に入る脚注の後に挿入する",
+        ),
+        (
+            "4.2.5",
+            0,
+            "a half em of a footnote character size",
+            "a full em of a footnote character size",
+        ),
+        (
+            "4.2.5",
+            1,
+            "脚注の文字サイズの二分くらい",
+            "脚注の文字サイズの全角くらい",
+        ),
+        (
+            "4.2.5",
+            0,
+            "The bottom line of footnotes is aligned to the edge",
+            "The bottom line of footnotes is aligned to the middle",
+        ),
+        (
+            "4.2.5",
+            0,
             "the insertion of left side spacing",
             "the insertion of right side spacing",
         ),

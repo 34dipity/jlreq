@@ -1923,6 +1923,7 @@ mod tests {
     }
 
     const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
+    const NOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
     const AXIS: &str = "crates/jlreq-core/src/axis.rs";
     const MODEL: &str = "proofs/lean/Jlreq/PageGrid.lean";
     const CURSOR: &str = "crates/jlreq-core/src/region/grid/cursor.rs";
@@ -2046,6 +2047,43 @@ mod tests {
     }
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
+        (NOTES, "note.anchor < at.body", "note.anchor <= at.body"),
+        (
+            NOTES,
+            "at.notes = at.notes.checked_add(1)?",
+            "at.notes = at.notes.checked_add(2)?",
+        ),
+        (
+            NOTES,
+            "if first && at.body != start.body",
+            "if first && at.body == start.body",
+        ),
+        (
+            NOTES,
+            "self.depth.half_rounded_up()",
+            "self.depth.quarter_rounded_up()",
+        ),
+        (
+            NOTES,
+            "remaining.checked_sub(block_extent(2))",
+            "remaining.checked_sub(block_extent(1))",
+        ),
+        (NOTES, "if at == start", "if at != start"),
+        (
+            MODEL,
+            "some rest => notePrefix false rest ds + 1",
+            "some rest => notePrefix true rest ds + 1",
+        ),
+        (
+            MODEL,
+            "if free < depth then none",
+            "if free ≤ depth then none",
+        ),
+        (
+            MODEL,
+            "noteCost first d + bandCost false ds",
+            "noteCost first d + bandCost true ds",
+        ),
         (AXIS, "cell > self", "cell >= self"),
         (
             AXIS,
