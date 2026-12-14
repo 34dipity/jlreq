@@ -1724,3 +1724,18 @@ fn extreme_capped_remainders_do_not_take_per_unit_work() {
     );
     assert_eq!(expansions, [i32::MAX; 2]);
 }
+
+#[test]
+fn a_missing_nested_member_has_no_body_advance() -> Result<(), AdjustmentFixtureError> {
+    use crate::pipeline::adjustment::{
+        effective_cluster_body_advance, nested_cluster_body_advance,
+    };
+
+    let paragraph =
+        Paragraph::builder(text("日")?, crate::axis::InlineExtent::from_units(3_000)).build()?;
+    for ordinal in [1, usize::MAX] {
+        matching(&nested_cluster_body_advance(&paragraph, ordinal), &0)?;
+        matching(&effective_cluster_body_advance(&paragraph, ordinal), &0)?;
+    }
+    Ok(())
+}
