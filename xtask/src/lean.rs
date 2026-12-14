@@ -26,6 +26,7 @@ mod center;
 pub(crate) mod clauses;
 mod expansion;
 mod rust;
+mod search;
 mod source;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -563,6 +564,9 @@ fn rust_findings(
     }
     if let Err(error) = expansion::check(tree, entries) {
         findings.push(format!("Jlreq.Expansion: {error}"));
+    }
+    if let Err(error) = search::check(tree, entries) {
+        findings.push(format!("Jlreq.Search: {error}"));
     }
     for entry in entries {
         let at = format!("{CATALOGUE}:{}", entry.line);

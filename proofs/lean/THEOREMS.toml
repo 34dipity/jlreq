@@ -333,6 +333,54 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Search.minimum"
+module = "Jlreq.Search"
+statement = "(head : Nat × Nat × Nat) (tail : List (Nat × Nat × Nat)) : best head tail ∈ head :: tail ∧ (head :: tail).all (fun c => !precedes c (best head tail)) = true"
+type = "∀ (head : Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (tail : List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))), And (@Membership.mem.{0, 0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (@List.instMembership.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) head tail) (Jlreq.Search.best head tail)) (@Eq.{1} Bool (@List.all.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) head tail) fun (c : Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) => Bool.not (Jlreq.Search.precedes c (Jlreq.Search.best head tail))) Bool.true)"
+model = "Jlreq.Search.best"
+spec = "docs/decisions/line-break-cost.md"
+witness = "Jlreq.Search.minimum_witness"
+rust = "search_candidate_precedes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Search.tie"
+module = "Jlreq.Search"
+statement = "(overrun rest a b : Nat) : precedes (overrun, rest, a) (overrun, rest, b) = true ↔ a < b"
+type = "∀ (overrun rest a b : Nat), Iff (@Eq.{1} Bool (Jlreq.Search.precedes (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) overrun (@Prod.mk.{0, 0} Nat Nat rest a)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) overrun (@Prod.mk.{0, 0} Nat Nat rest b))) Bool.true) (@LT.lt.{0} Nat instLTNat a b)"
+model = "Jlreq.Search.precedes"
+spec = "docs/decisions/line-break-cost.md"
+witness = "Jlreq.Search.tie_witness"
+rust = "search_candidate_precedes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Search.pruning"
+module = "Jlreq.Search"
+statement = "(low width available prefixCost bestCost : Nat) (floor : low ≤ width) (pruned : stop low available bestCost = true) : bestCost < min (prefixCost + (width - available)) (2 ^ 62 - 1)"
+type = "∀ (low width available prefixCost bestCost : Nat) (floor : @LE.le.{0} Nat instLENat low width) (pruned : @Eq.{1} Bool (Jlreq.Search.stop low available bestCost) Bool.true), @LT.lt.{0} Nat instLTNat bestCost (@Min.min.{0} Nat instMinNat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) prefixCost (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) width available)) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HPow.hPow.{0, 0, 0} Nat Nat Nat (@instHPow.{0, 0} Nat Nat (@instPowNat.{0} Nat instNatPowNat)) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 62) (instOfNatNat (nat_lit 62)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))))"
+model = "Jlreq.Search.stop"
+spec = "docs/decisions/line-break-cost.md"
+witness = "Jlreq.Search.pruning_witness"
+rust = "search_lower_bound_exceeds"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Search.same_lines"
+module = "Jlreq.Search"
+statement = "(natural bought minimum last : Nat) : replace natural bought minimum last = false ↔ bought ≠ natural ∨ last < minimum"
+type = "∀ (natural bought minimum last : Nat), Iff (@Eq.{1} Bool (Jlreq.Search.replace natural bought minimum last) Bool.false) (Or (@Ne.{1} Nat bought natural) (@LT.lt.{0} Nat instLTNat last minimum))"
+model = "Jlreq.Search.replace"
+spec = "docs/decisions/widow-threshold.md"
+witness = "Jlreq.Search.same_lines_witness"
+rust = "buy_off_a_widow"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
