@@ -850,6 +850,152 @@ fn page_grid_rejects_clipped_or_overflowing_margin_labels() -> Result<(), Fixtur
     Ok(())
 }
 
+#[test]
+fn page_grid_pairs_a_number_with_a_head_on_either_margin() -> Result<(), FixtureError> {
+    use WritingMode::{HorizontalTb, VerticalRl};
+    use jlreq_core::{
+        LabelPosition::{BottomCenter, BottomOuter, TopCenter, TopOuter},
+        PageLabels, Size,
+    };
+    let grid = PageGrid::new(9, 40, 20, 1)?;
+    let inline = InlineExtent::from_units;
+    let text = Size::new(inline(36), block(7))?;
+    let folio = Size::new(inline(12), block(6))?;
+    let labels = PageLabels::new(Some(text), Some(folio));
+    for (mode, page, head, number, compact, h, n) in [
+        (
+            VerticalRl,
+            1,
+            TopOuter,
+            TopOuter,
+            false,
+            (35, -16),
+            (9, -15),
+        ),
+        (
+            VerticalRl,
+            2,
+            BottomOuter,
+            BottomOuter,
+            false,
+            (109, 369),
+            (159, 369),
+        ),
+        (
+            VerticalRl,
+            1,
+            BottomOuter,
+            BottomOuter,
+            true,
+            (32, 369),
+            (9, 369),
+        ),
+        (
+            HorizontalTb,
+            1,
+            TopOuter,
+            TopOuter,
+            true,
+            (301, -21),
+            (348, -20),
+        ),
+        (
+            HorizontalTb,
+            1,
+            TopCenter,
+            TopOuter,
+            false,
+            (162, -21),
+            (348, -20),
+        ),
+        (
+            HorizontalTb,
+            2,
+            BottomOuter,
+            BottomCenter,
+            false,
+            (0, 194),
+            (174, 194),
+        ),
+        (
+            VerticalRl,
+            2,
+            BottomOuter,
+            TopOuter,
+            false,
+            (135, 369),
+            (159, -15),
+        ),
+        (
+            VerticalRl,
+            1,
+            TopCenter,
+            BottomCenter,
+            false,
+            (72, -16),
+            (84, 369),
+        ),
+    ] {
+        let pair = labels.with_positions(head, number);
+        let pair = if compact {
+            pair.with_narrow_pair()
+        } else {
+            pair
+        };
+        let placed = grid
+            .place_labels(mode, page, pair)
+            .ok_or(FixtureError::Missing("pair"))?;
+        ensure_eq!(placed.running_head().map(PagePoint::coordinates), Some(h));
+        ensure_eq!(placed.page_number().map(PagePoint::coordinates), Some(n));
+    }
+    let narrow = PageGrid::new(9, 6, 20, 1)?;
+    ensure!(
+        narrow
+            .place_labels(HorizontalTb, 1, labels.with_positions(TopOuter, TopOuter))
+            .is_none()
+    );
+    ensure!(
+        narrow
+            .place_labels(HorizontalTb, 1, labels.with_positions(TopCenter, TopOuter))
+            .is_none()
+    );
+    ensure!(
+        grid.place_labels(HorizontalTb, 1, labels.with_positions(TopCenter, TopCenter))
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn page_grid_sets_vertical_labels_on_the_fore_edge() -> Result<(), FixtureError> {
+    use WritingMode::{HorizontalTb, VerticalRl};
+    use jlreq_core::{LabelPosition::ForeEdge, PageLabels, Size};
+    let inline = InlineExtent::from_units;
+    let grid = PageGrid::new(9, 52, 18, 1)?.with_gaps(block(8), inline(0))?;
+    let labels = PageLabels::new(
+        Some(Size::new(inline(36), block(7))?),
+        Some(Size::new(inline(12), block(6))?),
+    )
+    .with_positions(ForeEdge, ForeEdge);
+    for (page, h, n) in [(1, (-15, 36), (-14, 411)), (2, (306, 36), (306, 411))] {
+        let placed = grid
+            .place_labels(VerticalRl, page, labels)
+            .ok_or(FixtureError::Missing("fore edge"))?;
+        ensure_eq!(placed.running_head().map(PagePoint::coordinates), Some(h));
+        ensure_eq!(placed.page_number().map(PagePoint::coordinates), Some(n));
+    }
+    ensure!(grid.place_labels(HorizontalTb, 1, labels).is_none());
+    ensure!(
+        grid.place_labels(VerticalRl, 1, labels.with_gap(block(7)))
+            .is_none()
+    );
+    let short = PageGrid::new(9, 14, 3, 1)?;
+    ensure!(short.place_labels(VerticalRl, 1, labels).is_none());
+    let enough = PageGrid::new(9, 15, 3, 1)?;
+    ensure!(enough.place_labels(VerticalRl, 1, labels).is_some());
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }
