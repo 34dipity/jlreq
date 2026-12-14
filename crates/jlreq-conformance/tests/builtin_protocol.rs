@@ -651,6 +651,41 @@ fn wire_odd_mono_distinguishes_centering_from_distributed_clearance() {
 }
 
 #[test]
+fn wire_third_em_preserves_the_last_unit_before_the_next_expansion_stage() {
+    let large = json!({"inline": i32::MAX, "block": 1000});
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (source, ranges, middle) in [
+            ("あ漢aX", [[0, 3], [3, 6], [6, 7]], 1000),
+            ("a漢あX", [[0, 1], [1, 4], [4, 7]], 715_828_883),
+        ] {
+            let mut clusters = Vec::new();
+            for (character, range) in source.chars().zip(ranges) {
+                let mut cluster = json!({"range": range, "advance": 1000});
+                if character != 'あ' {
+                    cluster["size"] = large.clone();
+                }
+                if character == 'a' {
+                    cluster["frame"] = json!("proportional");
+                }
+                clusters.push(cluster);
+            }
+            clusters.push(json!({"range": [7, 8], "advance": 1000}));
+            let request = json!({
+                "source": source, "size": {"inline": 1000, "block": 1000}, "frame": "full-em",
+                "clusters": clusters, "writing_mode": mode, "line_extent": 715_830_883,
+                "alignment": "justify", "breaks": [{"offset": 7, "kind": "mandatory"}],
+                "style": {"adjustment.japanese_latin_expansion_ceiling": "third-em"}
+            });
+            let response = wire_layout("third-em", &request).expect("third-em expansion");
+            let line = &response["lines"][0];
+            assert_eq!(line["inline_extent"], 715_830_883);
+            assert_eq!(line["clusters"][1]["inline"], middle, "{line}");
+            assert_eq!(line["clusters"][2]["inline"], 715_829_883);
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");

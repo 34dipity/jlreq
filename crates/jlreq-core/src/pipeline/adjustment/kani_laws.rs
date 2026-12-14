@@ -9,6 +9,41 @@ use crate::style::Remainder;
 use super::{distribute_reduction_with_scratch, weighted_shares_into};
 
 #[kani::proof]
+fn third_em_ceiling_is_the_least_integer_bound_at_every_positive_size() {
+    use crate::spec::ClassPair;
+    use crate::style::{JapaneseLatinExpansionCeiling, Style};
+
+    let size = kani::any::<i32>();
+    kani::assume(size > 0);
+    let forward = kani::any::<bool>();
+    let pair = if forward {
+        ClassPair::new(19, 27)
+    } else {
+        ClassPair::new(27, 19)
+    };
+    let policy = Style::builder()
+        .japanese_latin_expansion_ceiling(JapaneseLatinExpansionCeiling::ThirdEm)
+        .build();
+    kani::assert(
+        policy.is_ok(),
+        "jlreq-law-assertion:third-em-style-is-admitted",
+    );
+    let Ok(style) = policy else { return };
+    let ceiling = i64::from(super::expansion_ceiling(&style, pair, size, 0));
+    let scaled = ceiling * 3;
+    kani::assert(
+        i64::from(size) <= scaled && scaled < i64::from(size) + 3,
+        "jlreq-law-assertion:third-em-is-the-least-upper-bound",
+    );
+    kani::cover!(forward && size == i32::MAX, "jlreq-law-branch:largest-size");
+    kani::cover!(
+        !forward && scaled == i64::from(size),
+        "jlreq-law-branch:exact-third"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(4)]
 fn ruby_partitions_spare_every_endpoint_and_only_the_interiors_are_solid() {
     use crate::construct::RubyRun;

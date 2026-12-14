@@ -590,6 +590,12 @@ fn expansion_ceiling_rounds_each_policy_and_ignores_other_pairs() {
         expansion_ceiling(&thirds, ClassPair::new(19, 27), 6, 99),
         2_i32
     );
+    for pair in [ClassPair::new(19, 27), ClassPair::new(27, 19)] {
+        assert_eq!(
+            expansion_ceiling(&thirds, pair, i32::MAX, 99),
+            715_827_883_i32
+        );
+    }
 }
 
 #[test]
