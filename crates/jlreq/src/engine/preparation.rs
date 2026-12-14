@@ -885,6 +885,20 @@ mod tests {
     }
 
     #[test]
+    fn maximum_run_and_glyph_limits_still_reject_unrepresentable_totals() {
+        let mut options = LayoutOptions::try_new(100.0, 16.0).unwrap();
+        options.limits.runs = usize::MAX;
+        options.limits.glyphs = usize::MAX;
+        let mut call = CallState::new(&options);
+        call.runs = usize::MAX;
+        call.charge_glyphs(usize::MAX).unwrap();
+        let results = (call.charge_run(), call.charge_glyphs(1));
+        assert!(matches!(results, (Err(_), Err(_))), "{results:?}");
+        assert_eq!(results.0.unwrap_err().code(), "limit.runs");
+        assert_eq!(results.1.unwrap_err().code(), "limit.glyphs");
+    }
+
+    #[test]
     fn call_charges_are_inclusive_and_accumulate() {
         let mut options = LayoutOptions::try_new(100.0, 16.0).unwrap();
         options.limits.runs = 1;
