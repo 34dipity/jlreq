@@ -1350,13 +1350,16 @@ validateRequest :: Request -> Either String ()
 validateRequest request = do
   validateShaped text
   ensure (requestFirstLineIndent request < requestLineExtent request) "First-line indent must be smaller than line extent."
-  ensure (length offsets == Set.size (Set.fromList offsets)) "Duplicate break offset."
-  ensure (all (`elem` edges) offsets) "Break is not a shaped-cluster boundary."
-  ensure (all (< requestLineExtent request) positions) "Tab stops must lie strictly inside the measure."
-  ensure (distinctPositions positions) "Tab stop positions must be unique."
-  ensure (all (\(start, end) -> length (filter (\o -> start <= o && o < end) tabOffsets) <= length positions) mandatorySpans) "A mandatory-break span has more tab signs than stops."
   mapM_ validateConstruct (requestConstructs request)
-  ensure (all uncrossed [(constructRange left, constructRange right) | left : rest <- tails (requestConstructs request), right <- rest]) "Construct ranges must nest or be disjoint."
+  ensure (all uncrossed [(constructRange left, constructRange right) | left : rest <- tails (requestConstructs request), right <- rest])
+    "input.crossing-constructs: inline construct ranges may nest or be disjoint, but may not cross"
+  ensure (all (`elem` edges) offsets) "input.break-splits-cluster: break offsets must be shaped-cluster boundaries"
+  ensure (length offsets == Set.size (Set.fromList offsets)) "input.duplicate-break: each byte offset may carry only one break kind"
+  mapM_ validateFuriwake (requestConstructs request)
+  ensure (all (< requestLineExtent request) positions) "input.tab-stop-outside-line: tab stops must be inside the line extent"
+  ensure (distinctPositions positions) "input.duplicate-tab-stop: tab stop positions must be unique"
+  ensure (all (\(start, end) -> length (filter (\o -> start <= o && o < end) tabOffsets) <= length positions) mandatorySpans)
+    "input.insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line"
   where
     text = requestText request
     source = prepareSource (shapedSource text)
@@ -1372,9 +1375,14 @@ validateRequest request = do
     covers (Range start end) ranges = and (zipWith (\previous r -> previous == rangeStart r) (start : map rangeEnd ranges) ranges) && case reverse ranges of
       [] -> start == end
       lastRange : _ -> rangeEnd lastRange == end
+    validateFuriwake (Furiwake r columns _) = do
+      let inside o = rangeStart r < o && o < rangeEnd r
+      ensure (columns <= 1 + length (filter inside edges)) "input.furiwake-empty-subline: every furiwake subline must contain at least one shaped cluster"
+      ensure (length (filter inside offsets) == columns - 1) "input.furiwake-split-count: furiwake needs exactly one declared split between adjacent sublines"
+    validateFuriwake _ = pure ()
     validateConstruct value = do
       let r = constructRange value
-      within edges r
+      ensure (rangeStart r `elem` edges && rangeEnd r `elem` edges) "input.construct-splits-cluster: construct endpoints must be shaped-cluster boundaries"
       case value of
         Ruby _ kind ruby runs -> do
           annotation ruby
@@ -1387,7 +1395,6 @@ validateRequest request = do
             Jukugo -> pure ()
         Script _ mark -> annotation mark
         ReferenceMark _ mark -> annotation mark
-        Furiwake _ columns _ -> ensure (length (filter (\o -> rangeStart r < o && o < rangeEnd r) offsets) == columns - 1) "Furiwake columns require exactly one stated break between columns."
         _ -> pure ()
 
 encodeResponse :: String -> Response -> String

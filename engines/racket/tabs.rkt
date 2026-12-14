@@ -66,16 +66,15 @@
 (: validate-tabs (-> paragraph (Vectorof item) Void))
 (define (validate-tabs para items)
   (define measure (paragraph-line-extent para))
-  (let validate ([rest : (Listof tab-stop) (stops-in-order para)]
-                 [previous : (Option Positive-Integer) #f])
+  (define ordered (stops-in-order para))
+  (for ([stop (in-list ordered)])
+    (unless (< (tab-stop-position stop) measure)
+      (fail-input "input.tab-stop-outside-line: tab stops must be inside the line extent")))
+  (let validate ([rest : (Listof tab-stop) ordered] [previous : (Option Positive-Integer) #f])
     (unless (null? rest)
       (define position (tab-stop-position (car rest)))
-      (unless (< position measure)
-        (fail-input "input.tab-stop-outside-line: a tab stop at ~a is not inside a line of ~a"
-                    position
-                    measure))
       (when (equal? previous position)
-        (fail-input "input.duplicate-tab-stop: two tab stops are stated at ~a" position))
+        (fail-input "input.duplicate-tab-stop: tab stop positions must be unique"))
       (validate (cdr rest) position)))
   (define stops (length (paragraph-tab-stops para)))
   (define mandatory : (Listof Natural)
@@ -86,15 +85,13 @@
     (cond
       [(>= index (vector-length items))
        (unless (<= signs stops)
-         (fail-input "input.tab-count: a stretch of the paragraph holds ~a tab sign(s) and the request states ~a tab stop(s)"
-                     signs stops))]
+         (fail-input "input.insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line"))]
       [else
        (define one (vector-ref items index))
        (define cut? (and (memv (item-start one) mandatory) #t))
        (when cut?
          (unless (<= signs stops)
-           (fail-input "input.tab-count: a stretch of the paragraph holds ~a tab sign(s) and the request states ~a tab stop(s)"
-                       signs stops)))
+           (fail-input "input.insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line")))
        (count (add1 index)
               (+ (if cut? 0 signs) (if (line-tab-sign? para one) 1 0)))])))
 

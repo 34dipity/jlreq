@@ -116,7 +116,7 @@ let check_cluster_boundary (text : Model.shaped_text) (what : string) (offset : 
 
 let check_break_between_clusters (text : Model.shaped_text) (offset : int) : unit =
   if not (cluster_boundary text offset) then
-    fail "a break is at byte %d, which is not a shaped-cluster boundary" offset
+    fail "input.break-splits-cluster: break offsets must be shaped-cluster boundaries"
 
 let check_ruby_runs (text : Model.shaped_text) (ordinal : int) ~(first : int) ~(last : int)
     (ruby_kind : Construct.ruby_kind) (annotation : Model.shaped_text)
@@ -169,8 +169,8 @@ let check_constructs (text : Model.shaped_text) (constructs : Construct.t array)
         fail "construct %d covers bytes %d..%d of a %d byte source" ordinal first last length;
       check_boundary text (Printf.sprintf "construct %d's start" ordinal) first;
       check_boundary text (Printf.sprintf "construct %d's end" ordinal) last;
-      check_cluster_boundary text (Printf.sprintf "construct %d's start" ordinal) first;
-      check_cluster_boundary text (Printf.sprintf "construct %d's end" ordinal) last;
+      if not (cluster_boundary text first && cluster_boundary text last) then
+        fail "input.construct-splits-cluster: construct endpoints must be shaped-cluster boundaries";
       (match construct.Construct.kind with
       | Construct.Furiwake { columns; line_gap } ->
         if columns < 1 then fail "construct %d distributes into %d columns" ordinal columns;
@@ -184,7 +184,11 @@ let check_constructs (text : Model.shaped_text) (constructs : Construct.t array)
         Normalize.check annotation
       | Construct.Emphasis_dots _ | Construct.Tate_chu_yoko | Construct.Warichu
       | Construct.Formula ->
-        ());
+        ()))
+    constructs;
+  Array.iteri
+    (fun ordinal (construct : Construct.t) ->
+      let first, last = construct.Construct.range in
       Array.iteri
         (fun other_ordinal (other : Construct.t) ->
           if other_ordinal > ordinal then begin
@@ -194,7 +198,7 @@ let check_constructs (text : Model.shaped_text) (constructs : Construct.t array)
               || (other_first < first && first < other_last && other_last < last)
             in
             if crosses then
-              fail "constructs %d and %d cross rather than nest" ordinal other_ordinal
+              fail "input.crossing-constructs: inline construct ranges may nest or be disjoint, but may not cross"
           end)
         constructs)
     constructs
@@ -240,22 +244,22 @@ let least_refused_break (text : Model.shaped_text) (breaks : break_opportunity l
   | first :: rest ->
     Some (List.fold_left (fun least opportunity -> min least opportunity.offset) first.offset rest)
 
-let check_furiwake_splits (breaks : break_opportunity list) (constructs : Construct.t array) : unit
-    =
-  Array.iteri
-    (fun ordinal (construct : Construct.t) ->
+let check_furiwake_splits (text : Model.shaped_text) (breaks : break_opportunity list)
+    (constructs : Construct.t array) : unit =
+  Array.iter
+    (fun (construct : Construct.t) ->
       match construct.Construct.kind with
       | Construct.Furiwake { columns; _ } ->
         let first, last = construct.Construct.range in
-        let stated =
-          List.length
-            (List.filter
-               (fun opportunity -> first < opportunity.offset && opportunity.offset < last)
-               breaks)
+        let clusters =
+          Array.fold_left (fun count (cluster : Model.cluster) ->
+            if first <= cluster.Model.first && cluster.Model.last <= last then count + 1 else count)
+            0 text.Model.clusters
         in
-        if stated <> columns - 1 then
-          fail "construct %d distributes into %d columns and states %d break(s) inside itself"
-            ordinal columns stated
+        if columns > clusters then fail "input.furiwake-empty-subline: every furiwake subline must contain at least one shaped cluster";
+        let stated = List.length (List.filter (fun point ->
+          first < point.offset && point.offset < last) breaks) in
+        if stated <> columns - 1 then fail "input.furiwake-split-count: furiwake needs exactly one declared split between adjacent sublines"
       | Construct.Ruby _ | Construct.Tate_chu_yoko | Construct.Warichu | Construct.Formula
       | Construct.Emphasis_dots _ | Construct.Jidori _ | Construct.Reference_mark _
       | Construct.Script _ -> ())
@@ -286,9 +290,15 @@ let check_tab_stop_supply (text : Model.shaped_text) (breaks : break_opportunity
       if line_tab_in text constructs writing_mode ordinal then begin
         incr signs;
         if !signs > supply then
-          fail "a line holds %d tab sign(s) and the request states %d tab stop(s)" !signs supply
+          fail "input.insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line"
       end)
     text.Model.clusters
+
+let rec check_unique position message = function
+  | first :: (second :: _ as rest) ->
+      if position first = position second then fail "%s" message;
+      check_unique position message rest
+  | [] | [ _ ] -> ()
 
 let build ~(text : Model.shaped_text) ~(line_extent : int)
     ?(breaks : break_opportunity list = []) ?(constructs : Construct.t list = [])
@@ -298,6 +308,8 @@ let build ~(text : Model.shaped_text) ~(line_extent : int)
   if line_extent <= 0 then fail "the measure is %d, and a line must be wider than nothing" line_extent;
   if first_line_indent < 0 || first_line_indent >= line_extent then
     fail "input.invalid-indent: the first line indent must be non-negative and smaller than the measure";
+  let constructs = Array.of_list constructs in
+  check_constructs text constructs;
   let length = String.length text.Model.source in
   List.iter
     (fun opportunity ->
@@ -310,11 +322,8 @@ let build ~(text : Model.shaped_text) ~(line_extent : int)
     List.sort (fun left right -> compare left.offset right.offset)
       (List.filter (fun opportunity -> opportunity.offset > 0) breaks)
   in
-  List.iteri
-    (fun index opportunity ->
-      if index > 0 && (List.nth sorted (index - 1)).offset = opportunity.offset then
-        fail "two breaks are stated at byte %d" opportunity.offset)
-    sorted;
+  check_unique (fun opportunity -> opportunity.offset)
+    "input.duplicate-break: each byte offset may carry only one break kind" sorted;
   let terminal_stated = List.exists (fun opportunity -> opportunity.offset = length) sorted in
   let breaks =
     if terminal_stated then
@@ -325,22 +334,15 @@ let build ~(text : Model.shaped_text) ~(line_extent : int)
         sorted
     else sorted @ [ { offset = length; kind = Mandatory } ]
   in
-  List.iteri
-    (fun index stop ->
-      if stop.position <= 0 then fail "a tab stop is at %d" stop.position;
-      if stop.position >= line_extent then
-        fail "a tab stop is at %d, which the %d measure does not reach" stop.position line_extent;
-      List.iteri
-        (fun other_index other ->
-          if other_index > index && other.position = stop.position then
-            fail "two tab stops are stated at %d" stop.position)
-        tab_stops)
-    tab_stops;
-  let constructs = Array.of_list constructs in
-  check_tab_stop_supply text breaks constructs writing_mode tab_stops;
+  check_furiwake_splits text sorted constructs;
   let tab_stops = List.sort (fun left right -> compare left.position right.position) tab_stops in
-  check_constructs text constructs;
-  check_furiwake_splits breaks constructs;
+  List.iter
+    (fun stop ->
+      if stop.position <= 0 then fail "a tab stop is at %d" stop.position;
+      if stop.position >= line_extent then fail "input.tab-stop-outside-line: tab stops must be inside the line extent")
+    tab_stops;
+  check_unique (fun stop -> stop.position) "input.duplicate-tab-stop: tab stop positions must be unique" tab_stops;
+  check_tab_stop_supply text breaks constructs writing_mode tab_stops;
   (match widow with
   | Minimum_clusters minimum when minimum < 1 ->
     fail "the widow minimum is %d clusters" minimum

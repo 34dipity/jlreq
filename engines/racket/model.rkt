@@ -584,10 +584,10 @@
                      (paragraph-source para)
                      (paragraph-frame para)
                      (paragraph-clusters para))
-  (validate-break-boundaries para)
-  (validate-distinct-breaks para)
   (validate-construct-shapes para)
   (validate-nesting para)
+  (validate-break-boundaries para)
+  (validate-distinct-breaks para)
   (validate-furiwake-splits para)
   para)
 
@@ -660,7 +660,7 @@
   (define boundaries (cluster-boundaries (paragraph-source para) (paragraph-clusters para)))
   (for ([one (in-list (paragraph-breaks para))])
     (unless (hash-ref boundaries (brk-offset one) #f)
-      (fail-input "input.break-splits-cluster: a break is stated at ~a" (brk-offset one)))))
+      (fail-input "input.break-splits-cluster: break offsets must be shaped-cluster boundaries"))))
 
 (: validate-distinct-breaks (-> paragraph Void))
 (define (validate-distinct-breaks para)
@@ -668,7 +668,7 @@
             ([one : brk (in-list (paragraph-breaks para))]
              #:unless (zero? (brk-offset one)))
     (when (hash-ref seen (brk-offset one) #f)
-      (fail-input "input.duplicate-break: two breaks are stated at ~a" (brk-offset one)))
+      (fail-input "input.duplicate-break: each byte offset may carry only one break kind"))
     (hash-set seen (brk-offset one) #t))
   (void))
 
@@ -742,7 +742,7 @@
       (fail-input "input.empty-construct: a construct range is empty"))
     (unless (and (hash-ref boundaries (construct-start one) #f)
                  (hash-ref boundaries (construct-end one) #f))
-      (fail-input "input.construct-splits-cluster: construct endpoints must be cluster boundaries"))
+      (fail-input "input.construct-splits-cluster: construct endpoints must be shaped-cluster boundaries"))
     (case (construct-kind one)
       [(ruby) (validate-ruby para one)]
       [else (void)])))
@@ -753,11 +753,7 @@
   (for* ([one (in-list constructs)]
          [other (in-list constructs)])
     (when (< (construct-start one) (construct-start other) (construct-end one) (construct-end other))
-      (fail-input "input.crossing-constructs: the constructs [~a, ~a) and [~a, ~a) cross"
-                  (construct-start one)
-                  (construct-end one)
-                  (construct-start other)
-                  (construct-end other)))))
+      (fail-input "input.crossing-constructs: inline construct ranges may nest or be disjoint, but may not cross"))))
 
 (: validate-furiwake-splits (-> paragraph Void))
 (define (validate-furiwake-splits para)
@@ -776,14 +772,9 @@
                                       (<= (cluster-end held) (construct-end one))))
         1))
     (when (> columns clusters)
-      (fail-input "input.furiwake-empty-subline: ~a columns cannot hold ~a clusters"
-                  columns clusters))
+      (fail-input "input.furiwake-empty-subline: every furiwake subline must contain at least one shaped cluster"))
     (unless (= splits (sub1 columns))
-      (fail-input "input.furiwake-split-count: the furiwake [~a, ~a) has ~a column(s) and ~a split(s)"
-                  (construct-start one)
-                  (construct-end one)
-                  columns
-                  splits))
+      (fail-input "input.furiwake-split-count: furiwake needs exactly one declared split between adjacent sublines"))
     (void)))
 
 (: require-field (-> JsonObject Symbol Json))
