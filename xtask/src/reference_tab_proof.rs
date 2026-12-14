@@ -2097,7 +2097,7 @@ mod tests {
                 None,
             ),
             ("exit 2", "exit 1", None),
-            ("| None -> ()", "| None -> die \"stop\"", None),
+            ("| None -> ()", "| None -> print_char 'x'", None),
             ("consumed remaining", "consumed (remaining - 1)", None),
             ("print_char '\\n'", "print_char '\\r'", None),
         ]

@@ -1015,6 +1015,126 @@ module Reader = struct
     | Texp_sequence (first,tail) -> first :: actions tail
     | _ -> [value]
 
+  let argument names value = match application ("Stdlib" :: names) value with
+    | [only] -> only
+    | _ -> refuse "reader argument count differs"
+
+  let channel name value = match value.exp_desc with
+    | Texp_ident (path,_,_) -> check (standard path name)
+    | _ -> refuse "reader channel differs"
+
+  let integer value = match value.exp_desc with
+    | Texp_constant (Const_int n) when n >= 0 -> n
+    | _ -> refuse "reader expects a nonnegative integer"
+
+  let increment name value = match application ["Stdlib";"+"] value with
+    | [current;step] -> check (references name current && integer step = 1)
+    | _ -> refuse "reader increment differs"
+
+  let emit_response result output newline flush =
+    let encoded = argument ["print_string"] output in
+    (match encoded.exp_desc with
+    | Texp_apply (encode,[(Nolabel,Arg sorted)]) ->
+        check (called (exported json "to_string") encode
+               && direct_call (exported json "canonical") [result] sorted)
+    | _ -> refuse "reader output encoding differs");
+    (match (argument ["print_char"] newline).exp_desc with
+    | Texp_constant (Const_char '\n') -> ()
+    | _ -> refuse "reader reply delimiter differs");
+    channel "stdout" (argument ["flush"] flush)
+
+  let fatal bindings =
+    let die = named_binding bindings "die" in
+    (match function_parts die with
+    | [message],{exp_desc=Texp_sequence (error,exit);_} ->
+        check (integer (argument ["exit"] exit) = 2);
+        (match application ["Stdlib";"^"] (argument ["prerr_endline"] error) with
+        | [{exp_desc=Texp_constant (Const_string ("jlreq: ",_,_));_};reason] ->
+            check (references message reason)
+        | _ -> refuse "reader diagnostic differs")
+    | _ -> refuse "reader error exit differs");
+    variable die.vb_pat
+
+  let byte_case choice = match choice.c_lhs.pat_desc with
+    | Tpat_value pat -> (pat :> pattern)
+    | _ -> refuse "reader byte branch differs"
+
+  let threshold condition = match application ["Stdlib";"="] condition with
+    | [source;limit] -> source, integer limit
+    | _ -> refuse "reader bound differs"
+
+  let failure die reason choice =
+    (match choice.c_rhs.exp_desc with
+    | Texp_apply (callee,[(Nolabel,Arg {exp_desc=Texp_constant (Const_string (message,_,_));_})]) ->
+        check (references die callee && message = reason)
+    | _ -> refuse "reader limit action differs");
+    match (byte_case choice).pat_desc, choice.c_guard with
+    | Tpat_any, Some test -> threshold test
+    | _ -> refuse "reader unguarded failure"
+
+  let record buffer result = match (some result).exp_desc with
+    | Texp_tuple [None,contents;None,total] ->
+        check (references buffer (argument ["Buffer";"contents"] contents));
+        total
+    | _ -> refuse "reader record differs"
+
+  let last_record buffer used choice =
+    check (Option.is_none choice.c_guard);
+    (match choice.c_lhs.pat_desc with
+    | Tpat_exception {pat_desc=Tpat_construct (_,ctor,[],None);_} ->
+        (match ctor.cstr_tag with
+        | Cstr_extension (path,_) -> check (standard path "End_of_file")
+        | _ -> refuse "reader exception path differs")
+    | _ -> refuse "reader end of file differs");
+    match choice.c_rhs.exp_desc with
+    | Texp_ifthenelse (empty,{exp_desc=Texp_construct (_,none,[]);_},Some answer) ->
+        let size, limit = threshold empty in
+        check (references buffer (argument ["Buffer";"length"] size) && limit = 0
+               && none.cstr_name = "None" && references used (record buffer answer))
+    | _ -> refuse "reader partial line differs"
+
+  let accumulate (buffer,used,loop) choice =
+    let byte = variable (byte_case choice) in
+    check (Option.is_none choice.c_guard);
+    match choice.c_rhs.exp_desc with
+    | Texp_sequence (write,{exp_desc=Texp_apply (recur,[(Nolabel,Arg after)]);_}) ->
+        (match application ["Stdlib";"Buffer";"add_char"] write with
+        | [target;input] -> check (references buffer target && references byte input)
+        | _ -> refuse "reader content differs");
+        check (references loop recur);
+        increment used after
+    | _ -> refuse "reader recursion differs"
+
+  let branches die (buffer,used,loop) body = match body.exp_desc with
+    | Texp_match (read,[eof;total;end_line;line;append],[],Total) ->
+        channel "stdin" (argument ["input_char"] read);
+        last_record buffer used eof;
+        let count,stream = failure die "input exceeds the 268435456 byte total limit" total in
+        check (references used count);
+        let delimiter = match (byte_case end_line).pat_desc, end_line.c_guard with
+          | Tpat_constant (Const_char ch), None -> Char.code ch
+          | _ -> refuse "reader delimiter differs" in
+        increment used (record buffer end_line.c_rhs);
+        let size,limit = failure die "input message exceeds the 1048576 byte line limit" line in
+        check (references buffer (argument ["Buffer";"length"] size));
+        accumulate (buffer,used,loop) append;
+        Printf.printf "byte-loop\t%d\t%d\t%d\n" stream delimiter limit
+    | _ -> refuse "reader byte order differs"
+
+  let framing bindings =
+    let read = named_binding bindings "read_record" in
+    match function_parts read with
+    | [buffer;total],{exp_desc=Texp_sequence (clear,
+        {exp_desc=Texp_let (Recursive,[collect],start);_});_} ->
+        check (references buffer (argument ["Buffer";"clear"] clear));
+        let loop = variable collect.vb_pat in
+        (match start.exp_desc, function_parts collect with
+        | Texp_apply (callee,[(Nolabel,Arg input)]), ([used],body) ->
+            check (references loop callee && references total input);
+            branches (fatal bindings) (buffer,used,loop) body
+        | _ -> refuse "reader initial byte count differs")
+    | _ -> refuse "reader byte buffer differs"
+
   let deliver loop (number,remaining) (line,consumed) body =
     let call, skip, request, answer = option body in
     (match call.exp_desc with
@@ -1025,15 +1145,19 @@ module Reader = struct
         | [count;{exp_desc=Texp_constant (Const_int 0);_}] -> check (references remaining count)
         | _ -> refuse "reader limit differs")
     | _ -> refuse "reader executable uses another line source");
-    let _,bytes,left = continuation loop skip in
+    let next,bytes,left = continuation loop skip in
+    increment number next;
     check (references consumed bytes && references remaining left);
     (match answer.exp_desc with
     | Texp_let (Nonrecursive,[result],emit) ->
         check (direct_call (exported protocol "answer") [variable request] result.vb_expr);
         let tail = match actions emit with
-          | [_;_;_;tail] -> tail
+          | [output;newline;flush;tail] ->
+              emit_response (variable result.vb_pat) output newline flush;
+              tail
           | _ -> refuse "reader output sequence differs" in
-        let _,bytes,decrement = continuation loop tail in
+        let next,bytes,decrement = continuation loop tail in
+        increment number next;
         check (references consumed bytes);
         (match application ["Stdlib";"-"] decrement with
         | [count;{exp_desc=Texp_constant (Const_int 1);_}] -> check (references remaining count)
@@ -1049,7 +1173,10 @@ module Reader = struct
           {exp_desc=Texp_constant (Const_int 200000);_} -> ()
         | _ -> refuse "reader initial state differs");
         let parameters, body = function_parts loop in
-        let read,_,record,action = option body in
+        let read,done_,record,action = option body in
+        (match done_.exp_desc with
+        | Texp_construct (_,unit,[]) when unit.cstr_name = "()" -> ()
+        | _ -> refuse "reader must stop at end of file");
         (match parameters, read.exp_desc, record.pat_desc with
         | [number;total;remaining], Texp_apply (callee,[(Nolabel,Arg input);(Nolabel,Arg used)]),
           Tpat_tuple [None,line;None,consumed] ->
@@ -1059,7 +1186,7 @@ module Reader = struct
         | _ -> refuse "reader input is not the returned record")
     | _ -> refuse "reader loop is absent"
 
-  let run () =
+  let entry () =
     let bindings = native_bindings (annotation executable "engines/ocaml/bin/jlreq_ocaml_engine.ml") in
     let service = named_binding bindings "serve" in
     (match List.rev bindings with
@@ -1071,6 +1198,10 @@ module Reader = struct
         | _ -> refuse "reader entry point bypasses serve")
     | [] -> refuse "reader entry point missing");
     serve bindings service;
+    bindings
+
+  let run () =
+    ignore (entry ());
     let decoding = native_bindings (annotation utf8 "engines/ocaml/lib/utf8.ml") in
     (match function_parts (named_binding decoding "is_valid") with
     | [text],body ->
@@ -1101,6 +1232,8 @@ let main () =
     ruby_callers helper model model_source pipeline pipeline_source spec style;
     attachment_output_contract helper layout (annotation pipeline pipeline_source);
     ruby_helpers helper source model model_source layout layout_source
+  | [_; "framing"] ->
+    (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
   | [_; "reader"] ->
     (try Reader.run () with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
