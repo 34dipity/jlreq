@@ -2054,6 +2054,61 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            "n.mark <= mark",
+            "n.mark < mark",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            "n.mark < range.start",
+            "n.mark <= range.start",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            "n.mark < range.end",
+            "n.mark <= range.end",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            "self.above_notes(out.at, Some(left), false)",
+            "self.above_notes(out.at, Some(left), true)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            ".take(before, out.remaining.is_none())",
+            ".take(before, true)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            "Some(line.take(full, true)?)",
+            "Some(line.take(full, false)?)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            "out.at = out.at.next()?;",
+            "out.at = out.at;",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            "Some(space) => space.checked_sub(self.grid.line_gap())",
+            "Some(space) => Some(space)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            "occupied == edge",
+            "occupied != edge",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            "a.ordinal == b.ordinal",
+            "a.ordinal != b.ordinal",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            "index: address.row,",
+            "index: 0,",
+        ),
+        (
             "crates/jlreq-core/src/region/page_plan.rs",
             "cursor.heading(heading, depths)?",
             "cursor.heading(heading, &[])?",
@@ -2560,6 +2615,27 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        (
+            ".reserve_notes(occupied, edge.state.remaining, range)",
+            ".reserve_notes(occupied, None, range)",
+        ),
+        ("edge.state.at = notes.at;", "edge.state.at = occupied;"),
+        (
+            "edge.step.notes = notes.placed;",
+            "edge.step.notes = Vec::new();",
+        ),
+        (
+            "edge.state.remaining = notes.remaining;",
+            "edge.state.remaining = None;",
+        ),
+        (
+            "self.remaining.filter(|_| slot.ordinal == self.at.ordinal)",
+            "self.remaining",
+        ),
+        (
+            "step.notes.iter().copied()",
+            "step.notes.iter().rev().copied()",
+        ),
         ("state.heading.is_empty()", "true"),
         (
             "let keep = line.is_last && work.plan.has_room(strip.after);",
