@@ -1942,6 +1942,27 @@ mod tests {
         for (path, before, after) in [
             (
                 axis,
+                "end.units.checked_sub(self.units)",
+                "end.units.checked_add(self.units)",
+            ),
+            (
+                axis,
+                "coordinates: (block.units(), inline.units())",
+                "coordinates: (inline.units(), block.units())",
+            ),
+            (
+                grid,
+                "self.lines.checked_sub(1)?.checked_sub(line)?",
+                "line",
+            ),
+            (
+                grid,
+                "grid_origin(reversed, self.lines, self.line_gap)",
+                "grid_origin(line, self.lines, self.line_gap)",
+            ),
+            (model, "(lines - 1 - line) leading", "line leading"),
+            (
+                axis,
                 "let intervals = count.checked_sub(1)?;",
                 "let intervals = count;",
             ),

@@ -825,6 +825,30 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "2.3.2",
+            0,
+            "lines are arranged from right to left.",
+            "lines are arranged from left to right.",
+        ),
+        (
+            "2.3.2",
+            1,
+            "段は上から下に，ページは",
+            "段は下から上に，ページは",
+        ),
+        (
+            "2.3.2",
+            0,
+            "Columns are arranged from left to right.",
+            "Columns are arranged from top to bottom.",
+        ),
+        (
+            "2.3.2",
+            1,
+            "行は上から下に配置する．",
+            "行は下から上に配置する．",
+        ),
+        (
             "3.6.3",
             0,
             "from the tab position of the next line",
