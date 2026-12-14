@@ -3708,6 +3708,66 @@ fn wire_document_rejects_invalid_paragraphs_even_after_a_refused_break() -> io::
 }
 
 #[test]
+fn wire_document_reserves_relative_pictures_after_wrapped_text() {
+    for (mode, cols, depth, placement, index, page, column, x, y, mark_column) in [
+        ("horizontal-tb", 2, 20, "after-reference", 7, 1, 0, 8, 72, 0),
+        ("horizontal-tb", 2, 66, "column-foot", 5, 1, 0, 8, 50, 1),
+        ("horizontal-tb", 2, 67, "next-column", 11, 1, 1, 48, 0, 0),
+        ("vertical-rl", 2, 66, "column-foot", 5, 1, 0, 0, 8, 1),
+        ("vertical-rl", 1, 67, "next-column", 11, 2, 0, 49, 8, 0),
+    ] {
+        let mut request = illustrated_page(mode, cols, depth);
+        let mut blocks = vec![wrap_paragraph(1)];
+        blocks.extend((1..12).map(|i| one_cell(&format!("p{i}"))));
+        request["blocks"] = Value::Array(blocks);
+        request["illustrations"]
+            .as_array_mut()
+            .expect("relative plate")
+            .push(json!({
+                "id":"aside","anchor":{"block_id":"p","offset":0},"size":{"inline":8,"block":8},
+                "wrap":{"side":"inline-start","gap":8,"minimum_cells":2}
+            }));
+        let answer =
+            document_body("relative-after-wrapped", &request).expect("place both pictures");
+        let rows = answer["lines"].as_array().expect("full layout");
+        assert_eq!(rows.len(), 14);
+        assert_eq!(rows[0]["block_id"], "aside");
+        assert_eq!(rows[1]["measure"], 16);
+        let plate = &rows[index];
+        assert_eq!(plate["block_id"], "plate");
+        assert_eq!(plate["illustration"]["placement"], placement);
+        assert_eq!(
+            json!([plate["page"], plate["column"], plate["x"], plate["y"]]),
+            json!([page, column, x, y])
+        );
+        let text = rows
+            .iter()
+            .filter(|r| r["line"].is_object())
+            .collect::<Vec<_>>();
+        assert_eq!(text.len(), 12);
+        for (i, line) in text.iter().enumerate().skip(1) {
+            assert_eq!(line["block_id"], format!("p{i}"));
+            assert_eq!(line["measure"], 32);
+        }
+        assert_eq!(text[5]["column"], mark_column);
+    }
+}
+
+#[test]
+fn wire_document_reserves_relative_pictures_after_deep_lines() {
+    let mut request = illustrated_page("horizontal-tb", 2, 20);
+    request["blocks"][0]["text"]["size"]["block"] = json!(16);
+    let answer =
+        document_body("relative-after-deep", &request).expect("account for measured depth");
+    let rows = answer["lines"].as_array().expect("full layout");
+    assert_eq!(rows.len(), 13);
+    assert_eq!(rows[1]["y"], 24);
+    assert!(rows[1].get("measure").is_none());
+    assert_eq!(rows[6]["block_id"], "plate");
+    assert_eq!(rows[6]["y"], 84);
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
