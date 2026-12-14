@@ -44,11 +44,12 @@ main :: IO ()
 main = do
   arguments <- getArgs
   case arguments of
-    [libdir, output] -> runGhc (Just libdir) (extract output)
-    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT"
+    [libdir, output] -> runGhc (Just libdir) (extract output False)
+    [libdir, output, "reader"] -> runGhc (Just libdir) (extract output True)
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader]"
 
-extract :: FilePath -> Ghc ()
-extract output = do
+extract :: FilePath -> Bool -> Ghc ()
+extract output readInput = do
   initial <- getSessionDynFlags
   logger <- getLogger
   (flags, leftovers, _) <- parseDynamicFlags logger initial (map noLoc ["-package-env", "-"])
@@ -70,6 +71,111 @@ extract output = do
   modelGroup <- renamed modelChecked
   loaded <- load LoadAllTargets
   case loaded of Failed -> liftIO (fail "production module load failed"); Succeeded -> pure ()
+  if readInput
+    then selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader
+    else extractClassification modelGroup summaries
+
+-- | Read the blank guard in the successful decoding branch of the executable.
+reader :: HsGroup GhcRn -> Ghc ()
+reader entry = do
+  let builtin owner name = externalName owner name False
+  catchIO <- builtin "Control.Exception" "catch"
+  decode <- builtin "Data.Text.Encoding" "decodeUtf8'"
+  every <- builtin "Data.Text" "all"
+  unpack <- builtin "Data.Text" "unpack"
+  member <- builtin "Prelude" "elem"
+  inject <- builtin "Prelude" "pure"
+  alternative <- builtin "Prelude" "otherwise"
+  noBytes <- builtin "Data.ByteString" "empty"
+  let checked = do
+        (_,mainBody) <- functionBodyNamed entry "Main.main" 0
+        case stripExpression (unLoc mainBody) of
+          OpApp _ start operator failure
+            | expressionName operator == Just catchIO, refers "Main.run" start, refers "Main.ioFailure" failure -> pure ()
+          _ -> Left "main bypasses the IO loop"
+        (_,setup) <- functionBodyNamed entry "Main.run" 0
+        case readerStatements setup of
+          [BindStmt {},BodyStmt {},BodyStmt {},BodyStmt {},BodyStmt {},BodyStmt {},LastStmt _ call _ _]
+            | Just (loop,[line,total,count,empty]) <- applicationView (unLoc call), qualified loop == "Main.loop"
+            , map classInteger [line,total,count] == map Just ["1","0","200000"]
+            , expressionName empty == Just noBytes -> pure ()
+          _ -> Left "unexpected executable dispatch"
+        (parameters,body) <- functionBodyNamed entry "Main.loop" 4
+        case (parameters,readerStatements body) of
+          ([line,total,count,rest],[BindStmt _ next source, LastStmt _ recordCase _ _])
+            | Just (readOne,[used,input]) <- applicationView (unLoc source), qualified readOne == "Main.readOne"
+            , expressionName used == Just total, expressionName input == Just rest -> do
+                record <- patternVariable next
+                (bytes,action) <- readerRecord record recordCase
+                textGuard (decode,every,member,inject,unpack,alternative) (line,count,bytes) action
+          _ -> Left "expected the record read as the first loop action"
+  liftIO $ case checked of
+    Left reason -> fail ("reader: " ++ reason)
+    Right alphabet -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
+
+readerStatements :: LHsExpr GhcRn -> [StmtLR GhcRn GhcRn (LHsExpr GhcRn)]
+readerStatements body = case stripExpression (unLoc body) of
+  HsDo _ (DoExpr _) statements -> map unLoc (unLoc statements)
+  _ -> []
+
+refers :: String -> LHsExpr GhcRn -> Bool
+refers target operand = (qualified <$> expressionName operand) == Just target
+
+readerRecord :: Name -> LHsExpr GhcRn -> Either String (Name,LHsExpr GhcRn)
+readerRecord record recordCase = case stripExpression (unLoc recordCase) of
+  HsCase _ actual (MG _ alternatives)
+    | expressionName actual == Just record
+    , [L _ Match {m_pats=stop}, L _ Match {m_pats=present,m_grhss=result}] <- unLoc alternatives
+    , [L _ ConPat {pat_con=absent,pat_args=PrefixCon []}] <- unLoc stop
+    , qualified (unWithUserRdr (unLoc absent)) == "GHC.Internal.Maybe.Nothing"
+    , [L _ ConPat {pat_con=found,pat_args=PrefixCon [L _ (TuplePat _ [input,_,_] Boxed)]}] <- unLoc present
+    , qualified (unWithUserRdr (unLoc found)) == "GHC.Internal.Maybe.Just" -> do
+        bytes <- patternVariable input
+        actions <- unguarded result
+        case readerStatements actions of
+          [BindStmt _ _ decoded,LetStmt {},LastStmt {}] -> pure (bytes,decoded)
+          _ -> Left "the first record action must decode the input"
+  _ -> Left "expected the actual record returned by readOne"
+
+textGuard :: (Name,Name,Name,Name,Name,Name) -> (Name,Name,Name) -> LHsExpr GhcRn -> Either String String
+textGuard (decode,every,member,inject,unpack,alternative) (line,count,bytes) action = case stripExpression (unLoc action) of
+  HsCase _ actual (MG _ alternatives)
+    | Just (decoder,[input]) <- applicationView (unLoc actual), decoder == decode, expressionName input == Just bytes
+    , [L _ Match {m_pats=bad}, L _ Match {m_pats=good,m_grhss=GRHSs {grhssGRHSs=guards,grhssLocalBinds=EmptyLocalBinds _}}] <- unLoc alternatives
+    , [L _ ConPat {pat_con=invalid,pat_args=PrefixCon [L _ (WildPat _)]}] <- unLoc bad
+    , qualified (unWithUserRdr (unLoc invalid)) == "GHC.Internal.Data.Either.Left"
+    , [L _ ConPat {pat_con=valid,pat_args=PrefixCon [decoded]}] <- unLoc good
+    , qualified (unWithUserRdr (unLoc valid)) == "GHC.Internal.Data.Either.Right" -> do
+        text <- patternVariable decoded
+        case NonEmpty.toList guards of
+          [L _ (GRHS _ [L _ (BodyStmt _ condition _ _)] skipped),
+           L _ (GRHS _ [L _ (BodyStmt _ limit _ _)] _),
+           L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] answered)]
+            | Just (pureName,[remaining]) <- applicationView (unLoc skipped), pureName == inject, expressionName remaining == Just count
+            , OpApp _ left equal zero <- stripExpression (unLoc limit), expressionName equal == Just eqName
+            , expressionName left == Just count, classInteger zero == Just "0"
+            , expressionName fallback == Just alternative
+            , HsCase _ handle _ <- stripExpression (unLoc answered)
+            , Just (respond,[compose,number,payload]) <- applicationView (unLoc handle)
+            , qualified respond == "Protocol.respondWith", refers "Core.layout" compose, expressionName number == Just line
+            , Just (expand,[source]) <- applicationView (unLoc payload), expand == unpack, expressionName source == Just text
+            , Just (test,[predicate,checked]) <- applicationView (unLoc condition), test == every
+            , expressionName checked == Just text -> readAlphabet member predicate
+          _ -> Left "the decoded text must reach the blank guard and response"
+  _ -> Left "expected UTF-8 decoding of the input record"
+
+readAlphabet :: Name -> LHsExpr GhcRn -> Either String String
+readAlphabet member predicate = case stripExpression (unLoc predicate) of
+  XExpr ExpandedThingRn {xrn_orig=OrigExpr original,xrn_expanded=expanded}
+    | SectionR _ operator literal <- original
+    , expressionName operator == Just member, Just alphabet <- textLiteral literal
+    , Just (section,[resolved,characters]) <- applicationView expanded
+    , samePackage section eqName, qualified section == "GHC.Internal.Prim.rightSection"
+    , expressionName resolved == Just member, textLiteral characters == Just alphabet -> Right alphabet
+  _ -> Left "expected a section over the resolved membership test"
+
+extractClassification :: HsGroup GhcRn -> [ModSummary] -> Ghc ()
+extractClassification modelGroup summaries = do
   group <- selected summaries "Constructs" >>= parseModule >>= typecheckModule >>= renamed
   normalizeParsed <- selected summaries "Normalize" >>= parseModule
   normalize <- typecheckModule normalizeParsed >>= renamed
