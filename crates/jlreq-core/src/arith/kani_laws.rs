@@ -7,6 +7,45 @@ use core::num::{NonZeroI64, NonZeroU64};
 use super::{ByteOffset, Em720, ceil_div_nonneg, div_trunc, rem_trunc};
 
 #[kani::proof]
+fn metric_sums_stop_at_their_bounds_and_native_products_are_exact() {
+    let a: i32 = kani::any();
+    let b: i32 = kani::any();
+    let distance: i64 = kani::any();
+    let spacing: i64 = kani::any();
+    let metric = super::clamped_metric_sum(a, b);
+    let wide = super::clamped_wide_sum(distance, spacing);
+    let small_sum = i64::from(a) + i64::from(b);
+    let large_sum = i128::from(distance) + i128::from(spacing);
+    kani::assert(
+        i64::from(metric) == small_sum.clamp(i64::from(i32::MIN), i64::from(i32::MAX)),
+        "jlreq-law-assertion:reported-sum",
+    );
+    kani::assert(
+        i128::from(wide) == large_sum.clamp(i128::from(i64::MIN), i128::from(i64::MAX)),
+        "jlreq-law-assertion:wide-sum",
+    );
+    kani::assert(
+        super::wide_product(a, b) == i64::from(a) * i64::from(b),
+        "jlreq-law-assertion:product",
+    );
+    kani::cover!(small_sum > i64::from(i32::MAX), "jlreq-law-branch:above");
+    kani::cover!(small_sum < i64::from(i32::MIN), "jlreq-law-branch:below");
+    kani::cover!(
+        large_sum > i128::from(i64::MAX),
+        "jlreq-law-branch:wide-above"
+    );
+    kani::cover!(
+        large_sum < i128::from(i64::MIN),
+        "jlreq-law-branch:wide-below"
+    );
+    kani::cover!(
+        a == i32::MIN && b == i32::MIN,
+        "jlreq-law-branch:largest-product"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn ceil_division_is_the_least_upper_multiple() {
     let numerator = u64::from(kani::any::<u8>());
     let raw_denominator = u64::from(kani::any::<u8>());

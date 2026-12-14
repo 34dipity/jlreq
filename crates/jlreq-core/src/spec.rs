@@ -4,9 +4,11 @@
 
 //! Specification facts used by composition.
 
-use crate::arith::{Em720, div_trunc, rem_trunc};
+use crate::arith::{
+    Em720, clamped_metric_sum, clamped_wide_sum, div_trunc, rem_trunc, wide_product,
+};
 use crate::axis::narrow;
-use crate::generated::appendix_a::{LISTINGS, MAX_KEY_LEN};
+use crate::generated::appendix_a::{LISTINGS, Listing, MAX_KEY_LEN, REMARKS, Remark};
 use crate::generated::folding::FOLDS;
 use crate::generated::ideograph::RANGES as IDEOGRAPH_RANGES;
 use crate::generated::script::{HIRAGANA, KATAKANA, RANGES as SCRIPT_RANGES};
@@ -218,7 +220,7 @@ pub(crate) struct TableOneBoundary {
 pub(crate) fn table_one_space(boundary: TableOneBoundary) -> i32 {
     table_one_space_components(boundary)
         .into_iter()
-        .fold(0_i32, i32::saturating_add)
+        .fold(0_i32, clamped_metric_sum)
 }
 
 /// Under Table 4 only the middle dot contributes space after a comma, as B.2 note 5 specifies.
@@ -238,20 +240,20 @@ pub(crate) fn table_one_space_components(boundary: TableOneBoundary) -> [i32; 2]
             (order, before, after),
             (ReductionTable::Table4, COMMA, MIDDLE_DOT)
         );
-    let mut components = [0_i32; 2];
+    let mut leading = 0_i32;
+    let mut trailing = 0_i32;
     for term in cell.terms {
         if (term.trailing && solid.after) || (!term.trailing && omit_before) {
             continue;
         }
-        let size = if term.trailing {
-            after_size.inline_units()
+        let (size, slot) = if term.trailing {
+            (after_size.inline_units(), &mut trailing)
         } else {
-            before_size.inline_units()
+            (before_size.inline_units(), &mut leading)
         };
-        let slot = usize::from(term.trailing);
-        components[slot] = components[slot].saturating_add(scale_spec_units(size, term.amount));
+        *slot = clamped_metric_sum(*slot, scale_spec_units(size, term.amount));
     }
-    components
+    [leading, trailing]
 }
 
 pub(crate) fn table_two_cell(before: u8, after: u8) -> Option<RawBreakCell> {
@@ -276,7 +278,7 @@ pub(crate) fn expansion_cell(before: u8, after: u8) -> Option<&'static RawRanged
 
 const fn class_bit(class: u8) -> u32 {
     match class {
-        1..=CLASS_COUNT => 1_u32 << class.saturating_sub(1),
+        1..=CLASS_COUNT => (1_u32 << class) >> 1,
         _ => 0,
     }
 }
@@ -302,22 +304,29 @@ fn candidates(key: [u32; MAX_KEY_LEN]) -> ClassSet {
     classes
 }
 
-fn narrow_by_usage(classes: ClassSet, key: [u32; MAX_KEY_LEN], mode: WritingMode) -> ClassSet {
-    let narrowed = listings_for_candidate(key)
+/// Each generated listing has one remark index, checked when the module is compiled.
+fn entries_with_remarks(
+    key: [u32; MAX_KEY_LEN],
+) -> impl Iterator<Item = (&'static Listing, &'static Remark)> {
+    listings_for_candidate(key)
         .iter()
-        .fold(ClassSet::EMPTY, |set, listing| {
-            let usage = crate::generated::appendix_a::REMARKS[listing.remark].usage;
-            let permitted = usage == crate::generated::appendix_a::USAGE_UNQUALIFIED
-                || (usage == crate::generated::appendix_a::USAGE_HORIZONTAL_ONLY
-                    && mode == WritingMode::HorizontalTb)
-                || (usage == crate::generated::appendix_a::USAGE_VERTICAL_ONLY
-                    && mode == WritingMode::VerticalRl);
-            if permitted {
-                set.insert(listing.class)
-            } else {
-                set
-            }
-        });
+        .filter_map(|listing| Some((listing, REMARKS.get(listing.remark)?)))
+}
+
+fn narrow_by_usage(classes: ClassSet, key: [u32; MAX_KEY_LEN], mode: WritingMode) -> ClassSet {
+    let narrowed = entries_with_remarks(key).fold(ClassSet::EMPTY, |set, (listing, remark)| {
+        let usage = remark.usage;
+        let permitted = usage == crate::generated::appendix_a::USAGE_UNQUALIFIED
+            || (usage == crate::generated::appendix_a::USAGE_HORIZONTAL_ONLY
+                && mode == WritingMode::HorizontalTb)
+            || (usage == crate::generated::appendix_a::USAGE_VERTICAL_ONLY
+                && mode == WritingMode::VerticalRl);
+        if permitted {
+            set.insert(listing.class)
+        } else {
+            set
+        }
+    });
     keep(classes, classes.intersect(narrowed))
 }
 
@@ -327,32 +336,26 @@ fn narrow_by_frame(classes: ClassSet, key: [u32; MAX_KEY_LEN], frame: Frame) -> 
         Frame::HalfEm => crate::generated::appendix_a::FRAME_HALF_EM,
         Frame::Proportional => crate::generated::appendix_a::FRAME_PROPORTIONAL,
     };
-    let permitted = listings_for_candidate(key)
-        .iter()
-        .fold(ClassSet::EMPTY, |set, listing| {
-            let frames = crate::generated::appendix_a::REMARKS[listing.remark].frames;
-            if frames == crate::generated::appendix_a::FRAMES_UNSTATED || frames & frame_bit != 0 {
+    let permitted = entries_with_remarks(key).fold(ClassSet::EMPTY, |set, (listing, remark)| {
+        let frames = remark.frames;
+        if frames == crate::generated::appendix_a::FRAMES_UNSTATED || frames & frame_bit != 0 {
+            set.insert(listing.class)
+        } else {
+            set
+        }
+    });
+    let mut narrowed = keep(classes, classes.intersect(permitted));
+    let explicitly_stated =
+        entries_with_remarks(key).fold(ClassSet::EMPTY, |set, (listing, remark)| {
+            let frames = remark.frames;
+            let stated_by_advance = matches!(listing.class, 1 | 2 | 5 | 6 | 7)
+                && matches!(frame, Frame::FullEm | Frame::HalfEm);
+            if (1..20).contains(&listing.class) && (frames & frame_bit != 0 || stated_by_advance) {
                 set.insert(listing.class)
             } else {
                 set
             }
         });
-    let mut narrowed = keep(classes, classes.intersect(permitted));
-    let explicitly_stated =
-        listings_for_candidate(key)
-            .iter()
-            .fold(ClassSet::EMPTY, |set, listing| {
-                let frames = crate::generated::appendix_a::REMARKS[listing.remark].frames;
-                let stated_by_advance = matches!(listing.class, 1 | 2 | 5 | 6 | 7)
-                    && matches!(frame, Frame::FullEm | Frame::HalfEm);
-                if (1..20).contains(&listing.class)
-                    && (frames & frame_bit != 0 || stated_by_advance)
-                {
-                    set.insert(listing.class)
-                } else {
-                    set
-                }
-            });
     if !explicitly_stated.is_empty() {
         narrowed = keep(
             narrowed,
@@ -402,9 +405,7 @@ fn narrow_by_role(
     keep(classes, classes.intersect(selected))
 }
 
-fn listings_for_candidate(
-    key: [u32; MAX_KEY_LEN],
-) -> &'static [crate::generated::appendix_a::Listing] {
+fn listings_for_candidate(key: [u32; MAX_KEY_LEN]) -> &'static [Listing] {
     let literal = listings(key);
     if !literal.is_empty() || key[1] != 0 {
         return literal;
@@ -426,7 +427,7 @@ pub(crate) fn scale_spec_units(size: i32, units: i32) -> i32 {
     if let Some(amount) = Em720::from_i32(units) {
         return amount.resolve_units(size);
     }
-    let product = i64::from(size).saturating_mul(i64::from(units));
+    let product = wide_product(size, units);
     let Some(denominator) = core::num::NonZeroI64::new(i64::from(UNITS_PER_EM)) else {
         return narrow(product);
     };
@@ -435,7 +436,7 @@ pub(crate) fn scale_spec_units(size: i32, units: i32) -> i32 {
         None => product,
     };
     let has_remainder = rem_trunc(product, denominator).is_some_and(|remainder| remainder != 0);
-    let rounded = whole.saturating_add(i64::from(has_remainder));
+    let rounded = clamped_wide_sum(whole, i64::from(has_remainder));
     narrow(rounded)
 }
 
@@ -506,7 +507,7 @@ fn is_ideograph(character: char) -> bool {
         .is_ok()
 }
 
-fn listings(key: [u32; MAX_KEY_LEN]) -> &'static [crate::generated::appendix_a::Listing] {
+fn listings(key: [u32; MAX_KEY_LEN]) -> &'static [Listing] {
     let first = LISTINGS.partition_point(|listing| listing.key < key);
     let rest = LISTINGS.get(first..).unwrap_or_default();
     let count = rest.partition_point(|listing| listing.key == key);
@@ -579,7 +580,10 @@ mod tests {
         | ref_bit(30);
 
     const fn ref_bit(class: u8) -> u32 {
-        1_u32 << class.saturating_sub(1)
+        match class.checked_sub(1) {
+            Some(bit) => 1_u32 << bit,
+            None => 0,
+        }
     }
 
     fn ref_literal(key: [u32; MAX_KEY_LEN]) -> Vec<&'static crate::generated::appendix_a::Listing> {

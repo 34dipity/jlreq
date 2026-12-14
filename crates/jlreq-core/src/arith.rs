@@ -9,6 +9,21 @@ use core::num::{NonZeroI64, NonZeroU64};
 #[cfg(kani)]
 mod kani_laws;
 
+/// Combine signed layout metrics, clamping at the 32-bit reporting bounds.
+pub(crate) const fn clamped_metric_sum(left: i32, right: i32) -> i32 {
+    left.saturating_add(right)
+}
+
+/// Accumulate signed distances, clamping at the 64-bit working bounds.
+pub(crate) const fn clamped_wide_sum(left: i64, right: i64) -> i64 {
+    left.saturating_add(right)
+}
+
+/// A product of signed 32-bit operands fits in the wide metric without clamping.
+pub(crate) fn wide_product(value: i32, factor: i32) -> i64 {
+    i64::from(value).saturating_mul(i64::from(factor))
+}
+
 pub(crate) fn ceil_div_nonneg(numerator: u64, denominator: NonZeroU64) -> u64 {
     let denominator = denominator.get();
     let quotient = match numerator.checked_div(denominator) {

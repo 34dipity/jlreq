@@ -43,9 +43,6 @@
 "clippy::indexing_slicing" = 8
 "clippy::string_slice" = 1
 
-[files."crates/jlreq-core/src/spec.rs"]
-"clippy::indexing_slicing" = 5
-
 [files."crates/jlreq-core/tests/trace_goldens.rs"]
 "clippy::disallowed_methods" = 3
 
