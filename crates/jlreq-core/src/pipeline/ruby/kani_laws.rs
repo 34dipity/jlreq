@@ -244,6 +244,41 @@ fn actual_phonetic_positions_preserve_supplied_geometry_and_refusal_witnesses() 
 }
 
 #[kani::proof]
+#[kani::unwind(6)]
+fn base_members_preserve_both_shaped_endpoints() {
+    use crate::axis::InlineExtent;
+    use crate::model::{Cluster, Frame, ShapedText, Size};
+    let text = ShapedText {
+        source: "日本".into(),
+        frame: Frame::FullEm,
+        size: Size::square(500).expect("positive em"),
+        clusters: alloc::vec![
+            Cluster::new(0..3, InlineExtent::zero()),
+            Cluster::new(3..6, InlineExtent::zero())
+        ],
+    };
+    let start = kani::any::<usize>();
+    let end = kani::any::<usize>();
+    kani::assume(start < end);
+    let actual = super::base_members(&text, &(start..end));
+    let expected = match (start, end) {
+        (0, 3) => Ok(0..1),
+        (0, 6) => Ok(0..2),
+        (3, 6) => Ok(1..2),
+        _ => Err(crate::ComposeError::Invariant(
+            crate::InvariantId::ClusterSourceInvalid,
+        )),
+    };
+    kani::assert(actual == expected, "jlreq-law-assertion:exact-base-members");
+    kani::cover!(start == 0 && end == 6, "jlreq-law-branch:whole-source");
+    kani::cover!(start == 3 && end == 6, "jlreq-law-branch:second-member");
+    kani::cover!(start == 1 && end == 3, "jlreq-law-branch:split-start");
+    kani::cover!(start == 0 && end == 4, "jlreq-law-branch:split-end");
+    kani::cover!(end == usize::MAX, "jlreq-law-branch:beyond-source");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn half_matches_truncation_plus_the_signed_remainder() {
     let value = kani::any::<i32>();
     let magnitude = i64::from(value);

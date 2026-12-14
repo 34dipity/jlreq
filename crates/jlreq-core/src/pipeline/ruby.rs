@@ -1625,13 +1625,23 @@ pub(super) struct GroupRubyOnLine<'a> {
     pub(super) line: &'a Range<usize>,
 }
 
+fn base_members(
+    text: &crate::ShapedText,
+    range: &Range<usize>,
+) -> Result<Range<usize>, crate::ComposeError> {
+    let ordinal = |byte| {
+        text.cluster_ordinal(byte)
+            .ok_or_else(|| crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid))
+    };
+    Ok(ordinal(range.start)?..ordinal(range.end)?)
+}
+
 pub(super) fn base_distribution_plan_on_line(
     paragraph: &Paragraph,
     style: &Style,
     input: &BaseDistributionOnLine<'_>,
 ) -> Result<Option<GroupRubyBasePlan>, crate::ComposeError> {
-    let base = cluster_index_at_or_after(paragraph, input.base_range.start)
-        ..cluster_index_at_or_after(paragraph, input.base_range.end);
+    let base = base_members(&paragraph.text, input.base_range)?;
     if base.start < input.line.start || base.end > input.line.end {
         return Ok(None);
     }
@@ -1664,8 +1674,7 @@ pub(super) fn base_distribution_plan_from_extent(
         distribution,
         body_extent,
     } = input;
-    let base = cluster_index_at_or_after(paragraph, base_range.start)
-        ..cluster_index_at_or_after(paragraph, base_range.end);
+    let base = base_members(&paragraph.text, base_range)?;
     let count = base.end.saturating_sub(base.start);
     if !base_topology(paragraph, &base).permits_distribution(count) {
         return Ok(None);
