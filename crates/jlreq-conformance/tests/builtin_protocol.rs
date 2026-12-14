@@ -1998,6 +1998,40 @@ fn wire_counts_nonblank_messages_before_parsing_the_last_json_text() {
 }
 
 #[test]
+fn wire_document_checks_syntax_before_repeated_decoded_names() {
+    let first = empty_request(b"before");
+    let sent = document_exchange("json-prefix", &first).expect("the engines answer");
+    assert_eq!(sent.status.code(), Some(0));
+    let invalid = "invalid JSON";
+    let repeated = "object key appears more than once";
+    let object = r#"{"日":0,"\u65e5":1}"#;
+    let accepted_depth = format!("{}{object}{}", "[".repeat(126), "]".repeat(126));
+    let too_deep = format!("[{accepted_depth}]");
+    for (line, expected) in [
+        ("\u{3000}", invalid),
+        (r#"{"a":0,"a":true,}"#, invalid),
+        (r#"{"x":0,"x":1} {}"#, invalid),
+        (r#"["\ud83d"]"#, invalid),
+        (r#"{"a":{"a":0,"\u0061":false}}"#, repeated),
+        (r#"{"x":"ok","x":null}"#, repeated),
+        (r#"{"🀄":1,"\uD83C\uDC04":2}"#, repeated),
+        (object, repeated),
+        (&accepted_depth, repeated),
+        (&too_deep, invalid),
+    ] {
+        let input = [first.as_slice(), b"\t\r\n", line.as_bytes(), b"\n", &first].concat();
+        let output = document_exchange("json-record", &input).expect("the engines read the stream");
+        assert_eq!(output.status.code(), Some(2), "{line}");
+        assert_eq!(output.stdout, sent.stdout, "{line}");
+        assert_eq!(
+            utf8(&output.stderr),
+            format!("jlreq: line 3: {expected}\n"),
+            "{line}"
+        );
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
