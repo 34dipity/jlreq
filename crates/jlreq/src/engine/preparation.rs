@@ -953,6 +953,27 @@ mod tests {
     }
 
     #[test]
+    fn doubling_signed_metrics_preserves_the_sign_at_both_limits() {
+        let scale = super::InlineCondensation::new(
+            crate::units::inline_extent(2),
+            crate::units::block_extent(1),
+        )
+        .unwrap();
+        for (amount, expected) in [
+            (i32::MIN, i32::MIN),
+            (-1_073_741_825, i32::MIN),
+            (-1_073_741_824, i32::MIN),
+            (-17, -34),
+            (0, 0),
+            (1_073_741_823, 2_147_483_646),
+            (1_073_741_824, i32::MAX),
+            (i32::MAX, i32::MAX),
+        ] {
+            assert_eq!(scale.metric(amount), expected, "{amount}");
+        }
+    }
+
+    #[test]
     fn minimum_advance_has_a_representable_magnitude_on_both_axes() {
         let (_, id, _) = fixture_fonts();
         let mut measured = raw(&id);
