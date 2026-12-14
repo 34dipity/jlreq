@@ -49,13 +49,72 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     decoded_keys(tree)?;
     let reader = required(tree, TRANSPORT)?;
     primitives(required(tree, ROOT)?, ENTRY)?;
-    definitions(tree, MODEL, "Wire", STREAM)?;
+    let (patterns, tests) = pattern_test(reader)?;
+    let grammar = READER.replace("PATTERNS", &patterns);
+    definitions(tree, MODEL, "Wire", &STREAM.replace("TESTS", &tests))?;
     for (rust, lean) in [("<", "<"), ("<=", "≤"), (">", ">"), (">=", "≥")] {
-        if primitives(reader, &READER.replace("ORDER", rust)).is_ok() {
+        if primitives(reader, &grammar.replace("ORDER", rust)).is_ok() {
             return definitions(tree, MODEL, "Wire", &CAPACITY.replace("ORDER", lean));
         }
     }
     Err(Error::Unsupported("input framing or byte budgets"))
+}
+
+fn pattern_test(reader: &str) -> Result<(String, String), Error> {
+    let parsed = syntax::parse_file(reader).map_err(|error| Error::Syntax(error.to_string()))?;
+    if parsed
+        .items
+        .iter()
+        .any(|item| matches!(item, syn::Item::Macro(_) | syn::Item::ExternCrate(_)))
+        || parsed
+            .items
+            .iter()
+            .filter(|item| matches!(item, syn::Item::Use(_)))
+            .count()
+            != 1
+    {
+        return Err(Error::Unsupported("byte pattern bindings"));
+    }
+    let mut functions = parsed.items.into_iter().filter_map(|item| {
+        let syn::Item::Fn(function) = item else {
+            return None;
+        };
+        (function.sig.ident == "blank_line").then_some(function)
+    });
+    let (Some(function), None) = (functions.next(), functions.next()) else {
+        return Err(Error::Missing("blank_line".to_owned()));
+    };
+    let [syn::Stmt::Expr(syn::Expr::MethodCall(call), None)] = function.block.stmts.as_slice()
+    else {
+        return Err(Error::Unsupported("blank line iteration"));
+    };
+    let Some(syn::Expr::Closure(test)) = call.args.first() else {
+        return Err(Error::Unsupported("blank line closure"));
+    };
+    let syn::Expr::Macro(body) = test.body.as_ref() else {
+        return Err(Error::Unsupported("byte pattern test"));
+    };
+    let bytes = body
+        .mac
+        .parse_body_with(|input: syn::parse::ParseStream<'_>| {
+            input.parse::<syn::Ident>()?;
+            input.parse::<syn::Token![,]>()?;
+            syn::punctuated::Punctuated::<syn::LitByte, syn::Token![|]>::parse_separated_nonempty(
+                input,
+            )
+        })
+        .map_err(|error| Error::Syntax(error.to_string()))?;
+    let patterns = bytes
+        .iter()
+        .map(|byte| byte.token().to_string())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let tests = bytes
+        .iter()
+        .map(|byte| format!("b == {}", byte.value()))
+        .collect::<Vec<_>>()
+        .join(" || ");
+    Ok((patterns, tests))
 }
 
 const CAPACITY: &str = "def charge : Capacity → Nat → Nat → Capacity
@@ -75,7 +134,7 @@ pub(crate) fn decode_line(bytes: &[u8]) -> Result<Option<&str>, std::str::Utf8Er
 
 fn blank_line(line: &[u8]) -> bool {
     line.iter()
-        .all(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r'))
+        .all(|byte| matches!(byte, PATTERNS))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -367,7 +426,7 @@ fn run_stream(
 "#;
 
 const STREAM: &str = r#"def blank (bytes : List UInt8) : Bool :=
-  bytes.all fun b => b == 32 || b == 9 || b == 10 || b == 13
+  bytes.all fun b => TESTS
 
 def decode (bytes : ByteArray) : Option (List Char) :=
   bytes.utf8Decode?.map Array.toList
