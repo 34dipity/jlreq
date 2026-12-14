@@ -25,6 +25,7 @@ include = [
   "LICENSE-MIT",
   "LICENSE-APACHE",
   "protocol.schema.json",
+  "document.schema.json",
   "suite.ndjson",
 ]
 

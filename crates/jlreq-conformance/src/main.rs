@@ -254,10 +254,10 @@ mod tests {
                 {"$ref":"#/$defs/flow"}, {"$ref":"#/$defs/pages"}, {"$ref":"#/$defs/refusal"}
             ])
         );
-        let legacy =
+        let referenced =
             parse_json(&PROTOCOL_SCHEMA.replace("#/$defs/", "protocol.schema.json#/$defs/"))
                 .expect("references to the paragraph schema");
-        let mut text = legacy["$defs"]["request"].clone();
+        let mut text = referenced["$defs"]["request"].clone();
         let fields = text["properties"].as_object_mut().expect("request fields");
         fields.remove("writing_mode").expect("writing mode");
         fields.remove("line_extent").expect("line extent");

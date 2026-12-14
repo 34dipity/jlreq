@@ -86,7 +86,10 @@ Write each remaining scalar as UTF-8.
 Object order is a protocol choice.
 The [JSON object model](https://www.rfc-editor.org/rfc/rfc8259.html#section-4) permits other orders.
 
-The committed [`protocol.schema.json`](../../crates/jlreq-conformance/protocol.schema.json) is the portable format contract.
+[`protocol.schema.json`](../../crates/jlreq-conformance/protocol.schema.json) defines paragraph messages.
+[`document.schema.json`](../../crates/jlreq-conformance/document.schema.json) defines document messages and references the paragraph schema for measured text and line results.
+Register both files in the local schema resolver before validating a document.
+The runner also checks byte boundaries, references, column partitions, and continuation links.
 The sample suite and engine are in the same directory.
 The CLI validates request and response bodies, closed enum vocabularies, ranges, integer bounds, UTF-8 cluster coverage, and unknown fields in addition to the envelope version.
 

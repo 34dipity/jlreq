@@ -1,0 +1,451 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/P4suta/jlreq/blob/main/crates/jlreq-conformance/document.schema.json",
+  "title": "jlreq measured document conformance",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocol", "spec", "id"],
+  "properties": {
+    "protocol": {"const": "jlreq.conformance/2"},
+    "spec": {"const": "jlreq-2020-08-11+unicode-17.0.0"},
+    "id": {"type": "string", "minLength": 1},
+    "rules": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "request": {"$ref": "#/$defs/request"},
+    "response": {"$ref": "#/$defs/response"},
+    "expected": {"$ref": "#/$defs/response"}
+  },
+  "oneOf": [
+    {"required": ["request"], "not": {"required": ["response"]}},
+    {
+      "required": ["response"],
+      "not": {"anyOf": [{"required": ["request"]}, {"required": ["expected"]}]}
+    }
+  ],
+  "allOf": [
+    {"if": {"required": ["expected"]}, "then": {"required": ["rules"]}},
+    {"if": {"required": ["rules"]}, "then": {"required": ["expected"]}}
+  ],
+  "$defs": {
+    "request": {"oneOf": [{"$ref": "#/$defs/continuous"}, {"$ref": "#/$defs/paginated"}]},
+    "continuous": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["writing_mode", "line_extent", "blocks"],
+      "properties": {
+        "writing_mode": {"$ref": "protocol.schema.json#/$defs/writingMode"},
+        "line_extent": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+        "blocks": {"type": "array", "items": {"$ref": "#/$defs/paragraph"}},
+        "notes": {"type": "array", "maxItems": 0},
+        "illustrations": {"type": "array", "maxItems": 0},
+        "tables": {"type": "array", "maxItems": 0}
+      }
+    },
+    "paginated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["writing_mode", "page", "blocks"],
+      "properties": {
+        "writing_mode": {"$ref": "protocol.schema.json#/$defs/writingMode"},
+        "page": {"$ref": "#/$defs/page"},
+        "blocks": {
+          "type": "array",
+          "items": {"oneOf": [{"$ref": "#/$defs/paragraph"}, {"$ref": "#/$defs/heading"}]}
+        },
+        "notes": {"type": "array", "items": {"$ref": "#/$defs/note"}},
+        "illustrations": {"type": "array", "items": {"$ref": "#/$defs/illustration"}},
+        "tables": {"type": "array", "items": {"$ref": "#/$defs/table"}}
+      },
+      "if": {"properties": {"writing_mode": {"const": "vertical-rl"}}},
+      "then": {"properties": {"notes": {"type": "array", "maxItems": 0}}}
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["em", "characters_per_line", "lines_per_column", "columns", "line_gap", "column_gap"],
+      "properties": {
+        "em": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+        "characters_per_line": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+        "lines_per_column": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+        "columns": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+        "line_gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "column_gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"}
+      }
+    },
+    "paragraph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "text"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "kind": {"const": "paragraph"},
+        "text": {"$ref": "#/$defs/measuredText"}
+      }
+    },
+    "heading": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "text", "line_span"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "kind": {"const": "heading"},
+        "text": {"$ref": "#/$defs/measuredText"},
+        "line_span": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+        "even_page_end": {"enum": ["keep", "move"]},
+        "break_before": {"enum": ["auto", "column", "page", "recto", "verso"]}
+      }
+    },
+    "measuredText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "size", "frame", "clusters"],
+      "properties": {
+        "source": {"type": "string"},
+        "size": {"$ref": "protocol.schema.json#/$defs/size"},
+        "frame": {"$ref": "protocol.schema.json#/$defs/frame"},
+        "clusters": {"type": "array", "items": {"$ref": "protocol.schema.json#/$defs/cluster"}},
+        "breaks": {"type": "array", "items": {"$ref": "protocol.schema.json#/$defs/break"}},
+        "constructs": {"type": "array", "items": {"$ref": "protocol.schema.json#/$defs/construct"}},
+        "tab_stops": {"type": "array", "items": {"$ref": "protocol.schema.json#/$defs/tabStop"}},
+        "first_line_indent": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "alignment": {"enum": ["start", "center", "end", "justify"]},
+        "widow_minimum_clusters": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "style": {"$ref": "protocol.schema.json#/$defs/style"}
+      }
+    },
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["block_id", "offset"],
+      "properties": {
+        "block_id": {"type": "string", "minLength": 1},
+        "offset": {"$ref": "protocol.schema.json#/$defs/offset"}
+      }
+    },
+    "note": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "anchor", "kind", "text"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "anchor": {"$ref": "#/$defs/anchor"},
+        "kind": {"const": "footnote"},
+        "text": {"$ref": "#/$defs/measuredText", "properties": {"source": {"minLength": 1}}}
+      }
+    },
+    "illustration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "anchor", "size"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "anchor": {"$ref": "#/$defs/anchor"},
+        "size": {"$ref": "protocol.schema.json#/$defs/size"},
+        "weight": {
+          "type": "array",
+          "items": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "wrap": {"$ref": "#/$defs/wrap"}
+      }
+    },
+    "wrap": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["side"],
+      "properties": {
+        "side": {"enum": ["inline-start", "inline-end"]},
+        "gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "minimum_cells": {"$ref": "protocol.schema.json#/$defs/positiveI32"}
+      }
+    },
+    "table": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "anchor", "inline", "rows"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "anchor": {"$ref": "#/$defs/anchor"},
+        "inline": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+        "rows": {
+          "type": "array",
+          "items": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+          "minItems": 1
+        },
+        "header": {"type": "array", "items": {"$ref": "protocol.schema.json#/$defs/positiveI32"}},
+        "caption": {"type": "array", "items": {"$ref": "protocol.schema.json#/$defs/positiveI32"}},
+        "gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "repeat_header": {"enum": ["page", "every"]},
+        "split_rule": {"enum": ["continuation", "both"]}
+      }
+    },
+    "response": {
+      "oneOf": [{"$ref": "#/$defs/flow"}, {"$ref": "#/$defs/pages"}, {"$ref": "#/$defs/refusal"}]
+    },
+    "flow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grid", "spreads", "lines", "diagnostics"],
+      "properties": {
+        "grid": {"type": "null"},
+        "spreads": {"type": "array", "maxItems": 0},
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["block_id", "line"],
+            "properties": {
+              "block_id": {"type": "string", "minLength": 1},
+              "line": {"$ref": "protocol.schema.json#/$defs/line"}
+            }
+          }
+        },
+        "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/message"}}
+      }
+    },
+    "pages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["grid", "spreads", "lines", "diagnostics"],
+      "properties": {
+        "grid": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["width", "height", "line_extent"],
+          "properties": {
+            "width": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+            "height": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+            "line_extent": {"$ref": "protocol.schema.json#/$defs/positiveI32"}
+          }
+        },
+        "spreads": {"type": "array", "items": {"$ref": "#/$defs/spread"}},
+        "lines": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {"$ref": "#/$defs/pageLine"},
+              {"$ref": "#/$defs/placedIllustration"},
+              {"$ref": "#/$defs/placedTable"}
+            ]
+          }
+        },
+        "diagnostics": {"type": "array", "items": {"$ref": "#/$defs/message"}}
+      }
+    },
+    "message": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["block_id", "diagnostic"],
+      "properties": {
+        "block_id": {"type": "string", "minLength": 1},
+        "diagnostic": {"$ref": "protocol.schema.json#/$defs/diagnostic"}
+      }
+    },
+    "spread": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "pages"],
+      "properties": {
+        "index": {"$ref": "protocol.schema.json#/$defs/offset"},
+        "pages": {"type": "array", "items": {"$ref": "#/$defs/leaf"}, "minItems": 1, "maxItems": 2}
+      }
+    },
+    "leaf": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "side", "columns"],
+      "properties": {
+        "number": {"type": "integer", "minimum": 1},
+        "side": {"enum": ["left", "right"]},
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["index", "lines"],
+            "properties": {
+              "index": {"$ref": "protocol.schema.json#/$defs/offset"},
+              "lines": {"$ref": "protocol.schema.json#/$defs/range"}
+            }
+          }
+        }
+      }
+    },
+    "pageLine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["block_id", "page", "column", "x", "y", "line"],
+      "properties": {
+        "block_id": {"type": "string", "minLength": 1},
+        "page": {"type": "integer", "minimum": 1},
+        "column": {"$ref": "protocol.schema.json#/$defs/offset"},
+        "x": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "y": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "line": {"$ref": "protocol.schema.json#/$defs/line"},
+        "measure": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+        "footnote": {"$ref": "#/$defs/footnote"}
+      }
+    },
+    "columnAddress": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "prefixItems": [{"type": "integer", "minimum": 1}, {"$ref": "protocol.schema.json#/$defs/offset"}]
+    },
+    "footnote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["anchor", "previous", "next", "rule"],
+      "properties": {
+        "anchor": {"$ref": "#/$defs/anchor"},
+        "previous": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/columnAddress"}]},
+        "next": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/columnAddress"}]},
+        "rule": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/separator"}]}
+      }
+    },
+    "separator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "length", "thickness"],
+      "properties": {
+        "x": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "y": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "length": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+        "thickness": {"$ref": "protocol.schema.json#/$defs/positiveI32"}
+      }
+    },
+    "placedIllustration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["block_id", "page", "column", "x", "y", "illustration"],
+      "properties": {
+        "block_id": {"type": "string", "minLength": 1},
+        "page": {"type": "integer", "minimum": 1},
+        "column": {"$ref": "protocol.schema.json#/$defs/offset"},
+        "x": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "y": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "illustration": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["anchor", "size", "placement"],
+          "properties": {
+            "anchor": {"$ref": "#/$defs/anchor"},
+            "size": {"$ref": "protocol.schema.json#/$defs/size"},
+            "placement": {
+              "enum": [
+                "after-reference",
+                "column-foot",
+                "next-column",
+                "inline-start",
+                "inline-end"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "placedTable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["block_id", "page", "column", "x", "y", "table"],
+      "properties": {
+        "block_id": {"type": "string", "minLength": 1},
+        "page": {"type": "integer", "minimum": 1},
+        "column": {"$ref": "protocol.schema.json#/$defs/offset"},
+        "x": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "y": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "table": {"$ref": "#/$defs/fragment"}
+      }
+    },
+    "fragment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "anchor",
+        "size",
+        "rows",
+        "caption",
+        "header",
+        "leading_rule",
+        "trailing_rule",
+        "previous",
+        "next"
+      ],
+      "properties": {
+        "anchor": {"$ref": "#/$defs/anchor"},
+        "size": {"$ref": "protocol.schema.json#/$defs/size"},
+        "rows": {"$ref": "protocol.schema.json#/$defs/range"},
+        "caption": {"type": "boolean"},
+        "header": {"type": "boolean"},
+        "leading_rule": {"const": true},
+        "trailing_rule": {"type": "boolean"},
+        "previous": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/columnAddress"}]},
+        "next": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/columnAddress"}]}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"previous": {"type": "null"}}},
+          "then": {"properties": {"rows": {"prefixItems": [{"const": 0}]}}},
+          "else": {
+            "properties": {
+              "rows": {"prefixItems": [{"type": "integer", "minimum": 1}]},
+              "caption": {"const": false}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"next": {"type": "null"}}},
+          "then": {"properties": {"trailing_rule": {"const": true}}}
+        }
+      ]
+    },
+    "refusal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["refusal"],
+      "properties": {
+        "refusal": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["block_id", "code", "range"],
+          "properties": {
+            "block_id": {"type": "string", "minLength": 1},
+            "code": {
+              "enum": [
+                "input.break-inside-construct",
+                "layout.line-does-not-fit",
+                "layout.footnote-does-not-fit",
+                "layout.illustration-does-not-fit",
+                "layout.table-does-not-fit",
+                "layout.heading-does-not-fit"
+              ]
+            },
+            "range": {"$ref": "protocol.schema.json#/$defs/range"}
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "code": {
+                    "enum": ["layout.illustration-does-not-fit", "layout.table-does-not-fit"]
+                  }
+                }
+              },
+              "then": {"properties": {"range": {"const": [0, 0]}}}
+            },
+            {
+              "if": {"properties": {"code": {"const": "layout.heading-does-not-fit"}}},
+              "then": {"properties": {"range": {"prefixItems": [{"const": 0}]}}}
+            }
+          ]
+        }
+      }
+    }
+  }
+}
