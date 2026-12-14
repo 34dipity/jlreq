@@ -689,4 +689,35 @@ private theorem occurrence_missing_witness :
     occurrenceKey 97 (some 0) = none ↔ some 0 = some 0 :=
   occurrence_missing 97 (some 0)
 
+/-- The project selects cl-27 only when proportional frames control the fallback. -/
+def unlistedClass (proportional ideographic : Bool) : Nat :=
+  if ideographic || !proportional then 19 else 27
+
+/-- Resolve a nonempty occurrence through the supplied contextual table lookup. -/
+def resolveOccurrence (lookup : Nat × Nat → Option Nat) (proportional ideographic : Bool)
+    (first : Nat) (tail : List Nat) : Nat :=
+  let key := if tail.length > 1 then none else occurrenceKey first tail.head?
+  (key.bind lookup).getD (unlistedClass proportional ideographic)
+
+/-- Every occurrence longer than two scalars uses the declared fallback. -/
+theorem long_occurrence (lookup : Nat × Nat → Option Nat) (p i : Bool) (a b c : Nat)
+    (rest : List Nat) :
+    resolveOccurrence lookup p i a (b :: c :: rest) = (if p && !i then 27 else 19) := by
+  cases p <;> cases i <;> simp [resolveOccurrence, unlistedClass]
+
+/-- A three-letter proportional cluster with the explicit ideographic policy. -/
+private theorem long_occurrence_witness :
+    resolveOccurrence (fun _ => some 27) true true 97 [98, 99] = 19 :=
+  long_occurrence (fun _ => some 27) true true 97 98 99 []
+
+/-- A literal trailing NUL and a longer unlisted occurrence have the same class. -/
+theorem nul_fallback (lookup : Nat × Nat → Option Nat) (p i : Bool) (a : Nat) :
+    resolveOccurrence lookup p i a [0] = (if p && !i then 27 else 19) := by
+  cases p <;> cases i <;> simp [resolveOccurrence, occurrenceKey, unlistedClass]
+
+/-- The padded single-key row is a comma, while the cluster follows its frame. -/
+private theorem nul_fallback_witness :
+    resolveOccurrence (fun _ => some 7) true false 12289 [0] = 27 :=
+  nul_fallback (fun _ => some 7) true false 12289
+
 end Jlreq.Appendix

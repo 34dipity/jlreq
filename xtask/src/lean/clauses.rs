@@ -144,7 +144,15 @@ const KEY_MODEL: &str = "def pairedKeys (rows : List (Nat × Nat × Nat)) : List
   rows.filterMap fun row => if row.1 = 2 then some row.2 else none
 
 def occurrenceKey (first : Nat) (second : Option Nat) : Option (Nat × Nat) :=
-  if second = some 0 then none else some (first, second.getD 0)";
+  if second = some 0 then none else some (first, second.getD 0)
+
+def unlistedClass (proportional ideographic : Bool) : Nat :=
+  if ideographic || !proportional then 19 else 27
+
+def resolveOccurrence (lookup : Nat × Nat → Option Nat) (proportional ideographic : Bool)
+    (first : Nat) (tail : List Nat) : Nat :=
+  let key := if tail.length > 1 then none else occurrenceKey first tail.head?
+  (key.bind lookup).getD (unlistedClass proportional ideographic)";
 
 pub(crate) fn check_clauses(root: &Path) -> io::Result<Vec<String>> {
     let mut violations = Vec::new();
@@ -250,6 +258,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "expansion" => ("expansion_cell", "appendix_tables.tsv"),
         "pairedKeys" => ("is_pair", "none"),
         "occurrenceKey" => ("occurrence_key", "none"),
+        "resolveOccurrence" => ("class_of", "none"),
         "layoutUnits" => ("scale_spec_units", "appendix_tables.tsv"),
         "breakClass" => ("reclassified_break_class", "break_class.tsv"),
         "exception" => match theorem {
@@ -1336,6 +1345,20 @@ fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn pair_links(entries: &[Entry], violations: &mut Vec<String>) {
+    for (name, model) in [
+        ("pair_membership", "pairedKeys"),
+        ("literal_nul", "pairedKeys"),
+        ("occurrence_padding", "occurrenceKey"),
+        ("occurrence_missing", "occurrenceKey"),
+    ] {
+        let theorem = format!("Jlreq.Appendix.{name}");
+        if !links(entries, &theorem, "A.27", model) {
+            violations.push(format!("{CATALOGUE} must connect {theorem} to A.27"));
+        }
+    }
+}
+
 fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     let mut violations = Vec::new();
     if !prose.get("3.2.4").is_some_and(|[en, ja]| {
@@ -1352,17 +1375,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     }) {
         violations.push("§3.2.6 no longer distinguishes cl-27 from cl-24 numerals".to_owned());
     }
-    for (name, model) in [
-        ("pair_membership", "pairedKeys"),
-        ("literal_nul", "pairedKeys"),
-        ("occurrence_padding", "occurrenceKey"),
-        ("occurrence_missing", "occurrenceKey"),
-    ] {
-        let theorem = format!("Jlreq.Appendix.{name}");
-        if !links(entries, &theorem, "A.27", model) {
-            violations.push(format!("{CATALOGUE} must connect {theorem} to A.27"));
-        }
-    }
+    pair_links(entries, &mut violations);
     let rounding = "Jlreq.Appendix.least_units";
     if !links(entries, rounding, RESOLUTION, "layoutUnits") {
         violations.push(format!(
@@ -1396,6 +1409,15 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
             violations.push(format!("{CATALOGUE} must connect {theorem} and {model} to §{address} and its Rust implementation"));
         }
     };
+    for theorem in [
+        "Jlreq.Appendix.long_occurrence",
+        "Jlreq.Appendix.nul_fallback",
+    ] {
+        require("3.9.2", theorem, "resolveOccurrence", |en, ja| {
+            en.contains("JIS X 4051 states that it is implementation-defined how to handle characters that are not explicitly mentioned")
+                && ja.contains("それぞれの文字クラスに追加するか否かは，処理系定義とする")
+        });
+    }
     page_rules(&mut require);
     illustration_rules(&mut require);
     dividable_table_rules(&mut require);
