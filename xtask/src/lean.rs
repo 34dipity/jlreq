@@ -2430,6 +2430,79 @@ mod tests {
     }
 
     #[test]
+    fn page_search_requires_the_same_cost_order_and_available_measures() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        let file = "crates/jlreq-core/src/pipeline/composition/pagination.rs";
+        assert!(errors.is_empty(), "{errors:?}");
+        super::search::check(&tree, &list).expect("production search");
+        let original = tree.text(file).expect("paginated search").to_owned();
+        for (before, after) in [
+            (
+                "if capped.overrun { 0 } else { path.cost.overrun }",
+                "if capped.overrun { path.cost.overrun } else { 0 }",
+            ),
+            (
+                "if capped.rest { 0 } else { path.cost.rest }",
+                "path.cost.rest",
+            ),
+            ("key(self).cmp(&key(other))", "key(other).cmp(&key(self))"),
+            ("for overrun in [false, true]", "for overrun in [false]"),
+            ("for rest in [false, true]", "for rest in [true]"),
+            ("left.compare(right, capped)", "right.compare(left, capped)"),
+            (
+                "winners.contains(&id).then_some(path)",
+                "(!winners.contains(&id)).then_some(path)",
+            ),
+            ("cost_sum(self.cost, edge.cost)", "edge.cost"),
+            ("self.space.checked_add(edge.space)?", "edge.space"),
+            (
+                "pending.retain(|n| *n > lines)",
+                "pending.retain(|n| *n >= lines)",
+            ),
+            (
+                "step.at.ordinal != self.at.ordinal",
+                "step.at.ordinal == self.at.ordinal",
+            ),
+            ("[Some(at), next]", "[Some(at), None]"),
+            (
+                "work.paragraph.line_extent = measure;",
+                "work.paragraph.line_extent = initial;",
+            ),
+            (
+                "if line.candidate.mandatory",
+                "if !line.candidate.mandatory",
+            ),
+            (
+                "l.compare(r, Ceilings::default())",
+                "r.compare(l, Ceilings::default())",
+            ),
+            (
+                "if bought.steps.len() == path.steps.len()",
+                "if bought.steps.len() != path.steps.len()",
+            ),
+            (
+                "let depth = self.page_depth(work, line)?;",
+                "let depth = block_extent(1);",
+            ),
+            (
+                "work.paragraph.line_extent = step.measure;",
+                "work.paragraph.line_extent = work.plan.grid.line_extent();",
+            ),
+        ] {
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(file.to_owned(), original.replace(before, after));
+            assert!(
+                super::search::check(&tree, &list).is_err(),
+                "accepted {after}"
+            );
+        }
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
