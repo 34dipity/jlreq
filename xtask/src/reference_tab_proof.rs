@@ -282,7 +282,7 @@ fn build_identity(root: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn prepare(root: &Path) -> io::Result<()> {
+fn prepare_ocaml(root: &Path) -> io::Result<()> {
     checked(
         root,
         "dune",
@@ -340,6 +340,12 @@ fn prepare(root: &Path) -> io::Result<()> {
             "frontend",
         ],
     )?;
+    checked(root, "./frontend", &["graph"])?;
+    Ok(())
+}
+
+fn prepare(root: &Path) -> io::Result<()> {
+    prepare_ocaml(root)?;
     checked(
         root,
         "raco",
@@ -349,7 +355,6 @@ fn prepare(root: &Path) -> io::Result<()> {
             "engines/racket/proof/parallel-frontend.rkt",
         ],
     )?;
-    checked(root, "./frontend", &["graph"])?;
     checked(
         root,
         "racket",
@@ -1903,7 +1908,8 @@ mod tests {
         let scratch = write::Scratch::empty("ocaml-line-reader").expect("fixture");
         let project = scratch.path();
         super::snapshot(&root, project).expect("production files");
-        super::prepare(project).expect("typed modules");
+        super::prepare_ocaml(project).expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
         let extract = || {
             super::checked(project,"dune",&["build","--root",".","--build-dir","build","-j","2",
                 "engines/ocaml/bin/.jlreq_ocaml_engine.eobjs/byte/dune__exe__Jlreq_ocaml_engine.cmt",
