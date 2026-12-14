@@ -65,6 +65,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     primitives(text, &SELECTOR.replace("UNITS", &units))?;
     primitives(required(tree, ARITHMETIC)?, SCALING)?;
     definitions(tree, MODEL, "Expansion", &RESOLVED.replace("UNITS", &units))?;
+    primitives(text, LEVEL_CALLER)?;
     check_stages(tree, entries, text)
 }
 
@@ -337,5 +338,37 @@ fn distribute_adjustment_with_scratch(
             *adjustment = clamped_metric_sum(*adjustment, clamp_i32(*addition));
         }
     }
+}
+";
+
+const LEVEL_CALLER: &str = r"
+/// Fill `scratch.assigned` from the weights and capacities already held by `scratch`.
+fn weighted_shares_into(amount: i64, remainder: Remainder, scratch: &mut DistributionScratch) {
+    scratch.assigned.clear();
+    scratch.remainder_eligible.clear();
+    if let ([_], [capacity]) = (scratch.weights.as_slice(), scratch.capacities.as_slice()) {
+        scratch.assigned.push(amount.max(0_i64).min(*capacity));
+        scratch.remainder_eligible.push(false);
+        return;
+    }
+    let level = WeightedLevel::for_weights(amount, &scratch.weights, &scratch.capacities);
+    for (weight, capacity) in scratch.weights.iter().zip(&scratch.capacities) {
+        let (share, fractional) = level.floor_share(*weight, *capacity);
+        scratch.assigned.push(share);
+        scratch.remainder_eligible.push(fractional);
+    }
+    let assigned: i128 = scratch
+        .assigned
+        .iter()
+        .map(|share| i128::from(*share))
+        .sum();
+    let left = level.target.checked_sub(assigned).unwrap_or_default();
+    let complete = hand_out_remainder(
+        &mut scratch.assigned,
+        &scratch.remainder_eligible,
+        left,
+        remainder,
+    );
+    debug_assert!(complete);
 }
 ";
