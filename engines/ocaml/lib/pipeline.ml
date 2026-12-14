@@ -3527,6 +3527,52 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
   in
   { line; width; depth }
 
+let page_depth paragraph style ~start ~finish ~line_index ~is_last =
+  let line_start = Paragraph.cluster_index_at_or_after paragraph start in
+  let line_end = Paragraph.cluster_index_at_or_after paragraph finish in
+  let placed = place_line paragraph style ~line_start ~line_end ~line_index ~block_origin:0L ~is_last in
+  Num.clamp_i32 placed.depth
+
+let render_measures (source : Paragraph.t) (style : Style.t) (cuts : (int * int * int) array) =
+  let lines = ref [] and diagnostics = ref [] in
+  let block_cursor = ref 0L in
+  for line_index = 0 to Array.length cuts - 1 do
+    let start_offset, end_offset, line_extent = cuts.(line_index) in
+    let paragraph = {source with Paragraph.line_extent} in
+    let line_start = Paragraph.cluster_index_at_or_after paragraph start_offset in
+    let line_end = Paragraph.cluster_index_at_or_after paragraph end_offset in
+    let is_last = line_index + 1 = Array.length cuts in
+    let block_origin =
+      match paragraph.Paragraph.writing_mode with
+      | Horizontal_tb -> !block_cursor
+      | Vertical_rl -> Num.sneg !block_cursor
+    in
+    let { line; width; depth } =
+      place_line paragraph style ~line_start ~line_end ~line_index ~block_origin ~is_last
+    in
+    for ordinal = line_start to line_end - 1 do
+      if frame_contradicts_advance paragraph ordinal then
+        diagnostics :=
+          Layout.frame_contradicts_advance (cluster_range paragraph ordinal) :: !diagnostics
+    done;
+    if lt (i64 paragraph.Paragraph.line_extent) width then
+      diagnostics := Layout.overfull line.Layout.line_range :: !diagnostics;
+    block_cursor := !block_cursor +| (if lt depth 1L then 1L else depth);
+    lines := line :: !lines
+  done;
+  let ordered_lines = List.rev !lines in
+  let ordered_diagnostics = List.rev !diagnostics in
+  let ordered_diagnostics =
+    match source.Paragraph.widow with
+    | Paragraph.No_widow -> ordered_diagnostics
+    | Paragraph.Minimum_clusters minimum -> (
+      match !lines with
+      | last :: _ when List.length last.Layout.clusters < minimum ->
+        ordered_diagnostics @ [ Layout.widow last.Layout.line_range ]
+      | _ -> ordered_diagnostics)
+  in
+  { Layout.lines = ordered_lines; Layout.diagnostics = ordered_diagnostics }
+
 (** Compose one validated paragraph. *)
 let compose (paragraph : Paragraph.t) (style : Style.t) : Layout.t =
   if Array.length paragraph.Paragraph.text.clusters = 0 then Layout.empty
@@ -3555,42 +3601,8 @@ let compose (paragraph : Paragraph.t) (style : Style.t) : Layout.t =
         else natural
       end
     in
-    let lines = ref [] and diagnostics = ref [] in
-    let block_cursor = ref 0L in
-    for line_index = 0 to Array.length chosen - 2 do
-      let start_offset = candidates.(chosen.(line_index)).candidate_offset in
-      let end_offset = candidates.(chosen.(line_index + 1)).candidate_offset in
-      let line_start = Paragraph.cluster_index_at_or_after paragraph start_offset in
-      let line_end = Paragraph.cluster_index_at_or_after paragraph end_offset in
-      let is_last = line_index + 2 = Array.length chosen in
-      let block_origin =
-        match paragraph.Paragraph.writing_mode with
-        | Horizontal_tb -> !block_cursor
-        | Vertical_rl -> Num.sneg !block_cursor
-      in
-      let { line; width; depth } =
-        place_line paragraph style ~line_start ~line_end ~line_index ~block_origin ~is_last
-      in
-      for ordinal = line_start to line_end - 1 do
-        if frame_contradicts_advance paragraph ordinal then
-          diagnostics :=
-            Layout.frame_contradicts_advance (cluster_range paragraph ordinal) :: !diagnostics
-      done;
-      if lt (i64 paragraph.Paragraph.line_extent) width then
-        diagnostics := Layout.overfull line.Layout.line_range :: !diagnostics;
-      block_cursor := !block_cursor +| (if lt depth 1L then 1L else depth);
-      lines := line :: !lines
-    done;
-    let ordered_lines = List.rev !lines in
-    let ordered_diagnostics = List.rev !diagnostics in
-    let ordered_diagnostics =
-      match paragraph.Paragraph.widow with
-      | Paragraph.No_widow -> ordered_diagnostics
-      | Paragraph.Minimum_clusters minimum -> (
-        match !lines with
-        | last :: _ when List.length last.Layout.clusters < minimum ->
-          ordered_diagnostics @ [ Layout.widow last.Layout.line_range ]
-        | _ -> ordered_diagnostics)
-    in
-    { Layout.lines = ordered_lines; Layout.diagnostics = ordered_diagnostics }
+    let cuts = Array.init (Array.length chosen - 1) (fun i ->
+      (candidates.(chosen.(i)).candidate_offset, candidates.(chosen.(i + 1)).candidate_offset,
+       paragraph.Paragraph.line_extent)) in
+    render_measures paragraph style cuts
   end

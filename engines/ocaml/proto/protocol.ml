@@ -815,10 +815,11 @@ type picture = {
   dimensions : Model.size;
   inside : int;
   outside : int;
+  wrap : (string * int option * int) option;
 }
 
 let read_picture value =
-  closed "illustration" value [ "id"; "anchor"; "size"; "weight" ];
+  closed "illustration" value [ "id"; "anchor"; "size"; "weight"; "wrap" ];
   let picture_id = string_field "illustration" value "id" in
   if String.equal picture_id "" then fail "illustration id must be non-empty";
   let anchor = required "illustration" value "anchor" in
@@ -832,7 +833,201 @@ let read_picture value =
   in
   if min dimensions.Model.inline dimensions.Model.block <= 0 || min inside outside <= 0
   then fail "nonpositive illustration size or weight";
-  { picture_id; paragraph_id; offset; dimensions; inside; outside }
+  let wrap = Option.map (fun opts ->
+    closed "wrap" opts ["side";"gap";"minimum_cells"];
+    let side = string_field "wrap" opts "side" in
+    if not (List.mem side ["inline-start";"inline-end"]) then fail "invalid illustration side";
+    let spacing = Option.map (non_negative "gap") (object_field "wrap" opts "gap") in
+    let least = Option.value ~default:9 (Option.map (integer "minimum_cells") (object_field "wrap" opts "minimum_cells")) in
+    if least <= 0 then fail "minimum_cells must be positive";
+    side,spacing,least) (object_field "illustration" value "wrap") in
+  { picture_id; paragraph_id; offset; dimensions; inside; outside; wrap }
+
+type strip = int * int * (int * int) option
+type page_state = int * int * int * strip list
+type page_cut = {
+  slice_start : int;
+  slice_end : int;
+  absolute : int;
+  row : int;
+  shift : int;
+  available : int;
+  images : (picture * int) list;
+}
+
+type page_score = int * int * (int * int)
+type page_path = page_score * page_cut list
+
+module Agenda = Set.Make(struct
+  type t = page_score * int * page_state
+  let compare = Stdlib.compare
+end)
+
+module States = Map.Make(struct
+  type t = int * page_state
+  let compare = Stdlib.compare
+end)
+
+let reserve_strip grid active slice_start slice_end pictures slot =
+  let step = grid.line_step and width = grid.measure and cell = grid.em in
+  let first = List.fold_left (fun edge (_,b,_) -> max b edge) slot active in
+  let reserve (edge,bands,added) pic =
+    if pic.offset < slice_start || pic.offset >= slice_end then edge,bands,added
+    else
+      let stop = edge + ((pic.dimensions.Model.block + step - cell + step - 1) / step) in
+      let limits = Option.bind pic.wrap (fun (side,spacing,least) ->
+        let room = width - pic.dimensions.Model.inline - Option.value ~default:cell spacing in
+        let measure = (room / cell) * cell in
+        if measure < least * cell || measure * 4 <= width then None
+        else if String.equal side "inline-start" then Some (width - measure,width)
+        else Some (0,measure)) in
+      stop, (edge,stop,limits)::bands, (pic,edge)::added in
+  let bottom,bands,images = List.fold_left reserve (first,[],[]) pictures in
+  bottom, active @ List.rev bands, List.rev images
+
+let line_strip grid pictures (column,slot,total,active) slice_start slice_end depth =
+  let step = grid.line_step in
+  let bottom,bands,images = reserve_strip grid active slice_start slice_end pictures slot in
+  let rec seek row =
+    let stop = row + ((depth + step - grid.em + step - 1) / step) in
+    let rec fit left right = function
+      | [] ->
+        let pending = List.filter (fun (_,b,_) -> stop < b) bands in
+        let cut = {slice_start;slice_end;absolute = column;row;shift = left;
+                   available = right-left;images} in
+        Some ((column,stop,total+1,pending),cut)
+      | (a,b,limits)::rest ->
+        if b <= row || stop <= a then fit left right rest
+        else match limits with
+        | Some (lo,hi) when max left lo < min right hi -> fit (max left lo) (min right hi) rest
+        | Some _ | None -> seek b
+    in
+    if stop > grid.capacity then None else fit 0 grid.measure bands
+  in
+  if bottom > grid.capacity then None else seek slot
+
+let page_rank a b (((overrun,rest,slack),cuts) : page_path) =
+  ((if a then 0 else overrun), (if b then 0 else rest), slack,
+   List.rev_map (fun step -> step.slice_end, -step.absolute) cuts)
+
+let page_winners candidate kept =
+  let best a b =
+    List.fold_left (fun current path ->
+      if page_rank a b path < page_rank a b current then path else current) candidate kept in
+  List.sort_uniq (fun x y -> compare (page_rank false false x) (page_rank false false y))
+    [best false false; best true false; best false true; best true true]
+
+let add_space (high,low) amount =
+  let base = 1 lsl 31 in
+  let sum = low + (amount mod base) in
+  high + (amount / base) + (sum / base), sum mod base
+
+let page_search grid pictures paragraph style =
+  let candidates = Pipeline.prepare_candidates paragraph in
+  let last = Array.length candidates - 1 in
+  let offset i = candidates.(i).Pipeline.candidate_offset in
+  let search widow =
+    let initial = (0,0,0,[]) and zero = (0,0,(0,0)) in
+    let agenda = ref (Agenda.singleton (zero,0,initial)) in
+    let cache = ref (States.singleton (0,initial) [(zero,[])]) in
+    let retain finish state ((price,_) as path) =
+      let kept = Option.value ~default:[] (States.find_opt (finish,state) !cache) in
+      let best = page_winners path kept in
+      cache := States.add (finish,state) best !cache;
+      if List.exists (fun (value,_) -> value = price) best then
+        agenda := Agenda.add (price,finish,state) !agenda
+    in
+    let rec visit () =
+      match Agenda.min_elt_opt !agenda with
+      | None -> None
+      | Some ((price,index,here) as key) ->
+        agenda := Agenda.remove key !agenda;
+        if index = last then
+          States.fold (fun (i,_) paths acc -> if i = last then paths @ acc else acc) !cache []
+          |> List.sort (fun x y -> compare (page_rank false false x) (page_rank false false y))
+          |> List.find_map (fun (_,steps) -> Some (List.rev steps))
+        else begin
+          let paths = States.find (index,here) !cache in
+          let extend ((over,rest,space),steps) =
+            let column,slot,total,bands = here in
+            let used = List.fold_left (fun edge (_,b,_) -> max b edge) slot bands in
+            let slack = (grid.capacity - used) * grid.line_step in
+            let rec offer i =
+              let start = candidates.(index) and finish = candidates.(i) in
+              let is_last = i = last and line_index = total in
+              if finish.Pipeline.candidate_mandatory || Pipeline.break_is_legal paragraph style (offset i)
+              then begin
+                let depth = Pipeline.page_depth paragraph style ~start:(offset index) ~finish:(offset i) ~line_index ~is_last in
+                let attempt at fee =
+                  match line_strip grid pictures at (offset index) (offset i) depth with
+                  | None -> ()
+                  | Some (state,cut) ->
+                    let narrowed = {paragraph with Paragraph.line_extent = cut.available} in
+                    let line = Pipeline.line_cost narrowed style widow ~start ~finish ~line_index ~is_last in
+                    let combined = Pipeline.add_cost {Pipeline.overrun = over; rest} line in
+                    retain i state ((combined.Pipeline.overrun,combined.Pipeline.rest,add_space space fee),cut::steps)
+                in
+                attempt here 0;
+                if slot > 0 then attempt (column+1,0,total,[]) (slack*slack)
+              end;
+              if i < last && not finish.Pipeline.candidate_mandatory then offer (i+1)
+            in
+            offer (index+1)
+          in
+          Option.iter extend (List.find_opt (fun (cost,_) -> cost = price) paths);
+          visit ()
+        end
+    in visit ()
+  in
+  let satisfied cuts =
+    match paragraph.Paragraph.widow, List.rev cuts with
+    | Paragraph.Minimum_clusters n, cut::_ ->
+      Paragraph.cluster_index_at_or_after paragraph cut.slice_end -
+      Paragraph.cluster_index_at_or_after paragraph cut.slice_start >= n
+    | Paragraph.No_widow, _ | Paragraph.Minimum_clusters _, [] -> true in
+  Option.map (fun natural ->
+    if satisfied natural then natural else
+      match search paragraph.Paragraph.widow with
+      | Some bought when List.length bought = List.length natural && satisfied bought -> bought
+      | Some _ | None -> natural) (search Paragraph.No_widow)
+
+let wrapped_response grid geometry paragraphs pictures =
+  let refuse key code range =
+    Json.Object [("refusal",Json.Object [("block_id",Json.String key);("code",Json.String code);
+      ("range",json_of_range range)])] in
+  let oversized pic =
+    pic.dimensions.Model.inline > grid.measure ||
+    pic.dimensions.Model.block > (grid.capacity - 1) * grid.line_step + grid.em in
+  match List.find_opt oversized pictures, paragraphs with
+  | None, [(key,(None,bytes,input))] when List.for_all (fun p -> Option.is_some p.wrap) pictures ->
+    (match input with
+    | Error index -> refuse key break_inside_construct (index,index)
+    | Ok (paragraph,style) ->
+    let ordered = List.stable_sort (fun a b -> compare a.offset b.offset) pictures in
+    (match page_search grid ordered paragraph style with
+     | None -> refuse key "layout.line-does-not-fit" (0,bytes)
+     | Some steps ->
+       let cuts = Array.of_list (List.map (fun step -> step.slice_start,step.slice_end,step.available) steps) in
+       let output = Pipeline.render_measures paragraph style cuts in
+       let picture ordinal (pic,at) =
+         let side,_,_ = Option.value ~default:("inline-start",None,9) pic.wrap in
+         let inset = if String.equal side "inline-start" then 0 else grid.measure - pic.dimensions.Model.inline in
+         let mark = Json.Object [("block_id",Json.String key);("offset",Json.of_int pic.offset)] in
+         let meta = Json.Object [("anchor",mark);("size",json_of_size pic.dimensions);("placement",Json.String side)] in
+         position_row ~inset grid ordinal (at*grid.line_step) pic.dimensions.Model.block
+           [("block_id",Json.String pic.picture_id);("illustration",meta)] in
+       let row step line =
+         let fields = [("block_id",Json.String key);("measure",Json.of_int step.available);("line",json_of_line line)] in
+         let main = position_row ~inset:step.shift grid step.absolute (step.row*grid.line_step) grid.em fields in
+         List.map (picture step.absolute) step.images @ [main] in
+       let rows = List.concat (List.map2 row steps output.Layout.lines) in
+       let tag d = Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic d)] in
+       Json.Object [("grid",geometry);("diagnostics",Json.Array (List.map tag output.Layout.diagnostics));
+         ("lines",Json.Array (List.map snd rows));("spreads",Json.Array (document_spreads grid rows))]))
+  | Some pic,_ -> refuse pic.picture_id "layout.illustration-does-not-fit" (0,0)
+  | None,_ -> match pictures with
+    | pic::_ -> refuse pic.picture_id "layout.illustration-does-not-fit" (0,0)
+    | [] -> fail "missing illustration"
 
 let picture_marks rows pictures =
   let by_target = List.fold_left (fun acc pic ->
@@ -1301,7 +1496,9 @@ let document_response body =
   | [],None -> fail "an illustration requires a page"
   | _,Some page when List.is_empty footnotes || not page.vertical ->
     valid_marks blocks footnotes pictures tables;
-    noted_response page grid paragraphs footnotes pictures tables
+    if List.exists (fun pic -> Option.is_some pic.wrap) pictures then
+      wrapped_response page grid (if List.is_empty footnotes && List.is_empty tables then paragraphs else []) pictures
+    else noted_response page grid paragraphs footnotes pictures tables
   | _, (None | Some _) -> fail "a footnote requires a horizontal page"
 
 (** One NDJSON line as a request, or [None] for a blank line.

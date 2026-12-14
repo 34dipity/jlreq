@@ -2,7 +2,7 @@
 --
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 {-# LANGUAGE OverloadedStrings #-}
-module Core (layout) where
+module Core (layout, Candidate (..), choices, renderAt, measure, measuredHeight, lineCost, slice) where
 
 import Data.List (find, minimumBy, sortOn)
 import qualified Data.Map.Strict as Map
@@ -43,27 +43,13 @@ layout req
       pure (Layout lines' (diagnostics ++ widow))
   where
     atoms = normalize req
-    st = requestStyle req
     end = sourceEnd req
     splitPair = any shapedPairSplit (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])
     refusals = sortOn id [o | Break o _ <- requestBreaks req, o > 0, k <- requestConstructs req, inside o (constructRange k), refuses k o]
     refuses :: Construct -> Int -> Bool
     refuses Furiwake {} _ = False
     refuses k o = not (canSplitConstruct atoms k o)
-    candidates = Candidate 0 Mandatory False : map makeCandidate (Map.toAscList positions)
-    positions = Map.insert end Mandatory (Map.fromList ([(o,k) | Break o k <- requestBreaks req, o > 0, not (inFuriwake o)] ++ [(rangeStart (atomRange a),Allowed) | a <- atoms, lineTab a, rangeStart (atomRange a) > 0, not (any ((==rangeStart (atomRange a)) . breakOffset) (requestBreaks req))]))
-    makeCandidate :: (Int,BreakKind) -> Candidate
-    makeCandidate (o,k) = Candidate o k (any (\a -> rangeStart (atomRange a) == o && lineTab a) atoms)
-    inFuriwake :: Int -> Bool
-    inFuriwake o = any (\k -> case k of Furiwake r _ _ -> inside o r; _ -> False) (requestConstructs req)
-    lineTab :: Atom -> Bool
-    lineTab = tabBreakAllowed req atoms
-    permitted :: Candidate -> Bool
-    permitted c
-      | candidateKind c == Mandatory || candidateTab c = True
-      | otherwise = case (find ((==candidateOffset c) . rangeEnd . atomRange) atoms,find ((==candidateOffset c) . rangeStart . atomRange) atoms) of
-          (Just a,Just b) -> breakLegal st a b
-          _ -> False
+    candidates = choices req atoms
     search :: Bool -> Either EngineError Kept
     search widow = case Map.lookup end (foldl visit (Map.singleton 0 (Kept 0 0 [])) (drop 1 candidates)) of
       Just answer -> Right answer
@@ -71,7 +57,6 @@ layout req
       where
         visit :: Map.Map Int Kept -> Candidate -> Map.Map Int Kept
         visit kept c
-          | not (permitted c) = kept
           | null contenders = kept
           | otherwise = let (_,_,_,answer) = minimumBy (comparing (\(v,r,s,_) -> (v,r,s))) contenders in Map.insert e answer kept
           where
@@ -88,20 +73,43 @@ layout req
     renderLines :: [(Int,Int)] -> ([Line],[Diagnostic])
     renderLines spans = let (_,ls,ds) = foldl render (0,[],[]) spans in (ls,ds)
     render :: (Unit,[Line],[Diagnostic]) -> (Int,Int) -> (Unit,[Line],[Diagnostic])
-    render (blockOrigin,ls,ds) (s,e) = (blockOrigin+height,ls ++ [line],ds ++ contradictions ++ overfull)
-      where
-        selected = slice atoms s e
-        geometry = measure req atoms selected s e True
-        extent = measuredWidth geometry
-        height = measuredHeight geometry
-        delta = max 0 (requestLineExtent req-extent)
-        origin = case requestAlignment req of Center -> delta `quot` 2; End -> delta; _ -> 0
-        sign = if requestWritingMode req == VerticalRl then -1 else 1
-        placed = map (place sign origin blockOrigin) (measuredPlacements geometry)
-        attachments = map (attach sign origin blockOrigin) (measuredAttachments geometry)
-        line = Line (Range s e) (clamp32 origin) (clamp32 (sign*blockOrigin)) (clamp32 extent) (clamp32 height) placed attachments (concatMap atomTrims selected)
-        contradictions = [Diagnostic "layout.frame-contradicts-advance" Warning (Just (atomRange a)) "3.1.2" | a <- selected, atomClass a `elem` [1,2,5,6,7], atomFrame a == FullEm, atomRaw a <= parts (sizeInline (atomSize a)) 360]
-        overfull = [Diagnostic "layout.overfull" Warning (Just (Range s e)) "3.8.1" | extent > requestLineExtent req]
+    render = renderAt req atoms
+
+choices :: Request -> [Atom] -> [Candidate]
+choices req atoms = filter permitted candidates
+  where
+    st = requestStyle req
+    end = sourceEnd req
+    candidates = Candidate 0 Mandatory False : map makeCandidate (Map.toAscList positions)
+    positions = Map.insert end Mandatory (Map.fromList ([(o,k) | Break o k <- requestBreaks req, o > 0, not (inFuriwake o)] ++ [(rangeStart (atomRange a),Allowed) | a <- atoms, lineTab a, rangeStart (atomRange a) > 0, not (any ((==rangeStart (atomRange a)) . breakOffset) (requestBreaks req))]))
+    makeCandidate :: (Int,BreakKind) -> Candidate
+    makeCandidate (o,k) = Candidate o k (any (\a -> rangeStart (atomRange a) == o && lineTab a) atoms)
+    inFuriwake :: Int -> Bool
+    inFuriwake o = any (\k -> case k of Furiwake r _ _ -> inside o r; _ -> False) (requestConstructs req)
+    lineTab :: Atom -> Bool
+    lineTab = tabBreakAllowed req atoms
+    permitted :: Candidate -> Bool
+    permitted c
+      | candidateKind c == Mandatory || candidateTab c = True
+      | otherwise = case (find ((==candidateOffset c) . rangeEnd . atomRange) atoms,find ((==candidateOffset c) . rangeStart . atomRange) atoms) of
+          (Just a,Just b) -> breakLegal st a b
+          _ -> False
+
+renderAt :: Request -> [Atom] -> (Unit,[Line],[Diagnostic]) -> (Int,Int) -> (Unit,[Line],[Diagnostic])
+renderAt req atoms (blockOrigin,ls,ds) (s,e) = (blockOrigin+height,ls ++ [line],ds ++ contradictions ++ overfull)
+  where
+    selected = slice atoms s e
+    geometry = measure req atoms selected s e True
+    extent = measuredWidth geometry
+    height = measuredHeight geometry
+    delta = max 0 (requestLineExtent req-extent)
+    origin = case requestAlignment req of Center -> delta `quot` 2; End -> delta; _ -> 0
+    sign = if requestWritingMode req == VerticalRl then -1 else 1
+    placed = map (place sign origin blockOrigin) (measuredPlacements geometry)
+    attachments = map (attach sign origin blockOrigin) (measuredAttachments geometry)
+    line = Line (Range s e) (clamp32 origin) (clamp32 (sign*blockOrigin)) (clamp32 extent) (clamp32 height) placed attachments (concatMap atomTrims selected)
+    contradictions = [Diagnostic "layout.frame-contradicts-advance" Warning (Just (atomRange a)) "3.1.2" | a <- selected, atomClass a `elem` [1,2,5,6,7], atomFrame a == FullEm, atomRaw a <= parts (sizeInline (atomSize a)) 360]
+    overfull = [Diagnostic "layout.overfull" Warning (Just (Range s e)) "3.8.1" | extent > requestLineExtent req]
 
 slice :: [Atom] -> Int -> Int -> [Atom]
 slice atoms s e = filter (contains (Range s e) . atomRange) atoms

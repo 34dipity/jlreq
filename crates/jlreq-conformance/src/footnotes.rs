@@ -245,6 +245,91 @@ pub(super) fn respond(
     Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":contents.reports}))
 }
 
+pub(super) fn wrapped(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
+    let (grid, _) = input.grid.ok_or("missing illustration grid")?;
+    let first = input.figures.first().ok_or("missing illustration")?;
+    let impossible = || refusal(first.0.id, "layout.illustration-does-not-fit", 0..0);
+    let [block] = input.blocks.as_slice() else {
+        return Ok(impossible());
+    };
+    if block.heading.is_some() || !input.notes.is_empty() || !input.tables.is_empty() {
+        return Ok(impossible());
+    }
+    let (paragraph, style) = match super::parse_request(&block.paragraph) {
+        Ok(parts) => parts,
+        Err(Unanswered::Refused { code, range }) => return Ok(refusal(block.id, code, range)),
+        Err(Unanswered::Invalid(error)) => return Err(error.into()),
+    };
+    let mut plan = jlreq_core::PagePlan::new(grid);
+    for (anchor, item, wrap) in &input.figures {
+        let Some((_, wrapped_item)) = wrap else {
+            return Ok(impossible());
+        };
+        if item.position(grid, grid.size().block()).is_none() {
+            return Ok(refusal(anchor.id, "layout.illustration-does-not-fit", 0..0));
+        }
+        plan = plan.with_illustration(anchor.byte, *wrapped_item);
+    }
+    let result = match jlreq_core::Composer::new().compose_pages(&paragraph, &style, &plan) {
+        Ok(result) => result,
+        Err(error) => {
+            return Ok(refusal(
+                block.id,
+                error.code(),
+                0..paragraph.text().source().len(),
+            ));
+        },
+    };
+    wrapped_rows(input, geometry, block.id, &result)
+}
+
+fn wrapped_rows(
+    input: &DocumentInput<'_>,
+    geometry: &Value,
+    id: &str,
+    result: &jlreq_core::PageLayout,
+) -> Result<Value, RunError> {
+    let layout = layout_json(result.layout());
+    let diagnostics = layout
+        .get("diagnostics")
+        .and_then(Value::as_array)
+        .ok_or("missing diagnostics")?
+        .iter()
+        .map(|diagnostic| json!({"block_id":id,"diagnostic":diagnostic}))
+        .collect::<Vec<_>>();
+    let lines = layout
+        .get("lines")
+        .and_then(Value::as_array)
+        .ok_or("missing line")?;
+    let mut rows = Vec::new();
+    let mut positions = Vec::new();
+    let mut figures = result.illustrations().iter().peekable();
+    for ((line, body), (position, measure)) in lines
+        .iter()
+        .zip(result.layout().lines())
+        .zip(result.positions().iter().zip(result.measures()))
+    {
+        while let Some(&&(index, at)) = figures.peek() {
+            let (anchor, item, wrap) = input.figures.get(index).ok_or("missing illustration")?;
+            if !body.range().contains(&anchor.byte) {
+                break;
+            }
+            let (side, _) = wrap.as_ref().ok_or("missing side")?;
+            rows.push(illustration(anchor, item.size(), side));
+            positions.push(at);
+            figures.next().ok_or("missing illustration")?;
+        }
+        rows.push(json!({"block_id":id,"line":line,"measure":measure.units()}));
+        positions.push(*position);
+    }
+    if figures.next().is_some() || result.illustrations().len() != input.figures.len() {
+        return Err("unplaced illustration".into());
+    }
+    position_rows(&mut rows, &positions)?;
+    let spreads = spreads_json(&positions)?;
+    Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":diagnostics}))
+}
+
 #[derive(Clone, Copy)]
 enum Source<'a> {
     Text(usize),
@@ -335,7 +420,7 @@ impl<'a> Sequence<'a> {
                 json!({"refusal":{"block_id":part.note.id,"code":"layout.footnote-does-not-fit","range":part.line.get("range")}})
             },
             Source::Table(table) => refusal(table.mark.id, "layout.table-does-not-fit", 0..0),
-            Source::Picture((mark, _)) => {
+            Source::Picture((mark, _, _)) => {
                 refusal(mark.id, "layout.illustration-does-not-fit", 0..0)
             },
             Source::Text(i) => {
@@ -525,21 +610,28 @@ pub(super) fn tabulated(input: &DocumentInput<'_>, geometry: &Value) -> Result<V
 }
 
 fn figure_row(
-    (figure, item): &FigureInput<'_>,
+    (figure, item, _): &FigureInput<'_>,
     kind: jlreq_core::IllustrationPosition,
 ) -> Result<Value, RunError> {
-    let size = item.size();
     let placement = match kind {
         jlreq_core::IllustrationPosition::AfterReference => "after-reference",
         jlreq_core::IllustrationPosition::ColumnFoot => "column-foot",
         jlreq_core::IllustrationPosition::NextColumn => "next-column",
         _ => return Err("unknown illustration position".into()),
     };
-    Ok(json!({"block_id":figure.id,"illustration":{
+    Ok(illustration(figure, item.size(), placement))
+}
+
+fn illustration(
+    figure: &super::validation::AnchorInput<'_>,
+    size: jlreq_core::Size,
+    placement: &str,
+) -> Value {
+    json!({"block_id":figure.id,"illustration":{
         "anchor":{"block_id":figure.target,"offset":figure.byte},
         "size":{"inline":size.inline().units(),"block":size.block().units()},
         "placement":placement,
-    }}))
+    }})
 }
 
 pub(super) fn illustrated(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
@@ -553,9 +645,9 @@ pub(super) fn illustrated(input: &DocumentInput<'_>, geometry: &Value) -> Result
         let anchor = contents.target(figure.0.target, figure.0.byte)?;
         items.push((anchor, figure));
     }
-    items.sort_by_key(|(anchor, (figure, _))| (*anchor, figure.byte));
+    items.sort_by_key(|(anchor, (figure, _, _))| (*anchor, figure.byte));
     let mut marks = Vec::new();
-    for &(anchor, (figure, item)) in &items {
+    for &(anchor, (figure, item, _)) in &items {
         if item.position(grid, grid.size().block()).is_none() {
             return Ok(refusal(figure.id, "layout.illustration-does-not-fit", 0..0));
         }

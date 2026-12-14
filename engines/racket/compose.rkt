@@ -26,6 +26,9 @@
          "refusal.rkt")
 
 (provide compose
+         compose-pages
+         (struct-out page-cut)
+         (struct-out paginated)
          Diagnostic
          (struct-out frame-advance-diagnostic)
          (struct-out overfull-diagnostic)
@@ -2044,11 +2047,209 @@
       [else (walk (add1 index))])))
 
 
+(struct strip ([first : Integer] [end : Integer] [left : Integer] [right : Integer]) #:transparent)
+(define-type Images (Listof (Pairof picture Integer)))
+(struct page-cut ([span : BreakRange] [column : Integer] [slot : Integer] [inset : Integer]
+                  [measure : Positive-Integer] [images : Images]) #:transparent)
+(struct page-state ([start : Natural] [column : Integer] [slot : Integer] [total : Integer]
+                    [active : (Listof strip)]) #:transparent)
+(struct page-path ([price : cost] [space : Integer] [cuts : (Listof page-cut)]) #:transparent)
+(struct ticket ([state : page-state] [price : cost] [space : Integer]) #:transparent)
+(struct paginated ([cuts : (Listof page-cut)] [lines : (Listof line)]
+                   [reports : (Listof Diagnostic)]) #:transparent)
+
+(: reserved-end (-> page-state Integer))
+(define (reserved-end state)
+  (for/fold ([edge : Integer (page-state-slot state)]) ([band (in-list (page-state-active state))])
+    (max edge (strip-end band))))
+
+(: line-strip (-> page-grid (Listof picture) page-state BreakRange Integer
+                  (Option (Pairof page-state page-cut))))
+(define (line-strip grid pictures state span depth)
+  (define step (page-grid-line-step grid))
+  (define cell (page-grid-em grid))
+  (define width (page-grid-measure grid))
+  (define capacity (page-grid-lines grid))
+  (define (cells [height : Integer]) : Integer
+    (quotient (sub1 (+ height (- step cell) step)) step))
+  (define-values (bottom added images)
+    (for/fold ([edge : Integer (reserved-end state)] [bands : (Listof strip) '()] [new : Images '()])
+              ([pic (in-list pictures)])
+      (define spec (picture-wrap pic))
+      (define dimensions (picture-size pic))
+      (define stop (+ edge (cells (extent-block dimensions))))
+      (define room (- width (extent-inline dimensions) (or (and spec (wrap-setting-gap spec)) cell)))
+      (define measure (* (quotient room cell) cell))
+      (define available
+        (if (and spec (>= measure (* (wrap-setting-least spec) cell)) (> (* measure 4) width))
+            measure 0))
+      (define band (if (and spec (string=? (wrap-setting-side spec) "inline-start"))
+                       (strip edge stop (- width available) width)
+                       (strip edge stop 0 available)))
+      (values stop (cons band bands) (cons (cons pic edge) new))))
+  (define active (append (page-state-active state) (reverse added)))
+  (define col (page-state-column state))
+  (and (<= bottom capacity)
+       (let seek : (Option (Pairof page-state page-cut)) ([slot : Integer (page-state-slot state)])
+         (define end (+ slot (cells depth)))
+         (and (<= end capacity)
+              (let fit : (Option (Pairof page-state page-cut))
+                ([bands : (Listof strip) active] [lo : Integer 0] [hi : Integer width])
+                (cond
+                  [(null? bands)
+                   (define remaining (filter (lambda ([b : strip]) (> (strip-end b) end)) active))
+                   (define next (page-state (add1 (cdr span)) col end (add1 (page-state-total state)) remaining))
+                   (cons next (page-cut span col slot lo (assert (- hi lo) exact-positive-integer?) (reverse images)))]
+                  [else
+                   (define band (car bands))
+                   (define left (max lo (strip-left band)))
+                   (define right (min hi (strip-right band)))
+                   (cond
+                     [(or (<= (strip-end band) slot) (<= end (strip-first band))) (fit (cdr bands) lo hi)]
+                     [(< left right) (fit (cdr bands) left right)]
+                     [else (seek (strip-end band))])]))))))
+
+(: earlier-cuts? (-> (Listof page-cut) (Listof page-cut) Boolean))
+(define (earlier-cuts? xs ys)
+  (cond
+    [(null? ys) #f]
+    [(null? xs) #t]
+    [else
+     (define x (car xs))
+     (define y (car ys))
+     (define a (cdr (page-cut-span x)))
+     (define b (cdr (page-cut-span y)))
+     (cond
+       [(not (= a b)) (< a b)]
+       [(not (= (page-cut-column x) (page-cut-column y))) (> (page-cut-column x) (page-cut-column y))]
+       [else (earlier-cuts? (cdr xs) (cdr ys))])]))
+
+(: better-page? (-> page-path page-path Boolean Boolean Boolean))
+(define (better-page? x y cap-over? cap-rest?)
+  (define a (page-path-price x))
+  (define b (page-path-price y))
+  (cond
+    [(and (not cap-over?) (not (= (cost-overrun a) (cost-overrun b)))) (< (cost-overrun a) (cost-overrun b))]
+    [(and (not cap-rest?) (not (= (cost-rest a) (cost-rest b)))) (< (cost-rest a) (cost-rest b))]
+    [(not (= (page-path-space x) (page-path-space y))) (< (page-path-space x) (page-path-space y))]
+    [else (earlier-cuts? (page-path-cuts x) (page-path-cuts y))]))
+
+(: keep-winners (-> page-path (Listof page-path) (Listof page-path)))
+(define (keep-winners path paths)
+  (remove-duplicates
+   (for*/list : (Listof page-path) ([over? (in-list '(#t #f))] [rest? (in-list '(#t #f))])
+     (for/fold ([best : page-path path]) ([candidate (in-list paths)])
+       (if (better-page? candidate best over? rest?) candidate best)))))
+
+(: earlier-ticket? (-> ticket ticket Boolean))
+(define (earlier-ticket? x y)
+  (cond
+    [(not (equal? (ticket-price x) (ticket-price y))) (cost<? (ticket-price x) (ticket-price y))]
+    [(not (= (ticket-space x) (ticket-space y))) (< (ticket-space x) (ticket-space y))]
+    [else (< (page-state-start (ticket-state x)) (page-state-start (ticket-state y)))]))
+
+(: page-search
+   (-> paragraph Style Items page-grid (Listof picture) (Option Positive-Integer)
+       (Option (Listof page-cut))))
+(define (page-search para style items grid pictures wanted)
+  (define count (vector-length items))
+  (define kinds (break-kinds para items))
+  (define permitted (permitted-breaks para style items kinds))
+  (define alignment (or (paragraph-alignment para) 'justify))
+  (define held (clusters-held para items))
+  (define cache : (HashTable page-state (Listof page-path)) (make-hash))
+  (define pending : (HashTable ticket True) (make-hash))
+  (define (offer! [state : page-state] [path : page-path]) : Void
+    (define winners (keep-winners path (hash-ref cache state (lambda () '()))))
+    (hash-set! cache state winners)
+    (when (member path winners)
+      (hash-set! pending (ticket state (page-path-price path) (page-path-space path)) #t)))
+  (define (advance! [state : page-state] [path : page-path]) : Void
+    (define first (page-state-start state))
+    (define slack (* (- (page-grid-lines grid) (reserved-end state)) (page-grid-line-step grid)))
+    (for ([end : Positive-Integer (in-range (add1 first) (add1 count))]
+          #:break (< first (lowest-start kinds end)))
+      (define final? (= count end))
+      (define kind (and (not final?) (hash-ref permitted end #f)))
+      (when (or final? kind)
+        (define last (sub1 end))
+        (define span (cons first last))
+        (define from (item-start (vector-ref items first)))
+        (define to (item-end (vector-ref items last)))
+        (define released (filter (lambda ([pic : picture]) (and (<= from (picture-offset pic)) (< (picture-offset pic) to))) pictures))
+        (define charges (break-charges para items end (eq? kind 'discretionary)))
+        (define-values (single _notes) (lay-out para style items (list span) alignment #f))
+        (define depth (line-block-extent (car single)))
+        (define (attempt! [target : page-state] [fee : Integer]) : Void
+          (define found (line-strip grid released target span depth))
+          (when found
+            (define cut (cdr found))
+            (define narrow (struct-copy paragraph para [line-extent (page-cut-measure cut)]))
+            (define price (line-cost narrow style items first last final? alignment charges wanted held))
+            (offer! (car found)
+                    (page-path (cost-add (page-path-price path) price)
+                               (+ fee (page-path-space path)) (append (page-path-cuts path) (list cut))))))
+        (attempt! state 0)
+        (when (positive? (page-state-slot state))
+          (attempt! (page-state first (add1 (page-state-column state)) 0 (page-state-total state) '())
+                    (* slack slack))))))
+  (offer! (page-state 0 0 0 0 '()) (page-path zero-cost 0 '()))
+  (let visit : (Option (Listof page-cut)) ()
+    (define top
+      (for/fold ([best : (Option ticket) #f]) ([entry (in-hash-keys pending)])
+        (if (or (not best) (earlier-ticket? entry best)) entry best)))
+    (cond
+      [(not top) #f]
+      [(= (page-state-start (ticket-state top)) count)
+       (define best
+         (for*/fold ([kept : (Option page-path) #f])
+                    ([(state paths) (in-hash cache)] #:when (= count (page-state-start state))
+                     [path (in-list paths)])
+           (if (or (not kept) (better-page? path kept #f #f)) path kept)))
+       (and best (page-path-cuts best))]
+      [else
+       (hash-remove! pending top)
+       (define state (ticket-state top))
+       (for ([path (in-list (hash-ref cache state))]
+             #:when (and (equal? (ticket-price top) (page-path-price path))
+                         (= (ticket-space top) (page-path-space path))))
+         (advance! state path))
+       (visit)])))
+
+(define current-measures : (Parameterof (Option (Immutable-HashTable Natural Positive-Integer)))
+  (make-parameter #f))
+
+(: compose-pages (-> paragraph page-grid (Listof picture) (Option paginated)))
+(define (compose-pages para grid pictures)
+  (define trims : TrimCollector (make-hash))
+  (define contradictions : ContradictionCollector (make-hash))
+  (parameterize ([current-trims trims] [current-contradictions contradictions])
+    (define style (resolve-style (paragraph-style para)))
+    (define items (normalize-frames para (with-ruby para style (items-of para style))))
+    (validate-tabs para items)
+    (refuse-construct-breaks para)
+    (define ordered (sort pictures (lambda ([a : picture] [b : picture]) (< (picture-offset a) (picture-offset b)))))
+    (define held (clusters-held para items))
+    (define wanted (paragraph-widow-minimum para))
+    (define (short? [cuts : (Listof page-cut)]) : Boolean
+      (and wanted (not (widow-satisfied? (map page-cut-span cuts) wanted held))))
+    (define natural (page-search para style items grid ordered #f))
+    (and natural
+         (let* ([bought (and (short? natural) (page-search para style items grid ordered wanted))]
+                [cuts (if (and bought (= (length bought) (length natural)) (not (short? bought))) bought natural)]
+                [widths (for/hash : (Immutable-HashTable Natural Positive-Integer) ([cut (in-list cuts)])
+                          (values (car (page-cut-span cut)) (page-cut-measure cut)))])
+           (parameterize ([current-measures widths])
+             (define-values (lines reports)
+               (lay-out para style items (map page-cut-span cuts) (or (paragraph-alignment para) 'justify)
+                        (short? cuts)))
+             (paginated cuts lines reports))))))
+
 (: lay-out
    (-> paragraph Style Items BreakRanges Alignment Boolean
        (Values (Listof line) (Listof Diagnostic))))
 (define (lay-out para style items breaks alignment short?)
-  (define measure (paragraph-line-extent para))
+  (define widths (current-measures))
   (define writing-mode (paragraph-writing-mode para))
   (define count (length breaks))
   (define block-forward? (not (eq? writing-mode 'vertical-rl)))
@@ -2064,7 +2265,9 @@
        (define first (car (car rest)))
        (define last (cdr (car rest)))
        (define last-line? (= (add1 index) count))
-       (define found (measure-line para style items first last (= first 0) last-line? alignment))
+       (define measure (if widths (hash-ref widths first) (paragraph-line-extent para)))
+       (define narrowed (if widths (struct-copy paragraph para [line-extent measure]) para))
+       (define found (measure-line narrowed style items first last (= first 0) last-line? alignment))
        (define extent (shape-extent found))
        (define origin
          (case alignment

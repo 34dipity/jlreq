@@ -190,6 +190,27 @@ An illustration row replaces `line` with `illustration`.
 It repeats the `anchor` and `size` and reports the `placement` as `after-reference`, `column-foot`, or `next-column`.
 If an empty column can't hold the illustration, return `layout.illustration-does-not-fit` with its identifier and range `[0,0]`.
 
+### Text around illustrations
+
+Use a `wrap` object to keep an illustration at one edge of a text column.
+Set `side` to `inline-start` for the left or top edge and `inline-end` for the right or bottom edge.
+The optional nonnegative `gap` defaults to one character cell.
+The optional positive `minimum_cells` defaults to nine.
+As a project policy based on [JLReq §4.3.3](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#id448), leave a strip of one quarter of the line or less empty.
+Fit whole characters in the remaining measure and add any excess space to the gap.
+
+The line containing the reference starts the reservation.
+An anchor at a line break belongs to the following line.
+The engine chooses line and column breaks together, using the available space to measure each candidate.
+A strip with too little space moves the text past the illustration.
+A column break clears the strip.
+If no column can hold a reference and its illustrations, return `layout.line-does-not-fit` for the paragraph.
+
+The illustration row immediately precedes the reference line and reports its side as `placement`.
+Each text row in the paragraph includes its available `measure`.
+For example, a four-cell column with a one-cell gap, a one-cell illustration, and `minimum_cells` of two holds two characters alongside the illustration.
+The first line after the reservation can hold four characters.
+
 ### Tables across columns and pages
 
 Each entry in the optional `tables` array has an `id`, a body `anchor`, a positive `inline` extent, and a nonempty `rows` array.

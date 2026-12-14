@@ -215,6 +215,9 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
         let (width, height) = page.dimensions(mode);
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
     });
+    if input.figures.iter().any(|(_, _, wrap)| wrap.is_some()) {
+        return footnotes::wrapped(&input, grid.as_ref().ok_or("missing illustration grid")?);
+    }
     let kinds = [
         !input.tables.is_empty(),
         !input.figures.is_empty(),

@@ -677,6 +677,63 @@
                 (for/fold ([acc : (Listof Json) reports]) ([report (in-list (cdr result))])
                   (cons (hasheq 'block_id key 'diagnostic (diagnostic->json report)) acc)))])])))
 
+(: wrapped-answer (-> measured-document page-grid Json (Pairof picture (Listof picture)) JsonObject))
+(define (wrapped-answer doc grid geometry pictures)
+  (define blocks (measured-document-blocks doc))
+  (define step (page-grid-line-step grid))
+  (define width (page-grid-measure grid))
+  (define em (page-grid-em grid))
+  (define depth (+ (* (sub1 (page-grid-lines grid)) step) em))
+  (define large
+    (findf (lambda ([pic : picture]) (or (> (extent-inline (picture-size pic)) width)
+                                          (> (extent-block (picture-size pic)) depth))) pictures))
+  (define (graphic [column : Integer] [image : (Pairof picture Integer)]) : page-row
+    (define pic (car image))
+    (define shape (picture-size pic))
+    (define w (extent-inline shape))
+    (define d (extent-block shape))
+    (define spec (picture-wrap pic))
+    (unless spec (fail "missing illustration side"))
+    (define side (wrap-setting-side spec))
+    (define mark : Json (hasheq 'block_id (picture-target pic) 'offset (picture-offset pic)))
+    (define data : Json (hasheq 'anchor mark 'placement side 'size (hasheq 'inline w 'block d)))
+    (position-inset-row grid column (* step (cdr image)) d (if (string=? side "inline-start") 0 (- width w))
+                        (hasheq 'block_id (picture-id pic) 'illustration data)))
+  (cond
+    [(and (not large) (pair? blocks) (null? (cdr blocks)) (not (measured-block-heading (car blocks)))
+          (null? (measured-document-notes doc)) (null? (measured-document-tables doc))
+          (andmap picture-wrap pictures))
+     (define block (car blocks))
+     (define id (measured-block-id block))
+     (define para (measured-block-text block))
+     (with-handlers ([refusal? (lambda ([e : refusal]) : JsonObject
+                                 (define at (refusal-offset e))
+                                 (hasheq 'refusal (hasheq 'block_id id 'code (refusal-code e) 'range (list at at))))])
+       (define result (compose-pages para grid pictures))
+       (cond
+         [result
+          (define rows
+            (for/fold ([acc : (Listof page-row) '()]) ([cut (in-list (paginated-cuts result))]
+                                                       [one (in-list (paginated-lines result))])
+              (define col (page-cut-column cut))
+              (define fields : JsonObject
+                (hasheq 'line (line->json one) 'block_id id 'measure (page-cut-measure cut)))
+              (define body (position-inset-row grid col (* step (page-cut-slot cut)) em (page-cut-inset cut) fields))
+              (cons body (for/fold ([prior : (Listof page-row) acc]) ([image (in-list (page-cut-images cut))])
+                           (cons (graphic col image) prior)))))
+          (define ordered (reverse rows))
+          (define reports
+            (for/list : (Listof Json) ([d (in-list (paginated-reports result))])
+              (hasheq 'block_id id 'diagnostic (diagnostic->json d))))
+          (hasheq 'grid geometry 'lines (map page-row-data ordered)
+                  'spreads (document-spreads grid ordered) 'diagnostics reports)]
+         [else
+          (hasheq 'refusal (hasheq 'block_id id 'code "layout.line-does-not-fit"
+                                   'range (list 0 (bytes-length (paragraph-source para)))))]))]
+    [else
+     (hasheq 'refusal (hasheq 'block_id (picture-id (or large (car pictures)))
+                              'code "layout.illustration-does-not-fit" 'range (list 0 0)))]))
+
 (: document-answer (-> measured-document JsonObject))
 (define (document-answer document)
   (define grid (measured-document-grid document))
@@ -685,10 +742,12 @@
         (hasheq 'width (page-grid-width grid) 'height (page-grid-height grid)
                 'line_extent (page-grid-measure grid))
         'null))
-  (if (and grid (or (pair? (measured-document-notes document)) (pair? (measured-document-pictures document))
-                    (pair? (measured-document-tables document))))
-      (footnote-answer document grid geometry)
-      (block-answer document grid geometry)))
+  (define pictures (measured-document-pictures document))
+  (cond
+    [(and grid (pair? pictures) (ormap picture-wrap pictures)) (wrapped-answer document grid geometry pictures)]
+    [(and grid (or (pair? (measured-document-notes document)) (pair? pictures)
+                   (pair? (measured-document-tables document)))) (footnote-answer document grid geometry)]
+    [else (block-answer document grid geometry)]))
 
 (: block-answer (-> measured-document (Option page-grid) Json JsonObject))
 (define (block-answer document grid geometry)

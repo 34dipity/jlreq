@@ -1816,16 +1816,21 @@ fn wire_document_preserves_the_weighted_figure_boundary_after_a_heading() {
 }
 
 fn wrap_paragraph(count: usize) -> Value {
-    let clusters = (0..count)
-        .map(|i| json!({"range":[3*i,3*i+3],"advance":8}))
+    let text = "日".repeat(count);
+    let starts = text.char_indices().map(|(i, _)| i);
+    let clusters = starts
+        .clone()
+        .zip(starts.clone().skip(1).chain([text.len()]))
+        .map(|(a, b)| json!({"range":[a,b],"advance":8}))
         .collect::<Vec<_>>();
-    let breaks = (1..count)
-        .map(|i| json!({"offset":3*i,"kind":"allowed"}))
+    let breaks = starts
+        .skip(1)
+        .map(|i| json!({"offset":i,"kind":"allowed"}))
         .collect::<Vec<_>>();
     measured_block(
         "p",
         &json!({
-            "source":"日".repeat(count),"size":{"inline":8,"block":8},"frame":"full-em",
+            "source":text,"size":{"inline":8,"block":8},"frame":"full-em",
             "clusters":clusters,"breaks":breaks,"alignment":"justify"
         }),
     )

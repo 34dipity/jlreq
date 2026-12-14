@@ -4,15 +4,19 @@
 module Protocol (decodeRequest, encodeResponse, respondWith, adjacentDifferent, distinctPositions, clusterKeyAdmitted) where
 
 import Control.Monad (unless)
+import Arithmetic (costBound)
+import qualified Core
+import qualified Spacing
+import Data.Ord (comparing)
 import Data.Char (chr, digitToInt, isHexDigit, ord)
-import Data.List (genericSplitAt, groupBy, intercalate, sort, sortOn, tails)
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.List (minimumBy, genericSplitAt, groupBy, intercalate, sort, sortOn, tails)
+import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
 import qualified Data.Text as Text
 import Model
 import Numeric (showHex)
-import Normalize (prepareSource, preparedSlice)
+import Normalize (normalize, prepareSource, preparedSlice)
 import Spec (listings)
 import Text.ParserCombinators.ReadP hiding (optional)
 
@@ -88,6 +92,8 @@ documentResponse compose input = do
   ensure (all (\p -> Set.member (plateTarget p,plateOffset p) marks) figures) "an illustration must reference the start of a body cluster"
   ensure (all (\t -> Set.member (tableTarget t,tableByte t) marks) tables) "a table must reference the start of a body cluster"
   case (footnotes,plan) of
+    (_,Just settings) | any (isJust . wrapSpec) figures ->
+      wrappedResponse compose settings grid (if null footnotes && null tables then paragraphs else []) figures
     ([],Just settings) | not (null figures && null tables) -> composeNotes compose settings grid paragraphs [] figures tables
     ([],Nothing) | not (null tables) -> Left "a table requires a page"
     ([],Nothing) | not (null figures) -> Left "an illustration requires a page"
@@ -355,11 +361,12 @@ combinedRows grid = walk (Column 0 0 capacity [] [] Nothing)
 
 data Picture = Picture
   { plateId :: String, plateTarget :: String, plateOffset :: Int, plateSize :: Size
-  , insideWeight :: Integer, outsideWeight :: Integer }
+  , insideWeight :: Integer, outsideWeight :: Integer
+  , wrapSpec :: Maybe (String, Maybe Unit, Integer) }
 
 readPicture :: Json -> Either String Picture
 readPicture value = do
-  fields <- object ["id","anchor","size","weight"] value
+  fields <- object ["id","anchor","size","weight","wrap"] value
   key <- required "id" stringValue fields
   ensure (not (null key)) "illustration id must be non-empty"
   mark <- required "anchor" (object ["block_id","offset"]) fields
@@ -367,9 +374,160 @@ readPicture value = do
   index <- required "offset" offset mark
   dimensions <- required "size" size fields
   weights <- defaulted "weight" [2,1] (array positive) fields
+  wrap <- optional "wrap" (\body -> do
+    opts <- object ["side","gap","minimum_cells"] body
+    side <- required "side" stringValue opts
+    ensure (side `elem` ["inline-start","inline-end"]) "invalid illustration side"
+    spacing <- optional "gap" nonNegative opts
+    cells <- defaulted "minimum_cells" 9 positive opts
+    pure (side,spacing,cells)) fields
   case weights of
-    [a,b] -> pure (Picture key target index dimensions a b)
+    [a,b] -> pure (Picture key target index dimensions a b wrap)
     _ -> Left "expected two illustration weights"
+
+type Strip = (Integer,Integer,Maybe (Unit,Unit))
+type PageState = (Integer,Integer,Int,[Strip])
+data PageCut = PageCut Int Int Integer Integer Unit Unit [(Picture,Integer)]
+type PathCost = (Unit,Unit,Unit)
+type PagePath = (PathCost,[PageCut])
+
+lineStrip :: PageGrid -> [Picture] -> PageState -> (Int,Int,Unit) -> Maybe (PageState,PageCut)
+lineStrip grid pictures (column,slot,totalLines,active) (first,after,depth) = do
+  let width = pageMeasure grid
+      step = lineStep grid
+      cell = pageEm grid
+      slots height = (height + step - cell + step - 1) `div` step
+      capacity = columnLines grid
+      reserve (edge,open,added) item =
+        let Size breadth height = plateSize item
+            stop = edge + slots height
+            interval = do
+              (side,spacing,least) <- wrapSpec item
+              let measure = ((width - breadth - fromMaybe cell spacing) `div` cell)*cell
+              if measure < least*cell || measure*4 <= width then Nothing
+                else Just (if side == "inline-start" then (width-measure,width) else (0,measure))
+        in (stop,open ++ [(edge,stop,interval)],added ++ [(item,edge)])
+      firstFree = maximum (slot:[end | (_,end,_) <- active])
+      released = [item | item <- pictures, first <= plateOffset item, plateOffset item < after]
+      (bottom,bands,new) = foldl reserve (firstFree,active,[]) released
+      seek at =
+        let stop = at + slots depth
+            fit edges [] = Right edges
+            fit edges@(left,right) ((a,b,limits):rest)
+              | b <= at || stop <= a = fit edges rest
+              | Just (lo,hi) <- limits, max left lo < min right hi = fit (max left lo,min right hi) rest
+              | otherwise = Left b
+        in if stop > capacity then Nothing else case fit (0,width) bands of
+          Left b -> seek b
+          Right (lo,hi) -> Just ((column,stop,totalLines+1,filter (\(_,b,_) -> stop < b) bands),
+                                  PageCut first after column at lo (hi-lo) new)
+  if bottom > capacity then Nothing else seek slot
+
+pageRank :: Bool -> Bool -> PagePath -> (PathCost,[(Int,Integer)])
+pageRank over rest ((a,b,c),steps) =
+  ((if over then 0 else a,if rest then 0 else b,c),[(e,negate col) | PageCut _ e col _ _ _ _ <- steps])
+
+pageWinners :: [PagePath] -> [PagePath]
+pageWinners [] = []
+pageWinners paths = Map.elems (Map.fromList [(pageRank False False best,best)
+  | a <- [False,True], b <- [False,True], let best = minimumBy (comparing (pageRank a b)) paths])
+
+pageSearch :: PageGrid -> [Picture] -> Request -> Bool -> Maybe [PageCut]
+pageSearch grid pictures req widow = visit (Set.singleton (zero,0,initial)) (Map.singleton (0,initial) [(zero,[])])
+  where
+    zero = (0,0,0)
+    initial = (0,0,0,[])
+    atoms = normalize req
+    candidates = Core.choices req atoms
+    reachable [] = []
+    reachable (c:cs) = c : if Core.candidateKind c == Mandatory then [] else reachable cs
+    visit queue paths = do
+      ((score,s,state),tailQueue) <- Set.minView queue
+      let allPaths = Map.findWithDefault [] (s,state) paths
+      if s == Spacing.sourceEnd req then do
+        let answers = [p | ((i,_),ps) <- Map.toList paths, i == s, p <- ps]
+        snd <$> listToMaybe (sortOn (pageRank False False) answers)
+      else case [steps | (cost,steps) <- allPaths, score == cost] of
+        [] -> visit tailQueue paths
+        steps:_ ->
+          let options = reachable (dropWhile ((<= s) . Core.candidateOffset) candidates)
+              edges = concatMap (transitions s state (score,steps)) options
+              (next,cache) = foldl retain (tailQueue,paths) edges
+          in visit next cache
+    retain (queue,paths) (e,state,edge) =
+      let winners = pageWinners (edge:Map.findWithDefault [] (e,state) paths)
+      in (Set.insert (fst edge,e,state) queue,Map.insert (e,state) winners paths)
+    transitions s here@(column,slot,totalLines,bands) ((a,b,c),steps) candidate =
+      let e = Core.candidateOffset candidate
+          selected = Core.slice atoms s e
+          depth = Core.measuredHeight (Core.measure req atoms selected s e True)
+          used = maximum (slot:[stop | (_,stop,_) <- bands])
+          slack = (columnLines grid-used)*lineStep grid
+          attempts = (here,0) : [((column+1,0,totalLines,[]),slack*slack) | slot > 0]
+      in [(e,target,((costBound (a+v),costBound (b+r),c+fee),steps++[cut]))
+          | (start,fee) <- attempts
+          , Just (target,cut@(PageCut _ _ _ _ _ measure _)) <- [lineStrip grid pictures start (s,e,depth)]
+          , let narrowed = req { requestLineExtent = measure }
+                geometry = Core.measure narrowed atoms selected s e False
+                (v,r) = Core.lineCost narrowed atoms selected geometry e (Core.candidateKind candidate) widow]
+
+wrappedResponse :: (Request -> Either EngineError Response) -> PageGrid -> Json
+                -> [(String,Maybe Heading,Request)] -> [Picture] -> Either String Json
+wrappedResponse compose grid geometry paragraphs figures =
+  let refused key code r = Right (Object [("refusal", Object [("block_id", StringValue key), ("code", StringValue code), ("range",rangeJson r)])])
+      oversized pic = sizeInline (plateSize pic) > pageMeasure grid ||
+        sizeBlock (plateSize pic) > (columnLines grid - 1)*lineStep grid + pageEm grid
+      invalid = case filter oversized figures ++ figures of
+        p:_ -> refused (plateId p) "layout.illustration-does-not-fit" (Range 0 0)
+        [] -> Left "missing illustration"
+  in case paragraphs of
+    [(key,Nothing,req)] | not (any oversized figures) && all (isJust . wrapSpec) figures ->
+      let atoms = normalize req
+          pictures = sortOn plateOffset figures
+          search = pageSearch grid pictures req
+          short steps = case (requestWidowMinimum req,reverse steps) of
+            (Just limit,PageCut s e _ _ _ _ _:_) -> length (Core.slice atoms s e) < limit
+            _ -> False
+          chosen = do
+            natural <- search False
+            case requestWidowMinimum req of
+              Just _ | short natural -> do
+                bought <- search True
+                pure (if length bought == length natural && not (short bought) then bought else natural)
+              _ -> pure natural
+          position ordinal slot inset depth fields =
+            let (page,column) = ordinal `divMod` pageColumns grid
+                inline = column*columnStep grid + inset
+                at = slot*lineStep grid
+                (x,y) = if verticalPage grid
+                  then ((columnLines grid-1)*lineStep grid+pageEm grid-at-depth,inline)
+                  else (inline,at)
+            in (ordinal,Object ([("page",Number (page+1)),("column",Number column),("x",Number x),("y",Number y)] ++ fields))
+          picture col (pic,at) =
+            let Size breadth depth = plateSize pic
+                side = maybe "inline-start" (\(edge,_,_) -> edge) (wrapSpec pic)
+                mark = Object [("block_id",StringValue key),("offset",indexJson (plateOffset pic))]
+                meta = Object [("anchor",mark),("placement",StringValue side),("size",sizeJson (plateSize pic))]
+            in position col at (if side == "inline-start" then 0 else pageMeasure grid-breadth) depth
+                 [("block_id",StringValue (plateId pic)),("illustration",meta)]
+          row (origin,rows,notes) (PageCut s e col at inset width new) =
+            let (next,ls,ds) = Core.renderAt (req {requestLineExtent=width}) atoms (origin,[],[]) (s,e)
+                body = [position col at inset (pageEm grid)
+                         [("block_id",StringValue key),("line",lineJson line),("measure",Number width)] | line <- ls]
+            in (next,rows ++ map (picture col) new ++ body,notes ++ ds)
+      in case compose req of
+        Left (EngineError message) -> Left (Text.unpack message)
+        Right (Refusal r) -> refused key "input.break-inside-construct" r
+        Right Layout {} -> case chosen of
+          Nothing -> refused key "layout.line-does-not-fit" (Range 0 (Spacing.sourceEnd req))
+          Just steps ->
+            let (_,rows,notes) = foldl row (0,[],[]) steps
+                widow = [Diagnostic (Text.pack "layout.widow") Warning (Just (Range s e)) (Text.pack "3.5.4")
+                        | short steps, PageCut s e _ _ _ _ _ <- take 1 (reverse steps)]
+                reports = [Object [("block_id",StringValue key),("diagnostic",diagnosticJson d)] | d <- notes ++ widow]
+            in Right (Object [("grid",geometry),("lines",Array (map snd rows)),
+                 ("spreads",Array (documentSpreads grid rows)),("diagnostics",Array reports)])
+    _ -> invalid
 
 illustratedRows :: PageGrid -> [Row] -> [Picture] -> Either String [PlacedRow]
 illustratedRows grid source figures = do

@@ -347,7 +347,7 @@
                              (struct-out ruby-payload) (struct-out shaped-value) (struct-out tab-stop)
                              (struct-out paragraph) (struct-out page-grid) (struct-out block-heading)
                              (struct-out measured-block) (struct-out measured-document)
-                             (struct-out measured-note) (struct-out picture)
+                             (struct-out measured-note) (struct-out picture) (struct-out wrap-setting)
                              (struct-out measured-table) parse-document parse-request cluster-text cluster-size-of
                              cluster-frame-of source-slice fail-input)))
     (refuse "annotation model must directly export its actual type aliases"))

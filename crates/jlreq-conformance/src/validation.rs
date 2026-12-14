@@ -262,7 +262,33 @@ fn note_input(value: &Value, grid: jlreq_core::PageGrid) -> Result<NoteInput<'_>
     })
 }
 
-pub(crate) type FigureInput<'a> = (AnchorInput<'a>, jlreq_core::Illustration);
+pub(crate) type FigureInput<'a> = (AnchorInput<'a>, jlreq_core::Illustration, Option<WrapInput>);
+
+pub(crate) type WrapInput = (&'static str, jlreq_core::WrappedIllustration);
+
+fn wrap_input(
+    value: &Value,
+    item: jlreq_core::Illustration,
+    em: i32,
+) -> Result<WrapInput, ValidationError> {
+    let fields = object(value, "wrap")?;
+    only_fields(fields, &["side", "gap", "minimum_cells"], "wrap")?;
+    let (side, edge) = match string(fields.get("side"), "side")? {
+        "inline-start" => ("inline-start", jlreq_core::IllustrationSide::InlineStart),
+        "inline-end" => ("inline-end", jlreq_core::IllustrationSide::InlineEnd),
+        _ => return Err("invalid illustration side".into()),
+    };
+    let gap = fields
+        .get("gap")
+        .map_or(Ok(em), |n| non_negative_i32(Some(n), "gap"))?;
+    let least = fields
+        .get("minimum_cells")
+        .map_or(Ok(9), |n| positive_i32(Some(n), "minimum_cells"))?;
+    let item = jlreq_core::WrappedIllustration::new(item, edge)
+        .with_clearance(jlreq_core::InlineExtent::from_units(gap), least)
+        .map_err(|e| e.to_string())?;
+    Ok((side, item))
+}
 
 pub(crate) struct AnchorInput<'a> {
     pub(crate) id: &'a str,
@@ -410,9 +436,13 @@ fn validate_table(value: &Value) -> Result<(), ValidationError> {
     Ok(())
 }
 
-fn figure_input(value: &Value) -> Result<FigureInput<'_>, ValidationError> {
+fn figure_input(value: &Value, em: i32) -> Result<FigureInput<'_>, ValidationError> {
     let fields = object(value, "illustration")?;
-    only_fields(fields, &["id", "anchor", "size", "weight"], "illustration")?;
+    only_fields(
+        fields,
+        &["id", "anchor", "size", "weight", "wrap"],
+        "illustration",
+    )?;
     let id = non_empty_string(fields.get("id"), "illustration id")?;
     let (target, byte) = read_anchor(required(fields, "anchor")?)?;
     let size = object(required(fields, "size")?, "illustration size")?;
@@ -434,7 +464,11 @@ fn figure_input(value: &Value) -> Result<FigureInput<'_>, ValidationError> {
             )
             .map_err(|e| e.to_string())?;
     }
-    Ok((AnchorInput { id, target, byte }, item))
+    let wrap = fields
+        .get("wrap")
+        .map(|options| wrap_input(options, item, em))
+        .transpose()?;
+    Ok((AnchorInput { id, target, byte }, item, wrap))
 }
 
 fn validate_figure(value: &Value) -> Result<(), ValidationError> {
@@ -447,7 +481,13 @@ fn validate_figure(value: &Value) -> Result<(), ValidationError> {
     enum_string(
         data.get("placement"),
         "placement",
-        &["after-reference", "column-foot", "next-column"],
+        &[
+            "after-reference",
+            "column-foot",
+            "next-column",
+            "inline-start",
+            "inline-end",
+        ],
     )?;
     validate_size(required(data, "size")?)
 }
@@ -459,7 +499,7 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
         || input
             .figures
             .iter()
-            .any(|(figure, _)| !ids.insert(figure.id))
+            .any(|(figure, _, _)| !ids.insert(figure.id))
         || input.tables.iter().any(|table| !ids.insert(table.mark.id))
     {
         return Err("duplicate block identifier".into());
@@ -476,7 +516,7 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
             marks.insert((block.id, first));
         }
     }
-    for (figure, _) in &input.figures {
+    for (figure, _, _) in &input.figures {
         if !marks.contains(&(figure.target, figure.byte)) {
             return Err("an illustration must reference the start of a body cluster".into());
         }
@@ -541,10 +581,8 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
     let mut figures = Vec::new();
     if let Some(items) = document.get("illustrations") {
         for picture in array(items, "illustrations")? {
-            if grid.is_none() {
-                return Err("an illustration requires a page".into());
-            }
-            figures.push(figure_input(picture)?);
+            let (page, _) = grid.ok_or("an illustration requires a page")?;
+            figures.push(figure_input(picture, page.em())?);
         }
     }
     let mut tables = Vec::new();
@@ -825,9 +863,14 @@ fn validate_document_rows(
                 validate_figure(figure)?;
                 continue;
             }
+            if let Some(width) = row.get("measure") {
+                positive_i32(Some(width), "measure")?;
+            }
             only_fields(
                 row,
-                &["block_id", "line", "page", "column", "x", "y", "footnote"],
+                &[
+                    "block_id", "line", "page", "column", "x", "y", "footnote", "measure",
+                ],
                 "document line",
             )?;
             non_negative_i32(row.get("x"), "x")?;

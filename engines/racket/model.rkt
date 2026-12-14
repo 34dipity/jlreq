@@ -37,6 +37,7 @@
          (struct-out measured-document)
          (struct-out measured-note)
          (struct-out picture)
+         (struct-out wrap-setting)
          (struct-out measured-table)
          parse-document
          parse-request
@@ -253,8 +254,9 @@
 (struct block-heading ([span : Positive-Integer] [move-even? : Boolean] [boundary : String]) #:transparent)
 (struct measured-block ([id : String] [text : paragraph] [heading : (Option block-heading)]) #:transparent)
 (struct measured-note ([block : measured-block] [target : String] [offset : Natural] [inset : Natural]) #:transparent)
+(struct wrap-setting ([side : String] [gap : (Option Natural)] [least : Positive-Integer]) #:transparent)
 (struct picture ([id : String] [target : String] [offset : Natural] [size : extent]
-                 [inside : Positive-Integer] [outside : Positive-Integer]) #:transparent)
+                 [inside : Positive-Integer] [outside : Positive-Integer] [wrap : (Option wrap-setting)]) #:transparent)
 (struct measured-table ([id : String] [target : String] [offset : Natural] [width : Positive-Integer]
                         [caption : Integer] [header : Integer] [rows : (Listof Positive-Integer)]
                         [gap : (Option Natural)] [every? : Boolean] [both? : Boolean]) #:transparent)
@@ -311,7 +313,7 @@
 (: parse-picture (-> Json picture))
 (define (parse-picture value)
   (define obj (want-object "illustration" value))
-  (closed! "illustration" obj '(id size anchor weight))
+  (closed! "illustration" obj '(id size anchor weight wrap))
   (define key (want-string "illustration id" (require-field obj 'id)))
   (when (zero? (string-length key)) (fail-input "illustration id must be non-empty"))
   (define anchor (want-object "anchor" (require-field obj 'anchor)))
@@ -321,7 +323,15 @@
   (define dims (parse-size "illustration" (require-field obj 'size)))
   (define weights (want-array "illustration weight" (hash-ref obj 'weight (lambda () '(2 1)))))
   (unless (= (length weights) 2) (fail-input "expected two illustration weights"))
-  (picture key target byte-index dims (want-positive "inside" (car weights)) (want-positive "outside" (cadr weights))))
+  (define wrap
+    (and (hash-has-key? obj 'wrap)
+         (let* ([opts (want-object "wrap" (require-field obj 'wrap))]
+                [side (want-string "side" (require-field opts 'side))])
+           (closed! "wrap" opts '(side gap minimum_cells))
+           (unless (member side '("inline-start" "inline-end")) (fail-input "invalid illustration side"))
+           (wrap-setting side (and (hash-has-key? opts 'gap) (want-non-negative "gap" (require-field opts 'gap)))
+                         (want-positive "minimum_cells" (hash-ref opts 'minimum_cells (lambda () 9)))))))
+  (picture key target byte-index dims (want-positive "inside" (car weights)) (want-positive "outside" (cadr weights)) wrap))
 
 (: parse-table (-> Json measured-table))
 (define (parse-table value)
