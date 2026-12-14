@@ -1734,6 +1734,8 @@ type ruby_span = {
   span_gaps : (int * int) list;
       (** Cluster ordinal, and the space to insert {i before} it.
           An ordinal equal to the line's end names the space after the last cluster. *)
+  span_distributed : bool;
+      (** Group shares are independent additions to the base. *)
 }
 
 (** Share [amount] out over [weights] the way §3.8.3 and §3.8.4 share an adjustment out over a line's sites: proportionally, with a leftover unit handed only to a non-integral share at the end [adjustment.remainder] answers.
@@ -1920,7 +1922,7 @@ let ruby_solid_pairs (text : Model.shaped_text) (style : Style.t) (mode : Model.
     Where the reading is no longer than the base, the base is set solid and the reading is placed inside it: [Solid] aligns the whole reading (§3.3.5 -- centered under nakatsuki,
     started under katatsuki), [Jis] opens the reading's own gaps in the ratio [1 : 2 : … : 2 : 1] and [Flush] aligns both ends and opens only the interior.
     Where the reading is longer, the reading is set solid and the {i base} is opened up instead, by the same three ratios -- and the leading and the trailing share of that are not always space on the line: §3.3.8 lets the reading hang over what is across the boundary instead, as far as Table 1's own [hang] permission goes. *)
-let place_ruby_span (paragraph : Paragraph.t) (style : Style.t) ~(construct : int)
+let place_ruby_span ?inlines (paragraph : Paragraph.t) (style : Style.t) ~(construct : int)
     ~(text : Model.shaped_text) ~(base_first : int) ~(base_last : int) ~(ann_first : int)
     ~(ann_last : int) ~(method_ : ruby_method) ~(line_start : int) ~(line_end : int)
     ~(indent : int) : ruby_span =
@@ -1937,7 +1939,15 @@ let place_ruby_span (paragraph : Paragraph.t) (style : Style.t) ~(construct : in
       (Array.exists (fun pair -> not pair) protected)
   in
   if reading <= base then begin
-    let deficit = Num.i32_sub base reading in
+    let base =
+      match inlines with
+      | Some sites when method_ <> Solid && base_first < base_last ->
+        let last = base_last - 1 in
+        let finish = sites.(last - line_start) +| i64 (cluster_body_advance paragraph last) in
+        Num.clamp_i32 (finish -| sites.(base_first - line_start))
+      | _ -> base
+    in
+    let deficit = max 0 (Num.i32_sub base reading) in
     let protected =
       ruby_solid_pairs text style paragraph.Paragraph.writing_mode ann_first ann_last
     in
@@ -1978,6 +1988,7 @@ let place_ruby_span (paragraph : Paragraph.t) (style : Style.t) ~(construct : in
       span_delta = leading;
       span_marks = List.rev !marks;
       span_gaps = [];
+      span_distributed = false;
     }
   end
   else begin
@@ -2030,6 +2041,7 @@ let place_ruby_span (paragraph : Paragraph.t) (style : Style.t) ~(construct : in
       span_delta = -centered;
       span_marks = solid_marks text ~first:ann_first ~last:ann_last ~start:0;
       span_gaps = List.filter (fun (_, amount) -> amount > 0) gaps;
+      span_distributed = method_ <> Solid;
     }
   end
 
@@ -2175,13 +2187,14 @@ let place_jukugo_phonetic (paragraph : Paragraph.t) (style : Style.t) ~(construc
     span_delta = Num.i32_sub placed.(0) start.(0);
     span_marks = marks;
     span_gaps = Hashtbl.fold (fun ordinal amount out -> (ordinal, amount) :: out) demands [];
+    span_distributed = false;
   }
 
 (** Every span of ruby whose base characters this line holds.
     §3.3.7's first paragraph is the dispatch a jukugo compound goes through: "if each run of ruby characters ...
     is less than or equal to two, attach each ruby text to the corresponding base ideographic character", which is §3.3.5's mono ruby, one run at a time.
     Only a compound with a run of three or more is set as a whole, by whichever of §3.3.7's second paragraph's two methods the style names -- and its [group] answer forces §3.3.6's [jis] whatever the document answers for ordinary group ruby (docs/decisions/jukugo-group-layout-distribution.md). *)
-let ruby_spans (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~(line_end : int)
+let ruby_spans ?inlines (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~(line_end : int)
     ~(indent : int) : ruby_span list =
   let runs =
     List.filter
@@ -2190,7 +2203,7 @@ let ruby_spans (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
   in
   if runs = [] then []
   else begin
-    let group = place_ruby_span paragraph style ~line_start ~line_end ~indent in
+    let group = place_ruby_span ?inlines paragraph style ~line_start ~line_end ~indent in
     let ordinals = List.sort_uniq compare (List.map (fun run -> run.rr_construct) runs) in
     List.concat_map
       (fun ordinal ->
@@ -2226,21 +2239,25 @@ let ruby_spans (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
 
 (** The space each cluster of the line has to be preceded by so that its ruby fits,
     with the position past the last cluster as the extra index.
-    Two spans that name the same boundary do not add up.
+    Group distributions add their own shares at each boundary.
+    Clearance demands at one boundary share the larger amount.
     Rule 1 of §3.3.8 states a prohibition rather than an amount, so each span's own demand is the least the boundary needs for {i that} span's reading to stay off its neighbor, and a boundary that satisfies the larger of two demands satisfies both (docs/decisions/mono-ruby-separation-split.md).
     Two halves of {i one} span -- §F.3's own two sides of one base character -- are added, and are already one demand by the time they get here. *)
 let ruby_gaps ~(line_start : int) ~(line_end : int) (spans : ruby_span list) : int array =
   let count = Num.usub line_end line_start in
   let gaps = Array.make (count + 1) 0 in
+  let shares = Array.make (count + 1) 0 in
   List.iter
     (fun span ->
       List.iter
         (fun (ordinal, amount) ->
           let local = ordinal - line_start in
-          if local >= 0 && local <= count && amount > gaps.(local) then gaps.(local) <- amount)
+          if local >= 0 && local <= count then
+            if span.span_distributed then shares.(local) <- Num.i32_add shares.(local) amount
+            else gaps.(local) <- max amount gaps.(local))
         span.span_gaps)
     spans;
-  gaps
+  Array.map2 Num.i32_add gaps shares
 
 (** The extra space each boundary of the line takes so that every jidori construct on it occupies the number of cells the caller declared.
     §3.7.3 states three things and the engine answers a fourth.
@@ -3315,7 +3332,8 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     cursor := !cursor +| i64 adjustments.(local)
   done;
   let attachments =
-    ruby_attachments paragraph spans ~line_start ~block_origin inlines
+    let positioned = ruby_spans ~inlines paragraph style ~line_start ~line_end ~indent in
+    ruby_attachments paragraph positioned ~line_start ~block_origin inlines
     @ emphasis_attachments paragraph ~line_start ~line_end ~block_origin inlines advances
     @ ornamented_attachments paragraph ~line_start ~line_end ~block_origin inlines advances
   in

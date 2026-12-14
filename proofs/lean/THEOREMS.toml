@@ -201,6 +201,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Jidori.reading_origin"
+module = "Jlreq.Jidori"
+statement = "(before after : List Nat) (width base count : Nat) (rem : Remainder) (dist : Ruby.Distribution) : origin before after width base count rem dist = leads (before ++ after) base count rem dist"
+type = "∀ (before after : List.{0} Nat) (width base count : Nat) (rem : Jlreq.Remainder) (dist : Jlreq.Ruby.Distribution), @Eq.{1} Nat (Jlreq.Jidori.origin before after width base count rem dist) (Jlreq.Jidori.leads (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) before after) base count rem dist)"
+model = "Jlreq.Jidori.origin"
+spec = "docs/adr/0047-source-member-annotation-metrics.md"
+witness = "Jlreq.Jidori.reading_origin_witness"
+rust = "plan_ruby_span"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Jidori.independent_shares"
+module = "Jlreq.Jidori"
+statement = "(widths : List Nat) (base count : Nat) (rem : Remainder) (dist : Ruby.Distribution) (multiple : 2 ≤ count) : (allocations widths base count rem dist).map List.sum = widths.map (fun width => width - base)"
+type = "∀ (widths : List.{0} Nat) (base count : Nat) (rem : Jlreq.Remainder) (dist : Jlreq.Ruby.Distribution) (multiple : @LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) count), @Eq.{1} (List.{0} Nat) (@List.map.{0, 0} (List.{0} Nat) Nat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0)))) (Jlreq.Jidori.allocations widths base count rem dist)) (@List.map.{0, 0} Nat Nat (fun (width : Nat) => @HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) width base) widths)"
+model = "Jlreq.Jidori.allocations"
+spec = "docs/adr/0047-source-member-annotation-metrics.md"
+witness = "Jlreq.Jidori.independent_shares_witness"
+rust = "base_distribution_plan_from_extent"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

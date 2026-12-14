@@ -334,31 +334,39 @@ rubyRuns req atoms kind shape runs
   where present = filter (\r -> any (contains (rubyBase r) . atomRange) atoms) runs
 
 rubySpacing :: Request -> [Atom] -> [(Int,Unit,Unit)]
-rubySpacing req atoms = others ++ mergedMono
+rubySpacing req atoms = fst (rubyPlan req atoms)
+
+type RubyPlan key = ([(Int,Unit,Unit)],[(key,Unit)])
+
+rubyPlan :: Request -> [Atom] -> RubyPlan (Int,Range)
+rubyPlan req atoms = (concatMap fst others ++ mergedMono,concatMap snd others)
   where
     source = prepareSource (shapedSource (requestText req))
-    monoPads = concatMap lower [k | k@(Ruby _ Mono _ _) <- requestConstructs req]
-    others = concatMap lower [k | k <- requestConstructs req, case k of Ruby _ Mono _ _ -> False; _ -> True]
+    monoPads = [pad | k@(Ruby _ Mono _ _) <- requestConstructs req, (pads,_) <- lower k, pad <- pads]
+    others = [(pads,[((index,base),lead) | (base,lead) <- shares])
+             | (index,k@(Ruby _ kind _ _)) <- zip [0..] (requestConstructs req), kind /= Mono
+             , (pads,shares) <- lower k]
     boundaries = Map.fromListWith max (concatMap boundary monoPads)
     boundary :: (Int,Unit,Unit) -> [(Int,Unit)]
     boundary (index,before,after) = case find ((==index) . atomIndex) atoms of
       Just a -> [(rangeStart (atomRange a),before),(rangeEnd (atomRange a),after)]
       Nothing -> []
     mergedMono = [(atomIndex a,before,after) | (n,a) <- zip [0 :: Int ..] atoms, let before = if n == 0 then Map.findWithDefault 0 (rangeStart (atomRange a)) boundaries else 0, let after = Map.findWithDefault 0 (rangeEnd (atomRange a)) boundaries, before > 0 || after > 0]
-    lower :: Construct -> [(Int,Unit,Unit)]
+    lower :: Construct -> [RubyPlan Range]
     lower (Ruby _ kind shape runs)
-      | kind == Jukugo && setting (requestStyle req) "ruby.jukugo_layout" == "phonetic" = phoneticSpacing req atoms shape (rubyRuns req atoms kind shape runs)
-      | otherwise = concatMap (lowerRun kind shape) (rubyRuns req atoms kind shape runs)
+      | kind == Jukugo && setting (requestStyle req) "ruby.jukugo_layout" == "phonetic" = [(phoneticSpacing req atoms shape (rubyRuns req atoms kind shape runs),[])]
+      | otherwise = map (lowerRun kind shape) (rubyRuns req atoms kind shape runs)
     lower _ = []
-    lowerRun :: RubyKind -> ShapedText -> RubyRun -> [(Int,Unit,Unit)]
+    lowerRun :: RubyKind -> ShapedText -> RubyRun -> RubyPlan Range
     lowerRun kind shape r = case bases of
-      [] -> []
+      [] -> ([],[])
       first:rest
-        | excess <= 0 -> []
+        | excess <= 0 -> ([],[])
         | any (>0) internal && kind /= Mono ->
             let weights = if jis then 1:internal ++ [1] else 0:internal ++ [0]
                 shares = weighted req excess weights
-            in zipWith3 (\a before after -> (atomIndex a,before,after)) bases (take 1 shares ++ replicate (length rest) 0) (drop 1 shares)
+                padding = zipWith3 (\a before after -> (atomIndex a,before,after)) bases (take 1 shares ++ replicate (length rest) 0) (drop 1 shares)
+            in (padding,[(rubyBase r,valueAt 0 shares)])
         | otherwise ->
             let shares = weighted req excess [1,1]
                 before = valueAt 0 shares
@@ -366,7 +374,7 @@ rubySpacing req atoms = others ++ mergedMono
                 lastBase = foldl (\_ a -> a) first rest
                 leading = max 0 (before-overhang req atoms True first rubyEm)
                 trailing = max 0 (after-overhang req atoms False lastBase rubyEm)
-            in [(atomIndex first,leading,0),(atomIndex lastBase,0,trailing)]
+            in ([(atomIndex first,leading,0),(atomIndex lastBase,0,trailing)],[])
       where
         bases = filter (contains (rubyBase r) . atomRange) atoms
         cs = annotationClusters shape (rubyAnnotation r)
@@ -410,6 +418,7 @@ overhang req atoms before base rubyEm = min rubyEm $ case neighbor of
 annotate :: Request -> [Atom] -> [Placement] -> ([Placement],[Attachment],Unit)
 annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeight+room)
   where
+    leadingShares = snd (rubyPlan req atoms)
     raw = concatMap annotation (zip [0..] (requestConstructs req))
     room = maximum (0:map (sizeBlock . attachmentSize) raw)
     pieces = structuralPieces req atoms
@@ -459,7 +468,8 @@ annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeig
                   delta = baseWidth-width
                   internal = rubyWeights (if jis then 2 else 1) (map (rubyTextClass req shape source) cs)
                   shares = if jis || not (null internal) && not (any (>0) internal) then weighted req (max 0 delta) (1:internal ++ [1]) else 0:weighted req (max 0 delta) internal ++ [0]
-                  shift | mono && delta >= 0 = if katatsuki then 0 else delta `quot` 2
+                  shift | Just leading <- lookup (i,rubyBase r) leadingShares = negate leading
+                        | mono && delta >= 0 = if katatsuki then 0 else delta `quot` 2
                         | mono = negate ((negate delta) `quot` 2)
                         | delta < 0 = negate ((negate delta) `quot` 2)
                         | otherwise = valueAt 0 shares

@@ -2,6 +2,8 @@
 --
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 
+import Jlreq.Ruby
+
 /-!
 # Jidori spacing at ruby boundaries
 
@@ -64,5 +66,48 @@ private theorem solid_boundaries_witness :
     allows [(0, 6), (6, 9)] 6 true = true ↔ true = true ∧
       ([(0, 6), (6, 9)] : List (Nat × Nat)).all (fun r => decide (6 ≤ r.1 ∨ r.2 ≤ 6)) = true :=
   solid_boundaries [(0, 6), (6, 9)] 6 true (by decide)
+
+/-- Freeze a separate distribution for every group on the same serial base. -/
+def allocations (widths : List Nat) (base count : Nat) (rem : Remainder)
+    (dist : Ruby.Distribution) : List (List Nat) :=
+  widths.map fun width => Ruby.groupShares (width - base) count rem dist
+
+/-- All frozen leading shares move the base forward. -/
+def leads (widths : List Nat) (base count : Nat) (rem : Remainder)
+    (dist : Ruby.Distribution) : Nat :=
+  ((allocations widths base count rem dist).map (fun xs => xs.headD 0)).sum
+
+/-- A reading that opens its base moves back by its own leading share. -/
+def origin (before after : List Nat) (width base count : Nat) (rem : Remainder)
+    (dist : Ruby.Distribution) : Nat :=
+  leads (before ++ width :: after) base count rem dist -
+    (Ruby.groupShares (width - base) count rem dist).headD 0
+
+/-- The other readings move the origin by exactly their leading shares, even at equal widths. -/
+theorem reading_origin (before after : List Nat) (width base count : Nat) (rem : Remainder)
+    (dist : Ruby.Distribution) :
+    origin before after width base count rem dist = leads (before ++ after) base count rem dist := by
+  simp [origin, leads, allocations, List.sum_append]
+  omega
+
+/-- Each reading spends its own excess over an adjustable base in full. -/
+theorem independent_shares (widths : List Nat) (base count : Nat) (rem : Remainder)
+    (dist : Ruby.Distribution) (multiple : 2 ≤ count) :
+    (allocations widths base count rem dist).map List.sum = widths.map (fun width => width - base) := by
+  simp only [allocations, List.map_map]
+  apply List.map_congr_left
+  intro width _
+  exact Ruby.groupShares_sum _ _ _ _ (Or.inl multiple)
+
+/-- A shorter and a longer reading accompany the odd surplus of 501. -/
+private theorem reading_origin_witness :
+    origin [1000] [3000] 2501 2000 2 .leading .jis = leads ([1000] ++ [3000]) 2000 2 .leading .jis :=
+  reading_origin [1000] [3000] 2501 2000 2 .leading .jis
+
+/-- Equal readings have separate allocations even when their values agree. -/
+private theorem independent_shares_witness :
+    (allocations [2501, 2501] 2000 2 .leading .jis).map List.sum =
+      [2501, 2501].map (fun width => width - 2000) :=
+  independent_shares [2501, 2501] 2000 2 .leading .jis (by decide)
 
 end Jlreq.Jidori

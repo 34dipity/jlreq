@@ -1639,7 +1639,7 @@ rubyCallerBindings lists group = do
               , expressionName source == Just cache && projectionOf "Model.clusterRange" cluster range -> pure ()
             _ -> Left "ruby classification must read the actual neighboring source cluster"
     _ -> Left "ruby classification must use ordinary TextRole and effective cluster metrics"
-  mapM_ (checkRubyInput lists group) ["Constructs.rubySpacing","Constructs.annotate"]
+  mapM_ (checkRubyInput lists group) ["Constructs.rubyPlan","Constructs.annotate"]
   parameters <- functionArguments group "Constructs.attach"
   expressions' <- callerExpressions group "Constructs.attach"
   case (parameters,namedCalls "Model.Attachment" 9 expressions') of
@@ -1660,7 +1660,7 @@ rubyCallerBindings lists group = do
 checkRubyInput :: ListBindings -> HsGroup GhcRn -> String -> Either String ()
 checkRubyInput lists group caller = do
   parameters <- functionArguments group caller
-  local <- localParameters group (if caller == "Constructs.rubySpacing" then "lowerRun" else "ruby")
+  local <- localParameters group (if caller == "Constructs.rubyPlan" then "lowerRun" else "ruby")
   expressions' <- consumedExpressions group caller
   case (parameters,namedCalls "Constructs.rubyWeights" 2 expressions') of
     (request:_,[[_,classes]]) -> case applicationView (unLoc classes) of
@@ -1668,7 +1668,7 @@ checkRubyInput lists group caller = do
         case applicationView (unLoc function) of
           Just (classifierName,[req,shape,source]) | qualified classifierName == "Constructs.rubyTextClass", expressionName req == Just request, Just cache <- expressionName source -> do
             (expectedShape,run) <- case (caller,local) of
-              ("Constructs.rubySpacing",[_kind,_annotation,run]) | projectionOf "Model.requestText" request shape -> do
+              ("Constructs.rubyPlan",[_kind,_annotation,run]) | projectionOf "Model.requestText" request shape -> do
                 bindings <- outerBindings group caller
                 unless (length [() | FunBind {fun_id=name} <- bindings,unLoc name == cache] == 1)
                   (Left "ruby base cache must be shared outside the run loop")
@@ -1682,7 +1682,7 @@ checkRubyInput lists group caller = do
             case applicationView (unLoc resolved) of
               Just (selection,[owner,range]) | qualified selection == "Constructs.annotationClusters", sameExpression owner expectedShape ->
                 case applicationView (unLoc range) of
-                  Just (selector,[actualRun]) | qualified selector == (if caller == "Constructs.rubySpacing" then "Model.rubyBase" else "Model.rubyAnnotation"), expressionName actualRun == Just run -> pure ()
+                  Just (selector,[actualRun]) | qualified selector == (if caller == "Constructs.rubyPlan" then "Model.rubyBase" else "Model.rubyAnnotation"), expressionName actualRun == Just run -> pure ()
                   _ -> Left "ruby slots must use the actual run range"
               _ -> Left "ruby slots must classify the same selected shaped clusters"
           _ -> Left "ruby slots must use the ordinary text classifier"

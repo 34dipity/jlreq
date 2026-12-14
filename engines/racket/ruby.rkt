@@ -24,6 +24,8 @@
          ruby-class-of
          plan-ruby
          character-hang
+         (struct-out base-plan)
+         (struct-out reading-plan)
          (struct-out plan))
 
 
@@ -97,6 +99,9 @@
               [tails : (HashTable Natural Integer)]
               [attachments : (Listof attachment)])
   #:transparent)
+
+(struct base-plan plan () #:transparent)
+(struct reading-plan plan ([position : (-> Integer (Listof attachment))]) #:transparent)
 
 (: shares (-> Integer (Listof Integer) Style (Listof Integer)))
 (define (shares total weights style)
@@ -272,16 +277,18 @@
     (for/list : (Listof Integer) ([found : base (in-vector bases)]) (base-trailing-class found)))
   (cond
     [(<= reading width)
-     (define-values (offsets gaps)
-       (spread (chk- width reading) widths
-               (distribution-weights reading-classes reading-classes flush?) style))
-     (plan (ann (make-hash) (HashTable Natural Integer))
-           (ann (make-hash) (HashTable Natural Integer))
-           (for/list : (Listof attachment)
-             ([found : annotation (in-list readings)] [at : Integer (in-list offsets)])
-             (attachment (ruby-index one) anchor 0 0 at
-                         (annotation-start found) (annotation-end found)
-                         (annotation-advance found) (annotation-size found) (annotation-orientation found) #f)))]
+     (define (position [extra : Integer]) : (Listof attachment)
+       (define-values (offsets _gaps)
+         (spread (chk+ (chk- width reading) extra) widths
+                 (distribution-weights reading-classes reading-classes flush?) style))
+       (for/list : (Listof attachment)
+         ([found : annotation (in-list readings)] [at : Integer (in-list offsets)])
+         (attachment (ruby-index one) anchor 0 0 at
+                     (annotation-start found) (annotation-end found)
+                     (annotation-advance found) (annotation-size found) (annotation-orientation found) #f)))
+     (reading-plan (ann (make-hash) (HashTable Natural Integer))
+                   (ann (make-hash) (HashTable Natural Integer))
+                   (position 0) position)]
     [else
      (define-values (offsets gaps)
        (spread (chk- reading width) base-widths
@@ -303,8 +310,8 @@
      (define final (max 0 (chk- (last gaps) (if solid? (trail unit) 0))))
      (when (positive? final)
        (hash-set! tails (base-index (vector-ref bases (sub1 (vector-length bases)))) final))
-     (plan separations tails
-           (place-annotations (ruby-index one) anchor (- (car gaps)) readings))]))
+     (define marks (place-annotations (ruby-index one) anchor (- (car gaps)) readings))
+     (if solid? (plan separations tails marks) (base-plan separations tails marks))]))
 
 
 

@@ -1657,6 +1657,9 @@
                          [complex name])]))))
      (define separations : (HashTable Natural Integer) (make-hasheqv))
      (define tails : (HashTable Natural Integer) (make-hasheqv))
+     (define before-shares : (HashTable Natural Integer) (make-hasheqv))
+     (define after-shares : (HashTable Natural Integer) (make-hasheqv))
+     (define pending : (Listof (List Natural Natural plan)) '())
      (define attachments : (HashTable Natural (Listof attachment)) (make-hasheqv))
      (for ([one : ornament (in-list ornaments)])
        (define bases : (Vectorof ornament-base)
@@ -1702,18 +1705,37 @@
                       (lambda ([em : Positive-Integer])
                         (hang-after para style ornamented last-index em))
                       style (paragraph-writing-mode para)))
+         (set! pending (cons (list first-index last-index found) pending))
+         (define (combine [standing : Integer] [amount : Integer]) : Integer
+           (if (base-plan? found) (chk+ standing amount) (max standing amount)))
          (for ([(index amount) (in-hash (plan-separations found))])
-           (hash-update! separations index
-                         (lambda ([standing : Integer]) (max standing amount))
-                         (lambda () 0)))
+           (hash-update! (if (base-plan? found) before-shares separations) index
+                         (lambda ([standing : Integer]) (combine standing amount)) (lambda () 0)))
          (for ([(index amount) (in-hash (plan-tails found))])
-           (hash-update! tails index
-                         (lambda ([standing : Integer]) (max standing amount))
-                         (lambda () 0)))
-         (for ([piece : attachment (in-list (plan-attachments found))])
-           (hash-update! attachments (attachment-anchor piece)
-                         (lambda ([standing : (Listof attachment)]) (cons piece standing))
-                         (lambda () '())))))
+           (hash-update! (if (base-plan? found) after-shares tails) index
+                         (lambda ([standing : Integer]) (combine standing amount)) (lambda () 0)))))
+     (for ([(index amount) (in-hash before-shares)])
+       (hash-update! separations index (lambda ([n : Integer]) (chk+ n amount)) (lambda () 0)))
+     (for ([(index amount) (in-hash after-shares)])
+       (hash-update! tails index (lambda ([n : Integer]) (chk+ n amount)) (lambda () 0)))
+     (for ([entry (in-list (reverse pending))])
+       (define first-index (car entry))
+       (define last-index (cadr entry))
+       (define found (caddr entry))
+       (define extra
+         (if (reading-plan? found)
+             (for/fold ([sum : Integer 0]) ([i : Natural (in-range first-index last-index)])
+               (chk+ sum (max (hash-ref tails i (lambda () 0))
+                              (hash-ref separations (add1 i) (lambda () 0)))))
+             0))
+       (define marks-to-place
+         (if (and (reading-plan? found) (positive? extra))
+             ((reading-plan-position found) extra)
+             (plan-attachments found)))
+       (for ([piece : attachment (in-list marks-to-place)])
+         (hash-update! attachments (attachment-anchor piece)
+                       (lambda ([standing : (Listof attachment)]) (cons piece standing))
+                       (lambda () '()))))
      (for/vector : Items ([one : item (in-vector ornamented)] [index : Natural (in-naturals)])
        (struct-copy item one
                     [separation (hash-ref separations index (lambda () 0))]
