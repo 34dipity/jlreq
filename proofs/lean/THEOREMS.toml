@@ -1233,6 +1233,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.scaled_metric"
+module = "Jlreq.PageGrid"
+statement = "(value width depth : Int) : scaledMetric value width depth = min 2147483647 (max (-2147483648) ((value * width).tdiv depth))"
+type = ""
+model = "Jlreq.PageGrid.scaledMetric"
+spec = "docs/adr/0033-one-character-size-is-two-numbers.md"
+witness = "Jlreq.PageGrid.scaled_metric_witness"
+rust = "scaled_metric"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

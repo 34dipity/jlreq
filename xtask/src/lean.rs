@@ -2058,6 +2058,31 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq/src/units.rs",
+            "metric_quotient(metric_product(value, inline), block)",
+            "metric_quotient(metric_product(0, inline), block)",
+        ),
+        (
+            "crates/jlreq/src/units.rs",
+            "checked_mul(i64::from(raw_inline_extent(inline)))",
+            "checked_add(i64::from(raw_inline_extent(inline)))",
+        ),
+        (
+            "crates/jlreq/src/units.rs",
+            "checked_div(i64::from(raw_block_extent(block)))",
+            "checked_mul(i64::from(raw_block_extent(block)))",
+        ),
+        (
+            "crates/jlreq/src/units.rs",
+            "Err(_) if scaled.is_negative() => i32::MIN",
+            "Err(_) if scaled.is_negative() => i32::MAX",
+        ),
+        (
+            "crates/jlreq/src/engine/preparation.rs",
+            "crate::units::scaled_metric(value, self.inline, self.block)",
+            "value",
+        ),
+        (
             "crates/jlreq-core/src/region/page_plan/tables.rs",
             "t.mark <= mark",
             "t.mark < mark",
