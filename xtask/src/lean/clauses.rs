@@ -1586,6 +1586,54 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "2.6.3",
+            0,
+            "Place running heads on both even pages and odd pages",
+            "Place running heads on even pages",
+        ),
+        (
+            "2.6.3",
+            1,
+            "柱を偶数ページ及び奇数ページの両方に配置する方式",
+            "柱を偶数ページに配置する方式",
+        ),
+        (
+            "2.6.3",
+            0,
+            "Place running heads only on odd pages",
+            "Place running heads only on even pages",
+        ),
+        (
+            "2.6.3",
+            1,
+            "柱を奇数ページのみに配置する方式",
+            "柱を偶数ページのみに配置する方式",
+        ),
+        (
+            "2.6.3",
+            0,
+            "Pages on which running heads should be hidden",
+            "Pages on which running heads should be printed",
+        ),
+        (
+            "2.6.3",
+            1,
+            "ノンブルを表示しないページ",
+            "ノンブルを表示するページ",
+        ),
+        (
+            "2.6.3",
+            0,
+            "page numbers continue throughout the whole book",
+            "page numbers skip blank leaves",
+        ),
+        (
+            "2.6.3",
+            1,
+            "1冊の本を通して数字を連続させる方法",
+            "1冊の本の中で数字を繰り返す方法",
+        ),
+        (
             "2.6.1",
             0,
             "double or one and a half times",

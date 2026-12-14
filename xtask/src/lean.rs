@@ -2084,6 +2084,61 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "number % 2 == 0 { copy.even }",
+            "number % 2 == 1 { copy.even }",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "copy.even } else { copy.odd",
+            "copy.odd } else { copy.even",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "page.pointer(\"/columns/0/lines/0\")",
+            "page.pointer(\"/columns/0/lines/1\")",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "grid.place_labels(mode, number, labels)",
+            "grid.place_labels(mode, 1, labels)",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "size)| size), copy.number",
+            "size)| size), None",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "head.zip(positions.running_head())",
+            "head.zip(positions.page_number())",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "copy.number.zip(positions.page_number())",
+            "copy.number.zip(positions.running_head())",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "label_json(&number.to_string(), size, point)",
+            "label_json(\"1\", size, point)",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "input.grid.zip(input.labels)",
+            "input.grid.zip(None)",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "label_leaf(leaf, grid, mode, copy)?",
+            "None",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            ".and_then(|rows| rows.get(first))",
+            " .and_then(|rows| rows.last())",
+        ),
+        (
             "crates/jlreq-core/src/region/grid/labels.rs",
             "self.narrow = true;",
             "self.narrow = false;",
@@ -4288,6 +4343,45 @@ mod tests {
                 (
                     "non_empty_string(fields.get(\"id\"), \"table id\")?",
                     "string(fields.get(\"id\"), \"table id\")?",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn label_measurements_and_blank_pages_are_checked() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    "labels.get(\"odd_head\").map(running_head)",
+                    "labels.get(\"even_head\").map(running_head)",
+                ),
+                (
+                    ".and_then(|page| page.get(\"labels\"))",
+                    ".and_then(|_| None)",
+                ),
+                (
+                    "copy.even.is_some() || copy.number.is_none()",
+                    "copy.even.is_some() && copy.number.is_none()",
+                ),
+                ("copy.odd.is_none()", "copy.odd.is_some()"),
+                ("if blank {", "if !blank {"),
+                (
+                    "validate_labels(page, columns.is_empty())?;",
+                    "validate_labels(page, false)?;",
+                ),
+                (
+                    "i32_value(label.get(\"x\"), \"label x\")",
+                    "non_negative_i32(label.get(\"x\"), \"label x\")",
+                ),
+                (
+                    "i32_value(label.get(\"y\"), \"label y\")",
+                    "i32_value(label.get(\"x\"), \"label y\")",
+                ),
+                (
+                    "\"layout.label-does-not-fit\"",
+                    "\"layout.line-does-not-fit\"",
                 ),
             ],
         )]);
