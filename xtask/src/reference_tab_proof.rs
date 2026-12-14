@@ -1857,7 +1857,7 @@ mod tests {
         Option<&'static str>,
     );
 
-    fn ocaml_reader_changes() -> [ReaderChange; 7] {
+    fn ocaml_reader_changes() -> [ReaderChange; 8] {
         let protocol = "engines/ocaml/proto/protocol.ml";
         let main = "engines/ocaml/bin/jlreq_ocaml_engine.ml";
         [
@@ -1871,6 +1871,12 @@ mod tests {
                 protocol,
                 "String.for_all Json.is_space line",
                 "String.exists Json.is_space line",
+                None,
+            ),
+            (
+                "engines/ocaml/lib/utf8.ml",
+                "let is_valid (text : string) : bool =",
+                "let is_valid (text : string) : bool =\n  let text = String.sub text 0 0 in",
                 None,
             ),
             (protocol, "Utf8.is_valid line", "Utf8.is_valid \"\"", None),
@@ -1946,7 +1952,7 @@ mod tests {
                     extract()
                         .expect_err("unverified call")
                         .to_string()
-                        .contains("reader"),
+                        .contains("Failure(\"reader:"),
                     "{after}"
                 ),
             }
