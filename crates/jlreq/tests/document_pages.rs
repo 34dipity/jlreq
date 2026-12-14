@@ -60,6 +60,56 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn printed_labels_replay_measured_heads_and_generated_folios() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let labels = jlreq::PageLabels::try_new(8.25)?.with_running_heads("日 \"本\"", Some("章"))?;
+    let mut builder = DocumentBuilder::new("日\n本\n語");
+    builder.page_labels(labels);
+    let book = builder.build()?;
+    let page = PageFormat::try_new(16.0, 8, 2, 1)?;
+    let options = LayoutOptions::for_pages(page);
+    let saved = jlreq::replay::write(&book, &options, &fonts);
+    ensure!(saved.contains("labels font-size=528 odd-head="), "{saved}");
+    let replay = jlreq::replay::read(&saved)?;
+    ensure_eq!(replay.document(), &book);
+    let layout = jlreq::layout_document(&book, &fonts, options)?;
+    ensure_eq!(replay.replay(&fonts)?, layout);
+    ensure_eq!(
+        jlreq::replay::write_document(replay.document(), replay.options(), &fonts),
+        saved
+    );
+    Ok(())
+}
+
+#[test]
+fn printed_labels_reject_ambiguous_or_incomplete_replay_records() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let book = DocumentBuilder::new("本").build()?;
+    let options = LayoutOptions::for_pages(PageFormat::try_new(16.0, 4, 2, 1)?);
+    let saved = jlreq::replay::write_document(&book, &options, &fonts);
+    let legacy = jlreq::replay::write(&book, &LayoutOptions::try_new(64.0, 16.0)?, &fonts);
+    let valid = "labels font-size=512\n";
+    ensure!(jlreq::replay::read(&format!("{saved}{valid}")).is_ok());
+    ensure!(jlreq::replay::read(&format!("{legacy}{valid}")).is_err());
+    for bad in [
+        "labels",
+        "labels font-size=0",
+        "labels font-size=512 even-head=\"章\"",
+        "labels font-size=512 odd-head=\"\"",
+        "labels font-size=512 odd-head=\"章\\n節\"",
+        "labels font-size=512 font-size=512",
+        "labels font-size=512\nlabels font-size=512",
+        "labels font-size=512 extra=1",
+    ] {
+        ensure!(
+            jlreq::replay::read(&format!("{saved}{bad}\n")).is_err(),
+            "{bad}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn printed_labels_keep_separate_text_ranges_and_use_document_fonts() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let text = "日\n本\n語\nの\n本";
