@@ -273,6 +273,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Jidori.mono_odd_unit"
+module = "Jlreq.Jidori"
+statement = "(excess : Nat) (rem : Remainder) (tabbed : Bool) : monoLead excess rem tabbed = excess / 2 + 1 ↔ tabbed = false ∧ rem = .leading ∧ excess % 2 = 1"
+type = "∀ (excess : Nat) (rem : Jlreq.Remainder) (tabbed : Bool), Iff (@Eq.{1} Nat (Jlreq.Jidori.monoLead excess rem tabbed) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) excess (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (And (@Eq.{1} Bool tabbed Bool.false) (And (@Eq.{1} Jlreq.Remainder rem Jlreq.Remainder.leading) (@Eq.{1} Nat (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) excess (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))))"
+model = "Jlreq.Jidori.monoLead"
+spec = "docs/decisions/ruby-distribution-and-rounding.md"
+witness = "Jlreq.Jidori.mono_odd_unit_witness"
+rust = "ruby_enclosure"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

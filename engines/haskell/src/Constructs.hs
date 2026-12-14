@@ -380,6 +380,8 @@ rubyPlan req atoms = (concatMap fst others ++ mergedMono,concatMap snd others)
         | excess <= 0 -> ([],[])
         | any (lineTabAtom req) atoms && all (parallelAtom req) bases -> ([],[])
         | kind == Mono && (singleTabField req atoms (rubyBase r) || initialReserved first) -> ([],[])
+        | kind == Mono, Just (base,lead,tailSpace,Nothing) <- initialMono req atoms
+        , base == atomRange first -> ([(atomIndex first,lead,tailSpace)],[])
         | any (>0) internal && kind /= Mono ->
             let weights = if jis then 1:internal ++ [1] else 0:internal ++ [0]
                 shares = weighted req excess weights
@@ -414,18 +416,19 @@ singleTabField req atoms range = any precedes atoms && all endsField atoms
 -- | Inside jidori the tab and the run floor are first measured without either clearance.
 initialMono :: Request -> [Atom] -> Maybe (Range,Unit,Unit,Maybe Range)
 initialMono req atoms@(a:sign:_) | lineTabAtom req sign, not (parallelAtom req a) =
-  case excesses of
+  case demands of
     [] -> Nothing
-    xs -> let excess = maximum xs
-              lead = excess `quot` 2
+    xs -> let lead = maximum (map fst xs)
+              tailSpace = maximum (map snd xs)
               run = find (\r -> r `contains` atomRange sign) [r | (_,Jidori r _) <- atomConstructs a]
-              room = overhang req atoms True a (sizeInline (atomSize a) `quot` 2)
-          in Just (atomRange a,max 0 (lead-room),excess-lead,run)
+          in Just (atomRange a,lead,tailSpace,run)
   where
-    excesses = [excess | Ruby _ Mono shape runs <- requestConstructs req, r <- runs
-               , rubyBase r == atomRange a
-               , let excess = sum (map clusterAdvance (annotationClusters shape (rubyAnnotation r)))-atomOwn a
-               , excess > 0]
+    demands = [(max 0 (center-overhang req atoms True a rubyEm),excess-center)
+              | Ruby _ Mono shape runs <- requestConstructs req, r <- runs, rubyBase r == atomRange a
+              , let cs = annotationClusters shape (rubyAnnotation r)
+              , let rubyEm = maximum (0:map (sizeInline . fromMaybe (shapedSize shape) . clusterSize) cs)
+              , let excess = sum (map clusterAdvance cs)-atomOwn a
+              , excess > 0, let center = excess `quot` 2]
 initialMono _ _ = Nothing
 
 clearTabFields :: Request -> [Atom] -> [Placement] -> ([Placement],Unit)

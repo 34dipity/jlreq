@@ -202,4 +202,21 @@ private theorem initial_floor_witness :
     (initialRepair 1000 1000 4000 = 0 ↔ 1000 = 0 ∨ 4000 ≤ 1000) :=
   initial_floor 1000 1000 4000
 
+/-- At the head of a tabbed line the actual hull determines the clearance.
+Ordinary serial layout distributes the same surplus over two sites. -/
+def monoLead (excess : Nat) (rem : Remainder) (tabbed : Bool) : Nat :=
+  if tabbed then (Ruby.centerSplit excess).1 else (Ruby.halve rem excess).1
+
+/-- The two choices differ by a leading unit exactly for odd serial leading allocations. -/
+theorem mono_odd_unit (excess : Nat) (rem : Remainder) (tabbed : Bool) :
+    monoLead excess rem tabbed = excess / 2 + 1 ↔
+      tabbed = false ∧ rem = .leading ∧ excess % 2 = 1 := by
+  cases rem <;> cases tabbed <;> simp [monoLead, Ruby.centerSplit, Ruby.halve] <;> omega
+
+/-- The 1665-unit reading has a 665-unit surplus over its 1000-unit base. -/
+private theorem mono_odd_unit_witness :
+    monoLead 665 .leading false = 333 ↔
+      false = false ∧ Remainder.leading = .leading ∧ 665 % 2 = 1 :=
+  mono_odd_unit 665 .leading false
+
 end Jlreq.Jidori

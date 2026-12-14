@@ -723,16 +723,24 @@
     (define index (+ first offset))
     (define one (vector-ref items index))
     (cond
-      [(and (positive? offset)
-            (line-sign? para (vector-ref items (sub1 index)))
+      [(and (or (and (zero? offset) (< 1 count) (line-sign? para (vector-ref items (add1 index))))
+                (and (positive? offset) (line-sign? para (vector-ref items (sub1 index)))))
             (or (= (add1 offset) count) (line-sign? para (vector-ref items (add1 index))))
             (ormap mono? (item-attachments one)))
-       (vector-set! fixed offset 0)
-       (vector-set! fixed (add1 offset) 0)
-       (for/fold ([edges : (Pairof Integer Integer) (cons 0 0)])
-                 ([mark : attachment (in-list (item-attachments one))] #:when (mono? mark))
-         (cons (max (car edges) (- (attachment-offset mark)))
-               (max (cdr edges) (+ (attachment-offset mark) (attachment-advance mark)))))]
+       (define edges
+         (for/fold ([span : (Pairof Integer Integer) (cons 0 0)])
+                   ([mark : attachment (in-list (item-attachments one))] #:when (mono? mark))
+           (cons (max (car span) (- (attachment-offset mark)))
+                 (max (cdr span) (+ (attachment-offset mark) (attachment-advance mark))))))
+       (cond
+         [(zero? offset)
+          (vector-set! fixed 0 (min (vector-ref fixed 0) (car edges)))
+          (vector-set! fixed 1 (max 0 (- (cdr edges) (item-advance one))))
+          (cons 0 0)]
+         [else
+          (vector-set! fixed offset 0)
+          (vector-set! fixed (add1 offset) 0)
+          edges])]
       [else (cons 0 0)])))
 
 (: clear-tab-fields! (-> paragraph Items Natural (Vectorof (Pairof Integer Integer))

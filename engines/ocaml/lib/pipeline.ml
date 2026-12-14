@@ -2032,6 +2032,9 @@ let place_ruby_span ?inlines (paragraph : Paragraph.t) (style : Style.t) ~stacks
     let method_ = if bases <= 1 || no_open protected || Option.is_some parallel then Solid else method_ in
     let leading, interior, trailing =
       match method_ with
+      | Solid when bases = 1 && base_first = line_start && base_last < line_end
+                   && is_line_tab paragraph base_last ->
+        (surplus / 2, [||], surplus - (surplus / 2))
       | Solid ->
         let shares = ruby_shares surplus [ 1; 1 ] remainder in
         (shares.(0), Array.make (max 0 (bases - 1)) 0, shares.(1))
@@ -2871,7 +2874,10 @@ let centered_expansion paragraph ~line_start positions stops pads gaps need =
     A tab that finds no stop past the cursor makes the line unmeasurable rather than wrong: the width is [i64::MAX], which the cost function reads as a line that cannot be chosen at all.
     The space a reading forces between two base characters (§3.3.6, §F.3) is part of what the line sets and not an adjustment of it, so it is counted here: a line whose ruby does not fit is a line that is too wide, and the search has to see that before it chooses.
     So is the width of a warichu or a furiwake, which is the whole point of dividing one into sublines: a note that would not fit on the line written straight out fits when it is written on two. *)
-let ruby_occupied ~line_start positions spans occupied =
+let ruby_occupied paragraph ~line_start ~line_end positions spans occupied =
+  if not (List.exists (is_line_tab paragraph)
+      (List.init (Num.usub line_end line_start) (( + ) line_start))) then occupied
+  else
   List.fold_left (fun bound span ->
       let origin = positions.(span.span_anchor - line_start) +| i64 span.span_delta in
       List.fold_left (fun limit (index, offset) ->
@@ -2895,7 +2901,7 @@ let measure_line (paragraph : Paragraph.t) (style : Style.t) ~(start : int) ~(fi
   let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end in
   let natural = Array.fold_left (fun at step -> at +| i64 step)
       (i64 indent +| i64 fixed_gaps.(0)) steps in
-  let natural = ruby_occupied ~line_start positions spans natural in
+  let natural = ruby_occupied paragraph ~line_start ~line_end positions spans natural in
   let available = i64 paragraph.Paragraph.line_extent in
   if exhausted then Num.i64_max
   else if le natural available then natural
@@ -2911,7 +2917,7 @@ let measure_line (paragraph : Paragraph.t) (style : Style.t) ~(start : int) ~(fi
     in
     if incomplete then Num.i64_max
     else
-      let occupied = ruby_occupied ~line_start positions spans positions.(count) in
+      let occupied = ruby_occupied paragraph ~line_start ~line_end positions spans positions.(count) in
       occupied -| hanging_amount paragraph style ~line_end occupied available
 
 (** §3.2's orientation of one cluster.
@@ -3335,7 +3341,7 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
   let content_width =
     Array.fold_left (fun sum step -> sum +| i64 step) (i64 indent +| i64 gaps.(0)) steps
   in
-  let content_width = ruby_occupied ~line_start positions spans content_width in
+  let content_width = ruby_occupied paragraph ~line_start ~line_end positions spans content_width in
   let remaining = i64 paragraph.Paragraph.line_extent -| content_width in
   let non_negative = if lt remaining 0L then 0L else remaining in
   let alignment_offset =
@@ -3478,7 +3484,7 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     if count = 0 then (0, 0)
     else (text.clusters.(line_start).first, text.clusters.(line_end - 1).last)
   in
-  let occupied = ruby_occupied ~line_start inlines spans !cursor -| alignment_offset in
+  let occupied = ruby_occupied paragraph ~line_start ~line_end inlines spans !cursor -| alignment_offset in
   let hanging =
     hanging_amount paragraph style ~line_end occupied (i64 paragraph.Paragraph.line_extent)
   in
