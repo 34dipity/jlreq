@@ -17,7 +17,9 @@
     The runner associates unique ids in any order, so a dropped, duplicate, or unknown answer is a protocol error rather than a wrong answer, and every request gets exactly one line back.
 
     The suite files on disk carry two more fields beside [request]: [rules], which is the coverage gate's provenance, and [expected].
-    The runner strips both before sending, so an engine never sees them and this reader refuses them -- an envelope carrying [expected] into an engine would mean the runner is asking the engine to grade itself.
+    The runner strips both before sending.
+    Direct input may also include a complete case.
+    The engine checks the recorded response and computes the answer from [request].
 
     {1 Closed at both ends}
 
@@ -137,44 +139,159 @@ module Expected = struct
     in
     record [ ("refusal", refusal) ] value
     || record [ ("lines", items line); ("diagnostics", items diagnostic) ] value
+  exception Bad_record
+
+  let require condition = if not condition then raise Bad_record
+  let get = function Some value -> value | None -> raise Bad_record
+  let field obj name = get (Json.member name obj)
+  let values obj name = get (Json.array_value (field obj name))
+  let name obj key = get (Json.member_string key obj)
+  let raw obj key = get (Json.integer_value (field obj key))
+  let count obj total = require (List.length (Json.names obj) = total)
+  let pair obj key =
+    match values obj key with
+    | [ a; b ] -> (get (Json.integer_value a), get (Json.integer_value b))
+    | _ -> raise Bad_record
+
+  let refusal item =
+    count item 3;
+    require (text (field item "block_id"));
+    let first, last = pair item "range" in
+    require (first >= 0L);
+    match name item "code" with
+    | "input.break-inside-construct" -> first <= last
+    | "layout.heading-does-not-fit" -> first = 0L && last >= 0L
+    | "layout.footnote-does-not-fit" | "layout.line-does-not-fit" -> first < last
+    | "layout.table-does-not-fit" | "layout.illustration-does-not-fit" -> first = 0L && last = 0L
+    | _ -> false
+
+  let mark = record [ ("block_id", text); ("offset", ordinal) ]
+
+  let picture =
+    record [ ("anchor", mark); ("size", size);
+             ("placement", choice [ "after-reference"; "column-foot"; "next-column";
+                                    "inline-start"; "inline-end" ]) ]
+
+  let continuation value =
+    Json.is_null value || offsets (fun _ other -> other >= 0L) value
+
+  let fragment item =
+    let flag value = value = Json.Bool true || value = Json.Bool false in
+    let more = not (Json.is_null (field item "previous")) in
+    let last = Json.is_null (field item "next") in
+    record
+      [ ("anchor", mark); ("size", size); ("previous", continuation); ("next", continuation);
+        ("rows", offsets (fun a b -> a < b && (a > 0L) = more));
+        ("caption", fun v -> flag v && (not more || v = Json.Bool false));
+        ("header", flag); ("leading_rule", ( = ) (Json.Bool true));
+        ("trailing_rule", fun v -> flag v && (not last || v = Json.Bool true)) ] item
+
+  let separator top rule =
+    record [ ("x", length); ("y", length); ("length", positive); ("thickness", positive) ] rule
+    && Int64.add (raw rule "y") (raw rule "thickness") <= top
+
+  module Keys = Set.Make (String)
+  module Marks = Set.Make (struct
+    type t = string * int64
+    let compare = compare
+  end)
+
+  type part = { key : string; anchor : Marks.elt; last : int64; at : Json.t; after : Json.t }
+
+  let record_row (marks, body, ids, prior as state) row =
+    let key = name row "block_id" in
+    let here = Json.Array [ field row "page"; field row "column" ] in
+    require (String.length key > 0 && length (field row "x") && length (field row "y"));
+    match (Json.member "table" row, Json.member "illustration" row) with
+    | Some table, _ -> count row 6; require (fragment table); state
+    | _, Some image -> count row 6; require (picture image); state
+    | None, None ->
+        let data = field row "line" in
+        require (line data);
+        let width = match Json.member "measure" row with
+          | Some measure -> require (positive measure); 1
+          | None -> 0
+        in
+        let moved = Option.fold ~none:true ~some:(fun p -> p.at <> here) prior in
+        (match Json.member "footnote" row with
+        | None ->
+            count row (6 + width);
+            require (moved && not (Keys.mem key ids));
+            let add set cluster = Marks.add (key, fst (pair cluster "range")) set in
+            (List.fold_left add marks (values data "clusters"), Keys.add key body, ids, prior)
+        | Some note ->
+            count row (7 + width);
+            count note 4;
+            let target = field note "anchor" and rule = field note "rule" in
+            let before = field note "previous" and after = field note "next" in
+            let first, last = pair data "range" in
+            require (mark target && continuation before && continuation after);
+            let anchor = (name target "block_id", raw target "offset") in
+            require (if moved then separator (raw row "y") rule else Json.is_null rule);
+            (match prior with
+            | Some p when String.equal p.key key ->
+                require (p.anchor = anchor && p.last = first
+                         && p.after = (if moved then here else Json.Null)
+                         && before = (if moved then p.at else Json.Null))
+            | _ ->
+                require (Option.fold ~none:true ~some:(fun p -> Json.is_null p.after) prior
+                         && first = 0L && Json.is_null before && Marks.mem anchor marks
+                         && not (Keys.mem key body || Keys.mem key ids)));
+            (marks, body, Keys.add key ids, Some { key; anchor; last; at = here; after }))
+
+  let partition spreads rows =
+    let column n (index, cursor, rest) item =
+      count item 2;
+      let a, b = pair item "lines" in
+      require (raw item "index" = index && a = cursor && a < b);
+      let rec consume at tail =
+        if at = b then tail
+        else match tail with
+          | [] -> raise Bad_record
+          | row :: remaining ->
+              require (raw row "page" = n && raw row "column" = index);
+              consume (Int64.succ at) remaining
+      in
+      (Int64.succ index, b, consume a rest)
+    in
+    let page index (n, previous, cursor, rest) leaf =
+      count leaf 3;
+      let side = name leaf "side" in
+      require (raw leaf "number" = n && index = Int64.div n 2L &&
+               (side = "left" || side = "right") && side <> previous);
+      let _, pos, remaining = List.fold_left (column n) (0L, cursor, rest) (values leaf "columns") in
+      (Int64.succ n, side, pos, remaining)
+    in
+    let spread (index, state) group =
+      count group 2;
+      let pages = values group "pages" in
+      require (raw group "index" = index && pages <> []);
+      (Int64.succ index, List.fold_left (page index) state pages)
+    in
+    let _, (_, _, _, rest) = List.fold_left spread (0L, (1L, "", 0L, rows)) spreads in
+    require (rest = [])
+
+  let document matches_grid value =
+    try
+      match Json.member "refusal" value with
+      | Some refused -> count value 1; refusal refused
+      | None ->
+          count value 4;
+          let grid = field value "grid" and rows = values value "lines" in
+          let spreads = values value "spreads" in
+          let message = record [ ("block_id", text); ("diagnostic", diagnostic) ] in
+          require (matches_grid grid && items message (field value "diagnostics"));
+          if Json.is_null grid then
+            spreads = [] && List.for_all (record [ ("block_id", text); ("line", line) ]) rows
+          else (
+            require (record [ ("width", positive); ("height", positive); ("line_extent", positive) ] grid);
+            partition spreads rows;
+            let _, _, _, prior =
+              List.fold_left record_row (Marks.empty, Keys.empty, Keys.empty, None) rows
+            in
+            Option.fold ~none:true ~some:(fun p -> Json.is_null p.after) prior)
+    with Bad_record -> false
 end
-
-(** Check the envelope in field order before reading the paragraph or document. *)
-let request_of_json (envelope : Json.t) : request =
-  if Option.is_none (Json.object_value envelope) then fail "message must be an object";
-  let version =
-    match Json.member_string "protocol" envelope with
-    | Some found when String.equal found protocol || String.equal found document_protocol -> found
-    | _ -> fail "unsupported protocol"
-  in
-  if Json.member_string "spec" envelope <> Some spec then fail "unsupported specification";
-  let id =
-    match Json.member_string "id" envelope with
-    | Some found when String.length found > 0 -> found
-    | _ -> fail "id must be a non-empty string"
-  in
-  let body =
-    match Json.member "request" envelope with
-    | None -> fail "request is required"
-    | Some found when Option.is_some (Json.object_value found) -> found
-    | Some _ -> fail "request must be an object"
-  in
-  let names = Json.names envelope in
-  List.iter
-    (function
-      | "protocol" | "spec" | "id" | "request" | "expected" | "rules" -> ()
-      | _ -> fail "unexpected envelope field")
-    names;
-  if List.mem "expected" names <> List.mem "rules" names then
-    fail "expected and rules must occur together";
-  (match (Json.member "rules" envelope, Json.member "expected" envelope) with
-  | Some labels, Some result ->
-      if not (Expected.rules labels) then fail "invalid suite rules";
-      if not (String.equal version protocol && Expected.paragraph result) then
-        fail "invalid expected response"
-  | _ -> ());
-  { id; body; version }
-
 
 (** Refuse any field of [value] this engine does not read. *)
 let closed (what : string) (value : Json.t) (accepted : string list) : unit =
@@ -808,6 +925,52 @@ let page_geometry body =
     }
   in
   (measure, grid, Some plan)
+
+(** Check the envelope in field order before reading the paragraph or document. *)
+let request_of_json (envelope : Json.t) : request =
+  if Option.is_none (Json.object_value envelope) then fail "message must be an object";
+  let version =
+    match Json.member_string "protocol" envelope with
+    | Some found when String.equal found protocol || String.equal found document_protocol -> found
+    | _ -> fail "unsupported protocol"
+  in
+  if Json.member_string "spec" envelope <> Some spec then fail "unsupported specification";
+  let id =
+    match Json.member_string "id" envelope with
+    | Some found when String.length found > 0 -> found
+    | _ -> fail "id must be a non-empty string"
+  in
+  let body =
+    match Json.member "request" envelope with
+    | None -> fail "request is required"
+    | Some found when Option.is_some (Json.object_value found) -> found
+    | Some _ -> fail "request must be an object"
+  in
+  let names = Json.names envelope in
+  List.iter
+    (function
+      | "protocol" | "spec" | "id" | "request" | "expected" | "rules" -> ()
+      | _ -> fail "unexpected envelope field")
+    names;
+  if List.mem "expected" names <> List.mem "rules" names then
+    fail "expected and rules must occur together";
+  (match (Json.member "rules" envelope, Json.member "expected" envelope) with
+  | Some labels, Some result ->
+      if not (Expected.rules labels) then fail "invalid suite rules";
+      let matches_grid grid =
+        if Json.has "page" body then
+          try
+            let _, actual, _ = page_geometry body in
+            Json.canonical grid = Json.canonical actual
+          with Invalid _ -> true
+        else Json.is_null grid
+      in
+      if not (if String.equal version protocol then Expected.paragraph result
+              else Expected.document matches_grid result) then
+        fail "invalid expected response"
+  | _ -> ());
+  { id; body; version }
+
 
 let document_block mode measure value =
   let heading =

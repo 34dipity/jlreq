@@ -147,6 +147,223 @@
                    (cons 'severity (recorded-choice "info" "warning" "error"))
                    (cons 'range (lambda ([v : Json]) (or (eq? v 'null) ((recorded-range <) v))))))
 
+(struct bad-record exn:fail () #:transparent)
+
+(: reject-record (-> Nothing))
+(define (reject-record)
+  (raise (bad-record "invalid expected response" (current-continuation-marks))))
+
+(: check-record (-> Boolean Void))
+(define (check-record ok?) (unless ok? (reject-record)))
+
+(: result-object (-> Json JsonObject))
+(define (result-object value)
+  (if (json-object? value) value (reject-record)))
+
+(: result-value (-> Json Symbol Json))
+(define (result-value item key)
+  (hash-ref (result-object item) key (lambda () (reject-record))))
+
+(: result-array (-> Json Symbol (Listof Json)))
+(define (result-array item key)
+  (define field (result-value item key))
+  (if (list? field) field (reject-record)))
+
+(: result-label (-> Json String))
+(define (result-label value)
+  (define id (result-value value 'block_id))
+  (if (and (string? id) (positive? (string-length id))) id (reject-record)))
+
+(: result-index (-> Json Symbol Natural))
+(define (result-index item key)
+  (define field (result-value item key))
+  (if (exact-nonnegative-integer? field) field (reject-record)))
+
+(: result-bounds (-> Json Symbol (Values Natural Natural)))
+(define (result-bounds item key)
+  (define xs (result-array item key))
+  (unless (and (pair? xs) (pair? (cdr xs)) (null? (cddr xs))
+               (exact-nonnegative-integer? (car xs)) (exact-nonnegative-integer? (cadr xs)))
+    (reject-record))
+  (values (car xs) (cadr xs)))
+
+(: result-count (-> Json Integer Void))
+(define (result-count item count)
+  (check-record (= (hash-count (result-object item)) count)))
+
+(: document-refusal? OutputCheck)
+(define (document-refusal? value)
+  (result-count value 3)
+  (result-label value)
+  (define code (result-value value 'code))
+  (define-values (start end) (result-bounds value 'range))
+  (cond [(equal? code "input.break-inside-construct") (<= start end)]
+        [(equal? code "layout.heading-does-not-fit") (zero? start)]
+        [(or (equal? code "layout.footnote-does-not-fit") (equal? code "layout.line-does-not-fit"))
+         (< start end)]
+        [(or (equal? code "layout.table-does-not-fit") (equal? code "layout.illustration-does-not-fit"))
+         (= 0 start end)]
+        [else #f]))
+
+(: recorded-anchor OutputCheck)
+(define recorded-anchor (recorded-fields (cons 'block_id recorded-text?) (cons 'offset recorded-ordinal)))
+
+(: recorded-picture OutputCheck)
+(define recorded-picture
+  (recorded-fields
+   (cons 'anchor recorded-anchor) (cons 'size recorded-size)
+   (cons 'placement (recorded-choice "after-reference" "column-foot" "next-column" "inline-start" "inline-end"))))
+
+(: recorded-address OutputCheck)
+(define (recorded-address value)
+  (or (eq? value 'null)
+      ((recorded-range (lambda ([a : Integer] [b : Integer]) (and (>= a 0) (>= b 0)))) value)))
+
+(: recorded-table OutputCheck)
+(define (recorded-table value)
+  (define first? (eq? 'null (result-value value 'previous)))
+  (define last? (eq? 'null (result-value value 'next)))
+  ((recorded-fields
+    (cons 'anchor recorded-anchor) (cons 'size recorded-size)
+    (cons 'rows (recorded-range (lambda ([a : Integer] [b : Integer]) (and (< a b) (eq? first? (zero? a))))))
+    (cons 'previous recorded-address) (cons 'next recorded-address)
+    (cons 'header boolean?)
+    (cons 'caption (lambda ([v : Json]) (and (boolean? v) (or first? (not v)))))
+    (cons 'leading_rule (lambda ([v : Json]) (eq? #t v)))
+    (cons 'trailing_rule (lambda ([v : Json]) (and (boolean? v) (or (not last?) v))))) value))
+
+(: record-columns (-> Json Natural Natural (Vectorof Json) Natural))
+(define (record-columns page number initial rows)
+  (for/fold ([cursor : Natural initial])
+            ([col (in-list (result-array page 'columns))] [index (in-naturals)])
+    (result-count col 2)
+    (define-values (a b) (result-bounds col 'lines))
+    (check-record (and (= (result-index col 'index) index) (= cursor a) (< a b) (<= b (vector-length rows))))
+    (for ([i (in-range a b)])
+      (define row (vector-ref rows i))
+      (check-record (and (= (result-index row 'page) number) (= (result-index row 'column) index))))
+    b))
+
+(: record-spreads (-> (Listof Json) (Listof Json) Void))
+(define (record-spreads spreads lines)
+  (define rows : (Vectorof Json) (list->vector lines))
+  (define-values (_number _side last)
+    (for/fold ([n : Natural 1] [prior : Json 'null] [cursor : Natural 0])
+              ([spread (in-list spreads)] [index (in-naturals)])
+      (result-count spread 2)
+      (define pages (result-array spread 'pages))
+      (check-record (and (= (result-index spread 'index) index) (pair? pages)))
+      (for/fold ([number : Natural n] [previous : Json prior] [start : Natural cursor])
+                ([page (in-list pages)])
+        (result-count page 3)
+        (define side (result-value page 'side))
+        (check-record (and (= (result-index page 'number) number) (= (quotient number 2) index)
+                           ((recorded-choice "left" "right") side) (not (equal? side previous))))
+        (values (add1 number) side (record-columns page number start rows)))))
+  (check-record (= last (vector-length rows))))
+
+(struct note-part ([id : String] [mark : Json] [end : Natural] [at : Json] [next : Json]) #:transparent)
+
+(: record-note (-> Json Json Json (Option note-part) note-part))
+(define (record-note row line at prior)
+  (define note (result-value row 'footnote))
+  (result-count note 4)
+  (define-values (a b) (result-bounds line 'range))
+  (define mark (result-value note 'anchor))
+  (define back (result-value note 'previous))
+  (define next (result-value note 'next))
+  (define rule (result-value note 'rule))
+  (define key (result-label row))
+  (define moved? (not (and prior (equal? (note-part-at prior) at))))
+  (check-record (and (recorded-anchor mark) (recorded-address back) (recorded-address next)))
+  (if moved?
+      (check-record
+       (and ((recorded-fields (cons 'x recorded-length) (cons 'y recorded-length)
+                              (cons 'length recorded-positive) (cons 'thickness recorded-positive)) rule)
+            (<= (+ (result-index rule 'y) (result-index rule 'thickness)) (result-index row 'y))))
+      (check-record (eq? rule 'null)))
+  (if (and prior (equal? key (note-part-id prior)))
+      (check-record (and (equal? mark (note-part-mark prior)) (= a (note-part-end prior))
+                         (equal? (note-part-next prior) (if moved? at 'null))
+                         (equal? back (if moved? (note-part-at prior) 'null))))
+      (check-record (and (or (not prior) (eq? 'null (note-part-next prior))) (zero? a) (eq? back 'null))))
+  (note-part key mark b at next))
+
+(: record-rows (-> (Listof Json) Void))
+(define (record-rows rows)
+  (define marks : (Mutable-HashTable (Pairof String Natural) Boolean) (make-hash))
+  (define ids : (Mutable-HashTable String Symbol) (make-hash))
+  (define last
+    (for/fold ([prior : (Option note-part) #f]) ([row (in-list rows)])
+      (define fields (result-object row))
+      (define id (result-label row))
+      (define at (list (result-index row 'page) (result-index row 'column)))
+      (check-record (and (recorded-length (result-value row 'x)) (recorded-length (result-value row 'y))))
+      (cond
+        [(hash-has-key? fields 'illustration)
+         (result-count row 6)
+         (check-record (recorded-picture (result-value row 'illustration))) prior]
+        [(hash-has-key? fields 'table)
+         (result-count row 6)
+         (check-record (recorded-table (result-value row 'table))) prior]
+        [else
+         (define line (result-value row 'line))
+         (define measure? (hash-has-key? fields 'measure))
+         (define note? (hash-has-key? fields 'footnote))
+         (result-count row (+ (if measure? 7 6) (if note? 1 0)))
+         (check-record (and (recorded-line line) (or (not measure?) (recorded-positive (result-value row 'measure)))))
+         (cond
+           [note?
+            (define part (record-note row line at prior))
+            (define mark (note-part-mark part))
+            (unless (and prior (equal? (note-part-id prior) id))
+              (check-record (and (not (hash-has-key? ids id))
+                                 (hash-has-key? marks (cons (result-label mark) (result-index mark 'offset)))))
+              (hash-set! ids id 'footnote))
+            part]
+           [else
+            (check-record (and (not (eq? (hash-ref ids id (lambda () 'body)) 'footnote))
+                               (or (not prior) (not (equal? (note-part-at prior) at)))))
+            (hash-set! ids id 'body)
+            (for ([item (in-list (result-array line 'clusters))])
+              (define-values (a _end) (result-bounds item 'range))
+              (hash-set! marks (cons id a) #t))
+            prior])])))
+  (check-record (or (not last) (eq? 'null (note-part-next last)))))
+
+(: result-geometry (-> (Option page-grid) Json))
+(define (result-geometry grid)
+  (if grid
+      (hasheq 'width (page-grid-width grid) 'height (page-grid-height grid) 'line_extent (page-grid-measure grid))
+      'null))
+
+(: suite-document? (-> JsonObject Json Boolean))
+(define (suite-document? request value)
+  (with-handlers ([bad-record? (lambda ([_ : bad-record]) #f)])
+    (cond
+      [(hash-has-key? (result-object value) 'refusal)
+       (result-count value 1)
+       (document-refusal? (result-value value 'refusal))]
+      [else
+       (result-count value 4)
+       (define grid (result-value value 'grid))
+       (define lines (result-array value 'lines))
+       (define spreads (result-array value 'spreads))
+       (define message (recorded-fields (cons 'block_id recorded-text?) (cons 'diagnostic recorded-diagnostic)))
+       (check-record ((recorded-items message) (result-value value 'diagnostics)))
+       (check-record
+        (with-handlers ([exn:fail? (lambda ([_ : exn:fail]) #t)])
+          (equal? grid (result-geometry (measured-document-grid (parse-document request))))))
+       (cond
+         [(eq? grid 'null)
+          (and (null? spreads) (andmap (recorded-fields (cons 'block_id recorded-text?) (cons 'line recorded-line)) lines))]
+         [else
+          (check-record ((recorded-fields (cons 'width recorded-positive) (cons 'height recorded-positive)
+                                          (cons 'line_extent recorded-positive)) grid))
+          (record-spreads spreads lines)
+          (record-rows lines)
+          #t])])))
+
 (: suite-response? OutputCheck)
 (define (suite-response? value)
   (or ((recorded-fields (cons 'lines (recorded-items recorded-line))
@@ -185,7 +402,8 @@
     (fail "line ~a: expected and rules must occur together" number))
   (when expected?
     (unless (suite-rules? (hash-ref envelope 'rules)) (fail "line ~a: invalid suite rules" number))
-    (unless (and (not document?) (suite-response? (hash-ref envelope 'expected)))
+    (define expected (hash-ref envelope 'expected))
+    (unless (if document? (suite-document? body expected) (suite-response? expected))
       (fail "line ~a: invalid expected response" number)))
   (if document? (document-request id body) (request id body)))
 

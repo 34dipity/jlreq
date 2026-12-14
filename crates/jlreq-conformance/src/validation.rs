@@ -107,14 +107,8 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
     let check_request = |request: &Value| {
         if document {
             let input = read_document(request)?;
-            if let Some(expected) = object.get("expected").and_then(|body| body.get("grid")) {
-                let grid = input.grid.map(|(page, mode)| {
-                    let (width, height) = page.dimensions(mode);
-                    serde_json::json!({"width":width, "height":height, "line_extent":page.line_extent().units()})
-                });
-                if grid.as_ref().unwrap_or(&Value::Null) != expected {
-                    return Err("the expected grid differs from the request".into());
-                }
+            if let Some(expected) = object.get("expected") {
+                expected_grid(input.grid, expected)?;
             }
             Ok(())
         } else {
@@ -921,7 +915,23 @@ fn validate_document_rows(
     Ok(())
 }
 
-fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
+pub(crate) fn expected_grid(
+    grid: Option<(jlreq_core::PageGrid, jlreq_core::WritingMode)>,
+    expected: &Value,
+) -> Result<(), ValidationError> {
+    if let Some(dimensions) = expected.get("grid") {
+        let actual = grid.map(|(page, mode)| {
+            let (width, height) = page.dimensions(mode);
+            serde_json::json!({"width":width, "height":height, "line_extent":page.line_extent().units()})
+        });
+        if actual.as_ref().unwrap_or(&Value::Null) != dimensions {
+            return Err("the expected grid differs from the request".into());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
     let response = object(value, "document response")?;
     if let Some(refusal) = response.get("refusal") {
         only_fields(response, &["refusal"], "document refusal")?;

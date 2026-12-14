@@ -67,6 +67,15 @@ A scalar or array in the request field yields `request must be an object`.
 Report `unexpected envelope field` for a key outside `protocol`, `spec`, `id`, `request`, `expected`, and `rules`.
 If the message contains only one metadata field, report `expected and rules must occur together`.
 
+An engine accepts a complete suite case in either protocol.
+Require a nonempty array of distinct nonempty rule names or report `invalid suite rules`.
+The recorded response must follow the selected protocol.
+The document grid must match the request.
+Each row must belong to its assigned page and column.
+Each footnote must identify a body cluster and link adjacent fragments in both directions.
+Report `invalid expected response` if a check fails.
+Compute the response from `request` even when the record contains a different valid answer.
+
 Write each response as compact UTF-8 followed by one line feed.
 Order the keys of every object by the UTF-8 bytes of the decoded key.
 Keep arrays in their original order.
@@ -393,7 +402,8 @@ The package has no library target.
 JSON parsing dependencies remain confined to this product and never become dependencies or features of `jlreq`.
 
 Suite envelopes carry a non-empty `rules` array beside `request` and `expected`.
-This is runner-only provenance used by the coverage gate; `run` strips it before sending the request to an engine, and protocol requests or responses without `expected` reject the field.
+The coverage check uses the rule names.
+`run` strips both metadata fields before sending each request to an engine.
 
 ## Independent reference engines
 

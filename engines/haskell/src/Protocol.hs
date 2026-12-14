@@ -5,6 +5,7 @@ module Protocol (decodeRequest, encodeResponse, respondWith, adjacentDifferent, 
 
 import Control.Monad (unless)
 import Arithmetic (costBound)
+import Control.Monad (foldM, guard)
 import qualified Core
 import qualified Spacing
 import Data.Ord (comparing)
@@ -60,7 +61,7 @@ decodeEnvelope line input = do
   case (lookup "rules" envelope, lookup "expected" envelope) of
     (Just labels, Just result) -> do
       ensure (suiteRules labels) (failure "invalid suite rules")
-      ensure (protocol == "jlreq.conformance/1" && suiteResponse result) (failure "invalid expected response")
+      ensure (if protocol == "jlreq.conformance/1" then suiteResponse result else suiteDocument body result) (failure "invalid expected response")
     _ -> pure ()
   pure (protocol, identifier, body)
 
@@ -143,6 +144,156 @@ suiteDiagnostic = exactFields
   [ ("code",hasText), ("jlreq",hasText)
   , ("severity",oneOfNames ["info","warning","error"])
   , ("range",\value -> value == Null || orderedOffsets (<) value) ]
+
+suiteDocument :: Json -> Check
+suiteDocument (Object body) value@(Object result) =
+  case lookup "refusal" result of
+    Just _ -> exactFields [("refusal", recordedRefusal)] value
+    Nothing -> case (lookup "grid" result, lookup "lines" result, lookup "spreads" result) of
+      (Just grid, Just (Array rows), Just (Array spreads)) ->
+        length result == 4 && maybe False (everyItem diagnostic) (lookup "diagnostics" result) &&
+        matchesGrid grid && if grid == Null
+          then null spreads && all (exactFields [("block_id",hasText),("line",suiteLine)]) rows
+          else isJust (recordedLayout spreads rows)
+      _ -> False
+  where
+    diagnostic = exactFields [("block_id",hasText), ("diagnostic",suiteDiagnostic)]
+    matchesGrid grid = case (lookup "page" body, lookup "writing_mode" body) of
+      (Nothing, _) -> grid == Null
+      (_, Just (StringValue mode)) -> case pageGeometry body mode of
+        Right (_, actual, _) -> render grid == render actual
+        Left _ -> validDimensions grid
+      _ -> validDimensions grid
+    validDimensions grid = grid == Null ||
+      exactFields [(name, isRight . positive) | name <- ["width","height","line_extent"]] grid
+suiteDocument _ _ = False
+
+recordedRefusal :: Check
+recordedRefusal value@(Object fields) =
+  let validRange = case lookup "code" fields of
+        Just (StringValue "input.break-inside-construct") -> orderedOffsets (<=)
+        Just (StringValue "layout.heading-does-not-fit") -> orderedOffsets (\start _ -> start == 0)
+        Just (StringValue name)
+          | name `elem` ["layout.footnote-does-not-fit","layout.line-does-not-fit"] -> orderedOffsets (<)
+          | name `elem` ["layout.illustration-does-not-fit","layout.table-does-not-fit"] -> (== Array [Number 0,Number 0])
+        _ -> const False
+  in exactFields [("block_id",hasText), ("code",hasText), ("range",validRange)] value
+recordedRefusal _ = False
+
+suiteMark :: Check
+suiteMark = exactFields [("block_id",hasText), ("offset",suiteOrdinal)]
+
+suiteAddress :: Check
+suiteAddress Null = True
+suiteAddress (Array [a,b]) = suiteOrdinal a && suiteOrdinal b
+suiteAddress _ = False
+
+suitePicture :: Check
+suitePicture = exactFields [("anchor",suiteMark), ("size", isRight . size),
+  ("placement",oneOfNames ["after-reference","column-foot","next-column","inline-start","inline-end"])]
+
+suiteTable :: Check
+suiteTable value@(Object fields) =
+  let boolean (Boolean _) = True
+      boolean _ = False
+      other = lookup "previous" fields /= Just Null
+      trailing = lookup "next" fields == Just Null
+  in exactFields
+      [ ("anchor",suiteMark), ("size",isRight . size)
+      , ("rows",orderedOffsets (\a b -> a < b && (a > 0) == other))
+      , ("previous",suiteAddress), ("next",suiteAddress)
+      , ("caption",if other then (== Boolean False) else boolean)
+      , ("header",boolean), ("leading_rule",(== Boolean True))
+      , ("trailing_rule",if trailing then (== Boolean True) else boolean) ] value
+suiteTable _ = False
+
+recordedLayout :: [Json] -> [Json] -> Maybe ()
+recordedLayout spreads rows = do
+  (_,_,_,rest) <- foldM spreadPart (1,Null,0,rows) (zip [0..] spreads)
+  guard (null rest)
+  (_,_,_,prior) <- foldM recordedRow (Set.empty,Set.empty,Set.empty,Nothing) rows
+  guard (maybe True (\(_,_,_,_,later) -> later == Null) prior)
+  where
+    spreadPart state (i,Object fields) = do
+      Array pages <- lookup "pages" fields
+      guard (length fields == 2 && lookup "index" fields == Just (Number i) && not (null pages))
+      foldM (pagePart i) state pages
+    spreadPart _ _ = Nothing
+    pagePart i (n,previous,cursor,rest) (Object fields) = do
+      side <- lookup "side" fields
+      Array cols <- lookup "columns" fields
+      guard (length fields == 3 && lookup "number" fields == Just (Number n) &&
+             i == n `div` 2 && side /= previous && oneOfNames ["left","right"] side)
+      (at,remaining) <- foldM (columnPart n) (cursor,rest) (zip [0..] cols)
+      pure (n+1,side,at,remaining)
+    pagePart _ _ _ = Nothing
+    columnPart n (cursor,rest) (i,Object fields) = do
+      Array [Number a, Number b] <- lookup "lines" fields
+      guard (length fields == 2 && lookup "index" fields == Just (Number i) && a == cursor && a < b)
+      let (group,remaining) = genericSplitAt (b-a) rest
+          belongs (Object row) = lookup "page" row == Just (Number n) && lookup "column" row == Just (Number i)
+          belongs _ = False
+      guard (toInteger (length group) == b-a && all belongs group)
+      pure (b,remaining)
+    columnPart _ _ _ = Nothing
+
+type SuiteMark = (String,Integer)
+type SuitePart = (String,SuiteMark,Integer,Json,Json)
+type SuiteNotes = (Set.Set SuiteMark,Set.Set String,Set.Set String,Maybe SuitePart)
+
+recordedRow :: SuiteNotes -> Json -> Maybe SuiteNotes
+recordedRow state@(marks,body,ids,prior) (Object row) = do
+  StringValue key <- lookup "block_id" row
+  page <- lookup "page" row
+  col <- lookup "column" row
+  Number top <- lookup "y" row
+  guard (not (null key) && isRight (nonNegative (Number top)) && maybe False (isRight . nonNegative) (lookup "x" row))
+  let at = Array [page,col]
+  case (lookup "illustration" row, lookup "table" row) of
+    (Just plate,_) -> guard (length row == 6 && suitePicture plate) >> pure state
+    (_,Just table) -> guard (length row == 6 && suiteTable table) >> pure state
+    _ -> do
+      field@(Object line) <- lookup "line" row
+      let note = lookup "footnote" row
+          measure = lookup "measure" row
+      guard (suiteLine field && maybe True (isRight . positive) measure &&
+             length row == 6 + fromEnum (isJust note) + fromEnum (isJust measure))
+      case note of
+        Nothing -> do
+          guard (Set.notMember key ids && maybe True (\(_,_,_,here,_) -> here /= at) prior)
+          Array clusters <- lookup "clusters" line
+          let starts = [(key,a) | Object cell <- clusters, Just (Array [Number a,_]) <- [lookup "range" cell]]
+          pure (Set.union marks (Set.fromList starts),Set.insert key body,ids,prior)
+        Just (Object fields) -> do
+          Array [Number a,Number b] <- lookup "range" line
+          mark@(Object anchor) <- lookup "anchor" fields
+          StringValue target <- lookup "block_id" anchor
+          Number byte <- lookup "offset" anchor
+          before <- lookup "previous" fields
+          later <- lookup "next" fields
+          rule <- lookup "rule" fields
+          let link = (target,byte)
+              first = maybe True (\(_,_,_,here,_) -> here /= at) prior
+          guard (length fields == 4 && suiteMark mark && suiteAddress before && suiteAddress later &&
+                 (if first then recordedRule top rule else rule == Null))
+          case prior of
+            Just (old,ref,end,here,after) | old == key ->
+              guard (ref == link && end == a && after == (if first then at else Null) &&
+                     before == (if first then here else Null))
+            _ -> guard (maybe True (\(_,_,_,_,after) -> after == Null) prior && a == 0 && before == Null &&
+                        Set.notMember key body && Set.notMember key ids && Set.member link marks)
+          pure (marks,body,Set.insert key ids,Just (key,link,b,at,later))
+        _ -> Nothing
+recordedRow _ _ = Nothing
+
+recordedRule :: Integer -> Check
+recordedRule top value@(Object fields) =
+  case (lookup "y" fields, lookup "thickness" fields) of
+    (Just (Number y),Just (Number depth)) ->
+      y + depth <= top && exactFields [("x",isRight . nonNegative),("y",isRight . nonNegative),
+        ("length",isRight . positive),("thickness",isRight . positive)] value
+    _ -> False
+recordedRule _ _ = False
 
 suiteResponse :: Check
 suiteResponse value =

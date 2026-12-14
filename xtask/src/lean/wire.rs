@@ -245,6 +245,14 @@ impl EnvelopeError {
     }
 }
 
+fn validate_recorded_document(request: &Value, expected: &Value) -> Result<(), ValidationError> {
+    validation::validate_document_response(expected)?;
+    let Ok(input) = read_document(request) else {
+        return Ok(());
+    };
+    validation::expected_grid(input.grid, expected)
+}
+
 fn request_header(value: &Value) -> Result<(&str, &str, &Value), EnvelopeError> {
     let fields = value.as_object().ok_or(EnvelopeError::Object)?;
     let (protocol, id) = envelope_identity(
@@ -272,7 +280,10 @@ fn request_header(value: &Value) -> Result<(&str, &str, &Value), EnvelopeError> 
         if validation::validate_rules(rules).is_err() {
             return Err(EnvelopeError::Rules);
         }
-        if protocol == validation::PROTOCOL && validation::validate_response(expected).is_err() {
+        if (protocol == validation::PROTOCOL && validation::validate_response(expected).is_err())
+            || (protocol == DOCUMENT_PROTOCOL
+                && validate_recorded_document(request, expected).is_err())
+        {
             return Err(EnvelopeError::Expected);
         }
     }
