@@ -2363,6 +2363,77 @@ fn wire_document_names_multiple_keys_in_each_fixed_frame() {
     }
 }
 
+fn check_paragraph_failure(label: &str, request: &Value, reason: &str) -> io::Result<()> {
+    let line = json!({
+        "protocol": "jlreq.conformance/1", "spec": "jlreq-2020-08-11+unicode-17.0.0",
+        "id": "invalid", "request": request,
+    });
+    check_record_failure(label, &line.to_string(), reason)
+}
+
+#[test]
+fn wire_document_checks_measured_fields_before_layout() -> io::Result<()> {
+    for (fields, reason) in [
+        (
+            json!({"surplus":0,"source":false}),
+            "unexpected request field",
+        ),
+        (
+            json!({"source":false,"size":null}),
+            "request source must be a string",
+        ),
+        (
+            json!({"size":{"inline":0,"block":0,"extra":1}}),
+            "invalid request size",
+        ),
+        (json!({"size":{},"frame":"unknown"}), "invalid size inline"),
+        (
+            json!({"size":{"inline":2147483648_i64,"block":0}}),
+            "invalid size inline",
+        ),
+        (
+            json!({"size":{"inline":1,"block":-1},"frame":4}),
+            "invalid size block",
+        ),
+        (
+            json!({"frame":"unknown","clusters":null}),
+            "invalid request frame",
+        ),
+        (
+            json!({"clusters":{},"line_extent":0}),
+            "invalid request clusters",
+        ),
+        (
+            json!({"clusters":[{"range":[0,1],"advance":0}]}),
+            "invalid request clusters",
+        ),
+        (
+            json!({"clusters":[{"range":[0,3],"advance":-1}]}),
+            "invalid request clusters",
+        ),
+        (
+            json!({"clusters":[{"range":[0,3],"advance":8,"role":null}]}),
+            "invalid request clusters",
+        ),
+        (json!({"clusters":[]}), "invalid request clusters"),
+        (
+            json!({"line_extent":0,"breaks":false}),
+            "invalid line_extent",
+        ),
+        (json!({"line_extent":2147483648_i64}), "invalid line_extent"),
+    ] {
+        let mut request = json!({
+            "source":"日", "size":{"inline":8,"block":8}, "frame":"full-em",
+            "clusters":[{"range":[0,3],"advance":8}], "line_extent":8
+        });
+        for (name, value) in fields.as_object().expect("changed fields") {
+            request[name] = value.clone();
+        }
+        check_paragraph_failure("bad-shape", &request, reason)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
