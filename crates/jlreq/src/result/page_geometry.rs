@@ -9,6 +9,9 @@ use crate::{LayoutError, WritingMode};
 
 use crate::error::page_overflow as overflow;
 
+#[cfg(kani)]
+mod kani_laws;
+
 struct Translation {
     dx: i64,
     dy: i64,

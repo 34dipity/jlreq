@@ -1,0 +1,54 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Checked page translations over the full domain of signed coordinates.
+
+use super::{Fixed26_6, Translation};
+use crate::LayoutError;
+
+#[kani::proof]
+#[kani::unwind(40)]
+fn page_translation_preserves_distances_or_reports_overflow() {
+    let start: i32 = kani::any();
+    let end: i32 = kani::any();
+    let cell: i32 = kani::any();
+    let delta = Translation::between(Fixed26_6::from_raw(start), end);
+    kani::assert(
+        delta.is_ok(),
+        "jlreq-law-assertion:page-displacement-is-representable",
+    );
+    let Ok(shift) = delta else {
+        return;
+    };
+    let point = Translation::add(cell, shift);
+    let exact = i128::from(cell) + i128::from(end) - i128::from(start);
+    let expected = i32::try_from(exact);
+    kani::assert(
+        match (point, expected) {
+            (Ok(actual), Ok(value)) => actual == value,
+            (Err(LayoutError::InvalidDocument { code, .. }), Err(_)) => {
+                code == "document.page-coordinate-overflow"
+            },
+            _ => false,
+        },
+        "jlreq-law-assertion:page-displacement-is-exact-or-refused",
+    );
+    kani::cover!(
+        exact < i128::from(i32::MIN),
+        "jlreq-law-branch:page-coordinate-below-minimum"
+    );
+    kani::cover!(
+        exact > i128::from(i32::MAX),
+        "jlreq-law-branch:page-coordinate-above-maximum"
+    );
+    kani::cover!(
+        end < start && cell == start,
+        "jlreq-law-branch:vertical-origin-moves-left"
+    );
+    kani::cover!(
+        end > start && cell == start,
+        "jlreq-law-branch:horizontal-origin-moves-down"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
