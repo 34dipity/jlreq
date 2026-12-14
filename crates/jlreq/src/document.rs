@@ -2,6 +2,9 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+#[cfg(kani)]
+mod kani_laws;
+
 use std::ops::Range;
 
 use crate::units::{Positive26_6, non_negative, positive};
@@ -1522,6 +1525,30 @@ mod tests {
         validate_ruby_runs,
     };
     use crate::{FontSlant, OpenTypeTag};
+
+    #[test]
+    fn paragraph_ranges_account_for_every_short_source() {
+        for value in 0..=u16::MAX {
+            let bytes = value.to_be_bytes();
+            let Ok(text) = std::str::from_utf8(&bytes) else {
+                continue;
+            };
+            let mut actual = super::paragraph_ranges(text);
+            let mut start = 0_usize;
+            for piece in text.split(['\r', '\n']) {
+                let end = start + piece.len();
+                assert_eq!(actual.next(), Some(start..end), "{text:?}");
+                start = end + 1;
+                if text == "\r\n" {
+                    break;
+                }
+            }
+            if text == "\r\n" {
+                assert_eq!(actual.next(), Some(2..2));
+            }
+            assert!(actual.next().is_none());
+        }
+    }
 
     fn ruby_error(
         text: &str,
