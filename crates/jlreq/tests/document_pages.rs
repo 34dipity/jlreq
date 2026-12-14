@@ -60,6 +60,95 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn printed_labels_place_vertical_text_along_both_fore_edges() -> Result<(), FixtureError> {
+    use jlreq::LabelPosition::ForeEdge;
+    let fonts = fonts()?;
+    let format = PageFormat::try_new(16.0, 12, 2, 1)?.with_gaps(4.0, 0.0)?;
+    let mut builder = DocumentBuilder::new("日\n本\n語");
+    builder.page_labels(
+        jlreq::PageLabels::try_new(8.0)?
+            .with_running_heads("節", Some("章"))?
+            .with_positions(ForeEdge, ForeEdge),
+    );
+    let book = builder.build()?;
+    let options = LayoutOptions::for_pages(format).with_writing_mode(WritingMode::VerticalRl);
+    let layout = jlreq::layout_document(&book, &fonts, options.clone())?;
+    ensure_eq!(layout.pages().len(), 2);
+    for (page, x) in layout.pages().iter().zip([-768, 2560]) {
+        let title = page
+            .running_head()
+            .ok_or_else(|| FixtureError::Mismatch("vertical head".into()))?;
+        let folio = page
+            .page_number()
+            .ok_or_else(|| FixtureError::Mismatch("vertical folio".into()))?;
+        ensure_eq!(title.line().writing_mode(), WritingMode::VerticalRl);
+        ensure_eq!(title.line().bounds().as_26_6(), (x, 4096, 512, 512));
+        let glyph = title
+            .line()
+            .glyphs()
+            .first()
+            .ok_or_else(|| FixtureError::Mismatch("head character".into()))?;
+        ensure_eq!(glyph.cell_bounds().as_26_6(), (x, 4096, 512, 512));
+        ensure!(layout.font(glyph.font_id()).is_some());
+        let (_, y, _, h) = folio.line().bounds().as_26_6();
+        ensure_eq!(y.checked_add(h), Some(7168));
+    }
+    let saved = jlreq::replay::write_document(&book, &options, &fonts);
+    ensure_eq!(jlreq::replay::read(&saved)?.replay(&fonts)?, layout);
+    Ok(())
+}
+
+#[test]
+fn printed_labels_replay_pair_spacing_clearance_and_hidden_numbers() -> Result<(), FixtureError> {
+    use jlreq::LabelPosition::{BottomCenter, TopCenter, TopOuter};
+    let fonts = fonts()?;
+    let format = PageFormat::try_new(16.0, 12, 2, 1)?;
+    let options = LayoutOptions::for_pages(format);
+    let labels = jlreq::PageLabels::try_new(8.0)?
+        .with_running_heads("節", None)?
+        .with_gap(28.0)?
+        .with_positions(TopOuter, TopOuter)
+        .with_inset(true)
+        .with_narrow_pair();
+    let mut builder = DocumentBuilder::new("日");
+    for number in [true, false] {
+        let settings = if number {
+            labels.clone()
+        } else {
+            labels
+                .clone()
+                .with_positions(TopCenter, BottomCenter)
+                .with_page_numbers(false)
+        };
+        builder.page_labels(settings);
+        let book = builder.clone().build()?;
+        let layout = jlreq::layout_document(&book, &fonts, options.clone())?;
+        let page = layout
+            .pages()
+            .first()
+            .ok_or_else(|| FixtureError::Mismatch("numbered page".into()))?;
+        let title = page
+            .running_head()
+            .ok_or_else(|| FixtureError::Mismatch("section".into()))?;
+        let (x, y, w, _) = title.line().bounds().as_26_6();
+        ensure_eq!(y, -2304);
+        ensure_eq!(page.page_number().is_some(), number);
+        if let Some(folio) = page.page_number() {
+            let (u, _, m, _) = folio.line().bounds().as_26_6();
+            ensure_eq!(u.checked_sub(w).and_then(|v| v.checked_sub(x)), Some(768));
+            ensure_eq!(u.checked_add(m), Some(11264));
+        } else {
+            ensure_eq!(x, 5888);
+        }
+        let saved = jlreq::replay::write(&book, &options, &fonts);
+        let bundle = jlreq::replay::read(&saved)?;
+        ensure_eq!(bundle.document(), &book);
+        ensure_eq!(bundle.replay(&fonts)?, layout);
+    }
+    Ok(())
+}
+
+#[test]
 fn printed_labels_replay_measured_heads_and_generated_folios() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let labels = jlreq::PageLabels::try_new(8.25)?.with_running_heads("日 \"本\"", Some("章"))?;
