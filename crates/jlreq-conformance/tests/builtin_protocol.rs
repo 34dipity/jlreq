@@ -564,6 +564,32 @@ fn wire_tabbed_mono_uses_available_space_before_charging_the_line() {
 }
 
 #[test]
+fn wire_tab_measures_the_reserved_width_of_a_following_jidori() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (align, start) in [("start", 7000), ("center", 5500), ("end", 4000)] {
+            let stop = json!({"alignment": align, "position": 7000});
+            let mut request = terminal_mono(mode, &stop, true);
+            let only = json!({"kind": "jidori", "range": [2, 3], "cells": 3});
+            request["constructs"][1] = only.clone();
+            for ruby in [true, false] {
+                if !ruby {
+                    request["constructs"] = json!([only]);
+                }
+                let response = wire_layout("following-jidori", &request).expect("aligned field");
+                let line = &response["lines"][0];
+                assert_eq!(line["inline_extent"], start + 3000, "{line}");
+                assert_eq!(line["clusters"][1]["advance"], start - 1000);
+                assert_eq!(line["clusters"][2]["inline"], start);
+                assert_eq!(line["clusters"][2]["advance"], 3000);
+                if ruby {
+                    assert_eq!(line["attachments"][0]["inline"], start - 1000);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
