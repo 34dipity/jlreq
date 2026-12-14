@@ -361,6 +361,92 @@ fn relative_illustrations_keep_the_original_column_at_twice_the_overflow()
     Ok(())
 }
 
+#[test]
+fn illustrations_displace_overlapping_text_or_fill_the_vacated_space() -> Result<(), FixtureError> {
+    use jlreq_core::{
+        IllustratedRow, Illustration,
+        IllustrationPosition::{AfterReference, ColumnFoot, NextColumn},
+        Size,
+    };
+    let grid = PageGrid::new(8, 4, 10, 1)?.with_gaps(block(4), InlineExtent::zero())?;
+    let rows = (0..12)
+        .map(|n| FlowLine::new(0..3, block(8), n))
+        .collect::<Result<Vec<_>, _>>()?;
+    let shape =
+        |depth| Size::new(InlineExtent::from_units(16), block(depth)).map(Illustration::new);
+    for (depth, at, kind, page, origin, anchor_page) in [
+        (20, 6, AfterReference, 1, (8, 72), 1),
+        (65, 4, ColumnFoot, 1, (8, 51), 2),
+        (66, 4, ColumnFoot, 1, (8, 50), 2),
+        (67, 10, NextColumn, 2, (8, 0), 1),
+    ] {
+        let result =
+            grid.place_illustrations(WritingMode::HorizontalTb, &rows, &[(5, shape(depth)?)])?;
+        ensure_eq!(result.len(), 13);
+        let mut text = Vec::new();
+        let mut figures = Vec::new();
+        for (n, row) in result.iter().enumerate() {
+            match *row {
+                IllustratedRow::Text { line, position } => {
+                    text.push((line, position.page(), position.origin().coordinates()))
+                },
+                IllustratedRow::Figure {
+                    index,
+                    position,
+                    placement,
+                } => figures.push((
+                    n,
+                    index,
+                    placement,
+                    position.page(),
+                    position.origin().coordinates(),
+                )),
+                _ => ensure!(false),
+            }
+        }
+        ensure_eq!(figures, [(at, 0, kind, page, origin)]);
+        ensure_eq!(
+            text.iter().map(|p| p.0).collect::<Vec<_>>(),
+            (0..12).collect::<Vec<_>>()
+        );
+        ensure_eq!(text.get(5).map(|p| p.1), Some(anchor_page));
+        if kind == NextColumn {
+            ensure_eq!(text.get(10), Some(&(10, 2, (0, 72))));
+        }
+    }
+    let picture = shape(66)?;
+    let vertical = grid.place_illustrations(WritingMode::VerticalRl, &rows, &[(5, picture)])?;
+    ensure_eq!(
+        vertical
+            .get(4)
+            .map(|item| item.position().origin().coordinates()),
+        Some((0, 8))
+    );
+    let several = grid.place_illustrations(
+        WritingMode::HorizontalTb,
+        &rows,
+        &[(5, picture), (5, picture)],
+    )?;
+    ensure_eq!(several.len(), 14);
+    ensure!(
+        grid.place_illustrations(WritingMode::HorizontalTb, &rows, &[(12, picture)])
+            .is_err()
+    );
+    ensure!(
+        grid.place_illustrations(
+            WritingMode::HorizontalTb,
+            &rows,
+            &[(5, picture), (2, picture)]
+        )
+        .is_err()
+    );
+    ensure!(
+        grid.place_illustrations(WritingMode::HorizontalTb, &rows, &[(5, shape(117)?)])
+            .is_err()
+    );
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }
