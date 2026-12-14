@@ -3123,6 +3123,32 @@ fn wire_document_reserves_every_heading_line_before_wrapping_the_following_text(
 }
 
 #[test]
+fn wire_document_fills_each_vertical_column_before_a_forced_page_start() {
+    for (mode, columns) in [
+        ("vertical-rl", [0, 0, 0, 0, 1]),
+        ("horizontal-tb", [0, 0, 0, 1, 1]),
+    ] {
+        let mut request = page_request(mode, [8, 3, 4, 2], [2, 4]);
+        let mut title = heading_block(2, false);
+        title["break_before"] = json!("page");
+        let mut blocks = (0..5)
+            .map(|i| one_cell(&format!("b{i}")))
+            .collect::<Vec<_>>();
+        blocks.push(title);
+        blocks.push(one_cell("after"));
+        request["blocks"] = Value::Array(blocks);
+        let body = document_body("forced-page-fill", &request).expect("preserve column direction");
+        let rows = body["lines"].as_array().expect("placed rows");
+        for (row, column) in rows.iter().take(5).zip(columns) {
+            assert_eq!(row["page"], 1);
+            assert_eq!(row["column"], column, "{mode}");
+        }
+        assert_eq!(rows[5]["page"], 2);
+        assert_eq!(rows[6]["page"], 2);
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
