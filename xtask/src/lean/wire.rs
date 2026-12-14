@@ -18,6 +18,9 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("token_range", "number_syntax"),
+        ("token_zero", "check_numbers"),
+        ("number_priority", "parse_json"),
         ("repeated_exact", "visit_map"),
         ("key_scope", "parse_json"),
         ("syntax_first", "parse_json"),
@@ -331,13 +334,29 @@ fn decoded_keys(tree: &Tree) -> Result<(), Error> {
     let parse =
         |text: &str| syntax::parse_file(text).map_err(|error| Error::Syntax(error.to_string()));
     let production = parse(required(tree, JSON)?)?;
-    for (flag, marked) in [("true", "rest.contains name"), ("false", "false")] {
-        if production == parse(&JSON_READER.replace("FLAG", flag))? {
-            return definitions(tree, MODEL, "Wire", &KEYS.replace("MATCHED", marked));
+    for (width, limit) in [("i64", "9223372036854775808"), ("i32", "2147483648")] {
+        let grammar = JSON_READER.replace("INTEGER", width);
+        for (flag, marked) in [("true", "rest.contains name"), ("false", "false")] {
+            if production == parse(&grammar.replace("FLAG", flag))? {
+                definitions(tree, MODEL, "Wire", &NUMBERS.replace("LIMIT", limit))?;
+                return definitions(tree, MODEL, "Wire", &KEYS.replace("MATCHED", marked));
+            }
         }
     }
-    Err(Error::Unsupported("JSON reader or key check"))
+    Err(Error::Unsupported("JSON reader, numbers or key check"))
 }
+
+const NUMBERS: &str = "def integerToken (negative : Bool) (magnitude : Nat) (fraction power : Bool) : Option Int :=
+  if fraction || power then none
+  else if magnitude < LIMIT ∨ (negative ∧ magnitude = LIMIT) then
+    some (if negative then -(magnitude : Int) else (magnitude : Int))
+  else none
+
+def numberStatus (complete : Bool) (objects : List (List (List Char))) (outside : Bool) : Option Nat :=
+  match jsonFault complete objects with
+  | some false => some 0
+  | some true => some 1
+  | none => if outside then some 2 else none";
 
 const KEYS: &str = "def repeated : List (List Char) → Bool
   | [] => false
@@ -432,7 +451,7 @@ fn check_numbers(source: &str) -> (String, bool) {
                 }
                 if token == "-0" {
                     text.push('0');
-                } else if token.parse::<i64>().is_err() && number_syntax(&token) {
+                } else if token.parse::<INTEGER>().is_err() && number_syntax(&token) {
                     outside = true;
                     text.push('0');
                 } else {

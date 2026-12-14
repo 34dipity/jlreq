@@ -570,4 +570,60 @@ private theorem syntax_first_witness :
     jsonFault false [[[], []]] = some false ↔ false = false :=
   syntax_first false [[[], []]]
 
+/-- Interpret the integer token only after its minus sign and decimal digits have been read. -/
+def integerToken (negative : Bool) (magnitude : Nat) (fraction power : Bool) : Option Int :=
+  if fraction || power then none
+  else if magnitude < 9223372036854775808 ∨ (negative ∧ magnitude = 9223372036854775808) then
+    some (if negative then -(magnitude : Int) else (magnitude : Int))
+  else none
+
+/-- Both signed endpoints fit exactly, and the spelling may contain neither a point nor an exponent. -/
+theorem token_range (negative : Bool) (magnitude : Nat) (fraction power : Bool) :
+    (integerToken negative magnitude fraction power).isSome = true ↔
+      fraction = false ∧ power = false ∧
+        (-9223372036854775808 : Int) ≤ (if negative then -(magnitude : Int) else (magnitude : Int)) ∧
+        (if negative then -(magnitude : Int) else (magnitude : Int)) ≤ (9223372036854775807 : Int) := by
+  cases negative <;> cases fraction <;> cases power <;> simp [integerToken] <;> omega
+
+/-- A negative sign on an integer zero cannot change its value. -/
+theorem token_zero (negative : Bool) :
+    integerToken negative 0 false false = some 0 := by
+  cases negative <;> decide
+
+/-- Consult the accumulated numeric flag only for a complete message with distinct names. -/
+def numberStatus (complete : Bool) (objects : List (List (List Char))) (outside : Bool) : Option Nat :=
+  match jsonFault complete objects with
+  | some false => some 0
+  | some true => some 1
+  | none => if outside then some 2 else none
+
+/-- Even an extreme exponent cannot change a syntax or duplicate-key diagnostic. -/
+theorem number_priority (complete : Bool) (objects : List (List (List Char))) (outside : Bool) :
+    numberStatus complete objects outside = some 2 ↔
+      complete = true ∧ (objects.all fun keys => decide keys.Nodup) = true ∧ outside = true := by
+  cases complete
+  · simp [numberStatus, jsonFault]
+  · rw [← key_scope]
+    cases h : jsonFault true objects with
+    | none => cases outside <;> simp [numberStatus, h]
+    | some repeated => cases repeated <;> simp [numberStatus, h]
+
+/-- The magnitude of the least signed integer needs all 64 bits. -/
+private theorem token_range_witness :
+    (integerToken true 9223372036854775808 false false).isSome = true ↔
+      false = false ∧ false = false ∧
+        (-9223372036854775808 : Int) ≤ (if true then -(9223372036854775808 : Int) else 9223372036854775808) ∧
+        (if true then -(9223372036854775808 : Int) else 9223372036854775808) ≤ (9223372036854775807 : Int) :=
+  token_range true 9223372036854775808 false false
+
+/-- A zero gap with an explicit minus sign. -/
+private theorem token_zero_witness : integerToken true 0 false false = some 0 :=
+  token_zero true
+
+/-- A number outside the range follows two distinct keys. -/
+private theorem number_priority_witness :
+    numberStatus true [[['x'], ['y']]] true = some 2 ↔
+      true = true ∧ ([[['x'], ['y']]].all fun keys => decide keys.Nodup) = true ∧ true = true :=
+  number_priority true [[['x'], ['y']]] true
+
 end Jlreq.Wire
