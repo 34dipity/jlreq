@@ -9,6 +9,56 @@ use crate::style::Remainder;
 use super::{distribute_reduction_with_scratch, weighted_shares_into};
 
 #[kani::proof]
+#[kani::unwind(5)]
+fn bounded_and_residual_expansion_use_only_remaining_room() {
+    let [current, bound, requested, weight] = kani::any::<[i32; 4]>();
+    kani::assume(current >= 0 && requested > 0);
+    let capped = kani::any::<bool>();
+    let missing = kani::any::<bool>();
+    let mut adjustments = [current];
+    let mut scratch = DistributionScratch::new();
+    let amount = i64::from(requested);
+    let sites = [(usize::from(missing), weight, capped.then_some(bound))];
+    super::distribute_adjustment_with_scratch(
+        amount,
+        &sites,
+        Remainder::Leading,
+        super::AdjustmentAllocation {
+            adjustments: &mut adjustments,
+            scratch: &mut scratch,
+        },
+    );
+    let available = (i64::from(bound) - i64::from(current)).max(0);
+    let extra = if missing {
+        0
+    } else if capped {
+        available.min(amount)
+    } else {
+        amount
+    };
+    let end = (i64::from(current) + extra).min(i64::from(i32::MAX));
+    let [occupied] = adjustments;
+    kani::assert(
+        i64::from(occupied) == end,
+        "jlreq-law-assertion:expansion-uses-exact-room",
+    );
+    kani::cover!(missing && requested > 0, "jlreq-law-branch:missing-slot");
+    kani::cover!(
+        !missing && capped && available < amount && available > 0,
+        "jlreq-law-branch:partial-room"
+    );
+    kani::cover!(
+        !missing && capped && available == 0,
+        "jlreq-law-branch:full-slot"
+    );
+    kani::cover!(
+        !missing && !capped && extra > available,
+        "jlreq-law-branch:uncapped-room"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn third_em_ceiling_is_the_least_integer_bound_at_every_positive_size() {
     use crate::spec::ClassPair;
     use crate::style::{JapaneseLatinExpansionCeiling, Style};

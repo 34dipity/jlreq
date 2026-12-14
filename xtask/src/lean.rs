@@ -1915,6 +1915,47 @@ mod tests {
     }
 
     #[test]
+    fn expansion_refuses_missing_caps_changed_residuals_and_lost_shares() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("tracked sources");
+        let mut errors = Vec::new();
+        let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::expansion::check(&tree, &catalogue).expect("unmodified expansion");
+        let path = "crates/jlreq-core/src/pipeline/adjustment.rs";
+        let original = tree.text(path).expect("adjustment module").to_owned();
+        for (before, after) in [
+            ("*site_stage == stage", "*site_stage != stage"),
+            (
+                "take = remaining.min(capacity)",
+                "take = remaining.max(capacity)",
+            ),
+            (
+                "*residual || bounded.is_some_and",
+                "*residual && bounded.is_some_and",
+            ),
+            ("(2..=3).contains(&stage)", "(1..=3).contains(&stage)"),
+            ("cap.map_or(amount, |cap|", "cap.map_or(0, |cap|"),
+            (
+                "saturating_sub(i64::from(*adjustment))",
+                "saturating_add(i64::from(*adjustment))",
+            ),
+            (
+                "saturating_add(clamp_i32(*addition))",
+                "saturating_sub(clamp_i32(*addition))",
+            ),
+        ] {
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(path.to_owned(), original.replace(before, after));
+            assert!(
+                super::expansion::check(&tree, &catalogue).is_err(),
+                "accepted {after}"
+            );
+        }
+    }
+
+    #[test]
     fn the_final_dot_priority_requires_the_right_note_and_its_wording() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("repository");

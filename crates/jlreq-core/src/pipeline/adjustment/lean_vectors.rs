@@ -19,7 +19,9 @@ use crate::pipeline::composition::{DistributionScratch, ReductionSite};
 use crate::pipeline::vector_input::{VectorError, VectorLine, rows};
 use crate::style::ReductionTable;
 
-use super::{capped_round_robin_into, distribute_reduction_with_scratch};
+use super::{
+    capped_round_robin_into, distribute_adjustment_with_scratch, distribute_reduction_with_scratch,
+};
 
 /// The round robin's vectors, as the oracle wrote them: a line naming the columns, then one distribution and the model's shares to a line.
 const ROUND_ROBIN: &str =
@@ -245,6 +247,51 @@ fn distribute_reduction_with_scratch_answers_every_row_as_the_lean_model_does()
             })
             .collect::<Result<_, _>>()?;
         input.equal(&shares, &expected, alloc::format!("distribute_reduction_with_scratch({amount}, weights {weights:?}, ceilings {ceilings:?}, {answer}) differs from the Lean model"))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn distribute_adjustment_with_scratch_preserves_the_model_with_and_without_caps()
+-> Result<(), VectorError> {
+    let mut scratch = DistributionScratch::new();
+    for input in rows(
+        WEIGHTED,
+        "remainder\tamount\tweights\tceilings\tshares",
+        LEAST_ROWS,
+    )? {
+        let [answer, amount, weights, ceilings, expected] = input.fields()?;
+        let amount: i64 = input.number("amount", amount)?;
+        let weights: Vec<i32> = input.numbers("weights", weights)?;
+        let ceilings: Vec<i32> = input.numbers("ceilings", ceilings)?;
+        let expected: Vec<i32> = input.numbers("shares", expected)?;
+        input.equal(&weights.len(), &ceilings.len(), "matching site counts")?;
+        for omit_full in [false, true] {
+            let sites: Vec<_> = weights
+                .iter()
+                .zip(&ceilings)
+                .enumerate()
+                .map(|(index, (&weight, &cap))| {
+                    let ceiling = (!omit_full || i64::from(cap) < amount).then_some(cap);
+                    (index, weight, ceiling)
+                })
+                .collect();
+            let mut adjustments = vec![0_i32; sites.len()];
+            distribute_adjustment_with_scratch(
+                amount,
+                &sites,
+                input.remainder(answer)?,
+                super::AdjustmentAllocation {
+                    adjustments: &mut adjustments,
+                    scratch: &mut scratch,
+                },
+            );
+            input.equal(
+                &adjustments,
+                &expected,
+                alloc::format!("expansion of {amount} over {sites:?} from {answer}"),
+            )?;
+        }
     }
     Ok(())
 }
