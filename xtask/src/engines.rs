@@ -166,12 +166,14 @@ fn stale(committed: &str, rendered: &str) -> Vec<String> {
     if committed == rendered {
         return Vec::new();
     }
-    let line = committed
+    let common = committed
         .lines()
         .zip(rendered.lines())
-        .position(|(was, is)| was != is)
-        .unwrap_or_else(|| committed.lines().count().min(rendered.lines().count()))
-        .saturating_add(1);
+        .take_while(|(a, b)| a == b)
+        .count();
+    let Some(line) = common.checked_add(1) else {
+        return vec![format!("{GENERATED}: line number overflow")];
+    };
     vec![format!(
         "{GENERATED}:{line}: is not what the manifests, the milestone files and spec/ state; \
          run `just engines` and commit the result"
@@ -461,8 +463,8 @@ fn listed(value: &str) -> Option<Vec<String>> {
 fn entries(relative: &str, source: &str) -> Result<BTreeMap<String, Value>, Vec<String>> {
     let mut entries = BTreeMap::new();
     let mut problems = Vec::new();
-    for (offset, line) in source.lines().enumerate() {
-        let at = format!("{relative}:{number}", number = offset.saturating_add(1));
+    for (number, line) in (1_usize..).zip(source.lines()) {
+        let at = format!("{relative}:{number}");
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
@@ -1040,13 +1042,10 @@ fn appendix_startup_figures(appendix: &str) -> Vec<Figure> {
     let mut figures = Vec::new();
     let path = |name: &str| format!("`spec/derived/{name}`");
     let rows = records(appendix);
-    let mut listings: BTreeMap<(&str, &str), usize> = BTreeMap::new();
-    for record in &rows {
-        let entry = listings
-            .entry((field(record, 0), field(record, 1)))
-            .or_default();
-        *entry = entry.saturating_add(1);
-    }
+    let listings = shared::frequencies(
+        rows.iter()
+            .map(|record| (field(record, 0), field(record, 1))),
+    );
     let keys: BTreeSet<&str> = rows.iter().map(|record| field(record, 1)).collect();
     let remarks: BTreeSet<(&str, &str)> = rows
         .iter()
@@ -1070,7 +1069,7 @@ fn appendix_startup_figures(appendix: &str) -> Vec<Figure> {
     ));
     let twice: Vec<String> = listings
         .iter()
-        .filter(|(_, count)| **count > 1)
+        .filter(|(_, count)| *count > 1)
         .map(|((class, key), _)| format!("`{class} {key}`"))
         .collect();
     figures.push((

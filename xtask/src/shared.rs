@@ -265,7 +265,7 @@ pub(crate) fn basic_string(rest: &str) -> Option<&str> {
             '\\' if !escaped => escaped = true,
             '"' if !escaped => {
                 let value = opened.get(..index)?;
-                let tail = opened.get(index.saturating_add(1)..)?;
+                let tail = opened.get(index..)?.strip_prefix('"')?;
                 return tail.trim().is_empty().then_some(value);
             },
             _ => escaped = false,
@@ -589,7 +589,7 @@ mod tests {
                     "`{text}` renders as itself"
                 );
             }
-            rows = rows.saturating_add(1);
+            rows = rows.checked_add(1).expect("the address corpus fits");
         }
         assert!(rows > 60, "the corpus was read: {rows} rows");
     }

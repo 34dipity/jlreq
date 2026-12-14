@@ -600,11 +600,11 @@ fn harnesses_in(
     }
     let mut proofs = ProofAttributes::default();
     proofs.visit_file(&parsed);
-    if proofs.count != harnesses.len() {
+    if proofs.sites.len() != harnesses.len() {
         findings.push(format!(
             "{file}: has {count} `#[kani::proof]` attribute(s) and {read} of them are on a \
              function at the top of the file, where this gate reads a harness",
-            count = proofs.count,
+            count = proofs.sites.len(),
             read = harnesses.len()
         ));
     }
@@ -766,14 +766,14 @@ impl<'ast> Visit<'ast> for Statements {
 /// How many `#[kani::proof]` attributes a file carries, wherever they are.
 #[derive(Debug, Default)]
 struct ProofAttributes {
-    /// The count.
-    count: usize,
+    /// Every proof attribute, including ones on nested items.
+    sites: Vec<()>,
 }
 
 impl<'ast> Visit<'ast> for ProofAttributes {
     fn visit_attribute(&mut self, attribute: &'ast Attribute) {
         if path_is(attribute.path(), &["kani", "proof"]) {
-            self.count = self.count.saturating_add(1);
+            self.sites.push(());
         }
         visit::visit_attribute(self, attribute);
     }
@@ -1047,11 +1047,9 @@ fn target_kind(target: &Json, kind: &str) -> bool {
 /// The last lines of a process's output, which is where Cargo and Kani say what went wrong.
 fn tail(output: &str) -> String {
     const DIAGNOSTIC_TAIL_LINES: usize = 20;
-    let lines: Vec<&str> = output.lines().collect();
-    lines
-        .get(lines.len().saturating_sub(DIAGNOSTIC_TAIL_LINES)..)
-        .unwrap_or_default()
-        .join("\n")
+    let mut lines: Vec<_> = output.lines().rev().take(DIAGNOSTIC_TAIL_LINES).collect();
+    lines.reverse();
+    lines.join("\n")
 }
 
 /// The export with every number that has a fraction or an exponent replaced by `null`.

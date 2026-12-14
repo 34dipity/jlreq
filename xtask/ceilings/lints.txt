@@ -5,4 +5,4 @@
 # The total of docs/strictness/lints.toml, which `cargo run -p xtask -- lints` holds this number to.
 # `--bless` and `--introduce <kind>` write the two together: `--bless` only lowers it, and only `--introduce` raises it, by the debt of the kind it introduces.
 # A row moved by hand from one file to another leaves it as it is.
-436
+424

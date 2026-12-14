@@ -173,16 +173,18 @@ fn extract_fences(
 ) {
     let mut pending_name: Option<String> = None;
     let mut open: Option<(usize, Mode, String)> = None;
-    let mut anonymous = 0_usize;
-    for (index, line) in text.lines().enumerate() {
-        let number = index.saturating_add(1);
+    let mut anonymous = 1_usize..;
+    for (number, line) in (1_usize..).zip(text.lines()) {
         let trimmed = line.trim();
         if let Some((start, mode, body)) = open.take() {
             if trimmed == "```" {
-                let name = pending_name.take().unwrap_or_else(|| {
-                    anonymous = anonymous.saturating_add(1);
-                    format!("{file}-{anonymous}")
-                });
+                let Some(name) = pending_name
+                    .take()
+                    .or_else(|| anonymous.next().map(|n| format!("{file}-{n}")))
+                else {
+                    violations.push(format!("{file}:{start}: example number overflow"));
+                    break;
+                };
 
                 let collision = fences
                     .iter()
@@ -236,10 +238,9 @@ fn extract_fences(
 ///
 /// Returning `None` would hide the line from the compiler too, which is the one thing rustdoc does not do; the hidden line is part of the program.
 fn shown_line(line: &str) -> Option<&str> {
-    let indent = line.len().saturating_sub(line.trim_start().len());
-    let rest = line.get(indent..).unwrap_or_default();
+    let rest = line.trim_start();
     if rest.starts_with("##") {
-        return line.get(indent.saturating_add(1)..);
+        return rest.strip_prefix('#');
     }
     if rest == "#" {
         return Some("");
@@ -386,7 +387,10 @@ fn build_and_run(
         let program = binaries.join(format!("{}{suffix}", binary_name(&fence.name)));
         let output = process::program(&program, &[fixture.as_os_str()])?;
         if output.succeeded() {
-            runs.executed = runs.executed.saturating_add(1);
+            runs.executed = runs
+                .executed
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("too many examples"))?;
         } else {
             violations.push(format!(
                 "{}:{}: example `{}` failed at runtime:\n{}",
