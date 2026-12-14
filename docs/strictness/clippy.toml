@@ -133,9 +133,6 @@
 "clippy::disallowed_methods" = 6
 "clippy::map_err_ignore" = 1
 
-[files."xtask/src/spacing.rs"]
-"clippy::indexing_slicing" = 2
-
 [files."xtask/src/terms.rs"]
 "clippy::string_slice" = 7
 

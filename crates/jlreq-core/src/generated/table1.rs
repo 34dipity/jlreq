@@ -5,7 +5,7 @@
 //! Table 1, "Spacing between Characters" (Appendix B).
 //!
 //! Source: `spec/captured/table1.en.tsv` (`02736559abf8f4be082781304b9291dbf8765ab95c8d07c630128153cce2332f`).
-//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`862a13fc356b95450d5c18fd6c89195870daf5a0e4f8796620bd9cca864ef54c`).
+//! Generator: `xtask/src/generate.rs`, `xtask/src/spacing.rs` (`bcab70676edbb983d347c4160682876b1cad3b8ab6405d5124a906a1b67b9587`).
 //! JLReq 2020-08-11; 841 entries.
 
 use crate::generated::{RawHang, RawSpacingCell, RawTerm, em};

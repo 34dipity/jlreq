@@ -233,17 +233,17 @@ impl Locale {
 
 /// One tag of a fragment, as the scanner reads it.
 #[derive(Debug, Clone, Copy)]
-struct Tag<'a> {
+pub(crate) struct Tag<'a> {
     /// The element name, as the document writes it.
-    name: &'a str,
+    pub(crate) name: &'a str,
     /// Everything after the name and before the closing angle bracket.
-    attributes: &'a str,
+    pub(crate) attributes: &'a str,
     /// Whether this is a closing tag.
-    closing: bool,
+    pub(crate) closing: bool,
     /// Where the tag opens.
-    start: usize,
+    pub(crate) start: usize,
     /// Where the tag ends, which is where its content begins.
-    end: usize,
+    pub(crate) end: usize,
 }
 
 /// One heading element of the published rendering.
@@ -571,32 +571,26 @@ fn read_document(html: &str) -> Result<Document, SpecificationError> {
 }
 
 /// Every tag of a fragment, in document order.
-fn tags(fragment: &str) -> Vec<Tag<'_>> {
-    let mut found = Vec::new();
-    let mut cursor = 0usize;
-    while let Some(rest) = fragment.get(cursor..) {
-        let Some(at) = rest.find('<') else { break };
-        let start = cursor.saturating_add(at);
-        let Some(head) = fragment.get(start..) else {
-            break;
-        };
-        let Some(length) = head.find('>') else { break };
-        let inside = head.get(1..length).unwrap_or("");
+pub(crate) fn tags(fragment: &str) -> impl Iterator<Item = Tag<'_>> {
+    let mut tail = fragment;
+    std::iter::from_fn(move || {
+        let (_, head) = tail.split_once('<')?;
+        let (inside, rest) = head.split_once('>')?;
+        let start = fragment.len().checked_sub(head.len())?.checked_sub(1)?;
+        let end = fragment.len().checked_sub(rest.len())?;
+        tail = rest;
         let closing = inside.starts_with('/');
         let body = inside.strip_prefix('/').unwrap_or(inside);
-        let split = body
-            .find(|character: char| character.is_whitespace())
-            .unwrap_or(body.len());
-        cursor = start.saturating_add(length).saturating_add(1);
-        found.push(Tag {
-            name: body.get(..split).unwrap_or(""),
-            attributes: body.get(split..).unwrap_or(""),
+        let split = body.find(char::is_whitespace).unwrap_or(body.len());
+        let (name, attributes) = body.split_at_checked(split)?;
+        Some(Tag {
+            name,
+            attributes,
             closing,
             start,
-            end: cursor,
-        });
-    }
-    found
+            end,
+        })
+    })
 }
 
 /// Every heading element of the document, in document order.
@@ -607,13 +601,19 @@ fn heading_elements(html: &str) -> Result<Vec<Element<'_>>, SpecificationError> 
     let mut cursor = 0usize;
     while let Some(rest) = html.get(cursor..) {
         let Some(at) = rest.find("<h") else { break };
-        let start = cursor.saturating_add(at);
-        let after = start.saturating_add("<h".len());
+        let start = cursor.checked_add(at).ok_or("heading offset overflow")?;
+        let after = start
+            .checked_add("<h".len())
+            .ok_or("heading offset overflow")?;
         let Some(level) = html.get(after..).and_then(|tail| tail.chars().next()) else {
             break;
         };
         let Some(follows) = html
-            .get(after.saturating_add(level.len_utf8())..)
+            .get(
+                after
+                    .checked_add(level.len_utf8())
+                    .ok_or("heading offset overflow")?..,
+            )
             .and_then(|tail| tail.chars().next())
         else {
             break;
@@ -626,17 +626,29 @@ fn heading_elements(html: &str) -> Result<Vec<Element<'_>>, SpecificationError> 
         let opened = head
             .find('>')
             .ok_or_else(|| format!("{SNAPSHOT}: an unclosed h{level} opening tag"))?;
-        let content_start = start.saturating_add(opened).saturating_add(1);
+        let content_start = start
+            .checked_add(opened)
+            .ok_or("heading offset overflow")?
+            .checked_add(1)
+            .ok_or("heading offset overflow")?;
         let closing = format!("</h{level}>");
         let length = html
             .get(content_start..)
             .and_then(|tail| tail.find(&closing))
             .ok_or_else(|| format!("{SNAPSHOT}: an unclosed h{level} element"))?;
-        let content_end = content_start.saturating_add(length);
-        cursor = content_end.saturating_add(closing.len());
+        let content_end = content_start
+            .checked_add(length)
+            .ok_or("heading offset overflow")?;
+        cursor = content_end
+            .checked_add(closing.len())
+            .ok_or("heading end overflow")?;
         found.push(Element {
             level,
-            attributes: head.get("<h".len().saturating_add(1)..opened).unwrap_or(""),
+            attributes: head
+                .get(..opened)
+                .and_then(|tag| tag.strip_prefix("<h"))
+                .and_then(|tag| tag.strip_prefix(level))
+                .unwrap_or(""),
             content: html.get(content_start..content_end).unwrap_or(""),
             start,
             end: cursor,
@@ -662,7 +674,7 @@ fn headings(html: &str) -> Result<Vec<Heading>, SpecificationError> {
                 )
                 .into());
             }
-            unnumbered = unnumbered.saturating_add(1);
+            unnumbered = unnumbered.checked_add(1).ok_or("heading count overflow")?;
             continue;
         }
         let number = between(element.content, marker, "</bdi>").ok_or_else(|| {
@@ -676,7 +688,7 @@ fn headings(html: &str) -> Result<Vec<Heading>, SpecificationError> {
         })?;
         let rendered = number.trim().trim_end_matches('.').to_owned();
         let end = elements
-            .get(index.saturating_add(1))
+            .get(index.checked_add(1).ok_or("heading index overflow")?)
             .map_or(html.len(), |next| next.start);
         found.push(Heading {
             address: canonical(&rendered),
@@ -700,16 +712,14 @@ fn headings(html: &str) -> Result<Vec<Heading>, SpecificationError> {
 /// The value of one attribute of an opening tag, or `None` when it carries none.
 fn attribute<'a>(attributes: &'a str, name: &str) -> Option<&'a str> {
     let needle = format!("{name}=\"");
-    let at = attributes.find(&needle)?;
-    let rest = attributes.get(at.saturating_add(needle.len())..)?;
+    let (_, rest) = attributes.split_once(&needle)?;
     let end = rest.find('"')?;
     rest.get(..end)
 }
 
 /// The text between two markers, or `None` when either is absent.
 fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
-    let at = text.find(open)?;
-    let rest = text.get(at.saturating_add(open.len())..)?;
+    let (_, rest) = text.split_once(open)?;
     let end = rest.find(close)?;
     rest.get(..end)
 }
@@ -728,7 +738,7 @@ fn span_of(locale: Locale) -> String {
 /// A fragment carrying two of one locale would make "the English heading" ambiguous, so it is refused rather than resolved by position.
 fn locale_text(fragment: &str, locale: Locale) -> Result<String, SpecificationError> {
     let open = span_of(locale);
-    let Some(at) = fragment.find(&open) else {
+    let Some((_, rest)) = fragment.split_once(&open) else {
         return Err(format!(
             "{SNAPSHOT}: a heading states no `{tag}` span; the published document is \
              bilingual in one file and every heading carries both",
@@ -736,7 +746,6 @@ fn locale_text(fragment: &str, locale: Locale) -> Result<String, SpecificationEr
         )
         .into());
     };
-    let rest = fragment.get(at.saturating_add(open.len())..).unwrap_or("");
     if rest.contains(&open) {
         return Err(format!(
             "{SNAPSHOT}: a heading states two `{tag}` spans, so which one is the heading is \
@@ -765,10 +774,9 @@ fn plain(markup: &str) -> Result<String, SpecificationError> {
         let (before, from) = rest.split_at(at);
         text.push_str(before);
         rest = if from.starts_with('<') {
-            let end = from
-                .find('>')
-                .ok_or_else(|| format!("{SNAPSHOT}: an unclosed tag"))?;
-            from.get(end.saturating_add(1)..).unwrap_or("")
+            from.split_once('>')
+                .ok_or_else(|| format!("{SNAPSHOT}: an unclosed tag"))?
+                .1
         } else {
             let (entity, decoded) = ENTITIES
                 .iter()
@@ -798,9 +806,8 @@ fn one_locale(fragment: &str, locale: Locale) -> Result<String, SpecificationErr
     let open = span_of(locale.other());
     let mut kept = String::with_capacity(fragment.len());
     let mut rest = fragment;
-    while let Some(at) = rest.find(&open) {
-        kept.push_str(rest.get(..at).unwrap_or(""));
-        let inside = rest.get(at.saturating_add(open.len())..).unwrap_or("");
+    while let Some((before, inside)) = rest.split_once(&open) {
+        kept.push_str(before);
         let end = span_end(inside).ok_or_else(|| {
             format!(
                 "{SNAPSHOT}: a `{tag}` span is never closed",
@@ -814,7 +821,7 @@ fn one_locale(fragment: &str, locale: Locale) -> Result<String, SpecificationErr
 }
 
 /// Where the span opened just before `text` closes, counting nested spans.
-fn span_end(text: &str) -> Option<usize> {
+pub(crate) fn span_end(text: &str) -> Option<usize> {
     let mut depth = 1usize;
     let mut cursor = 0usize;
     loop {
@@ -822,12 +829,12 @@ fn span_end(text: &str) -> Option<usize> {
         let close = rest.find("</span>")?;
         match rest.find("<span") {
             Some(open) if open < close => {
-                cursor = cursor.saturating_add(open).saturating_add("<span".len());
-                depth = depth.saturating_add(1);
+                cursor = cursor.checked_add(open)?.checked_add("<span".len())?;
+                depth = depth.checked_add(1)?;
             },
             _ => {
-                cursor = cursor.saturating_add(close).saturating_add("</span>".len());
-                depth = depth.saturating_sub(1);
+                cursor = cursor.checked_add(close)?.checked_add("</span>".len())?;
+                depth = depth.checked_sub(1)?;
                 if depth == 0 {
                     return Some(cursor);
                 }
@@ -845,11 +852,13 @@ fn paragraphs(body: &str) -> Result<Vec<Paragraph>, SpecificationError> {
     let mut depth = 0usize;
     for tag in tags(body) {
         if CONTAINERS.contains(&tag.name) {
-            depth = if tag.closing {
-                depth.saturating_sub(1)
+            if tag.closing {
+                if depth > 0 {
+                    depth = depth.checked_sub(1).ok_or("invalid paragraph nesting")?;
+                }
             } else {
-                depth.saturating_add(1)
-            };
+                depth = depth.checked_add(1).ok_or("paragraph depth overflow")?;
+            }
             continue;
         }
         if tag.name != "p" || tag.closing {
@@ -908,10 +917,12 @@ fn items(body: &str) -> Result<Vec<&str>, SpecificationError> {
                 push_item(body, &mut opened, tag.start, &mut found);
                 return Ok(found);
             }
-            depth = depth.saturating_sub(1);
+            if depth > 0 {
+                depth = depth.checked_sub(1).ok_or("invalid list nesting")?;
+            }
             continue;
         }
-        depth = depth.saturating_add(1);
+        depth = depth.checked_add(1).ok_or("list depth overflow")?;
         if list.is_none() && tag.name == "ol" {
             list = Some(depth);
         }
@@ -1084,8 +1095,7 @@ fn check_notes(sections: &[String], found: &[Note], violations: &mut Vec<String>
 /// The notes of one `Notes` section: the items of the first ordered list in its body.
 fn notes_of(section: &str, body: &str) -> Result<Vec<Note>, SpecificationError> {
     let mut notes = Vec::new();
-    for (index, item) in items(body)?.into_iter().enumerate() {
-        let ordinal = index.saturating_add(1);
+    for (ordinal, item) in (1..).zip(items(body)?) {
         let address = format!("{section}#{ordinal}");
         let paragraphs = paragraphs(item)?;
         let joined = |locale: Locale| -> String {
@@ -1120,11 +1130,16 @@ fn notes_of(section: &str, body: &str) -> Result<Vec<Note>, SpecificationError> 
 /// The rule inventory: the sections that state a rule, then the notes, in reading order.
 fn build_rules(sections: &[Statement], notes: &[Note], violations: &mut Vec<String>) -> Vec<Rule> {
     let mut rules = Vec::new();
-    let mut candidates = 0usize;
+    let candidates = sections
+        .iter()
+        .map(|s| s.names_a_direction)
+        .chain(notes.iter().map(|note| {
+            names_a_direction(Some(Locale::English), &note.text_en)
+                || names_a_direction(Some(Locale::Japanese), &note.text_ja)
+        }))
+        .filter(|matched| *matched)
+        .count();
     for section in sections {
-        if section.names_a_direction {
-            candidates = candidates.saturating_add(1);
-        }
         rules.push(Rule {
             address: section.address.clone(),
             name: identifier(&section.title_en, violations),
@@ -1134,11 +1149,6 @@ fn build_rules(sections: &[Statement], notes: &[Note], violations: &mut Vec<Stri
         });
     }
     for note in notes {
-        if names_a_direction(Some(Locale::English), &note.text_en)
-            || names_a_direction(Some(Locale::Japanese), &note.text_ja)
-        {
-            candidates = candidates.saturating_add(1);
-        }
         rules.push(Rule {
             address: note.address.clone(),
             name: format!(
@@ -1255,7 +1265,7 @@ fn check_headings(headings: &[Heading], violations: &mut Vec<String>) {
              {NUMBERED_HEADINGS}"
         ));
     }
-    if numbered.saturating_add(UNNUMBERED_HEADINGS) != HEADINGS {
+    if numbered.checked_add(UNNUMBERED_HEADINGS) != Some(HEADINGS) {
         violations.push(format!(
             "{SNAPSHOT}: {HEADINGS} heading(s) are declared and {numbered} numbered plus \
              {UNNUMBERED_HEADINGS} unnumbered were read"
@@ -1272,7 +1282,10 @@ fn check_headings(headings: &[Heading], violations: &mut Vec<String>) {
              repository declares {UNADDRESSABLE:?}; see docs/design/address-corpus.tsv"
         ));
     }
-    let addressable = numbered.saturating_sub(refused.len());
+    let addressable = headings
+        .iter()
+        .filter(|heading| heading.address.is_some())
+        .count();
     if addressable != ADDRESSABLE_SECTIONS {
         violations.push(format!(
             "{ANCHORS_FILE}: {addressable} addressable section(s), and this repository \
@@ -1583,8 +1596,7 @@ fn declaration(name: &str, ordinal: usize) -> String {
 ///
 /// Only the backslash and the double quote need escaping: every other byte of a derived field is printable UTF-8, because the derivation collapsed each statement onto one line and refused a tab.
 fn literal(text: &str) -> String {
-    const QUOTE_DELIMITERS: usize = 2;
-    let mut out = String::with_capacity(text.len().saturating_add(QUOTE_DELIMITERS));
+    let mut out = String::with_capacity(text.len());
     out.push('"');
     for character in text.chars() {
         match character {
@@ -1820,7 +1832,10 @@ mod tests {
             "LEGEND_OF_TABLE_1"
         );
         assert!(violations.is_empty(), "{violations:?}");
-        let _identifier = identifier("1 leading digit", &mut violations);
+        assert_eq!(
+            identifier("1 leading digit", &mut violations),
+            "1_LEADING_DIGIT"
+        );
         assert_eq!(violations.len(), 1, "{violations:?}");
     }
 
@@ -1854,19 +1869,16 @@ mod tests {
 
     #[test]
     fn the_declared_figures_agree_with_one_another() {
-        assert_eq!(RULE_ROWS, RULE_SECTIONS.saturating_add(NOTE_RULES));
+        assert_eq!(RULE_ROWS, RULE_SECTIONS + NOTE_RULES);
         assert_eq!(
             NOTE_RULES,
             NOTE_SECTIONS.iter().map(|(_, count)| *count).sum::<usize>()
         );
         assert_eq!(
-            ADDRESSABLE_SECTIONS.saturating_add(UNADDRESSABLE.len()),
+            ADDRESSABLE_SECTIONS + UNADDRESSABLE.len(),
             NUMBERED_HEADINGS
         );
-        assert_eq!(
-            NUMBERED_HEADINGS.saturating_add(UNNUMBERED_HEADINGS),
-            HEADINGS
-        );
+        assert_eq!(NUMBERED_HEADINGS + UNNUMBERED_HEADINGS, HEADINGS);
     }
 
     #[test]

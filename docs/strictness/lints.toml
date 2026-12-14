@@ -74,8 +74,6 @@
 [ignored-computation]
 "crates/jlreq-core/tests/trace_addresses.rs" = 2
 "crates/jlreq-core/tests/trace_goldens.rs" = 1
-"xtask/src/inventory.rs" = 1
-"xtask/src/spacing.rs" = 6
 "xtask/src/vocabulary.rs" = 1
 
 [direct-json-input]
@@ -142,12 +140,10 @@
 "xtask/src/comments/scan.rs" = 8
 "xtask/src/comments/shell.rs" = 6
 "xtask/src/conform.rs" = 11
-"xtask/src/defects.rs" = 60
 "xtask/src/deferral.rs" = 3
 "xtask/src/engines.rs" = 4
 "xtask/src/examples.rs" = 5
 "xtask/src/facts.rs" = 42
-"xtask/src/inventory.rs" = 37
 "xtask/src/kani.rs" = 2
 "xtask/src/lints/catalogue.rs" = 3
 "xtask/src/lints/ledger.rs" = 4
@@ -156,7 +152,6 @@
 "xtask/src/policy.rs" = 3
 "xtask/src/repository.rs" = 14
 "xtask/src/shared.rs" = 2
-"xtask/src/spacing.rs" = 11
 "xtask/src/strict.rs" = 16
 "xtask/src/terms.rs" = 5
 "xtask/src/vocabulary.rs" = 11

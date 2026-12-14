@@ -210,7 +210,10 @@ fn render_matrix_accessor(rows: &[Row<'_>], cell: &str) -> Result<String, Specif
     if before_labels.is_empty() || after_labels.is_empty() {
         return Err("a generated matrix has no axes".into());
     }
-    let expected = before_labels.len().saturating_mul(after_labels.len());
+    let expected = before_labels
+        .len()
+        .checked_mul(after_labels.len())
+        .ok_or("matrix dimension overflow")?;
     if rows.len() != expected {
         return Err(format!(
             "a generated matrix has {} rows, expected {expected}",
@@ -275,30 +278,36 @@ fn matrix_axis_index(labels: &[&str]) -> Result<[u8; 31], SpecificationError> {
         let class = usize::from(axis(label)?);
         let ordinal = u8::try_from(position)
             .map_err(|error| format!("a generated matrix axis is too large: {error}"))?;
-        if result[class] != u8::MAX {
+        let cell = result
+            .get_mut(class)
+            .ok_or_else(|| format!("matrix label {label:?} exceeds the axis"))?;
+        if *cell != u8::MAX {
             return Err(format!("matrix axis {label:?} is repeated").into());
         }
-        result[class] = ordinal;
+        *cell = ordinal;
     }
     Ok(result)
 }
 
 fn render_axis_index(values: &[u8; 31]) -> String {
-    let mut rendered = "[\n    ".to_owned();
-    let mut column = 4_usize;
+    let mut rendered = String::from("[\n");
+    let mut row = String::from("    ");
     for value in values {
         let token = format!("{value},");
-        let separator = usize::from(column > 4);
-        if column.saturating_add(separator).saturating_add(token.len()) >= 100 {
-            rendered.push_str("\n    ");
-            column = 4;
-        } else if separator != 0 {
-            rendered.push(' ');
-            column = column.saturating_add(1);
+        if row
+            .len()
+            .checked_add(token.len())
+            .is_none_or(|end| end >= 99)
+        {
+            rendered.push_str(&row);
+            rendered.push('\n');
+            row.truncate(4);
+        } else if row.len() > 4 {
+            row.push(' ');
         }
-        rendered.push_str(&token);
-        column = column.saturating_add(token.len());
+        row.push_str(&token);
     }
+    rendered.push_str(&row);
     rendered.push_str("\n]");
     rendered
 }
@@ -444,9 +453,9 @@ fn write_table1(
          pub(crate) static CELLS: &[RawSpacingCell] = &[\n",
         )
         .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    let mut entries = 0usize;
     for row in &rows {
-        let _ = (axis(row.before)?, axis(row.after)?);
+        axis(row.before)?;
+        axis(row.after)?;
         let (prohibited, hang, terms) = spacing_cell(row)
             .map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
         let rule = rule_constant(row.note, "SPACING_BETWEEN_CHARACTERS")?;
@@ -458,7 +467,6 @@ fn write_table1(
         ).map_err(|error| SpecificationError::formatting_at(
             "spacing cell", row.line, error,
         ))?;
-        entries = entries.saturating_add(1);
     }
     items
         .write_str("];\n")
@@ -466,7 +474,7 @@ fn write_table1(
     items
         .write_str(&render_matrix_accessor(&rows, "RawSpacingCell")?)
         .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    Ok(entries)
+    Ok(rows.len())
 }
 
 /// Emit Table 1 for `jlreq`, retaining observable JLReq references without `RuleId`.
@@ -490,9 +498,9 @@ fn write_unified_table1(
          pub(crate) static CELLS: &[RawSpacingCell] = &[\n",
         )
         .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    let mut entries = 0usize;
     for row in &rows {
-        let _ = (axis(row.before)?, axis(row.after)?);
+        axis(row.before)?;
+        axis(row.after)?;
         let (prohibited, hang, terms) = spacing_cell(row)
             .map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
         let rule = if row.note.is_empty() { "B.1" } else { row.note };
@@ -504,7 +512,6 @@ fn write_unified_table1(
         ).map_err(|error| SpecificationError::formatting_at(
             "spacing cell", row.line, error,
         ))?;
-        entries = entries.saturating_add(1);
     }
     items
         .write_str("];\n")
@@ -512,7 +519,7 @@ fn write_unified_table1(
     items
         .write_str(&render_matrix_accessor(&rows, "RawSpacingCell")?)
         .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    Ok(entries)
+    Ok(rows.len())
 }
 
 /// Table 2: parse one cell token into its strictness-level bitmask.
@@ -573,9 +580,9 @@ fn write_table2(
          pub(crate) static CELLS: &[RawBreakCell] = &[\n",
         )
         .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    let mut entries = 0usize;
     for row in &rows {
-        let _ = (axis(row.before)?, axis(row.after)?);
+        axis(row.before)?;
+        axis(row.after)?;
         let (prohibited, levels) =
             break_cell(row).map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
         let rule = rule_constant(
@@ -588,7 +595,6 @@ fn write_table2(
         ).map_err(|error| SpecificationError::formatting_at(
             "break cell", row.line, error,
         ))?;
-        entries = entries.saturating_add(1);
     }
     items
         .write_str("];\n")
@@ -596,7 +602,7 @@ fn write_table2(
     items
         .write_str(&render_matrix_accessor(&rows, "RawBreakCell")?)
         .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    Ok(entries)
+    Ok(rows.len())
 }
 
 /// Emit Table 2 for `jlreq`, retaining observable JLReq references without `RuleId`.
@@ -620,9 +626,9 @@ fn write_unified_table2(
          pub(crate) static CELLS: &[RawBreakCell] = &[\n",
         )
         .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    let mut entries = 0usize;
     for row in &rows {
-        let _ = (axis(row.before)?, axis(row.after)?);
+        axis(row.before)?;
+        axis(row.after)?;
         let (prohibited, levels) =
             break_cell(row).map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
         let rule = if row.note.is_empty() { "C" } else { row.note };
@@ -632,7 +638,6 @@ fn write_unified_table2(
         ).map_err(|error| SpecificationError::formatting_at(
             "break cell", row.line, error,
         ))?;
-        entries = entries.saturating_add(1);
     }
     items
         .write_str("];\n")
@@ -640,7 +645,7 @@ fn write_unified_table2(
     items
         .write_str(&render_matrix_accessor(&rows, "RawBreakCell")?)
         .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    Ok(entries)
+    Ok(rows.len())
 }
 
 /// Which of the two ladders a ranged table belongs to (ADR-0014): the name is used only for the doc comment the emitted module carries, because the two share one cell shape and differ only in what the crate that reads them does with `limit`.
@@ -754,9 +759,9 @@ fn write_ranged(
          pub(crate) static CELLS: &[RawRangedCell] = &[\n"
     )
     .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    let mut entries = 0usize;
     for row in &rows {
-        let _ = (axis(row.before)?, axis(row.after)?);
+        axis(row.before)?;
+        axis(row.after)?;
         let token = ranged_cell(row.token)
             .map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
         let rule = rule_constant(row.note, fallback)?;
@@ -773,7 +778,6 @@ fn write_ranged(
         ).map_err(|error| SpecificationError::formatting_at(
             "ranged cell", row.line, error,
         ))?;
-        entries = entries.saturating_add(1);
     }
     items
         .write_str("];\n")
@@ -781,7 +785,7 @@ fn write_ranged(
     items
         .write_str(&render_matrix_accessor(&rows, "RawRangedCell")?)
         .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    Ok(entries)
+    Ok(rows.len())
 }
 
 /// Emit one of Tables 3 through 6 for `jlreq`, retaining JLReq references as strings.
@@ -815,9 +819,9 @@ fn write_unified_ranged(
          pub(crate) static CELLS: &[RawRangedCell] = &[\n"
     )
     .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    let mut entries = 0usize;
     for row in &rows {
-        let _ = (axis(row.before)?, axis(row.after)?);
+        axis(row.before)?;
+        axis(row.after)?;
         let token = ranged_cell(row.token)
             .map_err(|reason| format!("{}:{}: {reason}", table.source, row.line))?;
         let rule = if row.note.is_empty() {
@@ -838,7 +842,6 @@ fn write_unified_ranged(
         ).map_err(|error| SpecificationError::formatting_at(
             "ranged cell", row.line, error,
         ))?;
-        entries = entries.saturating_add(1);
     }
     items
         .write_str("];\n")
@@ -846,7 +849,7 @@ fn write_unified_ranged(
     items
         .write_str(&render_matrix_accessor(&rows, "RawRangedCell")?)
         .map_err(|error| SpecificationError::formatting("spacing table", error))?;
-    Ok(entries)
+    Ok(rows.len())
 }
 
 #[cfg(test)]

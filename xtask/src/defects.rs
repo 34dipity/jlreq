@@ -49,6 +49,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod kani_laws;
 
 use crate::derive::Derivation;
+use crate::inventory::tags;
 use crate::specification::SpecificationError;
 
 const EXCEPTION_CONTEXT_BYTES: usize = 80;
@@ -61,7 +62,7 @@ const SNAPSHOT: &str = "spec/snapshot/index.html";
 /// The recorded defects of the published document.
 pub(crate) const DEFECTS: Derivation = Derivation {
     sources: &[SNAPSHOT],
-    reader: &["xtask/src/defects.rs"],
+    reader: &["xtask/src/defects.rs", "xtask/src/inventory.rs"],
     output: "spec/derived/defects.tsv",
     caption: "Every defect of the published document this repository records, in the order \
               the rendering states them, each with the measurement that must still find it.",
@@ -454,7 +455,8 @@ impl Half {
         for (at, _) in self.markup.match_indices(marker) {
             if let Some(ordinal) = self
                 .markup
-                .get(at.saturating_add(marker.len())..)
+                .get(at..)
+                .and_then(|tail| tail.strip_prefix(marker))
                 .and_then(two_digits)
             {
                 found.insert(format!("cl-{ordinal}"));
@@ -535,10 +537,10 @@ impl<'a> Document<'a> {
         let body = self.body(section);
         let (start, _) = section.body;
         let mut found = Vec::new();
-        for (index, (offset, item)) in list_items(body).into_iter().enumerate() {
+        for (ordinal, (offset, item)) in (1..).zip(list_items(body)) {
             found.push(Note {
-                ordinal: index.saturating_add(1),
-                line: self.line_of(start.saturating_add(offset)),
+                ordinal,
+                line: self.line_of(start.checked_add(offset).ok_or("note offset overflow")?),
                 english: Half::read(item, "en"),
                 japanese: Half::read(item, "ja"),
             });
@@ -622,8 +624,11 @@ fn unresolved_cross_reference(document: &Document<'_>) -> Result<String, Specifi
     let literal = document
         .html
         .get(*offset..)
-        .and_then(|tail| tail.find("]]]").map(|end| end.saturating_add("]]]".len())))
-        .and_then(|end| document.html.get(*offset..offset.saturating_add(end)))
+        .and_then(|tail| {
+            tail.find("]]]")
+                .and_then(|end| end.checked_add("]]]".len()))
+        })
+        .and_then(|end| document.html.get(*offset..offset.checked_add(end)?))
         .unwrap_or_default();
     let section = document.section("3.1.6")?;
     let (start, end) = section.body;
@@ -784,7 +789,10 @@ fn reduction_step_divergence(document: &Document<'_>) -> Result<String, Specific
         second = head(&second.english, 150),
         second_line = second.line,
         total = proportional.len(),
-        agreeing = proportional.len().saturating_sub(diverging.len()),
+        agreeing = proportional
+            .len()
+            .checked_sub(diverging.len())
+            .ok_or("too many divergent pairs")?,
     ))
 }
 
@@ -957,7 +965,7 @@ fn duplicate_row(document: &Document<'_>) -> Result<String, SpecificationError> 
          twice, over {total} rows, so {class} has one more listing than it has members.",
         section = table.section,
         rows = table.rows.len(),
-        distinct = table.rows.len().saturating_sub(1),
+        distinct = table.rows.len().checked_sub(1).ok_or("empty table")?,
         row_text = first.line_text(),
         first_line = first.line,
         second_line = second.line,
@@ -983,7 +991,9 @@ fn role_only_in_japanese(document: &Document<'_>) -> Result<String, Specificatio
         if japanese.len() > english.len() {
             japanese_states_more.push((table, row, english, japanese));
         } else if english.len() > japanese.len() {
-            english_states_more = english_states_more.saturating_add(1);
+            english_states_more = english_states_more
+                .checked_add(1)
+                .ok_or("row count overflow")?;
         } else if lines(row.remarks(), "ja") > lines(row.remarks(), "en") {
             wrapped.push((table, row));
         }
@@ -1056,7 +1066,7 @@ fn unlocalised_remarks(document: &Document<'_>) -> Result<String, SpecificationE
         let cell = row.remarks();
         if cell.contains("its-locale-filter-list") {
             if locale_span(cell, "ja").map(text).as_deref() == Some("プロポーショナル") {
-                localized = localized.saturating_add(1);
+                localized = localized.checked_add(1).ok_or("row count overflow")?;
             }
             continue;
         }
@@ -1391,7 +1401,7 @@ fn middle_dot_steps(document: &Document<'_>) -> Result<(Step, Step), Specificati
 /// Every table a passage names.
 fn tables_named(text: &str) -> BTreeSet<u32> {
     text.match_indices("Table ")
-        .filter_map(|(at, _)| text.get(at.saturating_add("Table ".len())..))
+        .filter_map(|(at, _)| text.get(at..).and_then(|tail| tail.strip_prefix("Table ")))
         .filter_map(|tail| tail.chars().next())
         .filter_map(|digit| digit.to_digit(10))
         .collect()
@@ -1499,16 +1509,23 @@ fn note_blocks<'a>(document: &'a Document<'a>, heading: &Heading<'a>) -> Vec<(us
         .get(cursor..)
         .and_then(|rest| rest.find("<div class=\"note\""))
     {
-        let opened = cursor.saturating_add(at);
-        let end = body
-            .get(opened..)
-            .and_then(|tail| tail.find("</aside></div>"))
-            .map_or(body.len(), |length| opened.saturating_add(length));
-        found.push((
-            document.line_of(start.saturating_add(opened)),
-            body.get(opened..end).unwrap_or_default(),
-        ));
-        cursor = end.max(opened.saturating_add(1));
+        let Some(opened) = cursor.checked_add(at) else {
+            break;
+        };
+        let Some(tail) = body.get(opened..) else {
+            break;
+        };
+        let block = tail
+            .split_once("</aside></div>")
+            .map_or(tail, |(note, _)| note);
+        let Some(absolute) = start.checked_add(opened) else {
+            break;
+        };
+        found.push((document.line_of(absolute), block));
+        let Some(end) = opened.checked_add(block.len()) else {
+            break;
+        };
+        cursor = end;
     }
     found
 }
@@ -1520,7 +1537,8 @@ fn cited_tables(markup: &str) -> Vec<(&'static str, u32)> {
     for (at, _) in english.text.match_indices("the Table ") {
         if let Some(number) = english
             .text
-            .get(at.saturating_add("the Table ".len())..)
+            .get(at..)
+            .and_then(|tail| tail.strip_prefix("the Table "))
             .and_then(|tail| tail.chars().next())
             .and_then(|digit| digit.to_digit(10))
         {
@@ -1531,7 +1549,8 @@ fn cited_tables(markup: &str) -> Vec<(&'static str, u32)> {
     for (at, _) in japanese.text.match_indices("の表") {
         if let Some(number) = japanese
             .text
-            .get(at.saturating_add("の表".len())..)
+            .get(at..)
+            .and_then(|tail| tail.strip_prefix("の表"))
             .and_then(|tail| tail.chars().next())
             .and_then(|digit| digit.to_digit(10))
         {
@@ -1595,19 +1614,6 @@ fn class_examples(document: &Document<'_>) -> Result<Vec<Example>, Specification
     Ok(found)
 }
 
-/// One tag of a fragment.
-#[derive(Debug, Clone, Copy)]
-struct Tag<'a> {
-    /// The element name, lowercase as the rendering writes it.
-    name: &'a str,
-    /// Whether it is a closing tag.
-    closing: bool,
-    /// The byte offset of the `<`.
-    start: usize,
-    /// The byte offset just past the `>`.
-    end: usize,
-}
-
 /// One element, with its attributes and its content.
 #[derive(Debug, Clone, Copy)]
 struct Element<'a> {
@@ -1619,34 +1625,6 @@ struct Element<'a> {
     content_start: usize,
 }
 
-/// Every tag of a fragment, in document order.
-fn tags(fragment: &str) -> Vec<Tag<'_>> {
-    let mut found = Vec::new();
-    let mut cursor = 0usize;
-    while let Some(at) = fragment.get(cursor..).and_then(|rest| rest.find('<')) {
-        let start = cursor.saturating_add(at);
-        let Some(length) = fragment.get(start..).and_then(|head| head.find('>')) else {
-            break;
-        };
-        let inside = fragment.get(start.saturating_add(1)..start.saturating_add(length));
-        let inside = inside.unwrap_or_default();
-        let closing = inside.starts_with('/');
-        let body = inside.strip_prefix('/').unwrap_or(inside);
-        let split = body
-            .find(char::is_whitespace)
-            .unwrap_or(body.len())
-            .min(body.len());
-        cursor = start.saturating_add(length).saturating_add(1);
-        found.push(Tag {
-            name: body.get(..split).unwrap_or_default(),
-            closing,
-            start,
-            end: cursor,
-        });
-    }
-    found
-}
-
 /// Every `<name …>…</name>` of a fragment, for a name the rendering never nests.
 ///
 /// `p`, `td`, `tr` and the matrix `div`s are read this way; `li`, which does nest, is read by [`list_items`], and a locale span, which also nests, by [`drop_locale`].
@@ -1655,8 +1633,12 @@ fn elements<'a>(fragment: &'a str, name: &str) -> Vec<Element<'a>> {
     let mut found = Vec::new();
     let mut cursor = 0usize;
     while let Some(at) = fragment.get(cursor..).and_then(|rest| rest.find(&open)) {
-        let start = cursor.saturating_add(at);
-        let after = start.saturating_add(open.len());
+        let Some(start) = cursor.checked_add(at) else {
+            break;
+        };
+        let Some(after) = start.checked_add(open.len()) else {
+            break;
+        };
         let delimiter = fragment.get(after..).and_then(|tail| tail.chars().next());
         let Some(delimiter) = delimiter else { break };
         if delimiter != '>' && !delimiter.is_whitespace() {
@@ -1666,21 +1648,30 @@ fn elements<'a>(fragment: &'a str, name: &str) -> Vec<Element<'a>> {
         let Some(head) = fragment.get(start..).and_then(|tail| tail.find('>')) else {
             break;
         };
-        let opened = start.saturating_add(head);
-        let content_start = opened.saturating_add(1);
+        let Some(opened) = start.checked_add(head) else {
+            break;
+        };
+        let Some(content_start) = opened.checked_add(1) else {
+            break;
+        };
         let Some(length) = fragment
             .get(content_start..)
             .and_then(|tail| tail.find(&close))
         else {
             break;
         };
-        let content_end = content_start.saturating_add(length);
+        let Some(content_end) = content_start.checked_add(length) else {
+            break;
+        };
         found.push(Element {
             attributes: fragment.get(after..opened).unwrap_or_default(),
             content: fragment.get(content_start..content_end).unwrap_or_default(),
             content_start,
         });
-        cursor = content_end.saturating_add(close.len());
+        let Some(end) = content_end.checked_add(close.len()) else {
+            break;
+        };
+        cursor = end;
     }
     found
 }
@@ -1690,25 +1681,25 @@ fn elements<'a>(fragment: &'a str, name: &str) -> Vec<Element<'a>> {
 /// Nesting is counted, because the published lists contain lists and tables: a count that read a nested item as an item of the list above would number everything after it wrongly.
 fn list_items(fragment: &str) -> Vec<(usize, &str)> {
     let mut found = Vec::new();
-    let mut depth = 0usize;
+    let mut nested = Vec::new();
     let mut list: Option<usize> = None;
     let mut opened: Option<usize> = None;
     for tag in tags(fragment) {
         match tag.name {
             "ol" | "ul" | "table" if !tag.closing => {
-                depth = depth.saturating_add(1);
+                nested.push(tag.name);
                 if list.is_none() && tag.name != "table" {
-                    list = Some(depth);
+                    list = Some(nested.len());
                 }
             },
             "ol" | "ul" | "table" if tag.closing => {
-                if list == Some(depth) {
+                if list == Some(nested.len()) {
                     push_item(fragment, &mut opened, tag.start, &mut found);
                     return found;
                 }
-                depth = depth.saturating_sub(1);
+                nested.pop();
             },
-            "li" if list == Some(depth) => {
+            "li" if list == Some(nested.len()) => {
                 if tag.closing {
                     push_item(fragment, &mut opened, tag.start, &mut found);
                 } else if opened.is_none() {
@@ -1743,20 +1734,21 @@ fn headings(html: &str) -> Vec<Heading<'_>> {
         starts.push(tag);
     }
     let mut found = Vec::new();
-    for (index, tag) in starts.iter().enumerate() {
+    let mut headings = starts.iter().peekable();
+    while let Some(tag) = headings.next() {
         let close = format!("</{name}>", name = tag.name);
         let Some(length) = html.get(tag.end..).and_then(|tail| tail.find(&close)) else {
             continue;
         };
-        let content_end = tag.end.saturating_add(length);
+        let Some(content_end) = tag.end.checked_add(length) else {
+            break;
+        };
         let content = html.get(tag.end..content_end).unwrap_or_default();
-        let attributes = html
-            .get(tag.start.saturating_add(1).saturating_add(tag.name.len())..tag.end)
-            .unwrap_or_default();
-        let body_start = content_end.saturating_add(close.len());
-        let body_end = starts
-            .get(index.saturating_add(1))
-            .map_or(html.len(), |next| next.start);
+        let attributes = tag.attributes;
+        let Some(body_start) = content_end.checked_add(close.len()) else {
+            break;
+        };
+        let body_end = headings.peek().map_or(html.len(), |next| next.start);
         found.push(Heading {
             anchor: attribute(attributes, "id").unwrap_or_default(),
             number: collapse(&text(between(content, "<bdi class=\"secno\">", "</bdi>")))
@@ -1815,18 +1807,16 @@ fn class_tables<'a>(html: &'a str, headings: &[Heading<'a>]) -> Vec<ClassTable<'
 
 /// The one-based line an offset sits on, counted directly.
 fn line_at(html: &str, offset: usize) -> usize {
-    html.get(..offset)
-        .unwrap_or_default()
-        .matches('\n')
-        .count()
-        .saturating_add(1)
+    html.get(..offset).unwrap_or_default().split('\n').count()
 }
 
 /// The byte offset each line of a text starts at.
 fn line_starts(text: &str) -> Vec<usize> {
     let mut starts = vec![0usize];
     for (at, _) in text.match_indices('\n') {
-        starts.push(at.saturating_add(1));
+        if let Some(start) = at.checked_add(1) {
+            starts.push(start);
+        }
     }
     starts
 }
@@ -1846,14 +1836,11 @@ fn pairs(html: &str) -> Vec<(usize, String, String)> {
         ));
     }
     let mut found = Vec::new();
-    let mut index = 0usize;
-    while let (Some(first), Some(second)) = (halves.get(index), halves.get(index.saturating_add(1)))
-    {
-        if first.1 == "en" && second.1 == "ja" {
-            found.push((first.0, first.2.clone(), second.2.clone()));
-            index = index.saturating_add(2);
-        } else {
-            index = index.saturating_add(1);
+    for pair in halves.windows(2) {
+        if let [first, second] = pair {
+            if first.1 == "en" && second.1 == "ja" {
+                found.push((first.0, first.2.clone(), second.2.clone()));
+            }
         }
     }
     found
@@ -1878,10 +1865,10 @@ fn locale_span<'a>(fragment: &'a str, locale: &str) -> Option<&'a str> {
     let opened = fragment
         .get(at..)?
         .find('>')?
-        .saturating_add(at)
-        .saturating_add(1);
+        .checked_add(at)?
+        .checked_add(1)?;
     let end = span_end(fragment, at)?;
-    fragment.get(opened..end.saturating_sub("</span>".len()))
+    fragment.get(opened..end.checked_sub("</span>".len())?)
 }
 
 /// A fragment with every span of one locale removed, nesting and all.
@@ -1890,7 +1877,9 @@ fn drop_locale(fragment: &str, locale: &str) -> String {
     let mut out = String::new();
     let mut cursor = 0usize;
     while let Some(at) = fragment.get(cursor..).and_then(|rest| rest.find(&marker)) {
-        let start = cursor.saturating_add(at);
+        let Some(start) = cursor.checked_add(at) else {
+            break;
+        };
         out.push_str(fragment.get(cursor..start).unwrap_or_default());
         let Some(end) = span_end(fragment, start) else {
             break;
@@ -1903,36 +1892,17 @@ fn drop_locale(fragment: &str, locale: &str) -> String {
 
 /// The offset just past the `</span>` closing the span that opens at `start`.
 fn span_end(fragment: &str, start: usize) -> Option<usize> {
-    let mut cursor = start.saturating_add("<span".len());
-    let mut depth = 1usize;
-    while depth > 0 {
-        let rest = fragment.get(cursor..)?;
-        let close = rest.find("</span>")?;
-        match rest.find("<span") {
-            Some(open) if open < close => {
-                depth = depth.saturating_add(1);
-                cursor = cursor.saturating_add(open).saturating_add("<span".len());
-            },
-            _ => {
-                depth = depth.saturating_sub(1);
-                cursor = cursor.saturating_add(close).saturating_add("</span>".len());
-            },
-        }
-    }
-    Some(cursor)
+    let content = start.checked_add("<span".len())?;
+    content.checked_add(crate::inventory::span_end(fragment.get(content..)?)?)
 }
 
 /// The text a fragment of markup renders as: tags dropped, entities decoded, one line.
 fn text(markup: &str) -> String {
     let mut out = String::new();
     let mut cursor = 0usize;
-    while let Some(at) = markup.get(cursor..).and_then(|rest| rest.find('<')) {
-        let start = cursor.saturating_add(at);
-        out.push_str(markup.get(cursor..start).unwrap_or_default());
-        let Some(length) = markup.get(start..).and_then(|tail| tail.find('>')) else {
-            break;
-        };
-        cursor = start.saturating_add(length).saturating_add(1);
+    for tag in tags(markup) {
+        out.push_str(markup.get(cursor..tag.start).unwrap_or_default());
+        cursor = tag.end;
     }
     out.push_str(markup.get(cursor..).unwrap_or_default());
     for (entity, character) in [
@@ -2010,11 +1980,16 @@ fn sentences(text: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let mut start = 0usize;
     for (at, _) in text.match_indices(". ") {
-        let end = at.saturating_add(1);
+        let Some(end) = at.checked_add(1) else {
+            break;
+        };
         if let Some(sentence) = text.get(start..end) {
             found.push(sentence);
         }
-        start = end.saturating_add(1);
+        let Some(next) = end.checked_add(1) else {
+            break;
+        };
+        start = next;
     }
     if let Some(last) = text.get(start..).filter(|rest| !rest.trim().is_empty()) {
         found.push(last);
@@ -2050,8 +2025,7 @@ fn two_digits(text: &str) -> Option<&str> {
 /// One attribute's value, or `None` when the element does not carry it.
 fn attribute<'a>(attributes: &'a str, name: &str) -> Option<&'a str> {
     let marker = format!("{name}=\"");
-    let at = attributes.find(&marker)?;
-    let rest = attributes.get(at.saturating_add(marker.len())..)?;
+    let (_, rest) = attributes.split_once(&marker)?;
     rest.split_once('"').map(|(value, _)| value)
 }
 
@@ -2147,17 +2121,13 @@ mod tests {
     #[test]
     fn a_defect_the_document_no_longer_states_fails_the_derivation() {
         let html = snapshot();
-        let first = html.find("<td>216B</td>").expect("the duplicated key");
         let second = html
-            .get(first.saturating_add(1)..)
-            .and_then(|tail| tail.find("<td>216B</td>"))
-            .map(|at| at.saturating_add(first).saturating_add(1))
-            .expect("the second listing of it");
+            .match_indices("<td>216B</td>")
+            .nth(1)
+            .expect("the second listing of the duplicated key")
+            .0;
         let mut corrected = html.clone();
-        corrected.replace_range(
-            second..second.saturating_add("<td>216B</td>".len()),
-            "<td>216C</td>",
-        );
+        corrected.replace_range(second..second + "<td>216B</td>".len(), "<td>216C</td>");
         assert_ne!(corrected, html, "the fixture edits the row it names");
 
         let document = Document::read(&corrected).expect("the fixture is still readable");
