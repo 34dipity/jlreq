@@ -3807,6 +3807,91 @@ fn western_word_space_expands_to_half_an_em_at_the_first_stage() {
 }
 
 #[test]
+fn page_search_composes_for_the_available_strip_and_can_leave_a_column_early() {
+    use jlreq_core::{InlineExtent, PageGrid, PagePlan};
+    let cell = InlineExtent::from_units;
+    let grid = PageGrid::new(1_000, 4, 3, 1).expect("one column");
+    let plan = PagePlan::new(grid)
+        .with_measure(0, 1..3, cell(2_000))
+        .expect("two half lines");
+    let text = shaped("あいうえおかきく", Frame::FullEm, 1_000).expect("eight clusters");
+    let paragraph = Paragraph::builder(text, cell(4_000))
+        .breaks((3..24).step_by(3).map(Break::allowed))
+        .build()
+        .expect("every seam");
+    let mut composer = Composer::new();
+    let laid = composer
+        .compose_pages(&paragraph, &Style::default(), &plan)
+        .expect("wrap both lines");
+    let ranges = laid
+        .layout()
+        .lines()
+        .iter()
+        .map(jlreq_core::Line::range)
+        .collect::<Vec<_>>();
+    assert_eq!(ranges, [0..12, 12..18, 18..24]);
+    assert_eq!(laid.measures(), [cell(4_000), cell(2_000), cell(2_000)]);
+    let cells = laid
+        .positions()
+        .iter()
+        .map(|p| (p.page(), p.origin().coordinates()))
+        .collect::<Vec<_>>();
+    assert_eq!(cells, [(1, (0, 0)), (1, (0, 1_000)), (1, (0, 2_000))]);
+    assert!(laid.layout().diagnostics().is_empty());
+    let restricted = Paragraph::builder(paragraph.text().clone(), cell(4_000))
+        .breaks([Break::allowed(12)])
+        .build()
+        .expect("one seam");
+    let early = composer
+        .compose_pages(&restricted, &Style::default(), &plan)
+        .expect("early column break");
+    assert_eq!(early.layout().lines().len(), 2);
+    assert_eq!(early.measures(), [cell(4_000); 2]);
+    assert_eq!(early.positions()[1].page(), 2);
+    assert_eq!(early.positions()[1].origin().coordinates(), (0, 0));
+    assert!(early.layout().diagnostics().is_empty());
+}
+
+#[test]
+fn page_search_pays_for_widows_only_after_comparing_the_line_cost() {
+    use jlreq_core::{InlineExtent, PageGrid, PagePlan};
+    let plan = PagePlan::new(PageGrid::new(1_000, 2, 3, 2).expect("two columns")).with_minima(2, 2);
+    let text = shaped("あいうえおかきく", Frame::FullEm, 1_000).expect("eight");
+    let paragraph = Paragraph::builder(text, InlineExtent::from_units(2_000))
+        .breaks((3..24).step_by(3).map(Break::allowed))
+        .build()
+        .expect("paragraph");
+    let mut composer = Composer::new();
+    let laid = composer
+        .compose_pages(&paragraph, &Style::default(), &plan)
+        .expect("two rows per column");
+    let origin = laid
+        .positions()
+        .iter()
+        .map(|p| p.origin().coordinates())
+        .collect::<Vec<_>>();
+    assert_eq!(origin, [(0, 0), (0, 1_000), (2_000, 0), (2_000, 1_000)]);
+    let work = composer.search_transitions();
+    assert!(work > 1);
+    composer.set_limits(
+        CompositionLimits::default()
+            .with_max_search_transitions(work.checked_sub(1).expect("nonzero")),
+    );
+    let err = composer
+        .compose_pages(&paragraph, &Style::default(), &plan)
+        .expect_err("no truncated output");
+    assert_eq!(err.code(), "compose.transition-limit");
+    composer.set_limits(CompositionLimits::default().with_max_search_transitions(work));
+    assert_eq!(
+        composer
+            .compose_pages(&paragraph, &Style::default(), &plan)
+            .expect("reusable"),
+        laid
+    );
+}
+
+#[test]
+
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
