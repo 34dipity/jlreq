@@ -348,6 +348,43 @@ fn wire_center_tab_search_prices_the_resolved_width_after_reduction() {
     }
 }
 
+fn group_request(mode: &str, cells: u16, reading: u32) -> Value {
+    json!({
+        "source": "日本", "frame": "full-em", "size": {"inline": 1000, "block": 1000},
+        "clusters": [{"range": [0, 3], "advance": 1000}, {"range": [3, 6], "advance": 1000}],
+        "line_extent": 8000, "writing_mode": mode,
+        "style": {"ruby.overhang_indent": "prohibited"},
+        "constructs": [
+            {"kind": "jidori", "range": [0, 6], "cells": cells},
+            {"kind": "ruby", "ruby_kind": "group", "range": [0, 6],
+             "annotation": {
+                 "source": "に", "size": {"inline": 500, "block": 500}, "frame": "full-em",
+                 "clusters": [{"range": [0, 3], "advance": reading}]
+             },
+             "runs": [{"base": [0, 6], "annotation": [0, 3]}]},
+        ],
+    })
+}
+
+#[test]
+fn wire_jidori_places_unused_room_after_the_whole_group_ruby() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (cells, width, tail) in [(2, 2000, 1000), (3, 3000, 2000), (5, 5000, 4000)] {
+            let request = group_request(mode, cells, 1000);
+            let response = wire_layout("intact-group", &request).expect("jidori with group ruby");
+            let line = &response["lines"][0];
+            let base = &line["clusters"];
+            assert_eq!(line["inline_extent"], width, "{mode} {line}");
+            assert_eq!(base[0]["inline"], 0);
+            assert_eq!(base[1]["inline"], 1000, "{mode} {cells} {line}");
+            assert_eq!(base[0]["advance"], 1000);
+            assert_eq!(base[1]["advance"], tail);
+            assert_eq!(line["attachments"][0]["inline"], 500);
+            assert_eq!(line["attachments"][0]["construct"], 1);
+        }
+    }
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();

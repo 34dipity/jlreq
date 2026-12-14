@@ -1550,6 +1550,38 @@ fn formula_endpoint_eligibility_distinguishes_math_from_grouped_numerals() {
 }
 
 #[test]
+fn jidori_spares_ruby_run_interiors_and_uses_the_first_outside_boundary()
+-> Result<(), AdjustmentFixtureError> {
+    for (source, cells, expected) in [
+        ("日本", 3, vec![0_i32, 1_000_i32]),
+        ("日本語", 4, vec![0_i32, 1_000_i32, 0_i32]),
+    ] {
+        let base = "日本".len();
+        let reading = "に";
+        let group = ruby(
+            RubyKind::Group,
+            0..base,
+            reading,
+            vec![RubyRun::new(0..base, 0..reading.len())],
+        )?;
+        let paragraph = Paragraph::builder(text(source)?, crate::InlineExtent::from_units(6_000))
+            .constructs([
+                Construct::jidori(0..source.len(), cells),
+                Construct::ruby(group),
+            ])
+            .build()?;
+        let range = 0..source.chars().count();
+        let plan = jidori_plan(
+            styled_line(&paragraph, &Style::default(), &range),
+            range,
+            cells,
+        )?;
+        matching(&plan.extra_after, &expected)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn jidori_plan_distributes_surplus_only_inside_a_complete_range() {
     let paragraph = Paragraph::builder(
         text("日本語").expect("fixture text has complete source clusters"),
