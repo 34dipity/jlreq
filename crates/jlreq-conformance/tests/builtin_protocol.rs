@@ -323,6 +323,32 @@ fn wire_center_tab_consumes_the_bounded_space_before_shifting_the_floor() {
 }
 
 #[test]
+fn wire_center_tab_search_prices_the_resolved_width_after_reduction() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (measure, count, first_end, occupied) in [
+            (8501, 3, 13, 8501),
+            (8599, 3, 13, 8599),
+            (8600, 2, 21, 8600),
+            (8601, 2, 21, 8600),
+            (8849, 2, 21, 8600),
+            (8850, 2, 21, 8850),
+        ] {
+            let mut request = center_request("あ\tいうえ\t（ ）", mode, measure, 1000);
+            request["clusters"][7]["frame"] = json!("proportional");
+            request["clusters"][7]["advance"] = json!(200);
+            request["style"] = json!({"adjustment.expansion_order": "jis"});
+            let response = wire_layout("center-fitting", &request).expect("tabbed reduction");
+            let lines = response["lines"].as_array().expect("lines");
+            assert_eq!(lines.len(), count, "{mode} {measure} {response}");
+            assert_eq!(lines[0]["range"], json!([0, first_end]));
+            assert_eq!(lines[0]["inline_extent"], occupied, "{mode} {measure}");
+            assert_eq!(lines[0]["clusters"][3]["inline"], 4000);
+            assert_eq!(response["diagnostics"], json!([]));
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
