@@ -386,6 +386,24 @@ fn wire_jidori_places_unused_room_after_the_whole_group_ruby() {
 }
 
 #[test]
+fn wire_jidori_includes_the_trailing_ruby_space_in_the_last_advance() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (cells, width) in [(2, 2500), (3, 3250), (5, 5250)] {
+            let request = group_request(mode, cells, 2500);
+            let response = wire_layout("wide-group", &request).expect("reading wider than base");
+            let line = &response["lines"][0];
+            let base = &line["clusters"];
+            assert_eq!(line["inline_extent"], width, "{mode} {line}");
+            assert_eq!(base[0]["inline"], 125);
+            assert_eq!(base[0]["advance"], 1250);
+            assert_eq!(base[1]["inline"], 1375);
+            assert_eq!(base[1]["advance"], width - 1375, "{mode} {cells} {line}");
+            assert_eq!(line["attachments"][0]["inline"], 0);
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
