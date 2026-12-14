@@ -4390,6 +4390,73 @@ fn page_sequence_prices_the_body_break_forced_by_a_continuing_footnote() {
 }
 
 #[test]
+fn page_sequence_reserves_the_table_caption_header_and_first_row_after_notes() {
+    use jlreq_core::{BlockExtent, DividableTable, InlineExtent, PageGrid, PagePlan};
+    let grid = PageGrid::new(1_000, 4, 3, 1).expect("grid");
+    let inline = InlineExtent::from_units;
+    let depth = BlockExtent::from_units;
+    let style = Style::default();
+    let line = Paragraph::builder(
+        shaped("本", Frame::FullEm, 1_000).expect("text"),
+        inline(4_000),
+    )
+    .build()
+    .expect("body");
+    let rows = [depth(800); 4];
+    let title = [depth(200)];
+    let table = DividableTable::new(inline(2_000), &rows)
+        .with_caption(&title)
+        .with_header(&title);
+    for (note, expected) in [
+        (None, [(1, 0..2, true, 2_000), (2, 2..4, false, 1_800)]),
+        (Some(532), [(1, 0..1, true, 1_200), (2, 1..4, false, 2_600)]),
+        (Some(533), [(2, 0..3, true, 2_800), (3, 3..4, false, 1_000)]),
+    ] {
+        let mut plan = PagePlan::new(grid).with_table(0, 0, table);
+        if let Some(d) = note {
+            plan = plan
+                .with_footnote(0, 0, &[(inline(500), depth(d))])
+                .expect("note");
+        }
+        let result = Composer::new()
+            .compose_pages(&line, &style, &plan)
+            .expect("whole table");
+        let parts = result
+            .tables()
+            .iter()
+            .map(|(id, part)| {
+                assert_eq!(*id, 0);
+                assert!(part.has_header());
+                (
+                    part.position().page(),
+                    part.rows(),
+                    part.has_caption(),
+                    part.depth().units(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(parts, expected);
+    }
+    let invalid = PagePlan::new(grid).with_table(0, 3, table);
+    assert_eq!(
+        Composer::new()
+            .compose_pages(&line, &style, &invalid)
+            .expect_err("outside")
+            .code(),
+        "input.invalid-table-anchor"
+    );
+    let huge =
+        PagePlan::new(grid).with_table(0, 0, DividableTable::new(inline(500), &[depth(3001)]));
+    assert_eq!(
+        Composer::new()
+            .compose_pages(&line, &style, &huge)
+            .expect_err("no progress")
+            .code(),
+        "layout.table-does-not-fit"
+    );
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
