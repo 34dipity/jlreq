@@ -1080,7 +1080,7 @@ exported = true
 name = "Jlreq.PageGrid.source_order"
 module = "Jlreq.PageGrid"
 statement = "(rows : List (Nat × Nat)) : (bySource rows).Perm rows ∧ (bySource rows).Pairwise (fun a b => a.1 ≤ b.1)"
-type = ""
+type = "∀ (rows : List.{0} (Prod.{0, 0} Nat Nat)), And (@List.Perm.{0} (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.bySource rows) rows) (@List.Pairwise.{0} (Prod.{0, 0} Nat Nat) (fun (a b : Prod.{0, 0} Nat Nat) => @LE.le.{0} Nat instLENat (@Prod.fst.{0, 0} Nat Nat a) (@Prod.fst.{0, 0} Nat Nat b)) (Jlreq.PageGrid.bySource rows))"
 model = "Jlreq.PageGrid.bySource"
 spec = "docs/adr/retain-source-order-across-footnote-fragments.md#decision"
 witness = "Jlreq.PageGrid.source_order_witness"

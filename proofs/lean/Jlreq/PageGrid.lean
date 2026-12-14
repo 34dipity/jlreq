@@ -910,4 +910,32 @@ private theorem reserved_note_prefix_witness :
       notePrefix true (4000 - (1000 + if 1000 = 0 then 0 else 0)) [666,666,666,666] :=
   reserved_note_prefix true 4000 1000 0 [666,666,666,666] (by decide)
 
+/-- Index original byte offsets and physical line numbers without renumbering placed lines. -/
+def bySource (rows : List (Nat × Nat)) : List (Nat × Nat) :=
+  rows.mergeSort (fun a b => decide (a.1 ≤ b.1))
+
+/-- Placing a note before or after its mark cannot drop or duplicate an indexed line. -/
+theorem source_order (rows : List (Nat × Nat)) :
+    (bySource rows).Perm rows ∧ (bySource rows).Pairwise (fun a b => a.1 ≤ b.1) := by
+  refine ⟨List.mergeSort_perm _ _, ?_⟩
+  have ordered := List.pairwise_mergeSort
+    (le := fun (a b : Nat × Nat) => decide (a.1 ≤ b.1))
+    (by
+      intro a b c
+      simp only [decide_eq_true_eq]
+      exact Nat.le_trans)
+    (by
+      intro a b
+      simp only [Bool.or_eq_true, decide_eq_true_eq]
+      exact Nat.le_total _ _)
+    rows
+  simpa only [bySource, decide_eq_true_eq] using ordered
+
+/-- The second body row separates two fragments of a note at the start of the source. -/
+private theorem source_order_witness :
+    (bySource [(13,0),(0,1),(3,2),(6,3),(17,4),(9,5)]).Perm
+      [(13,0),(0,1),(3,2),(6,3),(17,4),(9,5)] ∧
+    (bySource [(13,0),(0,1),(3,2),(6,3),(17,4),(9,5)]).Pairwise (fun a b => a.1 ≤ b.1) :=
+  source_order [(13,0),(0,1),(3,2),(6,3),(17,4),(9,5)]
+
 end Jlreq.PageGrid

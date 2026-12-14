@@ -24,6 +24,7 @@ const PLAN: &str = "crates/jlreq-core/src/region/page_plan.rs";
 const DRAWING: &str = "crates/jlreq/src/result/page_geometry.rs";
 const RESERVATIONS: &str = "crates/jlreq-core/src/region/page_plan/footnotes.rs";
 const WRAPPING: &str = "crates/jlreq-core/src/region/page_plan/wrapping.rs";
+const FACADE: &str = "crates/jlreq/src/engine/layout.rs";
 const MODEL: &str = "proofs/lean/Jlreq/PageGrid.lean";
 
 pub(super) fn check(tree: &Tree) -> Result<(), Error> {
@@ -32,6 +33,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     }
     for (file, module) in [
         (ROOT, "region"),
+        (FACADE, "footnotes"),
         (REGION, "grid"),
         ("crates/jlreq/src/result.rs", "page_geometry"),
         (REGION, "page_plan"),
@@ -62,6 +64,13 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         primitives(geometry, &TRANSLATION.replace("EDGE", "checked_sub"))?;
         "-"
     };
+    primitives(
+        required(tree, "crates/jlreq/src/engine/layout/footnotes.rs")?,
+        ROW_ORDER,
+    )?;
+    primitives(required(tree, "crates/jlreq/src/pages.rs")?, FRAGMENTS)?;
+    primitives(required(tree, FACADE)?, SOURCE_INDEX)?;
+    primitives(required(tree, "crates/jlreq/src/result.rs")?, CARET_INDEX)?;
     let axis = required(tree, AXIS)?;
     for decrement in ["0", "1"] {
         if primitives(axis, &EXTENT.replace("SUBTRACT", decrement)).is_ok() {
@@ -215,9 +224,223 @@ def atReference (paragraph first after source byte : Nat) : Bool :=
   decide (¬ (source < paragraph ∨ (source = paragraph ∧ byte < first)) ∧
     (source < paragraph ∨ (source = paragraph ∧ byte < after)))
 
+def bySource (rows : List (Nat × Nat)) : List (Nat × Nat) :=
+  rows.mergeSort (fun a b => decide (a.1 ≤ b.1))
+
 def onPage (vertical : Bool) (em : Int) (slot origin point : Int × Int) : Int × Int :=
   if vertical then (point.1 + (slot.1 EDGE em - origin.1), point.2 + slot.2)
   else (point.1 + slot.1, point.2 + (slot.2 - origin.2))";
+
+const ROW_ORDER: &str = r"
+impl Rows {
+    pub(super) fn add(
+        &mut self,
+        body: Vec<TextLine>,
+        layout: &PageLayout,
+        notes: &mut [Note<'_>],
+    ) -> Result<(), LayoutError> {
+        for (line, &position) in pair_placements(body, layout.positions())? {
+            self.0.push(Row {
+                line,
+                position,
+                note: None,
+            });
+        }
+        for &(id, placement) in layout.footnotes() {
+            let FootnotePlacement::Note {
+                index,
+                position,
+                rule,
+            } = placement
+            else {
+                return Err(incomplete_page());
+            };
+            let line = notes
+                .get_mut(id)
+                .and_then(|item| item.lines.get_mut(index))
+                .and_then(Option::take)
+                .ok_or_else(incomplete_page)?;
+            self.0.push(Row {
+                line,
+                position,
+                note: Some((id, rule)),
+            });
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(
+        mut self,
+        state: &mut LayoutState<'_>,
+        notes: &mut [Note<'_>],
+        grid: PageGrid,
+    ) -> Result<(), LayoutError> {
+        if notes
+            .iter()
+            .any(|note| note.lines.iter().any(Option::is_some))
+        {
+            return Err(incomplete_page());
+        }
+        if !notes.is_empty() {
+            self.0
+                .sort_by_key(|r| (r.position.page(), r.position.column(), r.note.is_some()));
+        }
+        let length = raw_inline_extent(grid.line_extent())
+            .div_euclid(3_i32)
+            .max(1_i32);
+        for Row {
+            mut line,
+            position,
+            note,
+        } in self.0
+        {
+            let index = state.lines.len();
+            line.on_page(position, grid.em())?;
+            Page::record(&mut state.pages, position, index)?;
+            if let Some((id, rule)) = note {
+                let source = notes.get_mut(id).ok_or_else(incomplete_page)?;
+                let separator = rule.map(|p| {
+                    let (x, y) = p.coordinates();
+                    Rect::from_fixed(x, y, length, 1)
+                });
+                FootnoteFragment::record(
+                    &mut state.footnotes,
+                    &mut source.last,
+                    (position, separator),
+                    index,
+                )?;
+            }
+            state.lines.push(line);
+        }
+        Ok(())
+    }
+}
+";
+
+const SOURCE_INDEX: &str = r"
+impl LayoutState<'_> {
+    fn finish(mut self) -> TextLayout {
+        let document = self.document;
+        let fonts = self.fonts;
+        let options = self.options;
+        let mut source_order = Vec::new();
+        if !self.footnotes.is_empty() {
+            source_order.extend(0..self.lines.len());
+            source_order.sort_by_key(|&i| self.lines.get(i).map(|l| l.range.start));
+        }
+        assign_line_metadata(&mut self.lines, &source_order);
+        self.call.diagnostics.sort_by_key(|diagnostic| {
+            diagnostic
+                .range
+                .as_ref()
+                .map_or((usize::MAX, usize::MAX), |range| (range.start, range.end))
+        });
+        let retained_fonts = self
+            .call
+            .used_fonts
+            .values()
+            .filter_map(|id| fonts.get(id).cloned())
+            .collect();
+        TextLayout {
+            blocks: document.blocks.clone(),
+            pages: self.pages,
+            footnotes: self.footnotes,
+            source_order,
+            illustrations: self.illustrations,
+            source: document.text.clone(),
+            lines: self.lines,
+            fonts: retained_fonts,
+            diagnostics: self.call.diagnostics,
+            writing_mode: options.writing_mode,
+            options: options.clone(),
+        }
+    }
+}
+fn assign_line_metadata(lines: &mut [TextLine], source_order: &[usize]) {
+    let physical = |i: usize| source_order.get(i).copied().unwrap_or(i);
+    for logical in 0..lines.len() {
+        let index = physical(logical);
+        if let Some(line) = lines.get(index) {
+            let different = |i| {
+                lines
+                    .get(physical(i))
+                    .is_none_or(|other| other.paragraph_index != line.paragraph_index)
+            };
+            let first = logical.checked_sub(1).is_none_or(different);
+            let last = logical.checked_add(1).is_none_or(different);
+            if let Some(row) = lines.get_mut(index) {
+                row.index = index;
+                row.first_in_paragraph = first;
+                row.last_in_paragraph = last;
+            }
+        }
+    }
+}
+";
+
+const FRAGMENTS: &str = r"
+impl FootnoteFragment {
+    pub(crate) fn record(
+        fragments: &mut Vec<Self>,
+        previous: &mut Option<usize>,
+        placement: (jlreq_core::PagePosition, Option<Rect>),
+        line: usize,
+    ) -> Result<(), LayoutError> {
+        let (at, separator) = placement;
+        let end = line.checked_add(1).ok_or_else(invalid_page)?;
+        let next = fragments.len();
+        if let Some(prior) = *previous {
+            let fragment = fragments.get_mut(prior).ok_or_else(invalid_page)?;
+            if fragment.page == at.page() && fragment.column == at.column() {
+                if fragment.lines.end != line || separator.is_some() {
+                    return Err(invalid_page());
+                }
+                fragment.lines.end = end;
+                return Ok(());
+            }
+            fragment.next = Some(next);
+        }
+        fragments.push(Self {
+            page: at.page(),
+            column: at.column(),
+            lines: line..end,
+            previous: *previous,
+            next: None,
+            separator,
+        });
+        *previous = Some(next);
+        Ok(())
+    }
+}
+";
+
+const CARET_INDEX: &str = r"
+impl TextLayout {
+    pub fn lines_in_source_order(&self) -> impl Iterator<Item = &TextLine> {
+        (0..self.lines.len()).filter_map(|i| {
+            let index = self.source_order.get(i).copied().unwrap_or(i);
+            self.lines.get(index)
+        })
+    }
+    #[must_use]
+    pub fn line_index_at(&self, offset: usize) -> Option<usize> {
+        if offset > self.source.len() {
+            return None;
+        }
+        if !self.source_order.is_empty() {
+            let at = self.source_order.partition_point(|&i| {
+                self.lines
+                    .get(i)
+                    .is_some_and(|line| line.range.start <= offset)
+            });
+            return self.source_order.get(at.checked_sub(1)?).copied();
+        }
+        self.lines
+            .partition_point(|line| line.range.start <= offset)
+            .checked_sub(1)
+    }
+}
+";
 
 const TRANSLATION: &str = r"
 struct Translation {
