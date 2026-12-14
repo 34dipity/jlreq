@@ -1138,9 +1138,14 @@ module Block_ids = Set.Make (String)
 
 let compose_paragraph (paragraph, style) = Pipeline.compose paragraph style
 
-type note_mark = { target : string; byte : int; inset : int; source_end : int }
+let anchor_offset anchor =
+  match Json.integer_value (required "anchor" anchor "offset") with
+  | Some value when Int64.compare value 0L >= 0 -> value
+  | Some _ | None -> fail "invalid anchor offset"
+
+type note_mark = { target : string; byte : int64; inset : int; source_end : int }
 type marked_line = { key : string; item : Layout.line; mark : note_mark option }
-module Int_set = Set.Make (Int)
+module Source_offsets = Set.Make (Int64)
 module By_id = Map.Make (String)
 
 let read_note number measure value =
@@ -1155,7 +1160,7 @@ let read_note number measure value =
     closed "anchor" anchor [ "block_id"; "offset" ];
     let target = string_field "anchor" anchor "block_id" in
     if String.equal id "" || String.equal target "" then fail "empty identifier";
-    let byte = non_negative "anchor" (required "anchor" anchor "offset") in
+    let byte = anchor_offset anchor in
     let block = Json.Object [ ("kind", Json.String "paragraph"); ("id", Json.String id); ("text",text) ] in
     block, target, byte, measure mod cell)
   in
@@ -1166,7 +1171,7 @@ let read_note number measure value =
 type picture = {
   picture_id : string;
   paragraph_id : string;
-  offset : int;
+  offset : int64;
   dimensions : Model.size;
   inside : int;
   outside : int;
@@ -1181,7 +1186,7 @@ let read_picture value =
   closed "anchor" anchor [ "block_id"; "offset" ];
   let paragraph_id = string_field "anchor" anchor "block_id" in
   if String.equal paragraph_id "" then fail "empty identifier";
-  let offset = non_negative "anchor" (required "anchor" anchor "offset") in
+  let offset = anchor_offset anchor in
   let dimensions = size_of_json "illustration" (required "illustration" value "size") in
   let inside, outside = match object_field "illustration" value "weight" with
     | None -> 2, 1
@@ -1228,7 +1233,7 @@ let reserve_strip grid active slice_start slice_end pictures slot =
   let step = grid.line_step and width = grid.measure and cell = grid.em in
   let first = List.fold_left (fun edge (_,b,_) -> max b edge) slot active in
   let reserve (edge,bands,added) pic =
-    if pic.offset < slice_start || pic.offset >= slice_end then edge,bands,added
+    if pic.offset < Int64.of_int slice_start || pic.offset >= Int64.of_int slice_end then edge,bands,added
     else
       let stop = edge + ((pic.dimensions.Model.block + step - cell + step - 1) / step) in
       let limits = Option.bind pic.wrap (fun (side,spacing,least) ->
@@ -1394,7 +1399,7 @@ let wrapped_response grid geometry paragraphs pictures =
          let picture ordinal (pic,at) =
            let side,_,_ = Option.value ~default:("inline-start",None,9) pic.wrap in
            let inset = if String.equal side "inline-start" then 0 else grid.measure - pic.dimensions.Model.inline in
-           let mark = Json.Object [("block_id",Json.String key);("offset",Json.of_int pic.offset)] in
+           let mark = Json.Object [("block_id",Json.String key);("offset",Json.Int pic.offset)] in
            let meta = Json.Object [("anchor",mark);("size",json_of_size pic.dimensions);("placement",Json.String side)] in
            position_row ~inset grid ordinal (at*grid.line_step) pic.dimensions.Model.block
              [("block_id",Json.String pic.picture_id);("illustration",meta)] in
@@ -1418,13 +1423,13 @@ let picture_marks rows pictures =
   let by_target = List.fold_left (fun acc pic ->
     By_id.update pic.paragraph_id (fun old -> Some (pic :: Option.value ~default:[] old)) acc)
     By_id.empty (List.rev pictures) in
-  let pending = By_id.map (List.stable_sort (fun a b -> Int.compare a.offset b.offset)) by_target in
+  let pending = By_id.map (List.stable_sort (fun a b -> Int64.compare a.offset b.offset)) by_target in
   let rec loop i pending acc = function
     | [] -> List.rev acc
     | row :: tail ->
       let remaining = Option.value ~default:[] (By_id.find_opt row.key pending) in
       let rec add acc = function
-        | pic :: rest when pic.offset < snd row.item.Layout.line_range -> add ((i,pic) :: acc) rest
+        | pic :: rest when pic.offset < Int64.of_int (snd row.item.Layout.line_range) -> add ((i,pic) :: acc) rest
         | later -> loop (i+1) (By_id.add row.key later pending) acc tail
       in
       add acc remaining
@@ -1459,7 +1464,7 @@ let placed_pictures grid rows pictures =
           else edge, 0, "next-column"
         in
         let used,before,rest = take slot first n acc waiting in
-        let mark = Json.Object [ ("block_id", Json.String pic.paragraph_id); ("offset",Json.of_int pic.offset) ] in
+        let mark = Json.Object [ ("block_id", Json.String pic.paragraph_id); ("offset",Json.Int pic.offset) ] in
         let data = Json.Object [ ("anchor",mark); ("size", json_of_size pic.dimensions); ("placement",Json.String placement) ] in
         let fields = [ ("block_id", Json.String pic.picture_id); ("illustration", data) ] in
         let inset = (grid.measure - width) / 2 in
@@ -1473,7 +1478,7 @@ let placed_pictures grid rows pictures =
 type dividable = {
   table_id : string;
   reference : string;
-  mark_byte : int;
+  mark_byte : int64;
   width : int;
   caption : int;
   header : int;
@@ -1491,7 +1496,7 @@ let read_table value =
   closed "anchor" anchor ["block_id"; "offset"];
   let reference = string_field "anchor" anchor "block_id" in
   if String.equal reference "" then fail "empty identifier";
-  let mark_byte = non_negative "anchor" (required "anchor" anchor "offset") in
+  let mark_byte = anchor_offset anchor in
   let positive item =
     let n = integer "table extent" item in
     if n <= 0 then fail "table extent must be positive";
@@ -1517,22 +1522,22 @@ let read_table value =
 let valid_marks blocks notes pictures tables =
   let firsts text =
     List.fold_left (fun acc cluster ->
-      let first, _ = range_field "cluster" cluster "range" in Int_set.add first acc)
-      Int_set.empty (array_field "text" text "clusters") in
+      let first, _ = range_field "cluster" cluster "range" in Source_offsets.add (Int64.of_int first) acc)
+      Source_offsets.empty (array_field "text" text "clusters") in
   let anchors = List.fold_left (fun acc block ->
     By_id.add (string_field "block" block "id") (firsts (required "block" block "text")) acc)
       By_id.empty blocks in
   List.iter (fun pic ->
     match By_id.find_opt pic.paragraph_id anchors with
-    | Some seen when Int_set.mem pic.offset seen -> ()
+    | Some seen when Source_offsets.mem pic.offset seen -> ()
     | Some _ | None -> fail "an illustration must reference the start of a body cluster") pictures;
   List.iter (fun item ->
     match By_id.find_opt item.reference anchors with
-    | Some seen when Int_set.mem item.mark_byte seen -> ()
+    | Some seen when Source_offsets.mem item.mark_byte seen -> ()
     | Some _ | None -> fail "a table must reference the start of a body cluster") tables;
   List.iter (fun (_, mark, _) ->
     match By_id.find_opt mark.target anchors with
-    | Some seen when Int_set.mem mark.byte seen -> ()
+    | Some seen when Source_offsets.mem mark.byte seen -> ()
     | Some _ | None -> fail "a footnote must reference the start of a body cluster") notes
 
 let note_events layouts paragraphs notes =
@@ -1545,12 +1550,12 @@ let note_events layouts paragraphs notes =
   in
   let block acc (key, _) =
     let pending = Option.value ~default:[] (By_id.find_opt key by_target)
-      |> List.stable_sort (fun (_, a) (_, b) -> Int.compare a.byte b.byte) in
+      |> List.stable_sort (fun (_, a) (_, b) -> Int64.compare a.byte b.byte) in
     let rec emit acc refs = function
       | [] -> if List.is_empty refs then acc else fail "missing reference line"
       | item :: rest ->
         let rec attach added = function
-          | (id, mark) :: later when mark.byte < snd item.Layout.line_range ->
+          | (id, mark) :: later when mark.byte < Int64.of_int (snd item.Layout.line_range) ->
             let updated = List.fold_left (fun out line -> {key=id;item=line;mark=Some mark} :: out)
               added (lines id) in
             attach updated later
@@ -1610,7 +1615,7 @@ let render_column grid ordinal body foot =
       let next = if List.is_empty acc && b < mark.source_end then address (ordinal + 1) else Json.Null in
       let rule = if first then Json.Object [("x",Json.of_int left);("y",Json.of_int (bottom - 2));
           ("length",Json.of_int (max 1 (grid.measure / 3)));("thickness",Json.of_int 1)] else Json.Null in
-      let anchor = Json.Object [("block_id",Json.String mark.target);("offset",Json.of_int mark.byte)] in
+      let anchor = Json.Object [("block_id",Json.String mark.target);("offset",Json.Int mark.byte)] in
       let note = Json.Object [("anchor",anchor);("previous",previous);("next",next);("rule",rule)] in
       lower bottom (place row (left + mark.inset) y [("footnote",note)] :: acc) rest
   in
@@ -1638,12 +1643,12 @@ let page_elements layouts paragraphs notes pictures tables =
   let attach acc (_,items) = List.rev_append items acc in
   let block acc (key,(heading,source_end,_)) =
     let marks = Option.value ~default:[] (By_id.find_opt key groups)
-      |> List.stable_sort (fun (a,_) (b,_) -> Int.compare a b) in
+      |> List.stable_sort (fun (a,_) (b,_) -> Int64.compare a b) in
     let rec body result refs = function
       | [] -> if List.is_empty refs then result else fail "unplaced reference"
       | one :: tail ->
         let rec release output = function
-          | ((byte,_) as event) :: rest when byte < snd one.Layout.line_range -> release (attach output event) rest
+          | ((byte,_) as event) :: rest when byte < Int64.of_int (snd one.Layout.line_range) -> release (attach output event) rest
           | pending -> body output pending tail
         in release (Body_line (key,one) :: result) refs
     in match heading with
@@ -1671,7 +1676,7 @@ let combined_rows grid elements =
   let finish state = List.rev_append (render_column grid state.ordinal [] state.foot) state.result in
   let text key one = [("block_id",Json.String key); ("line",json_of_line one)] in
   let picture ordinal at pic label =
-    let mark = Json.Object [("block_id",Json.String pic.paragraph_id);("offset",Json.of_int pic.offset)] in
+    let mark = Json.Object [("block_id",Json.String pic.paragraph_id);("offset",Json.Int pic.offset)] in
     let data = Json.Object [("anchor",mark);("size",json_of_size pic.dimensions);("placement",Json.String label)] in
     let fields = [("block_id",Json.String pic.picture_id);("illustration",data)] in
     let inset = (grid.measure - pic.dimensions.Model.inline)/2 in
@@ -1706,7 +1711,7 @@ let combined_rows grid elements =
       let last = List.is_empty later and height = edge state - rest - at in
       let prior = if first then Json.Null else address (ordinal-1) in
       let next = if last then Json.Null else address (ordinal+1) in
-      let anchor = Json.Object [("block_id",Json.String item.reference);("offset",Json.of_int item.mark_byte)] in
+      let anchor = Json.Object [("block_id",Json.String item.reference);("offset",Json.Int item.mark_byte)] in
       let size = Json.Object [("inline",Json.of_int item.width);("block",Json.of_int height)] in
       let data = Json.Object [("anchor",anchor);("size",size);("rows",json_of_range (index,finish));
         ("header",Json.Bool (header > 0));("caption",Json.Bool (caption > 0));
