@@ -2048,6 +2048,41 @@ mod tests {
     }
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
+        (
+            AXIS,
+            "last.checked_div(step)?.checked_add(1)?",
+            "last.checked_div(step)?.checked_add(2)?",
+        ),
+        (
+            AXIS,
+            "i64::from(self.units).checked_add(spacing)?.checked_sub(1)?",
+            "i64::from(self.units).checked_add(spacing)?.checked_sub(0)?",
+        ),
+        (
+            MODEL,
+            "(depth + gap - 1) / (em + gap) + 1",
+            "(depth + gap - 1) / (em + gap) + 2",
+        ),
+        (
+            FIGURE,
+            "anchor.checked_add(1)?.max(lower)",
+            "anchor.checked_add(2)?.max(lower)",
+        ),
+        (
+            FIGURE,
+            "next.checked_sub(slots)? >= lower",
+            "next.checked_sub(slots)? > lower",
+        ),
+        (
+            FIGURE,
+            "end: first.checked_add(slots)?",
+            "end: first.checked_add(1)?",
+        ),
+        (
+            FIGURE,
+            "anchor.checked_add(reserved)?",
+            "anchor.checked_sub(reserved)?",
+        ),
         (FIGURE, "inside: 2,", "inside: 1,"),
         (
             FIGURE,
