@@ -2720,6 +2720,186 @@ fn wire_document_checks_page_counts_gaps_and_array_types() -> io::Result<()> {
 }
 
 #[test]
+fn wire_document_requires_valid_blocks_before_resolving_names() -> io::Result<()> {
+    let invalid = "invalid block";
+    for (changes, reason) in [
+        (json!({"kind":"panel","id":null}), invalid),
+        (json!({"kind":"paragraph","line_span":1}), invalid),
+        (json!({"kind":"heading","line_span":0,"id":0}), invalid),
+        (
+            json!({"kind":"heading","line_span":3,"break_before":"next"}),
+            invalid,
+        ),
+        (
+            json!({"kind":"heading","line_span":3,"even_page_end":false}),
+            invalid,
+        ),
+        (json!({"id":"","text":false}), "invalid block id"),
+        (json!({"text":false}), "invalid block text"),
+        (
+            json!({"text":{"writing_mode":"horizontal-tb"}}),
+            "invalid block text",
+        ),
+        (json!({"text":{"line_extent":12}}), "invalid block text"),
+        (
+            json!({"text":{"source":null}}),
+            "request source must be a string",
+        ),
+    ] {
+        let mut body = page_request("vertical-rl", [8, 4, 12, 1], [3, 0]);
+        let mut block = one_cell("p");
+        block
+            .as_object_mut()
+            .expect("block")
+            .extend(changes.as_object().expect("changes").clone());
+        body["blocks"] = json!([one_cell("p"), block]);
+        check_document_failure("bad-block-header", &body, reason)?;
+    }
+    for (field, value, reason) in [
+        (
+            "clusters",
+            json!([{"range":[0,2],"advance":8}]),
+            "invalid request clusters",
+        ),
+        (
+            "breaks",
+            json!([{"offset":0,"kind":"allowed"}]),
+            "invalid breaks",
+        ),
+        ("first_line_indent", json!(32), "invalid first_line_indent"),
+        ("style", json!({"unknown":"true"}), "invalid style"),
+        (
+            "tab_stops",
+            json!([{"position":0,"alignment":"end"}]),
+            "invalid tab_stops",
+        ),
+    ] {
+        let mut body = page_request("vertical-rl", [8, 4, 12, 1], [3, 0]);
+        let mut block = heading_block(3, false);
+        block["text"][field] = value;
+        body["blocks"] = json!([one_cell("heading"), block]);
+        check_document_failure("bad-block-settings", &body, reason)?;
+    }
+    let mut continuous =
+        json!({"writing_mode":"horizontal-tb","line_extent":32,"blocks":[heading_block(2,false)]});
+    check_document_failure(
+        "heading-grid",
+        &continuous,
+        "a block heading needs a page grid",
+    )?;
+    continuous["notes"] = json!([footnote("n", "heading", 1)]);
+    check_document_failure(
+        "heading-grid",
+        &continuous,
+        "a footnote requires a horizontal page",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn wire_document_requires_valid_notes_before_resolving_names() -> io::Result<()> {
+    let mut request = page_request("horizontal-tb", [8, 4, 12, 1], [3, 0]);
+    request["blocks"] = json!([one_cell("p"), one_cell("p")]);
+    for (field, value) in [
+        ("id", json!("")),
+        ("kind", json!("foot")),
+        ("anchor", json!({"block_id":"","offset":0})),
+        ("anchor", json!({"block_id":"p","offset":-1})),
+        ("anchor", json!({"block_id":"p","offset":0,"unknown":2})),
+        ("text", json!({"size":{"inline":0}})),
+    ] {
+        let mut note = footnote("n", "missing", 1);
+        note[field] = value;
+        request["notes"] = json!([note]);
+        check_document_failure("bad-note", &request, "invalid footnote")?;
+    }
+    request["notes"] = json!([footnote("n", "missing", 0)]);
+    check_document_failure("bad-note", &request, "invalid footnote")?;
+    for (field, value, reason) in [
+        ("line_extent", json!(16), "invalid block text"),
+        (
+            "breaks",
+            json!([{"kind":"allowed","offset":0}]),
+            "invalid breaks",
+        ),
+        ("first_line_indent", json!(30), "invalid first_line_indent"),
+        (
+            "clusters",
+            json!([{"range":[0,4],"advance":6}]),
+            "invalid request clusters",
+        ),
+    ] {
+        let mut note = footnote("n", "missing", 1);
+        note["text"][field] = value;
+        request["notes"] = json!([note]);
+        check_document_failure("bad-note", &request, reason)?;
+    }
+    request["writing_mode"] = json!("vertical-rl");
+    check_document_failure(
+        "bad-note",
+        &request,
+        "a footnote requires a horizontal page",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn wire_document_requires_valid_illustrations_and_tables_before_resolving_names() -> io::Result<()>
+{
+    let mut request = page_request("horizontal-tb", [8, 4, 12, 1], [3, 0]);
+    let anchor = json!({"block_id":"missing","offset":0});
+    let plate = json!({"id":"p","anchor":anchor,"size":{"inline":8,"block":8}});
+    let table = json!({"id":"p","anchor":anchor,"inline":8,"rows":[8]});
+    request["blocks"] = json!([one_cell("p")]);
+    request["tables"] = json!([false]);
+    for (field, value) in [
+        ("id", json!("")),
+        ("extra", json!(1)),
+        ("anchor", json!({"block_id":"","offset":0})),
+        ("anchor", json!({"block_id":"p","offset":null})),
+        ("size", json!({"inline":0,"block":8})),
+        ("weight", json!([1, 0])),
+        ("weight", json!([1, 2, 3])),
+        ("wrap", json!({"side":"bottom"})),
+        ("wrap", json!({"side":"inline-start","minimum_cells":0})),
+        ("wrap", json!({"side":"inline-start","gap":-1})),
+    ] {
+        let mut invalid = plate.clone();
+        invalid[field] = value;
+        request["illustrations"] = json!([invalid]);
+        check_document_failure("bad-illustration", &request, "invalid illustration")?;
+    }
+    request["illustrations"] = json!([plate]);
+    for (field, value) in [
+        ("id", json!("")),
+        ("anchor", json!({"block_id":"","offset":0})),
+        ("rows", json!([])),
+        ("rows", json!([1, 0])),
+        ("inline", json!(0)),
+        ("gap", json!(-1)),
+        ("header", json!([false])),
+        ("caption", json!([null])),
+        ("repeat_header", json!("once")),
+        ("split_rule", json!([])),
+    ] {
+        let mut invalid = table.clone();
+        invalid[field] = value;
+        request["tables"] = json!([invalid]);
+        check_document_failure("bad-table", &request, "invalid table")?;
+    }
+    let mut continuous = json!({"writing_mode":"vertical-rl","line_extent":24,
+        "blocks":[],"illustrations":[plate],"tables":[table]});
+    check_document_failure(
+        "object-pages",
+        &continuous,
+        "an illustration requires a page",
+    )?;
+    continuous["illustrations"] = json!([]);
+    check_document_failure("object-pages", &continuous, "a table requires a page")?;
+    Ok(())
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
