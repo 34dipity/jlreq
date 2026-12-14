@@ -19,6 +19,11 @@ pub(crate) const fn clamped_wide_sum(left: i64, right: i64) -> i64 {
     left.saturating_add(right)
 }
 
+/// Subtract signed distances, clamping at the 64-bit working bounds.
+pub(crate) const fn clamped_wide_difference(left: i64, right: i64) -> i64 {
+    left.saturating_sub(right)
+}
+
 /// A product of signed 32-bit operands fits in the wide metric without clamping.
 pub(crate) fn wide_product(value: i32, factor: i32) -> i64 {
     i64::from(value).saturating_mul(i64::from(factor))

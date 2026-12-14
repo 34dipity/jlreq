@@ -48,6 +48,10 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     }
     primitives(required(tree, TRACE)?, ORDER)?;
     primitives(required(tree, COST)?, OVERRUN)?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/arith.rs")?,
+        DIFFERENCE,
+    )?;
     primitives(required(tree, COMPOSER)?, WIDOW)?;
     smt::core_module_link(required(tree, COMPOSER)?, "pagination")
         .map_err(|error| Error::Syntax(error.to_string()))?;
@@ -96,6 +100,13 @@ pub(super) fn line_overrun(delta: i64) -> u64 {
 }
 ";
 
+const DIFFERENCE: &str = r"
+/// Subtract signed distances, clamping at the 64-bit working bounds.
+pub(crate) const fn clamped_wide_difference(left: i64, right: i64) -> i64 {
+    left.saturating_sub(right)
+}
+";
+
 const CANDIDATES: &str = r"
 pub(super) fn search_candidate_precedes(cost: SearchCost, start: usize, current: Node) -> bool {
     (cost, start) COMPARE (current.cost, current.previous)
@@ -107,7 +118,7 @@ pub(super) fn search_lower_bound_exceeds(
     best_cost: SearchCost,
 ) -> bool {
     minimum_width > available
-        && line_overrun(available.saturating_sub(minimum_width)) > best_cost.overrun
+        && line_overrun(clamped_wide_difference(available, minimum_width)) > best_cost.overrun
 }
 ";
 

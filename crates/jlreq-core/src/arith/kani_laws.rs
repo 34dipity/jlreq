@@ -46,6 +46,25 @@ fn metric_sums_stop_at_their_bounds_and_native_products_are_exact() {
 }
 
 #[kani::proof]
+fn wide_differences_clamp_at_both_reporting_bounds() {
+    let left = kani::any::<i64>();
+    let right = kani::any::<i64>();
+    let exact = i128::from(left) - i128::from(right);
+    let minimum = i128::from(i64::MIN);
+    let maximum = i128::from(i64::MAX);
+    let gap = super::clamped_wide_difference(left, right);
+    kani::assert(
+        i128::from(gap) == exact.clamp(minimum, maximum),
+        "jlreq-law-assertion:bounded-difference",
+    );
+    kani::cover!(exact < minimum, "jlreq-law-branch:below");
+    kani::cover!(exact > maximum, "jlreq-law-branch:above");
+    kani::cover!(exact == minimum, "jlreq-law-branch:minimum");
+    kani::cover!(exact == maximum, "jlreq-law-branch:maximum");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn ceil_division_is_the_least_upper_multiple() {
     let numerator = u64::from(kani::any::<u8>());
     let raw_denominator = u64::from(kani::any::<u8>());

@@ -1910,6 +1910,16 @@ mod tests {
             ),
             (search, "(cost, start) <", "(cost, start) <="),
             (search, " > best_cost.overrun", " >= best_cost.overrun"),
+            (
+                search,
+                "clamped_wide_difference(available, minimum_width)",
+                "clamped_wide_difference(minimum_width, available)",
+            ),
+            (
+                "crates/jlreq-core/src/arith.rs",
+                "left.saturating_sub(right)",
+                "left.wrapping_sub(right)",
+            ),
             (cost, "pub overrun: u64,", "pub overrun: u32,"),
             (
                 composition,

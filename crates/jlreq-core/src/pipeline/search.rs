@@ -4,6 +4,7 @@
 
 use core::ops::Range;
 
+use crate::arith::{clamped_wide_difference, clamped_wide_sum};
 use crate::axis::BlockExtent;
 use crate::construct::ConstructKind;
 use crate::limits::{ComposeError, CompositionResource};
@@ -44,7 +45,7 @@ pub(super) fn search_lower_bound_exceeds(
     best_cost: SearchCost,
 ) -> bool {
     minimum_width > available
-        && line_overrun(available.saturating_sub(minimum_width)) > best_cost.overrun
+        && line_overrun(clamped_wide_difference(available, minimum_width)) > best_cost.overrun
 }
 
 pub(super) fn line_should_justify(
@@ -72,29 +73,28 @@ pub(super) fn fast_measure_line(prepared: &PreparedParagraph, input: LineInput<'
     } = input;
     let start = line.start;
     let end = line.end;
-    if start >= end {
+    let Some(last) = (start..end).next_back() else {
         return i64::from(line_head_indent(paragraph, style, line));
-    }
+    };
     let head_sets_nothing = sets_nothing_at_a_line_head(paragraph, style, start);
-    let mut extent = range_sum(&prepared.natural_prefix, start, end);
-    let last = end.saturating_sub(1);
+    let total = range_sum(&prepared.natural_prefix, start, end);
     let last_natural = range_sum(&prepared.natural_prefix, last, end);
-    if is_western_word_space(paragraph, last) || (start == last && head_sets_nothing) {
-        extent = extent.saturating_sub(last_natural);
-    } else {
-        extent = extent
-            .saturating_sub(last_natural)
-            .saturating_add(i64::from(effective_cluster_body_advance(paragraph, last)))
-            .saturating_add(i64::from(line_end_space_after(paragraph, style, last)));
+    let mut extent = clamped_wide_difference(total, last_natural);
+    if !(is_western_word_space(paragraph, last) || (start == last && head_sets_nothing)) {
+        extent = clamped_wide_sum(
+            extent,
+            i64::from(effective_cluster_body_advance(paragraph, last)),
+        );
+        extent = clamped_wide_sum(
+            extent,
+            i64::from(line_end_space_after(paragraph, style, last)),
+        );
     }
-    if start != last && head_sets_nothing {
-        extent = extent.saturating_sub(range_sum(
-            &prepared.natural_prefix,
-            start,
-            start.saturating_add(1),
-        ));
+    if let Some(next) = (start..end).nth(1).filter(|_| head_sets_nothing) {
+        let head = range_sum(&prepared.natural_prefix, start, next);
+        extent = clamped_wide_difference(extent, head);
     }
-    let occupied = extent.saturating_add(i64::from(line_head_indent(paragraph, style, line)));
+    let occupied = clamped_wide_sum(extent, i64::from(line_head_indent(paragraph, style, line)));
     super::ruby::width_with_sentence_space(input, occupied).0
 }
 
@@ -114,27 +114,26 @@ pub(super) fn fast_width_after_available_reduction(
         natural: natural_extent,
         available,
     } = measure;
-    let need = natural_extent.saturating_sub(available);
-    if need <= 0 || start >= end {
+    let need = clamped_wide_difference(natural_extent, available);
+    let Some(last) = (start..end).next_back().filter(|_| need > 0) else {
         return natural_extent;
-    }
-    let last = end.saturating_sub(1);
+    };
     let head_capacity = prepared
         .line_head_reduction
         .get(start)
         .copied()
         .unwrap_or(0);
-    let internal_capacity =
-        range_sum(&prepared.reduction_prefix, start, last).saturating_sub(head_capacity);
+    let internal_capacity = clamped_wide_difference(
+        range_sum(&prepared.reduction_prefix, start, last),
+        head_capacity,
+    );
     let line_end_capacity = prepared.line_end_reduction.get(last).copied().unwrap_or(0);
-    let capacity = internal_capacity.max(0).saturating_add(line_end_capacity);
-    let reduced = natural_extent.saturating_sub(need.min(capacity));
-    reduced.saturating_sub(hanging_amount(
-        ParagraphInput { paragraph, style },
-        end,
+    let capacity = clamped_wide_sum(internal_capacity.max(0), line_end_capacity);
+    let reduced = clamped_wide_difference(natural_extent, need.min(capacity));
+    clamped_wide_difference(
         reduced,
-        available,
-    ))
+        hanging_amount(ParagraphInput { paragraph, style }, end, reduced, available),
+    )
 }
 
 pub(super) fn fast_minimum_width(prepared: &PreparedParagraph, start: usize, end: usize) -> i64 {
@@ -148,11 +147,9 @@ pub(super) fn fast_minimum_width(prepared: &PreparedParagraph, start: usize, end
 }
 
 pub(super) fn range_sum(prefix: &[i64], start: usize, end: usize) -> i64 {
-    prefix
-        .get(end)
-        .copied()
-        .unwrap_or(i64::MAX)
-        .saturating_sub(prefix.get(start).copied().unwrap_or(0))
+    let end = prefix.get(end).copied().unwrap_or(i64::MAX);
+    let start = prefix.get(start).copied().unwrap_or(0);
+    clamped_wide_difference(end, start)
 }
 
 pub(super) fn cluster_index_at_or_after(paragraph: &Paragraph, offset: usize) -> usize {
