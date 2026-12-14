@@ -3320,6 +3320,48 @@ mod tests {
         (
             "crates/jlreq-conformance/src/validation.rs",
             &[
+                (
+                    "positive_i32(stop.get(\"position\"), \"tab position\")",
+                    "non_negative_i32(stop.get(\"position\"), \"tab position\")",
+                ),
+                (
+                    "offset == 0 || offset >= source.len()",
+                    "offset == 0 || offset > source.len()",
+                ),
+                (
+                    "offset == 0 || offset >= source.len()",
+                    "offset >= source.len()",
+                ),
+                ("!source.is_char_boundary(offset) {", "false {"),
+                (
+                    "for entry in array(items, name)?",
+                    "for entry in array(items, name)?.iter().skip(1)",
+                ),
+                (
+                    "one_char(Some(character), \"tab character\")",
+                    "string(Some(character), \"tab character\")",
+                ),
+                (
+                    "if end > source.len() || !source.is_char_boundary(start) || !source.is_char_boundary(end) {",
+                    "if end > source.len() || !source.is_char_boundary(end) {",
+                ),
+                (
+                    "positive_u16(construct.get(\"cells\"),",
+                    "i32_value(construct.get(\"cells\"),",
+                ),
+                (
+                    "enum_string(Some(setting), name, choices)?;",
+                    "string(Some(setting), name)?;",
+                ),
+                ("u16::try_from(value) {", "u32::try_from(value) {"),
+                (
+                    "only_fields(annotation, SHAPED_TEXT_FIELDS, name)?;",
+                    "only_fields(annotation, REQUEST_FIELDS, name)?;",
+                ),
+                (
+                    "\"adjustment.reduction_table\",",
+                    "\"adjustment.reduction\",",
+                ),
                 ("if value <= 0 {", "if value < 0 {"),
                 (
                     "i32::try_from(value).map_err(UnitError::Range)",
