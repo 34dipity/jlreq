@@ -320,15 +320,20 @@ fn a_leading_region_may_differ_and_a_plan_reads_back() -> Result<(), FixtureErro
 
 #[test]
 fn an_invalid_plan_is_refused_at_the_boundary_it_arrives_at() -> Result<(), FixtureError> {
-    for error in [
-        RegionPlan::try_new(f32::NAN).err(),
-        RegionPlan::try_new(0.0).err(),
-        RegionPlan::try_new(48.0)?.line_gap(-1.0).err(),
-        RegionPlan::try_new(48.0)?.extents([0.0]).err(),
+    for result in [
+        RegionPlan::try_new(f32::NAN),
+        RegionPlan::try_new(0.0),
+        RegionPlan::try_new(48.0)?.line_gap(-1.0),
+        RegionPlan::try_new(48.0)?.extents([0.0]),
     ] {
+        let Err(error) = result else {
+            return Err(FixtureError::Mismatch(String::from(
+                "accepted an invalid region",
+            )));
+        };
         ensure_eq!(
-            error.map(|held| held.code()),
-            Some("layout.invalid-option"),
+            error.code(),
+            "layout.invalid-option",
             "a value the public boundary rejects is rejected there"
         );
     }

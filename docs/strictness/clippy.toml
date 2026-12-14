@@ -129,9 +129,6 @@
 [files."crates/jlreq/tests/document_trace.rs"]
 "clippy::disallowed_methods" = 3
 
-[files."crates/jlreq/tests/high_level.rs"]
-"clippy::string_slice" = 3
-
 [files."crates/jlreq/tests/workload.rs"]
 "clippy::disallowed_methods" = 3
 

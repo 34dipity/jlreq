@@ -50,11 +50,14 @@ fn fixture_fonts() -> Result<(FontLibrary, jlreq::FontId, jlreq::FontId), Layout
     Ok((fonts, arabic, emoji))
 }
 
-fn range_of(text: &str, needle: &str) -> Result<Range<usize>, Box<dyn Error>> {
+fn range_of(text: &str, needle: &str) -> std::io::Result<Range<usize>> {
     let start = text
         .find(needle)
         .ok_or_else(|| std::io::Error::other(format!("{needle:?} is absent")))?;
-    Ok(start..start.saturating_add(needle.len()))
+    let end = start
+        .checked_add(needle.len())
+        .ok_or_else(|| std::io::Error::other("match exceeds the source"))?;
+    Ok(start..end)
 }
 
 fn expected_layout_error<T>(result: Result<T, LayoutError>) -> Result<LayoutError, FixtureError> {
@@ -113,7 +116,7 @@ fn plain_horizontal_and_vertical_text_are_draw_ready() -> Result<(), Box<dyn Err
 fn a_sentence_final_mark_opens_one_em_without_the_author_saying_so() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
     let text = "本当ですか？そうです。";
-    let gap = |layout: &jlreq::TextLayout| -> Result<f32, Box<dyn Error>> {
+    let gap = |layout: &jlreq::TextLayout| -> std::io::Result<f32> {
         let mark = range_of(text, "？")?;
         let next = range_of(text, "そ")?;
         let edge = |wanted: &Range<usize>, cell: fn(Rect) -> f32| {
@@ -286,8 +289,8 @@ fn paragraph_breaks_tabs_and_empty_input_are_defined() -> Result<(), Box<dyn Err
     let layout = jlreq::layout(text, &fonts, LayoutOptions::try_new(160.0, 16.0)?)?;
     ensure!(layout.lines().len() >= 4);
     ensure!(layout.glyphs().all(|glyph| {
-        let piece = &text[glyph.source_range()];
-        piece != "\r" && piece != "\n" && piece != "\u{2028}"
+        text.get(glyph.source_range())
+            .is_some_and(|piece| !matches!(piece, "\r" | "\n" | "\r\n" | "\u{2028}"))
     }));
 
     let empty = jlreq::layout(
@@ -361,17 +364,11 @@ fn resolved_size_variations_and_draw_cells_match_shaping_runs() -> Result<(), Bo
         ensure_eq!(glyph.variations().as_ptr(), shared_axes);
         ensure_eq!(
             glyph.draw_origin().x_26_6(),
-            glyph
-                .origin()
-                .x_26_6()
-                .saturating_add(glyph.geometry_26_6().4)
+            glyph.origin().x_26_6() + glyph.geometry_26_6().4
         );
         ensure_eq!(
             glyph.draw_origin().y_26_6(),
-            glyph
-                .origin()
-                .y_26_6()
-                .saturating_add(glyph.geometry_26_6().5)
+            glyph.origin().y_26_6() + glyph.geometry_26_6().5
         );
         let (_, _, width, height) = glyph.cell_bounds().as_26_6();
         ensure!(width > 0 && height > 0);
@@ -400,18 +397,12 @@ fn paragraph_progress_uses_actual_line_cells_and_applies_gap_once() -> Result<()
         ensure_eq!(plain.lines().len(), 2);
         if mode == WritingMode::HorizontalTb {
             ensure_eq!(
-                plain.lines()[1]
-                    .origin()
-                    .y_26_6()
-                    .saturating_sub(plain.lines()[0].origin().y_26_6()),
+                plain.lines()[1].origin().y_26_6() - plain.lines()[0].origin().y_26_6(),
                 19 * 64
             );
         } else {
             ensure_eq!(
-                plain.lines()[0]
-                    .origin()
-                    .x_26_6()
-                    .saturating_sub(plain.lines()[1].origin().x_26_6()),
+                plain.lines()[0].origin().x_26_6() - plain.lines()[1].origin().x_26_6(),
                 19 * 64
             );
         }
@@ -431,9 +422,9 @@ fn paragraph_progress_uses_actual_line_cells_and_applies_gap_once() -> Result<()
         let first = layout.lines()[0].bounds().as_26_6();
         let second = layout.lines()[1].bounds().as_26_6();
         if mode == WritingMode::HorizontalTb {
-            ensure!(second.1 >= first.1.saturating_add(first.3).saturating_add(gap));
+            ensure!(second.1 >= first.1 + first.3 + gap);
         } else {
-            ensure!(second.0.saturating_add(second.2) <= first.0.saturating_sub(gap));
+            ensure!(second.0 + second.2 <= first.0 - gap);
         }
     }
     Ok(())
@@ -449,7 +440,7 @@ fn all_typed_constructs_and_ruby_modes_are_automatically_shaped() -> Result<(), 
     builder.emphasis_dots(range_of(text, "強")?, '・')?;
     builder.warichu(range_of(text, "注")?)?;
     let furiwake = range_of(text, "割振")?;
-    let furiwake_split = furiwake.start.saturating_add("割".len());
+    let furiwake_split = furiwake.start + "割".len();
     builder.furiwake(furiwake, 2, 0.0)?;
     builder.mandatory_break(furiwake_split)?;
     builder.jidori(range_of(text, "字")?, 2)?;
@@ -700,10 +691,18 @@ fn corrupted_font_bytes_never_panic_and_never_yield_partial_results() -> Result<
         let Ok(_) = fonts.register_font(bytes_of(&pristine[..length])) else {
             continue;
         };
-        if length % 137 == 0
-            && let Ok(layout) = jlreq::layout("AB", &fonts, options.clone())
-        {
-            ensure!(layout.glyphs().count() < 1_000);
+        if length % 137 == 0 {
+            match jlreq::layout("AB", &fonts, options.clone()) {
+                Ok(layout) => {
+                    ensure_eq!(layout.source(), "AB");
+                    ensure_eq!(
+                        layout.lines().first().map(jlreq::TextLine::range),
+                        Some(0..2)
+                    );
+                    ensure!(layout.glyphs().count() < 1_000);
+                },
+                Err(error) => ensure!(!error.code().is_empty()),
+            }
         }
     }
 
@@ -711,9 +710,14 @@ fn corrupted_font_bytes_never_panic_and_never_yield_partial_results() -> Result<
         let mut corrupted = pristine.to_vec();
         corrupted[index] ^= 0xff;
         let mut fonts = FontLibrary::new();
-        if let Ok(id) = fonts.register_font(bytes_of(&corrupted)) {
-            let resource = fonts.get(&id).ok_or("registered font is readable")?;
-            let _ = (resource.family().len(), resource.metrics());
+        let Ok(id) = fonts.register_font(bytes_of(&corrupted)) else {
+            continue;
+        };
+        let resource = fonts.get(&id).ok_or("registered font is readable")?;
+        ensure_eq!(resource.id(), &id);
+        ensure!(resource.family().len() <= corrupted.len());
+        if let Some(metrics) = resource.metrics() {
+            ensure!(metrics.ascent().is_finite() && metrics.descent().is_finite());
         }
     }
     Ok(())
@@ -752,7 +756,7 @@ fn every_resource_limit_fails_exactly_below_its_observed_demand() -> Result<(), 
         engine.layout(text, &fonts, exact)?;
         let starved = base
             .clone()
-            .with_limits(apply(ResourceLimits::default(), demand.saturating_sub(1)));
+            .with_limits(apply(ResourceLimits::default(), demand - 1));
         let error = expected_layout_error(engine.layout(text, &fonts, starved))?;
         ensure_eq!(error.code(), code, "one below the {code} demand");
     }
@@ -844,7 +848,8 @@ fn layouts_are_deterministic_and_partition_their_source() -> Result<(), Box<dyn 
         let range = line.range();
         ensure!(range.start >= cursor, "line ranges are ordered");
         ensure!(
-            text[cursor..range.start]
+            text.get(cursor..range.start)
+                .ok_or("invalid gap between lines")?
                 .chars()
                 .all(|character| matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}')),
             "only paragraph separators fall between lines"
@@ -858,7 +863,8 @@ fn layouts_are_deterministic_and_partition_their_source() -> Result<(), Box<dyn 
         cursor = range.end;
     }
     ensure!(
-        text[cursor..]
+        text.get(cursor..)
+            .ok_or("invalid last line boundary")?
             .chars()
             .all(|character| matches!(character, '\n' | '\r' | '\u{2028}' | '\u{2029}'))
     );
@@ -913,17 +919,22 @@ fn check_line_offset_lookup(layout: &jlreq::TextLayout, text: &str) -> Result<()
     ensure_eq!(layout.line_index_at(10), Some(3));
 
     ensure_eq!(layout.line_index_at(text.len()), Some(3));
-    ensure_eq!(layout.line_index_at(text.len().saturating_add(1)), None);
+    let past_end = text
+        .len()
+        .checked_add(1)
+        .ok_or_else(|| FixtureError::Mismatch(String::from("no offset beyond the fixture")))?;
+    ensure_eq!(layout.line_index_at(past_end), None);
+    ensure_eq!(layout.line_index_at(usize::MAX), None);
 
     let mut offset = 0;
     let mut affinity = Affinity::Upstream;
-    let mut hops = 0_usize;
+    let mut visited = std::collections::BTreeSet::new();
     while let Some(next) = layout.next_visual_caret(offset, affinity) {
-        hops = hops.saturating_add(1);
         ensure!(
-            hops <= text.len().saturating_mul(2),
-            "the visual walk must terminate; it reached {offset} after {hops} hops"
+            visited.insert((offset, affinity == Affinity::Upstream)),
+            "the visual walk repeated the caret at {offset} with {affinity:?}"
         );
+        ensure!(visited.len().div_ceil(2) <= text.len());
         offset = next.byte_offset();
         affinity = next.affinity();
         ensure!(
@@ -1195,7 +1206,7 @@ fn paragraph_styles_override_measure_alignment_and_indent() -> Result<(), Box<dy
     ensure_eq!(first_glyph_x(&indented, 0), first_glyph_x(&plain, 0));
     let plain_second = first_glyph_x(&plain, 8).ok_or("second paragraph glyph")?;
     let indented_second = first_glyph_x(&indented, 8).ok_or("second paragraph glyph")?;
-    ensure_eq!(indented_second, plain_second.saturating_add(16 * 64));
+    ensure_eq!(indented_second, plain_second + 16 * 64);
 
     let global_indent = jlreq::layout_document(
         &DocumentBuilder::new(text).build()?,
@@ -1204,7 +1215,7 @@ fn paragraph_styles_override_measure_alignment_and_indent() -> Result<(), Box<dy
     )?;
     ensure_eq!(
         first_glyph_x(&global_indent, 0),
-        first_glyph_x(&plain, 0).map(|x| x.saturating_add(16 * 64))
+        first_glyph_x(&plain, 0).map(|x| x + 16 * 64)
     );
 
     let mut centered = DocumentBuilder::new(text);
@@ -1398,14 +1409,14 @@ fn blank_paragraphs_keep_alignment_and_indent() -> Result<(), Box<dyn Error>> {
 #[test]
 fn script_positions_place_annotations_on_opposite_block_sides() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
-    let build = |position: ScriptPosition, mode: WritingMode| -> Result<_, Box<dyn Error>> {
+    let build = |position: ScriptPosition, mode: WritingMode| -> Result<_, LayoutError> {
         let mut builder = DocumentBuilder::new("AB");
         builder.script(0..1, "N", position)?;
-        Ok(jlreq::layout_document(
+        jlreq::layout_document(
             &builder.build()?,
             &fonts,
             LayoutOptions::try_new(240.0, 16.0)?.with_writing_mode(mode),
-        )?)
+        )
     };
 
     let annotation_extremes = |layout: &jlreq::TextLayout, vertical: bool| {
@@ -1721,7 +1732,7 @@ fn span_roles_and_document_validation_are_typed() -> Result<(), Box<dyn Error>> 
                 .with_feature(feature)
                 .with_variation(variation);
         }
-        builder.span(index..index.saturating_add(1), style)?;
+        builder.span(index..index + 1, style)?;
     }
     builder.mandatory_break(2)?;
     builder.prohibit_break(3)?;
@@ -2002,26 +2013,23 @@ fn error_codes_ranges_displays_and_sources_are_stable() -> Result<(), Box<dyn Er
     let mut composer = jlreq::core::Composer::with_limits(
         jlreq::core::CompositionLimits::default().with_max_clusters(0),
     );
-    let core_composition = LayoutError::from(
+    let core_composition = expected_layout_error(
         composer
             .compose(&paragraph, &jlreq::core::Style::default())
-            .err()
-            .ok_or_else(|| std::io::Error::other("core limit unexpectedly succeeded"))?,
-    );
-
-    let errors = [
-        invalid_font,
-        no_fonts,
-        invalid_option,
-        invalid_document,
-        core_input,
-        core_composition,
-    ];
-    for error in errors {
+            .map_err(LayoutError::from),
+    )?;
+    for (error, range, has_source) in [
+        (invalid_font, None, false),
+        (no_fonts, None, false),
+        (invalid_option, None, false),
+        (invalid_document, Some(0..1), false),
+        (core_input, None, true),
+        (core_composition, None, true),
+    ] {
         ensure!(!error.code().is_empty());
-        let _range = error.range();
+        ensure_eq!(error.range(), range);
         ensure!(!error.to_string().is_empty());
-        let _ = error.source();
+        ensure_eq!(error.source().is_some(), has_source);
     }
     Ok(())
 }
@@ -2038,6 +2046,14 @@ fn point_coordinates_validate_and_quantize() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn check_fixed(raw: i32, value: f32) -> Result<(), FixtureError> {
+    ensure_eq!(
+        f64::from(raw).to_bits(),
+        (f64::from(value) * 64.0).to_bits()
+    );
+    Ok(())
+}
+
 #[test]
 fn renderer_geometry_accessors_are_complete() -> Result<(), Box<dyn Error>> {
     let (fonts, _, _) = fixture_fonts()?;
@@ -2045,43 +2061,51 @@ fn renderer_geometry_accessors_are_complete() -> Result<(), Box<dyn Error>> {
     builder.group_ruby(0..3, "かん")?;
     let document = builder.build()?;
     let layout = jlreq::layout_document(&document, &fonts, LayoutOptions::try_new(160.0, 16.0)?)?;
-    for line in layout.lines() {
-        let _ = (
-            line.range(),
-            line.origin(),
-            line.inline_extent(),
-            line.block_extent(),
-            line.bounds(),
-            line.writing_mode(),
-            line.glyphs().len(),
-        );
-    }
+    ensure_eq!(layout.lines().len(), 1);
+    let line = &layout.lines()[0];
+    ensure_eq!(line.range(), 0..layout.source().len());
+    ensure_eq!(line.writing_mode(), WritingMode::HorizontalTb);
+    ensure_eq!(layout.bounds(), Some(line.bounds()));
+    ensure_eq!(line.origin().x_26_6(), 0);
+    ensure!(line.inline_extent() > 0.0);
+    ensure!(line.block_extent() > 0.0);
+    ensure!(layout.glyphs().any(|glyph| glyph.glyph_id() != 0));
+    ensure_eq!(line.glyphs().len(), layout.glyphs().count());
+    ensure!(layout.glyphs().any(|glyph| glyph.annotation().is_some()));
     for glyph in layout.glyphs() {
-        let _ = (
-            glyph.glyph_id(),
-            glyph.source_range(),
-            glyph.x(),
-            glyph.y(),
-            glyph.advance_x(),
-            glyph.advance_y(),
-            glyph.offset_x(),
-            glyph.offset_y(),
-            glyph.draw_origin(),
-            glyph.font_size(),
-            glyph.font_size_fixed().units(),
-            glyph.variations().len(),
-            glyph.cell_bounds(),
-            glyph.geometry_26_6(),
-        );
+        ensure!(layout.source().get(glyph.source_range()).is_some());
+        let (x, y, ax, ay, dx, dy) = glyph.geometry_26_6();
+        ensure_eq!(glyph.draw_origin().x_26_6(), x + dx);
+        ensure_eq!(glyph.draw_origin().y_26_6(), y + dy);
+        for (raw, value) in [
+            (x, glyph.x()),
+            (y, glyph.y()),
+            (ax, glyph.advance_x()),
+            (ay, glyph.advance_y()),
+            (dx, glyph.offset_x()),
+            (dy, glyph.offset_y()),
+            (glyph.font_size_fixed().units(), glyph.font_size()),
+        ] {
+            check_fixed(raw, value)?;
+        }
+        ensure!(glyph.variations().is_empty());
+        ensure!(glyph.cell_bounds().height() > 0.0);
         if let Some(annotation) = glyph.annotation() {
-            let _ = (annotation.construct(), annotation.range());
+            ensure_eq!(glyph.construct(), Some(annotation.construct()));
+            ensure!("かん".get(annotation.range()).is_some());
         }
     }
+    ensure!(!layout.diagnostics().is_empty());
     for diagnostic in layout.diagnostics() {
         ensure_eq!(diagnostic.severity(), DiagnosticSeverity::Warning);
-        let _ = (diagnostic.range(), diagnostic.message(), diagnostic.jlreq());
+        ensure!(
+            diagnostic
+                .range()
+                .is_none_or(|range| layout.source().get(range).is_some())
+        );
+        ensure!(!diagnostic.message().is_empty());
+        ensure!(diagnostic.jlreq().is_none_or(|section| !section.is_empty()));
     }
-    let _bounds = layout.bounds();
 
     Ok(())
 }
@@ -2104,33 +2128,37 @@ fn editing_accessors_refuse_invalid_coordinates() -> Result<(), Box<dyn Error>> 
             hit.affinity(),
             Affinity::Upstream | Affinity::Downstream
         ));
-        let _inside = hit.is_inside();
+        if test_point != Point::default() {
+            ensure!(!hit.is_inside());
+        }
     }
-    let _ = layout.hit_test_xy(0.0, 0.0)?;
+    ensure_eq!(
+        layout.hit_test_xy(0.0, 0.0)?,
+        layout.hit_test(Point::default())
+    );
     expected_layout_error(layout.hit_test_xy(f32::NAN, 0.0))?;
     ensure!(
         layout
-            .caret_rect(
-                layout.source().len().saturating_add(1),
-                Affinity::Downstream,
-            )
+            .caret_rect(layout.source().len() + 1, Affinity::Downstream,)
             .is_none()
     );
     ensure!(layout.caret_rect(1, Affinity::Downstream).is_none());
     ensure!(layout.selection_rects(0..0).is_empty());
     ensure!(
         layout
-            .selection_rects(0..layout.source().len().saturating_add(1))
+            .selection_rects(0..layout.source().len() + 1)
             .is_empty()
     );
     for rect in layout.selection_rects(0..layout.source().len()) {
-        let _ = (
-            rect.x(),
-            rect.y(),
-            rect.width(),
-            rect.height(),
-            rect.as_26_6(),
-        );
+        let (x, y, width, height) = rect.as_26_6();
+        for (raw, value) in [
+            (x, rect.x()),
+            (y, rect.y()),
+            (width, rect.width()),
+            (height, rect.height()),
+        ] {
+            check_fixed(raw, value)?;
+        }
     }
 
     Ok(())
@@ -2253,9 +2281,7 @@ fn a_glyph_scale_reports_its_own_axes_and_refuses_what_is_not_a_fraction()
         (1.0, f32::NAN, "not a number on the block axis"),
         (1.0, 2.0, "larger than the declared size on the block axis"),
     ] {
-        let refused = GlyphScale::try_new(inline, block)
-            .err()
-            .ok_or_else(|| format!("({inline}, {block}) is {why} and must be refused"))?;
+        let refused = expected_layout_error(GlyphScale::try_new(inline, block))?;
         ensure_eq!(refused.code(), "layout.invalid-option", "{why}");
         ensure!(
             refused
