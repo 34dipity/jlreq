@@ -1460,6 +1460,86 @@ fn wire_document_checks_footnote_references_before_composition() {
     }
 }
 
+fn illustrated_page(mode: &str, columns: i32, depth: i32) -> Value {
+    let mut request = page_request(mode, [8, 4, 10, columns], [4, 8]);
+    request["blocks"] = Value::Array((0..12).map(|i| one_cell(&format!("p{i}"))).collect());
+    request["illustrations"] = json!([{
+        "id":"plate","anchor":{"block_id":"p5","offset":0},"size":{"inline":16,"block":depth}
+    }]);
+    request
+}
+
+#[test]
+fn wire_document_places_the_illustration_before_moving_its_anchor() {
+    for (mode, columns, depth, kind, index, page, column, x, y, mark_page, mark_column) in [
+        (
+            "horizontal-tb",
+            1,
+            20,
+            "after-reference",
+            6,
+            1,
+            0,
+            8,
+            72,
+            1,
+            0,
+        ),
+        ("horizontal-tb", 1, 65, "column-foot", 4, 1, 0, 8, 51, 2, 0),
+        ("horizontal-tb", 1, 66, "column-foot", 4, 1, 0, 8, 50, 2, 0),
+        ("horizontal-tb", 1, 67, "next-column", 10, 2, 0, 8, 0, 1, 0),
+        ("horizontal-tb", 2, 66, "column-foot", 4, 1, 0, 8, 50, 1, 1),
+        ("horizontal-tb", 2, 67, "next-column", 10, 1, 1, 48, 0, 1, 0),
+        ("vertical-rl", 1, 66, "column-foot", 4, 1, 0, 0, 8, 2, 0),
+        ("vertical-rl", 2, 67, "next-column", 10, 1, 1, 49, 48, 1, 0),
+    ] {
+        let request = illustrated_page(mode, columns, depth);
+        let result = document_body("relative-figure", &request).expect("position an illustration");
+        let lines = result["lines"].as_array().expect("rows");
+        assert_eq!(lines.len(), 13);
+        assert_eq!(
+            result["lines"][index],
+            json!({"block_id":"plate","page":page,"column":column,"x":x,"y":y,
+                "illustration":{"anchor":{"block_id":"p5","offset":0},"size":{"inline":16,"block":depth},"placement":kind}
+            })
+        );
+        let text = lines
+            .iter()
+            .filter(|l| l.get("line").is_some())
+            .collect::<Vec<_>>();
+        for (n, row) in text.iter().enumerate() {
+            assert_eq!(row["block_id"], format!("p{n}"));
+            assert_eq!(row["line"]["range"], json!([0, 3]));
+        }
+        let mark = text.get(5).expect("mark");
+        assert_eq!(mark["page"], mark_page);
+        assert_eq!(mark["column"], mark_column);
+        let valid = document_message("relative-figure", "response", &result);
+        let mut command = conformance();
+        command.arg("validate");
+        let checked = output_with_stdin(command, "figure", format!("{valid}\n").as_bytes())
+            .expect("validate");
+        assert!(checked.status.success(), "{}", utf8(&checked.stderr));
+    }
+}
+
+#[test]
+fn wire_document_honors_custom_illustration_weights_and_refuses_an_oversize_item() {
+    let mut request = illustrated_page("horizontal-tb", 1, 67);
+    request["illustrations"][0]["weight"] = json!([1, 1]);
+    let result = document_body("equal-weight", &request).expect("custom threshold");
+    assert_eq!(
+        result["lines"][4]["illustration"]["placement"],
+        "column-foot"
+    );
+    let answer = document_body("too-deep", &illustrated_page("horizontal-tb", 1, 117))
+        .expect("refuse an oversize figure");
+    assert_eq!(
+        answer,
+        json!({"refusal":{"block_id":"plate","code":"layout.illustration-does-not-fit","range":[0,0]}})
+    );
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
