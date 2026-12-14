@@ -116,6 +116,7 @@ const LAYERS: &[Layer] = &[
             "model",
             "normalize",
             "paragraph",
+            "region",
             "spec",
             "style",
             "trace",

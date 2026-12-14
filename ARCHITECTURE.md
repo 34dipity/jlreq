@@ -138,6 +138,8 @@ arith/axis/generated/index/limits/style
 → public API
 ```
 
+Page composition reads the region model to [choose line and column breaks together](docs/adr/choose-line-and-column-breaks-together.md).
+The region model computes available measures and slack without calling the composition pipeline.
 Classification consumes typed policy choices from `style`, and pipeline checks may inspect layouts through `verify`.
 Every declared dependency points to an earlier layer.
 

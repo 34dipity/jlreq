@@ -16,6 +16,10 @@
 //! It also reports what it could not do — a line taller than its region, a plan whose region count ran out — rather than silently dropping it, because [ADR 0010](https://github.com/P4suta/jlreq/blob/main/docs/adr/0010-prohibition-is-not-a-penalty-value.md) applies to this axis as much as to the other.
 
 mod grid;
+mod page_plan;
+
+pub(crate) use page_plan::PageSlot;
+pub use page_plan::{PageError, PageLayout, PagePlan};
 
 pub use grid::{
     BlockHeading, DividableTable, FootnoteLine, FootnotePlacement, HeadingStart, IllustratedRow,

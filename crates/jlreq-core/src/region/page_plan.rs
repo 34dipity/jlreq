@@ -1,0 +1,208 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Finite variations in the available line measure of a repeating page grid.
+
+use super::{BREAK_PENALTY, PageGrid, PagePosition, slack_demerits};
+use crate::axis::{BlockExtent, ExactBlockExtent, InlineExtent, block_extent};
+use crate::layout::Layout;
+use crate::limits::ComposeError;
+use crate::model::{InputError, InputErrorCode, WritingMode};
+use alloc::vec::Vec;
+use core::ops::Range;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Band {
+    ordinal: usize,
+    slots: Range<i32>,
+    measure: InlineExtent,
+}
+
+/// A grid with local changes to the available line measure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PagePlan {
+    grid: PageGrid,
+    bands: Vec<Band>,
+    orphan: u16,
+    widow: u16,
+}
+
+/// A paragraph and the physical location and measure used for each line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageLayout {
+    pub(crate) layout: Layout,
+    pub(crate) positions: Vec<PagePosition>,
+    pub(crate) measures: Vec<InlineExtent>,
+}
+
+impl PageLayout {
+    /// Logical paragraph coordinates and original source ranges.
+    #[must_use]
+    pub const fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    /// Positions of line cells in logical reading order.
+    #[must_use]
+    pub fn positions(&self) -> &[PagePosition] {
+        &self.positions
+    }
+
+    /// Actual available inline extent of each line, before alignment.
+    #[must_use]
+    pub fn measures(&self) -> &[InlineExtent] {
+        &self.measures
+    }
+}
+
+/// A page search that could not produce a complete paragraph.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PageError {
+    /// A resource or composition failure.
+    Composition(ComposeError),
+    /// No admissible sequence fits the measured text into the available columns.
+    NoPlacement,
+}
+
+impl From<ComposeError> for PageError {
+    fn from(error: ComposeError) -> Self {
+        Self::Composition(error)
+    }
+}
+
+impl PageError {
+    /// The stable reason for rejecting the layout.
+    #[must_use]
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::Composition(error) => error.code(),
+            Self::NoPlacement => "layout.line-does-not-fit",
+        }
+    }
+}
+
+impl core::fmt::Display for PageError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Composition(error) => error.fmt(f),
+            Self::NoPlacement => f.write_str("no complete placement fits the page grid"),
+        }
+    }
+}
+
+impl core::error::Error for PageError {}
+
+/// The first free line in an absolute column, possibly at the column boundary.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct PageSlot {
+    pub(crate) ordinal: usize,
+    pub(crate) used: i32,
+}
+
+impl PageSlot {
+    pub(crate) fn next(self) -> Option<Self> {
+        Some(Self {
+            ordinal: self.ordinal.checked_add(1)?,
+            used: 0,
+        })
+    }
+}
+
+impl PagePlan {
+    /// Fill each column at its full measure unless a band narrows it.
+    #[must_use]
+    pub const fn new(grid: PageGrid) -> Self {
+        Self {
+            grid,
+            bands: Vec::new(),
+            orphan: 1,
+            widow: 1,
+        }
+    }
+
+    /// Set the paragraph line counts preferred before and after a column break.
+    #[must_use]
+    pub const fn with_minima(mut self, orphan: u16, widow: u16) -> Self {
+        self.orphan = orphan;
+        self.widow = widow;
+        self
+    }
+
+    /// Limit a half-open run of line slots in a zero-based absolute column.
+    /// Overlapping bands use the smallest measure.
+    ///
+    /// # Errors
+    ///
+    /// Returns an input error for an empty or out-of-bounds band.
+    pub fn with_measure(
+        mut self,
+        ordinal: usize,
+        slots: Range<i32>,
+        measure: InlineExtent,
+    ) -> Result<Self, InputError> {
+        if slots.is_empty()
+            || slots.start < 0_i32
+            || slots.end > self.grid.lines_per_column()
+            || !measure.is_positive()
+            || measure > self.grid.line_extent()
+        {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "a line band must fit its column",
+            ));
+        }
+        self.bands.push(Band {
+            ordinal,
+            slots,
+            measure,
+        });
+        Ok(self)
+    }
+
+    pub(crate) fn position(&self, slot: PageSlot, mode: WritingMode) -> Option<PagePosition> {
+        self.grid.position(mode, slot.ordinal, slot.used)
+    }
+
+    pub(crate) fn fit(&self, at: PageSlot, depth: BlockExtent) -> Option<(PageSlot, InlineExtent)> {
+        let count = depth.covering_cells(block_extent(self.grid.em()), self.grid.line_gap())?;
+        let used = at.used.checked_add(count)?;
+        if used > self.grid.lines_per_column() {
+            return None;
+        }
+        let mut measure = self.grid.line_extent();
+        for band in &self.bands {
+            if band.ordinal == at.ordinal && band.slots.start < used && at.used < band.slots.end {
+                measure = measure.min(band.measure);
+            }
+        }
+        Some((PageSlot { used, ..at }, measure))
+    }
+
+    pub(crate) fn break_cost(&self, at: PageSlot, lines: usize) -> Option<u128> {
+        let occupied = block_extent(self.grid.em()).grid_span(at.used, self.grid.line_gap())?;
+        let slack = slack_demerits(
+            ExactBlockExtent::from_extent(self.grid.size().block()),
+            ExactBlockExtent::from_extent(occupied),
+            false,
+        );
+        slack.checked_add(if lines < usize::from(self.orphan) {
+            BREAK_PENALTY
+        } else {
+            0
+        })
+    }
+
+    pub(crate) const fn widow(&self) -> u16 {
+        self.widow
+    }
+
+    pub(crate) fn widow_cost(count: usize) -> Option<u128> {
+        let Ok(n) = u128::try_from(count) else {
+            return None;
+        };
+        n.checked_mul(BREAK_PENALTY)
+    }
+}

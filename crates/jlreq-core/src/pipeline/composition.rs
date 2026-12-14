@@ -55,6 +55,7 @@ use super::special::{
 #[cfg(test)]
 #[cfg(jlreq_lean_vectors)]
 mod lean_vectors;
+mod pagination;
 
 #[cfg(kani)]
 mod kani_laws;
@@ -1357,10 +1358,7 @@ impl Composer {
             let end_cluster = cluster_index_at_or_after(paragraph, end_offset);
             let is_last = line_index.saturating_add(2) == self.chosen.len();
             self.trace_line_choice(line_index, start_cluster..end_cluster, trace);
-            let block_origin = match paragraph.writing_mode {
-                WritingMode::HorizontalTb => block_cursor,
-                WritingMode::VerticalRl => block_cursor.saturating_neg(),
-            };
+            let block_origin = line_origin(paragraph.writing_mode, block_cursor);
             let (line, exact_width, exact_block_extent) = self.place_line(
                 &LinePreparation {
                     paragraph,
@@ -1639,6 +1637,13 @@ impl Composer {
             trace,
         );
         Ok((line, line_width(occupied, hanging), exact_block_extent))
+    }
+}
+
+const fn line_origin(mode: WritingMode, block_cursor: WideOffset<Block>) -> WideOffset<Block> {
+    match mode {
+        WritingMode::HorizontalTb => block_cursor,
+        WritingMode::VerticalRl => block_cursor.saturating_neg(),
     }
 }
 

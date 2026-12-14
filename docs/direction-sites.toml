@@ -342,7 +342,7 @@ names = 1
 
 [[site]]
 file = "crates/jlreq-core/src/pipeline/composition.rs"
-item = "Composer::place"
+item = "line_origin"
 kind = "mapping"
 rule = "2.3.1"
 names = 2
