@@ -3736,6 +3736,57 @@ mod tests {
     }
 
     #[test]
+    fn document_elements_reject_hidden_and_invalid_anchor_fields() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    "read_anchor(required(fields, \"anchor\")?)?;\n    let size =",
+                    "read_anchor(required(fields, \"id\")?)?;\n    let size =",
+                ),
+                (
+                    "let byte = offset(anchor.get(\"offset\"), \"anchor offset\")?;",
+                    "let byte = 0;",
+                ),
+                ("if rows.is_empty() {", "if !rows.is_empty() {"),
+                ("\"invalid block id\"", "\"invalid block\""),
+                (
+                    "let paragraph = measured_text(text, \"horizontal-tb\", measure)?;",
+                    "let paragraph = measured_text(text, \"horizontal-tb\", 1)?;",
+                ),
+                (
+                    "non_empty_string(measured.get(\"source\"), \"footnote source\")?;",
+                    "",
+                ),
+                (
+                    "\"block text cannot override document geometry\"",
+                    "\"block text override\"",
+                ),
+                (
+                    "let heading = block_heading(block).map_err",
+                    "let heading = block_heading(&Map::new()).map_err",
+                ),
+                (
+                    "let [inside, outside] = array(ratio,",
+                    "let [outside, inside] = array(ratio,",
+                ),
+                (
+                    ".map_or(Ok(9), |n| positive_i32(Some(n), \"minimum_cells\"))?;",
+                    ".map_or(Ok(8), |n| positive_i32(Some(n), \"minimum_cells\"))?;",
+                ),
+                (
+                    "if even_end == Some(\"move\")",
+                    "if even_end == Some(\"keep\")",
+                ),
+                (
+                    "non_empty_string(fields.get(\"id\"), \"table id\")?",
+                    "string(fields.get(\"id\"), \"table id\")?",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
