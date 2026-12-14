@@ -138,7 +138,10 @@ def weightedProduct (extent weight : Nat) : Option Nat :=
 
 def keepsIllustration (depth room inside outside : Nat) : Bool :=
   if depth ≤ room then true
-  else decide (room * outside ≥ (depth - room) * inside)";
+  else decide (room * outside ≥ (depth - room) * inside)
+
+def coveringLines (depth em gap : Nat) : Nat :=
+  (depth + gap - 1) / (em + gap) + 1";
 
 const ILLUSTRATION: &str = r#"
 impl Illustration {
@@ -189,6 +192,80 @@ impl Illustration {
         } else {
             Some(IllustrationPosition::NextColumn)
         }
+    }
+}
+
+impl Band {
+    fn reserve(grid: PageGrid, item: Illustration, anchor: usize, lower: usize) -> Option<Self> {
+        let Ok(count) = usize::try_from(grid.lines) else {
+            return None;
+        };
+        let step = block_extent(grid.em);
+        let occupied = item.size.block().covering_cells(step, grid.line_gap)?;
+        let Ok(slots) = usize::try_from(occupied) else {
+            return None;
+        };
+        let after = anchor.checked_add(1)?.max(lower);
+        let last = after.checked_sub(1)?;
+        let next = last
+            .checked_div(count)?
+            .checked_add(1)?
+            .checked_mul(count)?;
+        let Ok(free) = i32::try_from(next.checked_sub(after)?) else {
+            return None;
+        };
+        let available = if free == 0_i32 {
+            BlockExtent::zero()
+        } else {
+            step.grid_span(free, grid.line_gap)?
+        };
+        let mut placement = item.position(grid, available)?;
+        let first = match placement {
+            IllustrationPosition::AfterReference => after,
+            IllustrationPosition::ColumnFoot if next.checked_sub(slots)? >= lower => {
+                next.checked_sub(slots)?
+            },
+            IllustrationPosition::ColumnFoot | IllustrationPosition::NextColumn => {
+                placement = IllustrationPosition::NextColumn;
+                next
+            },
+        };
+        Some(Self {
+            first,
+            end: first.checked_add(slots)?,
+            placement,
+        })
+    }
+}
+
+impl PageGrid {
+    fn insert_illustrations(
+        self,
+        mode: WritingMode,
+        count: usize,
+        figures: &[(usize, Illustration)],
+    ) -> Option<Vec<IllustratedRow>> {
+        let mut placed = Placement {
+            rows: Vec::new(),
+            line: 0,
+            slot: 0,
+        };
+        for (index, &(anchor, item)) in figures.iter().enumerate() {
+            let reserved = placed.slot.checked_sub(placed.line)?;
+            let reference = anchor.checked_add(reserved)?;
+            let band = Band::reserve(self, item, reference, placed.slot)?;
+            let before = band.first.checked_sub(reserved)?.min(count);
+            placed.text(self, mode, before)?;
+            let position = band.position(self, mode, item.size)?;
+            placed.rows.push(IllustratedRow::Figure {
+                index,
+                position,
+                placement: band.placement,
+            });
+            placed.slot = band.end;
+        }
+        placed.text(self, mode, count)?;
+        Some(placed.rows)
     }
 }
 "#;
@@ -398,6 +475,18 @@ impl<A: Axis> Extent<A> {
         self.units > 0
     }
 
+    pub(crate) fn covering_cells(self, cell: Self, gap: Self) -> Option<i32> {
+        if !self.is_positive() || !cell.is_positive() || gap.is_negative() {
+            return None;
+        }
+        let spacing = i64::from(gap.units);
+        let last = i64::from(self.units).checked_add(spacing)?.checked_sub(1)?;
+        let step = i64::from(cell.units).checked_add(spacing)?;
+        let Ok(cells) = i32::try_from(last.checked_div(step)?.checked_add(1)?) else {
+            return None;
+        };
+        Some(cells)
+    }
     pub(crate) fn weighted(self, factor: i32) -> Option<WideExtent<A>> {
         i64::from(self.units)
             .checked_mul(i64::from(factor))

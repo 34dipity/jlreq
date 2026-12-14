@@ -77,6 +77,7 @@ fn figure_75(en: &str, ja: &str) -> bool {
 fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
         "lineOrigin" => ("line_origin", "none"),
+        "coveringLines" => ("covering_cells", "none"),
         "weightedProduct" => ("weighted", "none"),
         "columnAddress" | "spreadSide" | "keepsIllustration" => ("position", "none"),
         "alignPage" | "pageStart" => ("heading_start", "none"),
@@ -828,6 +829,8 @@ fn illustration_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.illustration_ratio", "keepsIllustration"),
         ("Jlreq.PageGrid.illustration_boundary", "keepsIllustration"),
         ("Jlreq.PageGrid.weighted_products", "weightedProduct"),
+        ("Jlreq.PageGrid.covers_exactly", "coveringLines"),
+        ("Jlreq.PageGrid.displaced_reference", "coveringLines"),
     ] {
         require("4.3.5", name, model, |en, ja| {
             ordered_passages(
