@@ -2084,6 +2084,11 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "check_paragraphs(&input)?;",
+            "",
+        ),
+        (
             "crates/jlreq/src/engine/layout/labels.rs",
             "position == crate::LabelPosition::ForeEdge",
             "position != crate::LabelPosition::ForeEdge",
@@ -4521,6 +4526,22 @@ mod tests {
                 ),
                 ("layout.with_narrow_pair()", "layout"),
                 ("[odd, even].map(|head|", "[even, odd].map(|head|"),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn document_constraints_separate_fatal_errors_from_refusals() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            &[
+                ("body.chain(notes)", "notes.chain(body)"),
+                ("body.chain(notes)", "body"),
+                ("parse_request(paragraph) {", "parse_request(first) {"),
+                (
+                    "if let Err(Unanswered::Invalid(error)) = parse_request(paragraph)",
+                    "if let Ok(error) = parse_request(paragraph)",
+                ),
             ],
         )]);
     }
