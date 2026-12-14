@@ -84,4 +84,34 @@ private theorem invalid_suffix_witness :
   invalid_suffix "{\"id\":\"".toList [255, 34, 125].toByteArray
     (by rw [← ByteArray.validateUTF8_eq_true_iff]; decide)
 
+/-- Order fields by the UTF-8 bytes of the unescaped key.
+The second component carries an already encoded value, including any array order. -/
+def orderFields (fields : List (List UInt8 × List UInt8)) : List (List UInt8 × List UInt8) :=
+  fields.mergeSort (fun a b => decide (a.1 ≤ b.1))
+
+/-- Rendering an object retains every key with its value in bytewise key order. -/
+theorem key_order (fields : List (List UInt8 × List UInt8)) :
+    (orderFields fields).Perm fields ∧ (orderFields fields).Pairwise (fun a b => a.1 ≤ b.1) := by
+  refine ⟨List.mergeSort_perm _ _, ?_⟩
+  have ordered := List.pairwise_mergeSort
+    (le := fun (a b : List UInt8 × List UInt8) => decide (a.1 ≤ b.1))
+    (by
+      intro a b c
+      simp only [decide_eq_true_eq]
+      exact List.le_trans)
+    (by
+      intro a b
+      simp only [Bool.or_eq_true, decide_eq_true_eq]
+      exact List.le_total _ _)
+    fields
+  simpa only [orderFields, decide_eq_true_eq] using ordered
+
+/-- The bytes for a Japanese key follow the bytes for an ASCII key. -/
+private theorem key_order_witness :
+    (orderFields [([230, 151, 165], [49]), ([105, 100], [50])]).Perm
+      [([230, 151, 165], [49]), ([105, 100], [50])] ∧
+    (orderFields [([230, 151, 165], [49]), ([105, 100], [50])]).Pairwise
+      (fun a b => a.1 ≤ b.1) :=
+  key_order [([230, 151, 165], [49]), ([105, 100], [50])]
+
 end Jlreq.Wire

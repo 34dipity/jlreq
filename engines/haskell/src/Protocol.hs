@@ -5,7 +5,7 @@ module Protocol (decodeRequest, encodeResponse, adjacentDifferent, distinctPosit
 
 import Control.Monad (unless)
 import Data.Char (chr, digitToInt, isHexDigit, ord)
-import Data.List (intercalate, sort, tails)
+import Data.List (intercalate, sort, sortOn, tails)
 import Data.Maybe (fromMaybe)
 import qualified Data.Map.Strict as Map
 import qualified Data.Set as Set
@@ -334,7 +334,7 @@ encodeResponse identifier response = render (Object [("protocol", StringValue "j
 
 render :: Json -> String
 render value = case value of
-  Object fields -> "{" ++ intercalate "," [quote key ++ ":" ++ render item | (key, item) <- fields] ++ "}"
+  Object fields -> "{" ++ intercalate "," [quote key ++ ":" ++ render item | (key, item) <- sortOn fst fields] ++ "}"
   Array values -> "[" ++ intercalate "," (map render values) ++ "]"
   StringValue contents -> quote contents
   Number number -> show number

@@ -32,6 +32,12 @@ An encoding error on line 3 writes `jlreq: line 3: input is not UTF-8` to standa
 Line numbers start at 1 and include blank lines.
 Earlier responses remain on standard output.
 
+Write each response as compact UTF-8 followed by one line feed.
+Order the keys of every object by the UTF-8 bytes of the decoded key.
+Keep arrays in their original order.
+Object order is a protocol choice.
+The [JSON object model](https://www.rfc-editor.org/rfc/rfc8259.html#section-4) permits other orders.
+
 The committed [`protocol.schema.json`](../../crates/jlreq-conformance/protocol.schema.json) is the portable format contract.
 The sample suite and engine are in the same directory.
 The CLI validates request and response bodies, closed enum vocabularies, ranges, integer bounds, UTF-8 cluster coverage, and unknown fields in addition to the envelope version.

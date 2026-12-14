@@ -29,7 +29,8 @@ let serve () =
       (match Jlreq_proto.Protocol.request_of_line ~number line with
       | None -> ()
       | Some request ->
-        print_string (Jlreq_proto.Json.to_string (Jlreq_proto.Protocol.answer request));
+        let answer = Jlreq_proto.Protocol.answer request in
+        print_string (Jlreq_proto.Json.to_string (Jlreq_proto.Json.canonical answer));
         print_char '\n');
       loop (number + 1)
   in

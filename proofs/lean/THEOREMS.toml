@@ -429,6 +429,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.key_order"
+module = "Jlreq.Wire"
+statement = "(fields : List (List UInt8 × List UInt8)) : (orderFields fields).Perm fields ∧ (orderFields fields).Pairwise (fun a b => a.1 ≤ b.1)"
+type = "∀ (fields : List.{0} (Prod.{0, 0} (List.{0} UInt8) (List.{0} UInt8))), And (@List.Perm.{0} (Prod.{0, 0} (List.{0} UInt8) (List.{0} UInt8)) (Jlreq.Wire.orderFields fields) fields) (@List.Pairwise.{0} (Prod.{0, 0} (List.{0} UInt8) (List.{0} UInt8)) (fun (a b : Prod.{0, 0} (List.{0} UInt8) (List.{0} UInt8)) => @LE.le.{0} (List.{0} UInt8) (@List.instLE.{0} UInt8 instLTUInt8) (@Prod.fst.{0, 0} (List.{0} UInt8) (List.{0} UInt8) a) (@Prod.fst.{0, 0} (List.{0} UInt8) (List.{0} UInt8) b)) (Jlreq.Wire.orderFields fields))"
+model = "Jlreq.Wire.orderFields"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.key_order_witness"
+rust = "none"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
