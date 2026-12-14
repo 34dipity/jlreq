@@ -762,6 +762,20 @@ mod tests {
     }
 
     #[test]
+    fn equal_diagnostics_without_lines_still_get_separate_records() {
+        let diagnostic = display_diagnostic();
+        let layout = Layout {
+            lines: IndexVec::empty(),
+            diagnostics: alloc::vec![diagnostic.clone(), diagnostic.clone()],
+        };
+        assert_eq!(
+            layout.to_string(),
+            alloc::format!("{diagnostic}\n{diagnostic}")
+        );
+        errors_propagate(&layout);
+    }
+
+    #[test]
     fn attachment_and_diagnostic_accessors_preserve_all_fields() {
         let attachment = Attachment {
             construct: 7,
