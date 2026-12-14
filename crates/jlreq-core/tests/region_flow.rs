@@ -79,6 +79,32 @@ fn page_grid_preserves_a_single_cell_and_rejects_invalid_geometry() -> Result<()
     Ok(())
 }
 
+/// Figures 20 and 22 start each column at the leading edge of the block axis.
+#[test]
+fn page_grid_locates_the_first_cell_of_each_line() -> Result<(), FixtureError> {
+    use WritingMode::{HorizontalTb, VerticalRl};
+    let grid = PageGrid::new(8, 3, 2, 2)?.with_gaps(block(4), InlineExtent::from_units(16))?;
+    for (column, line, horizontal, vertical) in [
+        (0, 0, (0, 0), (12, 0)),
+        (0, 1, (0, 12), (0, 0)),
+        (1, 0, (40, 0), (12, 40)),
+        (1, 1, (40, 12), (0, 40)),
+    ] {
+        ensure_eq!(
+            grid.line_origin(HorizontalTb, column, line),
+            Some(horizontal)
+        );
+        ensure_eq!(grid.line_origin(VerticalRl, column, line), Some(vertical));
+    }
+    for (column, line) in [(-1, 0), (0, -1), (2, 0), (0, 2), (i32::MAX, i32::MAX)] {
+        ensure_eq!(grid.line_origin(VerticalRl, column, line), None);
+    }
+    let single = PageGrid::new(i32::MAX, 1, 1, 1)?
+        .with_gaps(block(i32::MAX), InlineExtent::from_units(i32::MAX))?;
+    ensure_eq!(single.line_origin(VerticalRl, 0, 0), Some((0, 0)));
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }
