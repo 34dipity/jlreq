@@ -19,6 +19,9 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     }
     for (suffix, binding) in [
         ("positive_unit", "positive_unit"),
+        ("internal_break", "validate_break"),
+        ("stop_exact", "validate_tab_stop"),
+        ("setting_priority", "validate_request"),
         ("measured_priority", "validate_request"),
         ("cluster_partition", "validate_input_clusters"),
         ("ocaml_step", "account_chunk"),
@@ -501,6 +504,7 @@ fn request_fields(tree: &Tree) -> Result<(), Error> {
     suite_fields(tree, production)?;
     recorded_pages(tree, production)?;
     measured_fields(tree, production)?;
+    setting_fields(tree, production)?;
     let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
     let parsed = syntax::parse_file(core).map_err(|error| Error::Syntax(error.to_string()))?;
     let mut items = parsed.items.into_iter().filter_map(|item| {
@@ -534,6 +538,291 @@ fn request_fields(tree: &Tree) -> Result<(), Error> {
         &HEADER.replace("SPEC_REVISION", &revision.value()),
     )
 }
+
+fn setting_fields(tree: &Tree, production: &str) -> Result<(), Error> {
+    for (end, test) in [(">=", "≥"), (">", ">")] {
+        if primitives(production, &SETTINGS.replace("SAFETY", end)).is_ok() {
+            return definitions(tree, MODEL, "Wire", &ENDPOINTS.replace("SAFETY", test));
+        }
+    }
+    Err(Error::Unsupported("paragraph settings"))
+}
+
+const ENDPOINTS: &str = r"def breakInside (limit : Nat) (boundaries : List Nat) (offset : Nat) : Bool :=
+  if offset == 0 || offset SAFETY limit || !boundaries.contains offset then false else true
+
+def validStop (entry : Option Int × Bool) : Bool :=
+  if (positiveUnit entry.1).isNone then false else entry.2
+
+def settingFault (breaks constructs : List Bool) (stops : List (Option Int × Bool))
+    (indent measure : Int) (alignment : Bool) (minimum : Int) (mode style : Bool) : Option Nat :=
+  if !(breaks.all id) then some 0
+  else if !(constructs.all id) then some 1
+  else if !(stops.all validStop) then some 2
+  else if indent < 0 ∨ indent ≥ measure then some 3
+  else if !alignment then some 4
+  else if minimum ≤ 0 ∨ minimum > 65535 then some 5
+  else if !mode then some 6
+  else if !style then some 7
+  else none";
+
+const SETTINGS: &str = r#"const SHAPED_TEXT_FIELDS: &[&str] = &["source", "size", "frame", "clusters"];
+
+const STYLE_CHOICES: &[(&str, &[&str])] = &[
+    (
+        "kinsoku.level",
+        &["very-loose", "loose", "strict", "very-strict"],
+    ),
+    (
+        "adjustment.reduction_table",
+        &["table-3", "table-4", "table-5"],
+    ),
+    ("spacing.line_end_punctuation", &["half-em", "solid"]),
+    ("spacing.line_end_full_stop_comma", &["preferred", "jis"]),
+    (
+        "spacing.line_head_opening_bracket",
+        &["pattern-1", "pattern-2", "pattern-3"],
+    ),
+    ("ruby.overhang_kana", &["kana", "jis", "any", "none"]),
+    ("ruby.overhang_indent", &["permitted", "prohibited"]),
+    ("ruby.alignment", &["nakatsuki", "katatsuki"]),
+    ("ruby.group_distribution", &["jis", "flush"]),
+    ("ruby.jukugo_layout", &["group", "phonetic"]),
+    (
+        "kinsoku.iteration_mark_at_line_head",
+        &["prohibited", "permitted", "replaced"],
+    ),
+    ("adjustment.hanging_punctuation", &["none", "hanging"]),
+    (
+        "kinsoku.grouped_numeral_before_western",
+        &["breakable", "unbreakable"],
+    ),
+    ("spacing.inseparable_kind", &["mark-family", "member"]),
+    (
+        "spacing.sentence_medial_dividing_mark",
+        &["solid", "quarter-em"],
+    ),
+    (
+        "adjustment.japanese_latin_expansion_ceiling",
+        &["half-em", "third-em", "rigid"],
+    ),
+    ("adjustment.expansion_order", &["jis", "implementation"]),
+    (
+        "adjustment.preference",
+        &["least-adjustment", "even-texture"],
+    ),
+    ("adjustment.remainder", &["leading", "trailing"]),
+    (
+        "classification.unlisted_code_point",
+        &["by-frame", "ideographic"],
+    ),
+    (
+        "classification.ambiguous_context",
+        &["lowest-class", "highest-class"],
+    ),
+    (
+        "classification.grouped_numeral_qualification",
+        &["by-width", "by-role"],
+    ),
+    ("kinsoku.relaxation_mechanism", &["reclassify", "matrix"]),
+];
+
+const PROFILES: &[&str] = &[
+    "jlreq-2020",
+    "book-2020",
+    "magazine-2020",
+    "newspaper-2020",
+    "jis-reading-2020",
+];
+
+fn validate_items(
+    request: &Map<String, Value>,
+    name: &str,
+    check: impl Fn(&Value) -> Result<(), ValidationError>,
+) -> Result<(), ValidationError> {
+    if let Some(items) = request.get(name) {
+        for entry in array(items, name)? {
+            check(entry)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_break(value: &Value, source: &str) -> Result<(), ValidationError> {
+    let entry = object(value, "break")?;
+    only_fields(entry, &["offset", "kind"], "break")?;
+    let offset = offset(entry.get("offset"), "break offset")?;
+    if offset == 0 || offset SAFETY source.len() || !source.is_char_boundary(offset) {
+        return Err("break offset must be an internal UTF-8 boundary".into());
+    }
+    enum_string(
+        entry.get("kind"),
+        "break kind",
+        &["allowed", "mandatory", "discretionary"],
+    )?;
+    Ok(())
+}
+
+fn validate_construct(value: &Value, source: &str) -> Result<(), ValidationError> {
+    let construct = object(value, "construct")?;
+    let kind = string(construct.get("kind"), "construct kind")?;
+    let base_fields = &["kind", "range"];
+    match kind {
+        "ruby" => {
+            only_fields(
+                construct,
+                &["kind", "range", "ruby_kind", "annotation", "runs"],
+                "ruby construct",
+            )?;
+            validate_source_range(construct, source, "construct range")?;
+            enum_string(
+                construct.get("ruby_kind"),
+                "ruby kind",
+                &["mono", "group", "jukugo"],
+            )?;
+            validate_annotation(required(construct, "annotation")?, "ruby annotation")?;
+            for run in array(required(construct, "runs")?, "ruby runs")? {
+                let run = object(run, "ruby run")?;
+                only_fields(run, &["base", "annotation"], "ruby run")?;
+                range(required(run, "base")?, "ruby base range")?;
+                range(required(run, "annotation")?, "ruby annotation range")?;
+            }
+        },
+        "emphasis-dots" => {
+            only_fields(construct, &["kind", "range", "mark"], "emphasis construct")?;
+            validate_source_range(construct, source, "construct range")?;
+            one_char(construct.get("mark"), "emphasis mark")?;
+        },
+        "furiwake" => {
+            only_fields(
+                construct,
+                &["kind", "range", "columns", "line_gap"],
+                "furiwake construct",
+            )?;
+            validate_source_range(construct, source, "construct range")?;
+            positive_u16(construct.get("columns"), "furiwake columns")?;
+            non_negative_i32(construct.get("line_gap"), "furiwake line gap")?;
+        },
+        "jidori" => {
+            only_fields(construct, &["kind", "range", "cells"], "jidori construct")?;
+            validate_source_range(construct, source, "construct range")?;
+            positive_u16(construct.get("cells"), "jidori cells")?;
+        },
+        "reference-mark" | "script" => {
+            only_fields(
+                construct,
+                &["kind", "range", "annotation"],
+                "annotated construct",
+            )?;
+            validate_source_range(construct, source, "construct range")?;
+            validate_annotation(required(construct, "annotation")?, "construct annotation")?;
+        },
+        "tate-chu-yoko" | "warichu" | "formula" => {
+            only_fields(construct, base_fields, "construct")?;
+            validate_source_range(construct, source, "construct range")?;
+        },
+        _ => return Err(format!("unknown construct kind {kind:?}").into()),
+    }
+    Ok(())
+}
+
+fn validate_annotation(value: &Value, name: &str) -> Result<(), ValidationError> {
+    let annotation = object(value, name)?;
+    only_fields(annotation, SHAPED_TEXT_FIELDS, name)?;
+    validate_shaped_text(annotation, name)
+}
+
+fn validate_source_range(
+    object: &Map<String, Value>,
+    source: &str,
+    name: &str,
+) -> Result<(), ValidationError> {
+    let (start, end) = range(required(object, "range")?, name)?;
+    if end > source.len() || !source.is_char_boundary(start) || !source.is_char_boundary(end) {
+        return Err(format!("{name} must be a source UTF-8 range").into());
+    }
+    Ok(())
+}
+
+fn validate_tab_stop(value: &Value) -> Result<(), ValidationError> {
+    let stop = object(value, "tab stop")?;
+    only_fields(stop, &["position", "alignment", "character"], "tab stop")?;
+    positive_i32(stop.get("position"), "tab position")?;
+    let alignment = enum_string(
+        stop.get("alignment"),
+        "tab alignment",
+        &["start", "center", "end", "character"],
+    )?;
+    match (alignment, stop.get("character")) {
+        ("character", Some(character)) => {
+            one_char(Some(character), "tab character")?;
+        },
+        ("character", None) => return Err("character-aligned tab needs character".into()),
+        (_, Some(_)) => return Err("only a character-aligned tab accepts character".into()),
+        (_, None) => {},
+    }
+    Ok(())
+}
+
+fn validate_style(value: &Value) -> Result<(), ValidationError> {
+    if value.is_string() {
+        enum_string(Some(value), "style profile", PROFILES)?;
+        return Ok(());
+    }
+    let style = object(value, "style")?;
+    let names: BTreeSet<&str> = STYLE_CHOICES
+        .iter()
+        .map(|(name, _)| *name)
+        .chain(std::iter::once("profile"))
+        .collect();
+    for (name, setting) in style {
+        if !names.contains(name.as_str()) {
+            return Err(format!("unknown style setting {name:?}").into());
+        }
+        if name == "profile" {
+            enum_string(Some(setting), "style profile", PROFILES)?;
+            continue;
+        }
+        let choices = STYLE_CHOICES
+            .iter()
+            .find_map(|(candidate, choices)| (*candidate == name).then_some(*choices))
+            .ok_or_else(|| format!("unknown style setting {name:?}"))?;
+        enum_string(Some(setting), name, choices)?;
+    }
+    Ok(())
+}
+
+fn writing_mode(value: Option<&Value>) -> Result<&str, ValidationError> {
+    enum_string(value, "writing_mode", &["horizontal-tb", "vertical-rl"])
+}
+
+fn positive_u16(value: Option<&Value>, name: &str) -> Result<u16, ValidationError> {
+    let value = value
+        .and_then(Value::as_u64)
+        .and_then(|value| match u16::try_from(value) {
+            Ok(narrowed) => Some(narrowed),
+            Err(_) => None,
+        })
+        .ok_or_else(|| format!("{name} must be a u16 integer"))?;
+    if value == 0 {
+        Err(format!("{name} must be positive").into())
+    } else {
+        Ok(value)
+    }
+}
+
+fn one_char(value: Option<&Value>, name: &str) -> Result<char, ValidationError> {
+    let value = string(value, name)?;
+    let mut characters = value.chars();
+    let character = characters
+        .next()
+        .ok_or_else(|| format!("{name} must not be empty"))?;
+    if characters.next().is_some() {
+        Err(format!("{name} must contain one Unicode scalar").into())
+    } else {
+        Ok(character)
+    }
+}"#;
 
 fn measured_fields(tree: &Tree, production: &str) -> Result<(), Error> {
     for (gate, test) in [("<=", "≤"), ("<", "<")] {

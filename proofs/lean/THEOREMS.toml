@@ -1665,6 +1665,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.internal_break"
+module = "Jlreq.Wire"
+statement = "(limit : Nat) (boundaries : List Nat) (offset : Nat) : breakInside limit boundaries offset = true ↔ 0 < offset ∧ offset < limit ∧ offset ∈ boundaries"
+type = "∀ (limit : Nat) (boundaries : List.{0} Nat) (offset : Nat), Iff (@Eq.{1} Bool (Jlreq.Wire.breakInside limit boundaries offset) Bool.true) (And (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) offset) (And (@LT.lt.{0} Nat instLTNat offset limit) (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) boundaries offset)))"
+model = "Jlreq.Wire.breakInside"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.internal_break_witness"
+rust = "validate_break"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.stop_exact"
+module = "Jlreq.Wire"
+statement = "(position : Option Int) (alignment : Bool) : validStop (position,alignment) = true ↔ (∃ n, position = some n ∧ 1 ≤ n ∧ n < 2147483648) ∧ alignment = true"
+type = "∀ (position : Option.{0} Int) (alignment : Bool), Iff (@Eq.{1} Bool (Jlreq.Wire.validStop (@Prod.mk.{0, 0} (Option.{0} Int) Bool position alignment)) Bool.true) (And (@Exists.{1} Int fun (n : Int) => And (@Eq.{1} (Option.{0} Int) position (@Option.some.{0} Int n)) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 1) (@instOfNat (nat_lit 1))) n) (@LT.lt.{0} Int Int.instLTInt n (@OfNat.ofNat.{0} Int (nat_lit 2147483648) (@instOfNat (nat_lit 2147483648)))))) (@Eq.{1} Bool alignment Bool.true))"
+model = "Jlreq.Wire.validStop"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.stop_exact_witness"
+rust = "validate_tab_stop"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.setting_priority"
+module = "Jlreq.Wire"
+statement = "(breaks constructs : List Bool) (stops : List (Option Int × Bool)) (indent measure : Int) (alignment : Bool) (minimum : Int) (mode style : Bool) : settingFault breaks constructs stops indent measure alignment minimum mode style = earliest [breaks.all id,constructs.all id,stops.all validStop,decide (0 ≤ indent ∧ indent < measure), alignment,decide (1 ≤ minimum ∧ minimum ≤ 65535),mode,style]"
+type = "∀ (breaks constructs : List.{0} Bool) (stops : List.{0} (Prod.{0, 0} (Option.{0} Int) Bool)) (indent measure : Int) (alignment : Bool) (minimum : Int) (mode style : Bool), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.settingFault breaks constructs stops indent measure alignment minimum mode style) (Jlreq.Wire.earliest (@List.cons.{0} Bool (@List.all.{0} Bool breaks (@id.{1} Bool)) (@List.cons.{0} Bool (@List.all.{0} Bool constructs (@id.{1} Bool)) (@List.cons.{0} Bool (@List.all.{0} (Prod.{0, 0} (Option.{0} Int) Bool) stops Jlreq.Wire.validStop) (@List.cons.{0} Bool (@Decidable.decide (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) indent) (@LT.lt.{0} Int Int.instLTInt indent measure)) (@instDecidableAnd (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) indent) (@LT.lt.{0} Int Int.instLTInt indent measure) (Int.decLe (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) indent) (Int.decLt indent measure))) (@List.cons.{0} Bool alignment (@List.cons.{0} Bool (@Decidable.decide (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 1) (@instOfNat (nat_lit 1))) minimum) (@LE.le.{0} Int Int.instLEInt minimum (@OfNat.ofNat.{0} Int (nat_lit 65535) (@instOfNat (nat_lit 65535))))) (@instDecidableAnd (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 1) (@instOfNat (nat_lit 1))) minimum) (@LE.le.{0} Int Int.instLEInt minimum (@OfNat.ofNat.{0} Int (nat_lit 65535) (@instOfNat (nat_lit 65535)))) (Int.decLe (@OfNat.ofNat.{0} Int (nat_lit 1) (@instOfNat (nat_lit 1))) minimum) (Int.decLe minimum (@OfNat.ofNat.{0} Int (nat_lit 65535) (@instOfNat (nat_lit 65535)))))) (@List.cons.{0} Bool mode (@List.cons.{0} Bool style (@List.nil.{0} Bool))))))))))"
+model = "Jlreq.Wire.settingFault"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.setting_priority_witness"
+rust = "validate_request"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

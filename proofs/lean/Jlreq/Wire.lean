@@ -1642,4 +1642,80 @@ private theorem cluster_partition_witness :
         span.2 ≤ 6 ∧ span.1 ∈ [0,3,6] ∧ span.2 ∈ [0,3,6])) = true :=
   cluster_partition [0,3,6] 6 0 [(0,3),(3,6)] (by decide)
 
+/-- Each candidate break lies strictly inside the source at a scalar boundary. -/
+def breakInside (limit : Nat) (boundaries : List Nat) (offset : Nat) : Bool :=
+  if offset == 0 || offset ≥ limit || !boundaries.contains offset then false else true
+
+/-- A stop must have both a positive position and a well-formed alignment. -/
+def validStop (entry : Option Int × Bool) : Bool :=
+  if (positiveUnit entry.1).isNone then false else entry.2
+
+/-- Check present settings after defaulting omitted fields and before constructing a paragraph. -/
+def settingFault (breaks constructs : List Bool) (stops : List (Option Int × Bool))
+    (indent measure : Int) (alignment : Bool) (minimum : Int) (mode style : Bool) : Option Nat :=
+  if !(breaks.all id) then some 0
+  else if !(constructs.all id) then some 1
+  else if !(stops.all validStop) then some 2
+  else if indent < 0 ∨ indent ≥ measure then some 3
+  else if !alignment then some 4
+  else if minimum ≤ 0 ∨ minimum > 65535 then some 5
+  else if !mode then some 6
+  else if !style then some 7
+  else none
+
+/-- Neither endpoint can be reported as an internal break, even for empty text. -/
+theorem internal_break (limit : Nat) (boundaries : List Nat) (offset : Nat) :
+    breakInside limit boundaries offset = true ↔
+      0 < offset ∧ offset < limit ∧ offset ∈ boundaries := by
+  by_cases member : offset ∈ boundaries <;> simp [breakInside, member] <;> omega
+
+/-- The position and alignment checks are both necessary and sufficient. -/
+theorem stop_exact (position : Option Int) (alignment : Bool) :
+    validStop (position,alignment) = true ↔
+      (∃ n, position = some n ∧ 1 ≤ n ∧ n < 2147483648) ∧ alignment = true := by
+  simp only [validStop, ← positive_unit]
+  cases positiveUnit position <;> simp
+
+/-- The earliest invalid setting wins independently of later fields. -/
+theorem setting_priority (breaks constructs : List Bool) (stops : List (Option Int × Bool))
+    (indent measure : Int) (alignment : Bool) (minimum : Int) (mode style : Bool) :
+    settingFault breaks constructs stops indent measure alignment minimum mode style =
+      earliest [breaks.all id,constructs.all id,stops.all validStop,decide (0 ≤ indent ∧ indent < measure),
+        alignment,decide (1 ≤ minimum ∧ minimum ≤ 65535),mode,style] := by
+  unfold settingFault
+  cases breaks.all id
+  · rfl
+  cases constructs.all id
+  · rfl
+  cases stops.all validStop
+  · rfl
+  by_cases h : 0 ≤ indent ∧ indent < measure
+  · rw [decide_eq_true h, ite_eq_right (show ¬(indent < 0 ∨ indent ≥ measure) by omega)]
+    cases alignment
+    · rfl
+    by_cases m : 1 ≤ minimum ∧ minimum ≤ 65535
+    · rw [decide_eq_true m, ite_eq_right (show ¬(minimum ≤ 0 ∨ minimum > 65535) by omega)]
+      cases mode <;> cases style <;> rfl
+    · rw [decide_eq_false m, ite_eq_left (show minimum ≤ 0 ∨ minimum > 65535 by omega)]
+      rfl
+  · rw [decide_eq_false h, ite_eq_left (show indent < 0 ∨ indent ≥ measure by omega)]
+    rfl
+
+/-- An ASCII byte followed by a three-byte scalar. -/
+private theorem internal_break_witness :
+    breakInside 4 [0,1,4] 1 = true ↔ 0 < 1 ∧ 1 < 4 ∧ 1 ∈ ([0,1,4] : List Nat) :=
+  internal_break 4 [0,1,4] 1
+
+/-- The first positive integer is a valid tab position. -/
+private theorem stop_exact_witness :
+    validStop (some 1,true) = true ↔
+      (∃ n : Int, some 1 = some n ∧ 1 ≤ n ∧ n < 2147483648) ∧ true = true :=
+  stop_exact (some 1) true
+
+/-- A zero stop precedes an invalid paragraph alignment. -/
+private theorem setting_priority_witness :
+    settingFault [true] [] [(some 0,true)] 0 16 false 1 true true =
+      earliest [true,true,false,true,false,true,true,true] :=
+  setting_priority [true] [] [(some 0,true)] 0 16 false 1 true true
+
 end Jlreq.Wire
