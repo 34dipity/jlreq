@@ -1397,7 +1397,9 @@ let title_strip grid group (column,slot,total,bands,limits,prior,_,room,_) slice
 
 let page_rank a b (((overrun,rest,slack),cuts) : page_path) =
   ((if a then 0 else overrun), (if b then 0 else rest), slack,
-   List.rev_map (fun (source,step) -> source, step.slice_end, -step.absolute) cuts)
+   List.rev_map (fun (source,step) -> source, step.slice_end, -step.absolute) cuts,
+   List.concat_map (fun (_,step) ->
+     List.filter_map (fun (col,row) -> if Json.has "illustration" row then Some col else None) step.tables) (List.rev cuts))
 
 let page_winners candidate kept =
   let best a b =

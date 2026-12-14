@@ -3625,7 +3625,10 @@ mod tests {
             "step.paragraph_index != index",
         ),
         ("if self.lines > 0", "if self.lines == 0"),
-        ("key(self).cmp(&key(other))", "key(other).cmp(&key(self))"),
+        (
+            "key(self)\n            .cmp(&key(other))",
+            "key(other)\n            .cmp(&key(self))",
+        ),
         ("for overrun in [false, true]", "for overrun in [false]"),
         ("for rest in [false, true]", "for rest in [true]"),
         ("left.compare(right, capped)", "right.compare(left, capped)"),

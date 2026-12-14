@@ -236,6 +236,14 @@ impl Advance {
 }
 
 impl Path {
+    fn picture_columns(&self) -> impl Iterator<Item = (usize, i32)> + '_ {
+        self.steps.iter().flat_map(|step| {
+            step.pictures
+                .iter()
+                .map(|(_, at, _)| (at.page(), at.column()))
+        })
+    }
+
     fn compare(&self, other: &Self, capped: Ceilings) -> Ordering {
         let key = |path: &Self| {
             (
@@ -244,12 +252,15 @@ impl Path {
                 path.space,
             )
         };
-        key(self).cmp(&key(other)).then_with(|| {
-            self.steps
-                .iter()
-                .map(Step::key)
-                .cmp(other.steps.iter().map(Step::key))
-        })
+        key(self)
+            .cmp(&key(other))
+            .then_with(|| {
+                self.steps
+                    .iter()
+                    .map(Step::key)
+                    .cmp(other.steps.iter().map(Step::key))
+            })
+            .then_with(|| self.picture_columns().cmp(other.picture_columns()))
     }
 
     fn extend(&self, edge: &Advance) -> Option<Self> {

@@ -2367,6 +2367,16 @@
        [(not (= (page-cut-column x) (page-cut-column y))) (> (page-cut-column x) (page-cut-column y))]
        [else (earlier-cuts? (cdr xs) (cdr ys))])]))
 
+(: earlier-pictures? (-> (Listof page-cut) (Listof page-cut) Boolean))
+(define (earlier-pictures? left right)
+  (define (columns [cuts : (Listof page-cut)]) : (Listof Integer)
+    (for*/list : (Listof Integer) ([cut (in-list cuts)] [pic (in-list (page-cut-plates cut))])
+      (placed-picture-column pic)))
+  (let earlier? : Boolean ([xs : (Listof Integer) (columns left)] [ys : (Listof Integer) (columns right)])
+    (cond [(null? ys) #f] [(null? xs) #t]
+          [(= (car xs) (car ys)) (earlier? (cdr xs) (cdr ys))]
+          [else (< (car xs) (car ys))])))
+
 (: better-page? (-> page-path page-path Boolean Boolean Boolean))
 (define (better-page? x y cap-over? cap-rest?)
   (define a (page-path-price x))
@@ -2375,7 +2385,9 @@
     [(and (not cap-over?) (not (= (cost-overrun a) (cost-overrun b)))) (< (cost-overrun a) (cost-overrun b))]
     [(and (not cap-rest?) (not (= (cost-rest a) (cost-rest b)))) (< (cost-rest a) (cost-rest b))]
     [(not (= (page-path-space x) (page-path-space y))) (< (page-path-space x) (page-path-space y))]
-    [else (earlier-cuts? (page-path-cuts x) (page-path-cuts y))]))
+    [(earlier-cuts? (page-path-cuts x) (page-path-cuts y)) #t]
+    [(earlier-cuts? (page-path-cuts y) (page-path-cuts x)) #f]
+    [else (earlier-pictures? (page-path-cuts x) (page-path-cuts y))]))
 
 (: keep-winners (-> page-path (Listof page-path) (Listof page-path)))
 (define (keep-winners path paths)

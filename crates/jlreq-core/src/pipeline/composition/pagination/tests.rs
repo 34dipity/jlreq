@@ -48,19 +48,18 @@ fn with_picture(at: PagePosition) -> Path {
 
 #[test]
 fn equal_breaks_keep_the_earlier_illustration_in_both_orders() {
-    for columns in [1, 2] {
-        let grid = PageGrid::new(8, 4, 6, columns).expect("page");
-        let at = |index| {
-            grid.position(WritingMode::HorizontalTb, index, 3)
-                .expect("illustration")
-        };
-        for pair in [[1, 0], [0, 1]] {
-            let mut paths = Vec::new();
-            for index in pair {
-                Path::keep(&mut paths, with_picture(at(index)));
+    for mode in WritingMode::ALL {
+        for columns in [1_i32, 2_i32] {
+            let grid = PageGrid::new(8, 4, 6, columns).expect("page");
+            let at = |index| grid.position(mode, index, 3).expect("illustration");
+            for pair in [[1, 0], [0, 1]] {
+                let mut paths = Vec::new();
+                for index in pair {
+                    Path::keep(&mut paths, with_picture(at(index)));
+                }
+                assert_eq!(paths.len(), 1);
+                assert_eq!(paths[0].steps[0].pictures[0].1, at(0));
             }
-            assert_eq!(paths.len(), 1);
-            assert_eq!(paths[0].steps[0].pictures[0].1, at(0));
         }
     }
 }

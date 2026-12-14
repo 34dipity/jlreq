@@ -966,9 +966,11 @@ moveSuffix ordinal (Just start) rows =
       relocate item = item
   in map relocate rows
 
-pageRank :: Bool -> Bool -> PagePath -> (PathCost,[(Int,Int,Integer)])
+pageRank :: Bool -> Bool -> PagePath -> (PathCost,[(Int,Int,Integer)],[Integer])
 pageRank over rest ((a,b,c),steps) =
-  ((if over then 0 else a,if rest then 0 else b,c),[(i,e,negate col) | (i,PageCut _ e col _ _ _ _ _ _) <- steps])
+  ((if over then 0 else a,if rest then 0 else b,c),
+   [(i,e,negate col) | (i,PageCut _ e col _ _ _ _ _ _) <- steps],
+   [col | (_,PageCut _ _ _ _ _ _ _ _ rows) <- steps, (col,Object row) <- rows, isJust (lookup "illustration" row)])
 
 pageWinners :: [PagePath] -> [PagePath]
 pageWinners [] = []
