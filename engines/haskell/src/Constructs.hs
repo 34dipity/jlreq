@@ -3,7 +3,7 @@
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell #-}
-module Constructs (Piece (..), TabTarget (..), FieldPhase (..), offLineConstruct, offLineAt, lineTabAtom, tabBreakAllowed, tabGap, extentResidual, reservedEndGap, reservedCenterGap, centeredBlockOffset, tabAdvance, tabTargets, pieceAt, bindPieceField, plainPiece, structuralPieces, rubySolidBoundary, annotationTransform, rubySpacing, annotate) where
+module Constructs (Piece (..), TabTarget (..), FieldPhase (..), offLineConstruct, offLineAt, lineTabAtom, tabBreakAllowed, tabGap, extentResidual, reservedEndGap, reservedCenterGap, centeredBlockOffset, tabAdvance, tabTargets, pieceAt, bindPieceField, plainPiece, structuralPieces, rubySolidBoundary, annotationTransform, rubySpacing, clearTabFields, annotate) where
 
 import Data.List (find, minimumBy, sortOn)
 import qualified Data.Map.Strict as Map
@@ -379,6 +379,7 @@ rubyPlan req atoms = (concatMap fst others ++ mergedMono,concatMap snd others)
       first:rest
         | excess <= 0 -> ([],[])
         | any (lineTabAtom req) atoms && all (parallelAtom req) bases -> ([],[])
+        | kind == Mono && singleTabField req atoms (rubyBase r) -> ([],[])
         | any (>0) internal && kind /= Mono ->
             let weights = if jis then 1:internal ++ [1] else 0:internal ++ [0]
                 shares = weighted req excess weights
@@ -399,6 +400,46 @@ rubyPlan req atoms = (concatMap fst others ++ mergedMono,concatMap snd others)
         excess = sum (map clusterAdvance cs)-sum (map atomOwn bases)
         jis = kind == Jukugo || setting (requestStyle req) "ruby.group_distribution" /= "flush"
         internal = rubyWeights (if jis then 2 else 1) (map (rubyTextClass req (requestText req) source) (annotationClusters (requestText req) (rubyBase r)))
+
+singleTabField :: Request -> [Atom] -> Range -> Bool
+singleTabField req atoms range = any precedes atoms && all endsField atoms
+  where
+    precedes a = rangeEnd (atomRange a) == rangeStart range && lineTabAtom req a
+    endsField a = rangeStart (atomRange a) /= rangeEnd range || lineTabAtom req a
+
+clearTabFields :: Request -> [Atom] -> [Placement] -> ([Placement],Unit)
+clearTabFields req atoms placements
+  | Map.null demands = (placements,0)
+  | otherwise = walk 0 placements
+  where
+    demands = Map.fromListWith max
+      [(rubyBase r,excess) | Ruby _ Mono shape runs <- requestConstructs req, r <- runs
+      , singleTabField req atoms (rubyBase r)
+      , a <- atoms, atomRange a == rubyBase r
+      , let excess = sum (map clusterAdvance (annotationClusters shape (rubyAnnotation r)))-atomOwn a
+      , excess > 0]
+    signs = Map.fromList [(atomRange a,()) | a <- atoms, lineTabAtom req a]
+    bodies = Map.fromList [(atomRange a,atomOwn a) | a <- atoms]
+    walk :: Unit -> [Placement] -> ([Placement],Unit)
+    walk displacement [] = ([],displacement)
+    walk displacement (p:ps) = (adjusted:rest,total)
+      where
+        (rest,total) = walk next ps
+        range = placementRange p
+        raw = placementAdvance p
+        shifted = p { placementInline=placementInline p+displacement }
+        leading = case ps of
+          q:_ -> Map.findWithDefault 0 (placementRange q) demands `quot` 2
+          _ -> 0
+        gap = max 0 (raw-displacement)
+        excess = Map.findWithDefault 0 range demands
+        trailing = excess-excess `quot` 2
+        body = Map.findWithDefault 0 range bodies
+        (adjusted,next)
+          | Map.member range signs =
+              (shifted { placementAdvance=if gap < leading then 0 else gap }, displacement+max gap leading-raw)
+          | excess > 0 = (shifted,displacement+max 0 (body+trailing-raw))
+          | otherwise = (shifted,displacement)
 
 valueAt :: Int -> [Unit] -> Unit
 valueAt n xs = case drop n xs of a:_ -> a; [] -> 0

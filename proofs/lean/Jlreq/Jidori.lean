@@ -136,4 +136,30 @@ private theorem terminal_extent_witness :
       [5250, 6500].all (fun stop => decide (stop ≤ 6500)) = true :=
   terminal_extent 4500 6000 [5250, 6500] 6500
 
+/-- Keep an attainable tab displacement and replace a shorter one with exterior clearance.
+The third component carries the displacement into the next field. -/
+def clearTab (shift gap need : Nat) : Nat × Nat × Nat :=
+  let room := gap - shift
+  let moved := shift + max room need - gap
+  if room < need then (0, need, moved) else (room, 0, moved)
+
+/-- Only the unsatisfied demand crosses the original target.
+The observable tab advance and the exterior charge together account for the change. -/
+theorem tab_clearance (shift gap need : Nat) :
+    (let p := clearTab shift gap need; p.1 + p.2.1 = max (gap - shift) need ∧
+      (p.2.1 = 0 ↔ need ≤ gap - shift) ∧ p.2.2 = shift + need - gap ∧
+      shift + p.1 + p.2.1 = gap + p.2.2) := by
+  by_cases short : gap - shift < need
+  · simp [clearTab, short, Nat.max_eq_right (Nat.le_of_lt short)]
+    omega
+  · simp [clearTab, short, Nat.max_eq_left (Nat.le_of_not_gt short)]
+    omega
+
+/-- A 500-unit displacement cannot contain a 1000-unit overhang. -/
+private theorem tab_clearance_witness :
+    let p := clearTab 0 500 1000; p.1 + p.2.1 = max (500 - 0) 1000 ∧
+      (p.2.1 = 0 ↔ 1000 ≤ 500 - 0) ∧ p.2.2 = 0 + 1000 - 500 ∧
+      0 + p.1 + p.2.1 = 500 + p.2.2 :=
+  tab_clearance 0 500 1000
+
 end Jlreq.Jidori

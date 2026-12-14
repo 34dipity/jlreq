@@ -47,7 +47,7 @@ const KINDS: [&str; 9] = [
 ];
 const FORMULA_LOOKUP: &str = "find ((==end) . rangeStart . atomRange) allAtoms >>= mathClass";
 const COST_BASELINE: &str = "engines/haskell/proof/LineCostBefore.hs";
-const COST_BASELINE_SHA: &str = "f7db43ee9ff520ce5730a44bfff2799134cfd0411044cb4a2d795a70ee01d133";
+const COST_BASELINE_SHA: &str = "47f999b1bf3d57a75af1b38fa30553f0c1a64418fda9206a53baf4fb7752b0c4";
 const THEOREMS: [&str; 42] = [
     "HaskellClassification.adjacent_correct",
     "HaskellClassification.annotation_first_exact",

@@ -1736,6 +1736,8 @@ type ruby_span = {
           An ordinal equal to the line's end names the space after the last cluster. *)
   span_distributed : bool;
       (** Group shares are independent additions to the base. *)
+  span_field_excess : int;
+      (** A reading alone in a tab field uses the resolved gap and terminal reservation. *)
 }
 
 (** Share [amount] out over [weights] the way §3.8.3 and §3.8.4 share an adjustment out over a line's sites: proportionally, with a leftover unit handed only to a non-integral share at the end [adjustment.remainder] answers.
@@ -2013,10 +2015,16 @@ let place_ruby_span ?inlines (paragraph : Paragraph.t) (style : Style.t) ~stacks
       span_marks = List.rev !marks;
       span_gaps = [];
       span_distributed = false;
+      span_field_excess = 0;
     }
   end
   else begin
     let surplus = Num.i32_sub reading base in
+    let single_field =
+      method_ = Solid && bases = 1 && base_first > line_start
+      && is_line_tab paragraph (base_first - 1)
+      && (base_last = line_end || is_line_tab paragraph base_last)
+    in
     let protected =
       ruby_solid_pairs paragraph.Paragraph.text style paragraph.Paragraph.writing_mode
         base_first base_last
@@ -2065,8 +2073,10 @@ let place_ruby_span ?inlines (paragraph : Paragraph.t) (style : Style.t) ~stacks
       span_delta = -centered;
       span_marks = solid_marks text ~first:ann_first ~last:ann_last ~start:0;
       span_gaps =
-        (if Option.is_some parallel then [] else List.filter (fun (_, amount) -> amount > 0) gaps);
+        (if Option.is_some parallel || single_field then []
+         else List.filter (fun (_, amount) -> amount > 0) gaps);
       span_distributed = method_ <> Solid;
+      span_field_excess = if single_field then surplus else 0;
     }
   end
 
@@ -2213,6 +2223,7 @@ let place_jukugo_phonetic (paragraph : Paragraph.t) (style : Style.t) ~(construc
     span_marks = marks;
     span_gaps = Hashtbl.fold (fun ordinal amount out -> (ordinal, amount) :: out) demands [];
     span_distributed = false;
+    span_field_excess = 0;
   }
 
 (** Every span of ruby whose base characters this line holds.
@@ -2600,14 +2611,44 @@ let resolve_line_tabs ?adjustments (paragraph : Paragraph.t) (style : Style.t) ~
   done;
   (positions, stops, !exhausted)
 
+let clear_tab_fields paragraph ~line_start spans positions advances =
+  let count = Array.length advances in
+  let excess = Array.make (count + 1) 0 in
+  List.iter (fun span ->
+      let local = span.span_anchor - line_start in
+      excess.(local) <- max excess.(local) span.span_field_excess) spans;
+  let pressure = Array.make count 0 in
+  let shift = ref 0 in
+  for local = 0 to count - 1 do
+    let ordinal = line_start + local in
+    positions.(local) <- positions.(local) +| i64 !shift;
+    if is_line_tab paragraph ordinal then begin
+      let gap = max 0 (Num.i32_sub advances.(local) !shift) in
+      let leading = excess.(local + 1) / 2 in
+      pressure.(local) <- (if gap < leading then leading else 0);
+      let distance = max gap leading in
+      shift := Num.i32_add !shift (Num.i32_sub distance advances.(local));
+      advances.(local) <- distance
+    end
+    else if excess.(local) > 0 then begin
+      let after = excess.(local) - (excess.(local) / 2) in
+      let end_of_reading = Num.i32_add (cluster_body_advance paragraph ordinal) after in
+      let extra = max 0 (Num.i32_sub end_of_reading advances.(local)) in
+      pressure.(local) <- extra;
+      advances.(local) <- Num.i32_add advances.(local) extra;
+      shift := Num.i32_add !shift extra
+    end
+  done;
+  positions.(count) <- positions.(count) +| i64 !shift;
+  pressure
+
 let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack list)
     ~(line_start : int) ~(line_end : int) ~(line_index : int) =
   let count = Num.usub line_end line_start in
   let pads = Array.make count 0 in
   let indent = line_head_indent paragraph style ~line_start ~line_end ~line_index in
-  let fixed_gaps =
-    ruby_gaps ~line_start ~line_end (ruby_spans paragraph style ~stacks ~line_start ~line_end ~indent)
-  in
+  let spans = ruby_spans paragraph style ~stacks ~line_start ~line_end ~indent in
+  let fixed_gaps = ruby_gaps ~line_start ~line_end spans in
   let advances =
     Array.init count (fun local ->
         Num.i32_add fixed_gaps.(local + 1)
@@ -2722,7 +2763,8 @@ let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
     if le (positions.(count) +| i64 em) (i64 paragraph.Paragraph.line_extent) then
       advances.(count - 1) <- Num.i32_add advances.(count - 1) em
   | _ -> ());
-  (advances, exhausted, pads, positions, stops)
+  let pressure = clear_tab_fields paragraph ~line_start spans positions advances in
+  (advances, exhausted, pads, positions, stops, pressure)
 
 let tab_marker paragraph ~line_start ~last scalar first =
   let rec marker scalar local =
@@ -2824,7 +2866,7 @@ let measure_line (paragraph : Paragraph.t) (style : Style.t) ~(start : int) ~(fi
   in
   let spans = ruby_spans paragraph style ~stacks ~line_start ~line_end ~indent in
   let fixed_gaps = ruby_gaps ~line_start ~line_end spans in
-  let advances, exhausted, pads, positions, stops =
+  let advances, exhausted, pads, positions, stops, _ =
     line_advances paragraph style ~stacks ~line_start ~line_end ~line_index
   in
   let steps = line_steps paragraph style advances ~stacks ~line_start ~line_end in
@@ -3202,7 +3244,7 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
   let stacks =
     line_stacks paragraph style ~permitted:(break_is_legal paragraph style) ~line_start ~line_end
   in
-  let advances, _, pads, positions, stops =
+  let advances, _, pads, positions, stops, pressure =
     line_advances paragraph style ~stacks ~line_start ~line_end ~line_index
   in
   let indent = line_head_indent paragraph style ~line_start ~line_end ~line_index in
@@ -3347,7 +3389,7 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
           (Num.clamp_i32 (block_origin +| i64 offset), cluster.advance)
         | None ->
           if size.block > !block_extent then block_extent := size.block;
-          (Num.clamp_i32 block_origin, advances.(local))
+          (Num.clamp_i32 block_origin, Num.i32_sub advances.(local) pressure.(local))
     in
     let inline =
       if in_stack.(local) then !stack_origin +| i64 stack_inline.(local) else !cursor

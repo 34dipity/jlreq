@@ -280,7 +280,7 @@ measure req allAtoms original start end expanding = Measured annotated occupiedW
       | rebind = (reducedWidth,physicalPieces,zeros)
       | justify, not (null signs) = (extent+sentenceSpace,rendered,zeros)
       | otherwise = (reducedWidth+sum expansions,naturalPieces,zipWith (-) expansions reductions)
-    placed = snd (foldl position (0,[]) (zip3 positioned placedGaps adjustments))
+    (placed,extraWidth) = clearTabFields req atoms (snd (foldl position (0,[]) (zip3 positioned placedGaps adjustments)))
     placedGaps = case reverse gaps of
       g:rest | sentenceSpace > 0 -> reverse (g { gapNatural = gapNatural g + sentenceSpace }:rest)
       _ -> gaps
@@ -302,6 +302,7 @@ measure req allAtoms original start end expanding = Measured annotated occupiedW
                    | otherwise = Identity
     (annotated,attachments,annotationHeight) = annotate req atoms placed
     occupiedWidth
-      | any (lineTabAtom req) atoms = maximum (width:[attachmentInline a+attachmentAdvance a | a <- attachments])
+      | any (lineTabAtom req) atoms = maximum ((width+extraWidth):readingEnds)
       | otherwise = width
+    readingEnds = [attachmentInline a+attachmentAdvance a | a <- attachments]
     height = maximum (sizeBlock (shapedSize (requestText req)) : annotationHeight : map pieceHeight pieces)

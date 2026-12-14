@@ -709,6 +709,56 @@
          (and (not (= (item-class following) 2))
               (same-line-context? mark following)))))
 
+(: mono-field-edges (-> paragraph Items Natural Natural IntVector (Vectorof (Pairof Integer Integer))))
+(define (mono-field-edges para items first count fixed)
+  (define monos : (HashTable Natural Boolean)
+    (for/hasheqv : (HashTable Natural Boolean)
+      ([one : construct (in-list (paragraph-constructs para))] [id : Natural (in-naturals)]
+       #:when (let ([payload (construct-payload one)])
+                (and (ruby-payload? payload) (eq? (ruby-payload-kind payload) 'mono))))
+      (values id #t)))
+  (define (mono? [mark : attachment]) : Boolean
+    (hash-has-key? monos (attachment-construct mark)))
+  (for/vector : (Vectorof (Pairof Integer Integer)) ([offset : Natural (in-range count)])
+    (define index (+ first offset))
+    (define one (vector-ref items index))
+    (cond
+      [(and (positive? offset)
+            (line-sign? para (vector-ref items (sub1 index)))
+            (or (= (add1 offset) count) (line-sign? para (vector-ref items (add1 index))))
+            (ormap mono? (item-attachments one)))
+       (vector-set! fixed offset 0)
+       (vector-set! fixed (add1 offset) 0)
+       (for/fold ([edges : (Pairof Integer Integer) (cons 0 0)])
+                 ([mark : attachment (in-list (item-attachments one))] #:when (mono? mark))
+         (cons (max (car edges) (- (attachment-offset mark)))
+               (max (cdr edges) (+ (attachment-offset mark) (attachment-advance mark)))))]
+      [else (cons 0 0)])))
+
+(: clear-tab-fields! (-> paragraph Items Natural (Vectorof (Pairof Integer Integer))
+                         IntVector IntVector IntVector Void))
+(define (clear-tab-fields! para items first demands advances spaces fixed)
+  (define count (vector-length advances))
+  (let walk ([offset : Natural 0] [shift : Integer 0])
+    (when (< offset count)
+      (define current (vector-ref advances offset))
+      (define after (add1 offset))
+      (define extra
+        (cond
+          [(line-sign? para (vector-ref items (+ first offset)))
+           (define leading (if (< after count) (car (vector-ref demands after)) 0))
+           (define gap (max 0 (- current shift)))
+           (vector-set! advances offset (if (< gap leading) 0 gap))
+           (when (< gap leading)
+             (vector-set! spaces after (+ leading (vector-ref spaces after))))
+           (- (max gap leading) current)]
+          [else
+           (define more (max 0 (- (cdr (vector-ref demands offset)) current (vector-ref fixed after))))
+           (when (positive? more)
+             (vector-set! spaces after (+ more (vector-ref spaces after))))
+           more]))
+      (walk after (+ extra shift)))))
+
 (: measure-line (-> paragraph Style Items Natural Natural Boolean Boolean Alignment shape))
 (define (measure-line para style items first last first-line? last-line? alignment)
   (unless (<= first last)
@@ -772,8 +822,10 @@
         [else
          (max (item-tail (vector-ref items (+ first (sub1 index))))
               (item-separation (vector-ref items (+ first index))))])))
+  (define fields (mono-field-edges para items first count fixed))
   (define-values (advances cut? pads)
     (jidori-line para style items first last count shaped gaps fixed indent))
+  (clear-tab-fields! para items first fields advances gaps fixed)
   (define forced
     (for/fold ([sum : Integer 0]) ([one : Integer (in-vector fixed)]) (chk+ sum one)))
   (define raw-advances (vector-copy advances))

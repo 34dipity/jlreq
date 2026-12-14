@@ -237,6 +237,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Jidori.tab_clearance"
+module = "Jlreq.Jidori"
+statement = "(shift gap need : Nat) : (let p := clearTab shift gap need; p.1 + p.2.1 = max (gap - shift) need ∧ (p.2.1 = 0 ↔ need ≤ gap - shift) ∧ p.2.2 = shift + need - gap ∧ shift + p.1 + p.2.1 = gap + p.2.2)"
+type = "∀ (shift gap need : Nat), have p : Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat) := Jlreq.Jidori.clearTab shift gap need; And (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) p) (@Prod.fst.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) p))) (@Max.max.{0} Nat Nat.instMax (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) gap shift) need)) (And (Iff (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) p)) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@LE.le.{0} Nat instLENat need (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) gap shift))) (And (@Eq.{1} Nat (@Prod.snd.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) p)) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) shift need) gap)) (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) shift (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) p)) (@Prod.fst.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) p))) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) gap (@Prod.snd.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) p))))))"
+model = "Jlreq.Jidori.clearTab"
+spec = "docs/adr/0047-source-member-annotation-metrics.md"
+witness = "Jlreq.Jidori.tab_clearance_witness"
+rust = "none"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
