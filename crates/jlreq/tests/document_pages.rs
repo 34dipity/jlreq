@@ -60,6 +60,85 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn a_split_footnote_keeps_both_source_and_page_order() -> Result<(), FixtureError> {
+    use jlreq::Affinity::{Downstream, Upstream};
+    let fonts = fonts()?;
+    let options = LayoutOptions::for_pages(PageFormat::try_new(16.0, 4, 4, 1)?);
+    let mut doc = DocumentBuilder::new("甲乙丙丁\n本\n文");
+    doc.footnote("n", 0..12, jlreq::Anchor::new("p", 0))?
+        .paragraph("p", 13..16)?
+        .paragraph("q", 17..20)?
+        .span(0..12, jlreq::SpanStyle::plain().with_font_size(10.0)?)?;
+    for at in [3, 6, 9] {
+        doc.mandatory_break(at)?;
+    }
+    let doc = doc.build()?;
+    let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
+    let [first, last] = layout.footnotes() else {
+        return Err(FixtureError::Mismatch("two note fragments".into()));
+    };
+    ensure_eq!((first.page(), first.column(), first.lines()), (1, 0, 1..4));
+    ensure_eq!((last.page(), last.column(), last.lines()), (2, 0, 5..6));
+    ensure_eq!((first.previous(), first.next()), (None, Some(1)));
+    ensure_eq!((last.previous(), last.next()), (Some(0), None));
+    ensure_eq!(
+        first.separator().map(|r| r.as_26_6()),
+        Some((0, 1214, 1365, 1))
+    );
+    ensure_eq!(
+        last.separator().map(|r| r.as_26_6()),
+        Some((0, 3134, 1365, 1))
+    );
+    let actual = layout
+        .lines()
+        .iter()
+        .map(jlreq::TextLine::range)
+        .collect::<Vec<_>>();
+    ensure_eq!(actual, [13..16, 0..3, 3..6, 6..9, 17..20, 9..12]);
+    let logical = layout
+        .lines_in_source_order()
+        .map(jlreq::TextLine::index)
+        .collect::<Vec<_>>();
+    ensure_eq!(logical, [1, 2, 3, 5, 0, 4]);
+    for (at, line) in [
+        (0, 1),
+        (3, 2),
+        (6, 3),
+        (9, 5),
+        (12, 5),
+        (13, 0),
+        (17, 4),
+        (20, 4),
+    ] {
+        ensure_eq!(layout.line_index_at(at), Some(line));
+    }
+    for line in layout.lines_in_source_order().take(4) {
+        ensure_eq!(
+            layout
+                .block_for_line(line.index())
+                .map(jlreq::DocumentBlock::id),
+            Some("n")
+        );
+        ensure_eq!(line.is_first_in_paragraph(), line.range().start == 0);
+        ensure_eq!(line.is_last_in_paragraph(), line.range().end == 12);
+        ensure_eq!(line.origin().x_26_6(), 256);
+    }
+    ensure_eq!(layout.caret_page(9, Downstream), Some(1));
+    ensure_eq!(layout.caret_page(9, Upstream), Some(2));
+    let hit = layout
+        .hit_test_on_page(2, Point::try_new(5.0, 55.0)?)
+        .ok_or_else(|| FixtureError::Mismatch("last note cell".into()))?;
+    ensure_eq!(hit.byte_offset(), 9);
+    ensure_eq!(layout.selection_rects_on_page(1, 0..12).len(), 3);
+    ensure_eq!(layout.selection_rects_on_page(2, 0..12).len(), 1);
+    let report = jlreq::verify::inspect(&layout);
+    ensure!(report.is_sound(), "{report}");
+    let saved = jlreq::replay::write(&doc, &options, &fonts);
+    ensure_eq!(jlreq::replay::read(&saved)?.replay(&fonts)?, layout);
+    Ok(())
+}
+
+#[test]
 fn footnotes_resolve_forward_references_and_replay_the_mark() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let options = LayoutOptions::for_pages(PageFormat::try_new(16.0, 5, 4, 1)?);
