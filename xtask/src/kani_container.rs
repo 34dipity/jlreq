@@ -394,6 +394,29 @@ fn check_proof_inputs(
     write::file(&evidence.join(format!("source-{stage}.sha256")), &hashes)
 }
 
+fn proof_arguments<'a>(package: &'a str, id: &'a str, output: &'a str) -> Vec<&'a str> {
+    let mut arguments = vec![
+        "cargo",
+        "kani",
+        "-p",
+        package,
+        "--lib",
+        "--exact",
+        "--harness",
+        id,
+        "--harness-timeout",
+        HARNESS_TIMEOUT,
+        "-Z",
+        "unstable-options",
+        "--export-json",
+        output,
+    ];
+    if id == "region::grid::illustration::kani_laws::positive_weights_compare_without_narrowing" {
+        arguments.extend(["--cbmc-args", "--refine-arithmetic"]);
+    }
+    arguments
+}
+
 fn prove_selected(
     job: &Job,
     harness: &SelectedHarness,
@@ -403,25 +426,8 @@ fn prove_selected(
     let remote = format!("{TEMPORARY}/{}-{ordinal}.json", job.name());
     require(job.run(&exec_arguments(job, &["test", "!", "-e", &remote]))?)?;
     println!("kani-container selected: {}", harness.id());
-    let finished = job.run(&exec_arguments(
-        job,
-        &[
-            "cargo",
-            "kani",
-            "-p",
-            harness.package_name(),
-            "--lib",
-            "--exact",
-            "--harness",
-            harness.id(),
-            "--harness-timeout",
-            HARNESS_TIMEOUT,
-            "-Z",
-            "unstable-options",
-            "--export-json",
-            &remote,
-        ],
-    ))?;
+    let proof = proof_arguments(harness.package_name(), harness.id(), &remote);
+    let finished = job.run(&exec_arguments(job, &proof))?;
     write::file(
         &evidence.join(format!("{ordinal}.stdout")),
         &finished.stdout,
