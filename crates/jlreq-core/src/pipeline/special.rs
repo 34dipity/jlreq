@@ -70,10 +70,9 @@ pub(super) fn furiwake_segment(
         .iter()
         .copied()
         .map(ExactBlockExtent::from_extent)
-        .fold(ExactBlockExtent::zero(), ExactBlockExtent::saturating_add);
-    let gaps =
-        ExactBlockExtent::from_extent(line_gap).saturating_mul_usize(lanes.len().saturating_sub(1));
-    let block_extent = lane_extent.saturating_add(gaps).narrow();
+        .fold(ExactBlockExtent::zero(), ExactBlockExtent::clamped_add);
+    let gaps = lanes.windows(2).len();
+    let block_extent = lane_extent.with_gaps(line_gap, gaps).narrow();
     let outer_space = if range.end < line_end {
         boundary_space_after(paragraph, range.end.saturating_sub(1))
     } else {

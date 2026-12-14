@@ -33,7 +33,7 @@ use core::ops::Range;
 
 use crate::axis::{BlockExtent, ExactBlockExtent};
 use crate::layout::{Diagnostic, DiagnosticCode, Severity};
-use crate::limits::{ComposeError, CompositionLimits, CompositionResource};
+use crate::limits::{ComposeError, CompositionLimits, charged_search_transitions};
 use crate::model::{InputError, InputErrorCode};
 
 #[cfg(kani)]
@@ -518,7 +518,7 @@ impl Prepared {
         let mut prefix = vec![ExactBlockExtent::zero()];
         let mut held = ExactBlockExtent::zero();
         for line in lines {
-            held = held.saturating_add(ExactBlockExtent::from_extent(line.block_extent));
+            held = held.clamped_add(ExactBlockExtent::from_extent(line.block_extent));
             prefix.push(held);
         }
         Self { prefix }
@@ -533,7 +533,7 @@ impl Prepared {
 fn fill_prefix(lines: &[FlowLine], prefix: &mut [ExactBlockExtent]) {
     let mut held = ExactBlockExtent::zero();
     for (at, line) in lines.iter().enumerate() {
-        held = held.saturating_add(ExactBlockExtent::from_extent(line.block_extent));
+        held = held.clamped_add(ExactBlockExtent::from_extent(line.block_extent));
         if let Some(total) = at.checked_add(1).and_then(|next| prefix.get_mut(next)) {
             *total = held;
         }
@@ -550,7 +550,7 @@ fn consumed(
         .get(end)
         .copied()
         .unwrap_or_else(ExactBlockExtent::zero)
-        .saturating_sub(
+        .clamped_sub(
             prefix
                 .get(start)
                 .copied()
@@ -560,8 +560,7 @@ fn consumed(
         .checked_sub(start)
         .and_then(|length| length.checked_sub(1))
         .unwrap_or_default();
-    let gaps = ExactBlockExtent::from_extent(gap).saturating_mul_usize(pairs);
-    own.saturating_add(gaps)
+    own.with_gaps(gap, pairs)
 }
 
 /// What breaking a region before line `at` costs beyond the slack it leaves.
@@ -618,7 +617,7 @@ fn break_penalty(lines: &[FlowLine], orphan: u16, widow: u16, at: usize) -> u128
     } else {
         0
     };
-    orphan.saturating_add(widow)
+    crate::axis::clamped_demerits(orphan, widow)
 }
 
 fn lowest_start(lines: &[FlowLine], end: usize) -> usize {
@@ -741,26 +740,19 @@ fn search<G: SearchStorage, P: SearchProblem>(problem: &P) -> Result<G, ComposeE
                 let Some((id, node)) = nodes.source(start, offset) else {
                     continue;
                 };
-                charged = charged.saturating_add(1);
-                if charged > budget {
-                    return Err(ComposeError::new(
-                        CompositionResource::SearchTransitions,
-                        budget,
-                        charged,
-                    ));
-                }
+                charged = charged_search_transitions(charged, 1, budget)?;
                 let consumed = problem.consumed(start, end);
                 let offered = problem.offered(node.slot);
                 let overfull = consumed > offered;
-                if overfull && end.saturating_sub(start) > 1 {
+                if overfull && (start..end).len() > 1 {
                     continue;
                 }
                 let mut edge = slack_demerits(offered, consumed, last);
                 if overfull {
-                    edge = edge.saturating_add(OVERFULL_PENALTY);
+                    edge = crate::axis::clamped_demerits(edge, OVERFULL_PENALTY);
                 }
-                edge = edge.saturating_add(penalty);
-                let cost = node.cost.saturating_add(edge);
+                edge = crate::axis::clamped_demerits(edge, penalty);
+                let cost = crate::axis::clamped_demerits(node.cost, edge);
                 nodes.keep(Node {
                     end,
                     slot: node.slot.next(last_slot),

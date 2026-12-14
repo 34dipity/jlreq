@@ -1958,7 +1958,7 @@ pub(super) fn place_attachments(
     placed_line.block_extent = exact_block_extent.narrow();
     let annotation_side = match paragraph.writing_mode {
         WritingMode::HorizontalTb => WideExtent::from_extent(attachment_extent),
-        WritingMode::VerticalRl => WideExtent::from_extent(attachment_extent).saturating_neg(),
+        WritingMode::VerticalRl => WideExtent::from_extent(attachment_extent).reflected(),
     };
     open_the_annotation_side(placed_line, exact.block_origin.advanced_by(annotation_side));
     Ok(exact_block_extent)

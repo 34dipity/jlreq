@@ -304,11 +304,13 @@ impl<A: Axis> ExactExtent<A> {
         Self::from_units(0_i128)
     }
 
-    pub(crate) const fn saturating_add(self, other: Self) -> Self {
+    /// Add extents on the same axis, clamping at the signed 128-bit bounds.
+    pub(crate) const fn clamped_add(self, other: Self) -> Self {
         Self::from_units(self.units.saturating_add(other.units))
     }
 
-    pub(crate) const fn saturating_sub(self, other: Self) -> Self {
+    /// Subtract extents on the same axis, clamping at the signed 128-bit bounds.
+    pub(crate) const fn clamped_sub(self, other: Self) -> Self {
         Self::from_units(self.units.saturating_sub(other.units))
     }
 
@@ -320,6 +322,11 @@ impl<A: Axis> ExactExtent<A> {
             Err(_) => i128::MAX,
         };
         Self::from_units(self.units.saturating_mul(factor))
+    }
+
+    /// Add the requested number of gaps, clamping the product and sum at the signed 128-bit bounds.
+    pub(crate) fn with_gaps(self, gap: Extent<A>, count: usize) -> Self {
+        self.clamped_add(Self::from_extent(gap).saturating_mul_usize(count))
     }
 
     pub(crate) fn squared_nonnegative_difference(self, other: Self) -> u128 {
@@ -380,7 +387,8 @@ impl<A: Axis> WideOffset<A> {
         Self::from_wide(self.units.saturating_add(i64::from(offset.units)))
     }
 
-    pub(crate) const fn saturating_neg(self) -> Self {
+    /// Reverse the axis, clamping the reflection of the least value at the greatest value.
+    pub(crate) const fn reflected(self) -> Self {
         Self::from_wide(self.units.saturating_neg())
     }
 
@@ -442,7 +450,8 @@ impl<A: Axis> WideExtent<A> {
         Self::from_wide(self.units.saturating_sub(other.units))
     }
 
-    pub(crate) const fn saturating_neg(self) -> Self {
+    /// Reverse the axis, clamping the reflection of the least value at the greatest value.
+    pub(crate) const fn reflected(self) -> Self {
         Self::from_wide(self.units.saturating_neg())
     }
 
@@ -462,6 +471,11 @@ impl<A: Axis> WideExtent<A> {
     pub(crate) fn narrow(self) -> Extent<A> {
         Extent::from_units(narrow(self.units))
     }
+}
+
+/// Accumulate region demerits, clamping the total at the largest unsigned 128-bit cost.
+pub(crate) const fn clamped_demerits(total: u128, charge: u128) -> u128 {
+    total.saturating_add(charge)
 }
 
 pub(crate) fn narrow(value: i64) -> i32 {

@@ -1643,7 +1643,7 @@ impl Composer {
 const fn line_origin(mode: WritingMode, block_cursor: WideOffset<Block>) -> WideOffset<Block> {
     match mode {
         WritingMode::HorizontalTb => block_cursor,
-        WritingMode::VerticalRl => block_cursor.saturating_neg(),
+        WritingMode::VerticalRl => block_cursor.reflected(),
     }
 }
 

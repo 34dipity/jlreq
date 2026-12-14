@@ -84,16 +84,14 @@
 [unstated-saturation]
 "crates/jlreq-core/src/paragraph.rs" = 11
 "crates/jlreq-core/src/pipeline/adjustment.rs" = 62
-"crates/jlreq-core/src/pipeline/composition.rs" = 53
-"crates/jlreq-core/src/pipeline/placement.rs" = 22
+"crates/jlreq-core/src/pipeline/composition.rs" = 52
+"crates/jlreq-core/src/pipeline/placement.rs" = 21
 "crates/jlreq-core/src/pipeline/ruby.rs" = 56
 "crates/jlreq-core/src/pipeline/search.rs" = 16
-"crates/jlreq-core/src/pipeline/special.rs" = 26
-"crates/jlreq-core/src/region.rs" = 11
+"crates/jlreq-core/src/pipeline/special.rs" = 22
 "crates/jlreq-core/src/spec.rs" = 6
 "crates/jlreq-core/src/trace.rs" = 1
 "crates/jlreq-core/src/trace/render.rs" = 1
-"crates/jlreq-core/src/verify.rs" = 8
 
 [wrapping-counter]
 
@@ -103,7 +101,6 @@
 
 [raw-geometry-scalar]
 "crates/jlreq-core/src/model.rs" = 2
-"crates/jlreq-core/src/verify.rs" = 5
 
 [float-outside-units]
 

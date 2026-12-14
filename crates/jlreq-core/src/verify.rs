@@ -461,9 +461,9 @@ pub fn inspect_flow(flow: &Flow, lines: &[FlowLine], plan: &RegionPlan) -> FlowR
         }
         let mut measured = ExactBlockExtent::zero();
         for (at, line) in lines.iter().enumerate().take(span.end).skip(span.start) {
-            measured = measured.saturating_add(ExactBlockExtent::from_extent(line.block_extent()));
+            measured = measured.clamped_add(ExactBlockExtent::from_extent(line.block_extent()));
             if at > span.start {
-                measured = measured.saturating_add(ExactBlockExtent::from_extent(plan.line_gap()));
+                measured = measured.clamped_add(ExactBlockExtent::from_extent(plan.line_gap()));
                 if line.starts_region() {
                     report.faults.push(FlowFault::RegionSpansAForcedBreak {
                         region: ordinal,
@@ -479,7 +479,7 @@ pub fn inspect_flow(flow: &Flow, lines: &[FlowLine], plan: &RegionPlan) -> FlowR
                 measured,
             });
         }
-        if region.block_extent() > region.offered() && span.end.saturating_sub(span.start) > 1 {
+        if region.block_extent() > region.offered() && span.len() > 1 {
             report
                 .faults
                 .push(FlowFault::RegionOverflowsWithRoomToBreak {
@@ -809,7 +809,7 @@ const fn attachment_base_is_covered(
 fn block_overshoot(line: &Line, attachment: &Attachment, mode: WritingMode) -> Option<BlockExtent> {
     let oriented = |value: WideOffset<Block>| match mode {
         WritingMode::HorizontalTb => value,
-        WritingMode::VerticalRl => value.saturating_neg(),
+        WritingMode::VerticalRl => value.reflected(),
     };
 
     let low = oriented(WideOffset::from_offset(line.block_origin()));
@@ -826,7 +826,7 @@ fn block_overshoot(line: &Line, attachment: &Attachment, mode: WritingMode) -> O
     let overshoot = if after >= before {
         after
     } else {
-        before.saturating_neg()
+        before.reflected()
     };
     Some(overshoot.narrow())
 }
@@ -896,11 +896,13 @@ mod tests {
     }
 
     fn shaped(source: &str) -> ShapedText {
-        let clusters = source.char_indices().map(|(start, character)| {
-            Cluster::new(
-                start..start.saturating_add(character.len_utf8()),
+        let mut scalars = source.char_indices();
+        let clusters = core::iter::from_fn(|| {
+            let (start, _) = scalars.next()?;
+            Some(Cluster::new(
+                start..scalars.offset(),
                 InlineExtent::from_units(1_000),
-            )
+            ))
         });
         ShapedText::new(source, em(), Frame::FullEm, clusters).expect("ordinary clusters shape")
     }
@@ -918,11 +920,11 @@ mod tests {
     }
 
     /// A line the composer did not produce, so a negative case can state exactly one broken thing rather than hoping the composer can be talked into breaking it.
-    fn line(range: Range<usize>, block_origin: i32) -> Line {
+    fn line(range: Range<usize>, block_origin: BlockOffset) -> Line {
         Line {
             range,
             inline_origin: InlineOffset::zero(),
-            block_origin: BlockOffset::from_units(block_origin),
+            block_origin,
             inline_extent: InlineExtent::from_units(1_000),
             block_extent: BlockExtent::from_units(1_000),
             clusters: Vec::new(),
@@ -1102,20 +1104,17 @@ mod tests {
     /// A line of a stated block box, and an attachment placed at a stated point in it.
     ///
     /// `block_overshoot` reads four numbers and the writing mode, so the fixtures state exactly those and nothing else: a case built by composing would be asserting the composer's arithmetic as well, which is the agreement ADR 0031 found had gone wrong.
-    fn boxed_line(block_origin: i32, block_extent: i32) -> Line {
+    fn boxed_line(block_origin: BlockOffset, block_extent: BlockExtent) -> Line {
         let mut held = line(0..3, block_origin);
-        held.block_extent = BlockExtent::from_units(block_extent);
+        held.block_extent = block_extent;
         held
     }
 
-    fn placed_attachment(block: i32, block_size: i32) -> Attachment {
+    fn placed_attachment(block: BlockOffset, block_size: BlockExtent) -> Attachment {
         let mut held = attachment(0, 0..3);
-        held.block = BlockOffset::from_units(block);
-        held.size = Size::new(
-            InlineExtent::from_units(1_000),
-            BlockExtent::from_units(block_size),
-        )
-        .expect("a stated block size");
+        held.block = block;
+        held.size =
+            Size::new(InlineExtent::from_units(1_000), block_size).expect("a stated block size");
         held
     }
 
@@ -1125,12 +1124,12 @@ mod tests {
     /// The boundary cases are what say the interval is closed: an attachment whose own edge sits exactly on the line's is inside it.
     #[test]
     fn an_attachment_on_its_lines_own_edge_is_inside_it() {
-        let horizontal = boxed_line(0, 1_000);
+        let horizontal = boxed_line(BlockOffset::zero(), BlockExtent::from_units(1_000));
         for held in [
-            placed_attachment(0, 1),
-            placed_attachment(999, 1),
-            placed_attachment(0, 1_000),
-            placed_attachment(500, 250),
+            placed_attachment(BlockOffset::zero(), BlockExtent::from_units(1)),
+            placed_attachment(BlockOffset::from_units(999), BlockExtent::from_units(1)),
+            placed_attachment(BlockOffset::zero(), BlockExtent::from_units(1_000)),
+            placed_attachment(BlockOffset::from_units(500), BlockExtent::from_units(250)),
         ] {
             assert_eq!(
                 block_overshoot(&horizontal, &held, WritingMode::HorizontalTb),
@@ -1139,12 +1138,12 @@ mod tests {
             );
         }
 
-        let vertical = boxed_line(0, 1_000);
+        let vertical = boxed_line(BlockOffset::zero(), BlockExtent::from_units(1_000));
         for held in [
-            placed_attachment(0, 1),
-            placed_attachment(-999, 1),
-            placed_attachment(0, 1_000),
-            placed_attachment(-500, 250),
+            placed_attachment(BlockOffset::zero(), BlockExtent::from_units(1)),
+            placed_attachment(BlockOffset::from_units(-999), BlockExtent::from_units(1)),
+            placed_attachment(BlockOffset::zero(), BlockExtent::from_units(1_000)),
+            placed_attachment(BlockOffset::from_units(-500), BlockExtent::from_units(250)),
         ] {
             assert_eq!(
                 block_overshoot(&vertical, &held, WritingMode::VerticalRl),
@@ -1157,28 +1156,36 @@ mod tests {
     /// An attachment past either end is reported, with the sign a reader needs.
     #[test]
     fn an_attachment_past_either_end_is_reported_in_the_direction_lines_progress() {
-        let held = boxed_line(0, 1_000);
+        let held = boxed_line(BlockOffset::zero(), BlockExtent::from_units(1_000));
         assert_eq!(
-            block_overshoot(&held, &placed_attachment(-1, 1), WritingMode::HorizontalTb),
+            block_overshoot(
+                &held,
+                &placed_attachment(BlockOffset::from_units(-1), BlockExtent::from_units(1)),
+                WritingMode::HorizontalTb
+            ),
             Some(BlockExtent::from_units(-1))
         );
         assert_eq!(
             block_overshoot(
                 &held,
-                &placed_attachment(1_000, 1),
+                &placed_attachment(BlockOffset::from_units(1_000), BlockExtent::from_units(1)),
                 WritingMode::HorizontalTb
             ),
             Some(BlockExtent::from_units(1))
         );
 
         assert_eq!(
-            block_overshoot(&held, &placed_attachment(1, 1), WritingMode::VerticalRl),
+            block_overshoot(
+                &held,
+                &placed_attachment(BlockOffset::from_units(1), BlockExtent::from_units(1)),
+                WritingMode::VerticalRl
+            ),
             Some(BlockExtent::from_units(-1))
         );
         assert_eq!(
             block_overshoot(
                 &held,
-                &placed_attachment(-1_000, 1),
+                &placed_attachment(BlockOffset::from_units(-1_000), BlockExtent::from_units(1)),
                 WritingMode::VerticalRl
             ),
             Some(BlockExtent::from_units(1))
@@ -1187,7 +1194,7 @@ mod tests {
         assert_eq!(
             block_overshoot(
                 &held,
-                &placed_attachment(-5, 1_010),
+                &placed_attachment(BlockOffset::from_units(-5), BlockExtent::from_units(1_010)),
                 WritingMode::HorizontalTb
             ),
             Some(BlockExtent::from_units(5))
@@ -1195,7 +1202,7 @@ mod tests {
         assert_eq!(
             block_overshoot(
                 &held,
-                &placed_attachment(-10, 1_010),
+                &placed_attachment(BlockOffset::from_units(-10), BlockExtent::from_units(1_010)),
                 WritingMode::HorizontalTb
             ),
             Some(BlockExtent::from_units(-10))
@@ -1203,19 +1210,27 @@ mod tests {
         assert_eq!(
             block_overshoot(
                 &held,
-                &placed_attachment(-10, 1_020),
+                &placed_attachment(BlockOffset::from_units(-10), BlockExtent::from_units(1_020)),
                 WritingMode::HorizontalTb
             ),
             Some(BlockExtent::from_units(10))
         );
 
-        let point = boxed_line(0, 0);
+        let point = boxed_line(BlockOffset::zero(), BlockExtent::from_units(0));
         assert_eq!(
-            block_overshoot(&point, &placed_attachment(0, 1), WritingMode::HorizontalTb),
+            block_overshoot(
+                &point,
+                &placed_attachment(BlockOffset::zero(), BlockExtent::from_units(1)),
+                WritingMode::HorizontalTb
+            ),
             Some(BlockExtent::from_units(1))
         );
         assert_eq!(
-            block_overshoot(&point, &placed_attachment(0, 1), WritingMode::VerticalRl),
+            block_overshoot(
+                &point,
+                &placed_attachment(BlockOffset::zero(), BlockExtent::from_units(1)),
+                WritingMode::VerticalRl
+            ),
             Some(BlockExtent::from_units(1))
         );
     }
@@ -1231,7 +1246,7 @@ mod tests {
             (-1_i32, 0_i32, true),
             (0_i32, -1_i32, true),
         ] {
-            let mut subject = line(0..9, 0);
+            let mut subject = line(0..9, BlockOffset::zero());
             subject.inline_extent = InlineExtent::from_units(inline);
             subject.block_extent = BlockExtent::from_units(block);
             let mut report = Report::default();
@@ -1255,8 +1270,8 @@ mod tests {
         assert_eq!(clamp(-1), -1_i32);
         assert_eq!(clamp(i64::from(i32::MAX)), i32::MAX);
         assert_eq!(clamp(i64::from(i32::MIN)), i32::MIN);
-        assert_eq!(clamp(i64::from(i32::MAX).saturating_add(1)), i32::MAX);
-        assert_eq!(clamp(i64::from(i32::MIN).saturating_sub(1)), i32::MIN);
+        assert_eq!(clamp(2_147_483_648), i32::MAX);
+        assert_eq!(clamp(-2_147_483_649), i32::MIN);
         assert_eq!(clamp(i64::MAX), i32::MAX);
         assert_eq!(clamp(i64::MIN), i32::MIN);
     }
@@ -1453,7 +1468,7 @@ mod tests {
     #[test]
     fn a_layout_that_drops_input_is_not_sound() {
         let paragraph = paragraph("日本語", 20_000);
-        let truncated = layout(vec![line(0..3, 0)], Vec::new());
+        let truncated = layout(vec![line(0..3, BlockOffset::zero())], Vec::new());
         let report = inspect(&truncated, &paragraph);
         assert_eq!(
             report.faults().first().map(Fault::kind),
@@ -1464,7 +1479,13 @@ mod tests {
     #[test]
     fn a_layout_that_starts_late_or_leaves_a_gap_is_not_sound() {
         let paragraph = paragraph("日本語", 20_000);
-        let gapped = layout(vec![line(3..6, 0), line(9..9, 1_000)], Vec::new());
+        let gapped = layout(
+            vec![
+                line(3..6, BlockOffset::zero()),
+                line(9..9, BlockOffset::from_units(1_000)),
+            ],
+            Vec::new(),
+        );
         let report = inspect(&gapped, &paragraph);
         let kinds: Vec<_> = report.faults().iter().map(Fault::kind).collect();
         assert_eq!(kinds, ["coverage-starts-late", "lines-do-not-meet"]);
@@ -1474,7 +1495,13 @@ mod tests {
     fn an_inverted_line_range_does_not_cascade_into_the_next_line() {
         let paragraph = paragraph("日本語", 20_000);
         let backwards = Range { start: 6, end: 3 };
-        let inverted = layout(vec![line(backwards, 0), line(3..9, 1_000)], Vec::new());
+        let inverted = layout(
+            vec![
+                line(backwards, BlockOffset::zero()),
+                line(3..9, BlockOffset::from_units(1_000)),
+            ],
+            Vec::new(),
+        );
         let report = inspect(&inverted, &paragraph);
         let kinds: Vec<_> = report.faults().iter().map(Fault::kind).collect();
         assert_eq!(kinds, ["coverage-starts-late", "line-range-is-inverted"]);
@@ -1483,7 +1510,7 @@ mod tests {
     #[test]
     fn a_placement_outside_its_line_is_not_sound() {
         let paragraph = paragraph("日本語", 20_000);
-        let mut only = line(0..9, 0);
+        let mut only = line(0..9, BlockOffset::zero());
         only.clusters = vec![placement(0..30)];
         let report = inspect(&layout(vec![only], Vec::new()), &paragraph);
         assert_eq!(
@@ -1499,7 +1526,7 @@ mod tests {
             .writing_mode(WritingMode::VerticalRl)
             .build()
             .expect("a vertical paragraph builds");
-        let mut only = line(0..9, 0);
+        let mut only = line(0..9, BlockOffset::zero());
         let mut backwards = placement(0..3);
         backwards.advance = InlineExtent::from_units(-1);
         only.clusters = vec![placement(3..6), backwards];
@@ -1519,7 +1546,7 @@ mod tests {
     fn a_placement_attributed_to_nothing_is_not_sound() {
         let paragraph = paragraph("日本語", 20_000);
         assert_eq!(paragraph.text().clusters().len(), 3);
-        let mut only = line(0..9, 0);
+        let mut only = line(0..9, BlockOffset::zero());
         let mut stray = placement(0..3);
         stray.origin = PlacementOrigin::Cluster(9);
         let mut orphan = placement(3..6);
@@ -1537,7 +1564,7 @@ mod tests {
     #[test]
     fn a_trim_that_names_nothing_or_states_nothing_is_not_sound() {
         let paragraph = paragraph("日本語", 20_000);
-        let mut only = line(0..9, 0);
+        let mut only = line(0..9, BlockOffset::zero());
         only.trims = vec![
             Trim {
                 cluster: 9,
@@ -1600,7 +1627,7 @@ mod tests {
     #[test]
     fn a_negative_extent_is_not_sound() {
         let paragraph = paragraph("日本語", 20_000);
-        let mut only = line(0..9, 0);
+        let mut only = line(0..9, BlockOffset::zero());
         only.inline_extent = InlineExtent::from_units(-1);
         let report = inspect(&layout(vec![only], Vec::new()), &paragraph);
         assert_eq!(
@@ -1613,7 +1640,11 @@ mod tests {
     fn a_reversing_progression_and_a_stray_diagnostic_are_not_sound() {
         let paragraph = paragraph("日本語", 20_000);
         let zigzag = layout(
-            vec![line(0..3, 0), line(3..6, 1_000), line(6..9, 0)],
+            vec![
+                line(0..3, BlockOffset::zero()),
+                line(3..6, BlockOffset::from_units(1_000)),
+                line(6..9, BlockOffset::zero()),
+            ],
             vec![Diagnostic {
                 code: DiagnosticCode::Overfull,
                 severity: Severity::Warning,
@@ -1636,10 +1667,10 @@ mod tests {
         let paragraph = paragraph("日本語", 20_000);
         let layout = layout(
             vec![
-                line(0..3, 0),
-                line(3..6, 1_000),
-                line(6..6, 1_000),
-                line(6..9, 0),
+                line(0..3, BlockOffset::zero()),
+                line(3..6, BlockOffset::from_units(1_000)),
+                line(6..6, BlockOffset::from_units(1_000)),
+                line(6..9, BlockOffset::zero()),
             ],
             Vec::new(),
         );
@@ -1656,7 +1687,7 @@ mod tests {
     fn an_attachment_naming_no_construct_is_not_sound() {
         let paragraph = paragraph("日本語", 20_000);
         assert!(paragraph.constructs().is_empty());
-        let mut only = line(0..9, 0);
+        let mut only = line(0..9, BlockOffset::zero());
         only.attachments = vec![attachment(7, 0..3), attachment(8, 0..3)];
         let report = inspect(&layout(vec![only], Vec::new()), &paragraph);
         assert_eq!(
@@ -1690,7 +1721,7 @@ mod tests {
             .constructs([crate::construct::Construct::ruby(ruby)])
             .build()
             .expect("a paragraph with one ruby builds");
-        let mut only = line(0..9, 0);
+        let mut only = line(0..9, BlockOffset::zero());
         only.attachments = vec![attachment(0, 0..6)];
         assert!(
             inspect(&layout(vec![only.clone()], Vec::new()), &annotated).is_sound(),
@@ -1707,7 +1738,7 @@ mod tests {
             .constructs([crate::construct::Construct::warichu(0..6)])
             .build()
             .expect("a paragraph with one warichu builds");
-        let mut bare = line(0..9, 0);
+        let mut bare = line(0..9, BlockOffset::zero());
         bare.attachments = vec![attachment(0, 0..3)];
         let bare_report = inspect(&layout(vec![bare], Vec::new()), &unannotated);
         assert_eq!(
@@ -1736,7 +1767,7 @@ mod tests {
             (0..9, 1..3),
             (0..3, 3..6),
         ] {
-            let mut only = line(range, 0);
+            let mut only = line(range, BlockOffset::zero());
             let mut mark = attachment(0, 0..6);
             mark.base_range = base.clone();
             only.attachments.push(mark);
@@ -1758,7 +1789,7 @@ mod tests {
     /// Each of these is one step from a fault and must not be one.
     #[test]
     fn the_edge_of_every_comparison_is_sound() {
-        let mut flush = line(0..3, 0);
+        let mut flush = line(0..3, BlockOffset::zero());
         flush.inline_extent = InlineExtent::zero();
 
         flush.block_extent = BlockExtent::from_units(1_000);
@@ -1807,7 +1838,7 @@ mod tests {
     /// And one step the other way is a fault, so the comparisons are not simply always true either.
     #[test]
     fn one_step_past_each_edge_is_reported() {
-        let mut negative = line(0..3, 0);
+        let mut negative = line(0..3, BlockOffset::zero());
         negative.inline_extent = InlineExtent::from_units(-1);
         let paragraph = Paragraph::builder(shaped("あ"), InlineExtent::from_units(1_000))
             .build()
@@ -1821,7 +1852,7 @@ mod tests {
             "{faults}"
         );
 
-        let mut advancing = line(0..3, 0);
+        let mut advancing = line(0..3, BlockOffset::zero());
         advancing.clusters = vec![ClusterPlacement {
             advance: InlineExtent::from_units(-1),
             ..placement(0..3)
@@ -1836,7 +1867,7 @@ mod tests {
         );
 
         let escaping = layout(
-            vec![line(0..3, 0)],
+            vec![line(0..3, BlockOffset::zero())],
             vec![Diagnostic {
                 code: DiagnosticCode::Overfull,
                 severity: Severity::Warning,
