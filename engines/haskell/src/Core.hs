@@ -234,15 +234,34 @@ measure req allAtoms original start end expanding = Measured annotated width hei
     need = requestLineExtent req-reducedWidth
     justify = expanding && requestAlignment req == Justify && end /= sourceEnd req && need > 0
     zeros = replicate (length gaps) 0
+    stopAfter at = find ((>at) . tabPosition) (sortOn tabPosition (requestTabStops req))
+    prefixStart _ [] = Just 0
+    prefixStart limit ((i,at,own):_)
+      | own == 0 = Just (i+1)
+      | otherwise = case stopAfter at of
+          Nothing -> Just (i+1)
+          Just (TabStop _ TabStart) -> Just (i+1)
+          Just (TabStop _ (TabCharacter ch)) ->
+            let matches (p,_,_) = Text.isInfixOf (Text.singleton ch) (atomText (pieceFirst p))
+            in fst <$> find (matches . snd) (drop (i+1) (zip [0..] (take limit naturalPieces)))
+          _ -> Nothing
     centered = case reverse [(i,at,own) | (i,(p,at,own)) <- zip [0..] naturalPieces,
                                           plainPiece p, lineTabAtom req (pieceFirst p)] of
-      (i,at,own):_
-        | Just (TabStop stop TabCenter) <- find ((>at) . tabPosition) (sortOn tabPosition (requestTabStops req))
+      (i,at,own):previous
+        | Just (TabStop stop TabCenter) <- stopAfter at
         , let fieldWidth = occupied-at-own
         , fieldWidth >= 0, at+own+fieldWidth `quot` 2 == stop ->
-          let amount = min (need+own) (2*need-1+fieldWidth `rem` 2)
-              (prefix,suffix) = splitAt (i+1) gaps
-              deltas = replicate (length prefix) 0 ++ expandGaps st amount suffix
+          let closed = need+own
+              amount = min closed (2*need-1+fieldWidth `rem` 2)
+              suffix = expandGaps st amount (drop (i+1) gaps)
+              used = sum suffix
+              limit = min (stop-at-1) (closed-used)
+              validPrefix = indent >= 0 && at >= 0 && all (\(p,_,n) -> n >= 0 && after p >= 0) (take (i+1) naturalPieces)
+              prefix = case prefixStart i previous of
+                Just first | validPrefix && used < amount && first < i-1 ->
+                  replicate first 0 ++ expandGaps st limit (drop first (take (i-1) gaps))
+                _ -> []
+              deltas = take (i+1) (prefix ++ repeat 0) ++ suffix
               widened = zipWith (\g n -> g { gapNatural = gapNatural g+n }) gaps deltas
               (_,extent,rendered) = walk Positioned indent (zip plannedLine widened)
           in Just (extent+sentenceSpace,rendered,zeros)

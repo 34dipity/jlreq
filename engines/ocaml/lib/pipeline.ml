@@ -2673,6 +2673,36 @@ let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
   | _ -> ());
   (advances, exhausted, pads, positions, stops)
 
+(** Only the immediately preceding field can move the incoming cursor by the amount assigned.
+    An attained end or center stop can absorb an increase until its tab has closed. *)
+let prefix_boundary paragraph ~line_start positions stops pads gaps last =
+  let rec marker scalar local =
+    if local >= last then last
+    else
+      let cluster = paragraph.Paragraph.text.clusters.(line_start + local) in
+      if List.mem scalar (Utf8.scalars (piece_of paragraph cluster)) then local
+      else marker scalar (local + 1)
+  in
+  let rec previous local =
+    if local < 0 then 0
+    else if not (is_line_tab paragraph (line_start + local)) then previous (local - 1)
+    else
+      let floor = positions.(local) +| i64 pads.(local) +| i64 gaps.(local + 1) in
+      match stops.(local) with
+      | None -> local + 1
+      | Some _ when positions.(local + 1) = floor -> local + 1
+      | Some stop ->
+        match stop.Paragraph.tab_alignment with
+        | Paragraph.Tab_start -> local + 1
+        | Paragraph.Tab_character scalar -> marker scalar (local + 1)
+        | Paragraph.Tab_end | Paragraph.Tab_center -> last
+  in
+  let rec eligible local =
+    local > last ||
+    (pads.(local) >= 0 && le positions.(local) positions.(local + 1) && eligible (local + 1))
+  in
+  if le 0L positions.(0) && eligible 0 then previous (last - 1) else last
+
 (** The last centered field can absorb spacing by shortening its tab advance.
     Choose the smaller amount that reaches the measure with the center pinned or the tab closed. *)
 let centered_expansion paragraph ~line_start positions stops pads gaps need =
@@ -2691,7 +2721,9 @@ let centered_expansion paragraph ~line_start positions stops pads gaps need =
         else
           let pinned = (need *| 2L) -| 1L +| Int64.rem width 2L in
           let closed = need +| (origin -| floor) in
-          Some (index, min64 pinned closed)
+          let first = prefix_boundary paragraph ~line_start positions stops pads gaps index in
+          let quota = i64 stop.Paragraph.position -| positions.(index) -| 1L in
+          Some (index, min64 pinned closed, first, quota, closed)
       | None | Some _ -> None
   in
   last_sign (count - 1)
@@ -3167,9 +3199,16 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     let sites = expansion_sites paragraph style ~line_start ~line_end in
     match center with
     | None -> prepare_line_expansions style sites remaining adjustments
-    | Some (index, amount) ->
+    | Some (index, amount, first, quota, closed) ->
       let suffix = List.filter (fun site -> site.grow_boundary > index) sites in
-      prepare_line_expansions style suffix amount adjustments
+      prepare_line_expansions style suffix amount adjustments;
+      let used = Array.fold_left (fun total value -> total +| i64 value) 0L adjustments in
+      if lt used amount && first < index then begin
+        let prefix = List.filter
+            (fun site -> first <= site.grow_boundary && site.grow_boundary < index)
+            sites in
+        prepare_line_expansions style prefix (min64 quota (closed -| used)) adjustments
+      end
   end;
   if (lt remaining 0L || center <> None) && Array.length paragraph.Paragraph.tab_stops > 0 then begin
     ignore (resolve_line_tabs ~adjustments paragraph style ~stacks ~line_start ~line_end

@@ -1335,7 +1335,8 @@
        (= index 1)
        (sets-nothing-at-line-head? items first)))
 
-(struct center-plan ([sign : Natural] [suffix : Integer]) #:transparent)
+(struct center-plan ([sign : Natural] [suffix : Integer] [start : Natural]
+                     [quota : Integer] [closed : Integer]) #:transparent)
 
 ;;; While the center is pinned, two units of spacing move the end by one.
 ;;; Once the tab closes, each unit moves the end by one.
@@ -1344,19 +1345,47 @@
        (Option center-plan)))
 (define (centered-expansion para items first advances gaps fixed pads indent room)
   (define count (vector-length advances))
-  (define sign
-    (for/fold ([found : (Option Natural) #f])
-              ([i : Natural (in-range count)]
-               #:when (line-sign? para (vector-ref items (+ first i))))
-      i))
+  (define signs
+    (reverse (for/list : (Listof Natural)
+               ([i : Natural (in-range count)]
+                #:when (line-sign? para (vector-ref items (+ first i))))
+               i)))
+  (define sign (and (pair? signs) (car signs)))
+  (: cursor-at (-> Natural Integer))
+  (define (cursor-at index)
+    (for/fold ([at : Integer (+ indent (vector-ref gaps 0) (vector-ref fixed 0))])
+              ([i : Natural (in-range index)])
+      (+ at (vector-ref advances i) (vector-ref gaps (add1 i)) (vector-ref fixed (add1 i)))))
+  (: selected (-> Integer (Option tab-stop)))
+  (define (selected at)
+    (findf (lambda ([s : tab-stop]) (> (tab-stop-position s) at)) (stops-in-order para)))
+  (: prefix-start (-> Natural Natural))
+  (define (prefix-start index)
+    (cond
+      [(or (< (cursor-at 0) 0)
+           (for/or : Boolean ([i : Natural (in-range (add1 index))])
+             (or (< (vector-ref advances i) 0) (< (vector-ref pads (add1 i)) 0)))) index]
+      [(or (null? signs) (null? (cdr signs))) 0]
+      [else
+       (define previous (cadr signs))
+       (define anchor (selected (cursor-at previous)))
+       (cond
+         [(or (not anchor) (zero? (vector-ref advances previous))
+              (eq? (tab-stop-alignment anchor) 'start)) (add1 previous)]
+         [(eq? (tab-stop-alignment anchor) 'character)
+          (define character (tab-stop-character anchor))
+          (let walk : Natural ([i : Natural (add1 previous)])
+            (cond
+              [(>= i index) index]
+              [else
+               (define one (vector-ref items (+ first i)))
+               (define text (source-slice (paragraph-source para) (item-start one) (item-end one)))
+               (if (and character (member character (string->list text))) i (walk (add1 i)))]))]
+         [else index])]))
   (and sign (< (add1 sign) count)
        (let ()
-         (define cursor
-           (for/fold ([at : Integer (+ indent (vector-ref gaps 0) (vector-ref fixed 0))])
-                     ([i : Natural (in-range sign)])
-             (+ at (vector-ref advances i) (vector-ref gaps (add1 i)) (vector-ref fixed (add1 i)))))
-         (define stop (findf (lambda ([s : tab-stop]) (> (tab-stop-position s) cursor))
-                             (stops-in-order para)))
+         (define cursor (cursor-at sign))
+         (define stop (selected cursor))
          (and stop (eq? (tab-stop-alignment stop) 'center)
               (let* ([field (string-after para items first count sign advances gaps fixed pads)]
                      [width (for/sum : Integer ([span : tab-span (in-list field)])
@@ -1364,7 +1393,9 @@
                      [gap (vector-ref advances sign)]
                      [origin (+ cursor gap (vector-ref fixed (add1 sign)))])
                 (and (>= width 0) (>= gap 0) (= origin (tab-target stop field))
-                     (center-plan sign (min (+ room gap) (+ (* 2 room) (if (even? width) -1 0))))))))))
+                     (center-plan sign (min (+ room gap) (+ (* 2 room) (if (even? width) -1 0)))
+                                  (if (< cursor 0) sign (prefix-start sign))
+                                  (- (tab-stop-position stop) cursor 1) (+ room gap))))))))
 
 (: expand
    (-> paragraph Style Items Natural Natural IntVector IntVector ContributionVector Integer (Option center-plan)
@@ -1373,18 +1404,30 @@
   (define open-advances : IntVector (vector-copy advances))
   (define open-gaps : IntVector (vector-copy gaps))
   (define all-sites (expansion-sites para style items first last advances gaps raw-gap-terms))
-  (define sites
-    (if center
-        (filter (lambda ([one : widening]) (> (widening-index one) (center-plan-sign center))) all-sites)
-        all-sites))
   (define trailing? (answer-is? style "adjustment.remainder" "trailing"))
-  (for/fold ([left : Integer (if center (center-plan-suffix center) room)])
-            ([stage : Positive-Integer (in-range 1 5)])
-    (define here : (Listof widening)
-      (filter (lambda ([one : widening]) (= (widening-stage one) stage)) sites))
-    (if (or (<= left 0) (null? here))
-        left
-        (give-out open-advances open-gaps here left trailing?)))
+  (: allocate (-> (Listof widening) Integer Integer))
+  (define (allocate sites budget)
+    (for/fold ([left : Integer budget]) ([stage : Positive-Integer (in-range 1 5)])
+      (define here : (Listof widening)
+        (filter (lambda ([one : widening]) (= (widening-stage one) stage)) sites))
+      (if (or (<= left 0) (null? here))
+          left
+          (give-out open-advances open-gaps here left trailing?))))
+  (: boundary (-> widening Integer))
+  (define (boundary one)
+    (if (eq? (widening-where one) 'advance) (widening-index one) (sub1 (widening-index one))))
+  (cond
+    [center
+     (define sign (center-plan-sign center))
+     (define suffix (filter (lambda ([one : widening]) (> (boundary one) sign)) all-sites))
+     (define left (allocate suffix (center-plan-suffix center)))
+     (when (> left 0)
+       (define used (- (center-plan-suffix center) left))
+       (define prefix
+         (filter (lambda ([one : widening]) (and (>= (boundary one) (center-plan-start center))
+                                                 (< (boundary one) sign))) all-sites))
+       (allocate prefix (min (center-plan-quota center) (- (center-plan-closed center) used))))]
+    [else (allocate all-sites room)])
   (values open-advances open-gaps))
 
 (: open-current (-> IntVector IntVector widening Integer))
