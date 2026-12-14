@@ -152,16 +152,16 @@ impl Composer {
         let Widow::MinimumClusters(minimum) = paragraph.widow else {
             return Ok(());
         };
-        if self.widow_is_satisfied(paragraph) {
+        let natural_clusters = self.last_line_clusters()?;
+        if natural_clusters >= usize::from(minimum) {
             return Ok(());
         }
-        let natural_clusters = self.last_line_clusters(paragraph);
         let natural = core::mem::take(&mut self.chosen);
         core::mem::swap(&mut self.nodes, &mut self.natural_nodes);
         self.search(ParagraphInput { paragraph, style }, trace, paragraph.widow)?;
         self.backtrack()?;
-        let bought_clusters = self.last_line_clusters(paragraph);
-        let bought = self.chosen.len() == natural.len() && self.widow_is_satisfied(paragraph);
+        let bought_clusters = self.last_line_clusters()?;
+        let bought = self.chosen.len() == natural.len() && bought_clusters >= usize::from(minimum);
         if trace.wants(Categories::WIDOW) {
             trace.push(
                 Site::paragraph(
@@ -171,9 +171,9 @@ impl Composer {
                 Fact::WidowPass {
                     minimum: usize::from(minimum),
                     natural_clusters,
-                    natural_lines: natural.len().saturating_sub(1),
+                    natural_lines: natural.windows(2).len(),
                     bought_clusters,
-                    bought_lines: self.chosen.len().saturating_sub(1),
+                    bought_lines: self.chosen.windows(2).len(),
                     bought,
                 },
             );
@@ -185,18 +185,15 @@ impl Composer {
         core::mem::swap(&mut self.nodes, &mut self.natural_nodes);
         Ok(())
     }
-    fn widow_is_satisfied(&self, paragraph: &Paragraph) -> bool {
-        let Widow::MinimumClusters(minimum) = paragraph.widow else {
-            return true;
+
+    fn last_line_clusters(&self) -> Result<usize, ComposeError> {
+        let [.., start, end] = self.chosen.as_slice() else {
+            return Err(missing_origin());
         };
-        let Some(last) = self.chosen.len().checked_sub(2) else {
-            return true;
-        };
-        let start = self.candidates[self.chosen[last]].offset;
-        let end = self.candidates[self.chosen[last.saturating_add(1)]].offset;
-        let count = cluster_index_at_or_after(paragraph, end)
-            .saturating_sub(cluster_index_at_or_after(paragraph, start));
-        count >= usize::from(minimum)
+        let ordinals = &self.prepared.candidate_ordinals;
+        let first = *ordinals.get(*start).ok_or_else(missing_origin)?;
+        let last = *ordinals.get(*end).ok_or_else(missing_origin)?;
+        last.checked_sub(first).ok_or_else(missing_origin)
     }
 
     fn candidate_line(
@@ -213,7 +210,11 @@ impl Composer {
         Ok(CandidateLine {
             edge,
             context,
-            source_start: self.candidates.get(edge.start).ok_or_else(missing_origin)?.offset,
+            source_start: self
+                .candidates
+                .get(edge.start)
+                .ok_or_else(missing_origin)?
+                .offset,
             candidate: *self.candidates.get(edge.end).ok_or_else(missing_origin)?,
             is_last: edge.end.checked_add(1) == Some(self.candidates.len()),
         })

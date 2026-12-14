@@ -5,6 +5,7 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
+use crate::arith::{clamped_wide_difference, clamped_wide_sum};
 use crate::axis::{
     Block, BlockExtent, BlockOffset, ExactBlockExtent, Inline, InlineExtent, WideExtent, WideOffset,
 };
@@ -271,7 +272,7 @@ impl LineScratch {
     /// What the reduction sites collected so far give back together.
     fn reduction_capacity(&self) -> i64 {
         self.reduction_sites.iter().fold(0_i64, |sum, site| {
-            sum.saturating_add(i64::from(site.capacity))
+            clamped_wide_sum(sum, i64::from(site.capacity))
         })
     }
 }
@@ -438,8 +439,10 @@ fn natural_line_body(preparation: &LinePreparation<'_>) -> Result<NaturalLineBod
     let planned = super::jidori::plan_line(paragraph, style, context)?;
     let indent = line_head_indent(paragraph, style, context);
     let ruby_leading = ruby_line_leading_separation(context.with_style(paragraph, style))?;
-    let origin =
-        WideOffset::<Inline>::from_wide(i64::from(indent).saturating_add(i64::from(ruby_leading)));
+    let origin = WideOffset::<Inline>::from_wide(clamped_wide_sum(
+        i64::from(indent),
+        i64::from(ruby_leading),
+    ));
     let resolved = resolve_line_tabs_from_origin(
         paragraph,
         context,
@@ -452,8 +455,8 @@ fn natural_line_body(preparation: &LinePreparation<'_>) -> Result<NaturalLineBod
         },
     )?;
     let content_width = resolved.advances.iter().fold(
-        i64::from(indent).saturating_add(i64::from(ruby_leading)),
-        |sum, advance| sum.saturating_add(i64::from(advance.units())),
+        clamped_wide_sum(i64::from(indent), i64::from(ruby_leading)),
+        |sum, advance| clamped_wide_sum(sum, i64::from(advance.units())),
     );
     Ok(NaturalLineBody {
         planned,
@@ -484,7 +487,7 @@ fn line_fit(preparation: &LinePreparation<'_>, occupied: i64) -> LineFit {
     let (content_width, sentence_space) =
         width_with_sentence_space(context.with_style(paragraph, style), occupied);
     let available = i64::from(paragraph.line_extent_units());
-    let remaining = available.saturating_sub(content_width);
+    let remaining = clamped_wide_difference(available, content_width);
     let alignment_offset = match paragraph.alignment {
         Alignment::Start | Alignment::Justify => 0,
         Alignment::Center => remaining
@@ -815,26 +818,25 @@ impl Composer {
 
     fn prepare_measurement_indexes(&mut self, paragraph: &Paragraph, style: &Style) {
         let cluster_count = paragraph.text.clusters().len();
-        self.prepared
-            .natural_prefix
-            .reserve(cluster_count.saturating_add(1));
-        self.prepared
-            .minimum_prefix
-            .reserve(cluster_count.saturating_add(1));
-        self.prepared
-            .reduction_prefix
-            .reserve(cluster_count.saturating_add(1));
+        for prefix in [
+            &mut self.prepared.natural_prefix,
+            &mut self.prepared.minimum_prefix,
+            &mut self.prepared.reduction_prefix,
+        ] {
+            if let Some(count) = cluster_count.checked_add(1) {
+                prefix.reserve(count);
+            }
+            prefix.push(0);
+        }
         self.prepared.line_end_reduction.reserve(cluster_count);
-        self.prepared.natural_prefix.push(0);
-        self.prepared.minimum_prefix.push(0);
-        self.prepared.reduction_prefix.push(0);
+        self.prepared.line_head_reduction.reserve(cluster_count);
 
         for ordinal in 0..cluster_count {
             let natural = i64::from(effective_cluster_advance(paragraph, style, ordinal));
             let previous_natural = self.prepared.natural_prefix.last().copied().unwrap_or(0);
             self.prepared
                 .natural_prefix
-                .push(previous_natural.saturating_add(natural));
+                .push(clamped_wide_sum(previous_natural, natural));
 
             let minimum = if sets_nothing_at_a_line_head(paragraph, style, ordinal) {
                 0
@@ -844,15 +846,10 @@ impl Composer {
             let previous_minimum = self.prepared.minimum_prefix.last().copied().unwrap_or(0);
             self.prepared
                 .minimum_prefix
-                .push(previous_minimum.saturating_add(minimum));
+                .push(clamped_wide_sum(previous_minimum, minimum));
 
             self.line_scratch.reduction_sites.clear();
-            if paragraph
-                .text
-                .clusters()
-                .get(ordinal.saturating_add(1))
-                .is_some()
-            {
+            if ordinal < paragraph.text.clusters().windows(2).len() {
                 append_word_space_reduction_site(
                     paragraph,
                     ordinal,
@@ -870,7 +867,7 @@ impl Composer {
             let previous_capacity = self.prepared.reduction_prefix.last().copied().unwrap_or(0);
             self.prepared
                 .reduction_prefix
-                .push(previous_capacity.saturating_add(capacity));
+                .push(clamped_wide_sum(previous_capacity, capacity));
             self.prepared.line_head_reduction.push(
                 if sets_nothing_at_a_line_head(paragraph, style, ordinal) {
                     capacity
@@ -936,16 +933,16 @@ impl Composer {
         let Widow::MinimumClusters(minimum) = paragraph.widow else {
             return Ok(());
         };
-        if self.widow_is_satisfied(paragraph) {
+        let natural_clusters = self.last_line_clusters()?;
+        if natural_clusters >= usize::from(minimum) {
             return Ok(());
         }
-        let natural_clusters = self.last_line_clusters(paragraph);
         let natural = core::mem::take(&mut self.chosen);
         core::mem::swap(&mut self.nodes, &mut self.natural_nodes);
         self.search(ParagraphInput { paragraph, style }, trace, paragraph.widow)?;
         self.backtrack()?;
-        let bought_clusters = self.last_line_clusters(paragraph);
-        let bought = self.chosen.len() == natural.len() && self.widow_is_satisfied(paragraph);
+        let bought_clusters = self.last_line_clusters()?;
+        let bought = self.chosen.len() == natural.len() && bought_clusters >= usize::from(minimum);
         if trace.wants(Categories::WIDOW) {
             trace.push(
                 Site::paragraph(
@@ -955,9 +952,9 @@ impl Composer {
                 Fact::WidowPass {
                     minimum: usize::from(minimum),
                     natural_clusters,
-                    natural_lines: natural.len().saturating_sub(1),
+                    natural_lines: natural.windows(2).len(),
                     bought_clusters,
-                    bought_lines: self.chosen.len().saturating_sub(1),
+                    bought_lines: self.chosen.windows(2).len(),
                     bought,
                 },
             );
@@ -971,29 +968,14 @@ impl Composer {
     }
 
     /// How many clusters the arrangement now chosen leaves on its last line.
-    fn last_line_clusters(&self, paragraph: &Paragraph) -> usize {
-        let Some(last) = self.chosen.len().checked_sub(2) else {
-            return 0;
+    fn last_line_clusters(&self) -> Result<usize, ComposeError> {
+        let [.., start, end] = self.chosen.as_slice() else {
+            return Err(missing_origin());
         };
-        let start = self.candidates[self.chosen[last]].offset;
-        let end = self.candidates[self.chosen[last.saturating_add(1)]].offset;
-        cluster_index_at_or_after(paragraph, end)
-            .saturating_sub(cluster_index_at_or_after(paragraph, start))
-    }
-
-    /// Whether the arrangement now chosen gives its last line the minimum the caller asked.
-    fn widow_is_satisfied(&self, paragraph: &Paragraph) -> bool {
-        let Widow::MinimumClusters(minimum) = paragraph.widow else {
-            return true;
-        };
-        let Some(last) = self.chosen.len().checked_sub(2) else {
-            return true;
-        };
-        let start = self.candidates[self.chosen[last]].offset;
-        let end = self.candidates[self.chosen[last.saturating_add(1)]].offset;
-        let count = cluster_index_at_or_after(paragraph, end)
-            .saturating_sub(cluster_index_at_or_after(paragraph, start));
-        count >= usize::from(minimum)
+        let ordinals = &self.prepared.candidate_ordinals;
+        let first = *ordinals.get(*start).ok_or_else(missing_origin)?;
+        let last = *ordinals.get(*end).ok_or_else(missing_origin)?;
+        last.checked_sub(first).ok_or_else(missing_origin)
     }
 
     fn search(
@@ -1110,12 +1092,21 @@ impl Composer {
         }
         let line = self.candidate_line(edge, start.line_count)?;
         if !self.prepared.regular {
-            self.charge_transitions(
-                line.context
-                    .end
-                    .saturating_sub(line.context.start)
-                    .saturating_add(pass.input.paragraph.constructs.len()),
-            )?;
+            let clusters = line
+                .context
+                .end
+                .checked_sub(line.context.start)
+                .ok_or_else(missing_origin)?;
+            let work = clusters
+                .checked_add(pass.input.paragraph.constructs.len())
+                .ok_or_else(|| {
+                    ComposeError::new(
+                        CompositionResource::SearchTransitions,
+                        self.limits.max_search_transitions(),
+                        usize::MAX,
+                    )
+                })?;
+            self.charge_transitions(work)?;
         }
         let measurement = self.measure_candidate_line(pass.input, line)?;
         let charges = Self::candidate_charges(pass, line, &measurement);
@@ -1127,7 +1118,11 @@ impl Composer {
                 cost: total_cost,
                 edge: charges.edge_cost,
                 previous: edge.start,
-                line_count: line.context.index.saturating_add(1),
+                line_count: line
+                    .context
+                    .index
+                    .checked_add(1)
+                    .ok_or_else(missing_origin)?,
             };
         }
         let evaluation = CandidateEvaluation {
@@ -1231,9 +1226,7 @@ impl Composer {
             is_last,
             ..
         } = line;
-        let delta = measurement
-            .available
-            .saturating_sub(measurement.reduced_width);
+        let delta = clamped_wide_difference(measurement.available, measurement.reduced_width);
         let shortfall = line_shortfall(delta, pass.em);
         let badness = line_badness(shortfall, is_last, style.adjustment_preference());
         let discretionary = if candidate.discretionary {

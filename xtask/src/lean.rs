@@ -1928,8 +1928,18 @@ mod tests {
             ),
             (
                 composition,
-                "count >= usize::from(minimum)",
-                "count > usize::from(minimum)",
+                "bought_clusters >= usize::from(minimum)",
+                "bought_clusters > usize::from(minimum)",
+            ),
+            (
+                composition,
+                "if natural_clusters >= usize::from(minimum)",
+                "if natural_clusters > usize::from(minimum)",
+            ),
+            (
+                composition,
+                "last.checked_sub(first)",
+                "first.checked_sub(last)",
             ),
             (composition, "if bought {", "if !bought {"),
         ] {
