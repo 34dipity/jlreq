@@ -15,6 +15,7 @@ const ROOT: &str = "crates/jlreq-core/src/lib.rs";
 const AXIS: &str = "crates/jlreq-core/src/axis.rs";
 const REGION: &str = "crates/jlreq-core/src/region.rs";
 const CURSOR: &str = "crates/jlreq-core/src/region/grid/cursor.rs";
+const ELEMENTS: &str = "crates/jlreq-core/src/region/grid/cursor/elements.rs";
 const TABLE: &str = "crates/jlreq-core/src/region/grid/cursor/table.rs";
 const FIGURE: &str = "crates/jlreq-core/src/region/grid/illustration.rs";
 const FOOTNOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
@@ -30,6 +31,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         (REGION, "grid"),
         (GRID, "cursor"),
         (CURSOR, "table"),
+        (CURSOR, "elements"),
         (GRID, "footnotes"),
         (GRID, "illustration"),
     ] {
@@ -41,6 +43,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, FOOTNOTES)?, NOTES)?;
     primitives(required(tree, FIGURE)?, ILLUSTRATION)?;
     primitives(required(tree, TABLE)?, TABLE_FLOW)?;
+    primitives(required(tree, ELEMENTS)?, COLUMN)?;
     let axis = required(tree, AXIS)?;
     for decrement in ["0", "1"] {
         if primitives(axis, &EXTENT.replace("SUBTRACT", decrement)).is_ok() {
@@ -157,7 +160,197 @@ def dataPrefix (room : Nat) : List Nat → Nat
 def tableCount (room : Nat) (caption header rows : List Nat) : Nat :=
   if caption.sum > room then 0
   else if header.sum > room - caption.sum then 0
-  else dataPrefix (room - caption.sum - header.sum) rows";
+  else dataPrefix (room - caption.sum - header.sum) rows
+
+def bodyLimit (free gap : Nat) (notes : Bool) : Int :=
+  if notes then (free : Int) - gap else free
+
+def admitNote (first : Bool) (free used gap depth : Nat) : Option Nat :=
+  match noteRoom first free depth with
+  | none => none
+  | some rest =>
+    if (used : Int) ≤ bodyLimit rest gap (decide (used > 0)) then some rest else none";
+
+const COLUMN: &str = r"
+impl Column {
+    const fn bottom(
+        remaining: BlockExtent,
+        gap: BlockExtent,
+        has_notes: bool,
+    ) -> Option<BlockExtent> {
+        if has_notes {
+            remaining.checked_sub(gap)
+        } else {
+            Some(remaining)
+        }
+    }
+
+    fn edge(&self) -> Option<BlockExtent> {
+        Self::bottom(
+            self.remaining,
+            self.cursor.grid.line_gap,
+            !self.notes.is_empty(),
+        )
+    }
+
+    fn used(&self, slot: i32) -> Option<BlockExtent> {
+        let grid = self.cursor.grid;
+        if slot == 0_i32 {
+            return Some(BlockExtent::zero());
+        }
+        block_extent(grid.em).grid_span(slot, grid.line_gap)
+    }
+
+    fn occupied(&self) -> bool {
+        self.cursor.slot != 0_i32 || !self.notes.is_empty()
+    }
+
+    fn close_notes(&mut self) -> Option<()> {
+        if self.notes.is_empty() {
+            return Some(());
+        }
+        let grid = self.cursor.grid;
+        let bottom = grid.bottom_notes(self.cursor.ordinal, &self.notes)?;
+        if bottom.len() != self.numbers.len() {
+            return None;
+        }
+        for (index, part) in self.numbers.drain(..).zip(bottom) {
+            let FootnotePlacement::Note { position, rule, .. } = part else {
+                return None;
+            };
+            self.rows.push(PlacedElement {
+                index,
+                position,
+                kind: PageElementKind::Footnote(rule),
+            });
+        }
+        self.notes.clear();
+        self.remaining = grid.size.block();
+        Some(())
+    }
+
+    fn advance(&mut self) -> Option<()> {
+        self.close_notes()?;
+        self.cursor = self.cursor.next_column()?;
+        if let Some((index, item)) = self.deferred.take() {
+            self.insert_figure(index, item, IllustrationPosition::NextColumn)?;
+        }
+        Some(())
+    }
+
+    fn line(&mut self, index: usize, depth: BlockExtent) -> Option<()> {
+        let grid = self.cursor.grid;
+        let cell = block_extent(grid.em);
+        let count = depth.covering_cells(cell, grid.line_gap)?;
+        if count > grid.lines {
+            return None;
+        }
+        loop {
+            let last = self.cursor.slot.checked_add(count)?;
+            if last <= grid.lines && self.used(last)? <= self.edge()? {
+                let first = cell.grid_origin(self.cursor.slot, grid.lines, grid.line_gap)?;
+                let position = self.cursor.on_line(first, depth)?;
+                self.rows.push(PlacedElement {
+                    index,
+                    position,
+                    kind: PageElementKind::Line,
+                });
+                self.cursor.slot = last;
+                return Some(());
+            }
+            self.advance()?;
+        }
+    }
+
+    fn note_room(&self, note: FootnoteLine) -> Option<BlockExtent> {
+        let space = note.take(self.remaining, self.notes.is_empty())?;
+        let leading = Self::bottom(space, self.cursor.grid.line_gap, self.cursor.slot > 0_i32)?;
+        (self.used(self.cursor.slot)? <= leading).then_some(space)
+    }
+
+    fn note(&mut self, index: usize, note: FootnoteLine) -> Option<()> {
+        let grid = self.cursor.grid;
+        if self.cursor.mode != WritingMode::HorizontalTb || !note.fits_column(grid) {
+            return None;
+        }
+        loop {
+            if let Some(space) = self.note_room(note) {
+                self.remaining = space;
+                self.numbers.push(index);
+                self.notes.push(note);
+                return Some(());
+            }
+            self.advance()?;
+        }
+    }
+
+    fn heading(
+        &mut self,
+        index: usize,
+        heading: BlockHeading,
+        depths: &[BlockExtent],
+    ) -> Option<()> {
+        if self.deferred.is_some() {
+            self.advance()?;
+        }
+        let mut next = self.cursor;
+        let initial = next.heading(heading, depths)?;
+        let placements = if next.ordinal == self.cursor.ordinal
+            && !self.notes.is_empty()
+            && self.used(next.slot)? >= self.edge()?
+        {
+            self.advance()?;
+            next = self.cursor;
+            next.heading(heading, depths)?
+        } else {
+            initial
+        };
+        if next.ordinal != self.cursor.ordinal {
+            self.close_notes()?;
+        }
+        self.cursor = next;
+        for (line, position) in placements.into_iter().enumerate() {
+            self.rows.push(PlacedElement {
+                index,
+                position,
+                kind: PageElementKind::Heading(line),
+            });
+        }
+        Some(())
+    }
+
+    fn table(&mut self, index: usize, table: DividableTable<'_>) -> Option<()> {
+        if !table.valid(self.cursor.grid.line_extent) {
+            return None;
+        }
+        if self.deferred.is_some() {
+            self.advance()?;
+        }
+        let mut start = 0;
+        loop {
+            let Some((part, after)) = table.fragment(self.cursor, start, self.edge()?) else {
+                if !self.occupied() {
+                    return None;
+                }
+                self.advance()?;
+                continue;
+            };
+            let position = part.position();
+            start = part.rows().end;
+            self.rows.push(PlacedElement {
+                index,
+                position,
+                kind: PageElementKind::Table(part),
+            });
+            self.cursor = after;
+            if start == table.row_count() {
+                return Some(());
+            }
+            self.advance()?;
+        }
+    }
+}
+";
 
 const TABLE_FLOW: &str = r"
 impl<'a> DividableTable<'a> {

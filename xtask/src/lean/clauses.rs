@@ -85,6 +85,8 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "columnAddress" | "spreadSide" | "keepsIllustration" => ("position", "none"),
         "alignPage" | "pageStart" => ("heading_start", "none"),
         "noteRoom" => ("take", "none"),
+        "admitNote" => ("note_room", "none"),
+        "bodyLimit" => ("bottom", "none"),
         "notePrefix" => ("fill", "none"),
         "noteMeasure" => ("footnote_measure", "none"),
         "closingHeight" => ("closing_height", "none"),
@@ -833,6 +835,7 @@ fn dividable_table_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.table_spreads", "tableHeader"),
         ("Jlreq.PageGrid.data_prefix", "dataPrefix"),
         ("Jlreq.PageGrid.table_group", "tableCount"),
+        ("Jlreq.PageGrid.table_clearance", "bodyLimit"),
     ] {
         require("4.4.6", name, model, |en, ja| {
             ordered_passages(
@@ -934,17 +937,17 @@ fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
                 && ja.contains("脚注の下端は，版面又は段の領域の最下端にそろえる")
         });
     }
-    require(
-        "4.2.5",
-        "Jlreq.PageGrid.note_remainder",
-        "noteRoom",
-        |en, ja| {
+    for (name, model) in [
+        ("Jlreq.PageGrid.note_remainder", "noteRoom"),
+        ("Jlreq.PageGrid.note_clearance", "admitNote"),
+    ] {
+        require("4.2.5", name, model, |en, ja| {
             en.contains("a half em of a footnote character size")
                 && ja.contains("脚注の文字サイズの二分くらい")
                 && en.contains("The line gap between the line and the footnote is slightly wider")
                 && ja.contains("区切るための罫線と脚注との行間は，脚注の行間よりやや広く")
-        },
-    );
+        });
+    }
     for name in [
         "Jlreq.PageGrid.whole_footnote_cells",
         "Jlreq.PageGrid.no_footnote_cell",
