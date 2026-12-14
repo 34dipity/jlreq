@@ -77,7 +77,8 @@ fn figure_75(en: &str, ja: &str) -> bool {
 fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
         "lineOrigin" => ("line_origin", "none"),
-        "columnAddress" | "spreadSide" => ("position", "none"),
+        "weightedProduct" => ("weighted", "none"),
+        "columnAddress" | "spreadSide" | "keepsIllustration" => ("position", "none"),
         "alignPage" | "pageStart" => ("heading_start", "none"),
         "noteRoom" => ("take", "none"),
         "notePrefix" => ("fill", "none"),
@@ -822,6 +823,40 @@ fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn illustration_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.illustration_ratio", "keepsIllustration"),
+        ("Jlreq.PageGrid.illustration_boundary", "keepsIllustration"),
+        ("Jlreq.PageGrid.weighted_products", "weightedProduct"),
+    ] {
+        require("4.3.5", name, model, |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "the illustration is placed directly after the line in which the anchor",
+                        "リンクの指定が出現した行の直後に図版を配置する",
+                    ),
+                    (
+                        "the relation between a and b is a ≧ 2b",
+                        "aとbとの関係がa ≧ 2bの場合",
+                    ),
+                    (
+                        "including the line with the anchor",
+                        "リンクの指定がある行を含め図版の領域と重なる行は次のページに移動する",
+                    ),
+                    (
+                        "the free area is filled with main text taken from the following page",
+                        "図版を次のページに移動し，その空いた領域には，次のページから本文のテキストをもってくる",
+                    ),
+                    ("these proportions can be modified", "この比率は変更できる"),
+                ],
+            )
+        });
+    }
+}
+
 fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for name in [
         "Jlreq.PageGrid.carry_first",
@@ -991,6 +1026,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
         }
     };
     page_rules(&mut require);
+    illustration_rules(&mut require);
     footnote_rules(&mut require);
     heading_rules(&mut require);
     line_rules(&mut require);

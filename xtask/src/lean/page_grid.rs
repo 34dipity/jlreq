@@ -15,6 +15,7 @@ const ROOT: &str = "crates/jlreq-core/src/lib.rs";
 const AXIS: &str = "crates/jlreq-core/src/axis.rs";
 const REGION: &str = "crates/jlreq-core/src/region.rs";
 const CURSOR: &str = "crates/jlreq-core/src/region/grid/cursor.rs";
+const FIGURE: &str = "crates/jlreq-core/src/region/grid/illustration.rs";
 const FOOTNOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
 const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
 const MODEL: &str = "proofs/lean/Jlreq/PageGrid.lean";
@@ -28,6 +29,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         (REGION, "grid"),
         (GRID, "cursor"),
         (GRID, "footnotes"),
+        (GRID, "illustration"),
     ] {
         smt::core_module_link(required(tree, file)?, module)
             .map_err(|error| Error::Syntax(error.to_string()))?;
@@ -35,6 +37,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, GRID)?, GEOMETRY)?;
     primitives(required(tree, CURSOR)?, HEADING)?;
     primitives(required(tree, FOOTNOTES)?, NOTES)?;
+    primitives(required(tree, FIGURE)?, ILLUSTRATION)?;
     let axis = required(tree, AXIS)?;
     for decrement in ["0", "1"] {
         if primitives(axis, &EXTENT.replace("SUBTRACT", decrement)).is_ok() {
@@ -128,7 +131,67 @@ def notePrefix (first : Bool) (room : Nat) : List Nat → Nat
 
 def bandCost (first : Bool) : List Nat → Nat
   | [] => 0
-  | d :: ds => noteCost first d + bandCost false ds";
+  | d :: ds => noteCost first d + bandCost false ds
+
+def weightedProduct (extent weight : Nat) : Option Nat :=
+  if extent * weight ≤ 4611686018427387903 then some (extent * weight) else none
+
+def keepsIllustration (depth room inside outside : Nat) : Bool :=
+  if depth ≤ room then true
+  else decide (room * outside ≥ (depth - room) * inside)";
+
+const ILLUSTRATION: &str = r#"
+impl Illustration {
+    #[must_use]
+    pub const fn new(size: Size) -> Self {
+        Self {
+            size,
+            inside: 2,
+            outside: 1,
+        }
+    }
+
+    pub const fn with_weight(mut self, inside: i32, outside: i32) -> Result<Self, InputError> {
+        if inside <= 0_i32 || outside <= 0_i32 {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "illustration weights must be positive",
+            ));
+        }
+        self.inside = inside;
+        self.outside = outside;
+        Ok(self)
+    }
+
+    #[must_use]
+    pub const fn size(self) -> Size {
+        self.size
+    }
+
+    #[must_use]
+    pub fn position(self, grid: PageGrid, remaining: BlockExtent) -> Option<IllustrationPosition> {
+        let depth = self.size.block();
+        let capacity = grid.size.block();
+        if remaining.is_negative()
+            || remaining > capacity
+            || depth > capacity
+            || self.size.inline() > grid.line_extent
+        {
+            return None;
+        }
+        if depth <= remaining {
+            return Some(IllustrationPosition::AfterReference);
+        }
+        let overflow = depth.checked_sub(remaining)?;
+        if remaining.weighted(self.outside)? >= overflow.weighted(self.inside)? {
+            Some(IllustrationPosition::ColumnFoot)
+        } else {
+            Some(IllustrationPosition::NextColumn)
+        }
+    }
+}
+"#;
 
 const NOTES: &str = r"
 impl FootnoteLine {
@@ -335,6 +398,11 @@ impl<A: Axis> Extent<A> {
         self.units > 0
     }
 
+    pub(crate) fn weighted(self, factor: i32) -> Option<WideExtent<A>> {
+        i64::from(self.units)
+            .checked_mul(i64::from(factor))
+            .map(WideExtent::from_wide)
+    }
     pub(crate) fn whole_cells(self, cell: Self) -> Option<(Self, Self)> {
         if !cell.is_positive() || cell > self {
             return None;
