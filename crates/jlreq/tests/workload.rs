@@ -46,7 +46,7 @@ const BLESS: &str = "JLREQ_BLESS";
 /// Beside the test rather than under `tests/goldens/`, which is the trace goldens' own directory and rejects a file belonging to no scenario of theirs.
 const GOLDEN: &str = "tests/workload.txt";
 
-fn fonts() -> Result<FontLibrary, Box<dyn Error>> {
+fn fonts() -> Result<FontLibrary, jlreq::LayoutError> {
     let mut fonts = FontLibrary::new();
     fonts.register_face(
         Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF),
@@ -71,7 +71,7 @@ struct Workload {
 }
 
 /// Ordinary Japanese prose at a book measure, which is the shape everything else is a deviation from.
-fn prose() -> Result<Workload, Box<dyn Error>> {
+fn prose() -> Result<Workload, jlreq::LayoutError> {
     let text = "日本語組版では、行長と約物の間隔を整える。".repeat(16);
     Ok(Workload {
         name: "prose.japanese",
@@ -81,7 +81,7 @@ fn prose() -> Result<Workload, Box<dyn Error>> {
 }
 
 /// Mixed direction and three faces, which is what makes font selection cost anything.
-fn mixed() -> Result<Workload, Box<dyn Error>> {
+fn mixed() -> Result<Workload, jlreq::LayoutError> {
     let text = "日本語 abc \u{645}\u{631}\u{62d}\u{628}\u{627} ".repeat(12);
     Ok(Workload {
         name: "prose.mixed-direction",
@@ -91,7 +91,7 @@ fn mixed() -> Result<Workload, Box<dyn Error>> {
 }
 
 /// Every typed construct at once, in vertical composition.
-fn constructs() -> Result<Workload, Box<dyn Error>> {
+fn constructs() -> Result<Workload, jlreq::LayoutError> {
     let text = "東京都割注の中身振分け段\n圏点圏点合印上付き下付き字取り12\t数式の後";
     let mut builder = DocumentBuilder::new(text);
     builder.mandatory_break(36)?;
@@ -119,16 +119,13 @@ fn constructs() -> Result<Workload, Box<dyn Error>> {
 }
 
 /// One span per character, which is the shape that makes itemization cost anything.
-fn spans() -> Result<Workload, Box<dyn Error>> {
+fn spans() -> Result<Workload, jlreq::LayoutError> {
     let text = "日本語ABC".repeat(24);
     let mut builder = DocumentBuilder::new(text.clone());
-    let mut at = 0;
     let mut alternate = false;
-    while at < text.len() {
-        let end = text[at..]
-            .char_indices()
-            .nth(1)
-            .map_or(text.len(), |(offset, _)| at.saturating_add(offset));
+    let mut positions = text.char_indices().peekable();
+    while let Some((at, _)) = positions.next() {
+        let end = positions.peek().map_or(text.len(), |(offset, _)| *offset);
         let style = if alternate {
             SpanStyle::plain().with_family("Tinos")
         } else {
@@ -136,7 +133,6 @@ fn spans() -> Result<Workload, Box<dyn Error>> {
         };
         builder.span(at..end, style)?;
         alternate = !alternate;
-        at = end;
     }
     Ok(Workload {
         name: "spans.one-per-character",
@@ -146,7 +142,7 @@ fn spans() -> Result<Workload, Box<dyn Error>> {
 }
 
 /// A measure narrow enough that every line is adjusted, which is the ladder's own cost.
-fn tight() -> Result<Workload, Box<dyn Error>> {
+fn tight() -> Result<Workload, jlreq::LayoutError> {
     let text = "日本語組版では、約物の間隔を整える。".repeat(12);
     Ok(Workload {
         name: "prose.tight-measure",
@@ -155,12 +151,18 @@ fn tight() -> Result<Workload, Box<dyn Error>> {
     })
 }
 
-fn workloads() -> Result<Vec<Workload>, Box<dyn Error>> {
+fn workloads() -> Result<Vec<Workload>, jlreq::LayoutError> {
     Ok(vec![prose()?, mixed()?, constructs()?, spans()?, tight()?])
 }
 
+impl From<std::fmt::Error> for FixtureError {
+    fn from(error: std::fmt::Error) -> Self {
+        Self::Mismatch(error.to_string())
+    }
+}
+
 /// What one workload costs, as lines a reader can diff.
-fn render(workload: &Workload, fonts: &FontLibrary) -> Result<String, Box<dyn Error>> {
+fn render(workload: &Workload, fonts: &FontLibrary) -> Result<String, FixtureError> {
     let mut trace =
         DocumentTrace::with_categories(Categories::ALL, jlreq::core::trace::Categories::ALL);
     let mut engine = LayoutEngine::new();
@@ -173,7 +175,9 @@ fn render(workload: &Workload, fonts: &FontLibrary) -> Result<String, Box<dyn Er
     let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
     for event in trace.events() {
         let slot = counts.entry(event.kind()).or_default();
-        *slot = slot.saturating_add(1);
+        *slot = slot
+            .checked_add(1)
+            .ok_or_else(|| FixtureError::Mismatch("event count exceeds usize".into()))?;
     }
 
     let mut out = String::new();

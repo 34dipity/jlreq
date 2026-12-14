@@ -25,7 +25,7 @@ use jlreq::{
     TrimSide,
 };
 
-fn fixture() -> Result<FontLibrary, Box<dyn std::error::Error>> {
+fn fixture() -> Result<FontLibrary, jlreq::LayoutError> {
     let mut fonts = FontLibrary::new();
     fonts.register_face(
         Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF),
@@ -38,13 +38,13 @@ fn fixture() -> Result<FontLibrary, Box<dyn std::error::Error>> {
 const POINTS: f32 = 32.0;
 const EM: i32 = 32 * 64;
 
-fn options() -> Result<LayoutOptions, Box<dyn std::error::Error>> {
-    Ok(LayoutOptions::try_new(POINTS * 10.0, POINTS)?)
+fn options() -> Result<LayoutOptions, jlreq::LayoutError> {
+    LayoutOptions::try_new(POINTS * 10.0, POINTS)
 }
 
-fn compose(text: &str) -> Result<TextLayout, Box<dyn std::error::Error>> {
+fn compose(text: &str) -> Result<TextLayout, jlreq::LayoutError> {
     let fonts = fixture()?;
-    Ok(jlreq::layout(text, &fonts, options()?)?)
+    jlreq::layout(text, &fonts, options()?)
 }
 
 #[test]

@@ -29,7 +29,7 @@ use std::sync::Arc;
 use jlreq::trace::{Categories, DocumentTrace};
 use jlreq::{FontLibrary, FontStyle, LayoutEngine, LayoutOptions};
 
-fn fonts() -> Result<FontLibrary, Box<dyn Error>> {
+fn fonts() -> Result<FontLibrary, jlreq::LayoutError> {
     let mut fonts = FontLibrary::new();
     fonts.register_face(
         Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF),
@@ -39,17 +39,18 @@ fn fonts() -> Result<FontLibrary, Box<dyn Error>> {
 }
 
 /// Every event kind the trace recorded, with how many times it fired.
-fn counted(text: &str, options: &LayoutOptions) -> Result<BTreeMap<String, usize>, Box<dyn Error>> {
+fn counted(text: &str, options: &LayoutOptions) -> Result<BTreeMap<String, usize>, FixtureError> {
     let fonts = fonts()?;
     let mut engine = LayoutEngine::new();
     let mut trace =
         DocumentTrace::with_categories(Categories::ALL, jlreq_core::trace::Categories::ALL);
     trace.set_max_events(usize::MAX);
-    let _layout = engine.layout_traced(
+    let layout = engine.layout_traced(
         text,
         jlreq::LayoutContext::new(&fonts, options.clone()),
         &mut trace,
     )?;
+    ensure!(layout.source() == text);
     ensure!(
         !trace.is_truncated(),
         "the counter trace hit its ceiling, so these counts are of a prefix"
@@ -57,7 +58,9 @@ fn counted(text: &str, options: &LayoutOptions) -> Result<BTreeMap<String, usize
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for event in trace.events() {
         let seen = counts.entry(event.kind().to_owned()).or_default();
-        *seen = seen.saturating_add(1);
+        *seen = seen
+            .checked_add(1)
+            .ok_or_else(|| FixtureError::Mismatch("event count exceeds usize".into()))?;
     }
     Ok(counts)
 }

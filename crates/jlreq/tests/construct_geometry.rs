@@ -39,7 +39,7 @@ use jlreq::{DocumentBuilder, FontLibrary, FontStyle, LayoutOptions, WritingMode}
 /// 16 pt in 26.6 fixed point: the em every cluster in these documents is set at, and the width a line of them takes.
 const EM: i32 = 1024;
 
-fn fixture() -> Result<FontLibrary, Box<dyn std::error::Error>> {
+fn fixture() -> Result<FontLibrary, jlreq::LayoutError> {
     let mut fonts = FontLibrary::new();
     fonts.register_face(
         Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF),
@@ -122,7 +122,7 @@ fn a_tate_chu_yoko_run_is_centered_in_its_line_at_every_member_count()
         )?;
 
         let line = &layout.lines()[0];
-        let run = members.saturating_mul(EM);
+        let run = members * EM;
         let extent = EM.max(run);
         ensure_eq!(
             line.block_extent_fixed().units(),
@@ -136,12 +136,12 @@ fn a_tate_chu_yoko_run_is_centered_in_its_line_at_every_member_count()
             .filter(|glyph| glyph.transform() == jlreq::GlyphTransform::TateChuYoko)
             .map(|glyph| {
                 let (x, _, width, _) = glyph.cell_bounds().as_26_6();
-                (x, x.saturating_add(width))
+                (x, x + width)
             })
             .collect();
         ensure_eq!(cells.len(), count, "{members} member(s)");
 
-        let surplus = extent.saturating_sub(run);
+        let surplus = extent - run;
         let expected = (
             line.origin().x_26_6() - extent + surplus / 2,
             line.origin().x_26_6() - surplus / 2,

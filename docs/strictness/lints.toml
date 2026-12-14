@@ -30,16 +30,7 @@
 "crates/jlreq-core/tests/error_reachability.rs" = 4
 "crates/jlreq-core/tests/frame_normalization.rs" = 1
 "crates/jlreq-core/tests/trace_addresses.rs" = 1
-"crates/jlreq/tests/construct_geometry.rs" = 1
-"crates/jlreq/tests/construct_matrix.rs" = 1
-"crates/jlreq/tests/document_trace.rs" = 1
-"crates/jlreq/tests/geometry.rs" = 2
 "crates/jlreq/tests/high_level.rs" = 3
-"crates/jlreq/tests/line_trims.rs" = 3
-"crates/jlreq/tests/replay.rs" = 3
-"crates/jlreq/tests/shrink.rs" = 3
-"crates/jlreq/tests/work_counters.rs" = 2
-"crates/jlreq/tests/workload.rs" = 8
 "xtask/tests/fuzz.rs" = 1
 "xtask/tests/syntax.rs" = 1
 
@@ -99,9 +90,7 @@
 "crates/jlreq-core/tests/trace_goldens.rs" = 1
 "crates/jlreq/examples/benchmark.rs" = 5
 "crates/jlreq/tests/behavior_support/lock.rs" = 3
-"crates/jlreq/tests/document_trace.rs" = 3
 "crates/jlreq/tests/high_level.rs" = 11
-"crates/jlreq/tests/work_counters.rs" = 1
 "fuzz/fuzz_targets/font_name_table.rs" = 2
 "fuzz/fuzz_targets/high_level_layout.rs" = 16
 "xtask/src/inventory.rs" = 1
@@ -171,15 +160,8 @@
 "crates/jlreq/tests/behavior_support/lock.rs" = 3
 "crates/jlreq/tests/behavior_support/scenarios.rs" = 21
 "crates/jlreq/tests/behavior_support/seeds.rs" = 14
-"crates/jlreq/tests/construct_geometry.rs" = 3
-"crates/jlreq/tests/construct_matrix.rs" = 2
 "crates/jlreq/tests/flow.rs" = 2
-"crates/jlreq/tests/geometry.rs" = 4
 "crates/jlreq/tests/high_level.rs" = 19
-"crates/jlreq/tests/replay.rs" = 1
-"crates/jlreq/tests/shrink.rs" = 1
-"crates/jlreq/tests/work_counters.rs" = 1
-"crates/jlreq/tests/workload.rs" = 2
 "fuzz/fuzz_targets/composition.rs" = 5
 "fuzz/fuzz_targets/font_name_table.rs" = 2
 "fuzz/fuzz_targets/high_level_layout.rs" = 1

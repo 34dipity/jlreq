@@ -35,7 +35,7 @@ use jlreq::{
 /// A greedy shrinker's cost is bounded by its keeps, and each of these has a handful; the budget is the difference between a reduction that no longer terminates being reported here and being reported by a test runner's timeout, which names nothing.
 const BUDGET: usize = 2_000;
 
-fn fonts() -> Result<FontLibrary, Box<dyn Error>> {
+fn fonts() -> Result<FontLibrary, jlreq::LayoutError> {
     let mut fonts = FontLibrary::new();
     fonts.register_face(
         Arc::<[u8]>::from(font_test_data::TINOS_SUBSET),
@@ -53,13 +53,13 @@ const AFTER_CUT: &str = "abcghij";
 
 fn build(
     fonts: &FontLibrary,
-    with: impl FnOnce(&mut DocumentBuilder) -> Result<(), Box<dyn Error>>,
-) -> Result<replay::Bundle, Box<dyn Error>> {
+    with: impl FnOnce(&mut DocumentBuilder) -> Result<(), jlreq::LayoutError>,
+) -> Result<replay::Bundle, jlreq::LayoutError> {
     let mut builder = DocumentBuilder::new(TEXT.to_owned());
     with(&mut builder)?;
     let document = builder.build()?;
     let options = LayoutOptions::try_new(240.0, 16.0)?;
-    Ok(replay::read(&replay::write(&document, &options, fonts))?)
+    replay::read(&replay::write(&document, &options, fonts))
 }
 
 /// A shrink that reached a fixed point made one pass per keep and one more that kept nothing.
@@ -73,8 +73,8 @@ fn converged(shrunk: &replay::Shrunk) {
         shrunk.tried()
     );
     assert_eq!(
-        shrunk.rounds(),
-        shrunk.kept().saturating_add(1),
+        Some(shrunk.rounds()),
+        shrunk.kept().checked_add(1),
         "{} keep(s) over {} pass(es)",
         shrunk.kept(),
         shrunk.rounds()

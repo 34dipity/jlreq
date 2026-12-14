@@ -134,7 +134,6 @@
 
 [files."crates/jlreq/tests/workload.rs"]
 "clippy::disallowed_methods" = 3
-"clippy::string_slice" = 1
 
 [files."xtask/src/classes.rs"]
 "clippy::suspicious_operation_groupings" = 1

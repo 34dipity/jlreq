@@ -38,7 +38,7 @@ type Cell = (i32, i32, i32, i32);
 /// One of a cell's coordinates, picked by text axis rather than by screen name.
 type Axis = fn(Cell) -> i32;
 
-fn fixture() -> Result<FontLibrary, Box<dyn std::error::Error>> {
+fn fixture() -> Result<FontLibrary, jlreq::LayoutError> {
     let mut fonts = FontLibrary::new();
     fonts.register_face(
         Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF),
@@ -98,7 +98,7 @@ fn the_scheduled_geometry_capture_preserves_sound_layout_and_engine_reuse() {
 }
 
 /// Every layout this file composes, with a name to report it under.
-fn corpus(fonts: &FontLibrary) -> Result<Vec<(String, TextLayout)>, Box<dyn std::error::Error>> {
+fn corpus(fonts: &FontLibrary) -> Result<Vec<(String, TextLayout)>, jlreq::LayoutError> {
     let mut corpus = Vec::new();
     for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
         for (name, text) in [
@@ -203,7 +203,7 @@ fn a_class_boundary_spends_its_conditional_space_once() -> Result<(), Box<dyn st
         .iter()
         .map(|glyph| {
             let (x, _, width, _) = glyph.cell_bounds().as_26_6();
-            x.saturating_add(width)
+            x + width
         })
         .max()
         .unwrap_or_default();
@@ -399,7 +399,7 @@ fn a_line_may_hang_its_whole_tail_past_the_measure() -> Result<(), Box<dyn std::
             .iter()
             .map(|glyph| {
                 let (x, _, width, _) = glyph.cell_bounds().as_26_6();
-                x.saturating_add(width)
+                x + width
             })
             .max()
             .unwrap_or_default();
@@ -479,7 +479,7 @@ fn a_forced_break_leaves_a_line_that_accounts_for_itself() -> Result<(), Box<dyn
     let whole = jlreq::layout(text, &fonts, options)?;
     for line in whole.lines() {
         ensure_eq!(
-            line.inline_extent_fixed().units(),
+            Some(line.inline_extent_fixed().units()),
             cell_span(line),
             "line {} without a forced break",
             line.index()
@@ -489,16 +489,15 @@ fn a_forced_break_leaves_a_line_that_accounts_for_itself() -> Result<(), Box<dyn
 }
 
 /// How far a line's cells reach along the inline axis, start to end.
-fn cell_span(line: &jlreq::TextLine) -> i32 {
+fn cell_span(line: &jlreq::TextLine) -> Option<i32> {
     let cells = || {
         line.glyphs()
             .iter()
             .map(|glyph| glyph.cell_bounds().as_26_6())
     };
     let start = cells().map(|(x, _, _, _)| x).min().unwrap_or_default();
-    let end = cells()
-        .map(|(x, _, width, _)| x.saturating_add(width))
-        .max()
-        .unwrap_or_default();
-    end.saturating_sub(start)
+    let end = cells().try_fold(start, |last, (x, _, width, _)| {
+        x.checked_add(width).map(|right| last.max(right))
+    })?;
+    end.checked_sub(start)
 }

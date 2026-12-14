@@ -61,7 +61,7 @@ type Attach = fn(&mut DocumentBuilder, usize) -> Result<(), jlreq::LayoutError>;
 /// Byte offset of the first kanji the construct is attached to: `前と`.
 const START: usize = 6;
 
-fn fixture() -> Result<FontLibrary, Box<dyn std::error::Error>> {
+fn fixture() -> Result<FontLibrary, jlreq::LayoutError> {
     let mut fonts = FontLibrary::new();
     fonts.register_face(
         Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF),
@@ -123,8 +123,14 @@ fn reading(clusters: usize) -> String {
     "あいうえお".chars().take(clusters).collect()
 }
 
-const fn range(clusters: usize) -> std::ops::Range<usize> {
-    START..START.saturating_add(clusters.saturating_mul(3))
+fn range(clusters: usize) -> std::ops::Range<usize> {
+    let body = "前と一二三四五";
+    let end = body
+        .char_indices()
+        .skip_while(|(i, _)| *i < START)
+        .nth(clusters)
+        .map_or(body.len(), |(i, _)| i);
+    START..end
 }
 
 /// Every construct that hangs an annotation beside the text was once broken at the lengths that make the fixture paragraph wrap, and none of them is now.

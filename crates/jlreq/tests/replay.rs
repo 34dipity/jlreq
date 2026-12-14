@@ -27,7 +27,7 @@ use jlreq::{
     Widow, WritingMode, replay,
 };
 
-fn fonts() -> Result<FontLibrary, Box<dyn Error>> {
+fn fonts() -> Result<FontLibrary, jlreq::LayoutError> {
     let mut fonts = FontLibrary::new();
     fonts.register_face(
         Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF),
@@ -50,7 +50,7 @@ fn ensure(condition: bool, context: impl Into<String>) -> std::io::Result<()> {
 }
 
 /// Every option a bundle can carry, each set away from its default.
-fn options() -> Result<LayoutOptions, Box<dyn Error>> {
+fn options() -> Result<LayoutOptions, jlreq::LayoutError> {
     Ok(LayoutOptions::try_new(240.0, 16.0)?
         .with_writing_mode(WritingMode::VerticalRl)
         .with_alignment(Alignment::Justify)
@@ -99,7 +99,7 @@ fn options() -> Result<LayoutOptions, Box<dyn Error>> {
 /// A document holding every span control, every paragraph override and all nine constructs.
 ///
 /// The offsets are the byte offsets of the segments named beside them, and the two paragraphs are separated by a real newline because a paragraph style must fully contain every paragraph it touches — which is a fact about the text, not about the breaks.
-fn document() -> Result<jlreq::Document, Box<dyn Error>> {
+fn document() -> Result<jlreq::Document, jlreq::LayoutError> {
     let text = "東京都割注の中身振分け段\n圏点圏点合印上付き下付き字取り12\t数式の後";
     let mut builder = DocumentBuilder::new(text);
     builder.span(
@@ -174,7 +174,7 @@ fn document() -> Result<jlreq::Document, Box<dyn Error>> {
     builder.jidori(73..82, 4)?;
     builder.tate_chu_yoko(82..84)?;
     builder.formula(85..91)?;
-    Ok(builder.build()?)
+    builder.build()
 }
 
 #[test]
@@ -691,8 +691,8 @@ fn a_reported_layout_reduces_to_the_line_that_reported_it() -> Result<(), Box<dy
     );
 
     ensure_eq!(
-        shrunk.rounds(),
-        shrunk.kept().saturating_add(1),
+        Some(shrunk.rounds()),
+        shrunk.kept().checked_add(1),
         "{} keep(s) over {} pass(es)",
         shrunk.kept(),
         shrunk.rounds()

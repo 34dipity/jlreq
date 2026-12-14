@@ -234,7 +234,7 @@ fn break_document() -> Result<Document, LayoutError> {
     builder.build()
 }
 
-fn record(scenario: &Scenario) -> Result<String, Box<dyn Error>> {
+fn record(scenario: &Scenario) -> Result<String, LayoutError> {
     let fonts = fixture_fonts()?;
     let mut engine = LayoutEngine::new();
     let mut trace = DocumentTrace::with_categories(scenario.categories, scenario.core_categories);
@@ -313,11 +313,12 @@ fn the_corpus_still_reaches_every_family_it_names() -> Result<(), Box<dyn Error>
         let mut engine = LayoutEngine::new();
         let mut trace =
             DocumentTrace::with_categories(scenario.categories, scenario.core_categories);
-        let _traced = engine.layout_document_traced(
+        let traced = engine.layout_document_traced(
             &scenario.document,
             jlreq::LayoutContext::new(&fonts, scenario.options.clone()),
             &mut trace,
         );
+        ensure_eq!(traced?.source(), scenario.document.text());
         kinds.extend(trace.events().iter().map(|event| event.kind().to_owned()));
     }
     let reached: Vec<_> = kinds.iter().map(String::as_str).collect();
@@ -436,22 +437,24 @@ fn a_narrowed_trace_records_only_what_it_names() -> Result<(), Box<dyn Error>> {
     let mut everything = DocumentTrace::new();
     {
         let mut engine = LayoutEngine::new();
-        let _layout = engine.layout_document_traced(
+        let layout = engine.layout_document_traced(
             &document,
             jlreq::LayoutContext::new(&fonts, options.clone()),
             &mut everything,
         )?;
+        ensure_eq!(layout.source(), document.text());
     }
 
     let mut faces_only =
         DocumentTrace::with_categories(Categories::FACES, jlreq::core::trace::Categories::NONE);
     {
         let mut engine = LayoutEngine::new();
-        let _layout = engine.layout_document_traced(
+        let layout = engine.layout_document_traced(
             &document,
             jlreq::LayoutContext::new(&fonts, options),
             &mut faces_only,
         )?;
+        ensure_eq!(layout.source(), document.text());
     }
 
     ensure!(everything.events().len() > faces_only.events().len());
