@@ -134,7 +134,7 @@
 "xtask/src/comments/ocaml.rs" = 9
 "xtask/src/comments/racket.rs" = 3
 "xtask/src/comments/rust.rs" = 3
-"xtask/src/comments/scan.rs" = 8
+"xtask/src/comments/scan.rs" = 2
 "xtask/src/comments/shell.rs" = 6
 "xtask/src/engines.rs" = 4
 "xtask/src/examples.rs" = 5

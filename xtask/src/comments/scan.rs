@@ -9,6 +9,9 @@
 
 use std::ops::Range;
 
+#[cfg(kani)]
+mod kani_laws;
+
 /// Why a source did not lex: where, and what was left open or could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Error {
@@ -47,14 +50,14 @@ impl<'source> Cursor<'source> {
     pub(super) fn peek(&self, offset: usize) -> Option<u8> {
         self.source
             .as_bytes()
-            .get(self.at.saturating_add(offset))
+            .get(self.at.checked_add(offset)?)
             .copied()
     }
 
     /// The character `offset` bytes past the next one, if one starts exactly there.
     pub(super) fn char_at(&self, offset: usize) -> Option<char> {
         self.source
-            .get(self.at.saturating_add(offset)..)
+            .get(self.at.checked_add(offset)?..)
             .and_then(|rest| rest.chars().next())
     }
 
@@ -74,7 +77,7 @@ impl<'source> Cursor<'source> {
 
     /// Whether the next character is the first of its line.
     pub(super) fn line_start(&self) -> bool {
-        self.at == 0 || self.source.as_bytes().get(self.at.saturating_sub(1)) == Some(&b'\n')
+        self.at == 0 || self.previous() == Some('\n')
     }
 
     /// Whether everything on this line before the next character is a space or a tab.
@@ -86,21 +89,23 @@ impl<'source> Cursor<'source> {
 
     /// Read past the next character, whatever its width.
     pub(super) fn bump(&mut self) {
-        let width = self.char_at(0).map_or(1, char::len_utf8);
-        self.at = self.at.saturating_add(width);
+        if let Some(character) = self.char_at(0) {
+            self.skip(character.len_utf8());
+        }
     }
 
-    /// Read past the next `count` bytes, which the caller has seen are ASCII.
+    /// Consume a known prefix and stop at the end of the source.
     pub(super) const fn skip(&mut self, count: usize) {
-        self.at = self.at.saturating_add(count);
+        self.at = match self.at.checked_add(count) {
+            Some(end) if end <= self.source.len() => end,
+            _ => self.source.len(),
+        };
     }
 
     /// Read up to the end of this line, leaving the line feed itself unread.
     pub(super) fn skip_to_line_end(&mut self) {
         let rest = self.source.get(self.at..).unwrap_or_default();
-        self.at = self
-            .at
-            .saturating_add(rest.find('\n').unwrap_or(rest.len()));
+        self.skip(rest.find('\n').unwrap_or(rest.len()));
     }
 
     /// The range from `start` to the next character.
