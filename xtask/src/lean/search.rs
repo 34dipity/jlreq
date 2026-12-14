@@ -613,7 +613,10 @@ impl Composer {
             };
             let block = work.get_mut(index).ok_or_else(invalid)?;
             let last = block.candidates.len().checked_sub(1).ok_or_else(invalid)?;
-            if start == last || block.paragraph.text.clusters().is_empty() {
+            if block
+                .plan
+                .ends_paragraph(start, last, block.paragraph.text.clusters().is_empty())
+            {
                 let next = (index.checked_add(1).ok_or_else(invalid)?, 0);
                 let dest = state.next_paragraph();
                 let paths = graph

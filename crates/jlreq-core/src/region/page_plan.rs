@@ -42,6 +42,7 @@ pub struct PagePlan {
     illustrations: Vec<((usize, usize), usize, WrappedIllustration)>,
     orphan: u16,
     widow: u16,
+    keep_blanks: bool,
 }
 
 /// A paragraph and the physical location and measure used for each line.
@@ -180,6 +181,7 @@ impl PagePlan {
             illustrations: Vec::new(),
             orphan: 1,
             widow: 1,
+            keep_blanks: false,
         }
     }
 
@@ -243,6 +245,17 @@ impl PagePlan {
 
     pub(crate) const fn has_room(&self, at: PageSlot) -> bool {
         at.used < self.grid.lines_per_column()
+    }
+
+    /// Reserve a line for each empty paragraph, including an empty final paragraph.
+    #[must_use]
+    pub const fn with_blank_lines(mut self) -> Self {
+        self.keep_blanks = true;
+        self
+    }
+
+    pub(crate) const fn ends_paragraph(&self, start: usize, last: usize, empty: bool) -> bool {
+        start == last || (empty && !self.keep_blanks)
     }
 
     /// Set the paragraph line counts preferred before and after a column break.

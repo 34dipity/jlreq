@@ -60,6 +60,38 @@ fn a_retained_order_stays_optimal_for_a_common_suffix() {
 }
 
 #[kani::proof]
+fn only_retained_empty_paragraphs_begin_a_line() {
+    use super::PagePlan;
+    use crate::region::PageGrid;
+    let keep: bool = kani::any();
+    let empty: bool = kani::any();
+    let current: usize = kani::any();
+    let last: usize = kani::any();
+    kani::assume(current <= last);
+    let plan = PagePlan::new(PageGrid::new(8, 4, 2, 1).expect("valid grid"));
+    let pages = if keep { plan.with_blank_lines() } else { plan };
+    let next = pages.ends_paragraph(current, last, empty);
+    kani::assert(
+        !next == (current < last && (keep || !empty)),
+        "jlreq-law-assertion:line-iff-a-pending-break-survives-blank-suppression",
+    );
+    kani::cover!(
+        empty && keep && !next,
+        "jlreq-law-branch:reserve-empty-line"
+    );
+    kani::cover!(
+        empty && !keep && current < last && next,
+        "jlreq-law-branch:skip-empty-source"
+    );
+    kani::cover!(
+        empty && keep && current == last && next,
+        "jlreq-law-branch:already-placed"
+    );
+    kani::cover!(!empty && !keep && !next, "jlreq-law-branch:ordinary-line");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(2)]
 fn a_body_split_after_carry_prices_the_existing_prefix_once() {
     use super::{PagePlan, PageSlot, State};

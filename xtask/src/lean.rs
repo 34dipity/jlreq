@@ -2918,8 +2918,8 @@ mod tests {
             "let dest = State::default();",
         ),
         (
-            "if start == last || block.paragraph.text.clusters().is_empty()",
-            "if start == last",
+            ".ends_paragraph(start, last, block.paragraph.text.clusters().is_empty())",
+            ".ends_paragraph(start, last, false)",
         ),
         ("after.paragraph_index == before.paragraph_index", "true"),
         (
