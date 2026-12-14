@@ -40,6 +40,31 @@ fn third_em_ceiling_is_the_least_integer_bound_at_every_positive_size() {
         !forward && scaled == i64::from(size),
         "jlreq-law-branch:exact-third"
     );
+    let half = kani::any::<bool>();
+    let selection = if half {
+        JapaneseLatinExpansionCeiling::HalfEm
+    } else {
+        JapaneseLatinExpansionCeiling::Rigid
+    };
+    let alternative = Style::builder()
+        .japanese_latin_expansion_ceiling(selection)
+        .build();
+    kani::assert(
+        alternative.is_ok(),
+        "jlreq-law-assertion:other-expansion-styles-are-admitted",
+    );
+    let Ok(other) = alternative else { return };
+    let limit = i64::from(super::expansion_ceiling(&other, pair, size, 0));
+    kani::assert(
+        if half {
+            i64::from(size) <= limit * 2 && limit * 2 < i64::from(size) + 2
+        } else {
+            i64::from(size) <= limit * 4 && limit * 4 < i64::from(size) + 4
+        },
+        "jlreq-law-assertion:other-expansion-limits-are-exact",
+    );
+    kani::cover!(half && size == 1, "jlreq-law-branch:half-em");
+    kani::cover!(!half && size == i32::MAX, "jlreq-law-branch:rigid-quarter");
     kani::cover!(true, "jlreq-law-reached");
 }
 

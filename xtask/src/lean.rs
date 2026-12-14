@@ -1865,6 +1865,52 @@ mod tests {
     }
 
     #[test]
+    fn expansion_refuses_a_different_fraction_or_rounding_rule() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("tracked sources");
+        let mut errors = Vec::new();
+        let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        let arithmetic = "crates/jlreq-core/src/arith.rs";
+        let adjustment = "crates/jlreq-core/src/pipeline/adjustment.rs";
+        let model = "proofs/lean/Jlreq/Expansion.lean";
+        let rejects = |source: &Tree| {
+            super::rust_findings(source, &catalogue, &BTreeMap::new())
+                .iter()
+                .any(|message| message.contains("Jlreq.Expansion:"))
+        };
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(!rejects(&tree));
+        for (path, before, after) in [
+            (adjustment, "Em720::new(240)", "Em720::new(239)"),
+            (
+                adjustment,
+                "if !matches!((before, after), (19, 27) | (27, 19))",
+                "if matches!((before, after), (19, 27) | (27, 19))",
+            ),
+            (arithmetic, "PER_EM: u16 = 720_u16", "PER_EM: u16 = 721_u16"),
+            (arithmetic, "remainder != 0_u64", "remainder == 0_u64"),
+            (
+                arithmetic,
+                "size.checked_mul(u64::from(units))",
+                "size.checked_add(u64::from(units))",
+            ),
+            (
+                arithmetic,
+                "resolve_720_units(size, self.0)",
+                "resolve_720_units(size, 1)",
+            ),
+            (model, "if size * 240 % 720 = 0", "if size * 240 % 720 = 1"),
+        ] {
+            let original = tree.text(path).expect("production module").to_owned();
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(path.to_owned(), original.replace(before, after));
+            assert!(rejects(&tree), "accepted {after} in {path}");
+            tree.texts.insert(path.to_owned(), original);
+        }
+    }
+
+    #[test]
     fn the_final_dot_priority_requires_the_right_note_and_its_wording() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("repository");
