@@ -16,6 +16,9 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("read_chunks", "run_stream"),
+        ("stream_partition", "run"),
+        ("stream_error", "run_stream"),
         ("charge_first", "account_chunk"),
         ("charge_split", "append_limited_line"),
     ] {
@@ -28,7 +31,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         }
     }
     let reader = required(tree, TRANSPORT)?;
-    primitives(required(tree, ROOT)?, "mod transport;")?;
+    primitives(required(tree, ROOT)?, ENTRY)?;
+    definitions(tree, MODEL, "Wire", STREAM)?;
     for (rust, lean) in [("<", "<"), ("<=", "≤"), (">", ">"), (">=", "≥")] {
         if primitives(reader, &READER.replace("ORDER", rust)).is_ok() {
             return definitions(tree, MODEL, "Wire", &CAPACITY.replace("ORDER", lean));
@@ -166,3 +170,148 @@ pub(crate) fn append_limited_line(
     }
 }
 "#;
+
+const ENTRY: &str = r#"
+mod strict_json;
+mod transport;
+mod validation;
+use strict_json::parse_json;
+use transport::{LineBuffer, LineLimits, ReadError, decode_line, read_limited_line};
+const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
+const MAX_STREAM_BYTES: usize = 256 * 1024 * 1024;
+const MAX_MESSAGES: usize = 200_000;
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("jlreq: {error}");
+            ExitCode::from(2)
+        },
+    }
+}
+
+fn run() -> Result<(), RunError> {
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    let mut input = stdin.lock();
+    let mut output = stdout.lock();
+    run_stream(&mut input, &mut output, MAX_MESSAGES)
+}
+fn run_stream(
+    input: &mut dyn BufRead,
+    output: &mut dyn Write,
+    max_messages: usize,
+) -> Result<(), RunError> {
+    let mut total_bytes = 0_usize;
+    let mut line = Vec::new();
+    let mut line_number = 0_usize;
+    let mut message_count = 0_usize;
+    loop {
+        let previous_total = total_bytes;
+        if !read_limited_line(
+            input,
+            LineBuffer {
+                line: &mut line,
+                total: &mut total_bytes,
+            },
+            LineLimits {
+                message_bytes: MAX_MESSAGE_BYTES,
+                total_bytes: MAX_STREAM_BYTES,
+            },
+            "input",
+        )? {
+            break;
+        }
+        if total_bytes == previous_total {
+            return Err("input reader made no progress".into());
+        }
+        line_number = line_number
+            .checked_add(1)
+            .ok_or("input line count overflow")?;
+        let line = match decode_line(&line) {
+            Ok(Some(message)) => message,
+            Ok(None) => continue,
+            Err(_) => return Err(RunError::InvalidUtf8 { line: line_number }),
+        };
+        message_count = message_count
+            .checked_add(1)
+            .filter(|count| *count <= max_messages)
+            .ok_or_else(|| format!("input exceeds the {max_messages} message limit"))?;
+        let envelope: Value =
+            parse_json(line).map_err(|error| format!("line {line_number}: {error}"))?;
+        validate_envelope(&envelope, false)?;
+        let object = object(&envelope, "message")?;
+        let id = string(object, "id")?;
+        let request = object
+            .get("request")
+            .ok_or_else(|| "request is required".to_owned())?;
+        let protocol = string(object, "protocol")?;
+        let response = if protocol == DOCUMENT_PROTOCOL {
+            document_response(request)?
+        } else {
+            paragraph_response(request)?
+        };
+        serde_json::to_writer(
+            &mut *output,
+            &json!({
+                "protocol": protocol,
+                "spec": SPEC,
+                "id": id,
+                "response": response,
+            }),
+        )
+        .map_err(|error| format!("could not encode response {id:?}: {error}"))?;
+        output
+            .write_all(b"\n")
+            .and_then(|()| output.flush())
+            .map_err(|error| format!("could not write response {id:?}: {error}"))?;
+    }
+    Ok(())
+}
+"#;
+
+const STREAM: &str = r#"def blank (bytes : List UInt8) : Bool :=
+  bytes.all fun b => b == 32 || b == 9 || b == 10 || b == 13
+
+def decode (bytes : ByteArray) : Option (List Char) :=
+  bytes.utf8Decode?.map Array.toList
+
+def diagnostic (message : String) : List UInt8 :=
+  ("jlreq: " ++ message ++ "\n").toUTF8.data.toList
+
+def stop (s : Reader) (message : String) : Reader :=
+  { s with error := some (diagnostic message) }
+
+def dispatch (answer : Handler) (s : Reader) : Reader :=
+  let raw := s.bytes.reverse
+  let next := { s with bytes := [], number := s.number + 1 }
+  match decode ⟨raw.toArray⟩ with
+  | none => stop s ("line " ++ toString s.number ++ ": input is not UTF-8")
+  | some chars =>
+    if blank raw then next
+    else if s.messages = 0 then stop s "input exceeds the 200000 message limit"
+    else match answer s.number chars with
+      | .inl failure => { s with error := some failure }
+      | .inr line => { next with messages := s.messages - 1, replies := line :: s.replies }
+
+def byteStep (answer : Handler) (s : Reader) (byte : UInt8) : Reader :=
+  if s.error.isSome then s
+  else if s.stream = 0 then stop s "input exceeds the 268435456 byte total limit"
+  else
+    let charged := { s with stream := s.stream - 1 }
+    if byte = 10 then dispatch answer charged
+    else if s.bytes.length = 1048576 then stop s "input message exceeds the 1048576 byte line limit"
+    else { charged with bytes := byte :: s.bytes }
+
+def feed (answer : Handler) (s : Reader) (input : List UInt8) : Reader :=
+  input.foldl (byteStep answer) s
+
+def close (answer : Handler) (s : Reader) : List (List UInt8) × List UInt8 × Nat :=
+  let last := if s.error.isSome || s.bytes.isEmpty then s else dispatch answer s
+  match last.error with
+  | none => (last.replies.reverse, [], 0)
+  | some failure => (last.replies.reverse, failure, 2)
+
+def readStream (answer : Handler) (chunks : List (List UInt8)) :
+    List (List UInt8) × List UInt8 × Nat :=
+  close answer (chunks.foldl (feed answer) ⟨268435456, 200000, 1, [], [], none⟩)"#;

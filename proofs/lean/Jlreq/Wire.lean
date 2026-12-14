@@ -407,4 +407,121 @@ private theorem charge_split_witness :
     charge (charge (.inr (2, 4)) 4 0) 0 1 = charge (.inr (2, 4)) (4 + 0) 1 :=
   charge_split (.inr (2, 4)) 4 0 1
 
+/-- One answer is a compact line, including an in-band layout refusal.
+A protocol error carries the first diagnostic instead. -/
+abbrev Reply := List UInt8 ⊕ List UInt8
+
+/-- A line handler sees exactly one nonblank, valid UTF-8 input. -/
+abbrev Handler := Nat → List Char → Reply
+
+/-- Keep the input and response prefixes in reverse order. -/
+structure Reader where
+  /-- Remaining stream capacity. -/
+  stream : Nat
+  /-- Remaining nonblank messages. -/
+  messages : Nat
+  /-- Current line number starting at one. -/
+  number : Nat
+  /-- Bytes collected since the last delimiter. -/
+  bytes : List UInt8
+  /-- Responses written before a possible error. -/
+  replies : List (List UInt8)
+  /-- The first diagnostic, with its terminating line feed. -/
+  error : Option (List UInt8)
+
+/-- Encode a complete engine diagnostic. -/
+def diagnostic (message : String) : List UInt8 :=
+  ("jlreq: " ++ message ++ "\n").toUTF8.data.toList
+
+/-- Record a failure without touching the responses already sent. -/
+def stop (s : Reader) (message : String) : Reader :=
+  { s with error := some (diagnostic message) }
+
+/-- Deliver a complete record even when the last line lacks a delimiter. -/
+def dispatch (answer : Handler) (s : Reader) : Reader :=
+  let raw := s.bytes.reverse
+  let next := { s with bytes := [], number := s.number + 1 }
+  match decode ⟨raw.toArray⟩ with
+  | none => stop s ("line " ++ toString s.number ++ ": input is not UTF-8")
+  | some chars =>
+    if blank raw then next
+    else if s.messages = 0 then stop s "input exceeds the 200000 message limit"
+    else match answer s.number chars with
+      | .inl failure => { s with error := some failure }
+      | .inr line => { next with messages := s.messages - 1, replies := line :: s.replies }
+
+/-- Apply the stream charge before handling a delimiter or charging the line. -/
+def byteStep (answer : Handler) (s : Reader) (byte : UInt8) : Reader :=
+  if s.error.isSome then s
+  else if s.stream = 0 then stop s "input exceeds the 268435456 byte total limit"
+  else
+    let charged := { s with stream := s.stream - 1 }
+    if byte = 10 then dispatch answer charged
+    else if s.bytes.length = 1048576 then stop s "input message exceeds the 1048576 byte line limit"
+    else { charged with bytes := byte :: s.bytes }
+
+/-- Read a finite sequence of bytes without finalizing a partial record. -/
+def feed (answer : Handler) (s : Reader) (input : List UInt8) : Reader :=
+  input.foldl (byteStep answer) s
+
+/-- Finalize a pending record exactly once and retain the response prefix on error. -/
+def close (answer : Handler) (s : Reader) : List (List UInt8) × List UInt8 × Nat :=
+  let last := if s.error.isSome || s.bytes.isEmpty then s else dispatch answer s
+  match last.error with
+  | none => (last.replies.reverse, [], 0)
+  | some failure => (last.replies.reverse, failure, 2)
+
+/-- Process consecutive reads with no bound on their length or count. -/
+def readStream (answer : Handler) (chunks : List (List UInt8)) :
+    List (List UInt8) × List UInt8 × Nat :=
+  close answer (chunks.foldl (feed answer) ⟨268435456, 200000, 1, [], [], none⟩)
+
+/-- Splitting anywhere, including within UTF-8 or a JSON escape, preserves every state field. -/
+theorem read_chunks (answer : Handler) (s : Reader) (chunks : List (List UInt8)) :
+    chunks.foldl (feed answer) s = feed answer s chunks.flatten := by
+  induction chunks generalizing s with
+  | nil => rfl
+  | cons part rest ih =>
+    rw [List.foldl_cons, ih, List.flatten_cons]
+    simp [feed, List.foldl_append]
+
+/-- Arbitrary chunking preserves the exact output lines, diagnostic bytes and exit code. -/
+theorem stream_partition (answer : Handler) (left right : List (List UInt8))
+    (same : left.flatten = right.flatten) :
+    readStream answer left = readStream answer right := by
+  unfold readStream
+  rw [read_chunks, read_chunks, same]
+
+/-- An error prevents any later input or the end of input from changing earlier output. -/
+theorem stream_error (answer : Handler) (s : Reader) (failure more : List UInt8)
+    (stopped : s.error = some failure) :
+    close answer (feed answer s more) = (s.replies.reverse, failure, 2) := by
+  induction more with
+  | nil => simp [feed, close, stopped]
+  | cons b rest ih =>
+    have halt : byteStep answer s b = s := by simp [byteStep, stopped]
+    simpa only [feed, List.foldl_cons, halt] using ih
+
+/-- Keep bytes from a previous read in the buffer while receiving a delimiter. -/
+private theorem read_chunks_witness :
+    [[10], [32]].foldl (feed (fun _ _ => .inr [10]))
+      ⟨2, 1, 2, [9], [], none⟩ =
+      feed (fun _ _ => .inr [10]) ⟨2, 1, 2, [9], [], none⟩
+        ([[10], [32]] : List (List UInt8)).flatten :=
+  read_chunks (fun _ _ => .inr [10]) ⟨2, 1, 2, [9], [], none⟩ [[10], [32]]
+
+/-- The split falls inside a scalar in the last unterminated line. -/
+private theorem stream_partition_witness :
+    readStream (fun _ _ => .inr [10]) [[227], [], [128, 128]] =
+      readStream (fun _ _ => .inr [10]) [[227, 128, 128]] :=
+  stream_partition (fun _ _ => .inr [10]) [[227], [], [128, 128]] [[227, 128, 128]] rfl
+
+/-- Keep one reply when the error precedes the next delimiter. -/
+private theorem stream_error_witness :
+    close (fun _ _ => .inr [10])
+      (feed (fun _ _ => .inr [10]) ⟨2, 1, 2, [], [[123, 125, 10]], some [33, 10]⟩ [10]) =
+        ([[123, 125, 10]], [33, 10], 2) :=
+  stream_error (fun _ _ => .inr [10]) ⟨2, 1, 2, [], [[123, 125, 10]], some [33, 10]⟩
+    [33, 10] [10] rfl
+
 end Jlreq.Wire

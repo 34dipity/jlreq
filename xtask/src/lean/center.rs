@@ -189,10 +189,7 @@ pub(super) fn definitions(
     let text = required(tree, path)?;
     let reading = source::read(path, Part::Library, text);
     let lexemes = comments::lean_lexemes(text).map_err(|error| Error::Syntax(error.to_string()))?;
-    let code = source::masked(
-        text,
-        &[&lexemes.documentation, &lexemes.comments, &lexemes.literals],
-    );
+    let code = source::masked(text, &[&lexemes.documentation, &lexemes.comments]);
     for expected in projected.split("\n\n") {
         let name = expected
             .split_whitespace()
