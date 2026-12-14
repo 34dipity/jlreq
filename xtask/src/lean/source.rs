@@ -348,7 +348,7 @@ fn enclosed(code: &str, from: usize) -> Option<usize> {
 }
 
 /// `source` with every character inside `ranges` but a line feed replaced by as many spaces as it has bytes, so every offset still names the same place.
-fn masked(source: &str, ranges: &[&[Range<usize>]]) -> String {
+pub(super) fn masked(source: &str, ranges: &[&[Range<usize>]]) -> String {
     let mut text = String::with_capacity(source.len());
     for (at, character) in source.char_indices() {
         let hidden = character != '\n'

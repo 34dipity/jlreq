@@ -69,6 +69,66 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.NativeCenter.inverse_exact"
+module = "Jlreq.NativeCenter"
+statement = "(f : Frame) (valid : eligible f) : choose f = some (response f.width (floorOf f) (excluded f) f.stop f.measure)"
+type = "∀ (f : Jlreq.NativeCenter.Frame) (valid : Jlreq.NativeCenter.eligible f), @Eq.{1} (Option.{0} Int) (Jlreq.NativeCenter.choose f) (@Option.some.{0} Int (Jlreq.CenterGrowth.response (Jlreq.NativeCenter.Frame.width f) (Jlreq.NativeCenter.floorOf f) (Jlreq.NativeCenter.excluded f) (Jlreq.NativeCenter.Frame.stop f) (Jlreq.NativeCenter.Frame.measure f)))"
+model = "Jlreq.NativeCenter.choose"
+spec = "docs/adr/0048-checked-native-refinements-for-scalar-layout-models.md"
+witness = "Jlreq.NativeCenter.inverse_exact_witness"
+rust = "spacing_for"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.NativeCenter.origin_exact"
+module = "Jlreq.NativeCenter"
+statement = "(f : Frame) (amount : Int) (valid : eligible f) (positive : 0 ≤ amount) (fits : f.width + amount + excluded f ≤ f.measure) : fieldStart f amount = origin f.width (floorOf f) f.stop amount"
+type = "∀ (f : Jlreq.NativeCenter.Frame) (amount : Int) (valid : Jlreq.NativeCenter.eligible f) (positive : @LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) amount) (fits : @LE.le.{0} Int Int.instLEInt (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (Jlreq.NativeCenter.Frame.width f) amount) (Jlreq.NativeCenter.excluded f)) (Jlreq.NativeCenter.Frame.measure f)), @Eq.{1} Int (Jlreq.NativeCenter.fieldStart f amount) (Jlreq.CenterGrowth.origin (Jlreq.NativeCenter.Frame.width f) (Jlreq.NativeCenter.floorOf f) (Jlreq.NativeCenter.Frame.stop f) amount)"
+model = "Jlreq.NativeCenter.fieldStart"
+spec = "docs/adr/0048-checked-native-refinements-for-scalar-layout-models.md"
+witness = "Jlreq.NativeCenter.origin_exact_witness"
+rust = "resolved_tab_advance_with_pressure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.NativeCenter.end_exact"
+module = "Jlreq.NativeCenter"
+statement = "(f : Frame) (amount : Int) (valid : eligible f) (positive : 0 ≤ amount) (fits : f.width + amount + excluded f ≤ f.measure) : fieldEnd f amount = renderedEnd f.width (floorOf f) (excluded f) f.stop amount"
+type = "∀ (f : Jlreq.NativeCenter.Frame) (amount : Int) (valid : Jlreq.NativeCenter.eligible f) (positive : @LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) amount) (fits : @LE.le.{0} Int Int.instLEInt (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (Jlreq.NativeCenter.Frame.width f) amount) (Jlreq.NativeCenter.excluded f)) (Jlreq.NativeCenter.Frame.measure f)), @Eq.{1} Int (Jlreq.NativeCenter.fieldEnd f amount) (Jlreq.CenterGrowth.renderedEnd (Jlreq.NativeCenter.Frame.width f) (Jlreq.NativeCenter.floorOf f) (Jlreq.NativeCenter.excluded f) (Jlreq.NativeCenter.Frame.stop f) amount)"
+model = "Jlreq.NativeCenter.fieldEnd"
+spec = "docs/adr/0048-checked-native-refinements-for-scalar-layout-models.md"
+witness = "Jlreq.NativeCenter.end_exact_witness"
+rust = "advance_line_unit"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.NativeCenter.reaches_measure"
+module = "Jlreq.NativeCenter"
+statement = "(f : Frame) (valid : eligible f) : (choose f).map (fieldEnd f) = some f.measure"
+type = "∀ (f : Jlreq.NativeCenter.Frame) (valid : Jlreq.NativeCenter.eligible f), @Eq.{1} (Option.{0} Int) (@Option.map.{0, 0} Int Int (Jlreq.NativeCenter.fieldEnd f) (Jlreq.NativeCenter.choose f)) (@Option.some.{0} Int (Jlreq.NativeCenter.Frame.measure f))"
+model = "Jlreq.NativeCenter.fieldEnd"
+spec = "docs/adr/0048-checked-native-refinements-for-scalar-layout-models.md"
+witness = "Jlreq.NativeCenter.reaches_measure_witness"
+rust = "spacing_for"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.NativeCenter.strict_shortfall"
+module = "Jlreq.NativeCenter"
+statement = "(f : Frame) (budget smaller : Int) (valid : eligible f) (chosen : choose f = some budget) (positive : 0 ≤ smaller) (below : smaller < budget) : fieldEnd f smaller < f.measure"
+type = "∀ (f : Jlreq.NativeCenter.Frame) (budget smaller : Int) (valid : Jlreq.NativeCenter.eligible f) (chosen : @Eq.{1} (Option.{0} Int) (Jlreq.NativeCenter.choose f) (@Option.some.{0} Int budget)) (positive : @LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) smaller) (below : @LT.lt.{0} Int Int.instLTInt smaller budget), @LT.lt.{0} Int Int.instLTInt (Jlreq.NativeCenter.fieldEnd f smaller) (Jlreq.NativeCenter.Frame.measure f)"
+model = "Jlreq.NativeCenter.fieldEnd"
+spec = "docs/adr/0048-checked-native-refinements-for-scalar-layout-models.md"
+witness = "Jlreq.NativeCenter.strict_shortfall_witness"
+rust = "spacing_for"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

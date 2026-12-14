@@ -22,6 +22,7 @@
 //! `proofs/lean/README.md` says what the layer proves and what it trusts.
 
 mod catalogue;
+mod center;
 pub(crate) mod clauses;
 mod rust;
 mod source;
@@ -556,6 +557,9 @@ fn rust_findings(
     tests: &BTreeMap<String, Vec<(&str, &str)>>,
 ) -> Vec<String> {
     let mut findings = Vec::new();
+    if let Err(error) = center::check(tree, entries) {
+        findings.push(format!("Jlreq.NativeCenter: {error}"));
+    }
     for entry in entries {
         let at = format!("{CATALOGUE}:{}", entry.line);
         if entry.vectors == NONE {
