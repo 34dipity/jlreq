@@ -38,6 +38,9 @@ use crate::derive::Derivation;
 use crate::generate::{Emission, Record, Table, Unit};
 use crate::specification::SpecificationError;
 
+#[cfg(kani)]
+mod kani_laws;
+
 /// One Appendix A table, as measured in the vendored snapshot.
 #[derive(Debug)]
 struct Census {
@@ -1667,7 +1670,8 @@ fn check_ranges(
             .into());
         }
         previous = Some(*last);
-        covered = covered.saturating_add(last.saturating_sub(*first).saturating_add(1));
+        covered = include_range(covered, *first, *last)
+            .ok_or_else(|| format!("{subject} covers more than {} code points", u32::MAX))?;
     }
     if covered != expected_covered {
         return Err(format!(
@@ -2234,6 +2238,13 @@ fn at(record: &Record, reason: impl std::fmt::Display) -> SpecificationError {
     format!("line {line}: {reason}", line = record.line).into()
 }
 
+/// Count both endpoints and reject a reversed range or an unrepresentable total.
+fn include_range(covered: u32, first: u32, last: u32) -> Option<u32> {
+    covered
+        .checked_add(last.checked_sub(first)?)?
+        .checked_add(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -2425,7 +2436,8 @@ mod tests {
         let split = [(0, 1), (2, u32::MAX)];
         assert!(super::check_ranges("split", &split, 2, u32::MAX).is_err());
         assert!(super::check_ranges("whole", &[(0, u32::MAX)], 1, u32::MAX).is_err());
-        assert!(super::check_ranges("prefix", &[(1, u32::MAX)], 1, u32::MAX).is_ok());
+        super::check_ranges("prefix", &[(1, u32::MAX)], 1, u32::MAX)
+            .expect("the largest representable count fits");
     }
 
     #[test]

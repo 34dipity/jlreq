@@ -129,7 +129,7 @@
 "crates/jlreq-core/tests/trace_addresses.rs" = 1
 "crates/jlreq-core/tests/trace_goldens.rs" = 1
 "xtask/src/attest.rs" = 10
-"xtask/src/classes.rs" = 20
+"xtask/src/classes.rs" = 17
 "xtask/src/comments/haskell.rs" = 12
 "xtask/src/comments/header.rs" = 2
 "xtask/src/comments/lean.rs" = 9

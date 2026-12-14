@@ -4,8 +4,8 @@
 
 //! The two kana scripts §C.2 note 3's small-kana fallback reads.
 //!
-//! Source: `spec/derived/scripts.tsv` (`185a57ca04f20e84d895836ce15c5daf9e65bb0cda63a07ca449c031251cca2a`).
-//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`90b9292f0088c0a765bdc18aad02e5be1ae1f1cfbfcb73757f3d4e0beb464130`).
+//! Source: `spec/derived/scripts.tsv` (`bf49c50b24d87ff98ba07aea4b64746ef4dd51e759ce059da38c12b79a4a9772`).
+//! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`aca81db091ae8a56328da357bb35aa4c2aab5fa0cacb9e0db4afe4650b418083`).
 //! JLReq 2020-08-11; 22 entries.
 
 /// The `Script=Hiragana` tag.
