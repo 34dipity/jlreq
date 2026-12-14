@@ -445,6 +445,24 @@ clearTabFields req atoms placements
       , excess > 0]
     signs = Map.fromList [(atomRange a,()) | a <- atoms, lineTabAtom req a]
     bodies = Map.fromList [(atomRange a,atomOwn a) | a <- atoms]
+    labels = Map.fromList [(atomRange a,atomText a) | a <- atoms]
+    fieldAfter :: Range -> [Placement] -> [TabTarget]
+    fieldAfter sign = field
+      where
+        field [] = []
+        field (q:qs)
+          | Map.member at signs = [TabBoundary]
+          | otherwise = TabText (Map.findWithDefault "" at labels) width : field qs
+          where
+            at = placementRange q
+            final = case qs of
+              [] -> True
+              next:_ -> Map.member (placementRange next) signs
+            endsRun (Jidori run _) = run `contains` sign && rangeEnd run == rangeEnd at
+            endsRun _ = False
+            width
+              | final && any endsRun (requestConstructs req) = Map.findWithDefault (placementAdvance q) at bodies
+              | otherwise = placementAdvance q
     walk :: Unit -> [Placement] -> ([Placement],Unit)
     walk displacement [] = ([],displacement)
     walk displacement (p:ps) = (adjusted:rest,total)
@@ -459,9 +477,11 @@ clearTabFields req atoms placements
         leading = case ps of
           q:_ -> Map.findWithDefault 0 (placementRange q) demands `quot` 2
           _ -> 0
+        crossed stop = placementInline p < tabPosition stop && tabPosition stop <= placementInline shifted
         gap
-          | displacement > 0 && all ((<=placementInline shifted) . tabPosition) (requestTabStops req) =
-              sizeInline (shapedSize (requestText req))
+          | displacement > 0 && any crossed (requestTabStops req) =
+              fromMaybe (sizeInline (shapedSize (requestText req)))
+                (tabAdvance req (placementInline shifted) (fieldAfter range ps))
           | otherwise = max 0 (raw-displacement)
         excess = Map.findWithDefault 0 range demands
         trailing = excess-excess `quot` 2
