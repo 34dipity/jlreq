@@ -1818,6 +1818,53 @@ mod tests {
     }
 
     #[test]
+    fn center_proofs_reject_changes_to_the_capacity_fold_and_candidate_width() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("tracked sources");
+        let mut errors = Vec::new();
+        let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        let plan = "crates/jlreq-core/src/pipeline/adjustment/expansion_plan.rs";
+        let composition = "crates/jlreq-core/src/pipeline/composition.rs";
+        assert!(errors.is_empty(), "{errors:?}");
+        super::center::check(&tree, &catalogue).expect("unaltered center calculation");
+        for (path, before, after) in [
+            (plan, "sum.clamped_add", "sum.clamped_sub"),
+            (plan, "boundary, *site,", "0, *site,"),
+            (
+                plan,
+                "suffix_capacity >= spacing",
+                "suffix_capacity > spacing",
+            ),
+            (plan, ".min(prefix.capacity())", ".max(prefix.capacity())"),
+            (
+                plan,
+                "FIRST_RESIDUAL_STAGE: u8 = 2",
+                "FIRST_RESIDUAL_STAGE: u8 = 1",
+            ),
+            (
+                composition,
+                "if !complete {\n        i64::MAX",
+                "if complete {\n        i64::MAX",
+            ),
+            (
+                composition,
+                "fit.need < 0 || actual_width > fit.available",
+                "fit.need < 0 && actual_width > fit.available",
+            ),
+        ] {
+            let original = tree.text(path).expect("production module").to_owned();
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(path.to_owned(), original.replace(before, after));
+            assert!(
+                super::center::check(&tree, &catalogue).is_err(),
+                "accepted {after} in {path}"
+            );
+            tree.texts.insert(path.to_owned(), original);
+        }
+    }
+
+    #[test]
     fn the_final_dot_priority_requires_the_right_note_and_its_wording() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("repository");
