@@ -15,6 +15,7 @@ const ROOT: &str = "crates/jlreq-core/src/lib.rs";
 const AXIS: &str = "crates/jlreq-core/src/axis.rs";
 const REGION: &str = "crates/jlreq-core/src/region.rs";
 const CURSOR: &str = "crates/jlreq-core/src/region/grid/cursor.rs";
+const FOOTNOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
 const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
 const MODEL: &str = "proofs/lean/Jlreq/PageGrid.lean";
 
@@ -22,12 +23,18 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     if !tree.paths.contains(ROOT) && !tree.paths.contains(MODEL) {
         return Ok(());
     }
-    for (file, module) in [(ROOT, "region"), (REGION, "grid"), (GRID, "cursor")] {
+    for (file, module) in [
+        (ROOT, "region"),
+        (REGION, "grid"),
+        (GRID, "cursor"),
+        (GRID, "footnotes"),
+    ] {
         smt::core_module_link(required(tree, file)?, module)
             .map_err(|error| Error::Syntax(error.to_string()))?;
     }
     primitives(required(tree, GRID)?, GEOMETRY)?;
     primitives(required(tree, CURSOR)?, HEADING)?;
+    primitives(required(tree, FOOTNOTES)?, NOTES)?;
     let axis = required(tree, AXIS)?;
     for decrement in ["0", "1"] {
         if primitives(axis, &EXTENT.replace("SUBTRACT", decrement)).is_ok() {
@@ -100,7 +107,97 @@ def closingHeight (total columns reserved : Nat) : Nat :=
 
 def noteMeasure (available cell : Nat) : Option (Nat × Nat) :=
   if cell = 0 ∨ available < cell then none
-  else some (available - available % cell, available % cell)";
+  else some (available - available % cell, available % cell)
+
+def noteCost (first : Bool) (depth : Nat) : Nat :=
+  depth + (depth + 1) / 2 + if first then 2 else 0
+
+def noteRoom (first : Bool) (free depth : Nat) : Option Nat :=
+  let gap := (depth + 1) / 2
+  if free < depth then none
+  else if free - depth < gap then none
+  else if first && free - depth - gap < 2 then none
+  else some (free - depth - gap - if first then 2 else 0)
+
+def notePrefix (first : Bool) (room : Nat) : List Nat → Nat
+  | [] => 0
+  | d :: ds =>
+    match noteRoom first room d with
+    | none => 0
+    | some rest => notePrefix false rest ds + 1
+
+def bandCost (first : Bool) : List Nat → Nat
+  | [] => 0
+  | d :: ds => noteCost first d + bandCost false ds";
+
+const NOTES: &str = r"
+impl FootnoteLine {
+    fn take(self, free: BlockExtent, first: bool) -> Option<BlockExtent> {
+        let available = free.checked_sub(self.depth)?;
+        let mut remaining = available.checked_sub(self.depth.half_rounded_up())?;
+        if first {
+            remaining = remaining.checked_sub(block_extent(2))?;
+        }
+        (!remaining.is_negative()).then_some(remaining)
+    }
+}
+
+impl Text<'_> {
+    const fn end(&self) -> Progress {
+        Progress {
+            body: self.body.len(),
+            notes: self.notes.len(),
+        }
+    }
+
+    const fn body_size(&self, line: &FlowLine) -> BlockExtent {
+        line.block_extent().max(block_extent(self.grid.em))
+    }
+
+    fn fill(&self, start: Progress) -> Option<Progress> {
+        let mut at = start;
+        let mut free = self.grid.size.block();
+        while at != self.end() {
+            let first = start.notes == at.notes;
+            if let Some(note) = self
+                .notes
+                .get(at.notes)
+                .filter(|note| note.anchor < at.body)
+            {
+                let space = if first && at.body != start.body {
+                    free.checked_sub(self.grid.line_gap)?
+                } else {
+                    free
+                };
+                let Some(left) = note.take(space, first) else {
+                    break;
+                };
+                free = left;
+                at.notes = at.notes.checked_add(1)?;
+            } else {
+                let line = self.body.get(at.body)?;
+                if at.body != start.body && line.starts_region() {
+                    break;
+                }
+                let space = if at == start {
+                    free
+                } else {
+                    free.checked_sub(self.grid.line_gap)?
+                };
+                let Some(left) = space.checked_sub(self.body_size(line)) else {
+                    break;
+                };
+                if left.is_negative() {
+                    break;
+                }
+                free = left;
+                at.body = at.body.checked_add(1)?;
+            }
+        }
+        (at != start).then_some(at)
+    }
+}
+";
 
 const HEADING: &str = r"
 impl PageCursor {

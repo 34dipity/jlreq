@@ -79,6 +79,8 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "lineOrigin" => ("line_origin", "none"),
         "columnAddress" | "spreadSide" => ("position", "none"),
         "alignPage" | "pageStart" => ("heading_start", "none"),
+        "noteRoom" => ("take", "none"),
+        "notePrefix" => ("fill", "none"),
         "noteMeasure" => ("footnote_measure", "none"),
         "closingHeight" => ("closing_height", "none"),
         "headingLeading" => ("leading", "none"),
@@ -821,6 +823,28 @@ fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
 }
 
 fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for name in [
+        "Jlreq.PageGrid.carry_first",
+        "Jlreq.PageGrid.maximal_note_prefix",
+    ] {
+        require("4.2.5", name, "notePrefix", |en, ja| {
+            en.contains("the overflowed part of the footnotes is inserted before the footnotes of the next page or next column")
+                && ja.contains("入りきらない脚注部分を次ページ又は次の段に，そのページ又は段に入る脚注の前に挿入する")
+                && en.contains("The bottom line of footnotes is aligned to the edge")
+                && ja.contains("脚注の下端は，版面又は段の領域の最下端にそろえる")
+        });
+    }
+    require(
+        "4.2.5",
+        "Jlreq.PageGrid.note_remainder",
+        "noteRoom",
+        |en, ja| {
+            en.contains("a half em of a footnote character size")
+                && ja.contains("脚注の文字サイズの二分くらい")
+                && en.contains("The line gap between the line and the footnote is slightly wider")
+                && ja.contains("区切るための罫線と脚注との行間は，脚注の行間よりやや広く")
+        },
+    );
     for name in [
         "Jlreq.PageGrid.whole_footnote_cells",
         "Jlreq.PageGrid.no_footnote_cell",
