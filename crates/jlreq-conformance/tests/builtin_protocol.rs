@@ -2189,6 +2189,66 @@ fn wire_document_checks_the_envelope_in_field_order() -> io::Result<()> {
 }
 
 #[test]
+fn wire_document_checks_legacy_suite_metadata_without_copying_the_answer() {
+    let mut replies = Vec::new();
+    let suite = include_str!("../suite.ndjson");
+    for raw in suite.lines() {
+        let record = parse_json(raw).expect("published suite record");
+        let answer = json!({
+            "id": record["id"], "spec": record["spec"], "protocol": record["protocol"],
+            "response": record["expected"],
+        });
+        replies.extend_from_slice(format!("{answer}\n").as_bytes());
+    }
+    assert_eq!(suite.lines().count(), 183);
+    let output = document_exchange("legacy-records", suite.as_bytes()).expect("complete suite");
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    assert!(output.stderr.is_empty());
+    assert_eq!(utf8(&output.stdout), utf8(&replies));
+
+    let input = empty_request(b"probe");
+    let mut probe = parse_json(&utf8(&input)).expect("empty paragraph");
+    probe["rules"] = json!(["sample"]);
+    probe["expected"] = json!({"refusal":{"code":"input.break-inside-construct","range":[0,0]}});
+    let full =
+        document_exchange("stale", probe.to_string().as_bytes()).expect("valid stale answer");
+    let plain = document_exchange("plain", &input).expect("unadorned request");
+    assert_eq!(full.status.code(), Some(0));
+    assert_eq!(full.stdout, plain.stdout);
+    assert!(full.stderr.is_empty());
+}
+
+#[test]
+fn wire_document_checks_legacy_suite_rules_and_response_shapes() -> io::Result<()> {
+    let mut record = parse_json(&utf8(&empty_request(b"case")))?;
+    record["expected"] = Value::Null;
+    for rules in [
+        Value::Null,
+        json!([]),
+        json!([""]),
+        json!(["a", "a"]),
+        json!(["a", 1]),
+    ] {
+        record["rules"] = rules;
+        check_record_failure(&record.to_string(), "invalid suite rules")?;
+    }
+    record["rules"] = json!(["a", "b"]);
+    for response in [
+        Value::Null,
+        json!({}),
+        json!({"lines":[],"diagnostics":[],"extra":false}),
+        json!({"lines":[{}],"diagnostics":[]}),
+        json!({"lines":[],"diagnostics":[{"code":"c","severity":"warn","jlreq":"r","range":null}]}),
+        json!({"refusal":{"code":"input.break-inside-construct","range":[2,1]}}),
+        json!({"refusal":{"code":"unknown","range":[0,0]}}),
+    ] {
+        record["expected"] = response;
+        check_record_failure(&record.to_string(), "invalid expected response")?;
+    }
+    Ok(())
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
