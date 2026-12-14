@@ -1020,6 +1020,43 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "4.3.5",
+            0,
+            "the relation between a and b is a ≧ 2b",
+            "the relation between a and b is a > 2b",
+        ),
+        (
+            "4.3.5",
+            1,
+            "aとbとの関係がa ≧ 2bの場合",
+            "aとbとの関係がa > 2bの場合",
+        ),
+        (
+            "4.3.5",
+            0,
+            "including the line with the anchor",
+            "excluding the line with the anchor",
+        ),
+        (
+            "4.3.5",
+            1,
+            "リンクの指定がある行を含め図版の領域と重なる行は次のページに移動する",
+            "リンクの指定がある行を除き図版の領域と重なる行は次のページに移動する",
+        ),
+        (
+            "4.3.5",
+            0,
+            "the free area is filled with main text taken from the following page",
+            "the free area remains empty",
+        ),
+        (
+            "4.3.5",
+            0,
+            "these proportions can be modified",
+            "these proportions are fixed",
+        ),
+        ("4.3.5", 1, "この比率は変更できる", "この比率は変更できない"),
+        (
             "4.2.5",
             0,
             "the overflowed part of the footnotes is inserted before the footnotes",

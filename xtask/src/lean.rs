@@ -1924,6 +1924,7 @@ mod tests {
 
     const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
     const NOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
+    const FIGURE: &str = "crates/jlreq-core/src/region/grid/illustration.rs";
     const AXIS: &str = "crates/jlreq-core/src/axis.rs";
     const MODEL: &str = "proofs/lean/Jlreq/PageGrid.lean";
     const CURSOR: &str = "crates/jlreq-core/src/region/grid/cursor.rs";
@@ -2047,6 +2048,48 @@ mod tests {
     }
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
+        (FIGURE, "inside: 2,", "inside: 1,"),
+        (
+            FIGURE,
+            "inside <= 0_i32 || outside <= 0_i32",
+            "inside < 0_i32 || outside < 0_i32",
+        ),
+        (
+            FIGURE,
+            "self.size.inline() > grid.line_extent",
+            "self.size.inline() >= grid.line_extent",
+        ),
+        (FIGURE, "if depth <= remaining", "if depth < remaining"),
+        (
+            FIGURE,
+            "depth.checked_sub(remaining)?",
+            "remaining.checked_sub(depth)?",
+        ),
+        (
+            FIGURE,
+            "remaining.weighted(self.outside)? >= overflow.weighted(self.inside)?",
+            "remaining.weighted(self.outside)? > overflow.weighted(self.inside)?",
+        ),
+        (
+            FIGURE,
+            "Some(IllustrationPosition::ColumnFoot)",
+            "Some(IllustrationPosition::NextColumn)",
+        ),
+        (
+            MODEL,
+            "room * outside ≥ (depth - room) * inside",
+            "room * outside > (depth - room) * inside",
+        ),
+        (
+            MODEL,
+            "if extent * weight ≤ 4611686018427387903",
+            "if extent * weight ≤ 2147483647",
+        ),
+        (
+            AXIS,
+            ".checked_mul(i64::from(factor))",
+            ".checked_add(i64::from(factor))",
+        ),
         (NOTES, "note.anchor < at.body", "note.anchor <= at.body"),
         (
             NOTES,
