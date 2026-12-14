@@ -1922,6 +1922,7 @@ mod tests {
         }
     }
 
+    const WRAPPING: &str = "crates/jlreq-core/src/region/page_plan/wrapping.rs";
     const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
     const NOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
     const ELEMENTS: &str = "crates/jlreq-core/src/region/grid/cursor/elements.rs";
@@ -2052,6 +2053,48 @@ mod tests {
     }
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
+        (WRAPPING, "*anchor <= offset", "*anchor < offset"),
+        (WRAPPING, "*offset < range.start", "*offset <= range.start"),
+        (WRAPPING, "*offset < range.end", "*offset <= range.end"),
+        (
+            WRAPPING,
+            "self.first < after && used < self.end",
+            "self.first <= after && used < self.end",
+        ),
+        (WRAPPING, "self.end > after", "self.end >= after"),
+        (
+            WRAPPING,
+            "end > self.grid.lines_per_column()",
+            "end >= self.grid.lines_per_column()",
+        ),
+        (WRAPPING, "first = end;", "first = 0;"),
+        (
+            WRAPPING,
+            "active.extend_from_slice(&released)",
+            "active.clear()",
+        ),
+        (WRAPPING, "at.used = band.end", "at.used = band.first"),
+        (
+            WRAPPING,
+            "band.remains(after.used)",
+            "band.remains(at.used)",
+        ),
+        (WRAPPING, "edges.end.min(measure)", "edges.end.max(measure)"),
+        (
+            WRAPPING,
+            "edges.start.max(grid.line_extent().checked_sub(measure)?)",
+            "edges.start.min(grid.line_extent().checked_sub(measure)?)",
+        ),
+        (
+            MODEL,
+            "¬ anchor < first ∧ anchor < after",
+            "¬ anchor < first ∧ anchor ≤ after",
+        ),
+        (
+            MODEL,
+            "first < stop ∧ used < after",
+            "first ≤ stop ∧ used < after",
+        ),
         (
             FIGURE,
             "self.wrap_with(grid, inline_extent(grid.em), 9)",

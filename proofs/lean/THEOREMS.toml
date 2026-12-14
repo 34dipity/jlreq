@@ -945,6 +945,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.unique_release"
+module = "Jlreq.PageGrid"
+statement = "(first cut after anchor : Nat) (left : first ≤ cut) (right : cut ≤ after) : (releases first cut anchor || releases cut after anchor) = releases first after anchor ∧ ¬ (releases first cut anchor = true ∧ releases cut after anchor = true)"
+type = ""
+model = "Jlreq.PageGrid.releases"
+spec = "4.3.2"
+witness = "Jlreq.PageGrid.unique_release_witness"
+rust = "release"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.exclusive_edges"
+module = "Jlreq.PageGrid"
+statement = "(first after used stop : Nat) : overlapsBand first after used stop = false ↔ stop ≤ first ∨ after ≤ used"
+type = ""
+model = "Jlreq.PageGrid.overlapsBand"
+spec = "4.3.3"
+witness = "Jlreq.PageGrid.exclusive_edges_witness"
+rust = "intersects"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

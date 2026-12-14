@@ -1150,6 +1150,30 @@ mod tests {
         (
             "4.3.3",
             0,
+            "If base text is placed around illustrations",
+            "If captions are omitted",
+        ),
+        (
+            "4.3.3",
+            1,
+            "図版を配置した周囲に本文のテキストを配置する場合",
+            "図版の説明文がない場合",
+        ),
+        (
+            "4.3.2",
+            0,
+            "are as close as possible to each other",
+            "may be separated",
+        ),
+        (
+            "4.3.2",
+            1,
+            "同一ページのできるだけ近い位置が望ましい",
+            "別のページでもよい",
+        ),
+        (
+            "4.3.3",
+            0,
             "an integral multiple of the character size in use",
             "any multiple of the character size in use",
         ),
