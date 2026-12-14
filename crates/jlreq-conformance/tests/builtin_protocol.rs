@@ -2609,6 +2609,116 @@ fn wire_document_reports_the_first_invalid_paragraph_constraint() -> io::Result<
     Ok(())
 }
 
+fn check_document_failure(request: &Value, reason: &str) -> io::Result<()> {
+    let line = document_message("bad", "request", request);
+    check_record_failure("document-fields", &line.to_string(), reason)
+}
+
+#[test]
+fn wire_document_checks_page_dimensions_before_content_and_references() -> io::Result<()> {
+    let mode = "horizontal-tb";
+    let line = "invalid line_extent";
+    let either = "expected a page grid or a line extent";
+    let extra = "unexpected document field";
+    for (request, reason) in [
+        (json!({"blocks":[],"unknown":1}), extra),
+        (json!({"blocks":[]}), "writing_mode must be a string"),
+        (
+            json!({"writing_mode":null}),
+            "writing_mode must be a string",
+        ),
+        (
+            json!({"writing_mode":"unknown","blocks":0}),
+            "invalid writing_mode",
+        ),
+        (json!({"writing_mode":mode,"blocks":[]}), either),
+        (
+            json!({"writing_mode":mode,"page":null,"line_extent":0}),
+            either,
+        ),
+        (json!({"writing_mode":mode,"line_extent":0}), line),
+        (
+            json!({"writing_mode":mode,"line_extent":2_147_483_648_i64}),
+            line,
+        ),
+        (json!({"writing_mode":mode,"page":null}), "invalid page"),
+        (
+            json!({"writing_mode":mode,"page":{"unknown":0}}),
+            "invalid page",
+        ),
+        (
+            json!({"writing_mode":mode,"line_extent":16}),
+            "invalid blocks",
+        ),
+        (
+            json!({"writing_mode":mode,"line_extent":16,"blocks":null,"notes":12}),
+            "invalid blocks",
+        ),
+    ] {
+        check_document_failure(&request, reason)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn wire_document_checks_page_counts_gaps_and_array_types() -> io::Result<()> {
+    let mode = "horizontal-tb";
+    for (changes, reason) in [
+        (json!({"em":0,"characters_per_line":-1}), "invalid page em"),
+        (
+            json!({"characters_per_line":false,"columns":0}),
+            "invalid page characters_per_line",
+        ),
+        (
+            json!({"lines_per_column":null,"columns":0}),
+            "invalid page lines_per_column",
+        ),
+        (json!({"columns":0,"line_gap":-1}), "invalid page columns"),
+        (
+            json!({"line_gap":-1,"column_gap":null}),
+            "invalid page line_gap",
+        ),
+        (
+            json!({"column_gap":2_147_483_648_i64}),
+            "invalid page column_gap",
+        ),
+        (
+            json!({"em":2_147_483_647,"column_gap":-1}),
+            "invalid page column_gap",
+        ),
+        (json!({"em":2_147_483_647}), "page dimension exceeds i32"),
+        (json!({"columns":900_000_000}), "page dimension exceeds i32"),
+        (
+            json!({"line_gap":2_147_483_647}),
+            "page dimension exceeds i32",
+        ),
+    ] {
+        let mut body = page_request(mode, [8, 3, 2, 1], [4, 8]);
+        body["page"]
+            .as_object_mut()
+            .expect("page")
+            .extend(changes.as_object().expect("changes").clone());
+        body["blocks"] = json!(false);
+        check_document_failure(&body, reason)?;
+    }
+    for (changes, reason) in [
+        (json!({"notes":null,"illustrations":true}), "invalid notes"),
+        (
+            json!({"illustrations":{},"tables":42}),
+            "invalid illustrations",
+        ),
+        (json!({"tables":false}), "invalid tables"),
+    ] {
+        let mut body = page_request(mode, [8, 3, 2, 1], [4, 8]);
+        body["blocks"] = json!([one_cell("p"), one_cell("p")]);
+        body.as_object_mut()
+            .expect("document")
+            .extend(changes.as_object().expect("changes").clone());
+        check_document_failure(&body, reason)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
