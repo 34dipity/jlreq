@@ -60,6 +60,89 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn printed_labels_keep_separate_text_ranges_and_use_document_fonts() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let text = "日\n本\n語\nの\n本";
+    let format = PageFormat::try_new(16.0, 4, 2, 1)?.with_gaps(4.0, 0.0)?;
+    let labels = jlreq::PageLabels::try_new(8.0)?.with_running_heads("節", Some("章"))?;
+    let mut builder = DocumentBuilder::new(text);
+    builder.page_labels(labels.clone());
+    let doc = builder.build()?;
+    ensure_eq!(doc.page_labels(), Some(&labels));
+    for (mode, odd, even, top, bottom) in [
+        (WritingMode::HorizontalTb, 3584, 0, -2048, 3840),
+        (WritingMode::VerticalRl, 1024, 768, -1536, 5120),
+    ] {
+        let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
+        let plain = jlreq::layout(text, &fonts, options.clone())?;
+        let layout = jlreq::layout_document(&doc, &fonts, options)?;
+        ensure_eq!(layout.lines(), plain.lines());
+        ensure_eq!(layout.pages().len(), 3);
+        for (page, (head, number, x)) in
+            layout
+                .pages()
+                .iter()
+                .zip([("節", "1", odd), ("章", "2", even), ("節", "3", odd)])
+        {
+            let title = page
+                .running_head()
+                .ok_or_else(|| FixtureError::Mismatch("running head".into()))?;
+            let folio = page
+                .page_number()
+                .ok_or_else(|| FixtureError::Mismatch("page number".into()))?;
+            ensure_eq!(title.text(), head);
+            ensure_eq!(title.line().writing_mode(), WritingMode::HorizontalTb);
+            ensure_eq!(title.line().bounds().as_26_6(), (x, top, 512, 512));
+            ensure_eq!(title.line().range(), 0..3);
+            ensure_eq!(title.line().glyphs().len(), 1);
+            ensure_eq!(folio.text(), number);
+            ensure_eq!(folio.line().range(), 0..1);
+            ensure_eq!(folio.line().bounds().as_26_6().1, bottom);
+            ensure_eq!(folio.line().glyphs().len(), 1);
+        }
+        let report = jlreq::verify::inspect(&layout);
+        ensure!(report.is_sound(), "{report}");
+    }
+    let continuous = LayoutOptions::try_new(64.0, 16.0)?;
+    ensure!(
+        matches!(jlreq::layout_document(&doc,&fonts,continuous),Err(e) if e.code()=="document.requires-pages")
+    );
+    Ok(())
+}
+
+#[test]
+fn printed_labels_skip_blanks_and_reject_extra_lines() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let labels = jlreq::PageLabels::try_new(8.0)?.with_running_heads("節", None)?;
+    let mut book = DocumentBuilder::new("日\n本\n語");
+    book.page_labels(labels);
+    book.heading(
+        "title",
+        0..3,
+        jlreq::BlockHeading::new(1)
+            .map_err(jlreq::LayoutError::from)?
+            .with_start(jlreq::HeadingStart::Verso),
+    )?;
+    let format = PageFormat::try_new(16.0, 4, 2, 1)?.with_gaps(4.0, 0.0)?;
+    let settings = LayoutOptions::for_pages(format);
+    let layout = jlreq::layout_document(&book.build()?, &fonts, settings.clone())?;
+    let [blank, second, third] = layout.pages() else {
+        return Err(FixtureError::Mismatch("blank and spread".into()));
+    };
+    ensure!(blank.page_number().is_none() && blank.running_head().is_none());
+    ensure!(second.running_head().is_none());
+    ensure_eq!(second.page_number().map(jlreq::PageLabel::text), Some("2"));
+    ensure_eq!(third.running_head().map(jlreq::PageLabel::text), Some("節"));
+    ensure_eq!(third.page_number().map(jlreq::PageLabel::text), Some("3"));
+    let mut large = DocumentBuilder::new("本");
+    large.page_labels(jlreq::PageLabels::try_new(16.0)?.with_running_heads("日本語組版", None)?);
+    ensure!(
+        matches!(jlreq::layout_document(&large.build()?,&fonts,settings),Err(e) if e.code()=="layout.label-does-not-fit")
+    );
+    Ok(())
+}
+
+#[test]
 fn balance_the_body_after_a_heading_before_a_forced_page() -> Result<(), FixtureError> {
     use jlreq::{BlockHeading, HeadingStart};
     let fonts = fonts()?;
