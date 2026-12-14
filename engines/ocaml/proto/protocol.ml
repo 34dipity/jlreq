@@ -1212,12 +1212,12 @@ let document_block number mode measure value =
     Json.Object (("line_extent", Json.of_int measure) :: ("writing_mode", Json.String mode) :: fields)
   in
   (try measured_fields request with Invalid reason -> fail "line %d: %s" number reason);
-  let block =
-    match paragraph_of_json request with
-    | paragraph -> Ok paragraph
-    | exception Paragraph.Break_inside_construct offset -> Error offset
-  in
-  (id, (heading, String.length (string_field "request" request "source"), block))
+  (id, (heading, String.length (string_field "request" request "source"), request))
+
+let build_block request =
+  match paragraph_of_json request with
+  | paragraph -> Ok paragraph
+  | exception Paragraph.Break_inside_construct offset -> Error offset
 
 module Block_ids = Set.Make (String)
 
@@ -2230,6 +2230,12 @@ let document_response number body =
   let ids = List.map fst paragraphs @ List.map (fun (key,_,_) -> key) footnotes
     @ List.map (fun pic -> pic.picture_id) pictures @ List.map (fun item -> item.table_id) tables in
   if Block_ids.cardinal (Block_ids.of_list ids) <> List.length ids then fail "duplicate block identifier";
+  if not (List.is_empty footnotes && List.is_empty pictures && List.is_empty tables) then
+    valid_marks blocks footnotes pictures tables;
+  let paragraphs = List.map (fun (id,(heading,length,request)) ->
+    id, (heading, length, build_block request)) paragraphs in
+  let footnotes = List.map (fun (id,mark,request) ->
+    id, mark, build_block request) footnotes in
   let tag id key item = [ ("block_id", Json.String id); (key, item) ] in
   let rec compose start slot lines notes = function
     | [] ->
@@ -2267,13 +2273,11 @@ let document_response number body =
   in
   let response = match footnotes,plan with
   | _,Some page when List.is_empty pictures && not (List.is_empty paragraphs) ->
-    valid_marks blocks footnotes pictures tables;
     paginated_response page grid paragraphs [] footnotes tables
   | [],_ when List.is_empty pictures && List.is_empty tables -> compose (0, 0) (0, 0) [] [] paragraphs
   | [],None when not (List.is_empty tables) -> fail "a table requires a page"
   | [],None -> fail "an illustration requires a page"
   | _,Some page when List.is_empty footnotes || not page.vertical ->
-    valid_marks blocks footnotes pictures tables;
     if List.exists (fun pic -> Option.is_some pic.wrap) pictures then
       paginated_response page grid paragraphs pictures footnotes tables
     else noted_response page grid paragraphs footnotes pictures tables

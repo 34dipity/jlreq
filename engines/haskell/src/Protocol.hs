@@ -369,6 +369,8 @@ documentResponse compose line input = do
   ensure (all (\p -> Set.member (plateTarget p,plateOffset p) marks) figures) "an illustration must reference the start of a body cluster"
   ensure (all (\t -> Set.member (tableTarget t,tableByte t) marks) tables) "a table must reference the start of a body cluster"
   ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) "a footnote must reference the start of a body cluster"
+  mapM_ (\(_,_,request) -> validateRequest request) paragraphs
+  mapM_ (validateRequest . noteRequest) footnotes
   result <- case (footnotes,plan) of
     (_,Just settings) | any (isJust . wrapSpec) figures ->
       paginatedResponse compose settings grid paragraphs figures footnotes tables
@@ -437,7 +439,7 @@ measuredBlock explain mode measure input = do
   key <- field "invalid block id" (required "id" stringValue block)
   ensure (not (null key)) (explain "invalid block id")
   fields <- field "invalid block text" (required "text" textFields block)
-  request <- paragraphAt explain (Object (("writing_mode", StringValue mode) : ("line_extent", Number measure) : fields))
+  request <- requestValue explain (Object (("writing_mode", StringValue mode) : ("line_extent", Number measure) : fields))
   pure (key, heading, request)
   where
     textFields (Object fields) = do

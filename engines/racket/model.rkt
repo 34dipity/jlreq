@@ -352,7 +352,7 @@
           (fail-input "conflicting document settings"))
         content)))
   (define request : JsonObject (hash-set (hash-set text 'line_extent measure) 'writing_mode mode))
-  (measured-block id (parse-request request line check-style) heading))
+  (measured-block id (paragraph-fields request line check-style) heading))
 
 (: parse-note (-> Json (Option page-grid) (Option Positive-Integer) (-> StyleInput Void) measured-note))
 (define (parse-note value grid line check-style)
@@ -492,6 +492,10 @@
   (for ([note (in-list notes)])
     (unless (hash-has-key? anchors (cons (measured-note-target note) (measured-note-offset note)))
       (fail-input "a footnote must reference the start of a body cluster")))
+  (for ([block (in-list blocks)])
+    (validate-paragraph (measured-block-text block)))
+  (for ([note (in-list notes)])
+    (validate-paragraph (measured-block-text (measured-note-block note))))
   (measured-document grid blocks notes pictures tables))
 
 (: alignments (Listof (Pairof String Alignment)))
@@ -577,6 +581,10 @@
 
 (: parse-request (->* (JsonObject) ((Option Positive-Integer) (-> StyleInput Void)) paragraph))
 (define (parse-request body [line #f] [check-style void])
+  (validate-paragraph (paragraph-fields body line check-style)))
+
+(: paragraph-fields (-> JsonObject (Option Positive-Integer) (-> StyleInput Void) paragraph))
+(define (paragraph-fields body line check-style)
   (measured-field line "unexpected request field"
     (lambda ()
       (closed! "the request" body
@@ -654,9 +662,8 @@
           [(not (present? stated)) 'jlreq-default]
           [(or (string? stated) (json-object? stated)) (check-style stated) stated]
           [else (fail-input "style is neither a profile name nor an object")]))))
-  (validate-paragraph
-   (paragraph source size frame clusters line-extent breaks constructs stops indent alignment widow
-              writing-mode style)))
+  (paragraph source size frame clusters line-extent breaks constructs stops indent alignment widow
+             writing-mode style))
 
 (: validate-paragraph (-> paragraph paragraph))
 (define (validate-paragraph para)
