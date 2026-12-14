@@ -1919,6 +1919,63 @@ mod tests {
     }
 
     #[test]
+    fn page_grid_rejects_an_outer_gap_or_swapped_dimensions() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("tracked sources");
+        let mut errors = Vec::new();
+        let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        let grid = "crates/jlreq-core/src/region/grid.rs";
+        let axis = "crates/jlreq-core/src/axis.rs";
+        let model = "proofs/lean/Jlreq/PageGrid.lean";
+        let rejects = |source: &Tree| {
+            super::rust_findings(source, &catalogue, &BTreeMap::new())
+                .iter()
+                .any(|message| message.contains("Jlreq.PageGrid:"))
+        };
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(!rejects(&tree));
+        for (path, before, after) in [
+            (
+                axis,
+                "let intervals = count.checked_sub(1)?;",
+                "let intervals = count;",
+            ),
+            (
+                axis,
+                "cells.checked_add(spaces)",
+                "cells.checked_sub(spaces)",
+            ),
+            (
+                grid,
+                "grid_span(self.columns, column_gap)",
+                "grid_span(self.lines, column_gap)",
+            ),
+            (
+                grid,
+                "WritingMode::VerticalRl => (block, inline)",
+                "WritingMode::VerticalRl => (inline, block)",
+            ),
+            (
+                grid,
+                "grid_span(characters, InlineExtent::zero())",
+                "grid_span(lines, InlineExtent::zero())",
+            ),
+            (
+                model,
+                "let block := span em lines lineGap",
+                "let block := span em columns lineGap",
+            ),
+        ] {
+            let original = tree.text(path).expect("production module").to_owned();
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(path.to_owned(), original.replace(before, after));
+            assert!(rejects(&tree), "accepted {after} in {path}");
+            tree.texts.insert(path.to_owned(), original);
+        }
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

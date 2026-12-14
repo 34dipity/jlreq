@@ -1053,6 +1053,27 @@ mod tests {
         ("B.2#6", 0, "is solid", "is a half em"),
         ("B.2#14", 1, "元の漢字に変更", "元の漢字を維持"),
         ("D.1", 0, "supposed to have no spacing", "spaced"),
+        (
+            "2.4.2",
+            0,
+            "320 point = 8 point × 19 characters",
+            "319 point = 8 point × 19 characters",
+        ),
+        ("2.4.2", 1, "4ポイント×（40行－1）", "4ポイント×40行"),
+        (
+            "2.4.2",
+            0,
+            "line gap × (number of lines per page − 1)",
+            "line gap × number of lines per page",
+        ),
+        ("2.4.2", 1, "行間×（1段の行数－1）", "行間×1段の行数"),
+        ("2.4.2", 1, "縦組の多段の場合", "横組の多段の場合"),
+        (
+            "2.4.2",
+            0,
+            "column gap × (number of columns − 1)",
+            "column gap × number of columns",
+        ),
     ];
 
     fn published() -> (super::Prose, Vec<super::Entry>) {
@@ -1066,6 +1087,41 @@ mod tests {
         let published = compare(&original, &entries);
         assert!(published.is_empty(), "{published:?}");
         (original, entries)
+    }
+
+    #[test]
+    fn all_page_subsections_have_bilingual_premises() {
+        let (prose, _) = published();
+        for (chapter, counts) in [(2, &[3, 5, 2, 2, 3, 3][..]), (4, &[11, 7, 5, 6, 3][..])] {
+            for (index, count) in counts.iter().enumerate() {
+                let section = index.checked_add(1).expect("section");
+                for number in 1..=*count {
+                    let address = format!("{chapter}.{section}.{number}");
+                    assert!(
+                        prose
+                            .get(&address)
+                            .is_some_and(|pair| pair.iter().all(|s| !s.is_empty())),
+                        "{address}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn page_grid_examples_require_their_source_and_implementation() {
+        let (original, mut entries) = published();
+        let name = "Jlreq.PageGrid.examples";
+        let rule = entries
+            .iter_mut()
+            .find(|entry| entry.name == name)
+            .expect("page dimensions");
+        rule.rust = "grid_span".to_owned();
+        let findings = compare(&original, &entries);
+        assert!(
+            findings.iter().any(|line| line.contains(name)),
+            "{findings:?}"
+        );
     }
 
     #[test]
