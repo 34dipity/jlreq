@@ -64,6 +64,7 @@ type Graph = BTreeMap<(usize, usize), Layer>;
 struct Work<'a> {
     index: usize,
     candidates: Vec<super::Candidate>,
+    failed_table: Option<(usize, usize, usize)>,
     prepared: super::PreparedParagraph,
     paragraph: Paragraph,
     style: &'a Style,
@@ -270,6 +271,15 @@ impl Composer {
         self.unplaced
     }
 
+    /// Report the table registration that prevented placement in the last page search.
+    ///
+    /// Invalid dimensions take registration order.
+    /// After search, the last failed anchor at the furthest reachable line start takes precedence.
+    #[must_use]
+    pub const fn unplaced_table(&self) -> Option<usize> {
+        self.unplaced_table
+    }
+
     /// Choose both line and column boundaries using the measures in the page plan.
     ///
     /// A mandatory break ends a line even if the following text would fit.
@@ -303,18 +313,7 @@ impl Composer {
         plan: &PagePlan,
     ) -> Result<Vec<PageLayout>, PageError> {
         self.reset_for_call();
-        plan.check_notes(|i| paragraphs.get(i).map(|(p, _)| (&p.text, p.writing_mode)))?;
-        plan.check_tables(|i| paragraphs.get(i).map(|(p, _)| (&p.text, p.writing_mode)))?;
-        if !plan.valid_anchors(|i| paragraphs.get(i).map(|(p, _)| &p.text)) {
-            return Err(PageError::InvalidIllustrationAnchor);
-        }
-        if !plan.valid_headings(|i| {
-            paragraphs
-                .get(i)
-                .is_some_and(|(p, _)| !p.text.clusters().is_empty())
-        }) {
-            return Err(PageError::NoPlacement);
-        }
+        self.validate_page_plan(paragraphs, plan)?;
         let mut work = Vec::new();
         for (index, &(paragraph, style)) in paragraphs.iter().enumerate() {
             self.check_static_limits(paragraph)?;
@@ -328,6 +327,7 @@ impl Composer {
                 plan,
                 widow: Widow::Allow,
                 candidates: Vec::new(),
+                failed_table: None,
                 prepared: super::PreparedParagraph::new(),
             };
             if block.paragraph.text.clusters().is_empty() {
@@ -381,7 +381,34 @@ impl Composer {
         Ok(laid)
     }
 
+    fn validate_page_plan(
+        &mut self,
+        paragraphs: &[(&Paragraph, &Style)],
+        plan: &PagePlan,
+    ) -> Result<(), PageError> {
+        plan.check_notes(|i| paragraphs.get(i).map(|(p, _)| (&p.text, p.writing_mode)))?;
+        plan.check_tables(|i| paragraphs.get(i).map(|(p, _)| (&p.text, p.writing_mode)))
+            .map_err(|(id, error)| {
+                self.unplaced_table = Some(id);
+                error
+            })?;
+        if !plan.valid_anchors(|i| paragraphs.get(i).map(|(p, _)| &p.text)) {
+            return Err(PageError::InvalidIllustrationAnchor);
+        }
+        if !plan.valid_headings(|i| {
+            paragraphs
+                .get(i)
+                .is_some_and(|(p, _)| !p.text.clusters().is_empty())
+        }) {
+            return Err(PageError::NoPlacement);
+        }
+        Ok(())
+    }
+
     fn page_search(&mut self, work: &mut [Work<'_>]) -> Result<Path, PageError> {
+        for block in work.iter_mut() {
+            block.failed_table = None;
+        }
         let mut graph = Graph::new();
         let mut queue = BTreeSet::from([(
             SearchCost::default(),
@@ -441,8 +468,8 @@ impl Composer {
                     .copied()
                     .ok_or_else(invalid)?
                 {
-                    let targets = graph.entry((index, end)).or_default();
                     for edge in self.page_placements(block, &state, line)? {
+                        let targets = graph.entry((index, end)).or_default();
                         let dest = targets.entry(edge.state.clone()).or_default();
                         let candidate = path.extend(&edge).ok_or(PageError::NoPlacement)?;
                         let score = (candidate.cost, candidate.space);
@@ -458,8 +485,27 @@ impl Composer {
             }
             block.exchange(self);
         }
-        self.unplaced = graph.last_key_value().map(|(&(index, _), _)| index);
-        Err(PageError::NoPlacement)
+        Err(self.page_failure(&graph, work))
+    }
+
+    fn page_failure(&mut self, graph: &Graph, work: &[Work<'_>]) -> PageError {
+        let last = graph.last_key_value();
+        self.unplaced = last.map(|(&(index, _), _)| index);
+        self.unplaced_table = last.and_then(|(&(block, start), _)| {
+            let item = work.get(block)?;
+            let offset = item.candidates.get(start)?.offset;
+            Self::failed_table(item.failed_table, offset)
+        });
+        if self.unplaced_table.is_some() {
+            PageError::TableDoesNotFit
+        } else {
+            PageError::NoPlacement
+        }
+    }
+
+    fn failed_table(failure: Option<(usize, usize, usize)>, start: usize) -> Option<usize> {
+        let (origin, _, id) = failure?;
+        (origin == start).then_some(id)
     }
 
     fn page_depth(
@@ -531,17 +577,25 @@ impl Composer {
         Ok(out)
     }
 
-    fn attach_tables(&mut self, work: &Work<'_>, edge: &mut Advance) -> Result<bool, PageError> {
+    fn attach_tables(
+        &mut self,
+        work: &mut Work<'_>,
+        edge: &mut Advance,
+    ) -> Result<bool, PageError> {
         let index = work.index;
         let line = edge.step.line;
         let range = (index, line.source_start)..(index, line.candidate.offset);
         let occupied = PagePlan::reserved(edge.state.at, &edge.state.active);
-        let Some(tables) = work.plan.place_tables(
+        let tables = match work.plan.place_tables(
             (occupied, edge.state.remaining),
             work.paragraph.writing_mode,
             range,
-        ) else {
-            return Ok(false);
+        ) {
+            Ok(tables) => tables,
+            Err((byte, id)) => {
+                work.failed_table = work.failed_table.max(Some((line.source_start, byte, id)));
+                return Ok(false);
+            },
         };
         if !tables.parts.is_empty() {
             self.charge_transitions(tables.rows)?;

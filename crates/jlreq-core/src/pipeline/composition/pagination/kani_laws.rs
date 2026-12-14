@@ -86,6 +86,47 @@ fn the_last_address_identifies_the_deepest_paragraph() {
 }
 
 #[kani::proof]
+#[kani::unwind(4)]
+fn a_failed_table_only_blocks_the_last_reachable_source() {
+    let start: usize = kani::any();
+    let a: (usize, usize, usize) = kani::any();
+    let b: (usize, usize, usize) = kani::any();
+    kani::assume(a.0 <= start && b.0 <= start);
+    let mut composer = super::Composer::new();
+    composer.unplaced_table = super::Composer::failed_table(Some(a).max(Some(b)), start);
+    let expected = if a.0 < start && b.0 < start {
+        None
+    } else if b.0 < start || (a.0 == start && (a.1 > b.1 || (a.1 == b.1 && a.2 >= b.2))) {
+        Some(a.2)
+    } else {
+        Some(b.2)
+    };
+    kani::assert(
+        composer.unplaced_table() == expected,
+        "jlreq-law-assertion:only-the-last-released-table",
+    );
+    composer.reset_for_call();
+    kani::assert(
+        composer.unplaced_table().is_none(),
+        "jlreq-law-assertion:no-table-from-a-previous-search",
+    );
+    kani::cover!(expected.is_none(), "jlreq-law-branch:earlier-attempt");
+    kani::cover!(
+        a.0 == start && b.0 == start && a.1 == b.1 && a.2 < b.2,
+        "jlreq-law-branch:later-registration"
+    );
+    kani::cover!(
+        a.0 == start && b.0 == start && a.1 > b.1 && a.2 < b.2,
+        "jlreq-law-branch:later-mark"
+    );
+    kani::cover!(
+        a.0 == start && b.0 < start && b.1 > a.1,
+        "jlreq-law-branch:later-body-position"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn only_retained_empty_paragraphs_begin_a_line() {
     use super::PagePlan;
     use crate::region::PageGrid;

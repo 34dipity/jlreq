@@ -1571,30 +1571,43 @@ impl PagePlan {
     pub(crate) fn check_tables<'a>(
         &self,
         source: impl Fn(usize) -> Option<(&'a ShapedText, WritingMode)>,
+    ) -> Result<(), (usize, PageError)> {
+        self.tables
+            .iter()
+            .filter_map(|table| match self.check_table(table, &source) {
+                Ok(()) => None,
+                Err(error) => Some((table.id, error)),
+            })
+            .min_by_key(|(id, _)| *id)
+            .map_or(Ok(()), Err)
+    }
+
+    fn check_table<'a>(
+        &self,
+        table: &Table,
+        source: impl Fn(usize) -> Option<(&'a ShapedText, WritingMode)>,
     ) -> Result<(), PageError> {
-        for table in &self.tables {
-            let (block, byte) = table.mark;
-            let Some((text, mode)) = source(block) else {
-                return Err(PageError::InvalidTableAnchor);
-            };
-            if self.heading(block).is_some()
-                || text
-                    .clusters()
-                    .binary_search_by_key(&byte, |c| c.range().start)
-                    .is_err()
-            {
-                return Err(PageError::InvalidTableAnchor);
-            }
-            let measured = table.measured();
-            let limit = self.grid.size().block();
-            if !measured.valid(self.grid.line_extent())
-                || table.rows.iter().any(|&row| row > limit)
-                || measured
-                    .fragment(PageCursor::new(self.grid, mode), 0, limit)
-                    .is_none()
-            {
-                return Err(PageError::TableDoesNotFit);
-            }
+        let (block, byte) = table.mark;
+        let Some((text, mode)) = source(block) else {
+            return Err(PageError::InvalidTableAnchor);
+        };
+        if self.heading(block).is_some()
+            || text
+                .clusters()
+                .binary_search_by_key(&byte, |c| c.range().start)
+                .is_err()
+        {
+            return Err(PageError::InvalidTableAnchor);
+        }
+        let measured = table.measured();
+        let limit = self.grid.size().block();
+        if !measured.valid(self.grid.line_extent())
+            || table.rows.iter().any(|&row| row > limit)
+            || measured
+                .fragment(PageCursor::new(self.grid, mode), 0, limit)
+                .is_none()
+        {
+            return Err(PageError::TableDoesNotFit);
         }
         Ok(())
     }
@@ -1604,7 +1617,7 @@ impl PagePlan {
         from: (PageSlot, Option<BlockExtent>),
         mode: WritingMode,
         range: Range<(usize, usize)>,
-    ) -> Option<PlacedTables> {
+    ) -> Result<PlacedTables, (usize, usize)> {
         let mut placed = PlacedTables {
             after: from.0,
             remaining: from.1,
@@ -1619,9 +1632,11 @@ impl PagePlan {
             .skip(start)
             .take_while(|t| t.mark < range.end)
         {
-            placed.insert(self, mode, table)?;
+            placed
+                .insert(self, mode, table)
+                .ok_or((table.mark.1, table.id))?;
         }
-        Some(placed)
+        Ok(placed)
     }
 }
 ";
@@ -2384,19 +2399,13 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         let index = *indexes
             .get(table.mark.target)
             .ok_or("missing table source")?;
-        if input.blocks.get(index).is_some_and(|b| b.heading.is_some()) {
-            return Ok(refusal(table.mark.id, "layout.table-does-not-fit", 0..0));
-        }
         plan = plan.with_table(index, table.mark.byte, table.into());
     }
     let source = paragraphs.iter().map(|(p, s)| (p, s)).collect::<Vec<_>>();
     let mut composer = jlreq_core::Composer::new();
     let results = match composer.compose_page_sequence(&source, &plan) {
         Ok(results) => results,
-        Err(error) => {
-            let index = composer.unplaced_paragraph().unwrap_or(0);
-            return page_failure(input, index, &error);
-        },
+        Err(error) => return page_failure(input, &composer, &error),
     };
     page_result(input, geometry, &results, notes)
 }
@@ -2412,26 +2421,18 @@ fn unsupported_illustration(input: &DocumentInput<'_>) -> Result<Value, RunError
 
 fn page_failure(
     input: &DocumentInput<'_>,
-    index: usize,
+    composer: &jlreq_core::Composer,
     error: &jlreq_core::PageError,
 ) -> Result<Value, RunError> {
-    let block = input.blocks.get(index).ok_or("missing paragraph")?;
-    if matches!(
-        error,
-        jlreq_core::PageError::TableDoesNotFit | jlreq_core::PageError::NoPlacement
-    ) {
-        let (grid, mode, _) = input.grid.ok_or("missing table grid")?;
-        let impossible = input.tables.iter().find(|t| {
-            jlreq_core::PageCursor::new(grid, mode)
-                .table((*t).into())
-                .is_none()
-        });
-        if let Some(table) =
-            impossible.or_else(|| input.tables.iter().find(|t| t.mark.target == block.id))
-        {
-            return Ok(refusal(table.mark.id, "layout.table-does-not-fit", 0..0));
-        }
+    let index = composer.unplaced_paragraph().unwrap_or(0);
+    if let Some(registration) = composer.unplaced_table() {
+        let table = input
+            .tables
+            .get(registration)
+            .ok_or("missing failed table")?;
+        return Ok(refusal(table.mark.id, "layout.table-does-not-fit", 0..0));
     }
+    let block = input.blocks.get(index).ok_or("missing paragraph")?;
     let text = block
         .paragraph
         .get("source")

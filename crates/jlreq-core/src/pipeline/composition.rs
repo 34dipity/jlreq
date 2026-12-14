@@ -551,6 +551,7 @@ pub struct Composer {
     limits: CompositionLimits,
     pub(super) transitions: usize,
     unplaced: Option<usize>,
+    unplaced_table: Option<usize>,
     pub(super) candidates: Vec<Candidate>,
     pub(super) nodes: Vec<Node>,
     /// The first search's nodes while a widow minimum's second search runs, so that a first arrangement that stands is reported with the costs that chose it.
@@ -580,6 +581,7 @@ impl Composer {
             limits: CompositionLimits::DEFAULT,
             transitions: 0,
             unplaced: None,
+            unplaced_table: None,
             candidates: Vec::new(),
             nodes: Vec::new(),
             natural_nodes: Vec::new(),
@@ -600,6 +602,7 @@ impl Composer {
             limits,
             transitions: 0,
             unplaced: None,
+            unplaced_table: None,
             candidates: Vec::new(),
             nodes: Vec::new(),
             natural_nodes: Vec::new(),
@@ -723,6 +726,7 @@ impl Composer {
     pub(super) fn reset_for_call(&mut self) {
         self.transitions = 0;
         self.unplaced = None;
+        self.unplaced_table = None;
         self.candidates.clear();
         self.nodes.clear();
         self.natural_nodes.clear();

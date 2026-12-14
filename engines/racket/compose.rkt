@@ -2152,7 +2152,7 @@
                         (+ cost (* slack slack)) (cons (cons (add1 column) row) placed))])]))))
 
 (: release-tables (-> page-grid (Listof measured-table) Integer Integer (Pairof page-state page-cut)
-                      (Option (Pairof page-state page-cut))))
+                      (U measured-table (Pairof page-state page-cut))))
 (define (release-tables grid tables from to candidate)
   (define state (car candidate))
   (define cut (cdr candidate))
@@ -2165,7 +2165,7 @@
     (if (and (pair? rows) (<= (car rows) left))
         (take-rows (- left (car rows)) (add1 index) (cdr rows))
         (values index left rows)))
-  (let place : (Option (Pairof page-state page-cut))
+  (let place : (U measured-table (Pairof page-state page-cut))
     ([pending : (Listof measured-table) marked] [first : Integer 0] [rows : (Listof Integer) '()]
      [ordinal : Integer (page-state-column state)] [slot : Integer (reserved-end state)]
      [room : (Option Integer) (page-state-room state)] [cost : Integer (page-cut-charge cut)]
@@ -2193,8 +2193,9 @@
          (+ cost (* slack slack)))
        (cond
          [(or (= end first) (>= slot (page-grid-lines grid)))
-          (and (or room (positive? slot))
-               (place pending first rows (add1 ordinal) 0 #f (move slot) parts))]
+          (if (or room (positive? slot))
+              (place pending first rows (add1 ordinal) 0 #f (move slot) parts)
+              item)]
          [else
           (define depth (- edge at rest))
           (define used (quotient (+ at depth gap (sub1 step)) step))
@@ -2339,11 +2340,12 @@
 
 (define-type PageGroups (Vectorof (Listof page-cut)))
 
-(: page-search (-> (Vectorof page-source) page-grid (Vectorof (Listof marked-line)) (Vectorof Boolean) (U Natural PageGroups)))
+(: page-search (-> (Vectorof page-source) page-grid (Vectorof (Listof marked-line)) (Vectorof Boolean) (U Natural measured-table PageGroups)))
 (define (page-search sources grid notes retry)
   (define size (vector-length sources))
   (define cache : (HashTable page-state (Listof page-path)) (make-hash))
   (define pending : (HashTable ticket True) (make-hash))
+  (define failed : (HashTable (List Natural Natural String) True) (make-hash))
   (define (offer! [state : page-state] [path : page-path]) : Void
     (define winners (keep-winners path (hash-ref cache state (lambda () '()))))
     (hash-set! cache state winners)
@@ -2391,7 +2393,9 @@
                 (let* ([strip (line-strip grid released target span depth)]
                        [body (and strip (release-notes grid (vector-ref notes source) from to strip))])
                   (and body (release-tables grid (page-source-tables context) from to body)))))
-          (when found
+          (when (measured-table? found)
+            (hash-set! failed (list source first (measured-table-id found)) #t))
+          (when (pair? found)
             (define cut (cdr found))
             (define orphan (if (< 0 total (page-grid-orphans grid)) 1000000000 0))
             (define fee
@@ -2411,14 +2415,22 @@
                   (and (or room (positive? (page-state-slot state))) (not (page-state-keep? state))))
           (attempt! (page-state source first (add1 (page-state-column state)) 0 total '() limits 0 #f #f #f))))))
   (offer! (page-state 0 0 0 0 0 '() '() 0 #f #f #f) (page-path zero-cost 0 '()))
-  (let visit : (U Natural PageGroups) ()
+  (let visit : (U Natural measured-table PageGroups) ()
     (define top
       (for/fold ([best : (Option ticket) #f]) ([entry (in-hash-keys pending)])
         (if (or (not best) (earlier-ticket? entry best)) entry best)))
     (cond
       [(not top)
-       (for/fold ([index : Natural 0]) ([state (in-hash-keys cache)])
-         (max index (page-state-source state)))]
+       (define-values (source start)
+         (for/fold ([index : Natural 0] [at : Natural 0]) ([state (in-hash-keys cache)])
+           (define block (page-state-source state))
+           (define first (page-state-start state))
+           (if (or (> block index) (and (= block index) (> first at)))
+               (values block first) (values index at))))
+       (define tables (page-source-tables (vector-ref sources source)))
+       (or (findf (lambda ([t : measured-table]) (hash-has-key? failed (list source start (measured-table-id t))))
+                  (reverse tables))
+           source)]
       [(= (page-state-source (ticket-state top)) size)
        (define best
          (for*/fold ([kept : (Option page-path) #f])
@@ -2446,7 +2458,7 @@
 (define current-measures : (Parameterof (Option (Immutable-HashTable Natural Positive-Integer)))
   (make-parameter #f))
 
-(: compose-pages (-> (Listof page-source) page-grid (Vectorof (Listof marked-line)) (U Natural (Listof paginated))))
+(: compose-pages (-> (Listof page-source) page-grid (Vectorof (Listof marked-line)) (U Natural measured-table (Listof paginated))))
 (define (compose-pages paragraphs grid notes)
   (define sources (list->vector paragraphs))
   (define (short? [context : page-source] [cuts : (Listof page-cut)]) : Boolean
@@ -2454,7 +2466,7 @@
     (and wanted (pair? cuts)
          (not (widow-satisfied? (map page-cut-span cuts) wanted (page-source-held context)))))
   (define natural (page-search sources grid notes (make-vector (vector-length sources) #f)))
-  (if (exact-nonnegative-integer? natural) natural
+  (if (not (vector? natural)) natural
        (let* ([retry (for/vector : (Vectorof Boolean) ([context (in-vector sources)]
                                                        [cuts (in-vector natural)])
                        (short? context cuts))]

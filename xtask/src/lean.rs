@@ -2145,8 +2145,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/footnotes.rs",
-            ".table((*t).into())",
-            ".table((*t).into()).filter(|_|false)",
+            ".get(registration)",
+            ".get(0)",
         ),
         (
             "crates/jlreq-conformance/src/footnotes.rs",
@@ -3096,10 +3096,7 @@ mod tests {
         ),
         ("graph.last_key_value()", "graph.first_key_value()"),
         ("|(&(index, _), _)| index", "|(&(_, index), _)| index"),
-        (
-            "self.unplaced = graph.last_key_value()",
-            "self.transitions = graph.last_key_value()",
-        ),
+        ("self.unplaced = last.map", "self.transitions = last.map"),
         ("self.unplaced\n    }", "None\n    }"),
         (
             "tables.after.ordinal != edge.step.at.ordinal",

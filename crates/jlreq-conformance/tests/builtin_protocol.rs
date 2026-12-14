@@ -3301,9 +3301,9 @@ fn wire_document_distinguishes_a_blocked_continuation_from_an_unplaced_body() {
     request["tables"] = json!([small, large]);
     let bad =
         json!({"refusal":{"block_id":"bad","code":"layout.table-does-not-fit","range":[0,0]}});
-    let body =
+    let refusal =
         document_body("second-table-blocked", &request).expect("identify the failed continuation");
-    assert_eq!(body, bad);
+    assert_eq!(refusal, bad);
     request["writing_mode"] = json!("vertical-rl");
     let body =
         document_body("second-table-odd-page", &request).expect("omit a continuation header");

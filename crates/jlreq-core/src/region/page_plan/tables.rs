@@ -124,30 +124,43 @@ impl PagePlan {
     pub(crate) fn check_tables<'a>(
         &self,
         source: impl Fn(usize) -> Option<(&'a ShapedText, WritingMode)>,
+    ) -> Result<(), (usize, PageError)> {
+        self.tables
+            .iter()
+            .filter_map(|table| match self.check_table(table, &source) {
+                Ok(()) => None,
+                Err(error) => Some((table.id, error)),
+            })
+            .min_by_key(|(id, _)| *id)
+            .map_or(Ok(()), Err)
+    }
+
+    fn check_table<'a>(
+        &self,
+        table: &Table,
+        source: impl Fn(usize) -> Option<(&'a ShapedText, WritingMode)>,
     ) -> Result<(), PageError> {
-        for table in &self.tables {
-            let (block, byte) = table.mark;
-            let Some((text, mode)) = source(block) else {
-                return Err(PageError::InvalidTableAnchor);
-            };
-            if self.heading(block).is_some()
-                || text
-                    .clusters()
-                    .binary_search_by_key(&byte, |c| c.range().start)
-                    .is_err()
-            {
-                return Err(PageError::InvalidTableAnchor);
-            }
-            let measured = table.measured();
-            let limit = self.grid.size().block();
-            if !measured.valid(self.grid.line_extent())
-                || table.rows.iter().any(|&row| row > limit)
-                || measured
-                    .fragment(PageCursor::new(self.grid, mode), 0, limit)
-                    .is_none()
-            {
-                return Err(PageError::TableDoesNotFit);
-            }
+        let (block, byte) = table.mark;
+        let Some((text, mode)) = source(block) else {
+            return Err(PageError::InvalidTableAnchor);
+        };
+        if self.heading(block).is_some()
+            || text
+                .clusters()
+                .binary_search_by_key(&byte, |c| c.range().start)
+                .is_err()
+        {
+            return Err(PageError::InvalidTableAnchor);
+        }
+        let measured = table.measured();
+        let limit = self.grid.size().block();
+        if !measured.valid(self.grid.line_extent())
+            || table.rows.iter().any(|&row| row > limit)
+            || measured
+                .fragment(PageCursor::new(self.grid, mode), 0, limit)
+                .is_none()
+        {
+            return Err(PageError::TableDoesNotFit);
         }
         Ok(())
     }
@@ -157,7 +170,7 @@ impl PagePlan {
         from: (PageSlot, Option<BlockExtent>),
         mode: WritingMode,
         range: Range<(usize, usize)>,
-    ) -> Option<PlacedTables> {
+    ) -> Result<PlacedTables, (usize, usize)> {
         let mut placed = PlacedTables {
             after: from.0,
             remaining: from.1,
@@ -172,8 +185,10 @@ impl PagePlan {
             .skip(start)
             .take_while(|t| t.mark < range.end)
         {
-            placed.insert(self, mode, table)?;
+            placed
+                .insert(self, mode, table)
+                .ok_or((table.mark.1, table.id))?;
         }
-        Some(placed)
+        Ok(placed)
     }
 }

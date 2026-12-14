@@ -1371,7 +1371,7 @@ let release_notes grid marks cost (state,cut) =
     let next,active = if dest = base then slot,bands else 0,[] in
     Some ((dest,next,total,active,limits,0,false,remaining,false),{cut with notes=List.rev placed},space)
 
-let release_tables grid tables ((state,cut,cost) as original) =
+let release_tables grid tables blocked ((state,cut,cost) as original) =
   let column,slot,total,bands,limits,_,_,room,_ = state in
   let used = List.fold_left (fun edge (_,b,_) -> max b edge) slot bands in
   let step = grid.line_step and gap = grid.line_step - grid.em in
@@ -1406,10 +1406,13 @@ let release_tables grid tables ((state,cut,cost) as original) =
       let row = position_row grid ordinal at height [("block_id",Json.String item.table_id);("table",data)] in
       let placed = ordinal,(at+height+gap+step-1)/step,free,charge,row::parts in
       if last then Some placed else fragment item (move placed) finish later in
-  let insert current item =
+  let insert current (rank,item) =
     let offset = Int64.to_int item.mark_byte in
     if offset < cut.slice_start || offset >= cut.slice_end then current
-    else Option.bind current (fun here -> fragment item here 0 item.data_rows) in
+    else Option.bind current (fun here ->
+      match fragment item here 0 item.data_rows with
+      | None -> blocked rank item.table_id; None
+      | Some _ as placed -> placed) in
   match List.fold_left insert (Some (column,used,room,cost,[])) tables with
   | None -> None
   | Some (_,_,_,_,[]) -> Some original
@@ -1420,12 +1423,17 @@ let release_tables grid tables ((state,cut,cost) as original) =
 let page_search grid inputs registrations tables =
   let records = List.fold_left (fun acc item -> By_id.update item.reference
     (fun old -> Some (item :: Option.value ~default:[] old)) acc) By_id.empty (List.rev tables)
-    |> By_id.map (List.stable_sort (fun a b -> Int64.compare a.mark_byte b.mark_byte)) in
+    |> By_id.map (fun group ->
+         List.stable_sort (fun a b -> Int64.compare a.mark_byte b.mark_byte) group
+         |> List.mapi (fun index table -> index,table)) in
   let sources = Array.map (fun (_,_,paragraph,_,_) -> Pipeline.prepare_candidates paragraph) inputs in
   let count = Array.length sources in
   let search retry =
     let initial = (0,0,0,[],[],0,false,None,false) and zero = (0,0,(0,0)) in
     let agenda = ref (Agenda.singleton (zero,(0,0),initial)) in
+    let failure = ref None in
+    let blocked source index rank key =
+      failure := max !failure (Some (source,index,rank,key)) in
     let cache = ref (States.singleton ((0,0),initial) [(zero,[])]) in
     let retain finish state ((price,_) as path) =
       let kept = Option.value ~default:[] (States.find_opt (finish,state) !cache) in
@@ -1436,7 +1444,12 @@ let page_search grid inputs registrations tables =
     in
     let rec visit () =
       match Agenda.min_elt_opt !agenda with
-      | None -> let ((source,_),_),_ = States.max_binding !cache in Error source
+      | None ->
+        let ((source,start),_),_ = States.max_binding !cache in
+        let table = match !failure with
+          | Some (i,j,_,key) when source = i && start = j -> Some key
+          | _ -> None in
+        Error (source,table)
       | Some ((price,((source,index) as at),here) as key) ->
         agenda := Agenda.remove key !agenda;
         if source = count then
@@ -1445,7 +1458,7 @@ let page_search grid inputs registrations tables =
           |> List.find_map (fun (_,steps) ->
               let parts = Array.make count [] in
               List.iter (fun (i,cut) -> parts.(i) <- cut :: parts.(i)) steps;
-              Some parts) |> Option.to_result ~none:source
+              Some parts) |> Option.to_result ~none:(source,None)
         else begin
           let paths = States.find (at,here) !cache in
           let label,heading,paragraph,style,pictures = inputs.(source) in
@@ -1478,7 +1491,7 @@ let page_search grid inputs registrations tables =
                     | None ->
                       let line = line_strip grid pictures at (offset index) (offset i) depth in
                       let noted = Option.bind line (release_notes grid marks space) in
-                      Option.bind noted (release_tables grid tabular) in
+                      Option.bind noted (release_tables grid tabular (blocked source index)) in
                   match found with
                   | None -> ()
                   | Some (((_,_,_,_,unpaid,_,_,_,_) as state),cut,charged) ->
@@ -1622,13 +1635,11 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
     | Some item -> refuse item.table_id "layout.table-does-not-fit" (0,0)
     | None ->
     (match page_search grid sources registrations tables with
-     | Error index ->
+     | Error (_,Some id) -> refuse id "layout.table-does-not-fit" (0,0)
+     | Error (index,None) ->
        let key,heading,paragraph,_,_ = sources.(index) in
-       (match List.find_opt (fun item -> String.equal item.reference key) tables with
-        | Some item -> refuse item.table_id "layout.table-does-not-fit" (0,0)
-        | None ->
-         let code = if Option.is_some heading then "layout.heading-does-not-fit" else "layout.line-does-not-fit" in
-         refuse key code (0,String.length paragraph.Paragraph.text.Model.source))
+       let code = if Option.is_some heading then "layout.heading-does-not-fit" else "layout.line-does-not-fit" in
+       refuse key code (0,String.length paragraph.Paragraph.text.Model.source)
      | Ok groups ->
        let render index steps =
          let key,heading,paragraph,style,_ = sources.(index) in

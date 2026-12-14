@@ -1172,16 +1172,14 @@
              (define reports (apply append (map reported blocks results)))
              (hasheq 'grid geometry 'lines (map page-row-data rows)
                      'spreads (document-spreads grid rows) 'diagnostics (append reports (cdr plan)))]
+            [(measured-table? results) (refuse-table results)]
             [else
              (define block (vector-ref (list->vector blocks) results))
              (define end (bytes-length (paragraph-source (measured-block-text block))))
-             (define id (measured-block-id block))
-             (define item (findf (lambda ([t : measured-table]) (string=? id (measured-table-target t))) tables))
-             (if item (refuse-table item)
-                 (hasheq 'refusal (hasheq 'block_id id
-                                          'code (if (measured-block-heading block)
-                                                    "layout.heading-does-not-fit" "layout.line-does-not-fit")
-                                          'range (list 0 end))))])])]))]
+             (hasheq 'refusal (hasheq 'block_id (measured-block-id block)
+                                      'code (if (measured-block-heading block)
+                                                "layout.heading-does-not-fit" "layout.line-does-not-fit")
+                                      'range (list 0 end)))])])]))]
     [else
      (hasheq 'refusal (hasheq 'block_id (picture-id (or large anchored-title (and (pair? pictures) (car pictures)) (fail "missing illustration")))
                               'code "layout.illustration-does-not-fit" 'range (list 0 0)))]))
