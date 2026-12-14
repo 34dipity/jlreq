@@ -207,4 +207,24 @@ private theorem first_refusal_witness :
     migrate [("a", some ([[1]], [])), ("b", none), ("c", none)] = .error "b" :=
   first_refusal [("a", [[1]], [])] "b" [("c", none)]
 
+/-- A continuation crosses the boundary exactly when the two column addresses differ. -/
+def link (here other : Nat × Nat) : Option (Nat × Nat) :=
+  if here = other then none else some other
+
+/-- Each fragment's link targets the opposite column and both links are absent within one column. -/
+theorem reciprocal (left right : Nat × Nat) :
+    (link left right = none ∧ link right left = none ↔ left = right) ∧
+    (link left right = some right ∧ link right left = some left ↔ left ≠ right) := by
+  by_cases h : left = right
+  · subst right
+    simp [link]
+  · simp [link, h, Ne.symm h]
+
+/-- The first two columns of a single spread have reciprocal links. -/
+private theorem reciprocal_witness :
+    (link (1, 0) (1, 1) = none ∧ link (1, 1) (1, 0) = none ↔ (1, 0) = ((1, 1) : Nat × Nat)) ∧
+    (link (1, 0) (1, 1) = some (1, 1) ∧ link (1, 1) (1, 0) = some (1, 0) ↔
+      (1, 0) ≠ ((1, 1) : Nat × Nat)) := by
+  exact reciprocal (1, 0) (1, 1)
+
 end Jlreq.Wire

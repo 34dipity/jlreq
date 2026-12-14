@@ -396,6 +396,158 @@ fn validate_spreads(spreads: &[Value], lines: &[Value]) -> Result<(), Validation
     Ok(())
 }
 
+type Address = (usize, usize);
+
+fn continuation(value: &Value) -> Result<Option<Address>, ValidationError> {
+    if value.is_null() {
+        return Ok(None);
+    }
+    offset_pair(value, "footnote continuation").map(Some)
+}
+
+fn validate_separator(value: &Value, top: i32, first: bool) -> Result<(), ValidationError> {
+    if !first {
+        return if value.is_null() {
+            Ok(())
+        } else {
+            Err("repeated footnote separator".into())
+        };
+    }
+    let rule = object(value, "footnote separator")?;
+    only_fields(
+        rule,
+        &["x", "y", "length", "thickness"],
+        "footnote separator",
+    )?;
+    non_negative_i32(rule.get("x"), "separator x")?;
+    positive_i32(rule.get("length"), "separator length")?;
+    let y = non_negative_i32(rule.get("y"), "separator y")?;
+    let thickness = positive_i32(rule.get("thickness"), "separator thickness")?;
+    if y.checked_add(thickness).is_none_or(|edge| edge > top) {
+        return Err("footnote separator overlaps the note".into());
+    }
+    Ok(())
+}
+
+struct Part<'a> {
+    id: &'a str,
+    mark: (&'a str, usize),
+    at: Address,
+    next: Option<Address>,
+    end: usize,
+}
+
+#[derive(Default)]
+struct Footnotes<'a> {
+    marks: BTreeSet<(&'a str, usize)>,
+    ids: BTreeSet<&'a str>,
+    body: BTreeSet<&'a str>,
+    last: Option<Part<'a>>,
+}
+
+impl<'a> Footnotes<'a> {
+    fn body_line(&mut self, id: &'a str, line: &Value, at: Address) -> Result<(), ValidationError> {
+        if self.ids.contains(id) || self.last.as_ref().is_some_and(|last| last.at == at) {
+            return Err("invalid body line after a footnote".into());
+        }
+        self.body.insert(id);
+        let line = object(line, "body line")?;
+        for item in array(required(line, "clusters")?, "body clusters")? {
+            let cluster = object(item, "cluster placement")?;
+            let (start, _) = range(required(cluster, "range")?, "cluster range")?;
+            self.marks.insert((id, start));
+        }
+        Ok(())
+    }
+
+    fn verify_link(
+        &mut self,
+        part: &Part<'a>,
+        start: usize,
+        previous: Option<Address>,
+    ) -> Result<(), ValidationError> {
+        if let Some(last) = &self.last {
+            if last.id == part.id {
+                let moved = last.at != part.at;
+                if last.mark != part.mark
+                    || last.end != start
+                    || last.next != moved.then_some(part.at)
+                    || previous != moved.then_some(last.at)
+                {
+                    return Err("inconsistent footnote continuation".into());
+                }
+                return Ok(());
+            }
+            if last.next.is_some() {
+                return Err("missing footnote continuation".into());
+            }
+        }
+        if start != 0
+            || previous.is_some()
+            || self.body.contains(part.id)
+            || !self.ids.insert(part.id)
+            || !self.marks.contains(&part.mark)
+        {
+            return Err("invalid footnote reference".into());
+        }
+        Ok(())
+    }
+
+    fn record(&mut self, row: &'a Map<String, Value>) -> Result<(), ValidationError> {
+        let at = (
+            offset(row.get("page"), "page")?,
+            offset(row.get("column"), "column")?,
+        );
+        let id = non_empty_string(row.get("block_id"), "block id")?;
+        let line = required(row, "line")?;
+        let Some(data) = row.get("footnote") else {
+            return self.body_line(id, line, at);
+        };
+        let fields = object(data, "footnote")?;
+        only_fields(fields, &["anchor", "previous", "next", "rule"], "footnote")?;
+        let anchor = object(required(fields, "anchor")?, "anchor")?;
+        only_fields(anchor, &["block_id", "offset"], "anchor")?;
+        let mark = (
+            non_empty_string(anchor.get("block_id"), "anchor block")?,
+            offset(anchor.get("offset"), "anchor offset")?,
+        );
+        let (start, end) = range(
+            required(object(line, "footnote line")?, "range")?,
+            "footnote range",
+        )?;
+        let first = self.last.as_ref().is_none_or(|last| last.at != at);
+        validate_separator(
+            required(fields, "rule")?,
+            non_negative_i32(row.get("y"), "y")?,
+            first,
+        )?;
+        let next = continuation(required(fields, "next")?)?;
+        let part = Part {
+            id,
+            mark,
+            at,
+            next,
+            end,
+        };
+        self.verify_link(&part, start, continuation(required(fields, "previous")?)?)?;
+        self.last = Some(part);
+        Ok(())
+    }
+}
+
+fn validate_footnotes(lines: &[Value]) -> Result<(), ValidationError> {
+    if lines.iter().any(|row| row.get("footnote").is_some()) {
+        let mut notes = Footnotes::default();
+        for row in lines {
+            notes.record(object(row, "document line")?)?;
+        }
+        if notes.last.is_some_and(|part| part.next.is_some()) {
+            return Err("dangling footnote continuation".into());
+        }
+    }
+    Ok(())
+}
+
 fn validate_document_rows(
     response: &Map<String, Value>,
     paginated: bool,
@@ -404,6 +556,7 @@ fn validate_document_rows(
     let lines = array(required(response, "lines")?, "lines")?;
     if paginated {
         validate_spreads(spreads, lines)?;
+        validate_footnotes(lines)?;
     } else if !spreads.is_empty() {
         return Err("continuous layout contains pages".into());
     }
@@ -412,7 +565,7 @@ fn validate_document_rows(
         if paginated {
             only_fields(
                 row,
-                &["block_id", "line", "page", "column", "x", "y"],
+                &["block_id", "line", "page", "column", "x", "y", "footnote"],
                 "document line",
             )?;
             non_negative_i32(row.get("x"), "x")?;
