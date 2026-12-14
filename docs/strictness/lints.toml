@@ -82,7 +82,6 @@
 [unchecked-cast]
 
 [unstated-saturation]
-"crates/jlreq-core/src/generated.rs" = 25
 "crates/jlreq-core/src/paragraph.rs" = 11
 "crates/jlreq-core/src/pipeline/adjustment.rs" = 62
 "crates/jlreq-core/src/pipeline/composition.rs" = 53

@@ -80,52 +80,46 @@ const ALL_FRAMES: u8 = appendix_a::FRAME_FULL_EM
     | appendix_a::FRAME_PROPORTIONAL;
 
 const fn same_key(before: &appendix_a::Listing, after: &appendix_a::Listing) -> bool {
-    let mut position = 0;
-    while position < appendix_a::MAX_KEY_LEN {
-        if before.key[position] != after.key[position] {
-            return false;
-        }
-        position = position.saturating_add(1);
-    }
-    true
+    let [first, second] = before.key;
+    let [other, last] = after.key;
+    first == other && second == last
 }
 
 const fn ascends(before: &appendix_a::Listing, after: &appendix_a::Listing) -> bool {
-    let mut position = 0;
-    while position < appendix_a::MAX_KEY_LEN {
-        if before.key[position] != after.key[position] {
-            return before.key[position] < after.key[position];
-        }
-        position = position.saturating_add(1);
+    let [first, second] = before.key;
+    let [other, last] = after.key;
+    if first != other {
+        return first < other;
+    }
+    if second != last {
+        return second < last;
     }
     before.class < after.class
 }
 
-const fn distinct_keys(listings: &[appendix_a::Listing]) -> usize {
+const fn key_counts(mut listings: &[appendix_a::Listing]) -> Option<(usize, usize)> {
     let mut distinct = 0_usize;
-    let mut index = 0_usize;
-    while index < listings.len() {
-        if index == 0 || !same_key(&listings[index.saturating_sub(1)], &listings[index]) {
-            distinct = distinct.saturating_add(1);
-        }
-        index = index.saturating_add(1);
-    }
-    distinct
-}
-
-const fn multi_class_keys(listings: &[appendix_a::Listing]) -> usize {
     let mut shared = 0_usize;
-    let mut index = 0_usize;
-    while index < listings.len() {
-        let begins = index == 0 || !same_key(&listings[index.saturating_sub(1)], &listings[index]);
-        let next = index.saturating_add(1);
-        let continues = next < listings.len() && same_key(&listings[index], &listings[next]);
-        if begins && continues {
-            shared = shared.saturating_add(1);
+    while let [first, rest @ ..] = listings {
+        let Some(keys) = distinct.checked_add(1) else {
+            return None;
+        };
+        distinct = keys;
+        listings = rest;
+        while let [entry, more @ ..] = listings {
+            if !same_key(first, entry) {
+                break;
+            }
+            listings = more;
         }
-        index = next;
+        if listings.len() < rest.len() {
+            let Some(shared_keys) = shared.checked_add(1) else {
+                return None;
+            };
+            shared = shared_keys;
+        }
     }
-    shared
+    Some((distinct, shared))
 }
 
 const fn covered_ideographs(mut ranges: &[ideograph::Range]) -> Option<u32> {
@@ -146,10 +140,9 @@ const fn covered_ideographs(mut ranges: &[ideograph::Range]) -> Option<u32> {
     Some(total)
 }
 
-const fn listings_valid(listings: &[appendix_a::Listing]) -> bool {
-    let mut index = 0_usize;
-    while index < listings.len() {
-        let listing = &listings[index];
+const fn listings_valid(mut listings: &[appendix_a::Listing]) -> bool {
+    let mut previous = None;
+    while let [listing, tail @ ..] = listings {
         if listing.class < 1 || listing.class > CLASS_COUNT {
             return false;
         }
@@ -159,27 +152,28 @@ const fn listings_valid(listings: &[appendix_a::Listing]) -> bool {
         if listing.key_len < 1 || listing.key_len > appendix_a::MAX_KEY_LEN {
             return false;
         }
-        if listing.key[0] == 0 {
+        let [first, second] = listing.key;
+        if first == 0 {
             return false;
         }
-        if (listing.key_len == 1) != (listing.key[1] == 0) {
+        if (listing.key_len == 1) != (second == 0) {
             return false;
         }
-        if index > 0 && !ascends(&listings[index.saturating_sub(1)], listing) {
-            return false;
+        if let Some(before) = previous {
+            if !ascends(before, listing) {
+                return false;
+            }
         }
-        index = index.saturating_add(1);
+        previous = Some(listing);
+        listings = tail;
     }
     true
 }
 
-const fn ranged_cells_valid(tables: &[&[RawRangedCell]]) -> bool {
-    let mut table = 0_usize;
-    while table < tables.len() {
-        let cells = tables[table];
-        let mut index = 0_usize;
-        while index < cells.len() {
-            let cell = &cells[index];
+const fn ranged_cells_valid(mut tables: &[&[RawRangedCell]]) -> bool {
+    while let [head, remaining @ ..] = tables {
+        let mut cells = *head;
+        while let [cell, tail @ ..] = cells {
             if let Some(limit) = cell.limit {
                 if limit < 0_i32 || limit > UNITS_PER_EM {
                     return false;
@@ -191,31 +185,29 @@ const fn ranged_cells_valid(tables: &[&[RawRangedCell]]) -> bool {
             let _ = cell.two_valued;
             let _ = cell.residual;
             let _ = cell.rule;
-            index = index.saturating_add(1);
+
+            cells = tail;
         }
-        table = table.saturating_add(1);
+        tables = remaining;
     }
     true
 }
 
-const fn break_cells_valid(cells: &[RawBreakCell]) -> bool {
-    let mut index = 0_usize;
-    while index < cells.len() {
-        let cell = &cells[index];
+const fn break_cells_valid(mut cells: &[RawBreakCell]) -> bool {
+    while let [cell, tail @ ..] = cells {
         if cell.levels > 0b1111 {
             return false;
         }
         let _ = cell.prohibited;
         let _ = cell.rule;
-        index = index.saturating_add(1);
+
+        cells = tail;
     }
     true
 }
 
-const fn spacing_cells_valid(cells: &[RawSpacingCell]) -> bool {
-    let mut index = 0_usize;
-    while index < cells.len() {
-        let cell = &cells[index];
+const fn spacing_cells_valid(mut cells: &[RawSpacingCell]) -> bool {
+    while let [cell, tail @ ..] = cells {
         if cell.terms.len() > 2 {
             return false;
         }
@@ -224,23 +216,23 @@ const fn spacing_cells_valid(cells: &[RawSpacingCell]) -> bool {
         match cell.hang {
             RawHang::None | RawHang::OverSpace | RawHang::OverCharacter => {},
         }
-        let mut term = 0_usize;
-        while term < cell.terms.len() {
-            let _ = cell.terms[term].trailing;
-            if cell.terms[term].amount < 0_i32 || cell.terms[term].amount > UNITS_PER_EM {
+        let mut terms = cell.terms;
+        while let [term, rest @ ..] = terms {
+            let _ = term.trailing;
+            if term.amount < 0_i32 || term.amount > UNITS_PER_EM {
                 return false;
             }
-            term = term.saturating_add(1);
+            terms = rest;
         }
-        index = index.saturating_add(1);
+
+        cells = tail;
     }
     true
 }
 
-const fn remarks_valid(remarks: &[appendix_a::Remark]) -> bool {
-    let mut index = 0_usize;
-    while index < remarks.len() {
-        let remark = &remarks[index];
+const fn remarks_valid(mut remarks: &[appendix_a::Remark]) -> bool {
+    let mut first = true;
+    while let [remark, tail @ ..] = remarks {
         if (remark.frames & !ALL_FRAMES) != 0 {
             return false;
         }
@@ -250,72 +242,81 @@ const fn remarks_valid(remarks: &[appendix_a::Remark]) -> bool {
         if remark.role > appendix_a::ROLE_DIGIT_GROUP_SEPARATOR {
             return false;
         }
-        if index == 0 && (!remark.en.is_empty() || !remark.ja.is_empty()) {
+        if first && (!remark.en.is_empty() || !remark.ja.is_empty()) {
             return false;
         }
-        if index > 0 && remark.ja.is_empty() {
+        if !first && remark.ja.is_empty() {
             return false;
         }
-        index = index.saturating_add(1);
+        first = false;
+        remarks = tail;
     }
     true
 }
 
-const fn ideograph_ranges_valid(ranges: &[ideograph::Range]) -> bool {
-    let mut index = 0_usize;
-    while index < ranges.len() {
-        let range = &ranges[index];
+const fn ideograph_ranges_valid(mut ranges: &[ideograph::Range]) -> bool {
+    let mut last = None;
+    while let [range, tail @ ..] = ranges {
         if range.first > range.last {
             return false;
         }
-        if index > 0 && ranges[index.saturating_sub(1)].last >= range.first {
-            return false;
+        if let Some(before) = last {
+            if before >= range.first {
+                return false;
+            }
         }
-        index = index.saturating_add(1);
+        last = Some(range.last);
+        ranges = tail;
     }
     true
 }
 
-const fn folds_valid(folds: &[folding::Fold]) -> bool {
-    let mut index = 0_usize;
-    while index < folds.len() {
-        let fold = &folds[index];
+const fn folds_valid(mut folds: &[folding::Fold]) -> bool {
+    let mut last = None;
+    while let [fold, tail @ ..] = folds {
         if fold.source == fold.target {
             return false;
         }
         if fold.frame != appendix_a::FRAME_FULL_EM && fold.frame != appendix_a::FRAME_HALF_EM {
             return false;
         }
-        if index > 0 && folds[index.saturating_sub(1)].source >= fold.source {
-            return false;
+        if let Some(before) = last {
+            if before >= fold.source {
+                return false;
+            }
         }
-        index = index.saturating_add(1);
+        last = Some(fold.source);
+        folds = tail;
     }
     true
 }
 
-const fn script_ranges_valid(ranges: &[script::Range]) -> bool {
-    let mut index = 0_usize;
-    while index < ranges.len() {
-        let range = &ranges[index];
+const fn script_ranges_valid(mut ranges: &[script::Range]) -> bool {
+    let mut last = None;
+    while let [range, tail @ ..] = ranges {
         if range.first > range.last {
             return false;
         }
         if range.script != script::HIRAGANA && range.script != script::KATAKANA {
             return false;
         }
-        if index > 0 && ranges[index.saturating_sub(1)].last >= range.first {
-            return false;
+        if let Some(before) = last {
+            if before >= range.first {
+                return false;
+            }
         }
-        index = index.saturating_add(1);
+        last = Some(range.last);
+        ranges = tail;
     }
     true
 }
 
 const _: () = assert!(appendix_a::MAX_KEY_LEN == 2);
 const _: () = assert!(appendix_a::LISTINGS.len() == LISTING_COUNT);
-const _: () = assert!(distinct_keys(appendix_a::LISTINGS) == DISTINCT_KEY_COUNT);
-const _: () = assert!(multi_class_keys(appendix_a::LISTINGS) == MULTI_CLASS_KEY_COUNT);
+const _: () = assert!(matches!(
+    key_counts(appendix_a::LISTINGS),
+    Some((DISTINCT_KEY_COUNT, MULTI_CLASS_KEY_COUNT))
+));
 const _: () = assert!(appendix_a::REMARKS.len() == REMARK_COUNT);
 const _: () = assert!(appendix_a::FRAMES_UNSTATED == 0);
 const _: () = assert!(appendix_a::USAGE_UNQUALIFIED == 0);
@@ -363,10 +364,10 @@ const _: () = assert!(script_ranges_valid(script::RANGES));
 mod tests {
     use super::{
         ALL_FRAMES, CLASS_COUNT, RawBreakCell, RawHang, RawRangedCell, RawSpacingCell, RawTerm,
-        appendix_a, ascends, break_cells_valid, covered_ideographs, distinct_keys, folding,
-        folds_valid, ideograph, ideograph_ranges_valid, listings_valid, multi_class_keys,
-        ranged_cells_valid, remarks_valid, same_key, script, script_ranges_valid,
-        spacing_cells_valid, table1, table2, table3, table4, table5, table6,
+        appendix_a, ascends, break_cells_valid, covered_ideographs, folding, folds_valid,
+        ideograph, ideograph_ranges_valid, key_counts, listings_valid, ranged_cells_valid,
+        remarks_valid, same_key, script, script_ranges_valid, spacing_cells_valid, table1, table2,
+        table3, table4, table5, table6,
     };
 
     static VALID_TERMS: [RawTerm; 2] = [
@@ -492,8 +493,8 @@ mod tests {
         assert!(!ascends(&later_key, &second_code_point));
 
         let listings = [first, same_key_later_class, later_key];
-        assert_eq!(distinct_keys(&listings), 2);
-        assert_eq!(multi_class_keys(&listings), 1);
+        assert_eq!(key_counts(&[]), Some((0, 0)));
+        assert_eq!(key_counts(&listings), Some((2, 1)));
         assert!(listings_valid(&listings));
     }
 
@@ -502,7 +503,7 @@ mod tests {
         assert!(listings_valid(&[listing([1, 2], 2, CLASS_COUNT, 13)]));
         for invalid in [
             listing([1, 0], 1, 0, 0),
-            listing([1, 0], 1, CLASS_COUNT.saturating_add(1), 0),
+            listing([1, 0], 1, CLASS_COUNT + 1, 0),
             listing([1, 0], 1, 1, 14),
             listing([1, 0], 0, 1, 0),
             listing([1, 2], 3, 1, 0),
@@ -590,11 +591,11 @@ mod tests {
             ..empty_remark()
         }]));
         assert!(!remarks_valid(&[appendix_a::Remark {
-            usage: appendix_a::USAGE_VERTICAL_ONLY.saturating_add(1),
+            usage: appendix_a::USAGE_VERTICAL_ONLY + 1,
             ..empty_remark()
         }]));
         assert!(!remarks_valid(&[appendix_a::Remark {
-            role: appendix_a::ROLE_DIGIT_GROUP_SEPARATOR.saturating_add(1),
+            role: appendix_a::ROLE_DIGIT_GROUP_SEPARATOR + 1,
             ..empty_remark()
         }]));
         assert!(!remarks_valid(&[appendix_a::Remark {
