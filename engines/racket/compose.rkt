@@ -802,13 +802,11 @@
      (shape placed-advances kept-gaps fixed (- reduced hung) (max 0 (- reduced hung measure))
             hung 0 placed-cut?)]
     [(and (positive? room) (eq? alignment 'justify) (not last-line?))
-     (define center (centered-expansion para items first advances gaps fixed pads indent room))
+     (define-values (cutoff center) (tab-expansion para items first advances gaps fixed pads indent room))
      (define-values (open-advances open-gaps)
-       (expand para style items first last advances gaps raw-gap-terms room center))
+       (expand para style items first last advances gaps raw-gap-terms room cutoff center))
      (define-values (placed-advances placed-cut?)
-       (if center
-           (tab-walk para items first last count open-advances open-gaps fixed indent pads)
-           (values open-advances cut?)))
+       (tab-walk para items first last count open-advances open-gaps fixed indent pads))
      (shape placed-advances open-gaps fixed
             (+ indent forced (sum-of placed-advances) (sum-of open-gaps)) 0 0 room placed-cut?)]
     [else (shape advances gaps fixed natural 0 0 (max 0 room) cut?)]))
@@ -1340,10 +1338,10 @@
 
 ;;; While the center is pinned, two units of spacing move the end by one.
 ;;; Once the tab closes, each unit moves the end by one.
-(: centered-expansion
+(: tab-expansion
    (-> paragraph Items Natural IntVector IntVector IntVector IntVector Integer Integer
-       (Option center-plan)))
-(define (centered-expansion para items first advances gaps fixed pads indent room)
+       (Values Natural (Option center-plan))))
+(define (tab-expansion para items first advances gaps fixed pads indent room)
   (define count (vector-length advances))
   (define signs
     (reverse (for/list : (Listof Natural)
@@ -1351,14 +1349,41 @@
                 #:when (line-sign? para (vector-ref items (+ first i))))
                i)))
   (define sign (and (pair? signs) (car signs)))
+  (define positions : IntVector (make-vector (add1 count) 0))
+  (vector-set! positions 0 (+ indent (vector-ref gaps 0) (vector-ref fixed 0)))
+  (for ([i : Natural (in-range count)])
+    (vector-set! positions (add1 i)
+                 (+ (vector-ref positions i) (vector-ref advances i)
+                    (vector-ref gaps (add1 i)) (vector-ref fixed (add1 i)))))
   (: cursor-at (-> Natural Integer))
-  (define (cursor-at index)
-    (for/fold ([at : Integer (+ indent (vector-ref gaps 0) (vector-ref fixed 0))])
-              ([i : Natural (in-range index)])
-      (+ at (vector-ref advances i) (vector-ref gaps (add1 i)) (vector-ref fixed (add1 i)))))
+  (define (cursor-at index) (vector-ref positions index))
+  (define ordered (stops-in-order para))
   (: selected (-> Integer (Option tab-stop)))
   (define (selected at)
-    (findf (lambda ([s : tab-stop]) (> (tab-stop-position s) at)) (stops-in-order para)))
+    (findf (lambda ([s : tab-stop]) (> (tab-stop-position s) at)) ordered))
+  (: marker (-> Natural tab-stop (Option Natural)))
+  (define (marker index anchor)
+    (define character (tab-stop-character anchor))
+    (let walk : (Option Natural) ([i : Natural (add1 index)])
+      (cond
+        [(>= i count) #f]
+        [else
+         (define one (vector-ref items (+ first i)))
+         (define text (source-slice (paragraph-source para) (item-start one) (item-end one)))
+         (cond
+           [(line-sign? para one) #f]
+           [(and character (member character (string->list text))) i]
+           [else (walk (add1 i))])])))
+  (define cutoff
+    (for/fold ([start : Natural 0]) ([i : Natural (in-list signs)])
+      (define stop (selected (cursor-at i)))
+      (define index
+        (and stop (case (tab-stop-alignment stop)
+                    [(start) (add1 i)]
+                    [(character) (marker i stop)]
+                    [else #f])))
+      (if (and stop index (= (cursor-at index) (tab-stop-position stop)))
+          (max start index) start)))
   (: prefix-start (-> Natural Natural))
   (define (prefix-start index)
     (cond
@@ -1372,17 +1397,10 @@
        (cond
          [(or (not anchor) (zero? (vector-ref advances previous))
               (eq? (tab-stop-alignment anchor) 'start)) (add1 previous)]
-         [(eq? (tab-stop-alignment anchor) 'character)
-          (define character (tab-stop-character anchor))
-          (let walk : Natural ([i : Natural (add1 previous)])
-            (cond
-              [(>= i index) index]
-              [else
-               (define one (vector-ref items (+ first i)))
-               (define text (source-slice (paragraph-source para) (item-start one) (item-end one)))
-               (if (and character (member character (string->list text))) i (walk (add1 i)))]))]
+         [(eq? (tab-stop-alignment anchor) 'character) (or (marker previous anchor) index)]
          [else index])]))
-  (and sign (< (add1 sign) count)
+  (values cutoff
+    (and sign (< (add1 sign) count)
        (let ()
          (define cursor (cursor-at sign))
          (define stop (selected cursor))
@@ -1395,15 +1413,14 @@
                 (and (>= width 0) (>= gap 0) (= origin (tab-target stop field))
                      (center-plan sign (min (+ room gap) (+ (* 2 room) (if (even? width) -1 0)))
                                   (if (< cursor 0) sign (prefix-start sign))
-                                  (- (tab-stop-position stop) cursor 1) (+ room gap))))))))
+                                  (- (tab-stop-position stop) cursor 1) (+ room gap)))))))))
 
 (: expand
-   (-> paragraph Style Items Natural Natural IntVector IntVector ContributionVector Integer (Option center-plan)
+   (-> paragraph Style Items Natural Natural IntVector IntVector ContributionVector Integer Natural (Option center-plan)
        (Values IntVector IntVector)))
-(define (expand para style items first last advances gaps raw-gap-terms room center)
+(define (expand para style items first last advances gaps raw-gap-terms room cutoff center)
   (define open-advances : IntVector (vector-copy advances))
   (define open-gaps : IntVector (vector-copy gaps))
-  (define all-sites (expansion-sites para style items first last advances gaps raw-gap-terms))
   (define trailing? (answer-is? style "adjustment.remainder" "trailing"))
   (: allocate (-> (Listof widening) Integer Integer))
   (define (allocate sites budget)
@@ -1416,6 +1433,9 @@
   (: boundary (-> widening Integer))
   (define (boundary one)
     (if (eq? (widening-where one) 'advance) (widening-index one) (sub1 (widening-index one))))
+  (define all-sites
+    (filter (lambda ([one : widening]) (>= (boundary one) cutoff))
+            (expansion-sites para style items first last advances gaps raw-gap-terms)))
   (cond
     [center
      (define sign (center-plan-sign center))

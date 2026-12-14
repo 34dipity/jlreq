@@ -235,18 +235,27 @@ measure req allAtoms original start end expanding = Measured annotated width hei
     justify = expanding && requestAlignment req == Justify && end /= sourceEnd req && need > 0
     zeros = replicate (length gaps) 0
     stopAfter at = find ((>at) . tabPosition) (sortOn tabPosition (requestTabStops req))
-    prefixStart _ [] = Just 0
-    prefixStart limit ((i,at,own):_)
+    isSign p = plainPiece p && lineTabAtom req (pieceFirst p)
+    signs = [(i,at,own) | (i,(p,at,own)) <- zip [0..] naturalPieces, isSign p]
+    markerAfter i ch = find matches (takeWhile within (drop (i+1) (zip [0..] naturalPieces)))
+      where
+        within (_, (p,_,_)) = not (isSign p)
+        matches (_, (p,_,_)) = Text.isInfixOf (Text.singleton ch) (atomText (pieceFirst p))
+    hardStart = foldl cutoff 0 signs
+    cutoff first (i,at,own) = case stopAfter at of
+      Just (TabStop stop TabStart) | at+own == stop -> i+1
+      Just (TabStop stop (TabCharacter ch))
+        | Just (j,(_,pos,_)) <- markerAfter i ch, pos == stop -> j
+      _ -> first
+    prefixStart [] = Just 0
+    prefixStart ((i,at,own):_)
       | own == 0 = Just (i+1)
       | otherwise = case stopAfter at of
           Nothing -> Just (i+1)
           Just (TabStop _ TabStart) -> Just (i+1)
-          Just (TabStop _ (TabCharacter ch)) ->
-            let matches (p,_,_) = Text.isInfixOf (Text.singleton ch) (atomText (pieceFirst p))
-            in fst <$> find (matches . snd) (drop (i+1) (zip [0..] (take limit naturalPieces)))
+          Just (TabStop _ (TabCharacter ch)) -> fst <$> markerAfter i ch
           _ -> Nothing
-    centered = case reverse [(i,at,own) | (i,(p,at,own)) <- zip [0..] naturalPieces,
-                                          plainPiece p, lineTabAtom req (pieceFirst p)] of
+    expansionPlan = case reverse signs of
       (i,at,own):previous
         | Just (TabStop stop TabCenter) <- stopAfter at
         , let fieldWidth = occupied-at-own
@@ -257,18 +266,17 @@ measure req allAtoms original start end expanding = Measured annotated width hei
               used = sum suffix
               limit = min (stop-at-1) (closed-used)
               validPrefix = indent >= 0 && at >= 0 && all (\(p,_,n) -> n >= 0 && after p >= 0) (take (i+1) naturalPieces)
-              prefix = case prefixStart i previous of
+              prefix = case max hardStart <$> prefixStart previous of
                 Just first | validPrefix && used < amount && first < i-1 ->
                   replicate first 0 ++ expandGaps st limit (drop first (take (i-1) gaps))
                 _ -> []
-              deltas = take (i+1) (prefix ++ repeat 0) ++ suffix
-              widened = zipWith (\g n -> g { gapNatural = gapNatural g+n }) gaps deltas
-              (_,extent,rendered) = walk Positioned indent (zip plannedLine widened)
-          in Just (extent+sentenceSpace,rendered,zeros)
-      _ -> Nothing
-    expansions = if justify then expandGaps st need gaps else zeros
+          in take (i+1) (prefix ++ repeat 0) ++ suffix
+      _ -> replicate hardStart 0 ++ expandGaps st need (drop hardStart gaps)
+    expansions = if justify then expansionPlan else zeros
+    widened = zipWith (\g n -> g { gapNatural = gapNatural g+n }) gaps expansions
+    (_,extent,rendered) = walk Positioned indent (zip plannedLine widened)
     (width,positioned,adjustments)
-      | justify, not rebind, Just result <- centered = result
+      | justify, not rebind, not (null signs) = (extent+sentenceSpace,rendered,zeros)
       | rebind = (reducedWidth+sum expansions,physicalPieces,expansions)
       | otherwise = (reducedWidth+sum expansions,naturalPieces,zipWith (-) expansions reductions)
     placed = snd (foldl position (0,[]) (zip3 positioned placedGaps adjustments))

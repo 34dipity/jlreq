@@ -2673,16 +2673,37 @@ let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
   | _ -> ());
   (advances, exhausted, pads, positions, stops)
 
+let tab_marker paragraph ~line_start ~last scalar first =
+  let rec marker scalar local =
+    if local >= last || is_line_tab paragraph (line_start + local) then None
+    else
+      let cluster = paragraph.Paragraph.text.clusters.(line_start + local) in
+      if List.mem scalar (Utf8.scalars (piece_of paragraph cluster)) then Some local
+      else marker scalar (local + 1)
+  in
+  marker scalar first
+
+(** Every attained start or character stop rules out expansion before its anchor. *)
+let first_adjustable_boundary paragraph ~line_start positions stops =
+  let first = ref 0 in
+  let last = Array.length stops in
+  Array.iteri (fun local -> function
+    | None -> ()
+    | Some stop ->
+      let anchor = match stop.Paragraph.tab_alignment with
+        | Paragraph.Tab_start -> Some (local + 1)
+        | Paragraph.Tab_character scalar ->
+          tab_marker paragraph ~line_start ~last scalar (local + 1)
+        | Paragraph.Tab_end | Paragraph.Tab_center -> None
+      in
+      match anchor with
+      | Some index when positions.(index) = i64 stop.Paragraph.position -> first := index
+      | Some _ | None -> ()) stops;
+  !first
+
 (** Only the immediately preceding field can move the incoming cursor by the amount assigned.
     An attained end or center stop can absorb an increase until its tab has closed. *)
 let prefix_boundary paragraph ~line_start positions stops pads gaps last =
-  let rec marker scalar local =
-    if local >= last then last
-    else
-      let cluster = paragraph.Paragraph.text.clusters.(line_start + local) in
-      if List.mem scalar (Utf8.scalars (piece_of paragraph cluster)) then local
-      else marker scalar (local + 1)
-  in
   let rec previous local =
     if local < 0 then 0
     else if not (is_line_tab paragraph (line_start + local)) then previous (local - 1)
@@ -2694,7 +2715,8 @@ let prefix_boundary paragraph ~line_start positions stops pads gaps last =
       | Some stop ->
         match stop.Paragraph.tab_alignment with
         | Paragraph.Tab_start -> local + 1
-        | Paragraph.Tab_character scalar -> marker scalar (local + 1)
+        | Paragraph.Tab_character scalar ->
+          Option.value ~default:last (tab_marker paragraph ~line_start ~last scalar (local + 1))
         | Paragraph.Tab_end | Paragraph.Tab_center -> last
   in
   let rec eligible local =
@@ -3196,7 +3218,9 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
   if count > 0 && lt remaining 0L then
     prepare_line_reductions paragraph style ~line_start ~line_end (Num.sabs remaining) adjustments
   else if justify then begin
-    let sites = expansion_sites paragraph style ~line_start ~line_end in
+    let first = first_adjustable_boundary paragraph ~line_start positions stops in
+    let sites = expansion_sites paragraph style ~line_start ~line_end
+                |> List.filter (fun site -> site.grow_boundary >= first) in
     match center with
     | None -> prepare_line_expansions style sites remaining adjustments
     | Some (index, amount, first, quota, closed) ->
@@ -3210,7 +3234,7 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
         prepare_line_expansions style prefix (min64 quota (closed -| used)) adjustments
       end
   end;
-  if (lt remaining 0L || center <> None) && Array.length paragraph.Paragraph.tab_stops > 0 then begin
+  if (lt remaining 0L || justify) && Array.length paragraph.Paragraph.tab_stops > 0 then begin
     ignore (resolve_line_tabs ~adjustments paragraph style ~stacks ~line_start ~line_end
               ~line_index ~pads ~fixed_gaps:gaps advances);
     Array.iteri (fun i advance ->
