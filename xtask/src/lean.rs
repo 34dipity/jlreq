@@ -3680,6 +3680,62 @@ mod tests {
     }
 
     #[test]
+    fn the_page_constructor_reads_the_six_fields_before_references() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                ("let em = count(\"em\",", "let em = gap(\"em\","),
+                (
+                    "let column_gap = gap(\"column_gap\",",
+                    "let column_gap = count(\"column_gap\",",
+                ),
+                (
+                    "count(\"lines_per_column\", \"invalid page lines_per_column\")",
+                    "count(\"columns\", \"invalid page lines_per_column\")",
+                ),
+                (
+                    "\"invalid page characters_per_line\"",
+                    "\"invalid page columns\"",
+                ),
+                (
+                    "gap(\"line_gap\", \"invalid page line_gap\")",
+                    "gap(\"column_gap\", \"invalid page line_gap\")",
+                ),
+                (
+                    "grid.with_gaps(\n                jlreq_core::BlockExtent::from_units(line_gap),",
+                    "grid.with_gaps(\n                jlreq_core::BlockExtent::from_units(column_gap),",
+                ),
+                ("None => Ok(&[]),", "None => Err(\"missing\".into()),"),
+                (
+                    "document_items(document, \"notes\", \"invalid notes\")",
+                    "document_items(document, \"notes\", \"invalid tables\")",
+                ),
+                ("check_anchors(&input)?;", ""),
+                (
+                    "input.blocks.iter().any(|block| !ids.insert(block.id))",
+                    "input.blocks.iter().any(|block| ids.insert(block.id))",
+                ),
+                (
+                    "marks.insert((block.id, first));",
+                    "marks.insert((block.id, 0));",
+                ),
+                (
+                    "if !marks.contains(&(note.target, note.byte))",
+                    "if marks.contains(&(note.target, note.byte))",
+                ),
+                (
+                    "if !marks.contains(&(figure.target, figure.byte))",
+                    "if marks.contains(&(figure.target, figure.byte))",
+                ),
+                (
+                    "if !marks.contains(&(table.mark.target, table.mark.byte))",
+                    "if marks.contains(&(table.mark.target, table.mark.byte))",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
