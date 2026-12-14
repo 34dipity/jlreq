@@ -75,7 +75,7 @@ sha256 = "c9749e496296f5fcd08710b512350903daadf712f4cd6920965f419dd26879b1"
 
 [[file]]
 path = "docs/public-api.toml"
-sha256 = "0c552bd9bc3f3b2fb9294107df92c51bc928621dec411061bcd2a6dce3b9d521"
+sha256 = "f156ec5b96c6c85611164fe04b7e0d2ede59367c7d249122579fdd44419a65db"
 
 [[file]]
 path = "spec/PROVENANCE.toml"

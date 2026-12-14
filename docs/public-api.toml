@@ -141,6 +141,7 @@ items = [
   "InlineExtent",
   "InlineOffset",
   "InvariantId",
+  "LabelPosition",
   "Layout",
   "Line",
   "PageCursor",

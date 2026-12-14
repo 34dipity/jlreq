@@ -2115,8 +2115,8 @@ mod tests {
         ),
         (
             "crates/jlreq-core/src/region/grid/labels.rs",
-            ".checked_sub(size.inline())?",
-            ".checked_sub(InlineExtent::zero())?",
+            ".checked_sub(size.inline())?;\n        if opposite.is_negative()",
+            ".checked_sub(InlineExtent::zero())?;\n        if opposite.is_negative()",
         ),
         (
             "crates/jlreq-core/src/region/grid/labels.rs",
@@ -2145,13 +2145,13 @@ mod tests {
         ),
         (
             "crates/jlreq-core/src/region/grid/labels.rs",
-            "margins.horizontal(head, true)",
-            "margins.horizontal(head, false)",
+            "margins.horizontal(head, labels.head_position.top())",
+            "margins.horizontal(head, !labels.head_position.top())",
         ),
         (
             "crates/jlreq-core/src/region/grid/labels.rs",
-            "margins.horizontal(number, false)",
-            "margins.horizontal(number, true)",
+            "self.horizontal(number, labels.number_position.top())",
+            "self.horizontal(number, !labels.number_position.top())",
         ),
         (
             "crates/jlreq-core/src/region/grid/labels.rs",

@@ -20,7 +20,7 @@ pub use cursor::{
 };
 pub use footnotes::{FootnoteLine, FootnotePlacement};
 pub use illustration::{IllustratedRow, Illustration, IllustrationPosition};
-pub use labels::{PageLabelPositions, PageLabels};
+pub use labels::{LabelPosition, PageLabelPositions, PageLabels};
 
 #[cfg(kani)]
 mod kani_laws;

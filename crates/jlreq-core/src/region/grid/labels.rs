@@ -22,11 +22,40 @@ enum Inset {
     OneEm,
 }
 
+/// The page margin and alignment of a measured label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LabelPosition {
+    /// Align to the outer edge in the top margin.
+    TopOuter,
+    /// Center in the top margin.
+    TopCenter,
+    /// Align to the outer edge in the bottom margin.
+    BottomOuter,
+    /// Center in the bottom margin.
+    BottomCenter,
+    /// Set the label vertically on the outer side of a vertical page.
+    ForeEdge,
+}
+
+impl LabelPosition {
+    const fn top(self) -> bool {
+        matches!(self, Self::TopOuter | Self::TopCenter)
+    }
+
+    const fn centered(self) -> bool {
+        matches!(self, Self::TopCenter | Self::BottomCenter)
+    }
+}
+
 /// Optional dimensions of a running head and a page number, each measured in its own writing mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PageLabels {
     head: Option<Size>,
     number: Option<Size>,
+    head_position: LabelPosition,
+    number_position: LabelPosition,
+    narrow: bool,
     inset: Inset,
     gap: Option<BlockExtent>,
 }
@@ -38,9 +67,47 @@ impl PageLabels {
         Self {
             head,
             number,
+            head_position: LabelPosition::TopOuter,
+            number_position: LabelPosition::BottomOuter,
+            narrow: false,
             inset: Inset::Automatic,
             gap: None,
         }
+    }
+
+    /// Choose each label's margin and alignment.
+    ///
+    /// When both labels use the same outer corner, the page number goes on the outside.
+    /// Use the fore edge for both labels in vertical books.
+    #[must_use]
+    pub const fn with_positions(mut self, head: LabelPosition, number: LabelPosition) -> Self {
+        self.head_position = head;
+        self.number_position = number;
+        self
+    }
+
+    /// Separate paired labels by one and a half running head ems.
+    ///
+    /// The default spacing is two ems.
+    /// The block extent of the running head supplies its em size.
+    #[must_use]
+    pub const fn with_narrow_pair(mut self) -> Self {
+        self.narrow = true;
+        self
+    }
+
+    fn pair_gap(self, head: Size) -> Option<InlineExtent> {
+        let em = head.block().turned();
+        em.checked_add(if self.narrow {
+            em.half_rounded_up()
+        } else {
+            em
+        })
+    }
+
+    fn uses_fore_edge(self) -> bool {
+        self.head.is_some() && self.head_position == LabelPosition::ForeEdge
+            || self.number.is_some() && self.number_position == LabelPosition::ForeEdge
     }
 
     /// Inset both outer edges by one body em when enabled.
@@ -101,7 +168,65 @@ struct Margins {
 }
 
 impl Margins {
+    fn aligned(&self, position: LabelPosition, size: Size) -> Option<InlineExtent> {
+        if !position.centered() {
+            return Some(self.inset);
+        }
+        let free = self.inline.checked_sub(size.inline())?;
+        if free.is_negative() {
+            return None;
+        }
+        free.checked_sub(free.half_rounded_up())
+    }
+
+    fn separate(&self, labels: PageLabels, head: Size, number: Size) -> Option<InlineExtent> {
+        let head_edge = self.aligned(labels.head_position, head)?;
+        if labels.head_position.top() != labels.number_position.top() {
+            return Some(head_edge);
+        }
+        let number_edge = self.aligned(labels.number_position, number)?;
+        if labels.head_position.centered() {
+            if labels.number_position.centered()
+                || number_edge.checked_add(number.inline())? > head_edge
+            {
+                return None;
+            }
+            Some(head_edge)
+        } else if labels.number_position.centered() {
+            (head_edge.checked_add(head.inline())? <= number_edge).then_some(head_edge)
+        } else {
+            number_edge
+                .checked_add(number.inline())?
+                .checked_add(labels.pair_gap(head)?)
+        }
+    }
+
+    fn place(mut self, labels: PageLabels) -> Option<PageLabelPositions> {
+        let mut result = PageLabelPositions {
+            head: None,
+            number: None,
+        };
+        if let Some(head) = labels.head {
+            let inset = match labels.number {
+                Some(number) => self.separate(labels, head, number)?,
+                None => self.aligned(labels.head_position, head)?,
+            };
+            let margins = Self { inset, ..self };
+            result.head = Some(margins.horizontal(head, labels.head_position.top())?);
+        }
+        if let Some(number) = labels.number {
+            self.inset = self.aligned(labels.number_position, number)?;
+            result.number = Some(self.horizontal(number, labels.number_position.top())?);
+        }
+        Some(result)
+    }
+
     fn horizontal(&self, size: Size, top: bool) -> Option<PagePoint> {
+        let (inline, block) = self.offsets(size, top)?;
+        Some(PagePoint::horizontal(inline, block))
+    }
+
+    fn offsets(&self, size: Size, top: bool) -> Option<(InlineOffset, BlockOffset)> {
         let opposite = self
             .inline
             .checked_sub(self.inset)?
@@ -119,7 +244,7 @@ impl Margins {
             edge.checked_add(size.block())?;
             edge
         };
-        Some(PagePoint::horizontal(
+        Some((
             InlineOffset::zero().advanced_by(across),
             BlockOffset::zero().advanced_by(down),
         ))
@@ -143,14 +268,20 @@ impl PageGrid {
         };
         let ordinal = page.checked_sub(1)?.checked_mul(columns)?;
         let left = self.position(mode, ordinal, 0)?.is_left();
-        let mut result = PageLabelPositions {
-            head: None,
-            number: None,
-        };
         if labels.head.is_none() && labels.number.is_none() {
-            return Some(result);
+            return Some(PageLabelPositions {
+                head: None,
+                number: None,
+            });
         }
         let vertical = mode == WritingMode::VerticalRl;
+        if labels.uses_fore_edge() {
+            return if vertical {
+                self.fore_edge(labels, left)
+            } else {
+                None
+            };
+        }
         let physical = self.dimensions(mode);
         let margins = Margins {
             inline: inline_extent(physical.0),
@@ -163,11 +294,47 @@ impl PageGrid {
             gap: labels.clearance(vertical, block_extent(self.em()))?,
             left,
         };
+        margins.place(labels)
+    }
+
+    fn fore_edge(self, labels: PageLabels, left: bool) -> Option<PageLabelPositions> {
+        let gap = labels.gap.unwrap_or_else(|| self.line_gap());
+        if gap < self.line_gap() {
+            return None;
+        }
+        let mut result = PageLabelPositions {
+            head: None,
+            number: None,
+        };
+        let mut end = InlineExtent::zero();
+        let mut margin = Margins {
+            inline: self.size().inline(),
+            block: self.size().block(),
+            inset: InlineExtent::zero(),
+            gap,
+            left: true,
+        };
+        let em = inline_extent(self.em());
         if let Some(head) = labels.head {
-            result.head = Some(margins.horizontal(head, true)?);
+            if labels.head_position != LabelPosition::ForeEdge {
+                return None;
+            }
+            margin.inset = em.grid_span(4, InlineExtent::zero())?;
+            let (down, across) = margin.offsets(head, left)?;
+            end = margin.inset.checked_add(head.inline())?;
+            result.head = Some(PagePoint::vertical(across, down));
         }
         if let Some(number) = labels.number {
-            result.number = Some(margins.horizontal(number, false)?);
+            if labels.number_position != LabelPosition::ForeEdge {
+                return None;
+            }
+            margin.left = false;
+            margin.inset = em.grid_span(5, InlineExtent::zero())?;
+            let (down, across) = margin.offsets(number, left)?;
+            if InlineOffset::zero().advanced_by(end) > down {
+                return None;
+            }
+            result.number = Some(PagePoint::vertical(across, down));
         }
         Some(result)
     }

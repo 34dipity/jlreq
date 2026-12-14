@@ -862,48 +862,18 @@ fn page_grid_pairs_a_number_with_a_head_on_either_margin() -> Result<(), Fixture
     let text = Size::new(inline(36), block(7))?;
     let folio = Size::new(inline(12), block(6))?;
     let labels = PageLabels::new(Some(text), Some(folio));
-    for (mode, page, head, number, compact, h, n) in [
-        (
-            VerticalRl,
-            1,
-            TopOuter,
-            TopOuter,
-            false,
-            (35, -16),
-            (9, -15),
-        ),
-        (
-            VerticalRl,
-            2,
-            BottomOuter,
-            BottomOuter,
-            false,
-            (109, 369),
-            (159, 369),
-        ),
-        (
-            VerticalRl,
-            1,
-            BottomOuter,
-            BottomOuter,
-            true,
-            (32, 369),
-            (9, 369),
-        ),
+    let top = (TopOuter, TopOuter);
+    let bottom = (BottomOuter, BottomOuter);
+    let center = (TopCenter, BottomCenter);
+    for (mode, page, (head, number), compact, h, n) in [
+        (VerticalRl, 1, top, false, (35, -16), (9, -15)),
+        (VerticalRl, 2, bottom, false, (109, 369), (159, 369)),
+        (VerticalRl, 1, bottom, true, (32, 369), (9, 369)),
+        (HorizontalTb, 1, top, true, (301, -21), (348, -20)),
         (
             HorizontalTb,
             1,
-            TopOuter,
-            TopOuter,
-            true,
-            (301, -21),
-            (348, -20),
-        ),
-        (
-            HorizontalTb,
-            1,
-            TopCenter,
-            TopOuter,
+            (TopCenter, TopOuter),
             false,
             (162, -21),
             (348, -20),
@@ -911,8 +881,7 @@ fn page_grid_pairs_a_number_with_a_head_on_either_margin() -> Result<(), Fixture
         (
             HorizontalTb,
             2,
-            BottomOuter,
-            BottomCenter,
+            (BottomOuter, BottomCenter),
             false,
             (0, 194),
             (174, 194),
@@ -920,21 +889,12 @@ fn page_grid_pairs_a_number_with_a_head_on_either_margin() -> Result<(), Fixture
         (
             VerticalRl,
             2,
-            BottomOuter,
-            TopOuter,
+            (BottomOuter, TopOuter),
             false,
             (135, 369),
             (159, -15),
         ),
-        (
-            VerticalRl,
-            1,
-            TopCenter,
-            BottomCenter,
-            false,
-            (72, -16),
-            (84, 369),
-        ),
+        (VerticalRl, 1, center, false, (72, -16), (84, 369)),
     ] {
         let pair = labels.with_positions(head, number);
         let pair = if compact {

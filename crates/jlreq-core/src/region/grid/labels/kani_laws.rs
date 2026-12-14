@@ -56,6 +56,88 @@ fn outer_edges_use_exact_checked_coordinates() {
 }
 
 #[kani::proof]
+fn joined_labels_keep_the_number_closest_to_the_edge() {
+    use super::LabelPosition::TopOuter;
+    let narrow: bool = kani::any();
+    let em: i32 = kani::any();
+    let advance: i32 = kani::any();
+    kani::assume(em > 0 && advance > 0);
+    let head = Size::new(inline_extent(10), block_extent(em)).expect("positive");
+    let number = Size::new(inline_extent(advance), block_extent(8)).expect("positive");
+    let labels = PageLabels::new(Some(head), Some(number)).with_positions(TopOuter, TopOuter);
+    let labels = if narrow {
+        labels.with_narrow_pair()
+    } else {
+        labels
+    };
+    let margins = Margins {
+        inline: inline_extent(298),
+        block: block_extent(468),
+        inset: inline_extent(9),
+        gap: block_extent(9),
+        left: true,
+    };
+    let moved = margins.separate(labels, head, number);
+    let space = if narrow {
+        (3 * i64::from(em) + 1) / 2
+    } else {
+        2 * i64::from(em)
+    };
+    let required = 9 + i64::from(advance) + space;
+    let expected = i32::try_from(required);
+    kani::assert(
+        matches!((moved, expected), (None, Err(_)))
+            || matches!((moved,expected),(Some(a),Ok(b)) if a==inline_extent(b)),
+        "jlreq-law-assertion:number-then-exact-space",
+    );
+    kani::cover!(moved.is_none(), "jlreq-law-branch:join-overflow");
+    kani::cover!(
+        moved.is_some() && narrow && em % 2 == 1,
+        "jlreq-law-branch:narrow-half"
+    );
+    kani::cover!(moved.is_some() && !narrow, "jlreq-law-branch:normal-space");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+fn the_fore_edge_reserves_four_and_five_characters() {
+    use super::{LabelPosition::ForeEdge, PageGrid};
+    let a: i32 = kani::any();
+    let b: i32 = kani::any();
+    let left: bool = kani::any();
+    kani::assume(a > 0 && b > 0);
+    let grid = PageGrid::new(9, 52, 18, 1)
+        .expect("grid")
+        .with_gaps(block_extent(8), inline_extent(0))
+        .expect("gap");
+    let head = Size::new(inline_extent(a), block_extent(7)).expect("head");
+    let number = Size::new(inline_extent(b), block_extent(6)).expect("number");
+    let labels = PageLabels::new(Some(head), Some(number)).with_positions(ForeEdge, ForeEdge);
+    let placed = grid.fore_edge(labels, left);
+    let occupied = 36 + i64::from(a) + i64::from(b) + 45;
+    kani::assert(
+        placed.is_some() == (occupied <= 468),
+        "jlreq-law-assertion:two-labels-fit-exactly",
+    );
+    kani::assert(
+        placed.is_none_or(|pair| {
+            pair.running_head().map(PagePoint::coordinates)
+                == Some((if left { -15 } else { 306 }, 36))
+                && pair.page_number().is_some_and(|p| {
+                    p.coordinates().0 == if left { -14 } else { 306 }
+                        && i64::from(p.coordinates().1) + i64::from(b) == 423
+                })
+        }),
+        "jlreq-law-assertion:fore-edge-origins",
+    );
+    kani::cover!(occupied == 468, "jlreq-law-branch:touch");
+    kani::cover!(occupied == 469, "jlreq-law-branch:overlap");
+    kani::cover!(occupied < 468 && left, "jlreq-law-branch:left-margin");
+    kani::cover!(occupied < 468 && !left, "jlreq-law-branch:right-margin");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn clearance_meets_the_writing_mode_minimum() {
     let em: i32 = kani::any();
     kani::assume(em > 0);
