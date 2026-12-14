@@ -55,7 +55,9 @@ fn oracle_minimum_width(paragraph: &Paragraph, style: &Style, start: usize, end:
             continue;
         }
 
-        sum = sum.saturating_add(i64::from(cluster_own_advance(paragraph, ordinal)));
+        sum = sum
+            .checked_add(i64::from(cluster_own_advance(paragraph, ordinal)))
+            .expect("fixture width");
     }
     sum
 }
@@ -77,16 +79,15 @@ fn oracle_reduction_capacity(
     let mut capacity = 0_i64;
     for ordinal in start..last {
         sites.clear();
-        if paragraph
-            .text
-            .clusters()
-            .get(ordinal.saturating_add(1))
-            .is_some()
+        if ordinal
+            .checked_add(1)
+            .is_some_and(|next| next < paragraph.text.clusters().len())
         {
             if is_western_word_space(paragraph, ordinal) {
                 let cluster = &paragraph.text.clusters()[ordinal];
                 let room = effective_cluster_body_advance(paragraph, ordinal)
-                    .saturating_sub(quarter_inline_size(paragraph, cluster))
+                    .checked_sub(quarter_inline_size(paragraph, cluster))
+                    .expect("fixture compression")
                     .max(0_i32);
                 push_reduction_site(
                     &mut sites,
@@ -110,13 +111,17 @@ fn oracle_reduction_capacity(
             );
         }
         for site in &sites {
-            capacity = capacity.saturating_add(i64::from(site.capacity));
+            capacity = capacity
+                .checked_add(i64::from(site.capacity))
+                .expect("fixture capacity");
         }
     }
     sites.clear();
     append_line_end_reduction_site(ParagraphInput { paragraph, style }, last, 0, &mut sites);
     for site in &sites {
-        capacity = capacity.saturating_add(i64::from(site.capacity));
+        capacity = capacity
+            .checked_add(i64::from(site.capacity))
+            .expect("fixture capacity");
     }
     capacity
 }
@@ -300,7 +305,7 @@ fn indexed_measurement_matches_the_naive_sum_for_every_span() {
                                  {available} differs between the index and the ladder"
                             );
                         }
-                        spans = spans.saturating_add(1);
+                        spans = spans.checked_add(1).expect("fixture span count");
                     }
                 }
             }
@@ -338,14 +343,15 @@ fn the_search_bounds_match_recomputation_for_every_span() {
                     continue;
                 };
                 let indexed = range_sum(&composer.prepared.reduction_prefix, start, last)
-                    .saturating_add(
+                    .checked_add(
                         composer
                             .prepared
                             .line_end_reduction
                             .get(last)
                             .copied()
                             .unwrap_or(0),
-                    );
+                    )
+                    .expect("fixture capacity");
                 assert_eq!(
                     indexed,
                     oracle_reduction_capacity(&paragraph, &style, start, end),
@@ -392,8 +398,10 @@ impl Oracle<'_> {
                 available,
             },
         );
-        let is_last = end.saturating_add(1) == self.candidates.len();
-        let delta = available.saturating_sub(reduced_extent);
+        let is_last = end.checked_add(1) == Some(self.candidates.len());
+        let delta = available
+            .checked_sub(reduced_extent)
+            .expect("fixture slack");
         let mut rest = line_badness(
             line_shortfall(delta, paragraph_em(self.paragraph)),
             is_last,
@@ -460,8 +468,9 @@ fn oracle_chosen(
         }
         for start in 0..end {
             if nodes[start].cost == UNREACHED
-                || candidates[start.saturating_add(1)..end]
+                || candidates[start..end]
                     .iter()
+                    .skip(1)
                     .any(|inner| inner.mandatory)
             {
                 continue;
@@ -474,13 +483,15 @@ fn oracle_chosen(
                     cost,
                     edge,
                     previous: start,
-                    line_count: line_number.saturating_add(1),
+                    line_count: line_number
+                        .checked_add(1)
+                        .expect("at most one line per cluster"),
                 };
             }
         }
     }
     let mut chosen = Vec::new();
-    let mut cursor = nodes.len().saturating_sub(1);
+    let mut cursor = nodes.len().checked_sub(1).expect("initial node");
     chosen.push(cursor);
     while cursor != 0 {
         cursor = nodes[cursor].previous;

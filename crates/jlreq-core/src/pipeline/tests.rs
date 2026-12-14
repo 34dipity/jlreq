@@ -96,13 +96,15 @@ const fn styled_line<'a>(
 }
 
 fn text(source: &str) -> Result<ShapedText, crate::InputError> {
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
-            InlineExtent::from_units(FIXTURE_EM),
-        )
-    });
-    ShapedText::new(source, Size::square(FIXTURE_EM)?, Frame::FullEm, clusters)
+    mapped_text(source, Frame::FullEm, |_, cluster| cluster)
+}
+
+fn scalar_clusters(source: &str, advance: InlineExtent) -> impl Iterator<Item = Cluster> {
+    let mut scalars = source.char_indices();
+    core::iter::from_fn(move || {
+        let (start, _) = scalars.next()?;
+        Some(Cluster::new(start..scalars.offset(), advance))
+    })
 }
 
 fn mapped_text(
@@ -110,18 +112,9 @@ fn mapped_text(
     frame: Frame,
     mut map: impl FnMut(usize, Cluster) -> Cluster,
 ) -> Result<ShapedText, crate::InputError> {
-    let clusters = source
-        .char_indices()
+    let clusters = scalar_clusters(source, InlineExtent::from_units(FIXTURE_EM))
         .enumerate()
-        .map(|(ordinal, (start, character))| {
-            map(
-                ordinal,
-                Cluster::new(
-                    start..start.saturating_add(character.len_utf8()),
-                    InlineExtent::from_units(FIXTURE_EM),
-                ),
-            )
-        });
+        .map(|(ordinal, cluster)| map(ordinal, cluster));
     ShapedText::new(source, Size::square(FIXTURE_EM)?, frame, clusters)
 }
 
@@ -231,7 +224,10 @@ fn a_fixed_corpus_costs_exactly_this_much_search() {
 
     assert_eq!(observed, EXPECTED_TRANSITIONS);
     assert!(
-        observed[LARGE_CASE] < observed[SMALL_CASE].saturating_mul(MAX_SEARCH_GROWTH),
+        observed[LARGE_CASE]
+            < observed[SMALL_CASE]
+                .checked_mul(MAX_SEARCH_GROWTH)
+                .expect("bounded search budget"),
         "the search stopped bounding itself: {observed:?}"
     );
 }
@@ -261,7 +257,9 @@ fn ten_thousand_cluster_standard_paragraph_stays_below_the_search_budget()
         alloc::format!("observed {ten_thousand} transitions"),
     )?;
     equal(
-        &(ten_thousand <= thousand.saturating_mul(MAX_SEARCH_GROWTH)),
+        &(thousand
+            .checked_mul(MAX_SEARCH_GROWTH)
+            .is_some_and(|bound| ten_thousand <= bound)),
         &true,
         alloc::format!("1k={thousand}, 10k={ten_thousand}"),
     )
@@ -271,12 +269,7 @@ fn ten_thousand_cluster_standard_paragraph_stays_below_the_search_budget()
 #[test]
 fn zero_width_pathological_paragraph_stops_at_the_default_search_budget() {
     let source: String = "日".repeat(4_100);
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
-            InlineExtent::from_units(0),
-        )
-    });
+    let clusters = scalar_clusters(&source, InlineExtent::zero());
     let shaped = ShapedText::new(
         &source,
         Size::square(1_000).expect("positive fixture size"),
@@ -304,7 +297,7 @@ fn zero_width_pathological_paragraph_stops_at_the_default_search_budget() {
         Some((
             crate::CompositionResource::SearchTransitions,
             limit,
-            limit.saturating_add(1),
+            limit.checked_add(1).expect("one request above the default"),
         ))
     );
     assert_eq!(composer.transitions, limit);
@@ -521,7 +514,7 @@ fn the_search_records_what_it_weighed_and_what_it_refused() {
 
     for (natural_width, reduced_width, available, delta, edge_cost, total_cost) in candidates {
         assert!(reduced_width <= natural_width);
-        assert_eq!(delta, available.saturating_sub(reduced_width));
+        assert_eq!(Some(delta), available.checked_sub(reduced_width));
         assert!(total_cost >= edge_cost);
     }
 }

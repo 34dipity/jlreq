@@ -1708,10 +1708,12 @@ fn extreme_capped_remainders_do_not_take_per_unit_work() {
             discrete: false,
         },
     ];
-    let amount = i64::from(i32::MAX).saturating_mul(2);
+    let amount = i64::from(i32::MAX)
+        .checked_mul(2)
+        .expect("two full capacities fit in i64");
     let mut reductions = [0_i32, 0_i32];
     distribute_reduction(amount, &sites, Remainder::Leading, &mut reductions);
-    assert_eq!(reductions, [i32::MIN.saturating_add(1); 2]);
+    assert_eq!(reductions, [-i32::MAX; 2]);
 
     let mut expansions = [0_i32, 0_i32];
     distribute_adjustment(

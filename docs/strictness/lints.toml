@@ -89,9 +89,6 @@
 "crates/jlreq-core/src/pipeline/ruby.rs" = 56
 "crates/jlreq-core/src/pipeline/search.rs" = 16
 "crates/jlreq-core/src/pipeline/special.rs" = 26
-"crates/jlreq-core/src/pipeline/tests.rs" = 7
-"crates/jlreq-core/src/pipeline/tests/adjustment.rs" = 2
-"crates/jlreq-core/src/pipeline/tests/search.rs" = 12
 "crates/jlreq-core/src/region.rs" = 11
 "crates/jlreq-core/src/spec.rs" = 6
 "crates/jlreq-core/src/trace.rs" = 1
