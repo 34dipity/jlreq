@@ -345,7 +345,10 @@
                              (struct-out count-payload) (struct-out furiwake-payload)
                              (struct-out annotation-payload) (struct-out ruby-run-input)
                              (struct-out ruby-payload) (struct-out shaped-value) (struct-out tab-stop)
-                             (struct-out paragraph) parse-request cluster-text cluster-size-of
+                             (struct-out paragraph) (struct-out page-grid) (struct-out block-heading)
+                             (struct-out measured-block) (struct-out measured-document)
+                             (struct-out measured-note) (struct-out picture)
+                             (struct-out measured-table) parse-document parse-request cluster-text cluster-size-of
                              cluster-frame-of source-slice fail-input)))
     (refuse "annotation model must directly export its actual type aliases"))
   (for ([expected
@@ -2150,8 +2153,12 @@
   (require-source-part
    (source-function "engines/racket/compose.rkt" 'lay-out)
    '(define-values (raw-placements raw-marks)
-      (place para style items first last found origin block-origin block-extent))
+      (place para style items first last found origin block-origin body-depth))
    "attachment sort must consume its actual placement outputs")
+  (require-source-part
+   (source-function "engines/racket/compose.rkt" 'lay-out)
+   '(define block-extent (chk+ body-depth annotation-room))
+   "line depth must reserve the annotation band exactly once")
   (define expected-marks
     '(define marks : (Listof attached)
       (if (zero? shift)
