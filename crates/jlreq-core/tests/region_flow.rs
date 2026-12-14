@@ -310,6 +310,57 @@ fn an_empty_column_still_needs_room_for_the_first_note_separator() -> Result<(),
     Ok(())
 }
 
+#[test]
+fn relative_illustrations_keep_the_original_column_at_twice_the_overflow()
+-> Result<(), FixtureError> {
+    use jlreq_core::{
+        Illustration,
+        IllustrationPosition::{AfterReference, ColumnFoot, NextColumn},
+        Size,
+    };
+    let cell = InlineExtent::from_units(16);
+    let grid = PageGrid::new(8, 4, 10, 1)?.with_gaps(block(4), InlineExtent::zero())?;
+    let figure = |depth| Size::new(cell, block(depth)).map(Illustration::new);
+    for (depth, expected) in [
+        (44, AfterReference),
+        (45, ColumnFoot),
+        (65, ColumnFoot),
+        (66, ColumnFoot),
+        (67, NextColumn),
+        (116, NextColumn),
+    ] {
+        ensure_eq!(figure(depth)?.position(grid, block(44)), Some(expected));
+    }
+    ensure_eq!(figure(66)?.position(grid, block(43)), Some(NextColumn));
+    ensure_eq!(figure(66)?.position(grid, block(45)), Some(ColumnFoot));
+    ensure_eq!(
+        figure(67)?.with_weight(1, 1)?.position(grid, block(44)),
+        Some(ColumnFoot)
+    );
+    ensure_eq!(
+        figure(66)?.with_weight(3, 1)?.position(grid, block(44)),
+        Some(NextColumn)
+    );
+    ensure!(figure(66)?.with_weight(0, 1).is_err());
+    ensure!(figure(66)?.with_weight(1, -1).is_err());
+    ensure_eq!(figure(117)?.position(grid, block(44)), None);
+    ensure_eq!(figure(66)?.position(grid, block(-1)), None);
+    ensure_eq!(figure(66)?.position(grid, block(117)), None);
+    let wide = Illustration::new(Size::new(InlineExtent::from_units(33), block(6))?);
+    ensure_eq!(wide.position(grid, block(44)), None);
+    let largest = PageGrid::new(i32::MAX, 1, 1, 1)?;
+    let equal = figure(i32::MAX)?.with_weight(i32::MAX, i32::MAX)?;
+    ensure_eq!(
+        equal.position(largest, block(1_073_741_823)),
+        Some(NextColumn)
+    );
+    ensure_eq!(
+        equal.position(largest, block(1_073_741_824)),
+        Some(ColumnFoot)
+    );
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }
