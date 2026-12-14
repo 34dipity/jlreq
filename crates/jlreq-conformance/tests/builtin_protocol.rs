@@ -1900,6 +1900,53 @@ fn wire_document_wraps_only_the_lines_that_intersect_the_illustration() {
 }
 
 #[test]
+fn wire_document_keeps_illustrations_on_their_paragraph_across_empty_sources() {
+    let mut request = page_request("horizontal-tb", [8, 4, 4, 2], [0, 8]);
+    let paragraphs = [("a", 2), ("empty", 0), ("b", 2), ("c", 4), ("d", 4)].map(|(id, n)| {
+        let mut item = wrap_paragraph(n);
+        item["id"] = json!(id);
+        item
+    });
+    request["blocks"] = json!(paragraphs);
+    request["illustrations"] = json!([
+        {"id":"last","anchor":{"block_id":"c","offset":0},"size":{"inline":8,"block":16},
+         "wrap":{"side":"inline-end","gap":8,"minimum_cells":2}},
+        {"id":"first","anchor":{"block_id":"a","offset":0},"size":{"inline":8,"block":16},
+         "wrap":{"side":"inline-start","gap":8,"minimum_cells":2}}
+    ]);
+    let answer = document_body("sequence", &request).expect("consecutive paragraphs");
+    assert_eq!(answer["diagnostics"], json!([]));
+    assert_eq!(
+        answer["spreads"][0]["pages"][0]["columns"],
+        json!([
+            {"index":0,"lines":[0,6]},{"index":1,"lines":[6,7]}
+        ])
+    );
+    let lines = answer["lines"].as_array().expect("rows");
+    assert_eq!(lines.len(), 7);
+    for (row, (id, x, y)) in lines.iter().zip([
+        ("first", 0, 0),
+        ("a", 16, 0),
+        ("b", 16, 8),
+        ("last", 24, 16),
+        ("c", 0, 16),
+        ("c", 0, 24),
+        ("d", 40, 0),
+    ]) {
+        assert_eq!(row["block_id"], id);
+        assert_eq!(row["x"], x);
+        assert_eq!(row["y"], y);
+    }
+    for ((index, measure), range) in [(1, 16), (2, 16), (4, 16), (5, 16), (6, 32)]
+        .into_iter()
+        .zip([[0, 6], [0, 6], [0, 6], [6, 12], [0, 12]])
+    {
+        assert_eq!(lines[index]["measure"], measure);
+        assert_eq!(lines[index]["line"]["range"], json!(range));
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
