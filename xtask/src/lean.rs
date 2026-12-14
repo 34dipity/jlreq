@@ -2069,8 +2069,8 @@ mod tests {
             (CURSOR, "row.checked_rem(rows)?", "row.checked_div(rows)?"),
             (
                 MODEL,
-                "max (alignPage total columns) (reserved + 1)",
-                "min (alignPage total columns) (reserved + 1)",
+                "max (alignPage total columns) (reserved + 1)\n",
+                "min (alignPage total columns) (reserved + 1)\n",
             ),
             (
                 CURSOR,

@@ -93,7 +93,10 @@ def pageStart (first : Nat) (recto : Option Bool) : Nat :=
   match recto with
   | none => first
   | some oddPage =>
-    if (oddPage && first % 2 == 1) || (!oddPage && first % 2 == 0) then first + 1 else first";
+    if (oddPage && first % 2 == 1) || (!oddPage && first % 2 == 0) then first + 1 else first
+
+def closingHeight (total columns reserved : Nat) : Nat :=
+  max (alignPage total columns) (reserved + 1)";
 
 const HEADING: &str = r"
 impl PageCursor {
@@ -134,6 +137,58 @@ impl PageCursor {
             || (boundary == HeadingStart::Verso && page % 2 == 0);
         let ordinal = page.checked_add(usize::from(skip))?.checked_mul(columns)?;
         Some(Self { ordinal, ..aligned })
+    }
+
+    #[must_use]
+    pub fn closing_line(self, index: usize, count: usize) -> Option<PagePosition> {
+        if index >= count {
+            return None;
+        }
+        let start = self.available()?;
+        let Ok(capacity) = usize::try_from(start.grid.lines) else {
+            return None;
+        };
+        let Ok(columns) = usize::try_from(start.grid.columns) else {
+            return None;
+        };
+        let Ok(prefix) = usize::try_from(start.slot) else {
+            return None;
+        };
+        let row = prefix.checked_add(index)?;
+        let total = prefix.checked_add(count)?;
+        let last = start
+            .ordinal
+            .checked_add(total.checked_sub(1)?.checked_div(capacity)?)?;
+        let base = last
+            .checked_sub(last.checked_rem(columns)?)?
+            .max(start.ordinal);
+        let prior = base.checked_sub(start.ordinal)?.checked_mul(capacity)?;
+        if row < prior || start.mode == WritingMode::VerticalRl {
+            return start.row_position(row, capacity);
+        }
+        let reserved = if prior == 0 { prefix } else { 0 };
+        let left = columns.checked_sub(base.checked_rem(columns)?)?;
+        let rows = Self::closing_height(total.checked_sub(prior)?, left, reserved)?;
+        Self {
+            ordinal: base,
+            ..start
+        }
+        .row_position(row.checked_sub(prior)?, rows)
+    }
+
+    fn closing_height(total: usize, columns: usize, reserved: usize) -> Option<usize> {
+        if columns == 0 || reserved >= total {
+            return None;
+        }
+        Some(total.div_ceil(columns).max(reserved.checked_add(1)?))
+    }
+
+    fn row_position(self, row: usize, rows: usize) -> Option<PagePosition> {
+        let ordinal = self.ordinal.checked_add(row.checked_div(rows)?)?;
+        let Ok(line) = i32::try_from(row.checked_rem(rows)?) else {
+            return None;
+        };
+        self.grid.position(self.mode, ordinal, line)
     }
 }
 

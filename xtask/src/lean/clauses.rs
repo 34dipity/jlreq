@@ -79,6 +79,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "lineOrigin" => ("line_origin", "none"),
         "columnAddress" | "spreadSide" => ("position", "none"),
         "alignPage" | "pageStart" => ("heading_start", "none"),
+        "closingHeight" => ("closing_height", "none"),
         "headingLeading" => ("leading", "none"),
         "headingFits" => ("fits", "none"),
         "dimensions" => ("dimensions", "none"),
@@ -819,6 +820,35 @@ fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
 }
 
 fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for name in [
+        "Jlreq.PageGrid.closing_capacity",
+        "Jlreq.PageGrid.closing_address",
+    ] {
+        require("4.1.5", name, "closingHeight", |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "the last pages are treated as the same",
+                        "最終ページも同じ扱いとなる",
+                    ),
+                    (
+                        "the remaining space of preceding columns is left as-is",
+                        "改段の場合，その指定直前",
+                    ),
+                    (
+                        "There is no need to align line numbers",
+                        "各段に配置する行数はそろえないでよい",
+                    ),
+                    (
+                        "the last column may have a smaller number of lines",
+                        "最も右にくる段末を空ける",
+                    ),
+                ],
+            )
+        });
+    }
     require(
         "2.6.2",
         "Jlreq.PageGrid.paired_sides",
