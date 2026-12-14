@@ -1953,6 +1953,85 @@ mod tests {
             .expect("reprove restored source");
     }
 
+    fn racket_reader_changes() -> [ReaderChange; 8] {
+        let json = "engines/racket/json.rkt";
+        let protocol = "engines/racket/protocol.rkt";
+        let main = "engines/racket/main.rkt";
+        [
+            (
+                json,
+                "char=? character #\\tab",
+                "char=? character #\\page",
+                Some("skip-chars\t32\t12\t10\t13\n"),
+            ),
+            (
+                json,
+                "skip-whitespace text 0",
+                "skip-whitespace text 1",
+                None,
+            ),
+            (
+                json,
+                "whitespace? (string-ref text at)",
+                "whitespace? (string-ref text 0)",
+                None,
+            ),
+            (protocol, "json-blank? line", "json-blank? \"\"", None),
+            (
+                protocol,
+                "parse-json line number",
+                "parse-json \"{}\" number",
+                None,
+            ),
+            (
+                main,
+                "bytes->string/utf-8 line #f",
+                "bytes->string/utf-8 line #\\?",
+                None,
+            ),
+            (
+                main,
+                "(line->request (decode-line line number)",
+                "(line->request (decode-line #\"\" number)",
+                None,
+            ),
+            (main, "    (serve))", "    (when #f (serve)))", None),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler and Lean"]
+    fn the_expanded_reader_consumes_only_the_leading_whitespace_of_the_decoded_line() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-line-reader").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let path = "engines/racket/proof/reader.rkt";
+        super::checked(project, "raco", &["make", path, "engines/racket/main.rkt"])
+            .expect("typed modules");
+        let extract = || super::checked(project, "racket", &[path]);
+        let native = extract().expect("expanded character predicate");
+        assert_eq!(native, "skip-chars\t32\t9\t10\t13\n");
+        for (path, before, after, expected) in racket_reader_changes() {
+            let file = project.join(path);
+            let original = fs::read_to_string(&file).expect("native source");
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            write::file(&file, original.replace(before, after).as_bytes()).expect("changed reader");
+            match expected {
+                Some(output) => assert_eq!(extract().expect("mutated predicate"), output),
+                None => assert!(
+                    extract()
+                        .expect_err("unverified call")
+                        .to_string()
+                        .contains("reader"),
+                    "{after}"
+                ),
+            }
+            write::file(&file, original.as_bytes()).expect("restore");
+        }
+        assert_eq!(extract().expect("restored reader"), native);
+    }
+
     #[test]
     fn annotation_inventory_requires_every_option_and_grouping_case() {
         let mut report = String::new();
