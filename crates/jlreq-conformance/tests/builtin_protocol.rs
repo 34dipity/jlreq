@@ -1352,6 +1352,53 @@ fn wire_document_carries_a_split_footnote_before_the_next_mark() {
 }
 
 #[test]
+fn validator_keeps_footnote_links_reciprocal_and_anchors_in_the_body() {
+    let mut request = page_request("horizontal-tb", [8, 4, 4, 2], [4, 8]);
+    request["blocks"] = json!([one_cell("a"), one_cell("b")]);
+    request["notes"] = json!([footnote("split", "a", 4), footnote("local", "b", 1)]);
+    let body = document_body("validate-notes", &request).expect("response with notes");
+    let valid = document_message("validate-notes", "response", &body);
+    for (path, replacement) in [
+        ("", Value::Null),
+        (
+            "/response/lines/1/footnote/anchor/block_id",
+            json!("missing"),
+        ),
+        ("/response/lines/5/footnote/anchor/offset", json!(1)),
+        ("/response/lines/5/footnote/anchor/block_id", json!("b")),
+        ("/response/lines/5/footnote/previous", Value::Null),
+        ("/response/lines/3/footnote/next", json!([1, 0])),
+        ("/response/lines/5/footnote/next", json!([1, 1])),
+        ("/response/lines/2/footnote/next", json!([1, 1])),
+        ("/response/lines/1/footnote/rule/length", json!(0)),
+        ("/response/lines/1/footnote/rule/y", json!(20)),
+        ("/response/lines/1/footnote/rule", Value::Null),
+        (
+            "/response/lines/2/footnote/rule",
+            json!({"x":0,"y":15,"length":10,"thickness":1}),
+        ),
+    ] {
+        let mut message = valid.clone();
+        let status = if path.is_empty() {
+            0
+        } else {
+            *message.pointer_mut(path).expect("field") = replacement;
+            2
+        };
+        let mut command = conformance();
+        command.arg("validate");
+        let answer = output_with_stdin(command, "note-links", format!("{message}\n").as_bytes())
+            .expect("response validation");
+        assert_eq!(
+            answer.status.code(),
+            Some(status),
+            "{path}: {}",
+            utf8(&answer.stderr)
+        );
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
