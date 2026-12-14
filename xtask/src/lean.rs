@@ -3138,6 +3138,72 @@ mod tests {
     }
 
     #[test]
+    fn tab_signs_reject_inclusive_ends_and_forgotten_outer_lanes() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("tracked sources");
+        let mut errors = Vec::new();
+        let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        let rejects = |source: &Tree| {
+            super::rust_findings(source, &catalogue, &BTreeMap::new())
+                .iter()
+                .any(|message| message.contains("Jlreq.LineComposition:"))
+        };
+        assert!(!rejects(&tree));
+        let path = "crates/jlreq-core/src/paragraph.rs";
+        for (file, before, after) in [
+            (
+                path,
+                "if !stacks_text_off_the_line(construct, writing_mode)",
+                "if stacks_text_off_the_line(construct, writing_mode)",
+            ),
+            (
+                path,
+                "writing_mode == WritingMode::VerticalRl",
+                "writing_mode == WritingMode::HorizontalTb",
+            ),
+            (
+                path,
+                "*last = (*last).max(end);",
+                "*last = (*last).min(end);",
+            ),
+            (path, "ordinal >= reached", "ordinal > reached"),
+            (
+                path,
+                "reached = reached.max(end);\n        ordinal",
+                "reached = end;\n        ordinal",
+            ),
+            (
+                path,
+                ".zip(outside_lanes(&ends))",
+                ".zip(outside_lanes(&[]))",
+            ),
+            (
+                path,
+                "            available = stops.iter();",
+                "            available = [].iter();",
+            ),
+            (
+                path,
+                "available.next().is_none()",
+                "available.next().is_some()",
+            ),
+            (
+                "proofs/lean/Jlreq/LineComposition.lean",
+                "ends.foldl max initial",
+                "ends.foldl min initial",
+            ),
+        ] {
+            let original = tree.text(file).expect("module").to_owned();
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(file.to_owned(), original.replace(before, after));
+            assert!(rejects(&tree), "accepted {after}");
+            tree.texts.insert(file.to_owned(), original);
+        }
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

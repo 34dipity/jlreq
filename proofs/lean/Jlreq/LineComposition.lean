@@ -611,4 +611,38 @@ private theorem tab_restart_witness :
       (0 : Nat) < 1 ∧ true = true ∧ ([499] : List Int).all (fun pos => decide (pos ≤ 500)) = true :=
   tab_restart 0 1 true 500 [499]
 
+/-- Greatest exclusive end among lanes starting in a scanned prefix of the line. -/
+def laneReach (initial : Nat) (ends : List Nat) : Nat :=
+  ends.foldl max initial
+
+/-- Under the line correspondence decision a sign is exposed exactly after all started lanes end. -/
+theorem exposed_sign (initial ordinal : Nat) (ends : List Nat) :
+    laneReach initial ends ≤ ordinal ↔
+      initial ≤ ordinal ∧ ends.all (fun stop => decide (stop ≤ ordinal)) = true := by
+  induction ends generalizing initial with
+  | nil => simp [laneReach]
+  | cons stop rest ih =>
+    change laneReach (max initial stop) rest ≤ ordinal ↔ _
+    rw [ih]
+    simp [Nat.max_le, and_assoc]
+
+/-- The sign immediately following two nested lanes consumes a stop. -/
+private theorem exposed_sign_witness :
+    laneReach 0 [3, 2, 0, 0] ≤ 3 ↔
+      0 ≤ 3 ∧ [3, 2, 0, 0].all (fun stop => decide (stop ≤ 3)) = true :=
+  exposed_sign 0 3 [3, 2, 0, 0]
+
+/-- One remaining lane suppresses a stop even after an inner lane ends. -/
+theorem held_sign (initial ordinal stop : Nat) (ends : List Nat) (found : stop ∈ ends)
+    (held : ordinal < stop) : ordinal < laneReach initial ends := by
+  apply Nat.lt_of_not_ge
+  intro exposed
+  have all := ((exposed_sign initial ordinal ends).mp exposed).2
+  have tooLate := of_decide_eq_true (List.all_eq_true.mp all stop found)
+  exact Nat.not_le_of_gt held tooLate
+
+/-- A tab at ordinal two remains inside the outer lane. -/
+private theorem held_sign_witness : 2 < laneReach 0 [3, 2, 0] :=
+  held_sign 0 2 3 [3, 2, 0] (by decide) (by decide)
+
 end Jlreq.LineComposition
