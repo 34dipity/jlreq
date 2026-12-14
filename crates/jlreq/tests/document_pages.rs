@@ -60,6 +60,68 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn balance_the_body_after_a_heading_before_a_forced_page() -> Result<(), FixtureError> {
+    use jlreq::{BlockHeading, HeadingStart};
+    let fonts = fonts()?;
+    let grid = PageFormat::try_new(16.0, 3, 5, 2)?.with_gaps(4.0, 8.0)?;
+    let title = BlockHeading::new(2).map_err(jlreq::LayoutError::from)?;
+    for start in [HeadingStart::Page, HeadingStart::Recto, HeadingStart::Verso] {
+        let mut builder = DocumentBuilder::new("見\n一\n二\n三\n四\n五\n次\n六");
+        builder.heading("opening", 0..3, title)?.heading(
+            "closing",
+            24..27,
+            title.with_start(start),
+        )?;
+        let doc = builder.build()?;
+        let layout = jlreq::layout_document(&doc, &fonts, LayoutOptions::for_pages(grid))?;
+        let first = layout
+            .pages()
+            .first()
+            .ok_or_else(|| FixtureError::Mismatch("first page".into()))?;
+        ensure_eq!(
+            first
+                .columns()
+                .iter()
+                .map(jlreq::PageColumn::lines)
+                .collect::<Vec<_>>(),
+            vec![0..3, 3..6]
+        );
+        ensure_eq!(
+            layout.page_for_line(6).map(jlreq::Page::number),
+            Some(if start == HeadingStart::Recto { 3 } else { 2 })
+        );
+        ensure!(jlreq::verify::inspect(&layout).is_sound());
+    }
+    Ok(())
+}
+
+#[test]
+fn the_last_horizontal_page_balances_its_unreserved_columns() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let grid = PageFormat::try_new(16.0, 4, 4, 3)?.with_gaps(4.0, 8.0)?;
+    for (mode, expected) in [
+        (WritingMode::HorizontalTb, vec![0..3, 3..6, 6..7]),
+        (WritingMode::VerticalRl, vec![0..4, 4..7]),
+    ] {
+        let doc = DocumentBuilder::new("一\n二\n三\n四\n五\n六\n七").build()?;
+        let options = LayoutOptions::for_pages(grid).with_writing_mode(mode);
+        let layout = jlreq::layout_document(&doc, &fonts, options)?;
+        let page = layout
+            .pages()
+            .first()
+            .ok_or_else(|| FixtureError::Mismatch("missing page".into()))?;
+        let columns = page
+            .columns()
+            .iter()
+            .map(jlreq::PageColumn::lines)
+            .collect::<Vec<_>>();
+        ensure_eq!(columns, expected);
+        ensure!(jlreq::verify::inspect(&layout).is_sound());
+    }
+    Ok(())
+}
+
+#[test]
 fn empty_paragraphs_have_no_widow_in_continuous_or_page_layout() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let doc = DocumentBuilder::new("\r\n\u{2029}").build()?;
