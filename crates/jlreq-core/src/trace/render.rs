@@ -58,7 +58,7 @@ impl fmt::Display for Site {
             Some(line) => write!(formatter, "L{line:02} ")?,
             None => write!(formatter, "P   ")?,
         }
-        if self.clusters.start.saturating_add(1) == self.clusters.end {
+        if self.clusters.len() == 1 {
             write!(formatter, "c{}", self.clusters.start)?;
         } else {
             write!(formatter, "c{}..{}", self.clusters.start, self.clusters.end)?;
