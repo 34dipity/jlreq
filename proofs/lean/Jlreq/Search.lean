@@ -98,4 +98,97 @@ private theorem same_lines_witness :
     replace 3 3 3 2 = false ↔ 3 ≠ 3 ∨ 2 < 3 :=
   same_lines 3 3 3 2
 
+/-- Overrun, other line charges, column costs, and the rank of equal-length cut sequences. -/
+def pageLE (a b : Nat × Nat × Nat × Nat) : Bool :=
+  decide (a.1 < b.1 ∨ (a.1 = b.1 ∧
+    (a.2.1 < b.2.1 ∨ (a.2.1 = b.2.1 ∧
+      (a.2.2.1 < b.2.2.1 ∨ (a.2.2.1 = b.2.2.1 ∧ a.2.2.2 ≤ b.2.2.2))))))
+
+/-- Omit either of the two bounded line costs from a comparison. -/
+def masked (capOver capRest : Bool) (a : Nat × Nat × Nat × Nat) : Nat × Nat × Nat × Nat :=
+  (if capOver then 0 else a.1, if capRest then 0 else a.2.1, a.2.2)
+
+/-- Add the same suffix to paths at an equal continuation state. -/
+def appendScore (cap x y z : Nat) (a : Nat × Nat × Nat × Nat) : Nat × Nat × Nat × Nat :=
+  (min cap (a.1 + x), min cap (a.2.1 + y), a.2.2.1 + z, a.2.2.2)
+
+/-- Choose a prefix with least projected score. -/
+def choosePrefix (c d : Bool) (head : Nat × Nat × Nat × Nat)
+    (tail : List (Nat × Nat × Nat × Nat)) : Nat × Nat × Nat × Nat :=
+  tail.foldl (fun old a => if pageLE (masked c d a) (masked c d old) then a else old) head
+
+/-- Keep the winner for each combination of capped costs. -/
+def keepPrefixes (head : Nat × Nat × Nat × Nat)
+    (tail : List (Nat × Nat × Nat × Nat)) : List (Nat × Nat × Nat × Nat) :=
+  [choosePrefix false false head tail, choosePrefix false true head tail,
+   choosePrefix true false head tail, choosePrefix true true head tail]
+
+/-- Choose the least projected rank from a nonempty set of competing prefixes. -/
+private theorem choose_le (c d : Bool) (head b : Nat × Nat × Nat × Nat)
+    (tail : List (Nat × Nat × Nat × Nat)) (member : b ∈ head :: tail) :
+    pageLE (masked c d (choosePrefix c d head tail)) (masked c d b) = true := by
+  induction tail generalizing head b with
+  | nil =>
+    obtain rfl := List.mem_singleton.mp member
+    simp [choosePrefix, pageLE]
+  | cons a rest ih =>
+    let mid := if pageLE (masked c d a) (masked c d head) then a else head
+    have same : choosePrefix c d head (a :: rest) = choosePrefix c d mid rest := rfl
+    rw [same]
+    simp only [List.mem_cons] at member
+    rcases member with eq | eq | later
+    · subst b
+      have win := ih mid mid (List.mem_cons_self ..)
+      generalize choosePrefix c d mid rest = winner at win ⊢
+      unfold mid at win
+      split at win
+      · rename_i order
+        simp only [pageLE, decide_eq_true_eq] at order win ⊢
+        omega
+      · exact win
+    · subst b
+      have win := ih mid mid (List.mem_cons_self ..)
+      generalize choosePrefix c d mid rest = winner at win ⊢
+      unfold mid at win
+      split at win
+      · exact win
+      · rename_i order
+        simp only [pageLE, decide_eq_true_eq] at order win ⊢
+        omega
+    · exact ih mid b (List.mem_cons_of_mem _ later)
+
+/-- A ceiling on the reference path can erase a distinction but never favor a worse retained rank. -/
+theorem projected_score (cap x y z : Nat) (a b : Nat × Nat × Nat × Nat)
+    (wins : pageLE (masked (decide (cap ≤ b.1 + x)) (decide (cap ≤ b.2.1 + y)) a)
+      (masked (decide (cap ≤ b.1 + x)) (decide (cap ≤ b.2.1 + y)) b) = true) :
+    pageLE (appendScore cap x y z a) (appendScore cap x y z b) = true := by
+  simp only [pageLE, masked] at wins
+  apply decide_eq_true
+  simp only [appendScore]
+  by_cases over : cap ≤ b.1 + x <;> by_cases rest : cap ≤ b.2.1 + y <;>
+    simp [over, rest] at wins <;> omega
+
+/-- For each original prefix and common suffix a retained prefix finishes at least as well. -/
+theorem capped_frontier (cap x y z : Nat) (head b : Nat × Nat × Nat × Nat)
+    (tail : List (Nat × Nat × Nat × Nat)) (member : b ∈ head :: tail) :
+    ∃ a ∈ keepPrefixes head tail,
+      pageLE (appendScore cap x y z a) (appendScore cap x y z b) = true := by
+  let c := decide (cap ≤ b.1 + x)
+  let d := decide (cap ≤ b.2.1 + y)
+  refine ⟨choosePrefix c d head tail, ?_, projected_score cap x y z _ b (choose_le c d head b tail member)⟩
+  generalize c = u
+  generalize d = v
+  cases u <;> cases v <;> simp [keepPrefixes]
+
+/-- Adding five units ties the overruns and leaves the second component decisive. -/
+private theorem projected_score_witness :
+    pageLE (appendScore 10 5 0 3 (6,2,0,1)) (appendScore 10 5 0 3 (5,4,1,2)) = true :=
+  projected_score 10 5 0 3 (6,2,0,1) (5,4,1,2) (by decide)
+
+/-- The smaller overrun loses when the suffix exhausts both cost components. -/
+private theorem capped_frontier_witness :
+    ∃ a ∈ keepPrefixes (6,2,0,1) [(5,4,1,2)],
+      pageLE (appendScore 10 5 9 3 a) (appendScore 10 5 9 3 (5,4,1,2)) = true :=
+  capped_frontier 10 5 9 3 (6,2,0,1) (5,4,1,2) [(5,4,1,2)] (by decide)
+
 end Jlreq.Search

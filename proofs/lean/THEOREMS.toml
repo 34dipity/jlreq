@@ -909,6 +909,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Search.projected_score"
+module = "Jlreq.Search"
+statement = "(cap x y z : Nat) (a b : Nat × Nat × Nat × Nat) (wins : pageLE (masked (decide (cap ≤ b.1 + x)) (decide (cap ≤ b.2.1 + y)) a) (masked (decide (cap ≤ b.1 + x)) (decide (cap ≤ b.2.1 + y)) b) = true) : pageLE (appendScore cap x y z a) (appendScore cap x y z b) = true"
+type = "∀ (cap x y z : Nat) (a b : Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (wins : @Eq.{1} Bool (Jlreq.Search.pageLE (Jlreq.Search.masked (@Decidable.decide (@LE.le.{0} Nat instLENat cap (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) b) x)) (Nat.decLe cap (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) b) x))) (@Decidable.decide (@LE.le.{0} Nat instLENat cap (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) b)) y)) (Nat.decLe cap (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) b)) y))) a) (Jlreq.Search.masked (@Decidable.decide (@LE.le.{0} Nat instLENat cap (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) b) x)) (Nat.decLe cap (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) b) x))) (@Decidable.decide (@LE.le.{0} Nat instLENat cap (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) b)) y)) (Nat.decLe cap (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) b)) y))) b)) Bool.true), @Eq.{1} Bool (Jlreq.Search.pageLE (Jlreq.Search.appendScore cap x y z a) (Jlreq.Search.appendScore cap x y z b)) Bool.true"
+model = "Jlreq.Search.masked"
+spec = "docs/decisions/line-break-cost.md"
+witness = "Jlreq.Search.projected_score_witness"
+rust = "compare"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Search.capped_frontier"
+module = "Jlreq.Search"
+statement = "(cap x y z : Nat) (head b : Nat × Nat × Nat × Nat) (tail : List (Nat × Nat × Nat × Nat)) (member : b ∈ head :: tail) : ∃ a ∈ keepPrefixes head tail, pageLE (appendScore cap x y z a) (appendScore cap x y z b) = true"
+type = "∀ (cap x y z : Nat) (head b : Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (tail : List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)))) (member : @Membership.mem.{0, 0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)))) (@List.instMembership.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)))) (@List.cons.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) head tail) b), @Exists.{1} (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) fun (a : Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) => And (@Membership.mem.{0, 0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)))) (@List.instMembership.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)))) (Jlreq.Search.keepPrefixes head tail) a) (@Eq.{1} Bool (Jlreq.Search.pageLE (Jlreq.Search.appendScore cap x y z a) (Jlreq.Search.appendScore cap x y z b)) Bool.true)"
+model = "Jlreq.Search.keepPrefixes"
+spec = "docs/decisions/line-break-cost.md"
+witness = "Jlreq.Search.capped_frontier_witness"
+rust = "keep"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
