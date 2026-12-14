@@ -3266,7 +3266,7 @@ mod tests {
         let mut tree = Tree::load(&root).expect("tracked sources");
         let path = "crates/jlreq-core/src/spec.rs";
         let original = tree.text(path).expect("classification").to_owned();
-        assert!(super::clauses::pair_lookup(&tree).is_ok());
+        super::clauses::pair_lookup(&tree).expect("unmodified lookup");
         for (before, after) in [
             (
                 "if second == Some('\\0') {\n        return None;",
@@ -3292,10 +3292,7 @@ mod tests {
             assert_eq!(original.matches(before).count(), 1, "{before}");
             tree.texts
                 .insert(path.to_owned(), original.replace(before, after));
-            assert!(
-                super::clauses::pair_lookup(&tree).is_err(),
-                "accepted {after}"
-            );
+            super::clauses::pair_lookup(&tree).expect_err("altered lookup");
         }
     }
 

@@ -660,4 +660,33 @@ theorem literal_nul (rows : List (Nat × Nat × Nat)) (a : Nat)
 private theorem literal_nul_witness : (97, 0) ∉ pairedKeys [(1, 97, 0), (2, 741, 745)] :=
   literal_nul [(1, 97, 0), (2, 741, 745)] 97 (by decide)
 
+/-- A missing second scalar contributes table padding.
+A literal NUL cannot be encoded by the table. -/
+def occurrenceKey (first : Nat) (second : Option Nat) : Option (Nat × Nat) :=
+  if second = some 0 then none else some (first, second.getD 0)
+
+/-- A table lookup with a zero in its second slot must come from a single scalar. -/
+theorem occurrence_padding (first a b : Nat) (second : Option Nat) :
+    occurrenceKey first second = some (a, b) ↔
+      first = a ∧ second = (if b = 0 then none else some b) := by
+  cases second with
+  | none => cases b <;> simp [occurrenceKey]
+  | some s => cases s <;> cases b <;> simp [occurrenceKey]
+
+/-- A high tone bar on its own selects the padded row. -/
+private theorem occurrence_padding_witness :
+    occurrenceKey 741 none = some (741, 0) ↔
+      741 = 741 ∧ none = (if 0 = 0 then none else some 0) :=
+  occurrence_padding 741 741 0 none
+
+/-- The fallback is needed exactly when a second scalar is present and is NUL. -/
+theorem occurrence_missing (first : Nat) (second : Option Nat) :
+    occurrenceKey first second = none ↔ second = some 0 := by
+  simp [occurrenceKey]
+
+/-- A Latin letter followed by U+0000 needs the fallback. -/
+private theorem occurrence_missing_witness :
+    occurrenceKey 97 (some 0) = none ↔ some 0 = some 0 :=
+  occurrence_missing 97 (some 0)
+
 end Jlreq.Appendix

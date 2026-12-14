@@ -50,9 +50,70 @@ pub(super) fn pair_lookup(tree: &super::Tree) -> Result<(), super::center::Error
     if !tree.paths.contains(RUST) && !tree.paths.contains(APPENDIX) {
         return Ok(());
     }
-    super::center::primitives(super::center::required(tree, RUST)?, PAIRS)?;
+    let source = super::center::required(tree, RUST)?;
+    super::center::primitives(source, PAIRS)?;
+    super::center::primitives(source, OCCURRENCE)?;
     super::center::definitions(tree, APPENDIX, "Appendix", KEY_MODEL)
 }
+
+const OCCURRENCE: &str = r"fn occurrence_key(first: char, second: Option<char>) -> Option<[u32; MAX_KEY_LEN]> {
+    if second == Some('\0') {
+        return None;
+    }
+    Some([u32::from(first), second.map_or(0, u32::from)])
+}
+
+fn unlisted_class(frame: Frame, unlisted: UnlistedCodePoint) -> u8 {
+    if unlisted == UnlistedCodePoint::Ideographic || frame != Frame::Proportional {
+        IDEOGRAPH
+    } else {
+        27
+    }
+}
+
+pub(crate) fn class_of(piece: &str, context: Classification) -> u8 {
+    let Classification {
+        frame,
+        role,
+        writing_mode,
+        unlisted,
+        ambiguous,
+        grouped,
+    } = context;
+    let mut characters = piece.chars();
+    let Some(first) = characters.next() else {
+        return IDEOGRAPH;
+    };
+    let second = characters.next();
+    if characters.next().is_some() {
+        return if frame == Frame::Proportional { 27 } else { 19 };
+    }
+    let Some(key) = occurrence_key(first, second) else {
+        return unlisted_class(frame, unlisted);
+    };
+    let mut candidates = candidates(key);
+    if candidates.is_empty() {
+        return unlisted_class(frame, unlisted);
+    }
+    candidates = narrow_by_usage(candidates, key, writing_mode);
+    candidates = narrow_by_frame(candidates, key, frame);
+    candidates = narrow_by_role(
+        candidates,
+        role,
+        first,
+        grouped == GroupedNumeralQualification::ByRole,
+    );
+    let select = |classes: ClassSet| {
+        if ambiguous == AmbiguousContext::HighestClass {
+            classes.last()
+        } else {
+            classes.first()
+        }
+    };
+    select(candidates.without(CONSTRUCT_CLASSES))
+        .or_else(|| select(candidates))
+        .unwrap_or(IDEOGRAPH)
+}";
 
 const PAIRS: &str = r"/// Keep the two-scalar keys in the order of the validated Appendix A table.
 const PAIR_KEYS: [[u32; 2]; 25] = {
@@ -80,7 +141,10 @@ pub(crate) fn is_pair(first: char, second: char) -> bool {
 }";
 
 const KEY_MODEL: &str = "def pairedKeys (rows : List (Nat × Nat × Nat)) : List (Nat × Nat) :=
-  rows.filterMap fun row => if row.1 = 2 then some row.2 else none";
+  rows.filterMap fun row => if row.1 = 2 then some row.2 else none
+
+def occurrenceKey (first : Nat) (second : Option Nat) : Option (Nat × Nat) :=
+  if second = some 0 then none else some (first, second.getD 0)";
 
 pub(crate) fn check_clauses(root: &Path) -> io::Result<Vec<String>> {
     let mut violations = Vec::new();
@@ -96,16 +160,7 @@ pub(super) fn check_sources(source: &str, decision: &str, entries: &[Entry]) -> 
         Ok(prose) => compare(&prose, entries),
         Err(error) => vec![format!("{SNAPSHOT}: {error}")],
     };
-    if !pair_keys(source)
-        || !["pair_membership", "literal_nul"].into_iter().all(|name| {
-            links(
-                entries,
-                &format!("Jlreq.Appendix.{name}"),
-                "A.27",
-                "pairedKeys",
-            )
-        })
-    {
+    if !pair_keys(source) {
         violations.push("A.27 must distinguish the tone bar from its two-scalar key".to_owned());
     }
     if !independent_ceilings(decision) {
@@ -194,6 +249,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "reduction" | "note" => ("reduction_cell", "appendix_tables.tsv"),
         "expansion" => ("expansion_cell", "appendix_tables.tsv"),
         "pairedKeys" => ("is_pair", "none"),
+        "occurrenceKey" => ("occurrence_key", "none"),
         "layoutUnits" => ("scale_spec_units", "appendix_tables.tsv"),
         "breakClass" => ("reclassified_break_class", "break_class.tsv"),
         "exception" => match theorem {
@@ -1295,6 +1351,17 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
             && ja.contains("半角のアラビア数字がある．このアラビア数字の文字クラスは，この文書では連数字中の文字（cl-24）として扱う")
     }) {
         violations.push("§3.2.6 no longer distinguishes cl-27 from cl-24 numerals".to_owned());
+    }
+    for (name, model) in [
+        ("pair_membership", "pairedKeys"),
+        ("literal_nul", "pairedKeys"),
+        ("occurrence_padding", "occurrenceKey"),
+        ("occurrence_missing", "occurrenceKey"),
+    ] {
+        let theorem = format!("Jlreq.Appendix.{name}");
+        if !links(entries, &theorem, "A.27", model) {
+            violations.push(format!("{CATALOGUE} must connect {theorem} to A.27"));
+        }
     }
     let rounding = "Jlreq.Appendix.least_units";
     if !links(entries, rounding, RESOLUTION, "layoutUnits") {
