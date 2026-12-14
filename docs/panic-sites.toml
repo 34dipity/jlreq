@@ -13,9 +13,6 @@
 # A rise fails the gate and names the file.
 
 [files]
-"crates/jlreq-conformance/src/runner/cli.rs" = 1
-"crates/jlreq-conformance/src/runner/process.rs" = 1
-"crates/jlreq-conformance/src/transport.rs" = 1
 "crates/jlreq-core/src/generated.rs" = 29
 "crates/jlreq-core/src/layout.rs" = 1
 "crates/jlreq-core/src/paragraph.rs" = 5
@@ -25,9 +22,3 @@
 "crates/jlreq-core/src/pipeline/ruby.rs" = 3
 "crates/jlreq-core/src/pipeline/special.rs" = 8
 "crates/jlreq-core/src/spec.rs" = 5
-"crates/jlreq/src/engine/layout.rs" = 8
-"crates/jlreq/src/engine/lowering.rs" = 1
-"crates/jlreq/src/engine/preparation.rs" = 2
-"crates/jlreq/src/options.rs" = 1
-"xtask/src/policy.rs" = 10
-"xtask/src/spacing.rs" = 2
