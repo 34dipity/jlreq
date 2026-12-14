@@ -19,6 +19,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     }
     for (suffix, binding) in [
         ("positive_unit", "positive_unit"),
+        ("refusal_priority", "check_paragraphs"),
+        ("complete_preflight", "check_paragraphs"),
         ("object_references", "check_anchors"),
         ("duplicate_reference", "check_anchors"),
         ("bounded_target", "check_anchors"),
@@ -77,6 +79,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
             return Err(Error::Missing(name));
         }
     }
+    document_order(tree)?;
     request_fields(tree)?;
     paragraph(tree)?;
     decoded_keys(tree)?;
@@ -92,6 +95,40 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     }
     Err(Error::Unsupported("input framing or byte budgets"))
 }
+
+fn document_order(tree: &Tree) -> Result<(), Error> {
+    let source = required(tree, ROOT)?;
+    for (scan, order) in [
+        ("body.chain(notes)", "body ++ notes"),
+        ("notes.chain(body)", "notes ++ body"),
+    ] {
+        if primitives(source, &SCAN.replace("BLOCKS", scan)).is_ok() {
+            return definitions(tree, MODEL, "Wire", &FAULT.replace("ORDER", order));
+        }
+    }
+    Err(Error::Unsupported("paragraph validation order"))
+}
+
+const SCAN: &str = r"
+fn check_paragraphs(input: &validation::DocumentInput<'_>) -> Result<(), RunError> {
+    let body = input.blocks.iter().map(|block| &block.paragraph);
+    let notes = input.notes.iter().map(|note| &note.paragraph);
+    for paragraph in BLOCKS {
+        if let Err(Unanswered::Invalid(error)) = parse_request(paragraph) {
+            return Err(error.into());
+        }
+    }
+    Ok(())
+}
+";
+
+const FAULT: &str = r"def builderFault : List (Except Nat (Option Nat)) → Option Nat
+  | [] => none
+  | .error message :: _ => some message
+  | .ok _ :: rest => builderFault rest
+
+def documentFault (body notes : List (Except Nat (Option Nat))) : Option Nat :=
+  builderFault (ORDER)";
 
 fn pattern_test(reader: &str) -> Result<(String, String), Error> {
     let parsed = syntax::parse_file(reader).map_err(|error| Error::Syntax(error.to_string()))?;

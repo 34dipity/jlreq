@@ -2121,6 +2121,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.refusal_priority"
+module = "Jlreq.Wire"
+statement = "(prefixes : List (Option Nat)) (reason : Nat) (rest notes : List (Except Nat (Option Nat))) : documentFault (prefixes.map Except.ok ++ .error reason :: rest) notes = some reason ∧ documentFault (prefixes.map Except.ok) (.error reason :: notes) = some reason"
+type = "∀ (prefixes : List.{0} (Option.{0} Nat)) (reason : Nat) (rest notes : List.{0} (Except.{0, 0} Nat (Option.{0} Nat))), And (@Eq.{1} (Option.{0} Nat) (Jlreq.Wire.documentFault (@HAppend.hAppend.{0, 0, 0} (List.{0} (Except.{0, 0} Nat (Option.{0} Nat))) (List.{0} (Except.{0, 0} Nat (Option.{0} Nat))) (List.{0} (Except.{0, 0} Nat (Option.{0} Nat))) (@instHAppendOfAppend.{0} (List.{0} (Except.{0, 0} Nat (Option.{0} Nat))) (@List.instAppend.{0} (Except.{0, 0} Nat (Option.{0} Nat)))) (@List.map.{0, 0} (Option.{0} Nat) (Except.{0, 0} Nat (Option.{0} Nat)) (@Except.ok.{0, 0} Nat (Option.{0} Nat)) prefixes) (@List.cons.{0} (Except.{0, 0} Nat (Option.{0} Nat)) (@Except.error.{0, 0} Nat (Option.{0} Nat) reason) rest)) notes) (@Option.some.{0} Nat reason)) (@Eq.{1} (Option.{0} Nat) (Jlreq.Wire.documentFault (@List.map.{0, 0} (Option.{0} Nat) (Except.{0, 0} Nat (Option.{0} Nat)) (@Except.ok.{0, 0} Nat (Option.{0} Nat)) prefixes) (@List.cons.{0} (Except.{0, 0} Nat (Option.{0} Nat)) (@Except.error.{0, 0} Nat (Option.{0} Nat) reason) notes)) (@Option.some.{0} Nat reason))"
+model = "Jlreq.Wire.documentFault"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.refusal_priority_witness"
+rust = "check_paragraphs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.complete_preflight"
+module = "Jlreq.Wire"
+statement = "(body notes : List (Except Nat (Option Nat))) : documentFault body notes = none ↔ (body.all fun entry => entry.toOption.isSome) = true ∧ (notes.all fun entry => entry.toOption.isSome) = true"
+type = "∀ (body notes : List.{0} (Except.{0, 0} Nat (Option.{0} Nat))), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.Wire.documentFault body notes) (@Option.none.{0} Nat)) (And (@Eq.{1} Bool (@List.all.{0} (Except.{0, 0} Nat (Option.{0} Nat)) body fun (entry : Except.{0, 0} Nat (Option.{0} Nat)) => @Option.isSome.{0} (Option.{0} Nat) (@Except.toOption.{0, 0} Nat (Option.{0} Nat) entry)) Bool.true) (@Eq.{1} Bool (@List.all.{0} (Except.{0, 0} Nat (Option.{0} Nat)) notes fun (entry : Except.{0, 0} Nat (Option.{0} Nat)) => @Option.isSome.{0} (Option.{0} Nat) (@Except.toOption.{0, 0} Nat (Option.{0} Nat) entry)) Bool.true))"
+model = "Jlreq.Wire.documentFault"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.complete_preflight_witness"
+rust = "check_paragraphs"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

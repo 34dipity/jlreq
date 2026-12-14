@@ -2014,4 +2014,55 @@ private theorem bounded_target_witness :
     ("p",3).1 = "p" ∧ ("p",3).2 < 6 ∧ ("p",3).2 ∈ ([0,3,6] : List Nat) :=
   bounded_target "p" 6 [0,3,6] [(0,3),(3,6)] ("p",3) (by decide) (by decide)
 
+/-- Inspect builder results in source order, recording only errors outside the response protocol. -/
+def builderFault : List (Except Nat (Option Nat)) → Option Nat
+  | [] => none
+  | .error message :: _ => some message
+  | .ok _ :: rest => builderFault rest
+
+/-- Inspect every body block before inspecting the contents of footnotes. -/
+def documentFault (body notes : List (Except Nat (Option Nat))) : Option Nat :=
+  builderFault (body ++ notes)
+
+/-- A successful prefix can contain arbitrarily many in-band refusals. -/
+private theorem successful_prefix (prefixes : List (Option Nat))
+    (suffix : List (Except Nat (Option Nat))) :
+    builderFault (prefixes.map Except.ok ++ suffix) = builderFault suffix := by
+  induction prefixes with
+  | nil => rfl
+  | cons _ _ ih => simpa only [List.map_cons, List.cons_append, builderFault] using ih
+
+/-- Even a refused first block cannot conceal a later invalid paragraph or note. -/
+theorem refusal_priority (prefixes : List (Option Nat)) (reason : Nat)
+    (rest notes : List (Except Nat (Option Nat))) :
+    documentFault (prefixes.map Except.ok ++ .error reason :: rest) notes = some reason ∧
+    documentFault (prefixes.map Except.ok) (.error reason :: notes) = some reason := by
+  simp [documentFault, List.append_assoc, successful_prefix, builderFault]
+
+/-- Every invalid paragraph reaches the outer failure channel before layout. -/
+theorem complete_preflight (body notes : List (Except Nat (Option Nat))) :
+    documentFault body notes = none ↔
+      (body.all fun entry => entry.toOption.isSome) = true ∧
+      (notes.all fun entry => entry.toOption.isSome) = true := by
+  have exactList (items : List (Except Nat (Option Nat))) :
+      builderFault items = none ↔ (items.all fun entry => entry.toOption.isSome) = true := by
+    induction items with
+    | nil => simp [builderFault]
+    | cons head tail ih =>
+      cases head <;> simp [builderFault, ih, Except.toOption]
+  simp only [documentFault, exactList, List.all_append, Bool.and_eq_true]
+
+/-- The error on the second block wins over both a refused break and a broken note. -/
+private theorem refusal_priority_witness :
+    documentFault [.ok (some 3), .error 2] [.error 4] = some 2 ∧
+    documentFault [.ok (some 3)] [.error 2, .error 4] = some 2 :=
+  refusal_priority [some 3] 2 [] [.error 4]
+
+/-- A complete document can carry a refusal on either channel. -/
+private theorem complete_preflight_witness :
+    documentFault [.ok (some 3)] [.ok none] = none ↔
+      ([(.ok (some 3) : Except Nat (Option Nat))].all fun entry => entry.toOption.isSome) = true ∧
+      ([(.ok none : Except Nat (Option Nat))].all fun entry => entry.toOption.isSome) = true :=
+  complete_preflight [.ok (some 3)] [.ok none]
+
 end Jlreq.Wire
