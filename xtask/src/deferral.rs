@@ -291,37 +291,14 @@ impl Ledger {
             return format!("{LEDGER} does not exist, so no rule is deferred");
         }
         let deferred = self.rules();
-        let mut counted: BTreeMap<&str, usize> = BTreeMap::new();
-        for entry in self
-            .entries
-            .iter()
-            .filter(|entry| entry.table == TABLE && deferred.contains(entry.rule.as_str()))
-        {
-            let count = counted.entry(entry.milestone.as_str()).or_default();
-            *count = count.saturating_add(1);
-        }
-        let by_milestone = counted
-            .into_iter()
-            .map(|(milestone, count)| format!("{milestone} {count}"))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let by_milestone = self.count_by_milestone(|entry| {
+            entry.table == TABLE && deferred.contains(entry.rule.as_str())
+        });
         let of = match inventory {
             Some(inventory) => format!(" of the {total} inventoried", total = inventory.len()),
             None => String::new(),
         };
-        let owned = self
-            .entries
-            .iter()
-            .filter(|entry| entry.table == OWNED)
-            .fold(BTreeMap::<&str, usize>::new(), |mut tallied, entry| {
-                let count = tallied.entry(entry.milestone.as_str()).or_default();
-                *count = count.saturating_add(1);
-                tallied
-            })
-            .into_iter()
-            .map(|(milestone, count)| format!("{milestone} {count}"))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let owned = self.count_by_milestone(|entry| entry.table == OWNED);
         let editorial = self
             .entries
             .iter()
@@ -339,6 +316,22 @@ impl Ledger {
             count = deferred.len(),
             owned_count = self.owned().len()
         )
+    }
+
+    /// Report milestones in lexical order with the number of matching rules.
+    fn count_by_milestone(&self, matches: impl Fn(&Deferral) -> bool) -> String {
+        let mut milestones = self
+            .entries
+            .iter()
+            .filter(|entry| matches(entry))
+            .map(|entry| entry.milestone.as_str())
+            .collect::<Vec<_>>();
+        milestones.sort_unstable();
+        milestones
+            .chunk_by(|a, b| a == b)
+            .filter_map(|group| group.first().map(|name| format!("{name} {}", group.len())))
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -427,8 +420,7 @@ fn parse(text: &str) -> (Vec<Deferral>, Vec<String>) {
     let mut problems = Vec::new();
     let mut draft: Option<Draft> = None;
 
-    for (offset, raw) in text.lines().enumerate() {
-        let line = offset.saturating_add(1);
+    for (line, raw) in (1_usize..).zip(text.lines()) {
         let content = before_comment(raw).trim();
         if content.is_empty() {
             continue;

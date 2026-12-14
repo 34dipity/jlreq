@@ -239,18 +239,19 @@ fn wants_digests(arguments: &[String]) -> io::Result<bool> {
 struct Findings {
     /// The first [`REPORTED_PER_KIND`] messages of each kind, in the order found.
     shown: BTreeMap<&'static str, Vec<String>>,
-    /// How many of each kind were found, including the ones not shown.
-    counted: BTreeMap<&'static str, usize>,
+    /// Additional messages per kind, with no count when the total exceeds the host range.
+    hidden: BTreeMap<&'static str, Option<usize>>,
 }
 
 impl Findings {
     /// Record one violation of `kind`.
     fn push(&mut self, kind: &'static str, message: String) {
-        let seen = self.counted.entry(kind).or_default();
-        *seen = seen.saturating_add(1);
         let shown = self.shown.entry(kind).or_default();
         if shown.len() < REPORTED_PER_KIND {
             shown.push(message);
+        } else {
+            let count = self.hidden.entry(kind).or_insert(Some(0));
+            *count = count.and_then(|n| n.checked_add(1));
         }
     }
 
@@ -261,9 +262,8 @@ impl Findings {
             for message in messages {
                 violations.push(format!("{kind}: {message}"));
             }
-            let found = self.counted.get(kind).copied().unwrap_or_default();
-            let hidden = found.saturating_sub(messages.len());
-            if hidden > 0 {
+            if let Some(count) = self.hidden.get(kind) {
+                let hidden = count.map_or_else(|| "too many".to_owned(), |n| n.to_string());
                 violations.push(format!("{kind}: and {hidden} further violation(s) here"));
             }
         }
@@ -720,8 +720,7 @@ struct Tsv {
 /// Split a tab-separated file into its capture block, its header and its rows.
 fn split_tsv(text: &str) -> Tsv {
     let mut table = Tsv::default();
-    for (index, line) in text.lines().enumerate() {
-        let number = index.saturating_add(1);
+    for (number, line) in (1_usize..).zip(text.lines()) {
         if let Some(comment) = line.strip_prefix('#') {
             if let Some((key, value)) = comment.split_once('=') {
                 if let Some(value) = quoted(value) {
@@ -843,7 +842,7 @@ fn parse_matrix(file: &str, rendering: (u8, &str), text: &str, findings: &mut Fi
 /// The upstream filenames are off by one from the table numbers — Table 1 is `table_en2.pdf` — which `docs/design/generation.md` records as a defect.
 /// Checking it here means a corrected upstream fails loudly rather than misnumbering a table.
 fn published_file(number: u8, locale: &str) -> String {
-    let published = number.saturating_add(1);
+    let published = u16::from(number) + 1;
     format!("table_{locale}{published}.pdf")
 }
 
@@ -1072,7 +1071,9 @@ fn read_case_cells(root: &Path, census: &mut Vec<String>) -> io::Result<Vec<Case
         let name = shared::repository_path(&path, root)?;
         let source = fs::read_to_string(&path)?;
         let Ok(file) = conform::Json::parse(&source) else {
-            unparsed = unparsed.saturating_add(1);
+            unparsed = unparsed
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("too many unparsed case files"))?;
             continue;
         };
         let entries = file
@@ -1302,10 +1303,9 @@ fn report_coverage(capture: &Capture, census: &mut Vec<String>) {
         census.push("spec/captured/ holds no matrix, so 0 cells were examined".to_owned());
         return;
     }
-    let mut total = 0usize;
+    let total = capture.tables.values().map(BTreeMap::len).sum::<usize>();
     let mut parts = Vec::new();
     for (number, cells) in &capture.tables {
-        total = total.saturating_add(cells.len());
         parts.push(format!(
             "table{number} {found}/{full}",
             found = cells.len(),
@@ -1481,14 +1481,13 @@ fn run_invariants(evidence: &Evidence<'_>, findings: &mut Findings, census: &mut
         return;
     }
     compare_appendix(evidence.capture, APPENDIX, findings);
-    let mut ran = 0usize;
-    for invariant in INVARIANTS {
-        if invariant.id == "conformance-cases-agree-with-the-cells" && evidence.cases.is_empty() {
-            continue;
-        }
+    let active = INVARIANTS.iter().filter(|invariant| {
+        invariant.id != "conformance-cases-agree-with-the-cells" || !evidence.cases.is_empty()
+    });
+    let ran = active.clone().count();
+    for invariant in active {
         let Check::Whole { run } = &invariant.check;
         run(evidence, findings);
-        ran = ran.saturating_add(1);
     }
     census.push(format!(
         "{total} invariant(s) registered, {ran} of which ran over the transcription",
@@ -2415,11 +2414,11 @@ struct Document {
 /// It understands the one form this repository writes and reads nothing else.
 fn read_provenance(text: &str) -> Vec<Document> {
     let mut documents: Vec<Document> = Vec::new();
-    for (index, line) in text.lines().enumerate() {
+    for (number, line) in (1_usize..).zip(text.lines()) {
         let line = strip_comment(line).trim();
         if line == "[[document]]" {
             documents.push(Document {
-                line: index.saturating_add(1),
+                line: number,
                 ..Document::default()
             });
             continue;
@@ -2564,12 +2563,16 @@ fn verify_digests(
     for document in documents {
         let path = spec.join(&document.path);
         if !fs::metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
-            absent = absent.saturating_add(1);
+            absent = absent
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("too many absent documents"))?;
             continue;
         }
         let digest = sha256(&fs::read(&path)?);
         if digest == document.sha256 {
-            verified = verified.saturating_add(1);
+            verified = verified
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("too many verified documents"))?;
         } else {
             findings.push(
                 "digest",

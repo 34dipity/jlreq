@@ -2079,6 +2079,7 @@ fn helper() -> bool { true }
             [
                 "api::source::kani_laws::module_files_require_exactly_one_source",
                 "classes::kani_laws::range_counts_match_wide_inclusive_lengths",
+                "conform::kani_laws::the_reader_counts_only_consumed_line_feeds",
                 "defects::kani_laws::a_table_reference_is_exactly_one_above_the_caption",
                 "kani_container::policy::kani_laws::normalized_durations_keep_exact_deadlines_operation_caps_and_cleanup_reserve",
                 "kani_container::policy::kani_laws::completion_keeps_all_four_result_states_and_exact_payloads",

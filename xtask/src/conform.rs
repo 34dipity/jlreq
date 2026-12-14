@@ -25,6 +25,9 @@ use std::path::{Path, PathBuf};
 use crate::deferral::{self, LEDGER, Ledger, Milestones};
 use crate::shared::{self, Gate};
 
+#[cfg(kani)]
+mod kani_laws;
+
 pub(crate) mod census;
 
 /// The `conform` gate, as the dispatcher sees it.
@@ -451,11 +454,10 @@ fn examine_protocol_suite(name: &str, source: &str) -> (Vec<String>, Vec<Case>) 
             "{name}: the published protocol suite must use LF only; CR is not permitted"
         ));
     }
-    for (offset, line) in source.lines().enumerate() {
+    for (line_number, line) in (1_usize..).zip(source.lines()) {
         if line.trim().is_empty() {
             continue;
         }
-        let line_number = offset.saturating_add(1);
         let location = format!("{name}:{line_number}");
         let body = match Json::parse(line) {
             Ok(body) => body,
@@ -592,22 +594,14 @@ fn split(
     deferred: &BTreeSet<&str>,
     classified: &BTreeSet<&str>,
 ) -> (usize, usize, usize, usize) {
-    let mut with_case = 0usize;
-    let mut with_deferral = 0usize;
-    let mut with_classification = 0usize;
-    let mut with_neither = 0usize;
-    for rule in inventory {
-        if covered.contains(rule.as_str()) {
-            with_case = with_case.saturating_add(1);
-        } else if deferred.contains(rule.as_str()) {
-            with_deferral = with_deferral.saturating_add(1);
-        } else if classified.contains(rule.as_str()) {
-            with_classification = with_classification.saturating_add(1);
-        } else {
-            with_neither = with_neither.saturating_add(1);
-        }
-    }
-    (with_case, with_deferral, with_classification, with_neither)
+    let coverage = [covered, deferred, classified];
+    let count = |kind| {
+        inventory
+            .iter()
+            .filter(|rule| coverage.iter().position(|set| set.contains(rule.as_str())) == kind)
+            .count()
+    };
+    (count(Some(0)), count(Some(1)), count(Some(2)), count(None))
 }
 
 /// One case, kept for the checks that span cases.
@@ -2180,8 +2174,9 @@ fn is_path(text: &str) -> bool {
 /// The selection rule has exactly one answer for every policy an implementation declares.
 fn check_selection(overlays: &[(String, BTreeMap<String, String>)]) -> Vec<String> {
     let mut found = Vec::new();
-    for (index, (at, left)) in overlays.iter().enumerate() {
-        for (other, right) in overlays.iter().skip(index.saturating_add(1)) {
+    let mut pairs = overlays.iter();
+    while let Some((at, left)) = pairs.next() {
+        for (other, right) in pairs.clone() {
             let mine: BTreeSet<&String> = left.keys().collect();
             let theirs: BTreeSet<&String> = right.keys().collect();
             if !mine.is_subset(&theirs) && !theirs.is_subset(&mine) {
@@ -2941,10 +2936,9 @@ impl Json {
     pub(crate) fn parse(source: &str) -> Result<Self, JsonError> {
         let mut reader = Reader {
             bytes: source.as_bytes(),
-            at: 0,
-            line: 1,
+            remaining: source.as_bytes(),
         };
-        let value = reader.value(0)?;
+        let value = reader.value(MAX_DEPTH)?;
         reader.skip_space();
         if reader.peek().is_some() {
             return Err(reader.fault("a case file holds one object"));
@@ -3042,28 +3036,25 @@ impl JsonError {
 struct Reader<'a> {
     /// The whole file.
     bytes: &'a [u8],
-    /// How far the reader has come.
-    at: usize,
-    /// Which line that is, counted from one.
-    line: usize,
+    /// The unread suffix.
+    remaining: &'a [u8],
 }
 
 impl Reader<'_> {
     /// The byte under the cursor.
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.at).copied()
+    const fn peek(&self) -> Option<u8> {
+        self.remaining.first().copied()
     }
 
     /// Step over one byte, counting lines.
-    fn bump(&mut self) {
-        if self.peek() == Some(b'\n') {
-            self.line = self.line.saturating_add(1);
+    const fn bump(&mut self) {
+        if let Some((_, tail)) = self.remaining.split_first() {
+            self.remaining = tail;
         }
-        self.at = self.at.saturating_add(1);
     }
 
     /// Step over the whitespace JSON allows between values.
-    fn skip_space(&mut self) {
+    const fn skip_space(&mut self) {
         while matches!(self.peek(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
             self.bump();
         }
@@ -3072,16 +3063,27 @@ impl Reader<'_> {
     /// A reading error at the cursor.
     fn fault(&self, reason: &str) -> JsonError {
         JsonError {
-            line: self.line,
+            line: self
+                .bytes
+                .get(..self.bytes.len().abs_diff(self.remaining.len()))
+                .unwrap_or_default()
+                .split(|&byte| byte == b'\n')
+                .count(),
             reason: reason.to_owned(),
         }
     }
 
+    /// A child consumes one level of the remaining nesting budget.
+    fn nested(&mut self, depth: u8) -> Result<Json, JsonError> {
+        self.value(
+            depth
+                .checked_sub(1)
+                .ok_or_else(|| self.fault("nests deeper than a case ever does"))?,
+        )
+    }
+
     /// Read one value.
     fn value(&mut self, depth: u8) -> Result<Json, JsonError> {
-        if depth > MAX_DEPTH {
-            return Err(self.fault("nests deeper than a case ever does"));
-        }
         self.skip_space();
         match self.peek() {
             Some(b'{') => self.object(depth),
@@ -3097,13 +3099,10 @@ impl Reader<'_> {
 
     /// Read one of the three bare words.
     fn word(&mut self, word: &str, value: Json) -> Result<Json, JsonError> {
-        let end = self.at.saturating_add(word.len());
-        if self.bytes.get(self.at..end) != Some(word.as_bytes()) {
-            return Err(self.fault("expected a value"));
-        }
-        for _ in 0..word.len() {
-            self.bump();
-        }
+        self.remaining = self
+            .remaining
+            .strip_prefix(word.as_bytes())
+            .ok_or_else(|| self.fault("expected a value"))?;
         Ok(value)
     }
 
@@ -3127,7 +3126,7 @@ impl Reader<'_> {
                 return Err(self.fault("expected `:` after a name"));
             }
             self.bump();
-            let value = self.value(depth.saturating_add(1))?;
+            let value = self.nested(depth)?;
             members.push((name, value));
             self.skip_space();
             match self.peek() {
@@ -3151,7 +3150,7 @@ impl Reader<'_> {
             return Ok(Json::Array(entries));
         }
         loop {
-            entries.push(self.value(depth.saturating_add(1))?);
+            entries.push(self.nested(depth)?);
             self.skip_space();
             match self.peek() {
                 Some(b',') => self.bump(),
@@ -3276,15 +3275,15 @@ impl Reader<'_> {
 
     /// Read a number, which this format guarantees is an integer inside 2^53.
     fn number(&mut self) -> Result<Json, JsonError> {
-        let start = self.at;
+        let start = self.remaining;
         if self.peek() == Some(b'-') {
             self.bump();
         }
-        let digits = self.at;
+        let digits = self.remaining.len();
         while matches!(self.peek(), Some(b'0'..=b'9')) {
             self.bump();
         }
-        if self.at == digits {
+        if self.remaining.len() == digits {
             return Err(self.fault("expected a number"));
         }
         if matches!(self.peek(), Some(b'.' | b'e' | b'E')) {
@@ -3293,9 +3292,8 @@ impl Reader<'_> {
                  which is what lets a case be compared exactly (ADR 0005)",
             ));
         }
-        let literal = self
-            .bytes
-            .get(start..self.at)
+        let literal = start
+            .get(..start.len().abs_diff(self.remaining.len()))
             .and_then(|bytes| match std::str::from_utf8(bytes) {
                 Ok(literal) => Some(literal),
                 Err(_) => None,
@@ -3857,24 +3855,28 @@ mod tests {
     }
 
     #[test]
+    fn the_nesting_limit_applies_to_children_even_after_a_newline() {
+        let allowed = usize::from(super::MAX_DEPTH);
+        let before = "[\n".repeat(allowed);
+        let after = "]".repeat(allowed);
+        Json::parse(&format!("{before}true{after}")).expect("a value at the limit fits");
+        Json::parse(&format!("{before}[]{after}")).expect("an empty container has no child");
+        let error = Json::parse(&format!("{before}{{\"a\":\nfalse}}{after}"))
+            .expect_err("the object member needs one more level");
+        assert_eq!(error.line, allowed + 1, "the limit applies at the colon");
+        assert!(error.reason.contains("deeper"));
+    }
+
+    #[test]
     fn a_number_the_format_does_not_permit_is_refused_by_the_reader() {
         let fraction = Json::parse("{ \"a\": 1.5 }")
-            .err()
-            .map(|error| error.message());
-        assert!(
-            fraction
-                .as_ref()
-                .is_some_and(|message| message.contains("integer")),
-            "{fraction:?}"
-        );
+            .expect_err("the reader only accepts exact integers")
+            .message();
+        assert!(fraction.contains("integer"), "{fraction:?}");
         let huge = Json::parse("{ \"a\": 9007199254740993 }")
-            .err()
-            .map(|error| error.message());
-        assert!(
-            huge.as_ref()
-                .is_some_and(|message| message.contains("2^53")),
-            "{huge:?}"
-        );
+            .expect_err("integers above the limit are rejected")
+            .message();
+        assert!(huge.contains("2^53"), "{huge:?}");
         Json::parse("{ \"a\": 9007199254740992 }").unwrap();
     }
 

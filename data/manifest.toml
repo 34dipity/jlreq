@@ -199,7 +199,7 @@ sha256 = "c798b040ae723724c42a3f87f0d824ccf530a3322ddf0f3e87c818cd210a2c63"
 
 [[file]]
 path = "xtask/src/attest.rs"
-sha256 = "0358b056014ce8c49db6d90e227a7a77217d7819d542540b5c7dcd4acd0831a9"
+sha256 = "946fdc44280560fd43acd9e35df76bd6a2aa5782299b6d3931fe28d0076993be"
 
 [[file]]
 path = "xtask/src/classes.rs"
@@ -207,7 +207,7 @@ sha256 = "5dc799e65eef269f42ff6da7c5c2bc2a64e504326feb4b682af46e233218ac91"
 
 [[file]]
 path = "xtask/src/conform.rs"
-sha256 = "5979c969145ddfb8d971778c66cad477468f927e0e111abdce5928eaf39691d8"
+sha256 = "30f5dd86ba291831c28cebce3b828292697a3a169a2340845f303834b3d1a7b8"
 
 [[file]]
 path = "xtask/src/defects.rs"
@@ -215,7 +215,7 @@ sha256 = "aaad999eaee6b4b6b824b0990c2feaee25d55df2c801e5c82ae57e112f0af0ae"
 
 [[file]]
 path = "xtask/src/deferral.rs"
-sha256 = "9389009608fd964588086a8889bcf13c7415526c2210ef1844912d082e084d7a"
+sha256 = "f8b036333376d03c9fee2bd6086478d9e65878fab8af00de36d403ac72c4daf8"
 
 [[file]]
 path = "xtask/src/derive.rs"
