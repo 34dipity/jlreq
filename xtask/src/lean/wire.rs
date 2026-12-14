@@ -18,6 +18,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("ocaml_blank", "blank_line"),
         ("haskell_blank", "blank_line"),
         ("line_payload", "run_stream"),
         ("alternating_leaves", "validate_spreads"),

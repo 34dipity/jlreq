@@ -1845,28 +1845,17 @@ mod tests {
     };
     use crate::{shared, write};
 
-    #[test]
-    #[ignore = "requires the pinned OCaml compiler and Lean"]
-    fn the_typed_reader_tests_the_line_consumed_by_the_ocaml_entry_point() {
-        let root = shared::workspace_root().expect("workspace");
-        let scratch = write::Scratch::empty("ocaml-line-reader").expect("fixture");
-        let project = scratch.path();
-        super::snapshot(&root, project).expect("production files");
-        super::prepare(project).expect("typed modules");
-        let extract = || {
-            super::checked(project,"dune",&["build","--root",".","--build-dir","build","-j","2",
-                "engines/ocaml/bin/.jlreq_ocaml_engine.eobjs/byte/dune__exe__Jlreq_ocaml_engine.cmt",
-                "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt",
-                "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt",
-                "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt",
-            ]).expect("all reader dependencies compile");
-            super::checked(project, "./frontend", &["reader"])
-        };
-        let native = extract().expect("resolved byte predicate");
-        assert_eq!(native, "all-bytes\t32\t9\t10\t13\n");
+    type ReaderChange = (
+        &'static str,
+        &'static str,
+        &'static str,
+        Option<&'static str>,
+    );
+
+    fn ocaml_reader_changes() -> [ReaderChange; 7] {
         let protocol = "engines/ocaml/proto/protocol.ml";
         let main = "engines/ocaml/bin/jlreq_ocaml_engine.ml";
-        for (path, before, after, expected) in [
+        [
             (
                 "engines/ocaml/proto/json.ml",
                 "character = '\\t'",
@@ -1904,13 +1893,49 @@ mod tests {
                 "try (if false then serve ()) with",
                 None,
             ),
-        ] {
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn the_typed_reader_tests_the_line_consumed_by_the_ocaml_entry_point() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-line-reader").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        super::prepare(project).expect("typed modules");
+        let extract = || {
+            super::checked(project,"dune",&["build","--root",".","--build-dir","build","-j","2",
+                "engines/ocaml/bin/.jlreq_ocaml_engine.eobjs/byte/dune__exe__Jlreq_ocaml_engine.cmt",
+                "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt",
+                "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt",
+                "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt",
+            ]).expect("all reader dependencies compile");
+            super::checked(project, "./frontend", &["reader"])
+        };
+        let native = extract().expect("resolved byte predicate");
+        assert_eq!(native, "all-bytes\t32\t9\t10\t13\n");
+        let reader = crate::reader_proof::Reader::Ocaml;
+        reader
+            .check(project, &native, crate::reader_proof::Outcome::Accepted)
+            .expect("prove production");
+        for (path, before, after, expected) in ocaml_reader_changes() {
             let file = project.join(path);
             let original = fs::read_to_string(&file).expect("native source");
             assert_eq!(original.matches(before).count(), 1, "{before}");
             write::file(&file, original.replace(before, after).as_bytes()).expect("changed reader");
             match expected {
-                Some(output) => assert_eq!(extract().expect("mutated predicate"), output),
+                Some(output) => {
+                    let changed = extract().expect("mutated predicate");
+                    assert_eq!(changed, output);
+                    reader
+                        .check(
+                            project,
+                            &changed,
+                            crate::reader_proof::Outcome::Counterexample,
+                        )
+                        .expect("reject changed alphabet");
+                },
                 None => assert!(
                     extract()
                         .expect_err("unverified call")
@@ -1921,7 +1946,11 @@ mod tests {
             }
             write::file(&file, original.as_bytes()).expect("restore");
         }
-        assert_eq!(extract().expect("restored predicate"), native);
+        let restored = extract().expect("restored predicate");
+        assert_eq!(restored, native);
+        reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("reprove restored source");
     }
 
     #[test]

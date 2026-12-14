@@ -923,4 +923,19 @@ private theorem line_payload_witness :
     10 ∉ (feed (fun _ _ => .inr [10]) ⟨6, 2, 1, [], [], none⟩ [97, 10, 98]).bytes :=
   line_payload (fun _ _ => .inr [10]) ⟨6, 2, 1, [], [], none⟩ [97, 10, 98] (by decide)
 
+/-- The byte membership test passed to String.for_all in the OCaml protocol reader. -/
+def ocamlBlank (bytes : List UInt8) : Bool :=
+  bytes.all [32, 9, 10, 13].contains
+
+/-- Short circuit disjunction and byte membership select exactly the protocol whitespace. -/
+theorem ocaml_blank (bytes : List UInt8) : ocamlBlank bytes = blank bytes := by
+  apply Bool.eq_iff_iff.mpr
+  rw [blank_exact]
+  simp [ocamlBlank, List.all_eq_true, List.subset_def]
+
+/-- Include both CR and LF when checking the predicate on an arbitrary stream slice. -/
+private theorem ocaml_blank_witness :
+    ocamlBlank [32, 9, 13, 10] = blank [32, 9, 13, 10] :=
+  ocaml_blank [32, 9, 13, 10]
+
 end Jlreq.Wire

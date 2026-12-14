@@ -2071,7 +2071,8 @@ mod tests {
         let pattern = "Text.all (`elem` \" \\t\\r\") text";
         let native = extract().expect("resolved reader");
         assert_eq!(native, "all-chars\t32\t9\t13\n");
-        crate::reader_proof::check(project, &native, crate::reader_proof::Outcome::Accepted)
+        crate::reader_proof::Reader::Haskell
+            .check(project, &native, crate::reader_proof::Outcome::Accepted)
             .expect("prove production");
         for (before, after, expected) in [
             (
@@ -2096,12 +2097,13 @@ mod tests {
                 Some(program) => {
                     let altered = extract().expect("changed expression");
                     assert_eq!(altered, program);
-                    crate::reader_proof::check(
-                        project,
-                        &altered,
-                        crate::reader_proof::Outcome::Counterexample,
-                    )
-                    .expect("reject altered theorem");
+                    crate::reader_proof::Reader::Haskell
+                        .check(
+                            project,
+                            &altered,
+                            crate::reader_proof::Outcome::Counterexample,
+                        )
+                        .expect("reject altered theorem");
                 },
                 None => assert!(
                     extract()
@@ -2115,7 +2117,8 @@ mod tests {
         write::file(&main, source.as_bytes()).expect("restore");
         let restored = extract().expect("restored reader");
         assert_eq!(restored, native);
-        crate::reader_proof::check(project, &restored, crate::reader_proof::Outcome::Accepted)
+        crate::reader_proof::Reader::Haskell
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
             .expect("reprove restored source");
     }
 

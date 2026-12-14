@@ -1461,6 +1461,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.ocaml_blank"
+module = "Jlreq.Wire"
+statement = "(bytes : List UInt8) : ocamlBlank bytes = blank bytes"
+type = "∀ (bytes : List.{0} UInt8), @Eq.{1} Bool (Jlreq.Wire.ocamlBlank bytes) (Jlreq.Wire.blank bytes)"
+model = "Jlreq.Wire.ocamlBlank"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.ocaml_blank_witness"
+rust = "blank_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
