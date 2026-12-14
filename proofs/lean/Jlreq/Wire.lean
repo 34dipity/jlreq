@@ -354,4 +354,57 @@ private theorem resolve_mark_witness :
     7 = 4 + 3 ∧ 3 < 10 - 4 ∧ 7 ∈ [0,3,4,7,10] :=
   resolve_mark 10 4 10 3 7 [0,3,4,7,10] (by decide)
 
+/-- Remaining line and stream capacities, or a failure identified by its scope.
+A true flag marks the line limit and a false flag marks the stream limit. -/
+abbrev Capacity := Bool ⊕ Nat × Nat
+
+/-- Account for content and the trailing delimiter, preserving the earliest failure. -/
+def charge : Capacity → Nat → Nat → Capacity
+  | .inl failure, _, _ => .inl failure
+  | .inr (line, stream), content, extra =>
+    if content > line ∧ (¬ content + extra > stream ∨ line < stream) then .inl true
+    else if content + extra > stream then .inl false
+    else .inr (line - content, stream - (content + extra))
+
+/-- The stream wins a tie at the first excess byte, including a terminating LF. -/
+theorem charge_first (line stream content extra : Nat) :
+    charge (.inr (line, stream)) content extra = .inl false ↔
+      stream + 1 ≤ content + extra ∧ (line + 1 > content ∨ stream + 1 ≤ line + 1) := by
+  rw [charge]
+  split
+  · simp
+    omega
+  · split <;> simp <;> omega
+
+/-- A read boundary before the delimiter preserves the capacities and both kinds of error. -/
+theorem charge_split (start : Capacity) (left right extra : Nat) :
+    charge (charge start left 0) right extra = charge start (left + right) extra := by
+  cases start with
+  | inl failure => rfl
+  | inr pair =>
+    obtain ⟨line, stream⟩ := pair
+    rw [charge, Nat.add_zero, charge]
+    split
+    · rw [charge, ite_eq_left (by omega)]
+    · split
+      · rw [charge, ite_eq_right (by omega), ite_eq_left (by omega)]
+      · rw [charge]
+        split
+        · rw [ite_eq_left (by omega)]
+        · split
+          · rw [ite_eq_right (by omega), ite_eq_left (by omega)]
+          · rw [ite_eq_right (by omega), ite_eq_right (by omega)]
+            congr 2 <;> omega
+
+/-- Both budgets run out together at byte three. -/
+private theorem charge_first_witness :
+    charge (.inr (2, 2)) 4 1 = .inl false ↔
+      2 + 1 ≤ 4 + 1 ∧ (2 + 1 > 4 ∨ 2 + 1 ≤ 2 + 1) :=
+  charge_first 2 2 4 1
+
+/-- A read of four bytes followed by LF can cross two different limits. -/
+private theorem charge_split_witness :
+    charge (charge (.inr (2, 4)) 4 0) 0 1 = charge (.inr (2, 4)) (4 + 0) 1 :=
+  charge_split (.inr (2, 4)) 4 0 1
+
 end Jlreq.Wire

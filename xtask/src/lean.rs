@@ -29,6 +29,7 @@ mod page_grid;
 mod rust;
 mod search;
 mod source;
+mod wire;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -571,6 +572,9 @@ fn rust_findings(
     }
     if let Err(error) = page_grid::check(tree) {
         findings.push(format!("Jlreq.PageGrid: {error}"));
+    }
+    if let Err(error) = wire::check(tree, entries) {
+        findings.push(format!("Jlreq.Wire: {error}"));
     }
     for entry in entries {
         let at = format!("{CATALOGUE}:{}", entry.line);
@@ -2900,12 +2904,7 @@ mod tests {
         assert!(errors.is_empty(), "{errors:?}");
         let file = "crates/jlreq-conformance/src/transport.rs";
         let original = tree.text(file).expect("transport").to_owned();
-        let rejects = |source: &Tree| {
-            super::rust_findings(source, &list, &BTreeMap::new())
-                .iter()
-                .any(|message| message.contains("Jlreq.Wire:"))
-        };
-        assert!(!rejects(&tree));
+        super::wire::check(&tree, &list).expect("production transport");
         for (before, after) in [
             ("message < stream", "message <= stream"),
             ("counts.content > left", "counts.content >= left"),
@@ -2924,7 +2923,10 @@ mod tests {
             assert_eq!(original.matches(before).count(), 1, "{before}");
             tree.texts
                 .insert(file.to_owned(), original.replace(before, after));
-            assert!(rejects(&tree), "accepted {after}");
+            assert!(
+                super::wire::check(&tree, &list).is_err(),
+                "accepted {after}"
+            );
         }
     }
 
