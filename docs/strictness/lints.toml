@@ -87,7 +87,6 @@
 "crates/jlreq-core/src/pipeline/placement.rs" = 21
 "crates/jlreq-core/src/pipeline/ruby.rs" = 56
 "crates/jlreq-core/src/pipeline/search.rs" = 16
-"crates/jlreq-core/src/pipeline/special.rs" = 22
 
 [wrapping-counter]
 

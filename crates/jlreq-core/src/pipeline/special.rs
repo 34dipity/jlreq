@@ -5,6 +5,7 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
+use crate::arith::clamped_metric_sum;
 use crate::axis::{Block, BlockExtent, ExactBlockExtent, Inline, WideExtent, WideOffset};
 use crate::construct::{ConstructKind, is_math_operator, is_math_symbol};
 use crate::layout::{ClusterPlacement, PlacementOrigin};
@@ -45,24 +46,27 @@ pub(super) fn furiwake_segment(
         line_gap,
     } = input;
     let mut lanes = Vec::with_capacity(usize::from(columns));
-    let start_offset = paragraph.text.clusters()[range.start].range().start;
-    let end_offset = paragraph.text.clusters()[range.end.saturating_sub(1)]
-        .range()
-        .end;
     let mut start = range.start;
-    for opportunity in paragraph.breaks.iter().filter(|opportunity| {
-        start_offset < opportunity.offset() && opportunity.offset() < end_offset
-    }) {
-        let split = cluster_index_at_or_after(paragraph, opportunity.offset());
-        lanes.push(start..split);
-        start = split;
+    if let Some([first, .., last]) = paragraph.text.clusters().get(range.clone()) {
+        let begin = first.range().start;
+        let end = last.range().end;
+        for opportunity in paragraph
+            .breaks
+            .iter()
+            .filter(|item| begin < item.offset() && item.offset() < end)
+        {
+            let split = cluster_index_at_or_after(paragraph, opportunity.offset());
+            lanes.push(start..split);
+            start = split;
+        }
     }
     lanes.push(start..range.end);
 
-    let widths: Vec<_> = lanes
+    let widest = lanes
         .iter()
         .map(|lane| construct_lane_width(paragraph, lane))
-        .collect();
+        .max()
+        .unwrap_or(0_i32);
     let block_extents: Vec<_> = lanes
         .iter()
         .map(|lane| construct_lane_block_extent(paragraph, lane))
@@ -74,17 +78,7 @@ pub(super) fn furiwake_segment(
         .fold(ExactBlockExtent::zero(), ExactBlockExtent::clamped_add);
     let gaps = lanes.windows(2).len();
     let block_extent = lane_extent.with_gaps(line_gap, gaps).narrow();
-    let outer_space = if range.end < line_end {
-        boundary_space_after(paragraph, range.end.saturating_sub(1))
-    } else {
-        0_i32
-    };
-    let advance = widths
-        .iter()
-        .copied()
-        .max()
-        .unwrap_or(0_i32)
-        .saturating_add(outer_space);
+    let advance = clamped_metric_sum(widest, outer_space(paragraph, &range, line_end));
     FuriwakeSegment {
         range,
         lanes,
@@ -95,23 +89,43 @@ pub(super) fn furiwake_segment(
     }
 }
 
+fn outer_space(paragraph: &Paragraph, range: &Range<usize>, line_end: usize) -> i32 {
+    range
+        .clone()
+        .next_back()
+        .filter(|_| range.end < line_end)
+        .map_or(0, |last| boundary_space_after(paragraph, last))
+}
+
+fn lane_boundary(paragraph: &Paragraph, ordinal: usize, end: usize) -> i32 {
+    let inside = tate_chu_yoko_cluster_range(paragraph, ordinal).map_or_else(
+        || ordinal.checked_add(1).is_some_and(|next| next < end),
+        |group| group.end < end,
+    );
+    if inside {
+        boundary_space_after(paragraph, ordinal)
+    } else {
+        0
+    }
+}
+
 pub(super) fn construct_lane_width(paragraph: &Paragraph, lane: &Range<usize>) -> i32 {
     lane.clone().fold(0_i32, |sum, ordinal| {
-        let logical_end = tate_chu_yoko_cluster_range(paragraph, ordinal)
-            .map_or_else(|| ordinal.saturating_add(1), |group| group.end);
-        let boundary = if logical_end < lane.end {
-            boundary_space_after(paragraph, ordinal)
-        } else {
-            0_i32
-        };
-        sum.saturating_add(nested_cluster_body_advance(paragraph, ordinal))
-            .saturating_add(boundary)
+        let body = nested_cluster_body_advance(paragraph, ordinal);
+        clamped_metric_sum(
+            clamped_metric_sum(sum, body),
+            lane_boundary(paragraph, ordinal, lane.end),
+        )
     })
 }
 
 fn construct_lane_block_extent(paragraph: &Paragraph, lane: &Range<usize>) -> BlockExtent {
-    paragraph.text.clusters()[lane.clone()]
+    paragraph
+        .text
+        .clusters()
         .iter()
+        .take(lane.end)
+        .skip(lane.start)
         .map(|cluster| {
             cluster
                 .size_override()
@@ -175,15 +189,10 @@ pub(super) fn place_furiwake_segment(
     for (lane, depth) in segment.lanes.iter().zip(&segment.block_extents) {
         let mut cursor = inline;
         for ordinal in lane.clone() {
-            let logical_end = tate_chu_yoko_cluster_range(paragraph, ordinal)
-                .map_or_else(|| ordinal.saturating_add(1), |group| group.end);
-            let boundary = if logical_end < lane.end {
-                boundary_space_after(paragraph, ordinal)
-            } else {
-                0_i32
-            };
-            let advance_units =
-                nested_cluster_body_advance(paragraph, ordinal).saturating_add(boundary);
+            let advance_units = clamped_metric_sum(
+                nested_cluster_body_advance(paragraph, ordinal),
+                lane_boundary(paragraph, ordinal, lane.end),
+            );
             let advance = WideExtent::<Inline>::from_wide(i64::from(advance_units));
             place_construct_member(
                 paragraph,
@@ -255,42 +264,42 @@ pub(super) fn warichu_segment(
     line: Range<usize>,
 ) -> WarichuSegment {
     let range = full_range.start.max(line.start)..full_range.end.min(line.end);
-    let clusters = paragraph.text.clusters();
-    let leading_bracket = (range.start == full_range.start)
-        .then_some(range.start)
-        .filter(|ordinal| {
-            clusters
-                .get(*ordinal)
-                .is_some_and(|cluster| cluster.role() == Some(ClusterRole::WarichuBracket))
-        });
-    let trailing_ordinal = range.end.saturating_sub(1);
-    let trailing_bracket = (range.end == full_range.end)
-        .then_some(trailing_ordinal)
-        .filter(|ordinal| {
-            clusters
-                .get(*ordinal)
-                .is_some_and(|cluster| cluster.role() == Some(ClusterRole::WarichuBracket))
-        });
-    let interior_start = leading_bracket.map_or(range.start, |ordinal| ordinal.saturating_add(1));
-    let interior_end = trailing_bracket.unwrap_or(range.end);
-    let split = choose_warichu_split(paragraph, style, interior_start..interior_end);
-    let first_lane = interior_start..split;
-    let second_lane = split..interior_end;
+    let bracket = |ordinal: &usize| {
+        paragraph
+            .text
+            .clusters()
+            .get(*ordinal)
+            .is_some_and(|cluster| cluster.role() == Some(ClusterRole::WarichuBracket))
+    };
+    let mut interior = range.clone();
+    let leading_bracket = if range.start == full_range.start && bracket(&range.start) {
+        interior.next()
+    } else {
+        None
+    };
+    let trailing_bracket = interior
+        .clone()
+        .next_back()
+        .filter(|ordinal| range.end == full_range.end && bracket(ordinal));
+    if let Some(last) = trailing_bracket {
+        interior.end = last;
+    }
+    let split = choose_warichu_split(paragraph, style, interior.clone());
+    let first_lane = interior.start..split;
+    let second_lane = split..interior.end;
     let first_width = warichu_lane_width(paragraph, &first_lane);
     let second_width = warichu_lane_width(paragraph, &second_lane);
     let leading_width =
         leading_bracket.map_or(0_i32, |ordinal| cluster_own_advance(paragraph, ordinal));
     let trailing_width =
         trailing_bracket.map_or(0_i32, |ordinal| cluster_own_advance(paragraph, ordinal));
-    let outer_space = if range.end < line.end {
-        boundary_space_after(paragraph, range.end.saturating_sub(1))
-    } else {
-        0_i32
-    };
-    let advance = leading_width
-        .saturating_add(first_width.max(second_width))
-        .saturating_add(trailing_width)
-        .saturating_add(outer_space);
+    let advance = [
+        first_width.max(second_width),
+        trailing_width,
+        outer_space(paragraph, &range, line.end),
+    ]
+    .into_iter()
+    .fold(leading_width, clamped_metric_sum);
     WarichuSegment {
         range,
         leading_bracket,
@@ -328,18 +337,26 @@ pub(super) fn choose_warichu_split(
     style: &Style,
     interior: Range<usize>,
 ) -> usize {
-    if interior.end.saturating_sub(interior.start) < 2 {
+    if interior.len() < 2 {
         return interior.end;
     }
     let mut best = None;
     for require_declared in [true, false] {
-        for split in interior.start.saturating_add(1)..interior.end {
+        for (split, cluster) in paragraph
+            .text
+            .clusters()
+            .iter()
+            .enumerate()
+            .take(interior.end)
+            .skip(interior.start)
+            .skip(1)
+        {
             if tate_chu_yoko_cluster_range(paragraph, split)
                 .is_some_and(|group| group.start < split)
             {
                 continue;
             }
-            let offset = paragraph.text.clusters()[split].range().start;
+            let offset = cluster.range().start;
             let declared = paragraph
                 .breaks
                 .iter()
@@ -365,7 +382,7 @@ pub(super) fn choose_warichu_split(
 
 fn warichu_lane_width(paragraph: &Paragraph, lane: &Range<usize>) -> i32 {
     lane.clone().fold(0_i32, |sum, ordinal| {
-        sum.saturating_add(warichu_member_advance(paragraph, ordinal, lane))
+        clamped_metric_sum(sum, warichu_member_advance(paragraph, ordinal, lane))
     })
 }
 
@@ -375,19 +392,19 @@ pub(super) fn warichu_member_advance(
     lane: &Range<usize>,
 ) -> i32 {
     if is_western_word_space(paragraph, ordinal)
-        && (ordinal == lane.start || ordinal.saturating_add(1) == lane.end)
+        && (ordinal == lane.start || ordinal.checked_add(1) == Some(lane.end))
     {
         return 0;
     }
-    let logical_end = tate_chu_yoko_cluster_range(paragraph, ordinal)
-        .map_or_else(|| ordinal.saturating_add(1), |group| group.end);
-    debug_assert!(logical_end <= lane.end);
-    let boundary = if logical_end == lane.end {
-        0_i32
-    } else {
-        boundary_space_after(paragraph, ordinal)
-    };
-    effective_cluster_body_advance(paragraph, ordinal).saturating_add(boundary)
+    debug_assert!(
+        ordinal < lane.end
+            && tate_chu_yoko_cluster_range(paragraph, ordinal)
+                .is_none_or(|group| group.end <= lane.end)
+    );
+    clamped_metric_sum(
+        effective_cluster_body_advance(paragraph, ordinal),
+        lane_boundary(paragraph, ordinal, lane.end),
+    )
 }
 
 fn check_warichu_lanes(
@@ -440,8 +457,8 @@ pub(super) fn place_warichu_segment(
     }
 
     let lane_inline = cursor.advanced_by(WideExtent::from_wide(i64::from(leading_width)));
-    let first_block_extent = warichu_lane_block_extent(paragraph, &segment.first_lane);
-    let second_block_extent = warichu_lane_block_extent(paragraph, &segment.second_lane);
+    let first_block_extent = construct_lane_block_extent(paragraph, &segment.first_lane);
+    let second_block_extent = construct_lane_block_extent(paragraph, &segment.second_lane);
     let total_block_extent = first_block_extent.clamped_add(second_block_extent);
     let mut first_block =
         construct_block_start(paragraph.writing_mode, line_extent, total_block_extent);
@@ -525,19 +542,6 @@ fn place_warichu_lane(
     Ok(())
 }
 
-fn warichu_lane_block_extent(paragraph: &Paragraph, lane: &Range<usize>) -> BlockExtent {
-    paragraph.text.clusters()[lane.clone()]
-        .iter()
-        .map(|cluster| {
-            cluster
-                .size_override()
-                .unwrap_or_else(|| paragraph.text.size())
-                .block()
-        })
-        .max()
-        .unwrap_or(BlockExtent::zero())
-}
-
 /// What a break at `offset` costs for dividing warichu (割注): for each warichu whose range holds the offset strictly inside it, [`WARICHU_IMBALANCE_CHARGE`] for each cluster by which one part outnumbers the other.
 pub(super) fn warichu_break_penalty(paragraph: &Paragraph, offset: usize) -> u64 {
     let boundary = cluster_index_at_or_after(paragraph, offset);
@@ -555,8 +559,8 @@ pub(super) fn warichu_break_penalty(paragraph: &Paragraph, offset: usize) -> u64
         let start = cluster_index_at_or_after(paragraph, range.start);
         let split = cluster_index_at_or_after(paragraph, offset);
         let end = cluster_index_at_or_after(paragraph, range.end);
-        let before = split.saturating_sub(start);
-        let after = end.saturating_sub(split);
+        let before = (start..split).len();
+        let after = (split..end).len();
         penalty = component_sum(
             penalty,
             repeated_charge(before.abs_diff(after), WARICHU_IMBALANCE_CHARGE),
@@ -606,7 +610,7 @@ pub(super) fn single_cluster_character(
     paragraph: &Paragraph,
     cluster: &crate::Cluster,
 ) -> Option<char> {
-    let mut characters = paragraph.text.source()[cluster.range()].chars();
+    let mut characters = paragraph.text.source().get(cluster.range())?.chars();
     let character = characters.next()?;
     characters.next().is_none().then_some(character)
 }

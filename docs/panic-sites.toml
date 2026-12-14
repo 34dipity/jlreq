@@ -17,4 +17,3 @@
 "crates/jlreq-core/src/pipeline/composition.rs" = 34
 "crates/jlreq-core/src/pipeline/placement.rs" = 2
 "crates/jlreq-core/src/pipeline/ruby.rs" = 3
-"crates/jlreq-core/src/pipeline/special.rs" = 5
