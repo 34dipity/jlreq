@@ -117,6 +117,7 @@ pub(crate) struct DocumentInput<'a> {
     pub(crate) blocks: Vec<DocumentBlock<'a>>,
     pub(crate) notes: Vec<NoteInput<'a>>,
     pub(crate) figures: Vec<FigureInput<'a>>,
+    pub(crate) tables: Vec<TableInput<'a>>,
 }
 
 pub(crate) struct DocumentBlock<'a> {
@@ -269,14 +270,151 @@ pub(crate) struct AnchorInput<'a> {
     pub(crate) byte: usize,
 }
 
+pub(crate) struct TableInput<'a> {
+    pub(crate) mark: AnchorInput<'a>,
+    pub(crate) inline: jlreq_core::InlineExtent,
+    rows: Vec<jlreq_core::BlockExtent>,
+    caption: Vec<jlreq_core::BlockExtent>,
+    header: Vec<jlreq_core::BlockExtent>,
+    gap: Option<jlreq_core::BlockExtent>,
+    every: bool,
+    both: bool,
+}
+
+impl<'a> From<&'a TableInput<'_>> for jlreq_core::DividableTable<'a> {
+    fn from(input: &'a TableInput<'_>) -> Self {
+        let mut table = jlreq_core::DividableTable::new(input.inline, &input.rows)
+            .with_header(&input.header)
+            .with_caption(&input.caption);
+        if let Some(gap) = input.gap {
+            table = table.with_gap(gap);
+        }
+        if input.every {
+            table = table.repeat_every_header();
+        }
+        if input.both {
+            table = table.show_both_rules();
+        }
+        table
+    }
+}
+
+fn read_anchor(value: &Value) -> Result<(&str, usize), ValidationError> {
+    let anchor = object(value, "anchor")?;
+    only_fields(anchor, &["block_id", "offset"], "anchor")?;
+    Ok((
+        non_empty_string(anchor.get("block_id"), "anchor block")?,
+        offset(anchor.get("offset"), "anchor offset")?,
+    ))
+}
+
+fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
+    let fields = object(value, "table")?;
+    only_fields(
+        fields,
+        &[
+            "id",
+            "anchor",
+            "inline",
+            "rows",
+            "header",
+            "caption",
+            "gap",
+            "repeat_header",
+            "split_rule",
+        ],
+        "table",
+    )?;
+    let id = non_empty_string(fields.get("id"), "table id")?;
+    let (target, byte) = read_anchor(required(fields, "anchor")?)?;
+    let inline =
+        jlreq_core::InlineExtent::from_units(positive_i32(fields.get("inline"), "inline")?);
+    let heights = |name: &str| -> Result<Vec<_>, ValidationError> {
+        let Some(group) = fields.get(name) else {
+            return Ok(Vec::new());
+        };
+        array(group, name)?
+            .iter()
+            .map(|item| {
+                positive_i32(Some(item), "row depth").map(jlreq_core::BlockExtent::from_units)
+            })
+            .collect()
+    };
+    let rows = heights("rows")?;
+    if rows.is_empty() {
+        return Err("a table needs a data row".into());
+    }
+    let gap = fields
+        .get("gap")
+        .map(|n| non_negative_i32(Some(n), "gap").map(jlreq_core::BlockExtent::from_units))
+        .transpose()?;
+    let every = if let Some(flag) = fields.get("repeat_header") {
+        enum_string(Some(flag), "repeat_header", &["page", "every"])? == "every"
+    } else {
+        false
+    };
+    let both = if let Some(flag) = fields.get("split_rule") {
+        enum_string(Some(flag), "split_rule", &["continuation", "both"])? == "both"
+    } else {
+        false
+    };
+    Ok(TableInput {
+        mark: AnchorInput { id, target, byte },
+        inline,
+        rows,
+        caption: heights("caption")?,
+        header: heights("header")?,
+        gap,
+        every,
+        both,
+    })
+}
+
+fn validate_table(value: &Value) -> Result<(), ValidationError> {
+    let data = object(value, "table")?;
+    only_fields(
+        data,
+        &[
+            "anchor",
+            "size",
+            "caption",
+            "header",
+            "rows",
+            "previous",
+            "next",
+            "leading_rule",
+            "trailing_rule",
+        ],
+        "table",
+    )?;
+    read_anchor(required(data, "anchor")?)?;
+    validate_size(required(data, "size")?)?;
+    let (start, _) = range(required(data, "rows")?, "table rows")?;
+    let previous = continuation(required(data, "previous")?)?;
+    let next = continuation(required(data, "next")?)?;
+    let flag = |name: &str| -> Result<bool, ValidationError> {
+        required(data, name)?
+            .as_bool()
+            .ok_or_else(|| "table flag must be boolean".into())
+    };
+    let caption = flag("caption")?;
+    flag("header")?;
+    let trailing = flag("trailing_rule")?;
+    if (start == 0) != previous.is_none()
+        || (start > 0 && caption)
+        || !flag("leading_rule")?
+        || (next.is_none() && !trailing)
+    {
+        return Err("inconsistent table fragment".into());
+    }
+    Ok(())
+}
+
 fn figure_input(value: &Value) -> Result<FigureInput<'_>, ValidationError> {
     let fields = object(value, "illustration")?;
     only_fields(fields, &["id", "anchor", "size", "weight"], "illustration")?;
     let id = non_empty_string(fields.get("id"), "illustration id")?;
-    let anchor = object(required(fields, "anchor")?, "anchor")?;
-    only_fields(anchor, &["block_id", "offset"], "anchor")?;
-    let target = non_empty_string(anchor.get("block_id"), "anchor block")?;
-    let byte = offset(anchor.get("offset"), "anchor offset")?;
+    let (target, byte) = read_anchor(required(fields, "anchor")?)?;
     let size = object(required(fields, "size")?, "illustration size")?;
     only_fields(size, &["inline", "block"], "illustration size")?;
     let size = jlreq_core::Size::new(
@@ -322,10 +460,11 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
             .figures
             .iter()
             .any(|(figure, _)| !ids.insert(figure.id))
+        || input.tables.iter().any(|table| !ids.insert(table.mark.id))
     {
         return Err("duplicate block identifier".into());
     }
-    if input.notes.is_empty() && input.figures.is_empty() {
+    if input.notes.is_empty() && input.figures.is_empty() && input.tables.is_empty() {
         return Ok(());
     }
     let mut marks = BTreeSet::new();
@@ -340,6 +479,11 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
     for (figure, _) in &input.figures {
         if !marks.contains(&(figure.target, figure.byte)) {
             return Err("an illustration must reference the start of a body cluster".into());
+        }
+    }
+    for table in &input.tables {
+        if !marks.contains(&(table.mark.target, table.mark.byte)) {
+            return Err("a table must reference the start of a body cluster".into());
         }
     }
     for note in &input.notes {
@@ -363,6 +507,7 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
             "blocks",
             "notes",
             "illustrations",
+            "tables",
         ],
         "document",
     )?;
@@ -402,11 +547,21 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
             figures.push(figure_input(picture)?);
         }
     }
+    let mut tables = Vec::new();
+    if let Some(items) = document.get("tables") {
+        for table in array(items, "tables")? {
+            if grid.is_none() {
+                return Err("a table requires a page".into());
+            }
+            tables.push(table_input(table)?);
+        }
+    }
     let input = DocumentInput {
         grid,
         blocks,
         notes,
         figures,
+        tables,
     };
     if input.grid.is_none() && input.blocks.iter().any(|block| block.heading.is_some()) {
         return Err("a block heading needs a page grid".into());
@@ -643,6 +798,18 @@ fn validate_document_rows(
     for item in lines {
         let row = object(item, "document line")?;
         if paginated {
+            if let Some(table) = row.get("table") {
+                only_fields(
+                    row,
+                    &["block_id", "table", "page", "column", "x", "y"],
+                    "table row",
+                )?;
+                non_empty_string(row.get("block_id"), "table id")?;
+                non_negative_i32(row.get("x"), "x")?;
+                non_negative_i32(row.get("y"), "y")?;
+                validate_table(table)?;
+                continue;
+            }
             if let Some(figure) = row.get("illustration") {
                 only_fields(
                     row,
@@ -677,10 +844,13 @@ fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
         only_fields(response, &["refusal"], "document refusal")?;
         let mut body = object(refusal, "refusal")?.clone();
         non_empty_string(body.remove("block_id").as_ref(), "block id")?;
-        if body.get("code").and_then(Value::as_str) == Some("layout.illustration-does-not-fit") {
+        if matches!(
+            body.get("code").and_then(Value::as_str),
+            Some("layout.illustration-does-not-fit" | "layout.table-does-not-fit")
+        ) {
             only_fields(&body, &["code", "range"], "illustration refusal")?;
             if offset_pair(required(&body, "range")?, "illustration range")? != (0, 0) {
-                return Err("illustrations have no text range".into());
+                return Err("the item has no text range".into());
             }
             return Ok(());
         }

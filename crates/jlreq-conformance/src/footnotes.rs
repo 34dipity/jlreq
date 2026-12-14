@@ -244,6 +244,73 @@ pub(super) fn respond(
     Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":contents.reports}))
 }
 
+fn fragment_row(
+    table: &super::validation::TableInput<'_>,
+    part: &jlreq_core::TableFragment,
+    previous: Option<[usize; 2]>,
+    next: Option<[usize; 2]>,
+) -> Value {
+    let mark = &table.mark;
+    let range = part.rows();
+    json!({"block_id":mark.id,"table":{
+        "anchor":{"block_id":mark.target,"offset":mark.byte},
+        "size":{"inline":table.inline.units(),"block":part.depth().units()},
+        "rows":[range.start,range.end],
+        "caption":part.has_caption(),"header":part.has_header(),
+        "leading_rule":part.leading_rule(),"trailing_rule":part.trailing_rule(),
+        "previous":previous,"next":next
+    }})
+}
+
+pub(super) fn tabulated(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
+    let (grid, mode) = input.grid.ok_or("missing table grid")?;
+    let mut cursor = jlreq_core::PageCursor::new(grid, mode);
+    let mut contents = Contents::default();
+    if let Some(answer) = contents.collect(input)? {
+        return Ok(answer);
+    }
+    let mut by_line = BTreeMap::<usize, Vec<_>>::new();
+    for table in &input.tables {
+        let index = contents.target(table.mark.target, table.mark.byte)?;
+        by_line.entry(index).or_default().push(table);
+    }
+    let mut rows = Vec::new();
+    let mut positions = Vec::new();
+    for (i, line) in contents.lines.into_iter().enumerate() {
+        rows.push(line);
+        positions.push(cursor.body_line().ok_or("too many pages")?);
+        let Some(mut group) = by_line.remove(&i) else {
+            continue;
+        };
+        group.sort_by_key(|table| table.mark.byte);
+        for table in group {
+            let Some(parts) = cursor.table(table.into()) else {
+                return Ok(refusal(table.mark.id, "layout.table-does-not-fit", 0..0));
+            };
+            let mut previous = None;
+            let mut iter = parts.iter().peekable();
+            while let Some(part) = iter.next() {
+                let current = part.position();
+                let next = iter.peek().map(|later| later.position());
+                rows.push(fragment_row(
+                    table,
+                    part,
+                    address(previous.as_ref(), current),
+                    address(next.as_ref(), current),
+                ));
+                positions.push(current);
+                previous = Some(current);
+            }
+        }
+    }
+    if !by_line.is_empty() {
+        return Err("unplaced table".into());
+    }
+    position_rows(&mut rows, &positions)?;
+    let spreads = spreads_json(&positions)?;
+    Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":contents.reports}))
+}
+
 fn figure_row(
     (figure, item): &FigureInput<'_>,
     kind: jlreq_core::IllustrationPosition,

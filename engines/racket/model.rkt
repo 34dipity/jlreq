@@ -37,6 +37,7 @@
          (struct-out measured-document)
          (struct-out measured-note)
          (struct-out picture)
+         (struct-out measured-table)
          parse-document
          parse-request
          cluster-text
@@ -254,8 +255,12 @@
 (struct measured-note ([block : measured-block] [target : String] [offset : Natural] [inset : Natural]) #:transparent)
 (struct picture ([id : String] [target : String] [offset : Natural] [size : extent]
                  [inside : Positive-Integer] [outside : Positive-Integer]) #:transparent)
+(struct measured-table ([id : String] [target : String] [offset : Natural] [width : Positive-Integer]
+                        [caption : Integer] [header : Integer] [rows : (Listof Positive-Integer)]
+                        [gap : (Option Natural)] [every? : Boolean] [both? : Boolean]) #:transparent)
 (struct measured-document ([grid : (Option page-grid)] [blocks : (Listof measured-block)]
-                           [notes : (Listof measured-note)] [pictures : (Listof picture)]) #:transparent)
+                           [notes : (Listof measured-note)] [pictures : (Listof picture)]
+                           [tables : (Listof measured-table)]) #:transparent)
 
 (: parse-block (-> Json String Positive-Integer measured-block))
 (define (parse-block value mode measure)
@@ -318,9 +323,33 @@
   (unless (= (length weights) 2) (fail-input "expected two illustration weights"))
   (picture key target byte-index dims (want-positive "inside" (car weights)) (want-positive "outside" (cadr weights))))
 
+(: parse-table (-> Json measured-table))
+(define (parse-table value)
+  (define obj (want-object "table" value))
+  (closed! "table" obj '(id anchor inline caption header rows gap repeat_header split_rule))
+  (define id (want-string "table id" (require-field obj 'id)))
+  (when (zero? (string-length id)) (fail-input "table id must be non-empty"))
+  (define mark (want-object "anchor" (require-field obj 'anchor)))
+  (closed! "anchor" mark '(block_id offset))
+  (define target (want-string "block_id" (require-field mark 'block_id)))
+  (define byte-index (want-non-negative "offset" (require-field mark 'offset)))
+  (define width (want-positive "inline" (require-field obj 'inline)))
+  (define (depths [key : Symbol]) : (Listof Positive-Integer)
+    (for/list : (Listof Positive-Integer) ([item (in-list (want-array "rows" (hash-ref obj key (lambda () '()))))])
+      (want-positive "row depth" item)))
+  (define row-depths (depths 'rows))
+  (when (null? row-depths) (fail-input "a table needs a data row"))
+  (define gap (and (hash-has-key? obj 'gap) (want-non-negative "gap" (require-field obj 'gap))))
+  (define (alternative? [key : Symbol] [default : String] [alternative : String]) : Boolean
+    (define choice (want-string (symbol->string key) (hash-ref obj key (lambda () default))))
+    (unless (or (string=? choice default) (string=? choice alternative)) (fail-input "invalid table choice"))
+    (string=? choice alternative))
+  (measured-table id target byte-index width (apply + (depths 'caption)) (apply + (depths 'header)) row-depths gap
+                  (alternative? 'repeat_header "page" "every") (alternative? 'split_rule "continuation" "both")))
+
 (: parse-document (-> JsonObject measured-document))
 (define (parse-document request)
-  (closed! "document" request '(writing_mode page line_extent blocks notes illustrations))
+  (closed! "document" request '(writing_mode page line_extent blocks notes illustrations tables))
   (define mode (want-enum "writing_mode" (require-field request 'writing_mode) writing-modes))
   (when (equal? (hash-has-key? request 'page) (hash-has-key? request 'line_extent))
     (fail-input "expected a page grid or a line extent"))
@@ -337,6 +366,10 @@
     (for/list : (Listof picture) ([item (in-list (want-array "illustrations" (hash-ref request 'illustrations (lambda () '()))))])
       (unless grid (fail-input "an illustration requires a page"))
       (parse-picture item)))
+  (define tables
+    (for/list : (Listof measured-table) ([item (in-list (want-array "tables" (hash-ref request 'tables (lambda () '()))))])
+      (unless grid (fail-input "a table requires a page"))
+      (parse-table item)))
   (define seen : (HashTable String Boolean) (make-hash))
   (define anchors : (HashTable (Pairof String Natural) Boolean) (make-hash))
   (for ([one (in-list blocks)])
@@ -344,7 +377,7 @@
     (define key (measured-block-id one))
     (when (hash-has-key? seen key) (fail-input "duplicate block identifier"))
     (hash-set! seen key #t)
-    (when (or (pair? notes) (pair? pictures))
+    (when (or (pair? notes) (pair? pictures) (pair? tables))
       (for ([item (in-vector (paragraph-clusters (measured-block-text one)))])
         (hash-set! anchors (cons key (cluster-start item)) #t))))
   (for ([note (in-list notes)])
@@ -354,13 +387,19 @@
   (for ([pic (in-list pictures)])
     (when (hash-has-key? seen (picture-id pic)) (fail-input "duplicate block identifier"))
     (hash-set! seen (picture-id pic) #t))
+  (for ([item (in-list tables)])
+    (when (hash-has-key? seen (measured-table-id item)) (fail-input "duplicate block identifier"))
+    (hash-set! seen (measured-table-id item) #t))
   (for ([pic (in-list pictures)])
     (unless (hash-has-key? anchors (cons (picture-target pic) (picture-offset pic)))
       (fail-input "an illustration must reference the start of a body cluster")))
+  (for ([item (in-list tables)])
+    (unless (hash-has-key? anchors (cons (measured-table-target item) (measured-table-offset item)))
+      (fail-input "a table must reference the start of a body cluster")))
   (for ([note (in-list notes)])
     (unless (hash-has-key? anchors (cons (measured-note-target note) (measured-note-offset note)))
       (fail-input "a footnote must reference the start of a body cluster")))
-  (measured-document grid blocks notes pictures))
+  (measured-document grid blocks notes pictures tables))
 
 (: alignments (Listof (Pairof String Alignment)))
 (define alignments '(("start" . start) ("center" . center) ("end" . end) ("justify" . justify)))

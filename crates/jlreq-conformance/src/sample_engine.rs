@@ -215,6 +215,9 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
         let (width, height) = page.dimensions(mode);
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
     });
+    if !input.tables.is_empty() {
+        return footnotes::tabulated(&input, grid.as_ref().ok_or("missing table geometry")?);
+    }
     if !input.figures.is_empty() {
         return footnotes::illustrated(
             &input,

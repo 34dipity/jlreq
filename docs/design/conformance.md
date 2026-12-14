@@ -182,6 +182,28 @@ An illustration row replaces `line` with `illustration`.
 It repeats the `anchor` and `size` and reports the `placement` as `after-reference`, `column-foot`, or `next-column`.
 If an empty column can't hold the illustration, return `layout.illustration-does-not-fit` with its identifier and range `[0,0]`.
 
+### Tables across columns and pages
+
+Each entry in the optional `tables` array has an `id`, a body `anchor`, a positive `inline` extent, and a nonempty `rows` array.
+The measured depth of a data row includes rules and padding.
+The optional `caption` and `header` arrays use the same positive depths.
+The optional `gap` between the anchor line and the table defaults to the grid line gap.
+
+[JLReq §4.4.6](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_dividable_tables) keeps the caption and header with the first data row.
+Start a new column if the group needs more room.
+A fragment never splits a row.
+On failure, return `layout.table-does-not-fit` for the table identifier with range `[0,0]`.
+
+The default `repeat_header` value of `page` repeats the header in horizontal text and on even pages in vertical text.
+The first fragment always includes any supplied header.
+The value `every` repeats it on all continuations.
+The default `split_rule` value of `continuation` draws only the leading rule at a split.
+The value `both` keeps both rules.
+
+Each fragment has a `table` object with its `anchor`, its measured `size`, and a half-open `rows` range.
+The flags `caption`, `header`, `leading_rule`, and `trailing_rule` control which parts to draw.
+The `previous` and `next` values are page and column pairs or `null` at either end.
+
 ## Commands
 
 ```text

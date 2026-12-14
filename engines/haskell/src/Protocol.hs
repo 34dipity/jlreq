@@ -65,7 +65,7 @@ gridSpan cell countCells gap = do
 
 documentResponse :: (Request -> Either EngineError Response) -> Json -> Either String Json
 documentResponse compose input = do
-  document <- object ["page", "line_extent", "writing_mode", "blocks","notes","illustrations"] input
+  document <- object ["page", "line_extent", "writing_mode", "blocks","notes","illustrations","tables"] input
   mode <- required "writing_mode" stringValue document
   ensure (mode `elem` ["horizontal-tb", "vertical-rl"]) "Invalid writing mode."
   blocks <- required "blocks" (array Right) document
@@ -78,20 +78,23 @@ documentResponse compose input = do
   paragraphs <- traverse (measuredBlock mode measure) blocks
   footnotes <- defaulted "notes" [] (array (readFootnote measure)) document
   figures <- defaulted "illustrations" [] (array readPicture) document
-  let ids = [key | (key,_,_) <- paragraphs] ++ map noteKey footnotes ++ map plateId figures
+  tables <- defaulted "tables" [] (array readTable) document
+  let ids = [key | (key,_,_) <- paragraphs] ++ map noteKey footnotes ++ map plateId figures ++ map tableId tables
   ensure (length ids == Set.size (Set.fromList ids)) "duplicate block identifier"
   case plan of
     Nothing -> ensure (all (\(_, heading, _) -> heading == Nothing) paragraphs) "Heading needs a page grid."
     Just _ -> pure ()
   let marks = Set.fromList [(key,rangeStart (clusterRange c)) | (key,_,req) <- paragraphs, c <- shapedClusters (requestText req)]
   ensure (all (\p -> Set.member (plateTarget p,plateOffset p) marks) figures) "an illustration must reference the start of a body cluster"
+  ensure (all (\t -> Set.member (tableTarget t,tableByte t) marks) tables) "a table must reference the start of a body cluster"
   case (footnotes,plan) of
-    ([],Just settings) | not (null figures) -> composeNotes compose settings grid paragraphs [] figures
+    ([],Just settings) | not (null figures && null tables) -> composeNotes compose settings grid paragraphs [] figures tables
+    ([],Nothing) | not (null tables) -> Left "a table requires a page"
     ([],Nothing) | not (null figures) -> Left "an illustration requires a page"
     ([],_) -> assemble plan grid 0 0 [] [] paragraphs
     (_,Just settings) | not (verticalPage settings) -> do
       ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) "a footnote must reference the start of a body cluster"
-      composeNotes compose settings grid paragraphs footnotes figures
+      composeNotes compose settings grid paragraphs footnotes figures tables
     _ -> Left "A footnote needs a horizontal page."
   where
     assemble plan grid start slot rows notes [] =
@@ -195,6 +198,84 @@ placeBlock plan start key heading ls =
           in if fits first && not (null ls) && all (>0) sizes && spare >= 0
              then Just (first + slots, placed)
              else Nothing
+
+data Dividable = Dividable
+  { tableId :: String, tableTarget :: String, tableByte :: Int, tableWidth :: Unit
+  , tableCaption :: Unit, tableHeader :: Unit, tableRows :: [Unit], tableGap :: Maybe Unit
+  , everyHeader :: Bool, bothRules :: Bool }
+
+readTable :: Json -> Either String Dividable
+readTable value = do
+  fields <- object ["id","anchor","inline","caption","header","rows","gap","repeat_header","split_rule"] value
+  key <- required "id" stringValue fields
+  ensure (not (null key)) "table id must be non-empty"
+  mark <- required "anchor" (object ["block_id","offset"]) fields
+  target <- required "block_id" stringValue mark
+  index <- required "offset" offset mark
+  width <- required "inline" positive fields
+  caption <- defaulted "caption" [] (array positive) fields
+  header <- defaulted "header" [] (array positive) fields
+  rows <- required "rows" (array positive) fields
+  ensure (not (null rows)) "a table needs a data row"
+  gap <- optional "gap" nonNegative fields
+  every <- defaulted "repeat_header" False (enum [("page",False),("every",True)]) fields
+  both <- defaulted "split_rule" False (enum [("continuation",False),("both",True)]) fields
+  pure (Dividable key target index width (sum caption) (sum header) rows gap every both)
+
+tabulatedRows :: PageGrid -> [Row] -> [Dividable] -> Either String [PlacedRow]
+tabulatedRows grid source tables = walk 0 [] source
+  where
+    locations = Map.fromList [((key,rangeStart (lineRange ln)),()) | Row key ln _ <- source]
+    locate item = fst <$> Map.lookupLE (tableTarget item,tableByte item) locations
+    groups = Map.fromListWith (++) [(pos,[item]) | item <- reverse (sortOn tableByte tables), Just pos <- [locate item]]
+    cap = columnLines grid
+    step = lineStep grid
+    gap = step - pageEm grid
+    capacity = cap * step - gap
+    address n = Array [Number (n `div` pageColumns grid+1), Number (n `mod` pageColumns grid)]
+    place ordinal at depth fields =
+      let (page,column) = ordinal `divMod` pageColumns grid
+          inline = column * columnStep grid
+          (x,y) = if verticalPage grid then (capacity-at-depth,inline) else (inline,at)
+      in (ordinal,Object ([("page",Number (page+1)),("column",Number column),("x",Number x),("y",Number y)] ++ fields))
+    walk _ acc [] = Right (reverse acc)
+    walk slot acc (Row key ln _:rest) =
+      let (ordinal,local) = slot `divMod` cap
+          line = place ordinal (local*step) (pageEm grid) [("block_id",StringValue key),("line",lineJson ln)]
+          items = Map.findWithDefault [] (key,rangeStart (lineRange ln)) groups
+      in attach (slot+1) (line:acc) rest items
+    attach slot acc rest [] = walk slot acc rest
+    attach slot acc rest (item:items)
+      | tableWidth item > pageMeasure grid = Left (tableId item)
+      | otherwise = fragment slot acc 0 (tableRows item)
+      where
+        fragment position earlier start remaining =
+          let (ordinal,local) = position `divMod` cap
+              page = ordinal `div` pageColumns grid + 1
+              at = if local == 0 then 0 else local*step-gap+fromMaybe gap (tableGap item)
+              caption = if start == 0 then tableCaption item else 0
+              shown = start == 0 || everyHeader item || not (verticalPage grid) || even page
+              header = if shown then tableHeader item else 0
+              room = capacity - at - caption - header
+              (end,unused,tailRows) = takeRows room start remaining
+              depth = capacity - at - unused
+              lastPart = null tailRows
+              mark = Object [("block_id",StringValue (tableTarget item)),("offset",indexJson (tableByte item))]
+              dataFields = Object [("anchor",mark),("rows",Array [Number start,Number end]),
+                ("size",sizeJson (Size (tableWidth item) depth)),("header",Boolean (header > 0)),
+                ("caption",Boolean (caption > 0)),("leading_rule",Boolean True),
+                ("trailing_rule",Boolean (bothRules item || lastPart)),
+                ("previous",if start == 0 then Null else address (ordinal-1)),
+                ("next",if lastPart then Null else address (ordinal+1))]
+              part = place ordinal at depth [("block_id",StringValue (tableId item)),("table",dataFields)]
+              nextSlot = (ordinal+1)*cap
+              after = ordinal*cap + 1 + (at + depth + gap - 1) `div` step
+          in if end == start then
+               if local == 0 then Left (tableId item) else fragment nextSlot earlier start remaining
+             else if lastPart then attach after (part:earlier) rest items
+             else fragment nextSlot (part:earlier) end tailRows
+    takeRows space index (h:hs) | h <= space = takeRows (space-h) (index+1) hs
+    takeRows space index hs = (index,space,hs)
 
 data Picture = Picture
   { plateId :: String, plateTarget :: String, plateOffset :: Int, plateSize :: Size
@@ -344,14 +425,17 @@ renderColumn grid ordinal body foot =
   in upper 0 body ++ lower cap [] foot
 
 composeNotes :: (Request -> Either EngineError Response) -> PageGrid -> Json
-  -> [(String,Maybe Heading,Request)] -> [Footnote] -> [Picture] -> Either String Json
-composeNotes compose grid geometry paragraphs notes figures =
+  -> [(String,Maybe Heading,Request)] -> [Footnote] -> [Picture] -> [Dividable] -> Either String Json
+composeNotes compose grid geometry paragraphs notes figures tables =
   let blocks = [(key,request) | (key,_,request) <- paragraphs] ++ [(noteKey n,noteRequest n) | n <- notes]
       refusal key code r = Right (Object [("refusal",Object [("block_id",StringValue key),("code",StringValue code),("range", rangeJson r)])])
       prepare results ds [] =
         let events = footnoteEvents paragraphs notes results
             rowCount = sum (map length (Map.elems results))
         in if length events /= rowCount then Left "Unplaced footnote mark."
+           else if not (null tables) then case tabulatedRows grid events tables of
+             Left key -> refusal key "layout.table-does-not-fit" (Range 0 0)
+             Right placed -> layout ds 0 (reverse placed) []
            else if null figures then layout ds 0 [] events
            else case illustratedRows grid events figures of
              Left key -> refusal key "layout.illustration-does-not-fit" (Range 0 0)

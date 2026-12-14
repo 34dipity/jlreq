@@ -890,7 +890,107 @@ let placed_pictures grid rows pictures =
   if List.length anchors <> List.length pictures then fail "unplaced illustration mark";
   emit 0 0 rows [] anchors
 
-let valid_marks blocks notes pictures =
+type dividable = {
+  table_id : string;
+  reference : string;
+  mark_byte : int;
+  width : int;
+  caption : int;
+  header : int;
+  data_rows : int list;
+  space : int option;
+  every : bool;
+  both : bool;
+}
+
+let read_table value =
+  closed "table" value [ "id"; "anchor"; "inline"; "caption"; "header"; "rows"; "gap"; "repeat_header"; "split_rule" ];
+  let table_id = string_field "table" value "id" in
+  if String.equal table_id "" then fail "table id must be non-empty";
+  let anchor = required "table" value "anchor" in
+  closed "anchor" anchor ["block_id"; "offset"];
+  let reference = string_field "anchor" anchor "block_id" in
+  let mark_byte = non_negative "anchor" (required "anchor" anchor "offset") in
+  let positive item =
+    let n = integer "table extent" item in
+    if n <= 0 then fail "table extent must be positive";
+    n
+  in
+  let width = positive (required "table" value "inline") in
+  let group name = List.fold_left (fun depth item -> depth + positive item)
+    0 (optional_array "table" value name) in
+  let caption = group "caption" and header = group "header" in
+  let data_rows = List.map positive (optional_array "table" value "rows") in
+  if List.is_empty data_rows then fail "a table needs a data row";
+  let space = Option.map (non_negative "gap") (object_field "table" value "gap") in
+  let choice key normal extra =
+    let selected = if Json.has key value then string_field "table" value key else normal in
+    if String.equal selected normal then false
+    else if String.equal selected extra then true
+    else fail "invalid table choice"
+  in
+  let every = choice "repeat_header" "page" "every" in
+  let both = choice "split_rule" "continuation" "both" in
+  { table_id; reference; mark_byte; width; caption; header; data_rows; space; every; both }
+
+let placed_tables grid lines tables =
+  let groups = List.fold_left (fun acc item ->
+      By_id.update item.reference (fun old -> Some (item :: Option.value ~default:[] old)) acc)
+    By_id.empty (List.rev tables) in
+  let groups = By_id.map (List.stable_sort (fun a b -> Int.compare a.mark_byte b.mark_byte)) groups in
+  let step = grid.line_step in
+  let gap = step - grid.em in
+  let depth = (step * grid.capacity) - gap in
+  let address n = Json.Array [Json.of_int ((n / grid.columns) + 1); Json.of_int (n mod grid.columns)] in
+  let rec consume free index = function
+    | height :: more when height <= free -> consume (free-height) (index+1) more
+    | remaining -> index,free,remaining
+  in
+  let rec fragment item (ordinal,slot) output index rows =
+    let first = index = 0 and page = (ordinal / grid.columns) + 1 in
+    let head = first || item.every || not grid.vertical || page mod 2 = 0 in
+    let at = if slot = 0 then 0 else (slot * step) - gap + Option.value ~default:gap item.space in
+    let caption = if first then item.caption else 0 in
+    let header = if head then item.header else 0 in
+    let free = depth - at - caption - header in
+    let finish,rest,later = consume free index rows in
+    if item.width > grid.measure then Error item.table_id
+    else if finish = index then
+      if slot = 0 then Error item.table_id else fragment item (ordinal+1,0) output index rows
+    else
+      let last = List.is_empty later and height = depth - rest - at in
+      let prior = if first then Json.Null else address (ordinal-1) in
+      let next = if last then Json.Null else address (ordinal+1) in
+      let anchor = Json.Object [("block_id",Json.String item.reference);("offset",Json.of_int item.mark_byte)] in
+      let size = Json.Object [("inline",Json.of_int item.width);("block",Json.of_int height)] in
+      let data = Json.Object [("anchor",anchor);("size",size);("rows",json_of_range (index,finish));
+        ("header",Json.Bool (header > 0));("caption",Json.Bool (caption > 0));
+        ("leading_rule",Json.Bool true);("trailing_rule",Json.Bool (last || item.both));
+        ("previous",prior);("next",next)] in
+      let row = position_row grid ordinal at height [("block_id",Json.String item.table_id);("table",data)] in
+      if last then Ok (advance grid (ordinal,0) (((depth-rest+gap-1) / step)+1),row :: output)
+      else fragment item (ordinal+1,0) (row :: output) finish later
+  in
+  let rec body groups (ordinal,slot) output = function
+    | [] -> if By_id.is_empty groups then Ok (List.rev output) else fail "unplaced table"
+    | row :: tail ->
+      let fields = [("block_id", Json.String row.key); ("line",json_of_line row.item)] in
+      let text = position_row grid ordinal (slot * step) grid.em fields in
+      let rec insert position acc = function
+        | item :: rest when item.mark_byte < snd row.item.Layout.line_range ->
+          (match fragment item position acc 0 item.data_rows with
+          | Error key -> Error key
+          | Ok (after,placed) -> insert after placed rest)
+        | later ->
+          let pending = if List.is_empty later then By_id.remove row.key groups
+                        else By_id.add row.key later groups in
+          body pending position acc tail
+      in
+      insert (advance grid (ordinal,slot) 1) (text :: output)
+        (Option.value ~default:[] (By_id.find_opt row.key groups))
+  in body groups (0,0) [] lines
+
+let valid_marks blocks notes pictures tables =
   let firsts text =
     List.fold_left (fun acc cluster ->
       let first, _ = range_field "cluster" cluster "range" in Int_set.add first acc)
@@ -902,6 +1002,10 @@ let valid_marks blocks notes pictures =
     match By_id.find_opt pic.paragraph_id anchors with
     | Some seen when Int_set.mem pic.offset seen -> ()
     | Some _ | None -> fail "an illustration must reference the start of a body cluster") pictures;
+  List.iter (fun item ->
+    match By_id.find_opt item.reference anchors with
+    | Some seen when Int_set.mem item.mark_byte seen -> ()
+    | Some _ | None -> fail "a table must reference the start of a body cluster") tables;
   List.iter (fun (_, mark, _) ->
     match By_id.find_opt mark.target anchors with
     | Some seen when Int_set.mem mark.byte seen -> ()
@@ -989,7 +1093,7 @@ let render_column grid ordinal body foot =
   let _, top = List.fold_left_map upper 0 body in
   top @ lower ((grid.capacity * grid.line_step) - gap) [] foot
 
-let noted_response grid geometry paragraphs notes pictures =
+let noted_response grid geometry paragraphs notes pictures tables =
   let blocks = List.map (fun (id,(_,_,input)) -> id,input) paragraphs
     @ List.map (fun (id,_,input) -> id,input) notes in
   let refusal key code bounds =
@@ -1010,7 +1114,11 @@ let noted_response grid geometry paragraphs notes pictures =
   let rec prepare results reports = function
     | [] ->
       let rows = note_events results paragraphs notes in
-      if List.is_empty pictures then layout reports 0 [] rows
+      if not (List.is_empty tables) then
+        (match placed_tables grid rows tables with
+        | Error key -> refusal key "layout.table-does-not-fit" (0,0)
+        | Ok placed -> layout reports 0 (List.rev placed) [])
+      else if List.is_empty pictures then layout reports 0 [] rows
       else (match placed_pictures grid rows pictures with
         | Error key -> refusal key "layout.illustration-does-not-fit" (0,0)
         | Ok placed -> layout reports 0 (List.rev placed) [])
@@ -1024,7 +1132,7 @@ let noted_response grid geometry paragraphs notes pictures =
   prepare By_id.empty [] blocks
 
 let document_response body =
-  closed "document" body [ "writing_mode"; "line_extent"; "page"; "blocks"; "notes"; "illustrations" ];
+  closed "document" body [ "writing_mode"; "line_extent"; "page"; "blocks"; "notes"; "illustrations"; "tables" ];
   let blocks = array_field "document" body "blocks" in
   let mode = string_field "document" body "writing_mode" in
   let _direction = writing_mode_of_string "document" mode in
@@ -1042,8 +1150,9 @@ let document_response body =
   then fail "a block heading needs a page grid";
   let footnotes = List.map (read_note measure) (optional_array "document" body "notes") in
   let pictures = List.map read_picture (optional_array "document" body "illustrations") in
+  let tables = List.map read_table (optional_array "document" body "tables") in
   let ids = List.map fst paragraphs @ List.map (fun (key,_,_) -> key) footnotes
-    @ List.map (fun pic -> pic.picture_id) pictures in
+    @ List.map (fun pic -> pic.picture_id) pictures @ List.map (fun item -> item.table_id) tables in
   if Block_ids.cardinal (Block_ids.of_list ids) <> List.length ids then fail "duplicate block identifier";
   let tag id key item = [ ("block_id", Json.String id); (key, item) ] in
   let rec compose start slot lines notes = function
@@ -1081,11 +1190,12 @@ let document_response body =
          compose source next (List.rev_append placed prior) diagnostics rest)
   in
   match footnotes,plan with
-  | [],_ when List.is_empty pictures -> compose (0, 0) (0, 0) [] [] paragraphs
+  | [],_ when List.is_empty pictures && List.is_empty tables -> compose (0, 0) (0, 0) [] [] paragraphs
+  | [],None when not (List.is_empty tables) -> fail "a table requires a page"
   | [],None -> fail "an illustration requires a page"
   | _,Some page when List.is_empty footnotes || not page.vertical ->
-    valid_marks blocks footnotes pictures;
-    noted_response page grid paragraphs footnotes pictures
+    valid_marks blocks footnotes pictures tables;
+    noted_response page grid paragraphs footnotes pictures tables
   | _, (None | Some _) -> fail "a footnote requires a horizontal page"
 
 (** One NDJSON line as a request, or [None] for a blank line.
