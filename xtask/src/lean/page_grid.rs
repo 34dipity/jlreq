@@ -84,9 +84,59 @@ def headingLeading (room gap first : Nat) : List Nat → Option Nat
     else some ((room - first) - ((room - first + 1) / 2))
   | item :: rest =>
     if first = 0 ∨ room < first + gap then none
-    else headingLeading (room - first - gap) gap item rest";
+    else headingLeading (room - first - gap) gap item rest
+
+def alignPage (ordinal columns : Nat) : Nat :=
+  (ordinal + columns - 1) / columns
+
+def pageStart (first : Nat) (recto : Option Bool) : Nat :=
+  match recto with
+  | none => first
+  | some oddPage =>
+    if (oddPage && first % 2 == 1) || (!oddPage && first % 2 == 0) then first + 1 else first";
 
 const HEADING: &str = r"
+impl PageCursor {
+    fn next_column(self) -> Option<Self> {
+        Some(Self {
+            ordinal: self.ordinal.checked_add(1)?,
+            slot: 0,
+            ..self
+        })
+    }
+
+    fn available(self) -> Option<Self> {
+        if self.slot == self.grid.lines {
+            self.next_column()
+        } else {
+            Some(self)
+        }
+    }
+
+    fn heading_start(self, boundary: HeadingStart) -> Option<Self> {
+        let cursor = self.available()?;
+        if boundary == HeadingStart::Auto {
+            return Some(cursor);
+        }
+        let aligned = if cursor.slot == 0_i32 {
+            cursor
+        } else {
+            cursor.next_column()?
+        };
+        if boundary == HeadingStart::Column {
+            return Some(aligned);
+        }
+        let Ok(columns) = usize::try_from(self.grid.columns) else {
+            return None;
+        };
+        let page = aligned.ordinal.div_ceil(columns);
+        let skip = (boundary == HeadingStart::Recto && page % 2 == 1)
+            || (boundary == HeadingStart::Verso && page % 2 == 0);
+        let ordinal = page.checked_add(usize::from(skip))?.checked_mul(columns)?;
+        Some(Self { ordinal, ..aligned })
+    }
+}
+
 impl BlockHeading {
     fn fits(self, cursor: PageCursor) -> bool {
         let Some(remaining) = cursor.grid.lines.checked_sub(cursor.slot) else {

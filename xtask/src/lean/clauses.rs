@@ -78,6 +78,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
         "lineOrigin" => ("line_origin", "none"),
         "columnAddress" | "spreadSide" => ("position", "none"),
+        "alignPage" | "pageStart" => ("heading_start", "none"),
         "headingLeading" => ("leading", "none"),
         "headingFits" => ("fits", "none"),
         "dimensions" => ("dimensions", "none"),
@@ -760,6 +761,36 @@ const GRID_PROGRESSION: [(&str, &str); 4] = [
 ];
 
 fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.first_unused_page", "alignPage"),
+        ("Jlreq.PageGrid.first_permitted_side", "pageStart"),
+    ] {
+        require("4.1.4", name, model, |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "Always begin with odd pages, i.e. new recto.",
+                        "必ず奇数ページから開始する．改丁という．",
+                    ),
+                    (
+                        "Always begin with new pages, regardless of even pages or odd pages",
+                        "偶数ページか奇数ページかに関わらず，新しいページから開始する",
+                    ),
+                    (
+                        "Always begin with even pages.",
+                        "必ず偶数ページから開始する．",
+                    ),
+                    (
+                        "In multicolumn format, begin with a new column.",
+                        "段組の場合，新しい段から開始する．改段という．",
+                    ),
+                    ("Following previous text", "前の文章に続ける"),
+                ],
+            )
+        });
+    }
     for name in [
         "Jlreq.PageGrid.centered_heading",
         "Jlreq.PageGrid.heading_oversize",
