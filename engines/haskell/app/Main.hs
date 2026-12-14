@@ -6,7 +6,6 @@ module Main (main) where
 import Control.Exception (IOException, catch)
 import Control.Monad (unless)
 import qualified Data.ByteString as Bytes
-import qualified Data.ByteString.Char8 as ByteLines
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as Encoding
 import Core (layout)
@@ -14,7 +13,7 @@ import Protocol (respondWith)
 import Spec (validateSpec)
 import System.Environment (getArgs)
 import System.Exit (ExitCode (ExitFailure), exitWith)
-import System.IO (BufferMode (LineBuffering), hFlush, hIsEOF, hPutStrLn, hSetBinaryMode, hSetBuffering, stderr, stdin, stdout)
+import System.IO (BufferMode (LineBuffering), hFlush, hPutStrLn, hSetBinaryMode, hSetBuffering, stderr, stdin, stdout)
 
 main :: IO ()
 main = run `catch` ioFailure
@@ -29,21 +28,45 @@ run = do
   hSetBinaryMode stdin True
   hSetBinaryMode stdout True
   hSetBuffering stdout LineBuffering
-  loop 1
+  loop 1 0 Bytes.empty
 
-loop :: Int -> IO ()
-loop line = do
-  done <- hIsEOF stdin
-  unless done $ do
-    bytes <- ByteLines.hGetLine stdin
-    case Encoding.decodeUtf8' bytes of
-      Left _ -> fatal ("line " ++ show line ++ ": input is not UTF-8")
-      Right text -> unless (Text.all (`elem` " \t\r") text) $ case respondWith layout (Text.unpack text) of
-        Left message -> fatal message
-        Right response -> do
-          Bytes.hPut stdout (Encoding.encodeUtf8 (Text.pack (response ++ "\n")))
-          hFlush stdout
-    loop $! line + 1
+loop :: Int -> Int -> Bytes.ByteString -> IO ()
+loop line total rest = do
+  next <- readOne total rest
+  case next of
+    Nothing -> pure ()
+    Just (bytes, consumed, suffix) -> do
+      case Encoding.decodeUtf8' bytes of
+        Left _ -> fatal ("line " ++ show line ++ ": input is not UTF-8")
+        Right text -> unless (Text.all (`elem` " \t\r") text) $ case respondWith layout (Text.unpack text) of
+          Left message -> fatal message
+          Right response -> do
+            Bytes.hPut stdout (Encoding.encodeUtf8 (Text.pack (response ++ "\n")))
+            hFlush stdout
+      let following = line + 1
+      following `seq` loop following consumed suffix
+
+-- | Read through LF or the end of input, counting the delimiter only in the stream.
+readOne :: Int -> Bytes.ByteString -> IO (Maybe (Bytes.ByteString, Int, Bytes.ByteString))
+readOne total = gather 0 []
+  where
+    gather size pieces buffer
+      | Bytes.null buffer = do
+          more <- Bytes.hGetSome stdin 16384
+          if Bytes.null more
+            then pure (if size == 0 then Nothing else Just (Bytes.concat (reverse pieces), total + size, Bytes.empty))
+            else gather size pieces more
+      | otherwise = do
+          let (part, end) = Bytes.break (== 10) buffer
+              count = size + Bytes.length part
+              used = total + count + if Bytes.null end then 0 else 1
+          if count > 1048576 && total + 1048576 < 268435456
+            then fatal "input message exceeds the 1048576 byte line limit"
+            else if used > 268435456
+              then fatal "input exceeds the 268435456 byte total limit"
+              else if Bytes.null end
+                then gather count (part : pieces) Bytes.empty
+                else pure (Just (Bytes.concat (reverse (part : pieces)), used, Bytes.drop 1 end))
 
 fatal :: String -> IO a
 fatal message = do

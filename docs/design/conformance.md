@@ -32,6 +32,13 @@ An encoding error on line 3 writes `jlreq: line 3: input is not UTF-8` to standa
 Line numbers start at 1 and include blank lines.
 Earlier responses remain on standard output.
 
+Each engine accepts up to 1,048,576 bytes per input line and 268,435,456 bytes per stream.
+Count a terminating line feed only toward the stream limit.
+Count every other byte, including a carriage return, toward both limits.
+Report the first limit crossed, with the stream taking priority on a tie.
+Check the byte limits before decoding UTF-8, including on blank lines and a final line without a line feed.
+The [byte budget decision](../adr/report-the-first-byte-over-budget.md) explains how the rule applies across reads.
+
 Write each response as compact UTF-8 followed by one line feed.
 Order the keys of every object by the UTF-8 bytes of the decoded key.
 Keep arrays in their original order.

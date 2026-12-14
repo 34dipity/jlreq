@@ -20,21 +20,39 @@ let die message =
   prerr_endline ("jlreq: " ^ message);
   exit 2
 
+(** Read the stream one byte at a time and stop at the first size violation. *)
+let read_record buffer total =
+  Buffer.clear buffer;
+  let rec collect used =
+    match input_char stdin with
+    | exception End_of_file ->
+      if Buffer.length buffer = 0 then None else Some (Buffer.contents buffer, used)
+    | _ when used = 268435456 -> die "input exceeds the 268435456 byte total limit"
+    | '\n' -> Some (Buffer.contents buffer, used + 1)
+    | _ when Buffer.length buffer = 1048576 -> die "input message exceeds the 1048576 byte line limit"
+    | byte ->
+      Buffer.add_char buffer byte;
+      collect (used + 1)
+  in
+  collect total
+
 (** Answer every line of stdin. *)
 let serve () =
-  let rec loop number =
-    match input_line stdin with
-    | exception End_of_file -> ()
-    | line ->
+  let buffer = Buffer.create 4096 in
+  let rec loop number total =
+    match read_record buffer total with
+    | None -> ()
+    | Some (line, consumed) ->
       (match Jlreq_proto.Protocol.request_of_line ~number line with
       | None -> ()
       | Some request ->
         let answer = Jlreq_proto.Protocol.answer request in
         print_string (Jlreq_proto.Json.to_string (Jlreq_proto.Json.canonical answer));
-        print_char '\n');
-      loop (number + 1)
+        print_char '\n';
+        flush stdout);
+      loop (number + 1) consumed
   in
-  loop 1
+  loop 1 0
 
 let () =
   set_binary_mode_in stdin true;

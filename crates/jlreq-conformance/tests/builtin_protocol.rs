@@ -1947,19 +1947,20 @@ fn wire_document_keeps_illustrations_on_their_paragraph_across_empty_sources() {
 }
 
 #[test]
-fn wire_document_charges_the_line_limit_before_utf8_even_without_lf() -> io::Result<()> {
+fn wire_document_charges_the_line_limit_before_utf8_even_without_lf() {
     let message = empty_request(b"limit");
-    let expected = document_exchange("budget-prefix", &message)?;
+    let expected =
+        document_exchange("budget-prefix", &message).expect("the engines read the input");
     assert_eq!(expected.status.code(), Some(0));
     let exact = vec![b' '; 1_048_576];
     let ok = [exact.as_slice(), b"\n", &message, &exact].concat();
-    let output = document_exchange("exact-line", &ok)?;
+    let output = document_exchange("exact-line", &ok).expect("the engines read the input");
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
     assert_eq!(output.stdout, expected.stdout);
     assert!(output.stderr.is_empty());
     for suffix in [b" ".as_slice(), b"\r\n", b"\xff", b"\xff\n"] {
         let over = [message.as_slice(), &exact, suffix].concat();
-        let error = document_exchange("long-line", &over)?;
+        let error = document_exchange("long-line", &over).expect("the engines read the input");
         assert_eq!(error.status.code(), Some(2), "{suffix:?}");
         assert_eq!(error.stdout, expected.stdout, "{suffix:?}");
         assert_eq!(
@@ -1967,7 +1968,6 @@ fn wire_document_charges_the_line_limit_before_utf8_even_without_lf() -> io::Res
             "jlreq: input message exceeds the 1048576 byte line limit\n"
         );
     }
-    Ok(())
 }
 
 #[test]
