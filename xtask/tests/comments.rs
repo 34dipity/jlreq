@@ -64,11 +64,10 @@ fn a_refused_fixture_has_exactly_its_marked_lines_refused() -> Result<(), Box<dy
         let (path, source) = fixture(language, extension, "refused")?;
         let reading = read(language, &source).map_err(|error| format!("{path}: {error}"))?;
         ensure!(reading.header, "{path} opens with its header");
-        let marked: BTreeSet<usize> = source
-            .lines()
-            .enumerate()
+        let marked: BTreeSet<usize> = (1_usize..)
+            .zip(source.lines())
             .filter(|(_, line)| line.contains(MARK))
-            .map(|(index, _)| index.saturating_add(1))
+            .map(|(line, _)| line)
             .collect();
         let refused: BTreeSet<usize> = reading.refused.iter().copied().collect();
         ensure!(marked.len() > 5, "{path} marks its refused lines");
@@ -86,16 +85,19 @@ fn a_fixture_without_its_header_counts_the_header_lines_it_has() -> Result<(), B
     for (language, extension) in FIXTURES {
         let (path, source) = fixture(language, extension, "accepted")?;
         let lines: Vec<&str> = source.lines().collect();
-        let prelude = usize::from(matches!(language, Language::Racket | Language::Shell));
+        let (first, second) = if matches!(language, Language::Racket | Language::Shell) {
+            (2_usize, 3_usize)
+        } else {
+            (1_usize, 2_usize)
+        };
         let mut without_empty_comment = lines.clone();
-        without_empty_comment.remove(prelude.saturating_add(1));
+        without_empty_comment.remove(first);
         let two_lines = without_empty_comment.join("\n");
         let reading = read(language, &two_lines).map_err(|error| format!("{path}: {error}"))?;
         ensure!(!reading.header, "{path} without its empty comment line");
-        let first = prelude.saturating_add(1);
         ensure_eq!(
             reading.refused,
-            [first, first.saturating_add(1)],
+            [first, second],
             "{path}: the two header lines left count"
         );
     }

@@ -17,7 +17,6 @@ use std::ops::Range;
 use super::scan::{Cursor, Error, continues_identifier};
 
 const COMMENT_OPEN_BYTES: usize = "/-".len();
-const ESCAPED_CHARACTER_PREFIX_BYTES: usize = 2;
 const MAX_ESCAPE_SUFFIX_BYTES: usize = 5;
 
 /// Where a Lean source's comments and literals lie.
@@ -152,17 +151,17 @@ fn interpolation(
     start: usize,
     literals: &mut Vec<Range<usize>>,
 ) -> Result<(), Error> {
-    let mut depth = 1_usize;
+    let mut delimiters = vec![()];
     loop {
         match cursor.peek(0) {
             None => return Err(Cursor::error(start, "an unterminated string")),
             Some(b'{') => {
-                depth = depth.saturating_add(1);
+                delimiters.push(());
                 cursor.skip(1);
             },
             Some(b'}') => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
+                delimiters.pop();
+                if delimiters.is_empty() {
                     return Ok(());
                 }
                 cursor.skip(1);
@@ -177,21 +176,21 @@ fn raw_string_opens(cursor: &Cursor<'_>) -> bool {
     if cursor.previous().is_some_and(continues_identifier) {
         return false;
     }
-    let mut offset = 1_usize;
-    while cursor.peek(offset) == Some(b'#') {
-        offset = offset.saturating_add(1);
-    }
-    cursor.peek(offset) == Some(b'"')
+    cursor
+        .remaining()
+        .strip_prefix('r')
+        .is_some_and(|rest| rest.trim_start_matches('#').starts_with('"'))
 }
 
 /// Read a raw string, `r`, some hashes and a quote, up to and past a quote followed by as many hashes.
 fn raw_string(cursor: &mut Cursor<'_>, start: usize) -> Result<(), Error> {
     cursor.skip(1);
-    let mut hashes = 0_usize;
-    while cursor.peek(0) == Some(b'#') {
-        hashes = hashes.saturating_add(1);
-        cursor.skip(1);
-    }
+    let hashes = cursor
+        .remaining()
+        .bytes()
+        .take_while(|&b| b == b'#')
+        .count();
+    cursor.skip(hashes);
     cursor.skip(1);
     let close = format!("\"{}", "#".repeat(hashes));
     while !cursor.looking_at(&close) {
@@ -211,31 +210,11 @@ fn character(cursor: &Cursor<'_>) -> usize {
     if cursor.previous().is_some_and(continues_identifier) {
         return 0;
     }
-    if cursor.peek(1) == Some(b'\\') {
-        let escaped = cursor
-            .char_at(ESCAPED_CHARACTER_PREFIX_BYTES)
-            .map_or(1, char::len_utf8);
-        let mut width = ESCAPED_CHARACTER_PREFIX_BYTES.saturating_add(escaped);
-        for _ in 0..MAX_ESCAPE_SUFFIX_BYTES {
-            match cursor.peek(width) {
-                Some(b'\'') => return width.saturating_add(1),
-                Some(byte) if byte.is_ascii_alphanumeric() => width = width.saturating_add(1),
-                _ => return 0,
-            }
-        }
-        return 0;
-    }
-    match cursor.char_at(1) {
-        Some(character) if !matches!(character, '\'' | '\\' | '\n') => {
-            let width = 1_usize.saturating_add(character.len_utf8());
-            if cursor.peek(width) == Some(b'\'') {
-                width.saturating_add(1)
-            } else {
-                0
-            }
-        },
-        _ => 0,
-    }
+    cursor.character_width(
+        MAX_ESCAPE_SUFFIX_BYTES,
+        |c| !matches!(c, '\'' | '\\' | '\n'),
+        |byte| byte.is_ascii_alphanumeric(),
+    )
 }
 
 #[cfg(test)]

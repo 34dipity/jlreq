@@ -87,6 +87,43 @@ impl<'source> Cursor<'source> {
         line.bytes().all(|byte| byte == b' ' || byte == b'\t')
     }
 
+    /// The source after the consumed prefix.
+    pub(super) fn remaining(&self) -> &'source str {
+        self.source.get(self.at..).unwrap_or_default()
+    }
+
+    /// Measure a quoted scalar or escape in bytes under the source language's rules.
+    pub(super) fn character_width(
+        &self,
+        limit: usize,
+        plain: impl Fn(char) -> bool,
+        suffix: impl Fn(char) -> bool,
+    ) -> usize {
+        let mut input = self.remaining().chars();
+        if input.next() != Some('\'') {
+            return 0;
+        }
+        match input.next() {
+            Some('\\') => {
+                if input.next().is_none() {
+                    return 0;
+                }
+                for _ in 0..limit {
+                    match input.next() {
+                        Some('\'') => return self.remaining().len().abs_diff(input.as_str().len()),
+                        Some(c) if suffix(c) => {},
+                        _ => break,
+                    }
+                }
+                0
+            },
+            Some(character) if plain(character) && input.next() == Some('\'') => {
+                self.remaining().len().abs_diff(input.as_str().len())
+            },
+            _ => 0,
+        }
+    }
+
     /// Read past the next character, whatever its width.
     pub(super) fn bump(&mut self) {
         if let Some(character) = self.char_at(0) {
@@ -161,18 +198,18 @@ impl<'source> Cursor<'source> {
         close: &str,
         start: usize,
     ) -> Result<(), Error> {
-        let mut depth = 1_usize;
+        let mut delimiters = vec![()];
         loop {
             if self.done() {
                 return Err(Self::error(start, "an unterminated block comment"));
             }
             if self.looking_at(open) {
-                depth = depth.saturating_add(1);
+                delimiters.push(());
                 self.skip(open.len());
             } else if self.looking_at(close) {
-                depth = depth.saturating_sub(1);
+                delimiters.pop();
                 self.skip(close.len());
-                if depth == 0 {
+                if delimiters.is_empty() {
                     return Ok(());
                 }
             } else {

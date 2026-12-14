@@ -48,17 +48,21 @@ pub(super) fn refused(source: &str) -> Result<Vec<Range<usize>>, Error> {
     let mut start = 0_usize;
     for line in source.split_inclusive('\n') {
         let text = line.strip_suffix('\n').unwrap_or(line);
+        let end = start
+            .checked_add(text.len())
+            .ok_or_else(|| Cursor::error(start, "line range overflow"))?;
+        let line_tokens = covered
+            .get(start..end)
+            .ok_or_else(|| Cursor::error(start, "line outside source"))?;
         let uncovered = text.char_indices().any(|(offset, character)| {
-            !character.is_whitespace()
-                && !covered
-                    .get(start.saturating_add(offset))
-                    .copied()
-                    .unwrap_or(true)
+            !character.is_whitespace() && !line_tokens.get(offset).copied().unwrap_or(true)
         });
         if uncovered {
-            lines.push(start..start.saturating_add(text.len()));
+            lines.push(start..end);
         }
-        start = start.saturating_add(line.len());
+        start = start
+            .checked_add(line.len())
+            .ok_or_else(|| Cursor::error(start, "line offset overflow"))?;
     }
     Ok(lines)
 }

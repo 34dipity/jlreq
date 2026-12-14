@@ -91,16 +91,12 @@ impl Language {
 /// A header in any other form, or in any other place, is not one: the gate reports the file, and counts the lines it wrote instead as the comments they then are.
 pub(super) fn span(language: Language, source: &str) -> Option<Range<usize>> {
     let start = match language.prelude() {
-        Some(prelude) if source.starts_with(prelude) => source
-            .find('\n')
-            .map_or(source.len(), |at| at.saturating_add(1)),
+        Some(prelude) if source.starts_with(prelude) => source.split_inclusive('\n').next()?.len(),
         _ => 0,
     };
     let header = language.marker().header();
-    source
-        .get(start..)?
-        .starts_with(&header)
-        .then(|| start..start.saturating_add(header.len()))
+    let end = start.checked_add(header.len())?;
+    (source.get(start..end)? == header).then_some(start..end)
 }
 
 #[cfg(test)]

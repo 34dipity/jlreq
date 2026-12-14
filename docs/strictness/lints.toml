@@ -127,15 +127,6 @@
 "crates/jlreq-core/tests/style_sensitivity.rs" = 3
 "crates/jlreq-core/tests/trace_addresses.rs" = 1
 "crates/jlreq-core/tests/trace_goldens.rs" = 1
-"xtask/src/comments/haskell.rs" = 12
-"xtask/src/comments/header.rs" = 2
-"xtask/src/comments/lean.rs" = 9
-"xtask/src/comments/mod.rs" = 5
-"xtask/src/comments/ocaml.rs" = 9
-"xtask/src/comments/racket.rs" = 3
-"xtask/src/comments/rust.rs" = 3
-"xtask/src/comments/scan.rs" = 2
-"xtask/src/comments/shell.rs" = 6
 "xtask/src/engines.rs" = 4
 "xtask/src/examples.rs" = 5
 "xtask/src/kani.rs" = 2
@@ -147,7 +138,6 @@
 "xtask/src/shared.rs" = 2
 "xtask/src/strict.rs" = 16
 "xtask/src/vocabulary.rs" = 11
-"xtask/tests/comments.rs" = 4
 "xtask/tests/fuzz.rs" = 1
 "xtask/tests/tasks.rs" = 4
 "xtask/tests/workflows.rs" = 2

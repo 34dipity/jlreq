@@ -20,7 +20,6 @@ use super::scan::{Cursor, Error, continues_identifier};
 const BLOCK_COMMENT_OPEN_BYTES: usize = "{-".len();
 const LINE_COMMENT_OPEN_BYTES: usize = "--".len();
 const MULTILINE_STRING_DELIMITER_BYTES: usize = 3;
-const ESCAPED_CHARACTER_PREFIX_BYTES: usize = 2;
 const MAX_ESCAPE_SUFFIX_BYTES: usize = 8;
 
 /// The range of every comment in `source` that is not documentation.
@@ -132,7 +131,11 @@ impl Lexer<'_> {
             Some('(') => {
                 self.exports = match self.exports {
                     Exports::Named => Exports::Inside(1),
-                    Exports::Inside(depth) => Exports::Inside(depth.saturating_add(1)),
+                    Exports::Inside(depth) => Exports::Inside(
+                        depth
+                            .checked_add(1)
+                            .ok_or_else(|| Cursor::error(start, "invalid export list depth"))?,
+                    ),
                     other @ (Exports::Before | Exports::After) => other,
                 };
                 self.cursor.skip(1);
@@ -141,7 +144,11 @@ impl Lexer<'_> {
             Some(')') => {
                 self.exports = match self.exports {
                     Exports::Inside(1) => Exports::After,
-                    Exports::Inside(depth) => Exports::Inside(depth.saturating_sub(1)),
+                    Exports::Inside(depth) => Exports::Inside(
+                        depth
+                            .checked_sub(1)
+                            .ok_or_else(|| Cursor::error(start, "invalid export list depth"))?,
+                    ),
                     other @ (Exports::Before | Exports::Named | Exports::After) => other,
                 };
                 self.cursor.skip(1);
@@ -176,14 +183,14 @@ impl Lexer<'_> {
         if dashes != LINE_COMMENT_OPEN_BYTES {
             return Line::Plain;
         }
-        let mut offset = LINE_COMMENT_OPEN_BYTES;
-        while matches!(self.cursor.peek(offset), Some(b' ' | b'\t')) {
-            offset = offset.saturating_add(1);
-        }
-        if offset == LINE_COMMENT_OPEN_BYTES {
+        let Some(after) = self.cursor.remaining().strip_prefix("--") else {
+            return Line::Plain;
+        };
+        let marker = after.trim_start_matches([' ', '\t']);
+        if marker.len() == after.len() {
             return Line::Plain;
         }
-        match self.cursor.peek(offset) {
+        match marker.as_bytes().first().copied() {
             Some(b'|' | b'^') => Line::Opens,
             Some(b'*') => Line::Heading(matches!(self.exports, Exports::Inside(_))),
             _ => Line::Plain,
@@ -201,20 +208,20 @@ fn line_comment(cursor: &Cursor<'_>) -> Option<usize> {
     if !cursor.looking_at("--") || cursor.previous().is_some_and(symbol) {
         return None;
     }
-    let mut dashes = LINE_COMMENT_OPEN_BYTES;
-    while cursor.peek(dashes) == Some(b'-') {
-        dashes = dashes.saturating_add(1);
-    }
+    let dashes = cursor
+        .remaining()
+        .bytes()
+        .take_while(|&b| b == b'-')
+        .count();
     (!cursor.char_at(dashes).is_some_and(symbol)).then_some(dashes)
 }
 
 /// Whether the block comment opening at the cursor is Haddock's: `{-` then blanks, if any, then `|` or `^`.
 fn documentation_block(cursor: &Cursor<'_>) -> bool {
-    let mut offset = BLOCK_COMMENT_OPEN_BYTES;
-    while matches!(cursor.peek(offset), Some(b' ' | b'\t')) {
-        offset = offset.saturating_add(1);
-    }
-    matches!(cursor.peek(offset), Some(b'|' | b'^'))
+    cursor
+        .remaining()
+        .strip_prefix("{-")
+        .is_some_and(|tail| tail.trim_start_matches([' ', '\t']).starts_with(['|', '^']))
 }
 
 /// Read a string literal, or a multiline one between tripled quotes, up to and past its close.
@@ -272,36 +279,11 @@ fn character(cursor: &Cursor<'_>) -> usize {
     if cursor.previous().is_some_and(continues_identifier) {
         return 0;
     }
-    if cursor.peek(1) == Some(b'\\') {
-        let escaped = cursor
-            .char_at(ESCAPED_CHARACTER_PREFIX_BYTES)
-            .map_or(1, char::len_utf8);
-        let mut width = ESCAPED_CHARACTER_PREFIX_BYTES.saturating_add(escaped);
-        for _ in 0..MAX_ESCAPE_SUFFIX_BYTES {
-            match cursor.peek(width) {
-                Some(b'\'') => return width.saturating_add(1),
-                Some(byte)
-                    if byte.is_ascii_alphanumeric()
-                        || matches!(byte, b'@' | b'[' | b'\\' | b']' | b'^' | b'_') =>
-                {
-                    width = width.saturating_add(1);
-                },
-                _ => return 0,
-            }
-        }
-        return 0;
-    }
-    match cursor.char_at(1) {
-        Some(character) if !matches!(character, '\'' | '\\' | '\n') => {
-            let width = 1_usize.saturating_add(character.len_utf8());
-            if cursor.peek(width) == Some(b'\'') {
-                width.saturating_add(1)
-            } else {
-                0
-            }
-        },
-        _ => 0,
-    }
+    cursor.character_width(
+        MAX_ESCAPE_SUFFIX_BYTES,
+        |c| !matches!(c, '\'' | '\\' | '\n'),
+        |byte| byte.is_ascii_alphanumeric() || matches!(byte, '@' | '[' | '\\' | ']' | '^' | '_'),
+    )
 }
 
 /// Every line comment that is not documentation, where documentation continues over the whole-line comments on the lines right after a `-- |` or a `-- ^`.
@@ -317,8 +299,8 @@ fn undocumented(source: &str, lines: &[LineComment]) -> Vec<Range<usize>> {
         let line = line_of(comment.range.start);
         let continued = comment.whole_line && continues_on == Some(line);
         match comment.kind {
-            Line::Opens => continues_on = Some(line.saturating_add(1)),
-            Line::Plain if continued => continues_on = Some(line.saturating_add(1)),
+            Line::Opens => continues_on = line.checked_add(1),
+            Line::Plain if continued => continues_on = line.checked_add(1),
             Line::Heading(true) => continues_on = None,
             Line::Heading(false) | Line::Plain => {
                 continues_on = None;

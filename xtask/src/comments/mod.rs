@@ -201,12 +201,7 @@ pub(crate) fn racket_tokens(source: &str) -> Result<Vec<(usize, &str)>, Unreadab
 
 /// The one-based line the byte at `at` is on.
 fn line_of(source: &str, at: usize) -> usize {
-    source
-        .get(..at)
-        .map_or(0, |before| {
-            before.bytes().filter(|byte| *byte == b'\n').count()
-        })
-        .saturating_add(1)
+    source.get(..at).unwrap_or_default().split('\n').count()
 }
 
 /// Every line on which one of `ranges` holds a character that is not whitespace, leaving out whatever lies inside the header.
@@ -216,21 +211,11 @@ fn lines(source: &str, ranges: &[Range<usize>], header: Option<&Range<usize>>) -
         if header.is_some_and(|header| header.start <= range.start && range.end <= header.end) {
             continue;
         }
-        let mut line = line_of(source, range.start);
-        let mut holds = false;
-        for character in source.get(range.clone()).unwrap_or_default().chars() {
-            if character == '\n' {
-                if holds {
-                    found.insert(line);
-                }
-                line = line.saturating_add(1);
-                holds = false;
-            } else if !character.is_whitespace() {
-                holds = true;
+        let text = source.get(range.clone()).unwrap_or_default();
+        for (number, line) in (line_of(source, range.start)..).zip(text.split('\n')) {
+            if !line.trim().is_empty() {
+                found.insert(number);
             }
-        }
-        if holds {
-            found.insert(line);
         }
     }
     found.into_iter().collect()
@@ -256,9 +241,12 @@ impl Census {
     }
 
     /// Record what reading the source at `path` found.
-    fn record(&mut self, path: &str, language: Language, source: &str) {
+    fn record(&mut self, path: &str, language: Language, source: &str) -> io::Result<()> {
         let tally = self.languages.entry(language).or_default();
-        tally.0 = tally.0.saturating_add(1);
+        tally.0 = tally
+            .0
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("too many source files"))?;
         match read(language, source) {
             Err(Unreadable { line, what }) => {
                 self.unreadable.insert(
@@ -273,12 +261,16 @@ impl Census {
                     self.headless.insert(path.to_owned());
                 }
                 let count = reading.refused.len();
-                tally.1 = tally.1.saturating_add(count);
+                tally.1 = tally
+                    .1
+                    .checked_add(count)
+                    .ok_or_else(|| io::Error::other("too many comment lines"))?;
                 if count > 0 {
                     self.debt.insert(path.to_owned(), count);
                 }
             },
         }
+        Ok(())
     }
 
     /// One line naming every language's files and debt.
@@ -309,7 +301,7 @@ fn census(root: &Path) -> io::Result<Census> {
             continue;
         }
         match String::from_utf8(fs::read(&file)?) {
-            Ok(source) => census.record(&path, language, &source),
+            Ok(source) => census.record(&path, language, &source)?,
             Err(_) => {
                 census.unreadable.insert(
                     path.clone(),
@@ -494,8 +486,7 @@ fn read_ledger(text: &str) -> (BTreeMap<String, usize>, Vec<String>) {
     let mut rows = BTreeMap::new();
     let mut problems = Vec::new();
     let mut inside = false;
-    for (index, line) in text.lines().enumerate() {
-        let number = index.saturating_add(1);
+    for (number, line) in (1_usize..).zip(text.lines()) {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -901,9 +892,15 @@ mod tests {
     #[test]
     fn a_census_counts_each_language_and_names_what_it_cannot_read() {
         let mut census = Census::default();
-        census.record("a.sh", Language::Shell, "# a\necho b # c\n");
-        census.record("b.ml", Language::OCaml, "let x = 1\n(* open");
-        census.record("c.rs", Language::Rust, "fn f() {}\n");
+        census
+            .record("a.sh", Language::Shell, "# a\necho b # c\n")
+            .expect("the fixture counts fit");
+        census
+            .record("b.ml", Language::OCaml, "let x = 1\n(* open")
+            .expect("the fixture counts fit");
+        census
+            .record("c.rs", Language::Rust, "fn f() {}\n")
+            .expect("the fixture counts fit");
         assert_eq!(census.debt, rows(&[("a.sh", 2)]));
         assert_eq!(census.total(), 2);
         assert!(census.headless.contains("a.sh") && census.headless.contains("c.rs"));
@@ -924,7 +921,9 @@ mod tests {
     fn bless_writes_both_files_and_nothing_while_it_refuses() {
         let scratch = Scratch::new("comments-bless", &[]).expect("a scratch directory");
         let mut census = Census::default();
-        census.record("a.sh", Language::Shell, "# a\n");
+        census
+            .record("a.sh", Language::Shell, "# a\n")
+            .expect("the fixture counts fit");
         let new = blessed(scratch.path(), &census, &rows(&[]), Some(9)).expect("runs");
         assert!(new[0].contains("no row for it"), "{new:?}");
         let rose = blessed(scratch.path(), &census, &rows(&[("a.sh", 0)]), Some(9)).expect("runs");
@@ -937,7 +936,9 @@ mod tests {
         assert_eq!(read_ledger(&ledger).0, rows(&[("a.sh", 1)]));
         let ceiling = std::fs::read_to_string(scratch.path().join(CEILING)).expect("the ceiling");
         assert_eq!(read_ceiling(&ceiling), Some(1));
-        census.record("b.ml", Language::OCaml, "(* open");
+        census
+            .record("b.ml", Language::OCaml, "(* open")
+            .expect("the fixture counts fit");
         let unreadable = blessed(scratch.path(), &census, &recorded, Some(9)).expect("runs");
         assert!(
             unreadable

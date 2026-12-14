@@ -34,7 +34,7 @@ const SYNTAX_PREFIX_BYTES: usize = 2;
 pub(super) fn refused(source: &str) -> Result<Vec<Range<usize>>, Error> {
     let mut reader = Reader {
         cursor: Cursor::new(source),
-        depth: 0,
+        delimiters: Vec::new(),
         form_seen: false,
         found: Vec::new(),
         documentation: Vec::new(),
@@ -147,7 +147,7 @@ struct Reader<'source> {
     /// The position in the source.
     cursor: Cursor<'source>,
     /// How many brackets are open.
-    depth: usize,
+    delimiters: Vec<()>,
     /// Whether anything but the `#lang` line, comments and whitespace has been read.
     form_seen: bool,
     /// Every comment that cannot be documentation.
@@ -165,7 +165,8 @@ impl Reader<'_> {
             return Ok(());
         }
         if self.cursor.peek(0) == Some(b';') {
-            let candidate = self.depth == 0 && self.cursor.line_start() && triple(&self.cursor);
+            let candidate =
+                self.delimiters.is_empty() && self.cursor.line_start() && triple(&self.cursor);
             self.cursor.skip_to_line_end();
             let line = self.cursor.since(start);
             if candidate {
@@ -200,11 +201,11 @@ impl Reader<'_> {
                 return Ok(());
             },
             Some(b'(' | b'[' | b'{') => {
-                self.depth = self.depth.saturating_add(1);
+                self.delimiters.push(());
                 self.cursor.skip(1);
             },
             Some(b')' | b']' | b'}') => {
-                self.depth = self.depth.saturating_sub(1);
+                self.delimiters.pop();
                 self.cursor.skip(1);
             },
             _ => {
@@ -414,11 +415,11 @@ const fn delimits(byte: u8) -> bool {
 fn blocks(source: &str, lines: &[(Range<usize>, bool)]) -> Vec<(Range<usize>, bool)> {
     let mut blocks: Vec<(Range<usize>, bool)> = Vec::new();
     for (line, before_any_form) in lines {
-        let end = if source.as_bytes().get(line.end) == Some(&b'\n') {
-            line.end.saturating_add(1)
-        } else {
-            line.end
-        };
+        let end = line
+            .end
+            .checked_add(1)
+            .filter(|_| source.as_bytes().get(line.end) == Some(&b'\n'))
+            .unwrap_or(line.end);
         match blocks.last_mut() {
             Some((block, _)) if block.end == line.start => block.end = end,
             _ => blocks.push((line.start..end, *before_any_form)),

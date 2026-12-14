@@ -19,7 +19,6 @@ use super::scan::{Cursor, Error, continues_identifier};
 const COMMENT_OPEN_BYTES: usize = "(*".len();
 const COMMENT_CLOSE_BYTES: usize = "*)".len();
 const DOCUMENTATION_OPEN_BYTES: usize = "(**".len();
-const ESCAPED_CHARACTER_PREFIX_BYTES: usize = 2;
 const MAX_ESCAPE_SUFFIX_BYTES: usize = 4;
 
 /// The range of every comment in `source` that is not documentation.
@@ -49,16 +48,16 @@ pub(super) fn refused(source: &str) -> Result<Vec<Range<usize>>, Error> {
 
 /// Read the rest of a comment whose `(*` has been read, nested comments and the literals inside it included.
 fn comment(cursor: &mut Cursor<'_>, start: usize) -> Result<(), Error> {
-    let mut depth = 1_usize;
-    while depth > 0 {
+    let mut delimiters = vec![()];
+    while !delimiters.is_empty() {
         if cursor.done() {
             return Err(Cursor::error(start, "an unterminated comment"));
         }
         if cursor.looking_at("(*") {
-            depth = depth.saturating_add(1);
+            delimiters.push(());
             cursor.skip(COMMENT_OPEN_BYTES);
         } else if cursor.looking_at("*)") {
-            depth = depth.saturating_sub(1);
+            delimiters.pop();
             cursor.skip(COMMENT_CLOSE_BYTES);
         } else if !literal(cursor, false)? {
             cursor.bump();
@@ -90,23 +89,21 @@ fn literal(cursor: &mut Cursor<'_>, code: bool) -> Result<bool, Error> {
 
 /// Read a quoted string, `{|…|}` or `{id|…|id}` with a lowercase `id`, if one opens at the cursor.
 fn quoted(cursor: &mut Cursor<'_>, start: usize) -> Result<bool, Error> {
-    let mut width = 1_usize;
-    while cursor
-        .peek(width)
-        .is_some_and(|byte| byte.is_ascii_lowercase() || byte == b'_')
-    {
-        width = width.saturating_add(1);
-    }
-    if cursor.peek(width) != Some(b'|') {
+    let Some(rest) = cursor.remaining().strip_prefix('{') else {
+        return Ok(false);
+    };
+    let length = rest
+        .bytes()
+        .take_while(|&b| b.is_ascii_lowercase() || b == b'_')
+        .count();
+    let Some((tag, body)) = rest.split_at_checked(length) else {
+        return Ok(false);
+    };
+    if !body.starts_with('|') {
         return Ok(false);
     }
-    let close = format!(
-        "|{}}}",
-        (1..width)
-            .filter_map(|offset| cursor.peek(offset).map(char::from))
-            .collect::<String>()
-    );
-    cursor.skip(width.saturating_add(1));
+    let close = format!("|{tag}}}");
+    cursor.skip(close.len());
     while !cursor.looking_at(&close) {
         if cursor.done() {
             return Err(Cursor::error(start, "an unterminated quoted string"));
@@ -121,31 +118,11 @@ fn quoted(cursor: &mut Cursor<'_>, start: usize) -> Result<bool, Error> {
 ///
 /// An escape is a backslash and up to four more characters before the closing quote, which covers `'\n'`, `'\''`, `'\123'`, `'\xff'` and `'\o377'`.
 fn character(cursor: &Cursor<'_>) -> usize {
-    if cursor.peek(1) == Some(b'\\') {
-        let escaped = cursor
-            .char_at(ESCAPED_CHARACTER_PREFIX_BYTES)
-            .map_or(1, char::len_utf8);
-        let mut width = ESCAPED_CHARACTER_PREFIX_BYTES.saturating_add(escaped);
-        for _ in 0..MAX_ESCAPE_SUFFIX_BYTES {
-            match cursor.peek(width) {
-                Some(b'\'') => return width.saturating_add(1),
-                Some(byte) if byte.is_ascii_alphanumeric() => width = width.saturating_add(1),
-                _ => return 0,
-            }
-        }
-        return 0;
-    }
-    match cursor.char_at(1) {
-        Some(character) if character != '\\' && character != '\n' => {
-            let width = 1_usize.saturating_add(character.len_utf8());
-            if cursor.peek(width) == Some(b'\'') {
-                width.saturating_add(1)
-            } else {
-                0
-            }
-        },
-        _ => 0,
-    }
+    cursor.character_width(
+        MAX_ESCAPE_SUFFIX_BYTES,
+        |c| c != '\\' && c != '\n',
+        |byte| byte.is_ascii_alphanumeric(),
+    )
 }
 
 #[cfg(test)]

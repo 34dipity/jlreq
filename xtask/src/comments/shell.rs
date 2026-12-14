@@ -65,7 +65,7 @@ impl Lexer<'_> {
     /// Read shell up to the end of the source or, inside a command substitution, past the parenthesis that closes it.
     fn code(&mut self, substitution: bool) -> Result<(), Error> {
         let opened = self.cursor.at();
-        let mut depth = 0_usize;
+        let mut delimiters = Vec::new();
         loop {
             let start = self.cursor.at();
             match self.cursor.peek(0) {
@@ -88,15 +88,15 @@ impl Lexer<'_> {
                     }
                 },
                 Some(b'(') => {
-                    depth = depth.saturating_add(1);
+                    delimiters.push(());
                     self.cursor.skip(1);
                 },
-                Some(b')') if substitution && depth == 0 => {
+                Some(b')') if substitution && delimiters.is_empty() => {
                     self.cursor.skip(1);
                     return Ok(());
                 },
                 Some(b')') => {
-                    depth = depth.saturating_sub(1);
+                    delimiters.pop();
                     self.cursor.skip(1);
                 },
                 Some(b'<') if self.cursor.looking_at("<<<") => {
@@ -212,20 +212,20 @@ impl Lexer<'_> {
 
     /// Read an arithmetic expansion whose `$((` has been read, up to and past the `))` that closes it.
     fn arithmetic(&mut self, start: usize) -> Result<(), Error> {
-        let mut depth = 0_usize;
+        let mut delimiters = Vec::new();
         loop {
             match self.cursor.peek(0) {
                 None => return Err(Cursor::error(start, "an unterminated arithmetic expansion")),
                 Some(b'(') => {
-                    depth = depth.saturating_add(1);
+                    delimiters.push(());
                     self.cursor.skip(1);
                 },
-                Some(b')') if depth == 0 && self.cursor.peek(1) == Some(b')') => {
+                Some(b')') if delimiters.is_empty() && self.cursor.peek(1) == Some(b')') => {
                     self.cursor.skip(ARITHMETIC_CLOSE_BYTES);
                     return Ok(());
                 },
                 Some(b')') => {
-                    depth = depth.saturating_sub(1);
+                    delimiters.pop();
                     self.cursor.skip(1);
                 },
                 Some(_) => self.word_part()?,
@@ -235,18 +235,18 @@ impl Lexer<'_> {
 
     /// Read a parameter expansion whose `${` has been read, up to and past the `}` that closes it.
     fn parameter(&mut self, start: usize) -> Result<(), Error> {
-        let mut depth = 1_usize;
+        let mut delimiters = vec![()];
         loop {
             match self.cursor.peek(0) {
                 None => return Err(Cursor::error(start, "an unterminated parameter expansion")),
                 Some(b'{') => {
-                    depth = depth.saturating_add(1);
+                    delimiters.push(());
                     self.cursor.skip(1);
                 },
                 Some(b'}') => {
-                    depth = depth.saturating_sub(1);
+                    delimiters.pop();
                     self.cursor.skip(1);
-                    if depth == 0 {
+                    if delimiters.is_empty() {
                         return Ok(());
                     }
                 },
