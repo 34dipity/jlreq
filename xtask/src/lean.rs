@@ -3365,6 +3365,30 @@ mod tests {
             ("(2..=3).contains(&stage)", "(1..=3).contains(&stage)"),
             ("cap.map_or(amount, |cap|", "cap.map_or(0, |cap|"),
             (
+                "WeightedLevel::for_weights(amount,",
+                "WeightedLevel::for_weights(0,",
+            ),
+            (
+                "level.floor_share(*weight, *capacity)",
+                "level.floor_share(1_i32, *capacity)",
+            ),
+            (
+                "scratch.assigned.push(share);",
+                "scratch.assigned.push(0_i64);",
+            ),
+            (
+                "scratch.remainder_eligible.push(fractional);",
+                "scratch.remainder_eligible.push(!fractional);",
+            ),
+            (
+                "level.target.checked_sub(assigned)",
+                "level.target.checked_add(assigned)",
+            ),
+            (
+                "scratch.assigned.push(amount.max(0_i64).min(*capacity));",
+                "scratch.assigned.push(amount.max(0_i64));",
+            ),
+            (
                 "clamped_wide_difference(i64::from(cap), i64::from(*adjustment))",
                 "clamped_wide_sum(i64::from(cap), i64::from(*adjustment))",
             ),
