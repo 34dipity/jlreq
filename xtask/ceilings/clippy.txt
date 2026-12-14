@@ -4,4 +4,4 @@
 #
 # The total of docs/strictness/clippy.toml, written with it by `cargo run -p xtask -- strict-clippy --bless`.
 # It may fall and never rise.
-191
+188

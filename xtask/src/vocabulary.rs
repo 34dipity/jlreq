@@ -69,7 +69,6 @@ use crate::process;
 use crate::shared::{self, Gate, array_header, basic_string, before_comment};
 
 const MIN_KANJI_STEM_CHARACTERS: usize = 2;
-const QUOTED_FRAGMENT_STRIDE: usize = 2;
 
 /// The name this gate is invoked by.
 const NAME: &str = "vocabulary";
@@ -632,7 +631,7 @@ fn check_construct_kinds(root: &Path, violations: &mut Vec<String>) -> io::Resul
         ),
         (
             "xtask/src/conform.rs",
-            construct_kinds_of_conform(&fs::read_to_string(root.join("xtask/src/conform.rs"))?),
+            construct_kinds_of_conform(&fs::read_to_string(root.join("xtask/src/conform.rs"))?)?,
         ),
     ];
 
@@ -743,36 +742,44 @@ fn construct_kinds_of_schema(source: &str) -> io::Result<BTreeSet<String>> {
 }
 
 /// The kinds the conformance reader's own list carries.
-fn construct_kinds_of_conform(source: &str) -> BTreeSet<String> {
-    let mut kinds = BTreeSet::new();
-    let Some(start) = source.find("CONSTRUCT_KINDS") else {
-        return kinds;
+fn construct_kinds_of_conform(source: &str) -> io::Result<BTreeSet<String>> {
+    let invalid = || {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "expected a string array in CONSTRUCT_KINDS",
+        )
     };
-
-    let region = &source[start..];
-    let Some(assignment) = region.find("= &[") else {
-        return kinds;
+    let syntax = crate::syntax::parse_file(source).map_err(io::Error::other)?;
+    let declared = syntax
+        .items
+        .iter()
+        .find_map(|item| {
+            let syn::Item::Const(item) = item else {
+                return None;
+            };
+            (item.ident == "CONSTRUCT_KINDS").then_some(item)
+        })
+        .ok_or_else(invalid)?;
+    let syn::Expr::Reference(reference) = declared.expr.as_ref() else {
+        return Err(invalid());
     };
-    let region = &region[assignment..];
-    let Some(open) = region.find('[') else {
-        return kinds;
+    let syn::Expr::Array(items) = reference.expr.as_ref() else {
+        return Err(invalid());
     };
-    let Some(close) = region.find(']') else {
-        return kinds;
-    };
-    if close <= open {
-        return kinds;
-    }
-    for piece in region[open..close]
-        .split('"')
-        .skip(1)
-        .step_by(QUOTED_FRAGMENT_STRIDE)
-    {
-        if !piece.is_empty() {
-            kinds.insert(piece.to_owned());
-        }
-    }
-    kinds
+    items
+        .elems
+        .iter()
+        .map(|item| {
+            let syn::Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(name),
+                ..
+            }) = item
+            else {
+                return Err(invalid());
+            };
+            Ok(name.value())
+        })
+        .collect()
 }
 
 /// Every rule address the trace emits resolves in the inventory.
@@ -958,7 +965,7 @@ mod tests {
                 &["ruby", "warichu"];
         "#;
         assert_eq!(
-            super::construct_kinds_of_conform(program),
+            super::construct_kinds_of_conform(program).expect("the constant has a string array"),
             BTreeSet::from(["ruby".to_owned(), "warichu".to_owned()])
         );
     }

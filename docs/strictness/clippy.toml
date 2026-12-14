@@ -124,7 +124,7 @@
 "clippy::map_err_ignore" = 1
 
 [files."xtask/src/vocabulary.rs"]
-"clippy::string_slice" = 4
+"clippy::string_slice" = 1
 
 [files."xtask/src/write.rs"]
 "clippy::disallowed_methods" = 5
