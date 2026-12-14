@@ -76,6 +76,57 @@ fn collect(tokens: TokenStream, ranges: &mut Vec<Range<usize>>) {
     }
 }
 
+/// Preserve code, byte offsets, and line endings while blanking comments and quoted literals.
+/// A documentation comment covers the spans of the attribute tokens it expands into.
+///
+/// # Errors
+///
+/// Return the byte position of a lexical error or an invalid span.
+pub(crate) fn code_skeleton(source: &str) -> std::io::Result<String> {
+    let lexed = token_ranges(source).map_err(|error| {
+        let start = error.span().byte_range().start;
+        std::io::Error::other(format!("invalid Rust token at byte {start}"))
+    });
+    proc_macro2::extra::invalidate_current_thread_spans();
+    let mut bytes: Vec<u8> = source
+        .bytes()
+        .map(|byte| {
+            if matches!(byte, b'\r' | b'\n') {
+                byte
+            } else {
+                b' '
+            }
+        })
+        .collect();
+    let mut covered = 0;
+    for range in lexed? {
+        if range.start < covered {
+            continue;
+        }
+        let token = source
+            .get(range.clone())
+            .ok_or_else(|| std::io::Error::other("invalid Rust token range"))?;
+        covered = range.end;
+        if token.starts_with("//")
+            || token.starts_with("/*")
+            || token.contains('"')
+            || (token.len() > 1 && token.contains('\''))
+        {
+            continue;
+        }
+        let slot = bytes
+            .get_mut(range)
+            .ok_or_else(|| std::io::Error::other("invalid output token range"))?;
+        slot.copy_from_slice(token.as_bytes());
+    }
+    String::from_utf8(bytes).map_err(std::io::Error::other)
+}
+
+#[cfg(test)]
+pub(crate) fn fixture_code(source: &str) -> String {
+    code_skeleton(source).expect("the fixture lexes")
+}
+
 #[cfg(test)]
 mod tests {
     use super::{parse_file, shebang_with_byte_order_mark, token_ranges};

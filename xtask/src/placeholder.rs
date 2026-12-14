@@ -139,7 +139,7 @@ fn survey() -> io::Result<Survey> {
             }
             survey.files = survey.files.saturating_add(1);
             let name = shared::repository_path(&source, &each.directory)?;
-            for finding in findings(&fs::read_to_string(&source)?) {
+            for finding in findings(&fs::read_to_string(&source)?)? {
                 survey.violations.push(message(&each.name, &name, &finding));
             }
         }
@@ -160,12 +160,12 @@ fn message(crate_name: &str, source: &str, finding: &Finding) -> String {
 }
 
 /// Every forbidden construct in one source file, in line order.
-fn findings(source: &str) -> Vec<Finding> {
-    let code = without_prose(source);
+fn findings(source: &str) -> io::Result<Vec<Finding>> {
+    let code = crate::syntax::code_skeleton(source)?;
     let mut found = placeholder_findings(&code);
     found.extend(suppression_findings(&code));
     found.sort_by_key(|finding| finding.line);
-    found
+    Ok(found)
 }
 
 /// Find the placeholder macros: a whole-token name, `!`, and an opening delimiter.
@@ -291,183 +291,14 @@ fn is_identifier_char(character: char) -> bool {
     character.is_alphanumeric() || character == '_'
 }
 
-/// The source with every comment, string literal and character literal blanked out.
-///
-/// Blanked rather than removed, and with the line breaks kept, so that an offset in the result falls on the line it falls on in the file and two tokens either side of a stripped comment do not join into a third.
-///
-/// This is stricter than `shared::code_only`, which strips `//` comments only.
-/// `docs/design/api-spine.md` records the same gap as work for the `purity` gate, where an unstripped literal hides a violation; here it would invent one, so the stricter scan is written locally rather than waited for.
-fn without_prose(source: &str) -> String {
-    let characters: Vec<char> = source.chars().collect();
-    let mut kept = String::with_capacity(source.len());
-    let mut index = 0;
-    while let Some(&character) = characters.get(index) {
-        let prose = match character {
-            '/' if at(&characters, index, 1) == Some('/') => Some(line_comment(&characters, index)),
-            '/' if at(&characters, index, 1) == Some('*') => {
-                Some(block_comment(&characters, index))
-            },
-            '"' => Some(string_literal(&characters, index)),
-            '\'' => character_literal(&characters, index),
-            'r' => raw_string(&characters, index),
-            _ => None,
-        };
-        if let Some(end) = prose {
-            let end = end.clamp(index.saturating_add(1), characters.len());
-            blank(&characters, index, end, &mut kept);
-            index = end;
-        } else {
-            kept.push(character);
-            index = index.saturating_add(1);
-        }
-    }
-    kept
-}
-
-/// Copy the characters in `[start, end)` into `kept` as spaces, keeping the line breaks.
-fn blank(characters: &[char], start: usize, end: usize, kept: &mut String) {
-    for character in characters.get(start..end).unwrap_or_default() {
-        kept.push(if *character == '\n' { '\n' } else { ' ' });
-    }
-}
-
-/// The character `offset` positions past `index`, if the source has one.
-fn at(characters: &[char], index: usize, offset: usize) -> Option<char> {
-    characters.get(index.saturating_add(offset)).copied()
-}
-
-/// The end of a `//` comment: the line break, which is code and stays.
-fn line_comment(characters: &[char], index: usize) -> usize {
-    let mut end = index;
-    while let Some(&character) = characters.get(end) {
-        if character == '\n' {
-            break;
-        }
-        end = end.saturating_add(1);
-    }
-    end
-}
-
-const COMMENT_DELIMITER_CHARACTERS: usize = 2;
-const ESCAPED_CHARACTER_CHARACTERS: usize = 2;
-const CHARACTER_LITERAL_CHARACTERS: usize = 3;
-const ESCAPED_CHARACTER_CLOSING_START: usize = 3;
-const RAW_STRING_PREFIX_CHARACTERS: usize = 2;
-
-/// The end of a `/* */` comment, which Rust allows to nest.
-fn block_comment(characters: &[char], index: usize) -> usize {
-    let mut end = index.saturating_add(COMMENT_DELIMITER_CHARACTERS);
-    let mut depth: usize = 1;
-    while depth > 0 {
-        let Some(&character) = characters.get(end) else {
-            return end;
-        };
-        match (character, at(characters, end, 1)) {
-            ('/', Some('*')) => {
-                depth = depth.saturating_add(1);
-                end = end.saturating_add(COMMENT_DELIMITER_CHARACTERS);
-            },
-            ('*', Some('/')) => {
-                depth = depth.saturating_sub(1);
-                end = end.saturating_add(COMMENT_DELIMITER_CHARACTERS);
-            },
-            _ => end = end.saturating_add(1),
-        }
-    }
-    end
-}
-
-/// The end of a `"` string literal, respecting backslash escapes.
-fn string_literal(characters: &[char], index: usize) -> usize {
-    let mut end = index.saturating_add(1);
-    while let Some(&character) = characters.get(end) {
-        match character {
-            '\\' => end = end.saturating_add(ESCAPED_CHARACTER_CHARACTERS),
-            '"' => return end.saturating_add(1),
-            _ => end = end.saturating_add(1),
-        }
-    }
-    end
-}
-
-/// How far past the quote an escaped character literal can close.
-///
-/// `'\u{10FFFF}'` is the longest one Rust admits, and its closing quote is eleven characters past the opening one.
-/// Bounding the search is what keeps a lifetime followed much later by a quote from swallowing the code between them.
-const ESCAPE_LIMIT: usize = 11;
-
-/// The end of a `'` character literal, or `None` when the quote opens a lifetime.
-///
-/// The distinction earns its place: `'"'` is a character literal holding a quotation mark,
-/// and reading it as the start of a string would blank the rest of the file.
-///
-/// The search for the closing quote of an escaped literal starts three past the opening one, because the shortest escape occupies two characters and the quote in `'\''` is the escaped one rather than the terminator.
-fn character_literal(characters: &[char], index: usize) -> Option<usize> {
-    if at(characters, index, 1) == Some('\\') {
-        for step in ESCAPED_CHARACTER_CLOSING_START..=ESCAPE_LIMIT {
-            if at(characters, index, step) == Some('\'') {
-                return Some(index.saturating_add(step).saturating_add(1));
-            }
-        }
-        return None;
-    }
-    if at(characters, index, CHARACTER_LITERAL_CHARACTERS - 1) == Some('\'') {
-        return Some(index.saturating_add(CHARACTER_LITERAL_CHARACTERS));
-    }
-    None
-}
-
-/// The end of a raw string literal starting at `r`, or `None` when `r` is just a letter.
-fn raw_string(characters: &[char], index: usize) -> Option<usize> {
-    if !opens_raw_string(characters, index) {
-        return None;
-    }
-    let mut hashes: usize = 0;
-    while at(characters, index, hashes.saturating_add(1)) == Some('#') {
-        hashes = hashes.saturating_add(1);
-    }
-    if at(characters, index, hashes.saturating_add(1)) != Some('"') {
-        return None;
-    }
-    let mut end = index
-        .saturating_add(hashes)
-        .saturating_add(RAW_STRING_PREFIX_CHARACTERS);
-    while let Some(&character) = characters.get(end) {
-        if character == '"' && closes_raw_string(characters, end.saturating_add(1), hashes) {
-            return Some(end.saturating_add(1).saturating_add(hashes));
-        }
-        end = end.saturating_add(1);
-    }
-    Some(end)
-}
-
-/// Whether the `r` at `index` begins a raw string rather than continuing an identifier.
-///
-/// A single `b` or `c` before it is the byte-string and C-string prefix, not a letter.
-fn opens_raw_string(characters: &[char], index: usize) -> bool {
-    let Some(previous_index) = index.checked_sub(1) else {
-        return true;
-    };
-    let Some(&previous) = characters.get(previous_index) else {
-        return true;
-    };
-    if previous == 'b' || previous == 'c' {
-        return previous_index
-            .checked_sub(1)
-            .and_then(|before| characters.get(before))
-            .is_none_or(|character| !is_identifier_char(*character));
-    }
-    !is_identifier_char(previous)
-}
-
-/// Whether `hashes` hash marks follow the quote at `from`, closing a raw string.
-fn closes_raw_string(characters: &[char], from: usize, hashes: usize) -> bool {
-    (0..hashes).all(|offset| at(characters, from, offset) == Some('#'))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{findings, message, survey, without_prose};
+    use super::{message, survey};
+    use crate::syntax::fixture_code as without_prose;
+
+    fn findings(source: &str) -> Vec<super::Finding> {
+        super::findings(source).expect("the fixture lexes")
+    }
 
     /// The constructs a fixture is found to contain, in line order.
     fn constructs(source: &str) -> Vec<&'static str> {

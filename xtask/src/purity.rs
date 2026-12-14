@@ -463,7 +463,7 @@ fn read_sources(core: &[CoreCrate]) -> io::Result<Vec<Sources>> {
         for source in shared::rust_sources(&directory)? {
             files.push((
                 shared::repository_path(&source, &directory)?,
-                code_only(&fs::read_to_string(&source)?),
+                crate::syntax::code_skeleton(&fs::read_to_string(&source)?)?,
             ));
         }
         all.push(Sources {
@@ -867,160 +867,6 @@ fn run_end(text: &[char], from: usize, keep: impl Fn(char) -> bool) -> usize {
     end
 }
 
-/// Everything a source says as code, with what the shared reader cannot see removed first.
-///
-/// `shared::code_only` drops `//` comments and says plainly that it tracks neither string literals nor block comments.
-/// That approximation is adequate for a scan looking for type *names*; it is not adequate for one looking for *literals*, where a `{:.3}` in a format string is a precision, a `0.5` in a block comment is prose, and a `//` inside a string literal is not the start of a comment.
-/// So the text it cannot see is blanked here first,
-/// and it then removes line comments from a source in which no `//` can be quoted.
-fn code_only(source: &str) -> String {
-    shared::code_only(&without_hidden_text(source))
-}
-
-/// The source with every block comment and every string, byte-string and character literal replaced by blanks.
-///
-/// Blanks rather than deletions, and newlines are kept, so that the line structure the `#![no_std]` check reads survives and two tokens either side of a comment do not become one.
-/// Line comments are left as they are for the shared reader to remove; they are recognized here only so that a quote inside one cannot open a string.
-fn without_hidden_text(source: &str) -> String {
-    let text: Vec<char> = source.chars().collect();
-    let mut kept = String::with_capacity(source.len());
-    let mut index = 0;
-    while let Some(&character) = text.get(index) {
-        if let Some(end) = line_comment_end(&text, index) {
-            kept.extend(text.get(index..end).unwrap_or_default());
-            index = end;
-        } else if let Some(end) = hidden_end(&text, index) {
-            blank(&text, index, end, &mut kept);
-            index = end;
-        } else {
-            kept.push(character);
-            index = index.saturating_add(1);
-        }
-    }
-    kept
-}
-
-/// Append `text[from..to]` as blanks, keeping the newlines.
-fn blank(text: &[char], from: usize, to: usize, kept: &mut String) {
-    for &character in text.get(from..to).unwrap_or_default() {
-        kept.push(if character == '\n' { '\n' } else { ' ' });
-    }
-}
-
-/// The index just past the non-code text starting at `index`, if any starts there.
-fn hidden_end(text: &[char], index: usize) -> Option<usize> {
-    block_comment_end(text, index)
-        .or_else(|| raw_string_end(text, index))
-        .or_else(|| string_end(text, index))
-        .or_else(|| character_end(text, index))
-}
-
-/// The index just past a `//` comment, which ends at the newline it does not include.
-fn line_comment_end(text: &[char], index: usize) -> Option<usize> {
-    (text.get(index) == Some(&'/') && text.get(index.saturating_add(1)) == Some(&'/'))
-        .then(|| run_end(text, index, |character| character != '\n'))
-}
-
-/// The index just past a `/* */` comment, which Rust allows to nest.
-fn block_comment_end(text: &[char], index: usize) -> Option<usize> {
-    if text.get(index) != Some(&'/') || text.get(index.saturating_add(1)) != Some(&'*') {
-        return None;
-    }
-    let mut depth = 0_usize;
-    let mut cursor = index;
-    while let Some(&character) = text.get(cursor) {
-        let next = text.get(cursor.saturating_add(1));
-        if character == '/' && next == Some(&'*') {
-            depth = depth.saturating_add(1);
-            cursor = cursor.saturating_add(2);
-        } else if character == '*' && next == Some(&'/') {
-            depth = depth.saturating_sub(1);
-            cursor = cursor.saturating_add(2);
-            if depth == 0 {
-                return Some(cursor);
-            }
-        } else {
-            cursor = cursor.saturating_add(1);
-        }
-    }
-    Some(text.len())
-}
-
-/// The index just past a `"..."` literal, escapes included.
-fn string_end(text: &[char], index: usize) -> Option<usize> {
-    if text.get(index) != Some(&'"') {
-        return None;
-    }
-    let mut cursor = index.saturating_add(1);
-    while let Some(&character) = text.get(cursor) {
-        match character {
-            '\\' => cursor = cursor.saturating_add(2),
-            '"' => return Some(cursor.saturating_add(1)),
-            _ => cursor = cursor.saturating_add(1),
-        }
-    }
-    Some(text.len())
-}
-
-/// The index just past an `r"..."`, `r#"..."#` or `br#"..."#` literal, which honors no escapes and ends only at a quote followed by its own number of hashes.
-fn raw_string_end(text: &[char], index: usize) -> Option<usize> {
-    if index
-        .checked_sub(1)
-        .and_then(|before| text.get(before))
-        .is_some_and(|&previous| previous.is_alphanumeric() || previous == '_')
-    {
-        return None;
-    }
-    let after_marker = match (text.get(index), text.get(index.saturating_add(1))) {
-        (Some('r'), _) => index.saturating_add(1),
-        (Some('b'), Some('r')) => index.saturating_add(2),
-        _ => return None,
-    };
-    let quote = run_end(text, after_marker, |character| character == '#');
-    if text.get(quote) != Some(&'"') {
-        return None;
-    }
-    let hashes = quote.checked_sub(after_marker)?;
-
-    let mut cursor = quote.saturating_add(1);
-    while let Some(&character) = text.get(cursor) {
-        if character == '"' {
-            let after_quote = cursor.saturating_add(1);
-            let closed = run_end(text, after_quote, |each| each == '#');
-            if closed
-                .checked_sub(after_quote)
-                .is_some_and(|count| count >= hashes)
-            {
-                return Some(after_quote.saturating_add(hashes));
-            }
-        }
-        cursor = cursor.saturating_add(1);
-    }
-    Some(text.len())
-}
-
-/// The index just past a `'x'` literal, or `None` when the quote opens a lifetime.
-///
-/// The two are told apart the way the language tells them apart: `'\n'` and `'a'` close,
-/// and `'a` in `&'a str` does not.
-fn character_end(text: &[char], index: usize) -> Option<usize> {
-    if text.get(index) != Some(&'\'') {
-        return None;
-    }
-    if text.get(index.saturating_add(1)) == Some(&'\\') {
-        let mut cursor = index.saturating_add(2);
-        while let Some(&character) = text.get(cursor) {
-            match character {
-                '\\' => cursor = cursor.saturating_add(2),
-                '\'' => return Some(cursor.saturating_add(1)),
-                _ => cursor = cursor.saturating_add(1),
-            }
-        }
-        return Some(text.len());
-    }
-    (text.get(index.saturating_add(2)) == Some(&'\'')).then(|| index.saturating_add(3))
-}
-
 /// What kind of item a public declaration introduces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Declared {
@@ -1301,10 +1147,11 @@ mod kani_laws;
 mod tests {
     use super::{
         CRATE_GRAPH, DependencyKind, GRAPH_HEADING, SEAM, SEAM_OWNER, SeamType, Sources,
-        backticked, check_kani, check_published_graph, check_row, check_seam_type, code_only,
-        declaration_of, declared_dependencies, dependency_subtable, dependency_table_kind,
-        float_literal, float_token, names_kani, package_name, published_graph,
+        backticked, check_kani, check_published_graph, check_row, check_seam_type, declaration_of,
+        declared_dependencies, dependency_subtable, dependency_table_kind, float_literal,
+        float_token, names_kani, package_name, published_graph,
     };
+    use crate::syntax::fixture_code as code_only;
     use crate::write::Scratch;
 
     /// A spine holding a crate-graph table of exactly `rows`, between two other sections.

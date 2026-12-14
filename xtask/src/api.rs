@@ -262,7 +262,11 @@ fn check_style_choice_mappings(
 
 /// Compare one module source with its exact allowlist in both directions.
 fn check_allowed_items(allowed: &AllowedModule, source: &str) -> Vec<String> {
-    let actual: BTreeSet<String> = declarations_of(source, "src/lib.rs")
+    let declarations = match declarations_of(source, "src/lib.rs") {
+        Ok(found) => found,
+        Err(error) => return vec![format!("invalid Rust module: {error}")],
+    };
+    let actual: BTreeSet<String> = declarations
         .into_iter()
         .filter(|declaration| {
             declaration.visibility == Visibility::Public && declaration.owner.is_none()
@@ -915,7 +919,7 @@ fn read_member(directory: &Path, listed: &str) -> io::Result<Member> {
     for source in &sources {
         let file = shared::repository_path(source, directory)?;
         let text = fs::read_to_string(source)?;
-        declarations.extend(declarations_of(&text, &file));
+        declarations.extend(declarations_of(&text, &file)?);
     }
     Ok(Member {
         path: name.replace('-', "_"),
@@ -1158,8 +1162,8 @@ impl Declaration {
 }
 
 /// Read every declaration of one source file.
-fn declarations_of(source: &str, file: &str) -> Vec<Declaration> {
-    let tokens = tokenize(&code_only(source));
+fn declarations_of(source: &str, file: &str) -> io::Result<Vec<Declaration>> {
+    let tokens = tokenize(&crate::syntax::code_skeleton(source)?);
     let mut cursor = Cursor::new(&tokens);
     let scope = Scope {
         owner: None,
@@ -1168,7 +1172,7 @@ fn declarations_of(source: &str, file: &str) -> Vec<Declaration> {
     };
     let mut found = Found::default();
     parse_block(&mut cursor, &scope, &mut found);
-    found.declarations
+    Ok(found.declarations)
 }
 
 /// What one file's parse produces: its declarations, and the macros it defines.
@@ -1200,174 +1204,6 @@ struct Scope {
     default_visibility: Visibility,
     /// The file being read.
     file: String,
-}
-
-/// Replace every comment, string literal and character literal with spaces.
-///
-/// Line structure survives exactly — each removed character becomes a space and every newline stays — so a finding still names the line it is on.
-/// Nested block comments, raw strings and byte strings are all handled, and a lifetime is not mistaken for a character literal.
-/// `shared::code_only` strips only `//`, which is enough for a token scan and not enough for a parse.
-fn code_only(source: &str) -> String {
-    let characters: Vec<char> = source.chars().collect();
-    let mut cleaned = String::with_capacity(source.len());
-    let mut index = 0_usize;
-    while let Some(&character) = characters.get(index) {
-        index = match character {
-            '/' if characters.get(index.saturating_add(1)) == Some(&'/') => {
-                blank_line_comment(&characters, index, &mut cleaned)
-            },
-            '/' if characters.get(index.saturating_add(1)) == Some(&'*') => {
-                blank_block_comment(&characters, index, &mut cleaned)
-            },
-            '"' => blank_quoted(&characters, index, '"', &mut cleaned),
-            '\'' if is_character_literal(&characters, index) => {
-                blank_quoted(&characters, index, '\'', &mut cleaned)
-            },
-            'r' | 'b' if starts_raw_string(&characters, index) => {
-                blank_raw_string(&characters, index, &mut cleaned)
-            },
-            _ => {
-                cleaned.push(character);
-                index.saturating_add(1)
-            },
-        };
-    }
-    cleaned
-}
-
-/// The blank that replaces one removed character: a newline stays a newline.
-const fn blank_of(character: char) -> char {
-    if character == '\n' { '\n' } else { ' ' }
-}
-
-/// Blank a `//` comment up to, but not including, the end of its line.
-fn blank_line_comment(characters: &[char], start: usize, cleaned: &mut String) -> usize {
-    let mut index = start;
-    while let Some(&character) = characters.get(index) {
-        if character == '\n' {
-            break;
-        }
-        cleaned.push(' ');
-        index = index.saturating_add(1);
-    }
-    index
-}
-
-/// Blank a `/* */` comment, honoring Rust's nesting.
-fn blank_block_comment(characters: &[char], start: usize, cleaned: &mut String) -> usize {
-    let mut index = start;
-    let mut depth = 0_usize;
-    while let Some(&character) = characters.get(index) {
-        let next = characters.get(index.saturating_add(1)).copied();
-        let pair = match (character, next) {
-            ('/', Some('*')) => {
-                depth = depth.saturating_add(1);
-                true
-            },
-            ('*', Some('/')) => {
-                depth = depth.saturating_sub(1);
-                true
-            },
-            _ => false,
-        };
-        if pair {
-            cleaned.push(' ');
-            cleaned.push(' ');
-            index = index.saturating_add(2);
-            if depth == 0 {
-                break;
-            }
-            continue;
-        }
-        cleaned.push(blank_of(character));
-        index = index.saturating_add(1);
-    }
-    index
-}
-
-/// Blank a literal delimited by `quote`, honoring backslash escapes.
-fn blank_quoted(characters: &[char], start: usize, quote: char, cleaned: &mut String) -> usize {
-    let mut index = start.saturating_add(1);
-    cleaned.push(' ');
-    while let Some(&character) = characters.get(index) {
-        cleaned.push(blank_of(character));
-        index = index.saturating_add(1);
-        if character == quote {
-            break;
-        }
-        if character != '\\' {
-            continue;
-        }
-        if let Some(&escaped) = characters.get(index) {
-            cleaned.push(blank_of(escaped));
-            index = index.saturating_add(1);
-        }
-    }
-    index
-}
-
-/// Whether the quote at `start` opens a character literal rather than a lifetime.
-fn is_character_literal(characters: &[char], start: usize) -> bool {
-    match characters.get(start.saturating_add(1)) {
-        Some('\\') => true,
-        Some(_) => characters.get(start.saturating_add(2)) == Some(&'\''),
-        None => false,
-    }
-}
-
-/// Whether a raw string literal starts here: `r"`, `r#"`, `br##"`, and so on.
-fn starts_raw_string(characters: &[char], start: usize) -> bool {
-    let mut index = start;
-    if characters.get(index) == Some(&'b') {
-        index = index.saturating_add(1);
-    }
-    if characters.get(index) != Some(&'r') {
-        return false;
-    }
-    index = index.saturating_add(1);
-    while characters.get(index) == Some(&'#') {
-        index = index.saturating_add(1);
-    }
-    characters.get(index) == Some(&'"')
-}
-
-/// Blank a raw string literal, matching its own hash count.
-fn blank_raw_string(characters: &[char], start: usize, cleaned: &mut String) -> usize {
-    let mut index = start;
-    let mut hashes = 0_usize;
-    while let Some(&character) = characters.get(index) {
-        cleaned.push(' ');
-        index = index.saturating_add(1);
-        match character {
-            '#' => hashes = hashes.saturating_add(1),
-            '"' => break,
-            _ => {},
-        }
-    }
-    while let Some(&character) = characters.get(index) {
-        cleaned.push(blank_of(character));
-        index = index.saturating_add(1);
-        if character == '"' && closes_raw_string(characters, index, hashes) {
-            for _ in 0..hashes {
-                cleaned.push(' ');
-                index = index.saturating_add(1);
-            }
-            break;
-        }
-    }
-    index
-}
-
-/// Whether `hashes` hashes follow, closing a raw string.
-fn closes_raw_string(characters: &[char], start: usize, hashes: usize) -> bool {
-    let mut index = start;
-    for _ in 0..hashes {
-        if characters.get(index) != Some(&'#') {
-            return false;
-        }
-        index = index.saturating_add(1);
-    }
-    true
 }
 
 /// One token: an identifier, a metavariable, a number, or punctuation.
@@ -2875,10 +2711,11 @@ mod tests {
         Openness, Receiver, StyleChoiceMapping, Surface, TypePath, Visibility,
         answers_a_closed_set, check_allowed_items, check_closed_choices, check_construction,
         check_exhaustiveness, check_forbidden_names, check_forbidden_signatures, check_projections,
-        check_published_answer_names, check_readability, check_style_choice_mappings, code_only,
+        check_published_answer_names, check_readability, check_style_choice_mappings,
         declarations_of, entries_of, obtainable_types, parse_signature_spec, reexported_names,
         results_in, tokenize,
     };
+    use crate::syntax::fixture_code as code_only;
     use std::collections::BTreeSet;
 
     fn redirected_fixture(
@@ -3085,7 +2922,7 @@ mod tests {
 
     /// Read one fixture source as if it were a crate's only file.
     fn read(source: &str) -> Vec<super::Declaration> {
-        declarations_of(source, "src/lib.rs")
+        declarations_of(source, "src/lib.rs").expect("the fixture lexes")
     }
 
     #[test]
