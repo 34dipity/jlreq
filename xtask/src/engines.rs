@@ -1432,6 +1432,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn milestone_prefixes_count_the_last_case_above_u64() {
+        let partition = Milestones {
+            counts: vec![u64::MAX, 1],
+            current: 2,
+        };
+        assert_eq!(partition.through(2).to_string(), "18446744073709551616");
+    }
+
     /// One engine's milestone files, and each way they can fail to be a partition.
     #[test]
     fn a_milestone_partition_is_read_from_its_files() {
