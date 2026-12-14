@@ -1815,6 +1815,85 @@ fn wire_document_preserves_the_weighted_figure_boundary_after_a_heading() {
     }
 }
 
+fn wrap_paragraph(count: usize) -> Value {
+    let clusters = (0..count)
+        .map(|i| json!({"range":[3*i,3*i+3],"advance":8}))
+        .collect::<Vec<_>>();
+    let breaks = (1..count)
+        .map(|i| json!({"offset":3*i,"kind":"allowed"}))
+        .collect::<Vec<_>>();
+    measured_block(
+        "p",
+        &json!({
+            "source":"日".repeat(count),"size":{"inline":8,"block":8},"frame":"full-em",
+            "clusters":clusters,"breaks":breaks,"alignment":"justify"
+        }),
+    )
+}
+
+#[test]
+fn wire_document_wraps_only_the_lines_that_intersect_the_illustration() {
+    for (mode, side, graphic, body) in [
+        (
+            "horizontal-tb",
+            "inline-start",
+            (0, 12),
+            [(0, 0), (16, 12), (16, 24), (0, 36)],
+        ),
+        (
+            "horizontal-tb",
+            "inline-end",
+            (24, 12),
+            [(0, 0), (0, 12), (0, 24), (0, 36)],
+        ),
+        (
+            "vertical-rl",
+            "inline-start",
+            (12, 0),
+            [(36, 0), (24, 16), (12, 16), (0, 0)],
+        ),
+        (
+            "vertical-rl",
+            "inline-end",
+            (12, 24),
+            [(36, 0), (24, 0), (12, 0), (0, 0)],
+        ),
+    ] {
+        let mut request = page_request(mode, [8, 4, 4, 1], [4, 0]);
+        request["blocks"] = json!([wrap_paragraph(12)]);
+        request["illustrations"] = json!([{
+            "id":"graphic","anchor":{"block_id":"p","offset":12},"size":{"inline":8,"block":20},
+            "wrap":{"side":side,"gap":8,"minimum_cells":2}
+        }]);
+        let answer = document_body("wrapped", &request).expect("four rows beside the illustration");
+        assert_eq!(answer["diagnostics"], json!([]));
+        assert_eq!(
+            answer["spreads"][0]["pages"][0]["columns"][0]["lines"],
+            json!([0, 5])
+        );
+        let lines = answer["lines"].as_array().expect("rows");
+        assert_eq!(lines.len(), 5);
+        assert_eq!(
+            lines[1],
+            json!({
+                "block_id":"graphic","page":1,"column":0,"x":graphic.0,"y":graphic.1,
+                "illustration":{"anchor":{"block_id":"p","offset":12},"placement":side,"size":{"inline":8,"block":20}}
+            })
+        );
+        for (((row, range), measure), (x, y)) in [0, 2, 3, 4]
+            .into_iter()
+            .zip([[0, 12], [12, 18], [18, 24], [24, 36]])
+            .zip([32, 16, 16, 32])
+            .zip(body)
+        {
+            assert_eq!(lines[row]["line"]["range"], json!(range));
+            assert_eq!(lines[row]["measure"], measure);
+            assert_eq!(lines[row]["x"], x);
+            assert_eq!(lines[row]["y"], y);
+        }
+    }
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
