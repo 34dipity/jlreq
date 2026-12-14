@@ -101,6 +101,33 @@ fn the_composer_can_be_reused_after_a_source_refusal() {
     );
 }
 
+#[test]
+fn a_ruby_base_cannot_end_in_the_middle_of_a_cluster() {
+    let text = shaped().expect("two measured characters");
+    let paragraph = Paragraph::builder(text.clone(), text.size().inline())
+        .build()
+        .expect("valid paragraph");
+    let split = FIRST_END.checked_add(1).expect("partial character");
+    let result = super::base_distribution_plan_from_extent(
+        &paragraph,
+        &Style::default(),
+        &super::BaseDistributionInput {
+            base_range: &(0..split),
+            annotation: &text,
+            annotation_range: &(0..SOURCE.len()),
+            distribution: crate::style::GroupRubyDistribution::Jis,
+            body_extent: crate::axis::WideExtent::zero(),
+        },
+    );
+    assert!(
+        matches!(
+            result,
+            Err(ComposeError::Invariant(InvariantId::ClusterSourceInvalid))
+        ),
+        "{result:?}"
+    );
+}
+
 fn split_character() -> Paragraph {
     let text = shaped().expect("valid source fixture");
     let advance = text.size().inline();
