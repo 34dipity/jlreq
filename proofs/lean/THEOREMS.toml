@@ -729,6 +729,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.illustration_ratio"
+module = "Jlreq.PageGrid"
+statement = "(a b inside outside : Nat) : keepsIllustration (a + b) a inside outside = true ↔ b * inside ≤ a * outside"
+type = "∀ (a b inside outside : Nat), Iff (@Eq.{1} Bool (Jlreq.PageGrid.keepsIllustration (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) a b) a inside outside) Bool.true) (@LE.le.{0} Nat instLENat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) b inside) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) a outside))"
+model = "Jlreq.PageGrid.keepsIllustration"
+spec = "4.3.5"
+witness = "Jlreq.PageGrid.illustration_ratio_witness"
+rust = "position"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.illustration_boundary"
+module = "Jlreq.PageGrid"
+statement = "(n : Nat) (positive : 0 < n) : keepsIllustration (3 * n) (2 * n) 2 1 = true ∧ keepsIllustration (3 * n) (2 * n - 1) 2 1 = false ∧ keepsIllustration (3 * n + 1) (2 * n) 2 1 = false"
+type = "∀ (n : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) n), And (@Eq.{1} Bool (Jlreq.PageGrid.keepsIllustration (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3))) n) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) n) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) Bool.true) (And (@Eq.{1} Bool (Jlreq.PageGrid.keepsIllustration (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3))) n) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) n) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) Bool.false) (@Eq.{1} Bool (Jlreq.PageGrid.keepsIllustration (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3))) n) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) n) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) Bool.false))"
+model = "Jlreq.PageGrid.keepsIllustration"
+spec = "4.3.5"
+witness = "Jlreq.PageGrid.illustration_boundary_witness"
+rust = "position"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.weighted_products"
+module = "Jlreq.PageGrid"
+statement = "(extent weight : Nat) (he : extent ≤ 2147483647) (hw : weight ≤ 2147483647) : weightedProduct extent weight = some (extent * weight)"
+type = "∀ (extent weight : Nat) (he : @LE.le.{0} Nat instLENat extent (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))) (hw : @LE.le.{0} Nat instLENat weight (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))), @Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.weightedProduct extent weight) (@Option.some.{0} Nat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) extent weight))"
+model = "Jlreq.PageGrid.weightedProduct"
+spec = "4.3.5"
+witness = "Jlreq.PageGrid.weighted_products_witness"
+rust = "weighted"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

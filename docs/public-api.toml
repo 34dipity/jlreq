@@ -115,6 +115,8 @@ items = [
   "FootnotePlacement",
   "Frame",
   "HeadingStart",
+  "Illustration",
+  "IllustrationPosition",
   "InputError",
   "InputErrorCode",
   "Inline",

@@ -11,9 +11,11 @@ use crate::model::{InputError, InputErrorCode, Size, WritingMode};
 
 mod cursor;
 mod footnotes;
+mod illustration;
 
 pub use cursor::{BlockHeading, HeadingStart, PageCursor};
 pub use footnotes::{FootnoteLine, FootnotePlacement};
+pub use illustration::{Illustration, IllustrationPosition};
 
 #[cfg(kani)]
 mod kani_laws;

@@ -481,4 +481,53 @@ private theorem carry_first_witness :
        ([6,6,6,6] ++ [5]).drop n = [6,6,6,6].drop n ++ [5]) :=
   carry_first 32 [6,6,6,6] [5] (by decide)
 
+/-- Checked product with the smallest native upper bound across the engines. -/
+def weightedProduct (extent weight : Nat) : Option Nat :=
+  if extent * weight ≤ 4611686018427387903 then some (extent * weight) else none
+
+/-- Whether an illustration remains on the original page, including the case of an exact fit. -/
+def keepsIllustration (depth room inside outside : Nat) : Bool :=
+  if depth ≤ room then true
+  else decide (room * outside ≥ (depth - room) * inside)
+
+/-- The relative test counts the portion beyond the edge once, even at equality. -/
+theorem illustration_ratio (a b inside outside : Nat) :
+    keepsIllustration (a + b) a inside outside = true ↔ b * inside ≤ a * outside := by
+  cases b with
+  | zero => simp [keepsIllustration]
+  | succ n =>
+    have larger : ¬ a + (n + 1) ≤ a := by omega
+    simp [keepsIllustration, larger]
+
+/-- At the default threshold the first length below twice the excess already defers the figure. -/
+theorem illustration_boundary (n : Nat) (positive : 0 < n) :
+    keepsIllustration (3 * n) (2 * n) 2 1 = true ∧
+    keepsIllustration (3 * n) (2 * n - 1) 2 1 = false ∧
+    keepsIllustration (3 * n + 1) (2 * n) 2 1 = false := by
+  simp [keepsIllustration] <;> omega
+
+/-- The products fit both signed 64-bit integers and OCaml's signed 63-bit integers. -/
+theorem weighted_products (extent weight : Nat) (he : extent ≤ 2147483647) (hw : weight ≤ 2147483647) :
+    weightedProduct extent weight = some (extent * weight) := by
+  have bound := Nat.mul_le_mul he hw
+  unfold weightedProduct
+  exact ite_eq_left (Nat.le_trans bound (by decide))
+
+/-- The illustration has forty-four units inside and twenty-two outside. -/
+private theorem illustration_ratio_witness :
+    keepsIllustration (44 + 22) 44 2 1 = true ↔ 22 * 2 ≤ 44 * 1 :=
+  illustration_ratio 44 22 2 1
+
+/-- At a fixed depth, the last unit of available room changes the outcome. -/
+private theorem illustration_boundary_witness :
+    keepsIllustration (3 * 22) (2 * 22) 2 1 = true ∧
+    keepsIllustration (3 * 22) (2 * 22 - 1) 2 1 = false ∧
+    keepsIllustration (3 * 22 + 1) (2 * 22) 2 1 = false :=
+  illustration_boundary 22 (by decide)
+
+/-- The largest pair of factors still fits the narrowest native product. -/
+private theorem weighted_products_witness :
+    weightedProduct 2147483647 2147483647 = some (2147483647 * 2147483647) :=
+  weighted_products 2147483647 2147483647 (by decide) (by decide)
+
 end Jlreq.PageGrid

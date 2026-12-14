@@ -138,6 +138,13 @@ impl<A: Axis> Extent<A> {
         self.units.signum()
     }
 
+    /// Compare weighted lengths without narrowing either product.
+    pub(crate) fn weighted(self, factor: i32) -> Option<WideExtent<A>> {
+        i64::from(self.units)
+            .checked_mul(i64::from(factor))
+            .map(WideExtent::from_wide)
+    }
+
     /// Divide the available span into whole cells and a trailing remainder.
     pub(crate) fn whole_cells(self, cell: Self) -> Option<(Self, Self)> {
         if !cell.is_positive() || cell > self {
