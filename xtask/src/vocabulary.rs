@@ -628,7 +628,7 @@ fn check_construct_kinds(root: &Path, violations: &mut Vec<String>) -> io::Resul
             "crates/jlreq-conformance/protocol.schema.json",
             construct_kinds_of_schema(&fs::read_to_string(
                 root.join("crates/jlreq-conformance/protocol.schema.json"),
-            )?),
+            )?)?,
         ),
         (
             "xtask/src/conform.rs",
@@ -696,52 +696,50 @@ fn construct_kinds_of_core(source: &str) -> BTreeSet<String> {
 /// The schema splits constructs across a `oneOf`, so a kind reaches a reader as a `const` on a branch of one shape and as an `enum` on a branch that groups several.
 /// Both are read,
 /// because a vocabulary that is only half-collected would report agreement it never checked.
-fn construct_kinds_of_schema(source: &str) -> BTreeSet<String> {
-    const MAX_KIND_WINDOW_BYTES: usize = 400;
-    let mut kinds = BTreeSet::new();
-    let Some(start) = source.find("\"construct\":") else {
-        return kinds;
+fn construct_kinds_of_schema(source: &str) -> io::Result<BTreeSet<String>> {
+    use crate::conform::Json;
+
+    let invalid = || {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "expected a construct kind in every schema branch",
+        )
     };
-    let region = &source[start..];
-    let end = region.find("\n    },").unwrap_or(region.len());
-    let region = &region[..end];
-
-    let mut rest = region;
-    while let Some(at) = rest.find("\"kind\":") {
-        let after = &rest[at.saturating_add("\"kind\":".len())..];
-        let stop = after.find("\"ruby_kind\"").unwrap_or(after.len());
-        let window = &after[..stop.min(MAX_KIND_WINDOW_BYTES)];
-        if let Some(constant) = window.find("\"const\":") {
-            let tail = &window[constant.saturating_add("\"const\":".len())..];
-            if let Some(value) = quoted(tail) {
-                kinds.insert(value);
-            }
-        }
-        if let Some(list) = window.find("\"enum\":") {
-            let tail = &window[list.saturating_add("\"enum\":".len())..];
-            if let Some(close) = tail.find(']') {
-                for value in tail[..close]
-                    .split('"')
-                    .skip(1)
-                    .step_by(QUOTED_FRAGMENT_STRIDE)
-                {
-                    if !value.is_empty() {
-                        kinds.insert(value.to_owned());
-                    }
+    let schema = Json::parse(source).map_err(|error| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("invalid protocol schema: {error:?}"),
+        )
+    })?;
+    let branches = schema
+        .get("$defs")
+        .and_then(|defs| defs.get("construct"))
+        .and_then(|construct| construct.get("oneOf"))
+        .and_then(Json::as_array)
+        .ok_or_else(invalid)?;
+    let mut kinds = BTreeSet::new();
+    for branch in branches {
+        let kind = branch
+            .get("properties")
+            .and_then(|fields| fields.get("kind"))
+            .ok_or_else(invalid)?;
+        match (kind.get("const"), kind.get("enum")) {
+            (Some(value), None) => {
+                kinds.insert(value.as_text().ok_or_else(invalid)?.to_owned());
+            },
+            (None, Some(values)) => {
+                let names = values
+                    .as_array()
+                    .filter(|names| !names.is_empty())
+                    .ok_or_else(invalid)?;
+                for name in names {
+                    kinds.insert(name.as_text().ok_or_else(invalid)?.to_owned());
                 }
-            }
+            },
+            _ => return Err(invalid()),
         }
-        rest = after;
     }
-    kinds
-}
-
-/// The first double-quoted string of a fragment.
-fn quoted(text: &str) -> Option<String> {
-    let open = text.find('"')?;
-    let rest = &text[open.saturating_add(1)..];
-    let close = rest.find('"')?;
-    Some(rest[..close].to_owned())
+    Ok(kinds)
 }
 
 /// The kinds the conformance reader's own list carries.
@@ -943,7 +941,7 @@ mod tests {
         ]}}}"#
             .replace('@', &"組".repeat(200));
         assert_eq!(
-            super::construct_kinds_of_schema(&schema),
+            super::construct_kinds_of_schema(&schema).expect("the schema declares two branches"),
             BTreeSet::from([
                 "ruby".to_owned(),
                 "formula".to_owned(),

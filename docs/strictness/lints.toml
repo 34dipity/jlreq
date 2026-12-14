@@ -121,7 +121,7 @@
 "crates/jlreq-core/tests/trace_addresses.rs" = 1
 "crates/jlreq-core/tests/trace_goldens.rs" = 1
 "xtask/src/repository.rs" = 14
-"xtask/src/vocabulary.rs" = 11
+"xtask/src/vocabulary.rs" = 7
 
 [wrapping-counter]
 
