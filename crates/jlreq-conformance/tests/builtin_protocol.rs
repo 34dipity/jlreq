@@ -912,6 +912,90 @@ fn wire_document_runner_preserves_versions_in_a_mixed_suite() {
     assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
 }
 
+fn measured_block(id: &str, text: &Value) -> Value {
+    json!({"id":id,"kind":"paragraph","text":text})
+}
+
+fn migrated_response(body: &Value) -> Value {
+    if let Some(refusal) = body.get("refusal") {
+        return json!({
+            "refusal": {"block_id":"p","code":refusal["code"],"range":refusal["range"]},
+        });
+    }
+    let tagged = |key: &str, field: &str| {
+        body[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|item| json!({"block_id":"p",(field):item}))
+            .collect::<Vec<_>>()
+    };
+    json!({
+        "grid":null, "spreads":[],
+        "lines":tagged("lines", "line"),
+        "diagnostics":tagged("diagnostics", "diagnostic"),
+    })
+}
+
+#[test]
+fn wire_document_migrates_every_legacy_paragraph_including_refusals() {
+    let mut input = String::new();
+    let mut expected = Vec::new();
+    for row in include_str!("../suite.ndjson").lines() {
+        let case = parse_json(row).expect("published case");
+        let id = case["id"].as_str().expect("case identifier");
+        let mut text = case["request"].as_object().expect("measured text").clone();
+        let extent = text.remove("line_extent").expect("measure");
+        let mode = text
+            .remove("writing_mode")
+            .unwrap_or(json!("horizontal-tb"));
+        let block = measured_block("p", &Value::Object(text));
+        let request = json!({"writing_mode":mode,"line_extent":extent,"blocks":[block]});
+        input.push_str(&document_message(id, "request", &request).to_string());
+        input.push('\n');
+        expected.push(document_message(
+            id,
+            "response",
+            &migrated_response(&case["expected"]),
+        ));
+    }
+    assert_eq!(expected.len(), 183);
+    let output =
+        document_exchange("paragraph-migration", input.as_bytes()).expect("document cases");
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    assert!(output.stderr.is_empty());
+    let actual = utf8(&output.stdout);
+    assert!(actual.ends_with('\n'));
+    assert_eq!(actual.lines().count(), expected.len());
+    for (line, message) in actual.lines().zip(expected) {
+        assert_eq!(line, message.to_string(), "{}", message["id"]);
+    }
+}
+
+#[test]
+fn wire_document_keeps_local_byte_ranges_in_logical_block_order() {
+    let text = json!({
+        "source":"日", "size":{"inline":8,"block":8}, "frame":"full-em",
+        "clusters":[{"range":[0,3],"advance":8}]
+    });
+    let request = json!({
+        "writing_mode":"vertical-rl", "line_extent":16,
+        "blocks":[measured_block("z",&text), measured_block("a",&text)]
+    });
+    let message = document_message("two-paragraphs", "request", &request);
+    let output =
+        document_exchange("two-paragraphs", format!("{message}\n").as_bytes()).expect("two blocks");
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    let answer = parse_json(&utf8(&output.stdout)).expect("document");
+    let lines = answer["response"]["lines"].as_array().expect("lines");
+    assert_eq!(lines.len(), 2);
+    for (item, id) in lines.iter().zip(["z", "a"]) {
+        assert_eq!(item["block_id"], id);
+        assert_eq!(item["line"]["range"], json!([0, 3]));
+        assert_eq!(item["line"]["clusters"][0]["writing_mode"], "vertical-rl");
+    }
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
