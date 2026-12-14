@@ -2169,6 +2169,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Search.picture_priority"
+module = "Jlreq.Search"
+statement = "(common xs ys : List Nat) (a b : Nat) (different : a ≠ b) : earlierPictures (common ++ a :: xs) (common ++ b :: ys) = true ↔ a < b"
+type = ""
+model = "Jlreq.Search.earlierPictures"
+spec = "docs/adr/prefer-earlier-illustrations-on-equal-cuts.md"
+witness = "Jlreq.Search.picture_priority_witness"
+rust = "compare"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Search.picture_address"
+module = "Jlreq.Search"
+statement = "(n p q a b : Nat) (first : 0 < p) (second : 0 < q) (left : a < n) (right : b < n) : pictureIndex n p a < pictureIndex n q b ↔ p < q ∨ p = q ∧ a < b"
+type = ""
+model = "Jlreq.Search.pictureIndex"
+spec = "docs/adr/prefer-earlier-illustrations-on-equal-cuts.md"
+witness = "Jlreq.Search.picture_address_witness"
+rust = "picture_columns"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

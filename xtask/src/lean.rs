@@ -3455,6 +3455,15 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        ("(at.page(), at.column())", "(at.column(), at.page())"),
+        (
+            "self.picture_columns().cmp(other.picture_columns())",
+            "other.picture_columns().cmp(self.picture_columns())",
+        ),
+        (
+            ".flat_map(|step| {\n            step.pictures",
+            ".flat_map(|step| {\n            step.tables",
+        ),
         ("self.state.booked.take()", "None"),
         (
             "plan.relative_choice(picture, room)",
