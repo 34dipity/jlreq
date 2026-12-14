@@ -3444,6 +3444,48 @@ mod tests {
     }
 
     #[test]
+    fn the_blank_line_expression_preserves_the_actual_byte_patterns() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        let file = "crates/jlreq-conformance/src/transport.rs";
+        let model = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree.text(file).expect("reader").to_owned();
+        let terms = tree.text(model).expect("definitions").to_owned();
+        tree.texts
+            .insert(file.to_owned(), source.replace("b'\\t'", "b'\\x09'"));
+        super::wire::check(&tree, &list).expect("the same byte in hexadecimal");
+        for (before, after) in [
+            ("b'\\t'", "b'\\x0c'"),
+            (".all(|byte|", ".any(|byte|"),
+            ("matches!(byte,", "matches!(&0,"),
+            ("!blank_line(bytes)", "blank_line(bytes)"),
+            ("!blank_line(bytes)", "!blank_line(&[])"),
+            (
+                "fn blank_line(",
+                "macro_rules! matches { ($($x:tt)*) => { true } }\nfn blank_line(",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(file.to_owned(), source.replace(before, after));
+            assert!(
+                super::wire::check(&tree, &list).is_err(),
+                "accepted {after}"
+            );
+        }
+        tree.texts
+            .insert(file.to_owned(), source.replace("b'\\t'", "b'\\x0c'"));
+        tree.texts.insert(
+            model.to_owned(),
+            terms.replace("b == 9 || b == 10", "b == 12 || b == 10"),
+        );
+        super::wire::check(&tree, &list).expect("the changed branch must reach Lean");
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
