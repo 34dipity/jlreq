@@ -261,3 +261,37 @@ fn decoding_agrees_with_rfc_3629_through_four_bytes() {
     );
     kani::cover!(true, "jlreq-law-reached");
 }
+
+#[kani::proof]
+#[kani::unwind(6)]
+fn a_pair_of_suite_rules_needs_two_distinct_nonempty_names() {
+    use crate::validation::{RuleError, unique_rules};
+    let field = |tag: u8| match tag {
+        0 => None,
+        1 => Some(""),
+        2 => Some("a"),
+        _ => Some("日"),
+    };
+    let a: u8 = kani::any();
+    let b: u8 = kani::any();
+    let mut previous = None;
+    let result = unique_rules([field(a), field(b)].into_iter(), |rule| {
+        previous.replace(rule) != Some(rule)
+    });
+    let invalid = a < 2 || b < 2;
+    let repeated = a == 2 && b == 2 || a > 2 && b > 2;
+    let agrees = match result {
+        Err(RuleError::InvalidName) => invalid,
+        Err(RuleError::Repeated(rule)) => repeated && Some(rule) == field(a),
+        Ok(()) => !invalid && !repeated,
+    };
+    kani::assert(agrees, "jlreq-law-assertion:rule-pair");
+    kani::cover!(
+        result.is_err() && b == 0 && a > 1,
+        "jlreq-law-branch:missing"
+    );
+    kani::cover!(result.is_err() && a == 1, "jlreq-law-branch:empty");
+    kani::cover!(result.is_err() && repeated, "jlreq-law-branch:repeated");
+    kani::cover!(result.is_ok(), "jlreq-law-branch:distinct");
+    kani::cover!(true, "jlreq-law-reached");
+}

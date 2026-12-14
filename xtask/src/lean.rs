@@ -3320,7 +3320,8 @@ mod tests {
         (
             "crates/jlreq-conformance/src/validation.rs",
             &[
-                ("!seen.insert(rule)", "seen.insert(rule)"),
+                ("!insert(rule)", "insert(rule)"),
+                ("seen.insert(rule)", "!seen.insert(rule)"),
                 ("!rule.is_empty()", "rule.is_empty()"),
                 ("if rules.is_empty() {", "if false {"),
                 ("if start > end {", "if start >= end {"),

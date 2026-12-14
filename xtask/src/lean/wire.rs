@@ -18,6 +18,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("fresh_rules", "validate_rules"),
+        ("suite_priority", "request_header"),
         ("identity_exact", "envelope_identity"),
         ("header_priority", "request_header"),
         ("failure_index", "request_header"),
@@ -400,6 +402,7 @@ def readStream (answer : Handler) (chunks : List (List UInt8)) :
 fn request_fields(tree: &Tree) -> Result<(), Error> {
     let production = required(tree, "crates/jlreq-conformance/src/validation.rs")?;
     primitives(production, IDENTITY)?;
+    suite_fields(tree, production)?;
     let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
     let parsed = syntax::parse_file(core).map_err(|error| Error::Syntax(error.to_string()))?;
     let mut items = parsed.items.into_iter().filter_map(|item| {
@@ -433,6 +436,159 @@ fn request_fields(tree: &Tree) -> Result<(), Error> {
         &HEADER.replace("SPEC_REVISION", &revision.value()),
     )
 }
+
+fn suite_fields(tree: &Tree, production: &str) -> Result<(), Error> {
+    for (guard, predicate) in [
+        ("!insert(rule)", "!seen.contains label"),
+        ("insert(rule)", "seen.contains label"),
+    ] {
+        if primitives(production, &SUITE_RULES.replace("REPEATED", guard)).is_ok() {
+            return definitions(tree, MODEL, "Wire", &LABELS.replace("FRESH", predicate));
+        }
+    }
+    Err(Error::Unsupported("suite metadata validation"))
+}
+
+const LABELS: &str = "def freshRules : List String → List String → Bool
+  | _, [] => true
+  | seen, label :: rest =>
+    decide (0 < label.length) && FRESH && freshRules (label :: seen) rest
+
+def suiteFault (labels : List String) (validResponse : Bool) : Option Nat :=
+  if labels.isEmpty || !freshRules [] labels then some 0
+  else if !validResponse then some 1
+  else none";
+
+const SUITE_RULES: &str = r#"use std::collections::BTreeSet;
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RuleError<'a> {
+    InvalidName,
+    Repeated(&'a str),
+}
+/// The codes a `refusal` response may carry: the refusals a published reading makes the answer to a request, which `docs/decisions/construct-break-refusal.md` is the one of.
+const REFUSAL_CODES: &[&str] = &["input.break-inside-construct"];
+pub(crate) fn unique_rules<'a>(
+    rules: impl Iterator<Item = Option<&'a str>>,
+    mut insert: impl FnMut(&'a str) -> bool,
+) -> Result<(), RuleError<'a>> {
+    for label in rules {
+        let rule = label
+            .filter(|rule| !rule.is_empty())
+            .ok_or(RuleError::InvalidName)?;
+        if REPEATED {
+            return Err(RuleError::Repeated(rule));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_rules(value: &Value) -> Result<(), ValidationError> {
+    let rules = array(value, "suite rules")?;
+    if rules.is_empty() {
+        return Err("suite rules must not be empty".into());
+    }
+    let mut seen = BTreeSet::new();
+    match unique_rules(rules.iter().map(Value::as_str), |rule| seen.insert(rule)) {
+        Ok(()) => Ok(()),
+        Err(RuleError::InvalidName) => Err("each suite rule must be a non-empty string".into()),
+        Err(RuleError::Repeated(rule)) => Err(format!("suite rule {rule:?} is repeated").into()),
+    }
+}
+
+/// A response body: a layout, which is its `lines` and `diagnostics`, or a `refusal` and nothing beside it.
+///
+/// A refusal holds one of [`REFUSAL_CODES`] and the byte range it refuses, which is empty when it names one offset.
+pub(crate) fn validate_response(value: &Value) -> Result<(), ValidationError> {
+    let response = object(value, "response")?;
+    if let Some(body) = response.get("refusal") {
+        only_fields(response, &["refusal"], "refusal response")?;
+        let refusal = object(body, "refusal")?;
+        only_fields(refusal, &["code", "range"], "refusal")?;
+        enum_string(refusal.get("code"), "refusal code", REFUSAL_CODES)?;
+        let (start, end) = offset_pair(required(refusal, "range")?, "refusal range")?;
+        if start > end {
+            return Err("refusal range must be ordered".into());
+        }
+        return Ok(());
+    }
+    only_fields(response, &["lines", "diagnostics"], "response")?;
+    for line in array(required(response, "lines")?, "lines")? {
+        validate_line(line)?;
+    }
+    for diagnostic in array(required(response, "diagnostics")?, "diagnostics")? {
+        validate_diagnostic(diagnostic)?;
+    }
+    Ok(())
+}
+
+fn validate_attachment(value: &Value) -> Result<(), ValidationError> {
+    let attachment = object(value, "attachment")?;
+    only_fields(
+        attachment,
+        &[
+            "construct",
+            "range",
+            "inline",
+            "block",
+            "advance",
+            "size",
+            "writing_mode",
+            "transform",
+            "symbol",
+        ],
+        "attachment",
+    )?;
+    offset(attachment.get("construct"), "attachment construct ordinal")?;
+    let symbol = required(attachment, "symbol")?;
+    if symbol.is_null() {
+        range(required(attachment, "range")?, "attachment range")?;
+    } else {
+        let (start, end) = offset_pair(required(attachment, "range")?, "attachment range")?;
+        if start != end {
+            return Err("a repeated-symbol attachment has an empty shaped range".into());
+        }
+        one_char(Some(symbol), "attachment symbol")?;
+    }
+    i32_value(attachment.get("inline"), "attachment inline")?;
+    i32_value(attachment.get("block"), "attachment block")?;
+    non_negative_i32(attachment.get("advance"), "attachment advance")?;
+    validate_size(required(attachment, "size")?)?;
+    writing_mode(attachment.get("writing_mode"))?;
+    transform(attachment.get("transform"))?;
+    Ok(())
+}
+
+fn validate_diagnostic(value: &Value) -> Result<(), ValidationError> {
+    let diagnostic = object(value, "diagnostic")?;
+    only_fields(
+        diagnostic,
+        &["code", "severity", "range", "jlreq"],
+        "diagnostic",
+    )?;
+    non_empty_string(diagnostic.get("code"), "diagnostic code")?;
+    enum_string(
+        diagnostic.get("severity"),
+        "diagnostic severity",
+        &["info", "warning", "error"],
+    )?;
+    match diagnostic.get("range") {
+        Some(range_value) if range_value.is_null() => {},
+        Some(range_value) => {
+            range(range_value, "diagnostic range")?;
+        },
+        None => return Err("diagnostic range is required (and may be null)".into()),
+    }
+    non_empty_string(diagnostic.get("jlreq"), "diagnostic jlreq reference")?;
+    Ok(())
+}
+
+fn range(value: &Value, name: &str) -> Result<(usize, usize), ValidationError> {
+    let (start, end) = offset_pair(value, name)?;
+    if start >= end {
+        return Err(format!("{name} must be non-empty and ordered").into());
+    }
+    Ok((start, end))
+}"#;
 
 const IDENTITY: &str = r#"pub(crate) const PROTOCOL: &str = "jlreq.conformance/1";
 pub(crate) const DOCUMENT_PROTOCOL: &str = "jlreq.conformance/2";

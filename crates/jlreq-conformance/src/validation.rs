@@ -984,22 +984,38 @@ fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RuleError<'a> {
+    InvalidName,
+    Repeated(&'a str),
+}
+
+pub(crate) fn unique_rules<'a>(
+    rules: impl Iterator<Item = Option<&'a str>>,
+    mut insert: impl FnMut(&'a str) -> bool,
+) -> Result<(), RuleError<'a>> {
+    for label in rules {
+        let rule = label
+            .filter(|rule| !rule.is_empty())
+            .ok_or(RuleError::InvalidName)?;
+        if !insert(rule) {
+            return Err(RuleError::Repeated(rule));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn validate_rules(value: &Value) -> Result<(), ValidationError> {
     let rules = array(value, "suite rules")?;
     if rules.is_empty() {
         return Err("suite rules must not be empty".into());
     }
     let mut seen = BTreeSet::new();
-    for rule in rules {
-        let rule = rule
-            .as_str()
-            .filter(|rule| !rule.is_empty())
-            .ok_or_else(|| "each suite rule must be a non-empty string".to_owned())?;
-        if !seen.insert(rule) {
-            return Err(format!("suite rule {rule:?} is repeated").into());
-        }
+    match unique_rules(rules.iter().map(Value::as_str), |rule| seen.insert(rule)) {
+        Ok(()) => Ok(()),
+        Err(RuleError::InvalidName) => Err("each suite rule must be a non-empty string".into()),
+        Err(RuleError::Repeated(rule)) => Err(format!("suite rule {rule:?} is repeated").into()),
     }
-    Ok(())
 }
 
 pub(crate) fn required_string(

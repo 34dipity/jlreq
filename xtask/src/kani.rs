@@ -1301,6 +1301,7 @@ mod tests {
                 "transport::kani_laws::short_number_tokens_require_a_digit_and_disallow_leading_zeroes",
                 "transport::kani_laws::chunk_accounting_accepts_exactly_representable_in_limit_sums",
                 "transport::kani_laws::decoding_agrees_with_rfc_3629_through_four_bytes",
+                "transport::kani_laws::a_pair_of_suite_rules_needs_two_distinct_nonempty_names",
             ]
         );
         assert!(findings.is_empty(), "{findings:?}");
@@ -2064,6 +2065,7 @@ fn helper() -> bool { true }
                 "transport::kani_laws::short_number_tokens_require_a_digit_and_disallow_leading_zeroes",
                 "transport::kani_laws::chunk_accounting_accepts_exactly_representable_in_limit_sums",
                 "transport::kani_laws::decoding_agrees_with_rfc_3629_through_four_bytes",
+                "transport::kani_laws::a_pair_of_suite_rules_needs_two_distinct_nonempty_names",
             ]
         );
         let tooling = packages

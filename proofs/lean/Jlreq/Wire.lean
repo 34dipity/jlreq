@@ -723,4 +723,49 @@ private theorem failure_index_witness :
     earliest ([true, true, true] ++ false :: [false]) = some [true, true, true].length :=
   failure_index [true, true, true] [false] rfl
 
+/-- Reject an empty label or a name already inserted into the set. -/
+def freshRules : List String → List String → Bool
+  | _, [] => true
+  | seen, label :: rest =>
+    decide (0 < label.length) && !seen.contains label && freshRules (label :: seen) rest
+
+/-- The metadata validator reads the rule names before the recorded response. -/
+def suiteFault (labels : List String) (validResponse : Bool) : Option Nat :=
+  if labels.isEmpty || !freshRules [] labels then some 0
+  else if !validResponse then some 1
+  else none
+
+/-- At each insertion the remaining names must be distinct and absent from the prior set. -/
+theorem fresh_rules (seen labels : List String) :
+    freshRules seen labels = true ↔
+      labels.Nodup ∧ (labels.all fun label => decide (0 < label.length ∧ label ∉ seen)) = true := by
+  induction labels generalizing seen with
+  | nil => simp [freshRules]
+  | cons label rest ih =>
+    simp [freshRules, ih]
+    grind
+
+/-- A malformed answer cannot mask a missing or repeated rule name. -/
+theorem suite_priority (labels : List String) (validResponse : Bool) :
+    suiteFault labels validResponse = some 1 ↔
+      labels ≠ [] ∧ labels.Nodup ∧ (labels.all fun label => decide (0 < label.length)) = true ∧
+      validResponse = false := by
+  have checks := fresh_rules [] labels
+  simp at checks
+  simp [suiteFault]
+  grind
+
+/-- A name already found in the prefix. -/
+private theorem fresh_rules_witness :
+    freshRules ["2.4.2"] ["2.4.2"] = true ↔
+      ["2.4.2"].Nodup ∧ (["2.4.2"].all fun label => decide (0 < label.length ∧ label ∉ ["2.4.2"])) = true :=
+  fresh_rules ["2.4.2"] ["2.4.2"]
+
+/-- Two distinct rule names with an invalid expected response. -/
+private theorem suite_priority_witness :
+    suiteFault ["2.4.2", "4.2.5"] false = some 1 ↔
+      ["2.4.2", "4.2.5"] ≠ [] ∧ ["2.4.2", "4.2.5"].Nodup ∧
+      (["2.4.2", "4.2.5"].all fun label => decide (0 < label.length)) = true ∧ false = false :=
+  suite_priority ["2.4.2", "4.2.5"] false
+
 end Jlreq.Wire
