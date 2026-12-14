@@ -1042,8 +1042,8 @@ const REJECTIONS: [(&str, &str, &str, &str); 87] = [
     ),
     (
         "engines/haskell/src/Protocol.hs",
-        "ensure (clusterKeyAdmitted (fromMaybe (shapedFrame text) (clusterFrame one)) (toInteger (Text.length piece)) (Map.member piece listings)) \"A non-proportional cluster may cover only one Appendix A key.\"",
-        "let _validation = ensure (clusterKeyAdmitted (fromMaybe (shapedFrame text) (clusterFrame one)) (toInteger (Text.length piece)) (Map.member piece listings)) \"A non-proportional cluster may cover only one Appendix A key.\"\n      pure ()",
+        "ensure (clusterKeyAdmitted (fromMaybe (shapedFrame text) (clusterFrame one)) (toInteger (Text.length piece)) (Map.member piece listings)) \"input.cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key\"",
+        "let _validation = ensure (clusterKeyAdmitted (fromMaybe (shapedFrame text) (clusterFrame one)) (toInteger (Text.length piece)) (Map.member piece listings)) \"input.cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key\"\n      pure ()",
         "cluster key production call differs",
     ),
     (

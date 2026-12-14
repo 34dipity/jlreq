@@ -1303,7 +1303,7 @@ validateShaped text = do
     source = prepareSource (shapedSource text)
     validateKey one = do
       let piece = preparedSlice source (clusterRange one)
-      ensure (clusterKeyAdmitted (fromMaybe (shapedFrame text) (clusterFrame one)) (toInteger (Text.length piece)) (Map.member piece listings)) "A non-proportional cluster may cover only one Appendix A key."
+      ensure (clusterKeyAdmitted (fromMaybe (shapedFrame text) (clusterFrame one)) (toInteger (Text.length piece)) (Map.member piece listings)) "input.cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key"
 
 validateRequest :: Request -> Either String ()
 validateRequest request = do

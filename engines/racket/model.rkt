@@ -591,7 +591,7 @@
         (when (and (not (eq? (or (cluster-frame held) default-frame) 'proportional))
                    (> (length key) 1)
                    (not (and (= (length key) 2) (hash-has-key? tables:appendix-a-keys key))))
-          (fail-input "~a cluster ~a covers more than one Appendix A key" what index)))
+          (fail-input "input.cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key")))
       (cluster-end held)))
   (unless (= cursor (bytes-length source))
     (fail-input "~a clusters cover ~a of ~a bytes" what cursor (bytes-length source))))

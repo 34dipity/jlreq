@@ -13,7 +13,7 @@ let check_size (what : string) (size : Model.size) : unit =
   if not (Num.is_i32 size.Model.inline && Num.is_i32 size.Model.block) then
     fail "%s states a size outside the protocol's range" what
 
-let check_indivisible (text : Model.shaped_text) (ordinal : int) (cluster : Model.cluster) : unit =
+let check_indivisible (text : Model.shaped_text) (cluster : Model.cluster) : unit =
   let piece = Model.cluster_piece text cluster in
   match Utf8.scalars piece with
   | [] | [ _ ] -> ()
@@ -22,11 +22,7 @@ let check_indivisible (text : Model.shaped_text) (ordinal : int) (cluster : Mode
     ()
   | _ :: _ :: _ ->
     if Model.cluster_frame text cluster <> Model.Proportional then
-      fail
-        "cluster %d holds more than one code point in a %s box, and Appendix A does not key them \
-         together"
-        ordinal
-        (Model.frame_name (Model.cluster_frame text cluster))
+      fail "input.cluster-covers-multiple-keys: a non-proportional shaped cluster may cover only one Appendix A key"
 
 let check (text : Model.shaped_text) : unit =
   ignore (Utf8.length text.Model.source);
@@ -56,7 +52,7 @@ let check (text : Model.shaped_text) : unit =
       (match cluster.Model.size_override with
       | Some size -> check_size (Printf.sprintf "cluster %d" ordinal) size
       | None -> ());
-      check_indivisible text ordinal cluster;
+      check_indivisible text cluster;
       cursor := cluster.Model.last)
     text.Model.clusters;
   if !cursor <> length then
