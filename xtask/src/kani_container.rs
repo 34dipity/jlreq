@@ -483,6 +483,41 @@ mod tests {
     const EXPECTED_MOUNTS: usize = 2;
 
     #[test]
+    fn the_weighted_figure_keeps_the_audit_and_timeout_with_arithmetic_refinement()
+    -> std::io::Result<()> {
+        let name =
+            "region::grid::illustration::kani_laws::positive_weights_compare_without_narrowing";
+        let ordinary =
+            "region::grid::illustration::kani_laws::column_foot_includes_twice_the_overflow";
+        for id in [name, ordinary] {
+            let mut expected = vec![
+                "cargo",
+                "kani",
+                "-p",
+                "jlreq-core",
+                "--lib",
+                "--exact",
+                "--harness",
+                id,
+                "--harness-timeout",
+                "30s",
+                "-Z",
+                "unstable-options",
+                "--export-json",
+                "proof.json",
+            ];
+            if id == name {
+                expected.extend(["--cbmc-args", "--refine-arithmetic"]);
+            }
+            check(
+                super::proof_arguments("jlreq-core", id, "proof.json") == expected,
+                "refine only the symbolic weighted products without changing the checks or timeout",
+            )?;
+        }
+        Ok(())
+    }
+
+    #[test]
     fn mutable_image_tags_and_shell_text_are_not_image_ids() -> std::io::Result<()> {
         for value in [
             "dotfiles-proofs:cached",
