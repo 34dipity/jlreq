@@ -2979,6 +2979,44 @@ mod tests {
     }
 
     #[test]
+    fn repeated_keys_include_every_object_and_need_the_end_of_the_text() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        let file = "crates/jlreq-conformance/src/strict_json.rs";
+        let original = tree.text(file).expect("JSON reader").to_owned();
+        super::wire::check(&tree, &list).expect("production reader");
+        for (before, after) in [
+            (
+                "Entry::Occupied(_) => self.0.set(true)",
+                "Entry::Occupied(_) => self.0.set(false)",
+            ),
+            ("if repeated.get()", "if !repeated.get()"),
+            ("StrictValue(&repeated)", "StrictValue(&Cell::new(false))"),
+            (
+                "sequence.next_element_seed(self)",
+                "sequence.next_element_seed(StrictValue(&Cell::new(false)))",
+            ),
+            (
+                "members.next_value_seed(self)",
+                "members.next_value_seed(StrictValue(&Cell::new(false)))",
+            ),
+            ("deserializer.end()?;", ""),
+            ("object key appears more than once", "invalid JSON"),
+        ] {
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(file.to_owned(), original.replace(before, after));
+            assert!(
+                super::wire::check(&tree, &list).is_err(),
+                "accepted {after}"
+            );
+        }
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

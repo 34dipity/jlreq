@@ -1161,6 +1161,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.repeated_exact"
+module = "Jlreq.Wire"
+statement = "(names : List (List Char)) : repeated names = false ↔ names.Nodup"
+type = ""
+model = "Jlreq.Wire.repeated"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.repeated_exact_witness"
+rust = "visit_map"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.key_scope"
+module = "Jlreq.Wire"
+statement = "(objects : List (List (List Char))) : jsonFault true objects = none ↔ ∀ names ∈ objects, names.Nodup"
+type = ""
+model = "Jlreq.Wire.jsonFault"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.key_scope_witness"
+rust = "parse_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.syntax_first"
+module = "Jlreq.Wire"
+statement = "(complete : Bool) (objects : List (List (List Char))) : jsonFault complete objects = some false ↔ complete = false"
+type = ""
+model = "Jlreq.Wire.jsonFault"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.syntax_first_witness"
+rust = "parse_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
