@@ -142,6 +142,27 @@ Each resulting dimension must fit a positive signed 32-bit integer.
 Only adjacent lines and adjacent columns contribute gaps.
 Vertical writing exchanges physical width and height.
 
+### Horizontal footnotes
+
+A paginated horizontal document can include a `notes` array.
+Each entry has a unique `id`, the `kind` value `footnote`, measured `text`, and an `anchor`.
+The anchor gives the `block_id` of a body paragraph and the byte `offset` at the start of its marked cluster.
+Sort by reference position and preserve input order at equal marks.
+
+[JLReq §4.2.5](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_footnotes_in_horizontal_writing_mode) places notes at the bottom of the column.
+Fit whole footnote characters across its width and put any unused space on the left.
+The project rounds a half-line gap up to a whole unit.
+Reserve one extra unit before the first note and one for the separator.
+Keep at least the body line gap between the text and the separator.
+Carry overflow ahead of the following column's notes.
+
+The output includes the body lines followed by their footnote lines in each column.
+The `footnote` object repeats the anchor.
+Its `previous` and `next` values link split fragments by page number and column index.
+The first note in each column supplies the `rule` with `x`, `y`, `length`, and `thickness`.
+Round the rule length down to a third of the column, with at least one unit.
+Use `null` for an absent link or rule.
+
 ## Commands
 
 ```text

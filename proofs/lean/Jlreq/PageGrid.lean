@@ -399,4 +399,86 @@ private theorem no_footnote_cell_witness :
     noteMeasure 6 7 = none ↔ 7 = 0 ∨ 6 < 7 :=
   no_footnote_cell 6 7
 
+/-- A half-line gap, with two further units for the separator and its extra clearance. -/
+def noteCost (first : Bool) (depth : Nat) : Nat :=
+  depth + (depth + 1) / 2 + if first then 2 else 0
+
+/-- Subtract the line, its gap and the separator while checking each intermediate extent. -/
+def noteRoom (first : Bool) (free depth : Nat) : Option Nat :=
+  let gap := (depth + 1) / 2
+  if free < depth then none
+  else if free - depth < gap then none
+  else if first && free - depth - gap < 2 then none
+  else some (free - depth - gap - if first then 2 else 0)
+
+/-- The number of consecutive footnote lines that fit after the body reservation. -/
+def notePrefix (first : Bool) (room : Nat) : List Nat → Nat
+  | [] => 0
+  | d :: ds =>
+    match noteRoom first room d with
+    | none => 0
+    | some rest => notePrefix false rest ds + 1
+
+/-- A separator belongs only to the first line of a nonempty band. -/
+def bandCost (first : Bool) : List Nat → Nat
+  | [] => 0
+  | d :: ds => noteCost first d + bandCost false ds
+
+/-- Each successful subtraction leaves exactly the unoccupied part of the band. -/
+theorem note_remainder (first : Bool) (free depth : Nat) :
+    noteRoom first free depth =
+      (if noteCost first depth ≤ free then some (free - noteCost first depth) else none) := by
+  cases first <;> simp [noteCost, noteRoom, Nat.sub_sub] <;>
+    repeat' first | rfl | omega | split
+
+/-- Every prefix that fits is admitted, and every admitted prefix fits. -/
+theorem maximal_note_prefix (first : Bool) (room n : Nat) (ds : List Nat) (valid : n ≤ ds.length) :
+    n ≤ notePrefix first room ds ↔ bandCost first (ds.take n) ≤ room := by
+  induction ds generalizing first room n with
+  | nil => simp_all [notePrefix, bandCost]
+  | cons d ds ih =>
+    cases n with
+    | zero => simp [bandCost]
+    | succ k =>
+      simp only [List.length_cons, Nat.succ_le_succ_iff] at valid
+      rw [notePrefix, note_remainder]
+      simp only [List.take_succ_cons, bandCost]
+      by_cases enough : noteCost first d ≤ room
+      · rw [ite_eq_left enough]
+        change k + 1 ≤ notePrefix false (room - noteCost first d) ds + 1 ↔ _
+        have smaller := ih false (room - noteCost first d) k valid
+        omega
+      · rw [ite_eq_right enough]
+        change k + 1 ≤ 0 ↔ _
+        omega
+
+/-- No local line can precede a pending line when the column fills during a continuation. -/
+theorem carry_first (room : Nat) (pending fresh : List Nat)
+    (overflow : room < bandCost true pending) :
+    (let n := notePrefix true room (pending ++ fresh)
+     n < pending.length ∧ (pending ++ fresh).take n = pending.take n ∧
+       (pending ++ fresh).drop n = pending.drop n ++ fresh) := by
+  have enough := maximal_note_prefix true room pending.length (pending ++ fresh) (by simp)
+  rw [List.take_append_length] at enough
+  have short : notePrefix true room (pending ++ fresh) < pending.length := by omega
+  exact ⟨short, List.take_append_of_le_length (Nat.le_of_lt short),
+    List.drop_append_of_le_length (Nat.le_of_lt short)⟩
+
+/-- A first line consumes the entire eleven-unit band. -/
+private theorem note_remainder_witness :
+    noteRoom true 11 6 = (if noteCost true 6 ≤ 11 then some (11 - noteCost true 6) else none) :=
+  note_remainder true 11 6
+
+/-- Three lines fit in the first column of the split-note example. -/
+private theorem maximal_note_prefix_witness :
+    3 ≤ notePrefix true 32 [6,6,6,6] ↔ bandCost true ([6,6,6,6].take 3) ≤ 32 :=
+  maximal_note_prefix true 32 3 [6,6,6,6] (by decide)
+
+/-- The fourth pending line waits ahead of a new mark. -/
+private theorem carry_first_witness :
+    (let n := notePrefix true 32 ([6,6,6,6] ++ [5])
+     n < [6,6,6,6].length ∧ ([6,6,6,6] ++ [5]).take n = [6,6,6,6].take n ∧
+       ([6,6,6,6] ++ [5]).drop n = [6,6,6,6].drop n ++ [5]) :=
+  carry_first 32 [6,6,6,6] [5] (by decide)
+
 end Jlreq.PageGrid

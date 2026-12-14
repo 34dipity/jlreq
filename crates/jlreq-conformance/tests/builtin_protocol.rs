@@ -1273,16 +1273,25 @@ fn wire_document_counts_the_heading_reservation_when_closing_a_page() {
 }
 
 fn footnote(id: &str, block_id: &str, count: usize) -> Value {
-    let clusters = (0..count)
-        .map(|i| json!({"range":[i*3,i*3+3],"advance":6}))
+    let source = "注".repeat(count);
+    let boundaries = source
+        .char_indices()
+        .map(|(offset, _)| offset)
+        .chain(std::iter::once(source.len()))
         .collect::<Vec<_>>();
-    let breaks = (1..count)
-        .map(|i| json!({"offset":i*3,"kind":"mandatory"}))
+    let clusters = boundaries
+        .windows(2)
+        .map(|range| json!({"range":range,"advance":6}))
+        .collect::<Vec<_>>();
+    let breaks = source
+        .char_indices()
+        .skip(1)
+        .map(|(offset, _)| json!({"offset":offset,"kind":"mandatory"}))
         .collect::<Vec<_>>();
     json!({
         "id":id,"kind":"footnote","anchor":{"block_id":block_id,"offset":0},
         "text":{
-            "source":"注".repeat(count), "size":{"inline":6,"block":6}, "frame":"full-em",
+            "source":source, "size":{"inline":6,"block":6}, "frame":"full-em",
             "clusters":clusters,"breaks":breaks,
         }
     })

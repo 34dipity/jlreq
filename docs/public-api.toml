@@ -111,6 +111,8 @@ items = [
   "Diagnostic",
   "Flow",
   "FlowLine",
+  "FootnoteLine",
+  "FootnotePlacement",
   "Frame",
   "HeadingStart",
   "InputError",

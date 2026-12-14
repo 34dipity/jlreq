@@ -565,6 +565,7 @@ let grid_span body count gap =
   Int64.to_int total
 
 type page_grid = {
+  measure : int;
   em : int;
   vertical : bool;
   columns : int;
@@ -722,6 +723,7 @@ let page_geometry body =
   let plan =
     {
       em;
+      measure;
       vertical = String.equal (string_field "document" body "writing_mode") "vertical-rl";
       columns = field "columns";
       capacity = field "lines_per_column";
@@ -785,8 +787,153 @@ module Block_ids = Set.Make (String)
 
 let compose_paragraph (paragraph, style) = Pipeline.compose paragraph style
 
+type note_mark = { target : string; byte : int; inset : int; source_end : int }
+type marked_line = { key : string; item : Layout.line; mark : note_mark option }
+module Int_set = Set.Make (Int)
+module By_id = Map.Make (String)
+
+let read_note measure value =
+  closed "note" value [ "kind"; "id"; "text"; "anchor" ];
+  if not (String.equal (string_field "note" value "kind") "footnote") then fail "invalid note";
+  let text = required "note" value "text" in
+  let size = size_of_json "note" (required "note" text "size") in
+  if size.Model.inline <= 0 then fail "invalid note cell";
+  let inset = measure mod size.Model.inline in
+  let anchor = required "note" value "anchor" in
+  closed "anchor" anchor [ "block_id"; "offset" ];
+  let target = string_field "anchor" anchor "block_id" in
+  let byte = non_negative "anchor" (required "anchor" anchor "offset") in
+  let block = Json.Object [ ("kind", Json.String "paragraph"); ("id", required "note" value "id"); ("text",text) ] in
+  let key, (_, source_end, input) = document_block "horizontal-tb" (max 1 (measure - inset)) block in
+  if source_end = 0 then fail "empty footnote";
+  key, { target; byte; inset; source_end }, input
+
+let valid_marks blocks notes =
+  let firsts text =
+    List.fold_left (fun acc cluster ->
+      let first, _ = range_field "cluster" cluster "range" in Int_set.add first acc)
+      Int_set.empty (array_field "text" text "clusters") in
+  let anchors = List.fold_left (fun acc block ->
+    By_id.add (string_field "block" block "id") (firsts (required "block" block "text")) acc)
+      By_id.empty blocks in
+  List.iter (fun (_, mark, _) ->
+    match By_id.find_opt mark.target anchors with
+    | Some seen when Int_set.mem mark.byte seen -> ()
+    | Some _ | None -> fail "invalid footnote mark") notes
+
+let note_events layouts paragraphs notes =
+  let by_target = List.fold_left (fun acc (key, mark, _) ->
+    By_id.update mark.target (fun old -> Some ((key,mark) :: Option.value ~default:[] old)) acc)
+      By_id.empty (List.rev notes) in
+  let lines key = match By_id.find_opt key layouts with
+    | None -> fail "missing note layout"
+    | Some result -> result
+  in
+  let block acc (key, _) =
+    let pending = Option.value ~default:[] (By_id.find_opt key by_target)
+      |> List.stable_sort (fun (_, a) (_, b) -> Int.compare a.byte b.byte) in
+    let rec emit acc refs = function
+      | [] -> if List.is_empty refs then acc else fail "missing reference line"
+      | item :: rest ->
+        let rec attach added = function
+          | (id, mark) :: later when mark.byte < snd item.Layout.line_range ->
+            let updated = List.fold_left (fun out line -> {key=id;item=line;mark=Some mark} :: out)
+              added (lines id) in
+            attach updated later
+          | remaining -> emit added remaining rest
+        in
+        attach ({key;item;mark=None} :: acc) refs
+    in
+    emit acc pending (lines key)
+  in
+  List.rev (List.fold_left block [] paragraphs)
+
+let column_parts grid events =
+  let gap = grid.line_step - grid.em in
+  let rec fill remaining body foot = function
+    | [] -> List.rev body, foot, []
+    | row :: tail as pending ->
+      let depth = row.item.Layout.block_extent in
+      let first = List.is_empty body && List.is_empty foot in
+      let over () = List.rev body, foot, pending in
+      match row.mark with
+      | None ->
+        let cost = max grid.em depth + (if first then 0 else gap) in
+        if cost > remaining then over () else fill (remaining - cost) (row :: body) foot tail
+      | Some mark ->
+        let rule = if List.is_empty foot then 2 + (if first then 0 else gap) else 0 in
+        let cost = depth + ((depth + 1) / 2) + rule in
+        if depth <= 0 || cost > remaining || mark.inset >= grid.measure then over ()
+        else fill (remaining - cost) body (row :: foot) tail
+  in
+  fill ((grid.capacity * grid.line_step) - gap) [] [] events
+
+let render_column grid ordinal body foot =
+  let address n = Json.Array [Json.of_int ((n / grid.columns) + 1); Json.of_int (n mod grid.columns)] in
+  let column = ordinal mod grid.columns in
+  let left = column * grid.column_step in
+  let gap = grid.line_step - grid.em in
+  let place row x y extra =
+    ordinal, Json.Object
+      (("page",Json.of_int ((ordinal / grid.columns)+1)) :: ("column",Json.of_int column)
+       :: ("x",Json.of_int x) :: ("y",Json.of_int y) :: ("block_id",Json.String row.key)
+       :: ("line",json_of_line row.item) :: extra)
+  in
+  let upper top row =
+    let next = top + (max grid.em row.item.Layout.block_extent) + gap in
+    next, place row left top []
+  in
+  let rec lower edge acc = function
+    | [] -> acc
+    | row :: rest ->
+      let mark = match row.mark with Some m -> m | None -> fail "missing note" in
+      let depth = row.item.Layout.block_extent in
+      let y = edge - depth in
+      let bottom = y - ((depth+1)/2) in
+      let first = List.is_empty rest in
+      let a,b = row.item.Layout.line_range in
+      let previous = if first && a > 0 then address (ordinal - 1) else Json.Null in
+      let next = if List.is_empty acc && b < mark.source_end then address (ordinal + 1) else Json.Null in
+      let rule = if first then Json.Object [("x",Json.of_int left);("y",Json.of_int (bottom - 2));
+          ("length",Json.of_int (max 1 (grid.measure / 3)));("thickness",Json.of_int 1)] else Json.Null in
+      let anchor = Json.Object [("block_id",Json.String mark.target);("offset",Json.of_int mark.byte)] in
+      let note = Json.Object [("anchor",anchor);("previous",previous);("next",next);("rule",rule)] in
+      lower bottom (place row (left + mark.inset) y [("footnote",note)] :: acc) rest
+  in
+  let _, top = List.fold_left_map upper 0 body in
+  top @ lower ((grid.capacity * grid.line_step) - gap) [] foot
+
+let noted_response grid geometry paragraphs notes =
+  let blocks = List.map (fun (id,(_,_,input)) -> id,input) paragraphs
+    @ List.map (fun (id,_,input) -> id,input) notes in
+  let refusal key code bounds =
+    Json.Object [("refusal",Json.Object [("block_id",Json.String key);("code",Json.String code);
+      ("range",json_of_range bounds)])] in
+  let rec layout reports ordinal output = function
+    | [] ->
+      let placed = List.rev output in
+      Json.Object [("grid",geometry);("diagnostics",Json.Array (List.rev reports));
+        ("lines",Json.Array (List.map snd placed));("spreads",Json.Array (document_spreads grid placed))]
+    | row :: _ as remaining ->
+      match column_parts grid remaining with
+      | [], [], _ -> refusal row.key "layout.footnote-does-not-fit" row.item.Layout.line_range
+      | body, foot, rest ->
+        let placed = render_column grid ordinal body foot in
+        layout reports (ordinal + 1) (List.rev_append placed output) rest
+  in
+  let rec prepare results reports = function
+    | [] -> layout reports 0 [] (note_events results paragraphs notes)
+    | (key, Error index) :: _ -> refusal key break_inside_construct (index,index)
+    | (key, Ok input) :: rest ->
+      let output = compose_paragraph input in
+      let tag acc item = Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic item)] :: acc in
+      let reports = List.fold_left tag reports output.Layout.diagnostics in
+      prepare (By_id.add key output.Layout.lines results) reports rest
+  in
+  prepare By_id.empty [] blocks
+
 let document_response body =
-  closed "document" body [ "writing_mode"; "line_extent"; "page"; "blocks" ];
+  closed "document" body [ "writing_mode"; "line_extent"; "page"; "blocks"; "notes" ];
   let blocks = array_field "document" body "blocks" in
   let mode = string_field "document" body "writing_mode" in
   let _direction = writing_mode_of_string "document" mode in
@@ -802,8 +949,9 @@ let document_response body =
   let paragraphs = List.map (document_block mode measure) blocks in
   if Option.is_none plan && List.exists (fun (_, (h, _, _)) -> Option.is_some h) paragraphs
   then fail "a block heading needs a page grid";
-  let identifiers = Block_ids.of_list (List.map fst paragraphs) in
-  if Block_ids.cardinal identifiers <> List.length paragraphs then fail "duplicate block identifier";
+  let footnotes = List.map (read_note measure) (optional_array "document" body "notes") in
+  let ids = List.map fst paragraphs @ List.map (fun (key,_,_) -> key) footnotes in
+  if Block_ids.cardinal (Block_ids.of_list ids) <> List.length ids then fail "duplicate block identifier";
   let tag id key item = [ ("block_id", Json.String id); (key, item) ] in
   let rec compose start slot lines notes = function
     | [] ->
@@ -839,7 +987,12 @@ let document_response body =
          in
          compose source next (List.rev_append placed prior) diagnostics rest)
   in
-  compose (0, 0) (0, 0) [] [] paragraphs
+  match footnotes,plan with
+  | [],_ -> compose (0, 0) (0, 0) [] [] paragraphs
+  | _,Some page when not page.vertical ->
+    valid_marks blocks footnotes;
+    noted_response page grid paragraphs footnotes
+  | _, (None | Some _) -> fail "a footnote requires a horizontal page"
 
 (** One NDJSON line as a request, or [None] for a blank line.
     Blank lines are ignored by the protocol, so they are not an error and do not consume an answer. *)

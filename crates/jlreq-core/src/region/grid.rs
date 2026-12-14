@@ -10,8 +10,10 @@ use crate::axis::{BlockExtent, InlineExtent, PagePoint, block_extent};
 use crate::model::{InputError, InputErrorCode, Size, WritingMode};
 
 mod cursor;
+mod footnotes;
 
 pub use cursor::{BlockHeading, HeadingStart, PageCursor};
+pub use footnotes::{FootnoteLine, FootnotePlacement};
 
 #[cfg(kani)]
 mod kani_laws;

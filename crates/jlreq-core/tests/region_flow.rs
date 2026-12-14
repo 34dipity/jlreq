@@ -268,11 +268,15 @@ fn footnote_carry_runs_before_new_marks_and_never_loses_a_line() -> Result<(), F
     let placed = grid.place_footnotes(&body, &lines)?;
     let notes = placed
         .iter()
-        .filter_map(|row| match row {
-            FootnotePlacement::Note {
+        .filter_map(|row| {
+            if let FootnotePlacement::Note {
                 index, position, ..
-            } => Some((*index, position.origin().coordinates())),
-            _ => None,
+            } = row
+            {
+                Some((*index, position.origin().coordinates()))
+            } else {
+                None
+            }
         })
         .collect::<Vec<_>>();
     ensure_eq!(

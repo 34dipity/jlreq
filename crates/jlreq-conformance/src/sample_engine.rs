@@ -14,6 +14,8 @@ mod validation;
 #[path = "sample_engine/protocol.rs"]
 mod protocol;
 
+mod footnotes;
+
 use std::{
     fmt,
     io::{self, BufRead, Write},
@@ -213,6 +215,21 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
         let (width, height) = page.dimensions(mode);
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
     });
+    if !input.notes.is_empty() {
+        let (page, _) = input.grid.ok_or("missing page for footnotes")?;
+        return footnotes::respond(
+            &input,
+            page,
+            grid.as_ref().ok_or("missing footnote geometry")?,
+        );
+    }
+    text_response(input, grid.as_ref())
+}
+
+fn text_response(
+    input: validation::DocumentInput<'_>,
+    grid: Option<&Value>,
+) -> Result<Value, RunError> {
     let mut rows = Vec::new();
     let mut diagnostics = Vec::new();
     let mut positions = Vec::new();

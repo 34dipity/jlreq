@@ -115,6 +115,7 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
 pub(crate) struct DocumentInput<'a> {
     pub(crate) grid: Option<(jlreq_core::PageGrid, jlreq_core::WritingMode)>,
     pub(crate) blocks: Vec<DocumentBlock<'a>>,
+    pub(crate) notes: Vec<NoteInput<'a>>,
 }
 
 pub(crate) struct DocumentBlock<'a> {
@@ -204,6 +205,19 @@ fn paragraph_block<'a>(
     let heading = block_heading(block)?;
     let id = non_empty_string(block.get("id"), "block id")?;
     let fields = object(required(block, "text")?, "text")?;
+    let paragraph = measured_text(fields, mode, measure)?;
+    Ok(DocumentBlock {
+        id,
+        paragraph,
+        heading,
+    })
+}
+
+fn measured_text(
+    fields: &Map<String, Value>,
+    mode: &str,
+    measure: i32,
+) -> Result<Value, ValidationError> {
     if fields.contains_key("line_extent") || fields.contains_key("writing_mode") {
         return Err("block text cannot override document geometry".into());
     }
@@ -211,20 +225,75 @@ fn paragraph_block<'a>(
     paragraph.insert("line_extent".to_owned(), Value::from(measure));
     paragraph.insert("writing_mode".to_owned(), Value::from(mode));
     let text = Value::Object(paragraph);
-    let item = DocumentBlock {
+    validate_request(&text)?;
+    Ok(text)
+}
+
+pub(crate) struct NoteInput<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) target: &'a str,
+    pub(crate) byte: usize,
+    pub(crate) paragraph: Value,
+}
+
+fn note_input(value: &Value, grid: jlreq_core::PageGrid) -> Result<NoteInput<'_>, ValidationError> {
+    let fields = object(value, "note")?;
+    only_fields(fields, &["id", "kind", "text", "anchor"], "note")?;
+    required_string(fields, "kind", "footnote")?;
+    let id = non_empty_string(fields.get("id"), "note id")?;
+    let anchor = object(required(fields, "anchor")?, "anchor")?;
+    only_fields(anchor, &["block_id", "offset"], "anchor")?;
+    let target = non_empty_string(anchor.get("block_id"), "anchor block")?;
+    let byte = offset(anchor.get("offset"), "anchor offset")?;
+    let text = object(required(fields, "text")?, "note text")?;
+    let size = object(required(text, "size")?, "note size")?;
+    let cell = jlreq_core::InlineExtent::from_units(positive_i32(size.get("inline"), "inline")?);
+    let measure = grid
+        .footnote_measure(cell)
+        .map_or(1, |(span, _)| span.units());
+    let paragraph = measured_text(text, "horizontal-tb", measure)?;
+    Ok(NoteInput {
         id,
-        paragraph: text,
-        heading,
-    };
-    validate_request(&item.paragraph)?;
-    Ok(item)
+        target,
+        byte,
+        paragraph,
+    })
+}
+
+fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
+    let mut ids = BTreeSet::new();
+    if input.blocks.iter().any(|block| !ids.insert(block.id))
+        || input.notes.iter().any(|note| !ids.insert(note.id))
+    {
+        return Err("duplicate block identifier".into());
+    }
+    if input.notes.is_empty() {
+        return Ok(());
+    }
+    let mut marks = BTreeSet::new();
+    for block in &input.blocks {
+        let fields = object(&block.paragraph, "text")?;
+        for value in array(required(fields, "clusters")?, "clusters")? {
+            let cluster = object(value, "cluster")?;
+            let (first, _) = range(required(cluster, "range")?, "cluster range")?;
+            marks.insert((block.id, first));
+        }
+    }
+    for note in &input.notes {
+        let fields = object(&note.paragraph, "note text")?;
+        non_empty_string(fields.get("source"), "footnote source")?;
+        if !marks.contains(&(note.target, note.byte)) {
+            return Err("a footnote must reference the start of a body cluster".into());
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
     let document = object(value, "document")?;
     only_fields(
         document,
-        &["writing_mode", "page", "line_extent", "blocks"],
+        &["writing_mode", "page", "line_extent", "blocks", "notes"],
         "document",
     )?;
     let mode = writing_mode(document.get("writing_mode"))?;
@@ -245,14 +314,24 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
         .iter()
         .map(|item| paragraph_block(item, mode, measure))
         .collect::<Result<Vec<_>, _>>()?;
-    let input = DocumentInput { grid, blocks };
-    let mut ids = BTreeSet::new();
+    let mut notes = Vec::new();
+    if let Some(input) = document.get("notes") {
+        for item in array(input, "notes")? {
+            let Some((page, jlreq_core::WritingMode::HorizontalTb)) = grid else {
+                return Err("a footnote requires a horizontal page".into());
+            };
+            notes.push(note_input(item, page)?);
+        }
+    }
+    let input = DocumentInput {
+        grid,
+        blocks,
+        notes,
+    };
     if input.grid.is_none() && input.blocks.iter().any(|block| block.heading.is_some()) {
         return Err("a block heading needs a page grid".into());
     }
-    if input.blocks.iter().any(|block| !ids.insert(block.id)) {
-        return Err("duplicate block identifier".into());
-    }
+    check_anchors(&input)?;
     Ok(input)
 }
 

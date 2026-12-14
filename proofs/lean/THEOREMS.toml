@@ -657,6 +657,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.note_remainder"
+module = "Jlreq.PageGrid"
+statement = "(first : Bool) (free depth : Nat) : noteRoom first free depth = (if noteCost first depth ≤ free then some (free - noteCost first depth) else none)"
+type = "∀ (first : Bool) (free depth : Nat), @Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.noteRoom first free depth) (@ite.{1} (Option.{0} Nat) (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.noteCost first depth) free) (Nat.decLe (Jlreq.PageGrid.noteCost first depth) free) (@Option.some.{0} Nat (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) free (Jlreq.PageGrid.noteCost first depth))) (@Option.none.{0} Nat))"
+model = "Jlreq.PageGrid.noteRoom"
+spec = "4.2.5"
+witness = "Jlreq.PageGrid.note_remainder_witness"
+rust = "take"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.maximal_note_prefix"
+module = "Jlreq.PageGrid"
+statement = "(first : Bool) (room n : Nat) (ds : List Nat) (valid : n ≤ ds.length) : n ≤ notePrefix first room ds ↔ bandCost first (ds.take n) ≤ room"
+type = "∀ (first : Bool) (room n : Nat) (ds : List.{0} Nat) (valid : @LE.le.{0} Nat instLENat n (@List.length.{0} Nat ds)), Iff (@LE.le.{0} Nat instLENat n (Jlreq.PageGrid.notePrefix first room ds)) (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.bandCost first (@List.take.{0} Nat n ds)) room)"
+model = "Jlreq.PageGrid.notePrefix"
+spec = "4.2.5"
+witness = "Jlreq.PageGrid.maximal_note_prefix_witness"
+rust = "fill"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.carry_first"
+module = "Jlreq.PageGrid"
+statement = "(room : Nat) (pending fresh : List Nat) (overflow : room < bandCost true pending) : (let n := notePrefix true room (pending ++ fresh) n < pending.length ∧ (pending ++ fresh).take n = pending.take n ∧ (pending ++ fresh).drop n = pending.drop n ++ fresh)"
+type = "∀ (room : Nat) (pending fresh : List.{0} Nat) (overflow : @LT.lt.{0} Nat instLTNat room (Jlreq.PageGrid.bandCost Bool.true pending)), have n : Nat := Jlreq.PageGrid.notePrefix Bool.true room (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) pending fresh); And (@LT.lt.{0} Nat instLTNat n (@List.length.{0} Nat pending)) (And (@Eq.{1} (List.{0} Nat) (@List.take.{0} Nat n (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) pending fresh)) (@List.take.{0} Nat n pending)) (@Eq.{1} (List.{0} Nat) (@List.drop.{0} Nat n (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) pending fresh)) (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) (@List.drop.{0} Nat n pending) fresh)))"
+model = "Jlreq.PageGrid.notePrefix"
+spec = "4.2.5"
+witness = "Jlreq.PageGrid.carry_first_witness"
+rust = "fill"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

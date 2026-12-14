@@ -75,6 +75,13 @@ rule = "4.1.5"
 names = 1
 
 [[site]]
+file = "crates/jlreq-core/src/region/grid/footnotes.rs"
+item = "Text::column"
+kind = "mapping"
+rule = "4.2.5"
+names = 1
+
+[[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
 item = "PageGrid::dimensions"
 kind = "mapping"

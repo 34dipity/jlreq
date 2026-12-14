@@ -242,6 +242,145 @@
     (define-values (lines diagnostics) (compose para))
     (cons lines diagnostics)))
 
+(struct marked-line ([id : String] [item : line] [note : (Option measured-note)]) #:transparent)
+(define-type ComposedBlocks (HashTable String (Listof line)))
+
+(: footnote-events (-> measured-document ComposedBlocks (Listof marked-line)))
+(define (footnote-events document layouts)
+  (define marks : (HashTable String (Listof measured-note)) (make-hash))
+  (for ([note (in-list (reverse (measured-document-notes document)))])
+    (define key (measured-note-target note))
+    (hash-set! marks key (cons note (hash-ref marks key (lambda () '())))))
+  (define (before? [a : measured-note] [b : measured-note]) : Boolean
+    (< (measured-note-offset a) (measured-note-offset b)))
+  (reverse
+   (for/fold ([rows : (Listof marked-line) '()]) ([block (in-list (measured-document-blocks document))])
+     (define id (measured-block-id block))
+     (define pending (sort (hash-ref marks id (lambda () '())) before?))
+     (let body : (Listof marked-line) ([lines : (Listof line) (hash-ref layouts id)]
+                                        [refs : (Listof measured-note) pending]
+                                        [done : (Listof marked-line) rows])
+       (cond
+         [(null? lines) (if (null? refs) done (fail "unplaced footnote mark"))]
+         [else
+          (define one (car lines))
+          (let attach : (Listof marked-line) ([left : (Listof measured-note) refs]
+                                               [acc : (Listof marked-line) (cons (marked-line id one #f) done)])
+            (cond
+              [(or (null? left) (>= (measured-note-offset (car left)) (line-end one)))
+               (body (cdr lines) left acc)]
+              [else
+               (define note (car left))
+               (define key (measured-block-id (measured-note-block note)))
+               (attach (cdr left)
+                       (for/fold ([next : (Listof marked-line) acc]) ([row (in-list (hash-ref layouts key))])
+                         (cons (marked-line key row note) next)))]))])))))
+
+(: note-gap (-> marked-line Integer))
+(define (note-gap row) (quotient (add1 (line-block-extent (marked-line-item row))) 2))
+
+(: body-depth (-> page-grid marked-line Integer))
+(define (body-depth grid row)
+  (max (page-grid-em grid) (line-block-extent (marked-line-item row))))
+
+(: column-address (-> page-grid Integer Json))
+(define (column-address grid ordinal)
+  (define columns (page-grid-columns grid))
+  (list (add1 (quotient ordinal columns)) (remainder ordinal columns)))
+
+(: marked-data (-> marked-line JsonObject))
+(define (marked-data row)
+  (hasheq 'block_id (marked-line-id row) 'line (line->json (marked-line-item row))))
+
+(: bottom-notes (-> page-grid Integer (Listof marked-line) (Listof page-row)))
+(define (bottom-notes grid ordinal backwards)
+  (define final (and (pair? backwards) (car backwards)))
+  (define left (* (remainder ordinal (page-grid-columns grid)) (page-grid-column-step grid)))
+  (let loop : (Listof page-row) ([items : (Listof marked-line) backwards]
+                                  [edge : Integer (page-grid-height grid)]
+                                  [done : (Listof page-row) '()])
+    (cond
+      [(null? items) done]
+      [else
+       (define row (car items))
+       (define note (marked-line-note row))
+       (unless note (fail "missing note"))
+       (define line (marked-line-item row))
+       (define first? (null? (cdr items)))
+       (define top (- edge (line-block-extent line)))
+       (define rule-at (- top (note-gap row) 2))
+       (define end (bytes-length (paragraph-source (measured-block-text (measured-note-block note)))))
+       (define metadata : JsonObject
+         (hasheq 'anchor (hasheq 'block_id (measured-note-target note) 'offset (measured-note-offset note))
+                 'previous (if (and first? (positive? (line-start line))) (column-address grid (sub1 ordinal)) 'null)
+                 'next (if (and (eq? final row) (< (line-end line) end)) (column-address grid (add1 ordinal)) 'null)
+                 'rule (if first?
+                           (hasheq 'x left 'y rule-at 'length (max 1 (quotient (page-grid-measure grid) 3)) 'thickness 1)
+                           'null)))
+       (define fields (hash-set (marked-data row) 'footnote metadata))
+       (define placed (position-row grid ordinal top (line-block-extent line) fields))
+       (define adjusted (page-row ordinal (hash-set (page-row-data placed) 'x (+ left (measured-note-inset note)))))
+       (loop (cdr items) (- top (note-gap row)) (cons adjusted done))])))
+
+(: noted-columns (-> page-grid (Listof marked-line) (U marked-line (Listof page-row))))
+(define (noted-columns grid events)
+  (define space (- (page-grid-line-step grid) (page-grid-em grid)))
+  (define full (page-grid-height grid))
+  (let loop : (U marked-line (Listof page-row))
+    ([pending : (Listof marked-line) events] [ordinal : Integer 0]
+     [top : Integer 0] [foot : Integer 0] [notes : (Listof marked-line) '()]
+     [done : (Listof page-row) '()])
+    (define item (and (pair? pending) (car pending)))
+    (define note (and item (marked-line-note item)))
+    (define depth (cond [(not item) 0]
+                        [note (line-block-extent (marked-line-item item))]
+                        [else (body-depth grid item)]))
+    (define upper (if note top (+ top depth (if (zero? top) 0 space))))
+    (define lower (if (and item note) (+ foot depth (note-gap item) (if (null? notes) 2 0)) foot))
+    (define used (+ upper lower (if (and (> upper 0) (> lower 0)) space 0)))
+    (cond
+      [(or (not item) (null? pending) (> used full))
+       (define previous (append (reverse (bottom-notes grid ordinal notes)) done))
+       (cond [(not item) (reverse previous)]
+             [(and (zero? top) (zero? foot)) item]
+             [else (loop pending (add1 ordinal) 0 0 '() previous)])]
+      [note
+       (if (or (>= (measured-note-inset note) (page-grid-measure grid)) (<= depth 0))
+           item (loop (cdr pending) ordinal upper lower (cons item notes) done))]
+      [else
+       (define placed (position-row grid ordinal (- upper depth) depth (marked-data item)))
+       (loop (cdr pending) ordinal upper lower notes (cons placed done))])))
+
+(: footnote-answer (-> measured-document page-grid Json JsonObject))
+(define (footnote-answer doc grid geometry)
+  (define layouts : ComposedBlocks (make-hash))
+  (define all (append (measured-document-blocks doc) (map measured-note-block (measured-document-notes doc))))
+  (let loop : JsonObject ([remaining : (Listof measured-block) all] [reports : (Listof Json) '()])
+    (cond
+      [(null? remaining)
+       (define ordered (noted-columns grid (footnote-events doc layouts)))
+       (cond
+         [(marked-line? ordered)
+          (define line (marked-line-item ordered))
+          (hasheq 'refusal (hasheq 'block_id (marked-line-id ordered) 'code "layout.footnote-does-not-fit"
+                                   'range (list (line-start line) (line-end line))))]
+         [else
+          (hasheq 'grid geometry 'diagnostics (reverse reports)
+                  'lines (map page-row-data ordered) 'spreads (document-spreads grid ordered))])]
+      [else
+       (define block (car remaining))
+       (define key (measured-block-id block))
+       (define result (compose-paragraph (measured-block-text block)))
+       (cond
+         [(refusal? result)
+          (define at (refusal-offset result))
+          (hasheq 'refusal (hasheq 'block_id key 'code (refusal-code result) 'range (list at at)))]
+         [else
+          (hash-set! layouts key (car result))
+          (loop (cdr remaining)
+                (for/fold ([acc : (Listof Json) reports]) ([report (in-list (cdr result))])
+                  (cons (hasheq 'block_id key 'diagnostic (diagnostic->json report)) acc)))])])))
+
 (: document-answer (-> measured-document JsonObject))
 (define (document-answer document)
   (define grid (measured-document-grid document))
@@ -250,6 +389,12 @@
         (hasheq 'width (page-grid-width grid) 'height (page-grid-height grid)
                 'line_extent (page-grid-measure grid))
         'null))
+  (if (and grid (pair? (measured-document-notes document)))
+      (footnote-answer document grid geometry)
+      (block-answer document grid geometry)))
+
+(: block-answer (-> measured-document (Option page-grid) Json JsonObject))
+(define (block-answer document grid geometry)
   (let loop : JsonObject ([remaining : (Listof measured-block) (measured-document-blocks document)]
                           [slot : Integer 0] [start : Integer 0]
                           [rows : (Listof page-row) '()] [notes : (Listof Json) '()])

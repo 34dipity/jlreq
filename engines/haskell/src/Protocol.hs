@@ -65,7 +65,7 @@ gridSpan cell countCells gap = do
 
 documentResponse :: (Request -> Either EngineError Response) -> Json -> Either String Json
 documentResponse compose input = do
-  document <- object ["page", "line_extent", "writing_mode", "blocks"] input
+  document <- object ["page", "line_extent", "writing_mode", "blocks","notes"] input
   mode <- required "writing_mode" stringValue document
   ensure (mode `elem` ["horizontal-tb", "vertical-rl"]) "Invalid writing mode."
   blocks <- required "blocks" (array Right) document
@@ -76,12 +76,19 @@ documentResponse compose input = do
       pure (width, Null, Nothing)
     _ -> Left "Expected a page grid or a line extent."
   paragraphs <- traverse (measuredBlock mode measure) blocks
-  let ids = [key | (key,_,_) <- paragraphs]
+  footnotes <- defaulted "notes" [] (array (readFootnote measure)) document
+  let ids = [key | (key,_,_) <- paragraphs] ++ map noteKey footnotes
   ensure (length ids == Set.size (Set.fromList ids)) "Duplicate block identifier."
   case plan of
     Nothing -> ensure (all (\(_, heading, _) -> heading == Nothing) paragraphs) "Heading needs a page grid."
     Just _ -> pure ()
-  assemble plan grid 0 0 [] [] paragraphs
+  case (footnotes,plan) of
+    ([],_) -> assemble plan grid 0 0 [] [] paragraphs
+    (_,Just settings) | not (verticalPage settings) -> do
+      let marks = Set.fromList [(key,rangeStart (clusterRange c)) | (key,_,req) <- paragraphs, c <- shapedClusters (requestText req)]
+      ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) "Invalid note mark."
+      composeNotes compose settings grid paragraphs footnotes
+    _ -> Left "A footnote needs a horizontal page."
   where
     assemble plan grid start slot rows notes [] =
       let ordered = reverse (balanceEnding plan start slot rows)
@@ -146,7 +153,7 @@ measuredBlock mode measure input = do
 
 data PageGrid = PageGrid
   { verticalPage :: Bool, pageColumns :: Integer, columnLines :: Integer
-  , columnStep :: Unit, lineStep :: Unit, pageEm :: Unit }
+  , columnStep :: Unit, lineStep :: Unit, pageEm :: Unit, pageMeasure :: Unit }
 
 type PlacedRow = (Integer, Json)
 
@@ -184,6 +191,119 @@ placeBlock plan start key heading ls =
           in if fits first && not (null ls) && all (>0) sizes && spare >= 0
              then Just (first + slots, placed)
              else Nothing
+
+data Footnote = Footnote
+  { noteKey :: String, noteTarget :: String, noteByte :: Int
+  , noteIndent :: Unit, noteEnd :: Int, noteRequest :: Request }
+
+data Row = Row String Line (Maybe Footnote)
+
+readFootnote :: Unit -> Json -> Either String Footnote
+readFootnote measure value = do
+  fields <- object ["kind","id","text","anchor"] value
+  _ <- required "kind" (enum [("footnote",())]) fields
+  key <- required "id" stringValue fields
+  mark <- required "anchor" (object ["block_id","offset"]) fields
+  target <- required "block_id" stringValue mark
+  index <- required "offset" offset mark
+  text <- required "text" Right fields
+  em <- case text of
+    Object members -> sizeInline <$> required "size" size members
+    _ -> Left "Missing note text."
+  ensure (em > 0) "Invalid footnote size."
+  let inset = measure `mod` em
+      block = Object [("kind",StringValue "paragraph"),("id",StringValue key),("text",text)]
+  (_,_,request) <- measuredBlock "horizontal-tb" (max 1 (measure - inset)) block
+  ensure (not (null (shapedClusters (requestText request)))) "Empty footnote."
+  let bytes = sum (map utf8Width (Text.unpack (shapedSource (requestText request))))
+  pure (Footnote key target index inset bytes request)
+
+footnoteEvents :: [(String, Maybe Heading, Request)] -> [Footnote] -> Map.Map String [Line] -> [Row]
+footnoteEvents paragraphs notes layouts =
+  let byTarget = Map.fromListWith (++) [(noteTarget n,[n]) | n <- reverse notes]
+      lookupLines key = Map.findWithDefault [] key layouts
+      rows (key,_,_) = walk key (sortOn noteByte (Map.findWithDefault [] key byTarget)) (lookupLines key)
+      walk _ _ [] = []
+      walk key refs (row:rest) =
+        let (now,later) = span ((< rangeEnd (lineRange row)) . noteByte) refs
+            added = [Row (noteKey n) ln (Just n) | n <- now, ln <- lookupLines (noteKey n)]
+        in Row key row Nothing : added ++ walk key later rest
+  in concatMap rows paragraphs
+
+columnRows :: PageGrid -> [Row] -> ([Row],[Row],[Row])
+columnRows grid =
+  let gap = lineStep grid - pageEm grid
+      cap = columnLines grid * lineStep grid - gap
+      fill body foot _ [] = (reverse body,foot,[])
+      fill body foot room remaining@(entry@(Row _ ln mark):rest) =
+        let first = null body && null foot
+            depth = lineBlockExtent ln
+            cost = case mark of
+              Nothing -> max depth (pageEm grid) + if first then 0 else gap
+              Just _ -> depth + (depth+1) `div` 2 +
+                if null foot then 2 + (if null body then 0 else gap) else 0
+            valid = maybe True (\n -> depth > 0 && noteIndent n < pageMeasure grid) mark
+        in if cost > room || not valid then (reverse body,foot,remaining)
+           else case mark of
+             Nothing -> fill (entry:body) foot (room-cost) rest
+             Just _ -> fill body (entry:foot) (room-cost) rest
+  in fill [] [] cap
+
+renderColumn :: PageGrid -> Integer -> [Row] -> [Row] -> [PlacedRow]
+renderColumn grid ordinal body foot =
+  let cols = pageColumns grid
+      (page,col) = ordinal `divMod` cols
+      left = col * columnStep grid
+      address n = Array [Number (n `div` cols + 1),Number (n `mod` cols)]
+      gap = lineStep grid - pageEm grid
+      cap = lineStep grid * columnLines grid - gap
+      row key ln x y meta = (ordinal, Object ([("block_id",StringValue key),("line",lineJson ln),
+        ("page",Number (page+1)),("column",Number col),("x",Number x),("y",Number y)] ++ meta))
+      upper _ [] = []
+      upper y (Row key ln _:rest) =
+        row key ln left y [] : upper (y + max (pageEm grid) (lineBlockExtent ln) + gap) rest
+      lower _ placed [] = placed
+      lower bottom placed (Row key ln mark:rest) =
+        let depth = lineBlockExtent ln
+            y = bottom - depth
+            after = y - (depth+1) `div` 2
+            rule = Object [("x",Number left),("y",Number (after-2)),
+              ("length",Number (max 1 (pageMeasure grid `div` 3))),("thickness",Number 1)]
+            annotate n = [("footnote",Object [
+              ("anchor",Object [("block_id",StringValue (noteTarget n)),("offset",indexJson (noteByte n))]),
+              ("previous",if null rest && rangeStart (lineRange ln) > 0 then address (ordinal-1) else Null),
+              ("next",if null placed && rangeEnd (lineRange ln) < noteEnd n then address (ordinal+1) else Null),
+              ("rule",if null rest then rule else Null)])]
+            here = row key ln (left + maybe 0 noteIndent mark) y (maybe [] annotate mark)
+        in lower after (here:placed) rest
+  in upper 0 body ++ lower cap [] foot
+
+composeNotes :: (Request -> Either EngineError Response) -> PageGrid -> Json
+  -> [(String,Maybe Heading,Request)] -> [Footnote] -> Either String Json
+composeNotes compose grid geometry paragraphs notes =
+  let blocks = [(key,request) | (key,_,request) <- paragraphs] ++ [(noteKey n,noteRequest n) | n <- notes]
+      refusal key code r = Right (Object [("refusal",Object [("block_id",StringValue key),("code",StringValue code),("range", rangeJson r)])])
+      prepare results ds [] =
+        let events = footnoteEvents paragraphs notes results
+            rowCount = sum (map length (Map.elems results))
+        in if length events == rowCount then layout ds 0 [] events else Left "Unplaced footnote mark."
+      prepare results ds ((key,request):rest) = case compose request of
+        Left (EngineError message) -> Left (Text.unpack message)
+        Right (Refusal r) -> refusal key "input.break-inside-construct" r
+        Right (Layout ls reports) ->
+          let details = [Object [("block_id",StringValue key),("diagnostic",diagnosticJson d)] | d <- reports]
+          in prepare (Map.insert key ls results) (reverse details ++ ds) rest
+      layout ds _ placed [] =
+        let ordered = reverse placed
+        in Right (Object [("grid",geometry),("lines",Array (map snd ordered)),
+          ("spreads",Array (documentSpreads grid ordered)),("diagnostics",Array (reverse ds))])
+      layout ds ordinal placed events@(Row key ln _:_) =
+        case columnRows grid events of
+          ([],[],_) -> refusal key "layout.footnote-does-not-fit" (lineRange ln)
+          (body,foot,remaining) ->
+            let here = renderColumn grid ordinal body foot
+            in layout ds (ordinal+1) (reverse here ++ placed) remaining
+  in prepare Map.empty [] blocks
 
 balanceEnding :: Maybe PageGrid -> Integer -> Integer -> [PlacedRow] -> [PlacedRow]
 balanceEnding (Just grid) start end rows
@@ -243,7 +363,7 @@ pageGeometry document mode = do
   block <- gridSpan em linesPerColumn lineGap
   let (width, height) = if mode == "vertical-rl" then (block, inline) else (inline, block)
       grid = Object [("width", Number width), ("height", Number height), ("line_extent", Number measure)]
-      settings = PageGrid (mode == "vertical-rl") columns linesPerColumn (measure + columnGap) (em + lineGap) em
+      settings = PageGrid (mode == "vertical-rl") columns linesPerColumn (measure + columnGap) (em + lineGap) em measure
   pure (measure, grid, Just settings)
 
 spaces :: ReadP ()
