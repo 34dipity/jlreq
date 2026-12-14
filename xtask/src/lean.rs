@@ -2084,6 +2084,61 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "plan\n                .with_heading(index, heading)",
+            "plan\n                .with_heading(0, heading)",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "let mut composer = jlreq_core::Composer::new();",
+            "let mut composer = missing();",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "composer.unplaced_paragraph().unwrap_or(0)",
+            "0",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "block.heading.is_some() && error == jlreq_core::PageError::NoPlacement",
+            "block.heading.is_none() && error == jlreq_core::PageError::NoPlacement",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "out.push(input, block, result)?;",
+            "drop(result);",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "&& block.heading.is_none()",
+            "&& block.heading.is_some()",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "results.len() != input.blocks.len()",
+            "results.len() == input.blocks.len()",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "&& !input.blocks.is_empty()",
+            "&& input.blocks.is_empty()",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "return footnotes::paginate(&input, geometry);",
+            "return text_response(input, Some(geometry));",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "if input.figures.iter().any(|(_, _, wrap)| wrap.is_some())",
+            "if input.figures.iter().any(|(_, _, wrap)| wrap.is_none())",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/cursor.rs",
+            "if row < prior || start.mode == WritingMode::VerticalRl {",
+            "if row < prior || start.mode != WritingMode::VerticalRl {",
+        ),
+        (
             "crates/jlreq-core/src/region/page_plan.rs",
             "if self.grid.columns() == 1_i32",
             "if self.grid.columns() == 2_i32",
