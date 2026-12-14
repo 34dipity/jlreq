@@ -461,6 +461,124 @@ fn illustrations_keep_distinct_indices_and_require_valid_anchors() -> Result<(),
     Ok(())
 }
 
+/// Figure 300 repeats the header on page 14 and the caption only on page 12.
+#[test]
+fn dividable_table_headers_follow_physical_page_parity() -> Result<(), FixtureError> {
+    use jlreq_core::{DividableTable, PageCursor};
+    let grid = PageGrid::new(8, 4, 4, 1)?;
+    let mut cursor = PageCursor::new(grid, WritingMode::VerticalRl);
+    for _ in 0..44 {
+        ensure!(cursor.body_line().is_some());
+    }
+    let caption = blocks([4, 4]);
+    let header = blocks([4, 4]);
+    let body = blocks([8; 12]);
+    let table = DividableTable::new(grid.line_extent(), &body)
+        .with_caption(&caption)
+        .with_header(&header);
+    let placed = cursor
+        .table(table)
+        .ok_or(FixtureError::Missing("four fragments"))?;
+    let layout = placed
+        .iter()
+        .map(|p| {
+            (
+                p.position().page(),
+                p.rows(),
+                p.has_caption(),
+                p.has_header(),
+                p.position().origin().coordinates(),
+            )
+        })
+        .collect::<Vec<_>>();
+    ensure_eq!(
+        layout,
+        [
+            (12, 0..2, true, true, (0, 0)),
+            (13, 2..6, false, false, (0, 0)),
+            (14, 6..9, false, true, (0, 0)),
+            (15, 9..12, false, false, (8, 0)),
+        ]
+    );
+    for fragment in &placed {
+        ensure!(fragment.leading_rule());
+        ensure_eq!(fragment.trailing_rule(), fragment.rows().end == 12);
+    }
+    ensure_eq!(
+        cursor
+            .body_line()
+            .map(|p| (p.page(), p.origin().coordinates())),
+        Some((15, (0, 0)))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_table_never_breaks_between_caption_header_and_first_row() -> Result<(), FixtureError> {
+    use jlreq_core::{DividableTable, PageCursor};
+    let grid = PageGrid::new(8, 4, 3, 2)?.with_gaps(block(4), InlineExtent::from_units(8))?;
+    let rows = blocks([10, 10, 9, 16, 7]);
+    let header = blocks([4, 4]);
+    let caption = blocks([4, 3]);
+    let table = DividableTable::new(grid.line_extent(), &rows)
+        .with_header(&header)
+        .with_caption(&caption)
+        .with_gap(block(1));
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let mut cursor = PageCursor::new(grid, mode);
+        ensure!(cursor.body_line().is_some());
+        let placed = cursor
+            .table(table.repeat_every_header().show_both_rules())
+            .ok_or(FixtureError::Missing("caption and header stay together"))?;
+        let layout = placed
+            .iter()
+            .map(|p| {
+                (
+                    p.position().page(),
+                    p.position().column(),
+                    p.rows(),
+                    p.depth().units(),
+                )
+            })
+            .collect::<Vec<_>>();
+        ensure_eq!(
+            layout,
+            [(1, 1, 0..1, 25), (2, 0, 1..3, 27), (2, 1, 3..5, 31)]
+        );
+        for part in &placed {
+            ensure!(part.has_header() && part.leading_rule() && part.trailing_rule());
+        }
+    }
+    let mut cursor = PageCursor::new(grid, WritingMode::HorizontalTb);
+    ensure!(cursor.body_line().is_some());
+    let original = cursor;
+    for item in [
+        DividableTable::new(grid.line_extent(), &[block(33)]),
+        DividableTable::new(grid.line_extent(), &[block(8), block(25)]).with_header(&header),
+        DividableTable::new(grid.line_extent(), &[block(0)]),
+        DividableTable::new(InlineExtent::from_units(33), &rows),
+        DividableTable::new(grid.line_extent(), &[]),
+        table.with_gap(block(-1)),
+    ] {
+        ensure_eq!(cursor.table(item), None);
+        ensure_eq!(cursor, original);
+    }
+    let small = blocks([8]);
+    let fitted = DividableTable::new(grid.line_extent(), &small).with_gap(block(1));
+    let placed = cursor
+        .table(fitted)
+        .ok_or(FixtureError::Missing("one row"))?;
+    ensure_eq!(
+        placed.first().map(|p| p.position().origin().coordinates()),
+        Some((0, 9))
+    );
+    ensure_eq!(
+        cursor.body_line().map(|p| p.origin().coordinates()),
+        Some((0, 24))
+    );
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }
