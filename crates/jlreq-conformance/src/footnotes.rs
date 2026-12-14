@@ -255,12 +255,10 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
             0..0,
         ))
     };
-    if input.blocks.iter().any(|b| b.heading.is_some())
-        || !input.notes.is_empty()
-        || !input.tables.is_empty()
-    {
+    if !input.notes.is_empty() || !input.tables.is_empty() {
         return impossible();
     }
+    let mut plan = jlreq_core::PagePlan::new(grid).with_minima(minima.0, minima.1);
     let mut paragraphs = Vec::new();
     let mut indexes = BTreeMap::new();
     for (index, block) in input.blocks.iter().enumerate() {
@@ -269,10 +267,17 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
             Err(Unanswered::Refused { code, range }) => return Ok(refusal(block.id, code, range)),
             Err(Unanswered::Invalid(error)) => return Err(error.into()),
         };
+        if let Some(heading) = block.heading {
+            if parts.0.text().source().is_empty() {
+                return Ok(refusal(block.id, "layout.heading-does-not-fit", 0..0));
+            }
+            plan = plan
+                .with_heading(index, heading)
+                .map_err(|e| e.code().as_str())?;
+        }
         indexes.insert(block.id, index);
         paragraphs.push(parts);
     }
-    let mut plan = jlreq_core::PagePlan::new(grid).with_minima(minima.0, minima.1);
     for (anchor, item, wrap) in &input.figures {
         let Some((_, wrapped_item)) = wrap else {
             return impossible();
@@ -283,6 +288,13 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         let index = indexes
             .get(anchor.target)
             .ok_or("missing illustration source")?;
+        if input
+            .blocks
+            .get(*index)
+            .is_some_and(|block| block.heading.is_some())
+        {
+            return Ok(refusal(anchor.id, "layout.illustration-does-not-fit", 0..0));
+        }
         plan = plan.with_block_illustration(*index, anchor.byte, *wrapped_item);
     }
     let source = paragraphs.iter().map(|(p, s)| (p, s)).collect::<Vec<_>>();
@@ -295,14 +307,18 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
             let (paragraph, _) = paragraphs.get(index).ok_or("missing text")?;
             return Ok(refusal(
                 block.id,
-                error.code(),
+                if block.heading.is_some() && error == jlreq_core::PageError::NoPlacement {
+                    "layout.heading-does-not-fit"
+                } else {
+                    error.code()
+                },
                 0..paragraph.text().source().len(),
             ));
         },
     };
     let mut out = PageRows::default();
     for (block, result) in input.blocks.iter().zip(&results) {
-        out.push(input, block.id, result)?;
+        out.push(input, block, result)?;
     }
     if out.count != input.figures.len() || results.len() != input.blocks.len() {
         return Err("unplaced illustration or paragraph".into());
@@ -324,9 +340,10 @@ impl PageRows {
     fn push(
         &mut self,
         input: &DocumentInput<'_>,
-        id: &str,
+        block: &super::validation::DocumentBlock<'_>,
         result: &jlreq_core::PageLayout,
     ) -> Result<(), RunError> {
+        let id = block.id;
         let layout = layout_json(result.layout());
         self.diagnostics.extend(
             layout
@@ -359,7 +376,7 @@ impl PageRows {
                 self.count = self.count.checked_add(1).ok_or("too many illustrations")?;
             }
             let mut row = json!({"block_id":id,"line":line});
-            if !input.figures.is_empty() {
+            if !input.figures.is_empty() && block.heading.is_none() {
                 let fields = row.as_object_mut().ok_or("missing document row")?;
                 fields.insert("measure".into(), Value::from(measure.units()));
             }

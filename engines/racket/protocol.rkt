@@ -441,41 +441,17 @@
                                 'x (if vertical? across inline))
                       'y (if vertical? inline start))))
 
-(: heading-start (-> page-grid Integer String Integer))
-(define (heading-start grid start boundary)
-  (define capacity (page-grid-lines grid))
-  (define per-page (* capacity (page-grid-columns grid)))
-  (define (align [step : Integer]) : Integer
-    (* step (quotient (+ start (sub1 step)) step)))
-  (define first (align per-page))
-  (define recto? (even? (quotient first per-page)))
-  (cond
-    [(string=? boundary "auto") start]
-    [(string=? boundary "column") (align capacity)]
-    [(or (and (string=? boundary "recto") (not recto?))
-         (and (string=? boundary "verso") recto?)) (+ first per-page)]
-    [else first]))
-
 (: place-heading (-> page-grid Integer block-heading String (Listof line)
                      (Option (Pairof Integer (Listof page-row)))))
 (define (place-heading grid initial heading id rows)
-  (define start (heading-start grid initial (block-heading-boundary heading)))
+  (define first (heading-origin grid initial heading))
   (define span (block-heading-span heading))
   (define capacity (page-grid-lines grid))
   (define step (page-grid-line-step grid))
   (define gap (- step (page-grid-em grid)))
-  (define (fits? [slot : Integer]) : Boolean
-    (define remaining (- capacity (remainder slot capacity)))
-    (or (< span remaining)
-        (and (= span remaining) (not (block-heading-move-even? heading))
-             (= (page-grid-columns grid) 1) (eq? (page-grid-mode grid) 'vertical-rl)
-             (odd? (quotient slot capacity)))))
-  (define first
-    (if (or (fits? start) (not (string=? (block-heading-boundary heading) "auto")))
-        start (+ start (- capacity (remainder start capacity)))))
   (define spare
     (- (* span step) (for/sum : Integer ([one (in-list rows)]) (+ gap (line-block-extent one)))))
-  (and (pair? rows) (fits? first) (>= spare 0)
+  (and (pair? rows) first (>= spare 0)
        (andmap (lambda ([one : line]) (positive? (line-block-extent one))) rows)
        (let-values ([(placed end)
                      (for/fold ([placed : (Listof page-row) '()]
@@ -510,8 +486,7 @@
 (: balance-ending (-> (Option page-grid) Integer Integer (Listof page-row) (Listof page-row)))
 (define (balance-ending grid start end rows)
   (cond
-    [(or (not grid) (= start end) (= (page-grid-columns grid) 1)
-         (eq? (page-grid-mode grid) 'vertical-rl)) rows]
+    [(or (not grid) (= start end) (= (page-grid-columns grid) 1)) rows]
     [else
      (define columns (page-grid-columns grid))
      (define capacity (page-grid-lines grid))
@@ -523,15 +498,18 @@
      (define size (+ prefix (- end first)))
      (define height (max (add1 prefix) (quotient (+ size (sub1 available)) available)))
      (let adjust : (Listof page-row) ([remaining : (Listof page-row) rows]
-                                       [at : Integer (sub1 size)]
+                                       [at : Integer (sub1 end)]
                                        [done : (Listof page-row) '()])
        (cond
-         [(< at prefix) (append (reverse done) remaining)]
+         [(< at start) (append (reverse done) remaining)]
          [(null? remaining) (fail "Missing closing line")]
          [else
+          (define sequential? (or (< at first) (eq? (page-grid-mode grid) 'vertical-rl)))
+          (define index (if sequential? at (+ prefix (- at first))))
+          (define step (if sequential? capacity height))
           (define placed
-            (position-row grid (+ ordinal (quotient at height))
-                          (* (remainder at height) (page-grid-line-step grid))
+            (position-row grid (+ (if sequential? 0 ordinal) (quotient index step))
+                          (* (remainder index step) (page-grid-line-step grid))
                           (page-grid-em grid) (page-row-data (car remaining))))
           (adjust (cdr remaining) (sub1 at) (cons placed done))]))]))
 
@@ -1011,6 +989,11 @@
   (define large
     (findf (lambda ([pic : picture]) (or (> (extent-inline (picture-size pic)) width)
                                           (> (extent-block (picture-size pic)) depth))) pictures))
+  (define titles
+    (for/hash : (Immutable-HashTable String Boolean) ([block (in-list blocks)] #:when (measured-block-heading block))
+      (values (measured-block-id block) #t)))
+  (define anchored-title
+    (findf (lambda ([pic : picture]) (hash-has-key? titles (picture-target pic))) pictures))
   (define (graphic [column : Integer] [image : (Pairof picture Integer)]) : page-row
     (define pic (car image))
     (define shape (picture-size pic))
@@ -1024,10 +1007,10 @@
     (position-inset-row grid column (* step (cdr image)) d (if (string=? side "inline-start") 0 (- width w))
                         (hasheq 'block_id (picture-id pic) 'illustration data)))
   (cond
-    [(and (not large) (pair? blocks) (not (ormap measured-block-heading blocks))
+    [(and (not large) (not anchored-title) (pair? blocks)
           (null? (measured-document-notes doc)) (null? (measured-document-tables doc))
           (andmap picture-wrap pictures))
-     (define (placed [block : measured-block] [result : paginated]) : (Listof page-row)
+     (define (body-rows [block : measured-block] [result : paginated]) : (Listof page-row)
        (define id (measured-block-id block))
        (reverse
         (for/fold ([acc : (Listof page-row) '()]) ([cut (in-list (paginated-cuts result))]
@@ -1040,6 +1023,35 @@
           (define body (position-inset-row grid col (* step (page-cut-slot cut)) em (page-cut-inset cut) fields))
           (cons body (for/fold ([prior : (Listof page-row) acc]) ([image (in-list (page-cut-images cut))])
                        (cons (graphic col image) prior))))))
+     (define (at [cut : page-cut]) : Integer
+       (+ (* (page-grid-lines grid) (page-cut-column cut)) (page-cut-slot cut)))
+     (define (finish [start : (Option Integer)] [count : Integer] [shallow? : Boolean]
+                     [rows : (Listof page-row)]) : (Listof page-row)
+       (if (and start shallow? (null? pictures) (= 1 (page-grid-orphans grid) (page-grid-widows grid)))
+           (balance-ending grid start (+ start count) rows)
+           rows))
+     (define (assemble [results : (Listof paginated)]) : (Listof page-row)
+       (define-values (start count shallow? placed)
+         (for/fold ([first : (Option Integer) #f] [size : Integer 0]
+                    [fits? : Boolean #t] [rows : (Listof page-row) '()])
+                   ([block (in-list blocks)] [result (in-list results)])
+           (define title (measured-block-heading block))
+           (define cuts (paginated-cuts result))
+           (define lines (paginated-lines result))
+           (cond
+             [title
+              (unless (pair? cuts) (fail "missing heading"))
+              (define dest (place-heading grid (at (car cuts)) title (measured-block-id block) lines))
+              (unless dest (fail "invalid heading positions"))
+              (define previous
+                (if (member (block-heading-boundary title) '("page" "recto" "verso"))
+                    (finish first size fits? rows) rows))
+              (values #f 0 #t (append (reverse (cdr dest)) previous))]
+             [else
+              (values (or first (and (pair? cuts) (at (car cuts)))) (+ size (length cuts))
+                      (and fits? (andmap (lambda ([one : line]) (<= (line-block-extent one) em)) lines))
+                      (append (reverse (body-rows block result)) rows))])))
+       (reverse (finish start count shallow? placed)))
      (define (reported [block : measured-block] [result : paginated]) : (Listof Json)
        (for/list : (Listof Json) ([d (in-list (paginated-reports result))])
          (hasheq 'block_id (measured-block-id block) 'diagnostic (diagnostic->json d))))
@@ -1054,19 +1066,15 @@
             [(refusal? item)
              (define at (refusal-offset item))
              (hasheq 'refusal (hasheq 'block_id (measured-block-id block) 'code (refusal-code item) 'range (list at at)))]
+            [(and (measured-block-heading block) (zero? (bytes-length (paragraph-source (measured-block-text block)))))
+             (hasheq 'refusal (hasheq 'block_id (measured-block-id block)
+                                       'code "layout.heading-does-not-fit" 'range (list 0 0)))]
             [else (prepare (cdr rest) (cons item inputs))])]
          [else
           (define results (compose-pages (reverse inputs) grid))
           (cond
             [(list? results)
-             (define placed-rows (apply append (map placed blocks results)))
-             (define rows
-               (if (and (null? pictures) (= 1 (page-grid-orphans grid) (page-grid-widows grid))
-                        (andmap (lambda ([part : paginated])
-                                  (andmap (lambda ([one : line]) (<= (line-block-extent one) em))
-                                          (paginated-lines part))) results))
-                   (reverse (balance-ending grid 0 (length placed-rows) (reverse placed-rows)))
-                   placed-rows))
+             (define rows (assemble results))
              (define reports (apply append (map reported blocks results)))
              (hasheq 'grid geometry 'lines (map page-row-data rows)
                      'spreads (document-spreads grid rows) 'diagnostics reports)]
@@ -1074,9 +1082,11 @@
              (define block (vector-ref (list->vector blocks) results))
              (define end (bytes-length (paragraph-source (measured-block-text block))))
              (hasheq 'refusal (hasheq 'block_id (measured-block-id block)
-                                      'code "layout.line-does-not-fit" 'range (list 0 end)))])]))]
+                                      'code (if (measured-block-heading block)
+                                               "layout.heading-does-not-fit" "layout.line-does-not-fit")
+                                     'range (list 0 end)))])]))]
     [else
-     (hasheq 'refusal (hasheq 'block_id (picture-id (or large (and (pair? pictures) (car pictures)) (fail "missing illustration")))
+     (hasheq 'refusal (hasheq 'block_id (picture-id (or large anchored-title (and (pair? pictures) (car pictures)) (fail "missing illustration")))
                               'code "layout.illustration-does-not-fit" 'range (list 0 0)))]))
 
 (: document-answer (-> measured-document JsonObject))
@@ -1091,7 +1101,6 @@
   (cond
     [(and grid (or (ormap picture-wrap pictures)
                    (and (null? pictures) (pair? (measured-document-blocks document))
-                        (not (ormap measured-block-heading (measured-document-blocks document)))
                         (null? (measured-document-notes document)) (null? (measured-document-tables document)))))
      (paginated-answer document grid geometry pictures)]
     [(and grid (or (pair? (measured-document-notes document)) (pair? pictures)

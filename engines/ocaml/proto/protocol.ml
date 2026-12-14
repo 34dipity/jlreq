@@ -798,6 +798,21 @@ let position_row ?(inset = 0) grid ordinal at depth fields =
     (("page", Json.of_int number) :: ("column", Json.of_int column)
     :: ("x", Json.of_int x) :: ("y", Json.of_int y) :: fields))
 
+let heading_first grid start group =
+  let fits (ordinal, slot) =
+    let remaining = grid.capacity - slot in
+    group.slots < remaining ||
+    (group.slots = remaining && not group.move_even && grid.vertical && grid.columns = 1
+      && ordinal mod 2 = 1)
+  in
+  let initial = heading_start grid (advance grid start 0) group.boundary in
+  let first =
+    match group.boundary with
+    | Auto when not (fits initial) -> (fst initial + 1, 0)
+    | Auto | Column | Page | Recto | Verso -> initial
+  in
+  if fits first then Some first else None
+
 let place_block plan start heading rows =
   match plan, heading with
   | None, _ -> Some (start, List.map (fun (_, fields) -> (0, Json.Object fields)) rows)
@@ -809,20 +824,11 @@ let place_block plan start heading rows =
     in
     Some (advance grid start (List.length rows), List.mapi place rows)
   | Some grid, Some group ->
-    let fits (ordinal, slot) =
-      let remaining = grid.capacity - slot in
-      group.slots < remaining ||
-      (group.slots = remaining && not group.move_even && grid.vertical && grid.columns = 1
-        && ordinal mod 2 = 1)
-    in
-    let initial = heading_start grid start group.boundary in
-    let first =
-      match group.boundary with
-      | Auto when not (fits initial) -> (fst initial + 1, 0)
-      | Auto | Column | Page | Recto | Verso -> initial
-    in
+    match heading_first grid start group with
+    | None -> None
+    | Some first ->
     let gap = grid.line_step - grid.em in
-    if not (fits first) || List.is_empty rows || List.exists (fun (n, _) -> n <= 0) rows then None
+    if List.is_empty rows || List.exists (fun (n, _) -> n <= 0) rows then None
     else
       let reserved = group.slots * grid.line_step in
       let spare = List.fold_left (fun free (depth, _) -> free - depth - gap) reserved rows in
@@ -838,7 +844,7 @@ let place_block plan start heading rows =
 let balance_ending plan ((base, entered) as start) ((next, unused) as finish) rows =
   match plan with
   | None -> rows
-  | Some grid when grid.vertical || grid.columns = 1 || start = finish -> rows
+  | Some grid when grid.columns = 1 || start = finish -> rows
   | Some grid ->
     let last = if unused = 0 then next - 1 else next in
     let first = max base (last - (last mod grid.columns)) in
@@ -847,20 +853,24 @@ let balance_ending plan ((base, entered) as start) ((next, unused) as finish) ro
     let used = ((next - first) * grid.capacity) + unused in
     let height = max (prefix + 1) ((used + available - 1) / available) in
     let keep (name, _) = not (List.mem name [ "page"; "column"; "x"; "y" ]) in
+    let prior = (first - base) * grid.capacity in
     let rec move acc i lines =
-      if i < prefix then List.rev_append acc lines
+      if i < entered then List.rev_append acc lines
       else match lines with
         | (_, row) :: rest ->
           let fields = match Json.object_value row with
             | Some fields -> fields
             | None -> fail "expected closing line"
           in
-          let position = position_row grid (first + (i / height))
-            ((i mod height) * grid.line_step) grid.em (List.filter keep fields) in
+          let ordinal,slot =
+            if grid.vertical || i < prior then (base + i/grid.capacity, i mod grid.capacity)
+            else (first + (i-prior)/height, (i-prior) mod height) in
+          let position = position_row grid ordinal
+            (slot * grid.line_step) grid.em (List.filter keep fields) in
           move (position :: acc) (i - 1) rest
         | [] -> fail "missing closing line"
     in
-    move [] (used - 1) rows
+    move [] (prior + used - 1) rows
 
 let grouped pairs =
   let take acc = function
@@ -1220,7 +1230,7 @@ let read_picture value =
   { picture_id; paragraph_id; offset; dimensions; inside; outside; wrap }
 
 type strip = int * int * (int * int) option
-type page_state = int * int * int * strip list * int list
+type page_state = int * int * int * strip list * int list * int * bool
 type page_cut = {
   slice_start : int;
   slice_end : int;
@@ -1261,7 +1271,7 @@ let reserve_strip grid active slice_start slice_end pictures slot =
   let bottom,bands,images = List.fold_left reserve (first,[],[]) pictures in
   bottom, active @ List.rev bands, List.rev images
 
-let line_strip grid pictures (column,slot,total,active,limits) slice_start slice_end depth =
+let line_strip grid pictures (column,slot,total,active,limits,_,_) slice_start slice_end depth =
   let step = grid.line_step in
   let bottom,bands,images = reserve_strip grid active slice_start slice_end pictures slot in
   let rec seek row =
@@ -1271,7 +1281,7 @@ let line_strip grid pictures (column,slot,total,active,limits) slice_start slice
         let pending = List.filter (fun (_,b,_) -> stop < b) bands in
         let cut = {slice_start;slice_end;absolute = column;row;shift = left;
                    available = right-left;images} in
-        Some ((column,stop,total+1,pending,List.filter (fun n -> n > total+1) limits),cut)
+        Some ((column,stop,total+1,pending,List.filter (fun n -> n > total+1) limits,0,false),cut)
       | (a,b,limits)::rest ->
         if b <= row || stop <= a then fit left right rest
         else match limits with
@@ -1281,6 +1291,21 @@ let line_strip grid pictures (column,slot,total,active,limits) slice_start slice
     if stop > grid.capacity then None else fit 0 grid.measure bands
   in
   if bottom > grid.capacity then None else seek slot
+
+let title_strip grid group (column,slot,total,bands,limits,prior,_) slice_start slice_end depth is_last =
+  let used = List.fold_left (fun edge (_,b,_) -> max b edge) slot bands in
+  match heading_first grid (column,used) group with
+  | None -> None
+  | Some (absolute,row) ->
+    let taken = prior + depth + grid.line_step - grid.em in
+    if depth <= 0 || taken > group.slots * grid.line_step then None
+    else
+      let after = if is_last then row + group.slots else row in
+      let pending = List.filter (fun n -> n > total+1) limits in
+      let state = absolute, after, total+1, [], pending, (if is_last then 0 else taken),
+                  is_last && after < grid.capacity in
+      let cut = {slice_start;slice_end;absolute;row;shift=0;available=grid.measure;images=[]} in
+      Some (state,cut)
 
 let page_rank a b (((overrun,rest,slack),cuts) : page_path) =
   ((if a then 0 else overrun), (if b then 0 else rest), slack,
@@ -1299,10 +1324,10 @@ let add_space (high,low) amount =
   high + (amount / base) + (sum / base), sum mod base
 
 let page_search grid inputs =
-  let sources = Array.map (fun (_,paragraph,_,_) -> Pipeline.prepare_candidates paragraph) inputs in
+  let sources = Array.map (fun (_,_,paragraph,_,_) -> Pipeline.prepare_candidates paragraph) inputs in
   let count = Array.length sources in
   let search retry =
-    let initial = (0,0,0,[],[]) and zero = (0,0,(0,0)) in
+    let initial = (0,0,0,[],[],0,false) and zero = (0,0,(0,0)) in
     let agenda = ref (Agenda.singleton (zero,(0,0),initial)) in
     let cache = ref (States.singleton ((0,0),initial) [(zero,[])]) in
     let retain finish state ((price,_) as path) =
@@ -1326,15 +1351,15 @@ let page_search grid inputs =
               Some parts) |> Option.to_result ~none:source
         else begin
           let paths = States.find (at,here) !cache in
-          let _,paragraph,style,pictures = inputs.(source) in
+          let _,heading,paragraph,style,pictures = inputs.(source) in
           let candidates = sources.(source) in
           let last = Array.length candidates - 1 in
           let offset i = candidates.(i).Pipeline.candidate_offset in
           let widow = if retry.(source) then paragraph.Paragraph.widow else Paragraph.No_widow in
           let extend (((over,rest,space),steps) as path) =
-            let column,slot,total,bands,limits = here in
+            let column,slot,total,bands,limits,prior,keep = here in
             if index = last || String.length paragraph.Paragraph.text.Model.source = 0 then
-              retain (source+1,0) (column,slot,0,bands,[]) path
+              retain (source+1,0) (column,slot,0,bands,[],0,keep) path
             else
             let used = List.fold_left (fun edge (_,b,_) -> max b edge) slot bands in
             let slack = (grid.capacity - used) * grid.line_step in
@@ -1345,21 +1370,28 @@ let page_search grid inputs =
               then begin
                 let depth = Pipeline.page_depth paragraph style ~start:(offset index) ~finish:(offset i) ~line_index ~is_last in
                 let penalty = 1_000_000_000 in
-                let attempt at fee =
-                  match line_strip grid pictures at (offset index) (offset i) depth with
+                let attempt at =
+                  let found = match heading with
+                    | Some group -> title_strip grid group at (offset index) (offset i) depth is_last
+                    | None -> line_strip grid pictures at (offset index) (offset i) depth in
+                  match found with
                   | None -> ()
-                  | Some (((_,_,_,_,unpaid) as state),cut) ->
+                  | Some (((ordinal,_,_,_,unpaid,_,_) as state),cut) ->
+                    let orphan = if total > 0 && total < grid.orphan_lines then penalty else 0 in
+                    let fee = if ordinal <> column && slot > 0 then slack*slack+orphan else 0 in
                     let short = if is_last then penalty * List.length unpaid else 0 in
                     let narrowed = {paragraph with Paragraph.line_extent = cut.available} in
                     let line = Pipeline.line_cost narrowed style widow ~start ~finish ~line_index ~is_last in
                     let combined = Pipeline.add_cost {Pipeline.overrun = over; rest} line in
                     retain (source,i) state ((combined.Pipeline.overrun,combined.Pipeline.rest,add_space (add_space space fee) short),(source,cut)::steps)
                 in
-                attempt here 0;
-                if slot > 0 then
-                  let orphan = if total > 0 && total < grid.orphan_lines then penalty else 0 in
+                attempt here;
+                let allow = match heading with
+                  | None -> slot > 0 && not keep
+                  | Some group -> prior = 0 && used > 0 && group.boundary = Auto in
+                if allow then
                   let pending = if total = 0 then limits else (total+grid.widow_lines)::limits in
-                  attempt (column+1,0,total,[],pending) (slack*slack+orphan)
+                  attempt (column+1,0,total,[],pending,0,false)
               end;
               if i < last && not finish.Pipeline.candidate_mandatory then offer (i+1)
             in
@@ -1371,7 +1403,7 @@ let page_search grid inputs =
     in visit ()
   in
   let satisfied i cuts =
-    let _,paragraph,_,_ = inputs.(i) in
+    let _,_,paragraph,_,_ = inputs.(i) in
     match paragraph.Paragraph.widow, List.rev cuts with
     | Paragraph.Minimum_clusters n, cut::_ ->
       Paragraph.cluster_index_at_or_after paragraph cut.slice_end -
@@ -1399,23 +1431,30 @@ let paginated_response grid geometry paragraphs pictures =
   let rec prepare acc = function
     | [] -> Ok (Array.of_list (List.rev acc))
     | (key,(_,_,Error index))::_ -> Error (refuse key break_inside_construct (index,index))
-    | (key,(_,_,Ok (paragraph,style)))::rest ->
+    | (key,(heading,_,Ok (paragraph,style)))::rest ->
       let ordered = Option.value ~default:[] (By_id.find_opt key grouped)
         |> List.stable_sort (fun a b -> compare a.offset b.offset) in
-      prepare ((key,paragraph,style,ordered)::acc) rest in
-  match List.find_opt oversized pictures, paragraphs with
-  | None, _::_ when List.for_all (fun p -> Option.is_some p.wrap) pictures &&
-        List.for_all (fun (_,(heading,_,_)) -> Option.is_none heading) paragraphs ->
+      if Option.is_some heading && String.length paragraph.Paragraph.text.Model.source = 0 then
+        Error (refuse key "layout.heading-does-not-fit" (0,0))
+      else prepare ((key,heading,paragraph,style,ordered)::acc) rest in
+  let headings = List.fold_left (fun acc (key,(group,_,_)) ->
+    if Option.is_some group then By_id.add key () acc else acc) By_id.empty paragraphs in
+  let invalid = match List.find_opt oversized pictures with
+    | Some pic -> Some pic
+    | None -> List.find_opt (fun pic -> By_id.mem pic.paragraph_id headings) pictures in
+  match invalid, paragraphs with
+  | None, _::_ when List.for_all (fun p -> Option.is_some p.wrap) pictures ->
     (match prepare [] paragraphs with
     | Error error -> error
     | Ok sources ->
     (match page_search grid sources with
      | Error index ->
-       let key,paragraph,_,_ = sources.(index) in
-       refuse key "layout.line-does-not-fit" (0,String.length paragraph.Paragraph.text.Model.source)
+       let key,heading,paragraph,_,_ = sources.(index) in
+       let code = if Option.is_some heading then "layout.heading-does-not-fit" else "layout.line-does-not-fit" in
+       refuse key code (0,String.length paragraph.Paragraph.text.Model.source)
      | Ok groups ->
        let render index steps =
-         let key,paragraph,style,_ = sources.(index) in
+         let key,heading,paragraph,style,_ = sources.(index) in
          let cuts = Array.of_list (List.map (fun step -> step.slice_start,step.slice_end,step.available) steps) in
          let output = Pipeline.render_measures paragraph style cuts in
          let picture ordinal (pic,at) =
@@ -1430,19 +1469,39 @@ let paginated_response grid geometry paragraphs pictures =
                (if List.is_empty pictures then [] else [("measure",Json.of_int step.available)]) in
            let main = position_row ~inset:step.shift grid step.absolute (step.row*grid.line_step) grid.em fields in
            List.map (picture step.absolute) step.images @ [main] in
-         let rows = List.concat (List.map2 row steps output.Layout.lines) in
+         let rows = match heading,steps with
+           | None,_ -> List.concat (List.map2 row steps output.Layout.lines)
+           | Some _,first::_ ->
+             let fields = List.map (fun line ->
+               line.Layout.block_extent, [("block_id",Json.String key);("line",json_of_line line)]) output.Layout.lines in
+             (match place_block (Some grid) (first.absolute,first.row) heading fields with
+              | Some (_,rows) -> rows
+              | None -> fail "invalid heading positions")
+           | Some _,[] -> fail "missing heading" in
          let tag d = Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic d)] in
          let shallow = List.for_all (fun one -> one.Layout.block_extent <= grid.em) output.Layout.lines in
-         (rows, List.map tag output.Layout.diagnostics), shallow in
-       let data, shallow = Array.mapi render groups |> Array.to_list |> List.split in
+         (rows, List.map tag output.Layout.diagnostics), (heading,steps,shallow) in
+       let data, positions = Array.mapi render groups |> Array.to_list |> List.split in
        let placed, reports = List.split data in
-       let ordered = List.concat placed in
-       let rows =
-         if List.is_empty pictures && grid.orphan_lines = 1 && grid.widow_lines = 1 && List.for_all Fun.id shallow then
-           let count = List.length ordered in
-           let finish = count / grid.capacity, count mod grid.capacity in
-           List.rev (balance_ending (Some grid) (0,0) finish (List.rev ordered))
-         else ordered in
+       let finish start size shallow rows =
+         match start with
+         | Some first when List.is_empty pictures && grid.orphan_lines = 1 && grid.widow_lines = 1 && shallow ->
+           balance_ending (Some grid) first (advance grid first size) rows
+         | Some _ | None -> rows in
+       let gather (start,size,shallow,rows) part (heading,cuts,fits) =
+         match heading with
+         | None ->
+           let begin_at = match start,cuts with
+             | None,first::_ -> Some (first.absolute,first.row)
+             | _ -> start in
+           begin_at, size+List.length part, shallow && fits, List.rev_append part rows
+         | Some group ->
+           let preceding = match group.boundary with
+             | Page | Recto | Verso -> finish start size shallow rows
+             | Column | Auto -> rows in
+           None,0,true,List.rev_append part preceding in
+       let start,size,shallow,prior = List.fold_left2 gather (None,0,true,[]) placed positions in
+       let rows = List.rev (finish start size shallow prior) in
        Json.Object [("grid",geometry);("diagnostics",Json.Array (List.concat reports));
          ("lines",Json.Array (List.map snd rows));("spreads",Json.Array (document_spreads grid rows))]))
   | Some pic,_ -> refuse pic.picture_id "layout.illustration-does-not-fit" (0,0)
@@ -1927,8 +1986,7 @@ let document_response number body =
          compose source next (List.rev_append placed prior) diagnostics rest)
   in
   match footnotes,plan with
-  | [],Some page when List.is_empty pictures && List.is_empty tables && not (List.is_empty paragraphs)
-                     && List.for_all (fun (_,(h,_,_)) -> Option.is_none h) paragraphs ->
+  | [],Some page when List.is_empty pictures && List.is_empty tables && not (List.is_empty paragraphs) ->
     paginated_response page grid paragraphs []
   | [],_ when List.is_empty pictures && List.is_empty tables -> compose (0, 0) (0, 0) [] [] paragraphs
   | [],None when not (List.is_empty tables) -> fail "a table requires a page"
