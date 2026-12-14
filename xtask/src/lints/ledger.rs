@@ -58,13 +58,14 @@ pub(super) type Counts = BTreeMap<Kind, BTreeMap<String, usize>>;
 /// Count `findings` per kind and file.
 pub(super) fn count(findings: &[Finding]) -> Counts {
     let mut counts = Counts::new();
-    for finding in findings {
-        let slot = counts
-            .entry(finding.kind)
+    let keys = findings
+        .iter()
+        .map(|finding| (finding.kind, finding.file.as_str()));
+    for ((kind, file), count) in crate::shared::frequencies(keys) {
+        counts
+            .entry(kind)
             .or_default()
-            .entry(finding.file.clone())
-            .or_insert(0);
-        *slot = slot.saturating_add(1);
+            .insert(file.to_owned(), count);
     }
     counts
 }
@@ -93,8 +94,7 @@ impl Ledger {
         let mut ledger = Self::default();
         let mut errors = Vec::new();
         let mut table: Option<Kind> = None;
-        for (index, raw) in text.lines().enumerate() {
-            let number = index.saturating_add(1);
+        for (number, raw) in (1_usize..).zip(text.lines()) {
             let line = raw.trim();
             if line.is_empty() || line.starts_with('#') {
                 if table.is_none() {

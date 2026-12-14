@@ -347,11 +347,13 @@ impl Visit<'_> for Includes {
             .last()
             .is_some_and(|segment| segment.ident == "include");
         if named {
-            if let Ok(target) = invocation.parse_body::<syn::LitStr>() {
-                self.targets.push(target.value());
+            match invocation.parse_body::<syn::LitStr>() {
+                Ok(target) => self.targets.push(target.value()),
+                Err(_) => syn::visit::visit_macro(self, invocation),
             }
+        } else {
+            syn::visit::visit_macro(self, invocation);
         }
-        syn::visit::visit_macro(self, invocation);
     }
 }
 

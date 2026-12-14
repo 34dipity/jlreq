@@ -270,8 +270,12 @@ fn execute(root: &Path, request: Request) -> io::Result<Vec<String>> {
     ) {
         (Ok(ledger), Ok(ceiling)) => Some((ledger, ceiling)),
         (ledger, ceiling) => {
-            violations.extend(ledger.err().unwrap_or_default());
-            violations.extend(ceiling.err().map(|error| error.to_string()));
+            if let Err(errors) = ledger {
+                violations.extend(errors);
+            }
+            if let Err(error) = ceiling {
+                violations.push(error.to_string());
+            }
             None
         },
     };

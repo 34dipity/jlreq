@@ -69,7 +69,7 @@ impl From<&str> for StrictError {
 
 impl StrictError {
     fn at(line: usize, reason: impl fmt::Display) -> Self {
-        Self(format!("line {}: {reason}", line.saturating_add(1)))
+        Self(format!("line {line}: {reason}"))
     }
 }
 
@@ -1137,10 +1137,10 @@ fn root_attributes(source: &str) -> Result<BTreeMap<String, Setting>, StrictErro
         .filter_map(|range| source.get(range.clone()))
         .collect();
     let mut settings = BTreeMap::new();
-    let mut depth = 0_usize;
+    let mut stack = Vec::new();
     let mut rest = tokens.as_slice();
     while let Some((first, tail)) = rest.split_first() {
-        if depth == 0 {
+        if stack.is_empty() {
             if let ["#", "!", "[", level, "(", inner @ ..] = rest {
                 if let Some(level) = Level::named(level) {
                     let (lints, after) = attribute_list(inner).ok_or_else(|| {
@@ -1159,18 +1159,20 @@ fn root_attributes(source: &str) -> Result<BTreeMap<String, Setting>, StrictErro
                 }
             }
         }
-        depth = nested(depth, first);
+        nested(&mut stack, first);
         rest = tail;
     }
     Ok(settings)
 }
 
-/// The depth after `token`, given the depth before it.
-fn nested(depth: usize, token: &str) -> usize {
+/// Track open delimiters while reading a token list.
+fn nested(stack: &mut Vec<()>, token: &str) {
     match token {
-        "(" | "[" | "{" => depth.saturating_add(1),
-        ")" | "]" | "}" => depth.saturating_sub(1),
-        _ => depth,
+        "(" | "[" | "{" => stack.push(()),
+        ")" | "]" | "}" => {
+            stack.pop();
+        },
+        _ => {},
     }
 }
 
@@ -1181,11 +1183,11 @@ fn attribute_list<'tokens, 'source>(
     tokens: &'tokens [&'source str],
 ) -> Option<(Vec<String>, &'tokens [&'source str])> {
     let mut items: Vec<Vec<&str>> = vec![Vec::new()];
-    let mut depth = 0_usize;
+    let mut stack = Vec::new();
     for (index, token) in tokens.iter().enumerate() {
-        if depth == 0 && *token == ")" {
+        if stack.is_empty() && *token == ")" {
             let after = tokens
-                .get(index.saturating_add(1)..)?
+                .get(index.checked_add(1)?..)?
                 .strip_prefix(&["]"][..])?;
             let lints = items
                 .into_iter()
@@ -1194,11 +1196,11 @@ fn attribute_list<'tokens, 'source>(
                 .collect();
             return Some((lints, after));
         }
-        if depth == 0 && *token == "," {
+        if stack.is_empty() && *token == "," {
             items.push(Vec::new());
             continue;
         }
-        depth = nested(depth, token);
+        nested(&mut stack, token);
         items.last_mut()?.push(*token);
     }
     None
@@ -1240,18 +1242,14 @@ type Configuration = BTreeMap<String, Value>;
 fn configuration(text: &str) -> Result<Configuration, StrictError> {
     let mut read = Configuration::new();
     let mut pending: Option<(String, String)> = None;
-    for (index, line) in text.lines().enumerate() {
+    for (index, line) in (1_usize..).zip(text.lines()) {
         let line = content(line);
         let (name, value) = match pending.take() {
             Some((name, value)) => (name, format!("{value} {line}")),
             None if line.is_empty() => continue,
             None => {
-                let (name, value) = assignment(line).ok_or_else(|| {
-                    format!(
-                        "line {}: `{line}` is not `name = value`",
-                        index.saturating_add(1)
-                    )
-                })?;
+                let (name, value) = assignment(line)
+                    .ok_or_else(|| format!("line {index}: `{line}` is not `name = value`"))?;
                 (name, value.to_owned())
             },
         };
@@ -1272,11 +1270,7 @@ fn governed_debt(key: &str, ledger: &Ledger) -> Option<usize> {
     GOVERNED
         .iter()
         .find(|(name, _)| *name == key)
-        .map(|(_, lints)| {
-            lints.iter().fold(0, |sum: usize, lint| {
-                sum.saturating_add(ledger.debt(&Scope::Workspace, lint))
-            })
-        })
+        .map(|(_, lints)| ledger.debt_for(&Scope::Workspace, lints))
 }
 
 /// A line before its comment, trimmed.
@@ -1290,7 +1284,7 @@ fn content(line: &str) -> &str {
 fn logical_lines(text: &str) -> Vec<(usize, String)> {
     let mut found: Vec<(usize, String)> = Vec::new();
     let mut continued = false;
-    for (index, line) in text.lines().enumerate() {
+    for (index, line) in (1_usize..).zip(text.lines()) {
         let line = content(line);
         if let Some((_, joined)) = found.last_mut().filter(|_| continued) {
             joined.push(' ');
@@ -1307,39 +1301,37 @@ fn logical_lines(text: &str) -> Vec<(usize, String)> {
 ///
 /// Strings are basic strings without escapes, the one kind these files write.
 fn split_outside(text: &str, separator: char) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut depth = 0_usize;
+    let mut stack = Vec::new();
     let mut quoted = false;
-    let mut start = 0;
-    for (index, character) in text.char_indices() {
-        if character == '"' {
-            quoted = !quoted;
-        } else if !quoted && character == separator && depth == 0 {
-            parts.push(text.get(start..index).unwrap_or_default());
-            start = index.saturating_add(character.len_utf8());
-        } else if !quoted && (character == '[' || character == '{') {
-            depth = depth.saturating_add(1);
-        } else if !quoted && (character == ']' || character == '}') {
-            depth = depth.saturating_sub(1);
+    text.split(|character| {
+        match character {
+            '"' => quoted = !quoted,
+            '[' | '{' if !quoted => stack.push(()),
+            ']' | '}' if !quoted => {
+                stack.pop();
+            },
+            _ => return character == separator && !quoted && stack.is_empty(),
         }
-    }
-    parts.push(text.get(start..).unwrap_or_default());
-    parts
+        false
+    })
+    .collect()
 }
 
 /// Whether `text` opens a list or an inline table it does not close.
 fn unclosed(text: &str) -> bool {
-    let mut depth = 0_usize;
+    let mut stack = Vec::new();
     let mut quoted = false;
     for character in text.chars() {
         match character {
             '"' => quoted = !quoted,
-            '[' | '{' if !quoted => depth = depth.saturating_add(1),
-            ']' | '}' if !quoted => depth = depth.saturating_sub(1),
+            '[' | '{' if !quoted => stack.push(()),
+            ']' | '}' if !quoted => {
+                stack.pop();
+            },
             _ => {},
         }
     }
-    depth > 0
+    !stack.is_empty()
 }
 
 /// `text` with every space outside a string taken out.
@@ -1434,14 +1426,15 @@ impl Ledger {
     /// Count `findings`, and record the groups of the workspace table holding each lint found.
     fn tally(findings: &[Finding], regime: &Regime, universe: &Universe) -> Self {
         let mut ledger = Self::default();
-        for finding in findings {
-            let count = ledger
+        let keys = findings
+            .iter()
+            .map(|finding| (finding.location.file.as_str(), finding.lint.as_str()));
+        for ((file, lint), count) in shared::frequencies(keys) {
+            ledger
                 .files
-                .entry(finding.location.file.clone())
+                .entry(file.to_owned())
                 .or_default()
-                .entry(finding.lint.clone())
-                .or_insert(0);
-            *count = count.saturating_add(1);
+                .insert(lint.to_owned(), count);
         }
         let groups: Vec<&String> = regime
             .settings
@@ -1471,12 +1464,14 @@ impl Ledger {
 
     /// Each lint's count over every file.
     fn totals(&self) -> BTreeMap<&str, usize> {
-        let mut totals: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut counts: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         for (lint, count) in self.files.values().flatten() {
-            let total = totals.entry(lint.as_str()).or_insert(0);
-            *total = total.saturating_add(*count);
+            counts.entry(lint).or_default().push(*count);
         }
-        totals
+        counts
+            .into_iter()
+            .map(|(name, column)| (name, column.into_iter().sum()))
+            .collect()
     }
 
     /// The count of `lint` in `file`.
@@ -1500,18 +1495,26 @@ impl Ledger {
 
     /// What `name` is owed in `scope`: the count of every finding in the scope's files whose lint is `name` or is in the group `name`.
     fn debt(&self, scope: &Scope, name: &str) -> usize {
+        self.debt_for(scope, &[name])
+    }
+
+    /// Count each finding once when a setting governs several names.
+    fn debt_for(&self, scope: &Scope, names: &[&str]) -> usize {
         self.files
             .iter()
             .filter(|(file, _)| scope.holds(file))
             .flat_map(|(_, lints)| lints)
             .filter(|(lint, _)| {
-                *lint == name
-                    || self
-                        .groups
-                        .get(*lint)
-                        .is_some_and(|groups| groups.contains(name))
+                names.iter().any(|&name| {
+                    *lint == name
+                        || self
+                            .groups
+                            .get(*lint)
+                            .is_some_and(|groups| groups.contains(name))
+                })
             })
-            .fold(0, |sum: usize, (_, count)| sum.saturating_add(*count))
+            .map(|(_, count)| count)
+            .sum()
     }
 
     /// The ledger as the gate writes it.
@@ -1539,7 +1542,7 @@ impl Ledger {
     fn read(text: &str) -> Result<Self, StrictError> {
         let mut ledger = Self::default();
         let mut table = LedgerTable::Preamble;
-        for (index, line) in text.lines().enumerate() {
+        for (index, line) in (1_usize..).zip(text.lines()) {
             let line = content(line);
             if line.is_empty() {
                 continue;
@@ -1944,7 +1947,9 @@ missing_docs_in_private_items = "deny"
                 line: number,
                 column: 1,
                 start: number,
-                end: number.saturating_add(1),
+                end: number
+                    .checked_add(1)
+                    .expect("the fixture ends within the file"),
             },
             lint: lint.to_owned(),
             message: "it says so".to_owned(),

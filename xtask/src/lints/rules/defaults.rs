@@ -281,23 +281,21 @@ impl Imports {
     /// A `use` there is the keyword followed by a path, a `$` or a braced group, and runs to the next `;`.
     fn tokens(&mut self, tokens: &TokenStream) {
         let trees: Vec<TokenTree> = tokens.clone().into_iter().collect();
-        let mut index = 0_usize;
-        while let Some(tree) = trees.get(index) {
-            index = index.saturating_add(1);
+        let mut rest = trees.as_slice();
+        while let Some((tree, tail)) = rest.split_first() {
+            rest = tail;
             match tree {
-                TokenTree::Ident(keyword)
-                    if keyword == "use" && starts_a_path(trees.get(index)) =>
-                {
-                    let end = trees
+                TokenTree::Ident(keyword) if keyword == "use" && starts_a_path(rest.first()) => {
+                    let end = rest
                         .iter()
-                        .skip(index)
                         .position(|token| punct(Some(token), ';'))
-                        .map_or(trees.len(), |length| index.saturating_add(length));
-                    self.use_tokens(trees.get(index..end).unwrap_or_default(), &[]);
-                    index = end;
+                        .unwrap_or(rest.len());
+                    let (path, remaining) = rest.split_at(end);
+                    self.use_tokens(path, &[]);
+                    rest = remaining;
                 },
                 TokenTree::Ident(keyword) if keyword == "extern" => {
-                    let rest = trees.get(index..index.saturating_add(EXTERN_CRATE_ALIAS_TOKENS));
+                    let rest = rest.get(..EXTERN_CRATE_ALIAS_TOKENS);
                     if let Some(
                         [
                             TokenTree::Ident(krate),

@@ -59,8 +59,7 @@ pub fn document_violations(text: &str) -> Vec<String> {
     let mut section: Option<Family> = None;
     let mut in_table = false;
     let mut listed: BTreeSet<Kind> = BTreeSet::new();
-    for (index, line) in text.lines().enumerate() {
-        let number = index.saturating_add(1);
+    for (number, line) in (1_usize..).zip(text.lines()) {
         if let Some(heading) = line.strip_prefix("## ") {
             section = Family::ALL
                 .iter()
@@ -262,16 +261,12 @@ fn fixture(root: &Path, kind: Kind, path: &str, contents: Fixture<'_>) -> io::Re
     let Fixture { text, refused } = contents;
     let mut violations = Vec::new();
     let mut marked = BTreeSet::new();
-    let mut named = 0_usize;
-    for (index, line) in text.lines().enumerate() {
-        let number = index.saturating_add(1);
-        if line.trim().starts_with(PATH_LINE) {
-            named = named.saturating_add(1);
-            if named > 1 {
-                violations.push(format!(
-                    "{path}:{number}: a second `{PATH_LINE}` line; a fixture stands for one file"
-                ));
-            }
+    let mut named = false;
+    for (number, line) in (1_usize..).zip(text.lines()) {
+        if line.trim().starts_with(PATH_LINE) && std::mem::replace(&mut named, true) {
+            violations.push(format!(
+                "{path}:{number}: a second `{PATH_LINE}` line; a fixture stands for one file"
+            ));
         }
         let Some((_, label)) = line.split_once("//~") else {
             continue;

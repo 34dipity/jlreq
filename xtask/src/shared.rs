@@ -22,6 +22,15 @@ use crate::process;
 #[cfg(kani)]
 mod kani_laws;
 
+/// Count equal keys in a finite collection of findings.
+pub(crate) fn frequencies<Key: Ord + Copy>(keys: impl Iterator<Item = Key>) -> Vec<(Key, usize)> {
+    let mut keys: Vec<_> = keys.collect();
+    keys.sort_unstable();
+    keys.chunk_by(|a, b| a == b)
+        .filter_map(|run| run.first().map(|&key| (key, run.len())))
+        .collect()
+}
+
 /// Reject an unrepresentable total before a ledger can authorize any findings.
 pub(crate) fn checked_total(mut counts: impl Iterator<Item = usize>) -> Option<usize> {
     counts.try_fold(0, usize::checked_add)

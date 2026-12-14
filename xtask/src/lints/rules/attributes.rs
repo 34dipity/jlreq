@@ -201,10 +201,11 @@ impl Allows<'_> {
                 && (punct(back(1), '#')
                     || (punct(back(1), '!') && punct(back(INNER_ATTRIBUTE_HASH_LOOKBEHIND), '#')));
             if attribute {
-                if let Ok(meta) = syn::parse2::<syn::Meta>(group.stream()) {
-                    self.meta(&meta, Written::InMacro);
-                    continue;
+                match syn::parse2::<syn::Meta>(group.stream()) {
+                    Ok(meta) => self.meta(&meta, Written::InMacro),
+                    Err(_) => self.tokens(&group.stream()),
                 }
+                continue;
             }
             self.tokens(&group.stream());
         }
@@ -221,9 +222,10 @@ impl Allows<'_> {
                 continue;
             }
             let written_out: TokenStream = pair.iter().cloned().collect();
-            if let Ok(meta) = syn::parse2::<syn::Meta>(written_out) {
-                self.meta(&meta, written);
-            }
+            let Ok(meta) = syn::parse2::<syn::Meta>(written_out) else {
+                continue;
+            };
+            self.meta(&meta, written);
         }
     }
 }
