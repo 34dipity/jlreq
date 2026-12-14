@@ -59,6 +59,36 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
     Ok(())
 }
 
+fn check_sides(layout: &DocumentLayout, mode: WritingMode) -> Result<(), FixtureError> {
+    let mut spreads = layout.spreads();
+    let first = spreads
+        .next()
+        .ok_or_else(|| FixtureError::Mismatch("no opening spread".into()))?;
+    let second = spreads
+        .next()
+        .ok_or_else(|| FixtureError::Mismatch("no second spread".into()))?;
+    ensure_eq!(first.index(), 0);
+    ensure_eq!(first.pages().len(), 1);
+    ensure_eq!(second.index(), 1);
+    ensure_eq!(
+        second
+            .pages()
+            .iter()
+            .map(jlreq::Page::number)
+            .collect::<Vec<_>>(),
+        [2, 3]
+    );
+    let (left, right) = if mode == WritingMode::VerticalRl {
+        (3, 2)
+    } else {
+        (2, 3)
+    };
+    ensure_eq!(second.left().map(jlreq::Page::number), Some(left));
+    ensure_eq!(second.right().map(jlreq::Page::number), Some(right));
+    ensure!(spreads.next().is_none());
+    Ok(())
+}
+
 #[test]
 fn a_selection_and_a_caret_can_address_either_side_of_a_page_break() -> Result<(), FixtureError> {
     use jlreq::Affinity::{Downstream, Upstream};
@@ -67,32 +97,7 @@ fn a_selection_and_a_caret_can_address_either_side_of_a_page_break() -> Result<(
     for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
         let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
         let layout = jlreq::layout(&"字".repeat(10), &fonts, options)?;
-        let mut spreads = layout.spreads();
-        let first = spreads
-            .next()
-            .ok_or_else(|| FixtureError::Mismatch("no opening spread".into()))?;
-        let second = spreads
-            .next()
-            .ok_or_else(|| FixtureError::Mismatch("no second spread".into()))?;
-        ensure_eq!(first.index(), 0);
-        ensure_eq!(first.pages().len(), 1);
-        ensure_eq!(second.index(), 1);
-        ensure_eq!(
-            second
-                .pages()
-                .iter()
-                .map(jlreq::Page::number)
-                .collect::<Vec<_>>(),
-            [2, 3]
-        );
-        let left = if mode == WritingMode::VerticalRl {
-            3
-        } else {
-            2
-        };
-        ensure_eq!(second.left().map(jlreq::Page::number), Some(left));
-        ensure_eq!(second.right().map(jlreq::Page::number), Some(5 - left));
-        ensure!(spreads.next().is_none());
+        check_sides(&layout, mode)?;
         ensure_eq!(layout.caret_page(12, Downstream), Some(1));
         ensure_eq!(layout.caret_page(12, Upstream), Some(2));
         ensure_eq!(layout.caret_page(11, Upstream), None);

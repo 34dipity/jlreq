@@ -71,6 +71,7 @@ items = [
   "RubyRun",
   "ScriptPosition",
   "SpanStyle",
+  "Spread",
   "Style",
   "StyleBuilder",
   "StyleError",

@@ -69,7 +69,7 @@ pub use options::{
     Alignment, BaseDirection, FontVariation, GlyphScale, LayoutOptions, OpenTypeFeature,
     OpenTypeTag, ResourceLimits, RubyScale, TabAlignment, TabStop, Widow, WritingMode,
 };
-pub use pages::{Page, PageColumn, PageFormat};
+pub use pages::{Page, PageColumn, PageFormat, Spread};
 pub use result::{
     Affinity, AnnotationSource, Diagnostic, DiagnosticSeverity, GlyphPlacement, GlyphTransform,
     HitTest, Point, Rect, TextLayout, TextLine, Trim,

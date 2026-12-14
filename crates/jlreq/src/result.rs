@@ -1235,6 +1235,38 @@ impl TextLayout {
         self.caret_on_neighbor_line(offset, affinity, Direction::Next)
     }
 
+    /// Opening page and subsequent pairs in reading order.
+    pub fn spreads(&self) -> impl Iterator<Item = crate::Spread<'_>> {
+        self.pages
+            .chunk_by(|a, b| a.spread_index() == b.spread_index())
+            .enumerate()
+            .map(|(index, pages)| crate::Spread { index, pages })
+    }
+
+    /// The page on which the requested side of the caret appears.
+    #[must_use]
+    pub fn caret_page(&self, byte_offset: usize, affinity: Affinity) -> Option<usize> {
+        let stop = self.caret_stop(byte_offset, affinity)?;
+        self.page_for_line(stop.line_index).map(crate::Page::number)
+    }
+
+    fn page_lines(&self, number: usize) -> Option<&[TextLine]> {
+        let page = self.pages.get(number.checked_sub(1)?)?;
+        self.lines.get(page.lines())
+    }
+
+    /// Exact selected runs on one page, in physical coordinates.
+    #[must_use]
+    pub fn selection_rects_on_page(&self, number: usize, range: Range<usize>) -> Vec<Rect> {
+        self.selected_runs(range, self.page_lines(number).unwrap_or_default())
+    }
+
+    /// One filled rectangle per selected line on one page.
+    #[must_use]
+    pub fn selection_rects_filled_on_page(&self, number: usize, range: Range<usize>) -> Vec<Rect> {
+        self.filled_runs(range, self.page_lines(number).unwrap_or_default())
+    }
+
     /// Find a page by the zero-based index of a document line.
     /// Continuous text has no page number.
     #[must_use]
@@ -1384,11 +1416,15 @@ impl TextLayout {
     /// The same validity rules apply: an empty or misaligned range yields no rectangles.
     #[must_use]
     pub fn selection_rects_filled(&self, range: Range<usize>) -> Vec<Rect> {
+        self.filled_runs(range, &self.lines)
+    }
+
+    fn filled_runs(&self, range: Range<usize>, lines: &[TextLine]) -> Vec<Rect> {
         if !is_valid_selection_range(&self.source, &range) {
             return Vec::new();
         }
         let mut result = Vec::new();
-        for line in &self.lines {
+        for line in lines {
             let clamped = range.start.max(line.range.start)..range.end.min(line.range.end);
             let pieces = self.selection_rects(clamped.clone());
             let mut piece_iter = pieces.iter().copied();
@@ -1432,8 +1468,7 @@ impl TextLayout {
     /// An absent page or a page with no text has no hit.
     #[must_use]
     pub fn hit_test_on_page(&self, number: usize, point: Point) -> Option<HitTest> {
-        let page = self.pages.get(number.checked_sub(1)?)?;
-        let lines = self.lines.get(page.lines())?;
+        let lines = self.page_lines(number)?;
         (!lines.is_empty()).then(|| self.hit_in(point, lines))
     }
 
@@ -1608,11 +1643,15 @@ impl TextLayout {
     /// Return one rectangle per visually contiguous selected run on each line.
     #[must_use]
     pub fn selection_rects(&self, range: Range<usize>) -> Vec<Rect> {
+        self.selected_runs(range, &self.lines)
+    }
+
+    fn selected_runs(&self, range: Range<usize>, lines: &[TextLine]) -> Vec<Rect> {
         if !is_valid_selection_range(&self.source, &range) {
             return Vec::new();
         }
         let mut result = Vec::new();
-        for line in &self.lines {
+        for line in lines {
             let mut current = None;
             for glyph in self.editing_cells(line) {
                 if ranges_overlap(&glyph.source_range, &range) {

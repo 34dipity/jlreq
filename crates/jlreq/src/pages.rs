@@ -116,6 +116,39 @@ impl PageFormat {
     }
 }
 
+/// A view of the pages facing each other in one spread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spread<'a> {
+    pub(crate) index: usize,
+    pub(crate) pages: &'a [Page],
+}
+
+impl<'a> Spread<'a> {
+    /// The opening spread has index zero.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self.index
+    }
+
+    /// Pages in reading order.
+    #[must_use]
+    pub const fn pages(self) -> &'a [Page] {
+        self.pages
+    }
+
+    /// Page to the left of the binding, if present.
+    #[must_use]
+    pub fn left(self) -> Option<&'a Page> {
+        self.pages.iter().find(|page| page.is_left())
+    }
+
+    /// Page to the right of the binding, if present.
+    #[must_use]
+    pub fn right(self) -> Option<&'a Page> {
+        self.pages.iter().find(|page| !page.is_left())
+    }
+}
+
 const fn invalid_page() -> LayoutError {
     LayoutError::invalid_option(
         OptionKind::PageFormat,
