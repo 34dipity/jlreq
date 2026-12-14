@@ -101,6 +101,39 @@ fn the_composer_can_be_reused_after_a_source_refusal() {
     );
 }
 
+fn split_character() -> Paragraph {
+    let text = shaped().expect("valid source fixture");
+    let advance = text.size().inline();
+    let mut paragraph = Paragraph::builder(text, advance)
+        .build()
+        .expect("valid paragraph");
+    paragraph.text.clusters = vec![Cluster::new(1..FIRST_END, advance)];
+    paragraph
+}
+
+#[test]
+fn split_utf8_cannot_supply_a_word_space() {
+    let paragraph = split_character();
+    assert!(!super::is_western_word_space(&paragraph, 0));
+}
+
+#[test]
+fn split_utf8_cannot_supply_a_listed_class() {
+    let paragraph = split_character();
+    assert_eq!(
+        Option::<u8>::from(super::listed_class_of_cluster(&paragraph, None, 0)),
+        None
+    );
+    assert_eq!(
+        Option::<u8>::from(super::listed_class_of_cluster(&paragraph, None, usize::MAX)),
+        None
+    );
+    assert_eq!(
+        crate::compose(&paragraph, &Style::jlreq_2020()),
+        Err(ComposeError::Invariant(InvariantId::ClusterSourceInvalid))
+    );
+}
+
 #[test]
 fn malformed_private_annotation_clusters_are_refused_at_the_compose_boundary() {
     let mut reading = shaped().expect("valid reading fixture");
