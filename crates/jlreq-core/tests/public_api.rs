@@ -3891,7 +3891,37 @@ fn page_search_pays_for_widows_only_after_comparing_the_line_cost() {
 }
 
 #[test]
+fn page_search_finishes_an_exact_fit_before_more_expensive_prefixes() {
+    use jlreq_core::{InlineExtent, PageGrid, PagePlan};
+    let grid = PageGrid::new(1_000, 4, 3, 1).expect("grid");
+    let plan = PagePlan::new(grid)
+        .with_measure(0, 1..3, InlineExtent::from_units(2_000))
+        .expect("wrap");
+    let text = shaped(&"あ".repeat(24), Frame::FullEm, 1_000).expect("twenty-four clusters");
+    let paragraph = Paragraph::builder(text, grid.line_extent())
+        .breaks((3..72).step_by(3).map(Break::allowed))
+        .build()
+        .expect("legal breaks");
+    let limits = CompositionLimits::default().with_max_search_transitions(500);
+    let mut composer = Composer::with_limits(limits);
+    let result = composer
+        .compose_pages(&paragraph, &Style::default(), &plan)
+        .expect("an exact path costs fewer than 500 transitions");
+    let ranges = result
+        .layout()
+        .lines()
+        .iter()
+        .map(jlreq_core::Line::range)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        ranges,
+        [0..12, 12..18, 18..24, 24..36, 36..48, 48..60, 60..72]
+    );
+    assert_eq!(result.positions().last().expect("last").page(), 3);
+    assert!(result.layout().diagnostics().is_empty());
+}
 
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
