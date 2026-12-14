@@ -4471,6 +4471,85 @@ fn page_sequence_reports_a_blocked_continuation_as_a_table_failure() {
 }
 
 #[test]
+fn page_sequence_preserves_the_anchor_when_a_relative_picture_moves_text() {
+    use jlreq_core::{
+        BlockExtent, Illustration, IllustrationPosition, InlineExtent, PageGrid, PagePlan,
+    };
+    let cell = InlineExtent::from_units;
+    let grid = PageGrid::new(1_000, 4, 10, 2).expect("grid");
+    let style = Style::default();
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let line = Paragraph::builder(
+            shaped("語", Frame::FullEm, 1_000).expect("text"),
+            cell(4_000),
+        )
+        .writing_mode(mode)
+        .build()
+        .expect("paragraph");
+        let input = [(&line, &style); 12];
+        for (depth, kind, first_after, horizontal, vertical, edge_y, edge_x) in [
+            (
+                2_000,
+                IllustrationPosition::AfterReference,
+                8,
+                (1_000, 6_000),
+                (2_000, 1_000),
+                0,
+                9_000,
+            ),
+            (
+                6_000,
+                IllustrationPosition::ColumnFoot,
+                4,
+                (1_000, 4_000),
+                (0, 1_000),
+                0,
+                9_000,
+            ),
+            (
+                6_001,
+                IllustrationPosition::NextColumn,
+                10,
+                (5_000, 0),
+                (3_999, 5_000),
+                7_000,
+                2_000,
+            ),
+        ] {
+            let image = Illustration::new(
+                Size::new(cell(2_000), BlockExtent::from_units(depth)).expect("plate"),
+            );
+            let plan = PagePlan::new(grid).with_relative_illustration(5, 0, image);
+            let out = Composer::new()
+                .compose_page_sequence(&input, &plan)
+                .expect("illustrated sequence");
+            let (id, point, how) = out[5].relative_illustrations()[0];
+            assert_eq!((id, how), (0, kind));
+            let expected = if mode == WritingMode::VerticalRl {
+                vertical
+            } else {
+                horizontal
+            };
+            assert_eq!(point.origin().coordinates(), expected);
+            for (i, block) in out.iter().enumerate() {
+                assert_eq!(block.positions().len(), 1);
+                assert_eq!(block.relative_illustrations().len(), usize::from(i == 5));
+                let at = block.positions()[0];
+                assert_eq!(at.page(), 1);
+                assert_eq!(at.column(), i32::from(i >= first_after));
+            }
+            let edge = out[first_after].positions()[0].origin().coordinates();
+            let end = if mode == WritingMode::VerticalRl {
+                (edge_x, 4_000)
+            } else {
+                (4_000, edge_y)
+            };
+            assert_eq!(edge, end);
+        }
+    }
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
