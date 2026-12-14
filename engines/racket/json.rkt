@@ -108,30 +108,34 @@
 (define (digit? character)
   (char<=? #\0 character #\9))
 
+(: digits-end (-> String Natural Natural))
+(define (digits-end text start)
+  (let loop : Natural ([at : Natural start])
+    (cond
+      [(and (< at (string-length text)) (digit? (string-ref text at))) (loop (add1 at))]
+      [(= at start) (fail "expected a digit")]
+      [else at])))
+
+(define outside-integers? : (Parameterof Boolean) (make-parameter #f))
+
 (: parse-number (-> String Natural (Values Integer Natural)))
 (define (parse-number text start)
-  (define negative? (char=? (string-ref text start) #\-))
-  (define digits-start (if negative? (add1 start) start))
-  (when (>= digits-start (string-length text))
-    (fail "an incomplete JSON number appears at byte ~a" start))
-  (define first (string-ref text digits-start))
-  (unless (digit? first)
-    (fail "an invalid JSON number appears at byte ~a" start))
+  (define (at? [index : Natural] [characters : (Listof Char)]) : Boolean
+    (and (< index (string-length text)) (memv (string-ref text index) characters) #t))
+  (define first (if (at? start '(#\-)) (add1 start) start))
+  (define whole (if (at? first '(#\0)) (add1 first) (digits-end text first)))
+  (define fraction (if (at? whole '(#\.)) (digits-end text (add1 whole)) whole))
   (define end
-    (if (char=? first #\0)
-        (add1 digits-start)
-        (let loop : Natural ([at : Natural (add1 digits-start)])
-          (if (and (< at (string-length text)) (digit? (string-ref text at)))
-              (loop (add1 at))
-              at))))
-  (when (and (< end (string-length text))
-             (or (char=? (string-ref text end) #\.)
-                 (char-ci=? (string-ref text end) #\e)))
-    (fail "only integer JSON numbers are accepted"))
-  (define number (string->number (substring text start end) 10))
-  (unless (exact-integer? number)
-    (fail "an invalid JSON number appears at byte ~a" start))
-  (values number end))
+    (if (at? fraction '(#\e #\E))
+        (let ([sign (add1 fraction)])
+          (digits-end text (if (at? sign '(#\+ #\-)) (add1 sign) sign)))
+        fraction))
+  (define n (and (= end whole) (<= (- end start) 20) (string->number (substring text start end) 10)))
+  (cond
+    [(and (exact-integer? n) (<= -9223372036854775808 n 9223372036854775807)) (values n end)]
+    [else
+     (outside-integers? #t)
+     (values 0 end)]))
 
 (: consume-literal (-> String Natural String Json (Values Json Natural)))
 (define (consume-literal text start literal value)
@@ -212,7 +216,7 @@
 
 (: parse-json (->* (String) (Positive-Integer) Json))
 (define (parse-json text [number 1])
-  (parameterize ([repeated-name? #f])
+  (parameterize ([repeated-name? #f] [outside-integers? #f])
     (define result
       (with-handlers ([exn:fail? (lambda ([_ : exn:fail]) (fail "line ~a: invalid JSON" number))])
         (define-values (value next) (parse-value text 0 0))
@@ -220,6 +224,7 @@
           (fail "trailing text"))
         value))
     (when (repeated-name?) (fail "line ~a: object key appears more than once" number))
+    (when (outside-integers?) (fail "line ~a: expected a protocol integer" number))
     result))
 
 (: write-string (-> String Output-Port Void))

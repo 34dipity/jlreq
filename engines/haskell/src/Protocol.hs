@@ -20,7 +20,7 @@ import Normalize (normalize, prepareSource, preparedSlice)
 import Spec (listings)
 import Text.ParserCombinators.ReadP hiding (optional)
 
-data Json = Object [(String, Json)] | Array [Json] | StringValue String | Number Integer | Boolean Bool | Null deriving (Eq, Show)
+data Json = Object [(String, Json)] | Array [Json] | StringValue String | Number Integer | OtherNumber String | Boolean Bool | Null deriving (Eq, Show)
 
 decodeRequest :: String -> Either String (String, Request)
 decodeRequest input = do
@@ -36,6 +36,7 @@ decodeEnvelope line input = do
     [(result, "")] -> Right result
     _ -> Left (failure "invalid JSON")
   ensure (uniqueKeys value) (failure "object key appears more than once")
+  ensure (integerValues value) (failure "expected a protocol integer")
   envelope <- object ["protocol", "spec", "id", "request"] value
   protocol <- required "protocol" stringValue envelope
   specification <- required "spec" stringValue envelope
@@ -788,7 +789,7 @@ uniqueKeys (Array items) = all uniqueKeys items
 uniqueKeys _ = True
 
 json :: Int -> ReadP Json
-json depth = token (objectParser depth <++ arrayParser depth <++ (StringValue <$> quoted) <++ (Number <$> integerParser) <++ (string "true" >> pure (Boolean True)) <++ (string "false" >> pure (Boolean False)) <++ (string "null" >> pure Null))
+json depth = token (objectParser depth <++ arrayParser depth <++ (StringValue <$> quoted) <++ numberParser <++ (string "true" >> pure (Boolean True)) <++ (string "false" >> pure (Boolean False)) <++ (string "null" >> pure Null))
 
 objectParser :: Int -> ReadP Json
 objectParser 0 = pfail
@@ -808,13 +809,29 @@ arrayParser :: Int -> ReadP Json
 arrayParser 0 = pfail
 arrayParser depth = Array <$> between (token (char '[')) (char ']') (sepBy (json (depth - 1)) (token (char ',')))
 
-integerParser :: ReadP Integer
-integerParser = do
-  negative <- option False (char '-' >> pure True)
-  digits <- (char '0' >> pure "0") <++ ((:) <$> satisfy (\c -> c >= '1' && c <= '9') <*> munch (\c -> c >= '0' && c <= '9'))
-  if length digits > length (show (maxBound :: Int)) then pfail else do
-    let value = foldl' (\n c -> n * 10 + toInteger (ord c - ord '0')) 0 digits
-    pure (if negative then negate value else value)
+integerValues :: Json -> Bool
+integerValues (Object fields) = all (integerValues . snd) fields
+integerValues (Array items) = all integerValues items
+integerValues (OtherNumber _) = False
+integerValues _ = True
+
+numberParser :: ReadP Json
+numberParser = do
+  (literal, (negative, digits, whole)) <- gather parts
+  if not whole || length digits > 19 then pure (OtherNumber literal) else do
+    let magnitude = foldl' (\n c -> n * 10 + toInteger (ord c - ord '0')) 0 digits
+        value = if negative then negate magnitude else magnitude
+    pure (if value < (-9223372036854775808) || value > 9223372036854775807
+          then OtherNumber literal else Number value)
+  where
+    digit c = c >= '0' && c <= '9'
+    parts = do
+      negative <- (char '-' >> pure True) <++ pure False
+      digits <- (char '0' >> pure "0") <++ ((:) <$> satisfy (\c -> c >= '1' && c <= '9') <*> munch digit)
+      fraction <- (char '.' >> munch1 digit >> pure True) <++ pure False
+      power <- (satisfy (\c -> c == 'e' || c == 'E') >> skipSign >> munch1 digit >> pure True) <++ pure False
+      pure (negative, digits, not (fraction || power))
+    skipSign = (satisfy (\c -> c == '+' || c == '-') >> pure ()) <++ pure ()
 
 quoted :: ReadP String
 quoted = between (char '\x22') (char '\x22') (many character)
@@ -1090,6 +1107,7 @@ render value = case value of
   Array values -> "[" ++ intercalate "," (map render values) ++ "]"
   StringValue contents -> quote contents
   Number number -> show number
+  OtherNumber literal -> literal
   Boolean True -> "true"
   Boolean False -> "false"
   Null -> "null"

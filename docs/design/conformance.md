@@ -46,6 +46,12 @@ Pair surrogate escapes and compare keys within each object after decoding escape
 On line 3, report `jlreq: line 3: invalid JSON` for a syntax error.
 For a repeated key in a complete text, report `jlreq: line 3: object key appears more than once`.
 
+Read [JSON numbers](https://www.rfc-editor.org/rfc/rfc8259.html#section-6) without rounding.
+After checking object keys, require a signed 64-bit integer without a decimal point or exponent.
+Read `-0` as zero.
+For a fraction, exponent, or value outside the range, report `jlreq: line 3: expected a protocol integer` on line 3.
+Individual fields can have narrower bounds.
+
 Write each response as compact UTF-8 followed by one line feed.
 Order the keys of every object by the UTF-8 bytes of the decoded key.
 Keep arrays in their original order.

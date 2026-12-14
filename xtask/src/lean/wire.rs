@@ -355,7 +355,8 @@ use serde::de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value, map::Entry};
 
 pub(crate) fn parse_json(source: &str) -> Result<Value, serde_json::Error> {
-    let mut deserializer = serde_json::Deserializer::from_str(source);
+    let (text, outside) = check_numbers(source);
+    let mut deserializer = serde_json::Deserializer::from_str(&text);
     let repeated = Cell::new(false);
     let value = StrictValue(&repeated).deserialize(&mut deserializer)?;
     deserializer.end()?;
@@ -364,7 +365,84 @@ pub(crate) fn parse_json(source: &str) -> Result<Value, serde_json::Error> {
             "object key appears more than once",
         ));
     }
+    if outside {
+        return Err(serde_json::Error::custom("expected a protocol integer"));
+    }
     Ok(value)
+}
+
+fn after_digits(input: &str) -> Option<&str> {
+    let rest = input.trim_start_matches(|c: char| c.is_ascii_digit());
+    (rest.len() < input.len()).then_some(rest)
+}
+
+fn number_syntax(token: &str) -> bool {
+    let digits = token.strip_prefix('-').unwrap_or(token);
+    let mut rest = if let Some(zero) = digits.strip_prefix('0') {
+        zero
+    } else if let Some(end) = after_digits(digits) {
+        end
+    } else {
+        return false;
+    };
+    if let Some(decimal) = rest.strip_prefix('.') {
+        let Some(end) = after_digits(decimal) else {
+            return false;
+        };
+        rest = end;
+    }
+    if let Some(exponent) = rest.strip_prefix(['e', 'E']) {
+        let magnitude = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
+        return after_digits(magnitude) == Some("");
+    }
+    rest.is_empty()
+}
+
+fn copy_quoted(input: &mut std::iter::Peekable<std::str::Chars<'_>>, text: &mut String) {
+    text.push('"');
+    while let Some(c) = input.next() {
+        text.push(c);
+        if c == '"' {
+            break;
+        }
+        if c == '\\'
+            && let Some(escape) = input.next()
+        {
+            text.push(escape);
+        }
+    }
+}
+
+/// Keep nonintegers out of floating point conversion while checking the rest of the text.
+fn check_numbers(source: &str) -> (String, bool) {
+    let mut text = String::with_capacity(source.len());
+    let mut input = source.chars().peekable();
+    let mut token = String::new();
+    let mut outside = false;
+    while let Some(c) = input.next() {
+        match c {
+            '"' => copy_quoted(&mut input, &mut text),
+            '-' | '0'..='9' => {
+                token.clear();
+                token.push(c);
+                while let Some(next) =
+                    input.next_if(|ch| matches!(ch, '0'..='9' | '+' | '-' | '.' | 'e' | 'E'))
+                {
+                    token.push(next);
+                }
+                if token == "-0" {
+                    text.push('0');
+                } else if token.parse::<i64>().is_err() && number_syntax(&token) {
+                    outside = true;
+                    text.push('0');
+                } else {
+                    text.push_str(&token);
+                }
+            },
+            _ => text.push(c),
+        }
+    }
+    (text, outside)
 }
 
 #[derive(Debug, Clone, Copy)]

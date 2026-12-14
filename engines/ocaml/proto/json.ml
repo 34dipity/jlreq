@@ -54,7 +54,7 @@ let is_null = function
   | Bool _ | Int _ | String _ | Array _ | Object _ -> false
 
 
-type reader = { text : string; mutable at : int; mutable repeated : bool }
+type reader = { text : string; mutable at : int; mutable repeated : bool; mutable outside : bool }
 
 let peek reader = if reader.at < String.length reader.text then Some reader.text.[reader.at] else None
 
@@ -174,28 +174,38 @@ let read_string reader =
   in
   step ()
 
-let read_number reader =
+let read_digits reader =
   let start = reader.at in
-  if peek reader = Some '-' then advance reader;
-  let digits_from = reader.at in
   while match peek reader with Some c when c >= '0' && c <= '9' -> true | _ -> false do
     advance reader
   done;
-  if reader.at = digits_from then fail "byte %d: not a JSON value" start;
+  if reader.at = start then fail "expected a digit"
+
+let read_number reader =
+  let start = reader.at in
+  if peek reader = Some '-' then advance reader;
+  if peek reader = Some '0' then advance reader else read_digits reader;
+  let stop = reader.at in
+  if peek reader = Some '.' then begin
+    advance reader;
+    read_digits reader
+  end;
   (match peek reader with
-  | Some ('.' | 'e' | 'E') ->
-    fail
-      "byte %d: this protocol carries integers only, and `%s` is not one"
-      start
-      (String.sub reader.text start (min 24 (String.length reader.text - start)))
+  | Some ('e' | 'E') ->
+    advance reader;
+    (match peek reader with Some ('-' | '+') -> advance reader | _ -> ());
+    read_digits reader
   | _ -> ());
-  let text = String.sub reader.text start (reader.at - start) in
-  let body = if text.[0] = '-' then String.sub text 1 (String.length text - 1) else text in
-  if String.length body > 1 && body.[0] = '0' then
-    fail "byte %d: `%s` has a leading zero" start text;
-  match Int64.of_string_opt text with
+  let integer =
+    if reader.at = stop && stop - start <= 20 then
+      Int64.of_string_opt (String.sub reader.text start (stop - start))
+    else None
+  in
+  match integer with
   | Some value -> Int value
-  | None -> fail "byte %d: `%s` does not fit in 64 bits" start text
+  | None ->
+    reader.outside <- true;
+    Null
 
 let rec read_value reader depth =
   skip_space reader;
@@ -270,7 +280,7 @@ and read_object reader depth =
 
     @raise Invalid on anything else. *)
 let parse ?(number = 1) (text : string) : t =
-  let reader = { text; at = 0; repeated = false } in
+  let reader = { text; at = 0; repeated = false; outside = false } in
   let value =
     try
       let value = read_value reader 127 in
@@ -280,6 +290,7 @@ let parse ?(number = 1) (text : string) : t =
     with Invalid _ -> fail "line %d: invalid JSON" number
   in
   if reader.repeated then fail "line %d: object key appears more than once" number;
+  if reader.outside then fail "line %d: expected a protocol integer" number;
   value
 
 
