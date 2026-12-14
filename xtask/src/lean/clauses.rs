@@ -215,6 +215,8 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "pairInset" => ("separate", "none"),
         "foreEdge" => ("fore_edge", "none"),
         "leafCopy" => ("label_leaf", "none"),
+        "labelFrame" => ("label_options", "none"),
+        "bookLabels" if theorem == "Jlreq.PageGrid.unnumbered_heads" => ("finish_pages", "none"),
         "bookLabels" => ("document_response", "none"),
         "marginGap" => ("clearance", "none"),
         "marginOrigin" => ("horizontal", "none"),
@@ -1308,6 +1310,8 @@ fn label_visibility(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for (name, model) in [
         ("Jlreq.PageGrid.label_sides", "leafCopy"),
         ("Jlreq.PageGrid.blank_leaves", "bookLabels"),
+        ("Jlreq.PageGrid.unnumbered_heads", "bookLabels"),
+        ("Jlreq.PageGrid.label_direction", "labelFrame"),
     ] {
         require("2.6.3", name, model, |en, ja| {
             ordered_passages(
@@ -1325,6 +1329,10 @@ fn label_visibility(mut require: impl FnMut(&str, &str, &str, Premise)) {
                     (
                         "on the even pages, and a lower-level title",
                         "偶数ページに章などのアウトラインレベルの高い見出し",
+                    ),
+                    (
+                        "it is more common to set running heads and page numbers horizontally",
+                        "縦組の書籍における柱・ノンブルの組方向は，横組とする場合が多い",
                     ),
                     (
                         "Pages on which running heads should be hidden",

@@ -2097,6 +2097,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.label_direction"
+module = "Jlreq.PageGrid"
+statement = "(em chars lines columns lineGap columnGap : Nat) : labelFrame false (dimensions true em chars lines columns lineGap columnGap) = (false, span em lines lineGap) ∧ labelFrame true (dimensions true em chars lines columns lineGap columnGap) = (true, span (span em chars 0) columns columnGap) ∧ labelFrame false (dimensions false em chars lines columns lineGap columnGap) = (false, span (span em chars 0) columns columnGap)"
+type = "∀ (em chars lines columns lineGap columnGap : Nat), And (@Eq.{1} (Prod.{0, 0} Bool Nat) (Jlreq.PageGrid.labelFrame Bool.false (Jlreq.PageGrid.dimensions Bool.true em chars lines columns lineGap columnGap)) (@Prod.mk.{0, 0} Bool Nat Bool.false (Jlreq.PageGrid.span em lines lineGap))) (And (@Eq.{1} (Prod.{0, 0} Bool Nat) (Jlreq.PageGrid.labelFrame Bool.true (Jlreq.PageGrid.dimensions Bool.true em chars lines columns lineGap columnGap)) (@Prod.mk.{0, 0} Bool Nat Bool.true (Jlreq.PageGrid.span (Jlreq.PageGrid.span em chars (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) columns columnGap))) (@Eq.{1} (Prod.{0, 0} Bool Nat) (Jlreq.PageGrid.labelFrame Bool.false (Jlreq.PageGrid.dimensions Bool.false em chars lines columns lineGap columnGap)) (@Prod.mk.{0, 0} Bool Nat Bool.false (Jlreq.PageGrid.span (Jlreq.PageGrid.span em chars (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) columns columnGap))))"
+model = "Jlreq.PageGrid.labelFrame"
+spec = "2.6.3"
+witness = "Jlreq.PageGrid.label_direction_witness"
+rust = "label_options"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.unnumbered_heads"
+module = "Jlreq.PageGrid"
+statement = "(odd even : Option Nat) (first : Nat) (leaves : List Bool) : bookLabels odd even false first leaves = (bookLabels odd even true first leaves).map (fun entry => (entry.1, none))"
+type = "∀ (odd even : Option.{0} Nat) (first : Nat) (leaves : List.{0} Bool), @Eq.{1} (List.{0} (Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat))) (Jlreq.PageGrid.bookLabels odd even Bool.false first leaves) (@List.map.{0, 0} (Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat)) (Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat)) (fun (entry : Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat)) => @Prod.mk.{0, 0} (Option.{0} Nat) (Option.{0} Nat) (@Prod.fst.{0, 0} (Option.{0} Nat) (Option.{0} Nat) entry) (@Option.none.{0} Nat)) (Jlreq.PageGrid.bookLabels odd even Bool.true first leaves))"
+model = "Jlreq.PageGrid.bookLabels"
+spec = "2.6.3"
+witness = "Jlreq.PageGrid.unnumbered_heads_witness"
+rust = "finish_pages"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

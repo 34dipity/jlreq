@@ -37,6 +37,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     for (file, module) in [
         (ROOT, "region"),
         (FACADE, "footnotes"),
+        (FACADE, "labels"),
         (ENGINE, "footnotes"),
         (REGION, "grid"),
         ("crates/jlreq/src/result.rs", "page_geometry"),
@@ -96,7 +97,26 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     page_coordinates(tree, edge)
 }
 
+fn label_axes(tree: &Tree) -> Result<(&'static str, &'static str), Error> {
+    primitives(required(tree, FACADE)?, LABEL_ENTRY)?;
+    primitives(required(tree, "crates/jlreq/src/pages.rs")?, LABEL_CONFIG)?;
+    let source = required(tree, "crates/jlreq/src/engine/layout/labels.rs")?;
+    let axes = [("height", "2"), ("width", "1")];
+    for (fore, vertical) in axes {
+        for (flat, horizontal) in axes {
+            let body = PRINT_LABELS
+                .replace("FORE_LENGTH", fore)
+                .replace("FLAT_LENGTH", flat);
+            if primitives(source, &body).is_ok() {
+                return Ok((vertical, horizontal));
+            }
+        }
+    }
+    Err(Error::Unsupported("label printing"))
+}
+
 fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
+    let (fore, flat) = label_axes(tree)?;
     let engine = required(tree, ENGINE)?;
     let parity = if primitives(engine, &PAGE_DISPATCH.replace("EVEN_PAGE", "0")).is_ok() {
         "0"
@@ -118,7 +138,9 @@ fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
                 .replace("SUBTRACT", decrement)
                 .replace("EDGE", edge)
                 .replace("GAP_TEST", test)
-                .replace("EVEN_PAGE", parity);
+                .replace("EVEN_PAGE", parity)
+                .replace("FORE_DIMENSION", fore)
+                .replace("FLAT_DIMENSION", flat);
             return definitions(tree, MODEL, "PageGrid", &projected);
         }
     }
@@ -175,6 +197,9 @@ def bookLabels (odd even : Option Nat) (number : Bool) (first : Nat) (leaves : L
   | [] => []
   | occupied :: rest => leafCopy odd even number first occupied ::
       bookLabels odd even number (first + 1) rest
+
+def labelFrame (fore : Bool) (page : Nat × Nat) : Bool × Nat :=
+  (fore, if fore then page.FORE_DIMENSION else page.FLAT_DIMENSION)
 
 def marginGap (vertical : Bool) (em : Nat) (specified : Option Nat) : Option Nat :=
   match specified with
@@ -2978,6 +3003,353 @@ impl BlockHeading {
             return None;
         }
         free.checked_sub(free.half_rounded_up())
+    }
+}
+";
+
+const PRINT_LABELS: &str = r#"
+fn label_options(
+    body: &LayoutOptions,
+    format: PageFormat,
+    labels: &PageLabels,
+    position: crate::LabelPosition,
+) -> Result<LayoutOptions, LayoutError> {
+    let (width, height) = format.grid.dimensions(body.writing_mode.core());
+    let vertical = position == crate::LabelPosition::ForeEdge;
+    let measure =
+        Positive26_6::from_raw(if vertical { FORE_LENGTH } else { FLAT_LENGTH }).ok_or_else(label_error)?;
+    let mut options = LayoutOptions::from_dimensions(measure, labels.size);
+    options.writing_mode = if vertical {
+        WritingMode::VerticalRl
+    } else {
+        WritingMode::HorizontalTb
+    };
+    options.alignment = Alignment::Start;
+    options.language.clone_from(&body.language);
+    options.features.clone_from(&body.features);
+    options.variations.clone_from(&body.variations);
+    options.style = body.style;
+    options.limits = body.limits;
+    Ok(options)
+}
+
+const fn size(label: &PageLabel) -> Result<jlreq_core::Size, LayoutError> {
+    let Ok(size) = jlreq_core::Size::new(label.line.inline_extent, label.line.block_extent) else {
+        return Err(label_error());
+    };
+    Ok(size)
+}
+
+fn position(
+    mut label: PageLabel,
+    origin: Option<jlreq_core::PagePoint>,
+) -> Result<Box<PageLabel>, LayoutError> {
+    let depth = raw_block_extent(label.line.block_extent);
+    label
+        .line
+        .at_page_point(origin.ok_or_else(label_error)?, depth)?;
+    Ok(Box::new(label))
+}
+
+impl LayoutEngine {
+    pub(super) fn finish_pages(
+        &mut self,
+        state: &mut LayoutState<'_>,
+    ) -> Result<Vec<crate::Page>, LayoutError> {
+        let mut pages = core::mem::take(&mut state.pages)
+            .into_iter()
+            .map(crate::Page::from_body)
+            .collect::<Vec<_>>();
+        let Some(labels) = state.document.page_labels() else {
+            return Ok(pages);
+        };
+        let format = state
+            .options
+            .page_format
+            .ok_or_else(super::incomplete_page)?;
+        let options = label_options(state.options, format, labels, labels.positions.0)?;
+        let numerals = label_options(state.options, format, labels, labels.positions.1)?;
+        for page in &mut pages {
+            if page.columns().is_empty() {
+                continue;
+            }
+            let number = page.number();
+            let head = labels
+                .running_head(number)
+                .map(|text| self.shape_label(state, &options, text))
+                .transpose()?;
+            let folio = labels
+                .show_numbers
+                .then(|| self.shape_label(state, &numerals, &number.to_string()))
+                .transpose()?;
+            let sizes = labels.measured(
+                head.as_ref().map(size).transpose()?,
+                folio.as_ref().map(size).transpose()?,
+            );
+            let origins = format
+                .grid
+                .place_labels(state.options.writing_mode.core(), number, sizes)
+                .map_err(|error| {
+                    LayoutError::invalid_document(
+                        error.code(),
+                        None,
+                        "a page label must fit within the margin",
+                    )
+                })?;
+            page.head = head
+                .map(|title| position(title, origins.running_head()))
+                .transpose()?;
+            page.folio = folio
+                .map(|item| position(item, origins.page_number()))
+                .transpose()?;
+        }
+        Ok(pages)
+    }
+
+    fn shape_label(
+        &mut self,
+        state: &mut LayoutState<'_>,
+        options: &LayoutOptions,
+        text: &str,
+    ) -> Result<PageLabel, LayoutError> {
+        let document = DocumentBuilder::new(text).build()?;
+        let segments = paragraph_segments(text);
+        let [segment] = segments.as_slice() else {
+            return Err(label_error());
+        };
+        let plan = plan_paragraph(&document, options, ParagraphSite { index: 0, segment })?;
+        let mut local = LayoutState {
+            tables: Vec::new(),
+            footnotes: Vec::new(),
+            pages: Vec::new(),
+            illustrations: Vec::new(),
+            document: &document,
+            fonts: state.fonts,
+            options,
+            call: core::mem::replace(&mut state.call, CallState::new(options)),
+            lines: Vec::new(),
+            block_offset: block_offset(0),
+            next_construct: 0,
+        };
+        let prior = local.call.diagnostics.len();
+        self.layout_paragraph(&mut local, plan, &mut DocumentTrace::off())?;
+        let diagnostics = local.call.diagnostics.split_off(prior);
+        state.call = local.call;
+        if local.lines.len() != 1 {
+            return Err(label_error());
+        }
+        assign_line_metadata(&mut local.lines, &[]);
+        let line = local.lines.pop().ok_or_else(label_error)?;
+        Ok(PageLabel {
+            text: document.text,
+            line,
+            diagnostics,
+        })
+    }
+}
+"#;
+
+const LABEL_CONFIG: &str = r"
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LabelInset {
+    Automatic,
+    OneEm,
+    Flush,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageLabels {
+    pub(crate) positions: (crate::LabelPosition, crate::LabelPosition),
+    pub(crate) gap: Option<jlreq_core::BlockExtent>,
+    pub(crate) inset: LabelInset,
+    pub(crate) show_numbers: bool,
+    pub(crate) narrow: bool,
+    pub(crate) size: Positive26_6,
+    pub(crate) odd: Option<String>,
+    pub(crate) even: Option<String>,
+}
+
+impl PageLabels {
+    pub fn try_new(font_size: f32) -> Result<Self, LayoutError> {
+        Ok(Self::from_size(positive(font_size, OptionKind::FontSize)?))
+    }
+
+    pub(crate) const fn from_size(size: Positive26_6) -> Self {
+        Self {
+            size,
+            odd: None,
+            even: None,
+            positions: (
+                crate::LabelPosition::TopOuter,
+                crate::LabelPosition::BottomOuter,
+            ),
+            gap: None,
+            inset: LabelInset::Automatic,
+            show_numbers: true,
+            narrow: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_positions(
+        mut self,
+        head: crate::LabelPosition,
+        number: crate::LabelPosition,
+    ) -> Self {
+        self.positions = (head, number);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_narrow_pair(mut self) -> Self {
+        self.narrow = true;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_inset(mut self, inset: bool) -> Self {
+        self.inset = if inset {
+            LabelInset::OneEm
+        } else {
+            LabelInset::Flush
+        };
+        self
+    }
+
+    pub fn with_gap(mut self, gap: f32) -> Result<Self, LayoutError> {
+        self.gap = Some(block_extent(non_negative(gap, OptionKind::LineGap)?));
+        Ok(self)
+    }
+
+    #[must_use]
+    pub const fn with_page_numbers(mut self, show: bool) -> Self {
+        self.show_numbers = show;
+        self
+    }
+
+    pub(crate) const fn measured(
+        &self,
+        head: Option<jlreq_core::Size>,
+        number: Option<jlreq_core::Size>,
+    ) -> jlreq_core::PageLabels {
+        let mut labels = jlreq_core::PageLabels::new(head, number)
+            .with_positions(self.positions.0, self.positions.1);
+        labels = match self.inset {
+            LabelInset::Automatic => labels,
+            LabelInset::Flush => labels.with_inset(false),
+            LabelInset::OneEm => labels.with_inset(true),
+        };
+        if let Some(gap) = self.gap {
+            labels = labels.with_gap(gap);
+        }
+        if self.narrow {
+            labels = labels.with_narrow_pair();
+        }
+        labels
+    }
+
+    pub fn with_running_heads(
+        mut self,
+        odd: &str,
+        even: Option<&str>,
+    ) -> Result<Self, LayoutError> {
+        for text in [Some(odd), even].into_iter().flatten() {
+            if text.is_empty() || crate::document::paragraph_ranges(text).nth(1).is_some() {
+                return Err(label_error());
+            }
+        }
+        self.odd = Some(odd.to_owned());
+        self.even = even.map(str::to_owned);
+        Ok(self)
+    }
+
+    #[must_use]
+    pub fn running_head(&self, page: usize) -> Option<&str> {
+        if page.is_multiple_of(2) {
+            self.even.as_deref()
+        } else {
+            self.odd.as_deref()
+        }
+    }
+
+    #[must_use]
+    pub fn font_size(&self) -> f32 {
+        to_f32(self.size.raw())
+    }
+}
+";
+
+const LABEL_ENTRY: &str = r"
+impl LayoutEngine {
+    fn layout_document_inner(
+        &mut self,
+        document: &Document,
+        context: LayoutContext<'_>,
+        trace: &mut DocumentTrace,
+    ) -> Result<TextLayout, LayoutError> {
+        let LayoutContext { fonts, options } = context;
+        let options = &options;
+        validate_call(document, fonts, options)?;
+        validate_mandatory_graphemes(document)?;
+        if document.text.is_empty() {
+            return Ok(TextLayout {
+                blocks: Vec::new(),
+                pages: Vec::new(),
+                footnotes: Vec::new(),
+                tables: Vec::new(),
+                source_order: Vec::new(),
+                illustrations: Vec::new(),
+                source: String::new(),
+                lines: Vec::new(),
+                fonts: Vec::new(),
+                diagnostics: Vec::new(),
+                writing_mode: options.writing_mode,
+                options: options.clone(),
+            });
+        }
+
+        let segments = paragraph_segments(&document.text);
+        check_limit(
+            Resource::Paragraphs,
+            options.limits.paragraphs,
+            segments.len(),
+        )?;
+        validate_construct_paragraphs(document, &segments)?;
+        trace.record(
+            Site::document(0..document.text.len()),
+            Fact::TextSegmented {
+                paragraphs: segments.len(),
+                bytes: document.text.len(),
+                writing_mode: options.writing_mode,
+                base_direction: options.base_direction,
+                line_extent: crate::units::inline_extent(options.line_extent.raw()),
+                font_size: crate::units::inline_extent(options.font_size.raw()),
+            },
+        );
+        let mut state = LayoutState {
+            tables: Vec::new(),
+            footnotes: Vec::new(),
+            pages: Vec::new(),
+            illustrations: Vec::new(),
+            document,
+            fonts,
+            options,
+            call: CallState::new(options),
+            lines: Vec::new(),
+            block_offset: crate::units::block_offset(0_i32),
+            next_construct: 0_usize,
+        };
+        if options.page_format.is_some() {
+            self.layout_pages(&mut state, &segments, trace)?;
+            let pages = self.finish_pages(&mut state)?;
+            return Ok(state.finish(pages));
+        }
+        for (index, segment) in segments.iter().enumerate() {
+            let plan = plan_paragraph(document, options, ParagraphSite { index, segment })?;
+            plan.record(trace);
+            self.layout_paragraph(&mut state, plan, trace)?;
+        }
+        Ok(state.finish(Vec::new()))
     }
 }
 ";

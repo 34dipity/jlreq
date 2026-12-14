@@ -1307,4 +1307,41 @@ private theorem blank_leaves_witness :
     (bookLabels (some 8) (some 4) true 1 [false,true])[1]? = some (some 4, some 2) :=
   blank_leaves (some 8) (some 4) 1 1 [false,true] true rfl
 
+/-- The chosen margin determines the writing mode and usable length of label text. -/
+def labelFrame (fore : Bool) (page : Nat × Nat) : Bool × Nat :=
+  (fore, if fore then page.2 else page.1)
+
+/-- Across the top of a vertical book the label spans the line count.
+Along the fore-edge it spans the character grid, including the internal gutters. -/
+theorem label_direction (em chars lines columns lineGap columnGap : Nat) :
+    labelFrame false (dimensions true em chars lines columns lineGap columnGap) =
+      (false, span em lines lineGap) ∧
+    labelFrame true (dimensions true em chars lines columns lineGap columnGap) =
+      (true, span (span em chars 0) columns columnGap) ∧
+    labelFrame false (dimensions false em chars lines columns lineGap columnGap) =
+      (false, span (span em chars 0) columns columnGap) := by
+  exact ⟨rfl, rfl, rfl⟩
+
+/-- Suppressing the printed numbers preserves head selection across all blank leaves. -/
+theorem unnumbered_heads (odd even : Option Nat) (first : Nat) (leaves : List Bool) :
+    bookLabels odd even false first leaves =
+      (bookLabels odd even true first leaves).map (fun entry => (entry.1, none)) := by
+  induction leaves generalizing first with
+  | nil => rfl
+  | cons printed rest ih =>
+    cases printed <;> simp [bookLabels, leafCopy, ih (first + 1)]
+
+/-- Two six-character columns with a one-em gutter. -/
+private theorem label_direction_witness :
+    labelFrame false (dimensions true 8 6 3 2 4 8) = (false, 32) ∧
+    labelFrame true (dimensions true 8 6 3 2 4 8) = (true, 104) ∧
+    labelFrame false (dimensions false 8 6 3 2 4 8) = (false, 104) :=
+  label_direction 8 6 3 2 4 8
+
+/-- The same pair of titles appears around a blank with and without numbers. -/
+private theorem unnumbered_heads_witness :
+    bookLabels (some 2) (some 7) false 1 [true,false,true,true] =
+      [(some 2,none),(none,none),(some 2,none),(some 7,none)] :=
+  unnumbered_heads (some 2) (some 7) 1 [true,false,true,true]
+
 end Jlreq.PageGrid
