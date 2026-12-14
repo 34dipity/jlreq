@@ -194,6 +194,35 @@ fn a_recto_start_skips_exactly_the_unoccupied_verso() -> Result<(), FixtureError
     Ok(())
 }
 
+#[test]
+fn figure_199_leaves_any_shortfall_in_the_last_column() -> Result<(), FixtureError> {
+    use jlreq_core::PageCursor;
+    let grid = PageGrid::new(8, 3, 30, 3)?;
+    let cursor = PageCursor::new(grid, WritingMode::HorizontalTb);
+    for (index, expected) in [
+        (0, (0, 0)),
+        (16, (0, 128)),
+        (17, (24, 0)),
+        (33, (24, 128)),
+        (34, (48, 0)),
+        (49, (48, 120)),
+    ] {
+        ensure_eq!(
+            cursor
+                .closing_line(index, 50)
+                .map(|p| p.origin().coordinates()),
+            Some(expected)
+        );
+    }
+    ensure_eq!(cursor.closing_line(50, 50), None);
+    ensure_eq!(cursor.closing_line(0, 0), None);
+    let mut heading = cursor;
+    let _ = heading.heading(jlreq_core::BlockHeading::new(3)?, &blocks([8]));
+    ensure_eq!(heading.closing_line(0, 2).map(|p| p.column()), Some(0));
+    ensure_eq!(heading.closing_line(1, 2).map(|p| p.column()), Some(1));
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }

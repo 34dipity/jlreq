@@ -1204,6 +1204,75 @@ fn wire_document_honors_heading_starts_and_preserves_blank_leaves() {
 }
 
 #[test]
+fn wire_document_balances_only_horizontal_closing_columns() {
+    for (mode, lines, boundary, heights) in [
+        ("horizontal-tb", 7, "end", [3, 3, 1]),
+        ("horizontal-tb", 8, "page", [3, 3, 2]),
+        ("horizontal-tb", 6, "recto", [2, 2, 2]),
+        ("horizontal-tb", 5, "verso", [2, 2, 1]),
+        ("horizontal-tb", 3, "column", [3, 0, 0]),
+        ("vertical-rl", 7, "end", [4, 3, 0]),
+        ("vertical-rl", 8, "page", [4, 4, 0]),
+        ("horizontal-tb", 19, "end", [3, 3, 1]),
+    ] {
+        let mut request = page_request(mode, [8, 3, 4, 3], [2, 4]);
+        let mut blocks = (0..lines)
+            .map(|i| one_cell(&format!("b{i}")))
+            .collect::<Vec<_>>();
+        if boundary != "end" {
+            let mut heading = heading_block(2, false);
+            heading["break_before"] = json!(boundary);
+            blocks.push(heading);
+            blocks.push(one_cell("after"));
+        }
+        request["blocks"] = Value::Array(blocks);
+        let body = document_body("closing-columns", &request).expect("page lines");
+        let rows = body["lines"].as_array().expect("all rows");
+        let page = (lines - 1) / 12 + 1;
+        let start = (page - 1) * 12;
+        let mut expected = Vec::new();
+        for (column, height) in heights.into_iter().enumerate() {
+            for slot in 0..height {
+                let (x, y) = if mode == "vertical-rl" {
+                    (30 - slot * 10, column * 28)
+                } else {
+                    (column * 28, slot * 10)
+                };
+                expected.push(json!([page, column, x, y]));
+            }
+        }
+        let actual = rows
+            .iter()
+            .take(lines)
+            .skip(start)
+            .map(|row| json!([row["page"], row["column"], row["x"], row["y"]]))
+            .collect::<Vec<_>>();
+        assert_eq!(actual, expected, "{mode} {lines} {boundary}");
+        if start > 0 {
+            assert_eq!(rows.get(start - 1).expect("full page")["y"], 30);
+        }
+    }
+}
+
+#[test]
+fn wire_document_counts_the_heading_reservation_when_closing_a_page() {
+    let mut request = page_request("horizontal-tb", [8, 3, 5, 2], [2, 4]);
+    let mut blocks = vec![heading_block(2, false)];
+    blocks.extend((0..5).map(|i| one_cell(&format!("b{i}"))));
+    request["blocks"] = Value::Array(blocks);
+    let body = document_body("closing-heading", &request).expect("heading reservation");
+    let rows = body["lines"].as_array().expect("rows");
+    let coords = rows
+        .iter()
+        .map(|r| json!([r["x"], r["y"]]))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        Value::Array(coords),
+        json!([[0, 5], [0, 20], [0, 30], [28, 0], [28, 10], [28, 20]])
+    );
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
