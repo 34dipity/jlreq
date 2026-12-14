@@ -1236,7 +1236,7 @@ exported = true
 name = "Jlreq.PageGrid.scaled_metric"
 module = "Jlreq.PageGrid"
 statement = "(value width depth : Int) : scaledMetric value width depth = min 2147483647 (max (-2147483648) ((value * width).tdiv depth))"
-type = ""
+type = "∀ (value width depth : Int), @Eq.{1} Int (Jlreq.PageGrid.scaledMetric value width depth) (@Min.min.{0} Int Int.instMin (@OfNat.ofNat.{0} Int (nat_lit 2147483647) (@instOfNat (nat_lit 2147483647))) (@Max.max.{0} Int Int.instMax (@Neg.neg.{0} Int Int.instNegInt (@OfNat.ofNat.{0} Int (nat_lit 2147483648) (@instOfNat (nat_lit 2147483648)))) (Int.tdiv (@HMul.hMul.{0, 0, 0} Int Int Int (@instHMul.{0} Int Int.instMul) value width) depth)))"
 model = "Jlreq.PageGrid.scaledMetric"
 spec = "docs/adr/0033-one-character-size-is-two-numbers.md"
 witness = "Jlreq.PageGrid.scaled_metric_witness"

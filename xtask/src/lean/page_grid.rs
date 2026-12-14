@@ -76,6 +76,11 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     )?;
     primitives(required(tree, FACADE)?, SOURCE_INDEX)?;
     primitives(required(tree, "crates/jlreq/src/result.rs")?, CARET_INDEX)?;
+    primitives(required(tree, "crates/jlreq/src/units.rs")?, METRIC)?;
+    primitives(
+        required(tree, "crates/jlreq/src/engine/preparation.rs")?,
+        SCALE,
+    )?;
     let axis = required(tree, AXIS)?;
     for decrement in ["0", "1"] {
         if primitives(axis, &EXTENT.replace("SUBTRACT", decrement)).is_ok() {
@@ -233,12 +238,65 @@ def atReference (paragraph first after source byte : Nat) : Bool :=
   decide (¬ (source < paragraph ∨ (source = paragraph ∧ byte < first)) ∧
     (source < paragraph ∨ (source = paragraph ∧ byte < after)))
 
+def scaledMetric (value width depth : Int) : Int :=
+  let q := (value * width).tdiv depth
+  if -2147483648 ≤ q ∧ q ≤ 2147483647 then q
+  else if q < 0 then -2147483648 else 2147483647
+
 def bySource (rows : List (Nat × Nat)) : List (Nat × Nat) :=
   rows.mergeSort (fun a b => decide (a.1 ≤ b.1))
 
 def onPage (vertical : Bool) (em : Int) (slot origin point : Int × Int) : Int × Int :=
   if vertical then (point.1 + (slot.1 EDGE em - origin.1), point.2 + slot.2)
   else (point.1 + slot.1, point.2 + (slot.2 - origin.2))";
+
+const METRIC: &str = r"
+/// Scale a shaping metric by the ratio of the two ems and clamp only the quotient.
+pub(crate) fn scaled_metric(
+    value: i32,
+    inline: jlreq_core::InlineExtent,
+    block: jlreq_core::BlockExtent,
+) -> i32 {
+    clamp_metric(metric_quotient(metric_product(value, inline), block))
+}
+
+/// The product of two signed 32-bit values fits a signed 64-bit integer.
+fn metric_product(value: i32, inline: jlreq_core::InlineExtent) -> i64 {
+    i64::from(value)
+        .checked_mul(i64::from(raw_inline_extent(inline)))
+        .unwrap_or_default()
+}
+
+/// The positive block em prevents both exceptional divisions.
+fn metric_quotient(product: i64, block: jlreq_core::BlockExtent) -> i64 {
+    product
+        .checked_div(i64::from(raw_block_extent(block)))
+        .unwrap_or_default()
+}
+
+/// Keep the near edge of the signed 26.6 range on overflow.
+fn clamp_metric(scaled: i64) -> i32 {
+    match i32::try_from(scaled) {
+        Ok(metric) => metric,
+        Err(_) if scaled.is_negative() => i32::MIN,
+        Err(_) => i32::MAX,
+    }
+}
+";
+
+const SCALE: &str = r"
+impl InlineCondensation {
+    fn new(inline: InlineExtent, block: BlockExtent) -> Option<Self> {
+        let inline_units = crate::units::raw_inline_extent(inline);
+        let block_units = crate::units::raw_block_extent(block);
+        (inline_units != block_units && block.is_positive()).then_some(Self { inline, block })
+    }
+
+    fn metric(self, value: i32) -> i32 {
+        crate::units::scaled_metric(value, self.inline, self.block)
+    }
+}
+";
 
 const ROW_ORDER: &str = r"
 impl Rows {

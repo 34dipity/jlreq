@@ -981,4 +981,27 @@ private theorem table_progress_witness :
     ([800,800,800,800].drop (1 - 0)).length < [800,800,800,800].length :=
   table_progress 0 1200 1 [200] [200] [800,800,800,800] (by decide)
 
+/-- Scale a signed offset with truncation toward zero and retain the appropriate edge on overflow. -/
+def scaledMetric (value width depth : Int) : Int :=
+  let q := (value * width).tdiv depth
+  if -2147483648 ≤ q ∧ q ≤ 2147483647 then q
+  else if q < 0 then -2147483648 else 2147483647
+
+/-- A successful conversion returns the exact quotient.
+A failed conversion reports the nearer edge of the signed fixed-point range. -/
+theorem scaled_metric (value width depth : Int) :
+    scaledMetric value width depth =
+      min 2147483647 (max (-2147483648) ((value * width).tdiv depth)) := by
+  unfold scaledMetric
+  dsimp only
+  split
+  · omega
+  · split <;> omega
+
+/-- Doubling the most negative offset must preserve its direction. -/
+private theorem scaled_metric_witness :
+    scaledMetric (-2147483648) 2 1 =
+      min 2147483647 (max (-2147483648) (((-2147483648 : Int) * 2).tdiv 1)) :=
+  scaled_metric (-2147483648) 2 1
+
 end Jlreq.PageGrid
