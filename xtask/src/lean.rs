@@ -2084,6 +2084,56 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq-core/src/region/page_plan/relative.rs",
+            "entry.mark <= mark",
+            "entry.mark < mark",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/relative.rs",
+            "start <= entry.mark",
+            "start < entry.mark",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/relative.rs",
+            "entry.mark < range.start",
+            "entry.mark <= range.start",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/relative.rs",
+            "entry.mark < range.end",
+            "entry.mark <= range.end",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/relative.rs",
+            "binary_search_by_key(&byte",
+            "binary_search_by_key(&0",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/relative.rs",
+            "picture.position(self.grid, room)",
+            "picture.position(self.grid, BlockExtent::zero())",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/relative.rs",
+            "item.0, item.1, item.2",
+            "item.0, item.1, BlockExtent::zero()",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/relative.rs",
+            "free.checked_sub(self.grid.line_gap())",
+            "free.checked_add(self.grid.line_gap())",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/relative.rs",
+            "bottom.checked_sub(BlockOffset::zero().extent_to(edge))",
+            "bottom.checked_add(BlockOffset::zero().extent_to(edge))",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/relative.rs",
+            "self.relative_space(bottom, at.used)",
+            "self.relative_space(bottom, 0)",
+        ),
+        (
             "crates/jlreq-conformance/src/sample_engine.rs",
             "check_paragraphs(&input)?;",
             "",
@@ -3405,6 +3455,37 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        ("self.state.booked.take()", "None"),
+        (
+            "plan.relative_choice(picture, room)",
+            "plan.relative_choice(picture, bottom)",
+        ),
+        (
+            "plan.relative_space(bottom, row.slot) >= picture.size().block()",
+            "plan.relative_space(bottom, row.slot) > picture.size().block()",
+        ),
+        ("self.shift = Some(row.slot);", "self.shift = None;"),
+        (
+            "used.used.checked_sub(row.slot)?",
+            "used.used.checked_add(row.slot)?",
+        ),
+        (
+            "s.at.ordinal == source && s.at.used >= first",
+            "s.at.ordinal == source && s.at.used > first",
+        ),
+        (
+            "step.at.used.checked_sub(first)?",
+            "step.at.used.checked_add(first)?",
+        ),
+        (
+            "self.state.booked = Some(after)",
+            "self.state.booked = None",
+        ),
+        (
+            "edge.state.booked.is_some() && work.plan.has_table(&range)",
+            "edge.state.booked.is_none() && work.plan.has_table(&range)",
+        ),
+        ("result.relative.extend(step.pictures);", ""),
         (
             "failed_table: Option<(usize, usize, usize)>,",
             "failed_table: Option<(usize, usize, u32)>,",
