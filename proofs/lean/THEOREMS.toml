@@ -1737,6 +1737,54 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.metric_exact"
+module = "Jlreq.Wire"
+statement = "(entry : Option Int × Bool × String) : (readMetric entry).isSome = (entry.1.any fun n => decide ((if entry.2.1 then 1 else 0) ≤ n ∧ n ≤ 2147483647))"
+type = "∀ (entry : Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String)), @Eq.{1} Bool (@Option.isSome.{0} Int (Jlreq.Wire.readMetric entry)) (@Option.any.{0} Int (fun (n : Int) => @Decidable.decide (And (@LE.le.{0} Int Int.instLEInt (@ite.{1} Int (@Eq.{1} Bool (@Prod.fst.{0, 0} Bool String (@Prod.snd.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String) entry)) Bool.true) (instDecidableEqBool (@Prod.fst.{0, 0} Bool String (@Prod.snd.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String) entry)) Bool.true) (@OfNat.ofNat.{0} Int (nat_lit 1) (@instOfNat (nat_lit 1))) (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0)))) n) (@LE.le.{0} Int Int.instLEInt n (@OfNat.ofNat.{0} Int (nat_lit 2147483647) (@instOfNat (nat_lit 2147483647))))) (@instDecidableAnd (@LE.le.{0} Int Int.instLEInt (@ite.{1} Int (@Eq.{1} Bool (@Prod.fst.{0, 0} Bool String (@Prod.snd.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String) entry)) Bool.true) (instDecidableEqBool (@Prod.fst.{0, 0} Bool String (@Prod.snd.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String) entry)) Bool.true) (@OfNat.ofNat.{0} Int (nat_lit 1) (@instOfNat (nat_lit 1))) (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0)))) n) (@LE.le.{0} Int Int.instLEInt n (@OfNat.ofNat.{0} Int (nat_lit 2147483647) (@instOfNat (nat_lit 2147483647)))) (Int.decLe (@ite.{1} Int (@Eq.{1} Bool (@Prod.fst.{0, 0} Bool String (@Prod.snd.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String) entry)) Bool.true) (instDecidableEqBool (@Prod.fst.{0, 0} Bool String (@Prod.snd.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String) entry)) Bool.true) (@OfNat.ofNat.{0} Int (nat_lit 1) (@instOfNat (nat_lit 1))) (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0)))) n) (Int.decLe n (@OfNat.ofNat.{0} Int (nat_lit 2147483647) (@instOfNat (nat_lit 2147483647)))))) (@Prod.fst.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String) entry))"
+model = "Jlreq.Wire.readMetric"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.metric_exact_witness"
+rust = "page_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.metric_read"
+module = "Jlreq.Wire"
+statement = "(entries : List (Option Int × Bool × String)) : (checkedMetrics entries).toOption = entries.mapM readMetric"
+type = "∀ (entries : List.{0} (Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String))), @Eq.{1} (Option.{0} (List.{0} Int)) (@Except.toOption.{0, 0} String (List.{0} Int) (Jlreq.Wire.checkedMetrics entries)) (@List.mapM.{0, 0, 0} Option.{0} instMonadOption.{0} (Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String)) Int Jlreq.Wire.readMetric entries)"
+model = "Jlreq.Wire.checkedMetrics"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.metric_read_witness"
+rust = "page_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.metric_diagnostic"
+module = "Jlreq.Wire"
+statement = "(good : List (Option Int × Bool × String)) (bad : Option Int × Bool × String) (tail : List (Option Int × Bool × String)) (prior : good.all (fun e => (readMetric e).isSome) = true) (failure : readMetric bad = none) : checkedMetrics (good ++ bad :: tail) = .error bad.2.2"
+type = "∀ (good : List.{0} (Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String))) (bad : Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String)) (tail : List.{0} (Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String))) (prior : @Eq.{1} Bool (@List.all.{0} (Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String)) good fun (e : Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String)) => @Option.isSome.{0} Int (Jlreq.Wire.readMetric e)) Bool.true) (failure : @Eq.{1} (Option.{0} Int) (Jlreq.Wire.readMetric bad) (@Option.none.{0} Int)), @Eq.{1} (Except.{0, 0} String (List.{0} Int)) (Jlreq.Wire.checkedMetrics (@HAppend.hAppend.{0, 0, 0} (List.{0} (Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String))) (List.{0} (Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String))) (List.{0} (Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String))) (@instHAppendOfAppend.{0} (List.{0} (Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String))) (@List.instAppend.{0} (Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String)))) good (@List.cons.{0} (Prod.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String)) bad tail))) (@Except.error.{0, 0} String (List.{0} Int) (@Prod.snd.{0, 0} Bool String (@Prod.snd.{0, 0} (Option.{0} Int) (Prod.{0, 0} Bool String) bad)))"
+model = "Jlreq.Wire.checkedMetrics"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.metric_diagnostic_witness"
+rust = "page_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_values"
+module = "Jlreq.Wire"
+statement = "(read : String → Option Int) : (checkedMetrics (pageInputs read)).toOption.isSome = ((pageScalars read).all fun field => field.1.any fun n => decide (field.2 ≤ n ∧ n ≤ 2147483647))"
+type = "∀ (read : String → Option.{0} Int), @Eq.{1} Bool (@Option.isSome.{0} (List.{0} Int) (@Except.toOption.{0, 0} String (List.{0} Int) (Jlreq.Wire.checkedMetrics (Jlreq.Wire.pageInputs read)))) (@List.all.{0} (Prod.{0, 0} (Option.{0} Int) Int) (Jlreq.Wire.pageScalars read) fun (field : Prod.{0, 0} (Option.{0} Int) Int) => @Option.any.{0} Int (fun (n : Int) => @Decidable.decide (And (@LE.le.{0} Int Int.instLEInt (@Prod.snd.{0, 0} (Option.{0} Int) Int field) n) (@LE.le.{0} Int Int.instLEInt n (@OfNat.ofNat.{0} Int (nat_lit 2147483647) (@instOfNat (nat_lit 2147483647))))) (@instDecidableAnd (@LE.le.{0} Int Int.instLEInt (@Prod.snd.{0, 0} (Option.{0} Int) Int field) n) (@LE.le.{0} Int Int.instLEInt n (@OfNat.ofNat.{0} Int (nat_lit 2147483647) (@instOfNat (nat_lit 2147483647)))) (Int.decLe (@Prod.snd.{0, 0} (Option.{0} Int) Int field) n) (Int.decLe n (@OfNat.ofNat.{0} Int (nat_lit 2147483647) (@instOfNat (nat_lit 2147483647)))))) (@Prod.fst.{0, 0} (Option.{0} Int) Int field))"
+model = "Jlreq.Wire.pageInputs"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.page_values_witness"
+rust = "page_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

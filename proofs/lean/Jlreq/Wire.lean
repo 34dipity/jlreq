@@ -1833,4 +1833,117 @@ private theorem constraint_priority_witness :
       | none => .ok (some 2) :=
   constraint_priority true true true true 32 [] true [(true,true)] (some 2)
 
+/-- Apply the protocol integer check that the page reader chose for a field. -/
+def readMetric (entry : Option Int × Bool × String) : Option Int :=
+  if entry.2.1 then positiveUnit entry.1 else
+    match entry.1 with
+    | none => none
+    | some n => if n < -2147483648 ∨ n > 2147483647 then none
+      else if n < 0 then none else some n
+
+/-- Inspect the six scalar arguments before constructing either axis. -/
+def checkedMetrics : List (Option Int × Bool × String) → Except String (List Int)
+  | [] => .ok []
+  | entry :: rest =>
+    match readMetric entry with
+    | none => .error entry.2.2
+    | some n => (checkedMetrics rest).map (n :: ·)
+
+/-- Preserve the order, minimum, and diagnostic of each call in the page constructor. -/
+def pageInputs (read : String → Option Int) : List (Option Int × Bool × String) :=
+  [(read "em",true,"invalid page em"),
+   (read "characters_per_line",true,"invalid page characters_per_line"),
+   (read "lines_per_column",true,"invalid page lines_per_column"),
+   (read "columns",true,"invalid page columns"),
+   (read "line_gap",false,"invalid page line_gap"),
+   (read "column_gap",false,"invalid page column_gap")]
+
+/-- The page grid has four positive counts followed by two nonnegative gaps. -/
+def pageScalars (read : String → Option Int) : List (Option Int × Int) :=
+  [(read "em",1),
+   (read "characters_per_line",1),
+   (read "lines_per_column",1),
+   (read "columns",1),
+   (read "line_gap",0),
+   (read "column_gap",0)]
+
+/-- A field must fit in an i32 and meet its own lower bound. -/
+theorem metric_exact (entry : Option Int × Bool × String) :
+    (readMetric entry).isSome =
+      (entry.1.any fun n => decide ((if entry.2.1 then 1 else 0) ≤ n ∧ n ≤ 2147483647)) := by
+  rcases entry with ⟨_ | n,minimum,label⟩
+  · cases minimum <;> rfl
+  · apply Bool.eq_iff_iff.mpr
+    cases minimum <;> simp [readMetric, positiveUnit]
+    all_goals repeat' split
+    all_goals simp <;> omega
+
+/-- Every successfully read value is kept, and a malformed field ends the read. -/
+theorem metric_read (entries : List (Option Int × Bool × String)) :
+    (checkedMetrics entries).toOption = entries.mapM readMetric := by
+  induction entries with
+  | nil => rfl
+  | cons entry tail ih =>
+    rw [checkedMetrics, List.mapM_cons]
+    cases readMetric entry with
+    | none => rfl
+    | some n =>
+      rw [← ih]
+      cases checkedMetrics tail <;> rfl
+
+/-- Later fields cannot replace the diagnostic of the first invalid setting. -/
+theorem metric_diagnostic (good : List (Option Int × Bool × String)) (bad : Option Int × Bool × String)
+    (tail : List (Option Int × Bool × String)) (prior : good.all (fun e => (readMetric e).isSome) = true)
+    (failure : readMetric bad = none) :
+    checkedMetrics (good ++ bad :: tail) = .error bad.2.2 := by
+  induction good with
+  | nil => simp [checkedMetrics, failure]
+  | cons head rest ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at prior
+    rw [List.cons_append, checkedMetrics, ih prior.2]
+    cases h : readMetric head
+    · simp [h] at prior
+    · rfl
+
+/-- The extracted calls admit exactly four positive counts and two nonnegative gaps. -/
+theorem page_values (read : String → Option Int) :
+    (checkedMetrics (pageInputs read)).toOption.isSome =
+      ((pageScalars read).all fun field => field.1.any fun n => decide (field.2 ≤ n ∧ n ≤ 2147483647)) := by
+  have exactRead (entries : List (Option Int × Bool × String)) :
+      (entries.mapM readMetric).isSome = entries.all (fun e => (readMetric e).isSome) := by
+    induction entries with
+    | nil => rfl
+    | cons entry rest ih =>
+      rw [List.mapM_cons, List.all_cons, ← ih]
+      cases readMetric entry <;> cases rest.mapM readMetric <;> rfl
+  rw [metric_read, exactRead]
+  simp only [pageInputs, pageScalars, List.all_cons, List.all_nil, metric_exact]
+  rfl
+
+/-- A zero gap meets a nonnegative bound. -/
+private theorem metric_exact_witness :
+    (readMetric (some 0,false,"gap")).isSome =
+      ((some (0 : Int)).any fun n => decide ((0 : Int) ≤ n ∧ n ≤ 2147483647)) :=
+  metric_exact (some 0,false,"gap")
+
+/-- A positive count may be followed by a zero gap. -/
+private theorem metric_read_witness :
+    (checkedMetrics [(some 1,true,"count"),(some 0,false,"gap")]).toOption =
+      [(some (1 : Int),true,"count"),(some 0,false,"gap")].mapM readMetric :=
+  metric_read [(some 1,true,"count"),(some 0,false,"gap")]
+
+/-- A missing count takes priority over a negative gap. -/
+private theorem metric_diagnostic_witness :
+    checkedMetrics ([(some 8,true,"em")] ++ (none,true,"columns") :: [(some (-1),false,"gap")]) =
+      .error "columns" :=
+  metric_diagnostic [(some 8,true,"em")] (none,true,"columns") [(some (-1),false,"gap")]
+    (by decide) (by decide)
+
+/-- A measured page with one-unit cells and one-unit gaps. -/
+private theorem page_values_witness :
+    (checkedMetrics (pageInputs (fun _ => some 1))).toOption.isSome =
+      ((pageScalars (fun _ => some 1)).all fun field =>
+        field.1.any fun n => decide (field.2 ≤ n ∧ n ≤ 2147483647)) :=
+  page_values (fun _ => some 1)
+
 end Jlreq.Wire

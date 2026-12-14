@@ -19,6 +19,10 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     }
     for (suffix, binding) in [
         ("positive_unit", "positive_unit"),
+        ("metric_exact", "page_grid"),
+        ("metric_read", "page_grid"),
+        ("metric_diagnostic", "page_grid"),
+        ("page_values", "page_grid"),
         ("span_supply", "validate_tabs"),
         ("stop_bounds", "validate_tab_stops"),
         ("constraint_priority", "build"),
@@ -506,6 +510,7 @@ fn request_fields(tree: &Tree) -> Result<(), Error> {
     suite_fields(tree, production)?;
     recorded_pages(tree, production)?;
     measured_fields(tree, production)?;
+    document_fields(tree, production)?;
     setting_fields(tree, production)?;
     let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
     let parsed = syntax::parse_file(core).map_err(|error| Error::Syntax(error.to_string()))?;
@@ -540,6 +545,258 @@ fn request_fields(tree: &Tree) -> Result<(), Error> {
         &HEADER.replace("SPEC_REVISION", &revision.value()),
     )
 }
+
+fn page_metric(stmt: &syn::Stmt) -> Result<(&'static str, &'static str), Error> {
+    let unsupported = Error::Unsupported("page metric reader");
+    if let syn::Stmt::Local(local) = stmt
+        && let Some(init) = &local.init
+        && let syn::Expr::Try(read) = init.expr.as_ref()
+        && let syn::Expr::Call(call) = read.expr.as_ref()
+        && let syn::Expr::Path(function) = call.func.as_ref()
+    {
+        if function.path.is_ident("count") {
+            return Ok(("count", "true"));
+        }
+        if function.path.is_ident("gap") {
+            return Ok(("gap", "false"));
+        }
+    }
+    Err(unsupported)
+}
+
+fn document_fields(tree: &Tree, production: &str) -> Result<(), Error> {
+    let parsed =
+        syntax::parse_file(production).map_err(|error| Error::Syntax(error.to_string()))?;
+    let mut functions = parsed.items.into_iter().filter_map(|item| {
+        let syn::Item::Fn(function) = item else {
+            return None;
+        };
+        (function.sig.ident == "page_grid").then_some(function)
+    });
+    let (Some(reader), None) = (functions.next(), functions.next()) else {
+        return Err(Error::Missing("page_grid".to_owned()));
+    };
+    let [
+        _,
+        _,
+        _,
+        _,
+        em,
+        chars,
+        lines,
+        columns,
+        line_gap,
+        column_gap,
+        _,
+    ] = reader.block.stmts.as_slice()
+    else {
+        return Err(Error::Unsupported("six page dimensions"));
+    };
+    let mut grammar = DOCUMENT.to_owned();
+    let mut projected = METRICS.to_owned();
+    for input in [em, chars, lines, columns, line_gap, column_gap] {
+        let (call, positive) = page_metric(input)?;
+        grammar = grammar.replacen("READ_METRIC", call, 1);
+        projected = projected.replacen("POSITIVE_METRIC", positive, 1);
+    }
+    primitives(production, &grammar)?;
+    definitions(tree, MODEL, "Wire", &projected)
+}
+
+const METRICS: &str = r#"def readMetric (entry : Option Int × Bool × String) : Option Int :=
+  if entry.2.1 then positiveUnit entry.1 else
+    match entry.1 with
+    | none => none
+    | some n => if n < -2147483648 ∨ n > 2147483647 then none
+      else if n < 0 then none else some n
+
+def checkedMetrics : List (Option Int × Bool × String) → Except String (List Int)
+  | [] => .ok []
+  | entry :: rest =>
+    match readMetric entry with
+    | none => .error entry.2.2
+    | some n => (checkedMetrics rest).map (n :: ·)
+
+def pageInputs (read : String → Option Int) : List (Option Int × Bool × String) :=
+  [(read "em",POSITIVE_METRIC,"invalid page em"),
+   (read "characters_per_line",POSITIVE_METRIC,"invalid page characters_per_line"),
+   (read "lines_per_column",POSITIVE_METRIC,"invalid page lines_per_column"),
+   (read "columns",POSITIVE_METRIC,"invalid page columns"),
+   (read "line_gap",POSITIVE_METRIC,"invalid page line_gap"),
+   (read "column_gap",POSITIVE_METRIC,"invalid page column_gap")]
+
+def pageScalars (read : String → Option Int) : List (Option Int × Int) :=
+  [(read "em",1),
+   (read "characters_per_line",1),
+   (read "lines_per_column",1),
+   (read "columns",1),
+   (read "line_gap",0),
+   (read "column_gap",0)]"#;
+
+const DOCUMENT: &str = r#"fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
+    let page = object(value, "page").map_err(|e| e.field("invalid page"))?;
+    only_fields(
+        page,
+        &[
+            "em",
+            "characters_per_line",
+            "lines_per_column",
+            "columns",
+            "line_gap",
+            "column_gap",
+        ],
+        "page",
+    )
+    .map_err(|e| e.field("invalid page"))?;
+    let count = |key: &str, reason| positive_i32(page.get(key), key).map_err(|e| e.field(reason));
+    let gap = |key: &str, reason| non_negative_i32(page.get(key), key).map_err(|e| e.field(reason));
+    let em = READ_METRIC("em", "invalid page em")?;
+    let characters = READ_METRIC("characters_per_line", "invalid page characters_per_line")?;
+    let lines = READ_METRIC("lines_per_column", "invalid page lines_per_column")?;
+    let columns = READ_METRIC("columns", "invalid page columns")?;
+    let line_gap = READ_METRIC("line_gap", "invalid page line_gap")?;
+    let column_gap = READ_METRIC("column_gap", "invalid page column_gap")?;
+    jlreq_core::PageGrid::new(em, characters, lines, columns)
+        .and_then(|grid| {
+            grid.with_gaps(
+                jlreq_core::BlockExtent::from_units(line_gap),
+                jlreq_core::InlineExtent::from_units(column_gap),
+            )
+        })
+        .map_err(|e| ValidationError::from(e.to_string()).field("page dimension exceeds i32"))
+}
+
+fn document_items<'a>(
+    document: &'a Map<String, Value>,
+    key: &str,
+    reason: &'static str,
+) -> Result<&'a [Value], ValidationError> {
+    match document.get(key) {
+        None => Ok(&[]),
+        Some(items) => array(items, key).map_err(|e| e.field(reason)),
+    }
+}
+
+pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
+    let document = object(value, "document")?;
+    only_fields(
+        document,
+        &[
+            "writing_mode",
+            "page",
+            "line_extent",
+            "blocks",
+            "notes",
+            "illustrations",
+            "tables",
+        ],
+        "document",
+    )
+    .map_err(|e| e.field("unexpected document field"))?;
+    let mode = input_writing_mode(document.get("writing_mode"))?;
+    let (grid, measure) = match (document.get("page"), document.get("line_extent")) {
+        (Some(page), None) => {
+            let page = page_grid(page)?;
+            let direction = match mode {
+                "horizontal-tb" => jlreq_core::WritingMode::HorizontalTb,
+                "vertical-rl" => jlreq_core::WritingMode::VerticalRl,
+                _ => return Err("unknown writing mode".into()),
+            };
+            (Some((page, direction)), page.line_extent().units())
+        },
+        (None, Some(width)) => (
+            None,
+            positive_i32(Some(width), "line_extent").map_err(|e| e.field("invalid line_extent"))?,
+        ),
+        _ => {
+            return Err(
+                ValidationError::from("expected a page grid or a line extent")
+                    .field("expected a page grid or a line extent"),
+            );
+        },
+    };
+    let blocks = required(document, "blocks")
+        .and_then(|v| array(v, "blocks"))
+        .map_err(|e| e.field("invalid blocks"))?
+        .iter()
+        .map(|item| paragraph_block(item, mode, measure))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut notes = Vec::new();
+    for item in document_items(document, "notes", "invalid notes")? {
+        let Some((page, jlreq_core::WritingMode::HorizontalTb)) = grid else {
+            return Err("a footnote requires a horizontal page".into());
+        };
+        notes.push(note_input(item, page)?);
+    }
+    let mut figures = Vec::new();
+    for picture in document_items(document, "illustrations", "invalid illustrations")? {
+        let (page, _) = grid.ok_or("an illustration requires a page")?;
+        figures.push(figure_input(picture, page.em())?);
+    }
+    let mut tables = Vec::new();
+    for table in document_items(document, "tables", "invalid tables")? {
+        if grid.is_none() {
+            return Err("a table requires a page".into());
+        }
+        tables.push(table_input(table)?);
+    }
+    let input = DocumentInput {
+        grid,
+        blocks,
+        notes,
+        figures,
+        tables,
+    };
+    if input.grid.is_none() && input.blocks.iter().any(|block| block.heading.is_some()) {
+        return Err("a block heading needs a page grid".into());
+    }
+    check_anchors(&input)?;
+    Ok(input)
+}
+
+fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
+    let mut ids = BTreeSet::new();
+    if input.blocks.iter().any(|block| !ids.insert(block.id))
+        || input.notes.iter().any(|note| !ids.insert(note.id))
+        || input
+            .figures
+            .iter()
+            .any(|(figure, _, _)| !ids.insert(figure.id))
+        || input.tables.iter().any(|table| !ids.insert(table.mark.id))
+    {
+        return Err("duplicate block identifier".into());
+    }
+    if input.notes.is_empty() && input.figures.is_empty() && input.tables.is_empty() {
+        return Ok(());
+    }
+    let mut marks = BTreeSet::new();
+    for block in &input.blocks {
+        let fields = object(&block.paragraph, "text")?;
+        for value in array(required(fields, "clusters")?, "clusters")? {
+            let cluster = object(value, "cluster")?;
+            let (first, _) = range(required(cluster, "range")?, "cluster range")?;
+            marks.insert((block.id, first));
+        }
+    }
+    for (figure, _, _) in &input.figures {
+        if !marks.contains(&(figure.target, figure.byte)) {
+            return Err("an illustration must reference the start of a body cluster".into());
+        }
+    }
+    for table in &input.tables {
+        if !marks.contains(&(table.mark.target, table.mark.byte)) {
+            return Err("a table must reference the start of a body cluster".into());
+        }
+    }
+    for note in &input.notes {
+        let fields = object(&note.paragraph, "note text")?;
+        non_empty_string(fields.get("source"), "footnote source")?;
+        if !marks.contains(&(note.target, note.byte)) {
+            return Err("a footnote must reference the start of a body cluster".into());
+        }
+    }
+    Ok(())
+}"#;
 
 fn paragraph(tree: &Tree) -> Result<(), Error> {
     let source = required(tree, "crates/jlreq-core/src/paragraph.rs")?;
