@@ -2057,6 +2057,60 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "uses the pinned GHC frontend on a private executable snapshot"]
+    fn the_renamed_loop_tests_the_decoded_text_before_answering() {
+        let root = shared::workspace_root().expect("workspace root");
+        let scratch = write::Scratch::empty("haskell-line-reader").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = || super::checked(project, "./frontend", &[libdir.trim(), "load", "reader"]);
+        let main = project.join(super::module_path("Main"));
+        let source = fs::read_to_string(&main).expect("entry point");
+        let pattern = "Text.all (`elem` \" \\t\\r\") text";
+        assert_eq!(
+            extract().expect("resolved reader"),
+            "all-chars\t32\t9\t13\n"
+        );
+        for (before, after, expected) in [
+            (
+                pattern,
+                "Text.all (`elem` \" \\f\\r\") text",
+                Some("all-chars\t32\t12\t13\n"),
+            ),
+            (pattern, "Text.all (`elem` \" \\t\\r\") Text.empty", None),
+            (pattern, "Text.any (`elem` \" \\t\\r\") text", None),
+            (
+                "Encoding.decodeUtf8' bytes",
+                "Encoding.decodeUtf8' Bytes.empty",
+                None,
+            ),
+            ("-> pure remaining", "-> pure 0", None),
+            ("(Text.unpack text)", "(Text.unpack Text.empty)", None),
+            ("main = run", "main = pure ()", None),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&main, source.replace(before, after).as_bytes()).expect("reader change");
+            match expected {
+                Some(program) => assert_eq!(extract().expect("changed expression"), program),
+                None => assert!(
+                    extract()
+                        .expect_err("unverified caller")
+                        .to_string()
+                        .contains("reader"),
+                    "{after}"
+                ),
+            }
+        }
+        write::file(&main, source.as_bytes()).expect("restore");
+        assert_eq!(
+            extract().expect("restored reader"),
+            "all-chars\t32\t9\t13\n"
+        );
+    }
+
+    #[test]
     fn changed_compiler_entrypoint_cannot_verify_the_old_source() {
         let root = shared::workspace_root().expect("workspace root");
         let scratch = write::Scratch::empty("haskell-proof-entrypoint").expect("fixture");
