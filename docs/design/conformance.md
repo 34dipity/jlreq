@@ -46,6 +46,49 @@ The committed [`protocol.schema.json`](../../crates/jlreq-conformance/protocol.s
 The sample suite and engine are in the same directory.
 The CLI validates request and response bodies, closed enum vocabularies, ranges, integer bounds, UTF-8 cluster coverage, and unknown fields in addition to the envelope version.
 
+## Measured documents
+
+`jlreq.conformance/2` uses the same envelope and specification identifier.
+Each response echoes the protocol of its own request.
+A suite can mix both versions.
+
+The document lists its blocks in logical order.
+The page grid uses integer caller units.
+The following request reproduces the horizontal two-column example in [JLReq §2.4.2](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#considerations_in_designing_the_kihonhanmen).
+
+```json
+{
+  "protocol": "jlreq.conformance/2",
+  "spec": "jlreq-2020-08-11+unicode-17.0.0",
+  "id": "two-columns",
+  "request": {
+    "writing_mode": "horizontal-tb",
+    "page": {
+      "em": 8,
+      "characters_per_line": 19,
+      "lines_per_column": 40,
+      "columns": 2,
+      "line_gap": 4,
+      "column_gap": 16
+    },
+    "blocks": []
+  }
+}
+```
+
+The empty document emits no lines or spreads.
+The response still reports the physical dimensions and the measure of each line.
+
+```json
+{"diagnostics":[],"grid":{"height":476,"line_extent":152,"width":320},"lines":[],"spreads":[]}
+```
+
+Both writing modes use positive counts and a positive square em.
+The two gaps must be nonnegative.
+Each resulting dimension must fit a positive signed 32-bit integer.
+Only adjacent lines and adjacent columns contribute gaps.
+Vertical writing exchanges physical width and height.
+
 ## Commands
 
 ```text

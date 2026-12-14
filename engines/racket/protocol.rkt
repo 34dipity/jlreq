@@ -20,9 +20,11 @@
          write-response)
 
 (define protocol : String "jlreq.conformance/1")
+(define document-protocol : String "jlreq.conformance/2")
 (define specification : String "jlreq-2020-08-11+unicode-17.0.0")
 
 (struct request ([id : String] [body : JsonObject]) #:transparent)
+(struct document-request request () #:transparent)
 (struct missing () #:transparent)
 (define absent (missing))
 (define-type OutputTransform (U 'identity 'rotate-clockwise 'tate-chu-yoko))
@@ -62,7 +64,8 @@
 (define (envelope->request envelope)
   (unless (json-object? envelope)
     (fail "the message is not a JSON object"))
-  (exact-string envelope 'protocol protocol)
+  (define document? (equal? (member* envelope 'protocol) document-protocol))
+  (unless document? (exact-string envelope 'protocol protocol))
   (exact-string envelope 'spec specification)
   (define id
     (let ([found (member* envelope 'id)])
@@ -82,7 +85,7 @@
       [(protocol spec id request) (void)]
       [(expected) (fail "the envelope states expected, which the runner strips before sending")]
       [else (fail "the envelope states `~a`, which protocol v1 does not carry" name)]))
-  (request id body))
+  (if document? (document-request id body) (request id body)))
 
 (: empty-layout (-> JsonObject))
 (define (empty-layout)
@@ -90,6 +93,18 @@
 
 (: answer (-> request JsonObject))
 (define (answer one)
+  (if (document-request? one)
+      (let ([grid (parse-page (request-body one))])
+        (hasheq 'protocol document-protocol 'spec specification 'id (request-id one)
+                'response
+                (hasheq 'diagnostics '() 'lines '() 'spreads '()
+                        'grid (hasheq 'width (page-grid-width grid)
+                                      'height (page-grid-height grid)
+                                      'line_extent (page-grid-measure grid)))))
+      (paragraph-answer one)))
+
+(: paragraph-answer (-> request JsonObject))
+(define (paragraph-answer one)
   (define para (parse-request (request-body one)))
   (response-envelope
    (request-id one)

@@ -18,7 +18,9 @@ mod runner;
 use std::{env, process::ExitCode, time::Duration};
 
 use runner::cli::{Invocation, parse_invocation, print_help, run_command};
-use validation::{PROTOCOL, SPEC};
+#[cfg(test)]
+use validation::PROTOCOL;
+use validation::SPEC;
 
 const BUILTIN_SUITE: &str = include_str!("../suite.ndjson");
 #[cfg(test)]

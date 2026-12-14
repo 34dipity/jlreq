@@ -23,6 +23,7 @@ pub(crate) use crate::validation::{required_string, validate_rules};
 
 #[derive(Debug, Clone)]
 pub(crate) struct Case {
+    pub(crate) protocol: &'static str,
     pub(crate) id: String,
     pub(crate) request: Value,
     pub(crate) expected: Value,
@@ -145,6 +146,13 @@ fn cases_from_values(values: Vec<Value>) -> Result<Vec<Case>, RunnerError> {
                 .cloned()
                 .ok_or_else(|| "validated case lost its expected response".to_owned())?;
             Ok(Case {
+                protocol: match object.get("protocol").and_then(Value::as_str) {
+                    Some(crate::validation::PROTOCOL) => crate::validation::PROTOCOL,
+                    Some(crate::validation::DOCUMENT_PROTOCOL) => {
+                        crate::validation::DOCUMENT_PROTOCOL
+                    },
+                    _ => return Err("validated case lost its protocol".into()),
+                },
                 id,
                 request,
                 expected,

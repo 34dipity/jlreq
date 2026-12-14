@@ -92,4 +92,24 @@ private theorem examples_witness :
       dimensions false 8 19 40 2 4 16 = (320, 476) :=
   examples false
 
+/-- With a representable cell, OCaml can form the entire sum in signed 64-bit arithmetic.
+Narrowing once and checking every operation in Rust admit the same inputs. -/
+theorem native_products (body count gap : Nat) (b : body ≤ 2147483647)
+    (positive : 0 < count) (c : count ≤ 2147483647) (g : gap ≤ 2147483647) :
+    span body count gap ≤ 9223372036854775807 ∧
+    (checkedSpan body count gap 2147483647 = some (span body count gap) ↔
+      span body count gap ≤ 2147483647) := by
+  refine ⟨?_, checked_span body count gap 2147483647 positive⟩
+  have cells := Nat.mul_le_mul b c
+  have spaces := Nat.mul_le_mul g (Nat.le_trans (Nat.sub_le count 1) c)
+  exact Nat.le_trans (Nat.add_le_add cells spaces) (by decide)
+
+/-- Even the greatest native count and greatest gap can be checked without a wide overflow. -/
+private theorem native_products_witness :
+    span 2147483647 2147483647 2147483647 ≤ 9223372036854775807 ∧
+    (checkedSpan 2147483647 2147483647 2147483647 2147483647 =
+      some (span 2147483647 2147483647 2147483647) ↔
+      span 2147483647 2147483647 2147483647 ≤ 2147483647) :=
+  native_products 2147483647 2147483647 2147483647 (by decide) (by decide) (by decide) (by decide)
+
 end Jlreq.PageGrid

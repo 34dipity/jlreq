@@ -64,9 +64,13 @@ fn utf8(bytes: &[u8]) -> Cow<'_, str> {
 
 fn wire_engine() -> Command {
     match option_env!("JLREQ_TEST_ENGINE") {
-        Some(path) => Command::new(path),
+        Some(path) => reference_engine(Path::new(path)),
         None => sample_engine(),
     }
+}
+
+fn reference_engine(path: &Path) -> Command {
+    Command::new(path)
 }
 
 #[test]
@@ -789,7 +793,7 @@ fn document_exchange(label: &str, input: &[u8]) -> io::Result<Output> {
     if let Some(paths) = option_env!("JLREQ_DOCUMENT_PEERS") {
         let mut earlier = vec![&output];
         let peers = std::env::split_paths(paths)
-            .map(|path| output_with_stdin(Command::new(path), label, input))
+            .map(|path| output_with_stdin(reference_engine(&path), label, input))
             .collect::<io::Result<Vec<_>>>()?;
         if peers.len() != 3 {
             return Err(io::Error::other("three reference engines are required"));

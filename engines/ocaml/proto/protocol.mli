@@ -7,7 +7,7 @@ val spec : string
 
 exception Invalid of string
 
-type request = { id : string; body : Json.t }
+type request = { id : string; body : Json.t; version : string }
 
 val request_of_json : Json.t -> request
 val empty_response : Json.t

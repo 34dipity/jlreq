@@ -17,7 +17,7 @@ const MAX_MISSING_RESPONSE_IDS: usize = 3;
 #[derive(Debug)]
 pub(crate) struct Responses<'a> {
     cases: &'a [Case],
-    expected: BTreeMap<&'a str, &'a Value>,
+    expected: BTreeMap<&'a str, &'a Case>,
     seen: BTreeSet<&'a str>,
     differences: usize,
 }
@@ -26,10 +26,7 @@ impl<'a> Responses<'a> {
     pub(crate) fn new(cases: &'a [Case]) -> Self {
         Self {
             cases,
-            expected: cases
-                .iter()
-                .map(|case| (case.id.as_str(), &case.expected))
-                .collect(),
+            expected: cases.iter().map(|case| (case.id.as_str(), case)).collect(),
             seen: BTreeSet::new(),
             differences: 0,
         }
@@ -43,9 +40,13 @@ impl<'a> Responses<'a> {
             .get("id")
             .and_then(Value::as_str)
             .ok_or_else(|| "validated response lost its id".to_owned())?;
-        let Some((&id, &expected)) = self.expected.get_key_value(id) else {
+        let Some((&id, &case)) = self.expected.get_key_value(id) else {
             return Err(format!("engine returned unknown response id {id:?}").into());
         };
+        let expected = &case.expected;
+        if object.get("protocol").and_then(Value::as_str) != Some(case.protocol) {
+            return Err(format!("engine changed the protocol of response {id:?}").into());
+        }
         if !self.seen.insert(id) {
             return Err(format!("engine returned duplicate response id {id:?}").into());
         }
@@ -170,11 +171,13 @@ mod tests {
         const MISMATCHING_ANSWER: i32 = 9;
         let cases = [
             Case {
+                protocol: crate::validation::PROTOCOL,
                 id: "first".to_owned(),
                 request: json!({}),
                 expected: json!({"answer": 1}),
             },
             Case {
+                protocol: crate::validation::DOCUMENT_PROTOCOL,
                 id: "second".to_owned(),
                 request: json!({}),
                 expected: json!({"answer": 2}),
@@ -183,7 +186,7 @@ mod tests {
         let mut responses = Responses::new(&cases);
         responses
             .accept(
-                &json!({"id": "second", "response": {"answer": MISMATCHING_ANSWER}}),
+                &json!({"protocol": "jlreq.conformance/2","id": "second", "response": {"answer": MISMATCHING_ANSWER}}),
                 false,
             )
             .expect("a known mismatching answer is counted");
@@ -198,7 +201,7 @@ mod tests {
         ] {
             let error = responses
                 .accept(
-                    &json!({"id": id, "response": {"answer": MISMATCHING_ANSWER}}),
+                    &json!({"protocol": "jlreq.conformance/2","id": id, "response": {"answer": MISMATCHING_ANSWER}}),
                     false,
                 )
                 .expect_err("invalid responses do not count as additional differences");
@@ -206,7 +209,7 @@ mod tests {
             assert_eq!(responses.differences(), 1);
         }
         responses
-            .accept(&json!({"id": "first", "response": {"answer": 1}}), false)
+            .accept(&json!({"protocol": "jlreq.conformance/1","id": "first", "response": {"answer": 1}}), false)
             .expect("a matching known answer completes the suite");
         assert_eq!(responses.differences(), 1);
         assert_eq!(responses.missing(), None);

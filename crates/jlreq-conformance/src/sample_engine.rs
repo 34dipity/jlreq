@@ -26,7 +26,9 @@ use protocol::{
 use serde_json::{Value, json};
 use strict_json::parse_json;
 use transport::{LineBuffer, LineLimits, ReadError, decode_line, read_limited_line};
-use validation::{PROTOCOL, SPEC, ValidationError, validate_envelope};
+#[cfg(test)]
+use validation::PROTOCOL;
+use validation::{DOCUMENT_PROTOCOL, SPEC, ValidationError, read_document, validate_envelope};
 
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 const MAX_STREAM_BYTES: usize = 256 * 1024 * 1024;
@@ -101,6 +103,27 @@ fn run() -> Result<(), RunError> {
     run_stream(&mut input, &mut output, MAX_MESSAGES)
 }
 
+fn paragraph_response(request: &Value) -> Result<Value, RunError> {
+    match parse_request(request) {
+        Ok((paragraph, style)) => {
+            let layout = jlreq_core::compose(&paragraph, &style)
+                .map_err(|error| format!("{}: {}", error.code(), error))?;
+            Ok(layout_json(&layout))
+        },
+        Err(Unanswered::Refused { code, range }) => Ok(refusal_json(code, &range)),
+        Err(Unanswered::Invalid(error)) => Err(error.into()),
+    }
+}
+
+fn document_response(request: &Value) -> Result<Value, RunError> {
+    let (grid, mode) = read_document(request)?;
+    let (width, height) = grid.dimensions(mode);
+    Ok(json!({
+        "grid": {"width":width, "height":height, "line_extent":grid.line_extent().units()},
+        "lines":[], "spreads":[], "diagnostics":[]
+    }))
+}
+
 fn run_stream(
     input: &mut dyn BufRead,
     output: &mut dyn Write,
@@ -147,19 +170,16 @@ fn run_stream(
         let request = object
             .get("request")
             .ok_or_else(|| "request is required".to_owned())?;
-        let response = match parse_request(request) {
-            Ok((paragraph, style)) => {
-                let layout = jlreq_core::compose(&paragraph, &style)
-                    .map_err(|error| format!("{}: {}", error.code(), error))?;
-                layout_json(&layout)
-            },
-            Err(Unanswered::Refused { code, range }) => refusal_json(code, &range),
-            Err(Unanswered::Invalid(error)) => return Err(error.into()),
+        let protocol = string(object, "protocol")?;
+        let response = if protocol == DOCUMENT_PROTOCOL {
+            document_response(request)?
+        } else {
+            paragraph_response(request)?
         };
         serde_json::to_writer(
             &mut *output,
             &json!({
-                "protocol": PROTOCOL,
+                "protocol": protocol,
                 "spec": SPEC,
                 "id": id,
                 "response": response,

@@ -453,6 +453,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.native_products"
+module = "Jlreq.PageGrid"
+statement = "(body count gap : Nat) (b : body ≤ 2147483647) (positive : 0 < count) (c : count ≤ 2147483647) (g : gap ≤ 2147483647) : span body count gap ≤ 9223372036854775807 ∧ (checkedSpan body count gap 2147483647 = some (span body count gap) ↔ span body count gap ≤ 2147483647)"
+type = "∀ (body count gap : Nat) (b : @LE.le.{0} Nat instLENat body (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) count) (c : @LE.le.{0} Nat instLENat count (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))) (g : @LE.le.{0} Nat instLENat gap (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))), And (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.span body count gap) (@OfNat.ofNat.{0} Nat (nat_lit 9223372036854775807) (instOfNatNat (nat_lit 9223372036854775807)))) (Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.checkedSpan body count gap (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))) (@Option.some.{0} Nat (Jlreq.PageGrid.span body count gap))) (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.span body count gap) (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))))"
+model = "Jlreq.PageGrid.span"
+spec = "2.4.2"
+witness = "Jlreq.PageGrid.native_products_witness"
+rust = "grid_span"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

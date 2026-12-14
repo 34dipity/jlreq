@@ -740,6 +740,7 @@ fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for (name, model) in [
         ("Jlreq.PageGrid.examples", "dimensions"),
         ("Jlreq.PageGrid.interior_gaps", "span"),
+        ("Jlreq.PageGrid.native_products", "span"),
         ("Jlreq.PageGrid.checked_span", "checkedSpan"),
         ("Jlreq.PageGrid.axis_exchange", "dimensions"),
     ] {

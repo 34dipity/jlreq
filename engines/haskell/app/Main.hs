@@ -10,8 +10,7 @@ import qualified Data.ByteString.Char8 as ByteLines
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as Encoding
 import Core (layout)
-import Model (EngineError (..))
-import Protocol (decodeRequest, encodeResponse)
+import Protocol (respondWith)
 import Spec (validateSpec)
 import System.Environment (getArgs)
 import System.Exit (ExitCode (ExitFailure), exitWith)
@@ -39,13 +38,11 @@ loop line = do
     bytes <- ByteLines.hGetLine stdin
     case Encoding.decodeUtf8' bytes of
       Left _ -> fatal ("line " ++ show line ++ ": input is not UTF-8")
-      Right text -> unless (Text.all (`elem` " \t\r") text) $ case decodeRequest (Text.unpack text) of
+      Right text -> unless (Text.all (`elem` " \t\r") text) $ case respondWith layout (Text.unpack text) of
         Left message -> fatal message
-        Right (identifier, request) -> case layout request of
-          Left (EngineError message) -> fatal (Text.unpack message)
-          Right response -> do
-            Bytes.hPut stdout (Encoding.encodeUtf8 (Text.pack (encodeResponse identifier response ++ "\n")))
-            hFlush stdout
+        Right response -> do
+          Bytes.hPut stdout (Encoding.encodeUtf8 (Text.pack (response ++ "\n")))
+          hFlush stdout
     loop $! line + 1
 
 fatal :: String -> IO a

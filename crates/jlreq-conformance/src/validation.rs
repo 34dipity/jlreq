@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Structural validation for protocol-v1 envelopes, requests, and responses.
+//! Structural validation for paragraph and document envelopes, requests, and responses.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -10,6 +10,7 @@ use std::fmt;
 use serde_json::{Map, Value};
 
 pub(crate) const PROTOCOL: &str = "jlreq.conformance/1";
+pub(crate) const DOCUMENT_PROTOCOL: &str = "jlreq.conformance/2";
 pub(crate) const SPEC: &str = jlreq_core::SPECIFICATION;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +45,10 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
         ],
         "envelope",
     )?;
-    required_string(object, "protocol", PROTOCOL)?;
+    let document = object.get("protocol").and_then(Value::as_str) == Some(DOCUMENT_PROTOCOL);
+    if !document {
+        required_string(object, "protocol", PROTOCOL)?;
+    }
     required_string(object, "spec", SPEC)?;
     non_empty_string(object.get("id"), "id")?;
     let has_request = object.contains_key("request");
@@ -65,23 +69,104 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
     if has_request && has_response {
         return Err("a protocol message needs exactly one of request or response".into());
     }
+    let check_request = |request: &Value| {
+        if document {
+            read_document(request).map(|_| ())
+        } else {
+            validate_request(request)
+        }
+    };
+    let check_response = if document {
+        validate_document_response
+    } else {
+        validate_response
+    };
     if case {
         if !object.get("request").is_some_and(Value::is_object)
             || !object.get("expected").is_some_and(Value::is_object)
         {
             return Err("a suite case needs object-valued request and expected fields".into());
         }
-        validate_request(required(object, "request")?)?;
-        validate_response(required(object, "expected")?)?;
+        check_request(required(object, "request")?)?;
+        check_response(required(object, "expected")?)?;
     } else if has_request == has_response {
         return Err("a protocol message needs exactly one of request or response".into());
     } else if let Some(request) = object.get("request") {
-        validate_request(request)?;
+        check_request(request)?;
         if let Some(expected) = object.get("expected") {
-            validate_response(expected)?;
+            check_response(expected)?;
         }
     } else if let Some(response) = object.get("response") {
-        validate_response(response)?;
+        check_response(response)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn read_document(
+    value: &Value,
+) -> Result<(jlreq_core::PageGrid, jlreq_core::WritingMode), ValidationError> {
+    let document = object(value, "document")?;
+    only_fields(document, &["writing_mode", "page", "blocks"], "document")?;
+    let mode = match writing_mode(document.get("writing_mode"))? {
+        "horizontal-tb" => jlreq_core::WritingMode::HorizontalTb,
+        "vertical-rl" => jlreq_core::WritingMode::VerticalRl,
+        _ => return Err("unknown writing mode".into()),
+    };
+    let page = object(required(document, "page")?, "page")?;
+    only_fields(
+        page,
+        &[
+            "em",
+            "characters_per_line",
+            "lines_per_column",
+            "columns",
+            "line_gap",
+            "column_gap",
+        ],
+        "page",
+    )?;
+    let count = |key: &str| positive_i32(page.get(key), key);
+    let grid = jlreq_core::PageGrid::new(
+        count("em")?,
+        count("characters_per_line")?,
+        count("lines_per_column")?,
+        count("columns")?,
+    )
+    .map_err(|error| error.to_string())?;
+    let grid = grid
+        .with_gaps(
+            jlreq_core::BlockExtent::from_units(non_negative_i32(
+                page.get("line_gap"),
+                "line_gap",
+            )?),
+            jlreq_core::InlineExtent::from_units(non_negative_i32(
+                page.get("column_gap"),
+                "column_gap",
+            )?),
+        )
+        .map_err(|error| error.to_string())?;
+    if !array(required(document, "blocks")?, "blocks")?.is_empty() {
+        return Err("invalid document block".into());
+    }
+    Ok((grid, mode))
+}
+
+fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
+    let response = object(value, "document response")?;
+    only_fields(
+        response,
+        &["grid", "lines", "spreads", "diagnostics"],
+        "document response",
+    )?;
+    let grid = object(required(response, "grid")?, "grid")?;
+    only_fields(grid, &["width", "height", "line_extent"], "grid")?;
+    for key in ["width", "height", "line_extent"] {
+        positive_i32(grid.get(key), key)?;
+    }
+    for key in ["lines", "spreads", "diagnostics"] {
+        if !array(required(response, key)?, key)?.is_empty() {
+            return Err(format!("invalid entry in {key}").into());
+        }
     }
     Ok(())
 }

@@ -33,6 +33,7 @@ open Jlreq
 
 (** The wire protocol this engine implements. *)
 let protocol = "jlreq.conformance/1"
+let document_protocol = "jlreq.conformance/2"
 
 (** The revision of JLReq, with the Unicode version its derived tables were built from.
     This is a specification identifier and not a version of this engine. *)
@@ -47,6 +48,7 @@ let fail format = Printf.ksprintf (fun message -> raise (Invalid message)) forma
 type request = {
   id : string;  (** The case identifier, echoed verbatim in the response. *)
   body : Json.t;  (** The [request] object, unexamined at this layer. *)
+  version : string;  (** The version to use for the response. *)
 }
 
 (** The one string a field must hold, or an error naming what was found instead. *)
@@ -65,7 +67,11 @@ let exact_string (envelope : Json.t) (name : string) (wanted : string) : unit =
     and nothing else. *)
 let request_of_json (envelope : Json.t) : request =
   if Option.is_none (Json.object_value envelope) then fail "the message is not a JSON object";
-  exact_string envelope "protocol" protocol;
+  let version =
+    match Json.member_string "protocol" envelope with
+    | Some found when String.equal found document_protocol -> document_protocol
+    | _ -> exact_string envelope "protocol" protocol; protocol
+  in
   exact_string envelope "spec" spec;
   let id =
     match Json.member "id" envelope with
@@ -91,7 +97,7 @@ let request_of_json (envelope : Json.t) : request =
         fail "the envelope states expected, which the runner strips before sending"
       | other -> fail "the envelope states `%s`, which protocol v1 does not carry" other)
     (Json.names envelope);
-  { id; body }
+  { id; body; version }
 
 
 (** Refuse any field of [value] this engine does not read. *)
@@ -539,14 +545,52 @@ let refusal_response ~(offset : int) : Json.t =
     ]
 
 (** The envelope carrying one answer. *)
-let envelope_of_response ~(id : string) ~(response : Json.t) : Json.t =
+let wrap version ~(id : string) ~(response : Json.t) : Json.t =
   Json.Object
     [
-      ("protocol", Json.String protocol);
+      ("protocol", Json.String version);
       ("spec", Json.String spec);
       ("id", Json.String id);
       ("response", response);
     ]
+
+let envelope_of_response ~id ~response = wrap protocol ~id ~response
+
+(** Compute both nonnegative products before narrowing to the response unit. *)
+let grid_span body count gap =
+  if body <= 0 || count <= 0 || gap < 0 then fail "invalid page dimension";
+  let product size n = Int64.mul (Int64.of_int size) (Int64.of_int n) in
+  let total = Int64.add (product body count) (product gap (count - 1)) in
+  if Int64.compare total 2147483647L > 0 then fail "page dimension exceeds i32";
+  Int64.to_int total
+
+let document_response body =
+  closed "document" body [ "writing_mode"; "page"; "blocks" ];
+  let page = required "document" body "page" in
+  closed "page" page
+    [ "em"; "characters_per_line"; "lines_per_column"; "columns"; "line_gap"; "column_gap" ];
+  let field = integer_field "page" page in
+  let em = field "em" in
+  let measure = grid_span em (field "characters_per_line") 0 in
+  let inline = grid_span measure (field "columns") (field "column_gap") in
+  let block = grid_span em (field "lines_per_column") (field "line_gap") in
+  let width, height =
+    match string_field "document" body "writing_mode" with
+    | "horizontal-tb" -> (inline, block)
+    | "vertical-rl" -> (block, inline)
+    | other -> fail "invalid writing mode %s" other
+  in
+  (match array_field "document" body "blocks" with
+  | [] -> ()
+  | _ :: _ -> fail "invalid document block");
+  let grid =
+    Json.Object
+      [ ("width", Json.of_int width); ("height", Json.of_int height);
+        ("line_extent", Json.of_int measure) ]
+  in
+  Json.Object
+    [ ("grid", grid); ("diagnostics", Json.Array []); ("lines", Json.Array []);
+      ("spreads", Json.Array []) ]
 
 (** One NDJSON line as a request, or [None] for a blank line.
     Blank lines are ignored by the protocol, so they are not an error and do not consume an answer. *)
@@ -560,8 +604,10 @@ let request_of_line ?(number = 1) (line : string) : request option =
     Every other invalid request still raises, and ends the run. *)
 let answer (request : request) : Json.t =
   let response =
+    if String.equal request.version document_protocol then document_response request.body
+    else
     match paragraph_of_json request.body with
     | paragraph, style -> json_of_layout (Pipeline.compose paragraph style)
     | exception Paragraph.Break_inside_construct offset -> refusal_response ~offset
   in
-  envelope_of_response ~id:request.id ~response
+  wrap request.version ~id:request.id ~response

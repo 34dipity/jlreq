@@ -32,7 +32,7 @@ use crate::runner::{
 };
 use crate::strict_json::parse_json;
 use crate::transport::{LineBuffer, LineLimits, append_limited_line, decode_line};
-use crate::{PROTOCOL, SPEC, STDERR_RETAIN_BYTES, WATCHDOG_TICK};
+use crate::{SPEC, STDERR_RETAIN_BYTES, WATCHDOG_TICK};
 
 #[derive(Debug)]
 pub(crate) struct StderrCapture {
@@ -186,7 +186,7 @@ async fn write_requests(
 ) -> Result<(), RunnerError> {
     for case in cases {
         let message = serde_json::json!({
-            "protocol": PROTOCOL,
+            "protocol": case.protocol,
             "spec": SPEC,
             "id": case.id,
             "request": case.request,

@@ -31,6 +31,8 @@
          (struct-out shaped-value)
          (struct-out tab-stop)
          (struct-out paragraph)
+         (struct-out page-grid)
+         parse-page
          parse-request
          cluster-text
          cluster-size-of
@@ -213,6 +215,35 @@
 (define frames '(("full-em" . full-em) ("proportional" . proportional) ("half-em" . half-em)))
 (: writing-modes (Listof (Pairof String WritingMode)))
 (define writing-modes '(("horizontal-tb" . horizontal-tb) ("vertical-rl" . vertical-rl)))
+
+(struct page-grid ([width : Positive-Integer] [height : Positive-Integer]
+                   [measure : Positive-Integer]) #:transparent)
+
+(: grid-span (-> Positive-Integer Positive-Integer Natural Positive-Integer))
+(define (grid-span cell count gap)
+  (define result (+ (* cell count) (* (sub1 count) gap)))
+  (unless (i32? result) (fail-input "page dimension exceeds i32"))
+  result)
+
+(: parse-page (-> JsonObject page-grid))
+(define (parse-page request)
+  (closed! "document" request '(writing_mode page blocks))
+  (define mode (want-enum "writing_mode" (require-field request 'writing_mode) writing-modes))
+  (define body (want-object "page" (require-field request 'page)))
+  (closed! "page" body '(em characters_per_line lines_per_column columns line_gap column_gap))
+  (define (count [name : Symbol]) : Positive-Integer
+    (want-positive (symbol->string name) (require-field body name)))
+  (define (gap [name : Symbol]) : Natural
+    (want-non-negative (symbol->string name) (require-field body name)))
+  (define em (count 'em))
+  (define measure (grid-span em (count 'characters_per_line) 0))
+  (define inline (grid-span measure (count 'columns) (gap 'column_gap)))
+  (define block (grid-span em (count 'lines_per_column) (gap 'line_gap)))
+  (unless (null? (want-array "blocks" (require-field request 'blocks)))
+    (fail-input "invalid document block"))
+  (if (eq? mode 'vertical-rl)
+      (page-grid block inline measure)
+      (page-grid inline block measure)))
 (: alignments (Listof (Pairof String Alignment)))
 (define alignments '(("start" . start) ("center" . center) ("end" . end) ("justify" . justify)))
 (: break-kinds (Listof (Pairof String BreakKind)))

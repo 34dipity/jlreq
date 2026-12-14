@@ -1,7 +1,7 @@
 -- SPDX-FileCopyrightText: 2026 jlreq contributors
 --
 -- SPDX-License-Identifier: MIT OR Apache-2.0
-module Protocol (decodeRequest, encodeResponse, adjacentDifferent, distinctPositions, clusterKeyAdmitted) where
+module Protocol (decodeRequest, encodeResponse, respondWith, adjacentDifferent, distinctPositions, clusterKeyAdmitted) where
 
 import Control.Monad (unless)
 import Data.Char (chr, digitToInt, isHexDigit, ord)
@@ -20,19 +20,70 @@ data Json = Object [(String, Json)] | Array [Json] | StringValue String | Number
 
 decodeRequest :: String -> Either String (String, Request)
 decodeRequest input = do
+  (version, identifier, body) <- decodeEnvelope input
+  ensure (version == "jlreq.conformance/1") "Expected a paragraph."
+  request <- paragraphRequest body
+  pure (identifier, request)
+
+decodeEnvelope :: String -> Either String (String, String, Json)
+decodeEnvelope input = do
   value <- case readP_to_S (spaces *> json <* spaces <* eof) input of
     [(result, "")] -> Right result
     _ -> Left "Invalid JSON or non-integer number."
   envelope <- object ["protocol", "spec", "id", "request"] value
   protocol <- required "protocol" stringValue envelope
   specification <- required "spec" stringValue envelope
-  ensure (protocol == "jlreq.conformance/1") "Unsupported protocol version."
+  ensure (protocol `elem` ["jlreq.conformance/1", "jlreq.conformance/2"]) "Unsupported protocol version."
   ensure (specification == "jlreq-2020-08-11+unicode-17.0.0") "Unsupported specification version."
   identifier <- required "id" stringValue envelope
   ensure (not (null identifier)) "Empty request identifier."
-  request <- required "request" requestValue envelope
+  body <- required "request" Right envelope
+  pure (protocol, identifier, body)
+
+paragraphRequest :: Json -> Either String Request
+paragraphRequest body = do
+  request <- requestValue body
   validateRequest request
-  pure (identifier, request)
+  pure request
+
+respondWith :: (Request -> Either EngineError Response) -> String -> Either String String
+respondWith compose input = do
+  (version, identifier, body) <- decodeEnvelope input
+  if version == "jlreq.conformance/2" then
+    encodeEnvelope version identifier <$> documentResponse body
+  else do
+    request <- paragraphRequest body
+    case compose request of
+      Left (EngineError message) -> Left (Text.unpack message)
+      Right response -> Right (encodeResponse identifier response)
+
+gridSpan :: Unit -> Unit -> Unit -> Either String Unit
+gridSpan cell countCells gap = do
+  let extent = countCells * cell + (countCells - 1) * gap
+  ensure (extent <= 2147483647) "Page dimension exceeds i32."
+  pure extent
+
+documentResponse :: Json -> Either String Json
+documentResponse input = do
+  document <- object ["page", "writing_mode", "blocks"] input
+  mode <- required "writing_mode" (enum [("horizontal-tb", HorizontalTb), ("vertical-rl", VerticalRl)]) document
+  fields <- required "page" (object ["em", "characters_per_line", "lines_per_column", "columns", "line_gap", "column_gap"]) document
+  em <- required "em" positive fields
+  characters <- required "characters_per_line" positive fields
+  linesPerColumn <- required "lines_per_column" positive fields
+  columns <- required "columns" positive fields
+  lineGap <- required "line_gap" nonNegative fields
+  columnGap <- required "column_gap" nonNegative fields
+  measure <- gridSpan em characters 0
+  inline <- gridSpan measure columns columnGap
+  block <- gridSpan em linesPerColumn lineGap
+  blocks <- required "blocks" (array Right) document
+  ensure (null blocks) "Invalid document block."
+  let (width, height) = case mode of
+        HorizontalTb -> (inline, block)
+        VerticalRl -> (block, inline)
+      grid = Object [("width", Number width), ("height", Number height), ("line_extent", Number measure)]
+  pure (Object [("grid", grid), ("lines", Array []), ("spreads", Array []), ("diagnostics", Array [])])
 
 spaces :: ReadP ()
 spaces = () <$ munch (`elem` " \t\r\n")
@@ -330,7 +381,10 @@ validateRequest request = do
         _ -> pure ()
 
 encodeResponse :: String -> Response -> String
-encodeResponse identifier response = render (Object [("protocol", StringValue "jlreq.conformance/1"), ("spec", StringValue "jlreq-2020-08-11+unicode-17.0.0"), ("id", StringValue identifier), ("response", responseJson response)])
+encodeResponse identifier response = encodeEnvelope "jlreq.conformance/1" identifier (responseJson response)
+
+encodeEnvelope :: String -> String -> Json -> String
+encodeEnvelope version identifier response = render (Object [("protocol", StringValue version), ("spec", StringValue "jlreq-2020-08-11+unicode-17.0.0"), ("id", StringValue identifier), ("response", response)])
 
 render :: Json -> String
 render value = case value of
