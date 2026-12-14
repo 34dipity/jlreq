@@ -215,21 +215,21 @@ const DIAGNOSTIC_RULES: [(&str, Option<&str>); 5] = [
     ("layout.regions-exhausted", None),
 ];
 
-/// `layout.invalid-option` is the facade's, and it shares this crate's `layout.` namespace.
-const FACADE_LAYOUT_CODE: &str = "layout.invalid-option";
-
 /// Every layout diagnostic row `docs/error-codes.md` publishes for this crate, as its code and its JLReq cell.
 ///
 /// The cell is `§3.5.4` for an address and `none` for no rule; `a_diagnostic_cites_the_one_address_the_reference_publishes` reads it.
 fn published_rows(table: &str) -> Vec<(String, String)> {
     table
         .lines()
+        .skip_while(|line| *line != "## Layout diagnostics")
+        .skip(1)
+        .take_while(|line| !line.starts_with("## "))
         .filter(|line| line.starts_with("| `layout."))
         .filter_map(|line| {
             let mut cells = line.split('|').map(str::trim).skip(1);
             let code = cells.next()?.trim_matches('`');
             let cell = cells.next()?;
-            (code != FACADE_LAYOUT_CODE).then(|| (code.to_owned(), cell.to_owned()))
+            Some((code.to_owned(), cell.to_owned()))
         })
         .collect()
 }
