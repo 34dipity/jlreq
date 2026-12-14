@@ -25,6 +25,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("failed_source", "failed_table"),
+        ("failure_priority", "failed_table"),
         ("source_bound", "page_search"),
         ("last_source", "page_search"),
         ("carried_split", "advance"),
@@ -280,13 +282,14 @@ fn page_terms(tree: &Tree) -> Result<(), Error> {
             "if capOver then a.1 else 0",
         ),
     ] {
-        if primitives(rust, &PAGE_STEPS.replace("OVERRUN_KEY", key)).is_ok() {
-            return definitions(
-                tree,
-                MODEL,
-                "Search",
-                &PAGE_TERMS.replace("OVERRUN_KEY", overrun),
-            );
+        let grammar = PAGE_STEPS.replace("OVERRUN_KEY", key);
+        for (test, relation) in [("==", "="), ("<=", "≤")] {
+            if primitives(rust, &grammar.replace("SOURCE_TEST", test)).is_ok() {
+                let projected = PAGE_TERMS
+                    .replace("OVERRUN_KEY", overrun)
+                    .replace("SOURCE_TEST", relation);
+                return definitions(tree, MODEL, "Search", &projected);
+            }
         }
     }
     Err(Error::Unsupported("joint page and line search"))
@@ -312,6 +315,12 @@ def keepPrefixes (head : Nat × Nat × Nat × Nat)
   [choosePrefix false false head tail, choosePrefix false true head tail,
    choosePrefix true false head tail, choosePrefix true true head tail]
 
+def laterTable (a b : Nat × Nat × Nat) : Nat × Nat × Nat :=
+  if a.1 < b.1 ∨ (a.1 = b.1 ∧ (a.2.1 < b.2.1 ∨ (a.2.1 = b.2.1 ∧ a.2.2 ≤ b.2.2))) then b else a
+
+def failedTable (start : Nat) (failure : Option (Nat × Nat × Nat)) : Option Nat :=
+  failure.bind fun entry => if entry.1 SOURCE_TEST start then some entry.2.2 else none
+
 def blockedAt (seen : Nat) (positions : List (Nat × Nat)) : Nat :=
   positions.foldl (fun furthest entry => max furthest entry.1) seen
 
@@ -334,6 +343,17 @@ def queued (cap x y z finish : Nat) (a : Nat × Nat × Nat × Nat) : Nat × Nat 
 const GRAPH: &str = r"
 type Layer = BTreeMap<State, Vec<Path>>;
 type Graph = BTreeMap<(usize, usize), Layer>;
+
+struct Work<'a> {
+    index: usize,
+    candidates: Vec<super::Candidate>,
+    failed_table: Option<(usize, usize, usize)>,
+    prepared: super::PreparedParagraph,
+    paragraph: Paragraph,
+    style: &'a Style,
+    plan: &'a PagePlan,
+    widow: Widow,
+}
 ";
 
 const PAGE_STEPS: &str = r"
@@ -738,7 +758,7 @@ impl Composer {
 
     fn failed_table(failure: Option<(usize, usize, usize)>, start: usize) -> Option<usize> {
         let (origin, _, id) = failure?;
-        (origin == start).then_some(id)
+        (origin SOURCE_TEST start).then_some(id)
     }
 
     fn page_depth(

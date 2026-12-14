@@ -1989,6 +1989,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Search.failed_source"
+module = "Jlreq.Search"
+statement = "(start : Nat) (seen : Nat × Nat × Nat) (attempts : List (Nat × Nat × Nat)) (reached : seen.1 ≤ start) (past : attempts.all (fun x => decide (x.1 ≤ start)) = true) : failedTable start (some (attempts.foldl laterTable seen)) = none ↔ seen.1 < start ∧ (attempts.all fun x => decide (x.1 < start)) = true"
+type = "∀ (start : Nat) (seen : Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (attempts : List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (reached : @LE.le.{0} Nat instLENat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) seen) start) (past : @Eq.{1} Bool (@List.all.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) attempts fun (x : Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) => @Decidable.decide (@LE.le.{0} Nat instLENat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) x) start) (Nat.decLe (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) x) start)) Bool.true), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.Search.failedTable start (@Option.some.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (@List.foldl.{0, 0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) Jlreq.Search.laterTable seen attempts))) (@Option.none.{0} Nat)) (And (@LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) seen) start) (@Eq.{1} Bool (@List.all.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) attempts fun (x : Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) => @Decidable.decide (@LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) x) start) (Nat.decLt (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) x) start)) Bool.true))"
+model = "Jlreq.Search.failedTable"
+spec = "docs/adr/choose-line-and-column-breaks-together.md"
+witness = "Jlreq.Search.failed_source_witness"
+rust = "failed_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Search.failure_priority"
+module = "Jlreq.Search"
+statement = "(start a b i j : Nat) : failedTable start (some (laterTable (start,a,i) (start,b,j))) = some (if a = b then max i j else if a < b then j else i)"
+type = "∀ (start a b i j : Nat), @Eq.{1} (Option.{0} Nat) (Jlreq.Search.failedTable start (@Option.some.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (Jlreq.Search.laterTable (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) start (@Prod.mk.{0, 0} Nat Nat a i)) (@Prod.mk.{0, 0} Nat (Prod.{0, 0} Nat Nat) start (@Prod.mk.{0, 0} Nat Nat b j))))) (@Option.some.{0} Nat (@ite.{1} Nat (@Eq.{1} Nat a b) (instDecidableEqNat a b) (@Max.max.{0} Nat Nat.instMax i j) (@ite.{1} Nat (@LT.lt.{0} Nat instLTNat a b) (Nat.decLt a b) j i)))"
+model = "Jlreq.Search.failedTable"
+spec = "docs/adr/choose-line-and-column-breaks-together.md"
+witness = "Jlreq.Search.failure_priority_witness"
+rust = "failed_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

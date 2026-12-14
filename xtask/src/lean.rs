@@ -2084,12 +2084,12 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
-            "region/page_plan/tables.rs",
+            "crates/jlreq-core/src/region/page_plan/tables.rs",
             ".min_by_key(|(id, _)| *id)",
             ".max_by_key(|(id, _)| *id)",
         ),
         (
-            "region/page_plan/tables.rs",
+            "crates/jlreq-core/src/region/page_plan/tables.rs",
             "(table.mark.1, table.id)",
             "(table.id, table.mark.1)",
         ),

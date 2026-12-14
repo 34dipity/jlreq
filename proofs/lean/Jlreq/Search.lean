@@ -433,4 +433,58 @@ private theorem last_source_witness :
     blockedAt 0 ([(0, 3), (1, 0)] ++ [(2, 0)]) = 2 :=
   last_source [(0, 3), (1, 0)] (2, 0) (by decide)
 
+/-- The body position, mark and registration break ties in that order. -/
+def laterTable (a b : Nat × Nat × Nat) : Nat × Nat × Nat :=
+  if a.1 < b.1 ∨ (a.1 = b.1 ∧ (a.2.1 < b.2.1 ∨ (a.2.1 = b.2.1 ∧ a.2.2 ≤ b.2.2))) then b else a
+
+/-- Only an attempted table at the furthest reachable position can explain failure. -/
+def failedTable (start : Nat) (failure : Option (Nat × Nat × Nat)) : Option Nat :=
+  failure.bind fun entry => if entry.1 = start then some entry.2.2 else none
+
+/-- Discarding a superseded failure preserves every possible attribution to a table. -/
+theorem failed_source (start : Nat) (seen : Nat × Nat × Nat) (attempts : List (Nat × Nat × Nat))
+    (reached : seen.1 ≤ start) (past : attempts.all (fun x => decide (x.1 ≤ start)) = true) :
+    failedTable start (some (attempts.foldl laterTable seen)) = none ↔
+      seen.1 < start ∧ (attempts.all fun x => decide (x.1 < start)) = true := by
+  induction attempts generalizing seen with
+  | nil =>
+    simp only [failedTable, Option.bind_some, List.foldl_nil, List.all_nil, and_true]
+    split <;> simp_all <;> omega
+  | cons entry entries ih =>
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at past ⊢
+    have latest : (laterTable seen entry).1 = max seen.1 entry.1 := by
+      unfold laterTable
+      split <;> omega
+    rw [List.foldl_cons, ih _ (by rw [latest]; omega) past.2, latest]
+    have both : max seen.1 entry.1 < start ↔ seen.1 < start ∧ entry.1 < start := by
+      by_cases order : seen.1 ≤ entry.1
+      · rw [Nat.max_eq_right order]
+        omega
+      · rw [Nat.max_eq_left (by omega : entry.1 ≤ seen.1)]
+        omega
+    rw [both, and_assoc]
+
+/-- A later mark outranks registration order while tied marks keep the last registration. -/
+theorem failure_priority (start a b i j : Nat) :
+    failedTable start (some (laterTable (start,a,i) (start,b,j))) =
+      some (if a = b then max i j else if a < b then j else i) := by
+  by_cases eq : a = b
+  · subst b
+    by_cases reg : i ≤ j
+    · simp [laterTable, failedTable,reg, Nat.max_eq_right reg]
+    · have greater : j ≤ i := by omega
+      simp [laterTable, failedTable,reg, Nat.max_eq_left greater]
+  · by_cases earlier : a < b <;> simp [laterTable, failedTable,eq,earlier]
+
+/-- A column containing only an earlier failed attempt still reports an oversized body. -/
+private theorem failed_source_witness :
+    failedTable 6 (some ([(3,9,1)].foldl laterTable (0,6,2))) = none ↔
+      0 < 6 ∧ ([(3,9,1)].all fun x : Nat × Nat × Nat => decide (x.1 < 6)) = true :=
+  failed_source 6 (0,6,2) [(3,9,1)] (by decide) (by decide)
+
+/-- A second table at the same mark fails after the first has fit. -/
+private theorem failure_priority_witness :
+    failedTable 0 (some (laterTable (0,0,0) (0,0,1))) = some 1 :=
+  failure_priority 0 0 0 0 1
+
 end Jlreq.Search
