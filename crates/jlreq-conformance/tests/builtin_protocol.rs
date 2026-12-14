@@ -1550,6 +1550,113 @@ fn wire_document_honors_custom_illustration_weights_and_refuses_an_oversize_item
 }
 
 #[test]
+fn wire_document_tables_match_the_four_pages_of_figure_300() {
+    let mut request = page_request("vertical-rl", [8, 4, 4, 1], [0, 0]);
+    request["blocks"] = Value::Array((0..45).map(|i| one_cell(&format!("p{i}"))).collect());
+    let mark = json!({"block_id":"p43","offset":0});
+    request["tables"] = json!([{"id":"chronology","anchor":mark,"inline":32,"caption":[4,4],"header":[4,4],"rows":vec![8;12]}]);
+    let result = document_body("figure-300", &request).expect("two vertical spreads");
+    let lines = result["lines"].as_array().expect("ordered lines");
+    assert_eq!(lines.len(), 49);
+    for (index, page, caption, header, start, end, x, depth, previous, next) in [
+        (44, 12, true, true, 0, 2, 0, 32, Value::Null, json!([13, 0])),
+        (
+            45,
+            13,
+            false,
+            false,
+            2,
+            6,
+            0,
+            32,
+            json!([12, 0]),
+            json!([14, 0]),
+        ),
+        (
+            46,
+            14,
+            false,
+            true,
+            6,
+            9,
+            0,
+            32,
+            json!([13, 0]),
+            json!([15, 0]),
+        ),
+        (
+            47,
+            15,
+            false,
+            false,
+            9,
+            12,
+            8,
+            24,
+            json!([14, 0]),
+            Value::Null,
+        ),
+    ] {
+        assert_eq!(
+            result["lines"][index],
+            json!({
+                "block_id":"chronology","page":page,"column":0,"x":x,"y":0,
+                "table":{"anchor":mark,"caption":caption,"header":header,"rows":[start,end],
+                    "size":{"inline":32,"block":depth},"leading_rule":true,"trailing_rule":page==15,
+                    "previous":previous,"next":next}
+            })
+        );
+    }
+    assert_eq!(result["lines"][48]["block_id"], "p44");
+    assert_eq!(result["lines"][48]["page"], 15);
+    assert_eq!(result["lines"][48]["x"], 0);
+    assert_eq!(result["spreads"][7]["pages"][0]["number"], 14);
+    assert_eq!(result["spreads"][7]["pages"][1]["number"], 15);
+    let answer = document_message("figure-300", "response", &result);
+    let mut command = conformance();
+    command.arg("validate");
+    let checked = output_with_stdin(command, "table", format!("{answer}\n").as_bytes())
+        .expect("validate table");
+    assert!(checked.status.success(), "{}", utf8(&checked.stderr));
+}
+
+#[test]
+fn wire_document_tables_preserve_inseparable_groups_and_report_a_failed_continuation() {
+    let anchor = json!({"block_id":"a","offset":0});
+    for (mode, explicit) in [("horizontal-tb", false), ("vertical-rl", true)] {
+        let mut request = page_request(mode, [8, 4, 3, 2], [4, 8]);
+        request["blocks"] = json!([one_cell("a"), one_cell("b")]);
+        request["tables"] = json!([{"id":"t","anchor":anchor,"inline":32,"caption":[4,3],"header":[4,4],
+            "rows":[10,10,9,16,7],"gap":1,"split_rule":"both"}]);
+        if explicit {
+            request["tables"][0]["repeat_header"] = json!("every");
+        }
+        let result = document_body("tabular", &request).expect("measured row groups");
+        for (i, page, column, first, end, depth) in [
+            (1, 1, 1, 0, 1, 25),
+            (2, 2, 0, 1, 3, 27),
+            (3, 2, 1, 3, 5, 31),
+        ] {
+            let item = &result["lines"][i];
+            assert_eq!(item["page"], page);
+            assert_eq!(item["column"], column);
+            assert_eq!(item["table"]["rows"], json!([first, end]));
+            assert_eq!(item["table"]["header"], true);
+            assert_eq!(item["table"]["trailing_rule"], true);
+            assert_eq!(item["table"]["size"]["block"], depth);
+        }
+        assert_eq!(result["lines"][4]["block_id"], "b");
+        assert_eq!(result["lines"][4]["page"], 3);
+        request["tables"][0]["rows"] = json!([10, 25]);
+        let refused = document_body("oversize-table", &request).expect("refuse complete table");
+        assert_eq!(
+            refused,
+            json!({"refusal":{"block_id":"t","code":"layout.table-does-not-fit","range":[0,0]}})
+        );
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
