@@ -162,4 +162,25 @@ private theorem tab_clearance_witness :
       0 + p.1 + p.2.1 = 500 + p.2.2 :=
   tab_clearance 0 500 1000
 
+/-- Measure a later, tab-free run including any spare space assigned to its end. -/
+def externalStart (cursor target body reserved : Nat) (alignEnd : Bool) : Nat :=
+  let field := body + (reserved - body)
+  let offset := if alignEnd then field else field / 2
+  cursor + (target - cursor - offset)
+
+/-- End and center targets use the entire reservation unless the natural width is larger.
+An unreachable target clamps the field origin at the cursor. -/
+theorem external_alignment (cursor target body reserved : Nat) :
+    (let width := max body reserved;
+     externalStart cursor target body reserved true + width = max target (cursor + width) ∧
+     externalStart cursor target body reserved false + width / 2 = max target (cursor + width / 2)) := by
+  simp only [externalStart, Bool.false_eq_true, ↓reduceIte]
+  constructor <;> omega
+
+/-- One character in three cells occupies the last 3000 units before an end stop. -/
+private theorem external_alignment_witness :
+    externalStart 1000 7000 1000 3000 true + 3000 = 7000 ∧
+    externalStart 1000 7000 1000 3000 false + 1500 = 7000 :=
+  external_alignment 1000 7000 1000 3000
+
 end Jlreq.Jidori

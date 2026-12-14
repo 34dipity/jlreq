@@ -2735,8 +2735,7 @@ let line_advances (paragraph : Paragraph.t) (style : Style.t) ~(stacks : stack l
           let want = i64 (Num.clamp_i32 (i64 cells *| i64 paragraph.Paragraph.text.size.Model.inline)) in
           if List.exists (is_line_tab paragraph)
                (List.init (high - low) (fun local -> line_start + low + local))
-          then held := (low, high, max have want) :: !held
-          else pads.(high - 1) <- Num.i32_add pads.(high - 1) extras.(high - 1);
+          then held := (low, high, max have want) :: !held;
           hold_lengths ()
         end
       | Construct.Ruby _ | Construct.Tate_chu_yoko | Construct.Warichu | Construct.Formula
@@ -3375,7 +3374,8 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     if stack_head.(local) then stack_origin := !cursor;
     let block, advance =
       if in_stack.(local) then
-        (stack_block.(local), Num.i32_sub advances.(local) pads.(local))
+        (stack_block.(local),
+         cluster_advance_on_line paragraph style ordinal ~stacks ~line_start ~line_end)
       else
         match tate_chu_yoko_range paragraph ordinal with
         | Some (first, last) ->
