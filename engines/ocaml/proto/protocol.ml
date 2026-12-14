@@ -870,39 +870,27 @@ let heading_first grid start group =
   in
   if fits first then Some first else None
 
-let place_block plan start heading rows =
-  match plan, heading with
-  | None, _ -> Some (start, List.map (fun (_, fields) -> (0, Json.Object fields)) rows)
-  | Some grid, None ->
-    let place i (_, fields) =
-      let ordinal, slot = advance grid start i in
-      position_row grid ordinal (slot * grid.line_step)
-        grid.em fields
-    in
-    Some (advance grid start (List.length rows), List.mapi place rows)
-  | Some grid, Some group ->
-    match heading_first grid start group with
-    | None -> None
-    | Some first ->
-    let gap = grid.line_step - grid.em in
-    if List.is_empty rows || List.exists (fun (n, _) -> n <= 0) rows then None
+let place_heading grid start group rows =
+  match heading_first grid start group with
+  | None -> None
+  | Some first ->
+  let gap = grid.line_step - grid.em in
+  if List.is_empty rows || List.exists (fun (n, _) -> n <= 0) rows then None
+  else
+    let reserved = group.slots * grid.line_step in
+    let spare = List.fold_left (fun free (depth, _) -> free - depth - gap) reserved rows in
+    if spare < 0 then None
     else
-      let reserved = group.slots * grid.line_step in
-      let spare = List.fold_left (fun free (depth, _) -> free - depth - gap) reserved rows in
-      if spare < 0 then None
-      else
-        let leading = (snd first * grid.line_step) + (spare / 2) in
-        let place at (depth, fields) =
-          (at + depth + gap, position_row grid (fst first) at depth fields)
-        in
-        let _, placed = List.fold_left_map place leading rows in
-        Some (advance grid first group.slots, placed)
+      let leading = (snd first * grid.line_step) + (spare / 2) in
+      let place at (depth, fields) =
+        (at + depth + gap, position_row grid (fst first) at depth fields)
+      in
+      let _, placed = List.fold_left_map place leading rows in
+      Some placed
 
-let balance_ending plan ((base, entered) as start) ((next, unused) as finish) rows =
-  match plan with
-  | None -> rows
-  | Some grid when grid.columns = 1 || start = finish -> rows
-  | Some grid ->
+let balance_ending grid ((base, entered) as start) ((next, unused) as finish) rows =
+  if grid.columns = 1 || start = finish then rows
+  else
     let last = if unused = 0 then next - 1 else next in
     let first = max base (last - (last mod grid.columns)) in
     let prefix = if first = base then entered else 0 in
@@ -1229,7 +1217,7 @@ let anchor_offset anchor =
   | Some _ | None -> fail "invalid anchor offset"
 
 type note_mark = { target : string; byte : int64; inset : int; source_end : int }
-type marked_line = { key : string; item : Layout.line; mark : note_mark option }
+type marked_line = { key : string; item : Layout.line; mark : note_mark }
 module Source_offsets = Set.Make (Int64)
 module By_id = Map.Make (String)
 
@@ -1685,7 +1673,7 @@ let page_search grid inputs registrations tables =
       | Ok _ | Error _ -> natural
     else natural) (search (Array.make count false))
 
-let render_column grid ordinal body foot =
+let render_column grid ordinal foot =
   let address n = Json.Array [Json.of_int ((n / grid.columns) + 1); Json.of_int (n mod grid.columns)] in
   let column = ordinal mod grid.columns in
   let left = column * grid.column_step in
@@ -1696,14 +1684,11 @@ let render_column grid ordinal body foot =
        :: ("x",Json.of_int x) :: ("y",Json.of_int y) :: ("block_id",Json.String row.key)
        :: ("line",json_of_line row.item) :: extra)
   in
-  let upper top row =
-    let next = top + (max grid.em row.item.Layout.block_extent) + gap in
-    next, place row left top []
-  in
+
   let rec lower edge acc = function
     | [] -> acc
     | row :: rest ->
-      let mark = match row.mark with Some m -> m | None -> fail "missing note" in
+      let mark = row.mark in
       let depth = row.item.Layout.block_extent in
       let y = edge - depth in
       let bottom = y - ((depth+1)/2) in
@@ -1717,8 +1702,7 @@ let render_column grid ordinal body foot =
       let note = Json.Object [("anchor",anchor);("previous",previous);("next",next);("rule",rule)] in
       lower bottom (place row (left + mark.inset) y [("footnote",note)] :: acc) rest
   in
-  let _, top = List.fold_left_map upper 0 body in
-  top @ lower ((grid.capacity * grid.line_step) - gap) [] foot
+  lower ((grid.capacity * grid.line_step) - gap) [] foot
 
 let paginated_response grid geometry paragraphs pictures footnotes tables =
   let refuse key code range =
@@ -1745,10 +1729,9 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
     | [] ->
       let sorted = By_id.map (List.stable_sort (fun (a,_) (b,_) -> compare a b)) entries in
       let lines = List.concat_map (fun (key,_) -> Option.value ~default:[] (By_id.find_opt key sorted)) paragraphs in
-      let blocked (_,row) = match row.mark with
-        | Some mark -> mark.inset >= grid.measure || note_depth true row.item > column_depth grid
-        | None -> true in
-      let on_title (_,row) = Option.fold ~none:false ~some:(fun n -> By_id.mem n.target headings) row.mark in
+      let blocked (_,row) =
+        row.mark.inset >= grid.measure || note_depth true row.item > column_depth grid in
+      let on_title (_,row) = By_id.mem row.mark.target headings in
       let invalid = match List.find_opt blocked lines with Some row -> Some row | None -> List.find_opt on_title lines in
       (match invalid with
        | None -> Ok (sorted,List.rev reports)
@@ -1757,7 +1740,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
     | (key,mark,Ok input)::tail ->
       let result = compose_paragraph input in
       let tagged = List.map (fun item ->
-        Int64.to_int mark.byte,{key;mark=Some mark;item}) result.Layout.lines in
+        Int64.to_int mark.byte,{key;mark;item}) result.Layout.lines in
       let entries = By_id.update mark.target (fun old ->
         Some (Option.value ~default:[] old @ tagged)) entries in
       let reports = List.fold_left (fun kept d ->
@@ -1807,11 +1790,11 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
            List.map (picture step.absolute) step.images @ (main::step.tables) in
          let rows = match heading,steps with
            | None,_ -> List.concat (List.map2 row steps output.Layout.lines)
-           | Some _,first::_ ->
+           | Some group,first::_ ->
              let fields = List.map (fun line ->
                line.Layout.block_extent, [("block_id",Json.String key);("line",json_of_line line)]) output.Layout.lines in
-             (match place_block (Some grid) (first.absolute,first.row) heading fields with
-              | Some (_,rows) -> rows @ List.concat_map (fun step -> step.tables) steps
+             (match place_heading grid (first.absolute,first.row) group fields with
+              | Some rows -> rows @ List.concat_map (fun step -> step.tables) steps
               | None -> fail "invalid heading positions")
            | Some _,[] -> fail "missing heading" in
          let tag d = Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic d)] in
@@ -1822,7 +1805,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
        let finish start size shallow rows =
          match start with
          | Some first when List.is_empty pictures && List.is_empty footnotes && List.is_empty tables && grid.orphan_lines = 1 && grid.widow_lines = 1 && shallow ->
-           balance_ending (Some grid) first (advance grid first size) rows
+           balance_ending grid first (advance grid first size) rows
          | Some _ | None -> rows in
        let gather (start,size,shallow,rows) part (heading,cuts,fits) =
          match heading with
@@ -1839,7 +1822,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
        let start,size,shallow,prior = List.fold_left2 gather (None,0,true,[]) placed positions in
        let main = List.rev (finish start size shallow prior) in
        let released = Array.to_list groups |> List.concat |> List.concat_map (fun step -> step.notes) in
-       let foot = List.concat_map (fun (i,lines) -> render_column grid i [] (List.rev lines)) (grouped released) in
+       let foot = List.concat_map (fun (i,lines) -> render_column grid i (List.rev lines)) (grouped released) in
        let rows = List.stable_sort (fun (a,_) (b,_) -> compare a b) (main @ foot) in
        Json.Object [("grid",geometry);("diagnostics",Json.Array (List.concat reports @ note_reports));
          ("lines",Json.Array (List.map snd rows));("spreads",Json.Array (document_spreads grid rows))])))
@@ -1848,61 +1831,6 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
     | pic::_ -> refuse pic.picture_id "layout.illustration-does-not-fit" (0,0)
     | [] -> fail "missing illustration"
 
-let picture_marks rows pictures =
-  let by_target = List.fold_left (fun acc pic ->
-    By_id.update pic.paragraph_id (fun old -> Some (pic :: Option.value ~default:[] old)) acc)
-    By_id.empty (List.rev pictures) in
-  let pending = By_id.map (List.stable_sort (fun a b -> Int64.compare a.offset b.offset)) by_target in
-  let rec loop i pending acc = function
-    | [] -> List.rev acc
-    | row :: tail ->
-      let remaining = Option.value ~default:[] (By_id.find_opt row.key pending) in
-      let rec add acc = function
-        | pic :: rest when pic.offset < Int64.of_int (snd row.item.Layout.line_range) -> add ((i,pic) :: acc) rest
-        | later -> loop (i+1) (By_id.add row.key later pending) acc tail
-      in
-      add acc remaining
-  in loop 0 pending [] rows
-
-let placed_pictures grid rows pictures =
-  let step = grid.line_step and count = grid.capacity in
-  let gap = step - grid.em in
-  let extent = step * count - gap in
-  let rec take slot limit n result = function
-    | row :: rest when slot < limit ->
-      let fields = [("block_id", Json.String row.key); ("line",json_of_line row.item)] in
-      let placed = position_row grid (slot / count) ((slot mod count) * step) grid.em fields in
-      take (slot+1) limit (n+1) (placed :: result) rest
-    | pending -> n,result,pending
-  in
-  let rec emit slot n waiting acc = function
-    | [] -> let _, result, _ = take slot max_int n acc waiting in Ok (List.rev result)
-    | (anchor,pic) :: later ->
-      let depth = pic.dimensions.Model.block and width = pic.dimensions.Model.inline in
-      if depth > extent || width > grid.measure then Error pic.picture_id
-      else
-        let after = slot + max 0 (anchor + 1 - n) in
-        let edge = (((after-1) / count) + 1) * count in
-        let available = max 0 (((edge-after) * step) - gap) in
-        let cells = ((depth + gap - 1) / step) + 1 in
-        let first,start,placement =
-          if depth <= available then
-            after, ((after mod count) * step) + (((cells * step) - gap - depth) / 2), "after-reference"
-          else if edge - cells >= slot && available * pic.outside >= (depth - available) * pic.inside
-          then edge - cells, extent - depth, "column-foot"
-          else edge, 0, "next-column"
-        in
-        let used,before,rest = take slot first n acc waiting in
-        let mark = Json.Object [ ("block_id", Json.String pic.paragraph_id); ("offset",Json.Int pic.offset) ] in
-        let data = Json.Object [ ("anchor",mark); ("size", json_of_size pic.dimensions); ("placement",Json.String placement) ] in
-        let fields = [ ("block_id", Json.String pic.picture_id); ("illustration", data) ] in
-        let inset = (grid.measure - width) / 2 in
-        let picture = position_row ~inset grid (first / count) start depth fields in
-        emit (first+cells) used rest (picture :: before) later
-  in
-  let anchors = picture_marks rows pictures in
-  if List.length anchors <> List.length pictures then fail "unplaced illustration mark";
-  emit 0 0 rows [] anchors
 
 let read_table value =
   closed "table" value [ "id"; "anchor"; "inline"; "caption"; "header"; "rows"; "gap"; "repeat_header"; "split_rule" ];
@@ -1956,253 +1884,6 @@ let valid_marks blocks notes pictures tables =
     | Some seen when Source_offsets.mem mark.byte seen -> ()
     | Some _ | None -> fail "a footnote must reference the start of a body cluster") notes
 
-let note_events layouts paragraphs notes =
-  let by_target = List.fold_left (fun acc (key, mark, _) ->
-    By_id.update mark.target (fun old -> Some ((key,mark) :: Option.value ~default:[] old)) acc)
-      By_id.empty (List.rev notes) in
-  let lines key = match By_id.find_opt key layouts with
-    | None -> fail "missing note layout"
-    | Some result -> result
-  in
-  let block acc (key, _) =
-    let pending = Option.value ~default:[] (By_id.find_opt key by_target)
-      |> List.stable_sort (fun (_, a) (_, b) -> Int64.compare a.byte b.byte) in
-    let rec emit acc refs = function
-      | [] -> if List.is_empty refs then acc else fail "missing reference line"
-      | item :: rest ->
-        let rec attach added = function
-          | (id, mark) :: later when mark.byte < Int64.of_int (snd item.Layout.line_range) ->
-            let updated = List.fold_left (fun out line -> {key=id;item=line;mark=Some mark} :: out)
-              added (lines id) in
-            attach updated later
-          | remaining -> emit added remaining rest
-        in
-        attach ({key;item;mark=None} :: acc) refs
-    in
-    emit acc pending (lines key)
-  in
-  List.rev (List.fold_left block [] paragraphs)
-
-let column_parts grid events =
-  let gap = grid.line_step - grid.em in
-  let rec fill remaining body foot = function
-    | [] -> List.rev body, foot, []
-    | row :: tail as pending ->
-      let depth = row.item.Layout.block_extent in
-      let first = List.is_empty body && List.is_empty foot in
-      let over () = List.rev body, foot, pending in
-      match row.mark with
-      | None ->
-        let cost = max grid.em depth + (if first then 0 else gap) in
-        if cost > remaining then over () else fill (remaining - cost) (row :: body) foot tail
-      | Some mark ->
-        let rule = if List.is_empty foot then 2 + (if first then 0 else gap) else 0 in
-        let cost = depth + ((depth + 1) / 2) + rule in
-        if depth <= 0 || cost > remaining || mark.inset >= grid.measure then over ()
-        else fill (remaining - cost) body (row :: foot) tail
-  in
-  fill ((grid.capacity * grid.line_step) - gap) [] [] events
-
-type page_element =
-  | Body_line of string * Layout.line
-  | Block_heading of string * int * heading * Layout.line list
-  | Footnote_line of marked_line * note_mark
-  | Illustration of picture
-  | Table of dividable
-
-let page_elements layouts paragraphs notes pictures tables =
-  let lines key = By_id.find key layouts in
-  let add key byte items index =
-    By_id.update key (fun prior -> Some ((byte,items) :: Option.value ~default:[] prior)) index in
-  let groups = List.fold_left (fun acc item -> add item.reference item.mark_byte [Table item] acc)
-    By_id.empty (List.rev tables) in
-  let groups = List.fold_left (fun acc pic -> add pic.paragraph_id pic.offset [Illustration pic] acc)
-    groups (List.rev pictures) in
-  let groups = List.fold_left (fun acc (key,mark,_) ->
-    let entries = List.map (fun one -> Footnote_line ({key; item=one; mark=Some mark},mark)) (lines key) in
-    add mark.target mark.byte entries acc) groups (List.rev notes) in
-  let attach acc (_,items) = List.rev_append items acc in
-  let block acc (key,(heading,source_end,_)) =
-    let marks = Option.value ~default:[] (By_id.find_opt key groups)
-      |> List.stable_sort (fun (a,_) (b,_) -> Int64.compare a b) in
-    let rec body result refs = function
-      | [] -> if List.is_empty refs then result else fail "unplaced reference"
-      | one :: tail ->
-        let rec release output = function
-          | ((byte,_) as event) :: rest when byte < Int64.of_int (snd one.Layout.line_range) -> release (attach output event) rest
-          | pending -> body output pending tail
-        in release (Body_line (key,one) :: result) refs
-    in match heading with
-    | Some group -> List.fold_left attach (Block_heading (key,source_end,group,lines key) :: acc) marks
-    | None -> body acc marks (lines key)
-  in List.rev (List.fold_left block [] paragraphs)
-
-type working_column = {
-  ordinal : int;
-  slot : int;
-  remaining : int;
-  foot : marked_line list;
-  result : (int * Json.t) list;
-  pending : picture option;
-}
-
-let combined_rows grid elements =
-  let step = grid.line_step in
-  let gap = step - grid.em in
-  let used slots = if slots = 0 then 0 else (slots * step) - gap in
-  let cells amount = 1 + ((amount + gap - 1) / step) in
-  let depth = used grid.capacity in
-  let blank ordinal result = {ordinal; slot=0; remaining=depth; foot=[]; result; pending=None} in
-  let edge state = if List.is_empty state.foot then state.remaining else state.remaining-gap in
-  let finish state = List.rev_append (render_column grid state.ordinal [] state.foot) state.result in
-  let text key one = [("block_id",Json.String key); ("line",json_of_line one)] in
-  let picture ordinal at pic label =
-    let mark = Json.Object [("block_id",Json.String pic.paragraph_id);("offset",Json.Int pic.offset)] in
-    let data = Json.Object [("anchor",mark);("size",json_of_size pic.dimensions);("placement",Json.String label)] in
-    let fields = [("block_id",Json.String pic.picture_id);("illustration",data)] in
-    let inset = (grid.measure - pic.dimensions.Model.inline)/2 in
-    position_row ~inset grid ordinal at pic.dimensions.Model.block fields
-  in
-  let move state =
-    let next = blank (state.ordinal+1) (finish state) in
-    match state.pending with
-    | None -> next
-    | Some pic ->
-      let row = picture next.ordinal 0 pic "next-column" in
-      {next with slot=cells pic.dimensions.Model.block;result=row :: next.result}
-  in
-  let address n = Json.Array [Json.of_int ((n / grid.columns) + 1); Json.of_int (n mod grid.columns)] in
-  let rec consume free index = function
-    | height :: more when height <= free -> consume (free-height) (index+1) more
-    | remaining -> index,free,remaining
-  in
-  let rec fragment item state index rows =
-    let ordinal = state.ordinal and slot = state.slot in
-    let first = index = 0 and page = (ordinal / grid.columns) + 1 in
-    let head = first || item.every || not grid.vertical || page mod 2 = 0 in
-    let at = if slot = 0 then 0 else used slot + Option.value ~default:gap item.space in
-    let caption = if first then item.caption else 0 in
-    let header = if head then item.header else 0 in
-    let free = edge state - at - caption - header in
-    let finish,rest,later = consume free index rows in
-    if item.width > grid.measure || (finish = index && slot = 0 && List.is_empty state.foot)
-    then Error (item.table_id,"layout.table-does-not-fit",(0,0))
-    else if finish = index then fragment item (move state) index rows
-    else
-      let last = List.is_empty later and height = edge state - rest - at in
-      let prior = if first then Json.Null else address (ordinal-1) in
-      let next = if last then Json.Null else address (ordinal+1) in
-      let anchor = Json.Object [("block_id",Json.String item.reference);("offset",Json.Int item.mark_byte)] in
-      let size = Json.Object [("inline",Json.of_int item.width);("block",Json.of_int height)] in
-      let data = Json.Object [("anchor",anchor);("size",size);("rows",json_of_range (index,finish));
-        ("header",Json.Bool (header > 0));("caption",Json.Bool (caption > 0));
-        ("leading_rule",Json.Bool true);("trailing_rule",Json.Bool (last || item.both));
-        ("previous",prior);("next",next)] in
-      let row = position_row grid ordinal at height [("block_id",Json.String item.table_id);("table",data)] in
-      let placed = {state with slot=cells (at+height); result=row :: state.result} in
-      if last then Ok placed else fragment item (move placed) finish later
-  in
-  let rec walk state = scan_items state []
-  and scan_items state trail = function
-    | [] ->
-      let last = if Option.is_some state.pending then move state else state in
-      Ok (List.rev (finish last))
-    | event :: tail as all ->
-      let slot = state.slot and ordinal = state.ordinal in
-      match event with
-      | Body_line (key,one) ->
-        let size = one.Layout.block_extent in
-        let after = slot + cells size in
-        if size <= 0 || size > depth then Error (key,"layout.line-does-not-fit",one.Layout.line_range)
-        else if after > grid.capacity || used after > edge state then walk (move state) all
-        else
-          let row = position_row grid ordinal (slot*step) size (text key one) in
-          scan_items {state with slot=after;result=row :: state.result} ((slot,event) :: trail) tail
-      | Footnote_line (row,mark) ->
-        let height = row.item.Layout.block_extent in
-        let cost = height + ((height+1)/2) in
-        let after = state.remaining - cost - (if List.is_empty state.foot then 2 else 0) in
-        if mark.inset >= grid.measure || height <= 0 || cost+2 > depth
-        then Error (row.key,"layout.footnote-does-not-fit",row.item.Layout.line_range)
-        else if after < slot*step then walk (move state) all
-        else walk {state with remaining=after; foot=row :: state.foot} tail
-      | (Block_heading _ | Table _ | Illustration _) when Option.is_some state.pending ->
-        walk (move state) all
-      | Block_heading (key,source_end,group,lines) ->
-        let fields = List.map (fun ln -> ln.Layout.block_extent,text key ln) lines in
-        (match place_block (Some grid) (advance grid (ordinal,0) slot) (Some group) fields with
-        | None -> Error (key,"layout.heading-does-not-fit",(0,source_end))
-        | Some ((n,i),items) ->
-          let dest,after = if i = 0 then n-1,grid.capacity else n,i in
-          if ordinal <> dest then walk {(blank dest (List.rev_append items (finish state))) with slot=after} tail
-          else if not (List.is_empty state.foot) && used after >= edge state then walk (move state) all
-          else walk {state with slot=after; result=List.rev_append items state.result} tail)
-      | Illustration pic ->
-        let height = pic.dimensions.Model.block in
-        let room = edge state - (step*slot) in
-        if height > depth || pic.dimensions.Model.inline > grid.measure
-        then Error (pic.picture_id,"layout.illustration-does-not-fit",(0,0))
-        else if height > room && room > 0 && room * pic.outside >= (height-room) * pic.inside then
-          let at = edge state - height in
-          let rec displace pending rows moved =
-            match pending,rows with
-            | (before,body) :: earlier,_ :: prior ->
-              if before * step > at then displace earlier prior (body :: moved)
-              else
-                let row = picture ordinal at pic "column-foot" in
-                walk (move {state with slot=before;result=row :: prior}) (body :: moved)
-            | _ -> walk {state with pending=Some pic} tail
-          in displace trail state.result tail
-        else if height > room then walk {state with pending=Some pic} tail
-        else
-          let count = cells height in
-          let at = slot*step + ((min room (used count) - height) / 2) in
-          let row = picture ordinal at pic "after-reference" in
-          walk {state with slot=slot+count; result=row :: state.result} tail
-      | Table item ->
-        (match fragment item state 0 item.data_rows with
-        | Error reason -> Error reason
-        | Ok after -> walk after tail)
-  in walk (blank 0 []) elements
-
-let noted_response grid geometry paragraphs notes pictures tables =
-  let blocks = List.map (fun (id,(_,_,input)) -> id,input) paragraphs
-    @ List.map (fun (id,_,input) -> id,input) notes in
-  let refusal key code bounds =
-    Json.Object [("refusal",Json.Object [("block_id",Json.String key);("code",Json.String code);
-      ("range",json_of_range bounds)])] in
-  let rec layout reports ordinal output = function
-    | [] ->
-      let placed = List.rev output in
-      Json.Object [("grid",geometry);("diagnostics",Json.Array (List.rev reports));
-        ("lines",Json.Array (List.map snd placed));("spreads",Json.Array (document_spreads grid placed))]
-    | row :: _ as remaining ->
-      match column_parts grid remaining with
-      | [], [], _ -> refusal row.key "layout.footnote-does-not-fit" row.item.Layout.line_range
-      | body, foot, rest ->
-        let placed = render_column grid ordinal body foot in
-        layout reports (ordinal + 1) (List.rev_append placed output) rest
-  in
-  let rec prepare results reports = function
-    | [] ->
-      let rows = note_events results paragraphs notes in
-      let has_heading = List.exists (fun (_, (h, _, _)) -> Option.is_some h) paragraphs in
-      if has_heading || not (List.is_empty tables) || (not (List.is_empty pictures) && not (List.is_empty notes)) then
-        (match combined_rows grid (page_elements results paragraphs notes pictures tables) with
-        | Error (key,code,bounds) -> refusal key code bounds
-        | Ok placed -> layout reports 0 (List.rev placed) [])
-      else if List.is_empty pictures then layout reports 0 [] rows
-      else (match placed_pictures grid rows pictures with
-        | Error key -> refusal key "layout.illustration-does-not-fit" (0,0)
-        | Ok placed -> layout reports 0 (List.rev placed) [])
-    | (key, Error index) :: _ -> refusal key break_inside_construct (index,index)
-    | (key, Ok input) :: rest ->
-      let output = compose_paragraph input in
-      let tag acc item = Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic item)] :: acc in
-      let reports = List.fold_left tag reports output.Layout.diagnostics in
-      prepare (By_id.add key output.Layout.lines results) reports rest
-  in
-  prepare By_id.empty [] blocks
 
 let label_pages plan response =
   let exception Outside of int in
@@ -2325,51 +2006,26 @@ let document_response number body =
   let footnotes = List.map (fun (id,mark,request) ->
     id, mark, build_block request) footnotes in
   let tag id key item = [ ("block_id", Json.String id); (key, item) ] in
-  let rec compose start slot lines notes = function
+  let rec continuous lines notes = function
     | [] ->
-      let ordered = List.rev (balance_ending plan start slot lines) in
-      let spreads = match plan with
-        | None -> []
-        | Some grid -> document_spreads grid ordered
-      in
-      let rows = List.map snd ordered in
-      Json.Object
-        [ ("grid", grid); ("diagnostics", Json.Array (List.rev notes));
-          ("lines", Json.Array rows); ("spreads", Json.Array spreads) ]
+      Json.Object [ ("grid", grid); ("diagnostics", Json.Array (List.rev notes));
+                    ("lines", Json.Array (List.rev lines)); ("spreads", Json.Array []) ]
     | (id, (_, _, Error offset)) :: _ ->
       Json.Object [ ("refusal", Json.Object
         [ ("block_id", Json.String id); ("code", Json.String break_inside_construct);
           ("range", json_of_range (offset, offset)) ]) ]
-    | (id, (heading, bytes, Ok measured)) :: rest ->
+    | (id, (_, _, Ok measured)) :: rest ->
       let layout = compose_paragraph measured in
-      let fields = List.map
-        (fun line -> (line.Layout.block_extent, tag id "line" (json_of_line line))) layout.Layout.lines
-      in
-      (match place_block plan slot heading fields with
-       | None -> Json.Object [ ("refusal", Json.Object
-          [ ("block_id", Json.String id); ("code", Json.String "layout.heading-does-not-fit");
-            ("range", json_of_range (0, bytes)) ]) ]
-       | Some (next, placed) ->
-         let diagnostics = List.fold_left (fun acc note -> Json.Object (tag id "diagnostic" (json_of_diagnostic note)) :: acc)
-           notes layout.Layout.diagnostics in
-         let source, prior = match heading with
-           | Some {boundary = Page | Recto | Verso; _} -> next, balance_ending plan start slot lines
-           | Some {boundary = Auto | Column; _} -> next, lines
-           | None -> start, lines
-         in
-         compose source next (List.rev_append placed prior) diagnostics rest)
+      let rows = List.fold_left (fun acc one -> Json.Object (tag id "line" (json_of_line one)) :: acc)
+        lines layout.Layout.lines in
+      let reports = List.fold_left (fun acc note -> Json.Object (tag id "diagnostic" (json_of_diagnostic note)) :: acc)
+        notes layout.Layout.diagnostics in
+      continuous rows reports rest
   in
-  let response = match footnotes,plan with
-  | _,Some page when not (List.is_empty paragraphs) ->
+  let response = match plan with
+  | Some page when not (List.is_empty paragraphs) ->
     paginated_response page grid paragraphs pictures footnotes tables
-  | [],_ when List.is_empty pictures && List.is_empty tables -> compose (0, 0) (0, 0) [] [] paragraphs
-  | [],None when not (List.is_empty tables) -> fail "a table requires a page"
-  | [],None -> fail "an illustration requires a page"
-  | _,Some page when List.is_empty footnotes || not page.vertical ->
-    if List.exists (fun pic -> Option.is_some pic.wrap) pictures then
-      paginated_response page grid paragraphs pictures footnotes tables
-    else noted_response page grid paragraphs footnotes pictures tables
-  | _, (None | Some _) -> fail "a footnote requires a horizontal page"
+  | None | Some _ -> continuous [] [] paragraphs
   in
   label_pages plan response
 

@@ -7,8 +7,7 @@
 use super::validation::{DocumentInput, FigureInput, NoteInput, TableInput};
 use super::{RunError, Unanswered, compose_block, layout_json, position_rows, spreads_json};
 use jlreq_core::{
-    BlockExtent, FlowLine, FootnoteLine, FootnotePlacement, InlineExtent, PageElement,
-    PageElementKind, PageGrid, PagePoint, PagePosition, PlacedElement,
+    BlockExtent, FootnoteLine, FootnotePlacement, InlineExtent, PageGrid, PagePoint, PagePosition,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -25,9 +24,6 @@ struct Fragment<'a> {
 
 #[derive(Default)]
 struct Contents<'a> {
-    marks: BTreeMap<(&'a str, usize), usize>,
-    body: Vec<FlowLine>,
-    lines: Vec<Value>,
     notes: Vec<Fragment<'a>>,
     reports: Vec<Value>,
 }
@@ -37,33 +33,14 @@ fn refusal(id: &str, code: &str, range: std::ops::Range<usize>) -> Value {
 }
 
 impl<'a> Contents<'a> {
-    fn target(&self, target: &str, byte: usize) -> Result<usize, RunError> {
-        let Some((_, &index)) = self.marks.range((target, 0)..=(target, byte)).next_back() else {
-            return Err("missing footnote mark".into());
-        };
-        let row = self.body.get(index).ok_or("missing footnote line")?;
-        if !row.range().contains(&byte) {
-            return Err("unplaced footnote mark".into());
-        }
-        Ok(index)
-    }
-
-    fn collect(&mut self, input: &'a DocumentInput<'a>) -> Result<Option<Value>, RunError> {
-        self.collect_at(input, None)
-    }
-
     fn collect_at(
         &mut self,
         input: &'a DocumentInput<'a>,
-        indexes: Option<&BTreeMap<&str, usize>>,
+        indexes: &BTreeMap<&str, usize>,
     ) -> Result<Option<Value>, RunError> {
-        let body = input
-            .blocks
-            .iter()
-            .filter(|_| indexes.is_none())
-            .map(|b| (b.id, &b.paragraph, None));
-        let notes = input.notes.iter().map(|n| (n.id, &n.paragraph, Some(n)));
-        for (ordinal, (id, text, note)) in body.chain(notes).enumerate() {
+        for mark in &input.notes {
+            let id = mark.id;
+            let text = &mark.paragraph;
             let layout = match compose_block(text) {
                 Ok(value) => value,
                 Err(Unanswered::Refused { code, range }) => {
@@ -90,20 +67,10 @@ impl<'a> Contents<'a> {
             }
             for (row, line) in layout.lines().iter().zip(lines.iter_mut()) {
                 let value = line.take();
-                if let Some(mark) = note {
-                    let anchor = if let Some(ids) = indexes {
-                        *ids.get(mark.target).ok_or("missing footnote reference")?
-                    } else {
-                        self.target(mark.target, mark.byte)?
-                    };
-                    self.append((mark, anchor), row, value)?;
-                } else {
-                    self.marks.insert((id, row.range().start), self.body.len());
-                    let model = FlowLine::new(row.range(), row.block_extent(), ordinal)
-                        .map_err(|err| err.to_string())?;
-                    self.body.push(model);
-                    self.lines.push(json!({"block_id":id,"line":value}));
-                }
+                let anchor = *indexes
+                    .get(mark.target)
+                    .ok_or("missing footnote reference")?;
+                self.append((mark, anchor), row, value)?;
             }
         }
         self.notes.sort_by_key(|f| (f.anchor, f.note.byte));
@@ -153,18 +120,14 @@ impl<'a> Contents<'a> {
             if global != parts.len() {
                 return Err("changed footnote order".into());
             }
-            parts.push(FootnotePlacement::Note {
-                index: global,
-                position,
-                rule,
-            });
+            parts.push((position, rule));
         }
         if parts.len() != self.notes.len() {
             return Err("unplaced footnote".into());
         }
-        out.rows.extend(place(self, &parts, grid)?);
+        out.rows.extend(place(self, &parts, grid));
         out.positions
-            .extend(parts.into_iter().map(FootnotePlacement::position));
+            .extend(parts.into_iter().map(|(position, _)| position));
         if out.positions.len() != out.rows.len() {
             return Err("incomplete positions".into());
         }
@@ -179,19 +142,11 @@ impl<'a> Contents<'a> {
     }
 
     fn overflow(&self, grid: PageGrid) -> Option<Value> {
-        let body = self
-            .body
+        let note = self
+            .notes
             .iter()
-            .position(|line| line.block_extent() > grid.size().block());
-        let first_unplaced = self.notes.iter().find(|part| !part.model.fits_column(grid));
-        let (id, line) = match (body, first_unplaced) {
-            (Some(index), part) if part.is_none_or(|note| note.anchor >= index) => {
-                let row = self.lines.get(index)?;
-                (row.get("block_id")?.as_str()?, row.get("line")?)
-            },
-            (_, Some(note)) => (note.note.id, &note.line),
-            _ => return None,
-        };
+            .find(|part| !part.model.fits_column(grid))?;
+        let (id, line) = (note.note.id, &note.line);
         Some(
             json!({"refusal":{"block_id":id,"code":"layout.footnote-does-not-fit","range":line.get("range")?}}),
         )
@@ -249,86 +204,31 @@ fn separator(point: PagePoint, grid: PageGrid) -> Value {
 
 fn place(
     contents: &Contents<'_>,
-    output: &[FootnotePlacement],
+    output: &[(PagePosition, Option<PagePoint>)],
     grid: PageGrid,
-) -> Result<Vec<Value>, RunError> {
-    let mut addresses = Vec::new();
-    for row in output {
-        if let FootnotePlacement::Note { position, .. } = row {
-            addresses.push(*position);
-        }
-    }
+) -> Vec<Value> {
     let mut rows = Vec::with_capacity(output.len());
-    for row in output {
-        match *row {
-            FootnotePlacement::Body { index, .. } => {
-                rows.push(contents.lines.get(index).ok_or("missing body row")?.clone());
-            },
-            FootnotePlacement::Note {
-                index,
-                position,
-                rule,
-            } => {
-                let part = contents.notes.get(index).ok_or("missing note row")?;
-                let mark = part.note;
-                let previous = if part.leading {
-                    None
-                } else {
-                    address(
-                        index.checked_sub(1).and_then(|i| addresses.get(i)),
-                        position,
-                    )
-                };
-                let next = if part.trailing {
-                    None
-                } else {
-                    address(
-                        index.checked_add(1).and_then(|i| addresses.get(i)),
-                        position,
-                    )
-                };
-                let data = json!({
-                    "previous":previous,"next":next,
-                    "rule":rule.map(|point|separator(point,grid)),
-                    "anchor":{"block_id":mark.target,"offset":mark.byte},
-                });
-                rows.push(json!({"block_id":mark.id,"line":part.line,"footnote":data}));
-            },
-            _ => return Err("unrecognized note placement".into()),
-        }
+    let at = |index| output.get(index).map(|(position, _)| position);
+    for (index, (part, &(position, rule))) in contents.notes.iter().zip(output).enumerate() {
+        let mark = part.note;
+        let previous = if part.leading {
+            None
+        } else {
+            address(index.checked_sub(1).and_then(at), position)
+        };
+        let next = if part.trailing {
+            None
+        } else {
+            address(index.checked_add(1).and_then(at), position)
+        };
+        let data = json!({
+            "previous":previous,"next":next,
+            "rule":rule.map(|point|separator(point,grid)),
+            "anchor":{"block_id":mark.target,"offset":mark.byte},
+        });
+        rows.push(json!({"block_id":mark.id,"line":part.line,"footnote":data}));
     }
-    Ok(rows)
-}
-
-pub(super) fn respond(
-    input: &DocumentInput<'_>,
-    grid: PageGrid,
-    geometry: &Value,
-) -> Result<Value, RunError> {
-    let mut contents = Contents::default();
-    if let Some(answer) = contents.collect(input)? {
-        return Ok(answer);
-    }
-    if let Some(refused) = contents.overflow(grid) {
-        return Ok(refused);
-    }
-    let notes = contents
-        .notes
-        .iter()
-        .map(|part| part.model)
-        .collect::<Vec<_>>();
-    let output = grid
-        .place_footnotes(&contents.body, &notes)
-        .map_err(|error| error.to_string())?;
-    let positions = output
-        .iter()
-        .copied()
-        .map(FootnotePlacement::position)
-        .collect::<Vec<_>>();
-    let mut rows = place(&contents, &output, grid)?;
-    position_rows(&mut rows, &positions)?;
-    let spreads = spreads_json(&positions)?;
-    Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":contents.reports}))
+    rows
 }
 
 pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
@@ -375,7 +275,7 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
     }
     let mut notes = Contents::default();
     if let Some(error) = notes
-        .collect_at(input, Some(&indexes))?
+        .collect_at(input, &indexes)?
         .or_else(|| notes.overflow(grid))
     {
         return Ok(error);
@@ -577,218 +477,6 @@ impl PageRows {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Source<'a> {
-    Text(usize),
-    Note(usize),
-    Picture(&'a FigureInput<'a>),
-    Table(&'a TableInput<'a>),
-}
-
-type Timeline<'a> = Vec<(Source<'a>, PageElement<'a>)>;
-
-struct Sequence<'a> {
-    contents: &'a Contents<'a>,
-    input: &'a DocumentInput<'a>,
-    depths: Vec<BlockExtent>,
-}
-
-impl<'a> Sequence<'a> {
-    fn timeline(&'a self) -> Result<Timeline<'a>, RunError> {
-        let mut marks = BTreeMap::<usize, Vec<_>>::new();
-        for (index, note) in self.contents.notes.iter().enumerate() {
-            marks.entry(note.anchor).or_default().push((
-                note.note.byte,
-                Source::Note(index),
-                PageElement::Footnote(note.model),
-            ));
-        }
-        for picture in &self.input.figures {
-            let line = self.contents.target(picture.0.target, picture.0.byte)?;
-            marks.entry(line).or_default().push((
-                picture.0.byte,
-                Source::Picture(picture),
-                PageElement::Illustration(picture.1),
-            ));
-        }
-        for table in &self.input.tables {
-            let line = self.contents.target(table.mark.target, table.mark.byte)?;
-            marks.entry(line).or_default().push((
-                table.mark.byte,
-                Source::Table(table),
-                PageElement::Table(table.into()),
-            ));
-        }
-        let mut events = Vec::new();
-        let mut first = 0_usize;
-        for rows in self
-            .contents
-            .body
-            .chunk_by(|a, b| a.paragraph() == b.paragraph())
-        {
-            let source = rows.first().ok_or("empty run")?.paragraph();
-            let block = self
-                .input
-                .blocks
-                .get(source)
-                .ok_or("missing source block")?;
-            let end = first.checked_add(rows.len()).ok_or("too many rows")?;
-            if let Some(head) = block.heading {
-                let sizes = self
-                    .depths
-                    .get(first..end)
-                    .ok_or("missing heading depths")?;
-                events.push((Source::Text(first), PageElement::Heading(head, sizes)));
-            }
-            for i in first..end {
-                if block.heading.is_none() {
-                    events.push((
-                        Source::Text(i),
-                        PageElement::Line(*self.depths.get(i).ok_or("missing line depth")?),
-                    ));
-                }
-                if let Some(mut here) = marks.remove(&i) {
-                    here.sort_by_key(|(offset, _, _)| *offset);
-                    events.extend(here.into_iter().map(|(_, key, element)| (key, element)));
-                }
-            }
-            first = end;
-        }
-        if !marks.is_empty() {
-            return Err("an anchor has no placement".into());
-        }
-        Ok(events)
-    }
-
-    fn refused(&self, event: &(Source<'a>, PageElement<'a>)) -> Result<Value, RunError> {
-        Ok(match event.0 {
-            Source::Note(i) => {
-                let part = self.contents.notes.get(i).ok_or("missing note")?;
-                json!({"refusal":{"block_id":part.note.id,"code":"layout.footnote-does-not-fit","range":part.line.get("range")}})
-            },
-            Source::Table(table) => refusal(table.mark.id, "layout.table-does-not-fit", 0..0),
-            Source::Picture((mark, _, _)) => {
-                refusal(mark.id, "layout.illustration-does-not-fit", 0..0)
-            },
-            Source::Text(i) => {
-                let row = self.contents.body.get(i).ok_or("missing line")?;
-                let block = self
-                    .input
-                    .blocks
-                    .get(row.paragraph())
-                    .ok_or("missing block")?;
-                let end = block
-                    .paragraph
-                    .get("source")
-                    .and_then(Value::as_str)
-                    .ok_or("missing text")?
-                    .len();
-                if block.heading.is_some() {
-                    refusal(block.id, "layout.heading-does-not-fit", 0..end)
-                } else {
-                    refusal(block.id, "layout.line-does-not-fit", row.range())
-                }
-            },
-        })
-    }
-}
-
-type Links = (Option<[usize; 2]>, Option<[usize; 2]>);
-
-fn table_links(placed: &[PlacedElement]) -> Vec<Links> {
-    let mut links = vec![(None, None); placed.len()];
-    let mut last = BTreeMap::<usize, (usize, PagePosition)>::new();
-    for (i, row) in placed.iter().enumerate() {
-        if matches!(row.kind(), PageElementKind::Table(_)) {
-            let at = row.position();
-            if let Some((prior, other)) = last.insert(row.index(), (i, at)) {
-                if let Some(link) = links.get_mut(prior) {
-                    link.1 = address(Some(&at), other);
-                }
-                if let Some(link) = links.get_mut(i) {
-                    link.0 = address(Some(&other), at);
-                }
-            }
-        }
-    }
-    links
-}
-
-fn render_elements(
-    contents: &Contents<'_>,
-    grid: PageGrid,
-    events: &Timeline<'_>,
-    placed: &[PlacedElement],
-) -> Result<Vec<Value>, RunError> {
-    let mut occurrences = Vec::new();
-    for row in placed {
-        if let PageElementKind::Footnote(rule) = row.kind() {
-            let Some((Source::Note(index), _)) = events.get(row.index()) else {
-                return Err("missing footnote source".into());
-            };
-            occurrences.push(FootnotePlacement::Note {
-                index: *index,
-                position: row.position(),
-                rule: *rule,
-            });
-        }
-    }
-    let mut notes = place(contents, &occurrences, grid)?.into_iter();
-    let mut rows = Vec::new();
-    for (item, (previous, next)) in placed.iter().zip(table_links(placed)) {
-        let (source, _) = events.get(item.index()).ok_or("unknown source item")?;
-        let line = match (source, item.kind()) {
-            (Source::Text(i), PageElementKind::Heading(n)) => contents
-                .lines
-                .get(i.checked_add(*n).ok_or("too many heading lines")?)
-                .ok_or("missing heading")?
-                .clone(),
-            (Source::Text(i), PageElementKind::Line) => {
-                contents.lines.get(*i).ok_or("missing body")?.clone()
-            },
-            (Source::Picture(picture), PageElementKind::Illustration(placement)) => {
-                figure_row(picture, *placement)?
-            },
-            (Source::Note(_), PageElementKind::Footnote(_)) => {
-                notes.next().ok_or("missing note")?
-            },
-            (Source::Table(table), PageElementKind::Table(part)) => {
-                fragment_row(table, part, previous, next)
-            },
-            _ => return Err("changed source identity".into()),
-        };
-        rows.push(line);
-    }
-    Ok(rows)
-}
-
-pub(super) fn combined(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
-    let (grid, mode, _) = input.grid.ok_or("missing page")?;
-    let mut contents = Contents::default();
-    if let Some(answer) = contents.collect(input)? {
-        return Ok(answer);
-    }
-    let sequence = Sequence {
-        input,
-        contents: &contents,
-        depths: contents.body.iter().map(FlowLine::block_extent).collect(),
-    };
-    let events = sequence.timeline()?;
-    let elements = events.iter().map(|(_, item)| *item).collect::<Vec<_>>();
-    let placed = match grid.place_elements(mode, &elements) {
-        Ok(items) => items,
-        Err(error) => return sequence.refused(events.get(error.index()).ok_or("unknown refusal")?),
-    };
-    let mut rows = render_elements(&contents, grid, &events, &placed)?;
-    let positions = placed
-        .iter()
-        .map(PlacedElement::position)
-        .collect::<Vec<_>>();
-    position_rows(&mut rows, &positions)?;
-    let spreads = spreads_json(&positions)?;
-    Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":contents.reports}))
-}
-
 fn fragment_row(
     table: &TableInput<'_>,
     part: &jlreq_core::TableFragment,
@@ -805,55 +493,6 @@ fn fragment_row(
         "leading_rule":part.leading_rule(),"trailing_rule":part.trailing_rule(),
         "previous":previous,"next":next
     }})
-}
-
-pub(super) fn tabulated(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
-    let (grid, mode, _) = input.grid.ok_or("missing table grid")?;
-    let mut cursor = jlreq_core::PageCursor::new(grid, mode);
-    let mut contents = Contents::default();
-    if let Some(answer) = contents.collect(input)? {
-        return Ok(answer);
-    }
-    let mut by_line = BTreeMap::<usize, Vec<_>>::new();
-    for table in &input.tables {
-        let index = contents.target(table.mark.target, table.mark.byte)?;
-        by_line.entry(index).or_default().push(table);
-    }
-    let mut rows = Vec::new();
-    let mut positions = Vec::new();
-    for (i, line) in contents.lines.into_iter().enumerate() {
-        rows.push(line);
-        positions.push(cursor.body_line().ok_or("too many pages")?);
-        let Some(mut group) = by_line.remove(&i) else {
-            continue;
-        };
-        group.sort_by_key(|table| table.mark.byte);
-        for table in group {
-            let Some(parts) = cursor.table(table.into()) else {
-                return Ok(refusal(table.mark.id, "layout.table-does-not-fit", 0..0));
-            };
-            let mut previous = None;
-            let mut iter = parts.iter().peekable();
-            while let Some(part) = iter.next() {
-                let current = part.position();
-                let next = iter.peek().map(|later| later.position());
-                rows.push(fragment_row(
-                    table,
-                    part,
-                    address(previous.as_ref(), current),
-                    address(next.as_ref(), current),
-                ));
-                positions.push(current);
-                previous = Some(current);
-            }
-        }
-    }
-    if !by_line.is_empty() {
-        return Err("unplaced table".into());
-    }
-    position_rows(&mut rows, &positions)?;
-    let spreads = spreads_json(&positions)?;
-    Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":contents.reports}))
 }
 
 fn figure_row(
@@ -879,49 +518,4 @@ fn illustration(
         "size":{"inline":size.inline().units(),"block":size.block().units()},
         "placement":placement,
     }})
-}
-
-pub(super) fn illustrated(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
-    let (grid, mode, _) = input.grid.ok_or("missing grid for an illustration")?;
-    let mut contents = Contents::default();
-    if let Some(answer) = contents.collect(input)? {
-        return Ok(answer);
-    }
-    let mut items = Vec::new();
-    for figure in &input.figures {
-        let anchor = contents.target(figure.0.target, figure.0.byte)?;
-        items.push((anchor, figure));
-    }
-    items.sort_by_key(|(anchor, (figure, _, _))| (*anchor, figure.byte));
-    let mut marks = Vec::new();
-    for &(anchor, (figure, item, _)) in &items {
-        if item.position(grid, grid.size().block()).is_none() {
-            return Ok(refusal(figure.id, "layout.illustration-does-not-fit", 0..0));
-        }
-        marks.push((anchor, *item));
-    }
-    let result = grid
-        .place_illustrations(mode, &contents.body, &marks)
-        .map_err(|e| e.to_string())?;
-    let mut rows = Vec::new();
-    let mut positions = Vec::new();
-    for row in result {
-        let data = match row {
-            jlreq_core::IllustratedRow::Text { line, .. } => {
-                contents.lines.get(line).ok_or("missing line")?.clone()
-            },
-            jlreq_core::IllustratedRow::Figure {
-                index, placement, ..
-            } => {
-                let (_, figure) = items.get(index).ok_or("missing illustration")?;
-                figure_row(figure, placement)?
-            },
-            _ => return Err("unknown illustration row".into()),
-        };
-        rows.push(data);
-        positions.push(row.position());
-    }
-    position_rows(&mut rows, &positions)?;
-    let spreads = spreads_json(&positions)?;
-    Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":contents.reports}))
 }

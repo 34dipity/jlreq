@@ -2590,8 +2590,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/footnotes.rs",
-            "if let Some(ids) = indexes",
-            "if let Some(ids) = indexes.filter(|_| false)",
+            ".get(mark.target)",
+            ".get(mark.id)",
         ),
         (
             "crates/jlreq-conformance/src/footnotes.rs",
@@ -2684,9 +2684,9 @@ mod tests {
             "return text_response(input, Some(geometry));",
         ),
         (
-            "crates/jlreq-conformance/src/sample_engine.rs",
-            "if input.figures.iter().any(|(_, _, wrap)| wrap.is_some())",
-            "if input.figures.iter().any(|(_, _, wrap)| wrap.is_none())",
+            "crates/jlreq-conformance/src/footnotes.rs",
+            ".partition(|i| input.figures.get(*i).is_some_and(|f| f.2.is_some()))",
+            ".partition(|i| input.figures.get(*i).is_some_and(|f| f.2.is_none()))",
         ),
         (
             "crates/jlreq-core/src/region/grid/cursor.rs",

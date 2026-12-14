@@ -22,7 +22,7 @@ use std::{
     process::ExitCode,
 };
 
-use jlreq_core::{PageCursor, PagePosition};
+use jlreq_core::PagePosition;
 use protocol::{RequestError, Unanswered, layout_json, parse_request, refusal_json};
 use serde_json::{Value, json};
 use strict_json::parse_json;
@@ -175,39 +175,6 @@ fn position_rows(rows: &mut [Value], positions: &[PagePosition]) -> Result<(), R
     Ok(())
 }
 
-fn place_block(
-    cursor: &mut PageCursor,
-    block: &validation::DocumentBlock<'_>,
-    layout: &jlreq_core::Layout,
-) -> Option<Vec<PagePosition>> {
-    if let Some(heading) = block.heading {
-        let sizes = layout
-            .lines()
-            .iter()
-            .map(jlreq_core::Line::block_extent)
-            .collect::<Vec<_>>();
-        return cursor.heading(heading, &sizes);
-    }
-    layout.lines().iter().map(|_| cursor.body_line()).collect()
-}
-
-fn close_columns(
-    start: Option<(PageCursor, usize)>,
-    positions: &mut [PagePosition],
-) -> Result<(), RunError> {
-    let Some((cursor, offset)) = start else {
-        return Ok(());
-    };
-    let rows = positions.get_mut(offset..).ok_or("invalid column start")?;
-    let count = rows.len();
-    for (index, target) in rows.iter_mut().enumerate() {
-        *target = cursor
-            .closing_line(index, count)
-            .ok_or("invalid closing line")?;
-    }
-    Ok(())
-}
-
 fn label_json(
     text: &str,
     size: jlreq_core::Size,
@@ -312,43 +279,13 @@ fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunErro
         let (width, height) = page.dimensions(mode);
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
     });
-    if input.figures.iter().any(|(_, _, wrap)| wrap.is_some()) {
-        return footnotes::paginate(&input, grid.as_ref().ok_or("missing illustration grid")?);
-    }
-    let kinds = [
-        !input.tables.is_empty(),
-        !input.figures.is_empty(),
-        !input.notes.is_empty(),
-        input.blocks.iter().any(|b| b.heading.is_some()),
-    ];
+
     if let Some(geometry) = &grid
         && !input.blocks.is_empty()
     {
         return footnotes::paginate(&input, geometry);
     }
-    if kinds.into_iter().filter(|yes| *yes).count() > 1 {
-        return footnotes::combined(
-            &input,
-            grid.as_ref().ok_or("missing grid for anchored items")?,
-        );
-    }
-    if !input.tables.is_empty() {
-        return footnotes::tabulated(&input, grid.as_ref().ok_or("missing table geometry")?);
-    }
-    if !input.figures.is_empty() {
-        return footnotes::illustrated(
-            &input,
-            grid.as_ref().ok_or("missing illustration geometry")?,
-        );
-    }
-    if !input.notes.is_empty() {
-        let (page, _, _) = input.grid.ok_or("missing page for footnotes")?;
-        return footnotes::respond(
-            &input,
-            page,
-            grid.as_ref().ok_or("missing footnote geometry")?,
-        );
-    }
+
     text_response(input, grid.as_ref())
 }
 
@@ -358,11 +295,7 @@ fn text_response(
 ) -> Result<Value, RunError> {
     let mut rows = Vec::new();
     let mut diagnostics = Vec::new();
-    let mut positions = Vec::new();
-    let mut cursor = input
-        .grid
-        .map(|(page, mode, _)| PageCursor::new(page, mode));
-    let mut start = cursor.map(|first| (first, 0));
+
     for block in input.blocks {
         let id = block.id;
         let layout = match compose_block(&block.paragraph) {
@@ -374,33 +307,7 @@ fn text_response(
             },
             Err(Unanswered::Invalid(error)) => return Err(error.into()),
         };
-        if let Some(active) = &mut cursor {
-            let Some(placed) = place_block(active, &block, &layout) else {
-                let end = block
-                    .paragraph
-                    .get("source")
-                    .and_then(Value::as_str)
-                    .ok_or("missing source")?
-                    .len();
-                return Ok(
-                    json!({"refusal":{"block_id":id, "code":"layout.heading-does-not-fit", "range":[0,end]}}),
-                );
-            };
-            if block.heading.is_some_and(|heading| {
-                matches!(
-                    heading.start(),
-                    jlreq_core::HeadingStart::Recto
-                        | jlreq_core::HeadingStart::Verso
-                        | jlreq_core::HeadingStart::Page
-                )
-            }) {
-                close_columns(start, &mut positions)?;
-            }
-            positions.extend(placed);
-            if block.heading.is_some() {
-                start = Some((*active, positions.len()));
-            }
-        }
+
         let answer = layout_json(&layout);
         let lines = answer
             .get("lines")
@@ -421,11 +328,7 @@ fn text_response(
                 .map(|note| json!({"block_id": id, "diagnostic": note})),
         );
     }
-    if cursor.is_some() {
-        close_columns(start, &mut positions)?;
-        position_rows(&mut rows, &positions)?;
-    }
-    let spreads = spreads_json(&positions)?;
+    let spreads = spreads_json(&[])?;
     Ok(json!({"grid": grid, "lines": rows, "spreads": spreads, "diagnostics": diagnostics}))
 }
 

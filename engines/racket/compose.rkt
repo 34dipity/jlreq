@@ -2056,7 +2056,7 @@
 
 (struct strip ([first : Integer] [end : Integer] [left : Integer] [right : Integer]) #:transparent)
 (define-type Images (Listof (Pairof picture Integer)))
-(struct marked-line ([id : String] [item : line] [note : (Option measured-note)]) #:transparent)
+(struct marked-line ([id : String] [item : line] [note : measured-note]) #:transparent)
 (struct table-part ([item : measured-table] [column : Integer] [first : Integer] [end : Integer]
                     [at : Integer] [depth : Integer] [caption? : Boolean] [header? : Boolean] [last? : Boolean])
   #:transparent)
@@ -2148,7 +2148,7 @@
             (define amount (+ depth (quotient (add1 depth) 2)))
             (define after (- (or left (page-depth grid)) amount (if left 0 2)))
             (cond
-              [(not (and mark (<= from (measured-note-offset mark)) (< (measured-note-offset mark) to)))
+              [(not (and (<= from (measured-note-offset mark)) (< (measured-note-offset mark) to)))
                (reserve (cdr pending) column edge left cost placed)]
               [(>= (vacancy grid edge after) 0)
                (reserve (cdr pending) column edge after cost (cons (cons column row) placed))]

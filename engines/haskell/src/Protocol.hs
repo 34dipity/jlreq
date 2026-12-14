@@ -371,40 +371,22 @@ documentResponse compose line input = do
   ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) "a footnote must reference the start of a body cluster"
   mapM_ (\(_,_,request) -> validateRequest request) paragraphs
   mapM_ (validateRequest . noteRequest) footnotes
-  result <- case (footnotes,plan) of
-    (_,Just settings) | any (isJust . wrapSpec) figures ->
+  result <- case plan of
+    Just settings | not (null paragraphs) ->
       paginatedResponse compose settings grid paragraphs figures footnotes tables
-    (_,Just settings) | not (null paragraphs) ->
-      paginatedResponse compose settings grid paragraphs figures footnotes tables
-    ([],Just settings) | not (null figures && null tables) -> composeNotes compose settings grid paragraphs [] figures tables
-    ([],Nothing) | not (null tables) -> Left "a table requires a page"
-    ([],Nothing) | not (null figures) -> Left "an illustration requires a page"
-    ([],_) -> assemble plan grid 0 0 [] [] paragraphs
-    (_,Just settings) | not (verticalPage settings) -> do
-      composeNotes compose settings grid paragraphs footnotes figures tables
-    _ -> Left "A footnote needs a horizontal page."
+    _ -> continuous grid [] [] paragraphs
   pure (labelDocument plan result)
   where
-    assemble plan grid start slot rows notes [] =
-      let ordered = reverse (balanceEnding plan start slot rows)
-          spreads = maybe [] (\settings -> documentSpreads settings ordered) plan
-      in Right (Object [("grid", grid), ("lines", Array (map snd ordered)), ("spreads", Array spreads), ("diagnostics", Array (reverse notes))])
-    assemble plan grid start slot rows notes ((key, heading, request):rest) =
-      let refusal code r = Right (Object [("refusal", Object [("block_id", StringValue key), ("code", StringValue code), ("range", rangeJson r)])])
-          sourceEnd = sum (map utf8Width (Text.unpack (shapedSource (requestText request))))
-      in case compose request of
-        Left (EngineError message) -> Left (Text.unpack message)
-        Right (Refusal r) -> refusal "input.break-inside-construct" r
-        Right (Layout ls ds) ->
-          let newNotes = [Object [("block_id", StringValue key), ("diagnostic", diagnosticJson one)] | one <- ds]
-          in case placeBlock plan slot key heading ls of
-            Nothing -> refusal "layout.heading-does-not-fit" (Range 0 sourceEnd)
-            Just (next, placed) ->
-              let begin = maybe start (const next) heading
-                  prior = case heading of
-                    Just (Heading _ _ b) | b `elem` [NewPage, Recto, Verso] -> balanceEnding plan start slot rows
-                    _ -> rows
-              in assemble plan grid begin next (reverse placed ++ prior) (reverse newNotes ++ notes) rest
+    continuous grid rows notes [] =
+      Right (Object [("grid",grid),("lines",Array (reverse rows)),("spreads",Array []),("diagnostics",Array (reverse notes))])
+    continuous grid rows notes ((key,_,request):rest) = case compose request of
+      Left (EngineError message) -> Left (Text.unpack message)
+      Right (Refusal r) -> Right (Object [("refusal",Object [("block_id",StringValue key),
+                            ("code",StringValue "input.break-inside-construct"),("range",rangeJson r)])])
+      Right (Layout ls ds) ->
+        let placed = [Object [("block_id",StringValue key),("line",lineJson one)] | one <- ls]
+            reported = [Object [("block_id",StringValue key),("diagnostic",diagnosticJson one)] | one <- ds]
+        in continuous grid (reverse placed ++ rows) (reverse reported ++ notes) rest
 
 data HeadingStart = Automatic | NewColumn | NewPage | Recto | Verso deriving Eq
 data Heading = Heading Integer Bool HeadingStart deriving Eq
@@ -560,35 +542,26 @@ headingFirst grid start (Heading slots moveEven boundary) = do
   guard (fits first)
   pure first
 
-placeBlock :: Maybe PageGrid -> Integer -> String -> Maybe Heading -> [Line] -> Maybe (Integer, [PlacedRow])
-placeBlock plan start key heading ls =
+placeHeading :: PageGrid -> Integer -> String -> Heading -> [Line] -> Maybe [PlacedRow]
+placeHeading grid start key title@(Heading slots _ _) ls = do
+  first <- headingFirst grid start title
   let fields one = [("block_id", StringValue key), ("line", lineJson one)]
-      after = start + toInteger (length ls)
-  in case plan of
-    Nothing -> Just (after, [(0, Object (fields one)) | one <- ls])
-    Just grid ->
-      let step = lineStep grid
-          cap = columnLines grid
-          cols = pageColumns grid
-          gap = step - pageEm grid
-          position ordinal at depth one =
-            let (page, column) = ordinal `divMod` cols
-                inline = column * columnStep grid
-                (x, y) = if verticalPage grid then (cap * step - gap - at - depth, inline) else (inline, at)
-                values = [("page", Number (page + 1)), ("column", Number column), ("x", Number x), ("y", Number y)]
-            in (ordinal, Object (values ++ fields one))
-          normal i = position (i `div` cap) ((i `mod` cap) * step) (pageEm grid)
-      in case heading of
-        Nothing -> Just (after, zipWith normal [start..] ls)
-        Just title@(Heading slots _ _) -> do
-          first <- headingFirst grid start title
-          let sizes = map lineBlockExtent ls
-              spare = slots * step - sum (map (+ gap) sizes)
-              begin = first `mod` cap * step + spare `div` 2
-              offsets = scanl (+) begin (map (+ gap) sizes)
-              placed = zipWith3 (position (first `div` cap)) offsets sizes ls
-          guard (not (null ls) && all (>0) sizes && spare >= 0)
-          pure (first + slots, placed)
+      step = lineStep grid
+      cap = columnLines grid
+      cols = pageColumns grid
+      gap = step - pageEm grid
+      position at depth one =
+        let (page, column) = (first `div` cap) `divMod` cols
+            inline = column * columnStep grid
+            (x, y) = if verticalPage grid then (cap * step - gap - at - depth, inline) else (inline, at)
+            values = [("page", Number (page + 1)), ("column", Number column), ("x", Number x), ("y", Number y)]
+        in (first `div` cap, Object (values ++ fields one))
+      sizes = map lineBlockExtent ls
+      spare = slots * step - sum (map (+ gap) sizes)
+      begin = first `mod` cap * step + spare `div` 2
+      offsets = scanl (+) begin (map (+ gap) sizes)
+  guard (not (null ls) && all (>0) sizes && spare >= 0)
+  pure (zipWith3 position offsets sizes ls)
 
 data Dividable = Dividable
   { tableId :: String, tableTarget :: String, tableByte :: Int, tableWidth :: Unit
@@ -614,136 +587,6 @@ readTable value = do
   both <- defaulted "split_rule" False (enum [("continuation",False),("both",True)]) fields
   pure (Dividable key target index width (sum caption) (sum header) rows gap every both)
 
-data PageItem = TextLine String Line | Title String Heading [Line] Int
-  | NoteLine Footnote Line | Plate Picture | GridTable Dividable
-
-data Column = Column Integer Integer Unit [Row] [PlacedRow] (Maybe Picture)
-
-pageItems :: [(String,Maybe Heading,Request)] -> Map.Map String [Line] -> [Footnote] -> [Picture] -> [Dividable] -> [PageItem]
-pageItems paragraphs layouts notes figures tables =
-  let marks = [(noteTarget n,(noteByte n,[NoteLine n ln | ln <- rows (noteKey n)])) | n <- notes]
-           ++ [(plateTarget p,(plateOffset p,[Plate p])) | p <- figures]
-           ++ [(tableTarget t,(tableByte t,[GridTable t])) | t <- tables]
-      groups = Map.fromListWith (++) [(key,[item]) | (key,item) <- reverse marks]
-      rows key = Map.findWithDefault [] key layouts
-      body _ _ [] = []
-      body key pending (ln:rest) =
-        let (here,later) = span ((< rangeEnd (lineRange ln)) . fst) pending
-        in TextLine key ln : concatMap snd here ++ body key later rest
-      block (key,heading,request) =
-        let refs = sortOn fst (Map.findWithDefault [] key groups)
-            bytes = sum (map utf8Width (Text.unpack (shapedSource (requestText request))))
-        in case heading of
-          Just title -> Title key title (rows key) bytes : concatMap snd refs
-          Nothing -> body key refs (rows key)
-  in concatMap block paragraphs
-
-combinedRows :: PageGrid -> [PageItem] -> Either (String,String,Range) [PlacedRow]
-combinedRows grid = walk (Column 0 0 capacity [] [] Nothing)
-  where
-    cap = columnLines grid
-    step = lineStep grid
-    gap = step - pageEm grid
-    capacity = cap * step - gap
-    used n = if n == 0 then 0 else n*step-gap
-    cells n = 1+(n+gap-1) `div` step
-    edge (Column _ _ space notes _ _) = if null notes then space else space-gap
-    address n = Array [Number (n `div` pageColumns grid+1),Number (n `mod` pageColumns grid)]
-    position ordinal at depth inset fields =
-      let (page,column) = ordinal `divMod` pageColumns grid
-          inline = column * columnStep grid + inset
-          (x,y) = if verticalPage grid then (capacity-at-depth,inline) else (inline,at)
-      in (ordinal,Object ([("page",Number (page+1)),("column",Number column),("x",Number x),("y",Number y)] ++ fields))
-    picture ordinal at pic kind =
-      let Size width depth = plateSize pic
-          mark = Object [("block_id",StringValue (plateTarget pic)),("offset",indexJson (plateOffset pic))]
-          meta = Object [("anchor",mark),("size",sizeJson (plateSize pic)),("placement",StringValue kind)]
-      in position ordinal at depth ((pageMeasure grid-width) `div` 2)
-           [("block_id",StringValue (plateId pic)),("illustration",meta)]
-    finish (Column ordinal _ _ notes acc _) = reverse (renderColumn grid ordinal [] notes) ++ acc
-    advance state@(Column ordinal _ _ _ _ pending) =
-      let next = ordinal+1
-          prior = finish state
-      in case pending of
-        Nothing -> Column next 0 capacity [] prior Nothing
-        Just pic -> Column next (cells (sizeBlock (plateSize pic))) capacity []
-                    (picture next 0 pic "next-column":prior) Nothing
-    walk state = scanItems state []
-    scanItems state@(Column _ _ _ _ _ (Just _)) _ [] = walk (advance state) []
-    scanItems state _ [] = Right (reverse (finish state))
-    scanItems state@(Column ordinal slot space notes acc pending) trail allItems@(event:rest) = case event of
-      TextLine key ln ->
-        let depth = lineBlockExtent ln
-            after = slot + cells depth
-            row = position ordinal (slot*step) depth 0 [("block_id",StringValue key),("line",lineJson ln)]
-        in if depth <= 0 || depth > capacity then Left (key,"layout.line-does-not-fit",lineRange ln)
-           else if after > cap || used after > edge state then walk (advance state) allItems
-           else scanItems (Column ordinal after space notes (row:acc) pending) ((slot,event):trail) rest
-      NoteLine note ln ->
-        let depth = lineBlockExtent ln
-            cost = depth + (depth+1) `div` 2
-            after = space - cost - (if null notes then 2 else 0)
-            key = noteKey note
-        in if depth <= 0 || cost+2 > capacity || noteIndent note >= pageMeasure grid
-           then Left (key,"layout.footnote-does-not-fit",lineRange ln)
-           else if after < used slot + (if slot == 0 then 0 else gap) then walk (advance state) allItems
-           else walk (Column ordinal slot after (Row key ln (Just note):notes) acc pending) rest
-      _ | Just _ <- pending -> walk (advance state) allItems
-      Title key title ls bytes ->
-        case placeBlock (Just grid) (ordinal*cap+slot) key (Just title) ls of
-          Nothing -> Left (key,"layout.heading-does-not-fit",Range 0 bytes)
-          Just (end,placed) ->
-            let dest = (end-1) `div` cap
-                after = end - dest*cap
-            in if dest /= ordinal then walk (Column dest after capacity [] (reverse placed ++ finish state) Nothing) rest
-               else if not (null notes) && used after >= edge state then walk (advance state) allItems
-               else walk (Column ordinal after space notes (reverse placed ++ acc) Nothing) rest
-      Plate pic ->
-        let Size width depth = plateSize pic
-            room = max 0 (edge state - slot*step)
-            reserved = cells depth
-            at = slot*step + (min room (used reserved)-depth) `div` 2
-        in if width > pageMeasure grid || depth > capacity then Left (plateId pic,"layout.illustration-does-not-fit",Range 0 0)
-           else if depth > room && room * outsideWeight pic >= (depth-room) * insideWeight pic
-             then displace state pic trail acc [] rest
-           else if depth > room then walk (Column ordinal slot space notes acc (Just pic)) rest
-           else walk (Column ordinal (slot+reserved) space notes (picture ordinal at pic "after-reference":acc) Nothing) rest
-      GridTable item -> fragment state item 0 (tableRows item) rest
-    displace state@(Column ordinal slot space notes acc _) pic trail rows moved rest =
-      let at = edge state - sizeBlock (plateSize pic)
-      in case (trail,rows) of
-        ((before,event):earlier,_:prior)
-          | before*step <= at ->
-              let here = picture ordinal at pic "column-foot"
-              in walk (advance (Column ordinal before space notes (here:prior) Nothing)) (event:moved ++ rest)
-          | otherwise -> displace state pic earlier prior (event:moved) rest
-        _ -> walk (Column ordinal slot space notes acc (Just pic)) rest
-    fragment state@(Column ordinal slot space notes acc _) item start remaining rest =
-      let page = ordinal `div` pageColumns grid + 1
-          at = if slot == 0 then 0 else used slot + fromMaybe gap (tableGap item)
-          caption = if start == 0 then tableCaption item else 0
-          shown = start == 0 || everyHeader item || not (verticalPage grid) || even page
-          header = if shown then tableHeader item else 0
-          room = edge state - at - caption - header
-          (end,unused,tailRows) = takeRows room start remaining
-          depth = edge state - at - unused
-          lastPart = null tailRows
-          mark = Object [("block_id",StringValue (tableTarget item)),("offset",indexJson (tableByte item))]
-          dataFields = Object [("anchor",mark),("rows",Array [Number start,Number end]),
-            ("size",sizeJson (Size (tableWidth item) depth)),("header",Boolean (header > 0)),
-            ("caption",Boolean (caption > 0)),("leading_rule",Boolean True),
-            ("trailing_rule",Boolean (bothRules item || lastPart)),
-            ("previous",if start == 0 then Null else address (ordinal-1)),
-            ("next",if lastPart then Null else address (ordinal+1))]
-          part = position ordinal at depth 0 [("block_id",StringValue (tableId item)),("table",dataFields)]
-          placed = Column ordinal (cells (at+depth)) space notes (part:acc) Nothing
-      in if tableWidth item > pageMeasure grid || (end == start && slot == 0 && null notes)
-         then Left (tableId item,"layout.table-does-not-fit",Range 0 0)
-         else if end == start then fragment (advance state) item start remaining rest
-         else if lastPart then walk placed rest
-         else fragment (advance placed) item end tailRows rest
-    takeRows space index (h:hs) | h <= space = takeRows (space-h) (index+1) hs
-    takeRows space index hs = (index,space,hs)
 
 data Picture = Picture
   { plateId :: String, plateTarget :: String, plateOffset :: Int, plateSize :: Size
@@ -1134,10 +977,10 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
         in do
           rows <- case (title,steps) of
             (Nothing,_) -> Right placed
-            (Just _,PageCut _ _ col slot _ _ _ _ _:_) ->
+            (Just heading,PageCut _ _ col slot _ _ _ _ _:_) ->
               maybe (Left "invalid heading positions")
-                (\(_,body) -> Right (body ++ concat [entries | PageCut _ _ _ _ _ _ _ _ entries <- steps]))
-                (placeBlock (Just grid) (col*columnLines grid+slot) key title measured)
+                (\body -> Right (body ++ concat [entries | PageCut _ _ _ _ _ _ _ _ entries <- steps]))
+                (placeHeading grid (col*columnLines grid+slot) key heading measured)
             (Just _,[]) -> Left "missing heading"
           pure ((title,steps,rows,shallow),
                 [Object [("block_id",StringValue key),("diagnostic",diagnosticJson d)] | d <- notes ++ widow])
@@ -1151,7 +994,7 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
             body = case starts of
               start:_ | closing && null figures && null footnotes && null tables && orphanLines grid == 1 && widowLines grid == 1 &&
                         and [fits | (_,_,_,fits) <- ordinary] ->
-                  reverse (balanceEnding (Just grid) start (start + toInteger (length ordered)) (reverse ordered))
+                  reverse (balanceEnding grid start (start + toInteger (length ordered)) (reverse ordered))
               _ -> ordered
         in body ++ case remaining of
           [] -> []
@@ -1169,13 +1012,13 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
           Left (EngineError message) -> Left (Text.unpack message)
           Right (Refusal r) -> refused key "input.break-inside-construct" r
           Right (Layout ls ds) ->
-            let rows = [(noteByte note,Row key ln (Just note)) | ln <- ls]
+            let rows = [(noteByte note,Row key ln note) | ln <- ls]
                 tagged = [Object [("block_id",StringValue key),("diagnostic",diagnosticJson d)] | d <- ds]
             in register ((noteTarget note,rows):blocks) (tagged:reports) rest
       register blocks reports [] =
         let byTarget = Map.map (sortOn fst) (Map.fromListWith (++) blocks)
             ordered = [(key,row) | (key,_,_) <- paragraphs, (_,row) <- Map.findWithDefault [] key byTarget]
-            overflow = [(key,ln) | (_,Row key ln (Just n)) <- ordered,
+            overflow = [(key,ln) | (_,Row key ln n) <- ordered,
                         noteIndent n >= pageMeasure grid || noteDepth True ln > columnDepth grid]
             onTitle = [(key,ln) | (source,Row key ln _) <- ordered, Set.member source titles]
         in case overflow ++ onTitle of
@@ -1196,60 +1039,18 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
           rendered <- sequence (zipWith renderParagraph paragraphs groups)
           let (placed,reports) = unzip rendered
               released = Map.fromListWith (++) [(col,[one]) | group <- groups, PageCut _ _ _ _ _ _ _ items _ <- group, (col,one) <- items]
-              foot = concat [renderColumn grid col [] backwards | (col,backwards) <- Map.toAscList released]
+              foot = concat [renderColumn grid col backwards | (col,backwards) <- Map.toAscList released]
               rows = sortOn fst (balance placed ++ foot)
           Right (Object [("grid",geometry),("lines",Array (map snd rows)),
                ("spreads",Array (documentSpreads grid rows)),("diagnostics",Array (concat reports ++ noteReports))])
   in if any invalid figures then failed else validate paragraphs
 
-illustratedRows :: PageGrid -> [Row] -> [Picture] -> Either String [PlacedRow]
-illustratedRows grid source figures = do
-  let locations = Map.fromList [((key,rangeStart (lineRange ln)),i) | (i,Row key ln _) <- zip [0..] source]
-      mark pic = case Map.lookupLE (plateTarget pic,plateOffset pic) locations of
-        Just ((key,_),i) | key == plateTarget pic -> Right (i, pic)
-        _ -> Left "unplaced illustration mark"
-  anchors <- traverse mark figures
-  fill 0 0 source (sortOn (\(i,p) -> (i,plateOffset p)) anchors)
-  where
-    cap = columnLines grid
-    step = lineStep grid
-    gap = step - pageEm grid
-    capacity = step * cap - gap
-    place ordinal at depth inset fields =
-      let (page,column) = ordinal `divMod` pageColumns grid
-          inline = column * columnStep grid + inset
-          (x,y) = if verticalPage grid then (capacity - at - depth, inline) else (inline,at)
-      in (ordinal,Object ([("page",Number (page+1)),("column",Number column),("x",Number x),("y",Number y)] ++ fields))
-    normal i (Row key ln _) = place (i `div` cap) ((i `mod` cap)*step) (pageEm grid) 0
-      [("block_id",StringValue key),("line",lineJson ln)]
-    fill slot _ rows [] = Right (zipWith normal [slot..] rows)
-    fill slot taken rows ((index,pic):rest) =
-      let Size width depth = plateSize pic
-          after = max slot (index + 1 + slot - taken)
-          edge = ((after - 1) `div` cap + 1) * cap
-          room = max 0 ((edge - after) * step - gap)
-          cells = (depth + gap - 1) `div` step + 1
-          center = (cells * step - gap - depth) `div` 2
-          (first,at,kind)
-            | depth <= room = (after,(after `mod` cap) * step + center,"after-reference")
-            | room * outsideWeight pic >= (depth - room) * insideWeight pic && edge - cells >= slot =
-                (edge-cells,capacity-depth,"column-foot")
-            | otherwise = (edge,0,"next-column")
-          anchor = Object [("block_id",StringValue (plateTarget pic)),("offset",indexJson (plateOffset pic))]
-          meta = Object [("anchor",anchor),("placement",StringValue kind),("size",sizeJson (plateSize pic))]
-          item = place (first `div` cap) at depth ((pageMeasure grid-width) `div` 2)
-                 [("block_id",StringValue (plateId pic)),("illustration",meta)]
-          (before,later) = genericSplitAt (first-slot) rows
-      in if width > pageMeasure grid || depth > capacity then Left (plateId pic)
-         else do
-           tailRows <- fill (first+cells) (taken + toInteger (length before)) later rest
-           pure (zipWith normal [slot..] before ++ item:tailRows)
 
 data Footnote = Footnote
   { noteKey :: String, noteTarget :: String, noteByte :: Int
   , noteIndent :: Unit, noteEnd :: Int, noteRequest :: Request }
 
-data Row = Row String Line (Maybe Footnote)
+data Row = Row String Line Footnote
 
 readFootnote :: (String -> String) -> Unit -> Json -> Either String Footnote
 readFootnote explain measure value = do
@@ -1276,39 +1077,9 @@ readFootnote explain measure value = do
   let bytes = sum (map utf8Width (Text.unpack (shapedSource (requestText request))))
   pure (Footnote key target index inset bytes request)
 
-footnoteEvents :: [(String, Maybe Heading, Request)] -> [Footnote] -> Map.Map String [Line] -> [Row]
-footnoteEvents paragraphs notes layouts =
-  let byTarget = Map.fromListWith (++) [(noteTarget n,[n]) | n <- reverse notes]
-      lookupLines key = Map.findWithDefault [] key layouts
-      rows (key,_,_) = walk key (sortOn noteByte (Map.findWithDefault [] key byTarget)) (lookupLines key)
-      walk _ _ [] = []
-      walk key refs (row:rest) =
-        let (now,later) = span ((< rangeEnd (lineRange row)) . noteByte) refs
-            added = [Row (noteKey n) ln (Just n) | n <- now, ln <- lookupLines (noteKey n)]
-        in Row key row Nothing : added ++ walk key later rest
-  in concatMap rows paragraphs
 
-columnRows :: PageGrid -> [Row] -> ([Row],[Row],[Row])
-columnRows grid =
-  let gap = lineStep grid - pageEm grid
-      cap = columnLines grid * lineStep grid - gap
-      fill body foot _ [] = (reverse body,foot,[])
-      fill body foot room remaining@(entry@(Row _ ln mark):rest) =
-        let first = null body && null foot
-            depth = lineBlockExtent ln
-            cost = case mark of
-              Nothing -> max depth (pageEm grid) + if first then 0 else gap
-              Just _ -> depth + (depth+1) `div` 2 +
-                if null foot then 2 + (if null body then 0 else gap) else 0
-            valid = maybe True (\n -> depth > 0 && noteIndent n < pageMeasure grid) mark
-        in if cost > room || not valid then (reverse body,foot,remaining)
-           else case mark of
-             Nothing -> fill (entry:body) foot (room-cost) rest
-             Just _ -> fill body (entry:foot) (room-cost) rest
-  in fill [] [] cap
-
-renderColumn :: PageGrid -> Integer -> [Row] -> [Row] -> [PlacedRow]
-renderColumn grid ordinal body foot =
+renderColumn :: PageGrid -> Integer -> [Row] -> [PlacedRow]
+renderColumn grid ordinal foot =
   let cols = pageColumns grid
       (page,col) = ordinal `divMod` cols
       left = col * columnStep grid
@@ -1317,9 +1088,7 @@ renderColumn grid ordinal body foot =
       cap = lineStep grid * columnLines grid - gap
       row key ln x y meta = (ordinal, Object ([("block_id",StringValue key),("line",lineJson ln),
         ("page",Number (page+1)),("column",Number col),("x",Number x),("y",Number y)] ++ meta))
-      upper _ [] = []
-      upper y (Row key ln _:rest) =
-        row key ln left y [] : upper (y + max (pageEm grid) (lineBlockExtent ln) + gap) rest
+
       lower _ placed [] = placed
       lower bottom placed (Row key ln mark:rest) =
         let depth = lineBlockExtent ln
@@ -1332,48 +1101,13 @@ renderColumn grid ordinal body foot =
               ("previous",if null rest && rangeStart (lineRange ln) > 0 then address (ordinal-1) else Null),
               ("next",if null placed && rangeEnd (lineRange ln) < noteEnd n then address (ordinal+1) else Null),
               ("rule",if null rest then rule else Null)])]
-            here = row key ln (left + maybe 0 noteIndent mark) y (maybe [] annotate mark)
+            here = row key ln (left + noteIndent mark) y (annotate mark)
         in lower after (here:placed) rest
-  in upper 0 body ++ lower cap [] foot
+  in lower cap [] foot
 
-composeNotes :: (Request -> Either EngineError Response) -> PageGrid -> Json
-  -> [(String,Maybe Heading,Request)] -> [Footnote] -> [Picture] -> [Dividable] -> Either String Json
-composeNotes compose grid geometry paragraphs notes figures tables =
-  let blocks = [(key,request) | (key,_,request) <- paragraphs] ++ [(noteKey n,noteRequest n) | n <- notes]
-      refusal key code r = Right (Object [("refusal",Object [("block_id",StringValue key),("code",StringValue code),("range", rangeJson r)])])
-      prepare results ds [] =
-        let events = footnoteEvents paragraphs notes results
-            rowCount = sum (map length (Map.elems results))
-            hasHead = any (\(_,heading,_) -> heading /= Nothing) paragraphs
-            together = not (null tables) || hasHead || not (null figures || null notes)
-        in if length events /= rowCount then Left "Unplaced footnote mark."
-           else if together then case combinedRows grid (pageItems paragraphs results notes figures tables) of
-             Left (key,code,r) -> refusal key code r
-             Right placed -> layout ds 0 (reverse placed) []
-           else if null figures then layout ds 0 [] events
-           else case illustratedRows grid events figures of
-             Left key -> refusal key "layout.illustration-does-not-fit" (Range 0 0)
-             Right placed -> layout ds 0 (reverse placed) []
-      prepare results ds ((key,request):rest) = case compose request of
-        Left (EngineError message) -> Left (Text.unpack message)
-        Right (Refusal r) -> refusal key "input.break-inside-construct" r
-        Right (Layout ls reports) ->
-          let details = [Object [("block_id",StringValue key),("diagnostic",diagnosticJson d)] | d <- reports]
-          in prepare (Map.insert key ls results) (reverse details ++ ds) rest
-      layout ds _ placed [] =
-        let ordered = reverse placed
-        in Right (Object [("grid",geometry),("lines",Array (map snd ordered)),
-          ("spreads",Array (documentSpreads grid ordered)),("diagnostics",Array (reverse ds))])
-      layout ds ordinal placed events@(Row key ln _:_) =
-        case columnRows grid events of
-          ([],[],_) -> refusal key "layout.footnote-does-not-fit" (lineRange ln)
-          (body,foot,remaining) ->
-            let here = renderColumn grid ordinal body foot
-            in layout ds (ordinal+1) (reverse here ++ placed) remaining
-  in prepare Map.empty [] blocks
 
-balanceEnding :: Maybe PageGrid -> Integer -> Integer -> [PlacedRow] -> [PlacedRow]
-balanceEnding (Just grid) start end rows
+balanceEnding :: PageGrid -> Integer -> Integer -> [PlacedRow] -> [PlacedRow]
+balanceEnding grid start end rows
   | pageColumns grid > 1 && start < end =
       let cap = columnLines grid
           columns = pageColumns grid

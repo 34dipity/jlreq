@@ -2676,9 +2676,6 @@ struct Fragment<'a> {
 
 #[derive(Default)]
 struct Contents<'a> {
-    marks: BTreeMap<(&'a str, usize), usize>,
-    body: Vec<FlowLine>,
-    lines: Vec<Value>,
     notes: Vec<Fragment<'a>>,
     reports: Vec<Value>,
 }
@@ -2688,33 +2685,14 @@ fn refusal(id: &str, code: &str, range: std::ops::Range<usize>) -> Value {
 }
 
 impl<'a> Contents<'a> {
-    fn target(&self, target: &str, byte: usize) -> Result<usize, RunError> {
-        let Some((_, &index)) = self.marks.range((target, 0)..=(target, byte)).next_back() else {
-            return Err("missing footnote mark".into());
-        };
-        let row = self.body.get(index).ok_or("missing footnote line")?;
-        if !row.range().contains(&byte) {
-            return Err("unplaced footnote mark".into());
-        }
-        Ok(index)
-    }
-
-    fn collect(&mut self, input: &'a DocumentInput<'a>) -> Result<Option<Value>, RunError> {
-        self.collect_at(input, None)
-    }
-
     fn collect_at(
         &mut self,
         input: &'a DocumentInput<'a>,
-        indexes: Option<&BTreeMap<&str, usize>>,
+        indexes: &BTreeMap<&str, usize>,
     ) -> Result<Option<Value>, RunError> {
-        let body = input
-            .blocks
-            .iter()
-            .filter(|_| indexes.is_none())
-            .map(|b| (b.id, &b.paragraph, None));
-        let notes = input.notes.iter().map(|n| (n.id, &n.paragraph, Some(n)));
-        for (ordinal, (id, text, note)) in body.chain(notes).enumerate() {
+        for mark in &input.notes {
+            let id = mark.id;
+            let text = &mark.paragraph;
             let layout = match compose_block(text) {
                 Ok(value) => value,
                 Err(Unanswered::Refused { code, range }) => {
@@ -2741,20 +2719,10 @@ impl<'a> Contents<'a> {
             }
             for (row, line) in layout.lines().iter().zip(lines.iter_mut()) {
                 let value = line.take();
-                if let Some(mark) = note {
-                    let anchor = if let Some(ids) = indexes {
-                        *ids.get(mark.target).ok_or("missing footnote reference")?
-                    } else {
-                        self.target(mark.target, mark.byte)?
-                    };
-                    self.append((mark, anchor), row, value)?;
-                } else {
-                    self.marks.insert((id, row.range().start), self.body.len());
-                    let model = FlowLine::new(row.range(), row.block_extent(), ordinal)
-                        .map_err(|err| err.to_string())?;
-                    self.body.push(model);
-                    self.lines.push(json!({"block_id":id,"line":value}));
-                }
+                let anchor = *indexes
+                    .get(mark.target)
+                    .ok_or("missing footnote reference")?;
+                self.append((mark, anchor), row, value)?;
             }
         }
         self.notes.sort_by_key(|f| (f.anchor, f.note.byte));
@@ -2804,18 +2772,14 @@ impl<'a> Contents<'a> {
             if global != parts.len() {
                 return Err("changed footnote order".into());
             }
-            parts.push(FootnotePlacement::Note {
-                index: global,
-                position,
-                rule,
-            });
+            parts.push((position, rule));
         }
         if parts.len() != self.notes.len() {
             return Err("unplaced footnote".into());
         }
-        out.rows.extend(place(self, &parts, grid)?);
+        out.rows.extend(place(self, &parts, grid));
         out.positions
-            .extend(parts.into_iter().map(FootnotePlacement::position));
+            .extend(parts.into_iter().map(|(position, _)| position));
         if out.positions.len() != out.rows.len() {
             return Err("incomplete positions".into());
         }
@@ -2830,19 +2794,11 @@ impl<'a> Contents<'a> {
     }
 
     fn overflow(&self, grid: PageGrid) -> Option<Value> {
-        let body = self
-            .body
+        let note = self
+            .notes
             .iter()
-            .position(|line| line.block_extent() > grid.size().block());
-        let first_unplaced = self.notes.iter().find(|part| !part.model.fits_column(grid));
-        let (id, line) = match (body, first_unplaced) {
-            (Some(index), part) if part.is_none_or(|note| note.anchor >= index) => {
-                let row = self.lines.get(index)?;
-                (row.get("block_id")?.as_str()?, row.get("line")?)
-            },
-            (_, Some(note)) => (note.note.id, &note.line),
-            _ => return None,
-        };
+            .find(|part| !part.model.fits_column(grid))?;
+        let (id, line) = (note.note.id, &note.line);
         Some(
             json!({"refusal":{"block_id":id,"code":"layout.footnote-does-not-fit","range":line.get("range")?}}),
         )
@@ -2900,59 +2856,91 @@ fn separator(point: PagePoint, grid: PageGrid) -> Value {
 
 fn place(
     contents: &Contents<'_>,
-    output: &[FootnotePlacement],
+    output: &[(PagePosition, Option<PagePoint>)],
     grid: PageGrid,
-) -> Result<Vec<Value>, RunError> {
-    let mut addresses = Vec::new();
-    for row in output {
-        if let FootnotePlacement::Note { position, .. } = row {
-            addresses.push(*position);
-        }
-    }
+) -> Vec<Value> {
     let mut rows = Vec::with_capacity(output.len());
-    for row in output {
-        match *row {
-            FootnotePlacement::Body { index, .. } => {
-                rows.push(contents.lines.get(index).ok_or("missing body row")?.clone());
-            },
-            FootnotePlacement::Note {
-                index,
-                position,
-                rule,
-            } => {
-                let part = contents.notes.get(index).ok_or("missing note row")?;
-                let mark = part.note;
-                let previous = if part.leading {
-                    None
-                } else {
-                    address(
-                        index.checked_sub(1).and_then(|i| addresses.get(i)),
-                        position,
-                    )
-                };
-                let next = if part.trailing {
-                    None
-                } else {
-                    address(
-                        index.checked_add(1).and_then(|i| addresses.get(i)),
-                        position,
-                    )
-                };
-                let data = json!({
-                    "previous":previous,"next":next,
-                    "rule":rule.map(|point|separator(point,grid)),
-                    "anchor":{"block_id":mark.target,"offset":mark.byte},
-                });
-                rows.push(json!({"block_id":mark.id,"line":part.line,"footnote":data}));
-            },
-            _ => return Err("unrecognized note placement".into()),
-        }
+    let at = |index| output.get(index).map(|(position, _)| position);
+    for (index, (part, &(position, rule))) in contents.notes.iter().zip(output).enumerate() {
+        let mark = part.note;
+        let previous = if part.leading {
+            None
+        } else {
+            address(index.checked_sub(1).and_then(at), position)
+        };
+        let next = if part.trailing {
+            None
+        } else {
+            address(index.checked_add(1).and_then(at), position)
+        };
+        let data = json!({
+            "previous":previous,"next":next,
+            "rule":rule.map(|point|separator(point,grid)),
+            "anchor":{"block_id":mark.target,"offset":mark.byte},
+        });
+        rows.push(json!({"block_id":mark.id,"line":part.line,"footnote":data}));
     }
-    Ok(rows)
+    rows
 }
 "#;
 
 const PAGE_DISPATCH: &str = r#"
+fn page_json(positions: &[PagePosition], cursor: &mut usize) -> Result<Value, RunError> {
+    let page = positions.first().ok_or("empty page")?;
+    let side = if page.is_left() { "left" } else { "right" };
+    let mut columns = Vec::new();
+    for rows in positions.chunk_by(|a, b| a.column() == b.column()) {
+        let index = rows.first().ok_or("empty column")?.column();
+        let start = *cursor;
+        *cursor = start.checked_add(rows.len()).ok_or("too many lines")?;
+        columns.push(json!({"index":index,"lines":[start, *cursor]}));
+    }
+    Ok(json!({"number":page.page(),"side":side,"columns":columns}))
+}
+
+fn spreads_json(positions: &[PagePosition]) -> Result<Vec<Value>, RunError> {
+    let mut spreads = Vec::new();
+    let mut cursor = 0_usize;
+    let mut leaves = Vec::new();
+    let mut next = 1_usize;
+    for rows in positions.chunk_by(|a, b| a.page() == b.page()) {
+        let position = rows.first().ok_or("empty page")?;
+        for number in next..position.page() {
+            let same_side = number % 2 == position.page() % 2;
+            let side = if same_side == position.is_left() {
+                "left"
+            } else {
+                "right"
+            };
+            let blank = json!({"number":number,"side":side,"columns":[]});
+            leaves.push((number.div_euclid(2), blank));
+        }
+        leaves.push((position.spread(), page_json(rows, &mut cursor)?));
+        next = position.page().checked_add(1).ok_or("too many pages")?;
+    }
+    for spread in leaves.chunk_by(|a, b| a.0 == b.0) {
+        let (index, _) = spread.first().ok_or("empty spread")?;
+        let pages = spread.iter().map(|(_, page)| page).collect::<Vec<_>>();
+        spreads.push(json!({"index":index, "pages":pages}));
+    }
+    Ok(spreads)
+}
+
+fn position_rows(rows: &mut [Value], positions: &[PagePosition]) -> Result<(), RunError> {
+    if rows.len() != positions.len() {
+        return Err("unplaced document line".into());
+    }
+    for (item, position) in rows.iter_mut().zip(positions) {
+        let (x, y) = position.origin().coordinates();
+        let fields = item.as_object_mut().ok_or("invalid document line")?;
+        fields.insert("page".to_owned(), Value::from(position.page()));
+        fields.insert("column".to_owned(), Value::from(position.column()));
+        fields.insert("x".to_owned(), Value::from(x));
+        fields.insert("y".to_owned(), Value::from(y));
+    }
+    Ok(())
+}
+
 fn label_json(
     text: &str,
     size: jlreq_core::Size,
@@ -3057,44 +3045,57 @@ fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunErro
         let (width, height) = page.dimensions(mode);
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
     });
-    if input.figures.iter().any(|(_, _, wrap)| wrap.is_some()) {
-        return footnotes::paginate(&input, grid.as_ref().ok_or("missing illustration grid")?);
-    }
-    let kinds = [
-        !input.tables.is_empty(),
-        !input.figures.is_empty(),
-        !input.notes.is_empty(),
-        input.blocks.iter().any(|b| b.heading.is_some()),
-    ];
+
     if let Some(geometry) = &grid
         && !input.blocks.is_empty()
     {
         return footnotes::paginate(&input, geometry);
     }
-    if kinds.into_iter().filter(|yes| *yes).count() > 1 {
-        return footnotes::combined(
-            &input,
-            grid.as_ref().ok_or("missing grid for anchored items")?,
-        );
-    }
-    if !input.tables.is_empty() {
-        return footnotes::tabulated(&input, grid.as_ref().ok_or("missing table geometry")?);
-    }
-    if !input.figures.is_empty() {
-        return footnotes::illustrated(
-            &input,
-            grid.as_ref().ok_or("missing illustration geometry")?,
-        );
-    }
-    if !input.notes.is_empty() {
-        let (page, _, _) = input.grid.ok_or("missing page for footnotes")?;
-        return footnotes::respond(
-            &input,
-            page,
-            grid.as_ref().ok_or("missing footnote geometry")?,
-        );
-    }
+
     text_response(input, grid.as_ref())
+}
+
+fn text_response(
+    input: validation::DocumentInput<'_>,
+    grid: Option<&Value>,
+) -> Result<Value, RunError> {
+    let mut rows = Vec::new();
+    let mut diagnostics = Vec::new();
+
+    for block in input.blocks {
+        let id = block.id;
+        let layout = match compose_block(&block.paragraph) {
+            Ok(layout) => layout,
+            Err(Unanswered::Refused { code, range }) => {
+                return Ok(
+                    json!({"refusal":{"block_id":id, "code":code, "range":[range.start,range.end]}}),
+                );
+            },
+            Err(Unanswered::Invalid(error)) => return Err(error.into()),
+        };
+
+        let answer = layout_json(&layout);
+        let lines = answer
+            .get("lines")
+            .and_then(Value::as_array)
+            .ok_or("missing lines")?;
+        rows.extend(
+            lines
+                .iter()
+                .map(|line| json!({"block_id": id, "line": line})),
+        );
+        let notes = answer
+            .get("diagnostics")
+            .and_then(Value::as_array)
+            .ok_or("missing diagnostics")?;
+        diagnostics.extend(
+            notes
+                .iter()
+                .map(|note| json!({"block_id": id, "diagnostic": note})),
+        );
+    }
+    let spreads = spreads_json(&[])?;
+    Ok(json!({"grid": grid, "lines": rows, "spreads": spreads, "diagnostics": diagnostics}))
 }
 "#;
 
@@ -3143,7 +3144,7 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
     }
     let mut notes = Contents::default();
     if let Some(error) = notes
-        .collect_at(input, Some(&indexes))?
+        .collect_at(input, &indexes)?
         .or_else(|| notes.overflow(grid))
     {
         return Ok(error);
@@ -3343,6 +3344,31 @@ impl PageRows {
         }
         Ok(())
     }
+}
+
+fn figure_row(
+    (figure, item, _): &FigureInput<'_>,
+    kind: jlreq_core::IllustrationPosition,
+) -> Result<Value, RunError> {
+    let placement = match kind {
+        jlreq_core::IllustrationPosition::AfterReference => "after-reference",
+        jlreq_core::IllustrationPosition::ColumnFoot => "column-foot",
+        jlreq_core::IllustrationPosition::NextColumn => "next-column",
+        _ => return Err("unknown illustration position".into()),
+    };
+    Ok(illustration(figure, item.size(), placement))
+}
+
+fn illustration(
+    figure: &super::validation::AnchorInput<'_>,
+    size: jlreq_core::Size,
+    placement: &str,
+) -> Value {
+    json!({"block_id":figure.id,"illustration":{
+        "anchor":{"block_id":figure.target,"offset":figure.byte},
+        "size":{"inline":size.inline().units(),"block":size.block().units()},
+        "placement":placement,
+    }})
 }
 "#;
 
