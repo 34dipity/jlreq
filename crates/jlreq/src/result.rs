@@ -1235,6 +1235,49 @@ impl TextLayout {
         self.caret_on_neighbor_line(offset, affinity, Direction::Next)
     }
 
+    /// Find a page by the zero-based index of a document line.
+    /// Continuous text has no page number.
+    #[must_use]
+    pub fn page_for_line(&self, index: usize) -> Option<&crate::Page> {
+        let at = self.pages.partition_point(|page| page.lines().end <= index);
+        self.pages.get(at).filter(|p| p.lines().contains(&index))
+    }
+
+    pub(crate) fn column_for_line(&self, index: usize) -> Option<&crate::PageColumn> {
+        let columns = self.page_for_line(index)?.columns();
+        let at = columns.partition_point(|column| column.lines().end <= index);
+        columns.get(at).filter(|c| c.lines().contains(&index))
+    }
+
+    fn column_start(&self, index: usize) -> Option<i32> {
+        let col = self.column_for_line(index)?.index();
+        let (x, y) = self
+            .options
+            .page_format?
+            .grid
+            .line_origin(self.writing_mode.core(), col, 0)?
+            .coordinates();
+        Some(match self.writing_mode {
+            WritingMode::HorizontalTb => x,
+            WritingMode::VerticalRl => y,
+        })
+    }
+
+    fn neighbor_inline(&self, from: CaretStop, to: usize) -> Option<Fixed26_6> {
+        let inline = self.rect_inline_start(from.rect);
+        if self.pages.is_empty() {
+            return Some(inline);
+        }
+        let start = self.column_start(from.line_index)?;
+        let end = self.column_start(to)?;
+        let shift = i64::from(end).checked_sub(i64::from(start))?;
+        let value = i64::from(inline.raw()).checked_add(shift)?;
+        let Ok(shifted) = i32::try_from(value) else {
+            return None;
+        };
+        Some(Fixed26_6::from_raw(shifted))
+    }
+
     fn caret_on_neighbor_line(
         &self,
         offset: usize,
@@ -1243,18 +1286,22 @@ impl TextLayout {
     ) -> Option<HitTest> {
         let current = self.caret_stop(offset, affinity)?;
         let target = direction.neighbor(current.line_index)?;
-        let bounds = self.lines.get(target)?.bounds();
+        let line = self.lines.get(target)?;
+        let bounds = line.bounds();
+        let inline = self.neighbor_inline(current, target)?;
         let point = match self.writing_mode {
-            WritingMode::HorizontalTb => Point::from_components(
-                self.rect_inline_start(current.rect),
-                bounds.y.saturating_add(bounds.height.half()),
-            ),
-            WritingMode::VerticalRl => Point::from_components(
-                bounds.x.saturating_add(bounds.width.half()),
-                self.rect_inline_start(current.rect),
-            ),
+            WritingMode::HorizontalTb => {
+                Point::from_components(inline, bounds.y.saturating_add(bounds.height.half()))
+            },
+            WritingMode::VerticalRl => {
+                Point::from_components(bounds.x.saturating_add(bounds.width.half()), inline)
+            },
         };
-        Some(self.hit_test(point))
+        Some(if self.pages.is_empty() {
+            self.hit_test(point)
+        } else {
+            self.hit_in(point, std::slice::from_ref(line))
+        })
     }
 
     const fn rect_inline_start(&self, rect: Rect) -> Fixed26_6 {

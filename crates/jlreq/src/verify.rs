@@ -317,7 +317,8 @@ pub fn inspect(layout: &TextLayout) -> Report {
         check_line(line, body, &inspection, &mut report);
         check_annotations_against_other_lines(line, ordinal, &inspection, &mut report);
         if let Some(previous) = previous_body
-            && overlaps_block(mode, previous, body)
+            && let Some(prior) = ordinal.checked_sub(1)
+            && cells_overlap(layout, (prior, previous), (ordinal, body))
         {
             report.note(Fault::LinesOverlap { line: line.index() });
         }
@@ -383,7 +384,14 @@ fn check_progression(layout: &TextLayout, report: &mut Report) {
     let mode = layout.writing_mode();
     let mut established = 0_i32;
     let mut previous: Option<i32> = None;
-    for line in layout.lines() {
+    for (ordinal, line) in layout.lines().iter().enumerate() {
+        if layout
+            .column_for_line(ordinal)
+            .is_some_and(|c| c.lines().start == ordinal)
+        {
+            established = 0_i32;
+            previous = None;
+        }
         let origin = block_origin(line, mode);
         if let Some(previous) = previous {
             let step = origin.saturating_sub(previous);
@@ -481,22 +489,35 @@ fn check_line(
     }
 }
 
+fn same_page(layout: &TextLayout, a: usize, b: usize) -> bool {
+    layout.page_for_line(a).map(crate::Page::number)
+        == layout.page_for_line(b).map(crate::Page::number)
+}
+
+fn cells_overlap(layout: &TextLayout, (a, left): (usize, Rect), (b, right): (usize, Rect)) -> bool {
+    if !same_page(layout, a, b) {
+        return false;
+    }
+    if layout.column_for_line(a).map(crate::PageColumn::index)
+        == layout.column_for_line(b).map(crate::PageColumn::index)
+    {
+        return overlaps_block(layout.writing_mode(), left, right);
+    }
+    overlaps_block(WritingMode::HorizontalTb, left, right)
+        && overlaps_block(WritingMode::VerticalRl, left, right)
+}
+
 /// Ask one line's annotations whether they landed on anybody else's text.
 ///
 /// Its own line is skipped, by position rather than by the index the line reports, so that the skip cannot widen if those ever stop agreeing: standing beside its base is what an annotation is for, and [`Fault::AnnotationOverlapsItsBase`] is the check that asks about that one.
-/// Everything else in the layout is fair game, and only the block axis is asked — two lines share the whole inline axis by construction, so overlapping there says nothing.
+/// Check the block axis within a column and both axes between columns on one page.
 fn check_annotations_against_other_lines(
     line: &TextLine,
     ordinal: usize,
     inspection: &GeometryInspection<'_>,
     report: &mut Report,
 ) {
-    let GeometryInspection {
-        layout,
-        mode,
-        bases,
-        ..
-    } = *inspection;
+    let GeometryInspection { layout, bases, .. } = *inspection;
     for glyph in line.glyphs() {
         if glyph.annotation().is_none() {
             continue;
@@ -509,7 +530,7 @@ fn check_annotations_against_other_lines(
             let Some(Some(base)) = bases.get(other_ordinal) else {
                 continue;
             };
-            if overlaps_block(mode, *base, cell) {
+            if cells_overlap(layout, (ordinal, cell), (other_ordinal, *base)) {
                 report.note(Fault::AnnotationOverlapsAnotherLine {
                     line: line.index(),
                     other: other.index(),
@@ -596,11 +617,16 @@ fn check_hit_tests(layout: &TextLayout, mode: WritingMode, report: &mut Report) 
         if cells
             .iter()
             .enumerate()
-            .any(|(other, (_, _, bounds))| other != position && bounds.contains(point))
+            .any(|(other, (neighbor, _, bounds))| {
+                other != position && same_page(layout, *line, *neighbor) && bounds.contains(point)
+            })
         {
             continue;
         }
-        let hit = layout.hit_test(point);
+        let hit = layout
+            .page_for_line(*line)
+            .and_then(|p| layout.hit_test_on_page(p.number(), point))
+            .unwrap_or_else(|| layout.hit_test(point));
         if hit.byte_offset() < range.start || hit.byte_offset() > range.end {
             report.note(Fault::HitTestMissesItsOwnCell {
                 line: *line,
