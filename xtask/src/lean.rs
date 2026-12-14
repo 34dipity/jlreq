@@ -3320,6 +3320,20 @@ mod tests {
         (
             "crates/jlreq-conformance/src/validation.rs",
             &[
+                ("!seen.insert(rule)", "seen.insert(rule)"),
+                ("!rule.is_empty()", "rule.is_empty()"),
+                ("if rules.is_empty() {", "if false {"),
+                ("if start > end {", "if start >= end {"),
+                (
+                    "&[\"input.break-inside-construct\"]",
+                    "&[\"input.bad-revision\"]",
+                ),
+                ("if start != end {", "if start == end {"),
+                ("if start >= end {", "if start > end {"),
+                (
+                    "&[\"info\", \"warning\", \"error\"]",
+                    "&[\"info\", \"warning\"]",
+                ),
                 ("PROTOCOL | DOCUMENT_PROTOCOL", "PROTOCOL"),
                 ("specification != Some(SPEC)", "specification == Some(SPEC)"),
                 (
@@ -3341,6 +3355,14 @@ mod tests {
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
             &[
+                (
+                    "validation::validate_rules(rules).is_err()",
+                    "validation::validate_rules(rules).is_ok()",
+                ),
+                (
+                    "validation::validate_response(expected).is_err()",
+                    "validation::validate_response(expected).is_ok()",
+                ),
                 ("request_header(&envelope)", "request_header(&Value::Null)"),
                 (
                     ".ok_or(EnvelopeError::Object)?",
