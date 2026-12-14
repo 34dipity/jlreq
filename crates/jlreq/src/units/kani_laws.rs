@@ -54,6 +54,30 @@ fn core_block_sizes_enter_native_shaping_without_rounding() {
     kani::cover!(true, "jlreq-law-reached");
 }
 
+#[kani::proof]
+fn signed_advances_have_the_nearest_representable_magnitude() {
+    let amount = kani::any::<i32>();
+    let exact = i64::from(amount).abs();
+    let reported = super::advance_magnitude(amount);
+    kani::assert(
+        i64::from(reported) == exact.min(i64::from(i32::MAX)),
+        "jlreq-law-assertion:advance-is-clamped-magnitude",
+    );
+    kani::cover!(
+        amount == i32::MIN && reported == i32::MAX,
+        "jlreq-law-branch:minimum-advance-clamped"
+    );
+    kani::cover!(
+        amount < 0 && reported < i32::MAX,
+        "jlreq-law-branch:exact-negative-advance"
+    );
+    kani::cover!(
+        amount > 0 && reported == amount,
+        "jlreq-law-branch:positive-advance"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
 /// A value `positive` accepts is at least one subpixel, and it accepts exactly the values from half a subpixel up to `MAX_ABS_UNITS`.
 ///
 /// The second statement is the whole acceptance set, so the first cannot hold by refusing everything: NaN and the infinities fail both comparisons, and every value below `1/128` is refused.

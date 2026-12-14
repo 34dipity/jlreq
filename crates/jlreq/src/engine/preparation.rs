@@ -329,9 +329,11 @@ pub(super) struct RawGlyph {
 impl RawGlyph {
     pub(super) const fn inline_advance(&self, direction: Direction) -> InlineExtent {
         crate::units::inline_extent(match direction {
-            Direction::TopToBottom | Direction::BottomToTop => self.y_advance.abs(),
+            Direction::TopToBottom | Direction::BottomToTop => {
+                crate::units::advance_magnitude(self.y_advance)
+            },
             Direction::Invalid | Direction::LeftToRight | Direction::RightToLeft => {
-                self.x_advance.abs()
+                crate::units::advance_magnitude(self.x_advance)
             },
         })
     }

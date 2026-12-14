@@ -58,6 +58,11 @@ impl Fixed26_6 {
     }
 }
 
+/// Clamp the unsigned distance of a signed advance to the largest positive 26.6 value.
+pub(crate) const fn advance_magnitude(amount: i32) -> i32 {
+    amount.saturating_abs()
+}
+
 /// Add two fixed-point coordinates and clamp the result to the signed 26.6 range.
 pub(crate) const fn fixed_sum(left: Fixed26_6, right: Fixed26_6) -> Fixed26_6 {
     left.saturating_add(right)

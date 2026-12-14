@@ -728,9 +728,13 @@ fn place_raw_glyph(
     };
     let along_x = writing_mode == WritingMode::HorizontalTb || upright;
     let (advance_x, advance_y) = if along_x {
-        (raw.x_advance.abs(), 0_i32)
+        (crate::units::advance_magnitude(raw.x_advance), 0_i32)
     } else {
-        (0_i32, raw.y_advance.abs().max(raw.x_advance.abs()))
+        (
+            0_i32,
+            crate::units::advance_magnitude(raw.y_advance)
+                .max(crate::units::advance_magnitude(raw.x_advance)),
+        )
     };
     let (offset_x, offset_y) = (raw.x_offset, raw_difference(0, raw.y_offset));
     GlyphPlacement {
@@ -1117,8 +1121,8 @@ mod tests {
         measured.x_advance = i32::MIN;
         measured.y_advance = i32::MIN;
         for (mode, advances) in [
-            (WritingMode::HorizontalTb, (i32::MAX, 0)),
-            (WritingMode::VerticalRl, (0, i32::MAX)),
+            (WritingMode::HorizontalTb, (i32::MAX, 0_i32)),
+            (WritingMode::VerticalRl, (0_i32, i32::MAX)),
         ] {
             let placed = place_raw_glyph(
                 &measured,
