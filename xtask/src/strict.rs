@@ -2398,6 +2398,29 @@ missing_docs_in_private_items = "deny"
     }
 
     #[test]
+    fn ledger_rejects_an_unrepresentable_total() {
+        let text = format!(
+            r#"[files."a.rs"]
+"clippy::panic" = {}
+[files."b.rs"]
+"clippy::panic" = 1
+"#,
+            usize::MAX
+        );
+        assert!(Ledger::read(&text).is_err());
+        let boundary = format!(
+            r#"[files."a.rs"]
+"clippy::panic" = {}
+"#,
+            usize::MAX
+        );
+        assert_eq!(
+            Ledger::read(&boundary).expect("the maximum fits").total(),
+            usize::MAX
+        );
+    }
+
+    #[test]
     fn a_ledger_counts_by_file_and_reads_a_debt_by_scope_and_group() {
         let counted = ledger(
             &[

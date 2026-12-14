@@ -494,6 +494,29 @@ mod tests {
     }
 
     #[test]
+    fn ledger_rejects_an_unrepresentable_total() {
+        let text = format!(
+            r#"[allow-attribute]
+"a.rs" = {}
+[glob-import]
+"b.rs" = 1
+"#,
+            usize::MAX
+        );
+        assert!(Ledger::parse(&text).is_err());
+        let boundary = format!(
+            r#"[allow-attribute]
+"a.rs" = {}
+"#,
+            usize::MAX
+        );
+        assert_eq!(
+            Ledger::parse(&boundary).expect("the maximum fits").total(),
+            usize::MAX
+        );
+    }
+
+    #[test]
     fn a_ledger_is_read_and_written_back_byte_for_byte() {
         let text = format!(
             "{PREAMBLE}[allow-attribute]\n\"a.rs\" = 1\n\n[glob-import]\n\"a.rs\" = 2\n\"b/c.rs\" = 3\n"
