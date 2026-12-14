@@ -951,6 +951,20 @@ mod tests {
     }
 
     #[test]
+    fn minimum_advance_has_a_representable_magnitude_on_both_axes() {
+        let (_, id, _) = fixture_fonts();
+        let mut measured = raw(&id);
+        measured.x_advance = i32::MIN;
+        measured.y_advance = i32::MIN;
+        for direction in [Direction::LeftToRight, Direction::TopToBottom] {
+            assert_eq!(
+                measured.inline_advance(direction),
+                crate::units::inline_extent(i32::MAX)
+            );
+        }
+    }
+
+    #[test]
     fn raw_advances_and_prepared_boundaries_are_directional_and_half_open() {
         let (_, id, _) = fixture_fonts();
         let glyph = raw(&id);

@@ -1111,6 +1111,35 @@ mod tests {
     use crate::{GlyphTransform, LayoutOptions, WritingMode};
 
     #[test]
+    fn minimum_advance_matches_the_physical_cell_on_both_axes() {
+        let (_, id, _) = fixture_fonts();
+        let mut measured = raw(&id);
+        measured.x_advance = i32::MIN;
+        measured.y_advance = i32::MIN;
+        for (mode, advances) in [
+            (WritingMode::HorizontalTb, (i32::MAX, 0)),
+            (WritingMode::VerticalRl, (0, i32::MAX)),
+        ] {
+            let placed = place_raw_glyph(
+                &measured,
+                &cluster(0..1, &id),
+                PlacementContext {
+                    source_range: 0..1,
+                    annotation: None,
+                    bidi_level: 0,
+                    inline: InlineOffset::zero(),
+                    block: BlockOffset::zero(),
+                    transform: GlyphTransform::Identity,
+                    writing_mode: mode,
+                    construct: None,
+                },
+            );
+            let (_, _, x, y, _, _) = placed.geometry_26_6();
+            assert_eq!((x, y), advances);
+        }
+    }
+
+    #[test]
     fn placement_origins_bidi_order_and_physical_geometry_are_exact() {
         let (_, id, _) = fixture_fonts();
         let prepared = PreparedText {
