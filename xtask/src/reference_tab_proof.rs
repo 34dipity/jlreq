@@ -2067,6 +2067,79 @@ mod tests {
             .expect("reprove restored source");
     }
 
+    type FramingChange = (&'static str, &'static str, Option<&'static str>);
+
+    fn byte_loop_controls() -> [FramingChange; 13] {
+        [
+            (
+                "| '\\n' -> Some",
+                "| '\\r' -> Some",
+                Some("byte-loop\t268435456\t13\t1048576\n"),
+            ),
+            (
+                "used = 268435456",
+                "used = 268435455",
+                Some("byte-loop\t268435455\t10\t1048576\n"),
+            ),
+            (
+                "length buffer = 1048576",
+                "length buffer = 1048575",
+                Some("byte-loop\t268435456\t10\t1048575\n"),
+            ),
+            ("length buffer = 0", "length buffer = 1", None),
+            ("used = 268435456", "used > 268435456", None),
+            ("Buffer.length buffer = 1048576", "used = 1048576", None),
+            ("collect (used + 1)", "collect used", None),
+            ("Buffer.clear buffer", "ignore buffer", None),
+            (
+                "Buffer.add_char buffer byte",
+                "Buffer.add_char buffer (Char.lowercase_ascii byte)",
+                None,
+            ),
+            ("exit 2", "exit 1", None),
+            ("| None -> ()", "| None -> die \"stop\"", None),
+            ("consumed remaining", "consumed (remaining - 1)", None),
+            ("print_char '\\n'", "print_char '\\r'", None),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn the_typed_byte_loop_tracks_the_buffer_and_the_first_excess_byte() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-byte-loop").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        super::prepare_ocaml(project).expect("typed modules");
+        let main = project.join("engines/ocaml/bin/jlreq_ocaml_engine.ml");
+        let original = fs::read_to_string(&main).expect("source");
+        let extract = || {
+            super::checked(project, "dune", &[
+                "build", "--root", ".", "--build-dir", "build", "-j", "2",
+                "engines/ocaml/bin/.jlreq_ocaml_engine.eobjs/byte/dune__exe__Jlreq_ocaml_engine.cmt",
+            ]).expect("compile the entry point");
+            super::checked(project, "./frontend", &["framing"])
+        };
+        let native = extract().expect("typed byte loop");
+        assert_eq!(native, "byte-loop\t268435456\t10\t1048576\n");
+        for (before, after, expected) in byte_loop_controls() {
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            write::file(&main, original.replace(before, after).as_bytes()).expect("changed reader");
+            match expected {
+                Some(program) => assert_eq!(extract().expect("changed limit"), program),
+                None => assert!(
+                    extract()
+                        .expect_err("unverified loop")
+                        .to_string()
+                        .contains("Failure(\"reader:"),
+                    "{after}"
+                ),
+            }
+        }
+        write::file(&main, original.as_bytes()).expect("restore");
+        assert_eq!(extract().expect("restored loop"), native);
+    }
+
     #[test]
     fn annotation_inventory_requires_every_option_and_grouping_case() {
         let mut report = String::new();
