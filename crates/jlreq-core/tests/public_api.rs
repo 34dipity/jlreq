@@ -4244,6 +4244,105 @@ fn page_sequence_considers_line_breaks_before_dismissing_a_heading() {
 }
 
 #[test]
+fn page_sequence_reserves_a_note_before_choosing_the_next_paragraph_measure() {
+    use jlreq_core::{BlockExtent, FootnotePlacement, InlineExtent, PageGrid, PagePlan};
+    let grid = PageGrid::new(1_000, 4, 4, 2).expect("grid");
+    let em = InlineExtent::from_units;
+    let style = Style::default();
+    let line = Paragraph::builder(shaped("日", Frame::FullEm, 1_000).expect("text"), em(4_000))
+        .build()
+        .expect("line");
+    let paragraphs = [(&line, &style); 3];
+    for (depth, expected) in [(665, 0), (666, 1)] {
+        let plan = PagePlan::new(grid)
+            .with_footnote(0, 0, &[(em(700), BlockExtent::from_units(depth))])
+            .expect("one footnote");
+        let pages = Composer::new()
+            .compose_page_sequence(&paragraphs, &plan)
+            .expect("which column");
+        assert_eq!(pages[2].positions()[0].column(), expected);
+        let [
+            (
+                0,
+                FootnotePlacement::Note {
+                    index: 0,
+                    position,
+                    rule: Some(rule),
+                },
+            ),
+        ] = pages[0].footnotes()
+        else {
+            panic!("one note and its rule")
+        };
+        assert_eq!(position.origin().coordinates(), (500, 4_000 - depth));
+        assert_eq!(rule.coordinates(), (0, 4_000 - depth - (depth + 1) / 2 - 2));
+        assert!(pages[1].footnotes().is_empty());
+    }
+}
+
+#[test]
+fn page_sequence_places_continuations_before_later_marks_and_assigns_one_rule() {
+    use jlreq_core::{BlockExtent, FootnotePlacement, InlineExtent, PageGrid, PagePlan};
+    let grid = PageGrid::new(1_000, 4, 4, 1).expect("grid");
+    let em = InlineExtent::from_units;
+    let style = Style::default();
+    let note = (em(500), BlockExtent::from_units(666));
+    let line = Paragraph::builder(shaped("日", Frame::FullEm, 1_000).expect("text"), em(4_000))
+        .build()
+        .expect("one");
+    let plan = PagePlan::new(grid)
+        .with_footnote(1, 0, &[note])
+        .expect("later note")
+        .with_footnote(0, 0, &[note; 4])
+        .expect("four rows");
+    let docs = Composer::new()
+        .compose_page_sequence(&[(&line, &style); 2], &plan)
+        .expect("two pages");
+    assert_eq!(docs[1].positions()[0].page(), 2);
+    let notes = docs
+        .iter()
+        .flat_map(|p| p.footnotes())
+        .map(|(id, placement)| {
+            let FootnotePlacement::Note {
+                position,
+                index,
+                rule,
+            } = placement
+            else {
+                panic!("note row")
+            };
+            (
+                *id,
+                *index,
+                position.page(),
+                position.origin().coordinates().1,
+                rule.is_some(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        notes,
+        [
+            (1, 0, 1, 1336, true),
+            (1, 1, 1, 2335, false),
+            (1, 2, 1, 3334, false),
+            (1, 3, 2, 2335, true),
+            (0, 0, 2, 3334, false)
+        ]
+    );
+    let bad = PagePlan::new(grid)
+        .with_footnote(0, 1, &[note])
+        .expect("defer the anchor check");
+    assert_eq!(
+        Composer::new()
+            .compose_pages(&line, &style, &bad)
+            .expect_err("partial cluster")
+            .code(),
+        "input.invalid-footnote-anchor"
+    );
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
