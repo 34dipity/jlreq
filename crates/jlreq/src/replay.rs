@@ -68,7 +68,8 @@ use crate::{
 
 /// Version line for a legacy continuous bundle.
 pub const FORMAT: &str = "jlreq.replay/1";
-const DOCUMENT_FORMAT: &str = "jlreq.replay/2";
+/// Version line for a document with continuous or paginated text.
+pub const DOCUMENT_FORMAT: &str = "jlreq.replay/2";
 const NORMAL_WEIGHT: u16 = FontStyle::NORMAL.weight();
 const NORMAL_WIDTH: u16 = FontStyle::NORMAL.width();
 
@@ -215,20 +216,36 @@ impl Bundle {
 /// Write a bundle that composes this layout again.
 #[must_use]
 pub fn write(document: &Document, options: &LayoutOptions, fonts: &FontLibrary) -> String {
-    let mut out = String::from(if options.page_format.is_some() {
+    let format = if options.page_format.is_some() {
         DOCUMENT_FORMAT
     } else {
         FORMAT
-    });
+    };
+    write_bundle(format, document, options, fonts)
+}
+
+/// Write a document bundle, including for a continuous layout.
+#[must_use]
+pub fn write_document(document: &Document, options: &LayoutOptions, fonts: &FontLibrary) -> String {
+    write_bundle(DOCUMENT_FORMAT, document, options, fonts)
+}
+
+fn write_bundle(
+    format: &str,
+    document: &Document,
+    options: &LayoutOptions,
+    fonts: &FontLibrary,
+) -> String {
+    let mut out = String::from(format);
     out.push('\n');
     write_text(&mut out, document.text());
     write_options(&mut out, options);
     write_faces(&mut out, fonts);
-    write_document(&mut out, document);
+    write_records(&mut out, document);
     out
 }
 
-/// Read a bundle written by [`write()`].
+/// Read a bundle written by [`write()`] or [`write_document()`].
 ///
 /// # Errors
 ///
@@ -424,7 +441,7 @@ fn write_faces(out: &mut String, fonts: &FontLibrary) {
     }
 }
 
-fn write_document(out: &mut String, document: &Document) {
+fn write_records(out: &mut String, document: &Document) {
     write_spans(out, document);
     write_paragraphs(out, document);
     write_breaks(out, document);
@@ -2201,7 +2218,7 @@ mod tests {
         positive_units, range_of, read, role_name, role_of, ruby_kind_name, ruby_kind_of,
         script_position_name, script_position_of, sha256, slant_name, slant_of, string_list,
         tab_alignment_name, tab_alignment_of, tag_of, tokens, unquote, variation_of, widow_of,
-        write, write_document, writing_mode_name, writing_mode_of,
+        write, write_records, writing_mode_name, writing_mode_of,
     };
     use crate::document::TextRole;
     use crate::{
@@ -2731,7 +2748,7 @@ mod tests {
             .unwrap();
         let document = builder.build().unwrap();
         let mut written = String::new();
-        write_document(&mut written, &document);
+        write_records(&mut written, &document);
         assert!(written.contains("paragraph-style 0..1 widow=allow\n"));
         assert!(!written.contains("tab-stops=stated"));
     }

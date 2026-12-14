@@ -90,9 +90,8 @@ fn saved_replays_migrate_to_documents_without_changing_the_request() -> Result<(
         );
     }
     let malformed = read("malformed.replay")?;
-    ensure_eq!(
-        jlreq::replay::read(&malformed).err().map(|err| err.code()),
-        Some("replay.unknown-format")
+    ensure!(
+        matches!(jlreq::replay::read(&malformed), Err(err) if err.code() == "replay.unknown-format")
     );
     Ok(())
 }

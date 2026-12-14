@@ -282,6 +282,7 @@ path = "jlreq::replay"
 items = [
   "Bundle",
   "DEFAULT_ATTEMPTS",
+  "DOCUMENT_FORMAT",
   "FORMAT",
   "Face",
   "Shrunk",
@@ -289,6 +290,7 @@ items = [
   "shrink",
   "shrink_within",
   "write",
+  "write_document",
 ]
 
 # One dedicated enum for every alternative the generated JLReq 2020 policy inventory records.
