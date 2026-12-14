@@ -1922,15 +1922,86 @@ mod tests {
         }
     }
 
+    const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
+    const AXIS: &str = "crates/jlreq-core/src/axis.rs";
+    const MODEL: &str = "proofs/lean/Jlreq/PageGrid.lean";
+    const GRID_REWRITES: &[(&str, &str, &str)] = &[
+        (
+            GRID,
+            "ordinal.checked_div(count)?.checked_add(1)?",
+            "ordinal.checked_div(count)?",
+        ),
+        (GRID, "self.page.div_euclid(2)", "self.page.div_euclid(3)"),
+        (
+            GRID,
+            "WritingMode::VerticalRl => page % 2 == 1",
+            "WritingMode::VerticalRl => page % 2 == 0",
+        ),
+        (MODEL, "ordinal / columns + 1", "ordinal / columns"),
+        (
+            MODEL,
+            "then decide (page % 2 = 1)",
+            "then decide (page % 2 = 0)",
+        ),
+        (
+            AXIS,
+            "end.units.checked_sub(self.units)",
+            "end.units.checked_add(self.units)",
+        ),
+        (
+            AXIS,
+            "coordinates: (block.units(), inline.units())",
+            "coordinates: (inline.units(), block.units())",
+        ),
+        (
+            GRID,
+            "self.lines.checked_sub(1)?.checked_sub(line)?",
+            "line",
+        ),
+        (
+            GRID,
+            "grid_origin(reversed, self.lines, self.line_gap)",
+            "grid_origin(line, self.lines, self.line_gap)",
+        ),
+        (MODEL, "(lines - 1 - line) leading", "line leading"),
+        (
+            AXIS,
+            "let intervals = count.checked_sub(1)?;",
+            "let intervals = count;",
+        ),
+        (
+            AXIS,
+            "cells.checked_add(spaces)",
+            "cells.checked_sub(spaces)",
+        ),
+        (
+            GRID,
+            "grid_span(self.columns, column_gap)",
+            "grid_span(self.lines, column_gap)",
+        ),
+        (
+            GRID,
+            "WritingMode::VerticalRl => (block, inline)",
+            "WritingMode::VerticalRl => (inline, block)",
+        ),
+        (
+            GRID,
+            "grid_span(characters, InlineExtent::zero())",
+            "grid_span(lines, InlineExtent::zero())",
+        ),
+        (
+            MODEL,
+            "let block := span em lines lineGap",
+            "let block := span em columns lineGap",
+        ),
+    ];
+
     #[test]
     fn page_grid_rejects_an_outer_gap_or_swapped_dimensions() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
         let mut errors = Vec::new();
         let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
-        let grid = "crates/jlreq-core/src/region/grid.rs";
-        let axis = "crates/jlreq-core/src/axis.rs";
-        let model = "proofs/lean/Jlreq/PageGrid.lean";
         super::page_grid::check(&tree).expect("production page grid");
         let rejects = |source: &Tree| {
             super::rust_findings(source, &catalogue, &BTreeMap::new())
@@ -1939,76 +2010,7 @@ mod tests {
         };
         assert!(errors.is_empty(), "{errors:?}");
         assert!(!rejects(&tree));
-        for (path, before, after) in [
-            (
-                grid,
-                "ordinal.checked_div(count)?.checked_add(1)?",
-                "ordinal.checked_div(count)?",
-            ),
-            (grid, "self.page.div_euclid(2)", "self.page.div_euclid(3)"),
-            (
-                grid,
-                "WritingMode::VerticalRl => page % 2 == 1",
-                "WritingMode::VerticalRl => page % 2 == 0",
-            ),
-            (model, "ordinal / columns + 1", "ordinal / columns"),
-            (
-                model,
-                "then decide (page % 2 = 1)",
-                "then decide (page % 2 = 0)",
-            ),
-            (
-                axis,
-                "end.units.checked_sub(self.units)",
-                "end.units.checked_add(self.units)",
-            ),
-            (
-                axis,
-                "coordinates: (block.units(), inline.units())",
-                "coordinates: (inline.units(), block.units())",
-            ),
-            (
-                grid,
-                "self.lines.checked_sub(1)?.checked_sub(line)?",
-                "line",
-            ),
-            (
-                grid,
-                "grid_origin(reversed, self.lines, self.line_gap)",
-                "grid_origin(line, self.lines, self.line_gap)",
-            ),
-            (model, "(lines - 1 - line) leading", "line leading"),
-            (
-                axis,
-                "let intervals = count.checked_sub(1)?;",
-                "let intervals = count;",
-            ),
-            (
-                axis,
-                "cells.checked_add(spaces)",
-                "cells.checked_sub(spaces)",
-            ),
-            (
-                grid,
-                "grid_span(self.columns, column_gap)",
-                "grid_span(self.lines, column_gap)",
-            ),
-            (
-                grid,
-                "WritingMode::VerticalRl => (block, inline)",
-                "WritingMode::VerticalRl => (inline, block)",
-            ),
-            (
-                grid,
-                "grid_span(characters, InlineExtent::zero())",
-                "grid_span(lines, InlineExtent::zero())",
-            ),
-            (
-                model,
-                "let block := span em lines lineGap",
-                "let block := span em columns lineGap",
-            ),
-        ] {
+        for &(path, before, after) in GRID_REWRITES {
             let original = tree.text(path).expect("production module").to_owned();
             assert_eq!(original.matches(before).count(), 1, "{before}");
             tree.texts

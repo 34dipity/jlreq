@@ -63,7 +63,13 @@ def lineOrigin (vertical : Bool) (em width lines columns leading gutter column l
     let columnStart := cellStart width column gutter
     if vertical then some (cellStart em (lines - 1 - line) leading, columnStart)
     else some (columnStart, cellStart em line leading)
-  else none";
+  else none
+
+def columnAddress (columns ordinal : Nat) : Nat × Nat :=
+  (ordinal / columns + 1, ordinal % columns)
+
+def spreadSide (vertical : Bool) (page : Nat) : Nat × Bool :=
+  (page / 2, if vertical then decide (page % 2 = 1) else decide (page % 2 = 0))";
 
 const EXTENT: &str = r"
 impl<A: Axis> Extent<A> {
@@ -106,7 +112,55 @@ impl PagePoint {
 ";
 
 const GEOMETRY: &str = r"
+impl PagePosition {
+    #[must_use]
+    pub const fn page(self) -> usize {
+        self.page
+    }
+
+    #[must_use]
+    pub const fn spread(self) -> usize {
+        self.page.div_euclid(2)
+    }
+
+    #[must_use]
+    pub const fn column(self) -> i32 {
+        self.column
+    }
+
+    #[must_use]
+    pub const fn is_left(self) -> bool {
+        self.left
+    }
+
+    #[must_use]
+    pub const fn origin(self) -> PagePoint {
+        self.origin
+    }
+}
+
 impl PageGrid {
+    #[must_use]
+    pub fn position(self, mode: WritingMode, ordinal: usize, line: i32) -> Option<PagePosition> {
+        let Ok(count) = usize::try_from(self.columns) else {
+            return None;
+        };
+        let page = ordinal.checked_div(count)?.checked_add(1)?;
+        let Ok(column) = i32::try_from(ordinal.checked_rem(count)?) else {
+            return None;
+        };
+        let left = match mode {
+            WritingMode::HorizontalTb => page % 2 == 0,
+            WritingMode::VerticalRl => page % 2 == 1,
+        };
+        let origin = self.line_origin(mode, column, line)?;
+        Some(PagePosition {
+            page,
+            column,
+            left,
+            origin,
+        })
+    }
     pub fn new(em: i32, characters: i32, lines: i32, columns: i32) -> Result<Self, InputError> {
         let cell = Size::square(em)?;
         let line_extent = cell

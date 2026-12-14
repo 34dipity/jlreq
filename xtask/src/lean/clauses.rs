@@ -77,6 +77,7 @@ fn figure_75(en: &str, ja: &str) -> bool {
 fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
         "lineOrigin" => ("line_origin", "none"),
+        "columnAddress" | "spreadSide" => ("position", "none"),
         "dimensions" => ("dimensions", "none"),
         "span" | "checkedSpan" => ("grid_span", "none"),
         "monoLeading" => ("ruby_reading_plan", "ruby_reading_plan.tsv"),
@@ -757,6 +758,23 @@ const GRID_PROGRESSION: [(&str, &str); 4] = [
 ];
 
 fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "2.6.2",
+        "Jlreq.PageGrid.paired_sides",
+        "spreadSide",
+        |en, ja| {
+            en.contains("even page and the left-hand page is always an odd page")
+                && en.contains("even page and the right-hand page is always an odd page")
+                && ja.contains("右ページは偶数ページ，左ページは奇数ページ")
+                && ja.contains("左ページは偶数ページ，右ページは奇数ページ")
+        },
+    );
+    require(
+        "2.3.2",
+        "Jlreq.PageGrid.column_partition",
+        "columnAddress",
+        |en, ja| ordered_passages(en, ja, &GRID_PROGRESSION),
+    );
     for name in ["Jlreq.PageGrid.leading_cell", "Jlreq.PageGrid.outside_grid"] {
         require("2.3.2", name, "lineOrigin", |en, ja| {
             ordered_passages(en, ja, &GRID_PROGRESSION)
