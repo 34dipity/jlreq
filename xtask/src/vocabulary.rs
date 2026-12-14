@@ -935,6 +935,23 @@ mod tests {
     use crate::shared;
     use std::collections::{BTreeMap, BTreeSet};
 
+    #[test]
+    fn construct_names_come_from_the_schema_branch_even_after_wide_text() {
+        let schema = r#"{"$defs":{"construct":{"oneOf":[
+          {"properties":{"kind": {"description":"@","const":"ruby"},"extra":{"enum":["other"]}}},
+          {"properties":{"kind":{"enum":["formula","warichu"]}}}
+        ]}}}"#
+            .replace('@', &"組".repeat(200));
+        assert_eq!(
+            super::construct_kinds_of_schema(&schema),
+            BTreeSet::from([
+                "ruby".to_owned(),
+                "formula".to_owned(),
+                "warichu".to_owned()
+            ])
+        );
+    }
+
     /// A glossary of one term, built by hand so a check has exactly one thing to find.
     fn one(anchor: &str, english: &str, japanese: &str, romaji: &str) -> Glossary {
         let term = Term {
