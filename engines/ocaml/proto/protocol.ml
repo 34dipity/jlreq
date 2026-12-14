@@ -564,8 +564,7 @@ let grid_span body count gap =
   if Int64.compare total 2147483647L > 0 then fail "page dimension exceeds i32";
   Int64.to_int total
 
-let document_response body =
-  closed "document" body [ "writing_mode"; "page"; "blocks" ];
+let page_geometry body =
   let page = required "document" body "page" in
   closed "page" page
     [ "em"; "characters_per_line"; "lines_per_column"; "columns"; "line_gap"; "column_gap" ];
@@ -580,17 +579,76 @@ let document_response body =
     | "vertical-rl" -> (block, inline)
     | other -> fail "invalid writing mode %s" other
   in
-  (match array_field "document" body "blocks" with
-  | [] -> ()
-  | _ :: _ -> fail "invalid document block");
   let grid =
     Json.Object
       [ ("width", Json.of_int width); ("height", Json.of_int height);
         ("line_extent", Json.of_int measure) ]
   in
-  Json.Object
-    [ ("grid", grid); ("diagnostics", Json.Array []); ("lines", Json.Array []);
-      ("spreads", Json.Array []) ]
+  (measure, grid)
+
+let document_block mode measure value =
+  closed "block" value [ "id"; "kind"; "text" ];
+  let id = string_field "block" value "id" in
+  if String.equal id "" then fail "empty block identifier";
+  exact_string value "kind" "paragraph";
+  let text = required "block" value "text" in
+  if Json.has "line_extent" text || Json.has "writing_mode" text then
+    fail "conflicting document settings";
+  let fields =
+    match Json.object_value text with
+    | None -> fail "block text must be an object"
+    | Some fields -> fields
+  in
+  let request =
+    Json.Object (("line_extent", Json.of_int measure) :: ("writing_mode", Json.String mode) :: fields)
+  in
+  let block =
+    match paragraph_of_json request with
+    | paragraph -> Ok paragraph
+    | exception Paragraph.Break_inside_construct offset -> Error offset
+  in
+  (id, block)
+
+module Block_ids = Set.Make (String)
+
+let document_response body =
+  closed "document" body [ "writing_mode"; "line_extent"; "page"; "blocks" ];
+  let blocks = array_field "document" body "blocks" in
+  let mode = string_field "document" body "writing_mode" in
+  let _direction = writing_mode_of_string "document" mode in
+  let measure, grid =
+    match Json.has "page" body, Json.has "line_extent" body with
+    | true, false ->
+      (match blocks with [] -> () | _ :: _ -> fail "invalid page block");
+      page_geometry body
+    | false, true ->
+      let extent = integer_field "document" body "line_extent" in
+      if extent <= 0 then fail "invalid line extent";
+      (extent, Json.Null)
+    | _ -> fail "expected a page grid or a line extent"
+  in
+  let paragraphs = List.map (document_block mode measure) blocks in
+  let identifiers = Block_ids.of_list (List.map fst paragraphs) in
+  if Block_ids.cardinal identifiers <> List.length paragraphs then fail "duplicate block identifier";
+  let tag id key item = Json.Object [ ("block_id", Json.String id); (key, item) ] in
+  let rec compose lines notes = function
+    | [] ->
+      Json.Object
+        [ ("grid", grid); ("diagnostics", Json.Array (List.rev notes));
+          ("lines", Json.Array (List.rev lines)); ("spreads", Json.Array []) ]
+    | (id, Error offset) :: _ ->
+      Json.Object [ ("refusal", Json.Object
+        [ ("block_id", Json.String id); ("code", Json.String break_inside_construct);
+          ("range", json_of_range (offset, offset)) ]) ]
+    | (id, Ok (paragraph, style)) :: rest ->
+      let layout = Pipeline.compose paragraph style in
+      let rows = List.fold_left (fun acc line -> tag id "line" (json_of_line line) :: acc)
+        lines layout.Layout.lines in
+      let diagnostics = List.fold_left (fun acc note -> tag id "diagnostic" (json_of_diagnostic note) :: acc)
+        notes layout.Layout.diagnostics in
+      compose rows diagnostics rest
+  in
+  compose [] [] paragraphs
 
 (** One NDJSON line as a request, or [None] for a blank line.
     Blank lines are ignored by the protocol, so they are not an error and do not consume an answer. *)

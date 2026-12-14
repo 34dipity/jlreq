@@ -465,6 +465,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.migrate_blocks"
+module = "Jlreq.Wire"
+statement = "(blocks : List (String × Items)) : migrate (blocks.map (fun b => (b.1, some b.2))) = .ok (blocks.flatMap (fun b => b.2.1.map (Prod.mk b.1)), blocks.flatMap (fun b => b.2.2.map (Prod.mk b.1)))"
+type = "∀ (blocks : List.{0} (Prod.{0, 0} String Jlreq.Wire.Items)), @Eq.{1} (Except.{0, 0} String (Prod.{0, 0} (List.{0} (Prod.{0, 0} String (List.{0} UInt8))) (List.{0} (Prod.{0, 0} String (List.{0} UInt8))))) (Jlreq.Wire.migrate (@List.map.{0, 0} (Prod.{0, 0} String Jlreq.Wire.Items) (Prod.{0, 0} String (Option.{0} Jlreq.Wire.Items)) (fun (b : Prod.{0, 0} String Jlreq.Wire.Items) => @Prod.mk.{0, 0} String (Option.{0} Jlreq.Wire.Items) (@Prod.fst.{0, 0} String Jlreq.Wire.Items b) (@Option.some.{0} Jlreq.Wire.Items (@Prod.snd.{0, 0} String Jlreq.Wire.Items b))) blocks)) (@Except.ok.{0, 0} String (Prod.{0, 0} (List.{0} (Prod.{0, 0} String (List.{0} UInt8))) (List.{0} (Prod.{0, 0} String (List.{0} UInt8)))) (@Prod.mk.{0, 0} (List.{0} (Prod.{0, 0} String (List.{0} UInt8))) (List.{0} (Prod.{0, 0} String (List.{0} UInt8))) (@List.flatMap.{0, 0} (Prod.{0, 0} String Jlreq.Wire.Items) (Prod.{0, 0} String (List.{0} UInt8)) (fun (b : Prod.{0, 0} String Jlreq.Wire.Items) => @List.map.{0, 0} (List.{0} UInt8) (Prod.{0, 0} String (List.{0} UInt8)) (@Prod.mk.{0, 0} String (List.{0} UInt8) (@Prod.fst.{0, 0} String Jlreq.Wire.Items b)) (@Prod.fst.{0, 0} (List.{0} (List.{0} UInt8)) (List.{0} (List.{0} UInt8)) (@Prod.snd.{0, 0} String Jlreq.Wire.Items b))) blocks) (@List.flatMap.{0, 0} (Prod.{0, 0} String Jlreq.Wire.Items) (Prod.{0, 0} String (List.{0} UInt8)) (fun (b : Prod.{0, 0} String Jlreq.Wire.Items) => @List.map.{0, 0} (List.{0} UInt8) (Prod.{0, 0} String (List.{0} UInt8)) (@Prod.mk.{0, 0} String (List.{0} UInt8) (@Prod.fst.{0, 0} String Jlreq.Wire.Items b)) (@Prod.snd.{0, 0} (List.{0} (List.{0} UInt8)) (List.{0} (List.{0} UInt8)) (@Prod.snd.{0, 0} String Jlreq.Wire.Items b))) blocks)))"
+model = "Jlreq.Wire.migrate"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.migrate_blocks_witness"
+rust = "none"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.first_refusal"
+module = "Jlreq.Wire"
+statement = "(prefixes : List (String × Items)) (id : String) (tail : List (String × Option Items)) : migrate (prefixes.map (fun b => (b.1, some b.2)) ++ (id, none) :: tail) = .error id"
+type = "∀ (prefixes : List.{0} (Prod.{0, 0} String Jlreq.Wire.Items)) (id : String) (tail : List.{0} (Prod.{0, 0} String (Option.{0} Jlreq.Wire.Items))), @Eq.{1} (Except.{0, 0} String (Prod.{0, 0} (List.{0} (Prod.{0, 0} String (List.{0} UInt8))) (List.{0} (Prod.{0, 0} String (List.{0} UInt8))))) (Jlreq.Wire.migrate (@HAppend.hAppend.{0, 0, 0} (List.{0} (Prod.{0, 0} String (Option.{0} Jlreq.Wire.Items))) (List.{0} (Prod.{0, 0} String (Option.{0} Jlreq.Wire.Items))) (List.{0} (Prod.{0, 0} String (Option.{0} Jlreq.Wire.Items))) (@instHAppendOfAppend.{0} (List.{0} (Prod.{0, 0} String (Option.{0} Jlreq.Wire.Items))) (@List.instAppend.{0} (Prod.{0, 0} String (Option.{0} Jlreq.Wire.Items)))) (@List.map.{0, 0} (Prod.{0, 0} String Jlreq.Wire.Items) (Prod.{0, 0} String (Option.{0} Jlreq.Wire.Items)) (fun (b : Prod.{0, 0} String Jlreq.Wire.Items) => @Prod.mk.{0, 0} String (Option.{0} Jlreq.Wire.Items) (@Prod.fst.{0, 0} String Jlreq.Wire.Items b) (@Option.some.{0} Jlreq.Wire.Items (@Prod.snd.{0, 0} String Jlreq.Wire.Items b))) prefixes) (@List.cons.{0} (Prod.{0, 0} String (Option.{0} Jlreq.Wire.Items)) (@Prod.mk.{0, 0} String (Option.{0} Jlreq.Wire.Items) id (@Option.none.{0} Jlreq.Wire.Items)) tail))) (@Except.error.{0, 0} String (Prod.{0, 0} (List.{0} (Prod.{0, 0} String (List.{0} UInt8))) (List.{0} (Prod.{0, 0} String (List.{0} UInt8)))) id)"
+model = "Jlreq.Wire.migrate"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.first_refusal_witness"
+rust = "none"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

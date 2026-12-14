@@ -102,17 +102,13 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
     Ok(())
 }
 
-pub(crate) fn read_document(
-    value: &Value,
-) -> Result<(jlreq_core::PageGrid, jlreq_core::WritingMode), ValidationError> {
-    let document = object(value, "document")?;
-    only_fields(document, &["writing_mode", "page", "blocks"], "document")?;
-    let mode = match writing_mode(document.get("writing_mode"))? {
-        "horizontal-tb" => jlreq_core::WritingMode::HorizontalTb,
-        "vertical-rl" => jlreq_core::WritingMode::VerticalRl,
-        _ => return Err("unknown writing mode".into()),
-    };
-    let page = object(required(document, "page")?, "page")?;
+pub(crate) struct DocumentInput<'a> {
+    pub(crate) grid: Option<(jlreq_core::PageGrid, jlreq_core::WritingMode)>,
+    pub(crate) blocks: Vec<(&'a str, Value)>,
+}
+
+fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
+    let page = object(value, "page")?;
     only_fields(
         page,
         &[
@@ -133,40 +129,108 @@ pub(crate) fn read_document(
         count("columns")?,
     )
     .map_err(|error| error.to_string())?;
-    let grid = grid
-        .with_gaps(
-            jlreq_core::BlockExtent::from_units(non_negative_i32(
-                page.get("line_gap"),
-                "line_gap",
-            )?),
-            jlreq_core::InlineExtent::from_units(non_negative_i32(
-                page.get("column_gap"),
-                "column_gap",
-            )?),
-        )
-        .map_err(|error| error.to_string())?;
-    if !array(required(document, "blocks")?, "blocks")?.is_empty() {
-        return Err("invalid document block".into());
+    grid.with_gaps(
+        jlreq_core::BlockExtent::from_units(non_negative_i32(page.get("line_gap"), "line_gap")?),
+        jlreq_core::InlineExtent::from_units(non_negative_i32(
+            page.get("column_gap"),
+            "column_gap",
+        )?),
+    )
+    .map_err(|error| error.to_string().into())
+}
+
+fn paragraph_block<'a>(
+    value: &'a Value,
+    mode: &str,
+    measure: i32,
+) -> Result<(&'a str, Value), ValidationError> {
+    let block = object(value, "block")?;
+    only_fields(block, &["id", "kind", "text"], "block")?;
+    let id = non_empty_string(block.get("id"), "block id")?;
+    required_string(block, "kind", "paragraph")?;
+    let fields = object(required(block, "text")?, "text")?;
+    if fields.contains_key("line_extent") || fields.contains_key("writing_mode") {
+        return Err("block text cannot override document geometry".into());
     }
-    Ok((grid, mode))
+    let mut paragraph = fields.clone();
+    paragraph.insert("line_extent".to_owned(), Value::from(measure));
+    paragraph.insert("writing_mode".to_owned(), Value::from(mode));
+    let text = Value::Object(paragraph);
+    validate_request(&text)?;
+    Ok((id, text))
+}
+
+pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
+    let document = object(value, "document")?;
+    only_fields(
+        document,
+        &["writing_mode", "page", "line_extent", "blocks"],
+        "document",
+    )?;
+    let mode = writing_mode(document.get("writing_mode"))?;
+    let (grid, measure) = match (document.get("page"), document.get("line_extent")) {
+        (Some(page), None) => {
+            let page = page_grid(page)?;
+            let direction = match mode {
+                "horizontal-tb" => jlreq_core::WritingMode::HorizontalTb,
+                "vertical-rl" => jlreq_core::WritingMode::VerticalRl,
+                _ => return Err("unknown writing mode".into()),
+            };
+            (Some((page, direction)), page.line_extent().units())
+        },
+        (None, Some(width)) => (None, positive_i32(Some(width), "line_extent")?),
+        _ => return Err("expected a page grid or a line extent".into()),
+    };
+    let blocks = array(required(document, "blocks")?, "blocks")?
+        .iter()
+        .map(|item| paragraph_block(item, mode, measure))
+        .collect::<Result<Vec<_>, _>>()?;
+    let input = DocumentInput { grid, blocks };
+    let mut ids = BTreeSet::new();
+    if input.blocks.iter().any(|(id, _)| !ids.insert(*id)) {
+        return Err("duplicate block identifier".into());
+    }
+    if input.grid.is_some() && !input.blocks.is_empty() {
+        return Err("invalid page block".into());
+    }
+    Ok(input)
 }
 
 fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
     let response = object(value, "document response")?;
+    if let Some(refusal) = response.get("refusal") {
+        only_fields(response, &["refusal"], "document refusal")?;
+        let mut body = object(refusal, "refusal")?.clone();
+        non_empty_string(body.remove("block_id").as_ref(), "block id")?;
+        return validate_response(&serde_json::json!({"refusal":body}));
+    }
     only_fields(
         response,
         &["grid", "lines", "spreads", "diagnostics"],
         "document response",
     )?;
-    let grid = object(required(response, "grid")?, "grid")?;
-    only_fields(grid, &["width", "height", "line_extent"], "grid")?;
-    for key in ["width", "height", "line_extent"] {
-        positive_i32(grid.get(key), key)?;
-    }
-    for key in ["lines", "spreads", "diagnostics"] {
-        if !array(required(response, key)?, key)?.is_empty() {
-            return Err(format!("invalid entry in {key}").into());
+    let grid = required(response, "grid")?;
+    if !grid.is_null() {
+        let grid = object(grid, "grid")?;
+        only_fields(grid, &["width", "height", "line_extent"], "grid")?;
+        for key in ["width", "height", "line_extent"] {
+            positive_i32(grid.get(key), key)?;
         }
+    }
+    if !array(required(response, "spreads")?, "spreads")?.is_empty() {
+        return Err("invalid spread".into());
+    }
+    for item in array(required(response, "lines")?, "lines")? {
+        let row = object(item, "document line")?;
+        only_fields(row, &["block_id", "line"], "document line")?;
+        non_empty_string(row.get("block_id"), "block id")?;
+        validate_line(required(row, "line")?)?;
+    }
+    for item in array(required(response, "diagnostics")?, "diagnostics")? {
+        let note = object(item, "document diagnostic")?;
+        only_fields(note, &["block_id", "diagnostic"], "document diagnostic")?;
+        non_empty_string(note.get("block_id"), "block id")?;
+        validate_diagnostic(required(note, "diagnostic")?)?;
     }
     Ok(())
 }

@@ -161,4 +161,50 @@ private theorem escape_control_witness :
     (escapeControl 27).all (fun byte => decide (32 ≤ byte.toNat)) = true :=
   escape_control 27
 
+/-- Encoded lines and diagnostics of a single successful paragraph. -/
+abbrev Items := List (List UInt8) × List (List UInt8)
+
+/-- Combine paragraphs without editing the bytes of a line or diagnostic.
+Absence of a paragraph result represents refusal at that identifier. -/
+def migrate : List (String × Option Items) →
+    Except String (List (String × List UInt8) × List (String × List UInt8))
+  | [] => .ok ([], [])
+  | (id, none) :: _ => .error id
+  | (id, some (ls, ds)) :: tail =>
+    match migrate tail with
+    | .error key => .error key
+    | .ok (rows, notes) => .ok (ls.map (Prod.mk id) ++ rows, ds.map (Prod.mk id) ++ notes)
+
+/-- Migration preserves both nested orders and every byte of each item. -/
+theorem migrate_blocks (blocks : List (String × Items)) :
+    migrate (blocks.map (fun b => (b.1, some b.2))) =
+      .ok (blocks.flatMap (fun b => b.2.1.map (Prod.mk b.1)),
+           blocks.flatMap (fun b => b.2.2.map (Prod.mk b.1))) := by
+  induction blocks with
+  | nil => rfl
+  | cons b bs ih =>
+    rcases b with ⟨id, ls, ds⟩
+    simp [migrate, ih]
+
+/-- Refusal discards the successful prefix and takes precedence over every later outcome. -/
+theorem first_refusal (prefixes : List (String × Items)) (id : String)
+    (tail : List (String × Option Items)) :
+    migrate (prefixes.map (fun b => (b.1, some b.2)) ++ (id, none) :: tail) = .error id := by
+  induction prefixes with
+  | nil => rfl
+  | cons b bs ih =>
+    rcases b with ⟨key, ls, ds⟩
+    simp [migrate, ih]
+
+/-- Reverse alphabetical identifiers and two distinct item sequences. -/
+private theorem migrate_blocks_witness :
+    migrate [("z", some ([[1], [2]], [[3]])), ("a", some ([[4]], []))] =
+      .ok ([("z", [1]), ("z", [2]), ("a", [4])], [("z", [3])]) :=
+  migrate_blocks [("z", [[1], [2]], [[3]]), ("a", [[4]], [])]
+
+/-- Two refusals follow a successful block. -/
+private theorem first_refusal_witness :
+    migrate [("a", some ([[1]], [])), ("b", none), ("c", none)] = .error "b" :=
+  first_refusal [("a", [[1]], [])] "b" [("c", none)]
+
 end Jlreq.Wire

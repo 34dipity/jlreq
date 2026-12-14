@@ -948,7 +948,7 @@ fn wire_document_migrates_every_legacy_paragraph_including_refusals() {
         let extent = text.remove("line_extent").expect("measure");
         let mode = text
             .remove("writing_mode")
-            .unwrap_or(json!("horizontal-tb"));
+            .unwrap_or_else(|| json!("horizontal-tb"));
         let block = measured_block("p", &Value::Object(text));
         let request = json!({"writing_mode":mode,"line_extent":extent,"blocks":[block]});
         input.push_str(&document_message(id, "request", &request).to_string());

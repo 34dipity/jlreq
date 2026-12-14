@@ -32,7 +32,9 @@
          (struct-out tab-stop)
          (struct-out paragraph)
          (struct-out page-grid)
-         parse-page
+         (struct-out measured-block)
+         (struct-out measured-document)
+         parse-document
          parse-request
          cluster-text
          cluster-size-of
@@ -225,10 +227,8 @@
   (unless (i32? result) (fail-input "page dimension exceeds i32"))
   result)
 
-(: parse-page (-> JsonObject page-grid))
-(define (parse-page request)
-  (closed! "document" request '(writing_mode page blocks))
-  (define mode (want-enum "writing_mode" (require-field request 'writing_mode) writing-modes))
+(: parse-page (-> JsonObject WritingMode page-grid))
+(define (parse-page request mode)
   (define body (want-object "page" (require-field request 'page)))
   (closed! "page" body '(em characters_per_line lines_per_column columns line_gap column_gap))
   (define (count [name : Symbol]) : Positive-Integer
@@ -239,11 +239,46 @@
   (define measure (grid-span em (count 'characters_per_line) 0))
   (define inline (grid-span measure (count 'columns) (gap 'column_gap)))
   (define block (grid-span em (count 'lines_per_column) (gap 'line_gap)))
-  (unless (null? (want-array "blocks" (require-field request 'blocks)))
-    (fail-input "invalid document block"))
   (if (eq? mode 'vertical-rl)
       (page-grid block inline measure)
       (page-grid inline block measure)))
+
+(struct measured-block ([id : String] [text : paragraph]) #:transparent)
+(struct measured-document ([grid : (Option page-grid)] [blocks : (Listof measured-block)]) #:transparent)
+
+(: parse-block (-> Json String Positive-Integer measured-block))
+(define (parse-block value mode measure)
+  (define body (want-object "block" value))
+  (closed! "block" body '(id kind text))
+  (define id (want-string "id" (require-field body 'id)))
+  (when (string=? id "") (fail-input "empty block identifier"))
+  (unless (equal? (require-field body 'kind) "paragraph") (fail-input "unknown block kind"))
+  (define text (want-object "text" (require-field body 'text)))
+  (when (or (hash-has-key? text 'line_extent) (hash-has-key? text 'writing_mode))
+    (fail-input "conflicting document settings"))
+  (define request : JsonObject (hash-set (hash-set text 'line_extent measure) 'writing_mode mode))
+  (measured-block id (parse-request request)))
+
+(: parse-document (-> JsonObject measured-document))
+(define (parse-document request)
+  (closed! "document" request '(writing_mode page line_extent blocks))
+  (define mode (want-enum "writing_mode" (require-field request 'writing_mode) writing-modes))
+  (when (equal? (hash-has-key? request 'page) (hash-has-key? request 'line_extent))
+    (fail-input "expected a page grid or a line extent"))
+  (define grid (and (hash-has-key? request 'page) (parse-page request mode)))
+  (define measure (if grid (page-grid-measure grid)
+                      (want-positive "line_extent" (require-field request 'line_extent))))
+  (define blocks
+    (for/list : (Listof measured-block) ([value (in-list (want-array "blocks" (require-field request 'blocks)))])
+      (parse-block value (symbol->string mode) measure)))
+  (when (and grid (pair? blocks)) (fail-input "invalid page block"))
+  (define seen : (HashTable String Boolean) (make-hash))
+  (for ([one (in-list blocks)])
+    (define key (measured-block-id one))
+    (when (hash-has-key? seen key) (fail-input "duplicate block identifier"))
+    (hash-set! seen key #t))
+  (measured-document grid blocks))
+
 (: alignments (Listof (Pairof String Alignment)))
 (define alignments '(("start" . start) ("center" . center) ("end" . end) ("justify" . justify)))
 (: break-kinds (Listof (Pairof String BreakKind)))

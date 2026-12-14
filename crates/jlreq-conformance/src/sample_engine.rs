@@ -116,12 +116,39 @@ fn paragraph_response(request: &Value) -> Result<Value, RunError> {
 }
 
 fn document_response(request: &Value) -> Result<Value, RunError> {
-    let (grid, mode) = read_document(request)?;
-    let (width, height) = grid.dimensions(mode);
-    Ok(json!({
-        "grid": {"width":width, "height":height, "line_extent":grid.line_extent().units()},
-        "lines":[], "spreads":[], "diagnostics":[]
-    }))
+    let input = read_document(request)?;
+    let grid = input.grid.map(|(page, mode)| {
+        let (width, height) = page.dimensions(mode);
+        json!({"width": width, "height": height, "line_extent": page.line_extent().units()})
+    });
+    let mut rows = Vec::new();
+    let mut diagnostics = Vec::new();
+    for (id, paragraph) in input.blocks {
+        let mut answer = paragraph_response(&paragraph)?;
+        if let Some(refusal) = answer.get_mut("refusal").and_then(Value::as_object_mut) {
+            refusal.insert("block_id".to_owned(), Value::from(id));
+            return Ok(answer);
+        }
+        let lines = answer
+            .get("lines")
+            .and_then(Value::as_array)
+            .ok_or("missing lines")?;
+        rows.extend(
+            lines
+                .iter()
+                .map(|line| json!({"block_id": id, "line": line})),
+        );
+        let notes = answer
+            .get("diagnostics")
+            .and_then(Value::as_array)
+            .ok_or("missing diagnostics")?;
+        diagnostics.extend(
+            notes
+                .iter()
+                .map(|note| json!({"block_id": id, "diagnostic": note})),
+        );
+    }
+    Ok(json!({"grid": grid, "lines": rows, "spreads": [], "diagnostics": diagnostics}))
 }
 
 fn run_stream(

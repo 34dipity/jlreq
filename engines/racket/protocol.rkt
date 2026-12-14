@@ -94,14 +94,37 @@
 (: answer (-> request JsonObject))
 (define (answer one)
   (if (document-request? one)
-      (let ([grid (parse-page (request-body one))])
-        (hasheq 'protocol document-protocol 'spec specification 'id (request-id one)
-                'response
-                (hasheq 'diagnostics '() 'lines '() 'spreads '()
-                        'grid (hasheq 'width (page-grid-width grid)
-                                      'height (page-grid-height grid)
-                                      'line_extent (page-grid-measure grid)))))
+      (hasheq 'protocol document-protocol 'spec specification 'id (request-id one)
+              'response (document-answer (parse-document (request-body one))))
       (paragraph-answer one)))
+
+(: document-answer (-> measured-document JsonObject))
+(define (document-answer document)
+  (define grid (measured-document-grid document))
+  (define geometry : Json
+    (if grid
+        (hasheq 'width (page-grid-width grid) 'height (page-grid-height grid)
+                'line_extent (page-grid-measure grid))
+        'null))
+  (let loop : JsonObject ([remaining : (Listof measured-block) (measured-document-blocks document)]
+                          [rows : (Listof Json) '()] [notes : (Listof Json) '()])
+    (cond
+      [(null? remaining)
+       (hasheq 'grid geometry 'lines (reverse rows) 'diagnostics (reverse notes) 'spreads '())]
+      [else
+       (define block (car remaining))
+       (define id (measured-block-id block))
+       (with-handlers ([refusal?
+                        (lambda ([raised : refusal])
+                          (define at (refusal-offset raised))
+                          (hasheq 'refusal (hasheq 'block_id id 'code (refusal-code raised)
+                                                   'range (list at at))))])
+         (define-values (lines diagnostics) (compose (measured-block-text block)))
+         (loop (cdr remaining)
+               (for/fold ([acc : (Listof Json) rows]) ([row (in-list lines)])
+                 (cons (hasheq 'block_id id 'line (line->json row)) acc))
+               (for/fold ([acc : (Listof Json) notes]) ([note (in-list diagnostics)])
+                 (cons (hasheq 'block_id id 'diagnostic (diagnostic->json note)) acc))))])))
 
 (: paragraph-answer (-> request JsonObject))
 (define (paragraph-answer one)

@@ -50,7 +50,7 @@ respondWith :: (Request -> Either EngineError Response) -> String -> Either Stri
 respondWith compose input = do
   (version, identifier, body) <- decodeEnvelope input
   if version == "jlreq.conformance/2" then
-    encodeEnvelope version identifier <$> documentResponse body
+    encodeEnvelope version identifier <$> documentResponse compose body
   else do
     request <- paragraphRequest body
     case compose request of
@@ -63,10 +63,54 @@ gridSpan cell countCells gap = do
   ensure (extent <= 2147483647) "Page dimension exceeds i32."
   pure extent
 
-documentResponse :: Json -> Either String Json
-documentResponse input = do
-  document <- object ["page", "writing_mode", "blocks"] input
-  mode <- required "writing_mode" (enum [("horizontal-tb", HorizontalTb), ("vertical-rl", VerticalRl)]) document
+documentResponse :: (Request -> Either EngineError Response) -> Json -> Either String Json
+documentResponse compose input = do
+  document <- object ["page", "line_extent", "writing_mode", "blocks"] input
+  mode <- required "writing_mode" stringValue document
+  ensure (mode `elem` ["horizontal-tb", "vertical-rl"]) "Invalid writing mode."
+  blocks <- required "blocks" (array Right) document
+  (measure, grid) <- case (lookup "page" document, lookup "line_extent" document) of
+    (Just _, Nothing) -> do
+      ensure (null blocks) "Invalid page block."
+      pageGeometry document mode
+    (Nothing, Just extent) -> do
+      width <- positive extent
+      pure (width, Null)
+    _ -> Left "Expected a page grid or a line extent."
+  paragraphs <- traverse (measuredBlock mode measure) blocks
+  let ids = map fst paragraphs
+  ensure (length ids == Set.size (Set.fromList ids)) "Duplicate block identifier."
+  results <- traverse renderBlock paragraphs
+  case [(key, r) | (key, Refusal r) <- results] of
+    (key, r):_ -> pure (Object [("refusal", Object [("block_id", StringValue key), ("code", StringValue "input.break-inside-construct"), ("range", rangeJson r)])])
+    [] -> do
+      let item key name value = Object [("block_id", StringValue key), (name, value)]
+          rows = [item key "line" (lineJson one) | (key, Layout ls _) <- results, one <- ls]
+          notes = [item key "diagnostic" (diagnosticJson one) | (key, Layout _ ds) <- results, one <- ds]
+      pure (Object [("grid", grid), ("lines", Array rows), ("spreads", Array []), ("diagnostics", Array notes)])
+  where
+    renderBlock (key, request) = case compose request of
+      Left (EngineError message) -> Left (Text.unpack message)
+      Right answer -> Right (key, answer)
+
+measuredBlock :: String -> Unit -> Json -> Either String (String, Request)
+measuredBlock mode measure input = do
+  block <- object ["kind", "id", "text"] input
+  key <- required "id" stringValue block
+  ensure (not (null key)) "Empty block identifier."
+  kind <- required "kind" stringValue block
+  ensure (kind == "paragraph") "Unknown block kind."
+  fields <- required "text" textFields block
+  request <- paragraphRequest (Object (("writing_mode", StringValue mode) : ("line_extent", Number measure) : fields))
+  pure (key, request)
+  where
+    textFields (Object fields) = do
+      ensure (all ((`notElem` ["line_extent", "writing_mode"]) . fst) fields) "Conflicting document settings."
+      pure fields
+    textFields _ = Left "Invalid block text."
+
+pageGeometry :: [(String, Json)] -> String -> Either String (Unit, Json)
+pageGeometry document mode = do
   fields <- required "page" (object ["em", "characters_per_line", "lines_per_column", "columns", "line_gap", "column_gap"]) document
   em <- required "em" positive fields
   characters <- required "characters_per_line" positive fields
@@ -77,13 +121,9 @@ documentResponse input = do
   measure <- gridSpan em characters 0
   inline <- gridSpan measure columns columnGap
   block <- gridSpan em linesPerColumn lineGap
-  blocks <- required "blocks" (array Right) document
-  ensure (null blocks) "Invalid document block."
-  let (width, height) = case mode of
-        HorizontalTb -> (inline, block)
-        VerticalRl -> (block, inline)
+  let (width, height) = if mode == "vertical-rl" then (block, inline) else (inline, block)
       grid = Object [("width", Number width), ("height", Number height), ("line_extent", Number measure)]
-  pure (Object [("grid", grid), ("lines", Array []), ("spreads", Array []), ("diagnostics", Array [])])
+  pure (measure, grid)
 
 spaces :: ReadP ()
 spaces = () <$ munch (`elem` " \t\r\n")

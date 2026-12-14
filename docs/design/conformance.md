@@ -53,6 +53,18 @@ Each response echoes the protocol of its own request.
 A suite can mix both versions.
 
 The document lists its blocks in logical order.
+Use `line_extent` for continuous composition or `page` for pagination.
+The document must have exactly one of the two fields.
+Choose `horizontal-tb` or `vertical-rl` in the required `writing_mode` field.
+Each paragraph has a unique nonempty string `id`, the `kind` value `paragraph`, and a `text` object.
+The object holds the version 1 request fields except for the measure and writing mode, which apply to the entire document.
+
+Continuous composition returns a null `grid` and an empty `spreads` array.
+Each entry in `lines` or `diagnostics` pairs a `block_id` with the original `line` or `diagnostic`.
+Byte ranges refer to the source of the named paragraph.
+The first refused paragraph yields a single `refusal` with the original code and range and the added `block_id`.
+Later requests remain independent.
+
 The page grid uses integer caller units.
 The following request reproduces the horizontal two-column example in [JLReq §2.4.2](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#considerations_in_designing_the_kihonhanmen).
 
