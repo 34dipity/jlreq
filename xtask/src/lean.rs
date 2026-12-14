@@ -3261,6 +3261,45 @@ mod tests {
     }
 
     #[test]
+    fn occurrence_keys_reject_lost_nuls_and_wrong_fallbacks() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("tracked sources");
+        let path = "crates/jlreq-core/src/spec.rs";
+        let original = tree.text(path).expect("classification").to_owned();
+        assert!(super::clauses::pair_lookup(&tree).is_ok());
+        for (before, after) in [
+            (
+                "if second == Some('\\0') {\n        return None;",
+                "if second != Some('\\0') {\n        return None;",
+            ),
+            (
+                "second.map_or(0, u32::from)])",
+                "second.map_or(1, u32::from)])",
+            ),
+            (
+                "let Some(key) = occurrence_key(first, second)",
+                "let Some(key) = occurrence_key(first, None)",
+            ),
+            (
+                "if unlisted == UnlistedCodePoint::Ideographic || frame != Frame::Proportional {\n        IDEOGRAPH",
+                "if unlisted == UnlistedCodePoint::Ideographic && frame != Frame::Proportional {\n        IDEOGRAPH",
+            ),
+            (
+                "if candidates.is_empty() {\n        return unlisted_class(frame, unlisted);",
+                "if candidates.is_empty() {\n        return IDEOGRAPH;",
+            ),
+        ] {
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(path.to_owned(), original.replace(before, after));
+            assert!(
+                super::clauses::pair_lookup(&tree).is_err(),
+                "accepted {after}"
+            );
+        }
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
