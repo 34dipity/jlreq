@@ -49,6 +49,54 @@ fn tate_chu_yoko_gives_the_odd_unit_to_the_right() {
 }
 
 #[kani::proof]
+fn placed_line_ranges_match_the_selected_cluster_boundaries() {
+    use super::LineContext;
+    use crate::axis::InlineExtent;
+    use crate::model::Cluster;
+    let start = kani::any::<usize>();
+    let end = kani::any::<usize>();
+    let a = kani::any::<usize>();
+    let b = kani::any::<usize>();
+    let c = kani::any::<usize>();
+    kani::assume(a < b && b < c);
+    let clusters = [
+        Cluster::new(a..b, InlineExtent::zero()),
+        Cluster::new(b..c, InlineExtent::zero()),
+    ];
+    let actual = LineContext {
+        start,
+        end,
+        index: kani::any(),
+    }
+    .source_range(&clusters);
+    let expected = match (start, end) {
+        (0, 1) => Ok(a..b),
+        (1, 2) => Ok(b..c),
+        (0, 2) => Ok(a..c),
+        (0, 0) | (1, 1) | (2, 2) => Ok(0..0),
+        _ => Err(super::ComposeError::Invariant(
+            super::InvariantId::ClusterSourceInvalid,
+        )),
+    };
+    kani::assert(
+        actual == expected,
+        "jlreq-law-assertion:line-source-covers-only-selected-clusters",
+    );
+    kani::cover!(start > end && end <= 2, "jlreq-law-branch:reversed-source");
+    kani::cover!(
+        start == 0 && end == usize::MAX,
+        "jlreq-law-branch:stale-source"
+    );
+    kani::cover!(start == 0 && end == 2, "jlreq-law-branch:both-clusters");
+    kani::cover!(
+        start == 1 && end == 2,
+        "jlreq-law-branch:only-second-cluster"
+    );
+    kani::cover!(start == 2 && end == 2, "jlreq-law-branch:empty-suffix");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn rendered_units_consume_a_nonempty_interval_inside_the_line() {
     let start = kani::any::<usize>();
     let local = kani::any::<usize>();

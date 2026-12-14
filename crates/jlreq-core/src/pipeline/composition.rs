@@ -16,7 +16,7 @@ use crate::layout::{
     TrimSide,
 };
 use crate::limits::{ComposeError, CompositionLimits, CompositionResource, InvariantId};
-use crate::model::WritingMode;
+use crate::model::{Cluster, WritingMode};
 use crate::paragraph::{Alignment, Paragraph, Widow};
 use crate::style::Style;
 use crate::trace::{Categories, Fact, Phase, RuleAddress, SearchCost, Site, Trace};
@@ -348,6 +348,14 @@ struct CandidateEvaluation {
 }
 
 impl LineContext {
+    fn source_range(self, all: &[Cluster]) -> Result<Range<usize>, ComposeError> {
+        let clusters = all.get(self.start..self.end).ok_or_else(invalid_cluster)?;
+        Ok(clusters
+            .first()
+            .zip(clusters.last())
+            .map_or(0..0, |(first, last)| first.range().start..last.range().end))
+    }
+
     pub(super) const fn with_style<'a>(
         self,
         paragraph: &'a Paragraph,
@@ -1611,11 +1619,7 @@ impl Composer {
             ..
         } = preparation;
         let PositionedLine { body, block_origin } = positioned;
-        let clusters = paragraph
-            .text
-            .clusters()
-            .get(context.start..context.end)
-            .ok_or_else(invalid_cluster)?;
+        let range = context.source_range(paragraph.text.clusters())?;
         let PlannedLineBody {
             rendered,
             ruby,
@@ -1636,10 +1640,6 @@ impl Composer {
             trace,
         );
 
-        let range = clusters
-            .first()
-            .zip(clusters.last())
-            .map_or(0..0, |(first, last)| first.range().start..last.range().end);
         let occupied = WideOffset::<Inline>::from_wide(alignment_offset)
             .extent_to(cursor)
             .units();
@@ -1728,16 +1728,7 @@ fn plan_line_ruby(
     trace: &Trace,
 ) -> Result<PlannedRubyAttachments, ComposeError> {
     let context = preparation.context;
-    let clusters = preparation
-        .paragraph
-        .text
-        .clusters()
-        .get(context.start..context.end)
-        .ok_or_else(|| ComposeError::invariant(InvariantId::ClusterSourceInvalid))?;
-    let source_range = clusters
-        .first()
-        .zip(clusters.last())
-        .map_or(0..0, |(first, last)| first.range().start..last.range().end);
+    let source_range = context.source_range(preparation.paragraph.text.clusters())?;
     plan_ruby_attachments(
         &RubyAttachmentsInput {
             paragraph: preparation.paragraph,
