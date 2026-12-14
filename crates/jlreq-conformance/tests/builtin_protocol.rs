@@ -2110,6 +2110,26 @@ fn wire_document_keeps_nul_in_an_unlisted_proportional_cluster() {
 }
 
 #[test]
+fn wire_document_uses_the_declared_class_for_long_unlisted_clusters() {
+    for (setting, advance) in [("by-frame", 1250), ("ideographic", 1000)] {
+        let text = json!({
+            "source":"日abc日","size":{"inline":1000,"block":1000},"frame":"proportional",
+            "clusters":[{"range":[0,3],"advance":1000},{"range":[3,6],"advance":1000},{"range":[6,9],"advance":1000}],
+            "breaks":[{"offset":3,"kind":"allowed"},{"offset":6,"kind":"allowed"}],
+            "style":{"classification.unlisted_code_point": setting}
+        });
+        let request = json!({"writing_mode":"horizontal-tb","line_extent":6000,"blocks":[measured_block("p",&text)]});
+        let response =
+            document_body("unlisted-triple", &request).expect("one proportional cluster");
+        let members = &response["lines"][0]["line"]["clusters"];
+        assert_eq!(members[1]["range"], json!([3, 6]));
+        assert_eq!(members[0]["advance"], advance);
+        assert_eq!(members[1]["advance"], advance);
+        assert_eq!(members[2]["advance"], 1000);
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");

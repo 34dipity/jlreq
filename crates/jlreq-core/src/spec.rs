@@ -850,6 +850,28 @@ mod tests {
     }
 
     #[test]
+    fn longer_clusters_follow_the_unlisted_policy_in_both_directions() {
+        for piece in ["abc", "日\0\0", "a\u{301}\u{302}"] {
+            for writing_mode in WritingMode::ALL {
+                for (unlisted, expected) in [
+                    (UnlistedCodePoint::ByFrame, 27_u8),
+                    (UnlistedCodePoint::Ideographic, 19_u8),
+                ] {
+                    let context = super::Classification {
+                        frame: Frame::Proportional,
+                        role: None,
+                        writing_mode,
+                        unlisted,
+                        ambiguous: AmbiguousContext::LowestClass,
+                        grouped: GroupedNumeralQualification::ByRole,
+                    };
+                    assert_eq!(class_of(piece, context), expected, "{piece:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn classification_policy_switches_are_applied_after_generated_membership() {
         assert_eq!(
             class_of(
