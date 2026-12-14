@@ -102,11 +102,15 @@
 
 (: position-row (-> page-grid Integer Integer Integer JsonObject page-row))
 (define (position-row grid ordinal start depth row)
+  (position-inset-row grid ordinal start depth 0 row))
+
+(: position-inset-row (-> page-grid Integer Integer Integer Integer JsonObject page-row))
+(define (position-inset-row grid ordinal start depth inset row)
   (define columns (page-grid-columns grid))
   (define column (remainder ordinal columns))
   (define page (add1 (quotient ordinal columns)))
   (define vertical? (eq? (page-grid-mode grid) 'vertical-rl))
-  (define inline (* column (page-grid-column-step grid)))
+  (define inline (+ inset (* column (page-grid-column-step grid))))
   (define across (- (page-grid-width grid) start depth))
   (page-row ordinal
             (hash-set (hash-set (hash-set (hash-set row 'page page) 'column column)
@@ -351,6 +355,80 @@
        (define placed (position-row grid ordinal (- upper depth) depth (marked-data item)))
        (loop (cdr pending) ordinal upper lower notes (cons placed done))])))
 
+(define-type PictureMarks (Listof (Pairof Integer picture)))
+
+(: picture-marks (-> (Listof marked-line) (Listof picture) PictureMarks))
+(define (picture-marks rows pictures)
+  (define pending : (HashTable String (Listof picture)) (make-hash))
+  (define (before? [a : picture] [b : picture]) : Boolean
+    (< (picture-offset a) (picture-offset b)))
+  (for ([pic (in-list (reverse (sort pictures before?)))])
+    (define key (picture-target pic))
+    (hash-set! pending key (cons pic (hash-ref pending key (lambda () '())))))
+  (define marks
+    (for/fold ([acc : PictureMarks '()]) ([row (in-list rows)] [i (in-naturals)])
+      (define key (marked-line-id row))
+      (define end (line-end (marked-line-item row)))
+      (let attach : PictureMarks ([left : (Listof picture) (hash-ref pending key (lambda () '()))]
+                                  [done : PictureMarks acc])
+        (cond
+          [(and (pair? left) (< (picture-offset (car left)) end))
+           (attach (cdr left) (cons (cons i (car left)) done))]
+          [else (hash-set! pending key left) done]))))
+  (unless (= (length marks) (length pictures)) (fail "unplaced illustration mark"))
+  (reverse marks))
+
+(: illustrated-rows (-> page-grid (Listof marked-line) (Listof picture) (U picture (Listof page-row))))
+(define (illustrated-rows grid rows pictures)
+  (define count (page-grid-lines grid))
+  (define step (page-grid-line-step grid))
+  (define gap (- step (page-grid-em grid)))
+  (define height (- (* step count) gap))
+  (define (body [slot : Integer] [limit : Integer] [used : Integer] [pending : (Listof marked-line)]
+                [result : (Listof page-row)]) : (Values Integer (Listof marked-line) (Listof page-row))
+    (cond
+      [(and (< slot limit) (pair? pending))
+       (define row (position-row grid (quotient slot count) (* (remainder slot count) step)
+                                 (page-grid-em grid) (marked-data (car pending))))
+       (body (add1 slot) limit (add1 used) (cdr pending) (cons row result))]
+      [else (values used pending result)]))
+  (define total (length rows))
+  (let place : (U picture (Listof page-row)) ([slot : Integer 0] [used : Integer 0]
+                                               [waiting : (Listof marked-line) rows]
+                                               [marks : PictureMarks (picture-marks rows pictures)]
+                                               [done : (Listof page-row) '()])
+    (cond
+      [(null? marks)
+       (define-values (_ rest acc) (body slot (+ slot total) used waiting done))
+       (reverse acc)]
+      [else
+       (define pic (cdar marks))
+       (define width (extent-inline (picture-size pic)))
+       (define depth (extent-block (picture-size pic)))
+       (define after (+ slot (max 0 (- (add1 (caar marks)) used))))
+       (define edge (* count (add1 (quotient (sub1 after) count))))
+       (define room (max 0 (- (* (- edge after) step) gap)))
+       (define cells (add1 (quotient (sub1 (+ depth gap)) step)))
+       (define-values (first at label)
+         (cond
+           [(<= depth room)
+            (values after (+ (* (remainder after count) step) (quotient (- (* cells step) gap depth) 2))
+                    "after-reference")]
+           [(and (>= (- edge cells) slot)
+                 (>= (* room (picture-outside pic)) (* (- depth room) (picture-inside pic))))
+            (values (- edge cells) (- height depth) "column-foot")]
+           [else (values edge 0 "next-column")]))
+       (cond
+         [(or (> depth height) (> width (page-grid-measure grid))) pic]
+         [else
+          (define-values (taken rest prior) (body slot first used waiting done))
+          (define anchor : Json (hasheq 'block_id (picture-target pic) 'offset (picture-offset pic)))
+          (define data : Json (hasheq 'size (hasheq 'inline width 'block depth) 'anchor anchor 'placement label))
+          (define fields : JsonObject (hasheq 'block_id (picture-id pic) 'illustration data))
+          (define inset (quotient (- (page-grid-measure grid) width) 2))
+          (define placed (position-inset-row grid (quotient first count) at depth inset fields))
+          (place (+ first cells) taken rest (cdr marks) (cons placed prior))])])))
+
 (: footnote-answer (-> measured-document page-grid Json JsonObject))
 (define (footnote-answer doc grid geometry)
   (define layouts : ComposedBlocks (make-hash))
@@ -358,8 +436,13 @@
   (let loop : JsonObject ([remaining : (Listof measured-block) all] [reports : (Listof Json) '()])
     (cond
       [(null? remaining)
-       (define ordered (noted-columns grid (footnote-events doc layouts)))
+       (define events (footnote-events doc layouts))
+       (define pictures (measured-document-pictures doc))
+       (define ordered (if (null? pictures) (noted-columns grid events) (illustrated-rows grid events pictures)))
        (cond
+         [(picture? ordered)
+          (hasheq 'refusal (hasheq 'block_id (picture-id ordered) 'code "layout.illustration-does-not-fit"
+                                   'range '(0 0)))]
          [(marked-line? ordered)
           (define line (marked-line-item ordered))
           (hasheq 'refusal (hasheq 'block_id (marked-line-id ordered) 'code "layout.footnote-does-not-fit"
@@ -389,7 +472,7 @@
         (hasheq 'width (page-grid-width grid) 'height (page-grid-height grid)
                 'line_extent (page-grid-measure grid))
         'null))
-  (if (and grid (pair? (measured-document-notes document)))
+  (if (and grid (or (pair? (measured-document-notes document)) (pair? (measured-document-pictures document))))
       (footnote-answer document grid geometry)
       (block-answer document grid geometry)))
 

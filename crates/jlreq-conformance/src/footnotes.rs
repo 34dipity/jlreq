@@ -4,7 +4,7 @@
 
 //! Connect measured lines to footnote marks and physical continuations.
 
-use super::validation::{DocumentInput, NoteInput};
+use super::validation::{DocumentInput, FigureInput, NoteInput};
 use super::{RunError, Unanswered, compose_block, layout_json, position_rows, spreads_json};
 use jlreq_core::{
     FlowLine, FootnoteLine, FootnotePlacement, InlineExtent, PageGrid, PagePoint, PagePosition,
@@ -35,16 +35,12 @@ fn refusal(id: &str, code: &str, range: std::ops::Range<usize>) -> Value {
 }
 
 impl<'a> Contents<'a> {
-    fn target(&self, note: &NoteInput<'_>) -> Result<usize, RunError> {
-        let Some((_, &index)) = self
-            .marks
-            .range((note.target, 0)..=(note.target, note.byte))
-            .next_back()
-        else {
+    fn target(&self, target: &str, byte: usize) -> Result<usize, RunError> {
+        let Some((_, &index)) = self.marks.range((target, 0)..=(target, byte)).next_back() else {
             return Err("missing footnote mark".into());
         };
         let row = self.body.get(index).ok_or("missing footnote line")?;
-        if !row.range().contains(&note.byte) {
+        if !row.range().contains(&byte) {
             return Err("unplaced footnote mark".into());
         }
         Ok(index)
@@ -120,7 +116,7 @@ impl<'a> Contents<'a> {
         row: &jlreq_core::Line,
         line: Value,
     ) -> Result<(), RunError> {
-        let anchor = self.target(note)?;
+        let anchor = self.target(note.target, note.byte)?;
         let em = note
             .paragraph
             .pointer("/size/inline")
@@ -243,6 +239,69 @@ pub(super) fn respond(
         .map(FootnotePlacement::position)
         .collect::<Vec<_>>();
     let mut rows = place(&contents, &output, grid)?;
+    position_rows(&mut rows, &positions)?;
+    let spreads = spreads_json(&positions)?;
+    Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":contents.reports}))
+}
+
+fn figure_row(
+    (figure, item): &FigureInput<'_>,
+    kind: jlreq_core::IllustrationPosition,
+) -> Result<Value, RunError> {
+    let size = item.size();
+    let placement = match kind {
+        jlreq_core::IllustrationPosition::AfterReference => "after-reference",
+        jlreq_core::IllustrationPosition::ColumnFoot => "column-foot",
+        jlreq_core::IllustrationPosition::NextColumn => "next-column",
+        _ => return Err("unknown illustration position".into()),
+    };
+    Ok(json!({"block_id":figure.id,"illustration":{
+        "anchor":{"block_id":figure.target,"offset":figure.byte},
+        "size":{"inline":size.inline().units(),"block":size.block().units()},
+        "placement":placement,
+    }}))
+}
+
+pub(super) fn illustrated(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
+    let (grid, mode) = input.grid.ok_or("missing grid for an illustration")?;
+    let mut contents = Contents::default();
+    if let Some(answer) = contents.collect(input)? {
+        return Ok(answer);
+    }
+    let mut items = Vec::new();
+    for figure in &input.figures {
+        let anchor = contents.target(figure.0.target, figure.0.byte)?;
+        items.push((anchor, figure));
+    }
+    items.sort_by_key(|(anchor, (figure, _))| (*anchor, figure.byte));
+    let mut marks = Vec::new();
+    for &(anchor, (figure, item)) in &items {
+        if item.position(grid, grid.size().block()).is_none() {
+            return Ok(refusal(figure.id, "layout.illustration-does-not-fit", 0..0));
+        }
+        marks.push((anchor, *item));
+    }
+    let result = grid
+        .place_illustrations(mode, &contents.body, &marks)
+        .map_err(|e| e.to_string())?;
+    let mut rows = Vec::new();
+    let mut positions = Vec::new();
+    for row in result {
+        let data = match row {
+            jlreq_core::IllustratedRow::Text { line, .. } => {
+                contents.lines.get(line).ok_or("missing line")?.clone()
+            },
+            jlreq_core::IllustratedRow::Figure {
+                index, placement, ..
+            } => {
+                let (_, figure) = items.get(index).ok_or("missing illustration")?;
+                figure_row(figure, placement)?
+            },
+            _ => return Err("unknown illustration row".into()),
+        };
+        rows.push(data);
+        positions.push(row.position());
+    }
     position_rows(&mut rows, &positions)?;
     let spreads = spreads_json(&positions)?;
     Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":contents.reports}))

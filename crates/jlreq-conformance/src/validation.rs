@@ -116,6 +116,7 @@ pub(crate) struct DocumentInput<'a> {
     pub(crate) grid: Option<(jlreq_core::PageGrid, jlreq_core::WritingMode)>,
     pub(crate) blocks: Vec<DocumentBlock<'a>>,
     pub(crate) notes: Vec<NoteInput<'a>>,
+    pub(crate) figures: Vec<FigureInput<'a>>,
 }
 
 pub(crate) struct DocumentBlock<'a> {
@@ -260,14 +261,71 @@ fn note_input(value: &Value, grid: jlreq_core::PageGrid) -> Result<NoteInput<'_>
     })
 }
 
+pub(crate) type FigureInput<'a> = (AnchorInput<'a>, jlreq_core::Illustration);
+
+pub(crate) struct AnchorInput<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) target: &'a str,
+    pub(crate) byte: usize,
+}
+
+fn figure_input(value: &Value) -> Result<FigureInput<'_>, ValidationError> {
+    let fields = object(value, "illustration")?;
+    only_fields(fields, &["id", "anchor", "size", "weight"], "illustration")?;
+    let id = non_empty_string(fields.get("id"), "illustration id")?;
+    let anchor = object(required(fields, "anchor")?, "anchor")?;
+    only_fields(anchor, &["block_id", "offset"], "anchor")?;
+    let target = non_empty_string(anchor.get("block_id"), "anchor block")?;
+    let byte = offset(anchor.get("offset"), "anchor offset")?;
+    let size = object(required(fields, "size")?, "illustration size")?;
+    only_fields(size, &["inline", "block"], "illustration size")?;
+    let size = jlreq_core::Size::new(
+        jlreq_core::InlineExtent::from_units(positive_i32(size.get("inline"), "inline")?),
+        jlreq_core::BlockExtent::from_units(positive_i32(size.get("block"), "block")?),
+    )
+    .map_err(|e| e.to_string())?;
+    let mut item = jlreq_core::Illustration::new(size);
+    if let Some(ratio) = fields.get("weight") {
+        let [inside, outside] = array(ratio, "illustration weight")? else {
+            return Err("expected two illustration weights".into());
+        };
+        item = item
+            .with_weight(
+                positive_i32(Some(inside), "inside")?,
+                positive_i32(Some(outside), "outside")?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    Ok((AnchorInput { id, target, byte }, item))
+}
+
+fn validate_figure(value: &Value) -> Result<(), ValidationError> {
+    let data = object(value, "illustration")?;
+    only_fields(data, &["placement", "anchor", "size"], "illustration")?;
+    let anchor = object(required(data, "anchor")?, "anchor")?;
+    only_fields(anchor, &["block_id", "offset"], "anchor")?;
+    non_empty_string(anchor.get("block_id"), "anchor block")?;
+    offset(anchor.get("offset"), "anchor offset")?;
+    enum_string(
+        data.get("placement"),
+        "placement",
+        &["after-reference", "column-foot", "next-column"],
+    )?;
+    validate_size(required(data, "size")?)
+}
+
 fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
     let mut ids = BTreeSet::new();
     if input.blocks.iter().any(|block| !ids.insert(block.id))
         || input.notes.iter().any(|note| !ids.insert(note.id))
+        || input
+            .figures
+            .iter()
+            .any(|(figure, _)| !ids.insert(figure.id))
     {
         return Err("duplicate block identifier".into());
     }
-    if input.notes.is_empty() {
+    if input.notes.is_empty() && input.figures.is_empty() {
         return Ok(());
     }
     let mut marks = BTreeSet::new();
@@ -277,6 +335,11 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
             let cluster = object(value, "cluster")?;
             let (first, _) = range(required(cluster, "range")?, "cluster range")?;
             marks.insert((block.id, first));
+        }
+    }
+    for (figure, _) in &input.figures {
+        if !marks.contains(&(figure.target, figure.byte)) {
+            return Err("an illustration must reference the start of a body cluster".into());
         }
     }
     for note in &input.notes {
@@ -293,7 +356,14 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
     let document = object(value, "document")?;
     only_fields(
         document,
-        &["writing_mode", "page", "line_extent", "blocks", "notes"],
+        &[
+            "writing_mode",
+            "page",
+            "line_extent",
+            "blocks",
+            "notes",
+            "illustrations",
+        ],
         "document",
     )?;
     let mode = writing_mode(document.get("writing_mode"))?;
@@ -323,10 +393,20 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
             notes.push(note_input(item, page)?);
         }
     }
+    let mut figures = Vec::new();
+    if let Some(items) = document.get("illustrations") {
+        for picture in array(items, "illustrations")? {
+            if grid.is_none() {
+                return Err("an illustration requires a page".into());
+            }
+            figures.push(figure_input(picture)?);
+        }
+    }
     let input = DocumentInput {
         grid,
         blocks,
         notes,
+        figures,
     };
     if input.grid.is_none() && input.blocks.iter().any(|block| block.heading.is_some()) {
         return Err("a block heading needs a page grid".into());
@@ -563,6 +643,18 @@ fn validate_document_rows(
     for item in lines {
         let row = object(item, "document line")?;
         if paginated {
+            if let Some(figure) = row.get("illustration") {
+                only_fields(
+                    row,
+                    &["block_id", "illustration", "page", "column", "x", "y"],
+                    "illustration row",
+                )?;
+                non_empty_string(row.get("block_id"), "illustration id")?;
+                non_negative_i32(row.get("x"), "x")?;
+                non_negative_i32(row.get("y"), "y")?;
+                validate_figure(figure)?;
+                continue;
+            }
             only_fields(
                 row,
                 &["block_id", "line", "page", "column", "x", "y", "footnote"],
@@ -585,6 +677,13 @@ fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
         only_fields(response, &["refusal"], "document refusal")?;
         let mut body = object(refusal, "refusal")?.clone();
         non_empty_string(body.remove("block_id").as_ref(), "block id")?;
+        if body.get("code").and_then(Value::as_str) == Some("layout.illustration-does-not-fit") {
+            only_fields(&body, &["code", "range"], "illustration refusal")?;
+            if offset_pair(required(&body, "range")?, "illustration range")? != (0, 0) {
+                return Err("illustrations have no text range".into());
+            }
+            return Ok(());
+        }
         if body.get("code").and_then(Value::as_str) == Some("layout.footnote-does-not-fit") {
             only_fields(&body, &["code", "range"], "footnote refusal")?;
             range(required(&body, "range")?, "footnote range")?;

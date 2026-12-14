@@ -164,6 +164,24 @@ Round the rule length down to a third of the column, with at least one unit.
 Use `null` for an absent link or rule.
 If a line can't fit an empty column, return `layout.footnote-does-not-fit` with its block identifier and byte range.
 
+### Relative illustrations
+
+The optional `illustrations` array contains objects with a unique `id`, an `anchor` and a measured `size`.
+The anchor names a block and a cluster start byte as in a footnote.
+Both the `inline` and `block` extents must be positive.
+An optional `weight` pair gives the relative lengths inside and outside the column.
+The default is `[2,1]`.
+
+[JLReq §4.3.5](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#basic_ideas_about_illustration_positioning_in_JISX4051) measures available space after the reference line.
+If an illustration fits, center it in the smallest band of whole lines that holds it.
+On overflow, keep the illustration at the foot when the ratio reaches the threshold and the band is free.
+Move displaced body lines to the next column, even if they contain the reference.
+Below the threshold, move the illustration to the next column and fill the remaining space with body lines.
+
+An illustration row replaces `line` with `illustration`.
+It repeats the `anchor` and `size` and reports the `placement` as `after-reference`, `column-foot`, or `next-column`.
+If an empty column can't hold the illustration, return `layout.illustration-does-not-fit` with its identifier and range `[0,0]`.
+
 ## Commands
 
 ```text

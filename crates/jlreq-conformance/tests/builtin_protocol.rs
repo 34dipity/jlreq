@@ -1462,10 +1462,19 @@ fn wire_document_checks_footnote_references_before_composition() {
 
 fn illustrated_page(mode: &str, columns: i32, depth: i32) -> Value {
     let mut request = page_request(mode, [8, 4, 10, columns], [4, 8]);
-    request["blocks"] = Value::Array((0..12).map(|i| one_cell(&format!("p{i}"))).collect());
-    request["illustrations"] = json!([{
-        "id":"plate","anchor":{"block_id":"p5","offset":0},"size":{"inline":16,"block":depth}
-    }]);
+    let Some(fields) = request.as_object_mut() else {
+        return Value::Null;
+    };
+    fields.insert(
+        "blocks".into(),
+        Value::Array((0..12).map(|i| one_cell(&format!("p{i}"))).collect()),
+    );
+    fields.insert(
+        "illustrations".into(),
+        json!([{
+            "id":"plate","anchor":{"block_id":"p5","offset":0},"size":{"inline":16,"block":depth}
+        }]),
+    );
     request
 }
 

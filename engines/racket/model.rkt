@@ -36,6 +36,7 @@
          (struct-out measured-block)
          (struct-out measured-document)
          (struct-out measured-note)
+         (struct-out picture)
          parse-document
          parse-request
          cluster-text
@@ -251,8 +252,10 @@
 (struct block-heading ([span : Positive-Integer] [move-even? : Boolean] [boundary : String]) #:transparent)
 (struct measured-block ([id : String] [text : paragraph] [heading : (Option block-heading)]) #:transparent)
 (struct measured-note ([block : measured-block] [target : String] [offset : Natural] [inset : Natural]) #:transparent)
+(struct picture ([id : String] [target : String] [offset : Natural] [size : extent]
+                 [inside : Positive-Integer] [outside : Positive-Integer]) #:transparent)
 (struct measured-document ([grid : (Option page-grid)] [blocks : (Listof measured-block)]
-                           [notes : (Listof measured-note)]) #:transparent)
+                           [notes : (Listof measured-note)] [pictures : (Listof picture)]) #:transparent)
 
 (: parse-block (-> Json String Positive-Integer measured-block))
 (define (parse-block value mode measure)
@@ -300,9 +303,24 @@
     (fail-input "empty footnote"))
   (measured-note block target index inset))
 
+(: parse-picture (-> Json picture))
+(define (parse-picture value)
+  (define obj (want-object "illustration" value))
+  (closed! "illustration" obj '(id size anchor weight))
+  (define key (want-string "illustration id" (require-field obj 'id)))
+  (when (zero? (string-length key)) (fail-input "illustration id must be non-empty"))
+  (define anchor (want-object "anchor" (require-field obj 'anchor)))
+  (closed! "anchor" anchor '(block_id offset))
+  (define target (want-string "block_id" (require-field anchor 'block_id)))
+  (define byte-index (want-non-negative "offset" (require-field anchor 'offset)))
+  (define dims (parse-size "illustration" (require-field obj 'size)))
+  (define weights (want-array "illustration weight" (hash-ref obj 'weight (lambda () '(2 1)))))
+  (unless (= (length weights) 2) (fail-input "expected two illustration weights"))
+  (picture key target byte-index dims (want-positive "inside" (car weights)) (want-positive "outside" (cadr weights))))
+
 (: parse-document (-> JsonObject measured-document))
 (define (parse-document request)
-  (closed! "document" request '(writing_mode page line_extent blocks notes))
+  (closed! "document" request '(writing_mode page line_extent blocks notes illustrations))
   (define mode (want-enum "writing_mode" (require-field request 'writing_mode) writing-modes))
   (when (equal? (hash-has-key? request 'page) (hash-has-key? request 'line_extent))
     (fail-input "expected a page grid or a line extent"))
@@ -315,6 +333,10 @@
   (define notes
     (for/list : (Listof measured-note) ([item (in-list (want-array "notes" (hash-ref request 'notes (lambda () '()))))])
       (parse-note item grid)))
+  (define pictures
+    (for/list : (Listof picture) ([item (in-list (want-array "illustrations" (hash-ref request 'illustrations (lambda () '()))))])
+      (unless grid (fail-input "an illustration requires a page"))
+      (parse-picture item)))
   (define seen : (HashTable String Boolean) (make-hash))
   (define anchors : (HashTable (Pairof String Natural) Boolean) (make-hash))
   (for ([one (in-list blocks)])
@@ -322,17 +344,23 @@
     (define key (measured-block-id one))
     (when (hash-has-key? seen key) (fail-input "duplicate block identifier"))
     (hash-set! seen key #t)
-    (when (pair? notes)
+    (when (or (pair? notes) (pair? pictures))
       (for ([item (in-vector (paragraph-clusters (measured-block-text one)))])
         (hash-set! anchors (cons key (cluster-start item)) #t))))
   (for ([note (in-list notes)])
     (define key (measured-block-id (measured-note-block note)))
     (when (hash-has-key? seen key) (fail-input "duplicate block identifier"))
     (hash-set! seen key #t))
+  (for ([pic (in-list pictures)])
+    (when (hash-has-key? seen (picture-id pic)) (fail-input "duplicate block identifier"))
+    (hash-set! seen (picture-id pic) #t))
+  (for ([pic (in-list pictures)])
+    (unless (hash-has-key? anchors (cons (picture-target pic) (picture-offset pic)))
+      (fail-input "an illustration must reference the start of a body cluster")))
   (for ([note (in-list notes)])
     (unless (hash-has-key? anchors (cons (measured-note-target note) (measured-note-offset note)))
       (fail-input "a footnote must reference the start of a body cluster")))
-  (measured-document grid blocks notes))
+  (measured-document grid blocks notes pictures))
 
 (: alignments (Listof (Pairof String Alignment)))
 (define alignments '(("start" . start) ("center" . center) ("end" . end) ("justify" . justify)))
