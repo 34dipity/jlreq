@@ -2437,6 +2437,93 @@ fn wire_document_checks_measured_fields_before_layout() -> io::Result<()> {
     Ok(())
 }
 
+fn invalid_paragraph_settings() -> [(Value, &'static str); 23] {
+    let breaks = "invalid breaks";
+    let stops = "invalid tab_stops";
+    let constructs = "invalid constructs";
+    [
+        (
+            json!({"tab_stops":[{"position":0,"alignment":"start"}],"alignment":42}),
+            stops,
+        ),
+        (json!({"breaks":null,"constructs":0}), breaks),
+        (json!({"breaks":[{"kind":"allowed","offset":0}]}), breaks),
+        (json!({"breaks":[{"kind":"mandatory","offset":2}]}), breaks),
+        (json!({"breaks":[{"kind":"mandatory","offset":4}]}), breaks),
+        (json!({"breaks":[{"kind":"invalid","offset":1}]}), breaks),
+        (
+            json!({"constructs":[{"kind":"formula","range":[1,3]}],"tab_stops":null}),
+            constructs,
+        ),
+        (
+            json!({"constructs":[{"kind":"unknown","range":[0,1]}]}),
+            constructs,
+        ),
+        (
+            json!({"constructs":[{"kind":"jidori","range":[1,4],"cells":65_536}]}),
+            constructs,
+        ),
+        (
+            json!({"constructs":[{"kind":"emphasis-dots","range":[1,4],"mark":".."}]}),
+            constructs,
+        ),
+        (
+            json!({"constructs":[{"kind":"script","range":[1,4],"annotation":{}}]}),
+            constructs,
+        ),
+        (
+            json!({"tab_stops":[{"position":8,"alignment":"character"}]}),
+            stops,
+        ),
+        (
+            json!({"tab_stops":[{"position":8,"alignment":"start","character":"."}]}),
+            stops,
+        ),
+        (
+            json!({"first_line_indent":16,"alignment":"?"}),
+            "invalid first_line_indent",
+        ),
+        (json!({"first_line_indent":-1}), "invalid first_line_indent"),
+        (
+            json!({"alignment":"?","widow_minimum_clusters":false}),
+            "invalid alignment",
+        ),
+        (
+            json!({"widow_minimum_clusters":65_536,"writing_mode":false}),
+            "invalid widow_minimum_clusters",
+        ),
+        (
+            json!({"writing_mode":false,"style":0}),
+            "writing_mode must be a string",
+        ),
+        (json!({"writing_mode":"right"}), "invalid writing_mode"),
+        (json!({"style":0}), "invalid style"),
+        (json!({"style":{"unknown":"none"}}), "invalid style"),
+        (json!({"style":"missing"}), "invalid style"),
+        (
+            json!({"breaks":[{"offset":1,"kind":"allowed"},{"offset":1,"kind":"mandatory"}],
+                 "alignment":false}),
+            "invalid alignment",
+        ),
+    ]
+}
+
+#[test]
+fn wire_document_checks_paragraph_settings_before_builder_constraints() -> io::Result<()> {
+    for (fields, reason) in invalid_paragraph_settings() {
+        let mut request = json!({
+            "source":"A日", "size":{"inline":8,"block":8}, "frame":"full-em",
+            "clusters":[{"range":[0,1],"advance":8},{"range":[1,4],"advance":8}], "line_extent":16
+        });
+        request
+            .as_object_mut()
+            .expect("request")
+            .extend(fields.as_object().expect("changed fields").clone());
+        check_paragraph_failure("bad-settings", &request, reason)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
