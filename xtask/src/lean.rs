@@ -2084,6 +2084,16 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "region/page_plan/tables.rs",
+            ".min_by_key(|(id, _)| *id)",
+            ".max_by_key(|(id, _)| *id)",
+        ),
+        (
+            "region/page_plan/tables.rs",
+            "(table.mark.1, table.id)",
+            "(table.id, table.mark.1)",
+        ),
+        (
             "crates/jlreq-conformance/src/footnotes.rs",
             "part.trailing_rule()",
             "part.leading_rule()",
@@ -3090,6 +3100,37 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        (
+            "failed_table: Option<(usize, usize, usize)>,",
+            "failed_table: Option<(usize, usize, u32)>,",
+        ),
+        (
+            "(origin == start).then_some(id)",
+            "(origin <= start).then_some(id)",
+        ),
+        ("work.failed_table.max(", "work.failed_table.min("),
+        ("line.source_start, byte, id", "byte, line.source_start, id"),
+        (
+            "let offset = item.candidates.get(start)?.offset;",
+            "let offset = 0;",
+        ),
+        (
+            "block.failed_table = None;",
+            "block.failed_table = Some((0,0,0));",
+        ),
+        (
+            "if self.unplaced_table.is_some()",
+            "if self.unplaced_table.is_none()",
+        ),
+        (
+            "self.unplaced_table = Some(id);",
+            "self.unplaced_table = None;",
+        ),
+        ("self.unplaced_table\n    }", "None\n    }"),
+        (
+            "let targets = graph.entry((index, end)).or_default();",
+            "let targets = graph.entry((index, start)).or_default();",
+        ),
         (
             "type Graph = BTreeMap<(usize, usize), Layer>;",
             "type Graph = BTreeMap<(usize, usize), Vec<Layer>>;",
