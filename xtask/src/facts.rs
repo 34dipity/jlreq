@@ -359,7 +359,7 @@ impl Facts {
         let mut problems = Vec::new();
 
         let suite = read(PROTOCOL_SUITE)?;
-        let answered = count(suite_questions(&suite));
+        let answered = count(suite_questions(&suite)?);
         facts.insert(
             FactName::new("answered", "policy questions the published suite answers"),
             PROTOCOL_SUITE,
@@ -478,57 +478,30 @@ fn count(value: usize) -> Value {
 /// How many policy questions the published suite states an answer to.
 ///
 /// A case names them under its own `style` object, whose every scalar key is a question name except `profile`, which selects the answers the case does not state.
-fn suite_questions(suite: &str) -> usize {
+fn suite_questions(suite: &str) -> io::Result<usize> {
     let mut named = BTreeSet::new();
-    for line in suite.lines() {
-        let mut rest = line;
-        while let Some(at) = rest.find("\"style\":{") {
-            let body = rest
-                .get(at.saturating_add("\"style\":".len())..)
-                .unwrap_or("");
-            let mut depth = 0_i32;
-            let mut end = body.len();
-            for (index, character) in body.char_indices() {
-                match character {
-                    '{' => depth = depth.saturating_add(1),
-                    '}' => {
-                        depth = depth.saturating_sub(1);
-                        if depth == 0 {
-                            end = index;
-                            break;
-                        }
-                    },
-                    _ => {},
-                }
-            }
-            for key in quoted_keys(body.get(..end).unwrap_or("")) {
-                if key != "profile" {
-                    named.insert(key);
-                }
-            }
-            rest = body;
+    for (number, line) in (1_usize..).zip(suite.lines()) {
+        let case = crate::conform::Json::parse(line).map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{PROTOCOL_SUITE}:{number}: {error:?}"),
+            )
+        })?;
+        if let Some(style) = case
+            .get("request")
+            .and_then(|request| request.get("style"))
+            .and_then(crate::conform::Json::as_object)
+        {
+            named.extend(
+                style
+                    .iter()
+                    .map(|(name, _)| name)
+                    .filter(|name| *name != "profile")
+                    .cloned(),
+            );
         }
     }
-    named.len()
-}
-
-/// Every `"key":` of one flat JSON object, which is every question one case states.
-fn quoted_keys(object: &str) -> Vec<String> {
-    let mut keys = Vec::new();
-    let mut rest = object;
-    while let Some(at) = rest.find('"') {
-        let tail = rest.get(at.saturating_add(1)..).unwrap_or("");
-        let Some(close) = tail.find('"') else {
-            break;
-        };
-        let key = tail.get(..close).unwrap_or("");
-        let after = tail.get(close.saturating_add(1)..).unwrap_or("");
-        if after.trim_start().starts_with(':') {
-            keys.push(key.to_owned());
-        }
-        rest = after;
-    }
-    keys
+    Ok(named.len())
 }
 
 /// How many records a derived table holds: every line that is not a comment, a blank or the header.
@@ -2646,7 +2619,7 @@ mod tests {
             "\n",
             r#"{"request":{"style":{"profile":"jlreq-2020"}},"expected":{"style":{"decoy":"x"}}}"#
         );
-        assert_eq!(suite_questions(suite), 2);
+        assert_eq!(suite_questions(suite).expect("valid suite"), 2);
     }
 
     /// The small readers the facts are derived with.
@@ -2664,7 +2637,7 @@ mod tests {
             "\n"
         );
         assert_eq!(
-            suite_questions(suite),
+            suite_questions(suite).expect("valid suite"),
             2,
             "a question two cases state is one question"
         );
