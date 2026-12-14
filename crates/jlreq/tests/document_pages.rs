@@ -60,6 +60,62 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn footnotes_resolve_forward_references_and_replay_the_mark() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let options = LayoutOptions::for_pages(PageFormat::try_new(16.0, 5, 4, 1)?);
+    let mut builder = DocumentBuilder::new("注\n本文");
+    let anchor = jlreq::Anchor::new("body", 3);
+    builder
+        .footnote("note", 0..3, anchor.clone())?
+        .paragraph("body", 4..10)?;
+    let doc = builder.build()?;
+    ensure_eq!(
+        doc.blocks()
+            .first()
+            .and_then(jlreq::DocumentBlock::footnote),
+        Some(&anchor)
+    );
+    let written = jlreq::replay::write(&doc, &options, &fonts);
+    ensure!(written.contains("footnote-of=\"body\" offset=3"));
+    let saved = jlreq::replay::read(&written)?;
+    ensure_eq!(saved.document(), &doc);
+    for replacement in [
+        "footnote-of=\"body\"",
+        "offset=3",
+        "footnote-of=\"body\" offset=3 line-span=2",
+    ] {
+        let invalid = written.replace("footnote-of=\"body\" offset=3", replacement);
+        ensure!(jlreq::replay::read(&invalid).is_err());
+    }
+    let continuous = LayoutOptions::try_new(80.0, 16.0)?;
+    ensure!(
+        matches!(jlreq::layout_document(&doc,&fonts,continuous),Err(e) if e.code()=="document.requires-pages")
+    );
+    Ok(())
+}
+
+#[test]
+fn footnotes_need_a_cluster_in_a_body_paragraph() -> Result<(), FixtureError> {
+    for (id, target, offset, reason) in [
+        ("n", "n", 0, "document.invalid-anchor"),
+        ("n", "h", 0, "document.invalid-anchor"),
+        ("n", "unknown", 0, "document.invalid-anchor"),
+        ("n", "p", 3, "document.invalid-anchor"),
+        ("n", "p", 6, "document.invalid-anchor"),
+        ("p", "unknown", 0, "document.duplicate-block-id"),
+    ] {
+        let mut doc = DocumentBuilder::new("注\n章\nか\u{3099}");
+        let heading =
+            jlreq::BlockHeading::new(1).map_err(|e| FixtureError::Mismatch(e.to_string()))?;
+        doc.footnote(id, 0..3, jlreq::Anchor::new(target, offset))?
+            .heading("h", 4..7, heading)?
+            .paragraph("p", 8..14)?;
+        ensure!(matches!(doc.build(),Err(e) if e.code()==reason));
+    }
+    Ok(())
+}
+
+#[test]
 fn illustrated_body_keeps_the_reference_and_the_text_beside_it() -> Result<(), FixtureError> {
     use jlreq::{Anchor, Illustration, IllustrationSide};
     let fonts = fonts()?;
