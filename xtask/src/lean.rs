@@ -3017,6 +3017,49 @@ mod tests {
     }
 
     #[test]
+    fn number_checks_separate_spelling_from_integer_bounds() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let mut list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        let file = "crates/jlreq-conformance/src/strict_json.rs";
+        let original = tree.text(file).expect("JSON reader").to_owned();
+        super::wire::check(&tree, &list).expect("production reader");
+        let position = list
+            .iter()
+            .position(|row| row.name == "Jlreq.Wire.token_range")
+            .expect("the integer range theorem");
+        let removed = list.remove(position);
+        assert!(
+            super::wire::check(&tree, &list).is_err(),
+            "missing integer binding"
+        );
+        list.insert(position, removed);
+        for (before, after) in [
+            ("if outside {", "if !outside {"),
+            ("token == \"-0\"", "token == \"-1\""),
+            ("token.parse::<i64>()", "token.parse::<i32>()"),
+            ("&& number_syntax(&token)", "|| number_syntax(&token)"),
+            ("rest.strip_prefix('.')", "rest.strip_prefix(',')"),
+            (
+                "after_digits(magnitude) == Some(\"\")",
+                "after_digits(magnitude).is_some()",
+            ),
+            ("rest.len() < input.len()", "rest.len() <= input.len()"),
+            ("copy_quoted(&mut input, &mut text)", "text.push(c)"),
+        ] {
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(file.to_owned(), original.replace(before, after));
+            assert!(
+                super::wire::check(&tree, &list).is_err(),
+                "accepted {after}"
+            );
+        }
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
