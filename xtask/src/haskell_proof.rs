@@ -2122,6 +2122,75 @@ mod tests {
             .expect("reprove restored source");
     }
 
+    type ChunkChange = (&'static str, &'static str, Option<&'static str>);
+
+    fn chunk_changes() -> [ChunkChange; 14] {
+        [
+            (
+                " + 1048576 < 268435456",
+                " + 1048576 <= 268435456",
+                Some("chunks\t16384\t10\t1048576\t268435456\t<=\n"),
+            ),
+            (
+                "break (== 10)",
+                "break (== 13)",
+                Some("chunks\t16384\t13\t1048576\t268435456\t<\n"),
+            ),
+            ("gather 0 []", "gather 1 []", None),
+            ("size == 0", "size > 0", None),
+            ("total + size,", "total,", None),
+            ("gather size pieces more", "gather size pieces buffer", None),
+            ("Bytes.length part", "Bytes.length end", None),
+            (
+                "if Bytes.null end then 0 else 1",
+                "if Bytes.null end then 1 else 0",
+                None,
+            ),
+            ("count > 1048576", "count >= 1048576", None),
+            ("used > 268435456", "used >= 268435456", None),
+            ("Bytes.drop 1 end", "Bytes.drop 2 end", None),
+            ("reverse (part : pieces)", "part : pieces", None),
+            (
+                "loop following consumed left suffix",
+                "loop following consumed left bytes",
+                None,
+            ),
+            ("ExitFailure 2", "ExitFailure 1", None),
+        ]
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private executable snapshot"]
+    fn the_renamed_chunk_reader_preserves_limits_delimiters_and_unused_input() {
+        let root = shared::workspace_root().expect("workspace root");
+        let scratch = write::Scratch::empty("haskell-chunk-reader").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = || super::checked(project, "./frontend", &[libdir.trim(), "load", "framing"]);
+        let main = project.join(super::module_path("Main"));
+        let source = fs::read_to_string(&main).expect("entry point");
+        let native = extract().expect("resolved chunk loop");
+        assert_eq!(native, "chunks\t16384\t10\t1048576\t268435456\t<\n");
+        for (before, after, expected) in chunk_changes() {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&main, source.replace(before, after).as_bytes()).expect("reader change");
+            match expected {
+                Some(program) => assert_eq!(extract().expect("changed chunk program"), program),
+                None => assert!(
+                    extract()
+                        .expect_err("unverified loop")
+                        .to_string()
+                        .contains("reader:"),
+                    "{after}"
+                ),
+            }
+        }
+        write::file(&main, source.as_bytes()).expect("restore");
+        assert_eq!(extract().expect("restored chunk reader"), native);
+    }
+
     #[test]
     fn changed_compiler_entrypoint_cannot_verify_the_old_source() {
         let root = shared::workspace_root().expect("workspace root");
