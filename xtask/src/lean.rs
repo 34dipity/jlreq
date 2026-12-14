@@ -2085,6 +2085,61 @@ mod tests {
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
             "crates/jlreq-core/src/region/page_plan.rs",
+            "if self.grid.columns() == 1_i32",
+            "if self.grid.columns() == 2_i32",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "(self.orphan, self.widow) != (1, 1)",
+            "(self.orphan, self.widow) == (1, 1)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "|| !self.tables.is_empty()",
+            "|| self.tables.is_empty()",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "|| !self.notes.is_empty()",
+            "|| self.notes.is_empty()",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "|| !self.bands.is_empty()",
+            "|| self.bands.is_empty()",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "|| !self.illustrations.is_empty()",
+            "|| self.illustrations.is_empty()",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "blocks.get_mut(start..index)?",
+            "blocks.get_mut(0..index)?",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "start = index.checked_add(1)?",
+            "start = index.checked_add(0)?",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "self.close_run(blocks.get_mut(start..)?)",
+            "self.close_run(blocks.get_mut(0..)?)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "line.block_extent() > block_extent(self.grid.em())",
+            "line.block_extent() >= block_extent(self.grid.em())",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "cursor.closing_line(index, count)?",
+            "cursor.closing_line(0, count)?",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
             "keep_blanks: false,",
             "keep_blanks: true,",
         ),
