@@ -604,6 +604,29 @@ mod tests {
     }
 
     #[test]
+    fn ideograph_counts_reject_reversed_and_unrepresentable_intervals() {
+        let first = ideograph::Range {
+            first: 0,
+            last: u32::MAX - 1,
+        };
+        let last = ideograph::Range {
+            first: u32::MAX,
+            last: u32::MAX,
+        };
+        let invalid: [&[ideograph::Range]; 3] = [
+            &[ideograph::Range { first: 2, last: 1 }],
+            &[ideograph::Range {
+                first: 0,
+                last: u32::MAX,
+            }],
+            &[first, last],
+        ];
+        for ranges in invalid {
+            assert_eq!(Option::<u32>::from(covered_ideographs(ranges)), None);
+        }
+    }
+
+    #[test]
     fn ideograph_validation_rejects_reversal_and_overlap() {
         let ideographs = [
             ideograph::Range { first: 1, last: 2 },
