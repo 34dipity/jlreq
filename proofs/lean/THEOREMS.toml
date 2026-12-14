@@ -1497,6 +1497,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.ocaml_step"
+module = "Jlreq.Wire"
+statement = "(answer : Handler) (s : Reader) (b : UInt8) (bound : s.stream ≤ 268435456) : (countedStep ocamlLoop answer s b).stream ≤ 268435456 ∧ remaining (countedStep ocamlLoop answer s b) = byteStep answer (remaining s) b"
+type = "∀ (answer : Jlreq.Wire.Handler) (s : Jlreq.Wire.Reader) (b : UInt8) (bound : @LE.le.{0} Nat instLENat (Jlreq.Wire.Reader.stream s) (@OfNat.ofNat.{0} Nat (nat_lit 268435456) (instOfNatNat (nat_lit 268435456)))), And (@LE.le.{0} Nat instLENat (Jlreq.Wire.Reader.stream (Jlreq.Wire.countedStep Jlreq.Wire.ocamlLoop answer s b)) (@OfNat.ofNat.{0} Nat (nat_lit 268435456) (instOfNatNat (nat_lit 268435456)))) (@Eq.{1} Jlreq.Wire.Reader (Jlreq.Wire.remaining (Jlreq.Wire.countedStep Jlreq.Wire.ocamlLoop answer s b)) (Jlreq.Wire.byteStep answer (Jlreq.Wire.remaining s) b))"
+model = "Jlreq.Wire.ocamlLoop"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.ocaml_step_witness"
+rust = "account_chunk"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.ocaml_records"
+module = "Jlreq.Wire"
+statement = "(answer : Handler) (chunks : List (List UInt8)) : close answer (remaining (countedInput ocamlLoop answer chunks)) = readStream answer chunks"
+type = "∀ (answer : Jlreq.Wire.Handler) (chunks : List.{0} (List.{0} UInt8)), @Eq.{1} (Prod.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat)) (Jlreq.Wire.close answer (Jlreq.Wire.remaining (Jlreq.Wire.countedInput Jlreq.Wire.ocamlLoop answer chunks))) (Jlreq.Wire.readStream answer chunks)"
+model = "Jlreq.Wire.ocamlLoop"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.ocaml_records_witness"
+rust = "read_limited_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

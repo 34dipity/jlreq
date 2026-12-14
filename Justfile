@@ -714,9 +714,10 @@ racket-gate:
 haskell-reader-proof:
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_loop_tests_the_decoded_text_before_answering -- --ignored --exact --nocapture
 
-# Prove the OCaml blank guard and reject a change to the native byte set.
+# Prove the OCaml byte loop and blank guard with changed limits, delimiters, and whitespace as controls.
 ocaml-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_reader_tests_the_line_consumed_by_the_ocaml_entry_point -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_byte_loop_tracks_the_buffer_and_the_first_excess_byte -- --ignored --exact --nocapture
 
 # Prove the Racket prefix scan and reject a change to its character set.
 racket-reader-proof:

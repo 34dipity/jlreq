@@ -1004,4 +1004,117 @@ private theorem racket_blank_witness :
     racketBlank [Char.ofNat 9, Char.ofNat 12288] = blank [9, 227, 128, 128] :=
   racket_blank [9, 227, 128, 128] [Char.ofNat 9, Char.ofNat 12288] (by decide)
 
+/-- The operands of the two byte guards with the intervening delimiter branch. -/
+structure ByteLoop where
+  /-- Bytes allowed in the entire input. -/
+  total : Nat
+  /-- Return the record before testing the payload length. -/
+  delimiter : UInt8
+  /-- Bytes allowed before a delimiter. -/
+  limit : Nat
+
+/-- Express a consumed count in terms of the remaining stream budget. -/
+def remaining (s : Reader) : Reader :=
+  { s with stream := 268435456 - s.stream }
+
+/-- Count one byte as the native loops do, with the stream field tracking consumption. -/
+def countedStep (program : ByteLoop) (answer : Handler) (s : Reader) (byte : UInt8) : Reader :=
+  if s.error.isSome then s
+  else if s.stream = program.total then stop s "input exceeds the 268435456 byte total limit"
+  else if byte = program.delimiter then dispatch answer { s with stream := s.stream + 1 }
+  else if s.bytes.length = program.limit then stop s "input message exceeds the 1048576 byte line limit"
+  else { s with stream := s.stream + 1, bytes := byte :: s.bytes }
+
+/-- The handler sees the same input and leaves the stream counter untouched. -/
+private theorem dispatch_count (answer : Handler) (s : Reader) :
+    (dispatch answer s).stream = s.stream ∧
+    remaining (dispatch answer s) = dispatch answer (remaining s) := by
+  unfold dispatch remaining
+  dsimp only
+  split
+  · exact ⟨rfl, rfl⟩
+  · split
+    · exact ⟨rfl, rfl⟩
+    split
+    · exact ⟨rfl, rfl⟩
+    split <;> exact ⟨rfl, rfl⟩
+
+/-- Convert each returned state, including the state at the first failure. -/
+private theorem counted_step (program : ByteLoop) (answer : Handler) (s : Reader) (b : UInt8)
+    (bound : s.stream ≤ 268435456) (total : program.total = 268435456)
+    (delimiter : program.delimiter = 10) (limit : program.limit = 1048576) :
+    (countedStep program answer s b).stream ≤ 268435456 ∧
+    remaining (countedStep program answer s b) = byteStep answer (remaining s) b := by
+  have exhausted : (268435456 - s.stream = 0) ↔ s.stream = 268435456 := by omega
+  have after : 268435456 - (s.stream + 1) = 268435456 - s.stream - 1 := by omega
+  unfold countedStep byteStep
+  have stream : (remaining s).stream = 268435456 - s.stream := rfl
+  have bytes : (remaining s).bytes = s.bytes := rfl
+  have error : (remaining s).error = s.error := rfl
+  simp only [total, delimiter, limit, stream, bytes, error, exhausted]
+  split
+  · exact ⟨bound, rfl⟩
+  split
+  · exact ⟨bound, rfl⟩
+  split
+  · have both := dispatch_count answer { s with stream := s.stream + 1 }
+    refine ⟨?_, ?_⟩
+    · rw [both.1]; dsimp only; omega
+    simpa only [remaining, after] using both.2
+  by_cases full : s.bytes.length = 1048576
+  · simp only [full, ↓reduceIte]
+    exact ⟨bound, rfl⟩
+  · simp only [full, ↓reduceIte]
+    exact ⟨by omega, by simp only [remaining, after]⟩
+
+/-- Read every chunk with the native counter before delivering the final partial line. -/
+def countedInput (program : ByteLoop) (answer : Handler) (chunks : List (List UInt8)) : Reader :=
+  chunks.foldl (fun s part => part.foldl (countedStep program answer) s) ⟨0, 200000, 1, [], [], none⟩
+
+/-- Each record read and each concatenation preserve the relation between the counters. -/
+private theorem counted_input (program : ByteLoop) (answer : Handler) (chunks : List (List UInt8))
+    (step : ∀ (s : Reader) b, s.stream ≤ 268435456 →
+      (countedStep program answer s b).stream ≤ 268435456 ∧
+      remaining (countedStep program answer s b) = byteStep answer (remaining s) b) :
+    close answer (remaining (countedInput program answer chunks)) = readStream answer chunks := by
+  have same (s : Reader) (input : List UInt8) (bound : s.stream ≤ 268435456) :
+      remaining (input.foldl (countedStep program answer) s) = feed answer (remaining s) input := by
+    induction input generalizing s with
+    | nil => rfl
+    | cons b rest ih =>
+      obtain ⟨valid, equal⟩ := step s b bound
+      rw [List.foldl_cons, ih _ valid, equal]
+      rfl
+  unfold countedInput readStream
+  rw [read_chunks, ← List.foldl_flatten, same _ _ (by decide)]
+  rfl
+
+/-- Guard order and constants read from the OCaml input loop. -/
+def ocamlLoop : ByteLoop :=
+  ⟨268435456, 10, 1048576⟩
+
+/-- The byte counter stays bounded and preserves every step of the protocol. -/
+theorem ocaml_step (answer : Handler) (s : Reader) (b : UInt8) (bound : s.stream ≤ 268435456) :
+    (countedStep ocamlLoop answer s b).stream ≤ 268435456 ∧
+    remaining (countedStep ocamlLoop answer s b) = byteStep answer (remaining s) b := by
+  exact counted_step ocamlLoop answer s b bound (by decide) (by decide) (by decide)
+
+/-- A delimiter consumes the last byte of the stream. -/
+private theorem ocaml_step_witness :
+    (countedStep ocamlLoop (fun _ _ => .inr []) ⟨268435455, 4, 1, [], [], none⟩ 10).stream ≤ 268435456 ∧
+    remaining (countedStep ocamlLoop (fun _ _ => .inr []) ⟨268435455, 4, 1, [], [], none⟩ 10) =
+      byteStep (fun _ _ => .inr []) (remaining ⟨268435455, 4, 1, [], [], none⟩) 10 :=
+  ocaml_step (fun _ _ => .inr []) ⟨268435455, 4, 1, [], [], none⟩ 10 (by decide)
+
+/-- OCaml framing preserves all responses and errors for any supplied record handler. -/
+theorem ocaml_records (answer : Handler) (chunks : List (List UInt8)) :
+    close answer (remaining (countedInput ocamlLoop answer chunks)) = readStream answer chunks := by
+  exact counted_input ocamlLoop answer chunks (ocaml_step answer)
+
+/-- A partial final record after a line feed. -/
+private theorem ocaml_records_witness :
+    close (fun _ _ => .inr []) (remaining (countedInput ocamlLoop (fun _ _ => .inr []) [[10], [65]])) =
+      readStream (fun _ _ => .inr []) [[10], [65]] :=
+  ocaml_records (fun _ _ => .inr []) [[10], [65]]
+
 end Jlreq.Wire

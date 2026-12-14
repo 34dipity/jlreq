@@ -2120,13 +2120,28 @@ mod tests {
             ]).expect("compile the entry point");
             super::checked(project, "./frontend", &["framing"])
         };
+        super::prepare_lean(project).expect("pinned Lean");
+        let reader = crate::reader_proof::Reader::OcamlLoop;
         let native = extract().expect("typed byte loop");
+        reader
+            .check(project, &native, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the original loop");
         assert_eq!(native, "byte-loop\t268435456\t10\t1048576\n");
         for (before, after, expected) in byte_loop_controls() {
             assert_eq!(original.matches(before).count(), 1, "{before}");
             write::file(&main, original.replace(before, after).as_bytes()).expect("changed reader");
             match expected {
-                Some(program) => assert_eq!(extract().expect("changed limit"), program),
+                Some(program) => {
+                    let changed = extract().expect("changed limit");
+                    assert_eq!(changed, program);
+                    reader
+                        .check(
+                            project,
+                            &changed,
+                            crate::reader_proof::Outcome::Counterexample,
+                        )
+                        .expect("reject altered byte step");
+                },
                 None => assert!(
                     extract()
                         .expect_err("unverified loop")
@@ -2137,7 +2152,11 @@ mod tests {
             }
         }
         write::file(&main, original.as_bytes()).expect("restore");
-        assert_eq!(extract().expect("restored loop"), native);
+        let restored = extract().expect("restored loop");
+        assert_eq!(restored, native);
+        reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("reprove the restored loop");
     }
 
     #[test]

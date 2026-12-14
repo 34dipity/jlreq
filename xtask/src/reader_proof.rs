@@ -26,6 +26,7 @@ fn invalid(problem: impl Into<String>) -> io::Error {
 pub(crate) enum Reader {
     Haskell,
     Ocaml,
+    OcamlLoop,
     Racket,
 }
 
@@ -41,6 +42,11 @@ impl Reader {
                 "skip-chars",
                 "def racketBlank (chars : List Char) : Bool :=\n",
                 "theorem racket_blank ",
+            ),
+            Self::OcamlLoop => (
+                "byte-loop",
+                "def ocamlLoop : ByteLoop :=\n",
+                "theorem ocaml_step ",
             ),
             Self::Ocaml => (
                 "all-bytes",
@@ -61,6 +67,7 @@ impl Reader {
             Self::Haskell | Self::Racket if char::from_u32(number).is_some() => {
                 Ok(format!("Char.ofNat {number}"))
             },
+            Self::OcamlLoop => Ok(field.to_owned()),
             Self::Ocaml if u8::try_from(number).is_ok() => Ok(field.to_owned()),
             Self::Haskell | Self::Ocaml | Self::Racket => {
                 Err(invalid("invalid character in reader program"))
@@ -76,16 +83,25 @@ impl Reader {
         if fields.next() != Some(self.definition().0) {
             return Err(invalid("unsupported reader operation"));
         }
-        let alphabet = fields
+        let operands = fields
             .map(|s| self.literal(s))
             .collect::<io::Result<Vec<_>>>()?;
-        if alphabet.is_empty() {
-            return Err(invalid("empty character test"));
+        if operands.is_empty() {
+            return Err(invalid("missing reader operands"));
         }
-        let values = alphabet.join(", ");
+        let values = operands.join(", ");
         Ok(match self {
             Self::Haskell => format!("  chars.all [{values}].contains"),
             Self::Racket => format!("  decide (skipChars [{values}] chars 0 = chars.length)"),
+            Self::OcamlLoop => {
+                let [total, delimiter, limit] = operands.as_slice() else {
+                    return Err(invalid("expected total, delimiter, and line bound"));
+                };
+                delimiter
+                    .parse::<u8>()
+                    .map_err(|error| invalid(error.to_string()))?;
+                format!("  ⟨{total}, {delimiter}, {limit}⟩")
+            },
             Self::Ocaml => format!("  bytes.all [{values}].contains"),
         })
     }
@@ -97,7 +113,7 @@ impl Reader {
                     && report.contains("UInt8.toNat 9")
                     && report.contains("Char.ofNat 12")
             },
-            Self::Haskell => report.contains("is false"),
+            Self::Haskell | Self::OcamlLoop => report.contains("is false"),
             Self::Ocaml => {
                 report.contains("unsolved goals")
                     && report.contains("x = 12")
