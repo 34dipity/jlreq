@@ -1757,6 +1757,63 @@ mod tests {
     }
 
     #[test]
+    fn center_proofs_reject_changes_to_the_selected_production_expressions() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("tracked sources");
+        let mut errors = Vec::new();
+        let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        let growth = "crates/jlreq-core/src/pipeline/adjustment/center_growth.rs";
+        let placement = "crates/jlreq-core/src/pipeline/placement.rs";
+        let axis = "crates/jlreq-core/src/axis.rs";
+        for (path, before, after) in [
+            (growth, ".min(self.gap)", ".max(self.gap)"),
+            (growth, "need <= 0", "need < 0"),
+            (
+                growth,
+                "gap < WideExtent::zero()",
+                "gap <= WideExtent::zero()",
+            ),
+            (growth, "half.clamped_add(half)", "half.clamped_sub(half)"),
+            (
+                growth,
+                "PARITY_INCREMENT: i64 = 1",
+                "PARITY_INCREMENT: i64 = 2",
+            ),
+            (
+                placement,
+                "TabAlignment::Center => extent.half_trunc()",
+                "TabAlignment::Center => extent",
+            ),
+            (
+                placement,
+                ".extent_to(target.retreated_by",
+                ".extent_to(target.advanced_by",
+            ),
+            (placement, ".advanced_by(tail)", ".retreated_by(tail)"),
+            (
+                axis,
+                "HALVES_PER_WHOLE: i64 = 2",
+                "HALVES_PER_WHOLE: i64 = 3",
+            ),
+        ] {
+            let original = tree.text(path).expect("production module").to_owned();
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(path.to_owned(), original.replace(before, after));
+            let tests = super::vector_tests(&tree, &mut errors);
+            let findings = super::rust_findings(&tree, &catalogue, &tests);
+            assert!(
+                findings
+                    .iter()
+                    .any(|finding| finding.contains("NativeCenter")),
+                "accepted {after} in {path}: {findings:?}"
+            );
+            tree.texts.insert(path.to_owned(), original);
+        }
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
     fn the_final_dot_priority_requires_the_right_note_and_its_wording() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("repository");
