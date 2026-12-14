@@ -1646,6 +1646,30 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "4.1.9",
+            0,
+            "is usually one em spacing of the base character size",
+            "is usually half an em",
+        ),
+        (
+            "4.1.9",
+            0,
+            "may be set at the last line of the page",
+            "never fits at the last line",
+        ),
+        (
+            "4.1.9",
+            1,
+            "基本版面の文字サイズの全角アキとする",
+            "基本版面の文字サイズの半角アキとする",
+        ),
+        (
+            "4.1.9",
+            1,
+            "ページ末及び段組において段末に配置してよい",
+            "段末には配置できない",
+        ),
+        (
             "2.6.3",
             0,
             "it is more common to set running heads and page numbers horizontally",

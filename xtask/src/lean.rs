@@ -1953,6 +1953,7 @@ mod tests {
     }
 
     const WRAPPING: &str = "crates/jlreq-core/src/region/page_plan/wrapping.rs";
+    const INLINE_HEADING: &str = "crates/jlreq-core/src/region/page_plan/inline_heading.rs";
     const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
     const NOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
     const ELEMENTS: &str = "crates/jlreq-core/src/region/grid/cursor/elements.rs";
@@ -2083,6 +2084,44 @@ mod tests {
     }
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
+        (INLINE_HEADING, "prefix < measure", "prefix <= measure"),
+        (
+            INLINE_HEADING,
+            "self.gap.unwrap_or(em)",
+            "self.gap.unwrap_or(InlineExtent::zero())",
+        ),
+        (
+            INLINE_HEADING,
+            "advance.checked_add(",
+            "advance.checked_sub(",
+        ),
+        (
+            INLINE_HEADING,
+            "InlineOffset::zero()",
+            "line.inline_origin()",
+        ),
+        (INLINE_HEADING, "after: at,", "after: end,"),
+        (
+            INLINE_HEADING,
+            "at.used, end.used, occupied",
+            "at.used, at.used, occupied",
+        ),
+        (
+            INLINE_HEADING,
+            "body.is_none() || source(index) != body",
+            "source(index) == body",
+        ),
+        (
+            CURSOR,
+            "space.checked_sub(space.half_rounded_up())?",
+            "space.half_rounded_up()",
+        ),
+        (
+            WRAPPING,
+            "edges.end = measure.min(edges.end);",
+            "edges.end = measure.max(edges.end);",
+        ),
+        (WRAPPING, "edges.start = prefix;", "edges.end = prefix;"),
         (
             "crates/jlreq/src/document/illustrations.rs",
             "matches!(image.0.item.flow, PictureFlow::Wrap { .. })",
@@ -3525,6 +3564,20 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        ("if !line.is_last || line.source_start != 0", "if false"),
+        (
+            "edge.step.heading = Some(alloc::vec![position]);",
+            "edge.step.heading = None;",
+        ),
+        ("edge.state.keep = true;", "edge.state.keep = false;"),
+        (
+            "!state.keep || state.active.is_empty()",
+            "!state.keep && state.active.is_empty()",
+        ),
+        (
+            "plan.inline_heading(i).is_none()",
+            "plan.inline_heading(i).is_some()",
+        ),
         (
             "state.booked.is_some() || heading.start() == HeadingStart::Auto",
             "heading.start() == HeadingStart::Auto",
