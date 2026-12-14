@@ -808,6 +808,28 @@ mod tests {
     }
 
     #[test]
+    fn nul_suffix_does_not_inherit_a_single_key_listing() {
+        for listing in LISTINGS.iter().filter(|entry| entry.key_len == 1) {
+            let first = char::from_u32(listing.key[0]).expect("listed scalar");
+            let piece = alloc::format!("{first}\0");
+            for (unlisted, expected) in [
+                (UnlistedCodePoint::ByFrame, 27_u8),
+                (UnlistedCodePoint::Ideographic, 19_u8),
+            ] {
+                let context = super::Classification {
+                    frame: Frame::Proportional,
+                    role: None,
+                    writing_mode: WritingMode::HorizontalTb,
+                    unlisted,
+                    ambiguous: AmbiguousContext::LowestClass,
+                    grouped: GroupedNumeralQualification::ByRole,
+                };
+                assert_eq!(class_of(&piece, context), expected, "{piece:?}");
+            }
+        }
+    }
+
+    #[test]
     fn classification_policy_switches_are_applied_after_generated_membership() {
         assert_eq!(
             class_of(
