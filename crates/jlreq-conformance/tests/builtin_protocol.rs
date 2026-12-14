@@ -2077,6 +2077,20 @@ fn wire_document_normalizes_negative_zero_only_outside_strings() {
 }
 
 #[test]
+fn wire_document_keeps_a_boundary_before_an_actual_nul() {
+    let text = json!({
+        "source":"a\0", "size":{"inline":1000,"block":1000}, "frame":"full-em",
+        "clusters":[{"range":[0,1],"advance":1000},{"range":[1,2],"advance":1000}],
+        "breaks":[{"offset":1,"kind":"mandatory"}]
+    });
+    let block = measured_block("p", &text);
+    let request = json!({"writing_mode":"horizontal-tb","line_extent":1000,"blocks":[block]});
+    let response = document_body("nul-boundary", &request).expect("two independent characters");
+    assert_eq!(response["lines"][0]["line"]["range"], json!([0, 1]));
+    assert_eq!(response["lines"][1]["line"]["range"], json!([1, 2]));
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");

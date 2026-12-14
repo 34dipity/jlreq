@@ -765,6 +765,16 @@ mod tests {
     }
 
     #[test]
+    fn one_scalar_keys_do_not_absorb_a_following_nul() {
+        for listing in LISTINGS {
+            let [first, second] = listing.key;
+            let first = char::from_u32(first).expect("Appendix A scalar");
+            let second = char::from_u32(second).expect("Appendix A scalar or padding");
+            assert_eq!(is_pair(first, second), listing.key_len == 2);
+        }
+    }
+
+    #[test]
     fn generated_pair_and_unicode_ranges_are_queryable() {
         assert!(is_pair('\u{02e5}', '\u{02e9}'));
         assert!(is_hiragana('あ'));
