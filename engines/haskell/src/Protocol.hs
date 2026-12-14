@@ -346,18 +346,24 @@ documentResponse compose line input = do
     _ -> Left (explain "expected a page grid or a line extent")
   let items key = field ("invalid " ++ key) (defaulted key [] (array Right) document)
   blocks <- field "invalid blocks" (required "blocks" (array Right) document)
-  paragraphs <- traverse (measuredBlock mode measure) blocks
-  footnotes <- items "notes" >>= traverse (readFootnote measure)
-  figures <- items "illustrations" >>= traverse readPicture
-  tables <- items "tables" >>= traverse readTable
+  paragraphs <- traverse (measuredBlock explain mode measure) blocks
+  noteValues <- items "notes"
+  ensure (null noteValues || maybe False (not . verticalPage) plan) (explain "a footnote requires a horizontal page")
+  footnotes <- traverse (readFootnote explain measure) noteValues
+  pictures <- items "illustrations"
+  ensure (null pictures || isJust plan) (explain "an illustration requires a page")
+  figures <- traverse (field "invalid illustration" . readPicture) pictures
+  tableValues <- items "tables"
+  ensure (null tableValues || isJust plan) (explain "a table requires a page")
+  tables <- traverse (field "invalid table" . readTable) tableValues
+  ensure (isJust plan || all (\(_, heading, _) -> heading == Nothing) paragraphs)
+    (explain "a block heading needs a page grid")
   let ids = [key | (key,_,_) <- paragraphs] ++ map noteKey footnotes ++ map plateId figures ++ map tableId tables
   ensure (length ids == Set.size (Set.fromList ids)) "duplicate block identifier"
-  case plan of
-    Nothing -> ensure (all (\(_, heading, _) -> heading == Nothing) paragraphs) "Heading needs a page grid."
-    Just _ -> pure ()
   let marks = Set.fromList [(key,rangeStart (clusterRange c)) | (key,_,req) <- paragraphs, c <- shapedClusters (requestText req)]
   ensure (all (\p -> Set.member (plateTarget p,plateOffset p) marks) figures) "an illustration must reference the start of a body cluster"
   ensure (all (\t -> Set.member (tableTarget t,tableByte t) marks) tables) "a table must reference the start of a body cluster"
+  ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) "a footnote must reference the start of a body cluster"
   case (footnotes,plan) of
     (_,Just settings) | any (isJust . wrapSpec) figures ->
       wrappedResponse compose settings grid (if null footnotes && null tables then paragraphs else []) figures
@@ -366,7 +372,6 @@ documentResponse compose line input = do
     ([],Nothing) | not (null figures) -> Left "an illustration requires a page"
     ([],_) -> assemble plan grid 0 0 [] [] paragraphs
     (_,Just settings) | not (verticalPage settings) -> do
-      ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) "a footnote must reference the start of a body cluster"
       composeNotes compose settings grid paragraphs footnotes figures tables
     _ -> Left "A footnote needs a horizontal page."
   where
@@ -408,13 +413,12 @@ headingStart grid start boundary =
     Recto -> if recto then first else first + perPage
     Verso -> if recto then first + perPage else first
 
-measuredBlock :: String -> Unit -> Json -> Either String (String, Maybe Heading, Request)
-measuredBlock mode measure input = do
-  block <- object ["kind", "id", "text", "line_span", "even_page_end", "break_before"] input
-  key <- required "id" stringValue block
-  ensure (not (null key)) "Empty block identifier."
-  kind <- required "kind" stringValue block
-  heading <- case kind of
+measuredBlock :: (String -> String) -> String -> Unit -> Json -> Either String (String, Maybe Heading, Request)
+measuredBlock explain mode measure input = do
+  let field name = documentField (explain name)
+  block <- field "invalid block" $ object ["kind", "id", "text", "line_span", "even_page_end", "break_before"] input
+  kind <- field "invalid block" (required "kind" stringValue block)
+  heading <- field "invalid block" $ case kind of
     "paragraph" -> Nothing <$ object ["kind", "id", "text"] input
     "heading" -> do
       slots <- required "line_span" positive block
@@ -422,8 +426,10 @@ measuredBlock mode measure input = do
       boundary <- defaulted "break_before" Automatic (enum [("auto",Automatic),("column",NewColumn),("page",NewPage),("recto",Recto),("verso",Verso)]) block
       pure (Just (Heading slots moveEven boundary))
     _ -> Left "Unknown block kind."
-  fields <- required "text" textFields block
-  request <- paragraphRequest (Object (("writing_mode", StringValue mode) : ("line_extent", Number measure) : fields))
+  key <- field "invalid block id" (required "id" stringValue block)
+  ensure (not (null key)) (explain "invalid block id")
+  fields <- field "invalid block text" (required "text" textFields block)
+  request <- paragraphAt explain (Object (("writing_mode", StringValue mode) : ("line_extent", Number measure) : fields))
   pure (key, heading, request)
   where
     textFields (Object fields) = do
@@ -484,6 +490,7 @@ readTable value = do
   ensure (not (null key)) "table id must be non-empty"
   mark <- required "anchor" (object ["block_id","offset"]) fields
   target <- required "block_id" stringValue mark
+  ensure (not (null target)) "Missing target."
   index <- required "offset" offset mark
   width <- required "inline" positive fields
   caption <- defaulted "caption" [] (array positive) fields
@@ -638,6 +645,7 @@ readPicture value = do
   ensure (not (null key)) "illustration id must be non-empty"
   mark <- required "anchor" (object ["block_id","offset"]) fields
   target <- required "block_id" stringValue mark
+  ensure (not (null target)) "Missing target."
   index <- required "offset" offset mark
   dimensions <- required "size" size fields
   weights <- defaulted "weight" [2,1] (array positive) fields
@@ -863,23 +871,28 @@ data Footnote = Footnote
 
 data Row = Row String Line (Maybe Footnote)
 
-readFootnote :: Unit -> Json -> Either String Footnote
-readFootnote measure value = do
-  fields <- object ["kind","id","text","anchor"] value
-  _ <- required "kind" (enum [("footnote",())]) fields
-  key <- required "id" stringValue fields
-  mark <- required "anchor" (object ["block_id","offset"]) fields
-  target <- required "block_id" stringValue mark
-  index <- required "offset" offset mark
-  text <- required "text" Right fields
-  em <- case text of
-    Object members -> sizeInline <$> required "size" size members
-    _ -> Left "Missing note text."
-  ensure (em > 0) "Invalid footnote size."
+readFootnote :: (String -> String) -> Unit -> Json -> Either String Footnote
+readFootnote explain measure value = do
+  let invalid = explain "invalid footnote"
+  (key,target,index,text,em) <- documentField invalid $ do
+    fields <- object ["kind","id","text","anchor"] value
+    _ <- required "kind" (enum [("footnote",())]) fields
+    key <- required "id" stringValue fields
+    mark <- required "anchor" (object ["block_id","offset"]) fields
+    target <- required "block_id" stringValue mark
+    ensure (not (null key || null target)) invalid
+    index <- required "offset" offset mark
+    text <- required "text" Right fields
+    em <- case text of
+      Object members -> required "size" (\sizeValue -> case sizeValue of
+        Object dimensions -> required "inline" positive dimensions
+        _ -> Left invalid) members
+      _ -> Left invalid
+    pure (key,target,index,text,em)
   let inset = measure `mod` em
       block = Object [("kind",StringValue "paragraph"),("id",StringValue key),("text",text)]
-  (_,_,request) <- measuredBlock "horizontal-tb" (max 1 (measure - inset)) block
-  ensure (not (null (shapedClusters (requestText request)))) "Empty footnote."
+  (_,_,request) <- measuredBlock explain "horizontal-tb" (max 1 (measure - inset)) block
+  ensure (not (null (shapedClusters (requestText request)))) invalid
   let bytes = sum (map utf8Width (Text.unpack (shapedSource (requestText request))))
   pure (Footnote key target index inset bytes request)
 

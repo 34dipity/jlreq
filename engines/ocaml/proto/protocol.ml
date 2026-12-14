@@ -1077,8 +1077,11 @@ let request_of_json ?(number = 1) (envelope : Json.t) : request =
   { id; body; number; version }
 
 
-let document_block mode measure value =
-  let heading =
+let document_field number reason read =
+  try measured_field reason read with Invalid message -> fail "line %d: %s" number message
+
+let document_block number mode measure value =
+  let heading = document_field number "invalid block" (fun () ->
     match string_field "block" value "kind" with
     | "paragraph" ->
       closed "paragraph" value [ "id"; "kind"; "text" ];
@@ -1105,27 +1108,31 @@ let document_block mode measure value =
           | _ -> fail "invalid heading start"
       in
       Some { slots; move_even; boundary }
-    | _ -> fail "unknown block kind"
+    | _ -> fail "unknown block kind")
   in
-  let id = string_field "block" value "id" in
-  if String.equal id "" then fail "empty block identifier";
-  let text = required "block" value "text" in
-  if Json.has "line_extent" text || Json.has "writing_mode" text then
-    fail "conflicting document settings";
-  let fields =
+  let id = document_field number "invalid block id" (fun () ->
+    let key = string_field "block" value "id" in
+    if String.equal key "" then fail "empty block identifier";
+    key)
+  in
+  let fields = document_field number "invalid block text" (fun () ->
+    let text = required "block" value "text" in
+    if Json.has "line_extent" text || Json.has "writing_mode" text then
+      fail "conflicting document settings";
     match Json.object_value text with
     | None -> fail "block text must be an object"
-    | Some fields -> fields
+    | Some fields -> fields)
   in
   let request =
     Json.Object (("line_extent", Json.of_int measure) :: ("writing_mode", Json.String mode) :: fields)
   in
+  (try measured_fields request with Invalid reason -> fail "line %d: %s" number reason);
   let block =
     match paragraph_of_json request with
     | paragraph -> Ok paragraph
     | exception Paragraph.Break_inside_construct offset -> Error offset
   in
-  (id, (heading, String.length (string_field "text" text "source"), block))
+  (id, (heading, String.length (string_field "request" request "source"), block))
 
 module Block_ids = Set.Make (String)
 
@@ -1136,20 +1143,24 @@ type marked_line = { key : string; item : Layout.line; mark : note_mark option }
 module Int_set = Set.Make (Int)
 module By_id = Map.Make (String)
 
-let read_note measure value =
-  closed "note" value [ "kind"; "id"; "text"; "anchor" ];
-  if not (String.equal (string_field "note" value "kind") "footnote") then fail "invalid note";
-  let text = required "note" value "text" in
-  let size = size_of_json "note" (required "note" text "size") in
-  if size.Model.inline <= 0 then fail "invalid note cell";
-  let inset = measure mod size.Model.inline in
-  let anchor = required "note" value "anchor" in
-  closed "anchor" anchor [ "block_id"; "offset" ];
-  let target = string_field "anchor" anchor "block_id" in
-  let byte = non_negative "anchor" (required "anchor" anchor "offset") in
-  let block = Json.Object [ ("kind", Json.String "paragraph"); ("id", required "note" value "id"); ("text",text) ] in
-  let key, (_, source_end, input) = document_block "horizontal-tb" (max 1 (measure - inset)) block in
-  if source_end = 0 then fail "empty footnote";
+let read_note number measure value =
+  let block, target, byte, inset = document_field number "invalid footnote" (fun () ->
+    closed "note" value [ "kind"; "id"; "text"; "anchor" ];
+    if not (String.equal (string_field "note" value "kind") "footnote") then fail "invalid note";
+    let id = string_field "note" value "id" in
+    let text = required "note" value "text" in
+    let cell = integer_field "size" (required "note" text "size") "inline" in
+    if cell <= 0 then fail "invalid note cell";
+    let anchor = required "note" value "anchor" in
+    closed "anchor" anchor [ "block_id"; "offset" ];
+    let target = string_field "anchor" anchor "block_id" in
+    if String.equal id "" || String.equal target "" then fail "empty identifier";
+    let byte = non_negative "anchor" (required "anchor" anchor "offset") in
+    let block = Json.Object [ ("kind", Json.String "paragraph"); ("id", Json.String id); ("text",text) ] in
+    block, target, byte, measure mod cell)
+  in
+  let key, (_, source_end, input) = document_block number "horizontal-tb" (max 1 (measure - inset)) block in
+  if source_end = 0 then fail "line %d: invalid footnote" number;
   key, { target; byte; inset; source_end }, input
 
 type picture = {
@@ -1169,6 +1180,7 @@ let read_picture value =
   let anchor = required "illustration" value "anchor" in
   closed "anchor" anchor [ "block_id"; "offset" ];
   let paragraph_id = string_field "anchor" anchor "block_id" in
+  if String.equal paragraph_id "" then fail "empty identifier";
   let offset = non_negative "anchor" (required "anchor" anchor "offset") in
   let dimensions = size_of_json "illustration" (required "illustration" value "size") in
   let inside, outside = match object_field "illustration" value "weight" with
@@ -1478,6 +1490,7 @@ let read_table value =
   let anchor = required "table" value "anchor" in
   closed "anchor" anchor ["block_id"; "offset"];
   let reference = string_field "anchor" anchor "block_id" in
+  if String.equal reference "" then fail "empty identifier";
   let mark_byte = non_negative "anchor" (required "anchor" anchor "offset") in
   let positive item =
     let n = integer "table extent" item in
@@ -1806,9 +1819,7 @@ let noted_response grid geometry paragraphs notes pictures tables =
   prepare By_id.empty [] blocks
 
 let document_response number body =
-  let field reason read =
-    try measured_field reason read with Invalid message -> fail "line %d: %s" number message
-  in
+  let field reason read = document_field number reason read in
   field "unexpected document field" (fun () ->
     closed "document" body [ "writing_mode"; "line_extent"; "page"; "blocks"; "notes"; "illustrations"; "tables" ]);
   let mode = field "writing_mode must be a string" (fun () ->
@@ -1828,12 +1839,19 @@ let document_response number body =
   in
   let blocks = field "invalid blocks" (fun () -> array_field "document" body "blocks") in
   let items name = field ("invalid " ^ name) (fun () -> optional_array "document" body name) in
-  let paragraphs = List.map (document_block mode measure) blocks in
+  let paragraphs = List.map (document_block number mode measure) blocks in
+  let footnotes = List.map (fun note ->
+    if Option.is_none plan || String.equal mode "vertical-rl" then
+      fail "line %d: a footnote requires a horizontal page" number;
+    read_note number measure note) (items "notes") in
+  let pictures = List.map (fun picture ->
+    if Option.is_none plan then fail "line %d: an illustration requires a page" number;
+    field "invalid illustration" (fun () -> read_picture picture)) (items "illustrations") in
+  let tables = List.map (fun table ->
+    if Option.is_none plan then fail "line %d: a table requires a page" number;
+    field "invalid table" (fun () -> read_table table)) (items "tables") in
   if Option.is_none plan && List.exists (fun (_, (h, _, _)) -> Option.is_some h) paragraphs
-  then fail "a block heading needs a page grid";
-  let footnotes = List.map (read_note measure) (items "notes") in
-  let pictures = List.map read_picture (items "illustrations") in
-  let tables = List.map read_table (items "tables") in
+  then fail "line %d: a block heading needs a page grid" number;
   let ids = List.map fst paragraphs @ List.map (fun (key,_,_) -> key) footnotes
     @ List.map (fun pic -> pic.picture_id) pictures @ List.map (fun item -> item.table_id) tables in
   if Block_ids.cardinal (Block_ids.of_list ids) <> List.length ids then fail "duplicate block identifier";

@@ -20,6 +20,18 @@ pub(crate) struct ValidationError {
 }
 
 impl ValidationError {
+    fn message(reason: &'static str) -> Self {
+        Self::from(reason).field(reason)
+    }
+
+    const fn or_field(self, reason: &'static str) -> Self {
+        if self.wire.is_some() {
+            self
+        } else {
+            self.field(reason)
+        }
+    }
+
     const fn field(mut self, message: &'static str) -> Self {
         self.wire = Some(message);
         self
@@ -248,10 +260,13 @@ fn paragraph_block<'a>(
     mode: &str,
     measure: i32,
 ) -> Result<DocumentBlock<'a>, ValidationError> {
-    let block = object(value, "block")?;
-    let heading = block_heading(block)?;
-    let id = non_empty_string(block.get("id"), "block id")?;
-    let fields = object(required(block, "text")?, "text")?;
+    let block = object(value, "block").map_err(|e| e.field("invalid block"))?;
+    let heading = block_heading(block).map_err(|e| e.field("invalid block"))?;
+    let id =
+        non_empty_string(block.get("id"), "block id").map_err(|e| e.field("invalid block id"))?;
+    let fields = required(block, "text")
+        .and_then(|text| object(text, "text"))
+        .map_err(|e| e.field("invalid block text"))?;
     let paragraph = measured_text(fields, mode, measure)?;
     Ok(DocumentBlock {
         id,
@@ -266,7 +281,10 @@ fn measured_text(
     measure: i32,
 ) -> Result<Value, ValidationError> {
     if fields.contains_key("line_extent") || fields.contains_key("writing_mode") {
-        return Err("block text cannot override document geometry".into());
+        return Err(
+            ValidationError::from("block text cannot override document geometry")
+                .field("invalid block text"),
+        );
     }
     let mut paragraph = fields.clone();
     paragraph.insert("line_extent".to_owned(), Value::from(measure));
@@ -299,12 +317,15 @@ fn note_input(value: &Value, grid: jlreq_core::PageGrid) -> Result<NoteInput<'_>
         .footnote_measure(cell)
         .map_or(1, |(span, _)| span.units());
     let paragraph = measured_text(text, "horizontal-tb", measure)?;
-    Ok(NoteInput {
+    let note = NoteInput {
         id,
         target,
         byte,
         paragraph,
-    })
+    };
+    let measured = object(&note.paragraph, "note text")?;
+    non_empty_string(measured.get("source"), "footnote source")?;
+    Ok(note)
 }
 
 pub(crate) type FigureInput<'a> = (AnchorInput<'a>, jlreq_core::Illustration, Option<WrapInput>);
@@ -572,8 +593,6 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
         }
     }
     for note in &input.notes {
-        let fields = object(&note.paragraph, "note text")?;
-        non_empty_string(fields.get("source"), "footnote source")?;
         if !marks.contains(&(note.target, note.byte)) {
             return Err("a footnote must reference the start of a body cluster".into());
         }
@@ -602,7 +621,7 @@ fn input_writing_mode(value: Option<&Value>) -> Result<&str, ValidationError> {
     })
 }
 
-pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
+fn document_fields(value: &Value) -> Result<&Map<String, Value>, ValidationError> {
     let document = object(value, "document")?;
     only_fields(
         document,
@@ -618,6 +637,11 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
         "document",
     )
     .map_err(|e| e.field("unexpected document field"))?;
+    Ok(document)
+}
+
+pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
+    let document = document_fields(value)?;
     let mode = input_writing_mode(document.get("writing_mode"))?;
     let (grid, measure) = match (document.get("page"), document.get("line_extent")) {
         (Some(page), None) => {
@@ -634,10 +658,9 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
             positive_i32(Some(width), "line_extent").map_err(|e| e.field("invalid line_extent"))?,
         ),
         _ => {
-            return Err(
-                ValidationError::from("expected a page grid or a line extent")
-                    .field("expected a page grid or a line extent"),
-            );
+            return Err(ValidationError::message(
+                "expected a page grid or a line extent",
+            ));
         },
     };
     let blocks = required(document, "blocks")
@@ -649,21 +672,25 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
     let mut notes = Vec::new();
     for item in document_items(document, "notes", "invalid notes")? {
         let Some((page, jlreq_core::WritingMode::HorizontalTb)) = grid else {
-            return Err("a footnote requires a horizontal page".into());
+            return Err(ValidationError::message(
+                "a footnote requires a horizontal page",
+            ));
         };
-        notes.push(note_input(item, page)?);
+        notes.push(note_input(item, page).map_err(|e| e.or_field("invalid footnote"))?);
     }
     let mut figures = Vec::new();
     for picture in document_items(document, "illustrations", "invalid illustrations")? {
-        let (page, _) = grid.ok_or("an illustration requires a page")?;
-        figures.push(figure_input(picture, page.em())?);
+        let (page, _) =
+            grid.ok_or_else(|| ValidationError::message("an illustration requires a page"))?;
+        figures
+            .push(figure_input(picture, page.em()).map_err(|e| e.field("invalid illustration"))?);
     }
     let mut tables = Vec::new();
     for table in document_items(document, "tables", "invalid tables")? {
         if grid.is_none() {
-            return Err("a table requires a page".into());
+            return Err(ValidationError::message("a table requires a page"));
         }
-        tables.push(table_input(table)?);
+        tables.push(table_input(table).map_err(|e| e.field("invalid table"))?);
     }
     let input = DocumentInput {
         grid,
@@ -673,7 +700,9 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
         tables,
     };
     if input.grid.is_none() && input.blocks.iter().any(|block| block.heading.is_some()) {
-        return Err("a block heading needs a page grid".into());
+        return Err(ValidationError::message(
+            "a block heading needs a page grid",
+        ));
     }
     check_anchors(&input)?;
     Ok(input)
