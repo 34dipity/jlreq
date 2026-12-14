@@ -4136,6 +4136,98 @@ fn page_sequence_carries_illustrations_across_paragraphs_and_preserves_source_id
 }
 
 #[test]
+fn page_sequence_reserves_one_heading_span_for_every_candidate_in_the_group() {
+    use jlreq_core::{BlockHeading, HeadingStart, InlineExtent, PageGrid, PagePlan};
+    let grid = PageGrid::new(1_000, 4, 4, 1).expect("one column");
+    let heading = BlockHeading::new(3).expect("three lines");
+    let style = Style::default();
+    let mut composer = Composer::new();
+    for mode in [WritingMode::VerticalRl, WritingMode::HorizontalTb] {
+        let [one, title] = ["日", "一二三四"].map(|s| {
+            Paragraph::builder(
+                shaped(s, Frame::FullEm, 1_000).expect("text"),
+                InlineExtent::from_units(4_000),
+            )
+            .writing_mode(mode)
+            .breaks((s.len() > 3).then_some(Break::mandatory(6)))
+            .build()
+            .expect("lines")
+        });
+        let plan = PagePlan::new(grid)
+            .with_heading(1, heading)
+            .expect("heading");
+        let blocks = [(&one, &style), (&title, &style), (&one, &style)];
+        let pages = composer
+            .compose_page_sequence(&blocks, &plan)
+            .expect("complete");
+        let positions = pages[1].positions();
+        assert_eq!(positions.len(), 2);
+        assert_eq!(positions[0].page(), 2);
+        assert_eq!(positions[1].page(), 2);
+        assert_eq!(pages[2].positions()[0].page(), 2);
+        let coords = positions
+            .iter()
+            .map(|p| p.origin().coordinates())
+            .collect::<Vec<_>>();
+        if mode == WritingMode::VerticalRl {
+            assert_eq!(coords, [(2_500, 0), (1_500, 0)]);
+        } else {
+            assert_eq!(coords, [(0, 500), (0, 1_500)]);
+        }
+        let forced = PagePlan::new(grid)
+            .with_heading(1, heading.with_start(HeadingStart::Recto))
+            .expect("recto");
+        assert_eq!(
+            composer
+                .compose_page_sequence(&blocks, &forced)
+                .expect("blank verso")[1]
+                .positions()[0]
+                .page(),
+            3
+        );
+        let small = PagePlan::new(grid)
+            .with_heading(1, BlockHeading::new(1).expect("short"))
+            .expect("plan");
+        assert!(composer.compose_page_sequence(&blocks, &small).is_err());
+        assert!(plan.clone().with_heading(1, heading).is_err());
+        assert!(composer.compose_page_sequence(&blocks[..1], &plan).is_err());
+    }
+}
+
+#[test]
+fn page_sequence_considers_line_breaks_before_dismissing_a_heading() {
+    use jlreq_core::{BlockHeading, InlineExtent, PageGrid, PagePlan};
+    let grid = PageGrid::new(1_000, 4, 4, 1).expect("one column");
+    let measure = InlineExtent::from_units;
+    let body = Paragraph::builder(
+        shaped("日", Frame::FullEm, 1_000).expect("text"),
+        measure(4_000),
+    )
+    .build()
+    .expect("line");
+    let title = Paragraph::builder(
+        shaped("あいうえ", Frame::FullEm, 1_000).expect("text"),
+        measure(4_000),
+    )
+    .breaks([Break::allowed(6)])
+    .build()
+    .expect("two choices");
+    let plan = PagePlan::new(grid)
+        .with_heading(1, BlockHeading::new(1).expect("one slot"))
+        .expect("heading")
+        .with_measure(0, 1..2, measure(2_000))
+        .expect("occupied margin");
+    let style = Style::default();
+    let laid = Composer::new()
+        .compose_page_sequence(&[(&body, &style), (&title, &style), (&body, &style)], &plan)
+        .expect("heading moves as a unit");
+    assert_eq!(laid[1].positions().len(), 1);
+    assert_eq!(laid[1].positions()[0].page(), 2);
+    assert_eq!(laid[1].measures(), [measure(4_000)]);
+    assert_eq!(laid[2].positions()[0].origin().coordinates(), (0, 1_000));
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
