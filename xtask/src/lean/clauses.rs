@@ -214,6 +214,8 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
         "pairInset" => ("separate", "none"),
         "foreEdge" => ("fore_edge", "none"),
+        "leafCopy" => ("label_leaf", "none"),
+        "bookLabels" => ("document_response", "none"),
         "marginGap" => ("clearance", "none"),
         "marginOrigin" => ("horizontal", "none"),
         "lineOrigin" => ("line_origin", "none"),
@@ -1302,7 +1304,50 @@ fn line_spacing(mut require: impl FnMut(&str, &str, &str, Premise)) {
     );
 }
 
+fn label_visibility(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.label_sides", "leafCopy"),
+        ("Jlreq.PageGrid.blank_leaves", "bookLabels"),
+    ] {
+        require("2.6.3", name, model, |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "Place running heads on both even pages and odd pages",
+                        "柱を偶数ページ及び奇数ページの両方に配置する方式",
+                    ),
+                    (
+                        "Place running heads only on odd pages",
+                        "柱を奇数ページのみに配置する方式",
+                    ),
+                    (
+                        "on the even pages, and a lower-level title",
+                        "偶数ページに章などのアウトラインレベルの高い見出し",
+                    ),
+                    (
+                        "Pages on which running heads should be hidden",
+                        "柱を表示しないページ",
+                    ),
+                    ("Blank pages.", "白ページ"),
+                    (
+                        "Pages on which page numbers should be hidden",
+                        "ノンブルを表示しないページ",
+                    ),
+                    ("Blank pages.", "白ページ"),
+                    (
+                        "page numbers continue throughout the whole book",
+                        "1冊の本を通して数字を連続させる方法",
+                    ),
+                ],
+            )
+        });
+    }
+}
+
 fn label_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    label_visibility(&mut require);
     for (name, model) in [
         ("Jlreq.PageGrid.paired_labels", "pairInset"),
         ("Jlreq.PageGrid.fore_labels", "foreEdge"),

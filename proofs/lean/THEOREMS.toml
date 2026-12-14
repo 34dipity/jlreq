@@ -2073,6 +2073,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.label_sides"
+module = "Jlreq.PageGrid"
+statement = "(sectionId : Nat) (chapter : Option Nat) (spread : Nat) : leafCopy (some sectionId) chapter true (2 * spread + 1) true = (some sectionId, some (2 * spread + 1)) ∧ leafCopy (some sectionId) chapter true (2 * spread + 2) true = (chapter, some (2 * spread + 2))"
+type = "∀ (sectionId : Nat) (chapter : Option.{0} Nat) (spread : Nat), And (@Eq.{1} (Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat)) (Jlreq.PageGrid.leafCopy (@Option.some.{0} Nat sectionId) chapter Bool.true (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) spread) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) Bool.true) (@Prod.mk.{0, 0} (Option.{0} Nat) (Option.{0} Nat) (@Option.some.{0} Nat sectionId) (@Option.some.{0} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) spread) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))))) (@Eq.{1} (Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat)) (Jlreq.PageGrid.leafCopy (@Option.some.{0} Nat sectionId) chapter Bool.true (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) spread) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) Bool.true) (@Prod.mk.{0, 0} (Option.{0} Nat) (Option.{0} Nat) chapter (@Option.some.{0} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) spread) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))))))"
+model = "Jlreq.PageGrid.leafCopy"
+spec = "2.6.3"
+witness = "Jlreq.PageGrid.label_sides_witness"
+rust = "label_leaf"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.blank_leaves"
+module = "Jlreq.PageGrid"
+statement = "(odd even : Option Nat) (first index : Nat) (leaves : List Bool) (printed : Bool) (found : leaves[index]? = some printed) : (bookLabels odd even true first leaves)[index]? = some (if printed then (if (first + index) % 2 = 0 then even else odd, some (first + index)) else (none, none))"
+type = "∀ (odd even : Option.{0} Nat) (first index : Nat) (leaves : List.{0} Bool) (printed : Bool) (found : @Eq.{1} (Option.{0} Bool) (@GetElem?.getElem?.{0, 0, 0} (List.{0} Bool) Nat Bool (fun (as : List.{0} Bool) (i : Nat) => @LT.lt.{0} Nat instLTNat i (@List.length.{0} Bool as)) (@List.instGetElem?NatLtLength.{0} Bool) leaves index) (@Option.some.{0} Bool printed)), @Eq.{1} (Option.{0} (Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat))) (@GetElem?.getElem?.{0, 0, 0} (List.{0} (Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat))) Nat (Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat)) (fun (as : List.{0} (Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat))) (i : Nat) => @LT.lt.{0} Nat instLTNat i (@List.length.{0} (Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat)) as)) (@List.instGetElem?NatLtLength.{0} (Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat))) (Jlreq.PageGrid.bookLabels odd even Bool.true first leaves) index) (@Option.some.{0} (Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat)) (@ite.{1} (Prod.{0, 0} (Option.{0} Nat) (Option.{0} Nat)) (@Eq.{1} Bool printed Bool.true) (instDecidableEqBool printed Bool.true) (@Prod.mk.{0, 0} (Option.{0} Nat) (Option.{0} Nat) (@ite.{1} (Option.{0} Nat) (@Eq.{1} Nat (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) first index) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (instDecidableEqNat (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) first index) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) even odd) (@Option.some.{0} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) first index))) (@Prod.mk.{0, 0} (Option.{0} Nat) (Option.{0} Nat) (@Option.none.{0} Nat) (@Option.none.{0} Nat))))"
+model = "Jlreq.PageGrid.bookLabels"
+spec = "2.6.3"
+witness = "Jlreq.PageGrid.blank_leaves_witness"
+rust = "document_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

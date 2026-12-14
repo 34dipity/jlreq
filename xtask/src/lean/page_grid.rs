@@ -57,7 +57,6 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, GRID)?, GEOMETRY)?;
     primitives(required(tree, CURSOR)?, HEADING)?;
     primitives(required(tree, PLAN)?, HEADING_PLAN)?;
-    primitives(required(tree, ENGINE)?, PAGE_DISPATCH)?;
     primitives(required(tree, DOCUMENT)?, PAGE_RESPONSE)?;
     primitives(required(tree, DOCUMENT)?, NOTE_ROWS)?;
     primitives(required(tree, DOCUMENT)?, TABLE_ROW)?;
@@ -98,6 +97,13 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
 }
 
 fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
+    let engine = required(tree, ENGINE)?;
+    let parity = if primitives(engine, &PAGE_DISPATCH.replace("EVEN_PAGE", "0")).is_ok() {
+        "0"
+    } else {
+        primitives(engine, &PAGE_DISPATCH.replace("EVEN_PAGE", "1"))?;
+        "1"
+    };
     let labels = required(tree, MARGINS)?;
     let test = if primitives(labels, &LABELS.replace("GAP_TEST", ">")).is_ok() {
         "<"
@@ -111,7 +117,8 @@ fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
             let projected = TERMS
                 .replace("SUBTRACT", decrement)
                 .replace("EDGE", edge)
-                .replace("GAP_TEST", test);
+                .replace("GAP_TEST", test)
+                .replace("EVEN_PAGE", parity);
             return definitions(tree, MODEL, "PageGrid", &projected);
         }
     }
@@ -156,6 +163,18 @@ def pairInset (narrow : Bool) (edge folio em : Nat) : Nat :=
 def foreEdge (height em head folio : Nat) : Option (Nat × Nat) :=
   if 4 * em + head + folio + 5 * em ≤ height then some (4 * em, height - 5 * em - folio)
   else none
+
+def leafCopy (odd even : Option Nat) (number : Bool) (page : Nat) (printed : Bool) :
+    Option Nat × Option Nat :=
+  if printed then (if page % 2 = EVEN_PAGE then even else odd, if number then some page else none)
+  else (none, none)
+
+def bookLabels (odd even : Option Nat) (number : Bool) (first : Nat) (leaves : List Bool) :
+    List (Option Nat × Option Nat) :=
+  match leaves with
+  | [] => []
+  | occupied :: rest => leafCopy odd even number first occupied ::
+      bookLabels odd even number (first + 1) rest
 
 def marginGap (vertical : Bool) (em : Nat) (specified : Option Nat) : Option Nat :=
   match specified with
@@ -2340,7 +2359,7 @@ fn label_leaf(
         .and_then(Value::as_u64)
         .ok_or("invalid page number")?;
     let number = usize::try_from(number).map_err(|e| e.to_string())?;
-    let head = if number % 2 == 0 { copy.even } else { copy.odd };
+    let head = if number % 2 == EVEN_PAGE { copy.even } else { copy.odd };
     let labels = jlreq_core::PageLabels::new(head.map(|(_, size)| size), copy.number);
     let Some(positions) = grid.place_labels(mode, number, labels) else {
         return Ok(Some(usize::try_from(first).map_err(|e| e.to_string())?));

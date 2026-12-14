@@ -1255,4 +1255,56 @@ private theorem fore_labels_witness :
       36 = 4 * 9 ∧ 36 + 36 ≤ 411 ∧ 411 + 12 + 5 * 9 = 468 :=
   fore_labels 468 9 36 12 36 411
 
+/-- Select premeasured copy by the physical page number after the last text break. -/
+def leafCopy (odd even : Option Nat) (number : Bool) (page : Nat) (printed : Bool) :
+    Option Nat × Option Nat :=
+  if printed then (if page % 2 = 0 then even else odd, if number then some page else none)
+  else (none, none)
+
+/-- Every occupied or empty leaf consumes a page in continuous pagination. -/
+def bookLabels (odd even : Option Nat) (number : Bool) (first : Nat) (leaves : List Bool) :
+    List (Option Nat × Option Nat) :=
+  match leaves with
+  | [] => []
+  | occupied :: rest => leafCopy odd even number first occupied ::
+      bookLabels odd even number (first + 1) rest
+
+/-- Both methods print a section on a recto, and only a double head prints on a verso. -/
+theorem label_sides (sectionId : Nat) (chapter : Option Nat) (spread : Nat) :
+    leafCopy (some sectionId) chapter true (2 * spread + 1) true =
+        (some sectionId, some (2 * spread + 1)) ∧
+    leafCopy (some sectionId) chapter true (2 * spread + 2) true =
+        (chapter, some (2 * spread + 2)) := by
+  simp [leafCopy, show (2 * spread + 2) % 2 = 0 by omega]
+
+/-- The index includes all intervening blanks while the blank leaves themselves stay unmarked. -/
+theorem blank_leaves (odd even : Option Nat) (first index : Nat) (leaves : List Bool)
+    (printed : Bool) (found : leaves[index]? = some printed) :
+    (bookLabels odd even true first leaves)[index]? =
+      some (if printed then (if (first + index) % 2 = 0 then even else odd, some (first + index))
+            else (none, none)) := by
+  induction leaves generalizing first index with
+  | nil => simp at found
+  | cons head tail ih =>
+    cases index with
+    | zero =>
+      simp at found
+      subst head
+      simp [bookLabels, leafCopy]
+    | succ index =>
+      simp only [List.getElem?_cons_succ] at found
+      rw [bookLabels, List.getElem?_cons_succ, ih (first + 1) index found]
+      rw [show first + 1 + index = first + (index + 1) by omega]
+
+/-- A single running head on the first pair of pages. -/
+private theorem label_sides_witness :
+    leafCopy (some 8) none true 1 true = (some 8, some 1) ∧
+    leafCopy (some 8) none true 2 true = (none, some 2) :=
+  label_sides 8 none 0
+
+/-- A blank before a page opening carries no number, and the verso still carries two. -/
+private theorem blank_leaves_witness :
+    (bookLabels (some 8) (some 4) true 1 [false,true])[1]? = some (some 4, some 2) :=
+  blank_leaves (some 8) (some 4) 1 1 [false,true] true rfl
+
 end Jlreq.PageGrid
