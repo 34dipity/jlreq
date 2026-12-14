@@ -642,4 +642,56 @@ private theorem table_group_witness :
       [4,4].sum + [4,4].sum + ([8,8,8].take 2).sum ≤ 32 :=
   table_group 32 2 [4,4] [4,4] [8,8,8] (by decide) (by decide)
 
+/-- Lower edge before the gap that separates the body from its notes. -/
+def bodyLimit (free gap : Nat) (notes : Bool) : Int :=
+  if notes then (free : Int) - gap else free
+
+/-- Admit a note only after the existing body and its separator have space. -/
+def admitNote (first : Bool) (free used gap depth : Nat) : Option Nat :=
+  match noteRoom first free depth with
+  | none => none
+  | some rest =>
+    if (used : Int) ≤ bodyLimit rest gap (decide (used > 0)) then some rest else none
+
+/-- The body needs one boundary gap exactly when it shares a column with notes. -/
+theorem note_clearance (first : Bool) (free used gap depth : Nat) :
+    admitNote first free used gap depth =
+      (if used + (if used = 0 then 0 else gap) + noteCost first depth ≤ free
+       then some (free - noteCost first depth) else none) := by
+  unfold admitNote
+  rw [note_remainder]
+  by_cases enough : noteCost first depth ≤ free
+  · simp only [enough, ite_true]
+    by_cases empty : used = 0
+    · subst used
+      simp [bodyLimit, enough]
+    · have pos : used > 0 := by omega
+      simp only [bodyLimit, pos, decide_true, empty, ite_false, ite_true]
+      split <;> split <;> first | rfl | omega
+  · have impossible : ¬ used + (if used = 0 then 0 else gap) + noteCost first depth ≤ free := by
+      omega
+    simp only [enough, impossible, ite_false]
+
+/-- A table prefix leaves the requested gap above the reserved lower band. -/
+theorem table_clearance (free gap start n : Nat) (caption header rows : List Nat)
+    (before : start + gap ≤ free) (positive : 0 < n) (valid : n ≤ rows.length) :
+    n ≤ tableCount (free - gap - start) caption header rows ↔
+      (start : Int) + caption.sum + header.sum + (rows.take n).sum ≤ bodyLimit free gap true := by
+  rw [table_group _ _ _ _ _ positive valid]
+  simp [bodyLimit]
+  omega
+
+/-- The last fitting note leaves a four-unit line gap above its rule. -/
+private theorem note_clearance_witness :
+    admitNote true 68 32 4 20 =
+      (if 32 + (if 32 = 0 then 0 else 4) + noteCost true 20 ≤ 68
+       then some (68 - noteCost true 20) else none) :=
+  note_clearance true 68 32 4 20
+
+/-- The shared column leaves seventeen units for a header and a single data row. -/
+private theorem table_clearance_witness :
+    1 ≤ tableCount (57 - 4 - 36) [] [4] [12,12,12] ↔
+      (36 : Int) + ([] : List Nat).sum + [4].sum + ([12,12,12].take 1).sum ≤ bodyLimit 57 4 true :=
+  table_clearance 57 4 36 1 [] [4] [12,12,12] (by decide) (by decide) (by decide)
+
 end Jlreq.PageGrid

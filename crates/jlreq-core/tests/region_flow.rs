@@ -599,7 +599,9 @@ fn simultaneous_marks_share_the_column_instead_of_overlapping() -> Result<(), Fi
     ];
     let placed = grid
         .place_elements(WritingMode::HorizontalTb, &input)
-        .map_err(|_| FixtureError::Missing("simultaneous marks"))?;
+        .map_err(|failure| {
+            FixtureError::Mismatch(format!("simultaneous marks failed at {}", failure.index()))
+        })?;
     let actual = placed
         .iter()
         .map(|p| {
@@ -623,9 +625,12 @@ fn simultaneous_marks_share_the_column_instead_of_overlapping() -> Result<(), Fi
     );
     let ranges = placed
         .iter()
-        .filter_map(|p| match p.kind() {
-            PageElementKind::Table(t) => Some(t.rows()),
-            _ => None,
+        .filter_map(|p| {
+            if let PageElementKind::Table(t) = p.kind() {
+                Some(t.rows())
+            } else {
+                None
+            }
         })
         .collect::<Vec<_>>();
     ensure_eq!(ranges, [0..1, 1..3]);
@@ -635,12 +640,10 @@ fn simultaneous_marks_share_the_column_instead_of_overlapping() -> Result<(), Fi
         *row =
             PageElement::Table(DividableTable::new(grid.line_extent(), &bad).with_header(&header));
     }
-    ensure_eq!(
-        grid.place_elements(WritingMode::HorizontalTb, &invalid)
-            .err()
-            .map(|failure| failure.index()),
-        Some(3)
-    );
+    let Err(failure) = grid.place_elements(WritingMode::HorizontalTb, &invalid) else {
+        return Err(FixtureError::Missing("a refusal for the second row"));
+    };
+    ensure_eq!(failure.index(), 3);
     Ok(())
 }
 
@@ -664,7 +667,9 @@ fn a_heading_precedes_a_complete_split_note_and_inline_picture() -> Result<(), F
     ];
     let placed = grid
         .place_elements(WritingMode::HorizontalTb, &input)
-        .map_err(|_| FixtureError::Missing("complete split note"))?;
+        .map_err(|failure| {
+            FixtureError::Mismatch(format!("complete split note failed at {}", failure.index()))
+        })?;
     let rows = placed
         .iter()
         .map(|p| {

@@ -80,7 +80,11 @@ impl<'a> DividableTable<'a> {
             && (first || self.repeat || mode == WritingMode::HorizontalTb || page % 2 == 0)
     }
 
-    fn valid(self, limit: InlineExtent) -> bool {
+    pub(super) const fn row_count(self) -> usize {
+        self.rows.len()
+    }
+
+    pub(super) fn valid(self, limit: InlineExtent) -> bool {
         self.inline.is_positive()
             && self.inline <= limit
             && !self.rows.is_empty()
@@ -93,13 +97,18 @@ impl<'a> DividableTable<'a> {
                 .all(|row| row.is_positive())
     }
 
-    fn fragment(self, cursor: PageCursor, start: usize) -> Option<(TableFragment, PageCursor)> {
+    pub(super) fn fragment(
+        self,
+        cursor: PageCursor,
+        start: usize,
+        bottom: BlockExtent,
+    ) -> Option<(TableFragment, PageCursor)> {
         let grid = cursor.grid;
         let initial = grid.position(cursor.mode, cursor.ordinal, cursor.slot)?;
         let caption = start == 0 && !self.caption.is_empty();
         let header = self.includes_header(start == 0, cursor.mode, initial.page());
         let gap = self.gap.unwrap_or(grid.line_gap);
-        let room = cursor.table_room(gap)?;
+        let room = cursor.table_room(gap, bottom)?;
         let mut free = room;
         if caption {
             free = reserve(free, self.caption)?;
@@ -110,8 +119,8 @@ impl<'a> DividableTable<'a> {
         let (count, rest) = data_rows(free, self.rows.get(start..)?)?;
         let end = start.checked_add(count)?;
         let depth = room.checked_sub(rest)?;
-        let used = grid.size.block().checked_sub(rest)?;
-        let edge = grid.size.block().checked_sub(room)?;
+        let used = bottom.checked_sub(rest)?;
+        let edge = bottom.checked_sub(room)?;
         let position = cursor.on_line(BlockOffset::zero().advanced_by(edge), depth)?;
         let slot = used.covering_cells(block_extent(grid.em), grid.line_gap)?;
         let trailing = self.both || end == self.rows.len();
@@ -207,9 +216,8 @@ impl TableFragment {
 }
 
 impl PageCursor {
-    fn table_room(self, gap: BlockExtent) -> Option<BlockExtent> {
+    fn table_room(self, gap: BlockExtent, total: BlockExtent) -> Option<BlockExtent> {
         let grid = self.grid;
-        let total = grid.size.block();
         if self.slot == 0_i32 {
             return Some(total);
         }
@@ -228,9 +236,9 @@ impl PageCursor {
         let mut start = 0;
         let mut result = Vec::new();
         loop {
-            let step = table.fragment(cursor, start);
+            let step = table.fragment(cursor, start, self.grid.size.block());
             let (part, after) = if step.is_none() && cursor.slot != 0_i32 {
-                table.fragment(cursor.next_column()?, start)?
+                table.fragment(cursor.next_column()?, start, self.grid.size.block())?
             } else {
                 step?
             };

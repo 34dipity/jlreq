@@ -58,7 +58,7 @@ impl FootnoteLine {
         self.cell <= grid.line_extent && self.take(grid.size.block(), true).is_some()
     }
 
-    fn take(self, free: BlockExtent, first: bool) -> Option<BlockExtent> {
+    pub(super) fn take(self, free: BlockExtent, first: bool) -> Option<BlockExtent> {
         let available = free.checked_sub(self.depth)?;
         let mut remaining = available.checked_sub(self.depth.half_rounded_up())?;
         if first {
@@ -222,6 +222,25 @@ impl Text<'_> {
 }
 
 impl PageGrid {
+    pub(super) fn bottom_notes(
+        self,
+        ordinal: usize,
+        notes: &[FootnoteLine],
+    ) -> Option<Vec<FootnotePlacement>> {
+        let mut rows = Vec::with_capacity(notes.len());
+        let position = self.position(WritingMode::HorizontalTb, ordinal, 0)?;
+        let inline =
+            self.line_extent
+                .grid_origin(position.column, self.columns, self.column_gap)?;
+        let text = Text {
+            grid: self,
+            body: &[],
+            notes,
+        };
+        text.set_notes((position, inline), 0..notes.len(), &mut rows)?;
+        Some(rows)
+    }
+
     /// Place body lines and their footnotes in horizontal columns in reference order.
     ///
     /// The mark's line releases the corresponding notes.

@@ -19,7 +19,8 @@ mod grid;
 
 pub use grid::{
     BlockHeading, DividableTable, FootnoteLine, FootnotePlacement, HeadingStart, IllustratedRow,
-    Illustration, IllustrationPosition, PageCursor, PageGrid, PagePosition, TableFragment,
+    Illustration, IllustrationPosition, PageCursor, PageElement, PageElementKind, PageGrid,
+    PagePosition, PlacedElement, TableFragment, UnplacedElement,
 };
 
 use alloc::vec;

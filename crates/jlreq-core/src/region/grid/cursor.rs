@@ -10,9 +10,12 @@ use super::{PageGrid, PagePosition};
 use crate::axis::{BlockExtent, BlockOffset, PagePoint, block_extent};
 use crate::model::{InputError, InputErrorCode, WritingMode};
 
+mod elements;
 #[cfg(kani)]
 mod kani_laws;
 mod table;
+
+pub use elements::{PageElement, PageElementKind, PlacedElement, UnplacedElement};
 
 pub use table::{DividableTable, TableFragment};
 

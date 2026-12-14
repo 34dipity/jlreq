@@ -103,6 +103,34 @@ rule = "4.4.6"
 names = 2
 
 [[site]]
+file = "crates/jlreq-core/src/region/grid/cursor/elements.rs"
+item = "Column::note"
+kind = "mapping"
+rule = "4.5.3"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/region/grid/cursor/elements.rs"
+item = "Column::insert_figure"
+kind = "mapping"
+rule = "4.5.3"
+names = 2
+
+[[site]]
+file = "crates/jlreq-core/src/region/grid/cursor/elements/kani_laws.rs"
+item = "an_admitted_note_never_intersects_the_body"
+kind = "mapping"
+rule = "4.2.5"
+names = 1
+
+[[site]]
+file = "crates/jlreq-core/src/region/grid/footnotes.rs"
+item = "PageGrid::bottom_notes"
+kind = "mapping"
+rule = "4.2.5"
+names = 1
+
+[[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
 item = "PageGrid::dimensions"
 kind = "mapping"
