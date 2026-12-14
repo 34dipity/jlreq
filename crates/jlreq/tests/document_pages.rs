@@ -60,6 +60,75 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn named_headings_keep_their_reservation_and_blank_pages() -> Result<(), FixtureError> {
+    use jlreq::{BlockHeading, HeadingStart};
+    let fonts = fonts()?;
+    let page = PageFormat::try_new(16.0, 4, 4, 1)?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for (boundary, leaf) in [
+            (HeadingStart::Auto, 2),
+            (HeadingStart::Page, 2),
+            (HeadingStart::Column, 2),
+            (HeadingStart::Verso, 2),
+            (HeadingStart::Recto, 3),
+        ] {
+            let heading = BlockHeading::new(3)
+                .map_err(jlreq::LayoutError::from)?
+                .with_start(boundary)
+                .move_from_even_page();
+            let mut builder = DocumentBuilder::new("前\n見出し\n後");
+            builder
+                .heading("section", 4..13, heading)?
+                .paragraph("body", 14..17)?;
+            let document = builder.build()?;
+            let options = LayoutOptions::for_pages(page).with_writing_mode(mode);
+            let layout = jlreq::layout_document(&document, &fonts, options.clone())?;
+            ensure_eq!(
+                layout
+                    .block_for_line(1)
+                    .and_then(jlreq::DocumentBlock::heading),
+                Some(heading)
+            );
+            ensure_eq!(layout.page_for_line(1).map(jlreq::Page::number), Some(leaf));
+            ensure_eq!(layout.page_for_line(2).map(jlreq::Page::number), Some(leaf));
+            ensure_eq!(layout.pages().len(), leaf);
+            if leaf == 3 {
+                check_sides(&layout, mode)?;
+                let blank = layout
+                    .pages()
+                    .get(1)
+                    .ok_or_else(|| FixtureError::Mismatch("missing blank page".into()))?;
+                ensure_eq!(blank.lines(), 1..1);
+                ensure!(blank.columns().is_empty());
+                ensure!(
+                    layout
+                        .hit_test_on_page(2, Point::try_new(1.0, 1.0)?)
+                        .is_none()
+                );
+            }
+            let bounds = layout
+                .lines()
+                .get(1)
+                .ok_or_else(|| FixtureError::Mismatch("missing heading".into()))?
+                .bounds()
+                .as_26_6();
+            let expected = if mode == WritingMode::VerticalRl {
+                (2048, 0)
+            } else {
+                (0, 1024)
+            };
+            ensure_eq!((bounds.0, bounds.1), expected);
+            ensure!(jlreq::verify::inspect(&layout).is_sound());
+            let text = jlreq::replay::write(&document, &options, &fonts);
+            let bundle = jlreq::replay::read(&text)?;
+            ensure_eq!(bundle.document(), &document);
+            ensure_eq!(bundle.replay(&fonts)?, layout);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn document_replay_and_shrinking_keep_named_ranges() -> Result<(), FixtureError> {
     let mut builder = DocumentBuilder::new("abc\n日本");
     let id = "本文 \"左\"\\注\n節";
