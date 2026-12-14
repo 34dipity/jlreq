@@ -12,11 +12,13 @@ use jlreq_core::{
 const EXPECTED_LINE_COUNT: usize = 1;
 
 fn paragraph(source: &str) -> Result<Paragraph, jlreq_core::InputError> {
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
+    let mut scalars = source.char_indices();
+    let clusters = std::iter::from_fn(|| {
+        let (start, _) = scalars.next()?;
+        Some(Cluster::new(
+            start..scalars.offset(),
             jlreq_core::InlineExtent::from_units(1_000),
-        )
+        ))
     });
     let text = ShapedText::new(source, Size::square(1_000)?, Frame::FullEm, clusters)?;
     Paragraph::builder(text, jlreq_core::InlineExtent::from_units(4_000)).build()

@@ -82,8 +82,6 @@
 [unchecked-cast]
 
 [unstated-saturation]
-"crates/jlreq-core/examples/composer.rs" = 1
-"crates/jlreq-core/examples/minimal.rs" = 1
 "crates/jlreq-core/src/generated.rs" = 29
 "crates/jlreq-core/src/paragraph.rs" = 11
 "crates/jlreq-core/src/pipeline/adjustment.rs" = 62

@@ -8,11 +8,13 @@ use jlreq_core::{Break, Cluster, Frame, Paragraph, ShapedText, Size, Style};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let source = "日本語組版";
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
+    let mut scalars = source.char_indices();
+    let clusters = std::iter::from_fn(|| {
+        let (start, _) = scalars.next()?;
+        Some(Cluster::new(
+            start..scalars.offset(),
             jlreq_core::InlineExtent::from_units(1_000),
-        )
+        ))
     });
     let text = ShapedText::new(source, Size::square(1_000)?, Frame::FullEm, clusters)?;
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(4_000))
