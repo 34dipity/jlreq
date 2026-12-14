@@ -5,7 +5,7 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use crate::arith::{clamped_wide_difference, clamped_wide_sum};
+use crate::arith::{clamped_wide_difference, clamped_wide_sum, wide_product};
 use crate::axis::{
     Block, BlockExtent, BlockOffset, ExactBlockExtent, Inline, InlineExtent, WideExtent, WideOffset,
 };
@@ -1772,9 +1772,22 @@ pub(super) struct LineBodyInput<'a> {
     pub(super) initial_origin: WideOffset<Inline>,
 }
 
-struct BodyRenderStep {
-    previous_ordinal: usize,
-    next_local: usize,
+const fn invalid_cluster() -> ComposeError {
+    ComposeError::invariant(InvariantId::ClusterSourceInvalid)
+}
+
+/// A rendered unit must consume at least one cluster without crossing the selected line.
+fn consumed_members(
+    start: usize,
+    local: usize,
+    after: usize,
+    length: usize,
+) -> Result<Range<usize>, ComposeError> {
+    let end = after
+        .checked_sub(start)
+        .filter(|end| local < *end && *end <= length)
+        .ok_or_else(invalid_cluster)?;
+    Ok(local..end)
 }
 
 struct PositionedLineBodyInput<'a, 'b> {
@@ -1817,7 +1830,11 @@ pub(super) fn render_line_body_with_pressure(
     };
     let mut local = 0;
     while local < clusters.len() {
-        let ordinal = input.context.start.saturating_add(local);
+        let ordinal = input
+            .context
+            .start
+            .checked_add(local)
+            .ok_or_else(invalid_cluster)?;
         let unit = parallel_unit_at(
             input.paragraph,
             ordinal,
@@ -1828,18 +1845,19 @@ pub(super) fn render_line_body_with_pressure(
             ordinal,
             local,
         };
-        let step = match unit {
+        let after = match unit {
             Some(unit) => render_parallel_body(&positioned, &mut body, unit, trace)?,
             None => render_ordinary_body(&positioned, &mut body)?,
         };
+        let consumed = consumed_members(input.context.start, local, after, clusters.len())?;
         body.cursor = body
             .cursor
-            .advanced_by(body_pressure_at(charges, &(local..step.next_local))?);
-        let boundary = step.previous_ordinal.saturating_sub(input.context.start);
+            .advanced_by(body_pressure_at(charges, &consumed)?);
+        let boundary = consumed.clone().next_back().ok_or_else(invalid_cluster)?;
         body.cursor = body.cursor.advanced_by(WideExtent::from_wide(i64::from(
             input.adjustments.get(boundary).copied().unwrap_or(0_i32),
         )));
-        local = step.next_local;
+        local = consumed.end;
     }
     Ok(body)
 }
@@ -1865,7 +1883,7 @@ fn render_parallel_body(
     body: &mut RenderedLineBody,
     unit: ParallelUnit,
     trace: &mut Trace,
-) -> Result<BodyRenderStep, ComposeError> {
+) -> Result<usize, ComposeError> {
     let input = positioned.line;
     let ordinal = positioned.ordinal;
     let local = positioned.local;
@@ -1924,10 +1942,7 @@ fn render_parallel_body(
             body.cursor = body
                 .cursor
                 .advanced_by(WideExtent::from_wide(i64::from(charged)));
-            Ok(BodyRenderStep {
-                previous_ordinal: segment.range.end.saturating_sub(1),
-                next_local: local.saturating_add(segment.range.end.saturating_sub(ordinal)),
-            })
+            Ok(segment.range.end)
         },
         ParallelUnit::TateChuYoko(group) => {
             render_tate_chu_yoko_body(positioned, body, group, trace)
@@ -1940,7 +1955,7 @@ fn render_furiwake_body(
     body: &mut RenderedLineBody,
     furiwake: FuriwakeBodyInput,
     trace: &mut Trace,
-) -> Result<BodyRenderStep, ComposeError> {
+) -> Result<usize, ComposeError> {
     let input = positioned.line;
     let ordinal = positioned.ordinal;
     let local = positioned.local;
@@ -1981,10 +1996,7 @@ fn render_furiwake_body(
     body.cursor = body
         .cursor
         .advanced_by(WideExtent::from_wide(i64::from(charged)));
-    Ok(BodyRenderStep {
-        previous_ordinal: segment.range.end.saturating_sub(1),
-        next_local: local.saturating_add(segment.range.end.saturating_sub(ordinal)),
-    })
+    Ok(segment.range.end)
 }
 
 fn render_tate_chu_yoko_body(
@@ -1992,14 +2004,14 @@ fn render_tate_chu_yoko_body(
     body: &mut RenderedLineBody,
     group: Range<usize>,
     trace: &mut Trace,
-) -> Result<BodyRenderStep, ComposeError> {
+) -> Result<usize, ComposeError> {
     let input = positioned.line;
     let ordinal = positioned.ordinal;
     let local = positioned.local;
     let group_end = group.end.min(input.context.end);
-    let member_count = group_end.saturating_sub(ordinal);
+    let member_count = (ordinal..group_end).len();
     let horizontal_width = (ordinal..group_end).fold(0_i64, |sum, member| {
-        sum.saturating_add(i64::from(cluster_own_advance(input.paragraph, member)))
+        clamped_wide_sum(sum, i64::from(cluster_own_advance(input.paragraph, member)))
     });
     let horizontal_extent = WideExtent::<Block>::from_wide(horizontal_width).narrow();
     body.block_extent = body.block_extent.max(horizontal_extent);
@@ -2033,16 +2045,13 @@ fn render_tate_chu_yoko_body(
     body.cursor = body
         .cursor
         .advanced_by(WideExtent::from_wide(i64::from(charged)));
-    Ok(BodyRenderStep {
-        previous_ordinal: group_end.saturating_sub(1),
-        next_local: local.saturating_add(member_count),
-    })
+    Ok(group_end)
 }
 
 fn render_ordinary_body(
     positioned: &PositionedLineBodyInput<'_, '_>,
     body: &mut RenderedLineBody,
-) -> Result<BodyRenderStep, ComposeError> {
+) -> Result<usize, ComposeError> {
     let input = positioned.line;
     let ordinal = positioned.ordinal;
     let local = positioned.local;
@@ -2079,10 +2088,7 @@ fn render_ordinary_body(
     body.cursor = body
         .cursor
         .advanced_by(WideExtent::from_wide(i64::from(advance)));
-    Ok(BodyRenderStep {
-        previous_ordinal: ordinal,
-        next_local: local.saturating_add(1),
-    })
+    ordinal.checked_add(1).ok_or_else(invalid_cluster)
 }
 
 fn trace_line_finished(site: Site, line: &Line, trace: &mut Trace) {
@@ -2105,7 +2111,7 @@ fn trace_line_finished(site: Site, line: &Line, trace: &mut Trace) {
 ///
 /// It is the width `layout.overfull` is decided by and the width the line's reported extent is clamped from (`docs/decisions/integer-contract-edges.md`); `hanging` is never more than `occupied`, and the saturation this states is never reached.
 const fn line_width(occupied: i64, hanging: i64) -> i64 {
-    occupied.saturating_sub(hanging)
+    clamped_wide_difference(occupied, hanging)
 }
 
 /// The block extent a line takes, decided before anything on it is placed.
@@ -2123,8 +2129,18 @@ fn line_block_extent(
     end_cluster: usize,
 ) -> BlockExtent {
     let mut extent = paragraph.text.size().block();
-    let mut ordinal = start_cluster;
-    while ordinal < end_cluster {
+    let mut covered = start_cluster;
+    for (ordinal, cluster) in paragraph
+        .text
+        .clusters()
+        .iter()
+        .enumerate()
+        .take(end_cluster)
+        .skip(start_cluster)
+    {
+        if ordinal < covered {
+            continue;
+        }
         if let Some((group, columns, line_gap)) = furiwake_cluster_range(paragraph, ordinal)
             .filter(|(group, _, _)| group.start == ordinal)
         {
@@ -2138,30 +2154,28 @@ fn line_block_extent(
                 end_cluster,
             );
             extent = extent.max(segment.block_extent);
-            ordinal = segment.range.end.max(ordinal.saturating_add(1));
+            covered = segment.range.end;
         } else if let Some(group) = warichu_cluster_range(paragraph, ordinal)
             .filter(|group| group.start.max(start_cluster) == ordinal)
         {
-            ordinal = group.end.min(end_cluster).max(ordinal.saturating_add(1));
+            covered = group.end.min(end_cluster);
         } else if let Some(group) =
             tate_chu_yoko_cluster_range(paragraph, ordinal).filter(|group| group.start == ordinal)
         {
             let group_end = group.end.min(end_cluster);
             let horizontal_extent =
                 (ordinal..group_end).fold(WideExtent::<Block>::zero(), |sum, member| {
-                    sum.saturating_add(WideExtent::from_wide(i64::from(cluster_own_advance(
+                    sum.clamped_add(WideExtent::from_wide(i64::from(cluster_own_advance(
                         paragraph, member,
                     ))))
                 });
             extent = extent.max(horizontal_extent.narrow());
-            ordinal = group_end.max(ordinal.saturating_add(1));
+            covered = group_end;
         } else {
-            let cluster = &paragraph.text.clusters()[ordinal];
             let size = cluster
                 .size_override()
                 .unwrap_or_else(|| paragraph.text.size());
             extent = extent.max(size.block());
-            ordinal = ordinal.saturating_add(1);
         }
     }
     extent
@@ -2183,7 +2197,7 @@ pub(super) fn construct_block_start(
 ) -> WideOffset<Block> {
     let line_extent = WideExtent::from_extent(line_extent);
     let surplus = line_extent
-        .saturating_sub(WideExtent::from_extent(construct_extent))
+        .clamped_sub(WideExtent::from_extent(construct_extent))
         .half_trunc();
     match writing_mode {
         WritingMode::HorizontalTb => WideOffset::zero().advanced_by(surplus),
@@ -2240,7 +2254,7 @@ fn record_classes(paragraph: &Paragraph, style: &Style, trace: &mut Trace) {
         return;
     }
     let clusters = paragraph.text.clusters();
-    for ordinal in 0..clusters.len() {
+    for ((ordinal, cluster), end) in clusters.iter().enumerate().zip(1..=clusters.len()) {
         let class = class_of_cluster_with_style(paragraph, style, ordinal);
         let construct = paragraph
             .find_construct_containing(ordinal, |construct| {
@@ -2258,10 +2272,7 @@ fn record_classes(paragraph: &Paragraph, style: &Style, trace: &mut Trace) {
             .map(|_| listed_class_of_cluster(paragraph, Some(style), ordinal))
             .filter(|listed| *listed != class);
         trace.push(
-            Site::paragraph(
-                ordinal..ordinal.saturating_add(1),
-                clusters.get(ordinal).map_or(0..0, crate::Cluster::range),
-            ),
+            Site::paragraph(ordinal..end, cluster.range()),
             Fact::ClusterClassified {
                 ordinal,
                 class,
@@ -2295,7 +2306,7 @@ fn record_trims(paragraph: &Paragraph, context: LineContext, trace: &mut Trace) 
     if !trace.wants(Categories::TRIM) {
         return;
     }
-    for ordinal in start_cluster..end_cluster {
+    for (local, ordinal) in (start_cluster..end_cluster).enumerate() {
         let trim = frame_trim(paragraph, ordinal);
         if trim.is_empty() {
             continue;
@@ -2307,12 +2318,7 @@ fn record_trims(paragraph: &Paragraph, context: LineContext, trace: &mut Trace) 
             .size_override()
             .unwrap_or_else(|| paragraph.text.size());
         trace.push(
-            boundary_site(
-                paragraph,
-                line,
-                start_cluster,
-                ordinal.saturating_sub(start_cluster),
-            ),
+            boundary_site(paragraph, line, start_cluster, local),
             Fact::FrameTrimmed {
                 ordinal,
                 supplied: cluster.advance_units(),
@@ -2368,8 +2374,7 @@ fn record_jidori(input: &JidoriRecording<'_>, trace: &mut Trace) -> Result<(), C
             None => jidori_plan(context.with_style(paragraph, style), range.clone(), cells)?,
         };
         let natural = plan.natural;
-        let target =
-            i64::from(paragraph.text.size().inline_units()).saturating_mul(i64::from(cells));
+        let target = wide_product(paragraph.text.size().inline_units(), i32::from(cells));
         trace.push(
             line_site(paragraph, line, range.start, range.end),
             Fact::Jidori {
@@ -2377,7 +2382,7 @@ fn record_jidori(input: &JidoriRecording<'_>, trace: &mut Trace) -> Result<(), C
                 cells,
                 natural,
                 target,
-                surplus: target.saturating_sub(natural).max(0),
+                surplus: clamped_wide_difference(target, natural).max(0),
                 sites: plan.opened_boundaries(),
             },
         );

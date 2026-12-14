@@ -49,6 +49,60 @@ fn tate_chu_yoko_gives_the_odd_unit_to_the_right() {
 }
 
 #[kani::proof]
+fn rendered_units_consume_a_nonempty_interval_inside_the_line() {
+    let start = kani::any::<usize>();
+    let local = kani::any::<usize>();
+    let after = kani::any::<usize>();
+    let length = kani::any::<usize>();
+    let result = super::consumed_members(start, local, after, length);
+    let positions = [start, local, length, after].map(u128::try_from);
+    kani::assert(
+        positions.iter().all(Result::is_ok),
+        "jlreq-law-assertion:member-positions-fit",
+    );
+    let [Ok(base), Ok(offset), Ok(cluster_count), Ok(stop)] = positions else {
+        return;
+    };
+    let lower = base + offset;
+    let upper = base + cluster_count;
+    kani::assert(
+        result.is_ok() == (lower < stop && stop <= upper),
+        "jlreq-law-assertion:strict-progress",
+    );
+    match &result {
+        Ok(run) => kani::assert(
+            run.start == local
+                && run.end > local
+                && run.end <= length
+                && u128::try_from(run.end) == Ok(stop.abs_diff(base)),
+            "jlreq-law-assertion:local-extent",
+        ),
+        Err(failure) => kani::assert(
+            matches!(
+                failure,
+                crate::ComposeError::Invariant(crate::InvariantId::ClusterSourceInvalid)
+            ),
+            "jlreq-law-assertion:invalid-extent",
+        ),
+    }
+    kani::cover!(
+        lower == stop && local < length,
+        "jlreq-law-branch:empty-run"
+    );
+    kani::cover!(lower > stop, "jlreq-law-branch:reversed");
+    kani::cover!(stop > upper, "jlreq-law-branch:beyond-line");
+    kani::cover!(
+        stop == upper && result.is_ok(),
+        "jlreq-law-branch:final-unit"
+    );
+    kani::cover!(
+        stop < upper && result.is_ok(),
+        "jlreq-law-branch:inner-unit"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(5)]
 fn three_search_nodes_recover_exactly_the_reachable_paths() {
     use super::{Composer, NOTHING, Node, UNREACHED};
