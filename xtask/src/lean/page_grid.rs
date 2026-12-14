@@ -14,6 +14,7 @@ use crate::smt;
 const ROOT: &str = "crates/jlreq-core/src/lib.rs";
 const AXIS: &str = "crates/jlreq-core/src/axis.rs";
 const REGION: &str = "crates/jlreq-core/src/region.rs";
+const CURSOR: &str = "crates/jlreq-core/src/region/grid/cursor.rs";
 const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
 const MODEL: &str = "proofs/lean/Jlreq/PageGrid.lean";
 
@@ -21,11 +22,12 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     if !tree.paths.contains(ROOT) && !tree.paths.contains(MODEL) {
         return Ok(());
     }
-    for (file, module) in [(ROOT, "region"), (REGION, "grid")] {
+    for (file, module) in [(ROOT, "region"), (REGION, "grid"), (GRID, "cursor")] {
         smt::core_module_link(required(tree, file)?, module)
             .map_err(|error| Error::Syntax(error.to_string()))?;
     }
     primitives(required(tree, GRID)?, GEOMETRY)?;
+    primitives(required(tree, CURSOR)?, HEADING)?;
     let axis = required(tree, AXIS)?;
     for decrement in ["0", "1"] {
         if primitives(axis, &EXTENT.replace("SUBTRACT", decrement)).is_ok() {
@@ -69,7 +71,56 @@ def columnAddress (columns ordinal : Nat) : Nat × Nat :=
   (ordinal / columns + 1, ordinal % columns)
 
 def spreadSide (vertical : Bool) (page : Nat) : Nat × Bool :=
-  (page / 2, if vertical then decide (page % 2 = 1) else decide (page % 2 = 0))";
+  (page / 2, if vertical then decide (page % 2 = 1) else decide (page % 2 = 0))
+
+def headingFits (vertical moveEven : Bool) (columns ordinal lines slot reserved : Nat) : Bool :=
+  let remaining := lines - slot
+  if reserved != remaining then decide (reserved < remaining)
+  else !moveEven && columns == 1 && vertical && ordinal % 2 == 1
+
+def headingLeading (room gap first : Nat) : List Nat → Option Nat
+  | [] =>
+    if first = 0 ∨ room < first then none
+    else some ((room - first) - ((room - first + 1) / 2))
+  | item :: rest =>
+    if first = 0 ∨ room < first + gap then none
+    else headingLeading (room - first - gap) gap item rest";
+
+const HEADING: &str = r"
+impl BlockHeading {
+    fn fits(self, cursor: PageCursor) -> bool {
+        let Some(remaining) = cursor.grid.lines.checked_sub(cursor.slot) else {
+            return false;
+        };
+        if self.span != remaining {
+            return self.span < remaining;
+        }
+        !self.move_even
+            && cursor.grid.columns == 1
+            && cursor.mode == WritingMode::VerticalRl
+            && cursor.ordinal % 2 == 1
+    }
+
+    fn leading(self, grid: PageGrid, lines: &[BlockExtent]) -> Option<BlockExtent> {
+        let mut free = block_extent(grid.em).grid_span(self.span, grid.line_gap)?;
+        let (first, rest) = lines.split_first()?;
+        if !first.is_positive() {
+            return None;
+        }
+        free = free.checked_sub(*first)?;
+        for line in rest {
+            if !line.is_positive() || free.is_negative() {
+                return None;
+            }
+            free = free.checked_sub(grid.line_gap)?.checked_sub(*line)?;
+        }
+        if free.is_negative() {
+            return None;
+        }
+        free.checked_sub(free.half_rounded_up())
+    }
+}
+";
 
 const EXTENT: &str = r"
 impl<A: Axis> Extent<A> {

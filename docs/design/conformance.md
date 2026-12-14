@@ -118,7 +118,7 @@ Heading lines share the grid gap.
 The engine centers the measured group in the reserved space and puts any indivisible unit after the group.
 The group stays together across a page or column break.
 
-At a page end, [JLReq §4.1.7](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_gyoudori_heading_set_in_the_bottom_of_the_page) calls for space for following text.
+At a page end, [JLReq §4.1.7](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#id367) calls for space for following text.
 In a single vertical column, `even_page_end` defaults to `keep` because the following line appears on the facing page.
 Use `move` for the alternative in the note to Figure 217.
 The engine moves a heading that leaves no room for text in the other cases.

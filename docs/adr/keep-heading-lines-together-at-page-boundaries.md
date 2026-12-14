@@ -14,8 +14,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 ## Context
 
-[JLReq §4.1.6](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_gyoudori) reserves grid lines for a heading.
-[Section 4.1.7](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_gyoudori_heading_set_in_the_bottom_of_the_page) treats pages and columns differently.
+[JLReq §4.1.6](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#id360) reserves grid lines for a heading.
+[Section 4.1.7](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#id367) treats pages and columns differently.
 
 ## Decision
 

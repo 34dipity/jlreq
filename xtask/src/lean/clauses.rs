@@ -78,6 +78,8 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
         "lineOrigin" => ("line_origin", "none"),
         "columnAddress" | "spreadSide" => ("position", "none"),
+        "headingLeading" => ("leading", "none"),
+        "headingFits" => ("fits", "none"),
         "dimensions" => ("dimensions", "none"),
         "span" | "checkedSpan" => ("grid_span", "none"),
         "monoLeading" => ("ruby_reading_plan", "ruby_reading_plan.tsv"),
@@ -757,6 +759,34 @@ const GRID_PROGRESSION: [(&str, &str); 4] = [
     ),
 ];
 
+fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for name in [
+        "Jlreq.PageGrid.centered_heading",
+        "Jlreq.PageGrid.heading_oversize",
+    ] {
+        require("4.1.6", name, "headingLeading", |en, ja| {
+            en.contains("(line width in the block direction) × (line number) + (line gap) * (line number − 1)")
+                && en.contains("Set the heading text at the center of the space")
+                && ja.contains("行の幅×行数＋行間×（行数－1）")
+                && ja.contains("複数行の領域の中央に配置する")
+        });
+    }
+    for name in [
+        "Jlreq.PageGrid.heading_boundary",
+        "Jlreq.PageGrid.heading_figures",
+    ] {
+        require("4.1.7", name, "headingFits", |en, ja| {
+            en.contains("no space for following main text")
+                && en.contains("In the case of vertical writing style on an even page, the heading block is set at the bottom of the page.")
+                && en.contains("like for the odd page case")
+                && ja.contains("縦組の奇数ページ，横組の奇数ページ及び横組の偶数ページ")
+                && ja.contains("縦組の偶数ページの場合は，ページ末に見出しを配置する")
+                && ja.contains("ただし，奇数ページと同様に，次ページに配置する方法もある")
+                && ja.contains("次の段の先頭に配置する")
+        });
+    }
+}
+
 fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     require(
         "2.6.2",
@@ -843,6 +873,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
         }
     };
     page_rules(&mut require);
+    heading_rules(&mut require);
     line_rules(&mut require);
     mono_ruby(&mut require);
     composition(&mut require);
