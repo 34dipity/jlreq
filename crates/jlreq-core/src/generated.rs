@@ -128,15 +128,22 @@ const fn multi_class_keys(listings: &[appendix_a::Listing]) -> usize {
     shared
 }
 
-const fn covered_ideographs(ranges: &[ideograph::Range]) -> u32 {
+const fn covered_ideographs(mut ranges: &[ideograph::Range]) -> Option<u32> {
     let mut total = 0_u32;
-    let mut index = 0_usize;
-    while index < ranges.len() {
-        let range = &ranges[index];
-        total = total.saturating_add(range.last.saturating_sub(range.first).saturating_add(1));
-        index = index.saturating_add(1);
+    while let [range, tail @ ..] = ranges {
+        let Some(distance) = range.last.checked_sub(range.first) else {
+            return None;
+        };
+        let Some(count) = distance.checked_add(1) else {
+            return None;
+        };
+        let Some(next) = total.checked_add(count) else {
+            return None;
+        };
+        total = next;
+        ranges = tail;
     }
-    total
+    Some(total)
 }
 
 const fn listings_valid(listings: &[appendix_a::Listing]) -> bool {
@@ -340,7 +347,10 @@ const _: () = assert!(spacing_cells_valid(table1::CELLS));
 const _: () = assert!(remarks_valid(appendix_a::REMARKS));
 
 const _: () = assert!(ideograph::RANGES.len() == IDEOGRAPH_RANGE_COUNT);
-const _: () = assert!(covered_ideographs(ideograph::RANGES) == IDEOGRAPH_COUNT);
+const _: () = assert!(matches!(
+    covered_ideographs(ideograph::RANGES),
+    Some(IDEOGRAPH_COUNT)
+));
 const _: () = assert!(ideograph_ranges_valid(ideograph::RANGES));
 
 const _: () = assert!(folding::FOLDS.len() == FOLD_COUNT);
@@ -622,7 +632,7 @@ mod tests {
             &[first, last],
         ];
         for ranges in invalid {
-            assert_eq!(Option::<u32>::from(covered_ideographs(ranges)), None);
+            assert_eq!(covered_ideographs(ranges), None);
         }
     }
 
@@ -632,7 +642,7 @@ mod tests {
             ideograph::Range { first: 1, last: 2 },
             ideograph::Range { first: 4, last: 4 },
         ];
-        assert_eq!(covered_ideographs(&ideographs), 3);
+        assert_eq!(covered_ideographs(&ideographs), Some(3));
         assert!(ideograph_ranges_valid(&ideographs));
         assert!(!ideograph_ranges_valid(&[ideograph::Range {
             first: 2,

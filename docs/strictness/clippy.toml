@@ -25,7 +25,7 @@
 "clippy::disallowed_methods" = 4
 
 [files."crates/jlreq-core/src/generated.rs"]
-"clippy::indexing_slicing" = 29
+"clippy::indexing_slicing" = 28
 
 [files."crates/jlreq-core/src/layout.rs"]
 "clippy::indexing_slicing" = 1
