@@ -3149,6 +3149,80 @@ fn wire_document_fills_each_vertical_column_before_a_forced_page_start() {
 }
 
 #[test]
+fn wire_document_fits_notes_under_illustrations_before_releasing_the_next_line() {
+    for columns in [1, 2] {
+        let mut request = page_request("horizontal-tb", [8, 4, 4, columns], [4, 8]);
+        request["blocks"] = json!([wrap_paragraph(6)]);
+        request["illustrations"] = json!([{
+            "id":"figure","anchor":{"block_id":"p","offset":0},
+            "size":{"inline":8,"block":20},"wrap":{"side":"inline-start","minimum_cells":2}
+        }]);
+        request["notes"] = json!([footnote("n", "p", 3)]);
+        let response = document_body("wrapped-note", &request).expect("reserve both areas");
+        let rows = response["lines"].as_array().expect("preserve the note");
+        let coords = rows
+            .iter()
+            .map(|row| json!([row["block_id"], row["x"], row["y"]]))
+            .collect::<Vec<_>>();
+        let x = if columns == 1 { 0 } else { 40 };
+        let note_x = if columns == 1 { 2 } else { 42 };
+        let carry = if columns == 1 {
+            json!([2, 0])
+        } else {
+            json!([1, 1])
+        };
+        assert_eq!(
+            Value::Array(coords),
+            json!([
+                ["figure", 0, 0],
+                ["p", 16, 0],
+                ["n", 2, 29],
+                ["n", 2, 38],
+                ["p", x, 0],
+                ["n", note_x, 38]
+            ])
+        );
+        assert_eq!(rows[1]["line"]["range"], json!([0, 6]));
+        assert_eq!(rows[4]["line"]["range"], json!([6, 18]));
+        assert_eq!(rows[1]["measure"], 16);
+        assert_eq!(rows[4]["measure"], 32);
+        assert_eq!(rows[2]["footnote"]["rule"]["y"], 24);
+        assert_eq!(rows[3]["footnote"]["next"], carry);
+        assert_eq!(rows[5]["footnote"]["previous"], json!([1, 0]));
+    }
+}
+
+#[test]
+fn wire_document_prices_short_paragraphs_in_the_space_left_by_notes() {
+    let mut request = page_request("horizontal-tb", [8, 4, 4, 1], [4, 0]);
+    let mut pair = wrap_paragraph(2);
+    pair["text"]["breaks"] = json!([{"offset":3,"kind":"mandatory"}]);
+    request["blocks"] = json!([one_cell("lead"), pair]);
+    request["notes"] = json!([footnote("n", "p", 2)]);
+    for (orphan, first) in [(1, 1), (2, 2)] {
+        request["page"]["orphan_minimum_lines"] = json!(orphan);
+        let response =
+            document_body("footnote-and-orphan", &request).expect("compare legal breaks");
+        let rows = response["lines"].as_array().expect("body and notes");
+        let placed = rows
+            .iter()
+            .map(|row| json!([row["block_id"], row["page"]]))
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), 5);
+        assert_eq!(placed[0], json!(["lead", 1]));
+        assert_eq!(placed[1], json!(["p", first]));
+        assert_eq!(
+            placed
+                .iter()
+                .filter(|row| **row == json!(["n", first]))
+                .count(),
+            2
+        );
+        assert!(placed.contains(&json!(["p", 2])));
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
