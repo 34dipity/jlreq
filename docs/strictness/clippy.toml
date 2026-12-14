@@ -8,7 +8,6 @@
 # A toolchain bump that changes what the regime finds reseeds this file and the ceiling together, as xtask/src/strict.rs says, and justifies the new total in its commit.
 
 [groups]
-"clippy::suspicious_operation_groupings" = ["clippy::nursery"]
 
 [files."crates/jlreq-conformance/src/main.rs"]
 "clippy::disallowed_methods" = 2
@@ -114,9 +113,6 @@
 [files."crates/jlreq/tests/workload.rs"]
 "clippy::disallowed_methods" = 3
 
-[files."xtask/src/classes.rs"]
-"clippy::suspicious_operation_groupings" = 1
-
 [files."xtask/src/facts.rs"]
 "variant_size_differences" = 1
 
@@ -126,15 +122,9 @@
 [files."xtask/src/main.rs"]
 "clippy::disallowed_methods" = 1
 
-[files."xtask/src/policy.rs"]
-"clippy::indexing_slicing" = 10
-
 [files."xtask/src/process.rs"]
 "clippy::disallowed_methods" = 6
 "clippy::map_err_ignore" = 1
-
-[files."xtask/src/terms.rs"]
-"clippy::string_slice" = 7
 
 [files."xtask/src/vocabulary.rs"]
 "clippy::string_slice" = 13

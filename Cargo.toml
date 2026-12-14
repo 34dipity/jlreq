@@ -31,6 +31,7 @@ homepage = "https://github.com/P4suta/jlreq"
 # So a setting here that differs from that table, or one that table leaves out, is one whose lints still find something.
 [workspace.lints.clippy]
 pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
 cargo = { level = "deny", priority = -1 }
 # Production code must not use unwrap, expect, panic, or unreachable fallbacks.
 unwrap_used = "deny"

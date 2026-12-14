@@ -65,7 +65,7 @@ fn take_i32(data: &[u8], cursor: &mut usize) -> i32 {
     ])
 }
 
-fn frame(selector: u8) -> Frame {
+const fn frame(selector: u8) -> Frame {
     match selector % 3 {
         0 => Frame::FullEm,
         1 => Frame::Proportional,

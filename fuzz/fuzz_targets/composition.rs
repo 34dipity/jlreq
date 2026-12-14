@@ -79,7 +79,7 @@ fn structure(selector: u8, base_end: usize) -> Option<Construct> {
     }
 }
 
-fn style(selector: u8) -> Style {
+const fn style(selector: u8) -> Style {
     match selector % 5 {
         0 => Style::jlreq_2020(),
         1 => Style::book_2020(),

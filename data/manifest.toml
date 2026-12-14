@@ -23,15 +23,15 @@ sha256 = "f50b1345e24a873d4855c33ecb5648ffedeed85f92fa9c9f890c1d6130b3c58f"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/appendix_a.rs"
-sha256 = "ca5bdfed7394fd0a5ca55047f1876790a5fe037bcb4b85227346e797fc2d63ce"
+sha256 = "a22022d4134968fcf991d12d2f8cd4abdcac9d1d02371f79035f0ecccaf79129"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/folding.rs"
-sha256 = "9f154b510af5d0cf680c3bbb23f19f53ccfef8e2248389661822a848cb042d9c"
+sha256 = "d9e5a3cce637b08f1bc46b7fcc3fab486e476631da14f526a42b72da9685490b"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/ideograph.rs"
-sha256 = "a94ff50fe150618418a70899826552dc76870b664368ee9925a6514744061b1b"
+sha256 = "d20a004f1bdbe3d4c5430ac182c0526170ca53153b9e7cfcc199061d16e13910"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/rule_address.rs"
@@ -39,7 +39,7 @@ sha256 = "15f781145f242d35de1ad2f6d0603ce79e8918c6344f7630a37cc0d7efb6497d"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/script.rs"
-sha256 = "a104c899c7a83848d5342fba269ed8b8833a291d1e59fdd0df58ade331684f1c"
+sha256 = "57269062b65c39b9d2784a77440eb0cc955bb7ccfed6d856bf866432e163ca0e"
 
 [[file]]
 path = "crates/jlreq-core/src/generated/table1.rs"
@@ -67,7 +67,7 @@ sha256 = "71504cdafb8ee6bc45603d9f6b08a1096d6a1d70a4e153a03b6b5a0633bde4c0"
 
 [[file]]
 path = "crates/jlreq/src/generated/ideograph.rs"
-sha256 = "a94ff50fe150618418a70899826552dc76870b664368ee9925a6514744061b1b"
+sha256 = "d20a004f1bdbe3d4c5430ac182c0526170ca53153b9e7cfcc199061d16e13910"
 
 [[file]]
 path = "docs/conformance-deferrals.toml"
@@ -139,11 +139,11 @@ sha256 = "811f8b65fb5db6b0199aedabee9a1ea26d17354b9c753b6c0f75892b4468105c"
 
 [[file]]
 path = "spec/derived/appendix-a.tsv"
-sha256 = "cd7c22ba5e535bd84982557b8ca4a8d1960449290c930ad3ab064416f70239e6"
+sha256 = "5f971444d0d0a91b094aa2984961dbaa04b5688f382c7da44d811d19e6547b65"
 
 [[file]]
 path = "spec/derived/classes.tsv"
-sha256 = "208be7aab5bcc38935ca669419a1e23f4208fa8b1eb3e9d61ab97756d75eeada"
+sha256 = "c48ffdb41a5228def305ebecf7d051f0c640ac243823f04c20da9d905626d77c"
 
 [[file]]
 path = "spec/derived/defects.tsv"
@@ -151,11 +151,11 @@ sha256 = "76ebf4d483e965e966310f91c92976f26fc8fe2d8b18445f479dc5eda051a9e5"
 
 [[file]]
 path = "spec/derived/folding.tsv"
-sha256 = "70f013fd27642cc8e263ba48e32f141e16d42ca6530d8674731e602ba55df917"
+sha256 = "fd4fd47ebbb658fbb45ec00f9687dfe5662f316d3124a996089c6bc9d441000d"
 
 [[file]]
 path = "spec/derived/ideographs.tsv"
-sha256 = "d25b46d738c387e6e9c49c06a0fa3ef1bc4d2ffa245df66fbd3826ffd9e609cb"
+sha256 = "2adb44c4a033ddc597a1ea68fe7ce206b68ad164da0e9220264b30ac73ebac23"
 
 [[file]]
 path = "spec/derived/notes.tsv"
@@ -163,7 +163,7 @@ sha256 = "c11b553de8fcbb8525f754901937d7ee3f8df7c6295129cf8ea752ac78741d2f"
 
 [[file]]
 path = "spec/derived/questions.tsv"
-sha256 = "32afc84e7f6ede60ca43ddbf8e97450949373cee7e9faa8747fc888541eddbec"
+sha256 = "23d2688d49551c590e0887381ea7030bbddbbc9601db15172b033e0f30c20365"
 
 [[file]]
 path = "spec/derived/rules.tsv"
@@ -171,11 +171,11 @@ sha256 = "8804d5f25d6615e736aba380b498c564256ca4538c83cec63e9fbe192acb2d2e"
 
 [[file]]
 path = "spec/derived/scripts.tsv"
-sha256 = "bf49c50b24d87ff98ba07aea4b64746ef4dd51e759ce059da38c12b79a4a9772"
+sha256 = "440459a0f02d501b1f681a52aa8eb01b1dfde7e08b5c80c95bc123288a5f4b9a"
 
 [[file]]
 path = "spec/derived/terms.tsv"
-sha256 = "4735bb32aed16d07c394f165c3716b7db4be3e486c594ffa9034361a5bc5862d"
+sha256 = "a01157f33d84eb31b661e8ef12c65d2f2cfb2a56c4b6507d9ab318a4acb5ab01"
 
 [[file]]
 path = "spec/snapshot/index.html"
@@ -203,7 +203,7 @@ sha256 = "0358b056014ce8c49db6d90e227a7a77217d7819d542540b5c7dcd4acd0831a9"
 
 [[file]]
 path = "xtask/src/classes.rs"
-sha256 = "86beafc8d721d8f977c24c60f3a827eaf93a54b1f163776af70ed5503e95b8fc"
+sha256 = "5dc799e65eef269f42ff6da7c5c2bc2a64e504326feb4b682af46e233218ac91"
 
 [[file]]
 path = "xtask/src/conform.rs"
@@ -231,7 +231,7 @@ sha256 = "2af59638eb978c057b928d71d3d247635d03ab2d3f7a976ae9bfbc4057094e0c"
 
 [[file]]
 path = "xtask/src/policy.rs"
-sha256 = "eb200cbc34de188c8d9ac1116f60ce96cddfdcf4a1f4e131c032c1050d72f391"
+sha256 = "347a5e49156e37c04e395cfe23bb166149da775ea439311496c30c53e1e91766"
 
 [[file]]
 path = "xtask/src/rule_address.rs"
@@ -243,4 +243,4 @@ sha256 = "3d35420f8c3b377613ba3bf5505372984d4aa3879b6b64fbab4a763683cedd99"
 
 [[file]]
 path = "xtask/src/terms.rs"
-sha256 = "cef6bb491b246c4f8c899028253870ca572e20f40a7af20641d0a3da25a84112"
+sha256 = "d71f41d88ec0295cb76474aecd08aec78c54e6df2024f0139ec65212ef4dec1b"

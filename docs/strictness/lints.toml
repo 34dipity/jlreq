@@ -129,7 +129,6 @@
 "crates/jlreq-core/tests/trace_addresses.rs" = 1
 "crates/jlreq-core/tests/trace_goldens.rs" = 1
 "xtask/src/attest.rs" = 10
-"xtask/src/classes.rs" = 17
 "xtask/src/comments/haskell.rs" = 12
 "xtask/src/comments/header.rs" = 2
 "xtask/src/comments/lean.rs" = 9
@@ -149,11 +148,9 @@
 "xtask/src/lints/ledger.rs" = 4
 "xtask/src/lints/rules/defaults.rs" = 3
 "xtask/src/panics.rs" = 1
-"xtask/src/policy.rs" = 3
 "xtask/src/repository.rs" = 14
 "xtask/src/shared.rs" = 2
 "xtask/src/strict.rs" = 16
-"xtask/src/terms.rs" = 5
 "xtask/src/vocabulary.rs" = 11
 "xtask/tests/comments.rs" = 4
 "xtask/tests/fuzz.rs" = 1

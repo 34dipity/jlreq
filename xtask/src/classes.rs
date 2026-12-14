@@ -606,10 +606,10 @@ fn strip_markup(markup: &str) -> Result<String, SpecificationError> {
     while let Some(open) = rest.find('<') {
         let (before, from) = rest.split_at(open);
         text.push_str(before);
-        let close = from
-            .find('>')
+        let (_, after) = from
+            .split_once('>')
             .ok_or_else(|| format!("`{markup}` holds a tag that is never closed"))?;
-        rest = from.get(close.saturating_add(1)..).unwrap_or_default();
+        rest = after;
     }
     text.push_str(rest);
     if text.contains('&') {
@@ -766,7 +766,9 @@ fn appendix_a_rows(html: &str) -> Result<Vec<Row>, SpecificationError> {
         let (table, next) = between(html, TABLE_OPEN, TABLE_CLOSE, cursor)
             .ok_or_else(|| format!("{class}: a `charclass` table is never closed"))?;
         read_class_table(class, table, &mut rows)?;
-        tables = tables.saturating_add(1);
+        tables = tables
+            .checked_add(1)
+            .ok_or("too many character class tables")?;
         cursor = next;
     }
     if tables != CENSUS.len() {
@@ -785,19 +787,12 @@ fn enclosing_class(html: &str, table: usize) -> Result<&str, SpecificationError>
     let before = html
         .get(..table)
         .ok_or_else(|| "a `charclass` table begins inside a character".to_owned())?;
-    let at = before
-        .rfind(HEADING)
-        .ok_or_else(|| "a `charclass` table sits under no heading".to_owned())?
-        .saturating_add(HEADING.len());
-    let rest = html
-        .get(at..table)
-        .ok_or_else(|| "a heading begins inside a character".to_owned())?;
-    let end = rest
-        .find('"')
-        .ok_or_else(|| "a heading identifier is never closed".to_owned())?;
-    let class = rest
-        .get(..end)
-        .ok_or_else(|| "a heading identifier begins inside a character".to_owned())?;
+    let (_, rest) = before
+        .rsplit_once(HEADING)
+        .ok_or("a `charclass` table sits under no heading")?;
+    let (class, _) = rest
+        .split_once('"')
+        .ok_or("a heading identifier is never closed")?;
     if class_number(class).is_none() {
         return Err(format!(
             "a `charclass` table sits under the heading `{class}`, which names no character \
@@ -848,18 +843,16 @@ fn read_class_table(
 /// The cells of one row.
 fn cells(row: &str) -> Result<Vec<&str>, SpecificationError> {
     let mut cells = Vec::new();
-    let mut cursor = 0_usize;
-    while let Some(open) = find_from(row, "<td", cursor) {
-        let content = find_from(row, ">", open)
-            .ok_or_else(|| "a cell's opening tag is never closed".to_owned())?
-            .saturating_add(1);
-        let close =
-            find_from(row, "</td>", content).ok_or_else(|| "a cell is never closed".to_owned())?;
-        cells.push(
-            row.get(content..close)
-                .ok_or_else(|| "a cell begins inside a character".to_owned())?,
-        );
-        cursor = close;
+    let mut rest = row;
+    while let Some((_, opening)) = rest.split_once("<td") {
+        let (_, content) = opening
+            .split_once('>')
+            .ok_or("a cell's opening tag is never closed")?;
+        let (cell, after) = content
+            .split_once("</td>")
+            .ok_or("a cell is never closed")?;
+        cells.push(cell);
+        rest = after;
     }
     Ok(cells)
 }
@@ -1017,16 +1010,13 @@ fn prose(text: &str) -> Result<String, SpecificationError> {
 /// The file is required to be sorted and disjoint rather than assumed to be: a property file that had grown a second entry for one range would otherwise be read as two.
 fn property_ranges(text: &str, property: &str) -> Result<Vec<(u32, u32)>, SpecificationError> {
     let mut ranges: Vec<(u32, u32)> = Vec::new();
-    for (number, line) in text.lines().enumerate() {
+    for (line_number, line) in (1_usize..).zip(text.lines()) {
         let line = line.split('#').next().unwrap_or(line).trim();
         if line.is_empty() {
             continue;
         }
         let (codes, name) = line.split_once(';').ok_or_else(|| {
-            format!(
-                "line {line_number}: `{line}` is not a `code points ; property` line",
-                line_number = number.saturating_add(1)
-            )
+            format!("line {line_number}: `{line}` is not a `code points ; property` line")
         })?;
         if name.trim() != property {
             continue;
@@ -1065,8 +1055,7 @@ fn range(codes: &str) -> Result<(u32, u32), SpecificationError> {
 /// A tagged decomposition of more than one code point would not be a folding, so it is refused rather than truncated to its first.
 fn decompositions(text: &str, tag: &str) -> Result<Vec<(u32, u32)>, SpecificationError> {
     let mut mappings = Vec::new();
-    for (number, line) in text.lines().enumerate() {
-        let line_number = number.saturating_add(1);
+    for (line_number, line) in (1_usize..).zip(text.lines()) {
         if line.trim().is_empty() {
             continue;
         }
@@ -1209,14 +1198,14 @@ fn source(sources: &[String], index: usize) -> Result<&str, SpecificationError> 
 fn find_from(text: &str, needle: &str, from: usize) -> Option<usize> {
     text.get(from..)
         .and_then(|rest| rest.find(needle))
-        .map(|at| from.saturating_add(at))
+        .and_then(|at| from.checked_add(at))
 }
 
 /// The text between the next `open` and the `close` after it, and where the close ends.
 fn between<'t>(text: &'t str, open: &str, close: &str, from: usize) -> Option<(&'t str, usize)> {
-    let start = find_from(text, open, from)?.saturating_add(open.len());
+    let start = find_from(text, open, from)?.checked_add(open.len())?;
     let end = find_from(text, close, start)?;
-    Some((text.get(start..end)?, end.saturating_add(close.len())))
+    Some((text.get(start..end)?, end.checked_add(close.len())?))
 }
 
 /// Collapse runs of ASCII whitespace to one space and trim, leaving every other character alone.
@@ -1487,7 +1476,7 @@ fn deduplicate(rows: Vec<(String, Listing)>) -> Result<Vec<Listing>, Specificati
 fn check_duplicates(repeated: &[(usize, u32)]) -> Result<(), SpecificationError> {
     for (class, code_point) in repeated {
         let recorded = RECORDED_DUPLICATES.iter().any(|(recorded, value, _)| {
-            class_number(recorded) == Some(*class) && value == code_point
+            (class_number(recorded), value) == (Some(*class), code_point)
         });
         if !recorded {
             return Err(format!(
@@ -1527,24 +1516,9 @@ fn check_listing_totals(listings: &[Listing]) -> Result<(), SpecificationError> 
         .into());
     }
 
-    let mut keys = 0_usize;
-    let mut multi_class_keys = 0_usize;
-    let mut run = 0_usize;
-    for (index, listing) in listings.iter().enumerate() {
-        let same = index
-            .checked_sub(1)
-            .and_then(|previous| listings.get(previous))
-            .is_some_and(|previous| previous.key == listing.key);
-        if same {
-            run = run.saturating_add(1);
-            if run == 2 {
-                multi_class_keys = multi_class_keys.saturating_add(1);
-            }
-            continue;
-        }
-        keys = keys.saturating_add(1);
-        run = 1;
-    }
+    let runs = || listings.chunk_by(|a, b| a.key == b.key);
+    let keys = runs().count();
+    let multi_class_keys = runs().filter(|run| run.len() > 1).count();
     if keys != EXPECTED_KEYS || multi_class_keys != EXPECTED_MULTI_CLASS_KEYS {
         return Err(format!(
             "the table holds {keys} distinct key(s), {multi_class_keys} of them named by \
@@ -1567,11 +1541,11 @@ fn emit_classes(table: &Table) -> Result<Emission, SpecificationError> {
         .into());
     }
     let mut entries = Vec::with_capacity(CLASS_COUNT);
-    for (position, record) in table.records.iter().enumerate() {
+    for (position, record) in (1..).zip(&table.records) {
         let class = field(record, 0)?;
         let number = class_number(class)
             .ok_or_else(|| at(record, format!("`{class}` names no character class")))?;
-        if number != position.saturating_add(1) {
+        if number != position {
             return Err(at(
                 record,
                 format!("`{class}` is out of order; the table is read by class number"),
@@ -1797,7 +1771,10 @@ fn check_folding(rows: &[(u32, u32, &str)]) -> Result<(), SpecificationError> {
         .iter()
         .filter(|(_, _, it)| *it == "FRAME_FULL_EM")
         .count();
-    let narrow = rows.len().saturating_sub(wide);
+    let narrow = rows
+        .iter()
+        .filter(|(_, _, it)| *it != "FRAME_FULL_EM")
+        .count();
     if wide != EXPECTED_WIDE || narrow != EXPECTED_NARROW {
         return Err(format!(
             "the table holds {wide} full-width and {narrow} half-width fold(s) where this \
@@ -1987,8 +1964,7 @@ fn literal(value: u32) -> String {
 ///
 /// Written this way rather than by appending a formatted string to a growing one, which Clippy refuses in the same breath as this program refuses an `#[allow]`.
 fn tabulate(header: &str, records: &[String]) -> String {
-    let mut text = String::with_capacity(header.len().saturating_add(records.len()));
-    text.push_str(header);
+    let mut text = header.to_owned();
     text.push('\n');
     for record in records {
         text.push_str(record);
@@ -2444,11 +2420,11 @@ mod tests {
     fn the_measured_totals_agree_with_one_another() {
         let rows: usize = CENSUS
             .iter()
-            .map(|census| census.singles.saturating_add(census.sequences))
+            .map(|census| census.singles + census.sequences)
             .sum();
         assert_eq!(
             rows,
-            EXPECTED_LISTINGS.saturating_add(1),
+            EXPECTED_LISTINGS + 1,
             "the published table lists one row twice, so it holds one row more than the \
              emitted table holds listings"
         );

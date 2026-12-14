@@ -10,7 +10,7 @@
 # Source: spec/snapshot/index.html
 # Source SHA-256: cfb1def5bf1594d59080a26d8d03c2670bb3116490ab57ef6e131b166a7c832f
 # Reader: xtask/src/derive.rs, xtask/src/terms.rs
-# Reader SHA-256: 06a14b4053eb7181d40ce5883d9968c7f89e6224a72fb9d8387f45ecd56b3dfb
+# Reader SHA-256: 56b81118d0e19631623620edac4b702ade3a314ed352bd633a3975badb757bfa
 
 anchor	english	japanese	romaji	key	words	kana
 # `romaji` is the document's own romanization, macrons and all. `key` is that

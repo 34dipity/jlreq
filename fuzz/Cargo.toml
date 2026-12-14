@@ -26,6 +26,7 @@ serde_json = "1.0"
 # The reasons for each entry are written beside it in the root `Cargo.toml`, and `xtask/tests/fuzz.rs` fails when the two tables stop being the same table.
 [lints.clippy]
 pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
 cargo = { level = "deny", priority = -1 }
 unwrap_used = "deny"
 unwrap_in_result = "deny"

@@ -1268,7 +1268,11 @@ fn check_table(violations: &mut Vec<String>) {
 fn check_answers(question: &Question, violations: &mut Vec<String>) {
     let at = question.constant;
     let mut named: BTreeSet<&str> = BTreeSet::new();
-    let mut preferred = 0usize;
+    let preferred = question
+        .answers
+        .iter()
+        .filter(|answer| answer.preferred)
+        .count();
     for answer in question.answers {
         if !is_answer(answer.name) {
             violations.push(format!(
@@ -1285,9 +1289,6 @@ fn check_answers(question: &Question, violations: &mut Vec<String>) {
                 "{at}: `{name}` rests on no sentence",
                 name = answer.name
             ));
-        }
-        if answer.preferred {
-            preferred = preferred.saturating_add(1);
         }
     }
     if question.answers.len() < LEAST_ANSWERS {
@@ -1493,15 +1494,16 @@ pub(crate) fn classes_named(text: &str) -> BTreeSet<&str> {
     let mut rest = text;
     while let Some(at) = rest.find("cl-") {
         let from = rest.get(at..).unwrap_or("");
-        let digits = from.get("cl-".len()..).map_or(0, |tail| {
-            tail.chars().take_while(char::is_ascii_digit).count()
-        });
-        if digits > 0 {
-            if let Some(name) = from.get(.."cl-".len().saturating_add(digits)) {
+        let Some(tail) = from.strip_prefix("cl-") else {
+            break;
+        };
+        if tail.starts_with(|c: char| c.is_ascii_digit()) {
+            let end = tail.trim_start_matches(|c: char| c.is_ascii_digit());
+            if let Some(name) = from.strip_suffix(end) {
                 found.insert(name);
             }
         }
-        rest = from.get("cl-".len()..).unwrap_or("");
+        rest = tail;
     }
     found
 }
@@ -1684,13 +1686,13 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
     let rule = ordinal(record, rule)?;
 
     let mut answers = Vec::new();
-    for index in 0..permits.len() {
-        let name = permits[index].to_owned();
+    for ((name, statement), answer_rule) in permits.into_iter().zip(statements).zip(answer_rules) {
+        let name = name.to_owned();
         answers.push(RowAnswer {
             preferred: preferred == name,
             name,
-            statement: statements[index].to_owned(),
-            rule: ordinal(record, answer_rules[index])?,
+            statement: statement.to_owned(),
+            rule: ordinal(record, answer_rule)?,
             excludes: Vec::new(),
         });
     }
@@ -1702,8 +1704,8 @@ fn read_row(record: &Record) -> Result<Row, SpecificationError> {
     }
 
     let mut presets = [0u8; PRESET_COLUMNS.len()];
-    for (column, name) in PRESET_COLUMNS.iter().enumerate() {
-        presets[column] = preset_index(record, &path, &answers, field(record, name)?)?;
+    for (preset, name) in presets.iter_mut().zip(PRESET_COLUMNS) {
+        *preset = preset_index(record, &path, &answers, field(record, name)?)?;
     }
 
     let mut raw_excludes = Vec::new();
@@ -1770,22 +1772,23 @@ fn ordinal(record: &Record, text: &str) -> Result<u16, SpecificationError> {
 /// A separate pass from [`read_row`] because an entry may name a question the file states later — `kinsoku.level`'s `very-strict` excludes `kinsoku.relaxation_mechanism`'s `reclassify`, and the two are twenty rows apart — so resolution needs every row's answer names known before any one entry can be resolved.
 fn resolve_excludes(rows: &mut [Row]) -> Result<(), SpecificationError> {
     let mut resolved: Vec<Vec<(usize, RowExclusion)>> = Vec::new();
-    for record_index in 0..rows.len() {
-        let path = rows[record_index].path.clone();
+    for row in rows.iter() {
+        let path = &row.path;
         let mut per_row = Vec::new();
-        for (owner, question, answer, rule) in &rows[record_index].raw_excludes {
-            let owner_index = rows[record_index]
+        for (owner, question, answer, rule) in &row.raw_excludes {
+            let owner_index = row
                 .answers
                 .iter()
                 .position(|candidate| candidate.name == *owner)
                 .ok_or_else(|| {
                     format!("{path}: excludes from `{owner}`, which it does not permit")
                 })?;
-            let question_index = rows
+            let (question_index, target) = rows
                 .iter()
-                .position(|candidate| candidate.path == *question)
+                .enumerate()
+                .find(|(_, candidate)| candidate.path == *question)
                 .ok_or_else(|| format!("{path}: excludes `{question}`, which is not a question"))?;
-            let answer_index = rows[question_index]
+            let answer_index = target
                 .answers
                 .iter()
                 .position(|candidate| candidate.name == *answer)
@@ -1810,9 +1813,11 @@ fn resolve_excludes(rows: &mut [Row]) -> Result<(), SpecificationError> {
         }
         resolved.push(per_row);
     }
-    for (record_index, entries) in resolved.into_iter().enumerate() {
+    for (row, entries) in rows.iter_mut().zip(resolved) {
         for (owner_index, exclusion) in entries {
-            rows[record_index].answers[owner_index]
+            row.answers
+                .get_mut(owner_index)
+                .ok_or("the exclusion refers to an absent answer")?
                 .excludes
                 .push(exclusion);
         }
@@ -1976,7 +1981,7 @@ fn declaration(name: &str, ordinal: usize) -> String {
 
 /// One Rust string literal holding `text`.
 fn literal(text: &str) -> String {
-    let mut out = String::with_capacity(text.len().saturating_add(2));
+    let mut out = String::with_capacity(text.len());
     out.push('"');
     for character in text.chars() {
         match character {

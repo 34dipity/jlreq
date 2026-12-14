@@ -141,18 +141,15 @@ fn terms(html: &str) -> Result<Vec<Term>, SpecificationError> {
     let mut seen = BTreeSet::new();
     let mut rest = html;
 
-    while let Some(start) = rest.find(ROW_MARKER) {
-        let after = &rest[start.saturating_add(ROW_MARKER.len())..];
-        let Some(quote) = after.find('"') else {
+    while let Some((_, after)) = rest.split_once(ROW_MARKER) {
+        let Some((anchor, tail)) = after.split_once('"') else {
             violations.push("a term row opens an anchor it never closes".to_owned());
             break;
         };
-        let anchor = &after[..quote];
-        let Some(end) = after[quote..].find(ROW_END) else {
+        let Some((body, _)) = tail.split_once(ROW_END) else {
             violations.push(format!("the row of `term.{anchor}` is never closed"));
             break;
         };
-        let body = &after[quote..quote.saturating_add(end)];
         match term(anchor, body) {
             Ok(term) => {
                 if !seen.insert(term.anchor.clone()) {
@@ -223,13 +220,12 @@ fn term(anchor: &str, body: &str) -> Result<Term, SpecificationError> {
 fn cells(body: &str) -> Vec<String> {
     let mut cells = Vec::new();
     let mut rest = body;
-    while let Some(start) = rest.find("<td>") {
-        let after = &rest[start.saturating_add("<td>".len())..];
-        let Some(end) = after.find("</td>") else {
+    while let Some((_, after)) = rest.split_once("<td>") {
+        let Some((cell, tail)) = after.split_once("</td>") else {
             break;
         };
-        cells.push(after[..end].to_owned());
-        rest = &after[end..];
+        cells.push(cell.to_owned());
+        rest = tail;
     }
     cells
 }
@@ -237,12 +233,14 @@ fn cells(body: &str) -> Vec<String> {
 /// One cell's text: its markup removed, its entities resolved, collapsed to one line.
 fn text(cell: &str) -> String {
     let mut out = String::new();
-    let mut depth = 0_usize;
+    let mut tags = Vec::new();
     for character in cell.chars() {
         match character {
-            '<' => depth = depth.saturating_add(1),
-            '>' => depth = depth.saturating_sub(1),
-            _ if depth == 0 => out.push(character),
+            '<' => tags.push(()),
+            '>' => {
+                tags.pop();
+            },
+            _ if tags.is_empty() => out.push(character),
             _ => {},
         }
     }
