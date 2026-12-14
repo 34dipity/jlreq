@@ -142,7 +142,9 @@ fn measure(root: &Path) -> io::Result<BTreeMap<String, usize>> {
             continue;
         };
         let slot = counts.entry(file.to_owned()).or_insert(0_usize);
-        *slot = slot.saturating_add(1);
+        *slot = slot
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("too many indexing sites"))?;
     }
     Ok(counts)
 }
@@ -155,17 +157,35 @@ fn read(root: &Path) -> io::Result<BTreeMap<String, usize>> {
     }
     let text = fs::read_to_string(path)?;
     let mut budget = BTreeMap::new();
-    for line in text.lines() {
-        let line = shared::before_comment(line).trim();
-        let Some((name, count)) = line.split_once('=') else {
+    for (number, raw) in (1_usize..).zip(text.lines()) {
+        let line = shared::before_comment(raw).trim();
+        if line.is_empty() || line == "[files]" {
             continue;
-        };
-        let Some(file) = shared::basic_string(name.trim()) else {
-            continue;
-        };
-        if let Ok(count) = count.trim().parse::<usize>() {
-            budget.insert(file.to_owned(), count);
         }
+        let invalid = |reason: &str| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{LEDGER}:{number}: {reason}"),
+            )
+        };
+        let (name, count) = line
+            .rsplit_once('=')
+            .ok_or_else(|| invalid("expected a file and count"))?;
+        let file = shared::basic_string(name.trim())
+            .ok_or_else(|| invalid("expected a quoted file name"))?;
+        let count = count
+            .trim()
+            .parse::<usize>()
+            .map_err(|error| invalid(&format!("invalid count: {error}")))?;
+        if budget.insert(file.to_owned(), count).is_some() {
+            return Err(invalid("a file occurs twice in the indexing budget"));
+        }
+    }
+    if shared::checked_total(budget.values().copied()).is_none() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{LEDGER}: the indexing budget exceeds the host range"),
+        ));
     }
     Ok(budget)
 }

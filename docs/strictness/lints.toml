@@ -58,7 +58,6 @@
 "crates/jlreq-core/tests/error_reachability.rs" = 6
 "crates/jlreq-core/tests/style_sensitivity.rs" = 1
 "fuzz/fuzz_targets/high_level_layout.rs" = 2
-"xtask/src/panics.rs" = 1
 "xtask/src/repository.rs" = 3
 "xtask/src/vocabulary.rs" = 1
 
@@ -124,7 +123,6 @@
 "xtask/src/engines.rs" = 4
 "xtask/src/examples.rs" = 5
 "xtask/src/kani.rs" = 2
-"xtask/src/panics.rs" = 1
 "xtask/src/repository.rs" = 14
 "xtask/src/shared.rs" = 2
 "xtask/src/vocabulary.rs" = 11
