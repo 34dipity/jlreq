@@ -4445,6 +4445,32 @@ fn page_sequence_reserves_the_table_caption_header_and_first_row_after_notes() {
 }
 
 #[test]
+fn page_sequence_reports_a_blocked_continuation_as_a_table_failure() {
+    use jlreq_core::{BlockExtent, DividableTable, InlineExtent, PageError, PageGrid, PagePlan};
+    let grid = PageGrid::new(1_000, 4, 4, 1).expect("grid");
+    let width = InlineExtent::from_units(4_000);
+    let depth = BlockExtent::from_units;
+    let line = Paragraph::builder(shaped("本", Frame::FullEm, 1_000).expect("text"), width)
+        .build()
+        .expect("body");
+    let rows = [depth(500), depth(3_700)];
+    let header = [depth(500)];
+    let table = DividableTable::new(width, &rows).with_header(&header);
+    let plan = PagePlan::new(grid).with_table(0, 0, table);
+    let style = Style::default();
+    let mut composer = Composer::new();
+    let failure = composer
+        .compose_pages(&line, &style, &plan)
+        .expect_err("no room for the second row with a header");
+    assert_eq!(failure, PageError::TableDoesNotFit);
+    assert_eq!(composer.unplaced_paragraph(), Some(0));
+    composer
+        .compose_pages(&line, &style, &PagePlan::new(grid))
+        .expect("fresh search");
+    assert_eq!(composer.unplaced_paragraph(), None);
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))

@@ -3292,6 +3292,68 @@ fn wire_document_counts_a_table_continuation_as_a_paragraph_split() {
 }
 
 #[test]
+fn wire_document_distinguishes_a_blocked_continuation_from_an_unplaced_body() {
+    let mut request = page_request("horizontal-tb", [8, 4, 4, 1], [0, 0]);
+    let mark = json!({"block_id":"p","offset":0});
+    let small = json!({"id":"safe","anchor":mark,"inline":32,"rows":[4],"header":[4]});
+    let large = json!({"id":"bad","anchor":mark,"inline":32,"rows":[4,30],"header":[4]});
+    request["blocks"] = json!([one_cell("first"), one_cell("p")]);
+    request["tables"] = json!([small, large]);
+    let bad =
+        json!({"refusal":{"block_id":"bad","code":"layout.table-does-not-fit","range":[0,0]}});
+    let body =
+        document_body("second-table-blocked", &request).expect("identify the failed continuation");
+    assert_eq!(body, bad);
+    request["writing_mode"] = json!("vertical-rl");
+    let body =
+        document_body("second-table-odd-page", &request).expect("omit a continuation header");
+    let rows = body["lines"].as_array().expect("keep both tables");
+    assert_eq!(
+        rows.last().expect("continued table")["table"]["header"],
+        false
+    );
+}
+
+#[test]
+fn wire_document_rejects_a_deep_body_before_releasing_a_table() {
+    let mut request = page_request("vertical-rl", [8, 4, 4, 1], [0, 0]);
+    request["blocks"] = json!([one_cell("first"), one_cell("p")]);
+    request["tables"] = json!([{"id":"safe","anchor":{"block_id":"p","offset":0},"inline":32,"rows":[4],"header":[4]}]);
+    request["blocks"][1]["text"]["size"]["block"] = json!(33);
+    let body = document_body("body-before-table", &request).expect("too deep to reach the anchor");
+    assert_eq!(
+        body,
+        json!({"refusal":{"block_id":"p","code":"layout.line-does-not-fit","range":[0,3]}})
+    );
+}
+
+#[test]
+fn wire_document_checks_static_table_dimensions_before_continuation_fit() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        let mut request = page_request(mode, [8, 4, 4, 1], [0, 0]);
+        request["blocks"] = json!([one_cell("a"), one_cell("b")]);
+        request["tables"] = json!([
+            {"id":"adaptive","anchor":{"block_id":"a","offset":0},"inline":32,"rows":[4,30],"header":[4]},
+            {"id":"wide","anchor":{"block_id":"b","offset":0},"inline":33,"rows":[4]}
+        ]);
+        let bad =
+            json!({"refusal":{"block_id":"wide","code":"layout.table-does-not-fit","range":[0,0]}});
+        assert_eq!(
+            document_body("fixed-width-before-search", &request).expect("check widths"),
+            bad
+        );
+        request["tables"][0]["inline"] = json!(33);
+        request["tables"][0]["anchor"]["block_id"] = json!("b");
+        request["tables"][1]["anchor"]["block_id"] = json!("a");
+        let first = json!({"refusal":{"block_id":"adaptive","code":"layout.table-does-not-fit","range":[0,0]}});
+        assert_eq!(
+            document_body("widths-in-request-order", &request).expect("first width"),
+            first
+        );
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
