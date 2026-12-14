@@ -37,6 +37,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     for (file, module) in [
         (ROOT, "region"),
         (FACADE, "footnotes"),
+        ("crates/jlreq/src/document.rs", "illustrations"),
         (FACADE, "labels"),
         (ENGINE, "footnotes"),
         (REGION, "grid"),
@@ -121,7 +122,32 @@ fn label_axes(tree: &Tree) -> Result<(&'static str, &'static str), Error> {
     Err(Error::Unsupported("label printing"))
 }
 
+fn picture_method(tree: &Tree) -> Result<&'static str, Error> {
+    primitives(required(tree, FACADE)?, REGISTER)?;
+    primitives(
+        required(tree, "crates/jlreq/src/replay.rs")?,
+        SAVED_PICTURES,
+    )?;
+    let images = required(tree, "crates/jlreq/src/document/illustrations.rs")?;
+    for (test, relation) in [
+        (
+            "matches!(image.0.item.flow, PictureFlow::Wrap { .. })",
+            "==",
+        ),
+        (
+            "!matches!(image.0.item.flow, PictureFlow::Wrap { .. })",
+            "!=",
+        ),
+    ] {
+        if primitives(images, &IMAGES.replace("WRAP_KIND", test)).is_ok() {
+            return Ok(relation);
+        }
+    }
+    Err(Error::Unsupported("picture registrations"))
+}
+
 fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
+    let kind = picture_method(tree)?;
     let (fore, flat) = label_axes(tree)?;
     let engine = required(tree, ENGINE)?;
     let parity = if primitives(engine, &PAGE_DISPATCH.replace("EVEN_PAGE", "0")).is_ok() {
@@ -143,6 +169,7 @@ fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
             let projected = TERMS
                 .replace("SUBTRACT", decrement)
                 .replace("EDGE", edge)
+                .replace("SAME_KIND", kind)
                 .replace("GAP_TEST", test)
                 .replace("EVEN_PAGE", parity)
                 .replace("FORE_DIMENSION", fore)
@@ -312,6 +339,9 @@ def reserveNotes (first : Bool) (free used gap : Nat) : List Nat → Nat
     | none => 0
     | some rest => reserveNotes false rest used gap ds + 1
 
+def pictureStream (wrapped : Bool) (images : List (Nat × Bool)) : List Nat :=
+  (images.filter (fun image => image.2 SAME_KIND wrapped)).map Prod.fst
+
 def pictureRoom (edge em gap limit slot : Nat) : Nat :=
   if slot < limit then edge - cellStart em slot gap else 0
 
@@ -396,6 +426,404 @@ impl InlineCondensation {
     }
 }
 ";
+
+const IMAGES: &str = r"
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PictureFlow {
+    Wrap {
+        side: IllustrationSide,
+        clearance: Option<(jlreq_core::InlineExtent, i32)>,
+    },
+    Relative {
+        inside: i32,
+        outside: i32,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Illustration {
+    pub(crate) size: jlreq_core::Size,
+    pub(crate) flow: PictureFlow,
+}
+
+impl Illustration {
+    pub fn try_new(inline: f32, block: f32) -> Result<Self, LayoutError> {
+        Self::from_dimensions(
+            positive(inline, OptionKind::ConstructGeometry)?,
+            positive(block, OptionKind::ConstructGeometry)?,
+        )
+    }
+
+    pub(crate) fn from_dimensions(
+        inline: Positive26_6,
+        block: Positive26_6,
+    ) -> Result<Self, LayoutError> {
+        let size = jlreq_core::Size::new(inline.inline_extent(), block.block_extent())?;
+        Ok(Self {
+            size,
+            flow: PictureFlow::Wrap {
+                side: IllustrationSide::InlineStart,
+                clearance: None,
+            },
+        })
+    }
+
+    #[must_use]
+    pub const fn relative(mut self) -> Self {
+        self.flow = PictureFlow::Relative {
+            inside: 2_i32,
+            outside: 1_i32,
+        };
+        self
+    }
+
+    pub fn with_weight(mut self, inside: i32, outside: i32) -> Result<Self, LayoutError> {
+        jlreq_core::Illustration::new(self.size).with_weight(inside, outside)?;
+        self.flow = PictureFlow::Relative { inside, outside };
+        Ok(self)
+    }
+
+    pub fn wrap_with(
+        self,
+        side: IllustrationSide,
+        gap: f32,
+        minimum_cells: i32,
+    ) -> Result<Self, LayoutError> {
+        let gap = non_negative(gap, OptionKind::ConstructGeometry)?;
+        self.wrapped(
+            side,
+            Some((crate::units::inline_extent(gap), minimum_cells)),
+        )
+    }
+
+    pub(crate) fn wrapped(
+        mut self,
+        side: IllustrationSide,
+        clearance: Option<(jlreq_core::InlineExtent, i32)>,
+    ) -> Result<Self, LayoutError> {
+        if let Some((gap, n)) = clearance {
+            WrappedIllustration::new(jlreq_core::Illustration::new(self.size), side)
+                .with_clearance(gap, n)?;
+        }
+        self.flow = PictureFlow::Wrap { side, clearance };
+        Ok(self)
+    }
+
+    pub(crate) fn register(
+        self,
+        pages: PagePlan,
+        index: usize,
+        byte: usize,
+    ) -> Result<PagePlan, LayoutError> {
+        let image = jlreq_core::Illustration::new(self.size);
+        Ok(match self.flow {
+            PictureFlow::Wrap { side, clearance } => {
+                let wrapped = WrappedIllustration::new(image, side);
+                let placed = match clearance {
+                    Some((gap, n)) => wrapped.with_clearance(gap, n)?,
+                    None => wrapped,
+                };
+                pages.with_block_illustration(index, byte, placed)
+            },
+            PictureFlow::Relative { inside, outside } => {
+                pages.with_relative_illustration(index, byte, image.with_weight(inside, outside)?)
+            },
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlacedIllustration {
+    source: Anchored<Illustration>,
+    reference: usize,
+    pub(crate) position: PagePosition,
+    placement: Option<IllustrationPosition>,
+    bounds: Rect,
+}
+
+impl PlacedIllustration {
+    pub(crate) fn collect(
+        images: &[(Anchored<Illustration>, usize)],
+        results: &[PageLayout],
+        mode: WritingMode,
+    ) -> Option<Vec<Self>> {
+        let (wrapped, relative) = images
+            .iter()
+            .enumerate()
+            .partition::<Vec<_>, _>(|(_, image)| {
+                WRAP_KIND
+            });
+        let mut placed = vec![None; images.len()];
+        for result in results {
+            for &(index, position) in result.illustrations() {
+                let &(id, pic) = wrapped.get(index)?;
+                *placed.get_mut(id)? = Some(Self::place(pic, position, mode, None));
+            }
+            for &(index, position, kind) in result.relative_illustrations() {
+                let &(id, pic) = relative.get(index)?;
+                *placed.get_mut(id)? = Some(Self::place(pic, position, mode, Some(kind)));
+            }
+        }
+        let mut ordered = placed.into_iter().collect::<Option<Vec<_>>>()?;
+        ordered.sort_by_key(Self::reference);
+        Some(ordered)
+    }
+
+    fn place(
+        source: &(Anchored<Illustration>, usize),
+        position: PagePosition,
+        mode: WritingMode,
+        placement: Option<IllustrationPosition>,
+    ) -> Self {
+        let (x, y) = position.origin().coordinates();
+        let size = source.0.item.size;
+        let inline = raw_inline_extent(size.inline());
+        let block = raw_block_extent(size.block());
+        let bounds = match mode {
+            WritingMode::HorizontalTb => Rect::from_fixed(x, y, inline, block),
+            WritingMode::VerticalRl => Rect::from_fixed(x, y, block, inline),
+        };
+        Self {
+            source: source.0.clone(),
+            reference: source.1,
+            position,
+            placement,
+            bounds,
+        }
+    }
+
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.source.id
+    }
+    #[must_use]
+    pub const fn anchor(&self) -> &Anchor {
+        &self.source.anchor
+    }
+    #[must_use]
+    pub const fn reference(&self) -> usize {
+        self.reference
+    }
+    #[must_use]
+    pub const fn page(&self) -> usize {
+        self.position.page()
+    }
+    #[must_use]
+    pub const fn column(&self) -> i32 {
+        self.position.column()
+    }
+    #[must_use]
+    pub const fn placement(&self) -> Option<IllustrationPosition> {
+        self.placement
+    }
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+}
+";
+
+const REGISTER: &str = r#"
+impl LayoutEngine {
+    fn layout_pages(
+        &mut self,
+        state: &mut LayoutState<'_>,
+        segments: &[super::preparation::ParagraphSegment],
+        trace: &mut DocumentTrace,
+    ) -> Result<(), LayoutError> {
+        let options = state.options;
+        let format = options.page_format.ok_or_else(incomplete_page)?;
+        let mut measured = Vec::with_capacity(segments.len());
+        let mut notes = Vec::new();
+        let (orphan, widow) = format.line_minima();
+        let mut pages = jlreq_core::PagePlan::new(format.grid)
+            .with_minima(orphan.get(), widow.get())
+            .with_blank_lines();
+        for (index, segment) in segments.iter().enumerate() {
+            let block = state.document.block_at(segment.content.start);
+            if let Some(title) = block.and_then(crate::DocumentBlock::heading) {
+                pages = pages.with_heading(measured.len(), title)?;
+            }
+            let anchor = block.and_then(crate::DocumentBlock::footnote);
+            let mut plan =
+                plan_paragraph(state.document, options, ParagraphSite { index, segment })?;
+            if anchor.is_some() {
+                footnotes::set_measure(&mut plan, state.document, format.grid)?;
+            }
+            plan.record(trace);
+            let source = self.measure_paragraph(state, plan, trace)?;
+            if let Some(mark) = anchor {
+                notes.push(self.compose_note((mark, source), state, trace)?);
+            } else {
+                measured.push(source);
+            }
+        }
+        let pages = footnotes::reserve(pages, &measured, &notes, state.document)?;
+        let pages = add_objects(pages, state.document, &measured)?;
+        let inputs = measured
+            .iter()
+            .map(|m| (&m.paragraph, m.plan.policy(options)))
+            .collect::<Vec<_>>();
+        self.composer
+            .set_limits(state.call.core_limits(options.limits)?);
+        let results = self
+            .composer
+            .compose_page_sequence(&inputs, &pages)
+            .map_err(|error| {
+                if let jlreq_core::PageError::Composition(cause) = error {
+                    state.call.core_error(cause, options.limits)
+                } else {
+                    LayoutError::invalid_document(
+                        error.code(),
+                        None,
+                        "no complete placement fits the page grid",
+                    )
+                }
+            })?;
+        state
+            .call
+            .charge_core_operations(self.composer.search_transitions(), options.limits)?;
+        state.illustrations = crate::PlacedIllustration::collect(
+            &state.document.images,
+            &results,
+            options.writing_mode,
+        )
+        .ok_or_else(incomplete_page)?;
+        let mut placed = footnotes::Rows::default();
+        for (source, result) in pair_placements(measured, results)? {
+            state.record_objects(&result)?;
+            let rows = state.render(source, result.layout(), trace)?;
+            placed.add(rows, &result, &mut notes)?;
+        }
+        placed.finish(state, &mut notes, format.grid)?;
+        let completed = state
+            .tables
+            .iter()
+            .filter(|part| part.next().is_none())
+            .count();
+        if state.illustrations.len() != state.document.images.len()
+            || completed != state.document.tables.len()
+        {
+            return Err(incomplete_page());
+        }
+        Ok(())
+    }
+}
+fn add_objects(
+    mut pages: jlreq_core::PagePlan,
+    document: &Document,
+    measured: &[MeasuredParagraph<'_>],
+) -> Result<jlreq_core::PagePlan, LayoutError> {
+    let locate = |anchor: &crate::Anchor, offset: usize| {
+        let index = measured.partition_point(|m| m.plan.segment.content.end <= offset);
+        let p = measured.get(index).ok_or_else(incomplete_page)?;
+        let byte = anchor.offset();
+        if p.paragraph
+            .text()
+            .clusters()
+            .binary_search_by_key(&byte, |c| c.range().start)
+            .is_err()
+        {
+            return Err(crate::document::invalid_anchor());
+        }
+        Ok((index, byte))
+    };
+    for (picture, offset) in &document.images {
+        let (index, byte) = locate(&picture.anchor, *offset)?;
+        pages = picture.item.register(pages, index, byte)?;
+    }
+    for (table, offset) in &document.tables {
+        let (index, byte) = locate(&table.anchor, *offset)?;
+        pages = pages.with_table(index, byte, table.item.core());
+    }
+    Ok(pages)
+}
+"#;
+
+const SAVED_PICTURES: &str = r#"
+fn write_images(out: &mut String, document: &Document) {
+    for (name, anchor, item) in document.illustrations() {
+        out.push_str(RecordKind::Illustration.name());
+        field_quoted(out, ImageField::Id, name);
+        field_quoted(out, ImageField::Target, anchor.block_id());
+        field_usize(out, ImageField::Offset, anchor.offset());
+        field_i32(
+            out,
+            ImageField::Inline,
+            crate::units::raw_inline_extent(item.size.inline()),
+        );
+        field_i32(
+            out,
+            ImageField::Block,
+            crate::units::raw_block_extent(item.size.block()),
+        );
+        match item.flow {
+            crate::document::PictureFlow::Wrap { side, clearance } => {
+                let side = if side == crate::IllustrationSide::InlineStart {
+                    "inline-start"
+                } else {
+                    "inline-end"
+                };
+                field_name(out, ImageField::Side, side);
+                if let Some((gap, minimum)) = clearance {
+                    field_i32(out, ImageField::Gap, crate::units::raw_inline_extent(gap));
+                    field_i32(out, ImageField::Cells, minimum);
+                }
+            },
+            crate::document::PictureFlow::Relative { inside, outside } => {
+                field_i32(out, ImageField::Inside, inside);
+                field_i32(out, ImageField::Outside, outside);
+            },
+        }
+        out.push('\n');
+    }
+}
+fn read_image(rest: &str) -> Result<crate::document::Anchored<crate::Illustration>, LayoutError> {
+    use ImageField as Key;
+    let fields = fields_of::<Key>(rest)?;
+    let get = |key| {
+        fields
+            .get(key)
+            .ok_or_else(|| malformed("an illustration field is missing"))
+    };
+    let target = crate::Anchor::new(get(Key::Target)?, number(get(Key::Offset)?)?);
+    let dimension = |key| positive_units(get(key)?, OptionKind::ConstructGeometry);
+    let image =
+        crate::Illustration::from_dimensions(dimension(Key::Inline)?, dimension(Key::Block)?)?;
+    let clearance = match (fields.get(Key::Gap), fields.get(Key::Cells)) {
+        (None, None) => None,
+        (Some(gap), Some(count)) => Some((
+            crate::units::inline_extent(non_negative_units(gap, OptionKind::ConstructGeometry)?),
+            number(count)?,
+        )),
+        _ => {
+            return Err(malformed(
+                "a clearance needs a gap and a minimum cell count",
+            ));
+        },
+    };
+    Ok(crate::document::Anchored {
+        id: get(Key::Id)?.to_owned(),
+        anchor: target,
+        item: match (
+            fields.get(Key::Side),
+            fields.get(Key::Inside),
+            fields.get(Key::Outside),
+        ) {
+            (Some("inline-start"), None, None) => {
+                image.wrapped(crate::IllustrationSide::InlineStart, clearance)?
+            },
+            (Some("inline-end"), None, None) => {
+                image.wrapped(crate::IllustrationSide::InlineEnd, clearance)?
+            },
+            (None, Some(inside), Some(outside)) if clearance.is_none() => {
+                image.with_weight(number(inside)?, number(outside)?)?
+            },
+            _ => return Err(unknown_field()),
+        },
+    })
+}
+"#;
 
 const ROW_ORDER: &str = r"
 impl Rows {

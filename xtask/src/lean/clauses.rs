@@ -236,6 +236,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "wrapMeasure" => ("wrap_with", "none"),
         "movableOrigin" => ("first_movable", "none"),
         "pictureRoom" => ("relative_space", "none"),
+        "pictureStream" => ("collect", "none"),
         "displacedSlot" => ("extend", "none"),
         "reserveNotes" => ("reserve_notes", "none"),
         "admitNote" => ("note_room", "none"),
@@ -1201,6 +1202,8 @@ fn illustration_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.first_movable", "movableOrigin"),
         ("Jlreq.PageGrid.fixed_band", "movableOrigin"),
         ("Jlreq.PageGrid.picture_clearance", "pictureRoom"),
+        ("Jlreq.PageGrid.picture_registration", "pictureStream"),
+        ("Jlreq.PageGrid.picture_count", "pictureStream"),
         ("Jlreq.PageGrid.shifted_suffix", "displacedSlot"),
     ] {
         require("4.3.5", name, model, |en, ja| {

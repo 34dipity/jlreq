@@ -1384,4 +1384,35 @@ private theorem shifted_suffix_witness :
     (displacedSlot 0 4 6).2 ≤ 10 :=
   shifted_suffix 0 4 5 6 10 (by decide) (by decide) (by decide)
 
+/-- A registration keeps its original index in the subsequence for its placement method. -/
+def pictureStream (wrapped : Bool) (images : List (Nat × Bool)) : List Nat :=
+  (images.filter (fun image => image.2 == wrapped)).map Prod.fst
+
+/-- Reading a local registration gives the original picture despite interleaved methods. -/
+theorem picture_registration (front back : List (Nat × Bool)) (id : Nat) (method : Bool) :
+    (pictureStream method (front ++ (id, method) :: back))[(pictureStream method front).length]? =
+      some id := by
+  simp [pictureStream, List.filter_append]
+
+/-- The local registration counts sum to the original number of illustrations. -/
+theorem picture_count (images : List (Nat × Bool)) :
+    (pictureStream true images).length + (pictureStream false images).length = images.length := by
+  induction images with
+  | nil => rfl
+  | cons current rest ih =>
+    rcases current with ⟨id, method⟩
+    cases method <;> simp [pictureStream] at * <;> omega
+
+/-- The plate registered second has local index zero after a wrapped illustration. -/
+private theorem picture_registration_witness :
+    (pictureStream false ([(0,true)] ++ (1,false) :: [(2,true)]))[(pictureStream false [(0,true)]).length]? =
+      some 1 :=
+  picture_registration [(0,true)] [(2,true)] 1 false
+
+/-- Each method contributes one picture, even for two references in the same line. -/
+private theorem picture_count_witness :
+    (pictureStream true [(0,false),(1,true)]).length +
+      (pictureStream false [(0,false),(1,true)]).length = [(0,false),(1,true)].length :=
+  picture_count [(0,false),(1,true)]
+
 end Jlreq.PageGrid
