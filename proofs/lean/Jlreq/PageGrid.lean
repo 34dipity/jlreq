@@ -694,4 +694,34 @@ private theorem table_clearance_witness :
       (36 : Int) + ([] : List Nat).sum + [4].sum + ([12,12,12].take 1).sum ≤ bodyLimit 57 4 true :=
   table_clearance 57 4 36 1 [] [4] [12,12,12] (by decide) (by decide) (by decide)
 
+/-- Prior body line origins in reverse order stop at the preceding fixed object. -/
+def movableOrigin (edge depth : Nat) (origins : List Nat) : Option Nat :=
+  origins.find? (fun start => decide (start + depth ≤ edge))
+
+/-- The chosen suffix fits and every shorter suffix leaves too little room. -/
+theorem first_movable (edge depth start : Nat) (origins : List Nat) :
+    movableOrigin edge depth origins = some start ↔
+      start + depth ≤ edge ∧ ∃ recent prior, origins = recent ++ start :: prior ∧
+        recent.all (fun p => decide (edge < p + depth)) = true := by
+  simp [movableOrigin, List.find?_eq_some_iff_append, Nat.not_le]
+
+/-- No displacement can keep a figure above the protected band if all suffixes fail. -/
+theorem fixed_band (edge depth : Nat) (origins : List Nat) :
+    movableOrigin edge depth origins = none ↔
+      origins.all (fun p => decide (edge < p + depth)) = true := by
+  simp [movableOrigin, Nat.not_le]
+
+/-- A figure of depth 66 ends at 116 and displaces the lines at 60 and 48. -/
+private theorem first_movable_witness :
+    movableOrigin 116 66 [60,48,36,24] = some 48 ↔
+      48 + 66 ≤ 116 ∧ ∃ recent prior, [60,48,36,24] = recent ++ 48 :: prior ∧
+        recent.all (fun p => decide (116 < p + 66)) = true :=
+  first_movable 116 66 48 [60,48,36,24]
+
+/-- A reference to a footnote at 48 blocks further displacement. -/
+private theorem fixed_band_witness :
+    movableOrigin 116 66 [60] = none ↔
+      [60].all (fun p => decide (116 < p + 66)) = true :=
+  fixed_band 116 66 [60]
+
 end Jlreq.PageGrid

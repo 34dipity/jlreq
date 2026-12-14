@@ -169,7 +169,10 @@ def admitNote (first : Bool) (free used gap depth : Nat) : Option Nat :=
   match noteRoom first free depth with
   | none => none
   | some rest =>
-    if (used : Int) ≤ bodyLimit rest gap (decide (used > 0)) then some rest else none";
+    if (used : Int) ≤ bodyLimit rest gap (decide (used > 0)) then some rest else none
+
+def movableOrigin (edge depth : Nat) (origins : List Nat) : Option Nat :=
+  origins.find? (fun start => decide (start + depth ≤ edge))";
 
 const COLUMN: &str = r"
 impl Column {

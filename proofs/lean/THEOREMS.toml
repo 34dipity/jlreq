@@ -861,6 +861,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.first_movable"
+module = "Jlreq.PageGrid"
+statement = "(edge depth start : Nat) (origins : List Nat) : movableOrigin edge depth origins = some start ↔ start + depth ≤ edge ∧ ∃ recent prior, origins = recent ++ start :: prior ∧ recent.all (fun p => decide (edge < p + depth)) = true"
+type = "∀ (edge depth start : Nat) (origins : List.{0} Nat), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.movableOrigin edge depth origins) (@Option.some.{0} Nat start)) (And (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) start depth) edge) (@Exists.{1} (List.{0} Nat) fun (recent : List.{0} Nat) => @Exists.{1} (List.{0} Nat) fun (prior : List.{0} Nat) => And (@Eq.{1} (List.{0} Nat) origins (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) recent (@List.cons.{0} Nat start prior))) (@Eq.{1} Bool (@List.all.{0} Nat recent fun (p : Nat) => @Decidable.decide (@LT.lt.{0} Nat instLTNat edge (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) p depth)) (Nat.decLt edge (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) p depth))) Bool.true)))"
+model = "Jlreq.PageGrid.movableOrigin"
+spec = "4.3.5"
+witness = "Jlreq.PageGrid.first_movable_witness"
+rust = "first_movable"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.fixed_band"
+module = "Jlreq.PageGrid"
+statement = "(edge depth : Nat) (origins : List Nat) : movableOrigin edge depth origins = none ↔ origins.all (fun p => decide (edge < p + depth)) = true"
+type = "∀ (edge depth : Nat) (origins : List.{0} Nat), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.movableOrigin edge depth origins) (@Option.none.{0} Nat)) (@Eq.{1} Bool (@List.all.{0} Nat origins fun (p : Nat) => @Decidable.decide (@LT.lt.{0} Nat instLTNat edge (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) p depth)) (Nat.decLt edge (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) p depth))) Bool.true)"
+model = "Jlreq.PageGrid.movableOrigin"
+spec = "4.3.5"
+witness = "Jlreq.PageGrid.fixed_band_witness"
+rust = "first_movable"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

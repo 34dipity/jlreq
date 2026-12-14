@@ -85,6 +85,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
         "columnAddress" | "spreadSide" | "keepsIllustration" => ("position", "none"),
         "alignPage" | "pageStart" => ("heading_start", "none"),
         "noteRoom" => ("take", "none"),
+        "movableOrigin" => ("first_movable", "none"),
         "admitNote" => ("note_room", "none"),
         "bodyLimit" => ("bottom", "none"),
         "notePrefix" => ("fill", "none"),
@@ -896,6 +897,8 @@ fn illustration_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.weighted_products", "weightedProduct"),
         ("Jlreq.PageGrid.covers_exactly", "coveringLines"),
         ("Jlreq.PageGrid.displaced_reference", "coveringLines"),
+        ("Jlreq.PageGrid.first_movable", "movableOrigin"),
+        ("Jlreq.PageGrid.fixed_band", "movableOrigin"),
     ] {
         require("4.3.5", name, model, |en, ja| {
             ordered_passages(
