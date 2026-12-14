@@ -140,6 +140,11 @@ fn wire_layout(id: &str, request: &Value) -> io::Result<Value> {
         )));
     }
     let envelope = parse_json(&utf8(&output.stdout))?;
+    if output.stdout != format!("{envelope}\n").as_bytes() {
+        return Err(io::Error::other(format!(
+            "{id} has noncanonical response bytes"
+        )));
+    }
     if envelope.get("id").and_then(Value::as_str) != Some(id) {
         return Err(io::Error::other(format!(
             "response for {id} has the wrong id"
@@ -724,6 +729,20 @@ fn wire_search_resolves_the_next_stop_after_initial_ruby_moves_the_cursor() {
             );
         }
     }
+}
+
+#[test]
+fn wire_orders_every_object_and_writes_one_compact_utf8_line() {
+    let input = empty_request("日本".as_bytes());
+    let output = output_with_stdin(wire_engine(), "ordered", &input).expect("empty document");
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    assert!(output.stderr.is_empty());
+    let expected = concat!(
+        r#"{"id":"日本","protocol":"jlreq.conformance/1","#,
+        r#""response":{"diagnostics":[],"lines":[]},"spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
+        "\n"
+    );
+    assert_eq!(utf8(&output.stdout), expected);
 }
 
 #[test]

@@ -118,21 +118,21 @@ protocolChecks = do
       check "identifier preserved" (identifier == "case")
       check "default alignment" (requestAlignment value == Justify)
       check "default style" (requestStyle value == Style (Text.pack "jlreq-2020") Map.empty)
-  check "refusal exact format" (encodeResponse "case" (Refusal (Range 4 4)) == "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"case\",\"response\":{\"refusal\":{\"code\":\"input.break-inside-construct\",\"range\":[4,4]}}}")
-  check "empty layout exact format" (encodeResponse "case" (Layout [] []) == "{\"protocol\":\"jlreq.conformance/1\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"case\",\"response\":{\"lines\":[],\"diagnostics\":[]}}")
+  check "refusal exact format" (encodeResponse "case" (Refusal (Range 4 4)) == "{\"id\":\"case\",\"protocol\":\"jlreq.conformance/1\",\"response\":{\"refusal\":{\"code\":\"input.break-inside-construct\",\"range\":[4,4]}},\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\"}")
+  check "empty layout exact format" (encodeResponse "case" (Layout [] []) == "{\"id\":\"case\",\"protocol\":\"jlreq.conformance/1\",\"response\":{\"diagnostics\":[],\"lines\":[]},\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\"}")
   check "control character escaping" ("\"id\":\"\\u000a\\\"\\\\\"" `isInfixOf` encodeResponse "\n\"\\" (Layout [] []))
   let wide = Line (Range 0 0) 2147483648 (-2147483649) 4294967294 0 [] [] []
-  check "output integer clamp" ("\"inline_origin\":2147483647,\"block_origin\":-2147483648,\"inline_extent\":2147483647" `isInfixOf` encodeResponse "edge" (Layout [wide] []))
+  check "output integer clamp" ("\"block_origin\":-2147483648,\"clusters\":[],\"inline_extent\":2147483647,\"inline_origin\":2147483647" `isInfixOf` encodeResponse "edge" (Layout [wide] []))
   let placement = Placement (ConstructOrigin 0) (Range 0 1) 0 0 1000 (Size 1000 1000) HalfEm VerticalRl TateChuYokoTransform
       attachment = Attachment 0 (Range 0 1) (-250) (-500) 500 (Size 500 500) HorizontalTb RotateClockwise (Just '・')
       trim = Trim 0 500 Before (Text.pack "3.1.2")
       diagnostic = Diagnostic (Text.pack "layout.overfull") Warning Nothing (Text.pack "3.8")
       complete = encodeResponse "complete" (Layout [Line (Range 0 1) 0 0 1000 1500 [placement] [attachment] [trim]] [diagnostic])
   check "construct origin serialization" ("\"origin\":{\"construct\":0}" `isInfixOf` complete)
-  check "placement transform serialization" ("\"frame\":\"half-em\",\"writing_mode\":\"vertical-rl\",\"transform\":\"tate-chu-yoko\"" `isInfixOf` complete)
+  check "placement transform serialization" ("\"frame\":\"half-em\",\"inline\":0,\"origin\":{\"construct\":0},\"range\":[0,1],\"size\":{\"block\":1000,\"inline\":1000},\"transform\":\"tate-chu-yoko\",\"writing_mode\":\"vertical-rl\"" `isInfixOf` complete)
   check "attachment scalar serialization" ("\"symbol\":\"・\"" `isInfixOf` complete)
-  check "trim serialization" ("\"trims\":[{\"cluster\":0,\"amount\":500,\"side\":\"before\",\"rule\":\"3.1.2\"}]" `isInfixOf` complete)
-  check "diagnostic serialization" ("\"diagnostics\":[{\"code\":\"layout.overfull\",\"severity\":\"warning\",\"range\":null,\"jlreq\":\"3.8\"}]" `isInfixOf` complete)
+  check "trim serialization" ("\"trims\":[{\"amount\":500,\"cluster\":0,\"rule\":\"3.1.2\",\"side\":\"before\"}]" `isInfixOf` complete)
+  check "diagnostic serialization" ("\"diagnostics\":[{\"code\":\"layout.overfull\",\"jlreq\":\"3.8\",\"range\":null,\"severity\":\"warning\"}]" `isInfixOf` complete)
   forM_ (concat [sequence (replicate n [-1,0,1]) | n <- [0..5]]) $ \positions -> do
     let unique = all (\one -> length (filter (==one) positions) == 1) positions
     check "Tab position uniqueness is independent of declaration order." (distinctPositions positions == unique && distinctPositions (reverse positions) == unique)
