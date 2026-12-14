@@ -3353,6 +3353,91 @@ fn wire_document_checks_static_table_dimensions_before_continuation_fit() {
     }
 }
 
+fn measured_labels() -> Value {
+    json!({
+        "odd_head":{"text":"節","size":{"inline":12,"block":5}},
+        "even_head":{"text":"章","size":{"inline":9,"block":6}},
+        "page_number":{"inline":6,"block":4},
+    })
+}
+
+#[test]
+fn wire_document_places_labels_on_the_outer_edge_of_each_leaf() {
+    for (mode, odd, even, folio, head_y, number_y) in [
+        ("horizontal-tb", 36, 0, [42, 0], -17, 40),
+        ("vertical-rl", 8, 11, [8, 14], -13, 56),
+    ] {
+        let mut request = page_request(mode, [8, 6, 3, 1], [2, 4]);
+        request["page"]["labels"] = measured_labels();
+        request["blocks"] = Value::Array((0..7).map(|i| one_cell(&format!("p{i}"))).collect());
+        let result = document_body("label-edge", &request).expect("three numbered pages");
+        let [front, back] = folio;
+        for (spread, leaf, number, text, width, depth, x, y, nx) in [
+            (0, 0, "1", "節", 12, 5, odd, head_y, front),
+            (1, 0, "2", "章", 9, 6, even, head_y - 1, back),
+            (1, 1, "3", "節", 12, 5, odd, head_y, front),
+        ] {
+            let page = &result["spreads"][spread]["pages"][leaf];
+            assert_eq!(
+                page["running_head"],
+                json!({"text":text,"writing_mode":"horizontal-tb",
+                "size":{"inline":width,"block":depth},"x":x,"y":y})
+            );
+            assert_eq!(
+                page["page_number"],
+                json!({"text":number,"writing_mode":"horizontal-tb",
+                "size":{"inline":6,"block":4},"x":nx,"y":number_y})
+            );
+        }
+    }
+}
+
+#[test]
+fn wire_document_places_labels_only_on_printed_pages_of_the_selected_parity() {
+    let mut request = page_request("horizontal-tb", [8, 6, 3, 1], [2, 4]);
+    let mut labels = measured_labels();
+    labels.as_object_mut().expect("labels").remove("even_head");
+    request["page"]["labels"] = labels;
+    let mut title = heading_block(2, false);
+    title["break_before"] = json!("verso");
+    request["blocks"] = json!([title, one_cell("p"), one_cell("q")]);
+    let result = document_body("label-parity", &request).expect("blank before a verso heading");
+    let blank = &result["spreads"][0]["pages"][0];
+    assert_eq!(blank, &json!({"number":1,"side":"right","columns":[]}));
+    let pair = &result["spreads"][1]["pages"];
+    assert!(pair[0].get("running_head").is_none());
+    assert_eq!(pair[0]["page_number"]["text"], "2");
+    assert_eq!(pair[1]["running_head"]["text"], "節");
+    assert_eq!(pair[1]["page_number"]["text"], "3");
+}
+
+#[test]
+fn wire_document_places_labels_after_validating_measured_runs() -> io::Result<()> {
+    let mut request = page_request("horizontal-tb", [8, 6, 3, 1], [2, 4]);
+    request["blocks"] = json!([one_cell("p")]);
+    for invalid in [
+        Value::Null,
+        json!({}),
+        json!({"even_head":measured_labels()["even_head"]}),
+        json!({"odd_head":{"text":"","size":{"inline":1,"block":1}}}),
+        json!({"odd_head":{"text":"章","size":{"inline":2,"block":0}}}),
+        json!({"page_number":{"inline":8,"block":3,"text":"1"}}),
+        json!({"page_number":{"inline":2_147_483_648_i64,"block":8}}),
+        json!({"unmeasured":"章"}),
+    ] {
+        request["page"]["labels"] = invalid;
+        check_document_failure("label-fields", &request, "invalid page labels")?;
+    }
+    request["page"]["labels"] = measured_labels();
+    request["page"]["labels"]["odd_head"]["size"]["inline"] = json!(49);
+    let response = document_body("label-refusal", &request)?;
+    assert_eq!(
+        response,
+        json!({"refusal":{"block_id":"p","code":"layout.label-does-not-fit","range":[0,0]}})
+    );
+    Ok(())
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
