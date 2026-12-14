@@ -275,6 +275,54 @@ fn wire_center_tab_uses_only_the_effective_prefix_and_keeps_the_strict_stop() {
 }
 
 #[test]
+fn wire_center_tab_wrap_preserves_the_attained_marker_and_resolves_the_next_field() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        let request = center_request("あ\tいうえ\tおかき", mode, 9499, 1000);
+        let response = wire_layout("center-wrap", &request).expect("wrapped center field");
+        let lines = response["lines"].as_array().expect("wrapped lines");
+        assert_eq!(lines.len(), 3, "{mode} {response}");
+        let first = &lines[0];
+        let second = &lines[1];
+        assert_eq!(first["range"], json!([0, 13]));
+        assert_eq!(first["inline_extent"], 9499);
+        assert_eq!(first["clusters"][3]["inline"], 4000, "{mode} {first}");
+        assert_eq!(first["clusters"][4]["inline"], 8499);
+        assert_eq!(second["range"], json!([13, 23]));
+        assert_eq!(second["clusters"][0]["advance"], 0, "{mode} {second}");
+        assert_eq!(second["clusters"][1]["inline"], 0);
+        assert_eq!(second["inline_extent"], 8499);
+        assert_eq!(lines[2]["range"], json!([23, 24]));
+    }
+}
+
+#[test]
+fn wire_center_tab_consumes_the_bounded_space_before_shifting_the_floor() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for remainder in ["leading", "trailing"] {
+            let mut request = center_request("あ\tいうえ\t（ ）", mode, 9499, 1000);
+            request["clusters"][7]["frame"] = json!("proportional");
+            request["clusters"][7]["advance"] = json!(200);
+            request["style"] = json!({
+                "adjustment.expansion_order": "jis",
+                "adjustment.remainder": remainder,
+            });
+            let response = wire_layout("center-bounded", &request).expect("bounded space");
+            let line = &response["lines"][0];
+            assert_eq!(line["inline_extent"], 9499, "{mode} {remainder} {line}");
+            for (index, expected) in [0, 1000, 3000, 4000, 6499, 7499, 7499, 7999, 8499]
+                .into_iter()
+                .enumerate()
+            {
+                assert_eq!(
+                    line["clusters"][index]["inline"], expected,
+                    "{mode} {remainder} {index}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
