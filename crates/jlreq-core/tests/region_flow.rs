@@ -388,7 +388,7 @@ fn illustrations_displace_overlapping_text_or_fill_the_vacated_space() -> Result
         for (n, row) in result.iter().enumerate() {
             match *row {
                 IllustratedRow::Text { line, position } => {
-                    text.push((line, position.page(), position.origin().coordinates()))
+                    text.push((line, position.page(), position.origin().coordinates()));
                 },
                 IllustratedRow::Figure {
                     index,
@@ -401,7 +401,9 @@ fn illustrations_displace_overlapping_text_or_fill_the_vacated_space() -> Result
                     position.page(),
                     position.origin().coordinates(),
                 )),
-                _ => ensure!(false),
+                _ => {
+                    ensure!(false);
+                },
             }
         }
         ensure_eq!(figures, [(at, 0, kind, page, origin)]);
@@ -414,6 +416,18 @@ fn illustrations_displace_overlapping_text_or_fill_the_vacated_space() -> Result
             ensure_eq!(text.get(10), Some(&(10, 2, (0, 72))));
         }
     }
+    Ok(())
+}
+
+#[test]
+fn illustrations_keep_distinct_indices_and_require_valid_anchors() -> Result<(), FixtureError> {
+    use jlreq_core::{Illustration, Size};
+    let grid = PageGrid::new(8, 4, 10, 1)?.with_gaps(block(4), InlineExtent::zero())?;
+    let rows = (0..12)
+        .map(|n| FlowLine::new(0..3, block(8), n))
+        .collect::<Result<Vec<_>, _>>()?;
+    let shape =
+        |depth| Size::new(InlineExtent::from_units(16), block(depth)).map(Illustration::new);
     let picture = shape(66)?;
     let vertical = grid.place_illustrations(WritingMode::VerticalRl, &rows, &[(5, picture)])?;
     ensure_eq!(

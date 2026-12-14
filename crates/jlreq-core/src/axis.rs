@@ -138,6 +138,20 @@ impl<A: Axis> Extent<A> {
         self.units.signum()
     }
 
+    /// Smallest cell count whose interior gaps and bodies cover a positive band.
+    pub(crate) fn covering_cells(self, cell: Self, gap: Self) -> Option<i32> {
+        if !self.is_positive() || !cell.is_positive() || gap.is_negative() {
+            return None;
+        }
+        let spacing = i64::from(gap.units);
+        let last = i64::from(self.units).checked_add(spacing)?.checked_sub(1)?;
+        let step = i64::from(cell.units).checked_add(spacing)?;
+        let Ok(cells) = i32::try_from(last.checked_div(step)?.checked_add(1)?) else {
+            return None;
+        };
+        Some(cells)
+    }
+
     /// Compare weighted lengths without narrowing either product.
     pub(crate) fn weighted(self, factor: i32) -> Option<WideExtent<A>> {
         i64::from(self.units)

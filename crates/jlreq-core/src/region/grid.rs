@@ -15,7 +15,7 @@ mod illustration;
 
 pub use cursor::{BlockHeading, HeadingStart, PageCursor};
 pub use footnotes::{FootnoteLine, FootnotePlacement};
-pub use illustration::{Illustration, IllustrationPosition};
+pub use illustration::{IllustratedRow, Illustration, IllustrationPosition};
 
 #[cfg(kani)]
 mod kani_laws;

@@ -530,4 +530,38 @@ private theorem weighted_products_witness :
     weightedProduct 2147483647 2147483647 = some (2147483647 * 2147483647) :=
   weighted_products 2147483647 2147483647 (by decide) (by decide)
 
+/-- Minimum number of complete grid lines required by an illustration. -/
+def coveringLines (depth em gap : Nat) : Nat :=
+  (depth + gap - 1) / (em + gap) + 1
+
+/-- An integral reservation fits exactly the bands no deeper than its physical extent. -/
+theorem covers_exactly (depth em gap n : Nat) (positive : 0 < depth) (cell : 0 < em) :
+    coveringLines depth em gap ≤ n ↔ depth ≤ span em n gap := by
+  cases n with
+  | zero =>
+    simp [coveringLines, span, Nat.ne_of_gt positive]
+  | succ k =>
+    rw [interior_gaps]
+    change (depth + gap - 1) / (em + gap) < k + 1 ↔ _
+    rw [Nat.div_lt_iff_lt_mul (by omega), Nat.succ_mul]
+    omega
+
+/-- A bottom reservation moves the reference line precisely when the available suffix is too short. -/
+theorem displaced_reference (depth em gap capacity anchor : Nat)
+    (positive : 0 < depth) (cell : 0 < em) (valid : anchor < capacity) :
+    capacity - coveringLines depth em gap ≤ anchor ↔
+      span em (capacity - (anchor + 1)) gap < depth := by
+  have room := covers_exactly depth em gap (capacity - (anchor + 1)) positive cell
+  omega
+
+/-- Four lines cover the forty-four available units exactly. -/
+private theorem covers_exactly_witness :
+    coveringLines 44 8 4 ≤ 4 ↔ 44 ≤ span 8 4 4 :=
+  covers_exactly 44 8 4 4 (by decide) (by decide)
+
+/-- The sixth line moves when the sixty-six-unit illustration stays at the foot. -/
+private theorem displaced_reference_witness :
+    10 - coveringLines 66 8 4 ≤ 5 ↔ span 8 (10 - (5 + 1)) 4 < 66 :=
+  displaced_reference 66 8 4 10 5 (by decide) (by decide) (by decide)
+
 end Jlreq.PageGrid

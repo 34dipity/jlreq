@@ -82,6 +82,13 @@ rule = "4.2.5"
 names = 1
 
 [[site]]
+file = "crates/jlreq-core/src/region/grid/illustration.rs"
+item = "Band::position"
+kind = "mapping"
+rule = "4.3.5"
+names = 2
+
+[[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
 item = "PageGrid::dimensions"
 kind = "mapping"

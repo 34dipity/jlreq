@@ -33,6 +33,47 @@ fn column_foot_includes_twice_the_overflow() {
 }
 
 #[kani::proof]
+fn relative_bands_cover_their_space_and_displace_the_anchor_only_on_overflow() {
+    let depth: u8 = kani::any();
+    let mark: u8 = kani::any();
+    kani::assume((1..=116).contains(&depth) && mark < 10);
+    let n = usize::from(mark);
+    let units = i32::from(depth);
+    let page = PageGrid::new(8, 4, 10, 1)
+        .expect("grid")
+        .with_gaps(block_extent(4), inline_extent(0))
+        .expect("gaps");
+    let size = Size::new(inline_extent(16), block_extent(units)).expect("illustration");
+    let band = super::Band::reserve(page, Illustration::new(size), n, 0).expect("fits");
+    let room = if mark == 9 {
+        0
+    } else {
+        104 - i32::from(mark) * 12
+    };
+    let cells = band.end - band.first;
+    let fits = cells * 12 >= usize::from(depth) + 4 && (cells - 1) * 12 < usize::from(depth) + 4;
+    let correct = match band.placement {
+        IllustrationPosition::AfterReference => {
+            units <= room && band.first == n + 1 && band.end <= 10
+        },
+        IllustrationPosition::ColumnFoot => {
+            units > room && room >= 2 * (units - room) && band.end == 10 && band.first <= n
+        },
+        IllustrationPosition::NextColumn => {
+            room < 2 * (units - room) && band.first == 10 && band.end <= 20
+        },
+    };
+    kani::assert(
+        fits && correct,
+        "jlreq-law-assertion:one-reservation-preserves-the-physical-order",
+    );
+    kani::cover!(depth == 66 && mark == 5, "jlreq-law-branch:exact-ratio");
+    kani::cover!(depth == 67 && mark == 5, "jlreq-law-branch:move");
+    kani::cover!(depth == 44 && mark == 5, "jlreq-law-branch:just-fits");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn a_weighted_length_is_the_exact_wide_product() {
     let length: i32 = kani::any();
     let factor: i32 = kani::any();

@@ -18,7 +18,7 @@
 mod grid;
 
 pub use grid::{
-    BlockHeading, FootnoteLine, FootnotePlacement, HeadingStart, Illustration,
+    BlockHeading, FootnoteLine, FootnotePlacement, HeadingStart, IllustratedRow, Illustration,
     IllustrationPosition, PageCursor, PageGrid, PagePosition,
 };
 
