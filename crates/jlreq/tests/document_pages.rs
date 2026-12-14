@@ -60,6 +60,44 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn document_replay_and_shrinking_keep_named_ranges() -> Result<(), FixtureError> {
+    let mut builder = DocumentBuilder::new("abc\n日本");
+    let id = "本文 \"左\"\\注\n節";
+    builder.paragraph(id, 4..10)?;
+    let document = builder.build()?;
+    let options = LayoutOptions::try_new(32.0, 16.0)?;
+    let written = jlreq::replay::write(&document, &options, &fonts()?);
+    ensure!(written.starts_with("jlreq.replay/2\n"));
+    ensure!(written.contains("block range=4..10 id=\"本文 \\\"左\\\"\\\\注\\n節\"\n"));
+    let replay = jlreq::replay::read(&written)?;
+    ensure_eq!(replay.document(), &document);
+    let reduced = jlreq::replay::shrink_within(&replay, 64, |candidate| {
+        candidate
+            .document()
+            .blocks()
+            .iter()
+            .any(|block| block.id() == id)
+    });
+    let minimal = reduced.bundle().document();
+    ensure_eq!(minimal.text(), "日本");
+    ensure_eq!(
+        minimal.blocks().first().map(jlreq::DocumentBlock::range),
+        Some(0..6)
+    );
+    let legacy = written.replacen(jlreq::replay::DOCUMENT_FORMAT, jlreq::replay::FORMAT, 1);
+    ensure!(jlreq::replay::read(&legacy).is_err());
+    for extra in [
+        "block range=0..3",
+        "block range=0..3 id=a id=b",
+        "block id=a",
+        "block range=0..3 id=\"\"",
+    ] {
+        ensure!(jlreq::replay::read(&format!("{written}{extra}\n")).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn block_names_follow_the_original_utf8_paragraphs_across_pages() -> Result<(), FixtureError> {
     let mut builder = DocumentBuilder::new("日本\r\n日本\u{2029}日本");
     builder
