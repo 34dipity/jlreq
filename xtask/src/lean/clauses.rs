@@ -1059,6 +1059,42 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "4.4.6",
+            0,
+            "if the following page is odd",
+            "if the following page is even",
+        ),
+        (
+            "4.4.6",
+            1,
+            "次のページが奇数ページの場合は",
+            "次のページが偶数ページの場合は",
+        ),
+        (
+            "4.4.6",
+            0,
+            "Between header column and the first column of the content",
+            "Between any rows",
+        ),
+        (
+            "4.4.6",
+            1,
+            "複数行となったキャプションの行間",
+            "複数行となったデータの行間",
+        ),
+        (
+            "4.4.6",
+            0,
+            "the top KEISEN of the divided position shall be invisible",
+            "the top KEISEN of the divided position shall be visible",
+        ),
+        (
+            "4.4.6",
+            1,
+            "両方を可視とする方法もある",
+            "両方を可視とする方法はない",
+        ),
+        (
             "4.3.5",
             0,
             "the relation between a and b is a ≧ 2b",

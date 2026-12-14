@@ -1924,6 +1924,8 @@ mod tests {
 
     const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
     const NOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
+    const TABLE: &str = "crates/jlreq-core/src/region/grid/cursor/table.rs";
+
     const FIGURE: &str = "crates/jlreq-core/src/region/grid/illustration.rs";
     const AXIS: &str = "crates/jlreq-core/src/axis.rs";
     const MODEL: &str = "proofs/lean/Jlreq/PageGrid.lean";
@@ -2048,6 +2050,43 @@ mod tests {
     }
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
+        (TABLE, "page % 2 == 0", "page % 2 == 1"),
+        (TABLE, "first || self.repeat", "!first || self.repeat"),
+        (TABLE, "self.inline <= limit", "self.inline < limit"),
+        (
+            TABLE,
+            "free = reserve(free, self.caption)?",
+            "free = reserve(free, self.header)?",
+        ),
+        (
+            TABLE,
+            "free = reserve(free, self.header)?",
+            "free = reserve(free, &[])?",
+        ),
+        (TABLE, "if row > free", "if row >= free"),
+        (TABLE, "count != 0", "count == 0"),
+        (
+            TABLE,
+            "self.both || end == self.rows.len()",
+            "self.both && end == self.rows.len()",
+        ),
+        (TABLE, "start = part.rows.end", "start = part.rows.start"),
+        (
+            TABLE,
+            "let caption = start == 0",
+            "let caption = start != 0",
+        ),
+        (
+            TABLE,
+            "self.gap.unwrap_or(grid.line_gap)",
+            "self.gap.unwrap_or(BlockExtent::zero())",
+        ),
+        (
+            MODEL,
+            "first || every || !vertical",
+            "first || every || vertical",
+        ),
+        (MODEL, "if row > room then 0", "if row >= room then 0"),
         (
             AXIS,
             "last.checked_div(step)?.checked_add(1)?",
