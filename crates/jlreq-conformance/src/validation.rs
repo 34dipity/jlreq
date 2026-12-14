@@ -164,12 +164,29 @@ fn block_heading(
     }
     only_fields(
         block,
-        &["id", "kind", "text", "line_span", "even_page_end"],
+        &[
+            "id",
+            "kind",
+            "text",
+            "line_span",
+            "even_page_end",
+            "break_before",
+        ],
         "heading",
     )?;
     required_string(block, "kind", "heading")?;
     let span = positive_i32(block.get("line_span"), "line_span")?;
     let mut heading = jlreq_core::BlockHeading::new(span).map_err(|error| error.to_string())?;
+    if let Some(value) = block.get("break_before") {
+        heading = heading.with_start(match string(Some(value), "break_before")? {
+            "auto" => jlreq_core::HeadingStart::Auto,
+            "column" => jlreq_core::HeadingStart::Column,
+            "page" => jlreq_core::HeadingStart::Page,
+            "recto" => jlreq_core::HeadingStart::Recto,
+            "verso" => jlreq_core::HeadingStart::Verso,
+            _ => return Err("unknown heading boundary".into()),
+        });
+    }
     if let Some(choice) = block.get("even_page_end") {
         if enum_string(Some(choice), "even_page_end", &["keep", "move"])? == "move" {
             heading = heading.move_from_even_page();

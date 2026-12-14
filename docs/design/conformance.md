@@ -113,6 +113,11 @@ Each later spread begins on an even page.
 ### Block headings
 
 For a centered heading, set `kind` to `heading` and add a positive `line_span` to a measured block.
+The optional `break_before` implements the starts in [JLReq §4.1.4](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#fig3_1_11).
+The default `auto` follows the preceding text.
+Use `column` for a fresh column, `page` for a fresh page, `recto` for an odd page or `verso` for an even page.
+An unused boundary already satisfies the request.
+Pages skipped to reach the required parity have an empty `columns` array.
 The span reserves body lines on a page grid.
 Heading lines share the grid gap.
 The engine centers the measured group in the reserved space and puts any indivisible unit after the group.

@@ -11,7 +11,7 @@ use crate::model::{InputError, InputErrorCode, Size, WritingMode};
 
 mod cursor;
 
-pub use cursor::{BlockHeading, PageCursor};
+pub use cursor::{BlockHeading, HeadingStart, PageCursor};
 
 #[cfg(kani)]
 mod kani_laws;

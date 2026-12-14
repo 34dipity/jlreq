@@ -99,11 +99,26 @@ documentResponse compose input = do
             Nothing -> refusal "layout.heading-does-not-fit" (Range 0 sourceEnd)
             Just (next, placed) -> assemble plan grid next (reverse placed ++ rows) (reverse newNotes ++ notes) rest
 
-data Heading = Heading Integer Bool deriving Eq
+data HeadingStart = Automatic | NewColumn | NewPage | Recto | Verso deriving Eq
+data Heading = Heading Integer Bool HeadingStart deriving Eq
+
+headingStart :: PageGrid -> Integer -> HeadingStart -> Integer
+headingStart grid start boundary =
+  let capacity = columnLines grid
+      perPage = capacity * pageColumns grid
+      align step = (start + step - 1) `div` step * step
+      first = align perPage
+      recto = even (first `div` perPage)
+  in case boundary of
+    Automatic -> start
+    NewColumn -> align capacity
+    NewPage -> first
+    Recto -> if recto then first else first + perPage
+    Verso -> if recto then first + perPage else first
 
 measuredBlock :: String -> Unit -> Json -> Either String (String, Maybe Heading, Request)
 measuredBlock mode measure input = do
-  block <- object ["kind", "id", "text", "line_span", "even_page_end"] input
+  block <- object ["kind", "id", "text", "line_span", "even_page_end", "break_before"] input
   key <- required "id" stringValue block
   ensure (not (null key)) "Empty block identifier."
   kind <- required "kind" stringValue block
@@ -112,7 +127,8 @@ measuredBlock mode measure input = do
     "heading" -> do
       slots <- required "line_span" positive block
       moveEven <- defaulted "even_page_end" False (enum [("keep",False),("move",True)]) block
-      pure (Just (Heading slots moveEven))
+      boundary <- defaulted "break_before" Automatic (enum [("auto",Automatic),("column",NewColumn),("page",NewPage),("recto",Recto),("verso",Verso)]) block
+      pure (Just (Heading slots moveEven boundary))
     _ -> Left "Unknown block kind."
   fields <- required "text" textFields block
   request <- paragraphRequest (Object (("writing_mode", StringValue mode) : ("line_extent", Number measure) : fields))
@@ -149,11 +165,12 @@ placeBlock plan start key heading ls =
           normal i = position (i `div` cap) ((i `mod` cap) * step) (pageEm grid)
       in case heading of
         Nothing -> Just (after, zipWith normal [start..] ls)
-        Just (Heading slots moveEven) ->
+        Just (Heading slots moveEven boundary) ->
           let fits i = let (col, slot) = i `divMod` cap
                            keep = verticalPage grid && cols == 1 && odd col && not moveEven
                        in slot + slots < cap || (slot + slots == cap && keep)
-              first = if fits start then start else start + cap - start `mod` cap
+              initial = headingStart grid start boundary
+              first = if fits initial || boundary /= Automatic then initial else initial + cap - initial `mod` cap
               sizes = map lineBlockExtent ls
               spare = slots * step - sum (map (+ gap) sizes)
               begin = first `mod` cap * step + spare `div` 2
@@ -177,7 +194,11 @@ documentSpreads grid rows =
       page (number, occupied) =
         let side = if odd number == verticalPage grid then "left" else "right"
         in (number `div` 2, Object [("number",Number number),("side",StringValue side),("columns",Array occupied)])
-      pages = groupRuns (map column columns)
+      fill _ [] = []
+      fill n remaining@((p,occupied):rest)
+        | n < p = (n,[]) : fill (n+1) remaining
+        | otherwise = (p,occupied) : fill (p+1) rest
+      pages = fill 1 (groupRuns (map column columns))
   in [Object [("index",Number i), ("pages", Array spread)] | (i,spread) <- groupRuns (map page pages)]
 
 pageGeometry :: [(String, Json)] -> String -> Either String (Unit, Json, Maybe PageGrid)

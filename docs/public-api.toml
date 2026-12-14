@@ -112,6 +112,7 @@ items = [
   "Flow",
   "FlowLine",
   "Frame",
+  "HeadingStart",
   "InputError",
   "InputErrorCode",
   "Inline",

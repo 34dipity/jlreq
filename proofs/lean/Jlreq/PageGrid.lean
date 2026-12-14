@@ -272,4 +272,44 @@ private theorem heading_oversize_witness :
     headingLeading 32 4 8 [21] = none :=
   heading_oversize 32 4 8 [21] (by decide)
 
+/-- Round the first unused column up to the beginning of a page. -/
+def alignPage (ordinal columns : Nat) : Nat :=
+  (ordinal + columns - 1) / columns
+
+/-- Page indices are zero-based, so recto pages have even indices. -/
+def pageStart (first : Nat) (recto : Option Bool) : Nat :=
+  match recto with
+  | none => first
+  | some oddPage =>
+    if (oddPage && first % 2 == 1) || (!oddPage && first % 2 == 0) then first + 1 else first
+
+/-- The selected page starts at or after the first unused column and less than one page later. -/
+theorem first_unused_page (ordinal columns : Nat) (positive : 0 < columns) :
+    ordinal ≤ alignPage ordinal columns * columns ∧
+      alignPage ordinal columns * columns < ordinal + columns := by
+  have total := Nat.div_add_mod (ordinal + columns - 1) columns
+  have rest := Nat.mod_lt (ordinal + columns - 1) positive
+  rw [Nat.mul_comm columns _] at total
+  unfold alignPage
+  omega
+
+/-- A parity constraint skips exactly one page if and only if the first page has the wrong side. -/
+theorem first_permitted_side (first : Nat) (recto : Bool) :
+    (let page := pageStart first (some recto)
+    first ≤ page ∧ page ≤ first + 1 ∧ (page + 1) % 2 = recto.toNat ∧
+      (page = first ↔ (first + 1) % 2 = recto.toNat) ∧ pageStart first none = first) := by
+  cases recto <;> simp [pageStart] <;> split <;> omega
+
+/-- A second column already in use postpones a page break. -/
+private theorem first_unused_page_witness :
+    2 ≤ alignPage 2 3 * 3 ∧ alignPage 2 3 * 3 < 2 + 3 :=
+  first_unused_page 2 3 (by decide)
+
+/-- The unused verso becomes a blank page before a chapter on page three. -/
+private theorem first_permitted_side_witness :
+    let page := pageStart 1 (some true)
+    1 ≤ page ∧ page ≤ 1 + 1 ∧ (page + 1) % 2 = true.toNat ∧
+      (page = 1 ↔ (1 + 1) % 2 = true.toNat) ∧ pageStart 1 none = 1 :=
+  first_permitted_side 1 true
+
 end Jlreq.PageGrid

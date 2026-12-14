@@ -134,12 +134,26 @@ fn page_json(positions: &[PagePosition], cursor: &mut usize) -> Result<Value, Ru
 fn spreads_json(positions: &[PagePosition]) -> Result<Vec<Value>, RunError> {
     let mut spreads = Vec::new();
     let mut cursor = 0_usize;
-    for spread in positions.chunk_by(|a, b| a.spread() == b.spread()) {
-        let index = spread.first().ok_or("empty spread")?.spread();
-        let pages = spread
-            .chunk_by(|a, b| a.page() == b.page())
-            .map(|page| page_json(page, &mut cursor))
-            .collect::<Result<Vec<_>, _>>()?;
+    let mut leaves = Vec::new();
+    let mut next = 1_usize;
+    for rows in positions.chunk_by(|a, b| a.page() == b.page()) {
+        let position = rows.first().ok_or("empty page")?;
+        for number in next..position.page() {
+            let same_side = number % 2 == position.page() % 2;
+            let side = if same_side == position.is_left() {
+                "left"
+            } else {
+                "right"
+            };
+            let blank = json!({"number":number,"side":side,"columns":[]});
+            leaves.push((number.div_euclid(2), blank));
+        }
+        leaves.push((position.spread(), page_json(rows, &mut cursor)?));
+        next = position.page().checked_add(1).ok_or("too many pages")?;
+    }
+    for spread in leaves.chunk_by(|a, b| a.0 == b.0) {
+        let (index, _) = spread.first().ok_or("empty spread")?;
+        let pages = spread.iter().map(|(_, page)| page).collect::<Vec<_>>();
         spreads.push(json!({"index":index, "pages":pages}));
     }
     Ok(spreads)

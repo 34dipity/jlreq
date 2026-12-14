@@ -26,7 +26,11 @@ fn only_the_single_vertical_verso_can_end_with_a_heading() {
         ordinal,
         slot,
     };
-    let heading = BlockHeading { span, move_even };
+    let heading = BlockHeading {
+        span,
+        move_even,
+        start: super::HeadingStart::Auto,
+    };
     let end = i64::from(slot) + i64::from(span);
     let exception = vertical && !multiple && ordinal & 1 != 0 && !move_even;
     kani::assert(
@@ -46,6 +50,49 @@ fn only_the_single_vertical_verso_can_end_with_a_heading() {
         "jlreq-law-branch:even-alternative"
     );
     kani::cover!(end > 5 && exception, "jlreq-law-branch:insufficient-space");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+fn forced_starts_choose_the_first_permitted_boundary() {
+    use super::HeadingStart;
+    let ordinal: u32 = kani::any();
+    let slot: i32 = kani::any();
+    kani::assume((0..=4).contains(&slot));
+    let cursor = PageCursor {
+        grid: PageGrid::new(8, 4, 4, 2).expect("two columns"),
+        mode: if kani::any() {
+            WritingMode::VerticalRl
+        } else {
+            WritingMode::HorizontalTb
+        },
+        ordinal: usize::try_from(ordinal).expect("wide index"),
+        slot,
+    };
+    let first = cursor.ordinal + usize::from(slot > 0);
+    let page = first + first % 2;
+    let recto = if page % 4 == 0 { page } else { page + 2 };
+    let verso = if page % 4 == 2 { page } else { page + 2 };
+    let actual = |start| cursor.heading_start(start).map(|at| (at.ordinal, at.slot));
+    kani::assert(
+        actual(HeadingStart::Column) == Some((first, 0))
+            && actual(HeadingStart::Page) == Some((page, 0))
+            && actual(HeadingStart::Recto) == Some((recto, 0))
+            && actual(HeadingStart::Verso) == Some((verso, 0))
+            && actual(HeadingStart::Auto)
+                == Some(if slot == 4 {
+                    (first, 0)
+                } else {
+                    (cursor.ordinal, slot)
+                }),
+        "jlreq-law-assertion:each-start-selects-the-earliest-allowed-column",
+    );
+    kani::cover!(slot == 4 && ordinal == 1, "jlreq-law-branch:full-recto");
+    kani::cover!(slot == 0 && ordinal == 2, "jlreq-law-branch:fresh-verso");
+    kani::cover!(
+        slot == 1 && ordinal == 0,
+        "jlreq-law-branch:partial-first-column"
+    );
     kani::cover!(true, "jlreq-law-reached");
 }
 

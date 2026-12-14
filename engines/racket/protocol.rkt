@@ -113,9 +113,25 @@
                                 'x (if vertical? across inline))
                       'y (if vertical? inline start))))
 
+(: heading-start (-> page-grid Integer String Integer))
+(define (heading-start grid start boundary)
+  (define capacity (page-grid-lines grid))
+  (define per-page (* capacity (page-grid-columns grid)))
+  (define (align [step : Integer]) : Integer
+    (* step (quotient (+ start (sub1 step)) step)))
+  (define first (align per-page))
+  (define recto? (even? (quotient first per-page)))
+  (cond
+    [(string=? boundary "auto") start]
+    [(string=? boundary "column") (align capacity)]
+    [(or (and (string=? boundary "recto") (not recto?))
+         (and (string=? boundary "verso") recto?)) (+ first per-page)]
+    [else first]))
+
 (: place-heading (-> page-grid Integer block-heading String (Listof line)
                      (Option (Pairof Integer (Listof page-row)))))
-(define (place-heading grid start heading id rows)
+(define (place-heading grid initial heading id rows)
+  (define start (heading-start grid initial (block-heading-boundary heading)))
   (define span (block-heading-span heading))
   (define capacity (page-grid-lines grid))
   (define step (page-grid-line-step grid))
@@ -126,7 +142,9 @@
         (and (= span remaining) (not (block-heading-move-even? heading))
              (= (page-grid-columns grid) 1) (eq? (page-grid-mode grid) 'vertical-rl)
              (odd? (quotient slot capacity)))))
-  (define first (if (fits? start) start (+ start (- capacity (remainder start capacity)))))
+  (define first
+    (if (or (fits? start) (not (string=? (block-heading-boundary heading) "auto")))
+        start (+ start (- capacity (remainder start capacity)))))
   (define spare
     (- (* span step) (for/sum : Integer ([one (in-list rows)]) (+ gap (line-block-extent one)))))
   (and (pair? rows) (fits? first) (>= spare 0)
@@ -172,14 +190,15 @@
       (hash-set! spans k (cons start (add1 i)))
       k))
   (define total (if (null? rows) 0 (add1 (quotient last-column cols))))
+  (define by-page : (HashTable Integer (Listof Json)) (make-hash))
+  (for ([k (in-list (sort (hash-keys spans) >))])
+    (define number (add1 (quotient k cols)))
+    (define span (hash-ref spans k))
+    (define entry : Json (hasheq 'index (remainder k cols) 'lines (list (car span) (cdr span))))
+    (hash-set! by-page number (cons entry (hash-ref by-page number (lambda () '())))))
   (define (page [number : Integer]) : Json
-    (define start (* (sub1 number) cols))
     (define left? (eq? (odd? number) (eq? (page-grid-mode grid) 'vertical-rl)))
-    (define columns
-      (for/list : (Listof Json) ([k (in-range start (min (add1 last-column) (+ start cols)))]
-                                 #:when (hash-has-key? spans k))
-        (define span (hash-ref spans k))
-        (hasheq 'index (- k start) 'lines (list (car span) (cdr span)))))
+    (define columns (hash-ref by-page number (lambda () '())))
     (hasheq 'number number 'side (if left? "left" "right") 'columns columns))
   (if (zero? total) '()
       (for/list : (Listof Json) ([spread (in-range (add1 (quotient total 2)))])

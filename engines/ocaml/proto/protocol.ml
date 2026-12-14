@@ -573,7 +573,22 @@ type page_grid = {
   line_step : int;
 }
 
-type heading = { slots : int; move_even : bool }
+type heading_start = Auto | Column | Page | Recto | Verso
+
+type heading = { slots : int; move_even : bool; boundary : heading_start }
+
+let advance grid (ordinal, slot) count =
+  (ordinal + ((slot + count) / grid.capacity), (slot + count) mod grid.capacity)
+
+let heading_start grid (ordinal, slot) boundary =
+  let column = if slot = 0 then ordinal else ordinal + 1 in
+  let page = (column + grid.columns - 1) / grid.columns in
+  match boundary with
+  | Auto -> (ordinal, slot)
+  | Column -> (column, 0)
+  | Page -> (page * grid.columns, 0)
+  | Recto -> ((page + (page mod 2)) * grid.columns, 0)
+  | Verso -> ((page + 1 - (page mod 2)) * grid.columns, 0)
 
 let position_row grid ordinal at depth fields =
   let column = ordinal mod grid.columns and number = (ordinal / grid.columns) + 1 in
@@ -591,19 +606,24 @@ let place_block plan start heading rows =
   | None, _ -> Some (start, List.map (fun (_, fields) -> (0, Json.Object fields)) rows)
   | Some grid, None ->
     let place i (_, fields) =
-      let slot = start + i in
-      position_row grid (slot / grid.capacity) ((slot mod grid.capacity) * grid.line_step)
+      let ordinal, slot = advance grid start i in
+      position_row grid ordinal (slot * grid.line_step)
         grid.em fields
     in
-    Some (start + List.length rows, List.mapi place rows)
+    Some (advance grid start (List.length rows), List.mapi place rows)
   | Some grid, Some group ->
-    let fits at =
-      let remaining = grid.capacity - (at mod grid.capacity) in
+    let fits (ordinal, slot) =
+      let remaining = grid.capacity - slot in
       group.slots < remaining ||
       (group.slots = remaining && not group.move_even && grid.vertical && grid.columns = 1
-        && (at / grid.capacity) mod 2 = 1)
+        && ordinal mod 2 = 1)
     in
-    let first = if fits start then start else start + grid.capacity - (start mod grid.capacity) in
+    let initial = heading_start grid start group.boundary in
+    let first =
+      match group.boundary with
+      | Auto when not (fits initial) -> (fst initial + 1, 0)
+      | Auto | Column | Page | Recto | Verso -> initial
+    in
     let gap = grid.line_step - grid.em in
     if not (fits first) || List.is_empty rows || List.exists (fun (n, _) -> n <= 0) rows then None
     else
@@ -611,12 +631,12 @@ let place_block plan start heading rows =
       let spare = List.fold_left (fun free (depth, _) -> free - depth - gap) reserved rows in
       if spare < 0 then None
       else
-        let leading = ((first mod grid.capacity) * grid.line_step) + (spare / 2) in
+        let leading = (snd first * grid.line_step) + (spare / 2) in
         let place at (depth, fields) =
-          (at + depth + gap, position_row grid (first / grid.capacity) at depth fields)
+          (at + depth + gap, position_row grid (fst first) at depth fields)
         in
         let _, placed = List.fold_left_map place leading rows in
-        Some (first + group.slots, placed)
+        Some (advance grid first group.slots, placed)
 
 let grouped pairs =
   let take acc = function
@@ -645,7 +665,12 @@ let document_spreads grid lines =
   let spread (index, pages) =
     Json.Object [ ("index", Json.of_int index); ("pages", Json.Array pages) ]
   in
-  columns |> List.map column |> grouped |> List.map page |> grouped |> List.map spread
+  let rec include_blanks number acc = function
+    | [] -> List.rev acc
+    | ((next, _) :: _ as all) when number < next -> include_blanks (number + 1) ((number, []) :: acc) all
+    | (next, occupied) :: rest -> include_blanks (next + 1) ((next, occupied) :: acc) rest
+  in
+  columns |> List.map column |> grouped |> include_blanks 1 [] |> List.map page |> grouped |> List.map spread
 
 let page_geometry body =
   let page = required "document" body "page" in
@@ -686,7 +711,7 @@ let document_block mode measure value =
       closed "paragraph" value [ "id"; "kind"; "text" ];
       None
     | "heading" ->
-      closed "heading" value [ "id"; "kind"; "text"; "line_span"; "even_page_end" ];
+      closed "heading" value [ "id"; "kind"; "text"; "line_span"; "even_page_end"; "break_before" ];
       let slots = integer_field "heading" value "line_span" in
       if slots <= 0 then fail "invalid line span";
       let move_even =
@@ -696,7 +721,17 @@ let document_block mode measure value =
           | "move" -> true
           | _ -> fail "invalid heading option"
       in
-      Some { slots; move_even }
+      let boundary =
+        if not (Json.has "break_before" value) then Auto
+        else match string_field "heading" value "break_before" with
+          | "auto" -> Auto
+          | "column" -> Column
+          | "page" -> Page
+          | "recto" -> Recto
+          | "verso" -> Verso
+          | _ -> fail "invalid heading start"
+      in
+      Some { slots; move_even; boundary }
     | _ -> fail "unknown block kind"
   in
   let id = string_field "block" value "id" in
@@ -772,7 +807,7 @@ let document_response body =
            notes layout.Layout.diagnostics in
          compose next (List.rev_append placed lines) diagnostics rest)
   in
-  compose 0 [] [] paragraphs
+  compose (0, 0) [] [] paragraphs
 
 (** One NDJSON line as a request, or [None] for a blank line.
     Blank lines are ignored by the protocol, so they are not an error and do not consume an answer. *)

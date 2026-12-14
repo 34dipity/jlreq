@@ -247,7 +247,7 @@
              em (count 'lines_per_column) (count 'columns)
              (+ em (gap 'line_gap)) (+ measure (gap 'column_gap))))
 
-(struct block-heading ([span : Positive-Integer] [move-even? : Boolean]) #:transparent)
+(struct block-heading ([span : Positive-Integer] [move-even? : Boolean] [boundary : String]) #:transparent)
 (struct measured-block ([id : String] [text : paragraph] [heading : (Option block-heading)]) #:transparent)
 (struct measured-document ([grid : (Option page-grid)] [blocks : (Listof measured-block)]) #:transparent)
 
@@ -260,10 +260,12 @@
        (closed! "paragraph" body '(id kind text))
        #f]
       [(equal? (require-field body 'kind) "heading")
-       (closed! "heading" body '(id kind text line_span even_page_end))
+       (closed! "heading" body '(id kind text line_span even_page_end break_before))
        (define move (hash-ref body 'even_page_end (lambda () "keep")))
        (unless (or (equal? move "move") (equal? move "keep")) (fail-input "invalid heading option"))
-       (block-heading (want-positive "line_span" (require-field body 'line_span)) (equal? move "move"))]
+       (define boundary (want-string "break_before" (hash-ref body 'break_before (lambda () "auto"))))
+       (unless (member boundary '("auto" "column" "page" "recto" "verso")) (fail-input "invalid heading start"))
+       (block-heading (want-positive "line_span" (require-field body 'line_span)) (equal? move "move") boundary)]
       [else (fail-input "unknown block kind")]))
   (define id (want-string "id" (require-field body 'id)))
   (when (string=? id "") (fail-input "empty block identifier"))

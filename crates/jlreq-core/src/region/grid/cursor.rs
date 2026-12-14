@@ -13,11 +13,28 @@ use crate::model::{InputError, InputErrorCode, WritingMode};
 #[cfg(kani)]
 mod kani_laws;
 
+/// The boundary that a heading must start on under JLReq §4.1.4.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum HeadingStart {
+    /// Follow the preceding body text.
+    Auto,
+    /// Start at the beginning of a column.
+    Column,
+    /// Start on a fresh page of either parity.
+    Page,
+    /// Start on an odd page.
+    Recto,
+    /// Start on an even page.
+    Verso,
+}
+
 /// A centered block heading with a fixed reservation in the body grid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BlockHeading {
     span: i32,
     move_even: bool,
+    start: HeadingStart,
 }
 
 impl BlockHeading {
@@ -37,7 +54,21 @@ impl BlockHeading {
         Ok(Self {
             span,
             move_even: false,
+            start: HeadingStart::Auto,
         })
+    }
+
+    /// Require a column, page, recto, or verso boundary before the heading.
+    #[must_use]
+    pub const fn with_start(mut self, start: HeadingStart) -> Self {
+        self.start = start;
+        self
+    }
+
+    /// Required boundary before the heading.
+    #[must_use]
+    pub const fn start(self) -> HeadingStart {
+        self.start
     }
 
     /// Choose the alternative in the note to JLReq §4.1.7.
@@ -126,6 +157,29 @@ impl PageCursor {
         }
     }
 
+    fn heading_start(self, boundary: HeadingStart) -> Option<Self> {
+        let cursor = self.available()?;
+        if boundary == HeadingStart::Auto {
+            return Some(cursor);
+        }
+        let aligned = if cursor.slot == 0_i32 {
+            cursor
+        } else {
+            cursor.next_column()?
+        };
+        if boundary == HeadingStart::Column {
+            return Some(aligned);
+        }
+        let Ok(columns) = usize::try_from(self.grid.columns) else {
+            return None;
+        };
+        let page = aligned.ordinal.div_ceil(columns);
+        let skip = (boundary == HeadingStart::Recto && page % 2 == 1)
+            || (boundary == HeadingStart::Verso && page % 2 == 0);
+        let ordinal = page.checked_add(usize::from(skip))?.checked_mul(columns)?;
+        Some(Self { ordinal, ..aligned })
+    }
+
     /// Place one body line, moving to the next column as needed.
     ///
     /// An unrepresentable page number leaves the cursor unchanged and returns `None`.
@@ -166,12 +220,12 @@ impl PageCursor {
         heading: BlockHeading,
         lines: &[BlockExtent],
     ) -> Option<Vec<PagePosition>> {
-        let mut cursor = self.available()?;
-        if !heading.fits(cursor) {
+        let mut cursor = self.heading_start(heading.start)?;
+        if heading.start == HeadingStart::Auto && !heading.fits(cursor) {
             cursor = cursor.next_column()?;
-            if !heading.fits(cursor) {
-                return None;
-            }
+        }
+        if !heading.fits(cursor) {
+            return None;
         }
         let leading = heading.leading(cursor.grid, lines)?;
         let mut start = block_extent(cursor.grid.em)
