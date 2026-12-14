@@ -1135,4 +1135,28 @@ private theorem picture_note_prefix_witness :
       20 + 4 + bandCost true ([6,6,6].take 2) ≤ 44 :=
   picture_note_prefix true 44 8 20 4 2 [6,6,6] (by decide) (by decide) (by decide) (by decide)
 
+/-- Two adjacent fragments and the remaining rows recover the original data in order. -/
+theorem table_continuation (start middle stop left right : Nat) (caption header repeatHead rows : List Nat)
+    (first : afterTable start left caption header rows = some middle)
+    (second : afterTable middle right [] repeatHead (rows.drop (middle - start)) = some stop) :
+    start < middle ∧ middle < stop ∧ stop ≤ start + rows.length ∧
+    rows.take (middle - start) ++ ((rows.drop (middle - start)).take (stop - middle) ++
+      rows.drop (stop - start)) = rows := by
+  obtain ⟨a, b, _, _⟩ := table_progress _ _ _ _ _ _ first
+  obtain ⟨c, d, _, _⟩ := table_progress _ _ _ _ _ _ second
+  rw [List.length_drop] at d
+  refine ⟨a, c, by omega, ?_⟩
+  have tail : rows.drop (stop - start) = (rows.drop (middle - start)).drop (stop - middle) := by
+    rw [List.drop_drop]
+    congr 1
+    omega
+  rw [tail, List.take_append_drop, List.take_append_drop]
+
+/-- One row fits before the note rule and the last three fit under the repeated header. -/
+private theorem table_continuation_witness :
+    0 < 1 ∧ 1 < 4 ∧ 4 ≤ 0 + [10,10,10,10].length ∧
+    [10,10,10,10].take (1 - 0) ++ (([10,10,10,10].drop (1 - 0)).take (4 - 1) ++
+      [10,10,10,10].drop (4 - 0)) = [10,10,10,10] :=
+  table_continuation 0 1 4 16 56 [] [4] [4] [10,10,10,10] (by decide) (by decide)
+
 end Jlreq.PageGrid

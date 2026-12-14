@@ -1089,6 +1089,7 @@ fn dividable_table_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.data_prefix", "dataPrefix"),
         ("Jlreq.PageGrid.table_group", "tableCount"),
         ("Jlreq.PageGrid.table_progress", "afterTable"),
+        ("Jlreq.PageGrid.table_continuation", "afterTable"),
         ("Jlreq.PageGrid.table_clearance", "bodyLimit"),
     ] {
         require("4.4.6", name, model, |en, ja| {

@@ -58,6 +58,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, ENGINE)?, PAGE_DISPATCH)?;
     primitives(required(tree, DOCUMENT)?, PAGE_RESPONSE)?;
     primitives(required(tree, DOCUMENT)?, NOTE_ROWS)?;
+    primitives(required(tree, DOCUMENT)?, TABLE_ROW)?;
     primitives(required(tree, PLAN)?, LINE_PLAN)?;
     primitives(required(tree, PLAN)?, BREAK_COST)?;
     primitives(required(tree, PLAN)?, CLOSING)?;
@@ -1957,6 +1958,26 @@ impl PagePlan {
     }
 }
 ";
+
+const TABLE_ROW: &str = r#"
+fn fragment_row(
+    table: &TableInput<'_>,
+    part: &jlreq_core::TableFragment,
+    previous: Option<[usize; 2]>,
+    next: Option<[usize; 2]>,
+) -> Value {
+    let mark = &table.mark;
+    let range = part.rows();
+    json!({"block_id":mark.id,"table":{
+        "anchor":{"block_id":mark.target,"offset":mark.byte},
+        "size":{"inline":table.inline.units(),"block":part.depth().units()},
+        "rows":[range.start,range.end],
+        "caption":part.has_caption(),"header":part.has_header(),
+        "leading_rule":part.leading_rule(),"trailing_rule":part.trailing_rule(),
+        "previous":previous,"next":next
+    }})
+}
+"#;
 
 const NOTE_ROWS: &str = r#"
 struct Fragment<'a> {
