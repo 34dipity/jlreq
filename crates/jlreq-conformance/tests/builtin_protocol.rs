@@ -686,6 +686,47 @@ fn wire_third_em_preserves_the_last_unit_before_the_next_expansion_stage() {
 }
 
 #[test]
+fn wire_search_resolves_the_next_stop_after_initial_ruby_moves_the_cursor() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (align, width, end, extent, gap) in [
+            ("start", 9000, 3, 9500, 2000),
+            ("start", 9500, 3, 9500, 2000),
+            ("start", 10500, 6, 10500, 2000),
+            ("center", 9000, 3, 9000, 1500),
+            ("center", 10000, 9, 9500, 0),
+            ("end", 9000, 3, 8500, 1000),
+            ("end", 9500, 9, 9500, 0),
+        ] {
+            let first = json!({"alignment": "start", "position": 1500});
+            let mut request = terminal_mono(mode, &first, true);
+            request["source"] = json!("a\tb日月火水");
+            request["line_extent"] = json!(width);
+            request["tab_stops"] = json!([first, {"alignment": align, "position": 5000}]);
+            request["constructs"][0]["range"] = json!([0, 1]);
+            request["constructs"][0]["runs"][0]["base"] = json!([0, 1]);
+            let clusters = request["clusters"].as_array_mut().expect("clusters");
+            for (start, finish) in [(3, 6), (6, 9), (9, 12), (12, 15)] {
+                clusters.push(json!({"range": [start, finish], "advance": 1000}));
+            }
+            request["breaks"] = Value::from(
+                [3, 6, 9, 12].map(|offset| json!({"offset": offset, "kind": "allowed"})),
+            );
+            let layout = wire_layout("ruby-tab-search", &request).expect("search");
+            let lines = layout["lines"].as_array().expect("chosen lines");
+            assert_eq!(lines.len(), 2);
+            assert_eq!(lines[0]["range"], json!([0, end]), "{layout}");
+            assert_eq!(lines[0]["inline_extent"], extent);
+            assert_eq!(lines[0]["clusters"][1]["advance"], gap);
+            assert_eq!(lines[1]["range"], json!([end, 15]));
+            assert_eq!(
+                layout["diagnostics"][0]["code"] == "layout.overfull",
+                extent > width
+            );
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
