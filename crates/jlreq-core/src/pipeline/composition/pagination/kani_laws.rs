@@ -58,3 +58,26 @@ fn a_retained_order_stays_optimal_for_a_common_suffix() {
     );
     kani::cover!(true, "jlreq-law-reached");
 }
+
+#[kani::proof]
+fn extending_a_prefix_strictly_increases_queue_priority() {
+    let prefix = cost();
+    let added = cost();
+    let start: usize = kani::any();
+    let end: usize = kani::any();
+    kani::assume(start < end);
+    let prior = u128::from(kani::any::<u64>());
+    let extra = u128::from(kani::any::<u64>());
+    let next = cost_sum(prefix, added);
+    kani::assert(
+        (prefix, prior, start) < (next, prior + extra, end),
+        "jlreq-law-assertion:strict-priority-of-a-prefix",
+    );
+    kani::cover!(next == prefix && extra == 0, "jlreq-law-branch:equal-cost");
+    kani::cover!(
+        prefix.overrun < COST_CEILING && next.overrun == COST_CEILING,
+        "jlreq-law-branch:capped"
+    );
+    kani::cover!(next == prefix && extra > 0, "jlreq-law-branch:column");
+    kani::cover!(true, "jlreq-law-reached");
+}

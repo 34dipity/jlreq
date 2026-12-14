@@ -375,6 +375,8 @@ impl Composer {
 
     fn page_search(&mut self, work: &mut Work<'_>) -> Result<Path, PageError> {
         let mut graph = Graph::new();
+        let mut queue =
+            BTreeSet::from([(SearchCost::default(), 0_u128, 0_usize, State::default())]);
         graph
             .entry(0)
             .or_default()
@@ -382,45 +384,50 @@ impl Composer {
             .or_default()
             .push(Path::default());
         let last = self.candidates.len().checked_sub(1).ok_or_else(invalid)?;
-        while let Some((start, layer)) = graph.pop_first() {
+        while let Some((cost, space, start, state)) = queue.pop_first() {
+            let layer = graph.get(&start).ok_or_else(invalid)?;
             if start == last {
                 return layer
-                    .into_values()
+                    .values()
                     .flatten()
                     .min_by(|l, r| l.compare(r, Ceilings::default()))
+                    .cloned()
                     .ok_or(PageError::NoPlacement);
             }
-            for (state, paths) in layer {
-                for end in start.checked_add(1).ok_or_else(invalid)?..=last {
-                    self.charge_transitions(1)?;
-                    let line = self.page_candidate(CandidateEdge { start, end }, state.lines)?;
-                    if self
-                        .prepared
-                        .legal_candidates
-                        .get(end)
-                        .copied()
-                        .ok_or_else(invalid)?
-                    {
-                        let later = graph.entry(end).or_default();
-                        for edge in self.page_placements(work, &state, line)? {
-                            let dest = later.entry(edge.state.clone()).or_default();
-                            for path in &paths {
-                                Self::keep_page_path(dest, path, &edge)?;
-                            }
+            let Some(path) = layer
+                .get(&state)
+                .and_then(|paths| paths.iter().find(|p| p.cost == cost && p.space == space))
+                .cloned()
+            else {
+                continue;
+            };
+            for end in start.checked_add(1).ok_or_else(invalid)?..=last {
+                self.charge_transitions(1)?;
+                let line = self.page_candidate(CandidateEdge { start, end }, state.lines)?;
+                if self
+                    .prepared
+                    .legal_candidates
+                    .get(end)
+                    .copied()
+                    .ok_or_else(invalid)?
+                {
+                    let targets = graph.entry(end).or_default();
+                    for edge in self.page_placements(work, &state, line)? {
+                        let dest = targets.entry(edge.state.clone()).or_default();
+                        let candidate = path.extend(&edge).ok_or(PageError::NoPlacement)?;
+                        let score = (candidate.cost, candidate.space);
+                        Path::keep(dest, candidate);
+                        if dest.iter().any(|item| (item.cost, item.space) == score) {
+                            queue.extend([(score.0, score.1, end, edge.state)]);
                         }
                     }
-                    if line.candidate.mandatory {
-                        break;
-                    }
+                }
+                if line.candidate.mandatory {
+                    break;
                 }
             }
         }
         Err(PageError::NoPlacement)
-    }
-
-    fn keep_page_path(dest: &mut Vec<Path>, path: &Path, edge: &Advance) -> Result<(), PageError> {
-        Path::keep(dest, path.extend(edge).ok_or(PageError::NoPlacement)?);
-        Ok(())
     }
 
     fn page_candidate(
