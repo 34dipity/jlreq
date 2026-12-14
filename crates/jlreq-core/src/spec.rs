@@ -458,8 +458,29 @@ pub(crate) fn single_has_class(character: char, class: u8) -> bool {
         .any(|listing| listing.class == class)
 }
 
+/// Keep the two-scalar keys in the order of the validated Appendix A table.
+const PAIR_KEYS: [[u32; 2]; 25] = {
+    let mut keys = [[0, 0]; 25];
+    let mut slots: &mut [[u32; 2]] = &mut keys;
+    let mut listings = LISTINGS;
+    while let [listing, tail @ ..] = listings {
+        if listing.key_len == 2 {
+            let [slot, rest @ ..] = slots else {
+                break;
+            };
+            *slot = listing.key;
+            slots = rest;
+        }
+        listings = tail;
+    }
+    assert!(listings.is_empty() && slots.is_empty());
+    keys
+};
+
 pub(crate) fn is_pair(first: char, second: char) -> bool {
-    second != '\0' && !listings([u32::from(first), u32::from(second)]).is_empty()
+    PAIR_KEYS
+        .binary_search(&[u32::from(first), u32::from(second)])
+        .is_ok()
 }
 
 pub(crate) fn is_hiragana(character: char) -> bool {
