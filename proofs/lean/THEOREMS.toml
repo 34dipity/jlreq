@@ -1043,8 +1043,8 @@ exported = true
 [[theorem]]
 name = "Jlreq.Search.carried_split"
 module = "Jlreq.Search"
-statement = "(moved carried : Bool) (head tail first last : Nat) (crossed : (moved || carried) = true) (before : 0 < head) (after : 0 < tail) : splitCost moved carried head (head + tail) first last = (if head < first then 1 else 0) + (if tail < last then 1 else 0)"
-type = ""
+statement = "(moved carried : Bool) (head tail first last : Nat) (crossed : (moved || carried) = true) (before : 0 < head) : splitCost moved carried head (head + tail) first last = (if head < first then 1 else 0) + (if tail < last then 1 else 0)"
+type = "∀ (moved carried : Bool) (head tail first last : Nat) (crossed : @Eq.{1} Bool (Bool.or moved carried) Bool.true) (before : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) head), @Eq.{1} Nat (Jlreq.Search.splitCost moved carried head (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) head tail) first last) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@ite.{1} Nat (@LT.lt.{0} Nat instLTNat head first) (Nat.decLt head first) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@ite.{1} Nat (@LT.lt.{0} Nat instLTNat tail last) (Nat.decLt tail last) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))))"
 model = "Jlreq.Search.splitCost"
 spec = "docs/adr/choose-line-and-column-breaks-together.md"
 witness = "Jlreq.Search.carried_split_witness"

@@ -208,4 +208,27 @@ private theorem prefix_priority_witness :
     pageLE (queued 7 0 0 0 2 (7,7,0,1)) (7,7,0,1) = false :=
   prefix_priority 7 0 0 0 2 (7,7,0,1) (by decide) (by decide) (by decide)
 
+/-- Penalties on the two sides of one split after all later lines have been visited. -/
+def splitCost (moved carried : Bool) (head total first last : Nat) : Nat :=
+  let start := if head ≠ 0 ∧ head < first then 1 else 0
+  let charged := if moved then start else if carried then start else 0
+  let waiting := if head > 0 ∧ (moved ∨ carried) then [head + last] else []
+  charged + (waiting.filter (fun n => decide (n > total))).length
+
+/-- Advancing twice across a column of notes still creates just one text boundary. -/
+theorem carried_split (moved carried : Bool) (head tail first last : Nat)
+    (crossed : (moved || carried) = true) (before : 0 < head) :
+    splitCost moved carried head (head + tail) first last =
+      (if head < first then 1 else 0) + (if tail < last then 1 else 0) := by
+  have nonempty : head ≠ 0 := by omega
+  cases moved <;> cases carried <;>
+    simp [splitCost, nonempty, before, List.filter, Nat.add_lt_add_iff_left] at *
+  all_goals split <;> simp_all
+
+/-- Moving again after a carried note leaves both paragraph penalties payable once. -/
+private theorem carried_split_witness :
+    splitCost true true 1 (1 + 1) 2 2 =
+      (if 1 < 2 then 1 else 0) + (if 1 < 2 then 1 else 0) :=
+  carried_split true true 1 1 2 2 (by decide) (by decide)
+
 end Jlreq.Search

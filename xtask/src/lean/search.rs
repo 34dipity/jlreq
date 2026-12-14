@@ -25,6 +25,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("carried_split", "advance"),
         ("prefix_priority", "page_search"),
         ("projected_score", "compare"),
         ("capped_frontier", "keep"),
@@ -214,6 +215,12 @@ def keepPrefixes (head : Nat × Nat × Nat × Nat)
     (tail : List (Nat × Nat × Nat × Nat)) : List (Nat × Nat × Nat × Nat) :=
   [choosePrefix false false head tail, choosePrefix false true head tail,
    choosePrefix true false head tail, choosePrefix true true head tail]
+
+def splitCost (moved carried : Bool) (head total first last : Nat) : Nat :=
+  let start := if head ≠ 0 ∧ head < first then 1 else 0
+  let charged := if moved then start else if carried then start else 0
+  let waiting := if head > 0 ∧ (moved ∨ carried) then [head + last] else []
+  charged + (waiting.filter (fun n => decide (n > total))).length
 
 def queued (cap x y z finish : Nat) (a : Nat × Nat × Nat × Nat) : Nat × Nat × Nat × Nat :=
   let score := appendScore cap x y z a

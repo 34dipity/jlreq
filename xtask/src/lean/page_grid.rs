@@ -1383,6 +1383,40 @@ impl PagePlan {
     pub(crate) const fn has_room(&self, at: PageSlot) -> bool {
         at.used < self.grid.lines_per_column()
     }
+
+    pub(crate) fn break_cost(
+        &self,
+        at: PageSlot,
+        lines: usize,
+        remaining: Option<BlockExtent>,
+    ) -> Option<u128> {
+        let occupied = self.occupied(at)?;
+        let slack = slack_demerits(
+            ExactBlockExtent::from_extent(self.available(at, remaining)?),
+            ExactBlockExtent::from_extent(occupied),
+            false,
+        );
+        slack.checked_add(self.orphan_cost(lines))
+    }
+
+    pub(crate) fn orphan_cost(&self, lines: usize) -> u128 {
+        if lines != 0 && lines < usize::from(self.orphan) {
+            BREAK_PENALTY
+        } else {
+            0
+        }
+    }
+
+    pub(crate) const fn widow(&self) -> u16 {
+        self.widow
+    }
+
+    pub(crate) fn widow_cost(count: usize) -> Option<u128> {
+        let Ok(n) = u128::try_from(count) else {
+            return None;
+        };
+        n.checked_mul(BREAK_PENALTY)
+    }
 }
 ";
 
