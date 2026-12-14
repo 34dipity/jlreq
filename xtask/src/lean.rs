@@ -3493,7 +3493,13 @@ mod tests {
         let mut list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
         assert!(errors.is_empty(), "{errors:?}");
         super::wire::check(&tree, &list).expect("complete reader proof");
-        for theorem in ["haskell_blank", "ocaml_blank", "line_payload"] {
+        for theorem in [
+            "haskell_blank",
+            "ocaml_blank",
+            "racket_blank",
+            "skip_prefix",
+            "line_payload",
+        ] {
             let full = format!("Jlreq.Wire.{theorem}");
             let index = list
                 .iter()
