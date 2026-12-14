@@ -44,21 +44,20 @@ struct ChunkCounts {
 }
 
 fn account_chunk(counts: ChunkCounts, limits: LineLimits) -> Result<usize, ChunkLimit> {
-    let total = counts
-        .total
-        .checked_add(counts.consumed)
-        .ok_or(ChunkLimit::Total)?;
-    if total > limits.total_bytes {
-        return Err(ChunkLimit::Total);
-    }
-    let line = counts
-        .line
-        .checked_add(counts.content)
-        .ok_or(ChunkLimit::Message)?;
-    if line > limits.message_bytes {
+    let stream = limits.total_bytes.checked_sub(counts.total);
+    let message = limits.message_bytes.checked_sub(counts.line);
+    let over_stream = stream.is_none_or(|left| counts.consumed > left);
+    let over_message = message.is_none_or(|left| counts.content > left);
+    if over_message && (!over_stream || message < stream) {
         return Err(ChunkLimit::Message);
     }
-    Ok(total)
+    if over_stream {
+        return Err(ChunkLimit::Total);
+    }
+    counts
+        .total
+        .checked_add(counts.consumed)
+        .ok_or(ChunkLimit::Total)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
