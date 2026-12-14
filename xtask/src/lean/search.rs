@@ -25,6 +25,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("prefix_priority", "page_search"),
         ("projected_score", "compare"),
         ("capped_frontier", "keep"),
         ("minimum", "search_candidate_precedes"),
@@ -212,7 +213,11 @@ def choosePrefix (c d : Bool) (head : Nat × Nat × Nat × Nat)
 def keepPrefixes (head : Nat × Nat × Nat × Nat)
     (tail : List (Nat × Nat × Nat × Nat)) : List (Nat × Nat × Nat × Nat) :=
   [choosePrefix false false head tail, choosePrefix false true head tail,
-   choosePrefix true false head tail, choosePrefix true true head tail]";
+   choosePrefix true false head tail, choosePrefix true true head tail]
+
+def queued (cap x y z finish : Nat) (a : Nat × Nat × Nat × Nat) : Nat × Nat × Nat × Nat :=
+  let score := appendScore cap x y z a
+  (score.1, score.2.1, score.2.2.1, finish)";
 
 const PAGE_STEPS: &str = r"
 impl Step {

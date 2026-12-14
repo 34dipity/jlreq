@@ -191,4 +191,21 @@ private theorem capped_frontier_witness :
       pageLE (appendScore 10 5 9 3 a) (appendScore 10 5 9 3 (5,4,1,2)) = true :=
   capped_frontier 10 5 9 3 (6,2,0,1) (5,4,1,2) [(5,4,1,2)] (by decide)
 
+/-- Rank a continuation by both charges, space, and its first unconsumed break. -/
+def queued (cap x y z finish : Nat) (a : Nat × Nat × Nat × Nat) : Nat × Nat × Nat × Nat :=
+  let score := appendScore cap x y z a
+  (score.1, score.2.1, score.2.2.1, finish)
+
+/-- Every strict prefix leaves the queue before a completion, even with both line costs capped. -/
+theorem prefix_priority (cap x y z finish : Nat) (a : Nat × Nat × Nat × Nat)
+    (first : a.1 ≤ cap) (second : a.2.1 ≤ cap) (progress : a.2.2.2 < finish) :
+    pageLE (queued cap x y z finish a) a = false := by
+  simp [pageLE, queued, appendScore]
+  omega
+
+/-- A free continuation advances to the next breakpoint at both ceilings. -/
+private theorem prefix_priority_witness :
+    pageLE (queued 7 0 0 0 2 (7,7,0,1)) (7,7,0,1) = false :=
+  prefix_priority 7 0 0 0 2 (7,7,0,1) (by decide) (by decide) (by decide)
+
 end Jlreq.Search

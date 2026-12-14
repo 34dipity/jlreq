@@ -933,6 +933,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Search.prefix_priority"
+module = "Jlreq.Search"
+statement = "(cap x y z finish : Nat) (a : Nat × Nat × Nat × Nat) (first : a.1 ≤ cap) (second : a.2.1 ≤ cap) (progress : a.2.2.2 < finish) : pageLE (queued cap x y z finish a) a = false"
+type = "∀ (cap x y z finish : Nat) (a : Prod.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (first : @LE.le.{0} Nat instLENat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) a) cap) (second : @LE.le.{0} Nat instLENat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) a)) cap) (progress : @LT.lt.{0} Nat instLTNat (@Prod.snd.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) a))) finish), @Eq.{1} Bool (Jlreq.Search.pageLE (Jlreq.Search.queued cap x y z finish a) a) Bool.false"
+model = "Jlreq.Search.queued"
+spec = "docs/adr/choose-line-and-column-breaks-together.md"
+witness = "Jlreq.Search.prefix_priority_witness"
+rust = "page_search"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
