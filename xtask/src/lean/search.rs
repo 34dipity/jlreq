@@ -140,7 +140,7 @@ impl Composer {
         let natural = core::mem::take(&mut self.chosen);
         core::mem::swap(&mut self.nodes, &mut self.natural_nodes);
         self.search(ParagraphInput { paragraph, style }, trace, paragraph.widow)?;
-        self.backtrack();
+        self.backtrack()?;
         let bought_clusters = self.last_line_clusters(paragraph);
         let bought = self.chosen.len() == natural.len() && self.widow_is_satisfied(paragraph);
         if trace.wants(Categories::WIDOW) {

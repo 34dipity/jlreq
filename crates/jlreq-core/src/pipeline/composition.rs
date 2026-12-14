@@ -675,7 +675,7 @@ impl Composer {
             self.trace_refusal(paragraph, &refusal, trace);
             return Err(refusal);
         }
-        self.backtrack();
+        self.backtrack()?;
         if let Err(refusal) = self.buy_off_a_widow(paragraph, style, trace) {
             self.trace_refusal(paragraph, &refusal, trace);
             return Err(refusal);
@@ -938,7 +938,7 @@ impl Composer {
         let natural = core::mem::take(&mut self.chosen);
         core::mem::swap(&mut self.nodes, &mut self.natural_nodes);
         self.search(ParagraphInput { paragraph, style }, trace, paragraph.widow)?;
-        self.backtrack();
+        self.backtrack()?;
         let bought_clusters = self.last_line_clusters(paragraph);
         let bought = self.chosen.len() == natural.len() && self.widow_is_satisfied(paragraph);
         if trace.wants(Categories::WIDOW) {
@@ -1331,15 +1331,27 @@ impl Composer {
         false
     }
 
-    fn backtrack(&mut self) {
+    fn backtrack(&mut self) -> Result<(), ComposeError> {
         self.chosen.clear();
-        let mut cursor = self.nodes.len().saturating_sub(1);
-        self.chosen.push(cursor);
-        while cursor != 0 {
-            cursor = self.nodes[cursor].previous;
+        let Some(mut cursor) = self.nodes.len().checked_sub(1) else {
+            return Err(ComposeError::invariant(InvariantId::SearchOriginMissing));
+        };
+        while let Some(node) = self.nodes.get(cursor) {
+            if node.cost == UNREACHED {
+                break;
+            }
             self.chosen.push(cursor);
+            if cursor == 0 {
+                self.chosen.reverse();
+                return Ok(());
+            }
+            if node.previous >= cursor {
+                break;
+            }
+            cursor = node.previous;
         }
-        self.chosen.reverse();
+        self.chosen.clear();
+        Err(ComposeError::invariant(InvariantId::SearchOriginMissing))
     }
 
     /// Place every line the search chose, one after another along the block axis.

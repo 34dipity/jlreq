@@ -23,7 +23,12 @@ fn backtracking_never_fabricates_a_line_for_an_unreached_endpoint() {
             ..origin()
         },
     ]);
-    work.backtrack();
+    assert_eq!(
+        work.backtrack(),
+        Err(crate::ComposeError::Invariant(
+            crate::InvariantId::SearchOriginMissing
+        ))
+    );
     assert!(work.chosen.is_empty());
 }
 
@@ -38,6 +43,34 @@ fn backtracking_rejects_a_predecessor_outside_the_search_graph() {
             ..origin()
         },
     ]);
-    work.backtrack();
+    assert_eq!(
+        work.backtrack(),
+        Err(crate::ComposeError::Invariant(
+            crate::InvariantId::SearchOriginMissing
+        ))
+    );
+    assert!(work.chosen.is_empty());
+}
+
+#[test]
+fn backtracking_discards_a_suffix_if_the_previous_edge_forms_a_cycle() {
+    let mut work = Composer::new();
+    work.nodes.extend([
+        origin(),
+        Node {
+            previous: 1,
+            ..origin()
+        },
+        Node {
+            previous: 1,
+            ..origin()
+        },
+    ]);
+    assert_eq!(
+        work.backtrack(),
+        Err(crate::ComposeError::Invariant(
+            crate::InvariantId::SearchOriginMissing
+        ))
+    );
     assert!(work.chosen.is_empty());
 }
