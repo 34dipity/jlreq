@@ -528,8 +528,9 @@ impl FontLibrary {
             default_variations,
             synthesis,
         } = rendering;
-        let font = harfrust::FontRef::from_index(&bytes, face_index)
-            .map_err(|_| LayoutError::invalid_font(face_index))?;
+        let Ok(font) = harfrust::FontRef::from_index(&bytes, face_index) else {
+            return Err(LayoutError::invalid_font(face_index));
+        };
         let family = if family.is_empty() {
             derived_family(&font).unwrap_or(family)
         } else {

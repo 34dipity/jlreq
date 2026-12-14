@@ -13,6 +13,9 @@
 //!
 //! Nothing is invented and nothing is guessed: every candidate is built through [`DocumentBuilder`](crate::DocumentBuilder), so a reduction that would produce a document the builder refuses is simply not a candidate, and the result is always a bundle a caller can write out and hand back.
 
+#[cfg(kani)]
+mod kani_laws;
+
 use core::ops::Range;
 
 use super::{Bundle, Face};
@@ -98,18 +101,19 @@ where
     let (mut tried, mut kept, mut rounds) = (0_usize, 0_usize, 0_usize);
     let mut exhausted = false;
 
-    for _ in 0..=attempts {
-        rounds = rounds.saturating_add(1);
+    let mut calls = 1..=attempts;
+    while let Some(round) = rounds.checked_add(1) {
+        rounds = round;
         let mut improved = false;
         for candidate in candidates(&best) {
-            if tried >= attempts {
+            let Some(attempt) = calls.next() else {
                 exhausted = true;
                 break;
-            }
-            tried = tried.saturating_add(1);
+            };
+            tried = attempt;
             if interesting(&candidate) {
                 best = candidate;
-                kept = kept.saturating_add(1);
+                kept = round;
                 improved = true;
                 break;
             }
@@ -280,10 +284,12 @@ fn text_deletions(bundle: &Bundle, found: &mut Vec<Bundle>) {
     let mut cuts: Vec<Range<usize>> = Vec::new();
     let mut span = text.len();
     loop {
-        let mut at = 0;
-        while at < text.len() {
-            cuts.push(at..at.saturating_add(span).min(text.len()));
-            at = at.saturating_add(span);
+        for start in (0..text.len()).step_by(span) {
+            let end = start
+                .checked_add(span)
+                .filter(|&end| end <= text.len())
+                .unwrap_or(text.len());
+            cuts.push(start..end);
         }
         if span == 1 {
             break;
@@ -328,9 +334,6 @@ fn delete(bundle: &Bundle, cut: &Range<usize>) -> Option<Bundle> {
         constructs: held
             .constructs
             .into_iter()
-            .filter(|construct| {
-                moved(&construct.range(), cut) == Some(shifted(&construct.range(), cut))
-            })
             .filter_map(|construct| moved_construct(construct, cut))
             .collect(),
         mandatory: held
@@ -360,30 +363,17 @@ fn moved(range: &Range<usize>, cut: &Range<usize>) -> Option<Range<usize>> {
     if range.start < cut.end && cut.start < range.end {
         return None;
     }
-    Some(shifted(range, cut))
+    Some(moved_offset(range.start, cut)?..moved_offset(range.end, cut)?)
 }
 
-fn shifted(range: &Range<usize>, cut: &Range<usize>) -> Range<usize> {
-    let width = cut.end.saturating_sub(cut.start);
-    let shift = |at: usize| {
-        if at >= cut.end {
-            at.saturating_sub(width)
-        } else {
-            at
-        }
-    };
-    shift(range.start)..shift(range.end)
-}
-
-const fn moved_offset(offset: usize, cut: &Range<usize>) -> Option<usize> {
-    if offset > cut.start && offset < cut.end {
-        return None;
-    }
-    Some(if offset >= cut.end {
-        offset.saturating_sub(cut.end.saturating_sub(cut.start))
+fn moved_offset(offset: usize, cut: &Range<usize>) -> Option<usize> {
+    if offset <= cut.start {
+        Some(offset)
+    } else if offset >= cut.end {
+        offset.checked_sub(cut.len())
     } else {
-        offset
-    })
+        None
+    }
 }
 
 /// One construct with its ranges moved past `cut`, or nothing when the cut touches any.
@@ -511,28 +501,39 @@ fn option_simplifications(bundle: &Bundle, found: &mut Vec<Bundle>) {
     offer(held.clone().with_features([]));
     offer(held.clone().with_variations([]));
     offer(held.clone().with_tab_stops([]));
-    if let Ok(plain) = held.clone().with_language("und") {
-        offer(plain);
-    }
-    if let Ok(flat) = held.clone().with_line_gap(crate::units::zero()) {
-        offer(flat);
-    }
-    if let Ok(flush) = held.clone().with_first_line_indent(crate::units::zero()) {
-        offer(flush);
+    for trial in [
+        held.clone().with_language("und"),
+        held.clone().with_line_gap(crate::units::zero()),
+        held.clone().with_first_line_indent(crate::units::zero()),
+    ] {
+        let Ok(simple) = trial else {
+            continue;
+        };
+        offer(simple);
     }
 
     offer(held.clone().with_style(jlreq_core::Style::default()));
     let default = jlreq_core::Style::default();
     for (question, answer) in default.answers() {
-        if let Ok(style) = held
+        let Ok(style) = held
             .style()
             .to_builder()
             .answer(question, answer)
             .and_then(jlreq_core::StyleBuilder::build)
-        {
-            offer(held.clone().with_style(style));
-        }
+        else {
+            continue;
+        };
+        offer(held.clone().with_style(style));
     }
+}
+
+/// Check whether the replay size survives a round trip through the public span setter.
+fn size_via_public_units(style: &SpanStyle) -> Option<SpanStyle> {
+    let size = style.font_size()?;
+    let Ok(converted) = style.clone().with_font_size(size) else {
+        return None;
+    };
+    Some(converted)
 }
 
 /// Every span control sent back to what [`SpanStyle::plain`] states.
@@ -553,27 +554,10 @@ fn span_simplifications(bundle: &Bundle, found: &mut Vec<Bundle>) {
             style.clone().with_variations([]),
         ];
 
-        let mut without_size = SpanStyle::plain()
-            .with_families(style.families().to_vec())
-            .with_font_style(style.font_style())
-            .with_role(style.role())
-            .with_frame(style.frame())
-            .with_scale(style.scale())
-            .with_features(style.features().to_vec())
-            .with_variations(style.variations().to_vec());
-        if let Some(Ok(held)) = style
-            .language()
-            .map(|language| without_size.clone().with_language(language))
-        {
-            without_size = held;
-        }
-        offers.push(without_size.clone());
-        if let Some(Ok(held)) = style
-            .font_size()
-            .map(|size| without_size.with_font_size(size))
-        {
-            offers.push(held);
-        }
+        let mut without_size = style.clone();
+        without_size.font_size = None;
+        offers.push(without_size);
+        offers.extend(size_via_public_units(style));
         for simpler in offers {
             if &simpler == style {
                 continue;

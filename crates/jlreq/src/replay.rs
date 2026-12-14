@@ -843,7 +843,12 @@ fn hex(bytes: &[u8]) -> String {
     const LOW_NIBBLE: u8 = 0x0f;
     const HEX_DIGITS_PER_BYTE: usize = 2;
     const HEX_RADIX: u32 = 16;
-    let mut out = String::with_capacity(bytes.len().saturating_mul(HEX_DIGITS_PER_BYTE));
+    let mut out = String::with_capacity(
+        bytes
+            .len()
+            .checked_mul(HEX_DIGITS_PER_BYTE)
+            .unwrap_or_default(),
+    );
     for byte in bytes {
         out.push(char::from_digit(u32::from(byte >> NIBBLE_BITS), HEX_RADIX).unwrap_or('0'));
         out.push(char::from_digit(u32::from(byte & LOW_NIBBLE), HEX_RADIX).unwrap_or('0'));
@@ -2360,9 +2365,12 @@ fn range_of(text: &str) -> Result<core::ops::Range<usize>, LayoutError> {
 }
 
 fn number<T: core::str::FromStr>(text: &str) -> Result<T, LayoutError> {
-    text.trim()
-        .parse()
-        .map_err(|_| malformed("a numeric field is not a number this format can hold"))
+    let Ok(value) = text.trim().parse() else {
+        return Err(malformed(
+            "a numeric field is not a number this format can hold",
+        ));
+    };
+    Ok(value)
 }
 
 fn positive_units(text: &str, option: OptionKind) -> Result<Positive26_6, LayoutError> {
@@ -2400,10 +2408,9 @@ fn widow_of(text: &str) -> Result<Widow, LayoutError> {
 }
 
 fn tag_of(text: &str) -> Result<OpenTypeTag, LayoutError> {
-    let bytes = text.as_bytes();
-    let four: [u8; 4] = bytes
-        .try_into()
-        .map_err(|_| malformed("an OpenType tag is not four characters"))?;
+    let Ok(four) = <[u8; 4]>::try_from(text.as_bytes()) else {
+        return Err(malformed("an OpenType tag is not four characters"));
+    };
     Ok(OpenTypeTag(four))
 }
 

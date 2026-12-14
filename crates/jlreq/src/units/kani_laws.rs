@@ -157,15 +157,27 @@ fn an_accepted_positive_value_quantizes_above_zero() {
     let value: f32 = kani::any();
     let accepted = positive(value, OptionKind::FontSize);
 
-    if let Ok(quantized) = accepted {
-        kani::assert(
-            quantized.raw() > 0,
-            "jlreq-law-assertion:an-accepted-value-is-at-least-one-subpixel",
-        );
-        kani::cover!(
-            quantized.raw() == 1,
-            "jlreq-law-branch:the-smallest-accepted-value-is-one-subpixel"
-        );
+    match &accepted {
+        Ok(quantized) => {
+            kani::assert(
+                quantized.raw() > 0,
+                "jlreq-law-assertion:an-accepted-value-is-at-least-one-subpixel",
+            );
+            kani::cover!(
+                quantized.raw() == 1,
+                "jlreq-law-branch:the-smallest-accepted-value-is-one-subpixel"
+            );
+        },
+        Err(error) => kani::assert(
+            matches!(
+                error,
+                LayoutError::InvalidOption {
+                    option: OptionKind::FontSize,
+                    ..
+                }
+            ),
+            "jlreq-law-assertion:invalid-quantized-size-keeps-its-option",
+        ),
     }
     kani::assert(
         accepted.is_ok() == (HALF_A_SUBPIXEL..=MAX_ABS_UNITS).contains(&value),

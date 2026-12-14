@@ -130,14 +130,9 @@ impl OpenTypeTag {
             return Err(invalid_tag());
         };
         let printable = bytes.iter().all(|byte| matches!(byte, 0x20..=0x7e));
-        let trailing_spaces_only =
-            bytes
-                .iter()
-                .position(|byte| *byte == b' ')
-                .is_none_or(|first_space| {
-                    first_space > 0 && bytes[first_space..].iter().all(|byte| *byte == b' ')
-                });
-        if !printable || !trailing_spaces_only {
+        let visible = bytes.iter().take_while(|&&byte| byte != b' ').count();
+        let trailing_spaces_only = bytes.iter().skip(visible).all(|&byte| byte == b' ');
+        if !printable || visible == 0 || !trailing_spaces_only {
             return Err(invalid_tag());
         }
         Ok(Self(bytes))

@@ -71,8 +71,6 @@
 "crates/jlreq-core/src/pipeline/placement.rs" = 1
 "crates/jlreq-core/tests/error_reachability.rs" = 6
 "crates/jlreq-core/tests/style_sensitivity.rs" = 1
-"crates/jlreq/src/replay/shrink.rs" = 6
-"crates/jlreq/src/units/kani_laws.rs" = 1
 "crates/jlreq/tests/behavior_support/facade.rs" = 1
 "crates/jlreq/tests/behavior_support/scenarios.rs" = 1
 "crates/jlreq/tests/flow.rs" = 4
@@ -170,8 +168,6 @@
 "crates/jlreq/examples/editing.rs" = 1
 "crates/jlreq/examples/paragraph_styles.rs" = 3
 "crates/jlreq/examples/render_svg.rs" = 4
-"crates/jlreq/src/replay.rs" = 1
-"crates/jlreq/src/replay/shrink.rs" = 9
 "crates/jlreq/tests/behavior_support/lock.rs" = 3
 "crates/jlreq/tests/behavior_support/scenarios.rs" = 21
 "crates/jlreq/tests/behavior_support/seeds.rs" = 14

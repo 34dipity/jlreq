@@ -120,15 +120,6 @@
 [files."crates/jlreq/examples/vertical.rs"]
 "clippy::disallowed_methods" = 1
 
-[files."crates/jlreq/src/font.rs"]
-"clippy::map_err_ignore" = 1
-
-[files."crates/jlreq/src/options.rs"]
-"clippy::indexing_slicing" = 1
-
-[files."crates/jlreq/src/replay.rs"]
-"clippy::map_err_ignore" = 2
-
 [files."crates/jlreq/tests/behavior_support/lock.rs"]
 "clippy::disallowed_methods" = 2
 
