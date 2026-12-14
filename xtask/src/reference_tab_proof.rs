@@ -926,7 +926,19 @@ fn prepare_source_refusal(root: &Path) -> io::Result<()> {
     )))
 }
 
-const SOURCE_REFUSALS: [(&str, &str, &str, &str); 55] = [
+const SOURCE_REFUSALS: [(&str, &str, &str, &str); 57] = [
+    (
+        "engines/racket/compose.rkt",
+        "place para style items first last found origin block-origin body-depth",
+        "place para style items first last found origin block-origin (add1 body-depth)",
+        "attachment sort must consume its actual placement outputs",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(define block-extent (chk+ body-depth annotation-room))",
+        "(define block-extent body-depth)",
+        "line depth must reserve the annotation band exactly once",
+    ),
     (
         RACKET_ARITH,
         "(define i64-min -9223372036854775808)",
