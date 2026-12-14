@@ -3320,6 +3320,51 @@ mod tests {
         (
             "crates/jlreq-conformance/src/validation.rs",
             &[
+                ("if value <= 0 {", "if value < 0 {"),
+                (
+                    "i32::try_from(value).map_err(|error| format!",
+                    "i32::try_from(0).map_err(|error| format!",
+                ),
+                (
+                    "e.field(\"invalid size inline\")",
+                    "e.field(\"invalid size block\")",
+                ),
+                (
+                    "e.field(\"invalid request clusters\")",
+                    "e.field(\"invalid request frame\")",
+                ),
+                (
+                    "if start != expected_start || end > source.len()",
+                    "if start == expected_start || end > source.len()",
+                ),
+                (
+                    "if expected_start != source.len()",
+                    "if expected_start > source.len()",
+                ),
+                (
+                    "!source.is_char_boundary(start) || !source.is_char_boundary(end) {\n            return Err(\"cluster range",
+                    "!source.is_char_boundary(start) || source.is_char_boundary(end) {\n            return Err(\"cluster range",
+                ),
+                (
+                    "non_negative_i32(cluster.get(\"advance\"), \"cluster advance\")",
+                    "positive_i32(cluster.get(\"advance\"), \"cluster advance\")",
+                ),
+                (
+                    "\"digit-group-separator\",\n                    \"sentence-medial\"",
+                    "\"digit-group-separator\",\n                    \"comma\"",
+                ),
+                (
+                    "validate_shaped_text(request, \"request\")?;",
+                    "let _ = validate_shaped_text(request, \"request\");",
+                ),
+                (
+                    "frame(shaped.get(\"frame\"))",
+                    "frame(shaped.get(\"source\"))",
+                ),
+                (
+                    "validate_size(value)?;\n    frame(shaped",
+                    "let _ = validate_size(value);\n    frame(shaped",
+                ),
                 ("index != next.div_euclid(2)", "index == next.div_euclid(2)"),
                 ("previous == Some(side)", "previous != Some(side)"),
                 ("start != *cursor", "start == *cursor"),
@@ -3386,6 +3431,10 @@ mod tests {
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
             &[
+                (
+                    "Some(reason) if protocol == validation::PROTOCOL",
+                    "Some(reason) if protocol != validation::PROTOCOL",
+                ),
                 (
                     "validate_recorded_document(request, expected).is_err()",
                     "validate_recorded_document(request, expected).is_ok()",
