@@ -26,6 +26,8 @@
          "refusal.rkt")
 
 (provide compose
+         page-source
+         prepare-page-source
          compose-pages
          (struct-out page-cut)
          (struct-out paginated)
@@ -2049,9 +2051,9 @@
 
 (struct strip ([first : Integer] [end : Integer] [left : Integer] [right : Integer]) #:transparent)
 (define-type Images (Listof (Pairof picture Integer)))
-(struct page-cut ([span : BreakRange] [column : Integer] [slot : Integer] [inset : Integer]
+(struct page-cut ([source : Natural] [span : BreakRange] [column : Integer] [slot : Integer] [inset : Integer]
                   [measure : Positive-Integer] [images : Images]) #:transparent)
-(struct page-state ([start : Natural] [column : Integer] [slot : Integer] [total : Integer]
+(struct page-state ([source : Natural] [start : Natural] [column : Integer] [slot : Integer] [total : Integer]
                     [active : (Listof strip)]) #:transparent)
 (struct page-path ([price : cost] [space : Integer] [cuts : (Listof page-cut)]) #:transparent)
 (struct ticket ([state : page-state] [price : cost] [space : Integer]) #:transparent)
@@ -2098,8 +2100,8 @@
                 (cond
                   [(null? bands)
                    (define remaining (filter (lambda ([b : strip]) (> (strip-end b) end)) active))
-                   (define next (page-state (add1 (cdr span)) col end (add1 (page-state-total state)) remaining))
-                   (cons next (page-cut span col slot lo (assert (- hi lo) exact-positive-integer?) (reverse images)))]
+                   (define next (page-state (page-state-source state) (add1 (cdr span)) col end (add1 (page-state-total state)) remaining))
+                   (cons next (page-cut (page-state-source state) span col slot lo (assert (- hi lo) exact-positive-integer?) (reverse images)))]
                   [else
                    (define band (car bands))
                    (define left (max lo (strip-left band)))
@@ -2120,6 +2122,7 @@
      (define a (cdr (page-cut-span x)))
      (define b (cdr (page-cut-span y)))
      (cond
+       [(not (= (page-cut-source x) (page-cut-source y))) (< (page-cut-source x) (page-cut-source y))]
        [(not (= a b)) (< a b)]
        [(not (= (page-cut-column x) (page-cut-column y))) (> (page-cut-column x) (page-cut-column y))]
        [else (earlier-cuts? (cdr xs) (cdr ys))])]))
@@ -2146,17 +2149,35 @@
   (cond
     [(not (equal? (ticket-price x) (ticket-price y))) (cost<? (ticket-price x) (ticket-price y))]
     [(not (= (ticket-space x) (ticket-space y))) (< (ticket-space x) (ticket-space y))]
+    [(not (= (page-state-source (ticket-state x)) (page-state-source (ticket-state y))))
+     (< (page-state-source (ticket-state x)) (page-state-source (ticket-state y)))]
     [else (< (page-state-start (ticket-state x)) (page-state-start (ticket-state y)))]))
 
-(: page-search
-   (-> paragraph Style Items page-grid (Listof picture) (Option Positive-Integer)
-       (Option (Listof page-cut))))
-(define (page-search para style items grid pictures wanted)
-  (define count (vector-length items))
-  (define kinds (break-kinds para items))
-  (define permitted (permitted-breaks para style items kinds))
-  (define alignment (or (paragraph-alignment para) 'justify))
-  (define held (clusters-held para items))
+(struct page-source ([para : paragraph] [style : Style] [items : Items] [pictures : (Listof picture)]
+                     [kinds : BreakMap] [permitted : BreakMap] [held : ClusterCount]
+                     [trims : TrimCollector] [contradictions : ContradictionCollector]) #:transparent)
+
+(: prepare-page-source (-> measured-block (Listof picture) page-source))
+(define (prepare-page-source block pictures)
+  (define para (measured-block-text block))
+  (define trims : TrimCollector (make-hash))
+  (define contradictions : ContradictionCollector (make-hash))
+  (parameterize ([current-trims trims] [current-contradictions contradictions])
+    (define style (resolve-style (paragraph-style para)))
+    (define items (normalize-frames para (with-ruby para style (items-of para style))))
+    (validate-tabs para items)
+    (refuse-construct-breaks para)
+    (define own (filter (lambda ([p : picture]) (string=? (measured-block-id block) (picture-target p))) pictures))
+    (define ordered (sort own (lambda ([a : picture] [b : picture]) (< (picture-offset a) (picture-offset b)))))
+    (define kinds (break-kinds para items))
+    (page-source para style items ordered kinds (permitted-breaks para style items kinds)
+                 (clusters-held para items) trims contradictions)))
+
+(define-type PageGroups (Vectorof (Listof page-cut)))
+
+(: page-search (-> (Vectorof page-source) page-grid (Vectorof Boolean) (Option PageGroups)))
+(define (page-search sources grid retry)
+  (define size (vector-length sources))
   (define cache : (HashTable page-state (Listof page-path)) (make-hash))
   (define pending : (HashTable ticket True) (make-hash))
   (define (offer! [state : page-state] [path : page-path]) : Void
@@ -2165,7 +2186,21 @@
     (when (member path winners)
       (hash-set! pending (ticket state (page-path-price path) (page-path-space path)) #t)))
   (define (advance! [state : page-state] [path : page-path]) : Void
+    (define source (page-state-source state))
+    (define context (vector-ref sources source))
+    (define para (page-source-para context))
+    (define style (page-source-style context))
+    (define items (page-source-items context))
+    (define count (vector-length items))
+    (define kinds (page-source-kinds context))
+    (define permitted (page-source-permitted context))
+    (define pictures (page-source-pictures context))
+    (define alignment (or (paragraph-alignment para) 'justify))
+    (define held (page-source-held context))
+    (define wanted (and (vector-ref retry source) (paragraph-widow-minimum para)))
     (define first (page-state-start state))
+    (when (= first count)
+      (offer! (struct-copy page-state state [source (add1 source)] [start 0] [total 0]) path))
     (define slack (* (- (page-grid-lines grid) (reserved-end state)) (page-grid-line-step grid)))
     (for ([end : Positive-Integer (in-range (add1 first) (add1 count))]
           #:break (< first (lowest-start kinds end)))
@@ -2191,58 +2226,70 @@
                                (+ fee (page-path-space path)) (append (page-path-cuts path) (list cut))))))
         (attempt! state 0)
         (when (positive? (page-state-slot state))
-          (attempt! (page-state first (add1 (page-state-column state)) 0 (page-state-total state) '())
+          (attempt! (page-state source first (add1 (page-state-column state)) 0 (page-state-total state) '())
                     (* slack slack))))))
-  (offer! (page-state 0 0 0 0 '()) (page-path zero-cost 0 '()))
-  (let visit : (Option (Listof page-cut)) ()
+  (offer! (page-state 0 0 0 0 0 '()) (page-path zero-cost 0 '()))
+  (let visit : (Option PageGroups) ()
     (define top
       (for/fold ([best : (Option ticket) #f]) ([entry (in-hash-keys pending)])
         (if (or (not best) (earlier-ticket? entry best)) entry best)))
     (cond
       [(not top) #f]
-      [(= (page-state-start (ticket-state top)) count)
+      [(= (page-state-source (ticket-state top)) size)
        (define best
          (for*/fold ([kept : (Option page-path) #f])
-                    ([(state paths) (in-hash cache)] #:when (= count (page-state-start state))
+                    ([(state paths) (in-hash cache)] #:when (= size (page-state-source state))
                      [path (in-list paths)])
            (if (or (not kept) (better-page? path kept #f #f)) path kept)))
-       (and best (page-path-cuts best))]
+       (and best
+            (let ([parts : PageGroups (make-vector size '())])
+              (for ([cut (in-list (reverse (page-path-cuts best)))])
+                (define i (page-cut-source cut))
+                (vector-set! parts i (cons cut (vector-ref parts i))))
+              parts))]
       [else
        (hash-remove! pending top)
        (define state (ticket-state top))
        (for ([path (in-list (hash-ref cache state))]
              #:when (and (equal? (ticket-price top) (page-path-price path))
                          (= (ticket-space top) (page-path-space path))))
-         (advance! state path))
+         (define context (vector-ref sources (page-state-source state)))
+         (parameterize ([current-trims (page-source-trims context)]
+                        [current-contradictions (page-source-contradictions context)])
+           (advance! state path)))
        (visit)])))
 
 (define current-measures : (Parameterof (Option (Immutable-HashTable Natural Positive-Integer)))
   (make-parameter #f))
 
-(: compose-pages (-> paragraph page-grid (Listof picture) (Option paginated)))
-(define (compose-pages para grid pictures)
-  (define trims : TrimCollector (make-hash))
-  (define contradictions : ContradictionCollector (make-hash))
-  (parameterize ([current-trims trims] [current-contradictions contradictions])
-    (define style (resolve-style (paragraph-style para)))
-    (define items (normalize-frames para (with-ruby para style (items-of para style))))
-    (validate-tabs para items)
-    (refuse-construct-breaks para)
-    (define ordered (sort pictures (lambda ([a : picture] [b : picture]) (< (picture-offset a) (picture-offset b)))))
-    (define held (clusters-held para items))
-    (define wanted (paragraph-widow-minimum para))
-    (define (short? [cuts : (Listof page-cut)]) : Boolean
-      (and wanted (not (widow-satisfied? (map page-cut-span cuts) wanted held))))
-    (define natural (page-search para style items grid ordered #f))
-    (and natural
-         (let* ([bought (and (short? natural) (page-search para style items grid ordered wanted))]
-                [cuts (if (and bought (= (length bought) (length natural)) (not (short? bought))) bought natural)]
-                [widths (for/hash : (Immutable-HashTable Natural Positive-Integer) ([cut (in-list cuts)])
-                          (values (car (page-cut-span cut)) (page-cut-measure cut)))])
-           (parameterize ([current-measures widths])
+(: compose-pages (-> (Listof page-source) page-grid (Option (Listof paginated))))
+(define (compose-pages paragraphs grid)
+  (define sources (list->vector paragraphs))
+  (define (short? [context : page-source] [cuts : (Listof page-cut)]) : Boolean
+    (define wanted (paragraph-widow-minimum (page-source-para context)))
+    (and wanted (pair? cuts)
+         (not (widow-satisfied? (map page-cut-span cuts) wanted (page-source-held context)))))
+  (define natural (page-search sources grid (make-vector (vector-length sources) #f)))
+  (and natural
+       (let* ([retry (for/vector : (Vectorof Boolean) ([context (in-vector sources)]
+                                                       [cuts (in-vector natural)])
+                       (short? context cuts))]
+              [bought (and (vector-member #t retry) (page-search sources grid retry))]
+              [chosen (if (and bought
+                               (for/and : Boolean ([context (in-vector sources)] [cuts (in-vector bought)]
+                                                    [old (in-vector natural)])
+                                 (and (= (length old) (length cuts)) (not (short? context cuts)))))
+                          bought natural)])
+         (for/list : (Listof paginated) ([context (in-vector sources)] [cuts (in-vector chosen)])
+           (define para (page-source-para context))
+           (define widths (for/hash : (Immutable-HashTable Natural Positive-Integer) ([cut (in-list cuts)])
+                            (values (car (page-cut-span cut)) (page-cut-measure cut))))
+           (parameterize ([current-measures widths]
+                          [current-trims (page-source-trims context)]
+                          [current-contradictions (page-source-contradictions context)])
              (define-values (lines reports)
-               (lay-out para style items (map page-cut-span cuts) (or (paragraph-alignment para) 'justify)
-                        (short? cuts)))
+               (lay-out para (page-source-style context) (page-source-items context) (map page-cut-span cuts)
+                        (or (paragraph-alignment para) 'justify) (short? context cuts)))
              (paginated cuts lines reports))))))
 
 (: lay-out

@@ -201,6 +201,9 @@ Fit whole characters in the remaining measure and add any excess space to the ga
 
 The line containing the reference starts the reservation.
 An anchor at a line break belongs to the following line.
+Compare paragraph ordinals before comparing byte offsets within one paragraph.
+A paragraph boundary preserves the remaining space and every active strip.
+Empty paragraphs consume no space.
 The engine chooses line and column breaks together, using the available space to measure each candidate.
 A strip with too little space moves the text past the illustration.
 A column break clears the strip.

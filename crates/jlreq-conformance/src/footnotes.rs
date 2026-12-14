@@ -249,17 +249,23 @@ pub(super) fn wrapped(input: &DocumentInput<'_>, geometry: &Value) -> Result<Val
     let (grid, _) = input.grid.ok_or("missing illustration grid")?;
     let first = input.figures.first().ok_or("missing illustration")?;
     let impossible = || refusal(first.0.id, "layout.illustration-does-not-fit", 0..0);
-    let [block] = input.blocks.as_slice() else {
-        return Ok(impossible());
-    };
-    if block.heading.is_some() || !input.notes.is_empty() || !input.tables.is_empty() {
+    if input.blocks.iter().any(|b| b.heading.is_some())
+        || !input.notes.is_empty()
+        || !input.tables.is_empty()
+    {
         return Ok(impossible());
     }
-    let (paragraph, style) = match super::parse_request(&block.paragraph) {
-        Ok(parts) => parts,
-        Err(Unanswered::Refused { code, range }) => return Ok(refusal(block.id, code, range)),
-        Err(Unanswered::Invalid(error)) => return Err(error.into()),
-    };
+    let mut paragraphs = Vec::new();
+    let mut indexes = BTreeMap::new();
+    for (index, block) in input.blocks.iter().enumerate() {
+        let parts = match super::parse_request(&block.paragraph) {
+            Ok(parts) => parts,
+            Err(Unanswered::Refused { code, range }) => return Ok(refusal(block.id, code, range)),
+            Err(Unanswered::Invalid(error)) => return Err(error.into()),
+        };
+        indexes.insert(block.id, index);
+        paragraphs.push(parts);
+    }
     let mut plan = jlreq_core::PagePlan::new(grid);
     for (anchor, item, wrap) in &input.figures {
         let Some((_, wrapped_item)) = wrap else {
@@ -268,11 +274,17 @@ pub(super) fn wrapped(input: &DocumentInput<'_>, geometry: &Value) -> Result<Val
         if item.position(grid, grid.size().block()).is_none() {
             return Ok(refusal(anchor.id, "layout.illustration-does-not-fit", 0..0));
         }
-        plan = plan.with_illustration(anchor.byte, *wrapped_item);
+        let index = indexes
+            .get(anchor.target)
+            .ok_or("missing illustration source")?;
+        plan = plan.with_block_illustration(*index, anchor.byte, *wrapped_item);
     }
-    let result = match jlreq_core::Composer::new().compose_pages(&paragraph, &style, &plan) {
-        Ok(result) => result,
+    let source = paragraphs.iter().map(|(p, s)| (p, s)).collect::<Vec<_>>();
+    let results = match jlreq_core::Composer::new().compose_page_sequence(&source, &plan) {
+        Ok(results) => results,
         Err(error) => {
+            let block = input.blocks.first().ok_or("missing paragraph")?;
+            let (paragraph, _) = paragraphs.first().ok_or("missing text")?;
             return Ok(refusal(
                 block.id,
                 error.code(),
@@ -280,54 +292,73 @@ pub(super) fn wrapped(input: &DocumentInput<'_>, geometry: &Value) -> Result<Val
             ));
         },
     };
-    wrapped_rows(input, geometry, block.id, &result)
+    let mut out = WrappedRows::default();
+    for (block, result) in input.blocks.iter().zip(&results) {
+        out.push(input, block.id, result)?;
+    }
+    if out.count != input.figures.len() || results.len() != input.blocks.len() {
+        return Err("unplaced illustration or paragraph".into());
+    }
+    position_rows(&mut out.rows, &out.positions)?;
+    let spreads = spreads_json(&out.positions)?;
+    Ok(json!({"grid":geometry,"lines":out.rows,"spreads":spreads,"diagnostics":out.diagnostics}))
 }
 
-fn wrapped_rows(
-    input: &DocumentInput<'_>,
-    geometry: &Value,
-    id: &str,
-    result: &jlreq_core::PageLayout,
-) -> Result<Value, RunError> {
-    let layout = layout_json(result.layout());
-    let diagnostics = layout
-        .get("diagnostics")
-        .and_then(Value::as_array)
-        .ok_or("missing diagnostics")?
-        .iter()
-        .map(|diagnostic| json!({"block_id":id,"diagnostic":diagnostic}))
-        .collect::<Vec<_>>();
-    let lines = layout
-        .get("lines")
-        .and_then(Value::as_array)
-        .ok_or("missing line")?;
-    let mut rows = Vec::new();
-    let mut positions = Vec::new();
-    let mut figures = result.illustrations().iter().peekable();
-    for ((line, body), (position, measure)) in lines
-        .iter()
-        .zip(result.layout().lines())
-        .zip(result.positions().iter().zip(result.measures()))
-    {
-        while let Some(&&(index, at)) = figures.peek() {
-            let (anchor, item, wrap) = input.figures.get(index).ok_or("missing illustration")?;
-            if !body.range().contains(&anchor.byte) {
-                break;
+#[derive(Default)]
+struct WrappedRows {
+    rows: Vec<Value>,
+    diagnostics: Vec<Value>,
+    positions: Vec<PagePosition>,
+    count: usize,
+}
+
+impl WrappedRows {
+    fn push(
+        &mut self,
+        input: &DocumentInput<'_>,
+        id: &str,
+        result: &jlreq_core::PageLayout,
+    ) -> Result<(), RunError> {
+        let layout = layout_json(result.layout());
+        self.diagnostics.extend(
+            layout
+                .get("diagnostics")
+                .and_then(Value::as_array)
+                .ok_or("missing diagnostics")?
+                .iter()
+                .map(|diagnostic| json!({"block_id":id,"diagnostic":diagnostic})),
+        );
+        let lines = layout
+            .get("lines")
+            .and_then(Value::as_array)
+            .ok_or("missing line")?;
+        let mut figures = result.illustrations().iter().peekable();
+        for ((line, body), (position, measure)) in lines
+            .iter()
+            .zip(result.layout().lines())
+            .zip(result.positions().iter().zip(result.measures()))
+        {
+            while let Some(&&(index, at)) = figures.peek() {
+                let (anchor, item, wrap) =
+                    input.figures.get(index).ok_or("missing illustration")?;
+                if anchor.target != id || !body.range().contains(&anchor.byte) {
+                    break;
+                }
+                let (side, _) = wrap.as_ref().ok_or("missing side")?;
+                self.rows.push(illustration(anchor, item.size(), side));
+                self.positions.push(at);
+                figures.next().ok_or("missing illustration")?;
+                self.count = self.count.checked_add(1).ok_or("too many illustrations")?;
             }
-            let (side, _) = wrap.as_ref().ok_or("missing side")?;
-            rows.push(illustration(anchor, item.size(), side));
-            positions.push(at);
-            figures.next().ok_or("missing illustration")?;
+            self.rows
+                .push(json!({"block_id":id,"line":line,"measure":measure.units()}));
+            self.positions.push(*position);
         }
-        rows.push(json!({"block_id":id,"line":line,"measure":measure.units()}));
-        positions.push(*position);
+        if figures.next().is_some() {
+            return Err("unplaced illustration".into());
+        }
+        Ok(())
     }
-    if figures.next().is_some() || result.illustrations().len() != input.figures.len() {
-        return Err("unplaced illustration".into());
-    }
-    position_rows(&mut rows, &positions)?;
-    let spreads = spreads_json(&positions)?;
-    Ok(json!({"grid":geometry,"lines":rows,"spreads":spreads,"diagnostics":diagnostics}))
 }
 
 #[derive(Clone, Copy)]

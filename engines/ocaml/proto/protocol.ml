@@ -856,15 +856,15 @@ type page_cut = {
 }
 
 type page_score = int * int * (int * int)
-type page_path = page_score * page_cut list
+type page_path = page_score * (int * page_cut) list
 
 module Agenda = Set.Make(struct
-  type t = page_score * int * page_state
+  type t = page_score * (int * int) * page_state
   let compare = Stdlib.compare
 end)
 
 module States = Map.Make(struct
-  type t = int * page_state
+  type t = (int * int) * page_state
   let compare = Stdlib.compare
 end)
 
@@ -908,7 +908,7 @@ let line_strip grid pictures (column,slot,total,active) slice_start slice_end de
 
 let page_rank a b (((overrun,rest,slack),cuts) : page_path) =
   ((if a then 0 else overrun), (if b then 0 else rest), slack,
-   List.rev_map (fun step -> step.slice_end, -step.absolute) cuts)
+   List.rev_map (fun (source,step) -> source, step.slice_end, -step.absolute) cuts)
 
 let page_winners candidate kept =
   let best a b =
@@ -922,14 +922,13 @@ let add_space (high,low) amount =
   let sum = low + (amount mod base) in
   high + (amount / base) + (sum / base), sum mod base
 
-let page_search grid pictures paragraph style =
-  let candidates = Pipeline.prepare_candidates paragraph in
-  let last = Array.length candidates - 1 in
-  let offset i = candidates.(i).Pipeline.candidate_offset in
-  let search widow =
+let page_search grid inputs =
+  let sources = Array.map (fun (_,paragraph,_,_) -> Pipeline.prepare_candidates paragraph) inputs in
+  let count = Array.length sources in
+  let search retry =
     let initial = (0,0,0,[]) and zero = (0,0,(0,0)) in
-    let agenda = ref (Agenda.singleton (zero,0,initial)) in
-    let cache = ref (States.singleton (0,initial) [(zero,[])]) in
+    let agenda = ref (Agenda.singleton (zero,(0,0),initial)) in
+    let cache = ref (States.singleton ((0,0),initial) [(zero,[])]) in
     let retain finish state ((price,_) as path) =
       let kept = Option.value ~default:[] (States.find_opt (finish,state) !cache) in
       let best = page_winners path kept in
@@ -940,16 +939,27 @@ let page_search grid pictures paragraph style =
     let rec visit () =
       match Agenda.min_elt_opt !agenda with
       | None -> None
-      | Some ((price,index,here) as key) ->
+      | Some ((price,((source,index) as at),here) as key) ->
         agenda := Agenda.remove key !agenda;
-        if index = last then
-          States.fold (fun (i,_) paths acc -> if i = last then paths @ acc else acc) !cache []
+        if source = count then
+          States.fold (fun (i,_) paths acc -> if i = at then paths @ acc else acc) !cache []
           |> List.sort (fun x y -> compare (page_rank false false x) (page_rank false false y))
-          |> List.find_map (fun (_,steps) -> Some (List.rev steps))
+          |> List.find_map (fun (_,steps) ->
+              let parts = Array.make count [] in
+              List.iter (fun (i,cut) -> parts.(i) <- cut :: parts.(i)) steps;
+              Some parts)
         else begin
-          let paths = States.find (index,here) !cache in
-          let extend ((over,rest,space),steps) =
+          let paths = States.find (at,here) !cache in
+          let _,paragraph,style,pictures = inputs.(source) in
+          let candidates = sources.(source) in
+          let last = Array.length candidates - 1 in
+          let offset i = candidates.(i).Pipeline.candidate_offset in
+          let widow = if retry.(source) then paragraph.Paragraph.widow else Paragraph.No_widow in
+          let extend (((over,rest,space),steps) as path) =
             let column,slot,total,bands = here in
+            if index = last || String.length paragraph.Paragraph.text.Model.source = 0 then
+              retain (source+1,0) (column,slot,0,bands) path
+            else
             let used = List.fold_left (fun edge (_,b,_) -> max b edge) slot bands in
             let slack = (grid.capacity - used) * grid.line_step in
             let rec offer i =
@@ -965,7 +975,7 @@ let page_search grid pictures paragraph style =
                     let narrowed = {paragraph with Paragraph.line_extent = cut.available} in
                     let line = Pipeline.line_cost narrowed style widow ~start ~finish ~line_index ~is_last in
                     let combined = Pipeline.add_cost {Pipeline.overrun = over; rest} line in
-                    retain i state ((combined.Pipeline.overrun,combined.Pipeline.rest,add_space space fee),cut::steps)
+                    retain (source,i) state ((combined.Pipeline.overrun,combined.Pipeline.rest,add_space space fee),(source,cut)::steps)
                 in
                 attempt here 0;
                 if slot > 0 then attempt (column+1,0,total,[]) (slack*slack)
@@ -979,17 +989,21 @@ let page_search grid pictures paragraph style =
         end
     in visit ()
   in
-  let satisfied cuts =
+  let satisfied i cuts =
+    let _,paragraph,_,_ = inputs.(i) in
     match paragraph.Paragraph.widow, List.rev cuts with
     | Paragraph.Minimum_clusters n, cut::_ ->
       Paragraph.cluster_index_at_or_after paragraph cut.slice_end -
       Paragraph.cluster_index_at_or_after paragraph cut.slice_start >= n
     | Paragraph.No_widow, _ | Paragraph.Minimum_clusters _, [] -> true in
   Option.map (fun natural ->
-    if satisfied natural then natural else
-      match search paragraph.Paragraph.widow with
-      | Some bought when List.length bought = List.length natural && satisfied bought -> bought
-      | Some _ | None -> natural) (search Paragraph.No_widow)
+    let retry = Array.mapi (fun i cuts -> not (satisfied i cuts)) natural in
+    if Array.exists Fun.id retry then
+      match search retry with
+      | Some bought when Array.for_all Fun.id (Array.mapi (fun i cuts ->
+          List.length cuts = List.length natural.(i) && satisfied i cuts) bought) -> bought
+      | Some _ | None -> natural
+    else natural) (search (Array.make count false))
 
 let wrapped_response grid geometry paragraphs pictures =
   let refuse key code range =
@@ -998,31 +1012,46 @@ let wrapped_response grid geometry paragraphs pictures =
   let oversized pic =
     pic.dimensions.Model.inline > grid.measure ||
     pic.dimensions.Model.block > (grid.capacity - 1) * grid.line_step + grid.em in
+  let grouped = List.fold_left (fun acc pic ->
+    By_id.update pic.paragraph_id (fun old -> Some (pic :: Option.value ~default:[] old)) acc)
+    By_id.empty (List.rev pictures) in
+  let rec prepare acc = function
+    | [] -> Ok (Array.of_list (List.rev acc))
+    | (key,(_,_,Error index))::_ -> Error (refuse key break_inside_construct (index,index))
+    | (key,(_,_,Ok (paragraph,style)))::rest ->
+      let ordered = Option.value ~default:[] (By_id.find_opt key grouped)
+        |> List.stable_sort (fun a b -> compare a.offset b.offset) in
+      prepare ((key,paragraph,style,ordered)::acc) rest in
   match List.find_opt oversized pictures, paragraphs with
-  | None, [(key,(None,bytes,input))] when List.for_all (fun p -> Option.is_some p.wrap) pictures ->
-    (match input with
-    | Error index -> refuse key break_inside_construct (index,index)
-    | Ok (paragraph,style) ->
-    let ordered = List.stable_sort (fun a b -> compare a.offset b.offset) pictures in
-    (match page_search grid ordered paragraph style with
-     | None -> refuse key "layout.line-does-not-fit" (0,bytes)
-     | Some steps ->
-       let cuts = Array.of_list (List.map (fun step -> step.slice_start,step.slice_end,step.available) steps) in
-       let output = Pipeline.render_measures paragraph style cuts in
-       let picture ordinal (pic,at) =
-         let side,_,_ = Option.value ~default:("inline-start",None,9) pic.wrap in
-         let inset = if String.equal side "inline-start" then 0 else grid.measure - pic.dimensions.Model.inline in
-         let mark = Json.Object [("block_id",Json.String key);("offset",Json.of_int pic.offset)] in
-         let meta = Json.Object [("anchor",mark);("size",json_of_size pic.dimensions);("placement",Json.String side)] in
-         position_row ~inset grid ordinal (at*grid.line_step) pic.dimensions.Model.block
-           [("block_id",Json.String pic.picture_id);("illustration",meta)] in
-       let row step line =
-         let fields = [("block_id",Json.String key);("measure",Json.of_int step.available);("line",json_of_line line)] in
-         let main = position_row ~inset:step.shift grid step.absolute (step.row*grid.line_step) grid.em fields in
-         List.map (picture step.absolute) step.images @ [main] in
-       let rows = List.concat (List.map2 row steps output.Layout.lines) in
-       let tag d = Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic d)] in
-       Json.Object [("grid",geometry);("diagnostics",Json.Array (List.map tag output.Layout.diagnostics));
+  | None, (first,(_,bytes,_))::_ when List.for_all (fun p -> Option.is_some p.wrap) pictures &&
+        List.for_all (fun (_,(heading,_,_)) -> Option.is_none heading) paragraphs ->
+    (match prepare [] paragraphs with
+    | Error error -> error
+    | Ok sources ->
+    (match page_search grid sources with
+     | None -> refuse first "layout.line-does-not-fit" (0,bytes)
+     | Some groups ->
+       let render index steps =
+         let key,paragraph,style,_ = sources.(index) in
+         let cuts = Array.of_list (List.map (fun step -> step.slice_start,step.slice_end,step.available) steps) in
+         let output = Pipeline.render_measures paragraph style cuts in
+         let picture ordinal (pic,at) =
+           let side,_,_ = Option.value ~default:("inline-start",None,9) pic.wrap in
+           let inset = if String.equal side "inline-start" then 0 else grid.measure - pic.dimensions.Model.inline in
+           let mark = Json.Object [("block_id",Json.String key);("offset",Json.of_int pic.offset)] in
+           let meta = Json.Object [("anchor",mark);("size",json_of_size pic.dimensions);("placement",Json.String side)] in
+           position_row ~inset grid ordinal (at*grid.line_step) pic.dimensions.Model.block
+             [("block_id",Json.String pic.picture_id);("illustration",meta)] in
+         let row step line =
+           let fields = [("block_id",Json.String key);("measure",Json.of_int step.available);("line",json_of_line line)] in
+           let main = position_row ~inset:step.shift grid step.absolute (step.row*grid.line_step) grid.em fields in
+           List.map (picture step.absolute) step.images @ [main] in
+         let rows = List.concat (List.map2 row steps output.Layout.lines) in
+         let tag d = Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic d)] in
+         rows, List.map tag output.Layout.diagnostics in
+       let placed, reports = Array.mapi render groups |> Array.to_list |> List.split in
+       let rows = List.concat placed in
+       Json.Object [("grid",geometry);("diagnostics",Json.Array (List.concat reports));
          ("lines",Json.Array (List.map snd rows));("spreads",Json.Array (document_spreads grid rows))]))
   | Some pic,_ -> refuse pic.picture_id "layout.illustration-does-not-fit" (0,0)
   | None,_ -> match pictures with

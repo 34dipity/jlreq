@@ -700,36 +700,48 @@
     (position-inset-row grid column (* step (cdr image)) d (if (string=? side "inline-start") 0 (- width w))
                         (hasheq 'block_id (picture-id pic) 'illustration data)))
   (cond
-    [(and (not large) (pair? blocks) (null? (cdr blocks)) (not (measured-block-heading (car blocks)))
+    [(and (not large) (pair? blocks) (not (ormap measured-block-heading blocks))
           (null? (measured-document-notes doc)) (null? (measured-document-tables doc))
           (andmap picture-wrap pictures))
-     (define block (car blocks))
-     (define id (measured-block-id block))
-     (define para (measured-block-text block))
-     (with-handlers ([refusal? (lambda ([e : refusal]) : JsonObject
-                                 (define at (refusal-offset e))
-                                 (hasheq 'refusal (hasheq 'block_id id 'code (refusal-code e) 'range (list at at))))])
-       (define result (compose-pages para grid pictures))
+     (define (placed [block : measured-block] [result : paginated]) : (Listof page-row)
+       (define id (measured-block-id block))
+       (reverse
+        (for/fold ([acc : (Listof page-row) '()]) ([cut (in-list (paginated-cuts result))]
+                                                  [one (in-list (paginated-lines result))])
+          (define col (page-cut-column cut))
+          (define fields : JsonObject
+            (hasheq 'line (line->json one) 'block_id id 'measure (page-cut-measure cut)))
+          (define body (position-inset-row grid col (* step (page-cut-slot cut)) em (page-cut-inset cut) fields))
+          (cons body (for/fold ([prior : (Listof page-row) acc]) ([image (in-list (page-cut-images cut))])
+                       (cons (graphic col image) prior))))))
+     (define (reported [block : measured-block] [result : paginated]) : (Listof Json)
+       (for/list : (Listof Json) ([d (in-list (paginated-reports result))])
+         (hasheq 'block_id (measured-block-id block) 'diagnostic (diagnostic->json d))))
+     (let prepare : JsonObject ([rest : (Listof measured-block) blocks] [inputs : (Listof page-source) '()])
        (cond
-         [result
-          (define rows
-            (for/fold ([acc : (Listof page-row) '()]) ([cut (in-list (paginated-cuts result))]
-                                                       [one (in-list (paginated-lines result))])
-              (define col (page-cut-column cut))
-              (define fields : JsonObject
-                (hasheq 'line (line->json one) 'block_id id 'measure (page-cut-measure cut)))
-              (define body (position-inset-row grid col (* step (page-cut-slot cut)) em (page-cut-inset cut) fields))
-              (cons body (for/fold ([prior : (Listof page-row) acc]) ([image (in-list (page-cut-images cut))])
-                           (cons (graphic col image) prior)))))
-          (define ordered (reverse rows))
-          (define reports
-            (for/list : (Listof Json) ([d (in-list (paginated-reports result))])
-              (hasheq 'block_id id 'diagnostic (diagnostic->json d))))
-          (hasheq 'grid geometry 'lines (map page-row-data ordered)
-                  'spreads (document-spreads grid ordered) 'diagnostics reports)]
+         [(pair? rest)
+          (define block (car rest))
+          (define item
+            (with-handlers ([refusal? (lambda ([e : refusal]) e)])
+              (prepare-page-source block pictures)))
+          (cond
+            [(refusal? item)
+             (define at (refusal-offset item))
+             (hasheq 'refusal (hasheq 'block_id (measured-block-id block) 'code (refusal-code item) 'range (list at at)))]
+            [else (prepare (cdr rest) (cons item inputs))])]
          [else
-          (hasheq 'refusal (hasheq 'block_id id 'code "layout.line-does-not-fit"
-                                   'range (list 0 (bytes-length (paragraph-source para)))))]))]
+          (define results (compose-pages (reverse inputs) grid))
+          (cond
+            [results
+             (define rows (apply append (map placed blocks results)))
+             (define reports (apply append (map reported blocks results)))
+             (hasheq 'grid geometry 'lines (map page-row-data rows)
+                     'spreads (document-spreads grid rows) 'diagnostics reports)]
+            [else
+             (define block (car blocks))
+             (define end (bytes-length (paragraph-source (measured-block-text block))))
+             (hasheq 'refusal (hasheq 'block_id (measured-block-id block)
+                                      'code "layout.line-does-not-fit" 'range (list 0 end)))])]))]
     [else
      (hasheq 'refusal (hasheq 'block_id (picture-id (or large (car pictures)))
                               'code "layout.illustration-does-not-fit" 'range (list 0 0)))]))
