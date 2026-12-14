@@ -130,13 +130,16 @@ fn printed_labels_replay_pair_spacing_clearance_and_hidden_numbers() -> Result<(
         let title = page
             .running_head()
             .ok_or_else(|| FixtureError::Mismatch("section".into()))?;
-        let (x, y, w, _) = title.line().bounds().as_26_6();
+        let (x, y, title_width, _) = title.line().bounds().as_26_6();
         ensure_eq!(y, -2304);
         ensure_eq!(page.page_number().is_some(), number);
         if let Some(folio) = page.page_number() {
-            let (u, _, m, _) = folio.line().bounds().as_26_6();
-            ensure_eq!(u.checked_sub(w).and_then(|v| v.checked_sub(x)), Some(768));
-            ensure_eq!(u.checked_add(m), Some(11264));
+            let (left, _, width, _) = folio.line().bounds().as_26_6();
+            ensure_eq!(
+                left.checked_sub(title_width).and_then(|v| v.checked_sub(x)),
+                Some(768)
+            );
+            ensure_eq!(left.checked_add(width), Some(11264));
         } else {
             ensure_eq!(x, 5888);
         }

@@ -391,9 +391,21 @@ impl PageBody {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LabelInset {
+    Automatic,
+    OneEm,
+    Flush,
+}
+
 /// Running head text and the character size for both page labels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageLabels {
+    pub(crate) positions: (crate::LabelPosition, crate::LabelPosition),
+    pub(crate) gap: Option<jlreq_core::BlockExtent>,
+    pub(crate) inset: LabelInset,
+    pub(crate) show_numbers: bool,
+    pub(crate) narrow: bool,
     pub(crate) size: Positive26_6,
     pub(crate) odd: Option<String>,
     pub(crate) even: Option<String>,
@@ -414,7 +426,82 @@ impl PageLabels {
             size,
             odd: None,
             even: None,
+            positions: (
+                crate::LabelPosition::TopOuter,
+                crate::LabelPosition::BottomOuter,
+            ),
+            gap: None,
+            inset: LabelInset::Automatic,
+            show_numbers: true,
+            narrow: false,
         }
+    }
+
+    /// Select the edges for the head and the page number.
+    #[must_use]
+    pub const fn with_positions(
+        mut self,
+        head: crate::LabelPosition,
+        number: crate::LabelPosition,
+    ) -> Self {
+        self.positions = (head, number);
+        self
+    }
+
+    /// Use one and a half head ems between two labels in the same corner.
+    #[must_use]
+    pub const fn with_narrow_pair(mut self) -> Self {
+        self.narrow = true;
+        self
+    }
+
+    /// Inset horizontal labels by a body em or align them with the outer edge.
+    #[must_use]
+    pub const fn with_inset(mut self, inset: bool) -> Self {
+        self.inset = if inset {
+            LabelInset::OneEm
+        } else {
+            LabelInset::Flush
+        };
+        self
+    }
+
+    /// Set the gap from the nearest edge of the basic grid.
+    ///
+    /// # Errors
+    ///
+    /// The gap must be a finite nonnegative length.
+    pub fn with_gap(mut self, gap: f32) -> Result<Self, LayoutError> {
+        self.gap = Some(block_extent(non_negative(gap, OptionKind::LineGap)?));
+        Ok(self)
+    }
+
+    /// Hide or show numbers without changing page order or parity.
+    #[must_use]
+    pub const fn with_page_numbers(mut self, show: bool) -> Self {
+        self.show_numbers = show;
+        self
+    }
+
+    pub(crate) const fn measured(
+        &self,
+        head: Option<jlreq_core::Size>,
+        number: Option<jlreq_core::Size>,
+    ) -> jlreq_core::PageLabels {
+        let mut labels = jlreq_core::PageLabels::new(head, number)
+            .with_positions(self.positions.0, self.positions.1);
+        labels = match self.inset {
+            LabelInset::Automatic => labels,
+            LabelInset::Flush => labels.with_inset(false),
+            LabelInset::OneEm => labels.with_inset(true),
+        };
+        if let Some(gap) = self.gap {
+            labels = labels.with_gap(gap);
+        }
+        if self.narrow {
+            labels = labels.with_narrow_pair();
+        }
+        labels
     }
 
     /// Use a single running head when the even title is absent.

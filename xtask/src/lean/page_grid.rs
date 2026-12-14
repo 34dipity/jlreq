@@ -2982,7 +2982,7 @@ impl BlockHeading {
 }
 ";
 
-const LABELS: &str = r"
+const LABELS: &str = r#"
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Inset {
     Automatic,
@@ -3007,6 +3007,17 @@ pub enum LabelPosition {
 }
 
 impl LabelPosition {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::TopOuter => "top-outer",
+            Self::TopCenter => "top-center",
+            Self::BottomOuter => "bottom-outer",
+            Self::BottomCenter => "bottom-center",
+            Self::ForeEdge => "fore-edge",
+        }
+    }
+
     const fn top(self) -> bool {
         matches!(self, Self::TopOuter | Self::TopCenter)
     }
@@ -3292,7 +3303,7 @@ impl PageGrid {
         Some(result)
     }
 }
-";
+"#;
 
 const EXTENT: &str = r"
 impl<A: Axis> Extent<A> {

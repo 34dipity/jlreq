@@ -78,9 +78,9 @@ fn running_heads_choose_copy_by_the_physical_page_number() {
     let odd = String::from("s");
     let even = double.then(|| String::from("c"));
     let labels = super::PageLabels {
-        size,
         odd: Some(odd),
         even,
+        ..super::PageLabels::from_size(size)
     };
     let selected = labels.running_head(page);
     let wanted = if page & 1 == 1 {

@@ -16,11 +16,18 @@ fn label_options(
     body: &LayoutOptions,
     format: PageFormat,
     labels: &PageLabels,
+    position: crate::LabelPosition,
 ) -> Result<LayoutOptions, LayoutError> {
-    let (width, _) = format.grid.dimensions(body.writing_mode.core());
-    let measure = Positive26_6::from_raw(width).ok_or_else(label_error)?;
+    let (width, height) = format.grid.dimensions(body.writing_mode.core());
+    let vertical = position == crate::LabelPosition::ForeEdge;
+    let measure =
+        Positive26_6::from_raw(if vertical { height } else { width }).ok_or_else(label_error)?;
     let mut options = LayoutOptions::from_dimensions(measure, labels.size);
-    options.writing_mode = WritingMode::HorizontalTb;
+    options.writing_mode = if vertical {
+        WritingMode::VerticalRl
+    } else {
+        WritingMode::HorizontalTb
+    };
     options.alignment = Alignment::Start;
     options.language.clone_from(&body.language);
     options.features.clone_from(&body.features);
@@ -64,7 +71,8 @@ impl LayoutEngine {
             .options
             .page_format
             .ok_or_else(super::incomplete_page)?;
-        let options = label_options(state.options, format, labels)?;
+        let options = label_options(state.options, format, labels, labels.positions.0)?;
+        let numerals = label_options(state.options, format, labels, labels.positions.1)?;
         for page in &mut pages {
             if page.columns().is_empty() {
                 continue;
@@ -74,10 +82,13 @@ impl LayoutEngine {
                 .running_head(number)
                 .map(|text| self.shape_label(state, &options, text))
                 .transpose()?;
-            let folio = self.shape_label(state, &options, &number.to_string())?;
-            let sizes = jlreq_core::PageLabels::new(
+            let folio = labels
+                .show_numbers
+                .then(|| self.shape_label(state, &numerals, &number.to_string()))
+                .transpose()?;
+            let sizes = labels.measured(
                 head.as_ref().map(size).transpose()?,
-                Some(size(&folio)?),
+                folio.as_ref().map(size).transpose()?,
             );
             let origins = format
                 .grid
@@ -92,7 +103,9 @@ impl LayoutEngine {
             page.head = head
                 .map(|title| position(title, origins.running_head()))
                 .transpose()?;
-            page.folio = Some(position(folio, origins.page_number())?);
+            page.folio = folio
+                .map(|item| position(item, origins.page_number()))
+                .transpose()?;
         }
         Ok(pages)
     }

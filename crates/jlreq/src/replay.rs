@@ -467,6 +467,26 @@ fn write_labels(out: &mut String, labels: &crate::PageLabels) {
     if let Some(even) = labels.running_head(2) {
         field_quoted(out, LabelField::Even, even);
     }
+    if labels.positions.0 != crate::LabelPosition::TopOuter {
+        field_name(out, LabelField::HeadPosition, labels.positions.0.name());
+    }
+    if labels.positions.1 != crate::LabelPosition::BottomOuter {
+        field_name(out, LabelField::NumberPosition, labels.positions.1.name());
+    }
+    if !labels.show_numbers {
+        field_name(out, LabelField::Numbers, "hide");
+    }
+    if labels.narrow {
+        field_name(out, LabelField::PairSpacing, "one-and-half");
+    }
+    match labels.inset {
+        crate::pages::LabelInset::Automatic => {},
+        crate::pages::LabelInset::OneEm => field_name(out, LabelField::Inset, "one-em"),
+        crate::pages::LabelInset::Flush => field_name(out, LabelField::Inset, "flush"),
+    }
+    if let Some(gap) = labels.gap {
+        field_i32(out, LabelField::Gap, crate::units::raw_block_extent(gap));
+    }
     out.push('\n');
 }
 
@@ -1163,6 +1183,12 @@ named!(LabelField {
     Size=>"font-size",
     Odd=>"odd-head",
     Even=>"even-head",
+    HeadPosition=>"head-position",
+    NumberPosition=>"number-position",
+    Numbers=>"numbers",
+    PairSpacing=>"pair-spacing",
+    Inset=>"inset",
+    Gap=>"gap",
 });
 
 named!(TableField {
@@ -1963,17 +1989,52 @@ impl Reader {
     }
 }
 
+fn read_label_edge(value: &str) -> Result<crate::LabelPosition, LayoutError> {
+    use crate::LabelPosition::{BottomCenter, BottomOuter, ForeEdge, TopCenter, TopOuter};
+    [TopOuter, BottomOuter, TopCenter, BottomCenter, ForeEdge]
+        .into_iter()
+        .find(|p| p.name() == value)
+        .ok_or_else(unknown_field)
+}
+
 fn read_labels(rest: &str) -> Result<crate::PageLabels, LayoutError> {
     let fields = fields_of::<LabelField>(rest)?;
     let size = fields
         .get(LabelField::Size)
         .ok_or_else(|| malformed("page labels need a font size"))?;
     let labels = crate::PageLabels::from_size(positive_units(size, OptionKind::FontSize)?);
-    match (fields.get(LabelField::Odd), fields.get(LabelField::Even)) {
-        (Some(odd), other) => labels.with_running_heads(odd, other),
-        (None, None) => Ok(labels),
-        (None, Some(_)) => Err(malformed("a double running head needs both titles")),
+    let mut labels = match (fields.get(LabelField::Odd), fields.get(LabelField::Even)) {
+        (Some(odd), other) => labels.with_running_heads(odd, other)?,
+        (None, None) => labels,
+        (None, Some(_)) => return Err(malformed("a double running head needs both titles")),
+    };
+    if let Some(head) = fields.get(LabelField::HeadPosition) {
+        labels.positions.0 = read_label_edge(head)?;
     }
+    if let Some(number) = fields.get(LabelField::NumberPosition) {
+        labels.positions.1 = read_label_edge(number)?;
+    }
+    labels.show_numbers = match fields.get(LabelField::Numbers) {
+        None | Some("show") => true,
+        Some("hide") => false,
+        _ => return Err(unknown_field()),
+    };
+    labels.narrow = match fields.get(LabelField::PairSpacing) {
+        None | Some("double") => false,
+        Some("one-and-half") => true,
+        _ => return Err(unknown_field()),
+    };
+    labels.inset = match fields.get(LabelField::Inset) {
+        None => crate::pages::LabelInset::Automatic,
+        Some("one-em") => crate::pages::LabelInset::OneEm,
+        Some("flush") => crate::pages::LabelInset::Flush,
+        _ => return Err(unknown_field()),
+    };
+    labels.gap = fields
+        .get(LabelField::Gap)
+        .map(|v| non_negative_units(v, OptionKind::LineGap).map(crate::units::block_extent))
+        .transpose()?;
+    Ok(labels)
 }
 
 fn read_table(rest: &str) -> Result<crate::document::Anchored<crate::Table>, LayoutError> {
