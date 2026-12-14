@@ -76,6 +76,7 @@ fn figure_75(en: &str, ja: &str) -> bool {
 
 fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
+        "lineOrigin" => ("line_origin", "none"),
         "dimensions" => ("dimensions", "none"),
         "span" | "checkedSpan" => ("grid_span", "none"),
         "monoLeading" => ("ruby_reading_plan", "ruby_reading_plan.tsv"),
@@ -722,8 +723,8 @@ const GRID_CALCULATIONS: [(&str, &str); 20] = [
 ];
 
 /// Require both derivations in their published order so equal dimensions in different examples stay distinct.
-fn grid_examples(mut en: &str, mut ja: &str) -> bool {
-    for (english, japanese) in GRID_CALCULATIONS {
+fn ordered_passages(mut en: &str, mut ja: &str, passages: &[(&str, &str)]) -> bool {
+    for &(english, japanese) in passages {
         let Some((_, next_en)) = en.split_once(english) else {
             return false;
         };
@@ -736,7 +737,31 @@ fn grid_examples(mut en: &str, mut ja: &str) -> bool {
     true
 }
 
+const GRID_PROGRESSION: [(&str, &str); 4] = [
+    (
+        "Characters are arranged from top to bottom, lines are arranged from right to left.",
+        "文字は上から下に，行は右から左に配置する．",
+    ),
+    (
+        "Columns are arranged from top to bottom. A book starts with the left (recto) side and progresses from right to left (see Figure 21).",
+        "段は上から下に，ページは表面から開始，右から左に配置する（左方向から右方向に本は開いていく，Figure 21）．",
+    ),
+    (
+        "Characters are arranged from left to right, and lines are arranged from top to bottom.",
+        "文字は左から右に，行は上から下に配置する．",
+    ),
+    (
+        "Columns are arranged from left to right. A book starts with the right (recto) side and progresses from left to right (see Figure 23).",
+        "段は左から右に，ページは表面から開始，左から右に配置する（右方向から左方向に本は開いていく，Figure 23）．",
+    ),
+];
+
 fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for name in ["Jlreq.PageGrid.leading_cell", "Jlreq.PageGrid.outside_grid"] {
+        require("2.3.2", name, "lineOrigin", |en, ja| {
+            ordered_passages(en, ja, &GRID_PROGRESSION)
+        });
+    }
     for (name, model) in [
         ("Jlreq.PageGrid.examples", "dimensions"),
         ("Jlreq.PageGrid.interior_gaps", "span"),
@@ -744,7 +769,9 @@ fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.checked_span", "checkedSpan"),
         ("Jlreq.PageGrid.axis_exchange", "dimensions"),
     ] {
-        require("2.4.2", name, model, grid_examples);
+        require("2.4.2", name, model, |en, ja| {
+            ordered_passages(en, ja, &GRID_CALCULATIONS)
+        });
     }
 }
 

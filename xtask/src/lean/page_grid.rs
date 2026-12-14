@@ -52,7 +52,18 @@ def dimensions (vertical : Bool) (em chars lines columns lineGap columnGap : Nat
     Nat × Nat :=
   let inline := span (span em chars 0) columns columnGap
   let block := span em lines lineGap
-  if vertical then (block, inline) else (inline, block)";
+  if vertical then (block, inline) else (inline, block)
+
+def cellStart (body index gap : Nat) : Nat :=
+  span body (index + 1) gap - body
+
+def lineOrigin (vertical : Bool) (em width lines columns leading gutter column line : Nat) :
+    Option (Nat × Nat) :=
+  if column < columns ∧ line < lines then
+    let columnStart := cellStart width column gutter
+    if vertical then some (cellStart em (lines - 1 - line) leading, columnStart)
+    else some (columnStart, cellStart em line leading)
+  else none";
 
 const EXTENT: &str = r"
 impl<A: Axis> Extent<A> {
@@ -64,6 +75,32 @@ impl<A: Axis> Extent<A> {
         let intervals = count.checked_sub(SUBTRACT)?;
         let spaces = gap.units.checked_mul(intervals)?;
         cells.checked_add(spaces).map(Self::from_units)
+    }
+    pub(crate) fn grid_origin(self, index: i32, count: i32, gap: Self) -> Option<Offset<A>> {
+        if !(0_i32..count).contains(&index) {
+            return None;
+        }
+        let end = self.grid_span(index.checked_add(1)?, gap)?;
+        end.units.checked_sub(self.units).map(Offset::from_units)
+    }
+}
+
+impl PagePoint {
+    pub(crate) const fn horizontal(inline: InlineOffset, block: BlockOffset) -> Self {
+        Self {
+            coordinates: (inline.units(), block.units()),
+        }
+    }
+
+    pub(crate) const fn vertical(block: BlockOffset, inline: InlineOffset) -> Self {
+        Self {
+            coordinates: (block.units(), inline.units()),
+        }
+    }
+
+    #[must_use]
+    pub const fn coordinates(self) -> (i32, i32) {
+        self.coordinates
     }
 }
 ";
@@ -115,6 +152,24 @@ impl PageGrid {
             size,
             ..self
         })
+    }
+    #[must_use]
+    pub fn line_origin(self, mode: WritingMode, column: i32, line: i32) -> Option<PagePoint> {
+        let inline = self
+            .line_extent
+            .grid_origin(column, self.columns, self.column_gap)?;
+        let cell = block_extent(self.em);
+        match mode {
+            WritingMode::HorizontalTb => {
+                let down = cell.grid_origin(line, self.lines, self.line_gap)?;
+                Some(PagePoint::horizontal(inline, down))
+            },
+            WritingMode::VerticalRl => {
+                let reversed = self.lines.checked_sub(1)?.checked_sub(line)?;
+                let across = cell.grid_origin(reversed, self.lines, self.line_gap)?;
+                Some(PagePoint::vertical(across, inline))
+            },
+        }
     }
     #[must_use]
     pub const fn dimensions(self, mode: WritingMode) -> (i32, i32) {
