@@ -1451,6 +1451,18 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "3.9.2",
+            0,
+            "implementation-defined how to handle characters that are not explicitly mentioned",
+            "specified how to handle characters that are not explicitly mentioned",
+        ),
+        (
+            "3.9.2",
+            1,
+            "それぞれの文字クラスに追加するか否かは，処理系定義とする",
+            "それぞれの文字クラスに追加しない",
+        ),
+        (
             "4.3.3",
             0,
             "If base text is placed around illustrations",
