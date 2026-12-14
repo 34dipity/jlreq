@@ -37,6 +37,7 @@ Count a terminating line feed only toward the stream limit.
 Count every other byte, including a carriage return, toward both limits.
 Report the first limit crossed, with the stream taking priority on a tie.
 Check the byte limits before decoding UTF-8, including on blank lines and a final line without a line feed.
+Count up to 200,000 nonblank messages after decoding UTF-8 and before parsing JSON.
 The [byte budget decision](../adr/report-the-first-byte-over-budget.md) explains how the rule applies across reads.
 
 Write each response as compact UTF-8 followed by one line feed.

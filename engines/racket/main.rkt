@@ -38,14 +38,14 @@
 (define (serve)
   (define in (current-input-port))
   (define out (current-output-port))
-  (let loop ([number : Positive-Integer 1] [total : Natural 0])
+  (let loop ([number : Positive-Integer 1] [total : Natural 0] [messages : Natural 0])
     (define-values (line consumed) (read-record in total))
     (when line
-      (define one (line->request (decode-line line number)))
+      (define one (line->request (decode-line line number) (= messages 200000)))
       (when one
         (write-response (answer one) out)
         (flush-output out))
-      (loop (add1 number) consumed))))
+      (loop (add1 number) consumed (if one (add1 messages) messages)))))
 
 (module+ main
   (with-handlers ([exn:fail? (lambda ([raised : exn:fail])

@@ -28,23 +28,27 @@ run = do
   hSetBinaryMode stdin True
   hSetBinaryMode stdout True
   hSetBuffering stdout LineBuffering
-  loop 1 0 Bytes.empty
+  loop 1 0 200000 Bytes.empty
 
-loop :: Int -> Int -> Bytes.ByteString -> IO ()
-loop line total rest = do
+loop :: Int -> Int -> Int -> Bytes.ByteString -> IO ()
+loop line total remaining rest = do
   next <- readOne total rest
   case next of
     Nothing -> pure ()
     Just (bytes, consumed, suffix) -> do
-      case Encoding.decodeUtf8' bytes of
+      left <- case Encoding.decodeUtf8' bytes of
         Left _ -> fatal ("line " ++ show line ++ ": input is not UTF-8")
-        Right text -> unless (Text.all (`elem` " \t\r") text) $ case respondWith layout (Text.unpack text) of
-          Left message -> fatal message
-          Right response -> do
-            Bytes.hPut stdout (Encoding.encodeUtf8 (Text.pack (response ++ "\n")))
-            hFlush stdout
+        Right text
+          | Text.all (`elem` " \t\r") text -> pure remaining
+          | remaining == 0 -> fatal "input exceeds the 200000 message limit"
+          | otherwise -> case respondWith layout (Text.unpack text) of
+              Left message -> fatal message
+              Right response -> do
+                Bytes.hPut stdout (Encoding.encodeUtf8 (Text.pack (response ++ "\n")))
+                hFlush stdout
+                pure (remaining - 1)
       let following = line + 1
-      following `seq` loop following consumed suffix
+      following `seq` left `seq` loop following consumed left suffix
 
 -- | Read through LF or the end of input, counting the delimiter only in the stream.
 readOne :: Int -> Bytes.ByteString -> IO (Maybe (Bytes.ByteString, Int, Bytes.ByteString))

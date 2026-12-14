@@ -1532,9 +1532,10 @@ let document_response body =
 
 (** One NDJSON line as a request, or [None] for a blank line.
     Blank lines are ignored by the protocol, so they are not an error and do not consume an answer. *)
-let request_of_line ?(number = 1) (line : string) : request option =
+let request_of_line ?(number = 1) ?(at_limit = false) (line : string) : request option =
   if not (Utf8.is_valid line) then fail "line %d: input is not UTF-8" number;
   if String.for_all Json.is_space line then None
+  else if at_limit then fail "input exceeds the 200000 message limit"
   else Some (request_of_json (Json.parse line))
 
 (** Read one request, compose it, and answer it: with a layout, or with a refusal when the request states a break strictly inside an indivisible construct.

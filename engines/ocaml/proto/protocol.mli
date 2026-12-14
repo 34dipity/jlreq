@@ -12,5 +12,5 @@ type request = { id : string; body : Json.t; version : string }
 val request_of_json : Json.t -> request
 val empty_response : Json.t
 val envelope_of_response : id:string -> response:Json.t -> Json.t
-val request_of_line : ?number:int -> string -> request option
+val request_of_line : ?number:int -> ?at_limit:bool -> string -> request option
 val answer : request -> Json.t

@@ -39,20 +39,20 @@ let read_record buffer total =
 (** Answer every line of stdin. *)
 let serve () =
   let buffer = Buffer.create 4096 in
-  let rec loop number total =
+  let rec loop number total remaining =
     match read_record buffer total with
     | None -> ()
     | Some (line, consumed) ->
-      (match Jlreq_proto.Protocol.request_of_line ~number line with
-      | None -> ()
+      match Jlreq_proto.Protocol.request_of_line ~number ~at_limit:(remaining = 0) line with
+      | None -> loop (number + 1) consumed remaining
       | Some request ->
         let answer = Jlreq_proto.Protocol.answer request in
         print_string (Jlreq_proto.Json.to_string (Jlreq_proto.Json.canonical answer));
         print_char '\n';
-        flush stdout);
-      loop (number + 1) consumed
+        flush stdout;
+        loop (number + 1) consumed (remaining - 1)
   in
-  loop 1 0
+  loop 1 0 200000
 
 let () =
   set_binary_mode_in stdin true;

@@ -37,11 +37,12 @@
 (define (member* object name)
   (hash-ref object name (lambda () absent)))
 
-(: line->request (-> String (Option request)))
-(define (line->request line)
-  (if (json-blank? line)
-      #f
-      (envelope->request (parse-one-json line))))
+(: line->request (->* (String) (Boolean) (Option request)))
+(define (line->request line [at-limit? #f])
+  (cond
+    [(json-blank? line) #f]
+    [at-limit? (fail "input exceeds the 200000 message limit")]
+    [else (envelope->request (parse-one-json line))]))
 
 (: parse-one-json (-> String Json))
 (define (parse-one-json text)
