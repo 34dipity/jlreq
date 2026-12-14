@@ -98,10 +98,10 @@ pub use paragraph::{Alignment, Break, Paragraph, ParagraphBuilder, TabAlignment,
 pub use pipeline::Composer;
 pub use region::{
     BlockHeading, DividableTable, Flow, FlowLine, FootnoteLine, FootnotePlacement, HeadingStart,
-    IllustratedRow, Illustration, IllustrationPosition, IllustrationSide, LabelPosition,
-    PageCursor, PageElement, PageElementKind, PageError, PageGrid, PageLabelPositions, PageLabels,
-    PageLayout, PagePlan, PagePosition, PlacedElement, Region, RegionPlan, RegionPlanBuilder,
-    TableFragment, UnplacedElement, WrappedIllustration, flow,
+    IllustratedRow, Illustration, IllustrationPosition, IllustrationSide, InlineHeading,
+    LabelPosition, PageCursor, PageElement, PageElementKind, PageError, PageGrid,
+    PageLabelPositions, PageLabels, PageLayout, PagePlan, PagePosition, PlacedElement, Region,
+    RegionPlan, RegionPlanBuilder, TableFragment, UnplacedElement, WrappedIllustration, flow,
 };
 pub use style::{Style, StyleBuilder, StyleError};
 

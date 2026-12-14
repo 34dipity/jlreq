@@ -30,9 +30,9 @@ fn release_selects_only_in_range_anchors() {
     let hit = paragraph == 1 && (3..6).contains(&anchor);
     kani::assert(
         released.len() == usize::from(hit)
-            && released
-                .first()
-                .is_none_or(|band| band.index == 0 && band.first == 0 && band.end == 2),
+            && released.first().is_none_or(|band| {
+                band.occupant == super::Occupant::Picture(0) && band.first == 0 && band.end == 2
+            }),
         "jlreq-law-assertion:release-at-half-open-boundaries",
     );
     kani::cover!(
@@ -71,7 +71,7 @@ fn intersecting_strips_reserve_only_the_requested_logical_edge() {
     let band = super::Reservation {
         first: start,
         end,
-        index: 0,
+        occupant: super::Occupant::Picture(0),
     };
     let mut edges = inline_extent(0)..inline_extent(4);
     let shared = band.intersects(used, after);

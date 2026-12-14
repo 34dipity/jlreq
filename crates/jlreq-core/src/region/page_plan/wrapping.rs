@@ -91,13 +91,27 @@ impl WrappedIllustration {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Occupant {
+    Picture(usize),
+    Heading(InlineExtent),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Reservation {
-    index: usize,
+    occupant: Occupant,
     first: i32,
     end: i32,
 }
 
 impl Reservation {
+    pub(super) const fn heading(first: i32, end: i32, prefix: InlineExtent) -> Self {
+        Self {
+            occupant: Occupant::Heading(prefix),
+            first,
+            end,
+        }
+    }
+
     const fn intersects(self, used: i32, after: i32) -> bool {
         self.first < after && used < self.end
     }
@@ -161,7 +175,10 @@ impl PagePlan {
         mode: WritingMode,
         band: Reservation,
     ) -> Option<(usize, PagePosition)> {
-        let (_, index, item) = self.illustrations.get(band.index)?;
+        let Occupant::Picture(number) = band.occupant else {
+            return None;
+        };
+        let (_, index, item) = self.illustrations.get(number)?;
         let slot = PageSlot {
             used: band.first,
             ..at
@@ -195,7 +212,11 @@ impl PagePlan {
             if end > self.grid.lines_per_column() {
                 return None;
             }
-            result.push(Reservation { index, first, end });
+            result.push(Reservation {
+                occupant: Occupant::Picture(index),
+                first,
+                end,
+            });
             first = end;
         }
         Some(result)
@@ -221,7 +242,18 @@ impl PagePlan {
             let mut edges = InlineExtent::zero()..self.grid.line_extent();
             for band in &active {
                 if band.intersects(at.used, after.used) {
-                    let (_, _, picture) = self.illustrations.get(band.index)?;
+                    let index = match band.occupant {
+                        Occupant::Picture(number) => number,
+                        Occupant::Heading(prefix) => {
+                            edges.start = prefix;
+                            edges.end = measure.min(edges.end);
+                            if edges.is_empty() {
+                                return None;
+                            }
+                            continue;
+                        },
+                    };
+                    let (_, _, picture) = self.illustrations.get(index)?;
                     if picture.restrict(self.grid, &mut edges).is_none() {
                         at.used = band.end;
                         continue 'place;

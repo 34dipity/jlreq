@@ -1271,13 +1271,27 @@ impl WrappedIllustration {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Occupant {
+    Picture(usize),
+    Heading(InlineExtent),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Reservation {
-    index: usize,
+    occupant: Occupant,
     first: i32,
     end: i32,
 }
 
 impl Reservation {
+    pub(super) const fn heading(first: i32, end: i32, prefix: InlineExtent) -> Self {
+        Self {
+            occupant: Occupant::Heading(prefix),
+            first,
+            end,
+        }
+    }
+
     const fn intersects(self, used: i32, after: i32) -> bool {
         self.first < after && used < self.end
     }
@@ -1337,7 +1351,10 @@ impl PagePlan {
         mode: WritingMode,
         band: Reservation,
     ) -> Option<(usize, PagePosition)> {
-        let (_, index, item) = self.illustrations.get(band.index)?;
+        let Occupant::Picture(number) = band.occupant else {
+            return None;
+        };
+        let (_, index, item) = self.illustrations.get(number)?;
         let slot = PageSlot {
             used: band.first,
             ..at
@@ -1371,7 +1388,11 @@ impl PagePlan {
             if end > self.grid.lines_per_column() {
                 return None;
             }
-            result.push(Reservation { index, first, end });
+            result.push(Reservation {
+                occupant: Occupant::Picture(index),
+                first,
+                end,
+            });
             first = end;
         }
         Some(result)
@@ -1397,7 +1418,18 @@ impl PagePlan {
             let mut edges = InlineExtent::zero()..self.grid.line_extent();
             for band in &active {
                 if band.intersects(at.used, after.used) {
-                    let (_, _, picture) = self.illustrations.get(band.index)?;
+                    let index = match band.occupant {
+                        Occupant::Picture(number) => number,
+                        Occupant::Heading(prefix) => {
+                            edges.start = prefix;
+                            edges.end = measure.min(edges.end);
+                            if edges.is_empty() {
+                                return None;
+                            }
+                            continue;
+                        },
+                    };
+                    let (_, _, picture) = self.illustrations.get(index)?;
                     if picture.restrict(self.grid, &mut edges).is_none() {
                         at.used = band.end;
                         continue 'place;
@@ -2494,6 +2526,7 @@ impl PagePlan {
             relative: Vec::new(),
             tables: Vec::new(),
             headings: BTreeMap::new(),
+            inline_headings: BTreeMap::new(),
             illustrations: Vec::new(),
             orphan: 1,
             widow: 1,
@@ -2519,6 +2552,7 @@ impl PagePlan {
         if self.grid.columns() == 1_i32
             || (self.orphan, self.widow) != (1, 1)
             || !self.bands.is_empty()
+            || !self.inline_headings.is_empty()
             || !self.illustrations.is_empty()
             || !self.relative.is_empty()
             || !self.notes.is_empty()
@@ -3563,6 +3597,17 @@ impl PageCursor {
             return None;
         };
         self.grid.position(self.mode, ordinal, line)
+    }
+
+    pub(in crate::region) fn run_in_position(self, depth: BlockExtent) -> Option<PagePosition> {
+        let em = block_extent(self.grid.em);
+        let space = em.checked_sub(depth)?;
+        if space.is_negative() {
+            return None;
+        }
+        let leading = space.checked_sub(space.half_rounded_up())?;
+        let origin = em.grid_origin(self.slot, self.grid.lines, self.grid.line_gap)?;
+        self.on_line(origin.advanced_by(leading), depth)
     }
 
     fn on_line(self, first: BlockOffset, size: BlockExtent) -> Option<PagePosition> {

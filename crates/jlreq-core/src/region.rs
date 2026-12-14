@@ -18,7 +18,9 @@
 mod grid;
 mod page_plan;
 
-pub use page_plan::{IllustrationSide, PageError, PageLayout, PagePlan, WrappedIllustration};
+pub use page_plan::{
+    IllustrationSide, InlineHeading, PageError, PageLayout, PagePlan, WrappedIllustration,
+};
 pub(crate) use page_plan::{LineSpace, NoteRow, PageSlot, Reservation};
 
 pub use grid::{

@@ -3733,8 +3733,8 @@ mod tests {
         ("[Some(at), next, beyond]", "[Some(at), next, None]"),
         ("plan.break_cost(booked, 0, None)?", "0"),
         (
-            "work.paragraph.line_extent = measure;",
-            "work.paragraph.line_extent = initial;",
+            "let measure = strip.measure;\n        work.paragraph.line_extent = measure;",
+            "let measure = strip.measure;\n        work.paragraph.line_extent = initial;",
         ),
         (
             "if line.candidate.mandatory",

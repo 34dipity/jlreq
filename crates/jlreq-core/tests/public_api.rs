@@ -4642,9 +4642,13 @@ fn page_sequence_keeps_run_in_headings_with_text_at_the_column_foot() {
             ((0, 1_000), (3_000, 1_000))
         };
         assert_eq!((start, after), pair);
-        assert!(composer.compose_page_sequence(&blocks[..2], &plan).is_err());
+        composer
+            .compose_page_sequence(&blocks[..2], &plan)
+            .expect_err("missing body");
         let long = [(&one, &style), (&wide, &style), (&one, &style)];
-        assert!(composer.compose_page_sequence(&long, &plan).is_err());
+        composer
+            .compose_page_sequence(&long, &plan)
+            .expect_err("no room for text");
         let flush = default.with_gap(extent(0)).expect("no gap");
         let compact = PagePlan::new(grid)
             .with_inline_heading(1, flush)
@@ -4657,13 +4661,14 @@ fn page_sequence_keeps_run_in_headings_with_text_at_the_column_foot() {
             [extent(1_000)]
         );
     }
-    assert!(default.with_gap(InlineExtent::from_units(-1)).is_err());
-    assert!(
-        plan.clone()
-            .with_heading(1, BlockHeading::new(2).expect("two slots"))
-            .is_err()
-    );
-    assert!(plan.with_inline_heading(1, default).is_err());
+    default
+        .with_gap(InlineExtent::from_units(-1))
+        .expect_err("negative gap");
+    plan.clone()
+        .with_heading(1, BlockHeading::new(2).expect("two slots"))
+        .expect_err("block heading collision");
+    plan.with_inline_heading(1, default)
+        .expect_err("duplicate heading");
 }
 
 #[test]

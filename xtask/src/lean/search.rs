@@ -817,16 +817,29 @@ impl Composer {
         paragraphs: &[(&Paragraph, &Style)],
         plan: &PagePlan,
     ) -> Result<(), PageError> {
-        plan.check_notes(|i| paragraphs.get(i).map(|(p, _)| (&p.text, p.writing_mode)))?;
-        plan.check_tables(|i| paragraphs.get(i).map(|(p, _)| (&p.text, p.writing_mode)))
-            .map_err(|(id, error)| {
-                self.unplaced_table = Some(id);
-                error
-            })?;
-        if !plan.valid_anchors(|i| paragraphs.get(i).map(|(p, _)| &p.text))
-            || !plan.relative_anchors(|i| paragraphs.get(i).map(|(p, _)| &p.text))
+        let body = |i: usize| {
+            paragraphs
+                .get(i)
+                .filter(|_| plan.inline_heading(i).is_none())
+        };
+        let source = |i| body(i).map(|(p, _)| (&p.text, p.writing_mode));
+        plan.check_notes(source)?;
+        plan.check_tables(source).map_err(|(id, error)| {
+            self.unplaced_table = Some(id);
+            error
+        })?;
+        if !plan.valid_anchors(|i| body(i).map(|(p, _)| &p.text))
+            || !plan.relative_anchors(|i| body(i).map(|(p, _)| &p.text))
         {
             return Err(PageError::InvalidIllustrationAnchor);
+        }
+        if let Some(index) = plan.unpaired(|i| {
+            paragraphs
+                .get(i)
+                .and_then(|(p, _)| (!p.text.clusters().is_empty()).then_some(p.writing_mode))
+        }) {
+            self.unplaced = Some(index);
+            return Err(PageError::NoPlacement);
         }
         if !plan.valid_headings(|i| {
             paragraphs
@@ -967,6 +980,9 @@ impl Composer {
         state: &State,
         line: CandidateLine,
     ) -> Result<Vec<Advance>, PageError> {
+        if let Some(heading) = work.plan.inline_heading(work.index) {
+            return self.inline_candidates(work, state, (line, heading));
+        }
         if let Some(heading) = work.plan.heading(work.index) {
             return self.heading_candidates(work, state, (line, heading));
         }
@@ -977,7 +993,10 @@ impl Composer {
         } else {
             state.booked.or_else(|| at.next())
         };
-        let beyond = state.booked.and_then(PageSlot::next);
+        let beyond = state
+            .booked
+            .filter(|_| !state.keep || state.active.is_empty())
+            .and_then(PageSlot::next);
         for start in [Some(at), next, beyond].into_iter().flatten() {
             self.charge_line(work, line)?;
             let Some((_, initial)) = work.plan.fit(start, work.paragraph.text.size().block())
@@ -1102,6 +1121,54 @@ impl Composer {
         edge.state.remaining = notes.remaining;
         edge.step.notes = notes.placed;
         Ok(())
+    }
+
+    fn inline_candidates(
+        &mut self,
+        work: &mut Work<'_>,
+        state: &State,
+        pair: (CandidateLine, InlineHeading),
+    ) -> Result<Vec<Advance>, PageError> {
+        let (line, heading) = pair;
+        let mut out = Vec::new();
+        if !line.is_last || line.source_start != 0 {
+            return Ok(out);
+        }
+        let first = PagePlan::reserved(state.at, &state.active);
+        let next = if first.used > 0_i32 || state.remaining.is_some() {
+            state.booked.or_else(|| first.next())
+        } else {
+            None
+        };
+        for at in [Some(first), next].into_iter().flatten() {
+            self.charge_line(work, line)?;
+            let Some((_, measure)) = work.plan.fit(at, work.paragraph.text.size().block()) else {
+                continue;
+            };
+            work.paragraph.line_extent = measure;
+            let (placed, _, _) = self.place_line(
+                &work.preparation(line),
+                WideOffset::zero(),
+                &mut Trace::off(),
+            )?;
+            let head = (heading, work.paragraph.writing_mode);
+            let Some((strip, position)) = work.plan.inline_space(at, head, &placed) else {
+                continue;
+            };
+            let occupied = PagePlan::reserved(at, &strip.active);
+            if !work
+                .plan
+                .above_notes(occupied, state.remaining_at(at), false)
+            {
+                continue;
+            }
+            let mut edge = self.price_slot(work, state, (line, strip))?;
+            edge.step.heading = Some(alloc::vec![position]);
+            edge.state.keep = true;
+            edge.state.trail.clear();
+            out.push(edge);
+        }
+        Ok(out)
     }
 
     fn heading_candidates(

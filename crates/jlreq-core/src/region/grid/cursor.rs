@@ -294,6 +294,17 @@ impl PageCursor {
         self.grid.position(self.mode, ordinal, line)
     }
 
+    pub(in crate::region) fn run_in_position(self, depth: BlockExtent) -> Option<PagePosition> {
+        let em = block_extent(self.grid.em);
+        let space = em.checked_sub(depth)?;
+        if space.is_negative() {
+            return None;
+        }
+        let leading = space.checked_sub(space.half_rounded_up())?;
+        let origin = em.grid_origin(self.slot, self.grid.lines, self.grid.line_gap)?;
+        self.on_line(origin.advanced_by(leading), depth)
+    }
+
     fn on_line(self, first: BlockOffset, size: BlockExtent) -> Option<PagePosition> {
         let mut position = self.grid.position(self.mode, self.ordinal, self.slot)?;
         let inline = self.grid.line_extent.grid_origin(

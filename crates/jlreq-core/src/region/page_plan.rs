@@ -17,6 +17,8 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 mod footnotes;
+mod inline_heading;
+pub use inline_heading::InlineHeading;
 mod relative;
 mod tables;
 mod wrapping;
@@ -41,6 +43,7 @@ pub struct PagePlan {
     relative: Vec<relative::Relative>,
     tables: Vec<tables::Table>,
     headings: BTreeMap<usize, BlockHeading>,
+    inline_headings: BTreeMap<usize, InlineHeading>,
     illustrations: Vec<((usize, usize), usize, WrappedIllustration)>,
     orphan: u16,
     widow: u16,
@@ -195,6 +198,7 @@ impl PagePlan {
             relative: Vec::new(),
             tables: Vec::new(),
             headings: BTreeMap::new(),
+            inline_headings: BTreeMap::new(),
             illustrations: Vec::new(),
             orphan: 1,
             widow: 1,
@@ -206,6 +210,7 @@ impl PagePlan {
         if self.grid.columns() == 1_i32
             || (self.orphan, self.widow) != (1, 1)
             || !self.bands.is_empty()
+            || !self.inline_headings.is_empty()
             || !self.illustrations.is_empty()
             || !self.relative.is_empty()
             || !self.notes.is_empty()
@@ -260,7 +265,9 @@ impl PagePlan {
     ///
     /// A paragraph can have only one heading reservation.
     pub fn with_heading(mut self, index: usize, heading: BlockHeading) -> Result<Self, InputError> {
-        if self.headings.insert(index, heading).is_some() {
+        if self.inline_headings.contains_key(&index)
+            || self.headings.insert(index, heading).is_some()
+        {
             return Err(InputError::new(
                 InputErrorCode::CrossingConstructs,
                 None,

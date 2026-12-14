@@ -143,6 +143,7 @@ items = [
   "InputErrorCode",
   "Inline",
   "InlineExtent",
+  "InlineHeading",
   "InlineOffset",
   "InvariantId",
   "LabelPosition",
