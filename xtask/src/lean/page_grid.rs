@@ -17,6 +17,7 @@ const REGION: &str = "crates/jlreq-core/src/region.rs";
 const CURSOR: &str = "crates/jlreq-core/src/region/grid/cursor.rs";
 const ELEMENTS: &str = "crates/jlreq-core/src/region/grid/cursor/elements.rs";
 const TABLE: &str = "crates/jlreq-core/src/region/grid/cursor/table.rs";
+const MARGINS: &str = "crates/jlreq-core/src/region/grid/labels.rs";
 const FIGURE: &str = "crates/jlreq-core/src/region/grid/illustration.rs";
 const FOOTNOTES: &str = "crates/jlreq-core/src/region/grid/footnotes.rs";
 const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
@@ -48,6 +49,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         (CURSOR, "elements"),
         (GRID, "footnotes"),
         (GRID, "illustration"),
+        (GRID, "labels"),
     ] {
         smt::core_module_link(required(tree, file)?, module)
             .map_err(|error| Error::Syntax(error.to_string()))?;
@@ -92,10 +94,24 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         required(tree, "crates/jlreq/src/engine/preparation.rs")?,
         SCALE,
     )?;
+    page_coordinates(tree, edge)
+}
+
+fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
+    let labels = required(tree, MARGINS)?;
+    let test = if primitives(labels, &LABELS.replace("GAP_TEST", ">")).is_ok() {
+        "<"
+    } else {
+        primitives(labels, &LABELS.replace("GAP_TEST", ">="))?;
+        "≤"
+    };
     let axis = required(tree, AXIS)?;
     for decrement in ["0", "1"] {
         if primitives(axis, &EXTENT.replace("SUBTRACT", decrement)).is_ok() {
-            let projected = TERMS.replace("SUBTRACT", decrement).replace("EDGE", edge);
+            let projected = TERMS
+                .replace("SUBTRACT", decrement)
+                .replace("EDGE", edge)
+                .replace("GAP_TEST", test);
             return definitions(tree, MODEL, "PageGrid", &projected);
         }
     }
@@ -133,6 +149,15 @@ def lineOrigin (vertical : Bool) (em width lines columns leading gutter column l
 
 def columnAddress (columns ordinal : Nat) : Nat × Nat :=
   (ordinal / columns + 1, ordinal % columns)
+
+def marginGap (vertical : Bool) (em : Nat) (specified : Option Nat) : Option Nat :=
+  match specified with
+  | none => some (if vertical then em else em + (em + 1) / 2)
+  | some gap => if em GAP_TEST gap ∨ (vertical = true ∧ em = gap) then some gap else none
+
+def marginOrigin (left top : Bool) (width height inset gap advance depth : Nat) : Int × Int :=
+  (if left then inset else (width : Int) - inset - advance,
+   if top then -(gap : Int) - depth else (height : Int) + gap)
 
 def spreadSide (vertical : Bool) (page : Nat) : Nat × Bool :=
   (page / 2, if vertical then decide (page % 2 = 1) else decide (page % 2 = 0))
@@ -2837,6 +2862,150 @@ impl BlockHeading {
 }
 ";
 
+const LABELS: &str = r"
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Inset {
+    Automatic,
+    Flush,
+    OneEm,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PageLabels {
+    head: Option<Size>,
+    number: Option<Size>,
+    inset: Inset,
+    gap: Option<BlockExtent>,
+}
+
+impl PageLabels {
+    #[must_use]
+    pub const fn new(head: Option<Size>, number: Option<Size>) -> Self {
+        Self {
+            head,
+            number,
+            inset: Inset::Automatic,
+            gap: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_inset(mut self, enabled: bool) -> Self {
+        self.inset = if enabled { Inset::OneEm } else { Inset::Flush };
+        self
+    }
+
+    #[must_use]
+    pub const fn with_gap(mut self, gap: BlockExtent) -> Self {
+        self.gap = Some(gap);
+        self
+    }
+
+    fn clearance(self, vertical: bool, em: BlockExtent) -> Option<BlockExtent> {
+        match self.gap {
+            Some(gap) => (gap GAP_TEST em || (vertical && gap == em)).then_some(gap),
+            None if vertical => Some(em),
+            None => em.checked_add(em.half_rounded_up()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PageLabelPositions {
+    head: Option<PagePoint>,
+    number: Option<PagePoint>,
+}
+
+impl PageLabelPositions {
+    #[must_use]
+    pub const fn running_head(self) -> Option<PagePoint> {
+        self.head
+    }
+
+    #[must_use]
+    pub const fn page_number(self) -> Option<PagePoint> {
+        self.number
+    }
+}
+
+struct Margins {
+    inline: InlineExtent,
+    block: BlockExtent,
+    inset: InlineExtent,
+    gap: BlockExtent,
+    left: bool,
+}
+
+impl Margins {
+    fn horizontal(&self, size: Size, top: bool) -> Option<PagePoint> {
+        let opposite = self
+            .inline
+            .checked_sub(self.inset)?
+            .checked_sub(size.inline())?;
+        if opposite.is_negative() {
+            return None;
+        }
+        let across = if self.left { self.inset } else { opposite };
+        let down = if top {
+            BlockExtent::zero()
+                .checked_sub(self.gap)?
+                .checked_sub(size.block())?
+        } else {
+            let edge = self.block.checked_add(self.gap)?;
+            edge.checked_add(size.block())?;
+            edge
+        };
+        Some(PagePoint::horizontal(
+            InlineOffset::zero().advanced_by(across),
+            BlockOffset::zero().advanced_by(down),
+        ))
+    }
+}
+
+impl PageGrid {
+    #[must_use]
+    pub fn place_labels(
+        self,
+        mode: WritingMode,
+        page: usize,
+        labels: PageLabels,
+    ) -> Option<PageLabelPositions> {
+        let Ok(columns) = usize::try_from(self.columns()) else {
+            return None;
+        };
+        let ordinal = page.checked_sub(1)?.checked_mul(columns)?;
+        let left = self.position(mode, ordinal, 0)?.is_left();
+        let mut result = PageLabelPositions {
+            head: None,
+            number: None,
+        };
+        if labels.head.is_none() && labels.number.is_none() {
+            return Some(result);
+        }
+        let vertical = mode == WritingMode::VerticalRl;
+        let physical = self.dimensions(mode);
+        let margins = Margins {
+            inline: inline_extent(physical.0),
+            block: block_extent(physical.1),
+            inset: match labels.inset {
+                Inset::Automatic if !vertical => InlineExtent::zero(),
+                Inset::Flush => InlineExtent::zero(),
+                Inset::Automatic | Inset::OneEm => inline_extent(self.em()),
+            },
+            gap: labels.clearance(vertical, block_extent(self.em()))?,
+            left,
+        };
+        if let Some(head) = labels.head {
+            result.head = Some(margins.horizontal(head, true)?);
+        }
+        if let Some(number) = labels.number {
+            result.number = Some(margins.horizontal(number, false)?);
+        }
+        Some(result)
+    }
+}
+";
+
 const EXTENT: &str = r"
 impl<A: Axis> Extent<A> {
     #[must_use]
@@ -2884,12 +3053,30 @@ impl<A: Axis> Extent<A> {
         let end = self.grid_span(index.checked_add(1)?, gap)?;
         end.units.checked_sub(self.units).map(Offset::from_units)
     }
+    pub(crate) fn checked_add(self, other: Self) -> Option<Self> {
+        self.units.checked_add(other.units).map(Self::from_units)
+    }
+
     #[must_use]
     pub const fn checked_sub(self, other: Self) -> Option<Self> {
         match self.units.checked_sub(other.units) {
             Some(units) => Some(Self::from_units(units)),
             None => None,
         }
+    }
+
+    #[must_use]
+    pub const fn half_rounded_up(self) -> Self {
+        const HALVES_PER_WHOLE: i32 = 2;
+        let half = match self.units.checked_div(HALVES_PER_WHOLE) {
+            Some(value) => value,
+            None => 0_i32,
+        };
+        let remainder = match self.units.checked_rem(HALVES_PER_WHOLE) {
+            Some(value) => value,
+            None => 0_i32,
+        };
+        Self::from_units(half.saturating_add(remainder))
     }
 }
 

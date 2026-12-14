@@ -212,6 +212,8 @@ fn figure_75(en: &str, ja: &str) -> bool {
 
 fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
+        "marginGap" => ("clearance", "none"),
+        "marginOrigin" => ("horizontal", "none"),
         "lineOrigin" => ("line_origin", "none"),
         "onPage" => ("on_page", "none"),
         "afterTable" => ("insert", "none"),
@@ -1298,6 +1300,51 @@ fn line_spacing(mut require: impl FnMut(&str, &str, &str, Premise)) {
     );
 }
 
+fn label_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.label_gap", "marginGap"),
+        ("Jlreq.PageGrid.label_default", "marginGap"),
+        ("Jlreq.PageGrid.outer_label", "marginOrigin"),
+    ] {
+        require("2.6.1", name, model, |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "positions of running heads and page numbers should be specified relative to the kihon-hanmen",
+                        "基本版面との相対的な位置関係で設定する",
+                    ),
+                    (
+                        "9 points above the kihon-hanmen",
+                        "基本版面との上下方向の空き量は9ポイント",
+                    ),
+                    (
+                        "9 points from the left edge",
+                        "基本版面との左右方向の空き量",
+                    ),
+                    (
+                        "one em space as established for the kihon-hanmen",
+                        "基本版面の文字サイズの全角アキとする",
+                    ),
+                    (
+                        "take more vertical space than the character size",
+                        "文字サイズよりやや大きくする",
+                    ),
+                    (
+                        "one em space to the right",
+                        "左端の延長線から基本版面の文字サイズの全角アキだけ右に寄せた位置",
+                    ),
+                    (
+                        "or one full-width space to left of the right edge",
+                        "右端の延長線から基本版面の文字サイズの全角アキだけ左に寄せた位置",
+                    ),
+                ],
+            )
+        });
+    }
+}
+
 fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for name in [
         "Jlreq.PageGrid.closing_capacity",
@@ -1446,6 +1493,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
                 && ja.contains("それぞれの文字クラスに追加するか否かは，処理系定義とする")
         });
     }
+    label_rules(&mut require);
     page_rules(&mut require);
     line_spacing(&mut require);
     illustration_rules(&mut require);

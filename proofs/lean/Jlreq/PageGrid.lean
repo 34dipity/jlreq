@@ -1159,4 +1159,57 @@ private theorem table_continuation_witness :
       [10,10,10,10].drop (4 - 0)) = [10,10,10,10] :=
   table_continuation 0 1 4 16 56 [] [4] [4] [10,10,10,10] (by decide) (by decide)
 
+/-- A supplied clearance must meet the minimum for the two writing modes. -/
+def marginGap (vertical : Bool) (em : Nat) (specified : Option Nat) : Option Nat :=
+  match specified with
+  | none => some (if vertical then em else em + (em + 1) / 2)
+  | some gap => if em < gap ∨ (vertical = true ∧ em = gap) then some gap else none
+
+/-- The top and bottom boxes use the same physical outer edge. -/
+def marginOrigin (left top : Bool) (width height inset gap advance depth : Nat) : Int × Int :=
+  (if left then inset else (width : Int) - inset - advance,
+   if top then -(gap : Int) - depth else (height : Int) + gap)
+
+/-- The minimum clearance includes equality only for horizontal labels on vertical pages. -/
+theorem label_gap (vertical : Bool) (em gap : Nat) :
+    marginGap vertical em (some gap) = some gap ↔
+      (if vertical then em ≤ gap else em < gap) := by
+  cases vertical <;> simp [marginGap] <;> omega
+
+/-- Round the horizontal book default upward by less than one caller unit. -/
+theorem label_default (em : Nat) (positive : 0 < em) :
+    marginGap true em none = some em ∧
+    ∃ gap, marginGap false em none = some gap ∧
+      em < gap ∧ 3 * em ≤ 2 * gap ∧ 2 * gap < 3 * em + 2 := by
+  refine ⟨rfl, em + (em + 1) / 2, rfl, ?_⟩
+  omega
+
+/-- Both boxes stay within the grid width and leave exactly the specified vertical gap. -/
+theorem outer_label (left top : Bool) (width height inset gap advance depth : Nat)
+    (fits : inset + advance ≤ width) :
+    (let origin := marginOrigin left top width height inset gap advance depth
+     0 ≤ origin.1 ∧ origin.1 + advance ≤ width ∧
+     (if left then origin.1 else (width : Int) - origin.1 - advance) = inset ∧
+     (if top then -origin.2 - depth else origin.2 - height) = gap) := by
+  cases left <;> cases top <;> simp [marginOrigin] <;> omega
+
+/-- A vertical book permits a nine-point clearance for a nine-point grid. -/
+private theorem label_gap_witness :
+    marginGap true 9 (some 9) = some 9 ↔ 9 ≤ 9 :=
+  label_gap true 9 9
+
+/-- An odd em gives a fourteen-point parallel clearance. -/
+private theorem label_default_witness :
+    marginGap true 9 none = some 9 ∧
+    ∃ gap, marginGap false 9 none = some gap ∧
+      9 < gap ∧ 3 * 9 ≤ 2 * gap ∧ 2 * gap < 3 * 9 + 2 :=
+  label_default 9 (by decide)
+
+/-- Figure 50 places the head one body em inside the left edge. -/
+private theorem outer_label_witness :
+    let origin := marginOrigin true true 298 468 9 9 36 8
+    0 ≤ origin.1 ∧ origin.1 + (36 : Nat) ≤ (298 : Nat) ∧
+    origin.1 = (9 : Nat) ∧ -origin.2 - (8 : Nat) = (9 : Nat) :=
+  outer_label true true 298 468 9 9 36 8 (by decide)
+
 end Jlreq.PageGrid

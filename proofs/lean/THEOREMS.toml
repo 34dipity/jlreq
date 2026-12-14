@@ -2013,6 +2013,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.label_gap"
+module = "Jlreq.PageGrid"
+statement = "(vertical : Bool) (em gap : Nat) : marginGap vertical em (some gap) = some gap ↔ (if vertical then em ≤ gap else em < gap)"
+type = "∀ (vertical : Bool) (em gap : Nat), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.marginGap vertical em (@Option.some.{0} Nat gap)) (@Option.some.{0} Nat gap)) (@ite.{1} Prop (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) (@LE.le.{0} Nat instLENat em gap) (@LT.lt.{0} Nat instLTNat em gap))"
+model = "Jlreq.PageGrid.marginGap"
+spec = "2.6.1"
+witness = "Jlreq.PageGrid.label_gap_witness"
+rust = "clearance"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.label_default"
+module = "Jlreq.PageGrid"
+statement = "(em : Nat) (positive : 0 < em) : marginGap true em none = some em ∧ ∃ gap, marginGap false em none = some gap ∧ em < gap ∧ 3 * em ≤ 2 * gap ∧ 2 * gap < 3 * em + 2"
+type = "∀ (em : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em), And (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.marginGap Bool.true em (@Option.none.{0} Nat)) (@Option.some.{0} Nat em)) (@Exists.{1} Nat fun (gap : Nat) => And (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.marginGap Bool.false em (@Option.none.{0} Nat)) (@Option.some.{0} Nat gap)) (And (@LT.lt.{0} Nat instLTNat em gap) (And (@LE.le.{0} Nat instLENat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3))) em) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) gap)) (@LT.lt.{0} Nat instLTNat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))) gap) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3))) em) (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))))))"
+model = "Jlreq.PageGrid.marginGap"
+spec = "2.6.1"
+witness = "Jlreq.PageGrid.label_default_witness"
+rust = "clearance"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.outer_label"
+module = "Jlreq.PageGrid"
+statement = "(left top : Bool) (width height inset gap advance depth : Nat) (fits : inset + advance ≤ width) : (let origin := marginOrigin left top width height inset gap advance depth 0 ≤ origin.1 ∧ origin.1 + advance ≤ width ∧ (if left then origin.1 else (width : Int) - origin.1 - advance) = inset ∧ (if top then -origin.2 - depth else origin.2 - height) = gap)"
+type = "∀ (left top : Bool) (width height inset gap advance depth : Nat) (fits : @LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) inset advance) width), have origin : Prod.{0, 0} Int Int := Jlreq.PageGrid.marginOrigin left top width height inset gap advance depth; And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) (@Prod.fst.{0, 0} Int Int origin)) (And (@LE.le.{0} Int Int.instLEInt (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@Prod.fst.{0, 0} Int Int origin) (@Nat.cast.{0} Int instNatCastInt advance)) (@Nat.cast.{0} Int instNatCastInt width)) (And (@Eq.{1} Int (@ite.{1} Int (@Eq.{1} Bool left Bool.true) (instDecidableEqBool left Bool.true) (@Prod.fst.{0, 0} Int Int origin) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) (@Nat.cast.{0} Int instNatCastInt width) (@Prod.fst.{0, 0} Int Int origin)) (@Nat.cast.{0} Int instNatCastInt advance))) (@Nat.cast.{0} Int instNatCastInt inset)) (@Eq.{1} Int (@ite.{1} Int (@Eq.{1} Bool top Bool.true) (instDecidableEqBool top Bool.true) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) (@Neg.neg.{0} Int Int.instNegInt (@Prod.snd.{0, 0} Int Int origin)) (@Nat.cast.{0} Int instNatCastInt depth)) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) (@Prod.snd.{0, 0} Int Int origin) (@Nat.cast.{0} Int instNatCastInt height))) (@Nat.cast.{0} Int instNatCastInt gap))))"
+model = "Jlreq.PageGrid.marginOrigin"
+spec = "2.6.1"
+witness = "Jlreq.PageGrid.outer_label_witness"
+rust = "horizontal"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
