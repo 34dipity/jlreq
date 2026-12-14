@@ -976,34 +976,7 @@ fn justfile_recipes(source: &str) -> BTreeSet<String> {
 /// Require the user-facing error-code reference and product literals to name the same set.
 fn error_code_violations(root: &Path) -> io::Result<Vec<String>> {
     let mut code = BTreeSet::new();
-    for name in [
-        "construct.rs",
-        "layout.rs",
-        "limits.rs",
-        "model.rs",
-        "normalize.rs",
-        "paragraph.rs",
-        "pipeline.rs",
-        "region.rs",
-        "style.rs",
-    ] {
-        let source = fs::read_to_string(root.join("crates/jlreq-core/src").join(name))?;
-        code.extend(quoted_error_codes(&source, '"'));
-    }
-    for name in [
-        "document.rs",
-        "engine.rs",
-        "error.rs",
-        "font.rs",
-        "options.rs",
-        "replay.rs",
-        "result.rs",
-        "units.rs",
-    ] {
-        let source = fs::read_to_string(root.join("crates/jlreq/src").join(name))?;
-        code.extend(quoted_error_codes(&source, '"'));
-    }
-    for directory in ["crates/jlreq-core/src/pipeline", "crates/jlreq/src/engine"] {
+    for directory in ["crates/jlreq-core/src", "crates/jlreq/src"] {
         for path in shared::rust_sources(&root.join(directory))? {
             let source = fs::read_to_string(path)?;
             code.extend(quoted_error_codes(&source, '"'));
@@ -1072,7 +1045,7 @@ fn quoted_error_codes(source: &str, delimiter: char) -> BTreeSet<String> {
         if inside {
             if CODE_NAMESPACES
                 .iter()
-                .any(|prefix| current.starts_with(prefix))
+                .any(|prefix| current.len() > prefix.len() && current.starts_with(prefix))
                 && current
                     .chars()
                     .all(|each| each.is_ascii_lowercase() || ".-".contains(each))
