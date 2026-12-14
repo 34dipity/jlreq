@@ -851,7 +851,7 @@ impl Composer {
         let head = (heading, work.paragraph.writing_mode);
         let mut out = Vec::new();
         let first = PagePlan::reserved(state.at, &state.active);
-        let optional = heading.start() == HeadingStart::Auto
+        let optional = (state.booked.is_some() || heading.start() == HeadingStart::Auto)
             && state.heading.is_empty()
             && (first.used > 0_i32 || state.remaining.is_some());
         let next = if optional {

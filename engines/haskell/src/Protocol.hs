@@ -1035,7 +1035,7 @@ pageSearch grid paragraphs figures registrations tables widows = do
           pending = [totalLines + widowLines grid | totalLines > 0] ++ limits
           allowBreak = case title of
             Nothing -> (slot > 0 || isJust room) && not keep
-            Just (Heading _ _ boundary) -> (used > 0 || isJust room) && prior == 0 && boundary == Automatic
+            Just (Heading _ _ boundary) -> (used > 0 || isJust room) && prior == 0 && (isJust booked || boundary == Automatic)
           here = (column,slot,totalLines,bands,if carried then pending else limits,prior,keep,room,False)
           nextSlot = fromMaybe 0 booked
           attempts = here : [(col,startAt,totalLines,[],pending,0,False,Nothing,False)

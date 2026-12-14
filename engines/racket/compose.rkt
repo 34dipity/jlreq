@@ -2542,7 +2542,7 @@
         (attempt! (if carried? (struct-copy page-state state [pending limits]) state))
         (when (if title
                   (and (or room (positive? (reserved-end state))) (zero? (page-state-taken state))
-                       (string=? (block-heading-boundary title) "auto"))
+                       (or booked (string=? (block-heading-boundary title) "auto")))
                   (and (or room (positive? (page-state-slot state))) (not (page-state-keep? state))))
           (attempt! (page-state source first (add1 (page-state-column state)) (or booked 0) total '() limits 0 #f #f #f '() #f)))
         (when (and booked (not title))

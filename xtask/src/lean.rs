@@ -3455,6 +3455,10 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        (
+            "state.booked.is_some() || heading.start() == HeadingStart::Auto",
+            "heading.start() == HeadingStart::Auto",
+        ),
         ("(at.page(), at.column())", "(at.column(), at.page())"),
         (
             "self.picture_columns().cmp(other.picture_columns())",

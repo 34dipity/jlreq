@@ -1655,7 +1655,7 @@ let page_search grid inputs registrations tables =
                 attempt (column,slot,total,bands,(if carried then pending else limits),prior,keep,room,false);
                 let allow = match heading with
                   | None -> (slot > 0 || Option.is_some room) && not keep
-                  | Some group -> prior = 0 && (used > 0 || Option.is_some room) && group.boundary = Auto in
+                  | Some group -> prior = 0 && (used > 0 || Option.is_some room) && (Option.is_some booked || group.boundary = Auto) in
                 if allow then attempt (column+1,Option.value ~default:0 booked,total,[],pending,0,false,None,false);
                 if Option.is_some booked && Option.is_none heading then
                   attempt (column+2,0,total,[],pending,0,false,None,false)
