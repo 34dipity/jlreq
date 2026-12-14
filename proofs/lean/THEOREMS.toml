@@ -297,6 +297,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Expansion.cap_invariant"
+module = "Jlreq.Expansion"
+statement = "(rem : Remainder) (amount : Int) (sites : List Site) : distributeWeighted rem amount (sites.map (limit amount)) = distributeWeighted rem amount sites"
+type = "∀ (rem : Jlreq.Remainder) (amount : Int) (sites : List.{0} Jlreq.Distribute.Site), @Eq.{1} (List.{0} Int) (Jlreq.Distribute.distributeWeighted rem amount (@List.map.{0, 0} Jlreq.Distribute.Site Jlreq.Distribute.Site (Jlreq.Expansion.limit amount) sites)) (Jlreq.Distribute.distributeWeighted rem amount sites)"
+model = "Jlreq.Expansion.limit"
+spec = "3.8.4"
+witness = "Jlreq.Expansion.cap_invariant_witness"
+rust = "distribute_adjustment_with_scratch"
+vectors = "distribute_reduction_with_scratch.tsv"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Expansion.residual_scope"
+module = "Jlreq.Expansion"
+statement = "(explicit : Bool) (stage : Option Nat) : residual explicit stage = true ↔ explicit = true ∨ stage = some 2 ∨ stage = some 3"
+type = "∀ (explicit : Bool) (stage : Option.{0} Nat), Iff (@Eq.{1} Bool (Jlreq.Expansion.residual explicit stage) Bool.true) (Or (@Eq.{1} Bool explicit Bool.true) (Or (@Eq.{1} (Option.{0} Nat) stage (@Option.some.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))) (@Eq.{1} (Option.{0} Nat) stage (@Option.some.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3)))))))"
+model = "Jlreq.Expansion.residual"
+spec = "3.8.4"
+witness = "Jlreq.Expansion.residual_scope_witness"
+rust = "apply_residual_expansion"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Expansion.stage_budget"
+module = "Jlreq.Expansion"
+statement = "(need : Nat) (capacities : List Nat) : (stages need capacities).sum = min need capacities.sum ∧ (stages need capacities).length = capacities.length ∧ ∀ count : Nat, ((stages need capacities).take count).sum = min need (capacities.take count).sum"
+type = "∀ (need : Nat) (capacities : List.{0} Nat), And (@Eq.{1} Nat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (Jlreq.Expansion.stages need capacities)) (@Min.min.{0} Nat instMinNat need (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) capacities))) (And (@Eq.{1} Nat (@List.length.{0} Nat (Jlreq.Expansion.stages need capacities)) (@List.length.{0} Nat capacities)) (∀ (count : Nat), @Eq.{1} Nat (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (@List.take.{0} Nat count (Jlreq.Expansion.stages need capacities))) (@Min.min.{0} Nat instMinNat need (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (@List.take.{0} Nat count capacities)))))"
+model = "Jlreq.Expansion.stages"
+spec = "3.8.4"
+witness = "Jlreq.Expansion.stage_budget_witness"
+rust = "apply_line_expansion"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

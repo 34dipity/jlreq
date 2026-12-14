@@ -564,11 +564,14 @@ def drawnWeighted (start : UInt64) : (Int × List (Int × Int)) × UInt64 :=
 def weightedDistributions : List (Int × List (Int × Int)) :=
   (smallWeighted ++ edgeWeighted ++ (drawEach drawnWeighted seed 128).1).eraseDups
 
-/-- The vectors of `distribute_reduction_with_scratch`: each distribution under each answer of the remainder, as the answer, the amount, the sites' weights and their ceilings, then the model's shares. -/
+/-- Reduction and expansion use the same distributions under both remainder policies.
+The file preserves the supplied ceilings while the model caps them at the request.
+`Jlreq.Expansion.cap_invariant` proves that both representations have the same shares. -/
 def distributeWeightedVectors : List String :=
   "remainder\tamount\tweights\tceilings\tshares" :: weightedDistributions.flatMap fun (amount, sites) =>
     remainders.map fun (remainder, word) =>
-      let shares := distributeWeighted remainder amount (sites.map fun (weight, ceiling) => ({ weight, ceiling } : Site))
+      let rooms := sites.map fun (weight, ceiling) => Jlreq.Expansion.limit amount ⟨weight, ceiling⟩
+      let shares := distributeWeighted remainder amount rooms
       s!"{word}\t{amount}\t{integersField (sites.map (·.1))}\t{integersField (sites.map (·.2))}\t{integersField shares}"
 
 /-- The ruby distributions of the small domain, each a total and weights: every list of at most three weights, each from `-1` to `3`, with every total from `0` to `6`. -/

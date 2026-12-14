@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Project the third-em branch of the stage-two expansion ceiling.
+//! Connect the stage-two ceiling, bounded passes and residual eligibility to their Lean definitions.
 //!
 //! The syntax check fixes the class selector, scaling chain, denominator and rounding.
 //! The numerator comes from the active Rust expression.
@@ -64,7 +64,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     let units = numerator(text)?.to_string();
     primitives(text, &SELECTOR.replace("UNITS", &units))?;
     primitives(required(tree, ARITHMETIC)?, SCALING)?;
-    definitions(tree, MODEL, "Expansion", &RESOLVED.replace("UNITS", &units))
+    definitions(tree, MODEL, "Expansion", &RESOLVED.replace("UNITS", &units))?;
+    check_stages(tree, entries, text)
 }
 
 const RESOLVED: &str = "def third (size : Nat) : Nat :=
@@ -138,6 +139,203 @@ pub(crate) fn resolve_720_units(size: i32, units: u16) -> i32 {
     match i32::try_from(ceil_div_nonneg(product, denominator)) {
         Ok(value) => value,
         Err(_) => i32::MAX,
+    }
+}
+";
+
+fn check_stages(tree: &Tree, entries: &[Entry], text: &str) -> Result<(), Error> {
+    for (name, model, function) in [
+        ("stage_budget", "stages", "apply_line_expansion"),
+        ("residual_scope", "residual", "apply_residual_expansion"),
+        (
+            "cap_invariant",
+            "limit",
+            "distribute_adjustment_with_scratch",
+        ),
+    ] {
+        let theorem = format!("Jlreq.Expansion.{name}");
+        let term = format!("Jlreq.Expansion.{model}");
+        if !entries
+            .iter()
+            .any(|entry| entry.name == theorem && entry.model == term && entry.rust == function)
+        {
+            return Err(Error::Missing(theorem));
+        }
+    }
+    for extremum in ["min", "max"] {
+        for operator in ["||", "&&"] {
+            let grammar = STAGES
+                .replace("EXTREMUM", extremum)
+                .replace("OPERATOR", operator);
+            if primitives(text, &grammar).is_ok() {
+                let projected = TERMS
+                    .replace("EXTREMUM", extremum)
+                    .replace("OPERATOR", operator);
+                return definitions(tree, MODEL, "Expansion", &projected);
+            }
+        }
+    }
+    Err(Error::Unsupported("expansion stage or reserve"))
+}
+
+const TERMS: &str = "def residual (explicit : Bool) (stage : Option Nat) : Bool :=
+  explicit OPERATOR stage.any (fun n => decide (2 ≤ n ∧ n ≤ 3))
+
+def stages (need : Nat) : List Nat → List Nat
+  | [] => []
+  | cap :: rest => EXTREMUM need cap :: stages (need - EXTREMUM need cap) rest
+
+def limit (amount : Int) (site : Site) : Site :=
+  ⟨site.weight, min site.ceiling (max amount 0)⟩";
+
+/// The supported passes keep the original site order and deduct the amount just distributed.
+/// The allocation grammar includes the missing-slot case and the additive write to the adjustment.
+const STAGES: &str = r"
+fn apply_line_expansion(
+    context: &mut LineAdjustmentContext<'_>,
+    amount: i64,
+    adjustments: &mut [i32],
+    scratch: &mut LineScratch,
+) {
+    context.record_expansion_sites(&scratch.expansion_sites);
+    let paragraph = context.paragraph;
+    let style = context.style;
+    let line = context.recorder.line;
+    let line_start = context.recorder.start;
+    let line_end = context.recorder.end;
+    let trace = &mut *context.recorder.trace;
+    let mut remaining = amount;
+    for stage in 1_u8..=3 {
+        if remaining == 0 {
+            return;
+        }
+        scratch.distribution_sites.clear();
+        scratch
+            .distribution_sites
+            .extend(scratch.expansion_sites.iter().enumerate().filter_map(
+                |(index, site)| match site {
+                    ExpansionSite::Site {
+                        weight,
+                        bounded: Some((cap, site_stage)),
+                        ..
+                    } if *site_stage == stage => Some((index, *weight, Some(*cap))),
+                    ExpansionSite::None | ExpansionSite::Site { .. } => None,
+                },
+            ));
+        let capacity = scratch
+            .distribution_sites
+            .iter()
+            .fold(0_i64, |sum, (_, _, cap)| {
+                sum.saturating_add(i64::from(cap.unwrap_or(0_i32)))
+            });
+        let take = remaining.EXTREMUM(capacity);
+        distribute_adjustment_with_scratch(
+            take,
+            &scratch.distribution_sites,
+            style.remainder(),
+            AdjustmentAllocation {
+                adjustments,
+                scratch: &mut scratch.distribution,
+            },
+        );
+        remaining = remaining.saturating_sub(take);
+        if trace.wants(Categories::EXPAND) {
+            trace.push(
+                line_site(paragraph, line, line_start, line_end),
+                Fact::ExpansionStage {
+                    stage,
+                    sites: scratch.distribution_sites.len(),
+                    capacity,
+                    taken: take,
+                    remaining,
+                },
+            );
+        }
+    }
+
+    if remaining == 0 {
+        return;
+    }
+    apply_residual_expansion(context, remaining, adjustments, scratch);
+}
+fn apply_residual_expansion(
+    context: &mut LineAdjustmentContext<'_>,
+    remaining: i64,
+    adjustments: &mut [i32],
+    scratch: &mut LineScratch,
+) {
+    let paragraph = context.paragraph;
+    let style = context.style;
+    let line = context.recorder.line;
+    let line_start = context.recorder.start;
+    let line_end = context.recorder.end;
+    let trace = &mut *context.recorder.trace;
+    scratch.distribution_sites.clear();
+    scratch
+        .distribution_sites
+        .extend(scratch.expansion_sites.iter().enumerate().filter_map(
+            |(index, site)| match site {
+                ExpansionSite::Site {
+                    weight,
+                    bounded,
+                    residual,
+                } if *residual OPERATOR bounded.is_some_and(|(_, stage)| (2..=3).contains(&stage)) => {
+                    Some((index, *weight, None))
+                },
+                ExpansionSite::None | ExpansionSite::Site { .. } => None,
+            },
+        ));
+    distribute_adjustment_with_scratch(
+        remaining,
+        &scratch.distribution_sites,
+        style.remainder(),
+        AdjustmentAllocation {
+            adjustments,
+            scratch: &mut scratch.distribution,
+        },
+    );
+    if trace.wants(Categories::EXPAND) {
+        trace.push(
+            line_site(paragraph, line, line_start, line_end),
+            Fact::ExpansionResidual {
+                sites: scratch.distribution_sites.len(),
+                amount: remaining,
+            },
+        );
+    }
+}
+fn distribute_adjustment_with_scratch(
+    amount: i64,
+    sites: &[(usize, i32, Option<i32>)],
+    remainder: Remainder,
+    allocation: AdjustmentAllocation<'_>,
+) {
+    let AdjustmentAllocation {
+        adjustments,
+        scratch,
+    } = allocation;
+    if amount <= 0 {
+        return;
+    }
+    scratch.weights.clear();
+    scratch
+        .weights
+        .extend(sites.iter().map(|&(_, weight, _)| weight));
+    scratch.capacities.clear();
+    scratch
+        .capacities
+        .extend(sites.iter().map(|&(index, _, cap)| {
+            adjustments.get(index).map_or(0, |adjustment| {
+                cap.map_or(amount, |cap| {
+                    i64::from(cap).saturating_sub(i64::from(*adjustment)).max(0)
+                })
+            })
+        }));
+    weighted_shares_into(amount, remainder, scratch);
+    for (&(index, _, _), addition) in sites.iter().zip(&scratch.assigned) {
+        if let Some(adjustment) = adjustments.get_mut(index) {
+            *adjustment = adjustment.saturating_add(clamp_i32(*addition));
+        }
     }
 }
 ";
