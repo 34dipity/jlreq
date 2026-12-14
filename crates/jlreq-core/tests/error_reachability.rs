@@ -13,6 +13,10 @@
 //! Each witness below is the smallest input that reaches its code,
 //! which also makes this file the worked catalogue of what each code actually means.
 
+mod composition_support;
+mod text_support;
+use composition_support::FixtureError;
+
 use std::collections::BTreeSet;
 use std::error::Error;
 
@@ -61,7 +65,7 @@ fn reference_is_present() -> bool {
         .is_ok_and(|metadata| metadata.is_file())
 }
 
-fn documented() -> Result<BTreeSet<String>, Box<dyn Error>> {
+fn documented() -> std::io::Result<BTreeSet<String>> {
     let table = fs::read_to_string(workspace_root().join("docs/error-codes.md"))?;
     Ok(table
         .lines()
@@ -74,12 +78,8 @@ fn documented() -> Result<BTreeSet<String>, Box<dyn Error>> {
 }
 
 fn text(source: &str, advance: i32) -> Result<ShapedText, InputError> {
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
-            InlineExtent::from_units(advance),
-        )
-    });
+    let clusters = text_support::characters(source)
+        .map(|(range, _)| Cluster::new(range, InlineExtent::from_units(advance)));
     ShapedText::new(source, Size::square(1_000)?, Frame::FullEm, clusters)
 }
 
@@ -90,28 +90,26 @@ struct Witness {
 }
 
 fn from_input(code: &'static str, result: Result<impl Sized, InputError>) -> Witness {
-    Witness {
-        code,
-        produced: result
-            .err()
-            .into_iter()
-            .map(|error| error.code().as_str().to_owned())
-            .collect(),
-    }
+    let produced = match result {
+        Err(error) => vec![error.code().as_str().to_owned()],
+        Ok(_) => Vec::new(),
+    };
+    Witness { code, produced }
 }
 
 /// The paragraph that reaches a code by composing rather than by failing to build.
-fn composed(code: &'static str, paragraph: &Paragraph, style: &Style) -> Witness {
-    let mut produced = Vec::new();
-    if let Ok(layout) = jlreq_core::compose(paragraph, style) {
-        produced.extend(
-            layout
-                .diagnostics()
-                .iter()
-                .map(|diagnostic| diagnostic.code().to_owned()),
-        );
-    }
-    Witness { code, produced }
+fn composed(
+    code: &'static str,
+    paragraph: &Paragraph,
+    style: &Style,
+) -> Result<Witness, FixtureError> {
+    let layout = jlreq_core::compose(paragraph, style)?;
+    let produced = layout
+        .diagnostics()
+        .iter()
+        .map(|diagnostic| diagnostic.code().to_owned())
+        .collect();
+    Ok(Witness { code, produced })
 }
 
 fn shaped_text_witnesses(size: Size) -> Vec<Witness> {
@@ -238,7 +236,7 @@ fn ruby_constructor_witnesses(annotation: &ShapedText) -> Result<Vec<Witness>, I
 }
 
 /// One witness per code, each the smallest input that reaches it.
-fn witnesses() -> Result<Vec<Witness>, Box<dyn Error>> {
+fn witnesses() -> Result<Vec<Witness>, InputError> {
     let one = Size::square(1_000)?;
     let plain = text("日本", 1_000)?;
     let annotation = text("ル", 500)?;
@@ -467,29 +465,26 @@ fn style_witnesses() -> Vec<Witness> {
 }
 
 fn from_style(code: &'static str, result: Result<Style, jlreq_core::StyleError>) -> Witness {
-    Witness {
-        code,
-        produced: result
-            .err()
-            .into_iter()
-            .map(|error| error.code().to_owned())
-            .collect(),
-    }
+    let produced = match result {
+        Err(error) => vec![error.code().to_owned()],
+        Ok(_) => Vec::new(),
+    };
+    Witness { code, produced }
 }
 
 /// The codes a composition reaches rather than a validation: the four resource limits, the two line diagnostics, and the frame contradiction.
-fn composed_witnesses() -> Result<Vec<Witness>, Box<dyn Error>> {
+fn composed_witnesses() -> Result<Vec<Witness>, FixtureError> {
     let mut found = Vec::new();
     let style = Style::default();
 
     let overfull =
         Paragraph::builder(text("日本", 1_000)?, InlineExtent::from_units(1_000)).build()?;
-    found.push(composed("layout.overfull", &overfull, &style));
+    found.push(composed("layout.overfull", &overfull, &style)?);
 
     let widow = Paragraph::builder(text("日", 1_000)?, InlineExtent::from_units(4_000))
         .widow(Widow::MinimumClusters(2))
         .build()?;
-    found.push(composed("layout.widow", &widow, &style));
+    found.push(composed("layout.widow", &widow, &style)?);
 
     let contradiction = Paragraph::builder(
         ShapedText::new(
@@ -505,7 +500,7 @@ fn composed_witnesses() -> Result<Vec<Witness>, Box<dyn Error>> {
         "layout.frame-contradicts-advance",
         &contradiction,
         &style,
-    ));
+    )?);
 
     for (code, limits) in [
         (
@@ -541,19 +536,17 @@ fn composed_witnesses() -> Result<Vec<Witness>, Box<dyn Error>> {
         let mut composer = Composer::with_limits(limits);
         found.push(Witness {
             code,
-            produced: composer
-                .compose(&paragraph, &style)
-                .err()
-                .into_iter()
-                .map(|error| error.code().to_owned())
-                .collect(),
+            produced: match composer.compose(&paragraph, &style) {
+                Err(error) => vec![error.code().to_owned()],
+                Ok(_) => Vec::new(),
+            },
         });
     }
     Ok(found)
 }
 
 /// The codes the block axis reaches: a plan's own numbers, and what a flow could not do.
-fn flow_witnesses() -> Result<Vec<Witness>, Box<dyn Error>> {
+fn flow_witnesses() -> Result<Vec<Witness>, FixtureError> {
     let mut found = Vec::new();
     for (code, plan) in [
         (
@@ -570,25 +563,12 @@ fn flow_witnesses() -> Result<Vec<Witness>, Box<dyn Error>> {
             RegionPlan::builder(BlockExtent::from_units(1_000)).count(0),
         ),
     ] {
-        found.push(Witness {
-            code,
-            produced: plan
-                .build()
-                .err()
-                .into_iter()
-                .map(|error| error.code().as_str().to_owned())
-                .collect(),
-        });
+        found.push(from_input(code, plan.build()));
     }
-    found.push(Witness {
-        code: "input.invalid-line-extent",
-        produced: FlowLine::new(0..1, BlockExtent::from_units(-1), 0)
-            .err()
-            .into_iter()
-            .map(|error| error.code().as_str().to_owned())
-            .collect(),
-    });
-
+    found.push(from_input(
+        "input.invalid-line-extent",
+        FlowLine::new(0..1, BlockExtent::from_units(-1), 0),
+    ));
     let run = [
         FlowLine::new(0..3, BlockExtent::from_units(1_000), 0)?,
         FlowLine::new(3..6, BlockExtent::from_units(1_000), 0)?,

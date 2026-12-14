@@ -11,6 +11,8 @@
 //! To adopt an intended change, run the suite with `JLREQ_BLESS=1` and read the diff before committing it.
 //! A golden that changes without a reason stated in the commit message is the finding, not the noise.
 
+mod text_support;
+
 use std::error::Error;
 use std::fmt::{self, Write as _};
 use std::fs;
@@ -45,12 +47,8 @@ struct Scenario {
 }
 
 fn shaped(source: &str, frame: Frame) -> Result<ShapedText, InputError> {
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
-            jlreq_core::InlineExtent::from_units(1_000),
-        )
-    });
+    let clusters = text_support::characters(source)
+        .map(|(range, _)| Cluster::new(range, jlreq_core::InlineExtent::from_units(1_000)));
     ShapedText::new(source, Size::square(1_000)?, frame, clusters)
 }
 
@@ -468,8 +466,7 @@ fn the_corpus_still_reaches_every_family_it_names() -> Result<(), Box<dyn Error>
     let mut seen = Vec::new();
     for scenario in corpus()? {
         let mut trace = Trace::with_categories(scenario.categories);
-        let _composed =
-            jlreq_core::compose_traced(&scenario.paragraph, &scenario.style, &mut trace);
+        jlreq_core::compose_traced(&scenario.paragraph, &scenario.style, &mut trace)?;
         check!(
             !trace.is_truncated(),
             "{}: the recorded trace hit its ceiling, so the golden is incomplete",

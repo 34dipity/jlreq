@@ -14,6 +14,10 @@
 //!
 //! [ADR 0017]: ../../../docs/adr/0017-normalized-line-geometry.md
 
+mod composition_support;
+mod text_support;
+use composition_support::FixtureError;
+
 use std::error::Error;
 
 mod check_support;
@@ -40,10 +44,10 @@ fn compose(
     source: &str,
     frame: Frame,
     advance: &dyn Fn(char) -> i32,
-) -> Result<Layout, Box<dyn Error>> {
-    let clusters = source.char_indices().map(|(start, character)| {
+) -> Result<Layout, FixtureError> {
+    let clusters = text_support::characters(source).map(|(range, character)| {
         Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
+            range,
             jlreq_core::InlineExtent::from_units(advance(character)),
         )
     });
@@ -141,8 +145,8 @@ fn a_middle_dot_is_trimmed_on_both_sides() -> Result<(), Box<dyn Error>> {
             .map(|placement| (placement.inline().units(), placement.advance().units()))
             .collect::<Vec<_>>(),
         vec![
-            (0, EM.saturating_add(QUARTER)),
-            (EM.saturating_add(QUARTER), HALF.saturating_add(QUARTER)),
+            (0, EM + QUARTER),
+            (EM + QUARTER, HALF + QUARTER),
             (2 * EM, EM),
         ]
     );

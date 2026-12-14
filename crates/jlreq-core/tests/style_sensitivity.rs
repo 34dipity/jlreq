@@ -17,6 +17,8 @@
 //! This is a coverage statement, not a conformance one: the conformance suite says a question is answered *correctly*, and this says only that it is answered at all.
 //! It is cheap enough to keep because it is the shape of check that found three construct defects — sweep the parameter rather than trust the one value a fixture happened to pick.
 
+mod text_support;
+
 use core::fmt::Write as _;
 use jlreq_core::style::{
     AdjustmentPreference, AmbiguousContext, ExpansionOrder, GroupRubyDistribution,
@@ -68,12 +70,10 @@ impl From<core::fmt::Error> for TestError {
 }
 
 fn shaped(source: &str) -> Result<jlreq_core::ShapedText, TestError> {
-    let clusters: Vec<_> = source
-        .char_indices()
-        .map(|(start, character)| {
-            let end = start.saturating_add(character.len_utf8());
+    let clusters: Vec<_> = text_support::characters(source)
+        .map(|(range, character)| {
             let advance = if character.is_ascii() { EM / 2 } else { EM };
-            let cluster = Cluster::new(start..end, jlreq_core::InlineExtent::from_units(advance));
+            let cluster = Cluster::new(range, jlreq_core::InlineExtent::from_units(advance));
             if character.is_ascii() {
                 cluster.with_frame(Frame::Proportional)
             } else {
@@ -136,11 +136,9 @@ fn ruby_paragraph(kind: RubyKind, extent: i32) -> Result<Paragraph, TestError> {
 
 /// The same text with every cluster proportional, so that a code point the tables do not list can be classified by its frame rather than as an ideograph and the two answers differ.
 fn proportional(source: &str) -> Result<jlreq_core::ShapedText, TestError> {
-    let clusters: Vec<_> = source
-        .char_indices()
-        .map(|(start, character)| {
-            let end = start.saturating_add(character.len_utf8());
-            Cluster::new(start..end, jlreq_core::InlineExtent::from_units(EM / 2))
+    let clusters: Vec<_> = text_support::characters(source)
+        .map(|(range, _)| {
+            Cluster::new(range, jlreq_core::InlineExtent::from_units(EM / 2))
                 .with_frame(Frame::Proportional)
         })
         .collect();
@@ -173,8 +171,7 @@ fn short_ruby_paragraph(extent: i32) -> Result<Paragraph, TestError> {
 fn corpus() -> Result<Vec<Paragraph>, TestError> {
     let mut corpus = Vec::new();
 
-    for steps in 4..=24_i32 {
-        let extent = steps.saturating_mul(EM) / 2;
+    for extent in (2_000..=12_000_i32).step_by(500) {
         for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
             for source in [
                 "「引用」と（注記）、そして句読点。",
@@ -272,9 +269,17 @@ fn tells_them_apart(
     corpus: &[Paragraph],
     answers: &[Result<Style, StyleError>],
 ) -> Result<bool, TestError> {
-    let refusals: Vec<Option<&StyleError>> =
-        answers.iter().map(|answer| answer.as_ref().err()).collect();
-    if refusals.windows(2).any(|pair| pair[0] != pair[1]) {
+    let refusals: Vec<Option<&StyleError>> = answers
+        .iter()
+        .map(|answer| match answer {
+            Ok(_) => None,
+            Err(error) => Some(error),
+        })
+        .collect();
+    if refusals
+        .windows(2)
+        .any(|pair| matches!(pair, [a,b] if a != b))
+    {
         return Ok(true);
     }
     let styles: Vec<&Style> = answers

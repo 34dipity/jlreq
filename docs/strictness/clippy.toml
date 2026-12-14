@@ -59,9 +59,6 @@
 [files."crates/jlreq-core/src/spec.rs"]
 "clippy::indexing_slicing" = 5
 
-[files."crates/jlreq-core/tests/style_sensitivity.rs"]
-"clippy::indexing_slicing" = 2
-
 [files."crates/jlreq-core/tests/trace_goldens.rs"]
 "clippy::disallowed_methods" = 3
 

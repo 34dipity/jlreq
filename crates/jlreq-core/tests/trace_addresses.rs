@@ -17,6 +17,8 @@
 //! `layout.widow` cited §3.1.9, the space after a closing bracket, a full stop or a comma at the line end, while the trace's `widow.pass` cited §3.5.4 for the decision the diagnostic reports; the suite had written the wrong address into its expectation, and both reference engines had copied it from there.
 //! Every code the core reports is declared once with its address, `docs/error-codes.md` states that address to adopters, and the tests below hold every diagnostic to both and to the heading of the section it cites.
 
+mod text_support;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
@@ -70,7 +72,7 @@ fn workspace_root() -> PathBuf {
 }
 
 /// Every inventoried rule address, with the specification's own heading for it.
-fn rule_names() -> Result<BTreeMap<String, String>, Box<dyn Error>> {
+fn rule_names() -> io::Result<BTreeMap<String, String>> {
     let source = fs::read_to_string(workspace_root().join("spec/derived/rules.tsv"))?;
     Ok(source
         .lines()
@@ -85,12 +87,8 @@ fn rule_names() -> Result<BTreeMap<String, String>, Box<dyn Error>> {
 }
 
 fn shaped(source: &str, frame: Frame) -> Result<ShapedText, InputError> {
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
-            jlreq_core::InlineExtent::from_units(1_000),
-        )
-    });
+    let clusters = text_support::characters(source)
+        .map(|(range, _)| Cluster::new(range, jlreq_core::InlineExtent::from_units(1_000)));
     ShapedText::new(source, Size::square(1_000)?, frame, clusters)
 }
 
@@ -136,7 +134,7 @@ fn a_construct_event_cites_the_section_that_states_that_construct() -> Result<()
     let names = rule_names()?;
     let paragraph = every_construct()?;
     let mut trace = Trace::with_categories(Categories::ALL);
-    let _composed = jlreq_core::compose_traced(&paragraph, &Style::default(), &mut trace);
+    jlreq_core::compose_traced(&paragraph, &Style::default(), &mut trace)?;
     check!(!trace.is_truncated());
 
     let mut checked = Vec::new();
@@ -186,8 +184,7 @@ fn the_reference_mark_event_cites_its_own_section() -> Result<(), Box<dyn Error>
         .find_map(|line| {
             let mut cells = line.split('\t');
             let address = cells.next()?;
-            let _anchor = cells.next()?;
-            let english = cells.next()?;
+            let english = cells.nth(1)?;
             (address == "4.2.3").then(|| english.to_owned())
         })
         .unwrap_or_default();

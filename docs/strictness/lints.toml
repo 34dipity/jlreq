@@ -24,10 +24,6 @@
 [opaque-macro-syntax]
 
 [owned-trait-object]
-"crates/jlreq-core/tests/annotation_box.rs" = 2
-"crates/jlreq-core/tests/error_reachability.rs" = 4
-"crates/jlreq-core/tests/frame_normalization.rs" = 1
-"crates/jlreq-core/tests/trace_addresses.rs" = 1
 
 [trait-object-alias]
 
@@ -55,15 +51,11 @@
 
 [discarded-result]
 "crates/jlreq-core/src/pipeline/placement.rs" = 1
-"crates/jlreq-core/tests/error_reachability.rs" = 6
-"crates/jlreq-core/tests/style_sensitivity.rs" = 1
 "fuzz/fuzz_targets/high_level_layout.rs" = 2
 
 [dropped-computation]
 
 [ignored-computation]
-"crates/jlreq-core/tests/trace_addresses.rs" = 2
-"crates/jlreq-core/tests/trace_goldens.rs" = 1
 
 [direct-json-input]
 
@@ -109,14 +101,7 @@
 "crates/jlreq-core/src/trace.rs" = 1
 "crates/jlreq-core/src/trace/render.rs" = 1
 "crates/jlreq-core/src/verify.rs" = 8
-"crates/jlreq-core/tests/annotation_box.rs" = 1
-"crates/jlreq-core/tests/error_reachability.rs" = 1
-"crates/jlreq-core/tests/frame_normalization.rs" = 4
-"crates/jlreq-core/tests/public_api.rs" = 11
 "crates/jlreq-core/tests/region_flow.rs" = 18
-"crates/jlreq-core/tests/style_sensitivity.rs" = 3
-"crates/jlreq-core/tests/trace_addresses.rs" = 1
-"crates/jlreq-core/tests/trace_goldens.rs" = 1
 
 [wrapping-counter]
 

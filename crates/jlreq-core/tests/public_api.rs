@@ -4,6 +4,8 @@
 
 //! Black-box acceptance tests for the intentionally small public API.
 
+mod text_support;
+
 use jlreq_core::{
     Alignment, Break, Cluster, ClusterRole, Composer, CompositionLimits, CompositionResource,
     Construct, CoordinateTransform, Frame, InputErrorCode, Paragraph, Ruby, RubyKind, RubyRun,
@@ -62,12 +64,8 @@ macro_rules! compose_ok {
 }
 
 fn shaped(source: &str, frame: Frame, advance: i32) -> Result<ShapedText, jlreq_core::InputError> {
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
-            jlreq_core::InlineExtent::from_units(advance),
-        )
-    });
+    let clusters = text_support::characters(source)
+        .map(|(range, _)| Cluster::new(range, jlreq_core::InlineExtent::from_units(advance)));
     ShapedText::new(source, Size::square(1_000)?, frame, clusters)
 }
 
@@ -334,9 +332,9 @@ fn tate_chu_yoko_punctuation_boundaries_follow_the_directional_half_em_rules() {
 
     for (source, expected_digits, expected_following, expected_extent) in cases {
         let digit_start = source.find('1').expect("fixture contains a digit run");
-        let clusters = source.char_indices().map(|(start, character)| {
+        let clusters = text_support::characters(source).map(|(range, character)| {
             let cluster = Cluster::new(
-                start..start.saturating_add(character.len_utf8()),
+                range,
                 jlreq_core::InlineExtent::from_units(if character.is_ascii_digit() {
                     500
                 } else {
@@ -358,7 +356,7 @@ fn tate_chu_yoko_punctuation_boundaries_follow_the_directional_half_em_rules() {
         .expect("valid punctuation fixture");
         let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(4_000))
             .constructs([Construct::tate_chu_yoko(
-                digit_start..digit_start.saturating_add(2),
+                digit_start..digit_start.checked_add(2).expect("two fixture digits"),
             )])
             .writing_mode(WritingMode::VerticalRl)
             .build()
@@ -685,7 +683,7 @@ fn every_policy_answer_round_trips_through_its_published_name() {
             .iter()
             .filter(|(_, answer)| *answer != "loose")
             .count(),
-        Style::QUESTIONS.saturating_sub(1)
+        Style::QUESTIONS - 1
     );
 
     assert_eq!(
@@ -804,9 +802,9 @@ fn classification_choices_change_black_box_spacing_and_breaks() {
 #[test]
 fn table_one_spaces_japanese_and_western_text_by_the_referents_em() {
     fn positions(source: &str) -> (Vec<i32>, i32) {
-        let clusters = source.char_indices().map(|(start, character)| {
+        let clusters = text_support::characters(source).map(|(range, character)| {
             let cluster = Cluster::new(
-                start..start.saturating_add(character.len_utf8()),
+                range,
                 jlreq_core::InlineExtent::from_units(if character.is_ascii() {
                     400
                 } else {
@@ -851,14 +849,10 @@ fn decimal_positions(
     role: Option<(usize, ClusterRole)>,
     mode: WritingMode,
 ) -> Result<(Vec<i32>, i32), FixtureError> {
-    let clusters = source
-        .char_indices()
+    let clusters = text_support::characters(source)
         .enumerate()
-        .map(|(ordinal, (start, character))| {
-            let cluster = Cluster::new(
-                start..start.saturating_add(character.len_utf8()),
-                jlreq_core::InlineExtent::from_units(1_000),
-            );
+        .map(|(ordinal, (range, _))| {
+            let cluster = Cluster::new(range, jlreq_core::InlineExtent::from_units(1_000));
             match role {
                 Some((target, kind)) if target == ordinal => cluster.with_role(kind),
                 Some(_) | None => cluster,
@@ -947,9 +941,9 @@ fn western_word_space_collapses_only_at_true_line_edges() {
         alignment: Alignment,
         line_extent: i32,
     ) -> jlreq_core::Layout {
-        let clusters = source.char_indices().map(|(start, character)| {
+        let clusters = text_support::characters(source).map(|(range, character)| {
             Cluster::new(
-                start..start.saturating_add(character.len_utf8()),
+                range,
                 jlreq_core::InlineExtent::from_units(if character == ' ' { 333 } else { 500 }),
             )
         });
@@ -1009,25 +1003,22 @@ fn western_word_space_collapses_only_at_true_line_edges() {
 }
 
 fn warichu_note_text(source: &str) -> Result<ShapedText, jlreq_core::InputError> {
-    let last = source.chars().count().saturating_sub(1);
     let main_size = Size::square(1_000)?;
     let note_size = Size::square(500)?;
-    let clusters = source
-        .char_indices()
-        .enumerate()
-        .map(|(ordinal, (start, character))| {
-            let is_bracket = matches!(character, '(' | ')');
-            let cluster = Cluster::new(
-                start..start.saturating_add(character.len_utf8()),
-                jlreq_core::InlineExtent::from_units(if is_bracket { 1_000 } else { 500 }),
-            )
-            .with_size(if is_bracket { main_size } else { note_size });
-            if is_bracket && (ordinal == 0 || ordinal == last) {
-                cluster.with_role(ClusterRole::WarichuBracket)
-            } else {
-                cluster
-            }
-        });
+    let clusters = text_support::characters(source).map(|(range, character)| {
+        let outside = range.start == 0 || range.end == source.len();
+        let is_bracket = matches!(character, '(' | ')');
+        let cluster = Cluster::new(
+            range,
+            jlreq_core::InlineExtent::from_units(if is_bracket { 1_000 } else { 500 }),
+        )
+        .with_size(if is_bracket { main_size } else { note_size });
+        if is_bracket && outside {
+            cluster.with_role(ClusterRole::WarichuBracket)
+        } else {
+            cluster
+        }
+    });
     ShapedText::new(source, main_size, Frame::FullEm, clusters)
 }
 
@@ -1070,9 +1061,9 @@ fn warichu_builds_two_balanced_sublines() {
 
     {
         let source = " A B ";
-        let clusters = source.char_indices().map(|(start, character)| {
+        let clusters = text_support::characters(source).map(|(range, character)| {
             Cluster::new(
-                start..start.saturating_add(character.len_utf8()),
+                range,
                 jlreq_core::InlineExtent::from_units(if character == ' ' { 167 } else { 250 }),
             )
             .with_size(Size::square(500).expect("positive small-note size"))
@@ -1154,16 +1145,13 @@ fn warichu_can_straddle_main_lines() {
 fn the_reduction_ladder_does_not_reach_the_seam_between_a_warichu_s_sublines() {
     fn note() -> ShapedText {
         let clusters =
-            "※〈〉あ※"
-                .char_indices()
+            text_support::characters("※〈〉あ※")
                 .enumerate()
-                .map(|(ordinal, (start, character))| {
+                .map(|(ordinal, (range, _))| {
                     let inside = (1..=3).contains(&ordinal);
                     let advance = if inside { 500 } else { 1_000 };
-                    let cluster = Cluster::new(
-                        start..start.saturating_add(character.len_utf8()),
-                        jlreq_core::InlineExtent::from_units(advance),
-                    );
+                    let cluster =
+                        Cluster::new(range, jlreq_core::InlineExtent::from_units(advance));
                     if inside {
                         cluster.with_size(Size::square(500).expect("positive note size"))
                     } else {

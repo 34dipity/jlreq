@@ -13,7 +13,9 @@
 //!
 //! [ADR 0031]: ../../../docs/adr/0031-a-line-reserves-annotation-space-on-the-wrong-side.md
 
-use std::error::Error;
+mod composition_support;
+mod text_support;
+use composition_support::FixtureError;
 
 use jlreq_core::{
     Break, Cluster, Frame, Layout, Paragraph, Ruby, RubyKind, RubyRun, ShapedText, Size, Style,
@@ -26,25 +28,16 @@ const EM: i32 = 1_000;
 /// Half an em: the size JLReq gives a ruby annotation of the ordinary kind.
 const HALF: i32 = 500;
 
-fn shaped(source: &str, advance: i32, size: i32) -> Result<ShapedText, Box<dyn Error>> {
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
-            jlreq_core::InlineExtent::from_units(advance),
-        )
-    });
-    Ok(ShapedText::new(
-        source,
-        Size::square(size)?,
-        Frame::FullEm,
-        clusters,
-    )?)
+fn shaped(source: &str, advance: i32, size: i32) -> Result<ShapedText, jlreq_core::InputError> {
+    let clusters = text_support::characters(source)
+        .map(|(range, _)| Cluster::new(range, jlreq_core::InlineExtent::from_units(advance)));
+    ShapedText::new(source, Size::square(size)?, Frame::FullEm, clusters)
 }
 
 /// Two lines, one em each, with ruby on the **second** line only.
 ///
 /// The measure holds one character, and the break between them is mandatory, so the wrap is not a matter of the search's judgment.
-fn two_lines(mode: WritingMode) -> Result<(Paragraph, Layout), Box<dyn Error>> {
+fn two_lines(mode: WritingMode) -> Result<(Paragraph, Layout), FixtureError> {
     let text = shaped("日本", EM, EM)?;
     let annotation = shaped("ほん", HALF, HALF)?;
     let ruby = Ruby::new(
