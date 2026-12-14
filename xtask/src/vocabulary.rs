@@ -950,6 +950,19 @@ mod tests {
         );
     }
 
+    #[test]
+    fn conform_names_come_from_the_array_initializer() {
+        let program = r#"
+            const DECOY: &str = "CONSTRUCT_KINDS = &[wrong]";
+            const CONSTRUCT_KINDS: &[&str] =
+                &["ruby", "warichu"];
+        "#;
+        assert_eq!(
+            super::construct_kinds_of_conform(program),
+            BTreeSet::from(["ruby".to_owned(), "warichu".to_owned()])
+        );
+    }
+
     /// A glossary of one term, built by hand so a check has exactly one thing to find.
     fn one(anchor: &str, english: &str, japanese: &str, romaji: &str) -> Glossary {
         let term = Term {
