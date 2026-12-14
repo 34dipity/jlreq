@@ -2421,6 +2421,14 @@ mod tests {
     }
 
     #[test]
+    fn disjoint_ranges_cannot_hide_the_last_code_point() {
+        let split = [(0, 1), (2, u32::MAX)];
+        assert!(super::check_ranges("split", &split, 2, u32::MAX).is_err());
+        assert!(super::check_ranges("whole", &[(0, u32::MAX)], 1, u32::MAX).is_err());
+        assert!(super::check_ranges("prefix", &[(1, u32::MAX)], 1, u32::MAX).is_ok());
+    }
+
+    #[test]
     fn the_measured_totals_agree_with_one_another() {
         let rows: usize = CENSUS
             .iter()
