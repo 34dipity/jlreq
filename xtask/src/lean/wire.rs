@@ -657,35 +657,22 @@ pub(crate) fn validate_request(value: &Value) -> Result<(), ValidationError> {
         .map_err(|e| e.field("invalid line_extent"))?;
 
     let source = string(request.get("source"), "source")?;
-    if let Some(breaks) = request.get("breaks") {
-        for entry in array(breaks, "breaks")? {
-            let entry = object(entry, "break")?;
-            only_fields(entry, &["offset", "kind"], "break")?;
-            let offset = offset(entry.get("offset"), "break offset")?;
-            if offset == 0 || offset >= source.len() || !source.is_char_boundary(offset) {
-                return Err("break offset must be an internal UTF-8 boundary".into());
-            }
-            enum_string(
-                entry.get("kind"),
-                "break kind",
-                &["allowed", "mandatory", "discretionary"],
-            )?;
-        }
-    }
-    if let Some(constructs) = request.get("constructs") {
-        for entry in array(constructs, "constructs")? {
-            validate_construct(entry, source)?;
-        }
-    }
-    if let Some(tab_stops) = request.get("tab_stops") {
-        for entry in array(tab_stops, "tab_stops")? {
-            validate_tab_stop(entry)?;
-        }
-    }
-    if let Some(first_line_indent) = request.get("first_line_indent") {
-        let indent = non_negative_i32(Some(first_line_indent), "first_line_indent")?;
+    validate_items(request, "breaks", |entry| validate_break(entry, source))
+        .map_err(|e| e.field("invalid breaks"))?;
+    validate_items(request, "constructs", |entry| {
+        validate_construct(entry, source)
+    })
+    .map_err(|e| e.field("invalid constructs"))?;
+    validate_items(request, "tab_stops", validate_tab_stop)
+        .map_err(|e| e.field("invalid tab_stops"))?;
+    if let Some(first) = request.get("first_line_indent") {
+        let indent = non_negative_i32(Some(first), "first_line_indent")
+            .map_err(|e| e.field("invalid first_line_indent"))?;
         if indent >= line_extent {
-            return Err("first_line_indent must be smaller than line_extent".into());
+            return Err(ValidationError::from(
+                "first_line_indent must be smaller than line_extent",
+            )
+            .field("invalid first_line_indent"));
         }
     }
     if let Some(alignment) = request.get("alignment") {
@@ -693,16 +680,24 @@ pub(crate) fn validate_request(value: &Value) -> Result<(), ValidationError> {
             Some(alignment),
             "alignment",
             &["start", "center", "end", "justify"],
-        )?;
+        )
+        .map_err(|e| e.field("invalid alignment"))?;
     }
-    if let Some(widow_minimum_clusters) = request.get("widow_minimum_clusters") {
-        positive_u16(Some(widow_minimum_clusters), "widow_minimum_clusters")?;
+    if let Some(widow) = request.get("widow_minimum_clusters") {
+        positive_u16(Some(widow), "widow_minimum_clusters")
+            .map_err(|e| e.field("invalid widow_minimum_clusters"))?;
     }
-    if let Some(writing_mode_value) = request.get("writing_mode") {
-        writing_mode(Some(writing_mode_value))?;
+    if let Some(mode) = request.get("writing_mode") {
+        writing_mode(Some(mode)).map_err(|e| {
+            e.field(if mode.is_string() {
+                "invalid writing_mode"
+            } else {
+                "writing_mode must be a string"
+            })
+        })?;
     }
     if let Some(style) = request.get("style") {
-        validate_style(style)?;
+        validate_style(style).map_err(|e| e.field("invalid style"))?;
     }
     Ok(())
 }

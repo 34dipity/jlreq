@@ -4,6 +4,7 @@
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
 (require "arith.rkt"
+         (only-in "style.rkt" resolve-style)
          "json.rkt"
          "model.rkt"
          "compose.rkt"
@@ -1119,7 +1120,9 @@
 (: paragraph-answer (-> request JsonObject))
 (define (paragraph-answer one)
   (define number (and (wire-request? one) (wire-request-number one)))
-  (define result (compose-paragraph (parse-request (request-body one) number)))
+  (define para (parse-request (request-body one) number
+                              (lambda ([settings : StyleInput]) (void (resolve-style settings)))))
+  (define result (compose-paragraph para))
   (response-envelope (request-id one)
                      (if (refusal? result)
                          (refusal->json result)

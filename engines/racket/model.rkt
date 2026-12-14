@@ -492,8 +492,8 @@
   (unless (= end limit) (fail-input "incomplete source coverage"))
   entries)
 
-(: parse-request (->* (JsonObject) ((Option Positive-Integer)) paragraph))
-(define (parse-request body [line #f])
+(: parse-request (->* (JsonObject) ((Option Positive-Integer) (-> StyleInput Void)) paragraph))
+(define (parse-request body [line #f] [check-style void])
   (measured-field line "unexpected request field"
     (lambda ()
       (closed! "the request" body
@@ -513,46 +513,64 @@
     (measured-field line "invalid line_extent"
       (lambda () (want-positive "line_extent" (require-field body 'line_extent)))))
   (define breaks : (Listof brk)
-    (let ([stated (field body 'breaks)])
-      (if (present? stated)
-          (for/list : (Listof brk) ([one : Json (in-list (want-array "breaks" stated))])
-            (parse-break one limit))
-          '())))
+    (measured-field line "invalid breaks"
+      (lambda ()
+        (define stated (field body 'breaks))
+        (for/list : (Listof brk) ([one : Json (in-list (if (present? stated) (want-array "breaks" stated) '()))])
+          (define point (parse-break one limit))
+          (define offset (brk-offset point))
+          (when (and line (not (and (< 0 offset limit) (utf8-boundary? source offset))))
+            (fail-input "expected a break inside the source"))
+          point))))
   (define constructs : (Listof construct)
-    (let ([stated (field body 'constructs)])
-      (if (present? stated)
-          (for/list : (Listof construct) ([one : Json (in-list (want-array "constructs" stated))])
-            (parse-construct one limit))
-          '())))
+    (measured-field line "invalid constructs"
+      (lambda ()
+        (define stated (field body 'constructs))
+        (for/list : (Listof construct) ([one : Json (in-list (if (present? stated) (want-array "constructs" stated) '()))])
+          (define item (parse-construct one limit))
+          (when (and line
+                     (not (and (< (construct-start item) (construct-end item))
+                               (utf8-boundary? source (construct-start item))
+                               (utf8-boundary? source (construct-end item)))))
+            (fail-input "expected a nonempty UTF-8 range"))
+          item))))
   (define stops : (Listof tab-stop)
-    (let ([stated (field body 'tab_stops)])
-      (if (present? stated)
-          (for/list : (Listof tab-stop) ([one : Json (in-list (want-array "tab_stops" stated))])
-            (parse-stop one))
-          '())))
+    (measured-field line "invalid tab_stops"
+      (lambda ()
+        (define stated (field body 'tab_stops))
+        (for/list : (Listof tab-stop) ([one : Json (in-list (if (present? stated) (want-array "tab_stops" stated) '()))])
+          (parse-stop one)))))
   (define indent
-    (let ([stated (field body 'first_line_indent)])
-      (if (present? stated) (want-i32 "first_line_indent" stated) 0)))
+    (measured-field line "invalid first_line_indent"
+      (lambda ()
+        (define stated (field body 'first_line_indent))
+        (define value (if (present? stated) (want-i32 "first_line_indent" stated) 0))
+        (when (and line (not (<= 0 value (sub1 line-extent))))
+          (fail-input "indent outside the measure"))
+        value)))
   (define alignment : (Option Alignment)
-    (let ([stated (field body 'alignment)])
-      (and (present? stated) (want-enum "alignment" stated alignments))))
+    (measured-field line "invalid alignment"
+      (lambda ()
+        (define stated (field body 'alignment))
+        (and (present? stated) (want-enum "alignment" stated alignments)))))
   (define widow : (Option Positive-Integer)
-    (let ([stated (field body 'widow_minimum_clusters)])
-      (and (present? stated)
-           (let ([number (want-integer "widow_minimum_clusters" stated)])
-             (unless (<= 1 number 65535)
-               (fail-input "widow_minimum_clusters is ~a, outside [1, 65535]" number))
-             (assert number exact-positive-integer?)))))
+    (measured-field line "invalid widow_minimum_clusters"
+      (lambda ()
+        (define stated (field body 'widow_minimum_clusters))
+        (and (present? stated) (want-count "widow_minimum_clusters" stated)))))
+  (define stated-mode (field body 'writing_mode))
   (define writing-mode : WritingMode
-    (let ([stated (field body 'writing_mode)])
-      (if (present? stated) (want-enum "writing_mode" stated writing-modes) 'horizontal-tb)))
+    (measured-field line (if (string? stated-mode) "invalid writing_mode" "writing_mode must be a string")
+      (lambda ()
+        (if (present? stated-mode) (want-enum "writing_mode" stated-mode writing-modes) 'horizontal-tb))))
   (define style : StyleInput
-    (let ([stated (field body 'style)])
-      (cond
-        [(not (present? stated)) 'jlreq-default]
-        [(string? stated) stated]
-        [(json-object? stated) stated]
-        [else (fail-input "style is neither a profile name nor an object")])))
+    (measured-field line "invalid style"
+      (lambda ()
+        (define stated (field body 'style))
+        (cond
+          [(not (present? stated)) 'jlreq-default]
+          [(or (string? stated) (json-object? stated)) (check-style stated) stated]
+          [else (fail-input "style is neither a profile name nor an object")]))))
   (validate-paragraph
    (paragraph source size frame clusters line-extent breaks constructs stops indent alignment widow
               writing-mode style)))

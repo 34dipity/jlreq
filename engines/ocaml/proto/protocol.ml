@@ -927,9 +927,61 @@ let page_geometry body =
   in
   (measure, grid, Some plan)
 
+let measured_field reason check =
+  try check ()
+  with Invalid _ | Normalize.Invalid _ | Style.Invalid _ -> fail "%s" reason
+
+let check_construct source value =
+  let open Construct in
+  let item = construct_of_json value in
+  let first, last = item.range in
+  if first >= last || not (Utf8.is_boundary source first && Utf8.is_boundary source last)
+  then fail "invalid construct range";
+  match item.kind with
+  | Jidori { cells } | Furiwake { columns = cells; _ } ->
+      if cells < 1 || cells > 65535 then fail "invalid cell count"
+  | Ruby { runs; _ } ->
+      let nonempty (a, b) = a < b in
+      List.iter (fun run ->
+        if not (nonempty run.run_base && nonempty run.run_annotation) then
+          fail "empty ruby run") runs
+  | Tate_chu_yoko | Warichu | Formula | Emphasis_dots _ | Reference_mark _ | Script _ -> ()
+
+let optional_fields source body =
+  let items name check =
+    measured_field ("invalid " ^ name) (fun () ->
+      List.iter check (optional_array "request" body name))
+  in
+  let setting name check =
+    measured_field ("invalid " ^ name) (fun () ->
+      Option.iter check (object_field "request" body name))
+  in
+  items "breaks" (fun entry ->
+    let offset = (break_of_json entry).Paragraph.offset in
+    if offset <= 0 || offset >= String.length source || not (Utf8.is_boundary source offset)
+    then fail "expected an internal break");
+  items "constructs" (check_construct source);
+  items "tab_stops" (fun entry ->
+    if (tab_stop_of_json entry).Paragraph.position <= 0 then fail "invalid position");
+  setting "first_line_indent" (fun value ->
+    let indent = non_negative "indent" value in
+    if indent >= integer_field "request" body "line_extent" then fail "invalid indent");
+  setting "alignment" (fun value ->
+    if not (Expected.choice [ "start"; "center"; "end"; "justify" ] value)
+    then fail "invalid alignment");
+  setting "widow_minimum_clusters" (fun value ->
+    let count = integer "widow" value in
+    if count < 1 || count > 65535 then fail "invalid minimum");
+  Option.iter (fun value ->
+    match Json.string_value value with
+    | None -> fail "writing_mode must be a string"
+    | Some mode -> measured_field "invalid writing_mode" (fun () ->
+        ignore (writing_mode_of_string "request" mode))) (Json.member "writing_mode" body);
+  setting "style" (fun value -> ignore (style_of_json value))
+
 (** Inspect the measured fields in protocol order before normalization. *)
 let measured_fields body =
-  let field reason check = try check () with Invalid _ -> fail "%s" reason in
+  let field = measured_field in
   field "unexpected request field" (fun () ->
       closed "request" body
         [ "source"; "size"; "frame"; "clusters"; "line_extent"; "breaks"; "constructs";
@@ -963,7 +1015,8 @@ let measured_fields body =
       in
       let last = List.fold_left next 0 (array_field "request" body "clusters") in
       if last <> String.length source then fail "incomplete coverage");
-  positive body "line_extent" "invalid line_extent"
+  positive body "line_extent" "invalid line_extent";
+  optional_fields source body
 
 (** Check the envelope in field order before reading the paragraph or document. *)
 let request_of_json ?(number = 1) (envelope : Json.t) : request =

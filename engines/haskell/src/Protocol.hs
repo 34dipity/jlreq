@@ -1157,7 +1157,7 @@ array _ _ = Left "Expected an array."
 range :: Json -> Either String Range
 range (Array [start, end]) = do
   result <- Range <$> offset start <*> offset end
-  ensure (rangeStart result <= rangeEnd result) "Reversed range."
+  ensure (rangeStart result < rangeEnd result) "Reversed range."
   pure result
 range _ = Left "Expected a two-element range."
 
@@ -1178,7 +1178,10 @@ shapedFields :: [(String, Json)] -> Either String ShapedText
 shapedFields fields = ShapedText <$> (Text.pack <$> required "source" stringValue fields) <*> required "size" size fields <*> required "frame" frame fields <*> required "clusters" (array cluster) fields
 
 shaped :: Json -> Either String ShapedText
-shaped value = object ["source", "size", "frame", "clusters"] value >>= shapedFields
+shaped value = do
+  text <- object ["source", "size", "frame", "clusters"] value >>= shapedFields
+  validateCoverage text
+  pure text
 
 breakValue :: Json -> Either String Break
 breakValue value = do
@@ -1281,7 +1284,29 @@ requestValue describe value = do
   let measured = ShapedText (Text.pack source) (Size width depth) metrics clusters
   field "invalid request clusters" (validateCoverage measured)
   measure <- field "invalid line_extent" (required "line_extent" positive fields)
-  Request measured measure <$> defaulted "breaks" [] (array breakValue) fields <*> defaulted "constructs" [] (array construct) fields <*> defaulted "tab_stops" [] (array tabStop) fields <*> defaulted "first_line_indent" 0 nonNegative fields <*> defaulted "alignment" Justify (enum [("start", Start), ("center", Center), ("end", End), ("justify", Justify)]) fields <*> optional "widow_minimum_clusters" smallPositive fields <*> defaulted "writing_mode" HorizontalTb (enum [("horizontal-tb", HorizontalTb), ("vertical-rl", VerticalRl)]) fields <*> defaulted "style" (Style (Text.pack "jlreq-2020") Map.empty) style fields
+  let bytes = scanl (+) 0 (map utf8Width source)
+      scalars = Set.fromList bytes
+      limit = sum (map utf8Width source)
+      internal n = n > 0 && n < limit && Set.member n scalars
+      covered item = let Range a b = constructRange item
+                     in a < b && Set.member a scalars && Set.member b scalars
+  breaks <- field "invalid breaks" (defaulted "breaks" [] (array breakValue) fields)
+  ensure (all (internal . breakOffset) breaks) (describe "invalid breaks")
+  items <- field "invalid constructs" (defaulted "constructs" [] (array construct) fields)
+  ensure (all covered items) (describe "invalid constructs")
+  stops <- field "invalid tab_stops" (defaulted "tab_stops" [] (array tabStop) fields)
+  indent <- field "invalid first_line_indent" (defaulted "first_line_indent" 0 nonNegative fields)
+  ensure (indent < measure) (describe "invalid first_line_indent")
+  alignment <- field "invalid alignment" (defaulted "alignment" Justify
+    (enum [("start", Start), ("center", Center), ("end", End), ("justify", Justify)]) fields)
+  widow <- field "invalid widow_minimum_clusters" (optional "widow_minimum_clusters" smallPositive fields)
+  let modeReason = case lookup "writing_mode" fields of
+        Just (StringValue _) -> "invalid writing_mode"
+        _ -> "writing_mode must be a string"
+  mode <- field modeReason (defaulted "writing_mode" HorizontalTb
+    (enum [("horizontal-tb", HorizontalTb), ("vertical-rl", VerticalRl)]) fields)
+  settings <- field "invalid style" (defaulted "style" (Style (Text.pack "jlreq-2020") Map.empty) style fields)
+  pure (Request measured measure breaks items stops indent alignment widow mode settings)
 
 utf8Width :: Char -> Int
 utf8Width c | ord c < 0x80 = 1
@@ -1342,7 +1367,7 @@ validateRequest request = do
     mandatoryEdges = 0 : sort [breakOffset b | b <- requestBreaks request, breakKind b == Mandatory, breakOffset b > 0]
     mandatorySpans = zip mandatoryEdges (drop 1 mandatoryEdges ++ [sum (map utf8Width (Text.unpack (shapedSource text)))])
     within allowed (Range start end) = ensure (start < end && start `elem` allowed && end `elem` allowed) "Range must have nonempty shaped-cluster coverage."
-    annotation value = validateCoverage value >> validateShaped value >> ensure (not (null (shapedClusters value))) "Annotation must not be empty."
+    annotation value = validateShaped value >> ensure (not (null (shapedClusters value))) "Annotation must not be empty."
     uncrossed (Range a b, Range c d) = not ((a < c && c < b && b < d) || (c < a && a < d && d < b))
     covers (Range start end) ranges = and (zipWith (\previous r -> previous == rangeStart r) (start : map rangeEnd ranges) ranges) && case reverse ranges of
       [] -> start == end
