@@ -190,10 +190,12 @@ fn block_heading(
             _ => return Err("unknown heading boundary".into()),
         });
     }
-    if let Some(choice) = block.get("even_page_end") {
-        if enum_string(Some(choice), "even_page_end", &["keep", "move"])? == "move" {
-            heading = heading.move_from_even_page();
-        }
+    let even_end = block
+        .get("even_page_end")
+        .map(|choice| enum_string(Some(choice), "even_page_end", &["keep", "move"]))
+        .transpose()?;
+    if even_end == Some("move") {
+        heading = heading.move_from_even_page();
     }
     Ok(Some(heading))
 }
