@@ -51,6 +51,94 @@ type request = {
   version : string;  (** The version to use for the response. *)
 }
 
+(** Validate recorded data without using its geometry to answer a request. *)
+module Expected = struct
+  let record fields json =
+    match Json.object_value json with
+    | None -> false
+    | Some values ->
+        List.length fields = List.length values
+        && List.for_all
+             (fun (key, check) -> Option.fold ~none:false ~some:check (List.assoc_opt key values))
+             fields
+
+  let items check value =
+    Option.fold ~none:false ~some:(List.for_all check) (Json.array_value value)
+
+  let string check value = Option.fold ~none:false ~some:check (Json.string_value value)
+  let text = string (fun name -> String.length name > 0)
+
+  let rules value =
+    match Json.array_value value with
+    | Some (_ :: _ as labels) ->
+        List.for_all text labels
+        && List.length (List.sort_uniq compare labels) = List.length labels
+    | _ -> false
+
+  let choice names = string (fun name -> List.mem name names)
+
+  let offsets check value =
+    match Json.array_value value with
+    | Some [ first; last ] ->
+        (match (Json.integer_value first, Json.integer_value last) with
+        | Some start, Some stop -> start >= 0L && check start stop
+        | _ -> false)
+    | _ -> false
+
+  let number check value = Option.fold ~none:false ~some:check (Json.integer_value value)
+  let ordinal = number (fun n -> n >= 0L)
+  let scalar = string (fun str -> Option.is_some (Utf8.single_scalar str))
+
+  let units low = number (fun n -> n >= low && n <= 2147483647L)
+  let signed = units (-2147483648L)
+  let length = units 0L
+  let positive = units 1L
+  let size = record [ ("inline", positive); ("block", positive) ]
+
+  let placement =
+    [ ("inline", signed); ("block", signed); ("advance", length); ("size", size);
+      ("writing_mode", choice [ "horizontal-tb"; "vertical-rl" ]);
+      ("transform", choice [ "identity"; "rotate-clockwise"; "tate-chu-yoko" ]) ]
+
+  let origin value =
+    record [ ("cluster", ordinal) ] value || record [ ("construct", ordinal) ] value
+
+  let cluster =
+    record
+      (("origin", origin) :: ("range", offsets ( < ))
+       :: ("frame", choice [ "full-em"; "proportional"; "half-em" ]) :: placement)
+
+  let attachment value =
+    let range, symbol =
+      match Json.member "symbol" value with
+      | Some mark when Json.is_null mark -> (offsets ( < ), Json.is_null)
+      | _ -> (offsets ( = ), scalar)
+    in
+    record (("construct", ordinal) :: ("symbol", symbol) :: ("range", range) :: placement) value
+
+  let trim =
+    record [ ("cluster", ordinal); ("amount", length);
+             ("side", choice [ "before"; "after" ]); ("rule", text) ]
+
+  let line =
+    record
+      [ ("range", offsets ( < )); ("inline_origin", signed); ("block_origin", signed);
+        ("inline_extent", length); ("block_extent", length); ("clusters", items cluster);
+        ("attachments", items attachment); ("trims", items trim) ]
+
+  let diagnostic =
+    record
+      [ ("code", text); ("severity", choice [ "info"; "warning"; "error" ]);
+        ("range", fun field -> Json.is_null field || offsets ( < ) field); ("jlreq", text) ]
+
+  let paragraph value =
+    let refusal =
+      record [ ("code", choice [ "input.break-inside-construct" ]); ("range", offsets ( <= )) ]
+    in
+    record [ ("refusal", refusal) ] value
+    || record [ ("lines", items line); ("diagnostics", items diagnostic) ] value
+end
+
 (** Check the envelope in field order before reading the paragraph or document. *)
 let request_of_json (envelope : Json.t) : request =
   if Option.is_none (Json.object_value envelope) then fail "message must be an object";
@@ -79,7 +167,12 @@ let request_of_json (envelope : Json.t) : request =
     names;
   if List.mem "expected" names <> List.mem "rules" names then
     fail "expected and rules must occur together";
-  if List.mem "expected" names then fail "unexpected envelope field";
+  (match (Json.member "rules" envelope, Json.member "expected" envelope) with
+  | Some labels, Some result ->
+      if not (Expected.rules labels) then fail "invalid suite rules";
+      if not (String.equal version protocol && Expected.paragraph result) then
+        fail "invalid expected response"
+  | _ -> ());
   { id; body; version }
 
 

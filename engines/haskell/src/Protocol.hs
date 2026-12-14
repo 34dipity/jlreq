@@ -8,6 +8,7 @@ import Arithmetic (costBound)
 import qualified Core
 import qualified Spacing
 import Data.Ord (comparing)
+import Data.Either (isRight)
 import Data.Char (chr, digitToInt, isHexDigit, ord)
 import Data.List (minimumBy, genericSplitAt, groupBy, intercalate, sort, sortOn, tails)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
@@ -56,8 +57,98 @@ decodeEnvelope line input = do
     (failure "unexpected envelope field")
   let carries field = isJust (lookup field envelope)
   ensure (carries "expected" == carries "rules") (failure "expected and rules must occur together")
-  ensure (not (carries "expected")) (failure "unexpected envelope field")
+  case (lookup "rules" envelope, lookup "expected" envelope) of
+    (Just labels, Just result) -> do
+      ensure (suiteRules labels) (failure "invalid suite rules")
+      ensure (protocol == "jlreq.conformance/1" && suiteResponse result) (failure "invalid expected response")
+    _ -> pure ()
   pure (protocol, identifier, body)
+
+type Check = Json -> Bool
+
+suiteRules :: Check
+suiteRules (Array labels) =
+  not (null labels) && all hasText labels &&
+    Set.size (Set.fromList [label | StringValue label <- labels]) == length labels
+suiteRules _ = False
+
+hasText :: Check
+hasText (StringValue label) = not (null label)
+hasText _ = False
+
+everyItem :: Check -> Check
+everyItem check (Array items) = all check items
+everyItem _ _ = False
+
+exactFields :: [(String, Check)] -> Check
+exactFields checks (Object fields) =
+  length fields == length checks && all (\(key, check) -> maybe False check (lookup key fields)) checks
+exactFields _ _ = False
+
+oneOfNames :: [String] -> Check
+oneOfNames names (StringValue label) = label `elem` names
+oneOfNames _ _ = False
+
+orderedOffsets :: (Integer -> Integer -> Bool) -> Check
+orderedOffsets relation (Array [Number start, Number stop]) =
+  0 <= start && start <= stop && relation start stop
+orderedOffsets _ _ = False
+
+suiteOrdinal :: Check
+suiteOrdinal (Number number) = number >= 0
+suiteOrdinal _ = False
+
+placementFields :: [(String,Check)]
+placementFields =
+  [ ("inline", isRight . integer (-2147483648) 2147483647)
+  , ("block", isRight . integer (-2147483648) 2147483647)
+  , ("size", isRight . size)
+  , ("advance", isRight . nonNegative)
+  , ("writing_mode", oneOfNames ["horizontal-tb","vertical-rl"])
+  , ("transform", oneOfNames ["identity","rotate-clockwise","tate-chu-yoko"]) ]
+
+suiteCluster :: Check
+suiteCluster = exactFields $
+  [ ("origin", \value -> exactFields [("cluster",suiteOrdinal)] value ||
+                         exactFields [("construct",suiteOrdinal)] value)
+  , ("frame", isRight . frame)
+  , ("range", orderedOffsets (<)) ] ++ placementFields
+
+suiteAttachment :: Check
+suiteAttachment value@(Object fields) =
+  let repeatedMark = lookup "symbol" fields /= Just Null
+      symbolOk symbol = symbol == Null || isRight (scalarValue symbol)
+  in exactFields ([ ("construct", suiteOrdinal)
+                  , ("range", orderedOffsets (if repeatedMark then (==) else (<)))
+                  , ("symbol", symbolOk) ] ++ placementFields) value
+suiteAttachment _ = False
+
+suiteTrim :: Check
+suiteTrim = exactFields
+  [ ("cluster",suiteOrdinal), ("amount", isRight . nonNegative)
+  , ("side",oneOfNames ["before","after"]), ("rule",hasText) ]
+
+suiteLine :: Check
+suiteLine = exactFields
+  [ ("range",orderedOffsets (<))
+  , ("inline_origin", isRight . integer (-2147483648) 2147483647)
+  , ("block_origin", isRight . integer (-2147483648) 2147483647)
+  , ("inline_extent", isRight . nonNegative)
+  , ("block_extent", isRight . nonNegative)
+  , ("clusters", everyItem suiteCluster), ("attachments", everyItem suiteAttachment)
+  , ("trims", everyItem suiteTrim) ]
+
+suiteDiagnostic :: Check
+suiteDiagnostic = exactFields
+  [ ("code",hasText), ("jlreq",hasText)
+  , ("severity",oneOfNames ["info","warning","error"])
+  , ("range",\value -> value == Null || orderedOffsets (<) value) ]
+
+suiteResponse :: Check
+suiteResponse value =
+  exactFields [("lines",everyItem suiteLine),("diagnostics",everyItem suiteDiagnostic)] value ||
+  exactFields [("refusal",exactFields
+    [ ("code",oneOfNames ["input.break-inside-construct"]), ("range",orderedOffsets (<=)) ])] value
 
 paragraphRequest :: Json -> Either String Request
 paragraphRequest body = do

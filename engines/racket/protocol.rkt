@@ -37,6 +37,124 @@
 (define (member* object name)
   (hash-ref object name (lambda () absent)))
 
+;;; Check suite metadata separately from the request used for layout.
+(define-type OutputCheck (-> Json Boolean))
+
+(: recorded-fields (-> (Pairof Symbol OutputCheck) * OutputCheck))
+(define (recorded-fields . checks)
+  (lambda ([value : Json])
+    (and (json-object? value)
+         (= (hash-count value) (length checks))
+         (for/and : Boolean ([check (in-list checks)])
+           (define field (member* value (car check)))
+           (and (not (missing? field)) ((cdr check) field))))))
+
+(: recorded-items (-> OutputCheck OutputCheck))
+(define (recorded-items check)
+  (lambda ([value : Json]) (and (list? value) (andmap check value))))
+
+(: recorded-choice (-> String * OutputCheck))
+(define (recorded-choice . names)
+  (lambda ([value : Json]) (and (string? value) (if (member value names) #t #f))))
+
+(: recorded-text? OutputCheck)
+(define (recorded-text? value)
+  (and (string? value) (positive? (string-length value))))
+
+(: suite-rules? OutputCheck)
+(define (suite-rules? value)
+  (and (list? value) (pair? value)
+       (let ([seen : (Mutable-HashTable String Boolean) (make-hash)])
+         (for/and : Boolean ([label (in-list value)])
+           (and (string? label) (positive? (string-length label))
+                (not (hash-has-key? seen label))
+                (begin (hash-set! seen label #t) #t))))))
+
+(: recorded-range (-> (-> Integer Integer Boolean) OutputCheck))
+(define (recorded-range order)
+  (lambda ([value : Json])
+    (and (list? value) (pair? value) (pair? (cdr value)) (null? (cddr value))
+         (exact-nonnegative-integer? (car value))
+         (exact-nonnegative-integer? (cadr value))
+         (order (car value) (cadr value)))))
+
+(: recorded-int OutputCheck)
+(define (recorded-int v) (and (exact-integer? v) (<= -2147483648 v 2147483647)))
+
+(: recorded-length OutputCheck)
+(define (recorded-length v) (and (exact-integer? v) (<= 0 v 2147483647)))
+
+(: recorded-positive OutputCheck)
+(define (recorded-positive v) (and (exact-integer? v) (<= 1 v 2147483647)))
+
+(: recorded-ordinal OutputCheck)
+(define (recorded-ordinal v) (exact-nonnegative-integer? v))
+
+(: recorded-size OutputCheck)
+(define recorded-size
+  (recorded-fields (cons 'inline recorded-positive) (cons 'block recorded-positive)))
+
+(: recorded-origin OutputCheck)
+(define (recorded-origin value)
+  (or ((recorded-fields (cons 'cluster recorded-ordinal)) value)
+      ((recorded-fields (cons 'construct recorded-ordinal)) value)))
+
+(: recorded-mode OutputCheck)
+(define recorded-mode (recorded-choice "horizontal-tb" "vertical-rl"))
+
+(: recorded-transform OutputCheck)
+(define recorded-transform (recorded-choice "identity" "rotate-clockwise" "tate-chu-yoko"))
+
+(: recorded-cluster OutputCheck)
+(define recorded-cluster
+  (recorded-fields (cons 'origin recorded-origin) (cons 'range (recorded-range <))
+                   (cons 'inline recorded-int) (cons 'block recorded-int)
+                   (cons 'advance recorded-length) (cons 'size recorded-size)
+                   (cons 'frame (recorded-choice "full-em" "half-em" "proportional"))
+                   (cons 'writing_mode recorded-mode) (cons 'transform recorded-transform)))
+
+(: recorded-mark OutputCheck)
+(define (recorded-mark v)
+  (or (eq? v 'null) (and (string? v) (= 1 (string-length v)))))
+
+(: recorded-attachment OutputCheck)
+(define (recorded-attachment v)
+  (and (json-object? v)
+       (let ([offsets (if (eq? (member* v 'symbol) 'null) (recorded-range <) (recorded-range =))])
+         ((recorded-fields (cons 'construct recorded-ordinal) (cons 'range offsets)
+                           (cons 'inline recorded-int) (cons 'block recorded-int)
+                           (cons 'advance recorded-length) (cons 'size recorded-size)
+                           (cons 'writing_mode recorded-mode) (cons 'transform recorded-transform)
+                           (cons 'symbol recorded-mark)) v))))
+
+(: recorded-trim OutputCheck)
+(define recorded-trim
+  (recorded-fields (cons 'cluster recorded-ordinal) (cons 'amount recorded-length)
+                   (cons 'side (recorded-choice "before" "after")) (cons 'rule recorded-text?)))
+
+(: recorded-line OutputCheck)
+(define recorded-line
+  (recorded-fields (cons 'range (recorded-range <))
+                   (cons 'inline_origin recorded-int) (cons 'block_origin recorded-int)
+                   (cons 'inline_extent recorded-length) (cons 'block_extent recorded-length)
+                   (cons 'clusters (recorded-items recorded-cluster))
+                   (cons 'attachments (recorded-items recorded-attachment))
+                   (cons 'trims (recorded-items recorded-trim))))
+
+(: recorded-diagnostic OutputCheck)
+(define recorded-diagnostic
+  (recorded-fields (cons 'code recorded-text?) (cons 'jlreq recorded-text?)
+                   (cons 'severity (recorded-choice "info" "warning" "error"))
+                   (cons 'range (lambda ([v : Json]) (or (eq? v 'null) ((recorded-range <) v))))))
+
+(: suite-response? OutputCheck)
+(define (suite-response? value)
+  (or ((recorded-fields (cons 'lines (recorded-items recorded-line))
+                        (cons 'diagnostics (recorded-items recorded-diagnostic))) value)
+      ((recorded-fields (cons 'refusal
+                              (recorded-fields (cons 'code (recorded-choice "input.break-inside-construct"))
+                                               (cons 'range (recorded-range <=))))) value)))
+
 (: line->request (->* (String) (Boolean Positive-Integer) (Option request)))
 (define (line->request line [at-limit? #f] [number 1])
   (cond
@@ -65,7 +183,10 @@
   (define expected? (hash-has-key? envelope 'expected))
   (unless (equal? expected? (hash-has-key? envelope 'rules))
     (fail "line ~a: expected and rules must occur together" number))
-  (when expected? (fail "line ~a: unexpected envelope field" number))
+  (when expected?
+    (unless (suite-rules? (hash-ref envelope 'rules)) (fail "line ~a: invalid suite rules" number))
+    (unless (and (not document?) (suite-response? (hash-ref envelope 'expected)))
+      (fail "line ~a: invalid expected response" number)))
   (if document? (document-request id body) (request id body)))
 
 (: empty-layout (-> JsonObject))

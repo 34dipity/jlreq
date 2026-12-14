@@ -2124,14 +2124,14 @@ fn wire_document_uses_the_declared_class_for_long_unlisted_clusters() {
     }
 }
 
-fn check_record_failure(line: &str, reason: &str) -> io::Result<()> {
+fn check_record_failure(label: &str, line: &str, reason: &str) -> io::Result<()> {
     let first = empty_request(b"before");
     let expected = concat!(
         r#"{"id":"before","protocol":"jlreq.conformance/1","response":{"diagnostics":[],"lines":[]},"spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
         "\n"
     );
     let input = [first.as_slice(), b"\t\r\n", line.as_bytes(), b"\n", &first].concat();
-    let output = document_exchange("bad-record", &input)?;
+    let output = document_exchange(label, &input)?;
     if output.status.code() != Some(2)
         || utf8(&output.stdout) != expected
         || utf8(&output.stderr) != format!("jlreq: line 3: {reason}\n")
@@ -2164,7 +2164,7 @@ fn wire_document_checks_the_envelope_in_field_order() -> io::Result<()> {
             spec,
         ),
     ] {
-        check_record_failure(raw, reason)?;
+        check_record_failure("bad-header", raw, reason)?;
     }
     let header = r#""protocol":"jlreq.conformance/2","spec":"jlreq-2020-08-11+unicode-17.0.0""#;
     for (fields, reason) in [
@@ -2182,8 +2182,8 @@ fn wire_document_checks_the_envelope_in_field_order() -> io::Result<()> {
         (r#""id":"p","request":{},"expected":{}"#, metadata),
         (r#""rules":["rule"],"request":{},"id":"p""#, metadata),
     ] {
-        check_record_failure(&format!("{{{header},{fields}}}"), reason)?;
-        check_record_failure(&format!("{{{fields},{header}}}"), reason)?;
+        check_record_failure("bad-header", &format!("{{{header},{fields}}}"), reason)?;
+        check_record_failure("bad-header", &format!("{{{fields},{header}}}"), reason)?;
     }
     Ok(())
 }
@@ -2230,7 +2230,7 @@ fn wire_document_checks_legacy_suite_rules_and_response_shapes() -> io::Result<(
         json!(["a", 1]),
     ] {
         record["rules"] = rules;
-        check_record_failure(&record.to_string(), "invalid suite rules")?;
+        check_record_failure("bad-metadata", &record.to_string(), "invalid suite rules")?;
     }
     record["rules"] = json!(["a", "b"]);
     for response in [
@@ -2243,7 +2243,11 @@ fn wire_document_checks_legacy_suite_rules_and_response_shapes() -> io::Result<(
         json!({"refusal":{"code":"unknown","range":[0,0]}}),
     ] {
         record["expected"] = response;
-        check_record_failure(&record.to_string(), "invalid expected response")?;
+        check_record_failure(
+            "bad-metadata",
+            &record.to_string(),
+            "invalid expected response",
+        )?;
     }
     Ok(())
 }

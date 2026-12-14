@@ -222,6 +222,8 @@ enum EnvelopeError {
     Body,
     ExtraField,
     Metadata,
+    Rules,
+    Expected,
 }
 
 impl EnvelopeError {
@@ -235,6 +237,8 @@ impl EnvelopeError {
             Self::Body => "request must be an object",
             Self::ExtraField => "unexpected envelope field",
             Self::Metadata => "expected and rules must occur together",
+            Self::Rules => "invalid suite rules",
+            Self::Expected => "invalid expected response",
         }
     }
 }
@@ -261,6 +265,14 @@ fn request_header(value: &Value) -> Result<(&str, &str, &Value), EnvelopeError> 
     }
     if fields.contains_key("expected") != fields.contains_key("rules") {
         return Err(EnvelopeError::Metadata);
+    }
+    if let (Some(rules), Some(expected)) = (fields.get("rules"), fields.get("expected")) {
+        if validation::validate_rules(rules).is_err() {
+            return Err(EnvelopeError::Rules);
+        }
+        if protocol == validation::PROTOCOL && validation::validate_response(expected).is_err() {
+            return Err(EnvelopeError::Expected);
+        }
     }
     Ok((protocol, id, request))
 }
