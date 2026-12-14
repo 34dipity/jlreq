@@ -45,6 +45,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         (PLAN, "tables"),
         (PLAN, "footnotes"),
         (PLAN, "wrapping"),
+        (PLAN, "relative"),
         (GRID, "cursor"),
         (CURSOR, "table"),
         (CURSOR, "elements"),
@@ -71,6 +72,11 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, ELEMENTS)?, COLUMN)?;
     primitives(required(tree, RESERVATIONS)?, RESERVE_NOTES)?;
     primitives(required(tree, WRAPPING)?, WRAP_SLOTS)?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/region/page_plan/relative.rs")?,
+        RELATIVE,
+    )?;
+    primitives(required(tree, PLAN)?, NEXT_SLOT)?;
     let geometry = required(tree, DRAWING)?;
     let edge = if primitives(geometry, &TRANSLATION.replace("EDGE", "checked_add")).is_ok() {
         "+"
@@ -305,6 +311,12 @@ def reserveNotes (first : Bool) (free used gap : Nat) : List Nat → Nat
     match admitNote first free used gap d with
     | none => 0
     | some rest => reserveNotes false rest used gap ds + 1
+
+def pictureRoom (edge em gap limit slot : Nat) : Nat :=
+  if slot < limit then edge - cellStart em slot gap else 0
+
+def displacedSlot (column first slot : Nat) : Nat × Nat :=
+  (column + 1, slot - first)
 
 def movableOrigin (edge depth : Nat) (origins : List Nat) : Option Nat :=
   origins.find? (fun start => decide (start + depth ≤ edge))
@@ -678,6 +690,119 @@ impl TextLine {
         }
         self.hit_bounds = Self::hit_bounds_for(&self.glyphs);
         Ok(())
+    }
+}
+";
+
+const NEXT_SLOT: &str = r"
+impl PageSlot {
+    pub(crate) fn next(self) -> Option<Self> {
+        Some(Self {
+            ordinal: self.ordinal.checked_add(1)?,
+            used: 0,
+        })
+    }
+}
+";
+
+const RELATIVE: &str = r"
+impl PagePlan {
+    #[must_use]
+    pub fn with_relative_illustration(
+        mut self,
+        paragraph: usize,
+        byte: usize,
+        picture: Illustration,
+    ) -> Self {
+        let mark = (paragraph, byte);
+        let id = self.relative.len();
+        let at = self.relative.partition_point(|entry| entry.mark <= mark);
+        self.relative.insert(at, Relative { mark, id, picture });
+        self
+    }
+
+    pub(crate) fn relative_anchors<'a>(
+        &self,
+        source: impl Fn(usize) -> Option<&'a ShapedText>,
+    ) -> bool {
+        self.relative.iter().all(|entry| {
+            let (block, byte) = entry.mark;
+            source(block).is_some_and(|text| {
+                text.clusters()
+                    .binary_search_by_key(&byte, |cluster| cluster.range().start)
+                    .is_ok()
+            })
+        })
+    }
+
+    pub(crate) fn may_displace(&self, start: (usize, usize)) -> bool {
+        self.bands.is_empty()
+            && self
+                .relative
+                .last()
+                .is_some_and(|entry| start <= entry.mark)
+    }
+
+    pub(crate) fn relative_between(
+        &self,
+        range: Range<(usize, usize)>,
+    ) -> impl Iterator<Item = (usize, Illustration)> {
+        let first = self
+            .relative
+            .partition_point(|entry| entry.mark < range.start);
+        self.relative
+            .iter()
+            .skip(first)
+            .take_while(move |entry| entry.mark < range.end)
+            .map(|entry| (entry.id, entry.picture))
+    }
+
+    pub(crate) fn relative_choice(
+        &self,
+        picture: Illustration,
+        room: BlockExtent,
+    ) -> Option<IllustrationPosition> {
+        picture.position(self.grid, room)
+    }
+
+    pub(crate) fn place_relative(
+        &self,
+        mode: WritingMode,
+        at: PageSlot,
+        item: (Illustration, IllustrationPosition, BlockExtent),
+    ) -> Option<(PagePosition, PageSlot)> {
+        let mut cursor = PageCursor::resume(self.grid, mode, at);
+        let position = cursor.place_illustration(item.0, item.1, item.2)?;
+        Some((position, cursor.slot()))
+    }
+
+    pub(crate) fn relative_room(
+        &self,
+        at: PageSlot,
+        remaining: Option<BlockExtent>,
+    ) -> (BlockExtent, BlockExtent) {
+        let bottom = remaining
+            .map_or_else(
+                || self.grid.size().block(),
+                |free| {
+                    free.checked_sub(self.grid.line_gap())
+                        .unwrap_or(BlockExtent::zero())
+                },
+            )
+            .max(BlockExtent::zero());
+        (bottom, self.relative_space(bottom, at.used))
+    }
+
+    pub(crate) fn relative_space(&self, bottom: BlockExtent, slot: i32) -> BlockExtent {
+        let origin = block_extent(self.grid.em()).grid_origin(
+            slot,
+            self.grid.lines_per_column(),
+            self.grid.line_gap(),
+        );
+        origin
+            .and_then(|edge| bottom.checked_sub(BlockOffset::zero().extent_to(edge)))
+            .unwrap_or(BlockExtent::zero())
+            .max(BlockExtent::zero())
     }
 }
 ";

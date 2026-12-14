@@ -1344,4 +1344,44 @@ private theorem unnumbered_heads_witness :
       [(some 2,none),(none,none),(some 2,none),(some 7,none)] :=
   unnumbered_heads (some 2) (some 7) 1 [true,false,true,true]
 
+/-- Space for a picture at the line origin, above any footnote band. -/
+def pictureRoom (edge em gap limit slot : Nat) : Nat :=
+  if slot < limit then edge - cellStart em slot gap else 0
+
+/-- The first moved line starts at zero in the following column. -/
+def displacedSlot (column first slot : Nat) : Nat × Nat :=
+  (column + 1, slot - first)
+
+/-- A positive illustration fits exactly when its extent ends before the protected band. -/
+theorem picture_clearance (edge em gap limit slot depth : Nat) (positive : 0 < depth) :
+    depth ≤ pictureRoom edge em gap limit slot ↔
+      slot < limit ∧ slot * (em + gap) + depth ≤ edge := by
+  unfold pictureRoom cellStart
+  rw [interior_gaps]
+  split <;> omega
+
+/-- A shifted suffix preserves every origin difference and ends inside a fresh column. -/
+theorem shifted_suffix (column first slot stop limit : Nat)
+    (after : first ≤ slot) (before : slot < stop) (fits : stop ≤ limit) :
+    displacedSlot column first first = (column + 1, 0) ∧
+    (displacedSlot column first slot).1 = column + 1 ∧
+    (displacedSlot column first slot).2 + first = slot ∧
+    (displacedSlot column first slot).2 < (displacedSlot column first stop).2 ∧
+    (displacedSlot column first stop).2 ≤ limit := by
+  simp [displacedSlot, Nat.sub_add_cancel after]
+  omega
+
+/-- The lower edge allows a 66-unit illustration after four retained lines. -/
+private theorem picture_clearance_witness :
+    66 ≤ pictureRoom 116 8 4 10 4 ↔ 4 < 10 ∧ 4 * (8 + 4) + 66 ≤ 116 :=
+  picture_clearance 116 8 4 10 4 66 (by decide)
+
+/-- At the tie the reference becomes the second line of the next column. -/
+private theorem shifted_suffix_witness :
+    displacedSlot 0 4 4 = (1, 0) ∧ (displacedSlot 0 4 5).1 = 1 ∧
+    (displacedSlot 0 4 5).2 + 4 = 5 ∧
+    (displacedSlot 0 4 5).2 < (displacedSlot 0 4 6).2 ∧
+    (displacedSlot 0 4 6).2 ≤ 10 :=
+  shifted_suffix 0 4 5 6 10 (by decide) (by decide) (by decide)
+
 end Jlreq.PageGrid

@@ -2145,6 +2145,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.picture_clearance"
+module = "Jlreq.PageGrid"
+statement = "(edge em gap limit slot depth : Nat) (positive : 0 < depth) : depth ≤ pictureRoom edge em gap limit slot ↔ slot < limit ∧ slot * (em + gap) + depth ≤ edge"
+type = "∀ (edge em gap limit slot depth : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) depth), Iff (@LE.le.{0} Nat instLENat depth (Jlreq.PageGrid.pictureRoom edge em gap limit slot)) (And (@LT.lt.{0} Nat instLTNat slot limit) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) slot (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) em gap)) depth) edge))"
+model = "Jlreq.PageGrid.pictureRoom"
+spec = "4.3.5"
+witness = "Jlreq.PageGrid.picture_clearance_witness"
+rust = "relative_space"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.shifted_suffix"
+module = "Jlreq.PageGrid"
+statement = "(column first slot stop limit : Nat) (after : first ≤ slot) (before : slot < stop) (fits : stop ≤ limit) : displacedSlot column first first = (column + 1, 0) ∧ (displacedSlot column first slot).1 = column + 1 ∧ (displacedSlot column first slot).2 + first = slot ∧ (displacedSlot column first slot).2 < (displacedSlot column first stop).2 ∧ (displacedSlot column first stop).2 ≤ limit"
+type = "∀ (column first slot stop limit : Nat) (after : @LE.le.{0} Nat instLENat first slot) (before : @LT.lt.{0} Nat instLTNat slot stop) (fits : @LE.le.{0} Nat instLENat stop limit), And (@Eq.{1} (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.displacedSlot column first first) (@Prod.mk.{0, 0} Nat Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) column (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))) (And (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat Nat (Jlreq.PageGrid.displacedSlot column first slot)) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) column (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))) (And (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@Prod.snd.{0, 0} Nat Nat (Jlreq.PageGrid.displacedSlot column first slot)) first) slot) (And (@LT.lt.{0} Nat instLTNat (@Prod.snd.{0, 0} Nat Nat (Jlreq.PageGrid.displacedSlot column first slot)) (@Prod.snd.{0, 0} Nat Nat (Jlreq.PageGrid.displacedSlot column first stop))) (@LE.le.{0} Nat instLENat (@Prod.snd.{0, 0} Nat Nat (Jlreq.PageGrid.displacedSlot column first stop)) limit))))"
+model = "Jlreq.PageGrid.displacedSlot"
+spec = "4.3.5"
+witness = "Jlreq.PageGrid.shifted_suffix_witness"
+rust = "extend"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
