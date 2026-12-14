@@ -26,6 +26,9 @@ use core::cmp::{Ordering, Reverse};
 #[cfg(kani)]
 mod kani_laws;
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Debug, Clone, Default, Eq, PartialEq, Ord, PartialOrd)]
 struct State {
     at: PageSlot,

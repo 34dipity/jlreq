@@ -3768,6 +3768,39 @@ fn wire_document_reserves_relative_pictures_after_deep_lines() {
 }
 
 #[test]
+fn wire_document_breaks_equal_text_cuts_by_the_first_relative_picture() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for columns in [1, 2] {
+            let mut page = page_request(mode, [8, 4, 6, columns], [0, 4]);
+            let mark = json!({"block_id":"p","offset":9});
+            let mut body = wrap_paragraph(4);
+            for stop in body["text"]["breaks"]
+                .as_array_mut()
+                .expect("three internal breaks")
+            {
+                stop["kind"] = json!("mandatory");
+            }
+            page["blocks"] = json!([body]);
+            page["illustrations"] =
+                json!([{"id":"plate","anchor":mark,"size":{"inline":16,"block":24}}]);
+            page["tables"] = json!([{"id":"rows","anchor":mark,"inline":32,"rows":[16,32]}]);
+            let layout = document_body("equal-picture-cuts", &page).expect("break a tie");
+            let rows = layout["lines"].as_array().expect("complete document");
+            assert_eq!(rows.len(), 7);
+            assert_eq!(rows[3]["block_id"], "plate");
+            assert_eq!(rows[3]["illustration"]["placement"], "column-foot");
+            assert_eq!(
+                (rows[3]["page"].as_u64(), rows[3]["column"].as_u64()),
+                (Some(1), Some(0))
+            );
+            assert_eq!(rows[4]["line"]["range"], json!([9, 12]));
+            assert_eq!(rows[5]["table"]["rows"], json!([0, 1]));
+            assert_eq!(rows[6]["table"]["rows"], json!([1, 2]));
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
