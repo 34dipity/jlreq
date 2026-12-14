@@ -85,13 +85,13 @@ fn validate_clusters(
                 "a cluster range is empty or outside the source",
             ));
         }
-        if !source.is_char_boundary(range.start) || !source.is_char_boundary(range.end) {
+        let Some(piece) = source.get(range.clone()) else {
             return Err(InputError::new(
                 InputErrorCode::InvalidUtf8Boundary,
                 Some(range),
                 "a cluster endpoint is not a UTF-8 code-point boundary",
             ));
-        }
+        };
         match start.cmp(&cursor) {
             core::cmp::Ordering::Less => {
                 return Err(InputError::new(
@@ -116,7 +116,6 @@ fn validate_clusters(
                 "a shaped advance cannot be negative",
             ));
         }
-        let piece = &source[range.clone()];
         if cluster.frame_override().unwrap_or(default_frame) != Frame::Proportional
             && covers_multiple_keys(piece)
         {
@@ -157,13 +156,13 @@ fn validate_cluster_presence(source: &str, clusters: &[Cluster]) -> Result<(), I
 }
 
 fn splits_appendix_pair(source: &str, at: usize) -> bool {
-    if !source.is_char_boundary(at) {
-        return false;
-    }
-    let Some(before) = source[..at].chars().next_back() else {
+    let Some((prefix, suffix)) = source.split_at_checked(at) else {
         return false;
     };
-    let Some(after) = source[at..].chars().next() else {
+    let Some(before) = prefix.chars().next_back() else {
+        return false;
+    };
+    let Some(after) = suffix.chars().next() else {
         return false;
     };
     spec::is_pair(before, after)
