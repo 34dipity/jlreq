@@ -2085,6 +2085,61 @@ mod tests {
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
             "crates/jlreq-conformance/src/footnotes.rs",
+            "self.notes.sort_by_key(|f| (f.anchor, f.note.byte));",
+            "self.notes.sort_by_key(|f| (f.note.byte, f.anchor));",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "if let Some(ids) = indexes",
+            "if let Some(ids) = indexes.filter(|_| false)",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            ".chunk_by(|a, b| a.note.id == b.note.id)",
+            ".chunk_by(|a, b| a.note.id != b.note.id)",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            ".with_footnote(first.anchor, first.note.byte, &sizes)",
+            ".with_footnote(first.anchor, 0, &sizes)",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            ".map(|part| part.size)",
+            ".map(|part| (part.size.0, BlockExtent::zero()))",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "offsets.push(i);",
+            "offsets.push(0);",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "if global != parts.len()",
+            "if global == parts.len()",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "if parts.len() != self.notes.len()",
+            "if parts.len() == self.notes.len()",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "ordered.sort_by_key(|(at, _)| (at.page(), at.column()));",
+            "ordered.sort_by_key(|(at, _)| (at.column(), at.page()));",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "plan = notes.reserve_notes(plan)?;",
+            "plan = plan.clone();",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "notes.output_notes(grid, results, &mut out)?;",
+            "drop(grid);",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
             "plan\n                .with_heading(index, heading)",
             "plan\n                .with_heading(0, heading)",
         ),
