@@ -2085,6 +2085,71 @@ mod tests {
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
             "crates/jlreq-conformance/src/footnotes.rs",
+            "part.trailing_rule()",
+            "part.leading_rule()",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "\"rows\":[range.start,range.end]",
+            "\"rows\":[range.start,range.start]",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "part.has_header()",
+            "part.has_caption()",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "\"caption\":part.has_caption()",
+            "\"caption\":false",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "\"size\":{\"inline\":table.inline.units(),\"block\":part.depth().units()}",
+            "\"size\":{\"inline\":table.inline.units(),\"block\":0}",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "\"leading_rule\":part.leading_rule()",
+            "\"leading_rule\":false",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "plan.with_table(index, table.mark.byte, table.into())",
+            "plan.with_table(0, table.mark.byte, table.into())",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "while let Some((_, part)) = parts.next()",
+            "if let Some((_, part)) = parts.next()",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "let next = parts.peek().map(|(_, later)| later.position());",
+            "let next = None;",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "self.positions.push(current);\n            previous = Some(current);",
+            "self.positions.push(current);\n            previous = None;",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "!body.range().contains(&table.mark.byte)",
+            "body.range().contains(&table.mark.byte)",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "if tables.next().is_some()",
+            "if tables.next().is_none()",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            ".table((*t).into())",
+            ".table((*t).into()).filter(|_|false)",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
             "self.notes.sort_by_key(|f| (f.anchor, f.note.byte));",
             "self.notes.sort_by_key(|f| (f.note.byte, f.anchor));",
         ),
