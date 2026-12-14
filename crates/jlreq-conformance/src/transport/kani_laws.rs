@@ -51,7 +51,15 @@ fn chunk_accounting_accepts_exactly_representable_in_limit_sums() {
     let wide_total_limit = u128::try_from(total_limit).expect("usize fits u128");
     let wide_message_limit = u128::try_from(message_limit).expect("usize fits u128");
     let wide_maximum = u128::try_from(usize::MAX).expect("usize fits u128");
-    let expected = if exact_total > wide_total_limit {
+    let first = |used: usize, limit: u128| {
+        let used = u128::try_from(used).expect("usize fits u128");
+        if used > limit { 0 } else { limit + 1 - used }
+    };
+    let stream_byte = first(total, wide_total_limit);
+    let line_byte = first(line, wide_message_limit);
+    let expected = if exact_total > wide_total_limit
+        && (exact_line <= wide_message_limit || stream_byte <= line_byte)
+    {
         Err(ChunkLimit::Total)
     } else if exact_line > wide_message_limit {
         Err(ChunkLimit::Message)
@@ -70,6 +78,17 @@ fn chunk_accounting_accepts_exactly_representable_in_limit_sums() {
         Err(_) => {},
     }
     kani::cover!(result.is_ok(), "jlreq-law-branch:within-both-limits");
+    kani::cover!(
+        result == Err(ChunkLimit::Message) && exact_total > wide_total_limit,
+        "jlreq-law-branch:message-fails-first"
+    );
+    kani::cover!(
+        result == Err(ChunkLimit::Total)
+            && exact_line > wide_message_limit
+            && stream_byte == line_byte
+            && line_byte > 0,
+        "jlreq-law-branch:both-fail-on-the-same-byte"
+    );
     kani::cover!(
         result == Err(ChunkLimit::Message),
         "jlreq-law-branch:message-limit"

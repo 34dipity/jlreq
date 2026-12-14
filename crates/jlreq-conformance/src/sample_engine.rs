@@ -424,6 +424,35 @@ mod tests {
     }
 
     #[test]
+    fn the_first_over_budget_byte_wins_for_every_reader_capacity() {
+        for (message_bytes, total_bytes, expected) in [
+            (2, 4, "input message exceeds the 2 byte line limit"),
+            (2, 2, "input exceeds the 2 byte total limit"),
+            (3, 2, "input exceeds the 2 byte total limit"),
+            (4, 4, "input exceeds the 4 byte total limit"),
+        ] {
+            let bytes = b"abcd\n";
+            for capacity in 1..=bytes.len() {
+                let mut input = std::io::BufReader::with_capacity(capacity, Cursor::new(bytes));
+                let error = read_limited_line(
+                    &mut input,
+                    LineBuffer {
+                        line: &mut Vec::new(),
+                        total: &mut 0,
+                    },
+                    LineLimits {
+                        message_bytes,
+                        total_bytes,
+                    },
+                    "input",
+                )
+                .expect_err("a byte exceeds the budget");
+                assert_eq!(error.to_string(), expected, "capacity {capacity}");
+            }
+        }
+    }
+
+    #[test]
     fn stream_limits_are_inclusive_and_have_stable_defaults() {
         assert_eq!(MAX_MESSAGE_BYTES, 1_048_576);
         assert_eq!(MAX_STREAM_BYTES, 268_435_456);
