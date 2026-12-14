@@ -696,6 +696,41 @@ fn a_heading_precedes_a_complete_split_note_and_inline_picture() -> Result<(), F
     Ok(())
 }
 
+#[test]
+fn a_weighted_illustration_can_displace_body_lines_after_a_heading() -> Result<(), FixtureError> {
+    use jlreq_core::{
+        BlockHeading, Illustration, IllustrationPosition, PageElement, PageElementKind, Size,
+    };
+    let grid = PageGrid::new(8, 4, 10, 1)?.with_gaps(block(4), InlineExtent::zero())?;
+    let depths = blocks([8]);
+    let group = PageElement::Heading(BlockHeading::new(2)?, &depths);
+    let row = PageElement::Line(block(8));
+    for (depth, count, expected) in [(66, 2, 50), (65, 2, 51), (45, 1, 71)] {
+        let pic = Illustration::new(Size::new(InlineExtent::from_units(16), block(depth))?);
+        let input = [group, row, row, row, row, PageElement::Illustration(pic)];
+        let placed = grid
+            .place_elements(WritingMode::HorizontalTb, &input)
+            .map_err(|failure| {
+                FixtureError::Mismatch(format!("alignment failed at {}", failure.index()))
+            })?;
+        let Some(plate) = placed.iter().find(|p| p.index() == 5) else {
+            return Err(FixtureError::Mismatch("missing picture".into()));
+        };
+        ensure_eq!(
+            plate.kind(),
+            &PageElementKind::Illustration(IllustrationPosition::ColumnFoot)
+        );
+        ensure_eq!(plate.position().origin().coordinates(), (8, expected));
+        let moved = placed
+            .iter()
+            .filter(|p| p.position().page() == 2)
+            .map(|p| p.index())
+            .collect::<Vec<_>>();
+        ensure_eq!(moved, (5 - count..5).collect::<Vec<_>>());
+    }
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }

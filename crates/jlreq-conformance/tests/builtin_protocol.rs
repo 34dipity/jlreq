@@ -1746,6 +1746,95 @@ fn wire_document_combines_heading_footnote_carry_and_an_illustration() {
 }
 
 #[test]
+fn wire_document_preserves_the_weighted_figure_boundary_after_a_heading() {
+    for (mode, cols, depth, weights, placement, page, column, x, y, mark_page, mark_column) in [
+        (
+            "horizontal-tb",
+            1,
+            66,
+            [2, 1],
+            "column-foot",
+            1,
+            0,
+            8,
+            50,
+            2,
+            0,
+        ),
+        (
+            "horizontal-tb",
+            1,
+            67,
+            [2, 1],
+            "next-column",
+            2,
+            0,
+            8,
+            0,
+            1,
+            0,
+        ),
+        (
+            "horizontal-tb",
+            2,
+            67,
+            [1, 1],
+            "column-foot",
+            1,
+            0,
+            8,
+            49,
+            1,
+            1,
+        ),
+        (
+            "vertical-rl",
+            1,
+            66,
+            [2, 1],
+            "column-foot",
+            1,
+            0,
+            0,
+            8,
+            2,
+            0,
+        ),
+    ] {
+        let mut request = illustrated_page(mode, cols, depth);
+        let mut blocks = vec![heading_block(2, false)];
+        blocks.extend((0..10).map(|i| one_cell(&format!("p{i}"))));
+        request["blocks"] = Value::Array(blocks);
+        request["illustrations"][0]["anchor"]["block_id"] = json!("p3");
+        request["illustrations"][0]["weight"] = json!(weights);
+        let answer = document_body("weighted-with-heading", &request).expect("place the picture");
+        let rows = answer["lines"].as_array().expect("full layout");
+        assert_eq!(rows.len(), 12);
+        let plate = rows
+            .iter()
+            .find(|r| r["block_id"] == "plate")
+            .expect("plate");
+        assert_eq!(plate["illustration"]["placement"], placement);
+        assert_eq!(
+            json!([plate["page"], plate["column"], plate["x"], plate["y"]]),
+            json!([page, column, x, y])
+        );
+        let text = rows
+            .iter()
+            .filter(|r| r["line"].is_object())
+            .collect::<Vec<_>>();
+        assert_eq!(text[0]["block_id"], "heading");
+        for (i, line) in text.iter().skip(1).enumerate() {
+            assert_eq!(line["block_id"], format!("p{i}"));
+        }
+        assert_eq!(
+            json!([text[4]["page"], text[4]["column"]]),
+            json!([mark_page, mark_column])
+        );
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
