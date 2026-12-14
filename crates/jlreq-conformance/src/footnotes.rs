@@ -246,7 +246,7 @@ pub(super) fn respond(
 }
 
 pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Value, RunError> {
-    let (grid, mode, minima) = input.grid.ok_or("missing page grid")?;
+    let (grid, _, minima) = input.grid.ok_or("missing page grid")?;
     let impossible = || {
         let first = input.figures.first().ok_or("missing illustration")?;
         Ok(refusal(
@@ -304,18 +304,6 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
     }
     if out.count != input.figures.len() || results.len() != input.blocks.len() {
         return Err("unplaced illustration or paragraph".into());
-    }
-    if input.figures.is_empty()
-        && minima == (1, 1)
-        && results
-            .iter()
-            .flat_map(|layout| layout.layout().lines())
-            .all(|line| line.block_extent().units() <= grid.em())
-    {
-        super::close_columns(
-            Some((jlreq_core::PageCursor::new(grid, mode), 0)),
-            &mut out.positions,
-        )?;
     }
     position_rows(&mut out.rows, &out.positions)?;
     let spreads = spreads_json(&out.positions)?;

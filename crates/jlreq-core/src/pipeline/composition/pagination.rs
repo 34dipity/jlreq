@@ -366,6 +366,8 @@ impl Composer {
         if steps.next().is_some() {
             return Err(PageError::NoPlacement);
         }
+        plan.close_columns(&mut laid)
+            .ok_or(PageError::NoPlacement)?;
         plan.place_notes(&notes, &mut laid)
             .ok_or(PageError::NoPlacement)?;
         Ok(laid)
@@ -671,6 +673,7 @@ impl Composer {
     ) -> Result<PageLayout, PageError> {
         let mut result = PageLayout {
             layout: Layout::empty(),
+            first: None,
             positions: Vec::new(),
             measures: Vec::new(),
             illustrations: Vec::new(),
@@ -680,6 +683,7 @@ impl Composer {
         let mut cursor = WideOffset::<Block>::zero();
         let mode = work.paragraph.writing_mode;
         for step in steps {
+            result.first.get_or_insert((mode, step.at));
             work.paragraph.line_extent = step.measure;
             let position = work
                 .plan
