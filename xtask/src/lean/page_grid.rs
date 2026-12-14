@@ -54,6 +54,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, PLAN)?, HEADING_PLAN)?;
     primitives(required(tree, PLAN)?, LINE_PLAN)?;
     primitives(required(tree, PLAN)?, BREAK_COST)?;
+    primitives(required(tree, PLAN)?, BLANK_LINES)?;
     primitives(required(tree, FOOTNOTES)?, NOTES)?;
     primitives(required(tree, FIGURE)?, ILLUSTRATION)?;
     primitives(required(tree, TABLE)?, TABLE_FLOW)?;
@@ -1791,6 +1792,35 @@ impl PagePlan {
     }
 }
 "#;
+
+const BLANK_LINES: &str = r"
+impl PagePlan {
+    #[must_use]
+    pub const fn new(grid: PageGrid) -> Self {
+        Self {
+            grid,
+            bands: Vec::new(),
+            notes: Vec::new(),
+            tables: Vec::new(),
+            headings: BTreeMap::new(),
+            illustrations: Vec::new(),
+            orphan: 1,
+            widow: 1,
+            keep_blanks: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_blank_lines(mut self) -> Self {
+        self.keep_blanks = true;
+        self
+    }
+
+    pub(crate) const fn ends_paragraph(&self, start: usize, last: usize, empty: bool) -> bool {
+        start == last || (empty && !self.keep_blanks)
+    }
+}
+";
 
 const BREAK_COST: &str = r"
 impl PagePlan {

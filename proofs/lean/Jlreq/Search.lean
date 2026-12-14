@@ -363,4 +363,29 @@ private theorem short_suffix_witness :
       ([1, 2, 3].filter (fun cut => decide (4 - cut < 3))).length :=
   short_suffix 4 3 [1, 2, 3] (by simp)
 
+/-- Crossing a paragraph boundary requires either exhaustion or an explicitly suppressed blank. -/
+def endsParagraph (keep empty : Bool) (start last : Nat) : Bool :=
+  decide (start = last) || (empty && !keep)
+
+/-- Ordinary sources and preserved blanks contribute a line only while a break is pending. -/
+theorem pending_line (keep empty : Bool) (start last : Nat) (bounded : start ≤ last) :
+    endsParagraph keep empty start last = false ↔
+      start < last ∧ (keep = true ∨ empty = false) := by
+  cases keep <;> cases empty <;> simp [endsParagraph] <;> omega
+
+/-- A blank has one candidate edge followed by its terminal node. -/
+theorem blank_edge (keep : Bool) :
+    endsParagraph keep true 0 1 = !keep ∧ endsParagraph keep true 1 1 = true := by
+  cases keep <;> decide
+
+/-- Two distinct positions can both have byte offset zero in an empty paragraph. -/
+private theorem pending_line_witness :
+    endsParagraph true true 0 1 = false ↔ 0 < 1 ∧ (true = true ∨ true = false) :=
+  pending_line true true 0 1 (by decide)
+
+/-- The terminal candidate consumes a blank exactly once. -/
+private theorem blank_edge_witness :
+    endsParagraph true true 0 1 = !true ∧ endsParagraph true true 1 1 = true :=
+  blank_edge true
+
 end Jlreq.Search

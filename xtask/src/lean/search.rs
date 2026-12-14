@@ -26,6 +26,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     }
     for (suffix, binding) in [
         ("carried_split", "advance"),
+        ("pending_line", "ends_paragraph"),
+        ("blank_edge", "ends_paragraph"),
         ("expiry", "advance"),
         ("native_deadlines", "advance"),
         ("short_suffix", "advance"),
@@ -292,6 +294,9 @@ def keepPrefixes (head : Nat × Nat × Nat × Nat)
     (tail : List (Nat × Nat × Nat × Nat)) : List (Nat × Nat × Nat × Nat) :=
   [choosePrefix false false head tail, choosePrefix false true head tail,
    choosePrefix true false head tail, choosePrefix true true head tail]
+
+def endsParagraph (keep empty : Bool) (start last : Nat) : Bool :=
+  decide (start = last) || (empty && !keep)
 
 def outstanding (seen : Nat) (limits : List Nat) : List Nat :=
   limits.filter fun deadline => decide (seen < deadline)
