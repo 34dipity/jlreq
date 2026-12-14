@@ -2046,6 +2046,66 @@ mod tests {
     }
 
     #[test]
+    fn page_grid_rejects_early_or_skipped_boundaries() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("tracked sources");
+        super::page_grid::check(&tree).expect("production starts");
+        for (path, before, after) in [
+            (
+                CURSOR,
+                "self.slot == self.grid.lines",
+                "self.slot < self.grid.lines",
+            ),
+            (
+                CURSOR,
+                "self.ordinal.checked_add(1)?",
+                "self.ordinal.checked_add(2)?",
+            ),
+            (CURSOR, "cursor.slot == 0_i32", "cursor.slot != 0_i32"),
+            (
+                CURSOR,
+                "boundary == HeadingStart::Column",
+                "boundary != HeadingStart::Column",
+            ),
+            (
+                CURSOR,
+                "aligned.ordinal.div_ceil(columns)",
+                "aligned.ordinal.div_euclid(columns)",
+            ),
+            (
+                CURSOR,
+                "HeadingStart::Recto && page % 2 == 1",
+                "HeadingStart::Recto && page % 2 == 0",
+            ),
+            (
+                CURSOR,
+                "HeadingStart::Verso && page % 2 == 0",
+                "HeadingStart::Verso && page % 2 == 1",
+            ),
+            (
+                MODEL,
+                "(ordinal + columns - 1) / columns",
+                "ordinal / columns",
+            ),
+            (
+                MODEL,
+                "oddPage && first % 2 == 1",
+                "oddPage && first % 2 == 0",
+            ),
+        ] {
+            let original = tree.text(path).expect("module").to_owned();
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            tree.texts
+                .insert(path.to_owned(), original.replace(before, after));
+            assert!(
+                super::page_grid::check(&tree).is_err(),
+                "accepted {after} in {path}"
+            );
+            tree.texts.insert(path.to_owned(), original);
+        }
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

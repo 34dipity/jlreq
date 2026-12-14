@@ -901,6 +901,32 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "4.1.4",
+            0,
+            "Always begin with odd pages",
+            "May begin with odd pages",
+        ),
+        (
+            "4.1.4",
+            1,
+            "必ず奇数ページから開始する",
+            "必ず偶数ページから開始する",
+        ),
+        (
+            "4.1.4",
+            0,
+            "Always begin with new pages",
+            "Never begin with new pages",
+        ),
+        (
+            "4.1.4",
+            0,
+            "Always begin with even pages",
+            "Never begin with even pages",
+        ),
+        ("4.1.4", 1, "新しい段から開始する", "新しい段から開始しない"),
+        ("4.1.4", 1, "前の文章に続ける", "前の文章に続けない"),
+        (
             "4.1.6",
             0,
             "(line gap) * (line number − 1)",
