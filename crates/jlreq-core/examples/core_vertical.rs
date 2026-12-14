@@ -38,3 +38,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[test]
+fn the_vertical_example_rotates_its_latin_cluster() {
+    main().expect("the example demonstrates clockwise rotation");
+}
