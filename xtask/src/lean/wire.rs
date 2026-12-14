@@ -19,6 +19,9 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     }
     for (suffix, binding) in [
         ("positive_unit", "positive_unit"),
+        ("span_supply", "validate_tabs"),
+        ("stop_bounds", "validate_tab_stops"),
+        ("constraint_priority", "build"),
         ("internal_break", "validate_break"),
         ("stop_exact", "validate_tab_stop"),
         ("setting_priority", "validate_request"),
@@ -68,6 +71,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         }
     }
     request_fields(tree)?;
+    paragraph(tree)?;
     decoded_keys(tree)?;
     let reader = required(tree, TRANSPORT)?;
     primitives(required(tree, ROOT)?, ENTRY)?;
@@ -538,6 +542,361 @@ fn request_fields(tree: &Tree) -> Result<(), Error> {
         &HEADER.replace("SPEC_REVISION", &revision.value()),
     )
 }
+
+fn paragraph(tree: &Tree) -> Result<(), Error> {
+    let source = required(tree, "crates/jlreq-core/src/paragraph.rs")?;
+    for (end, test) in [(">=", "≥"), (">", ">")] {
+        if primitives(source, &BUILDER.replace("TERMINAL", end)).is_ok() {
+            return definitions(tree, MODEL, "Wire", &STOPS.replace("TERMINAL", test));
+        }
+    }
+    Err(Error::Unsupported("paragraph constraints before refusals"))
+}
+
+const STOPS: &str = r"def signCounts : Nat → List (Bool × Bool) → List Nat
+  | n, [] => [n]
+  | n, (sign,cut) :: xs =>
+    let count := n + sign.toNat
+    if cut then count :: signCounts 0 xs else signCounts count xs
+
+def stopsLeft (capacity : Nat) : Nat → List (Bool × Bool) → Bool
+  | _, [] => true
+  | remaining, (sign,cut) :: xs =>
+    if sign && remaining == 0 then false
+    else stopsLeft capacity (if cut then capacity else remaining - sign.toNat) xs
+
+def stopsInterior (measure : Nat) (positions : List Nat) : Bool :=
+  !(positions.any fun position => decide (position TERMINAL measure))
+
+def paragraphDecision (constructs breaks splits generated : Bool) (measure : Nat)
+    (positions : List Nat) (distinct : Bool) (items : List (Bool × Bool))
+    (refusal : Option Nat) : Except Nat (Option Nat) :=
+  if !constructs then .error 0
+  else if !breaks then .error 1
+  else if !splits then .error 2
+  else if !generated then .error 3
+  else if !(stopsInterior measure positions) then .error 4
+  else if !distinct then .error 5
+  else if !stopsLeft positions.length positions.length items then .error 6
+  else .ok refusal";
+
+const BUILDER: &str = r#"impl ParagraphBuilder {
+    pub fn build(mut self) -> Result<Paragraph, InputError> {
+        if !self.line_extent.is_positive() {
+            return Err(InputError::new(
+                InputErrorCode::InvalidLineExtent,
+                None,
+                "line extent must be positive",
+            ));
+        }
+        if self.first_line_indent.is_negative() || self.first_line_indent >= self.line_extent {
+            return Err(InputError::new(
+                InputErrorCode::InvalidIndent,
+                None,
+                "first-line indent must be non-negative and smaller than the line extent",
+            ));
+        }
+
+        validate_constructs(&self.text, &self.constructs)?;
+        let line_tabs = line_tab_mask(&self.text, &self.constructs, self.writing_mode);
+        let blocked = blocked_break_boundaries(&self.text, &self.constructs);
+        let stated_breaks = validate_breaks(&self.text, &blocked, &line_tabs, &mut self.breaks)?;
+        validate_construct_breaks(&self.text, &self.constructs, &stated_breaks)?;
+        self.add_automatic_breaks(&blocked)?;
+        validate_tab_stops(self.line_extent, &mut self.tab_stops)?;
+        validate_tabs(&self.text, &self.breaks, &line_tabs, &self.tab_stops)?;
+        refuse_breaks_inside_constructs(&self.text, &blocked, &self.breaks)?;
+
+        let construct_index = ConstructLookup::new(&self.text, &self.constructs);
+        Ok(Paragraph {
+            text: self.text,
+            line_extent: self.line_extent,
+            breaks: IndexVec::from_vec(self.breaks),
+            constructs: self.constructs,
+            construct_index,
+            tab_stops: self.tab_stops,
+            line_tabs,
+            first_line_indent: self.first_line_indent,
+            alignment: self.alignment,
+            widow: self.widow,
+            writing_mode: self.writing_mode,
+        })
+    }
+}
+
+fn validate_constructs(text: &ShapedText, constructs: &[Construct]) -> Result<(), InputError> {
+    for construct in constructs {
+        validate_construct(text, construct)?;
+    }
+    validate_construct_nesting(constructs)
+}
+
+fn validate_construct(text: &ShapedText, construct: &Construct) -> Result<(), InputError> {
+    let range = construct.range();
+    if range.start >= range.end || range.end > text.source().len() {
+        return Err(InputError::new(
+            InputErrorCode::ConstructOutOfRange,
+            Some(range),
+            "a construct is empty or outside the paragraph source",
+        ));
+    }
+    if !text.cluster_boundary(range.start) || !text.cluster_boundary(range.end) {
+        return Err(InputError::new(
+            InputErrorCode::ConstructSplitsCluster,
+            Some(range),
+            "construct endpoints must be shaped-cluster boundaries",
+        ));
+    }
+    if let ConstructKind::Ruby(ruby) = construct.structure() {
+        for run in ruby.runs() {
+            if !text.cluster_boundary(run.base().start) || !text.cluster_boundary(run.base().end) {
+                return Err(InputError::new(
+                    InputErrorCode::RubyRunSplitsCluster,
+                    Some(run.base()),
+                    "ruby base runs must end at shaped-cluster boundaries",
+                ));
+            }
+            if ruby.kind() == crate::RubyKind::Mono
+                && cluster_span(text, &run.base()).and_then(|(start, end)| end.checked_sub(start))
+                    != Some(1)
+            {
+                return Err(InputError::new(
+                    InputErrorCode::MonoRubyRunShape,
+                    Some(run.base()),
+                    "each mono-ruby run must cover exactly one shaped base cluster",
+                ));
+            }
+        }
+    }
+    match construct.structure() {
+        ConstructKind::Furiwake { columns, .. } if *columns == 0 => {
+            return Err(InputError::new(
+                InputErrorCode::InvalidFuriwakeColumns,
+                Some(range),
+                "furiwake needs at least one column",
+            ));
+        },
+        ConstructKind::Furiwake { line_gap, .. } if line_gap.is_negative() => {
+            return Err(InputError::new(
+                InputErrorCode::InvalidFuriwakeLineGap,
+                Some(range),
+                "furiwake line gap must not be negative",
+            ));
+        },
+        ConstructKind::Jidori { cells, .. } if *cells == 0 => {
+            return Err(InputError::new(
+                InputErrorCode::InvalidJidoriCells,
+                Some(range),
+                "jidori needs at least one cell",
+            ));
+        },
+        ConstructKind::Ruby(_)
+        | ConstructKind::TateChuYoko(_)
+        | ConstructKind::Emphasis { .. }
+        | ConstructKind::Warichu(_)
+        | ConstructKind::Furiwake { .. }
+        | ConstructKind::Jidori { .. }
+        | ConstructKind::ReferenceMark { .. }
+        | ConstructKind::Script { .. }
+        | ConstructKind::Formula(_) => {},
+    }
+    Ok(())
+}
+
+fn validate_construct_nesting(constructs: &[Construct]) -> Result<(), InputError> {
+    let mut ordered: Vec<_> = constructs.iter().map(Construct::range).collect();
+    ordered.sort_by(|left, right| {
+        left.start
+            .cmp(&right.start)
+            .then_with(|| right.end.cmp(&left.end))
+    });
+    let mut stack = Vec::new();
+    for current in ordered {
+        while stack
+            .last()
+            .is_some_and(|open: &core::ops::Range<usize>| open.end <= current.start)
+        {
+            stack.pop();
+        }
+        if let Some(open) = stack.last() {
+            if current.end > open.end {
+                return Err(InputError::new(
+                    InputErrorCode::CrossingConstructs,
+                    Some(open.start.min(current.start)..open.end.max(current.end)),
+                    "inline construct ranges may nest or be disjoint, but may not cross",
+                ));
+            }
+        }
+        stack.push(current);
+    }
+    Ok(())
+}
+
+fn validate_break_offset(text: &ShapedText, offset: usize) -> Result<(), InputError> {
+    if offset > text.source().len() || !text.cluster_boundary(offset) {
+        return Err(InputError::new(
+            InputErrorCode::BreakSplitsCluster,
+            Some(offset..offset),
+            "break offsets must be shaped-cluster boundaries",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_breaks(
+    text: &ShapedText,
+    blocked: &[bool],
+    line_tabs: &[bool],
+    breaks: &mut Vec<Break>,
+) -> Result<Vec<Break>, InputError> {
+    let end = text.source().len();
+    for opportunity in &*breaks {
+        validate_break_offset(text, opportunity.offset)?;
+    }
+    breaks.retain(|opportunity| opportunity.offset != 0);
+    breaks.sort_by_key(|opportunity| opportunity.offset);
+    if breaks
+        .windows(2)
+        .any(|pair| matches!(pair, [before, after] if before.offset == after.offset))
+    {
+        return Err(InputError::new(
+            InputErrorCode::DuplicateBreak,
+            None,
+            "each byte offset may carry only one break kind",
+        ));
+    }
+    let stated = breaks.clone();
+    let mut generated_tab_breaks = Vec::new();
+    for (ordinal, cluster) in text.clusters().iter().enumerate() {
+        if !line_tabs.get(ordinal).copied().unwrap_or(false) {
+            continue;
+        }
+        let offset = cluster.range().start;
+        if offset != 0
+            && !blocked.get(ordinal).copied().unwrap_or(false)
+            && breaks
+                .binary_search_by_key(&offset, |opportunity| opportunity.offset)
+                .is_err()
+        {
+            generated_tab_breaks.push(Break::allowed(offset));
+        }
+    }
+    breaks.extend(generated_tab_breaks);
+    breaks.sort_by_key(|opportunity| opportunity.offset);
+    if breaks.last().is_none_or(|last| last.offset != end) {
+        breaks.push(Break::mandatory(end));
+    } else if let Some(last) = breaks.last_mut() {
+        last.kind = BreakKind::Mandatory;
+    }
+    Ok(stated)
+}
+
+fn validate_construct_breaks(
+    text: &ShapedText,
+    constructs: &[Construct],
+    breaks: &[Break],
+) -> Result<(), InputError> {
+    for construct in constructs {
+        let ConstructKind::Furiwake { range, columns, .. } = construct.structure() else {
+            continue;
+        };
+        let cluster_count =
+            cluster_span(text, range).and_then(|(start, end)| end.checked_sub(start));
+        if cluster_count.is_none_or(|count| usize::from(*columns) > count) {
+            return Err(InputError::new(
+                InputErrorCode::FuriwakeEmptySubline,
+                Some(range.clone()),
+                "every furiwake subline must contain at least one shaped cluster",
+            ));
+        }
+        let first_split = breaks.partition_point(|opportunity| opportunity.offset <= range.start);
+        let after_last_split = breaks.partition_point(|opportunity| opportunity.offset < range.end);
+        let sublines = after_last_split
+            .checked_sub(first_split)
+            .and_then(|splits| splits.checked_add(1));
+        if sublines != Some(usize::from(*columns)) {
+            return Err(InputError::new(
+                InputErrorCode::FuriwakeSplitCount,
+                Some(range.clone()),
+                "furiwake needs exactly one declared split between adjacent sublines",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_tab_stops(line_extent: InlineExtent, stops: &mut [TabStop]) -> Result<(), InputError> {
+    stops.sort_by_key(|stop| stop.position);
+    for stop in &*stops {
+        if stop.position TERMINAL line_extent {
+            return Err(InputError::new(
+                InputErrorCode::TabStopOutsideLine,
+                None,
+                "tab stops must be inside the line extent",
+            ));
+        }
+    }
+    if stops
+        .windows(2)
+        .any(|pair| matches!(pair, [before,after] if before.position == after.position))
+    {
+        return Err(InputError::new(
+            InputErrorCode::DuplicateTabStop,
+            None,
+            "tab stop positions must be unique",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_tabs(
+    text: &ShapedText,
+    breaks: &[Break],
+    line_tabs: &[bool],
+    stops: &[TabStop],
+) -> Result<(), InputError> {
+    let mut available = stops.iter();
+    let mut mandatory = breaks
+        .iter()
+        .filter(|opportunity| opportunity.is_mandatory())
+        .peekable();
+    for (ordinal, cluster) in text.clusters().iter().enumerate() {
+        if line_tabs.get(ordinal).copied().unwrap_or(false) && available.next().is_none() {
+            return Err(InputError::new(
+                InputErrorCode::InsufficientTabStops,
+                Some(cluster.range()),
+                "each tab character needs a declared stop on its mandatory-delimited line",
+            ));
+        }
+        if mandatory
+            .next_if(|opportunity| opportunity.offset() == cluster.range().end)
+            .is_some()
+        {
+            available = stops.iter();
+        }
+    }
+    Ok(())
+}
+
+fn refuse_breaks_inside_constructs(
+    text: &ShapedText,
+    blocked: &[bool],
+    breaks: &[Break],
+) -> Result<(), InputError> {
+    let refused = breaks.iter().find(|opportunity| {
+        text.cluster_ordinal(opportunity.offset)
+            .and_then(|boundary| blocked.get(boundary))
+            .copied()
+            .unwrap_or(false)
+    });
+    refused.map_or(Ok(()), |opportunity| {
+        Err(InputError::new(
+            InputErrorCode::BreakInsideConstruct,
+            Some(opportunity.offset..opportunity.offset),
+            "this inline structure is indivisible at the requested break",
+        ))
+    })
+}"#;
 
 fn setting_fields(tree: &Tree, production: &str) -> Result<(), Error> {
     for (end, test) in [(">=", "≥"), (">", ">")] {

@@ -1718,4 +1718,119 @@ private theorem setting_priority_witness :
       earliest [true,true,false,true,false,true,true,true] :=
   setting_priority [true] [] [(some 0,true)] 0 16 false 1 true true
 
+/-- Count signs through each mandatory break, including a sign on the last cluster. -/
+def signCounts : Nat → List (Bool × Bool) → List Nat
+  | n, [] => [n]
+  | n, (sign,cut) :: xs =>
+    let count := n + sign.toNat
+    if cut then count :: signCounts 0 xs else signCounts count xs
+
+/-- Each line tab advances the iterator before a mandatory break replenishes it. -/
+def stopsLeft (capacity : Nat) : Nat → List (Bool × Bool) → Bool
+  | _, [] => true
+  | remaining, (sign,cut) :: xs =>
+    if sign && remaining == 0 then false
+    else stopsLeft capacity (if cut then capacity else remaining - sign.toNat) xs
+
+/-- Check every stop against the measure before looking for equal positions. -/
+def stopsInterior (measure : Nat) (positions : List Nat) : Bool :=
+  !(positions.any fun position => decide (position ≥ measure))
+
+/-- Preserve the builder's order through the first in-band refusal. -/
+def paragraphDecision (constructs breaks splits generated : Bool) (measure : Nat)
+    (positions : List Nat) (distinct : Bool) (items : List (Bool × Bool))
+    (refusal : Option Nat) : Except Nat (Option Nat) :=
+  if !constructs then .error 0
+  else if !breaks then .error 1
+  else if !splits then .error 2
+  else if !generated then .error 3
+  else if !(stopsInterior measure positions) then .error 4
+  else if !distinct then .error 5
+  else if !stopsLeft positions.length positions.length items then .error 6
+  else .ok refusal
+
+/-- A mandatory break resets exactly the supply consumed by the current span. -/
+theorem span_supply (capacity used : Nat) (items : List (Bool × Bool)) (fits : used ≤ capacity) :
+    stopsLeft capacity (capacity - used) items =
+      ((signCounts used items).all fun count => decide (count ≤ capacity)) := by
+  induction items generalizing used with
+  | nil => simp [signCounts, stopsLeft, fits]
+  | cons item rest ih =>
+    obtain ⟨sign,cut⟩ := item
+    have reset := ih 0 (Nat.zero_le _)
+    simp only [Nat.sub_zero] at reset
+    have more (n : Nat) (xs : List (Bool × Bool)) (big : capacity < n) :
+          (signCounts n xs).all (fun count => decide (count ≤ capacity)) = false := by
+        induction xs generalizing n with
+        | nil => simp [signCounts, Nat.not_le.mpr big]
+        | cons pair tail next =>
+          obtain ⟨s,c⟩ := pair
+          have large : capacity < n + s.toNat := by omega
+          cases c <;> simp [signCounts, next _ large, Nat.not_le.mpr large]
+    cases sign
+    · cases cut <;> simp [stopsLeft, signCounts, ih used fits, reset, fits]
+    · by_cases spare : used < capacity
+      · have good := ih (used + 1) spare
+        have room : capacity - used ≠ 0 := by omega
+        cases cut <;> simp [signCounts, stopsLeft, room, Nat.sub_sub, good, reset,
+          show used + 1 ≤ capacity from spare]
+      · have same : used = capacity := by omega
+        subst used
+        have excess := more (capacity + 1) rest (by omega)
+        cases cut <;> simp [stopsLeft, signCounts, excess, show ¬capacity + 1 ≤ capacity by omega]
+
+/-- A terminal position falls outside the strictly interior range. -/
+theorem stop_bounds (measure : Nat) (positions : List Nat) :
+    stopsInterior measure positions = (positions.all fun position => decide (position < measure)) := by
+  apply Bool.eq_iff_iff.mpr
+  simp [stopsInterior, List.all_eq_true]
+
+/-- A refusal can reach the response only after all seven input checks. -/
+theorem constraint_priority (constructs breaks splits generated : Bool) (measure : Nat)
+    (positions : List Nat) (distinct : Bool) (items : List (Bool × Bool))
+    (refusal : Option Nat) :
+    paragraphDecision constructs breaks splits generated measure positions distinct items refusal =
+      match earliest [constructs,breaks,splits,generated,
+        positions.all (fun pos => decide (pos < measure)),distinct,
+        (signCounts 0 items).all (fun count => decide (count ≤ positions.length))] with
+      | some fault => .error fault
+      | none => .ok refusal := by
+  have supply := span_supply positions.length 0 items (Nat.zero_le _)
+  simp only [Nat.sub_zero] at supply
+  unfold paragraphDecision
+  rw [stop_bounds, supply]
+  cases constructs
+  · rfl
+  cases breaks
+  · rfl
+  cases splits
+  · rfl
+  cases generated
+  · rfl
+  cases positions.all (fun pos => decide (pos < measure))
+  · rfl
+  cases distinct
+  · rfl
+  cases (signCounts 0 items).all (fun count => decide (count ≤ positions.length)) <;> rfl
+
+/-- The second sign uses a replenished iterator. -/
+private theorem span_supply_witness :
+    stopsLeft 1 1 [(true,true),(true,false)] =
+      ((signCounts 0 [(true,true),(true,false)]).all fun count => decide (count ≤ 1)) :=
+  span_supply 1 0 [(true,true),(true,false)] (by decide)
+
+/-- A repeated position precedes one at the very end of the line. -/
+private theorem stop_bounds_witness :
+    stopsInterior 32 [8,8,32] =
+      (([8,8,32] : List Nat).all fun position => decide (position < 32)) :=
+  stop_bounds 32 [8,8,32]
+
+/-- A missing stop invalidates a request even with a refused break. -/
+private theorem constraint_priority_witness :
+    paragraphDecision true true true true 32 [] true [(true,true)] (some 2) =
+      match earliest [true,true,true,true,true,true,false] with
+      | some fault => .error fault
+      | none => .ok (some 2) :=
+  constraint_priority true true true true 32 [] true [(true,true)] (some 2)
+
 end Jlreq.Wire

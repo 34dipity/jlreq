@@ -1701,6 +1701,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.span_supply"
+module = "Jlreq.Wire"
+statement = "(capacity used : Nat) (items : List (Bool × Bool)) (fits : used ≤ capacity) : stopsLeft capacity (capacity - used) items = ((signCounts used items).all fun count => decide (count ≤ capacity))"
+type = "∀ (capacity used : Nat) (items : List.{0} (Prod.{0, 0} Bool Bool)) (fits : @LE.le.{0} Nat instLENat used capacity), @Eq.{1} Bool (Jlreq.Wire.stopsLeft capacity (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) capacity used) items) (@List.all.{0} Nat (Jlreq.Wire.signCounts used items) fun (count : Nat) => @Decidable.decide (@LE.le.{0} Nat instLENat count capacity) (Nat.decLe count capacity))"
+model = "Jlreq.Wire.stopsLeft"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.span_supply_witness"
+rust = "validate_tabs"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.stop_bounds"
+module = "Jlreq.Wire"
+statement = "(measure : Nat) (positions : List Nat) : stopsInterior measure positions = (positions.all fun position => decide (position < measure))"
+type = "∀ (measure : Nat) (positions : List.{0} Nat), @Eq.{1} Bool (Jlreq.Wire.stopsInterior measure positions) (@List.all.{0} Nat positions fun (position : Nat) => @Decidable.decide (@LT.lt.{0} Nat instLTNat position measure) (Nat.decLt position measure))"
+model = "Jlreq.Wire.stopsInterior"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.stop_bounds_witness"
+rust = "validate_tab_stops"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.constraint_priority"
+module = "Jlreq.Wire"
+statement = "(constructs breaks splits generated : Bool) (measure : Nat) (positions : List Nat) (distinct : Bool) (items : List (Bool × Bool)) (refusal : Option Nat) : paragraphDecision constructs breaks splits generated measure positions distinct items refusal = match earliest [constructs,breaks,splits,generated, positions.all (fun pos => decide (pos < measure)),distinct, (signCounts 0 items).all (fun count => decide (count ≤ positions.length))] with | some fault => .error fault | none => .ok refusal"
+type = "∀ (constructs breaks splits generated : Bool) (measure : Nat) (positions : List.{0} Nat) (distinct : Bool) (items : List.{0} (Prod.{0, 0} Bool Bool)) (refusal : Option.{0} Nat), @Eq.{1} (Except.{0, 0} Nat (Option.{0} Nat)) (Jlreq.Wire.paragraphDecision constructs breaks splits generated measure positions distinct items refusal) (Jlreq.Wire.constraint_priority.match_1.{1} (fun (x : Option.{0} Nat) => Except.{0, 0} Nat (Option.{0} Nat)) (Jlreq.Wire.earliest (@List.cons.{0} Bool constructs (@List.cons.{0} Bool breaks (@List.cons.{0} Bool splits (@List.cons.{0} Bool generated (@List.cons.{0} Bool (@List.all.{0} Nat positions fun (pos : Nat) => @Decidable.decide (@LT.lt.{0} Nat instLTNat pos measure) (Nat.decLt pos measure)) (@List.cons.{0} Bool distinct (@List.cons.{0} Bool (@List.all.{0} Nat (Jlreq.Wire.signCounts (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) items) fun (count : Nat) => @Decidable.decide (@LE.le.{0} Nat instLENat count (@List.length.{0} Nat positions)) (Nat.decLe count (@List.length.{0} Nat positions))) (@List.nil.{0} Bool))))))))) (fun (fault : Nat) => @Except.error.{0, 0} Nat (Option.{0} Nat) fault) fun (_ : Unit) => @Except.ok.{0, 0} Nat (Option.{0} Nat) refusal)"
+model = "Jlreq.Wire.paragraphDecision"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.constraint_priority_witness"
+rust = "build"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

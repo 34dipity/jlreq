@@ -41,6 +41,40 @@ fn tab_eligibility_requires_every_started_lane_to_have_ended() {
 }
 
 #[kani::proof]
+#[kani::unwind(5)]
+fn stop_bounds_precede_repeated_positions() {
+    use super::{InputErrorCode, TabAlignment, TabStop, validate_tab_stops};
+
+    let [measure, left, right]: [i32; 3] = kani::any();
+    kani::assume(measure > 0 && left > 0 && right > 0);
+    let mut stops = [left, right].map(|value| TabStop {
+        position: crate::axis::inline_extent(value),
+        alignment: TabAlignment::Start,
+    });
+    let actual = validate_tab_stops(crate::axis::inline_extent(measure), &mut stops)
+        .map_err(|error| error.code());
+    let expected = if left.max(right) >= measure {
+        Err(InputErrorCode::TabStopOutsideLine)
+    } else if left == right {
+        Err(InputErrorCode::DuplicateTabStop)
+    } else {
+        Ok(())
+    };
+    kani::assert(actual == expected, "jlreq-law-assertion:first-error");
+    kani::cover!(left == right && left == measure, "jlreq-law-branch:both");
+    kani::cover!(left == right && left < measure, "jlreq-law-branch:equal");
+    kani::cover!(
+        right < left && left < measure,
+        "jlreq-law-branch:descending"
+    );
+    kani::cover!(
+        left < measure && right > measure,
+        "jlreq-law-branch:outside"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn automatic_candidates_require_a_noninitial_unblocked_nonlane_boundary() {
     let offset: usize = kani::any();
     let blocked_index: Option<usize> = kani::any();
