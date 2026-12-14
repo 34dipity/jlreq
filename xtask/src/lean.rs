@@ -1925,7 +1925,32 @@ mod tests {
     const GRID: &str = "crates/jlreq-core/src/region/grid.rs";
     const AXIS: &str = "crates/jlreq-core/src/axis.rs";
     const MODEL: &str = "proofs/lean/Jlreq/PageGrid.lean";
+    const CURSOR: &str = "crates/jlreq-core/src/region/grid/cursor.rs";
     const GRID_REWRITES: &[(&str, &str, &str)] = &[
+        (CURSOR, "cursor.ordinal % 2 == 1", "cursor.ordinal % 2 == 0"),
+        (
+            CURSOR,
+            "cursor.grid.columns == 1",
+            "cursor.grid.columns >= 1",
+        ),
+        (CURSOR, "!self.move_even", "self.move_even"),
+        (CURSOR, "self.span < remaining", "self.span <= remaining"),
+        (
+            CURSOR,
+            "free.checked_sub(grid.line_gap)?.checked_sub(*line)",
+            "free.checked_sub(*line)",
+        ),
+        (
+            CURSOR,
+            "free.checked_sub(free.half_rounded_up())",
+            "Some(free.half_rounded_up())",
+        ),
+        (
+            MODEL,
+            "else !moveEven && columns == 1",
+            "else moveEven && columns == 1",
+        ),
+        (MODEL, "room - first - gap", "room - first"),
         (
             GRID,
             "ordinal.checked_div(count)?.checked_add(1)?",

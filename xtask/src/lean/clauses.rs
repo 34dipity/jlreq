@@ -870,6 +870,36 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "4.1.6",
+            0,
+            "(line gap) * (line number − 1)",
+            "(line gap) * (line number)",
+        ),
+        (
+            "4.1.6",
+            1,
+            "複数行の領域の中央に配置する",
+            "複数行の領域の上に配置する",
+        ),
+        (
+            "4.1.7",
+            0,
+            "the heading block is set at the bottom of the page.",
+            "the heading block is set at the top of the next page.",
+        ),
+        (
+            "4.1.7",
+            1,
+            "縦組の偶数ページの場合は，ページ末に見出しを配置する",
+            "縦組の奇数ページの場合は，ページ末に見出しを配置する",
+        ),
+        (
+            "4.1.7",
+            1,
+            "ただし，奇数ページと同様に，次ページに配置する方法もある",
+            "ただし，次ページに配置してはならない",
+        ),
+        (
             "2.6.2",
             0,
             "the left-hand page is always an odd page",
