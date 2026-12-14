@@ -1633,6 +1633,18 @@ mod tests {
         (
             "2.6.3",
             0,
+            "it is more common to set running heads and page numbers horizontally",
+            "it is more common to set running heads and page numbers vertically",
+        ),
+        (
+            "2.6.3",
+            1,
+            "縦組の書籍における柱・ノンブルの組方向は，横組とする場合が多い",
+            "縦組の書籍における柱・ノンブルの組方向は，縦組とする場合が多い",
+        ),
+        (
+            "2.6.3",
+            0,
             "Place running heads on both even pages and odd pages",
             "Place running heads on even pages",
         ),

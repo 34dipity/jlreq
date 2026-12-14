@@ -2084,6 +2084,101 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            "position == crate::LabelPosition::ForeEdge",
+            "position != crate::LabelPosition::ForeEdge",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            "if vertical { height } else { width }",
+            "if vertical { width } else { height }",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            "options.language.clone_from(&body.language);",
+            "",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            "options.limits = body.limits;",
+            "",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            "if page.columns().is_empty()",
+            "if !page.columns().is_empty()",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            ".running_head(number)",
+            ".running_head(1)",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            "&numerals, &number.to_string()",
+            "&options, &number.to_string()",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            ".show_numbers\n                .then",
+            ".narrow\n                .then",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            ".place_labels(state.options.writing_mode.core(), number, sizes)",
+            ".place_labels(state.options.writing_mode.core(), 1, sizes)",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            "position(item, origins.page_number())",
+            "position(item, origins.running_head())",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            "let prior = local.call.diagnostics.len();",
+            "let prior = 0;",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            "state.call = local.call;",
+            "",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            "local.lines.len() != 1",
+            "local.lines.len() == 1",
+        ),
+        (
+            "crates/jlreq/src/engine/layout/labels.rs",
+            "block_offset: block_offset(0)",
+            "block_offset: block_offset(1)",
+        ),
+        (
+            "crates/jlreq/src/pages.rs",
+            "if page.is_multiple_of(2) {",
+            "if !page.is_multiple_of(2) {",
+        ),
+        (
+            "crates/jlreq/src/pages.rs",
+            "labels = labels.with_narrow_pair();",
+            "",
+        ),
+        (
+            "crates/jlreq/src/pages.rs",
+            "self.positions = (head, number);",
+            "self.positions = (number, head);",
+        ),
+        (
+            "crates/jlreq/src/pages.rs",
+            "labels = labels.with_gap(gap);",
+            "",
+        ),
+        (
+            "crates/jlreq/src/engine/layout.rs",
+            "self.finish_pages(&mut state)?",
+            "Vec::new()",
+        ),
+        (
             "crates/jlreq-conformance/src/sample_engine.rs",
             "position == jlreq_core::LabelPosition::ForeEdge",
             "position != jlreq_core::LabelPosition::ForeEdge",
