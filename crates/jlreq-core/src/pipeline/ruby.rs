@@ -885,12 +885,12 @@ pub(super) fn ruby_annotation_metrics(
                 (
                     count,
                     clamped_wide_sum(extent, i64::from(cluster.advance_units())),
-                    em.max(
+                    em.max(crate::axis::segment_units(
                         cluster
                             .size_override()
                             .unwrap_or_else(|| annotation.size())
-                            .inline_units(),
-                    ),
+                            .inline(),
+                    )),
                 )
             },
         )
@@ -2424,7 +2424,7 @@ pub(super) fn ordinary_boundary_space_after_with_style(
         return if after == crate::spec::CLOSING_BRACKET || after == crate::spec::IDEOGRAPHIC_SPACE {
             0
         } else {
-            current_size.inline_units()
+            crate::axis::segment_units(current_size.inline())
         };
     }
     let table = crate::spec::table_one_space(crate::spec::TableOneBoundary {
@@ -2525,10 +2525,10 @@ fn fit_sentence_space(
     measure: InlineExtent,
     size: crate::model::Size,
 ) -> (i64, InlineExtent) {
-    match occupied.checked_add(i64::from(size.inline_units())) {
-        Some(total) if WideExtent::from_wide(total) <= WideExtent::from_extent(measure) => {
-            (total, size.inline())
-        },
+    match WideExtent::<Inline>::from_wide(occupied)
+        .checked_add(WideExtent::from_extent(size.inline()))
+    {
+        Some(total) if total <= WideExtent::from_extent(measure) => (total.units(), size.inline()),
         _ => (occupied, InlineExtent::zero()),
     }
 }

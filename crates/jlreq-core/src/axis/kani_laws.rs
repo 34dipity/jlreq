@@ -5,6 +5,36 @@
 use super::{BlockExtent, Inline, InlineExtent, InlineOffset, WideExtent, WideOffset, narrow};
 
 #[kani::proof]
+fn turned_members_and_cell_runs_preserve_their_declared_measures() {
+    let length: i32 = kani::any();
+    let cells: u16 = kani::any();
+    let source = BlockExtent::from_units(length);
+    let inline: InlineExtent = source.turned();
+    let projected = super::segment_units(inline);
+    let run: WideExtent<Inline> = inline.repeated(cells);
+    let expected = i128::from(length) * i128::from(cells);
+    kani::assert(projected == length, "jlreq-law-assertion:turn-keeps-value");
+    kani::assert(
+        i128::from(run.units()) == expected,
+        "jlreq-law-assertion:wide-target",
+    );
+    kani::cover!(cells == 0 && run.units() == 0, "jlreq-law-branch:no-cells");
+    kani::cover!(
+        length == i32::MAX && cells == u16::MAX,
+        "jlreq-law-branch:largest-target"
+    );
+    kani::cover!(
+        length == i32::MIN && cells == u16::MAX,
+        "jlreq-law-branch:least-target"
+    );
+    kani::cover!(
+        cells == 1 && length > 0,
+        "jlreq-law-branch:one-turned-member"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn wide_extent_clamps_match_exact_integer_arithmetic() {
     let first = kani::any::<i64>();
     let second = kani::any::<i64>();

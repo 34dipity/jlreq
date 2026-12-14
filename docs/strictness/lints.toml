@@ -88,7 +88,6 @@
 [scalar-site]
 
 [raw-geometry-scalar]
-"crates/jlreq-core/src/model.rs" = 2
 
 [float-outside-units]
 

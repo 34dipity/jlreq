@@ -152,6 +152,11 @@ impl<A: Axis> Extent<A> {
         Some(cells)
     }
 
+    /// A 16-bit cell count times a signed 32-bit metric fits in 64 bits.
+    pub(crate) fn repeated(self, cells: u16) -> WideExtent<A> {
+        WideExtent::from_wide(i64::from(self.units).saturating_mul(i64::from(cells)))
+    }
+
     /// Compare weighted lengths without narrowing either product.
     pub(crate) fn weighted(self, factor: i32) -> Option<WideExtent<A>> {
         i64::from(self.units)
@@ -492,6 +497,18 @@ pub type BlockExtent = Extent<Block>;
 
 /// An exact block-axis extent.
 pub type ExactBlockExtent = ExactExtent<Block>;
+
+impl Extent<Block> {
+    /// A tate-chu-yoko run turns its block extent onto the enclosing inline axis.
+    pub(crate) const fn turned(self) -> InlineExtent {
+        InlineExtent::from_units(self.units)
+    }
+}
+
+/// Project a typed inline segment at an integer spacing, cost, or trace boundary.
+pub(crate) const fn segment_units(extent: InlineExtent) -> i32 {
+    extent.units()
+}
 
 pub(crate) const fn inline_extent(units: i32) -> InlineExtent {
     InlineExtent::from_units(units)

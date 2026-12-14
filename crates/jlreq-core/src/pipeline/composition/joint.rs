@@ -790,12 +790,13 @@ fn jidori_repairs(
                 (selected == run.range).then_some(*cells)
             })
             .ok_or_else(invalid)?;
-        let floor = WideExtent::from_wide(
-            i64::from(input.paragraph.text.size().inline_units())
-                .checked_mul(i64::from(cells))
-                .ok_or_else(|| ComposeError::invariant(InvariantId::InlineReservationOverflow))?
-                .max(run.natural),
-        );
+        let floor = input
+            .paragraph
+            .text
+            .size()
+            .inline()
+            .repeated(cells)
+            .max(WideExtent::from_wide(run.natural));
         let extent = actual_jidori_extent(input, pass, state, &run.range)?;
         if extent < floor {
             repairs.push(Repair {

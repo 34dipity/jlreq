@@ -261,9 +261,15 @@ pub(crate) fn table_one_space_components(boundary: TableOneBoundary) -> [i32; 2]
             continue;
         }
         let (size, slot) = if term.trailing {
-            (after_size.inline_units(), &mut trailing)
+            (
+                crate::axis::segment_units(after_size.inline()),
+                &mut trailing,
+            )
         } else {
-            (before_size.inline_units(), &mut leading)
+            (
+                crate::axis::segment_units(before_size.inline()),
+                &mut leading,
+            )
         };
         *slot = clamped_metric_sum(*slot, scale_spec_units(size, term.amount));
     }
@@ -565,7 +571,7 @@ pub(crate) const fn full_em_trim_weights(class: u8, frame: Frame) -> Option<(i32
 }
 
 pub(crate) const fn half_inline_size(size: Size) -> i32 {
-    size.half_rounded_up().inline_units()
+    crate::axis::segment_units(size.half_rounded_up().inline())
 }
 
 #[cfg(test)]

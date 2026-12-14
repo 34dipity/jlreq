@@ -37,7 +37,7 @@ pub(super) const FORMULA_BEFORE_OTHER_CHARGE: u64 = 10_368_000_000;
 pub(super) const WIDOW_SHORTFALL_CHARGE: u64 = 51_840_000_000;
 
 pub(super) const fn paragraph_em(paragraph: &Paragraph) -> i32 {
-    paragraph.text.size().inline_units()
+    crate::axis::segment_units(paragraph.text.size().inline())
 }
 
 pub(super) fn component_sum(first: u64, second: u64) -> u64 {

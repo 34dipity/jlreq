@@ -93,10 +93,12 @@ fn oracle_reduction_capacity(
                     &mut sites,
                     crate::pipeline::composition::ReductionSite {
                         boundary: 0,
-                        weight: cluster
-                            .size_override()
-                            .unwrap_or_else(|| paragraph.text.size())
-                            .inline_units(),
+                        weight: crate::axis::segment_units(
+                            cluster
+                                .size_override()
+                                .unwrap_or_else(|| paragraph.text.size())
+                                .inline(),
+                        ),
                         capacity: room,
                         stage: 1,
                         discrete: false,

@@ -9,7 +9,7 @@ use crate::arith::{
     clamped_metric_difference, clamped_metric_sum, clamped_wide_difference, clamped_wide_sum,
     wide_product,
 };
-use crate::axis::{Inline, WideExtent};
+use crate::axis::{Inline, InlineExtent, WideExtent, segment_units};
 use crate::construct::{ConstructKind, RubyKind, RubyRun, is_math_token};
 use crate::layout::{ClusterPlacement, PlacementOrigin};
 use crate::model::{ClusterRole, WritingMode};
@@ -22,7 +22,7 @@ use crate::trace::{Categories, Fact, Site, Trace};
 
 use super::composition::{
     ComplexIdentity, ComplexKind, DistributionScratch, ExpansionSite, FuriwakeBodyInput,
-    JidoriPlan, LineContext, LineInput, LineScratch, ParagraphInput, ReductionSite, segment_units,
+    JidoriPlan, LineContext, LineInput, LineScratch, ParagraphInput, ReductionSite,
 };
 use super::distribution::hand_out_remainder;
 use super::placement::{break_is_legal, cl_08_same_kind, clamp_i32, line_unit_next_local};
@@ -149,8 +149,8 @@ fn table_expansion_site(
     } = boundary;
     let components = crate::spec::table_one_space_components(boundary);
     let weight = match components {
-        [0_i32, amount] if amount > 0_i32 => after_size.inline_units(),
-        _ => before_size.inline_units(),
+        [0_i32, amount] if amount > 0_i32 => segment_units(after_size.inline()),
+        _ => segment_units(before_size.inline()),
     };
     if before_class == crate::spec::WESTERN_CHARACTER
         && after_class == crate::spec::WESTERN_CHARACTER
@@ -202,10 +202,12 @@ fn western_space_expansion_site(
     cluster: &crate::Cluster,
 ) -> ExpansionSite {
     let ParagraphInput { paragraph, style } = input;
-    let size = cluster
-        .size_override()
-        .unwrap_or_else(|| paragraph.text.size())
-        .inline_units();
+    let size = segment_units(
+        cluster
+            .size_override()
+            .unwrap_or_else(|| paragraph.text.size())
+            .inline(),
+    );
     let cap = clamped_metric_difference(
         half_rounded_up(size),
         effective_cluster_body_advance(paragraph, before),
@@ -717,8 +719,8 @@ pub(super) fn trace_line_spacing(
             Fact::BoundarySpace {
                 before_class,
                 after_class,
-                before_size: before_size.inline_units(),
-                after_size: after_size.inline_units(),
+                before_size: segment_units(before_size.inline()),
+                after_size: segment_units(after_size.inline()),
                 before_solid,
                 after_solid,
                 before_term,
@@ -1075,10 +1077,10 @@ pub(super) fn append_line_end_reduction_site(
         .size_override()
         .unwrap_or_else(|| paragraph.text.size());
     let current = line_end_space_after(paragraph, style, ordinal);
-    let floor = crate::spec::scale_spec_units(size.inline_units(), limit);
+    let floor = crate::spec::scale_spec_units(segment_units(size.inline()), limit);
     let trailing = ReductionSite {
         boundary,
-        weight: size.inline_units(),
+        weight: segment_units(size.inline()),
         capacity: clamped_metric_difference(current, floor),
         stage: cell.stage,
         discrete: cell.two_valued,
@@ -1152,10 +1154,12 @@ pub(super) fn append_word_space_reduction_site(
         sites,
         ReductionSite {
             boundary,
-            weight: cluster
-                .size_override()
-                .unwrap_or_else(|| paragraph.text.size())
-                .inline_units(),
+            weight: segment_units(
+                cluster
+                    .size_override()
+                    .unwrap_or_else(|| paragraph.text.size())
+                    .inline(),
+            ),
             capacity,
             stage: 1,
             discrete: false,
@@ -1211,12 +1215,14 @@ pub(super) fn append_table_reduction_sites(
         return;
     }
 
+    let before_weight = segment_units(before_size.inline());
+    let after_weight = segment_units(after_size.inline());
     if append_special_reduction_sites(
         style.reduction_table(),
         ReductionBoundary {
             classes: crate::spec::ClassPair::new(before, after),
             components,
-            weights: [before_size.inline_units(), after_size.inline_units()],
+            weights: [before_weight, after_weight],
         },
         boundary,
         sites,
@@ -1228,14 +1234,14 @@ pub(super) fn append_table_reduction_sites(
         return;
     };
     let active = match components {
-        [amount, 0_i32] if amount > 0_i32 => Some((amount, before_size.inline_units())),
-        [0_i32, amount] if amount > 0_i32 => Some((amount, after_size.inline_units())),
+        [amount, 0_i32] if amount > 0_i32 => Some((amount, before_weight)),
+        [0_i32, amount] if amount > 0_i32 => Some((amount, after_weight)),
         _ => None,
     };
-    let (Some((amount, weight)), Some(_)) = (active, cell.limit) else {
+    let (Some((amount, weight)), Some(limit)) = (active, cell.limit) else {
         return;
     };
-    let floor = crate::spec::scale_spec_units(weight, cell.limit.unwrap_or(0_i32));
+    let floor = crate::spec::scale_spec_units(weight, limit);
     push_reduction_site(
         sites,
         ReductionSite {
@@ -1519,11 +1525,11 @@ pub(super) fn effective_cluster_body_advance(paragraph: &Paragraph, ordinal: usi
 pub(super) enum SourceMemberBody {
     LineTab,
     Shaped {
-        advance: crate::InlineExtent,
-        trim: crate::InlineExtent,
+        advance: InlineExtent,
+        trim: InlineExtent,
     },
     Formula {
-        inline: crate::InlineExtent,
+        inline: InlineExtent,
     },
     Turned {
         block: crate::BlockExtent,
@@ -1531,9 +1537,9 @@ pub(super) enum SourceMemberBody {
 }
 
 impl SourceMemberBody {
-    pub(super) fn inline_extent(self) -> crate::InlineExtent {
+    pub(super) fn inline_extent(self) -> InlineExtent {
         match self {
-            Self::LineTab => crate::InlineExtent::zero(),
+            Self::LineTab => InlineExtent::zero(),
             Self::Shaped { advance, trim } => {
                 let origin = crate::axis::WideOffset::zero();
                 origin
@@ -1542,7 +1548,7 @@ impl SourceMemberBody {
                     .narrow()
             },
             Self::Formula { inline } => inline,
-            Self::Turned { block } => crate::InlineExtent::from_units(block.units()),
+            Self::Turned { block } => block.turned(),
         }
     }
 }
@@ -1550,7 +1556,7 @@ impl SourceMemberBody {
 pub(super) fn source_member_body_advance(
     paragraph: &Paragraph,
     ordinal: usize,
-) -> Option<crate::InlineExtent> {
+) -> Option<InlineExtent> {
     let cluster = paragraph.text.clusters().get(ordinal)?;
     let size = cluster
         .size_override()
@@ -1570,7 +1576,7 @@ pub(super) fn source_member_body_advance(
     } else {
         SourceMemberBody::Shaped {
             advance: cluster.advance(),
-            trim: crate::InlineExtent::from_units(frame_trim(paragraph, ordinal).total()),
+            trim: InlineExtent::from_units(frame_trim(paragraph, ordinal).total()),
         }
     };
     Some(metric.inline_extent())
@@ -1578,20 +1584,20 @@ pub(super) fn source_member_body_advance(
 
 pub(super) fn nested_cluster_body_advance(paragraph: &Paragraph, ordinal: usize) -> i32 {
     nested_advance_override(paragraph, ordinal)
-        .unwrap_or_else(|| cluster_own_advance(paragraph, ordinal))
+        .map_or_else(|| cluster_own_advance(paragraph, ordinal), segment_units)
 }
 
-fn nested_advance_override(paragraph: &Paragraph, ordinal: usize) -> Option<i32> {
+fn nested_advance_override(paragraph: &Paragraph, ordinal: usize) -> Option<InlineExtent> {
     let clusters = paragraph.text.clusters();
     let Some(cluster) = clusters.get(ordinal) else {
-        return Some(0);
+        return Some(InlineExtent::zero());
     };
     if let Some(group) = tate_chu_yoko_cluster_range(paragraph, ordinal) {
         if group.start != ordinal {
-            return Some(0);
+            return Some(InlineExtent::zero());
         }
         let Some(members) = clusters.get(group) else {
-            return Some(0);
+            return Some(InlineExtent::zero());
         };
         Some(
             members
@@ -1600,10 +1606,11 @@ fn nested_advance_override(paragraph: &Paragraph, ordinal: usize) -> Option<i32>
                     member
                         .size_override()
                         .unwrap_or_else(|| paragraph.text.size())
-                        .block_units()
+                        .block()
+                        .turned()
                 })
                 .max()
-                .unwrap_or(0),
+                .unwrap_or_else(InlineExtent::zero),
         )
     } else if formula_cluster_range(paragraph, ordinal).is_some()
         && single_cluster_character(paragraph, cluster).is_some_and(is_math_token)
@@ -1612,7 +1619,7 @@ fn nested_advance_override(paragraph: &Paragraph, ordinal: usize) -> Option<i32>
             cluster
                 .size_override()
                 .unwrap_or_else(|| paragraph.text.size())
-                .inline_units(),
+                .inline(),
         )
     } else {
         None
@@ -1888,9 +1895,7 @@ pub(super) fn jidori_plan(
         context,
     } = input;
     let base_advances = (context.start..context.end)
-        .map(|member| {
-            ordinary_cluster_advance_on_line(input, member).map(crate::InlineExtent::from_units)
-        })
+        .map(|member| ordinary_cluster_advance_on_line(input, member).map(InlineExtent::from_units))
         .collect::<Result<Vec<_>, _>>()?;
     let natural = super::jidori::natural_line_extent(
         paragraph,
@@ -1935,11 +1940,11 @@ pub(super) fn jidori_plan_from_natural(
     measured: &JidoriNatural,
 ) -> JidoriPlan {
     let natural = measured.natural.units();
-    let target = wide_product(
-        paragraph.text.size().inline_units(),
-        i32::from(measured.cells),
-    );
-    let surplus = clamped_wide_difference(target, natural).max(0);
+    let target = paragraph.text.size().inline().repeated(measured.cells);
+    let surplus = target
+        .clamped_sub(measured.natural)
+        .max(WideExtent::zero())
+        .units();
     let mut extra_after = vec![0_i32; range.len()];
     let mut eligible = Vec::new();
     for (index, (before, _)) in range.clone().zip(range.clone().skip(1)).enumerate() {

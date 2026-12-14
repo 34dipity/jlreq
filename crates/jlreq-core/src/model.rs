@@ -267,14 +267,6 @@ impl Size {
         self.block
     }
 
-    pub(crate) const fn inline_units(self) -> i32 {
-        self.inline.units()
-    }
-
-    pub(crate) const fn block_units(self) -> i32 {
-        self.block.units()
-    }
-
     /// Half the size on each axis, rounding an indivisible caller unit upward.
     pub(crate) const fn half_rounded_up(self) -> Self {
         Self {

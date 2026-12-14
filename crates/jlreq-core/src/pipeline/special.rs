@@ -619,14 +619,14 @@ pub(super) fn half_inline_size(paragraph: &Paragraph, cluster: &crate::Cluster) 
     let size = cluster
         .size_override()
         .unwrap_or_else(|| paragraph.text.size());
-    size.half_rounded_up().inline_units()
+    crate::axis::segment_units(size.half_rounded_up().inline())
 }
 
 pub(super) fn quarter_inline_size(paragraph: &Paragraph, cluster: &crate::Cluster) -> i32 {
     let size = cluster
         .size_override()
         .unwrap_or_else(|| paragraph.text.size());
-    size.half_rounded_up().half_rounded_up().inline_units()
+    crate::axis::segment_units(size.half_rounded_up().half_rounded_up().inline())
 }
 
 pub(super) fn is_opening_bracket(character: char) -> bool {

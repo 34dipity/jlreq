@@ -2979,7 +2979,7 @@ pub(super) fn placement_inline_end(
     start: WideOffset<Inline>,
 ) -> WideOffset<Inline> {
     let advance = if placement.transform == CoordinateTransform::TateChuYoko {
-        WideExtent::from_wide(i64::from(placement.size.block_units()))
+        WideExtent::from_extent(placement.size.block().turned())
     } else {
         WideExtent::from_extent(placement.advance)
     };

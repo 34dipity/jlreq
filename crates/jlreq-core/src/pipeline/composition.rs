@@ -5,7 +5,7 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use crate::arith::{clamped_wide_difference, clamped_wide_sum, wide_product};
+use crate::arith::{clamped_wide_difference, clamped_wide_sum};
 use crate::axis::{
     Block, BlockExtent, BlockOffset, ExactBlockExtent, Inline, InlineExtent, WideExtent, WideOffset,
 };
@@ -148,10 +148,6 @@ pub(super) struct FuriwakeSegment {
     pub(super) line_gap: BlockExtent,
     pub(super) advance: InlineExtent,
     pub(super) block_extent: BlockExtent,
-}
-
-pub(super) const fn segment_units(extent: InlineExtent) -> i32 {
-    extent.units()
 }
 
 #[derive(Debug, Clone)]
@@ -2369,7 +2365,7 @@ fn record_jidori(input: &JidoriRecording<'_>, trace: &mut Trace) -> Result<(), C
             None => jidori_plan(context.with_style(paragraph, style), range.clone(), cells)?,
         };
         let natural = plan.natural;
-        let target = wide_product(paragraph.text.size().inline_units(), i32::from(cells));
+        let target = paragraph.text.size().inline().repeated(cells).units();
         trace.push(
             line_site(paragraph, line, range.start, range.end),
             Fact::Jidori {

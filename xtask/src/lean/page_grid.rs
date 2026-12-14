@@ -2262,8 +2262,8 @@ impl PageGrid {
     }
     #[must_use]
     pub const fn dimensions(self, mode: WritingMode) -> (i32, i32) {
-        let inline = self.size.inline_units();
-        let block = self.size.block_units();
+        let inline = self.size.inline().units();
+        let block = self.size.block().units();
         match mode {
             WritingMode::HorizontalTb => (inline, block),
             WritingMode::VerticalRl => (block, inline),

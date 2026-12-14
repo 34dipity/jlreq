@@ -180,16 +180,10 @@ uses = 2
 reason = "The square constructor assigns one isotropic caller value to both axes."
 
 [[site]]
-file = "crates/jlreq-core/src/model.rs"
-item = "Size::inline_units"
-uses = 1
-reason = "The untyped pipeline bridge is removed as each pipeline module adopts axis types."
-
-[[site]]
-file = "crates/jlreq-core/src/model.rs"
-item = "Size::block_units"
-uses = 1
-reason = "The untyped pipeline bridge is removed as each pipeline module adopts axis types."
+file = "crates/jlreq-core/src/region/grid.rs"
+item = "PageGrid::dimensions"
+uses = 2
+reason = "The public page dimensions report physical width and height in caller units after selecting the writing mode."
 
 [[site]]
 file = "crates/jlreq-core/src/model.rs"
@@ -211,9 +205,9 @@ reason = "The composition pipeline bridge remains until its exact arithmetic ado
 
 [[site]]
 file = "crates/jlreq-core/src/pipeline/composition.rs"
-item = "segment_units"
+item = "record_jidori"
 uses = 1
-reason = "Typed structure advances return to the untyped adjustment pipeline at one boundary."
+reason = "The trace records the target of a typed cell run in caller units."
 
 [[site]]
 file = "crates/jlreq-core/src/pipeline/composition.rs"
@@ -354,10 +348,10 @@ uses = 10
 reason = "The source-bound coordinate-minimum law constructs arbitrary signed offsets and observes the selected offsets to compare the actual typed helper with the integer minima."
 
 [[site]]
-file = "crates/jlreq-core/src/pipeline/adjustment.rs"
-item = "SourceMemberBody::inline_extent"
-uses = 2
-reason = "A turned source member projects its block extent onto the enclosing inline axis; the source-bound projection law checks this axis exchange."
+file = "crates/jlreq-core/src/pipeline/ruby.rs"
+item = "fit_sentence_space"
+uses = 1
+reason = "The one-em fit check returns the updated integer line width after comparing typed extents."
 
 [[site]]
 file = "crates/jlreq-core/src/pipeline/adjustment.rs"
@@ -368,8 +362,8 @@ reason = "The existing frame-trim calculation supplies integer inline units to t
 [[site]]
 file = "crates/jlreq-core/src/pipeline/adjustment.rs"
 item = "jidori_plan_from_natural"
-uses = 1
-reason = "The supplied typed natural extent enters the unchanged integer Jidori distribution and trace calculation."
+uses = 2
+reason = "The trace uses the measured width and the integer distribution divides the space left in the cell run."
 
 [[site]]
 file = "crates/jlreq-core/src/pipeline/adjustment.rs"

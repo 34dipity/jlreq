@@ -502,12 +502,13 @@ fn finish_line(
     for (range, cells) in tabbed {
         let natural = resolve_tabs(context, &result, origin)?;
         let plan = plan_tabbed_run(context, &natural, range, cells)?;
-        let target = WideExtent::from_wide(
-            i64::from(context.paragraph.text.size().inline_units())
-                .checked_mul(i64::from(cells))
-                .unwrap_or(0)
-                .max(plan.natural),
-        );
+        let target = context
+            .paragraph
+            .text
+            .size()
+            .inline()
+            .repeated(cells)
+            .max(WideExtent::from_wide(plan.natural));
         add_plan(context, &mut result, &plan)?;
         plans.push((plan, target));
         restore_run_floors(context, &mut result, &mut plans, origin)?;
@@ -695,14 +696,10 @@ fn plan_tabbed_run(
     let JidoriLine {
         paragraph, style, ..
     } = *context;
-    let natural = run_extent(context, &range, &natural_line.advances)?.units();
-    let target = i64::from(paragraph.text.size().inline_units())
-        .checked_mul(i64::from(cells))
-        .unwrap_or(0);
-    let surplus = WideOffset::<Inline>::from_wide(natural)
-        .extent_to(WideOffset::from_wide(target))
-        .max(WideExtent::zero())
-        .units();
+    let measured = run_extent(context, &range, &natural_line.advances)?;
+    let target = paragraph.text.size().inline().repeated(cells);
+    let surplus = target.clamped_sub(measured).max(WideExtent::zero()).units();
+    let natural = measured.units();
     let mut plan = JidoriPlan {
         extra_after: vec![0_i32; range.len()],
         range,
