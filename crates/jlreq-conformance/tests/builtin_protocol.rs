@@ -2032,6 +2032,51 @@ fn wire_document_checks_syntax_before_repeated_decoded_names() {
 }
 
 #[test]
+fn wire_document_checks_number_syntax_then_duplicate_keys_then_integer_values() {
+    let integer = "expected a protocol integer";
+    let repeated = "object key appears more than once";
+    let syntax = "invalid JSON";
+    for (body, reason) in [
+        (r#"{"x":1.0,"x":2}"#, repeated),
+        (r#"{"x":null,"x":1e999999}"#, repeated),
+        (r#"{"x":1,"x":1e+}"#, syntax),
+        (r#"{"x":1,"x":-01}"#, syntax),
+        (r#"{"x":1,"x":1.}"#, syntax),
+        (r#"{"x":-2.00e+3}"#, integer),
+        ("1e-2", integer),
+        ("1E+300000", integer),
+        ("9223372036854775808", integer),
+        ("-9223372036854775809", integer),
+        ("-0.0", integer),
+        ("[1-0]", syntax),
+    ] {
+        let output = document_exchange("number-order", body.as_bytes()).expect("the engines run");
+        assert_eq!(output.status.code(), Some(2), "{body}");
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            utf8(&output.stderr),
+            format!("jlreq: line 1: {reason}\n"),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn wire_document_normalizes_negative_zero_only_outside_strings() {
+    let mut request = page_request("horizontal-tb", [8, 4, 4, 1], [0, 0]);
+    request["blocks"] = json!([one_cell("x-0")]);
+    let positive = document_message("1e99 \"-0", "request", &request).to_string();
+    let negative = positive.replace(r#""column_gap":0"#, r#""column_gap":-0"#);
+    assert_ne!(positive, negative);
+    let base = document_exchange("zero", positive.as_bytes()).expect("the engines run");
+    let signed = document_exchange("negative-zero", negative.as_bytes()).expect("the engines run");
+    assert_eq!(base.status.code(), Some(0), "{}", utf8(&base.stderr));
+    assert_eq!(signed.status.code(), Some(0), "{}", utf8(&signed.stderr));
+    assert_eq!(base.stdout, signed.stdout);
+    assert_eq!(base.stderr, signed.stderr);
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
