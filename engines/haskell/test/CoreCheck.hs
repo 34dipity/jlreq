@@ -324,9 +324,9 @@ rubyTabChecks = do
       [("Ruby pressure before a plain tab reaches its actual cursor",request 0 [] (TabStop 5000 TabStart),[1000,3000,5000],[2000,2000,1000],6000)
       ,("Ruby pressure inside jidori reaches its tab cursor",request 0 [Jidori (Range 0 3) 6] (TabStop 5000 TabStart),[1000,3000,5000],[2000,2000,2000],7000)
       ,("Ruby pressure after a plain tab participates in end alignment",request 2 [] (TabStop 3000 TabEnd),[0,1000,2000],[1000,1000,2000],4000)
-      ,("Ruby pressure inside jidori participates in end alignment",request 2 [Jidori (Range 0 3) 6] (TabStop 3000 TabEnd),[0,1000,2000],[1000,1000,4000],7000)
+      ,("Ruby pressure inside jidori participates in end alignment",request 2 [Jidori (Range 0 3) 6] (TabStop 3000 TabEnd),[0,1000,2000],[1000,1000,5000],7000)
       ,("Ruby pressure after a plain tab is counted once",request 2 [] (TabStop 5000 TabEnd),[0,1000,3000],[1000,2000,2000],5000)
-      ,("Jidori retains its external leading ruby spacing",(tabRequest "a" [1000] [ruby 0,Jidori (Range 0 1) 6] []) { requestLineExtent=20000 },[1000],[6000],8000)
+      ,("Jidori retains both outer ruby spaces",(tabRequest "a" [1000] [ruby 0,Jidori (Range 0 1) 6] []) { requestLineExtent=20000 },[1000],[7000],8000)
       ,("Group ruby contributes its distinct leading and trailing shares to the field",
          (tabRequest "a\tbc" [1000,10,1000,1000] [Ruby (Range 2 4) Group annotation [RubyRun (Range 2 4) (Range 0 6)]] [TabStop 5000 TabEnd]) { requestLineExtent=20000 },
          [0,1000,2250,3750],[1000,1250,1500,1250],5000)
@@ -335,11 +335,11 @@ rubyTabChecks = do
          | (alignment,position) <- [(TabStart,6000),(TabEnd,3000),(TabCenter,4500),(TabCharacter 'b',5000)]
          , jidori <- [False,True]
          , let width = if jidori then max 7000 (position+2000) else position+2000
-         , let lastAdvance = if jidori then width-1000-position else 2000]
-      ++ [("An outside ruby base contributes to a tab field before jidori",request 2 [Jidori (Range 2 3) 3] (TabStop 7000 TabEnd),[0,1000,3000],[1000,2000,3000],7000)]
+         , let lastAdvance = width-position]
+      ++ [("An outside ruby base contributes to a tab field before jidori",request 2 [Jidori (Range 2 3) 3] (TabStop 7000 TabEnd),[0,1000,3000],[1000,2000,4000],7000)]
       ++ [("Ruby pressure cannot cross the next tab " ++ show jidori,
           (tabRequest "a\tb\tc" [1000,10,1000,10,1000] ([ruby 2,ruby 4] ++ [Jidori (Range 0 5) 10 | jidori]) [TabStop 5000 TabEnd,TabStop 9000 TabStart]) { requestLineExtent=20000 },
-          [0,1000,3000,5000,10000],[1000,2000,2000,5000,if jidori then 1000 else 2000],12000)
+          [0,1000,3000,5000,10000],[1000,2000,2000,5000,2000],12000)
          | jidori <- [False,True]]
 
 tabRequest :: String -> [Unit] -> [Construct] -> [TabStop] -> Request
