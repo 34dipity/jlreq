@@ -243,6 +243,42 @@ fn actual_phonetic_positions_preserve_supplied_geometry_and_refusal_witnesses() 
     kani::cover!(true, "jlreq-law-reached");
 }
 
+#[kani::proof]
+#[kani::unwind(9)]
+fn classification_reads_only_nonempty_utf8_boundaries() {
+    use crate::axis::InlineExtent;
+    use crate::model::{Cluster, Frame, ShapedText, Size};
+    let start = kani::any::<usize>();
+    let end = kani::any::<usize>();
+    let index = kani::any::<usize>();
+    let text = ShapedText {
+        source: "日 ".into(),
+        frame: Frame::Proportional,
+        size: Size::square(500).expect("positive em"),
+        clusters: alloc::vec![Cluster::new(start..end, InlineExtent::zero())],
+    };
+    let piece = super::cluster_source(&text, index).map(|(_, piece)| piece);
+    let expected = match (index, start, end) {
+        (0, 0, 3) => Some("日"),
+        (0, 0, 4) => Some("日 "),
+        (0, 3, 4) => Some(" "),
+        _ => None,
+    };
+    kani::assert(
+        piece == expected,
+        "jlreq-law-assertion:exact-nonempty-cluster",
+    );
+    kani::cover!(piece == Some(" "), "jlreq-law-branch:space");
+    kani::cover!(piece == Some("日 "), "jlreq-law-branch:two-scalars");
+    kani::cover!(piece == Some("日"), "jlreq-law-branch:one-scalar");
+    kani::cover!(
+        start == 1 && end == 3 && index == 0,
+        "jlreq-law-branch:split"
+    );
+    kani::cover!(index == usize::MAX, "jlreq-law-branch:limit");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
 fn ruby_neighbor_policy_case() -> (super::RubySide, super::RubyNeighborShape) {
     let side = if kani::any::<bool>() {
         super::RubySide::Leading

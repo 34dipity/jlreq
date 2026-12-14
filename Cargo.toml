@@ -43,6 +43,7 @@ cognitive_complexity = "deny"
 unreachable = "deny"
 # Layout arithmetic must state its overflow behavior explicitly.
 arithmetic_side_effects = "deny"
+string_slice = "deny"
 shadow_unrelated = "deny"
 assertions_on_result_states = "deny"
 as_conversions = "deny"

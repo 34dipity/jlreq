@@ -120,12 +120,9 @@ fn split_utf8_cannot_supply_a_word_space() {
 #[test]
 fn split_utf8_cannot_supply_a_listed_class() {
     let paragraph = split_character();
+    assert_eq!(super::listed_class_of_cluster(&paragraph, None, 0), None);
     assert_eq!(
-        Option::<u8>::from(super::listed_class_of_cluster(&paragraph, None, 0)),
-        None
-    );
-    assert_eq!(
-        Option::<u8>::from(super::listed_class_of_cluster(&paragraph, None, usize::MAX)),
+        super::listed_class_of_cluster(&paragraph, None, usize::MAX),
         None
     );
     assert_eq!(

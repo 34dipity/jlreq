@@ -2264,7 +2264,7 @@ fn record_classes(paragraph: &Paragraph, style: &Style, trace: &mut Trace) {
             })
             .map(|(found, _)| found);
         let listed = construct
-            .map(|_| listed_class_of_cluster(paragraph, Some(style), ordinal))
+            .and_then(|_| listed_class_of_cluster(paragraph, Some(style), ordinal))
             .filter(|listed| *listed != class);
         trace.push(
             Site::paragraph(ordinal..end, cluster.range()),

@@ -2190,11 +2190,20 @@ pub(super) fn is_inseparable_character(character: char) -> bool {
     crate::spec::single_has_class(character, crate::spec::INSEPARABLE)
 }
 
+fn cluster_source(
+    text: &crate::ShapedText,
+    ordinal: usize,
+) -> Option<(&crate::model::Cluster, &str)> {
+    let cluster = text.clusters().get(ordinal)?;
+    let piece = text.source().get(cluster.range())?;
+    (!piece.is_empty()).then_some((cluster, piece))
+}
+
 pub(super) fn is_western_word_space(paragraph: &Paragraph, ordinal: usize) -> bool {
-    let Some(cluster) = paragraph.text.clusters().get(ordinal) else {
+    let Some((cluster, piece)) = cluster_source(&paragraph.text, ordinal) else {
         return false;
     };
-    &paragraph.text.source()[cluster.range()] == " "
+    piece == " "
         && cluster
             .frame_override()
             .unwrap_or_else(|| paragraph.text.frame())
@@ -2550,7 +2559,7 @@ fn class_of_cluster_impl(paragraph: &Paragraph, style: Option<&Style>, ordinal: 
             | ConstructKind::Formula(_) => 19,
         };
     }
-    listed_class_of_cluster(paragraph, style, ordinal)
+    listed_class_of_cluster(paragraph, style, ordinal).unwrap_or(crate::spec::IDEOGRAPH)
 }
 
 /// The class this cluster's own code point carries, before any construct overrides it.
@@ -2560,13 +2569,13 @@ pub(super) fn listed_class_of_cluster(
     paragraph: &Paragraph,
     style: Option<&Style>,
     ordinal: usize,
-) -> u8 {
-    let cluster = &paragraph.text.clusters()[ordinal];
+) -> Option<u8> {
+    let (cluster, piece) = cluster_source(&paragraph.text, ordinal)?;
     let frame = cluster
         .frame_override()
         .unwrap_or_else(|| paragraph.text.frame());
-    crate::spec::class_of(
-        &paragraph.text.source()[cluster.range()],
+    Some(crate::spec::class_of(
+        piece,
         crate::spec::Classification {
             frame,
             role: cluster.role(),
@@ -2581,7 +2590,7 @@ pub(super) fn listed_class_of_cluster(
                 style.grouped_numeral_qualification()
             }),
         },
-    )
+    ))
 }
 
 pub(super) fn contextual_punctuation_is_solid(

@@ -38,6 +38,7 @@
     clippy::integer_division,
     clippy::print_stderr,
     clippy::print_stdout,
+    clippy::string_slice,
     clippy::std_instead_of_alloc,
     clippy::std_instead_of_core
 )]
