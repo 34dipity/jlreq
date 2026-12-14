@@ -981,6 +981,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.reading_edge"
+module = "Jlreq.PageGrid"
+statement = "(vertical : Bool) (em : Int) (slot origin : Int × Int) : onPage vertical em slot origin origin = if vertical then (slot.1 + em, origin.2 + slot.2) else (origin.1 + slot.1, slot.2)"
+type = ""
+model = "Jlreq.PageGrid.onPage"
+spec = "2.3.2"
+witness = "Jlreq.PageGrid.reading_edge_witness"
+rust = "on_page"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.relative_cells"
+module = "Jlreq.PageGrid"
+statement = "(vertical : Bool) (em : Int) (slot origin a b : Int × Int) : (onPage vertical em slot origin a).1 - (onPage vertical em slot origin b).1 = a.1 - b.1 ∧ (onPage vertical em slot origin a).2 - (onPage vertical em slot origin b).2 = a.2 - b.2"
+type = ""
+model = "Jlreq.PageGrid.onPage"
+spec = "2.3.2"
+witness = "Jlreq.PageGrid.relative_cells_witness"
+rust = "on_page"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

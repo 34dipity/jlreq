@@ -2054,6 +2054,61 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq/src/result/page_geometry.rs",
+            "x.checked_add(em)",
+            "x.checked_sub(em)",
+        ),
+        (
+            "crates/jlreq/src/result/page_geometry.rs",
+            "Translation::between(self.origin.y, y)?",
+            "Translation::between(self.origin.x, y)?",
+        ),
+        (
+            "crates/jlreq/src/result/page_geometry.rs",
+            "dy: i64::from(y)",
+            "dy: i64::from(x)",
+        ),
+        (
+            "crates/jlreq/src/result/page_geometry.rs",
+            "dx: i64::from(x)",
+            "dx: i64::from(y)",
+        ),
+        (
+            "crates/jlreq/src/result/page_geometry.rs",
+            ".checked_sub(i64::from(from.raw()))",
+            ".checked_add(i64::from(from.raw()))",
+        ),
+        (
+            "crates/jlreq/src/result/page_geometry.rs",
+            "i64::from(value).checked_add(delta)",
+            "i64::from(value).checked_sub(delta)",
+        ),
+        (
+            "crates/jlreq/src/result/page_geometry.rs",
+            "glyph.x, delta.dx",
+            "glyph.x, delta.dy",
+        ),
+        (
+            "crates/jlreq/src/result/page_geometry.rs",
+            "glyph.y, delta.dy",
+            "glyph.x, delta.dy",
+        ),
+        (
+            "crates/jlreq/src/result/page_geometry.rs",
+            "gap.cell.bounds = delta.rect(gap.cell.bounds)?;",
+            "",
+        ),
+        (
+            "crates/jlreq/src/result/page_geometry.rs",
+            "self.origin = delta.point(self.origin)?;",
+            "",
+        ),
+        (
+            "crates/jlreq/src/result/page_geometry.rs",
+            "Self::hit_bounds_for(&self.glyphs)",
+            "None",
+        ),
+        (
             WRAPPING,
             "let offset = (paragraph_index, byte);",
             "let offset = (0, byte);",
