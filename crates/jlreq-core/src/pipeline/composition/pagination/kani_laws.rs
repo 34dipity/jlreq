@@ -60,6 +60,32 @@ fn a_retained_order_stays_optimal_for_a_common_suffix() {
 }
 
 #[kani::proof]
+#[kani::unwind(4)]
+fn the_last_address_identifies_the_deepest_paragraph() {
+    let one: (usize, usize) = kani::any();
+    let two: (usize, usize) = kani::any();
+    let mut composer = super::Composer::new();
+    let last = one.max(two);
+    composer.unplaced = Some(last.0);
+    kani::assert(
+        composer.unplaced_paragraph() == Some(one.0.max(two.0)),
+        "jlreq-law-assertion:largest-reachable-paragraph",
+    );
+    composer.reset_for_call();
+    kani::assert(
+        composer.unplaced_paragraph().is_none(),
+        "jlreq-law-assertion:no-stale-diagnostic",
+    );
+    kani::cover!(one == two, "jlreq-law-branch:same-candidate");
+    kani::cover!(
+        one.0 > two.0 && one.1 < two.1,
+        "jlreq-law-branch:earlier-offset"
+    );
+    kani::cover!(one.0 < two.0, "jlreq-law-branch:later-paragraph");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn only_retained_empty_paragraphs_begin_a_line() {
     use super::PagePlan;
     use crate::region::PageGrid;

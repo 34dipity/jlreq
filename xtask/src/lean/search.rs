@@ -25,6 +25,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("source_bound", "page_search"),
+        ("last_source", "page_search"),
         ("carried_split", "advance"),
         ("pending_line", "ends_paragraph"),
         ("blank_edge", "ends_paragraph"),
@@ -61,6 +63,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     primitives(required(tree, COMPOSER)?, WIDOW)?;
     smt::core_module_link(required(tree, COMPOSER)?, "pagination")
         .map_err(|error| Error::Syntax(error.to_string()))?;
+    primitives(required(tree, PAGINATION)?, GRAPH)?;
     page_terms(tree)?;
     let search = required(tree, SEARCH)?;
     for comparison in ["<", ">"] {
@@ -148,6 +151,19 @@ const fn missing_origin() -> ComposeError {
 }
 
 impl Composer {
+    pub(super) fn reset_for_call(&mut self) {
+        self.transitions = 0;
+        self.unplaced = None;
+        self.candidates.clear();
+        self.nodes.clear();
+        self.natural_nodes.clear();
+        self.chosen.clear();
+        self.line_advances.clear();
+        self.line_adjustments.clear();
+        self.line_scratch.clear();
+        self.prepared.clear();
+    }
+
     fn buy_off_a_widow(
         &mut self,
         paragraph: &Paragraph,
@@ -295,6 +311,9 @@ def keepPrefixes (head : Nat × Nat × Nat × Nat)
   [choosePrefix false false head tail, choosePrefix false true head tail,
    choosePrefix true false head tail, choosePrefix true true head tail]
 
+def blockedAt (seen : Nat) (positions : List (Nat × Nat)) : Nat :=
+  positions.foldl (fun furthest entry => max furthest entry.1) seen
+
 def endsParagraph (keep empty : Bool) (start last : Nat) : Bool :=
   decide (start = last) || (empty && !keep)
 
@@ -310,6 +329,11 @@ def splitCost (moved carried : Bool) (head total first last : Nat) : Nat :=
 def queued (cap x y z finish : Nat) (a : Nat × Nat × Nat × Nat) : Nat × Nat × Nat × Nat :=
   let score := appendScore cap x y z a
   (score.1, score.2.1, score.2.2.1, finish)";
+
+const GRAPH: &str = r"
+type Layer = BTreeMap<State, Vec<Path>>;
+type Graph = BTreeMap<(usize, usize), Layer>;
+";
 
 const PAGE_STEPS: &str = r"
 impl Step {

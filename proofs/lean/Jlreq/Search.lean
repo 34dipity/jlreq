@@ -388,4 +388,49 @@ private theorem blank_edge_witness :
     endsParagraph true true 0 1 = !true ∧ endsParagraph true true 1 1 = true :=
   blank_edge true
 
+/-- The largest paragraph index reached by any prefix of the document. -/
+def blockedAt (seen : Nat) (positions : List (Nat × Nat)) : Nat :=
+  positions.foldl (fun furthest entry => max furthest entry.1) seen
+
+/-- The traversal order and candidate offsets do not affect the reported paragraph. -/
+theorem source_bound (seen bound : Nat) (positions : List (Nat × Nat)) :
+    blockedAt seen positions ≤ bound ↔
+      seen ≤ bound ∧ (positions.all fun entry => decide (entry.1 ≤ bound)) = true := by
+  induction positions generalizing seen with
+  | nil => simp [blockedAt]
+  | cons head tail ih =>
+    change blockedAt (max seen head.1) tail ≤ bound ↔ _
+    rw [ih]
+    simp [Nat.max_le, and_assoc]
+
+/-- The last key of a lexicographically ordered map returns the same index as the fold. -/
+theorem last_source (entries : List (Nat × Nat)) (last : Nat × Nat)
+    (ordered : ∀ e ∈ entries, e.1 < last.1 ∨ (e.1 = last.1 ∧ e.2 ≤ last.2)) :
+    blockedAt 0 (entries ++ [last]) = last.1 := by
+  apply Nat.le_antisymm
+  · apply (source_bound _ _ _).mpr
+    simp only [List.all_eq_true, decide_eq_true_eq]
+    refine ⟨Nat.zero_le _, ?_⟩
+    intro e mem
+    simp only [List.mem_append, List.mem_singleton] at mem
+    rcases mem with prev | rfl
+    · rcases ordered e prev with smaller | same
+      · exact Nat.le_of_lt smaller
+      · exact Nat.le_of_eq same.1
+    · exact Nat.le_refl _
+  · have all := ((source_bound 0 _ (entries ++ [last])).mp (Nat.le_refl _)).2
+    simp only [List.all_eq_true, decide_eq_true_eq] at all
+    exact all last (by simp)
+
+/-- An empty paragraph still advances the index when the following paragraph cannot fit. -/
+private theorem source_bound_witness :
+    blockedAt 0 [(2, 0), (0, 1), (1, 0)] ≤ 2 ↔
+      0 ≤ 2 ∧ ([(2, 0), (0, 1), (1, 0)].all fun entry : Nat × Nat => decide (entry.1 ≤ 2)) = true :=
+  source_bound 0 2 [(2, 0), (0, 1), (1, 0)]
+
+/-- The final paragraph index wins even when a preceding candidate offset is larger. -/
+private theorem last_source_witness :
+    blockedAt 0 ([(0, 3), (1, 0)] ++ [(2, 0)]) = 2 :=
+  last_source [(0, 3), (1, 0)] (2, 0) (by decide)
+
 end Jlreq.Search
