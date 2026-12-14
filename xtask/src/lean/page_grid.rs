@@ -1976,7 +1976,6 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
     if let Some(geometry) = &grid
         && !input.blocks.is_empty()
         && input.tables.is_empty()
-        && input.notes.is_empty()
         && input.figures.is_empty()
     {
         return footnotes::paginate(&input, geometry);
@@ -2019,7 +2018,7 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
             0..0,
         ))
     };
-    if !input.notes.is_empty() || !input.tables.is_empty() {
+    if !input.tables.is_empty() {
         return impossible();
     }
     let mut plan = jlreq_core::PagePlan::new(grid).with_minima(minima.0, minima.1);
@@ -2061,32 +2060,74 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         }
         plan = plan.with_block_illustration(*index, anchor.byte, *wrapped_item);
     }
+    let mut notes = Contents::default();
+    if let Some(error) = notes
+        .collect_at(input, Some(&indexes))?
+        .or_else(|| notes.overflow(grid))
+    {
+        return Ok(error);
+    }
+    if let Some(part) = notes.notes.iter().find(|f| {
+        input
+            .blocks
+            .get(f.anchor)
+            .is_some_and(|b| b.heading.is_some())
+    }) {
+        return Ok(
+            json!({"refusal":{"block_id":part.note.id,"code":"layout.footnote-does-not-fit","range":part.line.get("range")}}),
+        );
+    }
+    plan = notes.reserve_notes(plan)?;
     let source = paragraphs.iter().map(|(p, s)| (p, s)).collect::<Vec<_>>();
     let mut composer = jlreq_core::Composer::new();
     let results = match composer.compose_page_sequence(&source, &plan) {
         Ok(results) => results,
         Err(error) => {
             let index = composer.unplaced_paragraph().unwrap_or(0);
-            let block = input.blocks.get(index).ok_or("missing paragraph")?;
-            let (paragraph, _) = paragraphs.get(index).ok_or("missing text")?;
-            return Ok(refusal(
-                block.id,
-                if block.heading.is_some() && error == jlreq_core::PageError::NoPlacement {
-                    "layout.heading-does-not-fit"
-                } else {
-                    error.code()
-                },
-                0..paragraph.text().source().len(),
-            ));
+            return page_failure(input, index, &error);
         },
     };
+    page_result(input, geometry, &results, notes)
+}
+
+fn page_failure(
+    input: &DocumentInput<'_>,
+    index: usize,
+    error: &jlreq_core::PageError,
+) -> Result<Value, RunError> {
+    let block = input.blocks.get(index).ok_or("missing paragraph")?;
+    let text = block
+        .paragraph
+        .get("source")
+        .and_then(Value::as_str)
+        .ok_or("missing text")?;
+    Ok(refusal(
+        block.id,
+        if block.heading.is_some() && *error == jlreq_core::PageError::NoPlacement {
+            "layout.heading-does-not-fit"
+        } else {
+            error.code()
+        },
+        0..text.len(),
+    ))
+}
+
+fn page_result(
+    input: &DocumentInput<'_>,
+    geometry: &Value,
+    results: &[jlreq_core::PageLayout],
+    notes: Contents<'_>,
+) -> Result<Value, RunError> {
+    let (grid, _, _) = input.grid.ok_or("missing grid")?;
     let mut out = PageRows::default();
-    for (block, result) in input.blocks.iter().zip(&results) {
+    for (block, result) in input.blocks.iter().zip(results) {
         out.push(input, block, result)?;
     }
     if out.count != input.figures.len() || results.len() != input.blocks.len() {
         return Err("unplaced illustration or paragraph".into());
     }
+    notes.output_notes(grid, results, &mut out)?;
+    out.diagnostics.extend(notes.reports);
     position_rows(&mut out.rows, &out.positions)?;
     let spreads = spreads_json(&out.positions)?;
     Ok(json!({"grid":geometry,"lines":out.rows,"spreads":spreads,"diagnostics":out.diagnostics}))

@@ -2100,8 +2100,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/footnotes.rs",
-            "block.heading.is_some() && error == jlreq_core::PageError::NoPlacement",
-            "block.heading.is_none() && error == jlreq_core::PageError::NoPlacement",
+            "block.heading.is_some() && *error == jlreq_core::PageError::NoPlacement",
+            "block.heading.is_none() && *error == jlreq_core::PageError::NoPlacement",
         ),
         (
             "crates/jlreq-conformance/src/footnotes.rs",

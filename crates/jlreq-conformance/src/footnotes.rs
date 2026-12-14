@@ -17,6 +17,7 @@ struct Fragment<'a> {
     note: &'a NoteInput<'a>,
     anchor: usize,
     model: FootnoteLine,
+    size: (InlineExtent, BlockExtent),
     line: Value,
     leading: bool,
     trailing: bool,
@@ -48,7 +49,19 @@ impl<'a> Contents<'a> {
     }
 
     fn collect(&mut self, input: &'a DocumentInput<'a>) -> Result<Option<Value>, RunError> {
-        let body = input.blocks.iter().map(|b| (b.id, &b.paragraph, None));
+        self.collect_at(input, None)
+    }
+
+    fn collect_at(
+        &mut self,
+        input: &'a DocumentInput<'a>,
+        indexes: Option<&BTreeMap<&str, usize>>,
+    ) -> Result<Option<Value>, RunError> {
+        let body = input
+            .blocks
+            .iter()
+            .filter(|_| indexes.is_none())
+            .map(|b| (b.id, &b.paragraph, None));
         let notes = input.notes.iter().map(|n| (n.id, &n.paragraph, Some(n)));
         for (ordinal, (id, text, note)) in body.chain(notes).enumerate() {
             let layout = match compose_block(text) {
@@ -78,7 +91,12 @@ impl<'a> Contents<'a> {
             for (row, line) in layout.lines().iter().zip(lines.iter_mut()) {
                 let value = line.take();
                 if let Some(mark) = note {
-                    self.append(mark, row, value)?;
+                    let anchor = if let Some(ids) = indexes {
+                        *ids.get(mark.target).ok_or("missing footnote reference")?
+                    } else {
+                        self.target(mark.target, mark.byte)?
+                    };
+                    self.append((mark, anchor), row, value)?;
                 } else {
                     self.marks.insert((id, row.range().start), self.body.len());
                     let model = FlowLine::new(row.range(), row.block_extent(), ordinal)
@@ -90,6 +108,77 @@ impl<'a> Contents<'a> {
         }
         self.notes.sort_by_key(|f| (f.anchor, f.note.byte));
         Ok(None)
+    }
+
+    fn reserve_notes(
+        &self,
+        mut plan: jlreq_core::PagePlan,
+    ) -> Result<jlreq_core::PagePlan, RunError> {
+        for group in self.notes.chunk_by(|a, b| a.note.id == b.note.id) {
+            let first = group.first().ok_or("empty footnote")?;
+            let sizes = group.iter().map(|part| part.size).collect::<Vec<_>>();
+            plan = plan
+                .with_footnote(first.anchor, first.note.byte, &sizes)
+                .map_err(|e| e.code().as_str())?;
+        }
+        Ok(plan)
+    }
+
+    fn output_notes(
+        &self,
+        grid: PageGrid,
+        results: &[jlreq_core::PageLayout],
+        out: &mut PageRows,
+    ) -> Result<(), RunError> {
+        if self.notes.is_empty() {
+            return Ok(());
+        }
+        let mut parts = Vec::new();
+        let mut offsets = Vec::new();
+        for (i, part) in self.notes.iter().enumerate() {
+            if part.leading {
+                offsets.push(i);
+            }
+        }
+        for &(source, item) in results.iter().flat_map(jlreq_core::PageLayout::footnotes) {
+            let FootnotePlacement::Note {
+                index,
+                position,
+                rule,
+            } = item
+            else {
+                return Err("missing placed note".into());
+            };
+            let global = offsets
+                .get(source)
+                .and_then(|i| i.checked_add(index))
+                .ok_or("invalid footnote index")?;
+            if global != parts.len() {
+                return Err("changed footnote order".into());
+            }
+            parts.push(FootnotePlacement::Note {
+                index: global,
+                position,
+                rule,
+            });
+        }
+        if parts.len() != self.notes.len() {
+            return Err("unplaced footnote".into());
+        }
+        out.rows.extend(place(self, &parts, grid)?);
+        out.positions
+            .extend(parts.into_iter().map(FootnotePlacement::position));
+        if out.positions.len() != out.rows.len() {
+            return Err("incomplete positions".into());
+        }
+        let mut ordered = out
+            .positions
+            .drain(..)
+            .zip(out.rows.drain(..))
+            .collect::<Vec<_>>();
+        ordered.sort_by_key(|(at, _)| (at.page(), at.column()));
+        (out.positions, out.rows) = ordered.into_iter().unzip();
+        Ok(())
     }
 
     fn overflow(&self, grid: PageGrid) -> Option<Value> {
@@ -113,11 +202,10 @@ impl<'a> Contents<'a> {
 
     fn append(
         &mut self,
-        note: &'a NoteInput<'a>,
+        (note, anchor): (&'a NoteInput<'a>, usize),
         row: &jlreq_core::Line,
         line: Value,
     ) -> Result<(), RunError> {
-        let anchor = self.target(note.target, note.byte)?;
         let em = note
             .paragraph
             .pointer("/size/inline")
@@ -135,6 +223,7 @@ impl<'a> Contents<'a> {
         self.notes.push(Fragment {
             note,
             model,
+            size: (cell, row.block_extent()),
             anchor,
             line,
             leading: row.range().start == 0,
@@ -255,7 +344,7 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
             0..0,
         ))
     };
-    if !input.notes.is_empty() || !input.tables.is_empty() {
+    if !input.tables.is_empty() {
         return impossible();
     }
     let mut plan = jlreq_core::PagePlan::new(grid).with_minima(minima.0, minima.1);
@@ -297,32 +386,74 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         }
         plan = plan.with_block_illustration(*index, anchor.byte, *wrapped_item);
     }
+    let mut notes = Contents::default();
+    if let Some(error) = notes
+        .collect_at(input, Some(&indexes))?
+        .or_else(|| notes.overflow(grid))
+    {
+        return Ok(error);
+    }
+    if let Some(part) = notes.notes.iter().find(|f| {
+        input
+            .blocks
+            .get(f.anchor)
+            .is_some_and(|b| b.heading.is_some())
+    }) {
+        return Ok(
+            json!({"refusal":{"block_id":part.note.id,"code":"layout.footnote-does-not-fit","range":part.line.get("range")}}),
+        );
+    }
+    plan = notes.reserve_notes(plan)?;
     let source = paragraphs.iter().map(|(p, s)| (p, s)).collect::<Vec<_>>();
     let mut composer = jlreq_core::Composer::new();
     let results = match composer.compose_page_sequence(&source, &plan) {
         Ok(results) => results,
         Err(error) => {
             let index = composer.unplaced_paragraph().unwrap_or(0);
-            let block = input.blocks.get(index).ok_or("missing paragraph")?;
-            let (paragraph, _) = paragraphs.get(index).ok_or("missing text")?;
-            return Ok(refusal(
-                block.id,
-                if block.heading.is_some() && error == jlreq_core::PageError::NoPlacement {
-                    "layout.heading-does-not-fit"
-                } else {
-                    error.code()
-                },
-                0..paragraph.text().source().len(),
-            ));
+            return page_failure(input, index, &error);
         },
     };
+    page_result(input, geometry, &results, notes)
+}
+
+fn page_failure(
+    input: &DocumentInput<'_>,
+    index: usize,
+    error: &jlreq_core::PageError,
+) -> Result<Value, RunError> {
+    let block = input.blocks.get(index).ok_or("missing paragraph")?;
+    let text = block
+        .paragraph
+        .get("source")
+        .and_then(Value::as_str)
+        .ok_or("missing text")?;
+    Ok(refusal(
+        block.id,
+        if block.heading.is_some() && *error == jlreq_core::PageError::NoPlacement {
+            "layout.heading-does-not-fit"
+        } else {
+            error.code()
+        },
+        0..text.len(),
+    ))
+}
+
+fn page_result(
+    input: &DocumentInput<'_>,
+    geometry: &Value,
+    results: &[jlreq_core::PageLayout],
+    notes: Contents<'_>,
+) -> Result<Value, RunError> {
+    let (grid, _, _) = input.grid.ok_or("missing grid")?;
     let mut out = PageRows::default();
-    for (block, result) in input.blocks.iter().zip(&results) {
+    for (block, result) in input.blocks.iter().zip(results) {
         out.push(input, block, result)?;
     }
     if out.count != input.figures.len() || results.len() != input.blocks.len() {
         return Err("unplaced illustration or paragraph".into());
     }
+    notes.output_notes(grid, results, &mut out)?;
+    out.diagnostics.extend(notes.reports);
     position_rows(&mut out.rows, &out.positions)?;
     let spreads = spreads_json(&out.positions)?;
     Ok(json!({"grid":geometry,"lines":out.rows,"spreads":spreads,"diagnostics":out.diagnostics}))

@@ -226,7 +226,6 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
     if let Some(geometry) = &grid
         && !input.blocks.is_empty()
         && input.tables.is_empty()
-        && input.notes.is_empty()
         && input.figures.is_empty()
     {
         return footnotes::paginate(&input, geometry);

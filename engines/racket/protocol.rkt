@@ -548,7 +548,6 @@
     (define-values (lines diagnostics) (compose para))
     (cons lines diagnostics)))
 
-(struct marked-line ([id : String] [item : line] [note : (Option measured-note)]) #:transparent)
 (define-type ComposedBlocks (HashTable String (Listof line)))
 
 (: footnote-events (-> measured-document ComposedBlocks (Listof marked-line)))
@@ -979,6 +978,69 @@
                 (for/fold ([acc : (Listof Json) reports]) ([report (in-list (cdr result))])
                   (cons (hasheq 'block_id key 'diagnostic (diagnostic->json report)) acc)))])])))
 
+(define-type NotePlan (Pairof (Vectorof (Listof marked-line)) (Listof Json)))
+
+(: prepare-notes (-> measured-document page-grid (U JsonObject NotePlan)))
+(define (prepare-notes doc grid)
+  (define by-source : (HashTable String (Listof marked-line)) (make-hash))
+  (define (mark [row : marked-line]) : measured-note
+    (or (marked-line-note row) (fail "missing mark")))
+  (define (earlier? [a : marked-line] [b : marked-line]) : Boolean
+    (< (measured-note-offset (mark a)) (measured-note-offset (mark b))))
+  (define (outside? [row : marked-line]) : Boolean
+    (or (>= (measured-note-inset (mark row)) (page-grid-measure grid))
+        (> (+ (line-block-extent (marked-line-item row)) (note-gap row) 2) (page-grid-height grid))))
+  (let register : (U JsonObject NotePlan)
+    ([notes : (Listof measured-note) (measured-document-notes doc)] [reports : (Listof Json) '()])
+    (cond
+      [(null? notes)
+       (define blocks (measured-document-blocks doc))
+       (define entries
+         (for/vector : (Vectorof (Listof marked-line)) ([block (in-list blocks)])
+           (define rows (hash-ref by-source (measured-block-id block) (lambda () '())))
+           (sort (reverse rows) earlier?)))
+       (define problem
+         (or (findf outside? (apply append (vector->list entries)))
+             (for/fold ([found : (Option marked-line) #f])
+                       ([block (in-list blocks)] [rows (in-vector entries)])
+               (or found (and (measured-block-heading block) (pair? rows) (car rows))))))
+       (cond
+         [problem
+          (define one (marked-line-item problem))
+          (hasheq 'refusal (hasheq 'block_id (marked-line-id problem) 'code "layout.footnote-does-not-fit"
+                                    'range (list (line-start one) (line-end one))))]
+         [else (cons entries (reverse reports))])]
+      [else
+       (define note (car notes))
+       (define block (measured-note-block note))
+       (define key (measured-block-id block))
+       (define answer (compose-paragraph (measured-block-text block)))
+       (cond
+         [(refusal? answer)
+          (define at (refusal-offset answer))
+          (hasheq 'refusal (hasheq 'block_id key 'code (refusal-code answer) 'range (list at at)))]
+         [else
+          (define target (measured-note-target note))
+          (define prior (hash-ref by-source target (lambda () '())))
+          (hash-set! by-source target
+                     (for/fold ([kept : (Listof marked-line) prior]) ([one (in-list (car answer))])
+                       (cons (marked-line key one note) kept)))
+          (register (cdr notes)
+                    (for/fold ([acc : (Listof Json) reports]) ([d (in-list (cdr answer))])
+                      (cons (hasheq 'block_id key 'diagnostic (diagnostic->json d)) acc)))])])))
+
+(: page-notes (-> page-grid (Listof paginated) (Listof page-row) (Listof page-row)))
+(define (page-notes grid results rows)
+  (define grouped : (HashTable Integer (Listof marked-line)) (make-hash))
+  (for* ([result (in-list results)] [cut (in-list (paginated-cuts result))]
+         [entry (in-list (page-cut-notes cut))])
+    (define i (car entry))
+    (hash-set! grouped i (cons (cdr entry) (hash-ref grouped i (lambda () '())))))
+  (define notes
+    (for/fold ([kept : (Listof page-row) '()]) ([(i backwards) (in-hash grouped)])
+      (append (bottom-notes grid i backwards) kept)))
+  (sort (append rows notes) (lambda ([x : page-row] [y : page-row]) (< (page-row-ordinal x) (page-row-ordinal y)))))
+
 (: paginated-answer (-> measured-document page-grid Json (Listof picture) JsonObject))
 (define (paginated-answer doc grid geometry pictures)
   (define blocks (measured-document-blocks doc))
@@ -1008,7 +1070,7 @@
                         (hasheq 'block_id (picture-id pic) 'illustration data)))
   (cond
     [(and (not large) (not anchored-title) (pair? blocks)
-          (null? (measured-document-notes doc)) (null? (measured-document-tables doc))
+          (null? (measured-document-tables doc))
           (andmap picture-wrap pictures))
      (define (body-rows [block : measured-block] [result : paginated]) : (Listof page-row)
        (define id (measured-block-id block))
@@ -1027,7 +1089,7 @@
        (+ (* (page-grid-lines grid) (page-cut-column cut)) (page-cut-slot cut)))
      (define (finish [start : (Option Integer)] [count : Integer] [shallow? : Boolean]
                      [rows : (Listof page-row)]) : (Listof page-row)
-       (if (and start shallow? (null? pictures) (= 1 (page-grid-orphans grid) (page-grid-widows grid)))
+       (if (and start shallow? (null? pictures) (null? (measured-document-notes doc)) (= 1 (page-grid-orphans grid) (page-grid-widows grid)))
            (balance-ending grid start (+ start count) rows)
            rows))
      (define (assemble [results : (Listof paginated)]) : (Listof page-row)
@@ -1071,20 +1133,24 @@
                                        'code "layout.heading-does-not-fit" 'range (list 0 0)))]
             [else (prepare (cdr rest) (cons item inputs))])]
          [else
-          (define results (compose-pages (reverse inputs) grid))
+          (define plan (prepare-notes doc grid))
           (cond
+            [(not (pair? plan)) plan]
+            [else
+             (define results (compose-pages (reverse inputs) grid (car plan)))
+             (cond
             [(list? results)
-             (define rows (assemble results))
+             (define rows (page-notes grid results (assemble results)))
              (define reports (apply append (map reported blocks results)))
              (hasheq 'grid geometry 'lines (map page-row-data rows)
-                     'spreads (document-spreads grid rows) 'diagnostics reports)]
+                     'spreads (document-spreads grid rows) 'diagnostics (append reports (cdr plan)))]
             [else
              (define block (vector-ref (list->vector blocks) results))
              (define end (bytes-length (paragraph-source (measured-block-text block))))
              (hasheq 'refusal (hasheq 'block_id (measured-block-id block)
                                       'code (if (measured-block-heading block)
                                                "layout.heading-does-not-fit" "layout.line-does-not-fit")
-                                     'range (list 0 end)))])]))]
+                                     'range (list 0 end)))])])]))]
     [else
      (hasheq 'refusal (hasheq 'block_id (picture-id (or large anchored-title (and (pair? pictures) (car pictures)) (fail "missing illustration")))
                               'code "layout.illustration-does-not-fit" 'range (list 0 0)))]))
@@ -1101,7 +1167,7 @@
   (cond
     [(and grid (or (ormap picture-wrap pictures)
                    (and (null? pictures) (pair? (measured-document-blocks document))
-                        (null? (measured-document-notes document)) (null? (measured-document-tables document)))))
+                        (null? (measured-document-tables document)))))
      (paginated-answer document grid geometry pictures)]
     [(and grid (or (pair? (measured-document-notes document)) (pair? pictures)
                    (pair? (measured-document-tables document)))) (footnote-answer document grid geometry)]
