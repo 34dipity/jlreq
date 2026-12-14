@@ -404,6 +404,26 @@ fn wire_jidori_includes_the_trailing_ruby_space_in_the_last_advance() {
 }
 
 #[test]
+fn wire_wide_group_reading_reuses_the_distributed_leading_share() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (remainder, first, second) in [("leading", 126, 1376), ("trailing", 125, 1375)] {
+            let mut request = group_request(mode, 3, 2501);
+            request["style"]["adjustment.remainder"] = json!(remainder);
+            let response = wire_layout("odd-group", &request).expect("odd group surplus");
+            let line = &response["lines"][0];
+            let base = &line["clusters"];
+            assert_eq!(line["inline_extent"], 3251);
+            assert_eq!(base[0]["inline"], first);
+            assert_eq!(base[1]["inline"], second);
+            assert_eq!(
+                line["attachments"][0]["inline"], 0,
+                "{mode} {remainder} {line}"
+            );
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
