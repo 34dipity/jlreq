@@ -120,7 +120,7 @@ protocolChecks = do
       check "default style" (requestStyle value == Style (Text.pack "jlreq-2020") Map.empty)
   check "refusal exact format" (encodeResponse "case" (Refusal (Range 4 4)) == "{\"id\":\"case\",\"protocol\":\"jlreq.conformance/1\",\"response\":{\"refusal\":{\"code\":\"input.break-inside-construct\",\"range\":[4,4]}},\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\"}")
   check "empty layout exact format" (encodeResponse "case" (Layout [] []) == "{\"id\":\"case\",\"protocol\":\"jlreq.conformance/1\",\"response\":{\"diagnostics\":[],\"lines\":[]},\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\"}")
-  check "control character escaping" ("\"id\":\"\\u000a\\\"\\\\\"" `isInfixOf` encodeResponse "\n\"\\" (Layout [] []))
+  check "control character escaping" ("\"id\":\"\\n\\\"\\\\\"" `isInfixOf` encodeResponse "\n\"\\" (Layout [] []))
   let wide = Line (Range 0 0) 2147483648 (-2147483649) 4294967294 0 [] [] []
   check "output integer clamp" ("\"block_origin\":-2147483648,\"clusters\":[],\"inline_extent\":2147483647,\"inline_origin\":2147483647" `isInfixOf` encodeResponse "edge" (Layout [wide] []))
   let placement = Placement (ConstructOrigin 0) (Range 0 1) 0 0 1000 (Size 1000 1000) HalfEm VerticalRl TateChuYokoTransform

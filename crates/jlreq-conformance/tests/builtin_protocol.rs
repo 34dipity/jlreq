@@ -746,6 +746,36 @@ fn wire_orders_every_object_and_writes_one_compact_utf8_line() {
 }
 
 #[test]
+fn wire_escapes_controls_and_preserves_the_scalars_of_an_id() {
+    let controls = (0_u8..32).map(char::from).collect::<String>();
+    let encoded = (0_u8..32)
+        .map(|control| format!("\\u{control:04X}"))
+        .collect::<Vec<_>>()
+        .concat();
+    let all = empty_request(encoded.as_bytes());
+    let observed = output_with_stdin(wire_engine(), "controls", &all).expect("all controls");
+    assert_eq!(
+        observed.status.code(),
+        Some(0),
+        "{}",
+        utf8(&observed.stderr)
+    );
+    let response = parse_json(&utf8(&observed.stdout)).expect("complete response");
+    assert_eq!(response["id"], controls);
+    assert_eq!(utf8(&observed.stdout), format!("{response}\n"));
+    let input = empty_request(br#"x\u0000\u0008\u0009\u000A\u000C\u000D\u001B\/\"\\\uD834\uDD1E"#);
+    let output = output_with_stdin(wire_engine(), "escaped-id", &input).expect("escaped id");
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    assert!(output.stderr.is_empty());
+    let expected = concat!(
+        r#"{"id":"x\u0000\b\t\n\f\r\u001b/\"\\𝄞","protocol":"jlreq.conformance/1","#,
+        r#""response":{"diagnostics":[],"lines":[]},"spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
+        "\n"
+    );
+    assert_eq!(utf8(&output.stdout), expected);
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
