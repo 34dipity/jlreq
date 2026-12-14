@@ -5,6 +5,7 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
+use crate::arith::{clamped_metric_sum, clamped_wide_difference, clamped_wide_sum};
 use crate::axis::{BlockExtent, Inline, InlineExtent, WideExtent, WideOffset};
 use crate::construct::{ConstructKind, Ruby, RubyKind, is_math_symbol, is_math_token};
 use crate::model::{ClusterRole, Frame, WritingMode};
@@ -257,7 +258,7 @@ pub(super) fn phonetic_jukugo_plan(
     } else {
         ruby_neighbor_overhang_allowance(
             ParagraphInput { paragraph, style },
-            first.base.start.saturating_sub(1),
+            first.base.start.checked_sub(1)?,
             RubySide::Leading,
             first.ruby_em,
         )
@@ -278,8 +279,11 @@ pub(super) fn phonetic_jukugo_plan(
         trailing_allowance,
     };
     let maximum_expansion = runs.iter().fold(0_i64, |sum, run| {
-        let base_width = run.base_end.saturating_sub(run.base_start);
-        sum.saturating_add(run.annotation_width.saturating_sub(base_width).max(0))
+        let base_width = clamped_wide_difference(run.base_end, run.base_start);
+        clamped_wide_sum(
+            sum,
+            clamped_wide_difference(run.annotation_width, base_width).max(0),
+        )
     });
 
     search_phonetic_expansion(maximum_expansion, |expansion| {
@@ -303,21 +307,11 @@ fn search_phonetic_expansion<Plan>(
         let mut upper = maximum_expansion;
         let upper_plan = build(upper)?;
         while lower < upper {
-            const HALVES_PER_WHOLE: i64 = 2;
-            let previous = (lower, upper);
-            let middle = lower.saturating_add(
-                upper
-                    .saturating_sub(lower)
-                    .checked_div(HALVES_PER_WHOLE)
-                    .unwrap_or_default(),
-            );
+            let middle = lower.checked_add(upper.checked_sub(lower)?.checked_div(2)?)?;
             if build(middle).is_some() {
                 upper = middle;
             } else {
-                lower = middle.saturating_add(1);
-            }
-            if (lower, upper) == previous {
-                return Some(upper_plan);
+                lower = middle.checked_add(1)?;
             }
         }
         if lower == maximum_expansion {
@@ -393,18 +387,17 @@ fn split_phonetic_expansion(input: &PhoneticBuildInput<'_>) -> Option<(Vec<i64>,
         } else if run.base.end == input.edges.line.end && run.base.start != input.edges.line.start {
             *before = amount;
         } else {
-            let half = amount
-                .checked_div(PHONETIC_HALF_DIVISOR)
-                .unwrap_or_default();
-            let odd = amount % PHONETIC_HALF_DIVISOR;
+            let half = amount.checked_div(PHONETIC_HALF_DIVISOR)?;
+            let odd = amount.checked_rem(PHONETIC_HALF_DIVISOR)?;
+            let rounded = half.checked_add(odd)?;
             match input.style.remainder() {
                 Remainder::Leading => {
-                    *before = half.saturating_add(odd);
+                    *before = rounded;
                     *after = half;
                 },
                 Remainder::Trailing => {
                     *before = half;
-                    *after = half.saturating_add(odd);
+                    *after = rounded;
                 },
             }
         }
@@ -424,13 +417,13 @@ fn collect_phonetic_gaps(
         let after = *after.get(index)?;
         if before != 0 {
             if run.base.start == input.edges.line.start {
-                leading_gap = leading_gap.saturating_add(before);
+                leading_gap = clamped_wide_sum(leading_gap, before);
             } else {
-                add_phonetic_gap(&mut gaps_after, run.base.start.saturating_sub(1), before);
+                add_phonetic_gap(&mut gaps_after, run.base.start.checked_sub(1)?, before);
             }
         }
         if after != 0 {
-            add_phonetic_gap(&mut gaps_after, run.base.end.saturating_sub(1), after);
+            add_phonetic_gap(&mut gaps_after, run.base.end.checked_sub(1)?, after);
         }
     }
     Some((leading_gap, gaps_after))
@@ -446,7 +439,7 @@ fn raw_phonetic_bases(
     let mut cursor = if first.base.start == input.edges.line.start {
         leading_gap
     } else {
-        phonetic_gap_after(gaps_after, first.base.start.saturating_sub(1))
+        phonetic_gap_after(gaps_after, first.base.start.checked_sub(1)?)
     };
     let mut runs = Vec::with_capacity(input.raw_runs.len());
     let mut inter_run_boundary = None;
@@ -461,9 +454,10 @@ fn raw_phonetic_bases(
             Err(MemberRefusal::InvalidSource) => return None,
         };
         if let Some(boundary) = inter_run_boundary {
-            cursor = cursor
-                .saturating_add(i64::from(boundary_space_after(paragraph, boundary)))
-                .saturating_add(phonetic_gap_after(gaps_after, boundary));
+            cursor = clamped_wide_sum(
+                clamped_wide_sum(cursor, i64::from(boundary_space_after(paragraph, boundary))),
+                phonetic_gap_after(gaps_after, boundary),
+            );
         }
         let base_start = cursor;
         let mut base_end = base_start;
@@ -480,12 +474,13 @@ fn raw_phonetic_bases(
             .units();
             base_end = cursor;
             if retained.keeps_boundary {
-                cursor = cursor
-                    .saturating_add(i64::from(boundary_space_after(paragraph, ordinal)))
-                    .saturating_add(phonetic_gap_after(gaps_after, ordinal));
+                cursor = clamped_wide_sum(
+                    clamped_wide_sum(cursor, i64::from(boundary_space_after(paragraph, ordinal))),
+                    phonetic_gap_after(gaps_after, ordinal),
+                );
             }
         }
-        inter_run_boundary = Some(raw.base.end.saturating_sub(1));
+        inter_run_boundary = Some(raw.base.end.checked_sub(1)?);
         runs.push(PhoneticJukugoRun {
             base: raw.base.clone(),
             base_source: raw.base_source.clone(),
@@ -510,22 +505,26 @@ fn legacy_phonetic_limits(
     let mut limits = Vec::with_capacity(runs.len());
     for (index, run) in runs.iter().enumerate() {
         let minimum = if index == 0 {
-            run.base_start
-                .saturating_sub(*before.get(index)?)
-                .saturating_sub(i64::from(edges.leading_allowance))
+            clamped_wide_difference(
+                clamped_wide_difference(run.base_start, *before.get(index)?),
+                i64::from(edges.leading_allowance),
+            )
         } else {
-            runs.get(index.checked_sub(1)?)?
-                .base_end
-                .saturating_sub(i64::from(run.ruby_em))
+            clamped_wide_difference(
+                runs.get(index.checked_sub(1)?)?.base_end,
+                i64::from(run.ruby_em),
+            )
         };
-        let maximum_end = if index.saturating_add(1) == runs.len() {
-            run.base_end
-                .saturating_add(*after.get(index)?)
-                .saturating_add(i64::from(edges.trailing_allowance))
+        let maximum_end = if index.checked_add(1)? == runs.len() {
+            clamped_wide_sum(
+                clamped_wide_sum(run.base_end, *after.get(index)?),
+                i64::from(edges.trailing_allowance),
+            )
         } else {
-            runs.get(index.checked_add(1)?)?
-                .base_start
-                .saturating_add(i64::from(run.ruby_em))
+            clamped_wide_sum(
+                runs.get(index.checked_add(1)?)?.base_start,
+                i64::from(run.ruby_em),
+            )
         };
         limits.push(PhoneticReadingLimits {
             minimum: WideOffset::from_wide(minimum),
@@ -638,10 +637,8 @@ fn phonetic_latest(
             upper_run: index,
         })
         .collect();
-    for index in (0..latest.len().saturating_sub(1)).rev() {
-        let next = *latest
-            .get(index.checked_add(1).ok_or_else(phonetic_input_invalid)?)
-            .ok_or_else(phonetic_input_invalid)?;
+    for (index, next_index) in (1..latest.len()).enumerate().rev() {
+        let next = *latest.get(next_index).ok_or_else(phonetic_input_invalid)?;
         let run = input.runs.get(index).ok_or_else(phonetic_input_invalid)?;
         let current = latest.get_mut(index).ok_or_else(phonetic_input_invalid)?;
         let from_next = next.start.retreated_by(run.reading_width);
@@ -856,7 +853,7 @@ fn phonetic_expansion_weight(run: &PhoneticJukugoRun) -> i64 {
 
 fn add_phonetic_gap(gaps: &mut Vec<(usize, i64)>, ordinal: usize, amount: i64) {
     if let Some((_, gap)) = gaps.iter_mut().find(|(boundary, _)| *boundary == ordinal) {
-        *gap = gap.saturating_add(amount);
+        *gap = clamped_wide_sum(*gap, amount);
     } else {
         gaps.push((ordinal, amount));
     }
@@ -879,18 +876,22 @@ pub(super) fn ruby_annotation_metrics(
             let cluster = cluster.range();
             range.start <= cluster.start && cluster.end <= range.end
         })
-        .fold((0_usize, 0_i64, 0_i32), |(count, extent, em), cluster| {
-            (
-                count.saturating_add(1),
-                extent.saturating_add(i64::from(cluster.advance_units())),
-                em.max(
-                    cluster
-                        .size_override()
-                        .unwrap_or_else(|| annotation.size())
-                        .inline_units(),
-                ),
-            )
-        })
+        .zip(1..=annotation.clusters().len())
+        .fold(
+            (0_usize, 0_i64, 0_i32),
+            |(_, extent, em), (cluster, count)| {
+                (
+                    count,
+                    clamped_wide_sum(extent, i64::from(cluster.advance_units())),
+                    em.max(
+                        cluster
+                            .size_override()
+                            .unwrap_or_else(|| annotation.size())
+                            .inline_units(),
+                    ),
+                )
+            },
+        )
 }
 
 #[derive(Clone, Copy)]
@@ -2175,7 +2176,11 @@ pub(super) const fn half_rounded_up(value: i32) -> i32 {
         Some(half) => half,
         None => 0_i32,
     };
-    half.saturating_add(value % 2)
+    let remainder = match value.checked_rem(HALVES_PER_WHOLE) {
+        Some(remainder) => remainder,
+        None => 0_i32,
+    };
+    clamped_metric_sum(half, remainder)
 }
 
 fn is_hiragana(character: char) -> bool {
@@ -2281,7 +2286,7 @@ fn tate_chu_yoko_boundary_space_after(paragraph: &Paragraph, ordinal: usize) -> 
         if group.start != ordinal || group.end >= clusters.len() {
             return Some(0);
         }
-        let following = &clusters[group.end];
+        let following = clusters.get(group.end)?;
         let character = single_cluster_character(paragraph, following);
         if character.is_some_and(is_opening_bracket) {
             return Some(half_inline_size(paragraph, following));
@@ -2289,14 +2294,14 @@ fn tate_chu_yoko_boundary_space_after(paragraph: &Paragraph, ordinal: usize) -> 
         return Some(0);
     }
 
-    let following_ordinal = ordinal.saturating_add(1);
+    let following_ordinal = ordinal.checked_add(1)?;
     if following_ordinal >= clusters.len()
         || tate_chu_yoko_cluster_range(paragraph, following_ordinal)
             .is_none_or(|group| group.start != following_ordinal)
     {
         return None;
     }
-    let current = &clusters[ordinal];
+    let current = clusters.get(ordinal)?;
     let character = single_cluster_character(paragraph, current);
     if character.is_some_and(|character| {
         is_closing_bracket(character) || is_full_stop(character) || is_comma(character)
@@ -2329,7 +2334,10 @@ fn ordinary_boundary_space_after(paragraph: &Paragraph, ordinal: usize) -> i32 {
     let Some(current) = clusters.get(ordinal) else {
         return 0;
     };
-    let Some(following) = clusters.get(ordinal.saturating_add(1)) else {
+    let Some(following_ordinal) = ordinal.checked_add(1) else {
+        return 0;
+    };
+    let Some(following) = clusters.get(following_ordinal) else {
         return 0;
     };
     let current_character = single_cluster_character(paragraph, current);
@@ -2348,7 +2356,7 @@ fn ordinary_boundary_space_after(paragraph: &Paragraph, ordinal: usize) -> i32 {
         order: Style::jlreq_2020().reduction_table(),
         classes: crate::spec::ClassPair {
             before: class_of_cluster(paragraph, ordinal),
-            after: class_of_cluster(paragraph, ordinal.saturating_add(1)),
+            after: class_of_cluster(paragraph, following_ordinal),
         },
         before_size: current_size,
         after_size: following_size,
@@ -2424,9 +2432,7 @@ pub(super) fn ordinary_boundary_space_after_with_style(
     } else {
         0_i32
     };
-    table
-        .saturating_add(before_quarter)
-        .saturating_add(after_quarter)
+    clamped_metric_sum(clamped_metric_sum(table, before_quarter), after_quarter)
 }
 
 /// Whether the cluster at `ordinal` is the character §3.1.6's own first Note names.
@@ -2617,7 +2623,7 @@ pub(super) fn contextual_punctuation_is_solid(
 
 pub(super) fn formula_boundary_space_after(paragraph: &Paragraph, ordinal: usize) -> Option<i32> {
     let clusters = paragraph.text.clusters();
-    let following_ordinal = ordinal.saturating_add(1);
+    let following_ordinal = ordinal.checked_add(1)?;
     let current_formula = formula_cluster_range(paragraph, ordinal);
     let following_formula = formula_cluster_range(paragraph, following_ordinal);
     if current_formula.is_none() && following_formula.is_none() {

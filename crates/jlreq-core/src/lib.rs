@@ -36,6 +36,7 @@
     clippy::float_arithmetic,
     clippy::float_cmp,
     clippy::integer_division,
+    clippy::modulo_arithmetic,
     clippy::print_stderr,
     clippy::print_stdout,
     clippy::string_slice,

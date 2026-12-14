@@ -27,10 +27,6 @@
 [files."crates/jlreq-core/src/pipeline/adjustment.rs"]
 "clippy::indexing_slicing" = 8
 
-[files."crates/jlreq-core/src/pipeline/ruby.rs"]
-"clippy::indexing_slicing" = 2
-"clippy::modulo_arithmetic" = 2
-
 [files."crates/jlreq-core/tests/trace_goldens.rs"]
 "clippy::disallowed_methods" = 3
 

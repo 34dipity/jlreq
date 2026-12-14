@@ -244,6 +244,22 @@ fn actual_phonetic_positions_preserve_supplied_geometry_and_refusal_witnesses() 
 }
 
 #[kani::proof]
+fn half_matches_truncation_plus_the_signed_remainder() {
+    let value = kani::any::<i32>();
+    let magnitude = i64::from(value);
+    let nearest = (magnitude + magnitude.signum()) / 2;
+    kani::assert(
+        i64::from(super::half_rounded_up(value)) == nearest,
+        "jlreq-law-assertion:round-away-from-zero",
+    );
+    kani::cover!(value == i32::MIN, "jlreq-law-branch:lowest-even");
+    kani::cover!(value == i32::MAX, "jlreq-law-branch:largest-odd");
+    kani::cover!(value == -1, "jlreq-law-branch:negative-odd");
+    kani::cover!(value == 0, "jlreq-law-branch:zero");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(9)]
 fn classification_reads_only_nonempty_utf8_boundaries() {
     use crate::axis::InlineExtent;
