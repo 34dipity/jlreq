@@ -51,52 +51,35 @@ type request = {
   version : string;  (** The version to use for the response. *)
 }
 
-(** The one string a field must hold, or an error naming what was found instead. *)
-let exact_string (envelope : Json.t) (name : string) (wanted : string) : unit =
-  match Json.member name envelope with
-  | None -> fail "the envelope does not state %s" name
-  | Some value -> (
-    match Json.string_value value with
-    | Some found when String.equal found wanted -> ()
-    | Some found -> fail "%s is `%s`, and this engine speaks `%s`" name found wanted
-    | None -> fail "%s is not a string" name)
-
-(** Read one request envelope.
-
-    The envelope is closed: [protocol], [spec], [id] and [request], in any order,
-    and nothing else. *)
+(** Check the envelope in field order before reading the paragraph or document. *)
 let request_of_json (envelope : Json.t) : request =
-  if Option.is_none (Json.object_value envelope) then fail "the message is not a JSON object";
+  if Option.is_none (Json.object_value envelope) then fail "message must be an object";
   let version =
     match Json.member_string "protocol" envelope with
-    | Some found when String.equal found document_protocol -> document_protocol
-    | _ -> exact_string envelope "protocol" protocol; protocol
+    | Some found when String.equal found protocol || String.equal found document_protocol -> found
+    | _ -> fail "unsupported protocol"
   in
-  exact_string envelope "spec" spec;
+  if Json.member_string "spec" envelope <> Some spec then fail "unsupported specification";
   let id =
-    match Json.member "id" envelope with
-    | None -> fail "the envelope does not state id"
-    | Some value -> (
-      match Json.string_value value with
-      | Some "" -> fail "id is empty"
-      | Some found -> found
-      | None -> fail "id is not a string")
+    match Json.member_string "id" envelope with
+    | Some found when String.length found > 0 -> found
+    | _ -> fail "id must be a non-empty string"
   in
   let body =
     match Json.member "request" envelope with
-    | None -> fail "the envelope does not state request"
-    | Some found ->
-      if Option.is_some (Json.object_value found) then found
-      else fail "request is not a JSON object"
+    | None -> fail "request is required"
+    | Some found when Option.is_some (Json.object_value found) -> found
+    | Some _ -> fail "request must be an object"
   in
+  let names = Json.names envelope in
   List.iter
-    (fun name ->
-      match name with
-      | "protocol" | "spec" | "id" | "request" -> ()
-      | "expected" ->
-        fail "the envelope states expected, which the runner strips before sending"
-      | other -> fail "the envelope states `%s`, which protocol v1 does not carry" other)
-    (Json.names envelope);
+    (function
+      | "protocol" | "spec" | "id" | "request" | "expected" | "rules" -> ()
+      | _ -> fail "unexpected envelope field")
+    names;
+  if List.mem "expected" names <> List.mem "rules" names then
+    fail "expected and rules must occur together";
+  if List.mem "expected" names then fail "unexpected envelope field";
   { id; body; version }
 
 
@@ -1536,7 +1519,9 @@ let request_of_line ?(number = 1) ?(at_limit = false) (line : string) : request 
   if not (Utf8.is_valid line) then fail "line %d: input is not UTF-8" number;
   if String.for_all Json.is_space line then None
   else if at_limit then fail "input exceeds the 200000 message limit"
-  else Some (request_of_json (Json.parse ~number line))
+  else
+    let value = Json.parse ~number line in
+    try Some (request_of_json value) with Invalid message -> fail "line %d: %s" number message
 
 (** Read one request, compose it, and answer it: with a layout, or with a refusal when the request states a break strictly inside an indivisible construct.
     A refusal is an answer like a layout, so the engine goes on to the next request after it.

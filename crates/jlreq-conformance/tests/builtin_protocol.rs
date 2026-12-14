@@ -2124,25 +2124,27 @@ fn wire_document_uses_the_declared_class_for_long_unlisted_clusters() {
     }
 }
 
-fn check_record_failure(line: &str, reason: &str) {
+fn check_record_failure(line: &str, reason: &str) -> io::Result<()> {
     let first = empty_request(b"before");
     let expected = concat!(
         r#"{"id":"before","protocol":"jlreq.conformance/1","response":{"diagnostics":[],"lines":[]},"spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
         "\n"
     );
     let input = [first.as_slice(), b"\t\r\n", line.as_bytes(), b"\n", &first].concat();
-    let output = document_exchange("bad-record", &input).expect("the first failure agrees");
-    assert_eq!(output.status.code(), Some(2), "{line}");
-    assert_eq!(utf8(&output.stdout), expected, "{line}");
-    assert_eq!(
-        utf8(&output.stderr),
-        format!("jlreq: line 3: {reason}\n"),
-        "{line}"
-    );
+    let output = document_exchange("bad-record", &input)?;
+    if output.status.code() != Some(2)
+        || utf8(&output.stdout) != expected
+        || utf8(&output.stderr) != format!("jlreq: line 3: {reason}\n")
+    {
+        return Err(io::Error::other(format!(
+            "expected {reason} for {line}, got {output:?}"
+        )));
+    }
+    Ok(())
 }
 
 #[test]
-fn wire_document_checks_the_envelope_in_field_order() {
+fn wire_document_checks_the_envelope_in_field_order() -> io::Result<()> {
     let version = "unsupported protocol";
     let spec = "unsupported specification";
     let id = "id must be a non-empty string";
@@ -2162,7 +2164,7 @@ fn wire_document_checks_the_envelope_in_field_order() {
             spec,
         ),
     ] {
-        check_record_failure(raw, reason);
+        check_record_failure(raw, reason)?;
     }
     let header = r#""protocol":"jlreq.conformance/2","spec":"jlreq-2020-08-11+unicode-17.0.0""#;
     for (fields, reason) in [
@@ -2180,9 +2182,10 @@ fn wire_document_checks_the_envelope_in_field_order() {
         (r#""id":"p","request":{},"expected":{}"#, metadata),
         (r#""rules":["rule"],"request":{},"id":"p""#, metadata),
     ] {
-        check_record_failure(&format!("{{{header},{fields}}}"), reason);
-        check_record_failure(&format!("{{{fields},{header}}}"), reason);
+        check_record_failure(&format!("{{{header},{fields}}}"), reason)?;
+        check_record_failure(&format!("{{{fields},{header}}}"), reason)?;
     }
+    Ok(())
 }
 
 #[test]

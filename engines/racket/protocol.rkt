@@ -42,44 +42,30 @@
   (cond
     [(json-blank? line) #f]
     [at-limit? (fail "input exceeds the 200000 message limit")]
-    [else (envelope->request (parse-json line number))]))
+    [else (envelope->request (parse-json line number) number)]))
 
 
-(: exact-string (-> JsonObject Symbol String Void))
-(define (exact-string envelope name wanted)
-  (define found (member* envelope name))
-  (cond
-    [(missing? found) (fail "the envelope does not state ~a" name)]
-    [(not (string? found)) (fail "~a is not a string" name)]
-    [(not (string=? found wanted))
-     (fail "~a is `~a`, and this engine speaks `~a`" name found wanted)]
-    [else (void)]))
-
-(: envelope->request (-> Json request))
-(define (envelope->request envelope)
-  (unless (json-object? envelope)
-    (fail "the message is not a JSON object"))
-  (define document? (equal? (member* envelope 'protocol) document-protocol))
-  (unless document? (exact-string envelope 'protocol protocol))
-  (exact-string envelope 'spec specification)
-  (define id
-    (let ([found (member* envelope 'id)])
-      (cond
-        [(missing? found) (fail "the envelope does not state id")]
-        [(not (string? found)) (fail "id is not a string")]
-        [(string=? found "") (fail "id is empty")]
-        [else found])))
-  (define body
-    (let ([found (member* envelope 'request)])
-      (cond
-        [(missing? found) (fail "the envelope does not state request")]
-        [(not (json-object? found)) (fail "request is not a JSON object")]
-        [else found])))
+(: envelope->request (->* (Json) (Positive-Integer) request))
+(define (envelope->request envelope [number 1])
+  (unless (json-object? envelope) (fail "line ~a: message must be an object" number))
+  (define version (member* envelope 'protocol))
+  (define document? (equal? version document-protocol))
+  (unless (or document? (equal? version protocol)) (fail "line ~a: unsupported protocol" number))
+  (unless (equal? (member* envelope 'spec) specification) (fail "line ~a: unsupported specification" number))
+  (define id (member* envelope 'id))
+  (unless (and (string? id) (positive? (string-length id)))
+    (fail "line ~a: id must be a non-empty string" number))
+  (define body (member* envelope 'request))
+  (when (missing? body) (fail "line ~a: request is required" number))
+  (unless (json-object? body) (fail "line ~a: request must be an object" number))
   (for ([name (in-list (hash-keys envelope))])
     (case name
-      [(protocol spec id request) (void)]
-      [(expected) (fail "the envelope states expected, which the runner strips before sending")]
-      [else (fail "the envelope states `~a`, which protocol v1 does not carry" name)]))
+      [(protocol spec id request expected rules) (void)]
+      [else (fail "line ~a: unexpected envelope field" number)]))
+  (define expected? (hash-has-key? envelope 'expected))
+  (unless (equal? expected? (hash-has-key? envelope 'rules))
+    (fail "line ~a: expected and rules must occur together" number))
+  (when expected? (fail "line ~a: unexpected envelope field" number))
   (if document? (document-request id body) (request id body)))
 
 (: empty-layout (-> JsonObject))

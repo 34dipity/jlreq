@@ -23,15 +23,14 @@ use std::{
 };
 
 use jlreq_core::{PageCursor, PagePosition};
-use protocol::{
-    RequestError, Unanswered, layout_json, object, parse_request, refusal_json, string,
-};
+use protocol::{RequestError, Unanswered, layout_json, parse_request, refusal_json};
 use serde_json::{Value, json};
 use strict_json::parse_json;
 use transport::{LineBuffer, LineLimits, ReadError, decode_line, read_limited_line};
-#[cfg(test)]
-use validation::PROTOCOL;
-use validation::{DOCUMENT_PROTOCOL, SPEC, ValidationError, read_document, validate_envelope};
+use validation::{
+    DOCUMENT_PROTOCOL, IdentityError, SPEC, ValidationError, envelope_identity, read_document,
+    validate_envelope,
+};
 
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 const MAX_STREAM_BYTES: usize = 256 * 1024 * 1024;
@@ -325,6 +324,57 @@ fn text_response(
     Ok(json!({"grid": grid, "lines": rows, "spreads": spreads, "diagnostics": diagnostics}))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EnvelopeError {
+    Object,
+    Identity(IdentityError),
+    MissingRequest,
+    Body,
+    ExtraField,
+    Metadata,
+}
+
+impl EnvelopeError {
+    const fn message(self) -> &'static str {
+        match self {
+            Self::Object => "message must be an object",
+            Self::Identity(IdentityError::Protocol) => "unsupported protocol",
+            Self::Identity(IdentityError::Specification) => "unsupported specification",
+            Self::Identity(IdentityError::Identifier) => "id must be a non-empty string",
+            Self::MissingRequest => "request is required",
+            Self::Body => "request must be an object",
+            Self::ExtraField => "unexpected envelope field",
+            Self::Metadata => "expected and rules must occur together",
+        }
+    }
+}
+
+fn request_header(value: &Value) -> Result<(&str, &str, &Value), EnvelopeError> {
+    let fields = value.as_object().ok_or(EnvelopeError::Object)?;
+    let (protocol, id) = envelope_identity(
+        fields.get("protocol").and_then(Value::as_str),
+        fields.get("spec").and_then(Value::as_str),
+        fields.get("id").and_then(Value::as_str),
+    )
+    .map_err(EnvelopeError::Identity)?;
+    let request = fields.get("request").ok_or(EnvelopeError::MissingRequest)?;
+    if !request.is_object() {
+        return Err(EnvelopeError::Body);
+    }
+    if fields.keys().any(|name| {
+        !matches!(
+            name.as_str(),
+            "protocol" | "spec" | "id" | "request" | "expected" | "rules"
+        )
+    }) {
+        return Err(EnvelopeError::ExtraField);
+    }
+    if fields.contains_key("expected") != fields.contains_key("rules") {
+        return Err(EnvelopeError::Metadata);
+    }
+    Ok((protocol, id, request))
+}
+
 fn run_stream(
     input: &mut dyn BufRead,
     output: &mut dyn Write,
@@ -372,13 +422,9 @@ fn run_stream(
                 format!("line {line_number}: invalid JSON")
             }
         })?;
+        let (protocol, id, request) = request_header(&envelope)
+            .map_err(|reason| format!("line {line_number}: {}", reason.message()))?;
         validate_envelope(&envelope, false)?;
-        let object = object(&envelope, "message")?;
-        let id = string(object, "id")?;
-        let request = object
-            .get("request")
-            .ok_or_else(|| "request is required".to_owned())?;
-        let protocol = string(object, "protocol")?;
         let response = if protocol == DOCUMENT_PROTOCOL {
             document_response(request)?
         } else {
@@ -628,7 +674,7 @@ mod tests {
     #[test]
     fn stream_refuses_a_valid_response_envelope() -> Result<(), RunError> {
         let message = json!({
-            "protocol": super::PROTOCOL,
+            "protocol": super::validation::PROTOCOL,
             "spec": super::SPEC,
             "id": "response-is-not-a-request",
             "response": {"lines": [], "diagnostics": []}

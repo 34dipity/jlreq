@@ -26,6 +26,63 @@ fn blank_lines_accept_only_rfc_whitespace() {
 }
 
 #[kani::proof]
+#[kani::unwind(40)]
+fn engine_identity_checks_the_version_before_the_revision_and_identifier() {
+    use crate::validation::{DOCUMENT_PROTOCOL, IdentityError, PROTOCOL, SPEC, envelope_identity};
+    let version: u8 = kani::any();
+    let revision: u8 = kani::any();
+    let identifier: u8 = kani::any();
+    let protocol = match version {
+        0 => None,
+        1 => Some(PROTOCOL),
+        2 => Some(DOCUMENT_PROTOCOL),
+        _ => Some("jlreq.conformance/3"),
+    };
+    let spec = match revision {
+        0 => None,
+        1 => Some(SPEC),
+        _ => Some("jlreq"),
+    };
+    let id = match identifier {
+        0 => None,
+        1 => Some(""),
+        2 => Some("あ"),
+        _ => Some("\0"),
+    };
+    let result = envelope_identity(protocol, spec, id);
+    let correct = match result {
+        Err(IdentityError::Protocol) => version != 1 && version != 2,
+        Err(IdentityError::Specification) => matches!(version, 1 | 2) && revision != 1,
+        Err(IdentityError::Identifier) => {
+            matches!(version, 1 | 2) && revision == 1 && identifier < 2
+        },
+        Ok((v, name)) => {
+            matches!(version, 1 | 2)
+                && revision == 1
+                && identifier >= 2
+                && Some(v) == protocol
+                && Some(name) == id
+        },
+    };
+    kani::assert(correct, "jlreq-law-assertion:identity-priority");
+    kani::cover!(
+        result == Err(IdentityError::Protocol),
+        "jlreq-law-branch:protocol"
+    );
+    kani::cover!(
+        result == Err(IdentityError::Specification),
+        "jlreq-law-branch:specification"
+    );
+    kani::cover!(
+        result == Err(IdentityError::Identifier),
+        "jlreq-law-branch:identifier"
+    );
+    kani::cover!(version == 1 && result.is_ok(), "jlreq-law-branch:legacy");
+    kani::cover!(version == 2 && result.is_ok(), "jlreq-law-branch:document");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(4)]
 fn short_number_tokens_require_a_digit_and_disallow_leading_zeroes() {
     let first: u8 = kani::any();

@@ -34,6 +34,37 @@ impl fmt::Display for ValidationError {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IdentityError {
+    Protocol,
+    Specification,
+    Identifier,
+}
+
+pub(crate) fn envelope_identity<'a>(
+    protocol: Option<&'a str>,
+    specification: Option<&str>,
+    id: Option<&'a str>,
+) -> Result<(&'a str, &'a str), IdentityError> {
+    let version = protocol
+        .filter(|value| matches!(*value, PROTOCOL | DOCUMENT_PROTOCOL))
+        .ok_or(IdentityError::Protocol)?;
+    if specification != Some(SPEC) {
+        return Err(IdentityError::Specification);
+    }
+    let name = id
+        .filter(|value| !value.is_empty())
+        .ok_or(IdentityError::Identifier)?;
+    Ok((version, name))
+}
+
+fn mismatch(name: &str, actual: Option<&str>, expected: &str) -> ValidationError {
+    match actual {
+        Some(actual) => format!("{name} is {actual:?}, expected {expected:?}").into(),
+        None => format!("{name} is required and must be a string").into(),
+    }
+}
+
 pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), ValidationError> {
     let object = value
         .as_object()
@@ -45,12 +76,16 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
         ],
         "envelope",
     )?;
-    let document = object.get("protocol").and_then(Value::as_str) == Some(DOCUMENT_PROTOCOL);
-    if !document {
-        required_string(object, "protocol", PROTOCOL)?;
-    }
-    required_string(object, "spec", SPEC)?;
-    non_empty_string(object.get("id"), "id")?;
+    let version = object.get("protocol").and_then(Value::as_str);
+    let spec = object.get("spec").and_then(Value::as_str);
+    let id = object.get("id").and_then(Value::as_str);
+    let (protocol, _) = envelope_identity(version, spec, id).map_err(|error| match error {
+        IdentityError::Protocol => mismatch("protocol", version, PROTOCOL),
+        IdentityError::Specification => mismatch("spec", spec, SPEC),
+        IdentityError::Identifier if id.is_some() => ValidationError::from("id must not be empty"),
+        IdentityError::Identifier => ValidationError::from("id must be a string"),
+    })?;
+    let document = protocol == DOCUMENT_PROTOCOL;
     let has_request = object.contains_key("request");
     let has_response = object.contains_key("response");
     let has_expected = object.contains_key("expected");
@@ -974,8 +1009,7 @@ pub(crate) fn required_string(
 ) -> Result<(), ValidationError> {
     match object.get(name).and_then(Value::as_str) {
         Some(actual) if actual == expected => Ok(()),
-        Some(actual) => Err(format!("{name} is {actual:?}, expected {expected:?}").into()),
-        None => Err(format!("{name} is required and must be a string").into()),
+        actual => Err(mismatch(name, actual, expected)),
     }
 }
 

@@ -37,14 +37,26 @@ decodeEnvelope line input = do
     _ -> Left (failure "invalid JSON")
   ensure (uniqueKeys value) (failure "object key appears more than once")
   ensure (integerValues value) (failure "expected a protocol integer")
-  envelope <- object ["protocol", "spec", "id", "request"] value
-  protocol <- required "protocol" stringValue envelope
-  specification <- required "spec" stringValue envelope
-  ensure (protocol `elem` ["jlreq.conformance/1", "jlreq.conformance/2"]) "Unsupported protocol version."
-  ensure (specification == "jlreq-2020-08-11+unicode-17.0.0") "Unsupported specification version."
-  identifier <- required "id" stringValue envelope
-  ensure (not (null identifier)) "Empty request identifier."
-  body <- required "request" Right envelope
+  envelope <- case value of
+    Object fields -> Right fields
+    _ -> Left (failure "message must be an object")
+  protocol <- case lookup "protocol" envelope of
+    Just (StringValue version) | version `elem` ["jlreq.conformance/1", "jlreq.conformance/2"] -> Right version
+    _ -> Left (failure "unsupported protocol")
+  ensure (lookup "spec" envelope == Just (StringValue "jlreq-2020-08-11+unicode-17.0.0"))
+    (failure "unsupported specification")
+  identifier <- case lookup "id" envelope of
+    Just (StringValue name) | not (null name) -> Right name
+    _ -> Left (failure "id must be a non-empty string")
+  body <- case lookup "request" envelope of
+    Nothing -> Left (failure "request is required")
+    Just request@(Object _) -> Right request
+    _ -> Left (failure "request must be an object")
+  ensure (all ((`elem` ["protocol", "spec", "id", "request", "expected", "rules"]) . fst) envelope)
+    (failure "unexpected envelope field")
+  let carries field = isJust (lookup field envelope)
+  ensure (carries "expected" == carries "rules") (failure "expected and rules must occur together")
+  ensure (not (carries "expected")) (failure "unexpected envelope field")
   pure (protocol, identifier, body)
 
 paragraphRequest :: Json -> Either String Request
