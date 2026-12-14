@@ -512,6 +512,57 @@ fn wire_tabbed_jidori_keeps_the_parallel_base_and_shares_ruby_clearance() {
     }
 }
 
+fn terminal_mono(mode: &str, stop: &Value, jidori: bool) -> Value {
+    let mut constructs = vec![json!({
+        "kind": "ruby", "ruby_kind": "mono", "range": [2, 3],
+        "annotation": {
+            "source": "r", "size": {"inline": 500, "block": 500}, "frame": "full-em",
+            "clusters": [{"range": [0, 1], "advance": 3000}]
+        },
+        "runs": [{"base": [2, 3], "annotation": [0, 1]}]
+    })];
+    if jidori {
+        constructs.push(json!({"kind": "jidori", "range": [0, 3], "cells": 6}));
+    }
+    json!({
+        "source": "a\tb", "size": {"inline": 1000, "block": 1000}, "frame": "full-em",
+        "clusters": [
+            {"range": [0, 1], "advance": 1000}, {"range": [1, 2], "advance": 10},
+            {"range": [2, 3], "advance": 1000}
+        ],
+        "line_extent": 20000, "writing_mode": mode, "alignment": "start",
+        "tab_stops": [stop], "constructs": constructs
+    })
+}
+
+#[test]
+fn wire_tabbed_mono_uses_available_space_before_charging_the_line() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (align, position, start, gap, advance) in [
+            ("start", 5000, 5000, 4000, 1000),
+            ("end", 5000, 4000, 3000, 2000),
+            ("center", 5000, 4500, 3500, 1500),
+            ("end", 3000, 2000, 1000, 4000),
+            ("start", 1500, 2000, 0, 4500),
+            ("end", 1500, 2000, 0, 5000),
+        ] {
+            let stop = json!({"alignment": align, "position": position});
+            for jidori in [false, true] {
+                let request = terminal_mono(mode, &stop, jidori);
+                let response = wire_layout("terminal-mono", &request).expect("terminal mono ruby");
+                let line = &response["lines"][0];
+                let base = &line["clusters"];
+                let tail = if jidori { advance } else { 1000 };
+                assert_eq!(line["inline_extent"], start + tail.max(2000), "{line}");
+                assert_eq!(base[1]["advance"], gap, "{line}");
+                assert_eq!(base[2]["inline"], start);
+                assert_eq!(base[2]["advance"], tail);
+                assert_eq!(line["attachments"][0]["inline"], start - 1000);
+            }
+        }
+    }
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();

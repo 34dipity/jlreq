@@ -82,8 +82,8 @@
                        10000 #:constructs (list (hasheq 'kind "jidori" 'range '(0 3) 'cells 6)
                                                (ruby-over 2 3 6 500))
                        #:tab-stops (list (stop* 3000 #:alignment "end"))))
-   '(((0 3) 0 7000 ((0 0 1000) (1 1000 1000) (2 2000 5000))))
-   "an unattainable target preserves ruby pressure without excess jidori padding")
+   '(((0 3) 0 6000 ((0 0 1000) (1 1000 1000) (2 2000 4000))))
+   "the terminal reading fits inside the existing jidori reservation")
   (check-equal?
    (layout-of (request "xa\tb"
                        (list (cluster* 0 1 1000) (cluster* 1 2 1000)
