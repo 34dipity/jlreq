@@ -2159,6 +2159,69 @@ mod tests {
             .expect("reprove the restored loop");
     }
 
+    fn racket_frame_controls() -> [FramingChange; 9] {
+        [
+            (
+                "= byte 10",
+                "= byte 13",
+                Some("byte-loop\t268435456\t13\t1048576\n"),
+            ),
+            (
+                "= used 268435456",
+                "= used 268435457",
+                Some("byte-loop\t268435457\t10\t1048576\n"),
+            ),
+            (
+                "= size 1048576",
+                "= size 1048577",
+                Some("byte-loop\t268435456\t10\t1048577\n"),
+            ),
+            ("positive? size", "positive? used", None),
+            ("write-byte byte out", "write-byte 0 out", None),
+            ("loop (add1 size)", "loop size", None),
+            (
+                "(get-output-bytes out) (add1 used)",
+                "(get-output-bytes out) used",
+                None,
+            ),
+            ("read-byte in", "peek-byte in", None),
+            ("exit 2", "exit 1", None),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler and Lean"]
+    fn the_expanded_byte_loop_preserves_each_record_and_counter() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-byte-loop").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let main = "engines/racket/main.rkt";
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(project, "raco", &["make", frontend, main]).expect("typed modules");
+        let file = project.join(main);
+        let original = fs::read_to_string(&file).expect("source");
+        let extract = || super::checked(project, "racket", &[frontend, "framing"]);
+        let native = extract().expect("expanded byte loop");
+        assert_eq!(native, "byte-loop\t268435456\t10\t1048576\n");
+        for (before, after, expected) in racket_frame_controls() {
+            assert_eq!(original.matches(before).count(), 1, "{before}");
+            write::file(&file, original.replace(before, after).as_bytes()).expect("changed reader");
+            match expected {
+                Some(program) => assert_eq!(extract().expect("changed bound"), program),
+                None => assert!(
+                    extract()
+                        .expect_err("unverified loop")
+                        .to_string()
+                        .contains("reference-tab-proof: reader expression differs"),
+                    "{after}"
+                ),
+            }
+        }
+        write::file(&file, original.as_bytes()).expect("restore");
+        assert_eq!(extract().expect("restored byte loop"), native);
+    }
+
     #[test]
     fn annotation_inventory_requires_every_option_and_grouping_case() {
         let mut report = String::new();
