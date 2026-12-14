@@ -227,13 +227,30 @@
                    [measure : Positive-Integer] [mode : WritingMode]
                    [em : Positive-Integer] [lines : Positive-Integer] [columns : Positive-Integer]
                    [line-step : Positive-Integer] [column-step : Positive-Integer]
-                   [orphans : Positive-Integer] [widows : Positive-Integer]) #:transparent)
+                   [orphans : Positive-Integer] [widows : Positive-Integer] [labels : (Option JsonObject)]) #:transparent)
 
 (: grid-span (-> Positive-Integer Positive-Integer Natural Positive-Integer))
 (define (grid-span cell count gap)
   (define result (+ (* cell count) (* (sub1 count) gap)))
   (unless (i32? result) (fail-input "page dimension exceeds i32"))
   result)
+
+(: page-labels (-> JsonObject (Option JsonObject)))
+(define (page-labels page)
+  (and (hash-has-key? page 'labels)
+       (let ([copy (want-object "labels" (require-field page 'labels))])
+         (closed! "labels" copy '(odd_head even_head page_number))
+         (unless (or (hash-has-key? copy 'odd_head)
+                     (and (not (hash-has-key? copy 'even_head)) (hash-has-key? copy 'page_number)))
+           (fail-input "missing running head"))
+         (for ([name (in-list '(odd_head even_head))] #:when (hash-has-key? copy name))
+           (define title (want-object "head" (require-field copy name)))
+           (closed! "head" title '(text size))
+           (identifier title 'text)
+           (parse-size "head" (require-field title 'size)))
+         (when (hash-has-key? copy 'page_number)
+           (parse-size "page number" (require-field copy 'page_number)))
+         copy)))
 
 (: parse-page (-> JsonObject WritingMode (Option Positive-Integer) page-grid))
 (define (parse-page request mode line)
@@ -242,7 +259,7 @@
       (lambda ()
         (define page (want-object "page" (require-field request 'page)))
         (closed! "page" page '(em characters_per_line lines_per_column columns line_gap column_gap
-                              orphan_minimum_lines widow_minimum_lines))
+                              orphan_minimum_lines widow_minimum_lines labels))
         page)))
   (define (count [name : Symbol]) : Positive-Integer
     (measured-field line (format "invalid page ~a" name)
@@ -271,7 +288,8 @@
   (define block (caddr dimensions))
   (page-grid (if vertical? block inline) (if vertical? inline block) (car dimensions) mode
              em lines columns (+ em line-gap) (+ (car dimensions) column-gap)
-             (minimum 'orphan_minimum_lines) (minimum 'widow_minimum_lines)))
+             (minimum 'orphan_minimum_lines) (minimum 'widow_minimum_lines)
+             (measured-field line "invalid page labels" (lambda () (page-labels body)))))
 
 (struct block-heading ([span : Positive-Integer] [move-even? : Boolean] [boundary : String]) #:transparent)
 (struct measured-block ([id : String] [text : paragraph] [heading : (Option block-heading)]) #:transparent)

@@ -3412,7 +3412,7 @@ fn wire_document_places_labels_only_on_printed_pages_of_the_selected_parity() {
 }
 
 #[test]
-fn wire_document_places_labels_after_validating_measured_runs() -> io::Result<()> {
+fn wire_document_places_labels_after_validating_measured_runs() {
     let mut request = page_request("horizontal-tb", [8, 6, 3, 1], [2, 4]);
     request["blocks"] = json!([one_cell("p")]);
     for invalid in [
@@ -3426,16 +3426,16 @@ fn wire_document_places_labels_after_validating_measured_runs() -> io::Result<()
         json!({"unmeasured":"章"}),
     ] {
         request["page"]["labels"] = invalid;
-        check_document_failure("label-fields", &request, "invalid page labels")?;
+        check_document_failure("label-fields", &request, "invalid page labels")
+            .expect("invalid label request");
     }
     request["page"]["labels"] = measured_labels();
     request["page"]["labels"]["odd_head"]["size"]["inline"] = json!(49);
-    let response = document_body("label-refusal", &request)?;
+    let response = document_body("label-refusal", &request).expect("oversize label");
     assert_eq!(
         response,
         json!({"refusal":{"block_id":"p","code":"layout.label-does-not-fit","range":[0,0]}})
     );
-    Ok(())
 }
 
 #[test]

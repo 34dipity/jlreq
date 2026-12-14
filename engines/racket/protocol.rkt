@@ -203,7 +203,7 @@
         [(equal? code "layout.heading-does-not-fit") (zero? start)]
         [(or (equal? code "layout.footnote-does-not-fit") (equal? code "layout.line-does-not-fit"))
          (< start end)]
-        [(or (equal? code "layout.table-does-not-fit") (equal? code "layout.illustration-does-not-fit"))
+        [(or (equal? code "layout.label-does-not-fit") (equal? code "layout.table-does-not-fit") (equal? code "layout.illustration-does-not-fit"))
          (= 0 start end)]
         [else #f]))
 
@@ -257,7 +257,14 @@
       (check-record (and (= (result-index spread 'index) index) (pair? pages)))
       (for/fold ([number : Natural n] [previous : Json prior] [start : Natural cursor])
                 ([page (in-list pages)])
-        (result-count page 3)
+        (define label? (recorded-fields (cons 'text recorded-text?) (cons 'size recorded-size)
+                         (cons 'writing_mode (recorded-choice "vertical-rl" "horizontal-tb"))
+                         (cons 'x recorded-int) (cons 'y recorded-int)))
+        (define labels (for/list : (Listof Json) ([key (in-list '(running_head page_number))]
+                             #:when (hash-has-key? (result-object page) key))
+                         (result-value page key)))
+        (result-count page (+ 3 (length labels)))
+        (check-record (and (or (null? labels) (pair? (result-array page 'columns))) (andmap label? labels)))
         (define side (result-value page 'side))
         (check-record (and (= (result-index page 'number) number) (= (quotient number 2) index)
                            ((recorded-choice "left" "right") side) (not (equal? side previous))))
@@ -1184,6 +1191,43 @@
      (hasheq 'refusal (hasheq 'block_id (picture-id (or large anchored-title (and (pair? pictures) (car pictures)) (fail "missing illustration")))
                               'code "layout.illustration-does-not-fit" 'range (list 0 0)))]))
 
+(: label-pages (-> page-grid JsonObject JsonObject JsonObject))
+(define (label-pages grid copy result)
+  (define vertical? (eq? (page-grid-mode grid) 'vertical-rl))
+  (define em (page-grid-em grid))
+  (define gap (if vertical? em (+ em (quotient (add1 em) 2))))
+  (define inset (if vertical? em 0))
+  (let/ec stop : JsonObject
+    (define (reject [number : Natural]) : Nothing
+      (define first
+        (for/or : (Option String) ([row (in-list (result-array result 'lines))])
+          (and (= (result-index row 'page) number) (result-label row))))
+      (unless first (fail-input "missing printed page"))
+      (stop (hasheq 'refusal (hasheq 'block_id first 'code "layout.label-does-not-fit" 'range '(0 0)))))
+    (define (print-page [page : JsonObject]) : JsonObject
+      (define number (result-index page 'number))
+      (define left? (eq? (odd? number) vertical?))
+      (define (box [top? : Boolean] [text : Json] [size : Json]) : JsonObject
+        (define w (result-index size 'inline))
+        (define h (result-index size 'block))
+        (define x (if left? inset (- (page-grid-width grid) inset w)))
+        (define y (if top? (- 0 gap h) (+ (page-grid-height grid) gap)))
+        (unless (and (<= (+ w inset) (page-grid-width grid)) (i32? gap) (i32? y) (i32? (+ y h)))
+          (reject number))
+        (hasheq 'text text 'size size 'writing_mode "horizontal-tb" 'x x 'y y))
+      (define title (hash-ref copy (if (odd? number) 'odd_head 'even_head) (lambda () #f)))
+      (define folio (hash-ref copy 'page_number (lambda () #f)))
+      (define numbered
+        (if folio (hash-set page 'page_number (box #f (number->string number) folio)) page))
+      (if title
+          (hash-set numbered 'running_head (box #t (result-value title 'text) (result-value title 'size)))
+          numbered))
+    (hash-set result 'spreads
+      (for/list : (Listof Json) ([spread (in-list (result-array result 'spreads))])
+        (hash-set (result-object spread) 'pages
+          (for/list : (Listof Json) ([page (in-list (result-array spread 'pages))])
+            (if (null? (result-array page 'columns)) page (print-page (result-object page)))))))))
+
 (: document-answer (-> measured-document JsonObject))
 (define (document-answer document)
   (define grid (measured-document-grid document))
@@ -1193,13 +1237,16 @@
                 'line_extent (page-grid-measure grid))
         'null))
   (define pictures (measured-document-pictures document))
-  (cond
+  (define result
+   (cond
     [(and grid (or (ormap picture-wrap pictures)
                    (and (null? pictures) (pair? (measured-document-blocks document)))))
      (paginated-answer document grid geometry pictures)]
     [(and grid (or (pair? (measured-document-notes document)) (pair? pictures)
                    (pair? (measured-document-tables document)))) (footnote-answer document grid geometry)]
     [else (block-answer document grid geometry)]))
+  (define copy (and grid (page-grid-labels grid)))
+  (if (and grid copy (hash-has-key? result 'spreads)) (label-pages grid copy result) result))
 
 (: block-answer (-> measured-document (Option page-grid) Json JsonObject))
 (define (block-answer document grid geometry)

@@ -208,8 +208,74 @@ fn close_columns(
     Ok(())
 }
 
+fn label_json(text: &str, size: jlreq_core::Size, point: jlreq_core::PagePoint) -> Value {
+    let (x, y) = point.coordinates();
+    json!({"text":text, "size":{"inline":size.inline().units(),"block":size.block().units()},
+        "writing_mode":"horizontal-tb","x":x,"y":y})
+}
+
+fn label_leaf(
+    page: &mut Value,
+    grid: jlreq_core::PageGrid,
+    mode: jlreq_core::WritingMode,
+    copy: validation::PageCopy<'_>,
+) -> Result<Option<usize>, RunError> {
+    let Some(first) = page.pointer("/columns/0/lines/0").and_then(Value::as_u64) else {
+        return Ok(None);
+    };
+    let leaf = page.as_object_mut().ok_or("missing leaf")?;
+    let number = leaf
+        .get("number")
+        .and_then(Value::as_u64)
+        .ok_or("invalid page number")?;
+    let number = usize::try_from(number).map_err(|e| e.to_string())?;
+    let head = if number % 2 == 0 { copy.even } else { copy.odd };
+    let labels = jlreq_core::PageLabels::new(head.map(|(_, size)| size), copy.number);
+    let Some(positions) = grid.place_labels(mode, number, labels) else {
+        return Ok(Some(usize::try_from(first).map_err(|e| e.to_string())?));
+    };
+    if let Some(((text, size), point)) = head.zip(positions.running_head()) {
+        leaf.insert("running_head".to_owned(), label_json(text, size, point));
+    }
+    if let Some((size, point)) = copy.number.zip(positions.page_number()) {
+        leaf.insert(
+            "page_number".to_owned(),
+            label_json(&number.to_string(), size, point),
+        );
+    }
+    Ok(None)
+}
+
 fn document_response(request: &Value) -> Result<Value, RunError> {
     let input = read_document(request)?;
+    let labels = input.grid.zip(input.labels);
+    let mut result = place_document(input)?;
+    if let Some(((grid, mode, _), copy)) = labels
+        && let Some(spreads) = result.get_mut("spreads").and_then(Value::as_array_mut)
+    {
+        for spread in spreads {
+            let pages = spread
+                .get_mut("pages")
+                .and_then(Value::as_array_mut)
+                .ok_or("missing spread pages")?;
+            for leaf in pages {
+                if let Some(first) = label_leaf(leaf, grid, mode, copy)? {
+                    let id = result
+                        .get("lines")
+                        .and_then(|rows| rows.get(first))
+                        .and_then(|row| row.get("block_id"))
+                        .ok_or("missing first block")?;
+                    return Ok(
+                        json!({"refusal":{"block_id":id,"code":"layout.label-does-not-fit","range":[0,0]}}),
+                    );
+                }
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn place_document(input: validation::DocumentInput<'_>) -> Result<Value, RunError> {
     let grid = input.grid.map(|(page, mode, _)| {
         let (width, height) = page.dimensions(mode);
         json!({"width": width, "height": height, "line_extent": page.line_extent().units()})

@@ -163,7 +163,7 @@ module Expected = struct
     | "input.break-inside-construct" -> first <= last
     | "layout.heading-does-not-fit" -> first = 0L && last >= 0L
     | "layout.footnote-does-not-fit" | "layout.line-does-not-fit" -> first < last
-    | "layout.table-does-not-fit" | "layout.illustration-does-not-fit" -> first = 0L && last = 0L
+    | "layout.table-does-not-fit" | "layout.illustration-does-not-fit" | "layout.label-does-not-fit" -> first = 0L && last = 0L
     | _ -> false
 
   let mark = record [ ("block_id", text); ("offset", ordinal) ]
@@ -256,7 +256,12 @@ module Expected = struct
       (Int64.succ index, b, consume a rest)
     in
     let page index (n, previous, cursor, rest) leaf =
-      count leaf 3;
+      let labels = List.filter_map (fun key -> Json.member key leaf) ["running_head";"page_number"] in
+      count leaf (3 + List.length labels);
+      require (List.is_empty labels || not (List.is_empty (values leaf "columns")));
+      let valid = record [("text",text);("size",size);("writing_mode",choice ["horizontal-tb";"vertical-rl"]);
+        ("x",signed);("y",signed)] in
+      require (List.for_all valid labels);
       let side = name leaf "side" in
       require (raw leaf "number" = n && index = Int64.div n 2L &&
                (side = "left" || side = "right") && side <> previous);
@@ -758,7 +763,34 @@ let grid_span body count gap =
   if Int64.compare total 2147483647L > 0 then fail "page dimension exceeds i32";
   Int64.to_int total
 
+type page_copy = {
+  odd_head : (string * Model.size) option;
+  even_head : (string * Model.size) option;
+  page_number : Model.size option;
+}
+
+let page_copy value =
+  closed "labels" value [ "odd_head"; "even_head"; "page_number" ];
+  let size data =
+    let result = size_of_json "label" data in
+    if result.Model.inline <= 0 || result.Model.block <= 0 then fail "invalid label size";
+    result
+  in
+  let title item =
+    closed "running head" item [ "text"; "size" ];
+    let text = string_field "running head" item "text" in
+    if String.equal text "" then fail "empty running head";
+    (text, size (required "running head" item "size"))
+  in
+  let read name parse = Option.map parse (object_field "labels" value name) in
+  let odd_head = read "odd_head" title and even_head = read "even_head" title in
+  let page_number = read "page_number" size in
+  if Option.is_none odd_head && (Option.is_some even_head || Option.is_none page_number) then
+    fail "missing running head";
+  { odd_head; even_head; page_number }
+
 type page_grid = {
+  labels : page_copy option;
   measure : int;
   em : int;
   vertical : bool;
@@ -916,7 +948,7 @@ let page_geometry body =
     if Option.is_none (Json.object_value page) then fail "expected a page";
     closed "page" page
       [ "em"; "characters_per_line"; "lines_per_column"; "columns"; "line_gap"; "column_gap";
-        "orphan_minimum_lines"; "widow_minimum_lines" ];
+        "orphan_minimum_lines"; "widow_minimum_lines"; "labels" ];
     page) in
   let field minimum name =
     measured_field ("invalid page " ^ name) (fun () ->
@@ -943,6 +975,8 @@ let page_geometry body =
         n) in
   let orphan_lines = limit "orphan_minimum_lines" in
   let widow_lines = limit "widow_minimum_lines" in
+  let labels = measured_field "invalid page labels" (fun () ->
+      Option.map page_copy (object_field "page" page "labels")) in
   let width, height =
     match string_field "document" body "writing_mode" with
     | "horizontal-tb" -> (inline, block)
@@ -965,6 +999,7 @@ let page_geometry body =
       line_step = em + line_gap;
       orphan_lines;
       widow_lines;
+      labels;
     }
   in
   (measure, grid, Some plan)
@@ -2056,6 +2091,52 @@ let noted_response grid geometry paragraphs notes pictures tables =
   in
   prepare By_id.empty [] blocks
 
+let label_pages plan response =
+  let exception Outside of int in
+  let map_items name convert item =
+    let fields = Option.value ~default:[] (Json.object_value item) in
+    let apply (key,value) =
+      if String.equal key name then
+        (key,Json.Array (List.map convert (array_field "layout" item key)))
+      else (key,value) in
+    Json.Object (List.map apply fields)
+  in
+  match plan with
+  | Some ({ labels = Some copy; _ } as grid) ->
+    let span_i = (grid.columns - 1) * grid.column_step + grid.measure in
+    let span_b = (grid.capacity - 1) * grid.line_step + grid.em in
+    let width,height = if grid.vertical then span_b,span_i else span_i,span_b in
+    let inset = if grid.vertical then grid.em else 0 in
+    let gap = if grid.vertical then grid.em else grid.em + (grid.em + 1) / 2 in
+    let page item =
+      if List.is_empty (array_field "page" item "columns") then item
+      else
+        let number = integer_field "page" item "number" in
+        let recto = number mod 2 = 1 in
+        let add top key text (size : Model.size) fields =
+          let x = if recto = grid.vertical then inset else width - inset - size.Model.inline in
+          let y = if top then -gap - size.Model.block else height + gap in
+          if size.Model.inline + inset > width || gap > 2147483647 || y < -2147483648 ||
+             y + size.Model.block > 2147483647 then raise (Outside number);
+          let data = Json.Object [ ("text",Json.String text); ("size",json_of_size size);
+            ("writing_mode",Json.String "horizontal-tb"); ("x",Json.of_int x); ("y",Json.of_int y) ] in
+          (key,data) :: fields in
+        let fields = Option.value ~default:[] (Json.object_value item) in
+        let fields = match if recto then copy.odd_head else copy.even_head with
+          | None -> fields
+          | Some (text,size) -> add true "running_head" text size fields in
+        Json.Object (match copy.page_number with
+          | None -> fields
+          | Some size -> add false "page_number" (string_of_int number) size fields)
+    in
+    (try map_items "spreads" (map_items "pages" page) response with
+     | Outside n ->
+       let rows = array_field "document" response "lines" in
+       let first = List.find (fun row -> integer_field "row" row "page" = n) rows in
+       Json.Object [ ("refusal",Json.Object [ ("block_id",required "row" first "block_id");
+         ("code",Json.String "layout.label-does-not-fit"); ("range",Json.Array [Json.of_int 0;Json.of_int 0]) ]) ])
+  | None | Some _ -> response
+
 let document_response number body =
   let field reason read = document_field number reason read in
   field "unexpected document field" (fun () ->
@@ -2128,7 +2209,7 @@ let document_response number body =
          in
          compose source next (List.rev_append placed prior) diagnostics rest)
   in
-  match footnotes,plan with
+  let response = match footnotes,plan with
   | _,Some page when List.is_empty pictures && not (List.is_empty paragraphs) ->
     valid_marks blocks footnotes pictures tables;
     paginated_response page grid paragraphs [] footnotes tables
@@ -2141,6 +2222,8 @@ let document_response number body =
       paginated_response page grid paragraphs pictures footnotes tables
     else noted_response page grid paragraphs footnotes pictures tables
   | _, (None | Some _) -> fail "a footnote requires a horizontal page"
+  in
+  label_pages plan response
 
 (** One NDJSON line as a request, or [None] for a blank line.
     Blank lines are ignored by the protocol, so they are not an error and do not consume an answer. *)

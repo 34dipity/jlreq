@@ -75,7 +75,8 @@
         "line_gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
         "column_gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
         "orphan_minimum_lines": {"type": "integer", "minimum": 1, "maximum": 65535},
-        "widow_minimum_lines": {"type": "integer", "minimum": 1, "maximum": 65535}
+        "widow_minimum_lines": {"type": "integer", "minimum": 1, "maximum": 65535},
+        "labels": {"$ref": "#/$defs/labels"}
       }
     },
     "paragraph": {
@@ -276,8 +277,12 @@
               "lines": {"$ref": "protocol.schema.json#/$defs/range"}
             }
           }
-        }
-      }
+        },
+        "running_head": {"$ref": "#/$defs/label"},
+        "page_number": {"$ref": "#/$defs/label"}
+      },
+      "if": {"properties": {"columns": {"maxItems": 0}}},
+      "then": {"properties": {"running_head": false, "page_number": false}}
     },
     "pageLine": {
       "type": "object",
@@ -425,7 +430,8 @@
                 "layout.footnote-does-not-fit",
                 "layout.illustration-does-not-fit",
                 "layout.table-does-not-fit",
-                "layout.heading-does-not-fit"
+                "layout.heading-does-not-fit",
+                "layout.label-does-not-fit"
               ]
             },
             "range": {"$ref": "protocol.schema.json#/$defs/range"}
@@ -435,7 +441,11 @@
               "if": {
                 "properties": {
                   "code": {
-                    "enum": ["layout.illustration-does-not-fit", "layout.table-does-not-fit"]
+                    "enum": [
+                      "layout.illustration-does-not-fit",
+                      "layout.table-does-not-fit",
+                      "layout.label-does-not-fit"
+                    ]
                   }
                 }
               },
@@ -447,6 +457,38 @@
             }
           ]
         }
+      }
+    },
+    "labels": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "odd_head": {"$ref": "#/$defs/runningHead"},
+        "even_head": {"$ref": "#/$defs/runningHead"},
+        "page_number": {"$ref": "protocol.schema.json#/$defs/size"}
+      },
+      "anyOf": [{"required": ["odd_head"]}, {"required": ["page_number"]}],
+      "dependentRequired": {"even_head": ["odd_head"]}
+    },
+    "runningHead": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "size"],
+      "properties": {
+        "text": {"type": "string", "minLength": 1},
+        "size": {"$ref": "protocol.schema.json#/$defs/size"}
+      }
+    },
+    "label": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "size", "writing_mode", "x", "y"],
+      "properties": {
+        "text": {"type": "string", "minLength": 1},
+        "size": {"$ref": "protocol.schema.json#/$defs/size"},
+        "writing_mode": {"$ref": "protocol.schema.json#/$defs/writingMode"},
+        "x": {"$ref": "protocol.schema.json#/$defs/i32"},
+        "y": {"$ref": "protocol.schema.json#/$defs/i32"}
       }
     }
   }

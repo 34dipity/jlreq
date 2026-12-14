@@ -168,7 +168,41 @@ pub(crate) fn validate_envelope(value: &Value, case: bool) -> Result<(), Validat
 
 type PageSettings = (jlreq_core::PageGrid, jlreq_core::WritingMode, (u16, u16));
 
+#[derive(Clone, Copy)]
+pub(crate) struct PageCopy<'a> {
+    pub(crate) odd: Option<(&'a str, jlreq_core::Size)>,
+    pub(crate) even: Option<(&'a str, jlreq_core::Size)>,
+    pub(crate) number: Option<jlreq_core::Size>,
+}
+
+fn label_size(value: &Value) -> Result<jlreq_core::Size, ValidationError> {
+    let size = object(value, "label size")?;
+    only_fields(size, &["inline", "block"], "label size")?;
+    jlreq_core::Size::new(
+        jlreq_core::InlineExtent::from_units(positive_i32(size.get("inline"), "inline")?),
+        jlreq_core::BlockExtent::from_units(positive_i32(size.get("block"), "block")?),
+    )
+    .map_err(|e| e.to_string().into())
+}
+
+fn running_head(value: &Value) -> Result<(&str, jlreq_core::Size), ValidationError> {
+    let head = object(value, "running head")?;
+    only_fields(head, &["text", "size"], "running head")?;
+    let text = non_empty_string(head.get("text"), "running head")?;
+    Ok((text, label_size(required(head, "size")?)?))
+}
+
+fn page_labels(value: &Value) -> Result<PageCopy<'_>, ValidationError> {
+    let labels = object(value, "labels")?;
+    only_fields(labels, &["odd_head", "even_head", "page_number"], "labels")?;
+    let odd = labels.get("odd_head").map(running_head).transpose()?;
+    let even = labels.get("even_head").map(running_head).transpose()?;
+    let number = labels.get("page_number").map(label_size).transpose()?;
+    Ok(PageCopy { odd, even, number })
+}
+
 pub(crate) struct DocumentInput<'a> {
+    pub(crate) labels: Option<PageCopy<'a>>,
     pub(crate) grid: Option<PageSettings>,
     pub(crate) blocks: Vec<DocumentBlock<'a>>,
     pub(crate) notes: Vec<NoteInput<'a>>,
@@ -207,6 +241,7 @@ fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
             "column_gap",
             "orphan_minimum_lines",
             "widow_minimum_lines",
+            "labels",
         ],
         "page",
     )
@@ -656,6 +691,33 @@ fn document_fields(value: &Value) -> Result<&Map<String, Value>, ValidationError
     Ok(document)
 }
 
+fn empty_document(
+    document: &Map<String, Value>,
+    grid: Option<PageSettings>,
+) -> Result<DocumentInput<'_>, ValidationError> {
+    let labels = document
+        .get("page")
+        .and_then(|page| page.get("labels"))
+        .map(page_labels)
+        .transpose()
+        .map_err(|e| e.field("invalid page labels"))?;
+    let input = DocumentInput {
+        grid,
+        labels,
+        blocks: Vec::new(),
+        notes: Vec::new(),
+        figures: Vec::new(),
+        tables: Vec::new(),
+    };
+    if let Some(copy) = input.labels
+        && copy.odd.is_none()
+        && (copy.even.is_some() || copy.number.is_none())
+    {
+        return Err(ValidationError::message("invalid page labels"));
+    }
+    Ok(input)
+}
+
 pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
     let document = document_fields(value)?;
     let mode = input_writing_mode(document.get("writing_mode"))?;
@@ -683,42 +745,38 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
             ));
         },
     };
-    let blocks = required(document, "blocks")
+    let mut input = empty_document(document, grid)?;
+    input.blocks = required(document, "blocks")
         .and_then(|v| array(v, "blocks"))
         .map_err(|e| e.field("invalid blocks"))?
         .iter()
         .map(|item| paragraph_block(item, mode, measure))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut notes = Vec::new();
     for item in document_items(document, "notes", "invalid notes")? {
         let Some((page, jlreq_core::WritingMode::HorizontalTb, _)) = grid else {
             return Err(ValidationError::message(
                 "a footnote requires a horizontal page",
             ));
         };
-        notes.push(note_input(item, page).map_err(|e| e.or_field("invalid footnote"))?);
+        input
+            .notes
+            .push(note_input(item, page).map_err(|e| e.or_field("invalid footnote"))?);
     }
-    let mut figures = Vec::new();
     for picture in document_items(document, "illustrations", "invalid illustrations")? {
         let (page, _, _) =
             grid.ok_or_else(|| ValidationError::message("an illustration requires a page"))?;
-        figures
+        input
+            .figures
             .push(figure_input(picture, page.em()).map_err(|e| e.field("invalid illustration"))?);
     }
-    let mut tables = Vec::new();
     for table in document_items(document, "tables", "invalid tables")? {
         if grid.is_none() {
             return Err(ValidationError::message("a table requires a page"));
         }
-        tables.push(table_input(table).map_err(|e| e.field("invalid table"))?);
+        input
+            .tables
+            .push(table_input(table).map_err(|e| e.field("invalid table"))?);
     }
-    let input = DocumentInput {
-        grid,
-        blocks,
-        notes,
-        figures,
-        tables,
-    };
     if input.grid.is_none() && input.blocks.iter().any(|block| block.heading.is_some()) {
         return Err(ValidationError::message(
             "a block heading needs a page grid",
@@ -766,6 +824,24 @@ pub(crate) fn page_out_of_order(
     number != next || index != next.div_euclid(2) || previous == Some(side)
 }
 
+fn validate_labels(page: &Map<String, Value>, blank: bool) -> Result<(), ValidationError> {
+    for name in ["running_head", "page_number"] {
+        if let Some(value) = page.get(name) {
+            if blank {
+                return Err("a blank page cannot carry labels".into());
+            }
+            let label = object(value, name)?;
+            only_fields(label, &["text", "size", "writing_mode", "x", "y"], name)?;
+            non_empty_string(label.get("text"), name)?;
+            validate_size(required(label, "size")?)?;
+            input_writing_mode(label.get("writing_mode"))?;
+            i32_value(label.get("x"), "label x")?;
+            i32_value(label.get("y"), "label y")?;
+        }
+    }
+    Ok(())
+}
+
 fn validate_spreads(spreads: &[Value], lines: &[Value]) -> Result<(), ValidationError> {
     let mut next = 1_usize;
     let mut cursor = 0_usize;
@@ -779,13 +855,18 @@ fn validate_spreads(spreads: &[Value], lines: &[Value]) -> Result<(), Validation
         }
         for leaf in pages {
             let page = object(leaf, "page")?;
-            only_fields(page, &["number", "side", "columns"], "page")?;
+            only_fields(
+                page,
+                &["number", "side", "columns", "running_head", "page_number"],
+                "page",
+            )?;
             let side = enum_string(page.get("side"), "side", &["left", "right"])?;
             let number = offset(page.get("number"), "page number")?;
             if page_out_of_order(index, next, previous, (number, side)) {
                 return Err("invalid page progression".into());
             }
             let columns = array(required(page, "columns")?, "columns")?;
+            validate_labels(page, columns.is_empty())?;
             validate_columns(columns, next, lines, &mut cursor)?;
             previous = Some(side);
             next = next.checked_add(1).ok_or("too many pages")?;
@@ -1036,7 +1117,11 @@ pub(crate) fn validate_document_response(value: &Value) -> Result<(), Validation
         non_empty_string(body.remove("block_id").as_ref(), "block id")?;
         if matches!(
             body.get("code").and_then(Value::as_str),
-            Some("layout.illustration-does-not-fit" | "layout.table-does-not-fit")
+            Some(
+                "layout.illustration-does-not-fit"
+                    | "layout.table-does-not-fit"
+                    | "layout.label-does-not-fit"
+            )
         ) {
             only_fields(&body, &["code", "range"], "illustration refusal")?;
             if offset_pair(required(&body, "range")?, "illustration range")? != (0, 0) {

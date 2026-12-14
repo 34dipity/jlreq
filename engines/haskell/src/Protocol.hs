@@ -175,7 +175,7 @@ recordedRefusal value@(Object fields) =
         Just (StringValue "layout.heading-does-not-fit") -> orderedOffsets (\start _ -> start == 0)
         Just (StringValue name)
           | name `elem` ["layout.footnote-does-not-fit","layout.line-does-not-fit"] -> orderedOffsets (<)
-          | name `elem` ["layout.illustration-does-not-fit","layout.table-does-not-fit"] -> (== Array [Number 0,Number 0])
+          | name `elem` ["layout.illustration-does-not-fit","layout.table-does-not-fit","layout.label-does-not-fit"] -> (== Array [Number 0,Number 0])
         _ -> const False
   in exactFields [("block_id",hasText), ("code",hasText), ("range",validRange)] value
 recordedRefusal _ = False
@@ -222,7 +222,12 @@ recordedLayout spreads rows = do
     pagePart i (n,previous,cursor,rest) (Object fields) = do
       side <- lookup "side" fields
       Array cols <- lookup "columns" fields
-      guard (length fields == 3 && lookup "number" fields == Just (Number n) &&
+      let labels = [value | (name,value) <- fields, name `elem` ["running_head","page_number"]]
+          coordinate = isRight . integer (-2147483648) 2147483647
+          valid = exactFields [("text",hasText),("size",isRight . size),
+            ("writing_mode",oneOfNames ["horizontal-tb","vertical-rl"]),("x",coordinate),("y",coordinate)]
+      guard ((null labels || not (null cols)) && all valid labels)
+      guard (length fields == 3 + length labels && lookup "number" fields == Just (Number n) &&
              i == n `div` 2 && side /= previous && oneOfNames ["left","right"] side)
       (at,remaining) <- foldM (columnPart n) (cursor,rest) (zip [0..] cols)
       pure (n+1,side,at,remaining)
@@ -364,7 +369,7 @@ documentResponse compose line input = do
   ensure (all (\p -> Set.member (plateTarget p,plateOffset p) marks) figures) "an illustration must reference the start of a body cluster"
   ensure (all (\t -> Set.member (tableTarget t,tableByte t) marks) tables) "a table must reference the start of a body cluster"
   ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) "a footnote must reference the start of a body cluster"
-  case (footnotes,plan) of
+  result <- case (footnotes,plan) of
     (_,Just settings) | any (isJust . wrapSpec) figures ->
       paginatedResponse compose settings grid paragraphs figures footnotes tables
     (_,Just settings) | null figures && not (null paragraphs) ->
@@ -376,6 +381,7 @@ documentResponse compose line input = do
     (_,Just settings) | not (verticalPage settings) -> do
       composeNotes compose settings grid paragraphs footnotes figures tables
     _ -> Left "A footnote needs a horizontal page."
+  pure (labelDocument plan result)
   where
     assemble plan grid start slot rows notes [] =
       let ordered = reverse (balanceEnding plan start slot rows)
@@ -439,10 +445,67 @@ measuredBlock explain mode measure input = do
       pure fields
     textFields _ = Left "Invalid block text."
 
+data PageCopy = PageCopy (Maybe (String,Size)) (Maybe (String,Size)) (Maybe Size)
+
+readPageCopy :: Json -> Either String PageCopy
+readPageCopy value = do
+  fields <- object ["odd_head","even_head","page_number"] value
+  recto <- optional "odd_head" title fields
+  verso <- optional "even_head" title fields
+  folio <- optional "page_number" size fields
+  ensure (isJust recto || (not (isJust verso) && isJust folio)) "missing running head"
+  pure (PageCopy recto verso folio)
+  where
+    title item = do
+      fields <- object ["text","size"] item
+      text <- required "text" stringValue fields
+      ensure (not (null text)) "empty running head"
+      extent <- required "size" size fields
+      pure (text,extent)
+
+printLabels :: PageGrid -> PageCopy -> Integer -> Maybe [(String,Json)]
+printLabels grid (PageCopy recto verso folio) number = do
+  let vertical = verticalPage grid
+      em = pageEm grid
+      spanI = (pageColumns grid - 1) * columnStep grid + pageMeasure grid
+      spanB = (columnLines grid - 1) * lineStep grid + em
+      (width,height) = if vertical then (spanB,spanI) else (spanI,spanB)
+      inset = if vertical then em else 0
+      gap = if vertical then em else em + (em+1) `div` 2
+      box top (text,extent@(Size w h)) = do
+        let x = if odd number == vertical then inset else width - inset - w
+            y = if top then -gap-h else height+gap
+        guard (w+inset <= width && y >= -2147483648 && y+h <= 2147483647 && gap <= 2147483647)
+        pure (Object [("text",StringValue text),("size",sizeJson extent),
+          ("writing_mode",StringValue "horizontal-tb"),("x",Number x),("y",Number y)])
+  title <- traverse (box True) (if odd number then recto else verso)
+  numeral <- traverse (\extent -> box False (show number,extent)) folio
+  pure ([(name,run) | (name,Just run) <- [("running_head",title),("page_number",numeral)]])
+
+labelDocument :: Maybe PageGrid -> Json -> Json
+labelDocument (Just grid) result@(Object fields)
+  | Just copy <- pageCopy grid, Just (Array rows) <- lookup "lines" fields =
+      let leaf item@(Object page)
+            | Just (Number number) <- lookup "number" page, Just (Array (_:_)) <- lookup "columns" page =
+              maybe (Left number) (Right . Object . (++ page)) (printLabels grid copy number)
+            | otherwise = Right item
+          leaf item = Right item
+          spread (Object pairs) = Object <$> traverse (edit "pages" leaf) pairs
+          spread item = Right item
+          edit key f (name,Array items) | key == name = (,) name . Array <$> traverse f items
+          edit _ _ pair = Right pair
+      in case traverse (edit "spreads" spread) fields of
+           Right updated -> Object updated
+           Left n -> case [key | Object row <- rows, lookup "page" row == Just (Number n), Just key <- [lookup "block_id" row]] of
+             key:_ -> Object [("refusal",Object [("block_id",key),("code",StringValue "layout.label-does-not-fit"),
+                                        ("range",Array [Number 0,Number 0])])]
+             [] -> result
+labelDocument _ result = result
+
 data PageGrid = PageGrid
   { verticalPage :: Bool, pageColumns :: Integer, columnLines :: Integer
   , columnStep :: Unit, lineStep :: Unit, pageEm :: Unit, pageMeasure :: Unit
-  , orphanLines :: Int, widowLines :: Int }
+  , orphanLines :: Int, widowLines :: Int, pageCopy :: Maybe PageCopy }
 
 type PlacedRow = (Integer, Json)
 
@@ -1226,7 +1289,7 @@ pageGeometry :: [(String, Json)] -> String -> Either String (Unit, Json, Maybe P
 pageGeometry document mode = do
   fields <- documentField "invalid page" $
     required "page" (object ["em", "characters_per_line", "lines_per_column", "columns", "line_gap", "column_gap",
-                               "orphan_minimum_lines", "widow_minimum_lines"]) document
+                               "orphan_minimum_lines", "widow_minimum_lines","labels"]) document
   let field name check = documentField ("invalid page " ++ name) (required name check fields)
   em <- field "em" positive
   characters <- field "characters_per_line" positive
@@ -1240,9 +1303,10 @@ pageGeometry document mode = do
   let limit key = documentField ("invalid page " ++ key) (defaulted key 1 smallPositive fields)
   orphans <- limit "orphan_minimum_lines"
   widows <- limit "widow_minimum_lines"
+  copy <- documentField "invalid page labels" (optional "labels" readPageCopy fields)
   let (width, height) = if mode == "vertical-rl" then (block, inline) else (inline, block)
       grid = Object [("width", Number width), ("height", Number height), ("line_extent", Number measure)]
-      settings = PageGrid (mode == "vertical-rl") columns linesPerColumn (measure + columnGap) (em + lineGap) em measure orphans widows
+      settings = PageGrid (mode == "vertical-rl") columns linesPerColumn (measure + columnGap) (em + lineGap) em measure orphans widows copy
   pure (measure, grid, Just settings)
 
 spaces :: ReadP ()
