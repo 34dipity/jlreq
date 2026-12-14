@@ -427,14 +427,6 @@ impl<A: Axis> WideExtent<A> {
         self.units
     }
 
-    pub(crate) const fn saturating_add(self, other: Self) -> Self {
-        self.clamped_add(other)
-    }
-
-    pub(crate) const fn saturating_sub(self, other: Self) -> Self {
-        self.clamped_sub(other)
-    }
-
     pub(crate) const fn clamped_add(self, other: Self) -> Self {
         Self::from_wide(self.units.saturating_add(other.units))
     }

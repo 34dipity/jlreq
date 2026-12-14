@@ -5,6 +5,7 @@
 use alloc::{vec, vec::Vec};
 use core::ops::Range;
 
+use crate::arith::{clamped_wide_difference, clamped_wide_sum};
 use crate::axis::{
     Block, BlockExtent, BlockOffset, Inline, InlineExtent, InlineOffset, WideExtent, WideOffset,
 };
@@ -157,9 +158,10 @@ pub(super) fn line_head_indent(paragraph: &Paragraph, style: &Style, line: LineC
         });
     let indent = match (half, line.index == 0, style.line_head_opening_bracket()) {
         (Some(half), _, LineHeadOpeningBracket::Pattern2) => ordinary.clamped_add(half),
-        (Some(half), true, LineHeadOpeningBracket::Pattern3) => {
-            ordinary.saturating_sub(half).max(InlineExtent::zero())
-        },
+        (Some(half), true, LineHeadOpeningBracket::Pattern3) => ordinary
+            .checked_sub(half)
+            .unwrap_or_else(InlineExtent::zero)
+            .max(InlineExtent::zero()),
         _ => ordinary,
     };
     indent.units()
@@ -938,14 +940,8 @@ pub(super) fn measure_line(
         index: line_number,
     };
     let indent = i64::from(line_head_indent(paragraph, style, line));
-    let cursor = indent.saturating_add(i64::from(ruby_line_leading_separation(
-        LineContext {
-            start: start_cluster,
-            end: end_cluster,
-            index: line_number,
-        }
-        .with_style(paragraph, style),
-    )?));
+    let leading = ruby_line_leading_separation(line.with_style(paragraph, style))?;
+    let cursor = clamped_wide_sum(indent, i64::from(leading));
     let planned = super::jidori::plan_line(paragraph, style, line)?;
     let resolved = resolve_line_tabs(
         line.with_style(paragraph, style),
@@ -956,7 +952,7 @@ pub(super) fn measure_line(
         return Ok(i64::MAX);
     }
     let occupied = resolved.advances.iter().fold(cursor, |sum, advance| {
-        sum.saturating_add(i64::from(advance.units()))
+        clamped_wide_sum(sum, i64::from(advance.units()))
     });
     Ok(super::ruby::width_with_sentence_space(line.with_style(paragraph, style), occupied).0)
 }
@@ -966,6 +962,7 @@ pub(super) fn measure_line(
 /// `usize::MAX` for `stop` means no stop was left, which the event renders as an absence rather than as a number a reader would take for a stop ordinal.
 struct TabReach {
     line: u32,
+    local: usize,
     line_start: usize,
     ordinal: usize,
     stop: usize,
@@ -979,12 +976,7 @@ fn record_tab(paragraph: &Paragraph, reach: &TabReach, trace: &mut Trace) {
         return;
     }
     trace.push(
-        boundary_site(
-            paragraph,
-            reach.line,
-            reach.line_start,
-            reach.ordinal.saturating_sub(reach.line_start),
-        ),
+        boundary_site(paragraph, reach.line, reach.line_start, reach.local),
         Fact::TabResolved {
             ordinal: reach.ordinal,
             stop: (reach.stop != usize::MAX).then_some(reach.stop),
@@ -1008,7 +1000,9 @@ pub(super) fn record_resolved_tabs(
 ) -> Result<(), crate::ComposeError> {
     let line = recording.line;
     for (local, advance) in resolved.advances.iter().copied().enumerate() {
-        let ordinal = line.start.saturating_add(local);
+        let ordinal = line.start.checked_add(local).ok_or_else(|| {
+            crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid)
+        })?;
         if is_line_tab_sign(paragraph, ordinal) {
             let cursor = recording.body.source_inline(ordinal).ok_or_else(|| {
                 crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid)
@@ -1017,6 +1011,7 @@ pub(super) fn record_resolved_tabs(
             record_tab(
                 paragraph,
                 &TabReach {
+                    local,
                     line: line.ordinal(),
                     line_start: line.start,
                     ordinal,
@@ -1045,12 +1040,10 @@ pub(super) fn widow_penalty(widow: Widow, paragraph: &Paragraph, start: usize, e
     let Widow::MinimumClusters(minimum) = widow else {
         return 0;
     };
-    let count = cluster_index_at_or_after(paragraph, end)
-        .saturating_sub(cluster_index_at_or_after(paragraph, start));
-    repeated_charge(
-        usize::from(minimum).saturating_sub(count),
-        WIDOW_SHORTFALL_CHARGE,
-    )
+    let first = cluster_index_at_or_after(paragraph, start);
+    let last = cluster_index_at_or_after(paragraph, end);
+    let count = (first..last).len();
+    repeated_charge((count..usize::from(minimum)).len(), WIDOW_SHORTFALL_CHARGE)
 }
 
 pub(super) fn add_widow_diagnostic(paragraph: &Paragraph, layout: &mut Layout) {
@@ -1077,9 +1070,10 @@ pub(super) fn break_is_legal(paragraph: &Paragraph, style: &Style, offset: usize
     let Some(before_ordinal) = after_ordinal.checked_sub(1) else {
         return true;
     };
-    if after_ordinal >= paragraph.text.clusters().len() {
+    let Some([before_cluster, after_cluster, ..]) = paragraph.text.clusters().get(before_ordinal..)
+    else {
         return true;
-    }
+    };
 
     if is_line_tab_sign(paragraph, after_ordinal) {
         return true;
@@ -1087,8 +1081,6 @@ pub(super) fn break_is_legal(paragraph: &Paragraph, style: &Style, offset: usize
 
     let raw_before = class_of_cluster_with_style(paragraph, style, before_ordinal);
     let raw_after = class_of_cluster_with_style(paragraph, style, after_ordinal);
-    let before_cluster = &paragraph.text.clusters()[before_ordinal];
-    let after_cluster = &paragraph.text.clusters()[after_ordinal];
     let before_character = single_cluster_character(paragraph, before_cluster);
     let after_character = single_cluster_character(paragraph, after_cluster);
 
@@ -1970,8 +1962,8 @@ pub(super) fn place_attachments(
         ));
     }
     let exact_block_extent = WideExtent::from_extent(placed_line.block_extent)
-        .saturating_add(WideExtent::from_extent(attachment_extent))
-        .saturating_add(WideExtent::from_extent(mirrored_extent));
+        .clamped_add(WideExtent::from_extent(attachment_extent))
+        .clamped_add(WideExtent::from_extent(mirrored_extent));
     placed_line.block_extent = exact_block_extent.narrow();
     let annotation_side = match paragraph.writing_mode {
         WritingMode::HorizontalTb => WideExtent::from_extent(attachment_extent),
@@ -2114,7 +2106,7 @@ impl AttachmentFrame<'_> {
             mark,
         } = emphasis;
 
-        let mut marks = 0_usize;
+        let start = self.line.attachments.len();
         let mut mark_size = InlineExtent::zero();
         for (placement, base_inline) in self
             .line
@@ -2127,7 +2119,7 @@ impl AttachmentFrame<'_> {
             let inline = base_inline
                 .advanced_by(
                     WideExtent::from_extent(placement.advance)
-                        .saturating_sub(WideExtent::from_extent(size.inline()))
+                        .clamped_sub(WideExtent::from_extent(size.inline()))
                         .half_trunc(),
                 )
                 .narrow();
@@ -2144,7 +2136,6 @@ impl AttachmentFrame<'_> {
                 symbol: Some(mark),
             });
             self.attachment_extent = self.attachment_extent.max(size.block());
-            marks = marks.saturating_add(1);
             mark_size = size.inline();
         }
         if self.trace.wants(Categories::ORNAMENT) {
@@ -2152,7 +2143,7 @@ impl AttachmentFrame<'_> {
                 line_site(paragraph, line_ordinal, line_start, line_end),
                 Fact::Emphasis {
                     construct: ordinal,
-                    marks,
+                    marks: (start..self.line.attachments.len()).len(),
                     size: mark_size,
                 },
             );
@@ -2199,7 +2190,7 @@ fn annotation_run_advance(annotation: &crate::ShapedText) -> InlineExtent {
         .clusters()
         .iter()
         .fold(WideExtent::zero(), |sum, cluster| {
-            sum.saturating_add(WideExtent::from_extent(cluster.advance()))
+            sum.clamped_add(WideExtent::from_extent(cluster.advance()))
         })
         .narrow()
 }
@@ -2270,12 +2261,12 @@ fn place_attached_run(
         .clusters()
         .iter()
         .fold(WideExtent::zero(), |sum, cluster| {
-            sum.saturating_add(WideExtent::from_extent(cluster.advance()))
+            sum.clamped_add(WideExtent::from_extent(cluster.advance()))
         });
     let mut inline = start.advanced_by(
         start
             .extent_to(end)
-            .saturating_sub(annotation_extent)
+            .clamped_sub(annotation_extent)
             .half_trunc(),
     );
     let mut extent = BlockExtent::zero();
@@ -2510,11 +2501,11 @@ fn record_ruby_context(
                 Fact::RubyPlanned {
                     construct,
                     kind: ruby.kind(),
-                    base_clusters: clusters.end.saturating_sub(clusters.start),
+                    base_clusters: clusters.len(),
                     annotation_clusters,
                     base_width,
                     annotation_width,
-                    surplus: base_width.saturating_sub(annotation_width).max(0),
+                    surplus: clamped_wide_difference(base_width, annotation_width).max(0),
                 },
             );
             let Some(overhang) = ruby_span_overhang(
@@ -3000,11 +2991,5 @@ const fn ranges_overlap(left: &Range<usize>, right: &Range<usize>) -> bool {
 }
 
 pub(super) fn clamp_i32(value: i64) -> i32 {
-    i32::try_from(value).unwrap_or_else(|_| {
-        if value.is_negative() {
-            i32::MIN
-        } else {
-            i32::MAX
-        }
-    })
+    crate::axis::narrow(value)
 }

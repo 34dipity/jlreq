@@ -50,7 +50,6 @@
 [result-alias]
 
 [discarded-result]
-"crates/jlreq-core/src/pipeline/placement.rs" = 1
 "fuzz/fuzz_targets/high_level_layout.rs" = 2
 
 [dropped-computation]
@@ -83,7 +82,6 @@
 
 [unstated-saturation]
 "crates/jlreq-core/src/pipeline/adjustment.rs" = 62
-"crates/jlreq-core/src/pipeline/placement.rs" = 17
 "crates/jlreq-core/src/pipeline/ruby.rs" = 56
 
 [wrapping-counter]

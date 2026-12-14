@@ -30,9 +30,6 @@
 [files."crates/jlreq-core/src/pipeline/composition.rs"]
 "clippy::indexing_slicing" = 1
 
-[files."crates/jlreq-core/src/pipeline/placement.rs"]
-"clippy::indexing_slicing" = 2
-
 [files."crates/jlreq-core/src/pipeline/ruby.rs"]
 "clippy::indexing_slicing" = 3
 "clippy::modulo_arithmetic" = 2
