@@ -1525,6 +1525,14 @@ mod tests {
     }
 
     #[test]
+    fn trace_namespace_prefixes_are_distinct_from_product_codes() {
+        let source = r#""layout." "input." "input.invalid-table-anchor""#;
+        let found = quoted_error_codes(source, '"');
+        assert_eq!(found.len(), 1);
+        assert!(found.contains("input.invalid-table-anchor"));
+    }
+
+    #[test]
     fn an_escaped_delimiter_does_not_hide_every_code_after_it() {
         let source = r#"
             let a = "layout.overfull";

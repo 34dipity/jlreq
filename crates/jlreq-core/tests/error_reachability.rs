@@ -618,7 +618,7 @@ fn flow_witnesses() -> Result<Vec<Witness>, Box<dyn Error>> {
     Ok(found)
 }
 
-fn page_witnesses() -> Result<Vec<Witness>, Box<dyn Error>> {
+fn page_witnesses() -> Result<Vec<Witness>, InputError> {
     use jlreq_core::{
         DividableTable, Illustration, IllustrationSide, PageGrid, PagePlan, WrappedIllustration,
     };
