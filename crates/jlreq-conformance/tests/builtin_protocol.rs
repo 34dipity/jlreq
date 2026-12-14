@@ -2329,6 +2329,41 @@ fn wire_document_checks_document_suite_partitions_and_continuations() {
 }
 
 #[test]
+fn wire_document_names_multiple_keys_in_each_fixed_frame() {
+    let prefix = empty_request(b"ok");
+    let before = document_exchange("keys-prefix", &prefix).expect("valid preceding paragraph");
+    assert_eq!(before.status.code(), Some(0));
+    for (frame, override_frame, source, end) in [
+        ("full-em", None, "（\0", 4),
+        ("half-em", None, "ab", 2),
+        ("proportional", Some("full-em"), "日本語", 9),
+    ] {
+        let mut text = json!({"source":source,"size":{"inline":8,"block":8},"frame":frame,
+            "clusters":[{"range":[0,end],"advance":8}]});
+        if let Some(name) = override_frame {
+            text["clusters"][0]["frame"] = json!(name);
+        }
+        let document = json!({"writing_mode":"horizontal-tb","line_extent":32,"blocks":[measured_block("p",&text)]});
+        let mut legacy = parse_json(&utf8(&prefix)).expect("legacy paragraph");
+        text["line_extent"] = json!(32);
+        legacy["request"] = text;
+        for request in [legacy, document_message("p", "request", &document)] {
+            let input = [&prefix[..], format!("{request}\n").as_bytes(), &prefix].concat();
+            let result = document_exchange("fixed-keys", &input).expect("invalid cluster");
+            assert_eq!(result.status.code(), Some(2));
+            assert_eq!(result.stdout, before.stdout);
+            assert_eq!(
+                utf8(&result.stderr),
+                concat!(
+                    "jlreq: input.cluster-covers-multiple-keys: ",
+                    "a non-proportional shaped cluster may cover only one Appendix A key\n"
+                )
+            );
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
