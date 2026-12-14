@@ -269,4 +269,36 @@ private theorem name_priority_witness :
     referenceError ["p", "note", "p"] [("p", 0)] [("absent", 1)] = some duplicateName :=
   name_priority "p" ["note"] [] [("p", 0)] [("absent", 1)]
 
+/-- Select the measure after validating individual fixed point values. -/
+def replayMeasure : Bool → Option Nat → Option Nat → Option Nat → Option Nat → Option Nat →
+    Option (Nat ⊕ Nat × Nat × Nat × Nat)
+  | _, some extent, none, none, none, none => some (.inl extent)
+  | true, none, some chars, some lines, some columns, some gap =>
+      some (.inr (chars, lines, columns, gap))
+  | _, _, _, _, _, _ => none
+
+/-- Each accepted header identifies a unique set of dimensions without inferring absent values. -/
+theorem replay_measure (document : Bool) (extent chars lines columns gap : Option Nat)
+    (result : Nat ⊕ Nat × Nat × Nat × Nat) :
+    replayMeasure document extent chars lines columns gap = some result ↔
+      (match result with
+       | .inl width => extent = some width ∧ chars = none ∧ lines = none ∧ columns = none ∧ gap = none
+       | .inr (c, l, k, g) => document = true ∧ extent = none ∧ chars = some c ∧ lines = some l ∧
+           columns = some k ∧ gap = some g) := by
+  cases result with
+  | inl width =>
+    cases extent <;> cases chars <;> cases lines <;> cases columns <;> cases gap <;>
+      cases document <;> simp [replayMeasure]
+  | inr grid =>
+    obtain ⟨c, l, k, g⟩ := grid
+    cases extent <;> cases chars <;> cases lines <;> cases columns <;> cases gap <;>
+      cases document <;> simp [replayMeasure]
+
+/-- A two-column request with a fractional column gap in units of one sixty-fourth. -/
+private theorem replay_measure_witness :
+    replayMeasure true none (some 3) (some 2) (some 2) (some 464) = some (.inr (3, 2, 2, 464)) ↔
+      true = true ∧ (none : Option Nat) = none ∧ some 3 = some 3 ∧ some 2 = some 2 ∧
+        some 2 = some 2 ∧ some 464 = some 464 :=
+  replay_measure true none (some 3) (some 2) (some 2) (some 464) (.inr (3, 2, 2, 464))
+
 end Jlreq.Wire
