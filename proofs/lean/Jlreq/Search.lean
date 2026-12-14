@@ -487,4 +487,52 @@ private theorem failure_priority_witness :
     failedTable 0 (some (laterTable (0,0,0) (0,0,1))) = some 1 :=
   failure_priority 0 0 0 0 1
 
+/-- Compare successive columns after the line and text-cut scores tie. -/
+def earlierPictures : List Nat → List Nat → Bool
+  | [], [] => false
+  | [], _ :: _ => true
+  | _ :: _, [] => false
+  | a :: xs, b :: ys => if a = b then earlierPictures xs ys else decide (a < b)
+
+/-- The one-based page and zero-based column form a single reading-order index. -/
+def pictureIndex (width page column : Nat) : Nat :=
+  (page - 1) * width + column
+
+/-- A shared prefix and the suffix following the first difference cannot reverse the choice. -/
+theorem picture_priority (common xs ys : List Nat) (a b : Nat) (different : a ≠ b) :
+    earlierPictures (common ++ a :: xs) (common ++ b :: ys) = true ↔ a < b := by
+  induction common with
+  | nil => simp [earlierPictures, different]
+  | cons head tail ih => simp [earlierPictures, ih]
+
+/-- Lexicographic page and column order agrees with the absolute column on every valid spread. -/
+theorem picture_address (n p q a b : Nat) (first : 0 < p) (second : 0 < q)
+    (left : a < n) (right : b < n) :
+    pictureIndex n p a < pictureIndex n q b ↔ p < q ∨ p = q ∧ a < b := by
+  unfold pictureIndex
+  have earlier (u v i j : Nat) (positive : 0 < u) (before : u < v) (inside : i < n) :
+      (u - 1) * n + i < (v - 1) * n + j := by
+    have le := Nat.mul_le_mul_right n (show u - 1 + 1 ≤ v - 1 by omega)
+    rw [Nat.add_mul, Nat.one_mul] at le
+    omega
+  by_cases f : p < q
+  · have := earlier p q a b first f left
+    omega
+  by_cases r : q < p
+  · have := earlier q p b a second r right
+    omega
+  have equal : p = q := by omega
+  subst q
+  omega
+
+/-- An earlier second illustration wins even if the final illustration is later. -/
+private theorem picture_priority_witness :
+    earlierPictures ([0] ++ 2 :: [5]) ([0] ++ 3 :: [4]) = true ↔ 2 < 3 :=
+  picture_priority [0] [5] [4] 2 3 (by decide)
+
+/-- The last column of one page precedes the first column of the following page. -/
+private theorem picture_address_witness :
+    pictureIndex 2 1 1 < pictureIndex 2 2 0 ↔ 1 < 2 ∨ 1 = 2 ∧ 1 < 0 :=
+  picture_address 2 1 2 1 0 (by decide) (by decide) (by decide) (by decide)
+
 end Jlreq.Search

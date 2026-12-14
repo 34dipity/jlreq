@@ -25,6 +25,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("picture_priority", "compare"),
+        ("picture_address", "picture_columns"),
         ("failed_source", "failed_table"),
         ("failure_priority", "failed_table"),
         ("source_bound", "page_search"),
@@ -269,7 +271,7 @@ impl Composer {
 }
 ";
 
-/// Project the two comparison branches from the reachable page search.
+/// Project the comparison branches from the reachable page search.
 fn page_terms(tree: &Tree) -> Result<(), Error> {
     let rust = required(tree, PAGINATION)?;
     for (key, overrun) in [
@@ -284,11 +286,24 @@ fn page_terms(tree: &Tree) -> Result<(), Error> {
     ] {
         let grammar = PAGE_STEPS.replace("OVERRUN_KEY", key);
         for (test, relation) in [("==", "="), ("<=", "≤")] {
-            if primitives(rust, &grammar.replace("SOURCE_TEST", test)).is_ok() {
-                let projected = PAGE_TERMS
-                    .replace("OVERRUN_KEY", overrun)
-                    .replace("SOURCE_TEST", relation);
-                return definitions(tree, MODEL, "Search", &projected);
+            let pattern = grammar.replace("SOURCE_TEST", test);
+            for (order, before) in [
+                (
+                    "self.picture_columns().cmp(other.picture_columns())",
+                    "a < b",
+                ),
+                (
+                    "other.picture_columns().cmp(self.picture_columns())",
+                    "b < a",
+                ),
+            ] {
+                if primitives(rust, &pattern.replace("PICTURE_ORDER", order)).is_ok() {
+                    let projected = PAGE_TERMS
+                        .replace("OVERRUN_KEY", overrun)
+                        .replace("SOURCE_TEST", relation)
+                        .replace("PICTURE_BEFORE", before);
+                    return definitions(tree, MODEL, "Search", &projected);
+                }
             }
         }
     }
@@ -338,7 +353,16 @@ def splitCost (moved carried : Bool) (head total first last : Nat) : Nat :=
 
 def queued (cap x y z finish : Nat) (a : Nat × Nat × Nat × Nat) : Nat × Nat × Nat × Nat :=
   let score := appendScore cap x y z a
-  (score.1, score.2.1, score.2.2.1, finish)";
+  (score.1, score.2.1, score.2.2.1, finish)
+
+def earlierPictures : List Nat → List Nat → Bool
+  | [], [] => false
+  | [], _ :: _ => true
+  | _ :: _, [] => false
+  | a :: xs, b :: ys => if a = b then earlierPictures xs ys else decide (PICTURE_BEFORE)
+
+def pictureIndex (width page column : Nat) : Nat :=
+  (page - 1) * width + column";
 
 const GRAPH: &str = r"
 type Layer = BTreeMap<State, Vec<Path>>;
@@ -524,7 +548,7 @@ impl Path {
                     .map(Step::key)
                     .cmp(other.steps.iter().map(Step::key))
             })
-            .then_with(|| self.picture_columns().cmp(other.picture_columns()))
+            .then_with(|| PICTURE_ORDER)
     }
 
     fn extend(&self, edge: &Advance) -> Option<Self> {
