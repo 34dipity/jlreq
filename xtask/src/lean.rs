@@ -2085,6 +2085,26 @@ mod tests {
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
             "crates/jlreq-core/src/region/page_plan.rs",
+            "keep_blanks: false,",
+            "keep_blanks: true,",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "self.keep_blanks = true;",
+            "self.keep_blanks = false;",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "start == last || (empty && !self.keep_blanks)",
+            "start != last || (empty && !self.keep_blanks)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "empty && !self.keep_blanks",
+            "empty && self.keep_blanks",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
             "self.orphan = orphan;",
             "self.orphan = widow;",
         ),
