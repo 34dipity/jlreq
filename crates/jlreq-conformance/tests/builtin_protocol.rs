@@ -1423,6 +1423,44 @@ fn wire_document_refuses_a_footnote_too_deep_for_an_empty_column_and_continues()
 }
 
 #[test]
+fn wire_document_checks_footnote_references_before_composition() {
+    let empty = page_request("horizontal-tb", [8, 4, 4, 1], [4, 0]);
+    let good = document_message("good", "request", &empty);
+    let first = document_message(
+        "good",
+        "response",
+        &json!({
+           "grid":{"width":32,"height":44,"line_extent":32},"spreads":[],"lines":[],"diagnostics":[]
+        }),
+    );
+    let bad = "a footnote must reference the start of a body cluster";
+    let duplicate = "duplicate block identifier";
+    for (id, target, offset, expected) in [
+        ("note", "missing", 0, bad),
+        ("note", "note", 0, bad),
+        ("note", "p", 1, bad),
+        ("note", "p", 3, bad),
+        ("p", "p", 0, duplicate),
+        ("p", "missing", 1, duplicate),
+        ("later", "missing", 1, duplicate),
+    ] {
+        let mut body = empty.clone();
+        body["blocks"] = json!([one_cell("p")]);
+        body["notes"] = json!([footnote(id, target, 1)]);
+        body["notes"][0]["anchor"]["offset"] = json!(offset);
+        if id == "later" {
+            body["notes"] = json!([footnote(id, target, 1), footnote(id, "p", 1)]);
+        }
+        let invalid = document_message("bad", "request", &body);
+        let bytes = format!("{good}\n{invalid}\n{good}\n");
+        let output = document_exchange("invalid-note", bytes.as_bytes()).expect("same first error");
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(utf8(&output.stdout), format!("{first}\n"));
+        assert_eq!(utf8(&output.stderr), format!("jlreq: {expected}\n"));
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
