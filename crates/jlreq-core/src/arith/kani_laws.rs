@@ -15,6 +15,20 @@ fn metric_sums_stop_at_their_bounds_and_native_products_are_exact() {
     let metric = super::clamped_metric_sum(a, b);
     let wide = super::clamped_wide_sum(distance, spacing);
     let small_sum = i64::from(a) + i64::from(b);
+    let difference = i64::from(a) - i64::from(b);
+    kani::assert(
+        i64::from(super::clamped_metric_difference(a, b))
+            == difference.clamp(i64::from(i32::MIN), i64::from(i32::MAX)),
+        "jlreq-law-assertion:reported-difference",
+    );
+    kani::cover!(
+        difference > i64::from(i32::MAX),
+        "jlreq-law-branch:positive-difference"
+    );
+    kani::cover!(
+        difference < i64::from(i32::MIN),
+        "jlreq-law-branch:negative-difference"
+    );
     let large_sum = i128::from(distance) + i128::from(spacing);
     kani::assert(
         i64::from(metric) == small_sum.clamp(i64::from(i32::MIN), i64::from(i32::MAX)),

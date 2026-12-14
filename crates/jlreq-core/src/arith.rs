@@ -14,6 +14,11 @@ pub(crate) const fn clamped_metric_sum(left: i32, right: i32) -> i32 {
     left.saturating_add(right)
 }
 
+/// Subtract signed layout metrics, clamping at the 32-bit reporting bounds.
+pub(crate) const fn clamped_metric_difference(left: i32, right: i32) -> i32 {
+    left.saturating_sub(right)
+}
+
 /// Accumulate signed distances, clamping at the 64-bit working bounds.
 pub(crate) const fn clamped_wide_sum(left: i64, right: i64) -> i64 {
     left.saturating_add(right)

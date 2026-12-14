@@ -5,7 +5,9 @@
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use crate::arith::{clamped_metric_sum, clamped_wide_difference, clamped_wide_sum};
+use crate::arith::{
+    clamped_metric_difference, clamped_metric_sum, clamped_wide_difference, clamped_wide_sum,
+};
 use crate::axis::{BlockExtent, Inline, InlineExtent, WideExtent, WideOffset};
 use crate::construct::{ConstructKind, Ruby, RubyKind, is_math_symbol, is_math_token};
 use crate::model::{ClusterRole, Frame, WritingMode};
@@ -1675,12 +1677,12 @@ pub(super) fn base_distribution_plan_from_extent(
         body_extent,
     } = input;
     let base = base_members(&paragraph.text, base_range)?;
-    let count = base.end.saturating_sub(base.start);
+    let count = base.len();
     if !base_topology(paragraph, &base).permits_distribution(count) {
         return Ok(None);
     }
     let (_, annotation_width, _) = ruby_annotation_metrics(annotation, annotation_range);
-    let surplus = annotation_width.saturating_sub(body_extent.units());
+    let surplus = clamped_wide_difference(annotation_width, body_extent.units());
     if surplus <= 0 {
         return Ok(None);
     }
@@ -1701,19 +1703,24 @@ pub(super) fn base_distribution_plan_from_extent(
     else {
         return Ok(None);
     };
-    for (offset, weight) in interior_weights.iter_mut().enumerate() {
-        let before = base.start.saturating_add(offset);
+    let boundaries = base.clone().zip(base.clone().skip(1));
+    if interior_weights.len() != boundaries.len() {
+        return Err(crate::ComposeError::invariant(
+            crate::InvariantId::ClusterSourceInvalid,
+        ));
+    }
+    for ((before, after), weight) in boundaries.zip(&mut interior_weights) {
         if super::placement::is_line_tab_sign(paragraph, before)
-            || before
-                .checked_add(1)
-                .is_some_and(|after| super::placement::is_line_tab_sign(paragraph, after))
+            || super::placement::is_line_tab_sign(paragraph, after)
         {
             *weight = 0_i32;
         }
     }
     let weights = match distribution {
         GroupRubyDistribution::Jis => {
-            let mut weights = Vec::with_capacity(count.saturating_add(1));
+            let mut weights = Vec::with_capacity(count.checked_add(1).ok_or_else(|| {
+                crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid)
+            })?);
             weights.push(RUBY_EDGE_WEIGHT);
             weights.extend(interior_weights);
             weights.push(RUBY_EDGE_WEIGHT);
@@ -1729,17 +1736,13 @@ pub(super) fn base_distribution_plan_from_extent(
             shares
                 .iter()
                 .skip(1)
-                .take(count.saturating_sub(1))
+                .take(base.clone().skip(1).len())
                 .copied()
                 .collect::<Vec<_>>(),
         ),
         GroupRubyDistribution::Flush => (0_i32, 0_i32, shares),
     };
-    let gaps_after = interior
-        .into_iter()
-        .enumerate()
-        .map(|(offset, gap)| (base.start.saturating_add(offset), gap))
-        .collect();
+    let gaps_after = base.clone().zip(interior).collect();
     Ok(Some(GroupRubyBasePlan {
         base,
         leading,
@@ -1951,11 +1954,11 @@ pub(super) fn ruby_boundary_separation_after(
                     return Ok(());
                 }
                 if plan.base.start == next && before >= line_start {
-                    distributed = distributed.saturating_add(plan.leading);
+                    distributed = clamped_metric_sum(distributed, plan.leading);
                 }
-                distributed = distributed.saturating_add(plan.gap_after(before));
+                distributed = clamped_metric_sum(distributed, plan.gap_after(before));
                 if plan.base.end == next {
-                    distributed = distributed.saturating_add(plan.trailing);
+                    distributed = clamped_metric_sum(distributed, plan.trailing);
                 }
                 return Ok(());
             }
@@ -1970,7 +1973,7 @@ pub(super) fn ruby_boundary_separation_after(
                     RubySide::Leading,
                     overhang.ruby_em,
                 );
-                required = required.max(overhang.leading.saturating_sub(allowance));
+                required = required.max(clamped_metric_difference(overhang.leading, allowance));
             }
             if overhang.base.end == next {
                 let allowance = if overhang.base.end < line_end {
@@ -1983,7 +1986,7 @@ pub(super) fn ruby_boundary_separation_after(
                 } else {
                     0_i32
                 };
-                required = required.max(overhang.trailing.saturating_sub(allowance));
+                required = required.max(clamped_metric_difference(overhang.trailing, allowance));
             }
             Ok(())
         },
@@ -1993,7 +1996,7 @@ pub(super) fn ruby_boundary_separation_after(
             required = required.max(plan.gap_after(before));
         }
     });
-    Ok(required.saturating_add(distributed))
+    Ok(clamped_metric_sum(required, distributed))
 }
 
 pub(super) fn ruby_line_leading_separation(
@@ -2028,7 +2031,7 @@ pub(super) fn ruby_line_leading_separation(
                 },
             )? {
                 if plan.base.start == line_start && plan.base.end <= line_end {
-                    distributed = distributed.saturating_add(plan.leading);
+                    distributed = clamped_metric_sum(distributed, plan.leading);
                 }
                 return Ok(());
             }
@@ -2054,7 +2057,7 @@ pub(super) fn ruby_line_leading_separation(
             } else {
                 0_i32
             };
-            required = required.max(overhang.leading.saturating_sub(allowance));
+            required = required.max(clamped_metric_difference(overhang.leading, allowance));
             Ok(())
         },
     )?;
@@ -2063,7 +2066,7 @@ pub(super) fn ruby_line_leading_separation(
             required = required.max(plan.leading_gap);
         }
     });
-    Ok(required.saturating_add(distributed))
+    Ok(clamped_metric_sum(required, distributed))
 }
 
 pub(super) fn ruby_neighbor_overhang_allowance(

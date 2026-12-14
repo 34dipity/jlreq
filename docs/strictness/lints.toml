@@ -82,7 +82,6 @@
 
 [unstated-saturation]
 "crates/jlreq-core/src/pipeline/adjustment.rs" = 62
-"crates/jlreq-core/src/pipeline/ruby.rs" = 15
 
 [wrapping-counter]
 
