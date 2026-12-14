@@ -17,6 +17,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 mod footnotes;
+mod tables;
 mod wrapping;
 pub(crate) use footnotes::NoteRow;
 
@@ -36,6 +37,7 @@ pub struct PagePlan {
     grid: PageGrid,
     bands: Vec<Band>,
     notes: Vec<footnotes::Note>,
+    tables: Vec<tables::Table>,
     headings: BTreeMap<usize, BlockHeading>,
     illustrations: Vec<((usize, usize), usize, WrappedIllustration)>,
     orphan: u16,
@@ -46,6 +48,7 @@ pub struct PagePlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageLayout {
     pub(crate) layout: Layout,
+    pub(crate) tables: Vec<(usize, super::TableFragment)>,
     pub(crate) footnotes: Vec<(usize, FootnotePlacement)>,
     pub(crate) positions: Vec<PagePosition>,
     pub(crate) measures: Vec<InlineExtent>,
@@ -71,6 +74,12 @@ impl PageLayout {
         &self.measures
     }
 
+    /// Table registration indices and fragments in reading order.
+    #[must_use]
+    pub fn tables(&self) -> &[(usize, super::TableFragment)] {
+        &self.tables
+    }
+
     /// Footnote registration indices and placed note lines released by this paragraph.
     /// Both the registration index and the line index within the note start at zero.
     #[must_use]
@@ -94,6 +103,10 @@ pub enum PageError {
     InvalidIllustrationAnchor,
     /// A footnote needs a reference to a body cluster.
     InvalidFootnoteAnchor,
+    /// A table needs a reference to a body cluster.
+    InvalidTableAnchor,
+    /// A table has invalid dimensions or cannot start in an empty column.
+    TableDoesNotFit,
     /// A resource or composition failure.
     Composition(ComposeError),
     /// No admissible sequence fits the measured text into the available columns.
@@ -112,6 +125,8 @@ impl PageError {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::InvalidIllustrationAnchor => "input.invalid-illustration-anchor",
+            Self::InvalidTableAnchor => "input.invalid-table-anchor",
+            Self::TableDoesNotFit => "layout.table-does-not-fit",
             Self::InvalidFootnoteAnchor => "input.invalid-footnote-anchor",
             Self::Composition(error) => error.code(),
             Self::NoPlacement => "layout.line-does-not-fit",
@@ -122,6 +137,8 @@ impl PageError {
 impl core::fmt::Display for PageError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
+            Self::InvalidTableAnchor => f.write_str("a table requires a body cluster start"),
+            Self::TableDoesNotFit => f.write_str("a table cannot fit its column"),
             Self::InvalidFootnoteAnchor => f.write_str("a footnote requires a body cluster start"),
             Self::InvalidIllustrationAnchor => {
                 f.write_str("illustration anchor is not a cluster start")
@@ -158,6 +175,7 @@ impl PagePlan {
             grid,
             bands: Vec::new(),
             notes: Vec::new(),
+            tables: Vec::new(),
             headings: BTreeMap::new(),
             illustrations: Vec::new(),
             orphan: 1,

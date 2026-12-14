@@ -1051,7 +1051,7 @@ impl<'a> DividableTable<'a> {
         self.rows.len()
     }
 
-    pub(super) fn valid(self, limit: InlineExtent) -> bool {
+    pub(in crate::region) fn valid(self, limit: InlineExtent) -> bool {
         self.inline.is_positive()
             && self.inline <= limit
             && !self.rows.is_empty()
@@ -1064,7 +1064,7 @@ impl<'a> DividableTable<'a> {
                 .all(|row| row.is_positive())
     }
 
-    pub(super) fn fragment(
+    pub(in crate::region) fn fragment(
         self,
         cursor: PageCursor,
         start: usize,

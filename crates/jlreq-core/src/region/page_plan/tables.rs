@@ -1,0 +1,179 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Release measured tables after the line and all notes sharing its reference.
+
+use super::{PageError, PagePlan, PageSlot};
+use crate::axis::{BlockExtent, InlineExtent};
+use crate::model::{ShapedText, WritingMode};
+use crate::region::{DividableTable, PageCursor, PageGrid, TableFragment};
+use alloc::vec::Vec;
+use core::ops::Range;
+
+#[cfg(kani)]
+mod kani_laws;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Table {
+    mark: (usize, usize),
+    id: usize,
+    inline: InlineExtent,
+    caption: Vec<BlockExtent>,
+    header: Vec<BlockExtent>,
+    rows: Vec<BlockExtent>,
+    gap: Option<BlockExtent>,
+    repeat: bool,
+    both: bool,
+}
+
+impl Table {
+    fn measured(&self) -> DividableTable<'_> {
+        DividableTable {
+            inline: self.inline,
+            caption: &self.caption,
+            header: &self.header,
+            rows: &self.rows,
+            gap: self.gap,
+            repeat: self.repeat,
+            both: self.both,
+        }
+    }
+}
+
+pub(crate) struct PlacedTables {
+    pub(crate) after: PageSlot,
+    pub(crate) remaining: Option<BlockExtent>,
+    pub(crate) parts: Vec<(usize, TableFragment)>,
+    pub(crate) slack: u128,
+    pub(crate) rows: usize,
+}
+
+impl PlacedTables {
+    fn advance(&mut self, plan: &PagePlan) -> Option<()> {
+        let cost = plan.break_cost(self.after, 0, self.remaining)?;
+        self.slack = self.slack.checked_add(cost)?;
+        self.after = self.after.next()?;
+        self.remaining = None;
+        Some(())
+    }
+
+    fn step(
+        &self,
+        grid: PageGrid,
+        mode: WritingMode,
+        table: (DividableTable<'_>, usize),
+    ) -> Option<(TableFragment, PageSlot)> {
+        let cursor = PageCursor::resume(grid, mode, self.after);
+        let bottom = match self.remaining {
+            Some(space) => space.checked_sub(grid.line_gap())?,
+            None => grid.size().block(),
+        };
+        let (part, after) = table.0.fragment(cursor, table.1, bottom)?;
+        Some((part, after.slot()))
+    }
+
+    fn insert(&mut self, plan: &PagePlan, mode: WritingMode, source: &Table) -> Option<()> {
+        let table = source.measured();
+        let mut row = 0;
+        self.rows = self.rows.checked_add(source.rows.len())?;
+        while row < source.rows.len() {
+            let attempt = self.step(plan.grid, mode, (table, row));
+            let (part, after) = if let Some(result) = attempt {
+                result
+            } else {
+                if self.after.used == 0_i32 && self.remaining.is_none() {
+                    return None;
+                }
+                self.advance(plan)?;
+                self.step(plan.grid, mode, (table, row))?
+            };
+            row = part.rows().end;
+            self.after = after;
+            self.parts.push((source.id, part));
+            if row < source.rows.len() {
+                self.advance(plan)?;
+            }
+        }
+        Some(())
+    }
+}
+
+impl PagePlan {
+    /// Place a dividable table after the line containing the marked cluster.
+    /// The plan copies the measured rows and preserves registration order at a shared mark.
+    #[must_use]
+    pub fn with_table(mut self, paragraph: usize, byte: usize, table: DividableTable<'_>) -> Self {
+        let mark = (paragraph, byte);
+        let record = Table {
+            mark,
+            id: self.tables.len(),
+            inline: table.inline,
+            rows: table.rows.to_vec(),
+            caption: table.caption.to_vec(),
+            header: table.header.to_vec(),
+            gap: table.gap,
+            repeat: table.repeat,
+            both: table.both,
+        };
+        let index = self.tables.partition_point(|t| t.mark <= mark);
+        self.tables.insert(index, record);
+        self
+    }
+
+    pub(crate) fn check_tables<'a>(
+        &self,
+        source: impl Fn(usize) -> Option<(&'a ShapedText, WritingMode)>,
+    ) -> Result<(), PageError> {
+        for table in &self.tables {
+            let (block, byte) = table.mark;
+            let Some((text, mode)) = source(block) else {
+                return Err(PageError::InvalidTableAnchor);
+            };
+            if self.heading(block).is_some()
+                || text
+                    .clusters()
+                    .binary_search_by_key(&byte, |c| c.range().start)
+                    .is_err()
+            {
+                return Err(PageError::InvalidTableAnchor);
+            }
+            let measured = table.measured();
+            let limit = self.grid.size().block();
+            if !measured.valid(self.grid.line_extent())
+                || table.rows.iter().any(|&row| row > limit)
+                || measured
+                    .fragment(PageCursor::new(self.grid, mode), 0, limit)
+                    .is_none()
+            {
+                return Err(PageError::TableDoesNotFit);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn place_tables(
+        &self,
+        from: (PageSlot, Option<BlockExtent>),
+        mode: WritingMode,
+        range: Range<(usize, usize)>,
+    ) -> Option<PlacedTables> {
+        let mut placed = PlacedTables {
+            after: from.0,
+            remaining: from.1,
+            parts: Vec::new(),
+            slack: 0,
+            rows: 0,
+        };
+        let start = self.tables.partition_point(|t| t.mark < range.start);
+        for table in self
+            .tables
+            .iter()
+            .skip(start)
+            .take_while(|t| t.mark < range.end)
+        {
+            placed.insert(self, mode, table)?;
+        }
+        Some(placed)
+    }
+}

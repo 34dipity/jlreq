@@ -16,13 +16,13 @@ mod kani_laws;
 /// A table whose measurements include cell padding and rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DividableTable<'a> {
-    inline: InlineExtent,
-    caption: &'a [BlockExtent],
-    header: &'a [BlockExtent],
-    rows: &'a [BlockExtent],
-    gap: Option<BlockExtent>,
-    repeat: bool,
-    both: bool,
+    pub(in crate::region) inline: InlineExtent,
+    pub(in crate::region) caption: &'a [BlockExtent],
+    pub(in crate::region) header: &'a [BlockExtent],
+    pub(in crate::region) rows: &'a [BlockExtent],
+    pub(in crate::region) gap: Option<BlockExtent>,
+    pub(in crate::region) repeat: bool,
+    pub(in crate::region) both: bool,
 }
 
 impl<'a> DividableTable<'a> {
@@ -84,7 +84,7 @@ impl<'a> DividableTable<'a> {
         self.rows.len()
     }
 
-    pub(super) fn valid(self, limit: InlineExtent) -> bool {
+    pub(in crate::region) fn valid(self, limit: InlineExtent) -> bool {
         self.inline.is_positive()
             && self.inline <= limit
             && !self.rows.is_empty()
@@ -97,7 +97,7 @@ impl<'a> DividableTable<'a> {
                 .all(|row| row.is_positive())
     }
 
-    pub(super) fn fragment(
+    pub(in crate::region) fn fragment(
         self,
         cursor: PageCursor,
         start: usize,

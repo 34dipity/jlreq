@@ -315,12 +315,13 @@ impl State {
         Self {
             lines: 0,
             pending: Vec::new(),
+            table_split: false,
             ..self
         }
     }
 
     const fn carried(&self) -> bool {
-        self.at.used == 0_i32 && self.remaining.is_some()
+        self.table_split || (self.at.used == 0_i32 && self.remaining.is_some())
     }
 
     fn advance(
@@ -340,6 +341,7 @@ impl State {
             released: strip.released,
             heading: None,
             notes: Vec::new(),
+            tables: Vec::new(),
         };
         let mut pending = self.pending.clone();
         let mut space = 0;
@@ -367,6 +369,7 @@ impl State {
                 active: strip.active,
                 heading: Vec::new(),
                 keep: false,
+                table_split: false,
                 remaining: self.remaining_at(strip.at),
                 lines,
                 pending,
@@ -424,6 +427,7 @@ impl Composer {
     ) -> Result<Vec<PageLayout>, PageError> {
         self.reset_for_call();
         plan.check_notes(|i| paragraphs.get(i).map(|(p, _)| (&p.text, p.writing_mode)))?;
+        plan.check_tables(|i| paragraphs.get(i).map(|(p, _)| (&p.text, p.writing_mode)))?;
         if !plan.valid_anchors(|i| paragraphs.get(i).map(|(p, _)| &p.text)) {
             return Err(PageError::InvalidIllustrationAnchor);
         }
@@ -654,9 +658,38 @@ impl Composer {
             }
             let mut edge = self.price_slot(work, state, (line, strip))?;
             self.attach_notes(work, occupied, &mut edge)?;
-            out.push(edge);
+            if self.attach_tables(work, &mut edge)? {
+                out.push(edge);
+            }
         }
         Ok(out)
+    }
+
+    fn attach_tables(&mut self, work: &Work<'_>, edge: &mut Advance) -> Result<bool, PageError> {
+        let index = work.index;
+        let line = edge.step.line;
+        let range = (index, line.source_start)..(index, line.candidate.offset);
+        let occupied = PagePlan::reserved(edge.state.at, &edge.state.active);
+        let Some(tables) = work.plan.place_tables(
+            (occupied, edge.state.remaining),
+            work.paragraph.writing_mode,
+            range,
+        ) else {
+            return Ok(false);
+        };
+        if !tables.parts.is_empty() {
+            self.charge_transitions(tables.rows)?;
+            edge.state.table_split = tables.after.ordinal != edge.step.at.ordinal;
+            edge.state.at = tables.after;
+            edge.state.remaining = tables.remaining;
+            edge.state.active.clear();
+            edge.step.tables = tables.parts;
+            edge.space = edge
+                .space
+                .checked_add(tables.slack)
+                .ok_or(PageError::NoPlacement)?;
+        }
+        Ok(true)
     }
 
     fn attach_notes(
@@ -787,6 +820,7 @@ impl Composer {
             measures: Vec::new(),
             illustrations: Vec::new(),
             footnotes: Vec::new(),
+            tables: Vec::new(),
         };
         let mut cursor = WideOffset::<Block>::zero();
         let mode = work.paragraph.writing_mode;
@@ -796,6 +830,7 @@ impl Composer {
                 .plan
                 .position(step.at, mode, step.inset)
                 .ok_or(PageError::NoPlacement)?;
+            result.tables.extend(step.tables);
             for band in step.released {
                 let picture = work
                     .plan
