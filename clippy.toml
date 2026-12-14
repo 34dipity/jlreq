@@ -5,6 +5,7 @@
 # Clippy thresholds used by CI.
 # The configuration this one is moving to is xtask/strict/clippy.toml, and a setting is written here once `cargo run -p xtask -- strict-clippy` counts nothing against the lints it governs.
 avoid-breaking-exported-api = false
+allow-indexing-slicing-in-tests = true
 cognitive-complexity-threshold = 15
 too-many-arguments-threshold = 4
 type-complexity-threshold = 250

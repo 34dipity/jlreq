@@ -60,10 +60,12 @@ pub(super) fn boundary_expansion_site(
     let Some(cluster) = paragraph.text.clusters().get(before) else {
         return ExpansionSite::None;
     };
-    let after = before.saturating_add(1);
-    if after >= paragraph.text.clusters().len() {
+    let Some(after) = before.checked_add(1) else {
         return ExpansionSite::None;
-    }
+    };
+    let Some(after_cluster) = paragraph.text.clusters().get(after) else {
+        return ExpansionSite::None;
+    };
     if is_western_word_space(paragraph, before) {
         return western_space_expansion_site(
             ParagraphInput { paragraph, style },
@@ -79,7 +81,7 @@ pub(super) fn boundary_expansion_site(
     let before_class = class_of_cluster_with_style(paragraph, style, before);
     let after_class = class_of_cluster_with_style(paragraph, style, after);
     let before_character = single_cluster_character(paragraph, cluster);
-    let after_character = single_cluster_character(paragraph, &paragraph.text.clusters()[after]);
+    let after_character = single_cluster_character(paragraph, after_cluster);
     if before_class == 8
         && after_class == 8
         && cl_08_same_kind(style, before_character, after_character)
@@ -100,7 +102,6 @@ pub(super) fn boundary_expansion_site(
     let before_size = cluster
         .size_override()
         .unwrap_or_else(|| paragraph.text.size());
-    let after_cluster = &paragraph.text.clusters()[after];
     let after_size = after_cluster
         .size_override()
         .unwrap_or_else(|| paragraph.text.size());
@@ -1163,11 +1164,14 @@ pub(super) fn append_table_reduction_sites(
     let Some(before_cluster) = clusters.get(ordinal) else {
         return;
     };
-    let Some(after_cluster) = clusters.get(ordinal.saturating_add(1)) else {
+    let Some(next) = ordinal.checked_add(1) else {
+        return;
+    };
+    let Some(after_cluster) = clusters.get(next) else {
         return;
     };
     let before = class_of_cluster_with_style(paragraph, style, ordinal);
-    let after = class_of_cluster_with_style(paragraph, style, ordinal.saturating_add(1));
+    let after = class_of_cluster_with_style(paragraph, style, next);
     let before_size = before_cluster
         .size_override()
         .unwrap_or_else(|| paragraph.text.size());
@@ -1255,13 +1259,15 @@ pub(super) fn append_special_reduction_sites(
         components,
         weights,
     } = input;
-    let mut push = |component: usize, floor: i32, stage: u8| {
+    let [left, right] = components;
+    let [left_weight, right_weight] = weights;
+    let mut push = |amount: i32, weight: i32, floor: i32, stage: u8| {
         push_reduction_site(
             sites,
             ReductionSite {
                 boundary,
-                weight: weights[component],
-                capacity: components[component].saturating_sub(floor),
+                weight,
+                capacity: crate::arith::clamped_metric_difference(amount, floor),
                 stage,
                 discrete: false,
             },
@@ -1269,22 +1275,22 @@ pub(super) fn append_special_reduction_sites(
     };
     match (before, after, table) {
         (5, 5, ReductionTable::Table3) => {
-            push(0, 0_i32, 4);
-            push(1, 0_i32, 4);
+            push(left, left_weight, 0_i32, 4);
+            push(right, right_weight, 0_i32, 4);
         },
         (5, 5, ReductionTable::Table4) => {
-            push(0, 0_i32, 2);
-            push(1, 0_i32, 2);
+            push(left, left_weight, 0_i32, 2);
+            push(right, right_weight, 0_i32, 2);
         },
         (5 | 6, 5, ReductionTable::Table5) => {},
-        (6, 5, ReductionTable::Table3) => push(1, 0_i32, 4),
-        (6 | 7, 5, ReductionTable::Table4) => push(1, 0_i32, 2),
+        (6, 5, ReductionTable::Table3) => push(right, right_weight, 0_i32, 4),
+        (6 | 7, 5, ReductionTable::Table4) => push(right, right_weight, 0_i32, 2),
         (7, 5, ReductionTable::Table3) => {
-            push(0, 0_i32, 5);
-            push(1, 0_i32, 4);
+            push(left, left_weight, 0_i32, 5);
+            push(right, right_weight, 0_i32, 4);
         },
         (7, 5, ReductionTable::Table5) => {
-            push(0, quarter_rounded_up(weights[0]), 3);
+            push(left, left_weight, quarter_rounded_up(left_weight), 3);
         },
         _ => return false,
     }

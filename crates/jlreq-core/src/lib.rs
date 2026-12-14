@@ -35,6 +35,7 @@
     clippy::disallowed_types,
     clippy::float_arithmetic,
     clippy::float_cmp,
+    clippy::indexing_slicing,
     clippy::integer_division,
     clippy::modulo_arithmetic,
     clippy::print_stderr,

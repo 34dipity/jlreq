@@ -2,24 +2,11 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The `panics` gate: a ratchet on the ways this library can abort.
+//! Check the per-file budget for indexing and slicing in shipped code.
 //!
-//! `Cargo.toml`'s lint table already forbids the panics a reader can see — `unwrap`,
-//! `expect`, `panic!`, `unreachable!` — and `arithmetic_side_effects` forbids the ones an overflow can reach.
-//! It does not forbid `a[i]` or `&s[a..b]`, and those panic too.
-//! A layout engine embedded in a renderer that aborts the process on a slice bound is a worse failure than any wrong glyph position, so the count matters.
-//!
-//! Turning `clippy::indexing_slicing` on outright is not the answer, and this gate exists because it is not.
-//! There are a hundred and forty-nine such sites in the layout core, and every one of them is bounded by construction — a line's own cluster range indexing that line's own cluster vector.
-//! Rewriting each as `.get(i)` with a fallback would replace a loud failure with a quiet one: a default value placed where a cluster should be is a wrong layout that no diagnostic reports, which is precisely the failure mode the rest of this repository is built to prevent.
-//! That trade is worth making deliberately, one site at a time, and not by flipping a lint.
-//!
-//! So this gate does the other useful thing: it counts them, per file, and holds the count.
-//! A hundred and forty-nine sites nobody has counted is a liability; a hundred and forty-nine sites written down, where the hundred and fiftieth fails the build, is a budget.
-//! The count may fall freely — that is the direction the ratchet turns — and a rise is a finding that names the file.
-//!
-//! `cargo run -p xtask -- panics --bless` rewrites the ledger.
-//! Read the diff first: a number that went up is a new way for this library to abort someone's renderer.
+//! Workspace lint settings deny unchecked access in production.
+//! The separate count also catches attempts to hide a site with a local lint allowance.
+//! Keep missing source members distinct from valid zero-width placements.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -100,8 +87,8 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
 
 /// Count the sites `clippy::indexing_slicing` finds, per file.
 ///
-/// The lint is asked for rather than enabled, so that production code keeps compiling under the workspace's own lint table and this gate is the only thing that has an opinion about the count.
-/// Tests are excluded: a test that indexes a fixture it just built is asserting a construction invariant out loud, which is what a test is for.
+/// Force diagnostics even where an attribute would otherwise suppress them.
+/// The count covers the libraries and executables that ship.
 fn measure(root: &Path) -> io::Result<BTreeMap<String, usize>> {
     let arguments = [
         "clippy",
@@ -212,14 +199,9 @@ fn serialize<W: fmt::Write + ?Sized>(out: &mut W, counts: &BTreeMap<String, usiz
          #\n\
          # {license_tag} MIT OR Apache-2.0\n\
          \n\
-         # The panicking index and slice budget, written by `cargo run -p xtask -- panics --bless` and checked by `cargo run -p xtask -- panics`.\n\
-         #\n\
-         # Every entry is a count of `clippy::indexing_slicing` sites in one file of shipped code.\n\
-         # They are bounded by construction rather than by a check, which is a real choice and not an oversight: replacing one with `.get(..)` and a fallback would put a default value where a cluster belongs and produce a wrong layout no diagnostic reports, instead of an abort a caller can see.\n\
-         # The lint is consequently not enabled;\n\
-         # the count is held here instead, so that the next site is a decision somebody makes rather than one that arrives unannounced.\n\
-         #\n\
-         # A count may fall freely.\n\
+         # Measure indexing and slicing in shipped Rust code with `cargo run -p xtask -- panics`.\n\
+         # The workspace denies `clippy::indexing_slicing` outside tests.\n\
+         # The separate count includes sites covered by local lint allowances.\n\
          # A rise fails the gate and names the file.\n\
          \n\
          [files]\n",

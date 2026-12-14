@@ -2,15 +2,9 @@
 #
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# The panicking index and slice budget, written by `cargo run -p xtask -- panics --bless` and checked by `cargo run -p xtask -- panics`.
-#
-# Every entry is a count of `clippy::indexing_slicing` sites in one file of shipped code.
-# They are bounded by construction rather than by a check, which is a real choice and not an oversight: replacing one with `.get(..)` and a fallback would put a default value where a cluster belongs and produce a wrong layout no diagnostic reports, instead of an abort a caller can see.
-# The lint is consequently not enabled;
-# the count is held here instead, so that the next site is a decision somebody makes rather than one that arrives unannounced.
-#
-# A count may fall freely.
+# Measure indexing and slicing in shipped Rust code with `cargo run -p xtask -- panics`.
+# The workspace denies `clippy::indexing_slicing` outside tests.
+# The separate count includes sites covered by local lint allowances.
 # A rise fails the gate and names the file.
 
 [files]
-"crates/jlreq-core/src/pipeline/adjustment.rs" = 4

@@ -81,7 +81,7 @@
 [unchecked-cast]
 
 [unstated-saturation]
-"crates/jlreq-core/src/pipeline/adjustment.rs" = 61
+"crates/jlreq-core/src/pipeline/adjustment.rs" = 57
 
 [wrapping-counter]
 
