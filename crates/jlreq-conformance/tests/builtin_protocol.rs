@@ -2124,6 +2124,67 @@ fn wire_document_uses_the_declared_class_for_long_unlisted_clusters() {
     }
 }
 
+fn check_record_failure(line: &str, reason: &str) {
+    let first = empty_request(b"before");
+    let expected = concat!(
+        r#"{"id":"before","protocol":"jlreq.conformance/1","response":{"diagnostics":[],"lines":[]},"spec":"jlreq-2020-08-11+unicode-17.0.0"}"#,
+        "\n"
+    );
+    let input = [first.as_slice(), b"\t\r\n", line.as_bytes(), b"\n", &first].concat();
+    let output = document_exchange("bad-record", &input).expect("the first failure agrees");
+    assert_eq!(output.status.code(), Some(2), "{line}");
+    assert_eq!(utf8(&output.stdout), expected, "{line}");
+    assert_eq!(
+        utf8(&output.stderr),
+        format!("jlreq: line 3: {reason}\n"),
+        "{line}"
+    );
+}
+
+#[test]
+fn wire_document_checks_the_envelope_in_field_order() {
+    let version = "unsupported protocol";
+    let spec = "unsupported specification";
+    let id = "id must be a non-empty string";
+    let missing = "request is required";
+    let body = "request must be an object";
+    let unknown = "unexpected envelope field";
+    let metadata = "expected and rules must occur together";
+    for (raw, reason) in [
+        ("null", "message must be an object"),
+        ("[]", "message must be an object"),
+        ("{}", version),
+        (r#"{"spec":"old","protocol":"unknown"}"#, version),
+        (r#"{"protocol":1,"spec":"old"}"#, version),
+        (r#"{"id":0,"protocol":"jlreq.conformance/1"}"#, spec),
+        (
+            r#"{"protocol":"jlreq.conformance/2","spec":null,"id":""}"#,
+            spec,
+        ),
+    ] {
+        check_record_failure(raw, reason);
+    }
+    let header = r#""protocol":"jlreq.conformance/2","spec":"jlreq-2020-08-11+unicode-17.0.0""#;
+    for (fields, reason) in [
+        (r#""request":{}"#, id),
+        (r#""id":false"#, id),
+        (r#""id":"","response":null"#, id),
+        (r#""id":"p","extra":false"#, missing),
+        (r#""response":{},"id":"p""#, missing),
+        (r#""id":"p","request":[],"extra":null"#, body),
+        (
+            r#""expected":{},"extra":false,"request":{},"id":"p""#,
+            unknown,
+        ),
+        (r#""id":"p","request":{},"response":false"#, unknown),
+        (r#""id":"p","request":{},"expected":{}"#, metadata),
+        (r#""rules":["rule"],"request":{},"id":"p""#, metadata),
+    ] {
+        check_record_failure(&format!("{{{header},{fields}}}"), reason);
+        check_record_failure(&format!("{{{fields},{header}}}"), reason);
+    }
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
