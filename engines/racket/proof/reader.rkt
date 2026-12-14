@@ -4,7 +4,7 @@
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
 (require racket/match racket/list (only-in '#%paramz break-enabled-key) (prefix-in base: racket/base)
-         (only-in racket/unsafe/ops unsafe-fx+ unsafe-string-length)
+         (only-in racket/unsafe/ops unsafe-fx+ unsafe-fx= unsafe-string-length)
          "frontend.rkt")
 
 (define main-path "engines/racket/main.rkt")
@@ -20,9 +20,11 @@
     [(list item) item]
     [_ (reject name)]))
 
+(define-type Operands (HashTable Symbol Natural))
+
 ;;; Each lexical role first appears at its binder and must keep that binding throughout the expression.
-(: check (-> Node Path-String Node Any Void))
-(define (check root path expression expected)
+(: check (->* (Node Path-String Node Any) (Operands) Void))
+(define (check root path expression expected [limits (ann (make-hasheq) Operands)])
   (define roles : (HashTable Symbol Node) (make-hasheq))
   (: visit (-> Node Any Void))
   (define (visit actual pattern)
@@ -31,6 +33,13 @@
        (unless (builtin? actual operator) (reject (syntax-e operator)))]
       ['app (unless (application? actual) (reject pattern))]
       [(list 'literal value) (unless (quoted? actual value) (reject pattern))]
+      [(list 'natural (? symbol? role))
+       (match (nodes actual)
+         [(list head value)
+          (define n (syntax-e value))
+          (unless (and (builtin? head #'base:quote) (exact-nonnegative-integer? n)) (reject role))
+          (hash-set! limits role n)]
+         [_ (reject role)])]
       [(list 'local (? symbol? name))
        (unless (builtin? actual (car (definition root name))) (reject name))]
       [(list 'external (? string? file) (? symbol? name))
@@ -43,7 +52,7 @@
            (unless (builtin? actual bound) (reject role))
            (hash-set! roles role actual))]
       [(? list? items)
-       (define parts (nodes actual))
+       (define parts (or (syntax->list actual) (reject (syntax->datum actual))))
        (unless (= (length items) (length parts)) (reject (syntax->datum actual)))
        (for ([part (in-list parts)] [item (in-list items)]) (visit part item))]
       [_ (reject pattern)]))
@@ -211,12 +220,53 @@
      (check root main-path done `(app ,#'base:void))]
     [_ (reject 'actions)]))
 
+(: framing (-> Node Void))
+(define (framing root)
+  (define limits : Operands (make-hasheq))
+  (check root main-path (cdr (definition root 'die))
+         `(,#'base:#%plain-lambda (message)
+            (app ,#'base:eprintf (literal "jlreq: ~a\n") message)
+            (app ,#'base:exit (literal 2))))
+  (check root main-path (cdr (definition root 'read-record))
+         `(,#'base:#%plain-lambda (in total)
+            (,#'base:let-values (((out) (app ,#'base:open-output-bytes)))
+             (app (,#'base:letrec-values
+                   (((loop)
+                     (,#'base:#%plain-lambda (size used)
+                      (,#'base:let-values (((byte) (app ,#'base:read-byte in)))
+                       (,#'base:if (app ,#'base:eof-object? byte)
+                        (,#'base:let-values ()
+                         (app ,#'base:values
+                              (,#'base:if (app ,#'base:positive? size)
+                               (app ,#'base:get-output-bytes out) (literal #f)) used))
+                        (,#'base:if (app ,#'base:= used (natural total))
+                         (,#'base:let-values ()
+                          (app (local die) (literal "input exceeds the 268435456 byte total limit")))
+                         (,#'base:if (app ,#'unsafe-fx= byte (natural delimiter))
+                          (,#'base:let-values ()
+                           (app ,#'base:values (app ,#'base:get-output-bytes out) (app ,#'base:add1 used)))
+                          (,#'base:if (app ,#'base:= size (natural limit))
+                           (,#'base:let-values ()
+                            (app (local die) (literal "input message exceeds the 1048576 byte line limit")))
+                           (,#'base:let-values ()
+                            (app ,#'base:write-byte byte out)
+                            (app loop (app ,#'base:add1 size) (app ,#'base:add1 used)))))))))))
+                   loop)
+                  (literal 0) total)))
+         limits)
+  (printf "byte-loop\t~a\t~a\t~a\n"
+          (hash-ref limits 'total) (hash-ref limits 'delimiter) (hash-ref limits 'limit)))
+
 (module+ main
   (define root (expanded main-path))
   (entry root)
   (service root)
   (decode root)
-  (dispatch (expanded protocol-path))
-  (display "skip-chars")
-  (for ([ch (in-list (characters (expanded json-path)))]) (printf "\t~a" (char->integer ch)))
-  (newline))
+  (match (vector->list (current-command-line-arguments))
+    [(list "framing") (framing root)]
+    [(list)
+     (dispatch (expanded protocol-path))
+     (display "skip-chars")
+     (for ([ch (in-list (characters (expanded json-path)))]) (printf "\t~a" (char->integer ch)))
+     (newline)]
+    [_ (reject 'operation)]))

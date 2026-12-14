@@ -2202,13 +2202,28 @@ mod tests {
         let file = project.join(main);
         let original = fs::read_to_string(&file).expect("source");
         let extract = || super::checked(project, "racket", &[frontend, "framing"]);
+        super::prepare_lean(project).expect("pinned Lean");
+        let reader = crate::reader_proof::Reader::RacketLoop;
         let native = extract().expect("expanded byte loop");
+        reader
+            .check(project, &native, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the original loop");
         assert_eq!(native, "byte-loop\t268435456\t10\t1048576\n");
         for (before, after, expected) in racket_frame_controls() {
             assert_eq!(original.matches(before).count(), 1, "{before}");
             write::file(&file, original.replace(before, after).as_bytes()).expect("changed reader");
             match expected {
-                Some(program) => assert_eq!(extract().expect("changed bound"), program),
+                Some(program) => {
+                    let changed = extract().expect("changed bound");
+                    assert_eq!(changed, program);
+                    reader
+                        .check(
+                            project,
+                            &changed,
+                            crate::reader_proof::Outcome::Counterexample,
+                        )
+                        .expect("reject altered byte step");
+                },
                 None => assert!(
                     extract()
                         .expect_err("unverified loop")
@@ -2219,7 +2234,11 @@ mod tests {
             }
         }
         write::file(&file, original.as_bytes()).expect("restore");
-        assert_eq!(extract().expect("restored byte loop"), native);
+        let restored = extract().expect("restored byte loop");
+        assert_eq!(restored, native);
+        reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("reprove the restored loop");
     }
 
     #[test]

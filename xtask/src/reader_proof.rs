@@ -27,6 +27,7 @@ pub(crate) enum Reader {
     Haskell,
     Ocaml,
     OcamlLoop,
+    RacketLoop,
     Racket,
 }
 
@@ -42,6 +43,11 @@ impl Reader {
                 "skip-chars",
                 "def racketBlank (chars : List Char) : Bool :=\n",
                 "theorem racket_blank ",
+            ),
+            Self::RacketLoop => (
+                "byte-loop",
+                "def racketLoop : ByteLoop :=\n",
+                "theorem racket_step ",
             ),
             Self::OcamlLoop => (
                 "byte-loop",
@@ -67,7 +73,7 @@ impl Reader {
             Self::Haskell | Self::Racket if char::from_u32(number).is_some() => {
                 Ok(format!("Char.ofNat {number}"))
             },
-            Self::OcamlLoop => Ok(field.to_owned()),
+            Self::OcamlLoop | Self::RacketLoop => Ok(field.to_owned()),
             Self::Ocaml if u8::try_from(number).is_ok() => Ok(field.to_owned()),
             Self::Haskell | Self::Ocaml | Self::Racket => {
                 Err(invalid("invalid character in reader program"))
@@ -93,7 +99,7 @@ impl Reader {
         Ok(match self {
             Self::Haskell => format!("  chars.all [{values}].contains"),
             Self::Racket => format!("  decide (skipChars [{values}] chars 0 = chars.length)"),
-            Self::OcamlLoop => {
+            Self::OcamlLoop | Self::RacketLoop => {
                 let [total, delimiter, limit] = operands.as_slice() else {
                     return Err(invalid("expected total, delimiter, and line bound"));
                 };
@@ -113,7 +119,7 @@ impl Reader {
                     && report.contains("UInt8.toNat 9")
                     && report.contains("Char.ofNat 12")
             },
-            Self::Haskell | Self::OcamlLoop => report.contains("is false"),
+            Self::Haskell | Self::OcamlLoop | Self::RacketLoop => report.contains("is false"),
             Self::Ocaml => {
                 report.contains("unsolved goals")
                     && report.contains("x = 12")

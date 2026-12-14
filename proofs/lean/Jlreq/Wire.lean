@@ -1117,4 +1117,32 @@ private theorem ocaml_records_witness :
       readStream (fun _ _ => .inr []) [[10], [65]] :=
   ocaml_records (fun _ _ => .inr []) [[10], [65]]
 
+/-- Guard order and constants from the expanded Racket input loop. -/
+def racketLoop : ByteLoop :=
+  ⟨268435456, 10, 1048576⟩
+
+/-- The byte counter stays bounded and preserves every step of the protocol. -/
+theorem racket_step (answer : Handler) (s : Reader) (b : UInt8) (bound : s.stream ≤ 268435456) :
+    (countedStep racketLoop answer s b).stream ≤ 268435456 ∧
+    remaining (countedStep racketLoop answer s b) = byteStep answer (remaining s) b := by
+  exact counted_step racketLoop answer s b bound (by decide) (by decide) (by decide)
+
+/-- A delimiter consumes the last byte of the stream. -/
+private theorem racket_step_witness :
+    (countedStep racketLoop (fun _ _ => .inr []) ⟨268435455, 4, 1, [], [], none⟩ 10).stream ≤ 268435456 ∧
+    remaining (countedStep racketLoop (fun _ _ => .inr []) ⟨268435455, 4, 1, [], [], none⟩ 10) =
+      byteStep (fun _ _ => .inr []) (remaining ⟨268435455, 4, 1, [], [], none⟩) 10 :=
+  racket_step (fun _ _ => .inr []) ⟨268435455, 4, 1, [], [], none⟩ 10 (by decide)
+
+/-- Racket framing preserves all responses and errors for any supplied record handler. -/
+theorem racket_records (answer : Handler) (chunks : List (List UInt8)) :
+    close answer (remaining (countedInput racketLoop answer chunks)) = readStream answer chunks := by
+  exact counted_input racketLoop answer chunks (racket_step answer)
+
+/-- A partial final record after a line feed. -/
+private theorem racket_records_witness :
+    close (fun _ _ => .inr []) (remaining (countedInput racketLoop (fun _ _ => .inr []) [[10], [65]])) =
+      readStream (fun _ _ => .inr []) [[10], [65]] :=
+  racket_records (fun _ _ => .inr []) [[10], [65]]
+
 end Jlreq.Wire

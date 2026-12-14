@@ -20,6 +20,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     for (suffix, binding) in [
         ("ocaml_step", "account_chunk"),
         ("ocaml_records", "read_limited_line"),
+        ("racket_step", "account_chunk"),
+        ("racket_records", "read_limited_line"),
         ("skip_prefix", "blank_line"),
         ("racket_blank", "blank_line"),
         ("ocaml_blank", "blank_line"),
