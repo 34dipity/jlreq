@@ -60,6 +60,96 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn illustrated_body_keeps_the_reference_and_the_text_beside_it() -> Result<(), FixtureError> {
+    use jlreq::{Anchor, Illustration, IllustrationSide};
+    let fonts = fonts()?;
+    let grid = PageFormat::try_new(16.0, 4, 4, 1)?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for side in [IllustrationSide::InlineStart, IllustrationSide::InlineEnd] {
+            let item = Illustration::try_new(16.0, 32.0)?.wrap_with(side, 16.0, 2)?;
+            let mut builder = DocumentBuilder::new("前\n日本語日本語日本");
+            let mark = Anchor::new("text", 0);
+            builder
+                .illustration("plate", mark.clone(), item)?
+                .paragraph("text", 4..28)?;
+            let document = builder.build()?;
+            let options = LayoutOptions::for_pages(grid).with_writing_mode(mode);
+            let layout = jlreq::layout_document(&document, &fonts, options.clone())?;
+            let [fig] = layout.illustrations() else {
+                return Err(FixtureError::Mismatch("missing plate".into()));
+            };
+            ensure_eq!(fig.id(), "plate");
+            ensure_eq!(fig.anchor(), &mark);
+            ensure_eq!(fig.reference(), 4);
+            ensure_eq!((fig.page(), fig.column()), (1, 0));
+            let inset = if side == IllustrationSide::InlineStart {
+                0
+            } else {
+                3072
+            };
+            let expected = if mode == WritingMode::HorizontalTb {
+                (inset, 1024, 1024, 2048)
+            } else {
+                (1024, inset, 2048, 1024)
+            };
+            ensure_eq!(fig.bounds().as_26_6(), expected);
+            ensure_eq!(
+                layout
+                    .lines()
+                    .iter()
+                    .map(jlreq::TextLine::range)
+                    .collect::<Vec<_>>(),
+                vec![0..3, 4..10, 10..16, 16..28]
+            );
+            let [_, line, _, _] = layout.lines() else {
+                return Err(FixtureError::Mismatch("four rows".into()));
+            };
+            let (x, y, _, _) = line.bounds().as_26_6();
+            let indent = if side == IllustrationSide::InlineStart {
+                2048
+            } else {
+                0
+            };
+            ensure_eq!(
+                if mode == WritingMode::HorizontalTb {
+                    x
+                } else {
+                    y
+                },
+                indent
+            );
+            ensure!(jlreq::verify::inspect(&layout).is_sound());
+            let text = jlreq::replay::write(&document, &options, &fonts);
+            let bundle = jlreq::replay::read(&text)?;
+            ensure_eq!(bundle.document(), &document);
+            ensure_eq!(bundle.replay(&fonts)?, layout);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn illustration_anchors_require_a_named_body_cluster_and_distinct_names() -> Result<(), FixtureError>
+{
+    use jlreq::{Anchor, Illustration, IllustrationSide};
+    let item = Illustration::try_new(16.0, 16.0)?.wrap_with(IllustrationSide::InlineEnd, 0.0, 2)?;
+    for (name, id, at, code) in [
+        ("image", "body", 1, "document.invalid-anchor"),
+        ("image", "body", 7, "document.invalid-anchor"),
+        ("image", "missing", 0, "document.invalid-anchor"),
+        ("image", "body", 3, "document.invalid-anchor"),
+        ("body", "missing", 0, "document.duplicate-block-id"),
+    ] {
+        let mut builder = DocumentBuilder::new("か\u{3099}a");
+        builder
+            .illustration(name, Anchor::new(id, at), item)?
+            .paragraph("body", 0..7)?;
+        ensure!(matches!(builder.build(),Err(err) if err.code()==code));
+    }
+    Ok(())
+}
+
+#[test]
 fn named_headings_keep_their_reservation_and_blank_pages() -> Result<(), FixtureError> {
     use jlreq::{BlockHeading, HeadingStart};
     let fonts = fonts()?;
