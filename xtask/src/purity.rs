@@ -274,7 +274,9 @@ fn check_crate_graph(core: &[CoreCrate], violations: &mut Vec<String>) -> io::Re
     }
 
     check_published_graph(&fs::read_to_string(root.join(SPINE))?, violations);
-    Ok(core.len().saturating_add(NON_CORE_GRAPH_MEMBERS.len()))
+    core.len()
+        .checked_add(NON_CORE_GRAPH_MEMBERS.len())
+        .ok_or_else(|| io::Error::other("crate count overflow"))
 }
 
 /// Hold the crate-graph table in the spine to [`CRATE_GRAPH`], in both directions.
@@ -550,7 +552,8 @@ fn names_kani(code: &str) -> bool {
     code.match_indices("kani").any(|(index, word)| {
         starts_a_word(code, index)
             && code
-                .get(index.saturating_add(word.len())..)
+                .get(index..)
+                .and_then(|tail| tail.strip_prefix(word))
                 .is_some_and(|rest| rest.trim_start().starts_with("::"))
     })
 }
@@ -765,14 +768,14 @@ fn float_literal(code: &str) -> Option<String> {
     let mut index = 0;
     while let Some(&character) = text.get(index) {
         if !character.is_ascii_digit() {
-            index = index.saturating_add(1);
+            index = index.checked_add(1)?;
             continue;
         }
         if !starts_a_literal(&text, index) {
             index = run_end(&text, index, |each| each.is_alphanumeric() || each == '_');
             continue;
         }
-        let (end, is_float) = numeric_literal(&text, index);
+        let (end, is_float) = numeric_literal(&text, index)?;
         if is_float {
             return text.get(index..end).map(|literal| literal.iter().collect());
         }
@@ -803,38 +806,38 @@ fn starts_a_literal(text: &[char], index: usize) -> bool {
 ///
 /// Follows the Rust reference: a fraction whose dot is followed by neither another dot nor an identifier, an exponent with or without a fraction, and the `f32` and `f64` suffixes,
 /// which make a literal floating point without writing a dot.
-fn numeric_literal(text: &[char], start: usize) -> (usize, bool) {
-    let after_prefix = start.saturating_add(2);
+fn numeric_literal(text: &[char], start: usize) -> Option<(usize, bool)> {
+    let after_prefix = start.checked_add(2)?;
     if text.get(start) == Some(&'0')
-        && matches!(text.get(start.saturating_add(1)), Some('x' | 'o' | 'b'))
+        && matches!(text.get(start.checked_add(1)?), Some('x' | 'o' | 'b'))
     {
-        return (
+        return Some((
             run_end(text, after_prefix, |character| {
                 character.is_ascii_alphanumeric() || character == '_'
             }),
             false,
-        );
+        ));
     }
 
     let mut end = run_end(text, start, is_digit_part);
     let mut float = false;
 
     if text.get(end) == Some(&'.') {
-        let next = text.get(end.saturating_add(1)).copied();
+        let next = text.get(end.checked_add(1)?).copied();
         let continues_something_else =
             matches!(next, Some('.' | '_')) || next.is_some_and(char::is_alphabetic);
         if !continues_something_else {
             float = true;
-            end = run_end(text, end.saturating_add(1), is_digit_part);
+            end = run_end(text, end.checked_add(1)?, is_digit_part);
         }
     }
 
     if matches!(text.get(end), Some('e' | 'E')) {
-        let signed = matches!(text.get(end.saturating_add(1)), Some('+' | '-'));
+        let signed = matches!(text.get(end.checked_add(1)?), Some('+' | '-'));
         let digits = if signed {
-            end.saturating_add(2)
+            end.checked_add(2)?
         } else {
-            end.saturating_add(1)
+            end.checked_add(1)?
         };
         if text.get(digits).is_some_and(char::is_ascii_digit) {
             float = true;
@@ -850,7 +853,7 @@ fn numeric_literal(text: &[char], start: usize) -> (usize, bool) {
         .unwrap_or_default()
         .iter()
         .collect();
-    (suffix_end, float || suffix == "f32" || suffix == "f64")
+    Some((suffix_end, float || suffix == "f32" || suffix == "f64"))
 }
 
 /// Whether a character continues the digits of a numeric literal.
@@ -860,11 +863,11 @@ const fn is_digit_part(character: char) -> bool {
 
 /// The index just past the run of characters satisfying `keep`, starting at `from`.
 fn run_end(text: &[char], from: usize, keep: impl Fn(char) -> bool) -> usize {
-    let mut end = from;
-    while text.get(end).is_some_and(|&character| keep(character)) {
-        end = end.saturating_add(1);
-    }
-    end
+    text.iter()
+        .enumerate()
+        .skip(from)
+        .find_map(|(at, &c)| (!keep(c)).then_some(at))
+        .unwrap_or(text.len())
 }
 
 /// What kind of item a public declaration introduces.
@@ -902,7 +905,7 @@ fn starts_a_word(code: &str, index: usize) -> bool {
 
 /// The text after `keyword` at `index`, when a word ends there.
 fn after<'a>(code: &'a str, index: usize, keyword: &str) -> Option<&'a str> {
-    let rest = code.get(index.saturating_add(keyword.len())..)?;
+    let rest = code.get(index..)?.strip_prefix(keyword)?;
     rest.starts_with(|character: char| character.is_whitespace() || character == '<')
         .then_some(rest)
 }
@@ -1003,7 +1006,8 @@ fn inherent_impl_bodies<'a>(code: &'a str, type_name: &str) -> Vec<&'a str> {
             continue;
         }
         if let Some(body) = rest
-            .get(open.saturating_add(1)..)
+            .get(open..)
+            .and_then(|tail| tail.strip_prefix('{'))
             .and_then(balanced_brace_body)
         {
             bodies.push(body);
@@ -1028,11 +1032,11 @@ fn skip_generics(text: &str) -> Option<&str> {
     let mut previous = ' ';
     for (index, character) in text.char_indices() {
         match character {
-            '<' => depth = depth.saturating_add(1),
+            '<' => depth = depth.checked_add(1)?,
             '>' if previous != '-' => {
-                depth = depth.saturating_sub(1);
+                depth = depth.checked_sub(1)?;
                 if depth == 0 {
-                    return text.get(index.saturating_add(1)..);
+                    return text.get(index.checked_add(1)?..);
                 }
             },
             _ => {},
@@ -1047,9 +1051,9 @@ fn balanced_brace_body(text: &str) -> Option<&str> {
     let mut depth = 1_usize;
     for (index, character) in text.char_indices() {
         match character {
-            '{' => depth = depth.saturating_add(1),
+            '{' => depth = depth.checked_add(1)?,
             '}' => {
-                depth = depth.saturating_sub(1);
+                depth = depth.checked_sub(1)?;
                 if depth == 0 {
                     return text.get(..index);
                 }
@@ -1067,7 +1071,7 @@ fn public_functions(body: &str) -> Vec<Signature<'_>> {
         if !starts_a_word(body, index) {
             continue;
         }
-        let Some(rest) = body.get(index.saturating_add("pub".len())..) else {
+        let Some(rest) = body.get(index..).and_then(|tail| tail.strip_prefix("pub")) else {
             continue;
         };
         if let Some(signature) = after_fn_keyword(rest).and_then(signature_of) {
@@ -1105,10 +1109,10 @@ fn after_fn_keyword(text: &str) -> Option<&str> {
 /// Read a signature from the text just after a `fn` keyword.
 fn signature_of(text: &str) -> Option<Signature<'_>> {
     let open = text.find('(')?;
-    let inside = text.get(open.saturating_add(1)..)?;
+    let inside = text.get(open.checked_add(1)?..)?;
     let close = balanced_paren_end(inside)?;
     let parameters = inside.get(..close)?;
-    let tail = inside.get(close.saturating_add(1)..)?;
+    let tail = inside.get(close.checked_add(1)?..)?;
     let tail = tail
         .find(['{', ';'])
         .and_then(|end| tail.get(..end))
@@ -1127,9 +1131,9 @@ fn balanced_paren_end(text: &str) -> Option<usize> {
     let mut depth = 1_usize;
     for (index, character) in text.char_indices() {
         match character {
-            '(' => depth = depth.saturating_add(1),
+            '(' => depth = depth.checked_add(1)?,
             ')' => {
-                depth = depth.saturating_sub(1);
+                depth = depth.checked_sub(1)?;
                 if depth == 0 {
                     return Some(index);
                 }
@@ -1804,7 +1808,7 @@ mod tests {
             check_seam_type(seam, &code, &mut violations, &mut notes);
         }
         assert_eq!(
-            violations.len().saturating_add(notes.len()),
+            violations.len() + notes.len(),
             SEAM.len(),
             "the absent case is the one this check exists for, so it is never silent:              {violations:?} {notes:?}"
         );

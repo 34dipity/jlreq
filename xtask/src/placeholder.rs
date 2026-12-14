@@ -137,7 +137,10 @@ fn survey() -> io::Result<Survey> {
             if source.starts_with(&build_output) {
                 continue;
             }
-            survey.files = survey.files.saturating_add(1);
+            survey.files = survey
+                .files
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("source file count overflow"))?;
             let name = shared::repository_path(&source, &each.directory)?;
             for finding in findings(&fs::read_to_string(&source)?)? {
                 survey.violations.push(message(&each.name, &name, &finding));
@@ -174,10 +177,7 @@ fn findings(source: &str) -> io::Result<Vec<Finding>> {
 fn placeholder_findings(code: &str) -> Vec<Finding> {
     let mut found = Vec::new();
     for forbidden in PLACEHOLDERS {
-        for offset in token_occurrences(code, forbidden.token) {
-            let after = code
-                .get(offset.saturating_add(forbidden.token.len())..)
-                .unwrap_or_default();
+        for (offset, after) in token_occurrences(code, forbidden.token) {
             if is_macro_invocation(after) {
                 found.push(Finding {
                     line: line_of(code, offset),
@@ -202,16 +202,18 @@ fn suppression_findings(code: &str) -> Vec<Finding> {
         let Some(close) = matching_bracket(code, open) else {
             continue;
         };
-        let start = open.saturating_add(1);
+        let Some(start) = open.checked_add(1) else {
+            continue;
+        };
         let body = code.get(start..close).unwrap_or_default();
         for forbidden in SUPPRESSIONS {
-            for offset in token_occurrences(body, forbidden.token) {
-                let after = body
-                    .get(offset.saturating_add(forbidden.token.len())..)
-                    .unwrap_or_default();
+            for (offset, after) in token_occurrences(body, forbidden.token) {
                 if after.trim_start().starts_with('(') {
+                    let Some(position) = start.checked_add(offset) else {
+                        continue;
+                    };
                     found.push(Finding {
-                        line: line_of(code, start.saturating_add(offset)),
+                        line: line_of(code, position),
                         construct: forbidden.construct,
                         because: forbidden.because,
                     });
@@ -225,17 +227,15 @@ fn suppression_findings(code: &str) -> Vec<Finding> {
 /// The byte offset of every occurrence of `needle` in `code` that is a whole token.
 ///
 /// A token boundary on both sides, so `todo_later` and `retodo` are their own names, while `core::todo` still names the macro.
-fn token_occurrences(code: &str, needle: &str) -> Vec<usize> {
+fn token_occurrences<'a>(code: &'a str, needle: &str) -> Vec<(usize, &'a str)> {
     code.match_indices(needle)
-        .filter(|(offset, _)| {
-            let before = code.get(..*offset).unwrap_or_default();
-            let after = code
-                .get(offset.saturating_add(needle.len())..)
-                .unwrap_or_default();
-            !before.chars().next_back().is_some_and(is_identifier_char)
-                && !after.chars().next().is_some_and(is_identifier_char)
+        .filter_map(|(offset, _)| {
+            let (before, tail) = code.split_at_checked(offset)?;
+            let after = tail.strip_prefix(needle)?;
+            (!before.chars().next_back().is_some_and(is_identifier_char)
+                && !after.chars().next().is_some_and(is_identifier_char))
+            .then_some((offset, after))
         })
-        .map(|(offset, _)| offset)
         .collect()
 }
 
@@ -251,12 +251,12 @@ fn is_macro_invocation(after: &str) -> bool {
 ///
 /// Accepts the inner form `#![..]` as well as the outer one, because an inner attribute at the crate root is the widest suppression there is.
 fn attribute_body_start(code: &str, hash: usize) -> Option<usize> {
-    let after = code.get(hash.saturating_add(1)..)?.trim_start();
+    let after = code.get(hash.checked_add(1)?..)?.trim_start();
     let after = after.strip_prefix('!').unwrap_or(after).trim_start();
     if !after.starts_with('[') {
         return None;
     }
-    Some(code.len().saturating_sub(after.len()))
+    code.len().checked_sub(after.len())
 }
 
 /// The offset of the `]` closing the `[` at `open`.
@@ -264,11 +264,11 @@ fn matching_bracket(code: &str, open: usize) -> Option<usize> {
     let mut depth: usize = 0;
     for (offset, character) in code.get(open..)?.char_indices() {
         match character {
-            '[' => depth = depth.saturating_add(1),
+            '[' => depth = depth.checked_add(1)?,
             ']' => {
-                depth = depth.saturating_sub(1);
+                depth = depth.checked_sub(1)?;
                 if depth == 0 {
-                    return Some(open.saturating_add(offset));
+                    return open.checked_add(offset);
                 }
             },
             _ => {},
@@ -279,11 +279,7 @@ fn matching_bracket(code: &str, open: usize) -> Option<usize> {
 
 /// The one-based line a byte offset falls on.
 fn line_of(code: &str, offset: usize) -> usize {
-    code.get(..offset)
-        .unwrap_or(code)
-        .matches('\n')
-        .count()
-        .saturating_add(1)
+    code.get(..offset).unwrap_or(code).split('\n').count()
 }
 
 /// Whether a character can appear inside an identifier.

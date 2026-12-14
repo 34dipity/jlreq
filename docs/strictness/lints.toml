@@ -60,7 +60,6 @@
 "crates/jlreq-core/tests/error_reachability.rs" = 6
 "crates/jlreq-core/tests/style_sensitivity.rs" = 1
 "fuzz/fuzz_targets/high_level_layout.rs" = 2
-"xtask/src/api.rs" = 1
 "xtask/src/conform.rs" = 2
 "xtask/src/lints/mod.rs" = 2
 "xtask/src/lints/rules/attributes.rs" = 2
@@ -131,7 +130,6 @@
 "crates/jlreq-core/tests/style_sensitivity.rs" = 3
 "crates/jlreq-core/tests/trace_addresses.rs" = 1
 "crates/jlreq-core/tests/trace_goldens.rs" = 1
-"xtask/src/api.rs" = 23
 "xtask/src/attest.rs" = 10
 "xtask/src/classes.rs" = 20
 "xtask/src/comments/haskell.rs" = 12
@@ -155,9 +153,7 @@
 "xtask/src/lints/ledger.rs" = 4
 "xtask/src/lints/rules/defaults.rs" = 3
 "xtask/src/panics.rs" = 1
-"xtask/src/placeholder.rs" = 12
 "xtask/src/policy.rs" = 3
-"xtask/src/purity.rs" = 24
 "xtask/src/repository.rs" = 14
 "xtask/src/shared.rs" = 2
 "xtask/src/spacing.rs" = 11

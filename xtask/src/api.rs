@@ -87,7 +87,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
         let control = Control::read(&root)?;
         let surface = Surface::read(&root)?;
         control.resolve_against(&surface)?;
-        report(&control, &surface);
+        report(&control, &surface)?;
         check_readability(&surface, &mut violations);
         check_exhaustiveness(&control, &surface, &mut violations);
         check_projections(&control, &surface, &mut violations);
@@ -723,11 +723,12 @@ fn entries_of(text: &str) -> Vec<Entry> {
                 .or_default()
                 .extend(quoted(value).into_iter().map(str::to_owned));
             let bare = outside_strings(value);
-            if let Ok(number) = bare.trim().parse::<usize>() {
-                entry.counts.insert(key.clone(), number);
-            }
-            if bare.contains('[') && !bare.contains(']') {
-                open = Some(key);
+            match bare.trim().parse::<usize>() {
+                Ok(number) => {
+                    entry.counts.insert(key.clone(), number);
+                },
+                Err(_) if bare.contains('[') && !bare.contains(']') => open = Some(key),
+                Err(_) => {},
             }
         }
     }
@@ -1220,27 +1221,25 @@ struct Token {
 /// `::`, `->` and `=>` are single tokens because the parse reads them as one thing;
 /// everything else that is not a name is one character, which keeps bracket counting honest.
 fn tokenize(cleaned: &str) -> Vec<Token> {
-    let characters: Vec<char> = cleaned.chars().collect();
     let mut tokens = Vec::new();
-    let mut index = 0_usize;
-    let mut line = 1_usize;
-    while let Some(&character) = characters.get(index) {
-        if character == '\n' {
-            line = line.saturating_add(1);
-            index = index.saturating_add(1);
-            continue;
+    for (line, source) in (1..).zip(cleaned.split('\n')) {
+        let mut chars = source.chars().peekable();
+        while let Some(first) = chars.next() {
+            if first.is_whitespace() {
+                continue;
+            }
+            let mut text = String::from(first);
+            if first == '$' || is_name_start(first) {
+                while let Some(c) = chars.next_if(|c| c.is_alphanumeric() || *c == '_') {
+                    text.push(c);
+                }
+            } else if let Some(second) =
+                chars.next_if(|&c| matches!((first, c), (':', ':') | ('-' | '=', '>')))
+            {
+                text.push(second);
+            }
+            tokens.push(Token { text, line });
         }
-        if character.is_whitespace() {
-            index = index.saturating_add(1);
-            continue;
-        }
-        let (text, next) = if character == '$' || is_name_start(character) {
-            read_name(&characters, index)
-        } else {
-            read_punctuation(&characters, index)
-        };
-        tokens.push(Token { text, line });
-        index = next;
     }
     tokens
 }
@@ -1261,38 +1260,6 @@ fn is_name(token: &str) -> bool {
 /// Reading `$type` as a name here is what lets the expansion be instantiated later; a token that is still a metavariable when a check runs would mean an invocation was never matched to its definition, and no check accepts one.
 fn is_item_name(token: &str) -> bool {
     is_name(token) || token.starts_with('$')
-}
-
-/// Read an identifier, or a `$name` metavariable, from `start`.
-fn read_name(characters: &[char], start: usize) -> (String, usize) {
-    let mut text = String::new();
-    let mut index = start;
-    if characters.get(index) == Some(&'$') {
-        text.push('$');
-        index = index.saturating_add(1);
-    }
-    while let Some(&character) = characters.get(index) {
-        if !character.is_alphanumeric() && character != '_' {
-            break;
-        }
-        text.push(character);
-        index = index.saturating_add(1);
-    }
-    (text, index)
-}
-
-/// Read one punctuation token from `start`.
-fn read_punctuation(characters: &[char], start: usize) -> (String, usize) {
-    let next = start.saturating_add(1);
-    let pair: Option<String> = characters
-        .get(start)
-        .zip(characters.get(next))
-        .map(|(first, second)| [*first, *second].iter().collect::<String>())
-        .filter(|pair| ["::", "->", "=>"].contains(&pair.as_str()));
-    match pair {
-        Some(text) => (text, start.saturating_add(2)),
-        None => (characters.get(start).copied().into_iter().collect(), next),
-    }
 }
 
 /// A position in a token stream that only moves forward.
@@ -1357,15 +1324,12 @@ impl<'t> Cursor<'t> {
         if !self.eat(open) {
             return inside;
         }
-        let mut depth = 1_usize;
+        let mut nested = Vec::new();
         while let Some(token) = self.take() {
             if token.text == open {
-                depth = depth.saturating_add(1);
-            } else if token.text == close {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    break;
-                }
+                nested.push(token);
+            } else if token.text == close && nested.pop().is_none() {
+                break;
             }
             inside.push(token.clone());
         }
@@ -1377,15 +1341,17 @@ impl<'t> Cursor<'t> {
     /// The nesting matters: the result type of `const fn identifiers() -> [RuleId; RULES.len()]` contains a semicolon, and a scan that stopped at it would read the rest of the file as the inside of an array and lose every declaration after it — which is exactly what an earlier draft of this gate did, silently, while reporting that it had examined the crate.
     fn take_until(&mut self, stops: &[&str]) -> Vec<Token> {
         let mut taken = Vec::new();
-        let mut depth = 0_usize;
+        let mut nested = Vec::new();
         while let Some(token) = self.peek() {
             let text = token.text.as_str();
-            if depth == 0 && stops.contains(&text) {
+            if nested.is_empty() && stops.contains(&text) {
                 break;
             }
             match text {
-                "(" | "[" | "{" | "<" => depth = depth.saturating_add(1),
-                ")" | "]" | "}" | ">" => depth = depth.saturating_sub(1),
+                "(" | "[" | "{" | "<" => nested.push(token),
+                ")" | "]" | "}" | ">" => {
+                    nested.pop();
+                },
                 _ => {},
             }
             taken.push(token.clone());
@@ -1405,12 +1371,14 @@ impl<'t> Cursor<'t> {
 
     /// Skip to the end of a statement, ignoring semicolons inside nested groups.
     fn skip_statement(&mut self) {
-        let mut depth = 0_usize;
+        let mut nested = Vec::new();
         while let Some(token) = self.take() {
             match token.text.as_str() {
-                "{" | "(" | "[" => depth = depth.saturating_add(1),
-                "}" | ")" | "]" => depth = depth.saturating_sub(1),
-                ";" if depth == 0 => break,
+                "{" | "(" | "[" => nested.push(token),
+                "}" | ")" | "]" => {
+                    nested.pop();
+                },
+                ";" if nested.is_empty() => break,
                 _ => {},
             }
         }
@@ -1600,8 +1568,9 @@ fn reexported_names(path: &[Token]) -> Vec<String> {
     let texts: Vec<&str> = path.iter().map(|token| token.text.as_str()).collect();
     let mut names = Vec::new();
     let mut renaming = false;
-    for (position, text) in texts.iter().enumerate() {
-        if *text == "as" {
+    let mut remaining = texts.iter().copied().peekable();
+    while let Some(text) = remaining.next() {
+        if text == "as" {
             names.pop();
             renaming = true;
             continue;
@@ -1610,14 +1579,14 @@ fn reexported_names(path: &[Token]) -> Vec<String> {
             continue;
         }
         if renaming {
-            names.push((*text).to_owned());
+            names.push(text.to_owned());
             renaming = false;
             continue;
         }
-        let followed_by_path = texts.get(position.saturating_add(1)) == Some(&"::");
-        let structural = matches!(*text, "crate" | "self" | "super");
+        let followed_by_path = remaining.peek() == Some(&"::");
+        let structural = matches!(text, "crate" | "self" | "super");
         if !followed_by_path && !structural {
-            names.push((*text).to_owned());
+            names.push(text.to_owned());
         }
     }
     names
@@ -1712,8 +1681,7 @@ fn parse_enum(
 /// That is the only shape in which `#[non_exhaustive]` leaves a caller no way to name a value of an enum; on any other, naming a variant still works and the constructor requirement would be a demand the language does not make.
 fn variants_are_sealed(body: &[Token]) -> bool {
     let mut cursor = Cursor::new(body);
-    let mut variants = 0_usize;
-    let mut sealed = 0_usize;
+    let mut has_variants = false;
     let mut attributes = Attributes::none();
     while let Some(token) = cursor.peek() {
         if token.text == "#" {
@@ -1721,10 +1689,10 @@ fn variants_are_sealed(body: &[Token]) -> bool {
             continue;
         }
         if is_name(&token.text) {
-            variants = variants.saturating_add(1);
-            if attributes.openness == Openness::Open {
-                sealed = sealed.saturating_add(1);
+            if attributes.openness != Openness::Open {
+                return false;
             }
+            has_variants = true;
             attributes = Attributes::none();
             cursor.take();
             skip_variant_body(&mut cursor);
@@ -1732,7 +1700,7 @@ fn variants_are_sealed(body: &[Token]) -> bool {
         }
         cursor.take();
     }
-    variants > 0 && variants == sealed
+    has_variants
 }
 
 /// Skip one variant's fields, discriminant and separator.
@@ -1804,10 +1772,7 @@ fn parse_impl(cursor: &mut Cursor<'_>, scope: &Scope, found: &mut Found) {
 fn impl_owner(head: &[Token]) -> Option<Owner> {
     let texts: Vec<&str> = head.iter().map(|token| token.text.as_str()).collect();
     let (association, target) = match texts.iter().position(|text| *text == "for") {
-        Some(position) => (
-            Association::Trait,
-            texts.get(position.saturating_add(1)..).unwrap_or_default(),
-        ),
+        Some(position) => (Association::Trait, texts.get(position.checked_add(1)?..)?),
         None => (Association::Inherent, texts.as_slice()),
     };
     let before_generics = match target.iter().position(|text| *text == "<") {
@@ -1923,12 +1888,14 @@ fn resolve(tokens: &[Token], owner: Option<&Owner>) -> Vec<String> {
 /// Split tokens on a separator that is not nested inside a delimiter.
 fn split_top_level(tokens: &[Token], separator: &str) -> Vec<Vec<Token>> {
     let mut parts = vec![Vec::new()];
-    let mut depth = 0_usize;
+    let mut nested = Vec::new();
     for token in tokens {
         match token.text.as_str() {
-            "(" | "[" | "{" | "<" => depth = depth.saturating_add(1),
-            ")" | "]" | "}" | ">" => depth = depth.saturating_sub(1),
-            text if text == separator && depth == 0 => {
+            "(" | "[" | "{" | "<" => nested.push(token),
+            ")" | "]" | "}" | ">" => {
+                nested.pop();
+            },
+            text if text == separator && nested.is_empty() => {
                 parts.push(Vec::new());
                 continue;
             },
@@ -2266,12 +2233,14 @@ fn results_in(result: &[String], target: &str) -> bool {
 /// The first type argument of a generic list, up to the first top-level comma.
 fn split_first_argument(tokens: &[String]) -> Vec<String> {
     let mut argument = Vec::new();
-    let mut depth = 0_usize;
+    let mut nested = Vec::new();
     for token in tokens {
         match token.as_str() {
-            "<" | "(" | "[" => depth = depth.saturating_add(1),
-            ">" | ")" | "]" if depth > 0 => depth = depth.saturating_sub(1),
-            ">" | ")" | "]" | "," if depth == 0 => break,
+            "<" | "(" | "[" => nested.push(token),
+            ">" | ")" | "]" if !nested.is_empty() => {
+                nested.pop();
+            },
+            ">" | ")" | "]" | "," if nested.is_empty() => break,
             _ => {},
         }
         argument.push(token.clone());
@@ -2364,7 +2333,7 @@ fn matches_spec(signature: &Signature, parameters: &[String], result: &str) -> b
 /// Print what was examined, and what the frozen file lists that does not exist yet.
 ///
 /// The absent half is the point: it makes this gate a milestone view of the frozen API while the milestones are still arriving, and it is stated as reporting rather than as passing, because a listed type nobody has written is not a type that conforms.
-fn report(control: &Control, surface: &Surface) {
+fn report(control: &Control, surface: &Surface) -> io::Result<()> {
     let published: Vec<&Member> = surface.published().collect();
     let files: usize = published.iter().map(|member| member.files).sum();
     let types: usize = published
@@ -2376,7 +2345,11 @@ fn report(control: &Control, surface: &Surface) {
         .map(|member| member.public_functions().count())
         .sum();
     let crates = published.len();
-    let listed = control.frozen.len().saturating_add(control.exempt.len());
+    let listed = control
+        .frozen
+        .len()
+        .checked_add(control.exempt.len())
+        .ok_or_else(|| io::Error::other("public type count overflow"))?;
     println!(
         "api: read docs/api-frozen.toml: {frozen} frozen projections, {exempt} exempt types, \
          {forbidden} forbidden shapes.",
@@ -2390,7 +2363,9 @@ fn report(control: &Control, surface: &Surface) {
     );
 
     let absent = absent_types(control, surface);
-    let present = listed.saturating_sub(absent.len());
+    let present = listed
+        .checked_sub(absent.len())
+        .ok_or_else(|| io::Error::other("more absent types than listed types"))?;
     println!(
         "api: {present} of {listed} listed types exist and were checked; {count} arrive with a \
          later milestone and are reported, not failed on:",
@@ -2402,6 +2377,7 @@ fn report(control: &Control, surface: &Surface) {
     println!(
         "api: every sealed public input remains obtainable from an entry point a caller can reach."
     );
+    Ok(())
 }
 
 /// The derived policy space those constants are generated from.
