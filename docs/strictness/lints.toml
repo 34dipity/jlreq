@@ -147,7 +147,7 @@
 "crates/jlreq-core/examples/minimal.rs" = 1
 "crates/jlreq-core/src/generated.rs" = 29
 "crates/jlreq-core/src/paragraph.rs" = 11
-"crates/jlreq-core/src/pipeline/adjustment.rs" = 63
+"crates/jlreq-core/src/pipeline/adjustment.rs" = 62
 "crates/jlreq-core/src/pipeline/composition.rs" = 53
 "crates/jlreq-core/src/pipeline/placement.rs" = 22
 "crates/jlreq-core/src/pipeline/ruby.rs" = 56

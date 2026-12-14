@@ -286,7 +286,7 @@ pub(super) fn expansion_ceiling(
     match style.japanese_latin_expansion_ceiling() {
         JapaneseLatinExpansionCeiling::HalfEm => half_rounded_up(weight),
         JapaneseLatinExpansionCeiling::ThirdEm => {
-            weight.saturating_add(2).checked_div(3).unwrap_or(0)
+            crate::arith::Em720::new(240).resolve_units(weight)
         },
         JapaneseLatinExpansionCeiling::Rigid => quarter_rounded_up(weight),
     }
