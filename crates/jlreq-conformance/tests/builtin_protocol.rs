@@ -424,6 +424,30 @@ fn wire_wide_group_reading_reuses_the_distributed_leading_share() {
 }
 
 #[test]
+fn wire_equal_base_ranges_keep_their_own_ruby_distributions() {
+    for (a, b, first, second) in [
+        (2501, 1000, 0, 751),
+        (1000, 2501, 751, 0),
+        (2501, 3000, 250, 126),
+        (3000, 2501, 126, 250),
+        (2501, 2501, 126, 126),
+    ] {
+        let mut request = group_request("horizontal-tb", 3, a);
+        let other = group_request("horizontal-tb", 3, b);
+        request["constructs"]
+            .as_array_mut()
+            .expect("constructs")
+            .push(other["constructs"][1].clone());
+        let response = wire_layout("same-base", &request).expect("two readings on one base");
+        let readings = &response["lines"][0]["attachments"];
+        assert_eq!(readings[0]["construct"], 1);
+        assert_eq!(readings[1]["construct"], 2);
+        assert_eq!(readings[0]["inline"], first, "{a} {b} {readings}");
+        assert_eq!(readings[1]["inline"], second, "{a} {b} {readings}");
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
