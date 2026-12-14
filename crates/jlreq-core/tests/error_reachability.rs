@@ -618,6 +618,56 @@ fn flow_witnesses() -> Result<Vec<Witness>, Box<dyn Error>> {
     Ok(found)
 }
 
+fn page_witnesses() -> Result<Vec<Witness>, Box<dyn Error>> {
+    use jlreq_core::{
+        DividableTable, Illustration, IllustrationSide, PageGrid, PagePlan, WrappedIllustration,
+    };
+    let paragraph =
+        Paragraph::builder(text("日", 1_000)?, InlineExtent::from_units(1_000)).build()?;
+    let grid = PageGrid::new(1_000, 1, 3, 1)?;
+    let cell = InlineExtent::from_units(500);
+    let depth = BlockExtent::from_units(500);
+    let image = WrappedIllustration::new(
+        Illustration::new(Size::square(500)?),
+        IllustrationSide::InlineEnd,
+    );
+    let mut found = Vec::new();
+    for (code, plan) in [
+        (
+            "input.invalid-footnote-anchor",
+            PagePlan::new(grid).with_footnote(0, 1, &[(cell, depth)])?,
+        ),
+        (
+            "input.invalid-illustration-anchor",
+            PagePlan::new(grid).with_illustration(1, image),
+        ),
+        (
+            "input.invalid-table-anchor",
+            PagePlan::new(grid).with_table(0, 1, DividableTable::new(cell, &[depth])),
+        ),
+        (
+            "layout.table-does-not-fit",
+            PagePlan::new(grid).with_table(
+                0,
+                0,
+                DividableTable::new(cell, &[BlockExtent::from_units(3_001)]),
+            ),
+        ),
+        (
+            "layout.line-does-not-fit",
+            PagePlan::new(PageGrid::new(500, 2, 1, 1)?),
+        ),
+    ] {
+        let result = Composer::new().compose_pages(&paragraph, &Style::default(), &plan);
+        let produced = match result {
+            Ok(_) => Vec::new(),
+            Err(error) => vec![error.code().to_owned()],
+        };
+        found.push(Witness { code, produced });
+    }
+    Ok(found)
+}
+
 #[test]
 fn every_published_code_is_produced_by_some_input() -> Result<(), Box<dyn Error>> {
     if !reference_is_present() {
@@ -628,6 +678,7 @@ fn every_published_code_is_produced_by_some_input() -> Result<(), Box<dyn Error>
     let mut all = witnesses()?;
     all.extend(composed_witnesses()?);
     all.extend(flow_witnesses()?);
+    all.extend(page_witnesses()?);
     for witness in &all {
         if !witness.produced.iter().any(|code| code == witness.code) {
             wrong.push(format!(

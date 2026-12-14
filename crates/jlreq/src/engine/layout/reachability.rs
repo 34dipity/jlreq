@@ -272,6 +272,32 @@ fn page_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), W
             Vec::<jlreq_core::PagePosition>::new(),
         )),
     ));
+    let options = LayoutOptions::for_pages(page);
+    let mut book = DocumentBuilder::new("日");
+    book.heading(
+        "chapter",
+        0..FIRST_BASE_END,
+        crate::BlockHeading::new(2).map_err(|e| e.to_string())?,
+    )?;
+    found.push((
+        "layout.line-does-not-fit",
+        code_of(jlreq::layout_document(
+            &book.build()?,
+            fonts,
+            options.clone(),
+        )),
+    ));
+    let mut tabbed = DocumentBuilder::new("日");
+    let cell = options.font_size;
+    let mut table = jlreq::Table::from_dimensions(cell.inline_extent(), vec![cell.block_extent()])?;
+    table.caption.push(cell.block_extent());
+    tabbed
+        .paragraph("p", 0..FIRST_BASE_END)?
+        .table("table", jlreq::Anchor::new("p", 0), table)?;
+    found.push((
+        "layout.table-does-not-fit",
+        code_of(jlreq::layout_document(&tabbed.build()?, fonts, options)),
+    ));
     Ok(())
 }
 

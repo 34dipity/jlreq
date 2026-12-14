@@ -78,6 +78,9 @@ Codes are compatibility keys; messages may change.
 
 | Code | Meaning |
 | --- | --- |
+| `input.invalid-footnote-anchor` | A footnote must refer to the start of a cluster in a body paragraph. |
+| `input.invalid-illustration-anchor` | An illustration must refer to the start of a cluster in a body paragraph. |
+| `input.invalid-table-anchor` | A table must refer to the start of a cluster in a body paragraph. |
 | `input.invalid-region-extent` | A region, or one of a plan's stated leading regions, offers no positive block extent. |
 | `input.invalid-region-gap` | The gap between two lines of a region is negative. |
 | `input.invalid-region-count` | A plan is capped at no regions at all. |
@@ -133,6 +136,8 @@ Codes are compatibility keys; messages may change.
 | `compose.tab-stop-limit` | The paragraph exceeds the tab-stop limit. |
 | `compose.transition-limit` | Exact search exceeds the configured transition budget. |
 | `compose.invariant` | An internal composition invariant failed. |
+| `layout.line-does-not-fit` | The page grid and the placement constraints leave no complete layout. |
+| `layout.table-does-not-fit` | The table has invalid measurements or a required row group exceeds a whole column. |
 
 ## Layout diagnostics
 
