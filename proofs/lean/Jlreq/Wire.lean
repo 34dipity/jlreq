@@ -1145,4 +1145,62 @@ private theorem racket_records_witness :
       readStream (fun _ _ => .inr []) [[10], [65]] :=
   racket_records (fun _ _ => .inr []) [[10], [65]]
 
+/-- Parameters extracted from the chunk reader in the Haskell executable. -/
+structure ChunkLoop where
+  /-- Largest buffer requested from the input handle. -/
+  request : Nat
+  /-- First byte excluded from a record. -/
+  delimiter : UInt8
+  /-- Maximum payload length. -/
+  limit : Nat
+  /-- Maximum length of the input stream. -/
+  total : Nat
+  /-- Whether the line wins a simultaneous overflow. -/
+  ties : Bool
+
+/-- The renamed Haskell reader requests a bounded chunk and breaks at LF. -/
+def haskellLoop : ChunkLoop :=
+  ⟨16384, 10, 1048576, 268435456, false⟩
+
+/-- The stream counter excludes the unfinished record until the reader returns it. -/
+def haskellCharge (program : ChunkLoop) (total size added : Nat) (delimiter : Bool) : Capacity :=
+  let count := size + added
+  let used := total + count + (if delimiter then 1 else 0)
+  if count > program.limit ∧ (if program.ties then total + program.limit ≤ program.total
+      else total + program.limit < program.total) then .inl true
+  else if used > program.total then .inl false
+  else .inr (program.limit - count, program.total - used)
+
+/-- The first excess byte selects the same failure in a partial or complete record. -/
+theorem haskell_charge (total size added : Nat) (delimiter : Bool)
+    (record : size ≤ 1048576) (input : total + size ≤ 268435456) :
+    haskellLoop.delimiter = 10 ∧
+    haskellCharge haskellLoop total size added delimiter =
+      charge (.inr (1048576 - size, 268435456 - (total + size))) added (if delimiter then 1 else 0) := by
+  constructor
+  · decide
+  unfold haskellLoop
+  dsimp [haskellCharge, charge]
+  generalize (if delimiter then 1 else 0) = extra
+  repeat' split
+  all_goals first | rfl | omega | simp <;> omega
+
+/-- Every intermediate count fits a signed Int even on a 32-bit host. -/
+theorem haskell_count_safe (total size added : Nat) (input : total + size ≤ haskellLoop.total)
+    (read : added ≤ haskellLoop.request) :
+    0 < haskellLoop.request ∧ total + size + added + 1 < 2 ^ 31 ∧ total + haskellLoop.limit < 2 ^ 31 := by
+  simp [haskellLoop] at *
+  omega
+
+/-- Exactly one byte beyond simultaneous limits. -/
+private theorem haskell_charge_witness :
+    haskellLoop.delimiter = 10 ∧ haskellCharge haskellLoop 267386880 1048576 1 false =
+      charge (.inr (1048576 - 1048576, 268435456 - (267386880 + 1048576))) 1 0 :=
+  haskell_charge 267386880 1048576 1 false (by decide) (by decide)
+
+/-- A full input followed by a full buffer. -/
+private theorem haskell_count_safe_witness :
+    0 < haskellLoop.request ∧ 268435456 + 0 + 16384 + 1 < 2 ^ 31 ∧ 268435456 + haskellLoop.limit < 2 ^ 31 :=
+  haskell_count_safe 268435456 0 16384 (by decide) (by decide)
+
 end Jlreq.Wire

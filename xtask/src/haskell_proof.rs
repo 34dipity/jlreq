@@ -2162,6 +2162,8 @@ mod tests {
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private executable snapshot"]
     fn the_renamed_chunk_reader_preserves_limits_delimiters_and_unused_input() {
+        use crate::reader_proof::{Outcome, Reader};
+
         let root = shared::workspace_root().expect("workspace root");
         let scratch = write::Scratch::empty("haskell-chunk-reader").expect("fixture");
         let project = scratch.path();
@@ -2173,11 +2175,21 @@ mod tests {
         let source = fs::read_to_string(&main).expect("entry point");
         let native = extract().expect("resolved chunk loop");
         assert_eq!(native, "chunks\t16384\t10\t1048576\t268435456\t<\n");
+        let reader = Reader::HaskellChunks;
+        reader
+            .check(project, &native, Outcome::Accepted)
+            .expect("chunk proof");
         for (before, after, expected) in chunk_changes() {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&main, source.replace(before, after).as_bytes()).expect("reader change");
             match expected {
-                Some(program) => assert_eq!(extract().expect("changed chunk program"), program),
+                Some(program) => {
+                    let changed = extract().expect("changed chunk program");
+                    assert_eq!(changed, program);
+                    reader
+                        .check(project, &changed, Outcome::Counterexample)
+                        .expect("changed semantics");
+                },
                 None => assert!(
                     extract()
                         .expect_err("unverified loop")
@@ -2188,7 +2200,11 @@ mod tests {
             }
         }
         write::file(&main, source.as_bytes()).expect("restore");
-        assert_eq!(extract().expect("restored chunk reader"), native);
+        let restored = extract().expect("restored chunk reader");
+        assert_eq!(restored, native);
+        reader
+            .check(project, &restored, Outcome::Accepted)
+            .expect("restored proof");
     }
 
     #[test]

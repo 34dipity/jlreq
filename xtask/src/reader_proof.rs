@@ -25,6 +25,7 @@ fn invalid(problem: impl Into<String>) -> io::Error {
 #[derive(Clone, Copy)]
 pub(crate) enum Reader {
     Haskell,
+    HaskellChunks,
     Ocaml,
     OcamlLoop,
     RacketLoop,
@@ -34,6 +35,11 @@ pub(crate) enum Reader {
 impl Reader {
     fn definition(self) -> (&'static str, &'static str, &'static str) {
         match self {
+            Self::HaskellChunks => (
+                "chunks",
+                "def haskellLoop : ChunkLoop :=\n",
+                "theorem haskell_charge ",
+            ),
             Self::Haskell => (
                 "all-chars",
                 "def haskellBlank (chars : List Char) : Bool :=\n",
@@ -73,7 +79,7 @@ impl Reader {
             Self::Haskell | Self::Racket if char::from_u32(number).is_some() => {
                 Ok(format!("Char.ofNat {number}"))
             },
-            Self::OcamlLoop | Self::RacketLoop => Ok(field.to_owned()),
+            Self::HaskellChunks | Self::OcamlLoop | Self::RacketLoop => Ok(field.to_owned()),
             Self::Ocaml if u8::try_from(number).is_ok() => Ok(field.to_owned()),
             Self::Haskell | Self::Ocaml | Self::Racket => {
                 Err(invalid("invalid character in reader program"))
@@ -89,6 +95,15 @@ impl Reader {
         if fields.next() != Some(self.definition().0) {
             return Err(invalid("unsupported reader operation"));
         }
+        let ties = if matches!(self, Self::HaskellChunks) {
+            match fields.next_back() {
+                Some("<") => false,
+                Some("<=") => true,
+                _ => return Err(invalid("unknown limit comparison")),
+            }
+        } else {
+            false
+        };
         let operands = fields
             .map(|s| self.literal(s))
             .collect::<io::Result<Vec<_>>>()?;
@@ -97,6 +112,15 @@ impl Reader {
         }
         let values = operands.join(", ");
         Ok(match self {
+            Self::HaskellChunks => {
+                let [request, delimiter, limit, total] = operands.as_slice() else {
+                    return Err(invalid("expected chunk size, delimiter, and both limits"));
+                };
+                delimiter
+                    .parse::<u8>()
+                    .map_err(|error| invalid(error.to_string()))?;
+                format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
+            },
             Self::Haskell => format!("  chars.all [{values}].contains"),
             Self::Racket => format!("  decide (skipChars [{values}] chars 0 = chars.length)"),
             Self::OcamlLoop | Self::RacketLoop => {
@@ -114,6 +138,9 @@ impl Reader {
 
     fn counterexample(self, report: &str) -> bool {
         match self {
+            Self::HaskellChunks => {
+                report.contains("is false") || report.contains("a possible counterexample")
+            },
             Self::Racket => {
                 report.contains("is false")
                     && report.contains("UInt8.toNat 9")

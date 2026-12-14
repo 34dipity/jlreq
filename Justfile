@@ -713,6 +713,7 @@ racket-gate:
 # Prove the Haskell blank guard and reject a change to the native character set.
 haskell-reader-proof:
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_loop_tests_the_decoded_text_before_answering -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_chunk_reader_preserves_limits_delimiters_and_unused_input -- --ignored --exact --nocapture
 
 # Prove the OCaml byte loop and blank guard with changed limits, delimiters, and whitespace as controls.
 ocaml-reader-proof:

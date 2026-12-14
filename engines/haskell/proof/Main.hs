@@ -44,11 +44,11 @@ main :: IO ()
 main = do
   arguments <- getArgs
   case arguments of
-    [libdir, output] -> runGhc (Just libdir) (extract output False)
-    [libdir, output, "reader"] -> runGhc (Just libdir) (extract output True)
-    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader]"
+    [libdir, output] -> runGhc (Just libdir) (extract output Nothing)
+    [libdir, output, mode] | mode `elem` ["reader","framing"] -> runGhc (Just libdir) (extract output (Just mode))
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing]"
 
-extract :: FilePath -> Bool -> Ghc ()
+extract :: FilePath -> Maybe String -> Ghc ()
 extract output readInput = do
   initial <- getSessionDynFlags
   logger <- getLogger
@@ -71,13 +71,13 @@ extract output readInput = do
   modelGroup <- renamed modelChecked
   loaded <- load LoadAllTargets
   case loaded of Failed -> liftIO (fail "production module load failed"); Succeeded -> pure ()
-  if readInput
-    then selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader
-    else extractClassification modelGroup summaries
+  case readInput of
+    Just mode -> selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader mode
+    Nothing -> extractClassification modelGroup summaries
 
 -- | Read the blank guard in the successful decoding branch of the executable.
-reader :: HsGroup GhcRn -> Ghc ()
-reader entry = do
+reader :: String -> HsGroup GhcRn -> Ghc ()
+reader mode entry = do
   let builtin owner name = externalName owner name False
   catchIO <- builtin "Control.Exception" "catch"
   decode <- builtin "Data.Text.Encoding" "decodeUtf8'"
@@ -106,11 +106,12 @@ reader entry = do
             | Just (readOne,[used,input]) <- applicationView (unLoc source), qualified readOne == "Main.readOne"
             , expressionName used == Just total, expressionName input == Just rest -> do
                 record <- patternVariable next
-                (bytes,action) <- readerRecord record recordCase
+                (bytes,action) <- readerRecord line record recordCase
                 textGuard (decode,every,member,inject,unpack,alternative) (line,count,bytes) action
           _ -> Left "expected the record read as the first loop action"
   liftIO $ case checked of
     Left reason -> fail ("reader: " ++ reason)
+    Right _ | mode == "framing" -> either (fail . ("reader: " ++)) putStrLn (chunkReader entry)
     Right alphabet -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
 
 readerStatements :: LHsExpr GhcRn -> [StmtLR GhcRn GhcRn (LHsExpr GhcRn)]
@@ -121,20 +122,21 @@ readerStatements body = case stripExpression (unLoc body) of
 refers :: String -> LHsExpr GhcRn -> Bool
 refers target operand = (qualified <$> expressionName operand) == Just target
 
-readerRecord :: Name -> LHsExpr GhcRn -> Either String (Name,LHsExpr GhcRn)
-readerRecord record recordCase = case stripExpression (unLoc recordCase) of
+readerRecord :: Name -> Name -> LHsExpr GhcRn -> Either String (Name,LHsExpr GhcRn)
+readerRecord line record recordCase = case stripExpression (unLoc recordCase) of
   HsCase _ actual (MG _ alternatives)
     | expressionName actual == Just record
     , [L _ Match {m_pats=stop}, L _ Match {m_pats=present,m_grhss=result}] <- unLoc alternatives
     , [L _ ConPat {pat_con=absent,pat_args=PrefixCon []}] <- unLoc stop
     , qualified (unWithUserRdr (unLoc absent)) == "GHC.Internal.Maybe.Nothing"
-    , [L _ ConPat {pat_con=found,pat_args=PrefixCon [L _ (TuplePat _ [input,_,_] Boxed)]}] <- unLoc present
+    , [L _ ConPat {pat_con=found,pat_args=PrefixCon [L _ (TuplePat _ [input,consumed,suffix] Boxed)]}] <- unLoc present
     , qualified (unWithUserRdr (unLoc found)) == "GHC.Internal.Maybe.Just" -> do
         bytes <- patternVariable input
         actions <- unguarded result
-        case readerStatements actions of
-          [BindStmt _ _ decoded,LetStmt {},LastStmt {}] -> pure (bytes,decoded)
-          _ -> Left "the first record action must decode the input"
+        total <- patternVariable consumed
+        rest <- patternVariable suffix
+        decoded <- readerTail (line,total,rest) actions
+        pure (bytes,decoded)
   _ -> Left "expected the actual record returned by readOne"
 
 textGuard :: (Name,Name,Name,Name,Name,Name) -> (Name,Name,Name) -> LHsExpr GhcRn -> Either String String
@@ -173,6 +175,158 @@ readAlphabet member predicate = case stripExpression (unLoc predicate) of
     , samePackage section eqName, qualified section == "GHC.Internal.Prim.rightSection"
     , expressionName resolved == Just member, textLiteral characters == Just alphabet -> Right alphabet
   _ -> Left "expected a section over the resolved membership test"
+
+-- | Preserve lexical identities for every bound value in the chunk loop.
+data ReadTerm
+  = Bound Name [ReadTerm] | Primitive String [ReadTerm] | Decimal String | Message String
+  | Branch ReadTerm ReadTerm ReadTerm | Triple ReadTerm ReadTerm ReadTerm | Delimiter String
+  deriving Eq
+
+readTerm :: LHsExpr GhcRn -> Either String ReadTerm
+readTerm value
+  | Just number <- classInteger value = pure (Decimal number)
+  | Just literal <- textLiteral value = pure (Message literal)
+  | Just (callee,args) <- applicationView body = apply callee <$> traverse readTerm args
+  | otherwise = case body of
+      OpApp _ lhs op rhs | Just callee <- expressionName op -> apply callee <$> traverse readTerm [lhs,rhs]
+      HsIf _ cond yes no -> Branch <$> readTerm cond <*> readTerm yes <*> readTerm no
+      ExplicitTuple _ [Present _ a,Present _ b,Present _ c] Boxed -> Triple <$> readTerm a <*> readTerm b <*> readTerm c
+      XExpr ExpandedThingRn {xrn_orig=OrigExpr original,xrn_expanded=expanded}
+        | SectionR _ operator literal <- original
+        , expressionName operator == Just eqName, Just n <- classInteger literal
+        , Just (section,[resolved,byte]) <- applicationView expanded
+        , samePackage section eqName, qualified section == "GHC.Internal.Prim.rightSection"
+        , expressionName resolved == Just eqName, classInteger byte == Just n -> pure (Delimiter n)
+      _ -> Left "unsupported expression in the record reader"
+  where
+    body = stripExpression (unLoc value)
+    apply callee = case nameModule_maybe callee of
+      Nothing -> Bound callee
+      Just _ -> Primitive (qualified callee)
+
+variable :: Name -> ReadTerm
+variable name = Bound name []
+
+expectRead :: String -> LHsExpr GhcRn -> ReadTerm -> Either String ()
+expectRead label actual expected = do
+  program <- readTerm actual
+  unless (program == expected) (Left ("unexpected " ++ label))
+
+-- | Check stderr, exit status, and the unique recursive call with its unused suffix.
+checkFatal :: HsGroup GhcRn -> Either String ()
+checkFatal entry = do
+  (args,body) <- functionBodyNamed entry "Main.fatal" 1
+  case (args,readerStatements body) of
+    ([message],[BodyStmt _ write _ _,LastStmt _ abort _ _]) -> do
+      expectRead "diagnostic" write (Primitive "GHC.Internal.IO.Handle.Text.hPutStrLn"
+        [Primitive "GHC.Internal.IO.StdHandles.stderr" [], Primitive "GHC.Internal.Base.++" [Message "jlreq: ",variable message]])
+      expectRead "exit status" abort (Primitive "GHC.Internal.System.Exit.exitWith"
+        [Primitive "GHC.Internal.IO.Exception.ExitFailure" [Decimal "2"]])
+    _ -> Left "unverified error handling"
+
+readerTail :: (Name,Name,Name) -> LHsExpr GhcRn -> Either String (LHsExpr GhcRn)
+readerTail (line,total,suffix) actions = case readerStatements actions of
+  [BindStmt _ result decoded, LetStmt _ (HsValBinds _ (XValBindsLR (NValBinds bindings []))),LastStmt _ call _ _]
+    | [FunBind {fun_id=following,fun_matches=MG _ matches}] <- [v | (_,vs) <- bindings, L _ v <- vs]
+    , [L _ Match {m_pats=patterns,m_grhss=increment}] <- unLoc matches, null (unLoc patterns) -> do
+        left <- patternVariable result
+        successor <- unguarded increment
+        expectRead "line counter" successor (Primitive "GHC.Internal.Num.+" [variable line, Decimal "1"])
+        let force a b = Primitive "GHC.Internal.Prim.seq" [variable a,b]
+            next = unLoc following
+        expectRead "loop arguments" call (force next (force left (Primitive "Main.loop" (map variable [next,total,left,suffix]))))
+        pure decoded
+  _ -> Left "expected line and budget updates after decoding"
+
+-- | Extract the two guards, including the local bindings scoped over their actions.
+chunkReader :: HsGroup GhcRn -> Either String String
+chunkReader entry = do
+  checkFatal entry
+  outer <- outerBindings entry "Main.readOne"
+  case ([matches | (name,matches) <- functions entry, qualified name == "Main.readOne"],outer) of
+    ([MG _ clauses],[FunBind {fun_id=local,fun_matches=MG _ gather}])
+      | [L _ Match {m_pats=arguments,m_grhss=body}] <- unLoc clauses, [amount] <- unLoc arguments
+      , [L _ Match {m_pats=parameters,m_grhss=GRHSs {grhssGRHSs=guards,grhssLocalBinds=EmptyLocalBinds _}}] <- unLoc gather
+      , [size,pieces,buffer] <- unLoc parameters
+      , [L _ (GRHS _ [L _ (BodyStmt _ empty _ _)] refill),L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] consume)] <- NonEmpty.toList guards
+      , refers "GHC.Internal.Base.otherwise" fallback -> do
+          start <- directResult body
+          let recurse = Bound (unLoc local)
+          expectRead "initial accumulator" start (recurse [Decimal "0",Primitive (qualified (getName nilDataCon)) []])
+          total <- variable <$> patternVariable amount
+          count <- variable <$> patternVariable size
+          parts <- variable <$> patternVariable pieces
+          rest <- variable <$> patternVariable buffer
+          expectRead "empty buffer guard" empty (noInput rest)
+          request <- readMore (recurse,total,count,parts) refill
+          chargeChunk (recurse,total,count,parts,rest) request consume
+    _ -> Left "unsupported record recursion"
+
+noInput :: ReadTerm -> ReadTerm
+noInput value = Primitive "Data.ByteString.null" [value]
+
+recordBytes :: ReadTerm -> ReadTerm -> ReadTerm -> ReadTerm
+recordBytes parts used suffix = Primitive "GHC.Internal.Maybe.Just"
+  [Triple (Primitive "Data.ByteString.concat" [Primitive "GHC.Internal.List.reverse" [parts]]) used suffix]
+
+emptyBytes :: ReadTerm
+emptyBytes = Primitive "Data.ByteString.Internal.Type.empty" []
+
+plusBytes :: ReadTerm -> ReadTerm -> ReadTerm
+plusBytes a b = Primitive "GHC.Internal.Num.+" [a,b]
+
+readMore :: ([ReadTerm] -> ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> LHsExpr GhcRn -> Either String String
+readMore (recurse,total,count,parts) refill = case readerStatements refill of
+  [BindStmt _ incoming fetch,LastStmt _ action _ _]
+    | Just (obtain,[handle,quantity]) <- applicationView (unLoc fetch), qualified obtain == "Data.ByteString.hGetSome"
+    , refers "GHC.Internal.IO.StdHandles.stdin" handle, Just request <- classInteger quantity -> do
+        more <- variable <$> patternVariable incoming
+        let eof = Branch (Primitive "GHC.Internal.Classes.==" [count,Decimal "0"])
+              (Primitive "GHC.Internal.Maybe.Nothing" []) (recordBytes parts (plusBytes total count) emptyBytes)
+        expectRead "EOF branch" action (Branch (noInput more) (Primitive "GHC.Internal.Base.pure" [eof]) (recurse [count,parts,more]))
+        pure request
+  _ -> Left "unverified input source"
+
+chargeChunk :: ([ReadTerm] -> ReadTerm,ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> String -> LHsExpr GhcRn -> Either String String
+chargeChunk (recurse,total,size,parts,buffer) request consume = case readerStatements consume of
+  [LetStmt _ (HsValBinds _ (XValBindsLR (NValBinds bindings []))),LastStmt _ action _ _]
+    | [PatBind {pat_lhs=L _ (TuplePat _ [input,tailPat] Boxed),pat_rhs=values},
+       FunBind {fun_id=countId,fun_matches=MG _ counts}, FunBind {fun_id=usedId,fun_matches=MG _ totals}] <- [v | (_,vs) <- bindings, L _ v <- vs]
+    , [L _ Match {m_pats=p,m_grhss=measure}] <- unLoc counts, null (unLoc p)
+    , [L _ Match {m_pats=q,m_grhss=addition}] <- unLoc totals, null (unLoc q) -> do
+        part <- variable <$> patternVariable input
+        suffix <- variable <$> patternVariable tailPat
+        let count = variable (unLoc countId)
+            used = variable (unLoc usedId)
+            chunks = Primitive (qualified (getName consDataCon)) [part,parts]
+            bytes = recordBytes chunks used (Primitive "Data.ByteString.drop" [Decimal "1",suffix])
+            accept = Branch (noInput suffix) (recurse [count,chunks,emptyBytes]) (Primitive "GHC.Internal.Base.pure" [bytes])
+        splitAtByte <- unguarded values >>= readTerm
+        payload <- unguarded measure
+        charged <- unguarded addition
+        expectRead "record length" payload (plusBytes size (Primitive "Data.ByteString.length" [part]))
+        expectRead "stream length" charged (plusBytes (plusBytes total count) (Branch (noInput suffix) (Decimal "0") (Decimal "1")))
+        case splitAtByte of
+          Primitive "Data.ByteString.break" [Delimiter byte,actual] | actual == buffer ->
+            readTerm action >>= chargeGuards (request,byte,count,total,used,accept)
+          _ -> Left "expected a break on the first delimiter"
+  _ -> Left "missing chunk split and byte counts"
+
+chargeGuards :: (String,String,ReadTerm,ReadTerm,ReadTerm,ReadTerm) -> ReadTerm -> Either String String
+chargeGuards (request,byte,count,total,used,accept) program = case program of
+  Branch (Primitive "GHC.Internal.Classes.&&"
+           [Primitive "GHC.Internal.Classes.>" [amount,Decimal limit],
+            Primitive op [threshold,Decimal maximumBytes]])
+         (Primitive "Main.fatal" [Message onLine])
+         (Branch (Primitive "GHC.Internal.Classes.>" [charged,Decimal stream])
+                 (Primitive "Main.fatal" [Message onStream]) result)
+    | amount == count, threshold == plusBytes total (Decimal limit), maximumBytes == stream
+    , charged == used, result == accept
+    , onLine == "input message exceeds the " ++ limit ++ " byte line limit"
+    , onStream == "input exceeds the " ++ stream ++ " byte total limit"
+    , Just cmp <- lookup op [("GHC.Internal.Classes.<","<"),("GHC.Internal.Classes.<=","<=")] ->
+        Right ("chunks\t" ++ request ++ "\t" ++ byte ++ "\t" ++ limit ++ "\t" ++ stream ++ "\t" ++ cmp)
+  _ -> Left "unverified limit precedence, record output, or suffix"
 
 extractClassification :: HsGroup GhcRn -> [ModSummary] -> Ghc ()
 extractClassification modelGroup summaries = do
