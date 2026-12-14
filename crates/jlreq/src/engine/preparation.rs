@@ -647,11 +647,20 @@ pub(super) fn validate_call(
         .iter()
         .fold(0_usize, |sum, font| sum.saturating_add(font.bytes().len()));
     check_limit(Resource::FontBytes, options.limits.font_bytes, font_bytes)?;
-    check_limit(
-        Resource::Constructs,
-        options.limits.constructs,
-        document.constructs.len(),
-    )
+    if options.page_format.is_none() && !document.images.is_empty() {
+        return Err(LayoutError::invalid_document(
+            "document.requires-pages",
+            None,
+            "anchored objects require a page grid",
+        ));
+    }
+    let limit = options.limits.constructs;
+    let count = document
+        .constructs
+        .len()
+        .checked_add(document.images.len())
+        .ok_or_else(|| LayoutError::resource(Resource::Constructs, limit, usize::MAX))?;
+    check_limit(Resource::Constructs, limit, count)
 }
 
 pub(super) const fn check_limit(

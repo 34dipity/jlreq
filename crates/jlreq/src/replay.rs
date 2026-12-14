@@ -461,11 +461,42 @@ fn write_records(out: &mut String, document: &Document) {
         }
         out.push('\n');
     }
+    write_images(out, document);
     write_spans(out, document);
     write_paragraphs(out, document);
     write_breaks(out, document);
     for construct in &document.constructs {
         write_construct(out, construct);
+    }
+}
+
+fn write_images(out: &mut String, document: &Document) {
+    for (name, anchor, item) in document.illustrations() {
+        out.push_str(RecordKind::Illustration.name());
+        field_quoted(out, ImageField::Id, name);
+        field_quoted(out, ImageField::Target, anchor.block_id());
+        field_usize(out, ImageField::Offset, anchor.offset());
+        field_i32(
+            out,
+            ImageField::Inline,
+            crate::units::raw_inline_extent(item.size.inline()),
+        );
+        field_i32(
+            out,
+            ImageField::Block,
+            crate::units::raw_block_extent(item.size.block()),
+        );
+        let side = if item.side == crate::IllustrationSide::InlineStart {
+            "inline-start"
+        } else {
+            "inline-end"
+        };
+        field_name(out, ImageField::Side, side);
+        if let Some((gap, minimum)) = item.clearance {
+            field_i32(out, ImageField::Gap, crate::units::raw_inline_extent(gap));
+            field_i32(out, ImageField::Cells, minimum);
+        }
+        out.push('\n');
     }
 }
 
@@ -975,6 +1006,7 @@ named!(RecordKind {
     TabStop => "tab-stop",
     Face => "face",
     Block => "block",
+    Illustration => "illustration",
     Span => "span",
     ParagraphStyle => "paragraph-style",
     ParagraphTabStop => "paragraph-tab-stop",
@@ -1043,6 +1075,16 @@ named!(FaceField {
     Variations => "variations",
     Embolden => "embolden",
     Skew => "skew",
+});
+named!(ImageField {
+    Id => "id",
+    Target => "target",
+    Offset => "offset",
+    Inline => "inline",
+    Block => "block",
+    Side => "side",
+    Gap => "gap",
+    Cells => "minimum-cells",
 });
 named!(BlockField {
     Span => "line-span",
@@ -1283,6 +1325,7 @@ struct Reader {
     faces: Vec<Face>,
     spans: Vec<(core::ops::Range<usize>, SpanStyle)>,
     blocks: Vec<crate::DocumentBlock>,
+    images: Vec<crate::document::Anchored<crate::Illustration>>,
     paragraphs: ParagraphGroups,
     breaks: Vec<(BreakKind, usize)>,
     constructs: Vec<DocumentConstruct>,
@@ -1302,6 +1345,7 @@ impl Reader {
             faces: Vec::new(),
             spans: Vec::new(),
             blocks: Vec::new(),
+            images: Vec::new(),
             paragraphs: ParagraphGroups::new(),
             breaks: Vec::new(),
             constructs: Vec::new(),
@@ -1330,6 +1374,13 @@ impl Reader {
             RecordKind::TabStop => self.read_tab_stop(rest),
             RecordKind::Face => self.read_face(rest),
             RecordKind::Block => self.read_block(rest),
+            RecordKind::Illustration => {
+                if !self.document_format {
+                    return Err(unknown_field());
+                }
+                self.images.push(read_image(rest)?);
+                Ok(())
+            },
             RecordKind::Span => self.read_span(rest),
             RecordKind::ParagraphStyle => self.read_paragraph_style(rest),
             RecordKind::ParagraphTabStop => self.read_paragraph_tab_stop(rest),
@@ -1745,6 +1796,9 @@ impl Reader {
         for block in self.blocks {
             builder.block(block)?;
         }
+        for image in self.images {
+            builder.illustration(image.id, image.anchor, image.item)?;
+        }
         for (range, style) in self.spans {
             builder.span(range, style)?;
         }
@@ -1766,6 +1820,42 @@ impl Reader {
             faces: self.faces,
         })
     }
+}
+
+fn read_image(rest: &str) -> Result<crate::document::Anchored<crate::Illustration>, LayoutError> {
+    use ImageField as Key;
+    let fields = fields_of::<Key>(rest)?;
+    let get = |key| {
+        fields
+            .get(key)
+            .ok_or_else(|| malformed("an illustration field is missing"))
+    };
+    let target = crate::Anchor::new(get(Key::Target)?, number(get(Key::Offset)?)?);
+    let dimension = |key| positive_units(get(key)?, OptionKind::ConstructGeometry);
+    let image =
+        crate::Illustration::from_dimensions(dimension(Key::Inline)?, dimension(Key::Block)?)?;
+    let side = match get(Key::Side)? {
+        "inline-start" => crate::IllustrationSide::InlineStart,
+        "inline-end" => crate::IllustrationSide::InlineEnd,
+        _ => return Err(unknown_field()),
+    };
+    let clearance = match (fields.get(Key::Gap), fields.get(Key::Cells)) {
+        (None, None) => None,
+        (Some(gap), Some(count)) => Some((
+            crate::units::inline_extent(non_negative_units(gap, OptionKind::ConstructGeometry)?),
+            number(count)?,
+        )),
+        _ => {
+            return Err(malformed(
+                "a clearance needs a gap and a minimum cell count",
+            ));
+        },
+    };
+    Ok(crate::document::Anchored {
+        id: get(Key::Id)?.to_owned(),
+        anchor: target,
+        item: image.wrapped(side, clearance)?,
+    })
 }
 
 fn read_heading(

@@ -1004,6 +1004,7 @@ impl EditingCell {
 /// Carets, hit testing, and selections therefore retain the positions inside a ligature.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextLayout {
+    pub(crate) illustrations: Vec<crate::PlacedIllustration>,
     pub(crate) blocks: Vec<crate::DocumentBlock>,
     pub(crate) pages: Vec<crate::Page>,
     pub(crate) source: String,
@@ -1017,6 +1018,12 @@ pub struct TextLayout {
 mod page_geometry;
 
 impl TextLayout {
+    /// Physical illustration rectangles in order of reference.
+    #[must_use]
+    pub fn illustrations(&self) -> &[crate::PlacedIllustration] {
+        &self.illustrations
+    }
+
     /// Named paragraphs in source order.
     #[must_use]
     pub fn blocks(&self) -> &[crate::DocumentBlock] {
@@ -2353,6 +2360,7 @@ mod tests {
     #[test]
     fn empty_layout_geometry_queries_are_total() {
         let empty = TextLayout {
+            illustrations: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: String::new(),
@@ -2513,6 +2521,7 @@ mod tests {
 
     fn geometry_layout() -> TextLayout {
         TextLayout {
+            illustrations: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "abXYZq".to_owned(),
@@ -2572,6 +2581,7 @@ mod tests {
     #[test]
     fn empty_line_carets_preserve_both_writing_mode_origins() {
         let empty_horizontal = TextLayout {
+            illustrations: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "A".into(),
@@ -2671,6 +2681,7 @@ mod tests {
         let top_glyphs = vec![top];
         let bottom_glyphs = vec![bottom];
         TextLayout {
+            illustrations: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "ab\n".into(),
@@ -2740,6 +2751,7 @@ mod tests {
             last_in_paragraph: true,
         };
         TextLayout {
+            illustrations: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "abcde".into(),
@@ -2803,6 +2815,7 @@ mod tests {
             last_in_paragraph: true,
         };
         let layout = TextLayout {
+            illustrations: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "abcde".into(),
@@ -2871,6 +2884,7 @@ mod tests {
             });
         }
         TextLayout {
+            illustrations: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "abcdef".to_owned(),
@@ -2921,6 +2935,7 @@ mod tests {
             });
         }
         TextLayout {
+            illustrations: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "abcdef".to_owned(),
@@ -3155,6 +3170,7 @@ mod tests {
             });
         }
         let layout = TextLayout {
+            illustrations: Vec::new(),
             blocks: Vec::new(),
             pages: Vec::new(),
             source: "abcdef".to_owned(),

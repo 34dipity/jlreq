@@ -213,11 +213,26 @@ fn witnesses() -> Result<Vec<Attempt>, WitnessError> {
     construct_parameter_witnesses(&mut found);
     ruby_run_witnesses(&mut found)?;
     paragraph_witnesses(&mut found, &fonts)?;
+    anchor_witnesses(&mut found, &fonts)?;
     block_witnesses(&mut found)?;
     page_witnesses(&mut found, &fonts)?;
     font_witnesses(&mut found)?;
     resource_witnesses(&mut found, &fonts)?;
     Ok(found)
+}
+
+fn anchor_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), WitnessError> {
+    let em = options()?.font_size;
+    let item = jlreq::Illustration::from_dimensions(em, em)?;
+    let mut picture = DocumentBuilder::new(BASE_SOURCE);
+    picture.illustration("image", jlreq::Anchor::new("p", 0), item)?;
+    found.push(("document.invalid-anchor", code_of(picture.clone().build())));
+    picture.paragraph("p", 0..BASE_SOURCE.len())?;
+    found.push((
+        "document.requires-pages",
+        code_of(jlreq::layout_document(&picture.build()?, fonts, options()?)),
+    ));
+    Ok(())
 }
 
 fn block_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {

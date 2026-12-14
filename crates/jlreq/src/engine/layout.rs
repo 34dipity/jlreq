@@ -401,6 +401,7 @@ impl LayoutEngine {
             return Ok(TextLayout {
                 blocks: Vec::new(),
                 pages: Vec::new(),
+                illustrations: Vec::new(),
                 source: String::new(),
                 lines: Vec::new(),
                 fonts: Vec::new(),
@@ -430,6 +431,7 @@ impl LayoutEngine {
         );
         let mut state = LayoutState {
             pages: Vec::new(),
+            illustrations: Vec::new(),
             document,
             fonts,
             options,
@@ -511,6 +513,7 @@ impl LayoutEngine {
             plan.record(trace);
             measured.push(self.measure_paragraph(state, plan, trace)?);
         }
+        let pages = add_pictures(pages, state.document, &measured)?;
         let inputs = measured
             .iter()
             .map(|m| (&m.paragraph, m.plan.policy(options)))
@@ -535,12 +538,27 @@ impl LayoutEngine {
             .call
             .charge_core_operations(self.composer.search_transitions(), options.limits)?;
         for (source, result) in pair_placements(measured, results)? {
+            for &(index, position) in result.illustrations() {
+                let picture = state
+                    .document
+                    .images
+                    .get(index)
+                    .ok_or_else(incomplete_page)?;
+                state.illustrations.push(crate::PlacedIllustration::place(
+                    picture,
+                    position,
+                    options.writing_mode,
+                ));
+            }
             let rows = state.render(source, result.layout(), trace)?;
             for (mut line, &position) in pair_placements(rows, result.positions())? {
                 line.on_page(position, format.grid.em())?;
                 crate::Page::record(&mut state.pages, position, state.lines.len())?;
                 state.lines.push(line);
             }
+        }
+        if state.illustrations.len() != state.document.images.len() {
+            return Err(incomplete_page());
         }
         Ok(())
     }
@@ -1551,6 +1569,27 @@ where
     Ok(sources.into_iter().zip(destinations))
 }
 
+fn add_pictures(
+    mut pages: jlreq_core::PagePlan,
+    document: &Document,
+    measured: &[MeasuredParagraph<'_>],
+) -> Result<jlreq_core::PagePlan, LayoutError> {
+    for (picture, offset) in &document.images {
+        let index = measured.partition_point(|m| m.plan.segment.content.end <= *offset);
+        let p = measured.get(index).ok_or_else(incomplete_page)?;
+        let byte = picture.anchor.offset();
+        let clusters = p.paragraph.text().clusters();
+        if clusters
+            .binary_search_by_key(&byte, |c| c.range().start)
+            .is_err()
+        {
+            return Err(crate::document::invalid_anchor());
+        }
+        pages = pages.with_block_illustration(index, byte, picture.item.core()?);
+    }
+    Ok(pages)
+}
+
 const fn incomplete_page() -> LayoutError {
     LayoutError::invalid_document(
         "document.incomplete-page",
@@ -1560,6 +1599,7 @@ const fn incomplete_page() -> LayoutError {
 }
 
 struct LayoutState<'a> {
+    illustrations: Vec<crate::PlacedIllustration>,
     pages: Vec<crate::Page>,
     document: &'a Document,
     fonts: &'a FontLibrary,
@@ -1762,6 +1802,7 @@ impl LayoutState<'_> {
         TextLayout {
             blocks: document.blocks.clone(),
             pages: self.pages,
+            illustrations: self.illustrations,
             source: document.text.clone(),
             lines: self.lines,
             fonts: retained_fonts,

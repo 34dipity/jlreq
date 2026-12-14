@@ -36,8 +36,8 @@ pub use jlreq_core as core;
 /// `jlreq::style::KinsokuLevel` is the same type as `jlreq_core::style::KinsokuLevel`.
 pub use jlreq_core::style;
 pub use jlreq_core::{
-    BlockExtent, BlockHeading, HeadingStart, InlineExtent, Style, StyleBuilder, StyleError,
-    TrimSide,
+    BlockExtent, BlockHeading, HeadingStart, IllustrationSide, InlineExtent, Style, StyleBuilder,
+    StyleError, TrimSide,
 };
 
 mod document;
@@ -58,8 +58,9 @@ mod units;
 pub mod verify;
 
 pub use document::{
-    Document, DocumentBlock, DocumentBuilder, InlineConstruct, MetricsFrame, ParagraphStyle,
-    RubyKind, RubyOptions, RubyRun, ScriptPosition, SpanStyle, TextRole,
+    Anchor, Document, DocumentBlock, DocumentBuilder, Illustration, InlineConstruct, MetricsFrame,
+    ParagraphStyle, PlacedIllustration, RubyKind, RubyOptions, RubyRun, ScriptPosition, SpanStyle,
+    TextRole,
 };
 pub use engine::{LayoutContext, LayoutEngine};
 pub use error::{LayoutError, OptionKind, Resource};

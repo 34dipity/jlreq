@@ -5,6 +5,10 @@
 #[cfg(kani)]
 mod kani_laws;
 
+mod illustrations;
+pub(crate) use illustrations::Anchored;
+pub use illustrations::{Anchor, Illustration, PlacedIllustration};
+
 use std::ops::Range;
 
 use crate::units::{Positive26_6, non_negative, positive};
@@ -786,16 +790,77 @@ const fn invalid_block_range(range: Range<usize>) -> LayoutError {
     )
 }
 
-fn validate_blocks(text: &str, blocks: &mut [DocumentBlock]) -> Result<(), LayoutError> {
+fn check_name<'a>(
+    id: &'a str,
+    range: Option<Range<usize>>,
+    ids: &mut std::collections::BTreeSet<&'a str>,
+) -> Result<(), LayoutError> {
+    if !ids.insert(id) {
+        return Err(LayoutError::invalid_document(
+            "document.duplicate-block-id",
+            range,
+            "a block name occurs more than once",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) const fn invalid_anchor() -> LayoutError {
+    LayoutError::invalid_document(
+        "document.invalid-anchor",
+        None,
+        "an anchor needs the start of a cluster in a named body paragraph",
+    )
+}
+
+struct References<'a> {
+    names: std::collections::BTreeMap<&'a str, &'a Range<usize>>,
+    boundaries: Vec<usize>,
+}
+
+impl<'a> References<'a> {
+    fn new(text: &str, blocks: &'a [DocumentBlock]) -> Self {
+        let names = blocks
+            .iter()
+            .filter(|block| block.heading().is_none())
+            .map(|block| (block.id(), &block.range))
+            .collect();
+        let boundaries = icu_segmenter::GraphemeClusterSegmenter::new()
+            .segment_str(text)
+            .collect();
+        Self { names, boundaries }
+    }
+
+    fn resolve(&self, anchor: &Anchor) -> Result<usize, LayoutError> {
+        let span = self
+            .names
+            .get(anchor.block_id())
+            .ok_or_else(invalid_anchor)?;
+        span.start
+            .checked_add(anchor.offset())
+            .filter(|byte| span.contains(byte) && self.boundaries.binary_search(byte).is_ok())
+            .ok_or_else(invalid_anchor)
+    }
+
+    fn bind<T>(&self, items: Vec<Anchored<T>>) -> Result<Vec<(Anchored<T>, usize)>, LayoutError> {
+        items
+            .into_iter()
+            .map(|item| self.resolve(&item.anchor).map(|offset| (item, offset)))
+            .collect()
+    }
+}
+
+fn validate_blocks(
+    text: &str,
+    blocks: &mut [DocumentBlock],
+    images: &[Anchored<Illustration>],
+) -> Result<(), LayoutError> {
     let mut ids = std::collections::BTreeSet::new();
     for block in blocks.iter() {
-        if !ids.insert(block.id()) {
-            return Err(LayoutError::invalid_document(
-                "document.duplicate-block-id",
-                Some(block.range()),
-                "a block name occurs more than once",
-            ));
-        }
+        check_name(block.id(), Some(block.range()), &mut ids)?;
+    }
+    for picture in images {
+        check_name(&picture.id, None, &mut ids)?;
     }
     blocks.sort_by_key(|block| block.range.start);
     let mut ranges = paragraph_ranges(text);
@@ -810,6 +875,7 @@ fn validate_blocks(text: &str, blocks: &mut [DocumentBlock]) -> Result<(), Layou
 /// Validated styled text and typed inline constructs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Document {
+    pub(crate) images: Vec<(Anchored<Illustration>, usize)>,
     pub(crate) blocks: Vec<DocumentBlock>,
     pub(crate) text: String,
     pub(crate) spans: Vec<(Range<usize>, SpanStyle)>,
@@ -821,6 +887,13 @@ pub struct Document {
 }
 
 impl Document {
+    /// Illustration names, references, and dimensions in registration order.
+    pub fn illustrations(&self) -> impl Iterator<Item = (&str, &Anchor, Illustration)> {
+        self.images
+            .iter()
+            .map(|(picture, _)| (picture.id.as_str(), &picture.anchor, picture.item))
+    }
+
     pub(crate) fn block_at(&self, offset: usize) -> Option<&DocumentBlock> {
         let index = self
             .blocks
@@ -897,6 +970,7 @@ impl Document {
 /// Incrementally builds a [`Document`] while preserving UTF-8 ranges.
 #[derive(Debug, Clone)]
 pub struct DocumentBuilder {
+    images: Vec<Anchored<Illustration>>,
     blocks: Vec<DocumentBlock>,
     text: String,
     spans: Vec<(Range<usize>, SpanStyle)>,
@@ -913,6 +987,7 @@ impl DocumentBuilder {
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
+            images: Vec::new(),
             blocks: Vec::new(),
             spans: Vec::new(),
             paragraph_styles: Vec::new(),
@@ -921,6 +996,30 @@ impl DocumentBuilder {
             discretionary_breaks: Vec::new(),
             prohibited_breaks: Vec::new(),
         }
+    }
+
+    /// Anchor a measured picture to a named paragraph.
+    ///
+    /// # Errors
+    ///
+    /// Refuses an empty name.
+    /// Building the document checks name uniqueness and reference positions.
+    pub fn illustration(
+        &mut self,
+        id: impl Into<String>,
+        anchor: Anchor,
+        item: Illustration,
+    ) -> Result<&mut Self, LayoutError> {
+        let id = id.into();
+        if id.is_empty() {
+            return Err(LayoutError::invalid_document(
+                "document.invalid-block-id",
+                None,
+                "a picture needs a nonempty name",
+            ));
+        }
+        self.images.push(Anchored { id, anchor, item });
+        Ok(self)
     }
 
     /// Name one paragraph by its byte range, excluding the paragraph separator.
@@ -1385,7 +1484,12 @@ impl DocumentBuilder {
     /// `document.invalid-ruby-run` when a run does not advance on character boundaries.
     /// `document.incomplete-ruby-runs` when the runs stop short of the base or annotation end.
     pub fn build(mut self) -> Result<Document, LayoutError> {
-        validate_blocks(&self.text, &mut self.blocks)?;
+        validate_blocks(&self.text, &mut self.blocks, &self.images)?;
+        let images = if self.images.is_empty() {
+            Vec::new()
+        } else {
+            References::new(&self.text, &self.blocks).bind(self.images)?
+        };
         self.spans.sort_by_key(|(range, _)| range.start);
         self.paragraph_styles.sort_by_key(|(range, _)| range.start);
         self.constructs.sort_by_key(|construct| {
@@ -1428,6 +1532,7 @@ impl DocumentBuilder {
             }
         }
         Ok(Document {
+            images,
             blocks: self.blocks,
             text: self.text,
             spans: self.spans,
