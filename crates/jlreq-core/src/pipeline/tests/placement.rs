@@ -223,6 +223,81 @@ fn construct_lane_width_accounts_for_proportional_outer_boundaries() {
 }
 
 #[test]
+fn invalid_parallel_input_rejects_a_lane_without_a_block_extent() {
+    let paragraph = Paragraph::builder(
+        text("AB").expect("two complete clusters"),
+        crate::axis::InlineExtent::from_units(4_000),
+    )
+    .build()
+    .expect("two measured letters");
+    let input = ConstructPlacement {
+        paragraph: &paragraph,
+        inline: WideOffset::<Inline>::zero(),
+        line_extent: BlockExtent::from_units(1_000),
+    };
+    let mut placed = PlacedBody::default();
+    let segment = furiwake_segment(
+        &paragraph,
+        FuriwakeBodyInput {
+            source: 0..2,
+            columns: 1,
+            line_gap: BlockExtent::zero(),
+        },
+        2,
+    );
+    let mut broken = segment;
+    broken.block_extents.clear();
+    place_furiwake_segment(input, &broken, &mut placed);
+    assert!(placed.clusters.is_empty());
+    assert!(placed.exact_inline.is_empty());
+}
+
+#[test]
+fn invalid_parallel_input_rejects_a_warichu_lane_past_the_source() {
+    let paragraph = Paragraph::builder(
+        text("AB").expect("two complete clusters"),
+        crate::axis::InlineExtent::from_units(4_000),
+    )
+    .build()
+    .expect("two measured letters");
+    let input = ConstructPlacement {
+        paragraph: &paragraph,
+        inline: WideOffset::<Inline>::zero(),
+        line_extent: BlockExtent::from_units(1_000),
+    };
+    let mut placed = PlacedBody::default();
+    let mut segment = warichu_segment(&paragraph, &Style::default(), 0..2, 0..2);
+    segment.second_lane = 1..3;
+    place_warichu_segment(input, &segment, &mut placed);
+    assert!(placed.clusters.is_empty());
+    assert!(placed.exact_inline.is_empty());
+}
+
+#[test]
+fn invalid_parallel_input_rejects_a_tate_chu_yoko_run_past_the_source() {
+    let paragraph = Paragraph::builder(
+        text("AB").expect("two complete clusters"),
+        crate::axis::InlineExtent::from_units(4_000),
+    )
+    .build()
+    .expect("two measured letters");
+    let input = ConstructPlacement {
+        paragraph: &paragraph,
+        inline: WideOffset::<Inline>::zero(),
+        line_extent: BlockExtent::from_units(1_000),
+    };
+    let mut placed = PlacedBody::default();
+    crate::pipeline::special::place_tate_chu_yoko_group(
+        input,
+        0..3,
+        BlockExtent::from_units(1_000),
+        &mut placed,
+    );
+    assert!(placed.clusters.is_empty());
+    assert!(placed.exact_inline.is_empty());
+}
+
+#[test]
 fn furiwake_lanes_and_placements_are_exact() {
     let source = "日A日A";
     let paragraph = Paragraph::builder(
