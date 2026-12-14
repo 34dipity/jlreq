@@ -60,6 +60,98 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn relative_illustrations_keep_pages_without_text() -> Result<(), FixtureError> {
+    use jlreq::{Anchor, Illustration, IllustrationPosition, PageLabels};
+    let fonts = fonts()?;
+    let grid = PageFormat::try_new(16.0, 4, 4, 1)?;
+    let plate = Illustration::try_new(32.0, 64.0)?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for (item, kind, page, index) in [
+            (plate.relative(), IllustrationPosition::ColumnFoot, 1, 0),
+            (
+                plate.with_weight(4, 1)?,
+                IllustrationPosition::NextColumn,
+                2,
+                1,
+            ),
+        ] {
+            let mut book = DocumentBuilder::new("本");
+            book.paragraph("body", 0..3)?
+                .illustration("plate", Anchor::new("body", 0), item)?
+                .page_labels(PageLabels::try_new(8.0)?);
+            let book = book.build()?;
+            let options = LayoutOptions::for_pages(grid).with_writing_mode(mode);
+            let layout = jlreq::layout_document(&book, &fonts, options.clone())?;
+            let [pic] = layout.illustrations() else {
+                return Err(FixtureError::Mismatch("missing illustration".into()));
+            };
+            ensure_eq!(pic.placement(), Some(kind));
+            ensure_eq!(pic.page(), page);
+            let expected = if mode == WritingMode::HorizontalTb {
+                (1024, 0, 2048, 4096)
+            } else {
+                (0, 1024, 4096, 2048)
+            };
+            ensure_eq!(pic.bounds().as_26_6(), expected);
+            ensure_eq!(layout.pages().len(), 2);
+            let leaf = layout
+                .pages()
+                .iter()
+                .find(|p| p.number() == page)
+                .ok_or_else(|| FixtureError::Mismatch("missing leaf".into()))?;
+            ensure_eq!(leaf.lines(), index..index);
+            ensure_eq!(leaf.columns().len(), 1);
+            ensure!(leaf.page_number().is_some());
+            ensure_eq!(layout.spreads().count(), 2);
+            ensure!(jlreq::verify::inspect(&layout).is_sound());
+            let text = jlreq::replay::write(&book, &options, &fonts);
+            let replay = jlreq::replay::read(&text)?;
+            ensure_eq!(replay.document(), &book);
+            ensure_eq!(replay.replay(&fonts)?, layout);
+        }
+    }
+    ensure!(plate.with_weight(0, 1).is_err());
+    ensure!(plate.with_weight(1, -1).is_err());
+    Ok(())
+}
+
+#[test]
+fn relative_illustrations_keep_their_own_anchor_among_wrapped_images() -> Result<(), FixtureError> {
+    use jlreq::{Anchor, Illustration, IllustrationPosition, IllustrationSide};
+    let fonts = fonts()?;
+    let mut doc = DocumentBuilder::new("前\n後");
+    let small = Illustration::try_new(16.0, 16.0)?;
+    doc.paragraph("before", 0..3)?
+        .paragraph("after", 4..7)?
+        .illustration("plate", Anchor::new("after", 0), small.relative())?
+        .illustration(
+            "margin",
+            Anchor::new("before", 0),
+            small.wrap_with(IllustrationSide::InlineEnd, 16.0, 2)?,
+        )?;
+    let book = doc.build()?;
+    let options = LayoutOptions::for_pages(PageFormat::try_new(16.0, 4, 4, 1)?);
+    let saved = jlreq::replay::write(&book, &options, &fonts);
+    let replay = jlreq::replay::read(&saved)?;
+    ensure_eq!(replay.document(), &book);
+    let layout = replay.replay(&fonts)?;
+    let [margin, plate] = layout.illustrations() else {
+        return Err(FixtureError::Mismatch("missing mixed illustrations".into()));
+    };
+    ensure_eq!(
+        (margin.id(), margin.reference(), margin.placement()),
+        ("margin", 0, None)
+    );
+    ensure_eq!(
+        (plate.id(), plate.reference(), plate.placement()),
+        ("plate", 4, Some(IllustrationPosition::AfterReference))
+    );
+    ensure_eq!(plate.bounds().as_26_6(), (1536, 2048, 1024, 1024));
+    ensure!(jlreq::verify::inspect(&layout).is_sound());
+    Ok(())
+}
+
+#[test]
 fn printed_labels_place_vertical_text_along_both_fore_edges() -> Result<(), FixtureError> {
     use jlreq::LabelPosition::ForeEdge;
     let fonts = fonts()?;
