@@ -4044,6 +4044,98 @@ fn page_search_stacks_simultaneous_illustrations_and_clears_short_strips() {
 }
 
 #[test]
+fn page_sequence_saves_a_better_slot_for_the_following_paragraph() {
+    use jlreq_core::{InlineExtent, PageGrid, PagePlan};
+    let grid = PageGrid::new(1000, 4, 2, 1).expect("two slots");
+    let cell = InlineExtent::from_units;
+    let plan = PagePlan::new(grid)
+        .with_measure(1, 0..1, cell(3_000))
+        .expect("narrow start");
+    let paragraphs = ["あいうえ", "かきく", "さし"].map(|source| {
+        let text = shaped(source, Frame::FullEm, 1_000).expect("text");
+        Paragraph::builder(text, cell(4_000))
+            .build()
+            .expect("one line")
+    });
+    let style = Style::default();
+    let input = paragraphs.each_ref().map(|p| (p, &style));
+    let mut composer = Composer::new();
+    let pair = composer
+        .compose_page_sequence(&input[..2], &plan)
+        .expect("two paragraphs");
+    assert_eq!(pair[1].positions()[0].page(), 2);
+    assert_eq!(pair[1].measures(), [cell(3_000)]);
+    let whole = composer
+        .compose_page_sequence(&input, &plan)
+        .expect("all paragraphs");
+    assert_eq!(whole.len(), 3);
+    assert_eq!(whole[1].positions()[0].page(), 1);
+    assert_eq!(whole[1].positions()[0].origin().coordinates(), (0, 1_000));
+    assert_eq!(whole[1].measures(), [cell(4_000)]);
+    assert_eq!(whole[2].positions()[0].page(), 2);
+    assert_eq!(whole[2].measures(), [cell(3_000)]);
+    for (paragraph, n) in whole.iter().zip([12, 9, 6]) {
+        assert_eq!(paragraph.layout().lines()[0].range(), 0..n);
+        assert_eq!(paragraph.layout().lines()[0].block_origin().units(), 0);
+    }
+}
+
+#[test]
+fn page_sequence_carries_illustrations_across_paragraphs_and_preserves_source_identity() {
+    use jlreq_core::{
+        BlockExtent, Illustration, IllustrationSide, InlineExtent, PageGrid, PagePlan,
+        WrappedIllustration,
+    };
+    let grid = PageGrid::new(1_000, 4, 4, 2).expect("columns");
+    let cell = InlineExtent::from_units;
+    let style = Style::default();
+    let image = Illustration::new(
+        Size::new(cell(1000), BlockExtent::from_units(2_000)).expect("two slots"),
+    );
+    let wrapped = |side| {
+        WrappedIllustration::new(image, side)
+            .with_clearance(cell(1_000), 2)
+            .expect("two cells")
+    };
+    let plan = PagePlan::new(grid)
+        .with_block_illustration(3, 0, wrapped(IllustrationSide::InlineEnd))
+        .with_block_illustration(0, 0, wrapped(IllustrationSide::InlineStart));
+    let paragraphs = ["あい", "", "うえ", "かきくけ", "さしすせ"].map(|source| {
+        let text = shaped(source, Frame::FullEm, 1_000).expect("text");
+        Paragraph::builder(text, cell(4_000))
+            .breaks((3..source.len()).step_by(3).map(Break::allowed))
+            .build()
+            .expect("paragraph")
+    });
+    let input = paragraphs.each_ref().map(|p| (p, &style));
+    let mut composer = Composer::new();
+    let laid = composer
+        .compose_page_sequence(&input, &plan)
+        .expect("illustrations at separate source starts");
+    assert_eq!(laid.len(), 5);
+    assert_eq!(laid[0].illustrations()[0].0, 1);
+    assert_eq!(laid[0].positions()[0].origin().coordinates(), (2_000, 0));
+    assert!(laid[1].layout().lines().is_empty());
+    assert_eq!(laid[2].measures(), [cell(2_000)]);
+    assert_eq!(
+        laid[2].positions()[0].origin().coordinates(),
+        (2_000, 1_000)
+    );
+    assert!(laid[2].illustrations().is_empty());
+    assert_eq!(laid[3].illustrations()[0].0, 0);
+    assert_eq!(
+        laid[3].illustrations()[0].1.origin().coordinates(),
+        (3_000, 2_000)
+    );
+    assert_eq!(laid[3].measures(), [cell(2_000); 2]);
+    assert_eq!(laid[4].positions()[0].column(), 1);
+    let err = composer
+        .compose_page_sequence(&input[..3], &plan)
+        .expect_err("unknown block");
+    assert_eq!(err.code(), "input.invalid-illustration-anchor");
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
