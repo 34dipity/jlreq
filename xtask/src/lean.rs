@@ -2084,6 +2084,86 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "vertical && gap == em",
+            "!vertical && gap == em",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "gap > em ||",
+            "gap >= em ||",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "em.checked_add(em.half_rounded_up())",
+            "Some(em)",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "if self.left { self.inset } else { opposite }",
+            "if self.left { opposite } else { self.inset }",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "if opposite.is_negative()",
+            "if opposite.is_positive()",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            ".checked_sub(self.inset)?",
+            ".checked_sub(InlineExtent::zero())?",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            ".checked_sub(size.inline())?",
+            ".checked_sub(InlineExtent::zero())?",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "self.block.checked_add(self.gap)?",
+            "self.block.checked_sub(self.gap)?",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "edge.checked_add(size.block())?;",
+            "edge.checked_add(BlockExtent::zero())?;",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            ".checked_sub(size.block())?",
+            ".checked_sub(BlockExtent::zero())?",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            ".position(mode, ordinal, 0)?",
+            ".position(mode, 0, 0)?",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "Inset::Automatic if !vertical",
+            "Inset::Automatic if vertical",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "margins.horizontal(head, true)",
+            "margins.horizontal(head, false)",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "margins.horizontal(number, false)",
+            "margins.horizontal(number, true)",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "labels.head.is_none() && labels.number.is_none()",
+            "labels.head.is_none() || labels.number.is_none()",
+        ),
+        (
+            AXIS,
+            "self.units.checked_add(other.units).map(Self::from_units)",
+            "self.units.checked_sub(other.units).map(Self::from_units)",
+        ),
+        (
             "crates/jlreq-core/src/region/page_plan/tables.rs",
             ".min_by_key(|(id, _)| *id)",
             ".max_by_key(|(id, _)| *id)",

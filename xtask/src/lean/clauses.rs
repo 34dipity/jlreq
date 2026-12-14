@@ -1502,6 +1502,54 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "2.6.1",
+            0,
+            "9 points above the kihon-hanmen",
+            "8 points above the kihon-hanmen",
+        ),
+        (
+            "2.6.1",
+            1,
+            "基本版面との上下方向の空き量は9ポイント",
+            "基本版面との上下方向の空き量は8ポイント",
+        ),
+        (
+            "2.6.1",
+            0,
+            "one em space as established",
+            "two em space as established",
+        ),
+        (
+            "2.6.1",
+            1,
+            "基本版面の文字サイズの全角アキとする",
+            "基本版面の文字サイズの二分アキとする",
+        ),
+        (
+            "2.6.1",
+            0,
+            "take more vertical space",
+            "take less vertical space",
+        ),
+        (
+            "2.6.1",
+            1,
+            "文字サイズよりやや大きくする",
+            "文字サイズよりやや小さくする",
+        ),
+        (
+            "2.6.1",
+            0,
+            "one full-width space to left of the right edge",
+            "one full-width space to right of the right edge",
+        ),
+        (
+            "2.6.1",
+            1,
+            "全角アキだけ左に寄せた位置",
+            "全角アキだけ右に寄せた位置",
+        ),
+        (
             "4.5.2",
             0,
             "line gap specified for the paragraphs",
