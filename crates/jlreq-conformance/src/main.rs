@@ -227,6 +227,49 @@ mod tests {
     }
 
     #[test]
+    fn committed_schema_preserves_measured_text_and_separates_document_geometry() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("document.schema.json");
+        let source = std::fs::read_to_string(path).expect("published document schema");
+        let document = parse_json(&source).expect("document schema JSON");
+        let legacy = parse_json(PROTOCOL_SCHEMA).expect("protocol schema JSON");
+        let header = &document["properties"];
+        assert_eq!(
+            header["protocol"]["const"],
+            crate::validation::DOCUMENT_PROTOCOL
+        );
+        assert_eq!(header["spec"]["const"], crate::SPEC);
+        for field in ["request", "response", "expected", "id", "rules"] {
+            assert_eq!(header[field], legacy["properties"][field]);
+        }
+        let defs = &document["$defs"];
+        assert_eq!(
+            defs["request"]["oneOf"],
+            json!([
+                {"$ref":"#/$defs/continuous"}, {"$ref":"#/$defs/paginated"}
+            ])
+        );
+        assert_eq!(
+            defs["response"]["oneOf"],
+            json!([
+                {"$ref":"#/$defs/flow"}, {"$ref":"#/$defs/pages"}, {"$ref":"#/$defs/refusal"}
+            ])
+        );
+        let legacy =
+            parse_json(&PROTOCOL_SCHEMA.replace("#/$defs/", "protocol.schema.json#/$defs/"))
+                .expect("references to the paragraph schema");
+        let mut text = legacy["$defs"]["request"].clone();
+        let fields = text["properties"].as_object_mut().expect("request fields");
+        fields.remove("writing_mode").expect("writing mode");
+        fields.remove("line_extent").expect("line extent");
+        text["required"]
+            .as_array_mut()
+            .expect("required fields")
+            .retain(|v| v != "line_extent");
+        assert_eq!(defs["measuredText"], text);
+        assert!(include_str!("../Cargo.toml").contains("\"document.schema.json\""));
+    }
+
+    #[test]
     fn repeated_symbol_attachment_has_no_shaped_range() {
         let response = json!({
             "protocol": "jlreq.conformance/1",
