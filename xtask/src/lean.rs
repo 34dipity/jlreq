@@ -2054,6 +2054,21 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "lines != 0 && lines < usize::from(self.orphan)",
+            "lines != 0 && lines <= usize::from(self.orphan)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "slack.checked_add(self.orphan_cost(lines))",
+            "Some(slack)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "n.checked_mul(BREAK_PENALTY)",
+            "Some(BREAK_PENALTY)",
+        ),
+        (
             "crates/jlreq-core/src/region/page_plan/footnotes.rs",
             "n.mark <= mark",
             "n.mark < mark",
@@ -2615,6 +2630,16 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        (
+            "self.at.used == 0_i32 && self.remaining.is_some()",
+            "self.at.used > 0_i32 && self.remaining.is_some()",
+        ),
+        ("moved || self.carried()", "moved && self.carried()"),
+        ("space = plan.orphan_cost(self.lines);", "space = 0;"),
+        (
+            "self.lines.checked_add(usize::from(plan.widow()))?",
+            "usize::from(plan.widow())",
+        ),
         (
             ".reserve_notes(occupied, edge.state.remaining, range)",
             ".reserve_notes(occupied, None, range)",
