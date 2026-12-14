@@ -1,0 +1,136 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+use std::sync::Arc;
+
+use jlreq::{
+    DocumentBuilder, DocumentLayout, FontLibrary, FontStyle, LayoutOptions, PageFormat, Point,
+    WritingMode,
+};
+
+mod boundary_support;
+mod condition_support;
+mod equality_support;
+
+use boundary_support::FixtureError;
+use condition_support::ensure;
+use equality_support::ensure_eq;
+
+fn fonts() -> Result<FontLibrary, FixtureError> {
+    let mut fonts = FontLibrary::new();
+    fonts.register_face(
+        Arc::<[u8]>::from(font_test_data::NOTO_SANS_JP_CFF),
+        jlreq::FontFaceOptions::new("Noto Sans JP", FontStyle::NORMAL).with_index(0),
+    )?;
+    Ok(fonts)
+}
+
+#[test]
+fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureError> {
+    let grid = PageFormat::try_new(8.0, 19, 40, 2)?.with_gaps(4.0, 16.0)?;
+    let options = LayoutOptions::for_pages(grid);
+    ensure_eq!(options.page_format(), Some(grid));
+    ensure_eq!(options.font_size().to_bits(), 8.0_f32.to_bits());
+    ensure_eq!(options.line_extent().to_bits(), 152.0_f32.to_bits());
+    ensure_eq!(options.line_gap().to_bits(), 4.0_f32.to_bits());
+    ensure_eq!(
+        grid.bounds(WritingMode::HorizontalTb).as_26_6(),
+        (0, 0, 20_480, 30_464)
+    );
+    ensure_eq!(
+        grid.bounds(WritingMode::VerticalRl).as_26_6(),
+        (0, 0, 30_464, 20_480)
+    );
+    ensure_eq!(
+        options.with_line_gap(0.0)?.page_format(),
+        Some(grid.with_gaps(0.0, 16.0)?)
+    );
+    ensure!(PageFormat::try_new(8.0, 1, 1, 0).is_err());
+    ensure!(PageFormat::try_new(f32::NAN, 1, 1, 1).is_err());
+    ensure!(PageFormat::try_new(8.0, i32::MAX, 1, 1).is_err());
+    ensure!(grid.with_gaps(1.0, -1.0).is_err());
+    let options = LayoutOptions::try_new(152.0, 8.0)?;
+    ensure_eq!(options.page_format(), None);
+    let result: DocumentLayout = jlreq::layout("あ", &fonts()?, options)?;
+    ensure!(result.pages().is_empty());
+    Ok(())
+}
+
+#[test]
+fn repeated_page_positions_preserve_source_bytes_and_column_order() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let grid = PageFormat::try_new(16.0, 2, 2, 2)?.with_gaps(4.0, 8.0)?;
+    let doc = DocumentBuilder::new("あ".repeat(18)).build()?;
+    for (mode, starts, probe, left) in [
+        (
+            WritingMode::HorizontalTb,
+            [(0, 0), (0, 1280), (2560, 0), (2560, 1280)],
+            Point::try_new(1.0, 1.0)?,
+            false,
+        ),
+        (
+            WritingMode::VerticalRl,
+            [(1280, 0), (0, 0), (1280, 2560), (0, 2560)],
+            Point::try_new(21.0, 1.0)?,
+            true,
+        ),
+    ] {
+        let options = LayoutOptions::for_pages(grid).with_writing_mode(mode);
+        let layout: DocumentLayout = jlreq::layout_document(&doc, &fonts, options)?;
+        ensure_eq!(layout.source(), doc.text());
+        ensure_eq!(layout.lines().len(), 9);
+        ensure_eq!(layout.pages().len(), 3);
+        for (page, expected) in
+            layout
+                .pages()
+                .iter()
+                .zip([(1, 0, left, 0..4), (2, 1, !left, 4..8), (3, 1, left, 8..9)])
+        {
+            ensure_eq!(
+                (
+                    page.number(),
+                    page.spread_index(),
+                    page.is_left(),
+                    page.lines()
+                ),
+                expected
+            );
+            let columns = page
+                .columns()
+                .iter()
+                .map(jlreq::PageColumn::lines)
+                .collect::<Vec<_>>();
+            let first = expected.3.start;
+            let slices = if first == 8 {
+                std::iter::once(8..9).collect()
+            } else {
+                vec![first..first + 2, first + 2..first + 4]
+            };
+            ensure_eq!(columns, slices);
+            let hit = layout
+                .hit_test_on_page(page.number(), probe)
+                .ok_or_else(|| FixtureError::Mismatch("missing page".into()))?;
+            ensure_eq!(hit.byte_offset(), first * 6);
+        }
+        ensure!(layout.hit_test_on_page(0, probe).is_none());
+        ensure!(layout.hit_test_on_page(4, probe).is_none());
+        for (index, (line, (x, y))) in layout
+            .lines()
+            .iter()
+            .zip(starts.into_iter().cycle())
+            .enumerate()
+        {
+            ensure_eq!(line.range(), index * 6..index * 6 + 6);
+            let rect = line.bounds().as_26_6();
+            ensure_eq!((rect.0, rect.1), (x, y));
+            let cell = line
+                .glyphs()
+                .first()
+                .ok_or_else(|| FixtureError::Mismatch("missing character".into()))?
+                .cell_bounds();
+            ensure_eq!(cell.as_26_6(), (x, y, 1024, 1024));
+        }
+    }
+    Ok(())
+}
