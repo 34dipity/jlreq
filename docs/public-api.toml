@@ -64,6 +64,8 @@ items = [
   "Page",
   "PageColumn",
   "PageFormat",
+  "PageLabel",
+  "PageLabels",
   "ParagraphStyle",
   "PlacedIllustration",
   "Point",

@@ -8,8 +8,9 @@ use super::{
     DocumentTrace, LayoutEngine, LayoutError, LayoutState, MeasuredParagraph, ParagraphPlan,
     TextLine, incomplete_page, pair_placements,
 };
+use crate::pages::PageBody;
 use crate::units::{Positive26_6, raw_inline_extent};
-use crate::{Anchor, Document, FootnoteFragment, Page, Rect};
+use crate::{Anchor, Document, FootnoteFragment, Rect};
 use jlreq_core::{FootnotePlacement, PageGrid, PageLayout, PagePlan, PagePoint, PagePosition};
 use std::collections::BTreeMap;
 
@@ -180,9 +181,9 @@ impl Rows {
                 .is_some_and(|t| (t.page(), t.column()) < (position.page(), position.column()))
             {
                 let at = tables.next().ok_or_else(incomplete_page)?;
-                Page::include(&mut state.pages, at, index..index)?;
+                PageBody::include(&mut state.pages, at, index..index)?;
             }
-            Page::record(&mut state.pages, position, index)?;
+            PageBody::record(&mut state.pages, position, index)?;
             if let Some((id, rule)) = note {
                 let source = notes.get_mut(id).ok_or_else(incomplete_page)?;
                 let separator = rule.map(|p| {
@@ -200,7 +201,7 @@ impl Rows {
         }
         let index = state.lines.len();
         for at in tables {
-            Page::include(&mut state.pages, at, index..index)?;
+            PageBody::include(&mut state.pages, at, index..index)?;
         }
         Ok(())
     }

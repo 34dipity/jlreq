@@ -1,0 +1,140 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Shape label text after page breaks, retaining one font map and one call budget.
+
+use super::{
+    Alignment, CallState, DocumentBuilder, DocumentTrace, LayoutEngine, LayoutOptions, LayoutState,
+    ParagraphSite, WritingMode, assign_line_metadata, paragraph_segments, plan_paragraph,
+};
+use crate::pages::label_error;
+use crate::units::{Positive26_6, block_offset, raw_block_extent};
+use crate::{LayoutError, PageFormat, PageLabel, PageLabels};
+
+fn label_options(
+    body: &LayoutOptions,
+    format: PageFormat,
+    labels: &PageLabels,
+) -> Result<LayoutOptions, LayoutError> {
+    let (width, _) = format.grid.dimensions(body.writing_mode.core());
+    let measure = Positive26_6::from_raw(width).ok_or_else(label_error)?;
+    let mut options = LayoutOptions::from_dimensions(measure, labels.size);
+    options.writing_mode = WritingMode::HorizontalTb;
+    options.alignment = Alignment::Start;
+    options.language.clone_from(&body.language);
+    options.features.clone_from(&body.features);
+    options.variations.clone_from(&body.variations);
+    options.style = body.style;
+    options.limits = body.limits;
+    Ok(options)
+}
+
+const fn size(label: &PageLabel) -> Result<jlreq_core::Size, LayoutError> {
+    let Ok(size) = jlreq_core::Size::new(label.line.inline_extent, label.line.block_extent) else {
+        return Err(label_error());
+    };
+    Ok(size)
+}
+
+fn position(
+    mut label: PageLabel,
+    origin: Option<jlreq_core::PagePoint>,
+) -> Result<Box<PageLabel>, LayoutError> {
+    let depth = raw_block_extent(label.line.block_extent);
+    label
+        .line
+        .at_page_point(origin.ok_or_else(label_error)?, depth)?;
+    Ok(Box::new(label))
+}
+
+impl LayoutEngine {
+    pub(super) fn finish_pages(
+        &mut self,
+        state: &mut LayoutState<'_>,
+    ) -> Result<Vec<crate::Page>, LayoutError> {
+        let mut pages = core::mem::take(&mut state.pages)
+            .into_iter()
+            .map(crate::Page::from_body)
+            .collect::<Vec<_>>();
+        let Some(labels) = state.document.page_labels() else {
+            return Ok(pages);
+        };
+        let format = state
+            .options
+            .page_format
+            .ok_or_else(super::incomplete_page)?;
+        let options = label_options(state.options, format, labels)?;
+        for page in &mut pages {
+            if page.columns().is_empty() {
+                continue;
+            }
+            let number = page.number();
+            let head = labels
+                .running_head(number)
+                .map(|text| self.shape_label(state, &options, text))
+                .transpose()?;
+            let folio = self.shape_label(state, &options, &number.to_string())?;
+            let sizes = jlreq_core::PageLabels::new(
+                head.as_ref().map(size).transpose()?,
+                Some(size(&folio)?),
+            );
+            let origins = format
+                .grid
+                .place_labels(state.options.writing_mode.core(), number, sizes)
+                .map_err(|error| {
+                    LayoutError::invalid_document(
+                        error.code(),
+                        None,
+                        "a page label must fit within the margin",
+                    )
+                })?;
+            page.head = head
+                .map(|title| position(title, origins.running_head()))
+                .transpose()?;
+            page.folio = Some(position(folio, origins.page_number())?);
+        }
+        Ok(pages)
+    }
+
+    fn shape_label(
+        &mut self,
+        state: &mut LayoutState<'_>,
+        options: &LayoutOptions,
+        text: &str,
+    ) -> Result<PageLabel, LayoutError> {
+        let document = DocumentBuilder::new(text).build()?;
+        let segments = paragraph_segments(text);
+        let [segment] = segments.as_slice() else {
+            return Err(label_error());
+        };
+        let plan = plan_paragraph(&document, options, ParagraphSite { index: 0, segment })?;
+        let mut local = LayoutState {
+            tables: Vec::new(),
+            footnotes: Vec::new(),
+            pages: Vec::new(),
+            illustrations: Vec::new(),
+            document: &document,
+            fonts: state.fonts,
+            options,
+            call: core::mem::replace(&mut state.call, CallState::new(options)),
+            lines: Vec::new(),
+            block_offset: block_offset(0),
+            next_construct: 0,
+        };
+        let prior = local.call.diagnostics.len();
+        self.layout_paragraph(&mut local, plan, &mut DocumentTrace::off())?;
+        let diagnostics = local.call.diagnostics.split_off(prior);
+        state.call = local.call;
+        if local.lines.len() != 1 {
+            return Err(label_error());
+        }
+        assign_line_metadata(&mut local.lines, &[]);
+        let line = local.lines.pop().ok_or_else(label_error)?;
+        Ok(PageLabel {
+            text: document.text,
+            line,
+            diagnostics,
+        })
+    }
+}

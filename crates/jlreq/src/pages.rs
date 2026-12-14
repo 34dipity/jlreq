@@ -285,6 +285,13 @@ impl PageColumn {
 /// A physical page and its occupied columns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
+    pub(crate) head: Option<Box<PageLabel>>,
+    pub(crate) folio: Option<Box<PageLabel>>,
+    body: PageBody,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PageBody {
     number: usize,
     spread: usize,
     left: bool,
@@ -293,36 +300,58 @@ pub struct Page {
 }
 
 impl Page {
+    pub(crate) const fn from_body(body: PageBody) -> Self {
+        Self {
+            body,
+            head: None,
+            folio: None,
+        }
+    }
+
+    /// The visible running head, if any.
+    #[must_use]
+    pub fn running_head(&self) -> Option<&PageLabel> {
+        self.head.as_deref()
+    }
+
+    /// The visible page number, if any.
+    #[must_use]
+    pub fn page_number(&self) -> Option<&PageLabel> {
+        self.folio.as_deref()
+    }
+
     /// Page number in reading order, starting at one.
     #[must_use]
     pub const fn number(&self) -> usize {
-        self.number
+        self.body.number
     }
 
     /// Spread ordinal, counting the opening page as spread zero.
     #[must_use]
     pub const fn spread_index(&self) -> usize {
-        self.spread
+        self.body.spread
     }
 
     /// Whether the page lies to the left of the binding.
     #[must_use]
     pub const fn is_left(&self) -> bool {
-        self.left
+        self.body.left
     }
 
     /// Occupied columns in reading order.
     #[must_use]
     pub fn columns(&self) -> &[PageColumn] {
-        &self.columns
+        &self.body.columns
     }
 
     /// Indices into the document line array.
     #[must_use]
     pub fn lines(&self) -> Range<usize> {
-        self.lines.clone()
+        self.body.lines.clone()
     }
+}
 
+impl PageBody {
     pub(crate) fn record(
         pages: &mut Vec<Self>,
         at: jlreq_core::PagePosition,
@@ -359,5 +388,104 @@ impl Page {
             });
         }
         Ok(())
+    }
+}
+
+/// Running head text and the character size for both page labels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageLabels {
+    pub(crate) size: Positive26_6,
+    pub(crate) odd: Option<String>,
+    pub(crate) even: Option<String>,
+}
+
+impl PageLabels {
+    /// Print consecutive numbers beginning at one.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the character size cannot be represented as a positive length.
+    pub fn try_new(font_size: f32) -> Result<Self, LayoutError> {
+        Ok(Self::from_size(positive(font_size, OptionKind::FontSize)?))
+    }
+
+    pub(crate) const fn from_size(size: Positive26_6) -> Self {
+        Self {
+            size,
+            odd: None,
+            even: None,
+        }
+    }
+
+    /// Use a single running head when the even title is absent.
+    ///
+    /// # Errors
+    ///
+    /// Every title must be a single nonempty paragraph.
+    pub fn with_running_heads(
+        mut self,
+        odd: &str,
+        even: Option<&str>,
+    ) -> Result<Self, LayoutError> {
+        for text in [Some(odd), even].into_iter().flatten() {
+            if text.is_empty() || crate::document::paragraph_ranges(text).nth(1).is_some() {
+                return Err(label_error());
+            }
+        }
+        self.odd = Some(odd.to_owned());
+        self.even = even.map(str::to_owned);
+        Ok(self)
+    }
+
+    /// Text intended for a numbered page before the blank page rule applies.
+    #[must_use]
+    pub fn running_head(&self, page: usize) -> Option<&str> {
+        if page.is_multiple_of(2) {
+            self.even.as_deref()
+        } else {
+            self.odd.as_deref()
+        }
+    }
+
+    /// Character size in layout units.
+    #[must_use]
+    pub fn font_size(&self) -> f32 {
+        to_f32(self.size.raw())
+    }
+}
+
+pub(crate) const fn label_error() -> LayoutError {
+    LayoutError::invalid_document(
+        jlreq_core::PageError::LabelDoesNotFit.code(),
+        None,
+        "a page label must fit on one nonempty line",
+    )
+}
+
+/// A line in page coordinates with byte offsets into the label text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageLabel {
+    pub(crate) text: String,
+    pub(crate) line: crate::TextLine,
+    pub(crate) diagnostics: Vec<crate::Diagnostic>,
+}
+
+impl PageLabel {
+    /// Text for the byte ranges in the drawing instructions and diagnostics.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Positioned characters in the same coordinate system as the body.
+    #[must_use]
+    pub const fn line(&self) -> &crate::TextLine {
+        &self.line
+    }
+
+    /// Diagnostics local to the label.
+    #[must_use]
+    pub fn diagnostics(&self) -> &[crate::Diagnostic] {
+        &self.diagnostics
     }
 }

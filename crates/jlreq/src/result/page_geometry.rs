@@ -51,7 +51,15 @@ impl TextLine {
         position: jlreq_core::PagePosition,
         em: i32,
     ) -> Result<(), LayoutError> {
-        let (x, y) = position.origin().coordinates();
+        self.at_page_point(position.origin(), em)
+    }
+
+    pub(crate) fn at_page_point(
+        &mut self,
+        origin: jlreq_core::PagePoint,
+        em: i32,
+    ) -> Result<(), LayoutError> {
+        let (x, y) = origin.coordinates();
         let delta = match self.writing_mode {
             WritingMode::HorizontalTb => Translation {
                 dx: i64::from(x),

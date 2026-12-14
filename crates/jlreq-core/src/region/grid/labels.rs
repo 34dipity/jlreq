@@ -11,6 +11,7 @@ use crate::axis::{
     BlockExtent, BlockOffset, InlineExtent, InlineOffset, PagePoint, block_extent, inline_extent,
 };
 use crate::model::{Size, WritingMode};
+use crate::region::PageError;
 
 #[cfg(kani)]
 mod kani_laws;
@@ -255,9 +256,21 @@ impl PageGrid {
     /// Position the visible running head and page number for a one-based physical page.
     ///
     /// Use the basic grid even if local text occupies a smaller area.
-    /// Return `None` for an invalid page, insufficient clearance, or a box outside the coordinate range.
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// Reject invalid page numbers, insufficient clearance, and coordinates outside the unit range.
     pub fn place_labels(
+        self,
+        mode: WritingMode,
+        page: usize,
+        labels: PageLabels,
+    ) -> Result<PageLabelPositions, PageError> {
+        self.label_positions(mode, page, labels)
+            .ok_or(PageError::LabelDoesNotFit)
+    }
+
+    fn label_positions(
         self,
         mode: WritingMode,
         page: usize,

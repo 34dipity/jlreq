@@ -43,6 +43,7 @@ use crate::{
 mod kani_laws;
 
 mod footnotes;
+mod labels;
 
 #[cfg(test)]
 mod reachability;
@@ -459,14 +460,15 @@ impl LayoutEngine {
         };
         if options.page_format.is_some() {
             self.layout_pages(&mut state, &segments, trace)?;
-            return Ok(state.finish());
+            let pages = self.finish_pages(&mut state)?;
+            return Ok(state.finish(pages));
         }
         for (index, segment) in segments.iter().enumerate() {
             let plan = plan_paragraph(document, options, ParagraphSite { index, segment })?;
             plan.record(trace);
             self.layout_paragraph(&mut state, plan, trace)?;
         }
-        Ok(state.finish())
+        Ok(state.finish(Vec::new()))
     }
 
     fn layout_paragraph(
@@ -1637,7 +1639,7 @@ struct LayoutState<'a> {
     tables: Vec<crate::TableFragment>,
     footnotes: Vec<crate::FootnoteFragment>,
     illustrations: Vec<crate::PlacedIllustration>,
-    pages: Vec<crate::Page>,
+    pages: Vec<crate::pages::PageBody>,
     document: &'a Document,
     fonts: &'a FontLibrary,
     options: &'a LayoutOptions,
@@ -1855,7 +1857,7 @@ impl LayoutState<'_> {
         }
         Ok(())
     }
-    fn finish(mut self) -> TextLayout {
+    fn finish(mut self, pages: Vec<crate::Page>) -> TextLayout {
         let document = self.document;
         let fonts = self.fonts;
         let options = self.options;
@@ -1879,7 +1881,7 @@ impl LayoutState<'_> {
             .collect();
         TextLayout {
             blocks: document.blocks.clone(),
-            pages: self.pages,
+            pages,
             footnotes: self.footnotes,
             tables: self.tables,
             source_order,

@@ -26,7 +26,7 @@ fn footnote_rows_merge_only_in_the_same_page_and_column() {
     let tail = links.last().expect("nonempty");
     kani::assert(
         links.len() == if split { 2 } else { 1 }
-            && first.lines() == (1..if split { 2 } else { 3 })
+            && first.lines == (1..if split { 2 } else { 3 })
             && first.previous().is_none()
             && first.next() == split.then_some(1)
             && first.separator() == Some(separator)
@@ -69,8 +69,48 @@ fn page_minima_preserve_order_and_dimensions() {
     kani::cover!(true, "jlreq-law-reached");
 }
 
+#[kani::proof]
+#[kani::unwind(4)]
+fn running_heads_choose_copy_by_the_physical_page_number() {
+    let page: usize = kani::any();
+    let double: bool = kani::any();
+    let size = super::Positive26_6::from_raw(512).expect("positive em");
+    let odd = String::from("s");
+    let even = double.then(|| String::from("c"));
+    let labels = super::PageLabels {
+        size,
+        odd: Some(odd),
+        even,
+    };
+    let selected = labels.running_head(page);
+    let wanted = if page & 1 == 1 {
+        Some("s")
+    } else if double {
+        Some("c")
+    } else {
+        None
+    };
+    kani::assert(
+        selected == wanted,
+        "jlreq-law-assertion:running-head-parity",
+    );
+    kani::cover!(
+        page == usize::MAX && selected == Some("s"),
+        "jlreq-law-branch:last-odd-page"
+    );
+    kani::cover!(
+        page == 2 && selected == Some("c"),
+        "jlreq-law-branch:double-head"
+    );
+    kani::cover!(
+        page == 2 && selected.is_none(),
+        "jlreq-law-branch:single-head"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
 fn table_column(column: usize) -> (bool, usize) {
-    use super::Page;
+    use super::PageBody;
     let grid = PageGrid::new(8, 4, 3, 2).expect("grid");
     let place = |n| {
         grid.position(WritingMode::HorizontalTb, n, 0)
@@ -82,21 +122,21 @@ fn table_column(column: usize) -> (bool, usize) {
         index: 0,
         lines: 0..1,
     });
-    pages.push(Page {
+    pages.push(PageBody {
         number: 1,
         spread: 0,
         left: false,
         columns,
         lines: 0..1,
     });
-    Page::include(&mut pages, place(column), 1..1).expect("table");
+    PageBody::include(&mut pages, place(column), 1..1).expect("table");
     let first = pages.first().expect("body page");
     let end = pages.last().expect("table page");
-    let target = end.columns().last().expect("column");
-    let valid = first.lines() == (0..1)
-        && first.columns().first().is_some_and(|c| c.lines() == (0..1))
+    let target = end.columns.last().expect("column");
+    let valid = first.lines == (0..1)
+        && first.columns.first().is_some_and(|c| c.lines() == (0..1))
         && pages.len() == if column == 2 { 2 } else { 1 }
-        && end.lines() == (if column == 2 { 1 } else { 0 }..1)
+        && end.lines == (if column == 2 { 1 } else { 0 }..1)
         && target.index() == if column == 1 { 1 } else { 0 }
         && target.lines() == (if column == 0 { 0 } else { 1 }..1);
     (valid, target.lines().len())

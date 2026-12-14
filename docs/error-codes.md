@@ -29,7 +29,7 @@ Codes are compatibility keys; messages may change.
 | `document.incomplete-page` | The page plan omits a measured line or paragraph. |
 | `document.page-coordinate-overflow` | A placed cell exceeds the page coordinate range. |
 | `document.invalid-anchor` | A reference must name a body paragraph and the start of a cluster in it. |
-| `document.requires-pages` | A document with anchored objects requires a page grid. |
+| `document.requires-pages` | A document with anchored objects or labels requires a page grid. |
 | `document.invalid-block-id` | A block needs a nonempty name. |
 | `document.duplicate-block-id` | Two blocks share a name. |
 | `document.invalid-block-range` | A named range must cover one complete nonempty paragraph. |
@@ -136,6 +136,7 @@ Codes are compatibility keys; messages may change.
 | `compose.tab-stop-limit` | The paragraph exceeds the tab-stop limit. |
 | `compose.transition-limit` | Exact search exceeds the configured transition budget. |
 | `compose.invariant` | An internal composition invariant failed. |
+| `layout.label-does-not-fit` | A label must fit on one nonempty line in the page margin. |
 | `layout.line-does-not-fit` | The page grid and the placement constraints leave no complete layout. |
 | `layout.table-does-not-fit` | The table has invalid measurements or a required row group exceeds a whole column. |
 

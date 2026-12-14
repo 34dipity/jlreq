@@ -630,11 +630,19 @@ pub(super) fn validate_call(
     if fonts.is_empty() {
         return Err(LayoutError::NoFonts);
     }
-    check_limit(
-        Resource::InputBytes,
-        options.limits.input_bytes,
-        document.text.len(),
-    )?;
+    let input_limit = options.limits.input_bytes;
+    let mut bytes = document.text.len();
+    if let Some(copy) = document.page_labels() {
+        for title in [copy.running_head(1), copy.running_head(2)]
+            .into_iter()
+            .flatten()
+        {
+            bytes = bytes.checked_add(title.len()).ok_or_else(|| {
+                LayoutError::resource(Resource::InputBytes, input_limit, usize::MAX)
+            })?;
+        }
+    }
+    check_limit(Resource::InputBytes, input_limit, bytes)?;
     check_limit(Resource::Fonts, options.limits.fonts, fonts.len())?;
     let font_bytes = fonts
         .fonts()
@@ -650,12 +658,15 @@ pub(super) fn validate_call(
         .filter_map(crate::DocumentBlock::footnote)
         .count();
     if options.page_format.is_none()
-        && (notes != 0 || !document.images.is_empty() || !document.tables.is_empty())
+        && (notes != 0
+            || !document.images.is_empty()
+            || !document.tables.is_empty()
+            || document.page_labels().is_some())
     {
         return Err(LayoutError::invalid_document(
             "document.requires-pages",
             None,
-            "anchored objects require a page grid",
+            "anchored objects and labels require a page grid",
         ));
     }
     let limit = options.limits.constructs;

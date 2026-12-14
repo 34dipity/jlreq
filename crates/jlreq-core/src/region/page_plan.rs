@@ -109,6 +109,8 @@ pub enum PageError {
     InvalidTableAnchor,
     /// A table has invalid dimensions or cannot start in an empty column.
     TableDoesNotFit,
+    /// A measured label has no valid position on its page.
+    LabelDoesNotFit,
     /// A resource or composition failure.
     Composition(ComposeError),
     /// No admissible sequence fits the measured text into the available columns.
@@ -129,6 +131,7 @@ impl PageError {
             Self::InvalidIllustrationAnchor => "input.invalid-illustration-anchor",
             Self::InvalidTableAnchor => "input.invalid-table-anchor",
             Self::TableDoesNotFit => "layout.table-does-not-fit",
+            Self::LabelDoesNotFit => "layout.label-does-not-fit",
             Self::InvalidFootnoteAnchor => "input.invalid-footnote-anchor",
             Self::Composition(error) => error.code(),
             Self::NoPlacement => "layout.line-does-not-fit",
@@ -140,6 +143,7 @@ impl core::fmt::Display for PageError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::InvalidTableAnchor => f.write_str("a table requires a body cluster start"),
+            Self::LabelDoesNotFit => f.write_str("a label cannot fit its page margin"),
             Self::TableDoesNotFit => f.write_str("a table cannot fit its column"),
             Self::InvalidFootnoteAnchor => f.write_str("a footnote requires a body cluster start"),
             Self::InvalidIllustrationAnchor => {

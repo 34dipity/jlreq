@@ -431,9 +431,9 @@ impl Rows {
                 .is_some_and(|t| (t.page(), t.column()) < (position.page(), position.column()))
             {
                 let at = tables.next().ok_or_else(incomplete_page)?;
-                Page::include(&mut state.pages, at, index..index)?;
+                PageBody::include(&mut state.pages, at, index..index)?;
             }
-            Page::record(&mut state.pages, position, index)?;
+            PageBody::record(&mut state.pages, position, index)?;
             if let Some((id, rule)) = note {
                 let source = notes.get_mut(id).ok_or_else(incomplete_page)?;
                 let separator = rule.map(|p| {
@@ -451,7 +451,7 @@ impl Rows {
         }
         let index = state.lines.len();
         for at in tables {
-            Page::include(&mut state.pages, at, index..index)?;
+            PageBody::include(&mut state.pages, at, index..index)?;
         }
         Ok(())
     }
@@ -460,7 +460,7 @@ impl Rows {
 
 const SOURCE_INDEX: &str = r"
 impl LayoutState<'_> {
-    fn finish(mut self) -> TextLayout {
+    fn finish(mut self, pages: Vec<crate::Page>) -> TextLayout {
         let document = self.document;
         let fonts = self.fonts;
         let options = self.options;
@@ -484,7 +484,7 @@ impl LayoutState<'_> {
             .collect();
         TextLayout {
             blocks: document.blocks.clone(),
-            pages: self.pages,
+            pages,
             footnotes: self.footnotes,
             tables: self.tables,
             source_order,
@@ -624,7 +624,15 @@ impl TextLine {
         position: jlreq_core::PagePosition,
         em: i32,
     ) -> Result<(), LayoutError> {
-        let (x, y) = position.origin().coordinates();
+        self.at_page_point(position.origin(),em)
+    }
+
+    pub(crate) fn at_page_point(
+        &mut self,
+        origin:jlreq_core::PagePoint,
+        em:i32,
+    )->Result<(),LayoutError>{
+        let (x,y)=origin.coordinates();
         let delta = match self.writing_mode {
             WritingMode::HorizontalTb => Translation {
                 dx: i64::from(x),
@@ -2359,7 +2367,7 @@ fn label_leaf(
     grid: jlreq_core::PageGrid,
     mode: jlreq_core::WritingMode,
     (copy, [odd, even], [header, footer]): validation::LabelPlan<'_>,
-) -> Result<Option<usize>, RunError> {
+) -> Result<Option<(usize, &'static str)>, RunError> {
     let Some(first) = page.pointer("/columns/0/lines/0").and_then(Value::as_u64) else {
         return Ok(None);
     };
@@ -2374,8 +2382,14 @@ fn label_leaf(
     } else {
         (copy.odd, odd)
     };
-    let Some(positions) = grid.place_labels(mode, number, labels) else {
-        return Ok(Some(usize::try_from(first).map_err(|e| e.to_string())?));
+    let positions = match grid.place_labels(mode, number, labels) {
+        Ok(placed) => placed,
+        Err(error) => {
+            return Ok(Some((
+                usize::try_from(first).map_err(|e| e.to_string())?,
+                error.code(),
+            )));
+        },
     };
     if let Some(((text, size), point)) = head.zip(positions.running_head()) {
         leaf.insert(
@@ -2405,15 +2419,13 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
                 .and_then(Value::as_array_mut)
                 .ok_or("missing spread pages")?;
             for leaf in pages {
-                if let Some(first) = label_leaf(leaf, grid, mode, copy)? {
+                if let Some((first, code)) = label_leaf(leaf, grid, mode, copy)? {
                     let id = result
                         .get("lines")
                         .and_then(|rows| rows.get(first))
                         .and_then(|row| row.get("block_id"))
                         .ok_or("missing first block")?;
-                    return Ok(
-                        json!({"refusal":{"block_id":id,"code":"layout.label-does-not-fit","range":[0,0]}}),
-                    );
+                    return Ok(json!({"refusal":{"block_id":id,"code":code,"range":[0,0]}}));
                 }
             }
         }
@@ -3188,8 +3200,17 @@ impl Margins {
 }
 
 impl PageGrid {
-    #[must_use]
     pub fn place_labels(
+        self,
+        mode: WritingMode,
+        page: usize,
+        labels: PageLabels,
+    ) -> Result<PageLabelPositions, PageError> {
+        self.label_positions(mode, page, labels)
+            .ok_or(PageError::LabelDoesNotFit)
+    }
+
+    fn label_positions(
         self,
         mode: WritingMode,
         page: usize,

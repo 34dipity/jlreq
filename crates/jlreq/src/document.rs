@@ -903,6 +903,7 @@ fn validate_blocks(
 /// Validated styled text and typed inline constructs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Document {
+    pub(crate) labels: Option<crate::PageLabels>,
     pub(crate) tables: Vec<(Anchored<Table>, usize)>,
     pub(crate) images: Vec<(Anchored<Illustration>, usize)>,
     pub(crate) blocks: Vec<DocumentBlock>,
@@ -916,6 +917,12 @@ pub struct Document {
 }
 
 impl Document {
+    /// Labels requested for printed pages.
+    #[must_use]
+    pub const fn page_labels(&self) -> Option<&crate::PageLabels> {
+        self.labels.as_ref()
+    }
+
     /// Names, references, and measured tables in registration order.
     pub fn tables(&self) -> impl Iterator<Item = (&str, &Anchor, &Table)> {
         self.tables
@@ -1006,6 +1013,7 @@ impl Document {
 /// Incrementally builds a [`Document`] while preserving UTF-8 ranges.
 #[derive(Debug, Clone)]
 pub struct DocumentBuilder {
+    labels: Option<crate::PageLabels>,
     tables: Vec<Anchored<Table>>,
     images: Vec<Anchored<Illustration>>,
     blocks: Vec<DocumentBlock>,
@@ -1019,11 +1027,18 @@ pub struct DocumentBuilder {
 }
 
 impl DocumentBuilder {
+    /// Set running heads and numbers for the document.
+    pub fn page_labels(&mut self, labels: crate::PageLabels) -> &mut Self {
+        self.labels = Some(labels);
+        self
+    }
+
     /// Start a document around owned UTF-8 text.
     #[must_use]
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
+            labels: None,
             images: Vec::new(),
             tables: Vec::new(),
             blocks: Vec::new(),
@@ -1621,6 +1636,7 @@ impl DocumentBuilder {
             }
         }
         Ok(Document {
+            labels: self.labels,
             images,
             tables,
             blocks: self.blocks,

@@ -273,6 +273,18 @@ fn page_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), W
         )),
     ));
     let options = LayoutOptions::for_pages(page);
+    let mut labeled = DocumentBuilder::new("日");
+    labeled.page_labels(
+        crate::PageLabels::from_size(options.font_size).with_running_heads("日本語組版", None)?,
+    );
+    found.push((
+        "layout.label-does-not-fit",
+        code_of(jlreq::layout_document(
+            &labeled.build()?,
+            fonts,
+            options.clone(),
+        )),
+    ));
     let mut book = DocumentBuilder::new("日");
     book.heading(
         "chapter",

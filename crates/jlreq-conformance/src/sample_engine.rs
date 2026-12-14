@@ -229,7 +229,7 @@ fn label_leaf(
     grid: jlreq_core::PageGrid,
     mode: jlreq_core::WritingMode,
     (copy, [odd, even], [header, footer]): validation::LabelPlan<'_>,
-) -> Result<Option<usize>, RunError> {
+) -> Result<Option<(usize, &'static str)>, RunError> {
     let Some(first) = page.pointer("/columns/0/lines/0").and_then(Value::as_u64) else {
         return Ok(None);
     };
@@ -244,8 +244,14 @@ fn label_leaf(
     } else {
         (copy.odd, odd)
     };
-    let Some(positions) = grid.place_labels(mode, number, labels) else {
-        return Ok(Some(usize::try_from(first).map_err(|e| e.to_string())?));
+    let positions = match grid.place_labels(mode, number, labels) {
+        Ok(placed) => placed,
+        Err(error) => {
+            return Ok(Some((
+                usize::try_from(first).map_err(|e| e.to_string())?,
+                error.code(),
+            )));
+        },
     };
     if let Some(((text, size), point)) = head.zip(positions.running_head()) {
         leaf.insert(
@@ -275,15 +281,13 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
                 .and_then(Value::as_array_mut)
                 .ok_or("missing spread pages")?;
             for leaf in pages {
-                if let Some(first) = label_leaf(leaf, grid, mode, copy)? {
+                if let Some((first, code)) = label_leaf(leaf, grid, mode, copy)? {
                     let id = result
                         .get("lines")
                         .and_then(|rows| rows.get(first))
                         .and_then(|row| row.get("block_id"))
                         .ok_or("missing first block")?;
-                    return Ok(
-                        json!({"refusal":{"block_id":id,"code":"layout.label-does-not-fit","range":[0,0]}}),
-                    );
+                    return Ok(json!({"refusal":{"block_id":id,"code":code,"range":[0,0]}}));
                 }
             }
         }

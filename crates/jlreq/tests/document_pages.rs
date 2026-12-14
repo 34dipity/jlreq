@@ -84,21 +84,7 @@ fn printed_labels_keep_separate_text_ranges_and_use_document_fonts() -> Result<(
                 .iter()
                 .zip([("節", "1", odd), ("章", "2", even), ("節", "3", odd)])
         {
-            let title = page
-                .running_head()
-                .ok_or_else(|| FixtureError::Mismatch("running head".into()))?;
-            let folio = page
-                .page_number()
-                .ok_or_else(|| FixtureError::Mismatch("page number".into()))?;
-            ensure_eq!(title.text(), head);
-            ensure_eq!(title.line().writing_mode(), WritingMode::HorizontalTb);
-            ensure_eq!(title.line().bounds().as_26_6(), (x, top, 512, 512));
-            ensure_eq!(title.line().range(), 0..3);
-            ensure_eq!(title.line().glyphs().len(), 1);
-            ensure_eq!(folio.text(), number);
-            ensure_eq!(folio.line().range(), 0..1);
-            ensure_eq!(folio.line().bounds().as_26_6().1, bottom);
-            ensure_eq!(folio.line().glyphs().len(), 1);
+            check_printed_pair(page, (head, number), (x, top, bottom))?;
         }
         let report = jlreq::verify::inspect(&layout);
         ensure!(report.is_sound(), "{report}");
@@ -107,6 +93,29 @@ fn printed_labels_keep_separate_text_ranges_and_use_document_fonts() -> Result<(
     ensure!(
         matches!(jlreq::layout_document(&doc,&fonts,continuous),Err(e) if e.code()=="document.requires-pages")
     );
+    Ok(())
+}
+
+fn check_printed_pair(
+    page: &jlreq::Page,
+    (head, number): (&str, &str),
+    (x, top, bottom): (i32, i32, i32),
+) -> Result<(), FixtureError> {
+    let title = page
+        .running_head()
+        .ok_or_else(|| FixtureError::Mismatch("running head".into()))?;
+    let folio = page
+        .page_number()
+        .ok_or_else(|| FixtureError::Mismatch("page number".into()))?;
+    ensure_eq!(title.text(), head);
+    ensure_eq!(title.line().writing_mode(), WritingMode::HorizontalTb);
+    ensure_eq!(title.line().bounds().as_26_6(), (x, top, 512, 512));
+    ensure_eq!(title.line().range(), 0..3);
+    ensure_eq!(title.line().glyphs().len(), 1);
+    ensure_eq!(folio.text(), number);
+    ensure_eq!(folio.line().range(), 0..1);
+    ensure_eq!(folio.line().bounds().as_26_6().1, bottom);
+    ensure_eq!(folio.line().glyphs().len(), 1);
     Ok(())
 }
 

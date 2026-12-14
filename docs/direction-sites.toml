@@ -167,7 +167,7 @@ names = 1
 
 [[site]]
 file = "crates/jlreq-core/src/region/grid/labels.rs"
-item = "PageGrid::place_labels"
+item = "PageGrid::label_positions"
 kind = "mapping"
 rule = "2.6.1"
 names = 1
