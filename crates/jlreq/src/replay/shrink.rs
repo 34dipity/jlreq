@@ -148,6 +148,7 @@ fn candidates(bundle: &Bundle) -> Vec<Bundle> {
 
 /// The document a bundle holds, taken apart into the pieces a reduction edits.
 struct Parts {
+    labels: Option<crate::PageLabels>,
     tables: Vec<crate::document::Anchored<crate::Table>>,
     images: Vec<crate::document::Anchored<crate::Illustration>>,
     blocks: Vec<crate::DocumentBlock>,
@@ -166,6 +167,7 @@ impl Parts {
         Self {
             text: document.text().to_owned(),
             blocks: document.blocks().to_vec(),
+            labels: document.page_labels().cloned(),
             tables: document.tables.iter().map(|(t, _)| t.clone()).collect(),
             images: document
                 .images
@@ -192,6 +194,9 @@ impl Parts {
     /// A reduction that produces a document `DocumentBuilder` will not accept is not a reduction; it is simply skipped, which is what keeps every candidate a bundle a caller could have written themselves.
     fn rebuild(self, options: LayoutOptions, faces: Vec<Face>) -> Option<Bundle> {
         let mut builder = DocumentBuilder::new(self.text);
+        if let Some(labels) = self.labels {
+            builder.page_labels(labels);
+        }
         for table in self.tables {
             if builder.table(table.id, table.anchor, table.item).is_err() {
                 return None;
@@ -313,6 +318,7 @@ fn delete(bundle: &Bundle, cut: &Range<usize>) -> Option<Bundle> {
         text,
         images: held.images,
         tables: held.tables,
+        labels: held.labels,
         blocks: held
             .blocks
             .into_iter()

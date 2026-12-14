@@ -217,7 +217,10 @@ impl Bundle {
 /// Write a bundle that composes this layout again.
 #[must_use]
 pub fn write(document: &Document, options: &LayoutOptions, fonts: &FontLibrary) -> String {
-    let format = if options.page_format.is_some() || !document.blocks().is_empty() {
+    let format = if options.page_format.is_some()
+        || !document.blocks().is_empty()
+        || document.page_labels().is_some()
+    {
         DOCUMENT_FORMAT
     } else {
         FORMAT
@@ -455,7 +458,22 @@ fn write_faces(out: &mut String, fonts: &FontLibrary) {
     }
 }
 
+fn write_labels(out: &mut String, labels: &crate::PageLabels) {
+    out.push_str(RecordKind::Labels.name());
+    field_i32(out, LabelField::Size, labels.size.raw());
+    if let Some(odd) = labels.running_head(1) {
+        field_quoted(out, LabelField::Odd, odd);
+    }
+    if let Some(even) = labels.running_head(2) {
+        field_quoted(out, LabelField::Even, even);
+    }
+    out.push('\n');
+}
+
 fn write_records(out: &mut String, document: &Document) {
+    if let Some(labels) = document.page_labels() {
+        write_labels(out, labels);
+    }
     for block in document.blocks() {
         out.push_str(RecordKind::Block.name());
         field_range(out, BlockField::Range, &block.range);
@@ -1069,6 +1087,7 @@ named!(RecordKind {
     Block => "block",
     Illustration => "illustration",
     Table=>"table",
+    Labels=>"labels",
     Span => "span",
     ParagraphStyle => "paragraph-style",
     ParagraphTabStop => "paragraph-tab-stop",
@@ -1140,6 +1159,12 @@ named!(FaceField {
     Embolden => "embolden",
     Skew => "skew",
 });
+named!(LabelField {
+    Size=>"font-size",
+    Odd=>"odd-head",
+    Even=>"even-head",
+});
+
 named!(TableField {
     Id=>"id",
     Target=>"target",
@@ -1400,6 +1425,7 @@ struct Reader {
     text: Once<String>,
     options: Once<LayoutOptions>,
     limits: Once<ResourceLimits>,
+    labels: Once<crate::PageLabels>,
     faces: Vec<Face>,
     spans: Vec<(core::ops::Range<usize>, SpanStyle)>,
     blocks: Vec<crate::DocumentBlock>,
@@ -1421,6 +1447,7 @@ impl Reader {
             text: Once::empty(),
             options: Once::empty(),
             limits: Once::empty(),
+            labels: Once::empty(),
             faces: Vec::new(),
             spans: Vec::new(),
             blocks: Vec::new(),
@@ -1454,6 +1481,15 @@ impl Reader {
             RecordKind::TabStop => self.read_tab_stop(rest),
             RecordKind::Face => self.read_face(rest),
             RecordKind::Block => self.read_block(rest),
+            RecordKind::Labels => {
+                if !self.document_format {
+                    return Err(unknown_field());
+                }
+                self.labels.set(
+                    read_labels(rest)?,
+                    malformed("a bundle states its page labels more than once"),
+                )
+            },
             RecordKind::Table => {
                 if !self.document_format {
                     return Err(unknown_field());
@@ -1892,6 +1928,9 @@ impl Reader {
         options.style = self.policy.build().map_err(LayoutError::from)?;
 
         let mut builder = DocumentBuilder::new(text);
+        if let Some(labels) = self.labels.optional() {
+            builder.page_labels(labels);
+        }
         for block in self.blocks {
             builder.block(block)?;
         }
@@ -1921,6 +1960,19 @@ impl Reader {
             options,
             faces: self.faces,
         })
+    }
+}
+
+fn read_labels(rest: &str) -> Result<crate::PageLabels, LayoutError> {
+    let fields = fields_of::<LabelField>(rest)?;
+    let size = fields
+        .get(LabelField::Size)
+        .ok_or_else(|| malformed("page labels need a font size"))?;
+    let labels = crate::PageLabels::from_size(positive_units(size, OptionKind::FontSize)?);
+    match (fields.get(LabelField::Odd), fields.get(LabelField::Even)) {
+        (Some(odd), other) => labels.with_running_heads(odd, other),
+        (None, None) => Ok(labels),
+        (None, Some(_)) => Err(malformed("a double running head needs both titles")),
     }
 }
 
@@ -2721,6 +2773,7 @@ mod tests {
             super::BlockField,
             super::ImageField,
             super::TableField,
+            super::LabelField,
             OptionField,
             LimitField,
             TabStopField,
@@ -2738,6 +2791,7 @@ mod tests {
             super::BlockField,
             super::ImageField,
             super::TableField,
+            super::LabelField,
             OptionField,
             LimitField,
             TabStopField,
