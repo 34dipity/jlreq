@@ -2085,6 +2085,7 @@ fn helper() -> bool { true }
                 "kani_container::policy::kani_laws::normalized_durations_keep_exact_deadlines_operation_caps_and_cleanup_reserve",
                 "kani_container::policy::kani_laws::completion_keeps_all_four_result_states_and_exact_payloads",
                 "purity::kani_laws::development_only_dependencies_keep_their_scope",
+                "shared::kani_laws::the_total_rejects_overflow_in_any_position",
                 "spacing::kani_laws::spacing_terms_keep_first_writer_rejection",
             ]
         );

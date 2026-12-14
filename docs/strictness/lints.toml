@@ -131,12 +131,12 @@
 "xtask/src/examples.rs" = 5
 "xtask/src/kani.rs" = 2
 "xtask/src/lints/catalogue.rs" = 3
-"xtask/src/lints/ledger.rs" = 4
+"xtask/src/lints/ledger.rs" = 2
 "xtask/src/lints/rules/defaults.rs" = 3
 "xtask/src/panics.rs" = 1
 "xtask/src/repository.rs" = 14
 "xtask/src/shared.rs" = 2
-"xtask/src/strict.rs" = 16
+"xtask/src/strict.rs" = 15
 "xtask/src/vocabulary.rs" = 11
 "xtask/tests/fuzz.rs" = 1
 "xtask/tests/tasks.rs" = 4

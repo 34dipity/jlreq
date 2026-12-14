@@ -1466,10 +1466,7 @@ impl Ledger {
 
     /// Every count, added up.
     fn total(&self) -> usize {
-        self.files
-            .values()
-            .flat_map(BTreeMap::values)
-            .fold(0, |sum: usize, count| sum.saturating_add(*count))
+        self.files.values().flat_map(BTreeMap::values).sum()
     }
 
     /// Each lint's count over every file.
@@ -1589,6 +1586,11 @@ impl Ledger {
             if repeated {
                 return Err(StrictError::at(index, format!("`{name}` is written twice")));
             }
+        }
+        if shared::checked_total(ledger.files.values().flat_map(BTreeMap::values).copied())
+            .is_none()
+        {
+            return Err("the finding count exceeds the host range".into());
         }
         Ok(ledger)
     }
@@ -2407,7 +2409,8 @@ missing_docs_in_private_items = "deny"
 "#,
             usize::MAX
         );
-        assert!(Ledger::read(&text).is_err());
+        let error = Ledger::read(&text).expect_err("the two counts overflow");
+        assert!(error.to_string().contains("exceeds the host range"));
         let boundary = format!(
             r#"[files."a.rs"]
 "clippy::panic" = {}

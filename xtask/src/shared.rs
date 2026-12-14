@@ -19,6 +19,14 @@ use std::process::ExitCode;
 
 use crate::process;
 
+#[cfg(kani)]
+mod kani_laws;
+
+/// Reject an unrepresentable total before a ledger can authorize any findings.
+pub(crate) fn checked_total(mut counts: impl Iterator<Item = usize>) -> Option<usize> {
+    counts.try_fold(0, usize::checked_add)
+}
+
 pub(crate) const SPDX_LICENSE_TAG: &str = concat!("SPDX-", "License-Identifier:");
 
 /// Workspace members that are not part of the layout core.

@@ -69,11 +69,9 @@ pub(super) fn count(findings: &[Finding]) -> Counts {
     counts
 }
 
-/// The sum of every count in `files`.
-fn sum(files: &BTreeMap<String, usize>) -> usize {
-    files
-        .values()
-        .fold(0, |total, count| total.saturating_add(*count))
+/// A ledger accepts only rows whose combined count fits the host.
+fn checked_total(tables: &Counts) -> Option<usize> {
+    crate::shared::checked_total(tables.values().flat_map(BTreeMap::values).copied())
 }
 
 /// The ledger file: the comment lines it opens with, and a table for every kind it holds.
@@ -144,6 +142,11 @@ impl Ledger {
                 )),
             }
         }
+        if checked_total(&ledger.tables).is_none() {
+            errors.push(format!(
+                "{LEDGER}: the finding count exceeds the host range"
+            ));
+        }
         if errors.is_empty() {
             Ok(ledger)
         } else {
@@ -158,9 +161,7 @@ impl Ledger {
 
     /// The sum of every row.
     pub(super) fn total(&self) -> usize {
-        self.tables
-            .values()
-            .fold(0, |total, rows| total.saturating_add(sum(rows)))
+        self.tables.values().flat_map(BTreeMap::values).sum()
     }
 
     /// The count `kind` holds for `file`, zero when there is no row.
@@ -300,7 +301,10 @@ pub(super) fn compare(
         if !ledger.holds(*kind) {
             continue;
         }
-        let debt = ledger.tables.get(kind).map_or(0, sum);
+        let debt = ledger
+            .tables
+            .get(kind)
+            .map_or(0, |rows| rows.values().sum::<usize>());
         for (file, count) in files {
             let held = ledger.holding(*kind, file);
             if *count <= held {
@@ -395,7 +399,12 @@ pub(super) fn bless(
             },
         }
     }
-    let total = blessed.total();
+    let Some(total) = checked_total(&blessed.tables) else {
+        refusals.push(format!(
+            "{LEDGER}: the finding count exceeds the host range"
+        ));
+        return Err(refusals);
+    };
     if total > ceiling.value {
         refusals.push(format!(
             "the ledger would total {total}, and {CEILING} holds {ceiling}; `--bless` never raises \
@@ -453,6 +462,9 @@ pub(super) fn introduce(
     introduced
         .tables
         .insert(kind, measured.get(&kind).cloned().unwrap_or_default());
+    if checked_total(&introduced.tables).is_none() {
+        return Err(format!("{LEDGER}: the finding count exceeds the host range").into());
+    }
     Ok(introduced)
 }
 
@@ -503,7 +515,12 @@ mod tests {
 "#,
             usize::MAX
         );
-        assert!(Ledger::parse(&text).is_err());
+        let errors = Ledger::parse(&text).expect_err("the two counts overflow");
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("exceeds the host range"))
+        );
         let boundary = format!(
             r#"[allow-attribute]
 "a.rs" = {}
