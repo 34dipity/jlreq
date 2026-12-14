@@ -301,4 +301,57 @@ private theorem replay_measure_witness :
         some 2 = some 2 ∧ some 464 = some 464 :=
   replay_measure true none (some 3) (some 2) (some 2) (some 464) (.inr (3, 2, 2, 464))
 
+/-- Reconstruct the paragraph role after parsing all heading and reference fields. -/
+def replayRole : Option Nat → Option String → Option Nat → Option (Option Nat ⊕ String × Nat)
+  | none, none, none => some (.inl none)
+  | some h, none, none => some (.inl (some h))
+  | none, some id, some byte => some (.inr (id, byte))
+  | _, _, _ => none
+
+/-- Every accepted record has exactly the fields for its role. -/
+theorem replay_role (h : Option Nat) (id : Option String) (byte : Option Nat)
+    (r : Option Nat ⊕ String × Nat) :
+    replayRole h id byte = some r ↔
+      (match r with
+       | .inl title => (h, id, byte) = (title, none, none)
+       | .inr (key, offset) => (h, id, byte) = (none, some key, some offset)) := by
+  cases h <;> cases id <;> cases byte <;> rcases r with title | ⟨key, atByte⟩ <;> simp [replayRole]
+
+/-- An offset of zero is present and cannot encode an ordinary paragraph. -/
+private theorem replay_role_witness :
+    replayRole none (some "p") (some 0) = some (.inr ("p", 0)) ↔
+      (none, some "p", some 0) = ((none : Option Nat), some "p", some 0) :=
+  replay_role none (some "p") (some 0) (.inr ("p", 0))
+
+/-- Resolve a relative mark with the source length bounded by the address space. -/
+def resolveMark (limit start stop offset : Nat) (boundaries : List Nat) : Option Nat :=
+  let byte := start + offset
+  if byte ≤ limit ∧ start ≤ byte ∧ byte < stop ∧ byte ∈ boundaries then some byte else none
+
+/-- Overflow and a mark on the end separator cannot resolve to an interior boundary. -/
+theorem resolve_mark (limit start stop offset byte : Nat) (boundaries : List Nat)
+    (source : stop ≤ limit) :
+    resolveMark limit start stop offset boundaries = some byte ↔
+    byte = start + offset ∧ offset < stop - start ∧ byte ∈ boundaries := by
+  unfold resolveMark
+  simp only
+  split
+  · rename_i accepted
+    simp only [Option.some.injEq]
+    constructor
+    · rintro rfl
+      exact ⟨rfl, by omega, accepted.2.2.2⟩
+    · intro h
+      exact h.1.symm
+  · simp only [reduceCtorEq, false_iff]
+    rintro ⟨rfl, inside, marked⟩
+    rename_i refused
+    exact refused ⟨by omega, by omega, by omega, marked⟩
+
+/-- The second ideograph after a one-byte paragraph separator. -/
+private theorem resolve_mark_witness :
+    resolveMark 10 4 10 3 [0,3,4,7,10] = some 7 ↔
+    7 = 4 + 3 ∧ 3 < 10 - 4 ∧ 7 ∈ [0,3,4,7,10] :=
+  resolve_mark 10 4 10 3 7 [0,3,4,7,10] (by decide)
+
 end Jlreq.Wire
