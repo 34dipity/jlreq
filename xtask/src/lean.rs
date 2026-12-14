@@ -2085,6 +2085,41 @@ mod tests {
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
             "crates/jlreq-core/src/region/page_plan.rs",
+            "self.orphan = orphan;",
+            "self.orphan = widow;",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "self.widow = widow;",
+            "self.widow = orphan;",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "slack.checked_add(self.orphan_cost(lines))",
+            "slack.checked_add(self.orphan_cost(0))",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "lines != 0 && lines < usize::from(self.orphan)",
+            "lines == 0 && lines < usize::from(self.orphan)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "lines != 0 && lines < usize::from(self.orphan)",
+            "lines != 0 && lines <= usize::from(self.orphan)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "n.checked_mul(BREAK_PENALTY)",
+            "n.checked_add(BREAK_PENALTY)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
+            "self.widow\n    }",
+            "self.orphan\n    }",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan.rs",
             "at.used.checked_add(count)?",
             "at.used.checked_add(1)?",
         ),
