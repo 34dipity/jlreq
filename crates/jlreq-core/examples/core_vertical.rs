@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Compose a vertical line and inspect the Latin cluster's coordinate transform.
+//! Compose a vertical line and inspect the Latin clusters' coordinate transforms.
 
 use jlreq_core::{
     Cluster, CoordinateTransform, Frame, Paragraph, ShapedText, Size, Style, WritingMode,
@@ -11,12 +11,17 @@ use jlreq_core::{
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     const EM: i32 = 1_000;
     const LINE_EXTENT: i32 = 4_000;
-    let source = "縦A";
-    let clusters = source.char_indices().map(|(start, character)| {
-        Cluster::new(
-            start..start.saturating_add(character.len_utf8()),
-            jlreq_core::InlineExtent::from_units(EM),
-        )
+    let source = "縦AB";
+    let mut scalars = source.char_indices();
+    let clusters = std::iter::from_fn(|| {
+        let (start, character) = scalars.next()?;
+        let range = start..scalars.offset();
+        Some(if character.is_ascii_alphabetic() {
+            Cluster::new(range, jlreq_core::InlineExtent::from_units(EM / 2))
+                .with_frame(Frame::Proportional)
+        } else {
+            Cluster::new(range, jlreq_core::InlineExtent::from_units(EM))
+        })
     });
     let text = ShapedText::new(source, Size::square(EM)?, Frame::FullEm, clusters)?;
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(LINE_EXTENT))
