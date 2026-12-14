@@ -52,6 +52,21 @@ Read `-0` as zero.
 For a fraction, exponent, or value outside the range, report `jlreq: line 3: expected a protocol integer` on line 3.
 Individual fields can have narrower bounds.
 
+An engine checks the [request fields in order](../adr/report-request-errors-in-field-order.md) after validating the integers.
+On the first failure, prefix the diagnostic with `jlreq: line N: ` and append one line feed.
+Count blank lines in the physical line number `N`.
+The input key order has no effect on the diagnostic.
+
+For a scalar or array, report `message must be an object`.
+Accept `jlreq.conformance/1` and `jlreq.conformance/2` or report `unsupported protocol`.
+Require `jlreq-2020-08-11+unicode-17.0.0` or report `unsupported specification`.
+A missing, empty, or mistyped identifier yields `id must be a non-empty string`.
+
+A missing body yields `request is required`.
+A scalar or array in the request field yields `request must be an object`.
+Report `unexpected envelope field` for a key outside `protocol`, `spec`, `id`, `request`, `expected`, and `rules`.
+If the message contains only one metadata field, report `expected and rules must occur together`.
+
 Write each response as compact UTF-8 followed by one line feed.
 Order the keys of every object by the UTF-8 bytes of the decoded key.
 Keep arrays in their original order.

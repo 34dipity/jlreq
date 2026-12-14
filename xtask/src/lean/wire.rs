@@ -18,6 +18,9 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("identity_exact", "envelope_identity"),
+        ("header_priority", "request_header"),
+        ("failure_index", "request_header"),
         ("token_range", "number_syntax"),
         ("token_zero", "check_numbers"),
         ("number_priority", "parse_json"),
@@ -38,6 +41,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
             return Err(Error::Missing(name));
         }
     }
+    request_fields(tree)?;
     decoded_keys(tree)?;
     let reader = required(tree, TRANSPORT)?;
     primitives(required(tree, ROOT)?, ENTRY)?;
@@ -380,6 +384,101 @@ def close (answer : Handler) (s : Reader) : List (List UInt8) × List UInt8 × N
 def readStream (answer : Handler) (chunks : List (List UInt8)) :
     List (List UInt8) × List UInt8 × Nat :=
   close answer (chunks.foldl (feed answer) ⟨268435456, 200000, 1, [], [], none⟩)"#;
+
+fn request_fields(tree: &Tree) -> Result<(), Error> {
+    let production = required(tree, "crates/jlreq-conformance/src/validation.rs")?;
+    primitives(production, IDENTITY)?;
+    let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
+    let parsed = syntax::parse_file(core).map_err(|error| Error::Syntax(error.to_string()))?;
+    let mut items = parsed.items.into_iter().filter_map(|item| {
+        let syn::Item::Const(item) = item else {
+            return None;
+        };
+        (item.ident == "SPECIFICATION").then_some(item)
+    });
+    let (Some(mut spec), None) = (items.next(), items.next()) else {
+        return Err(Error::Missing("SPECIFICATION".to_owned()));
+    };
+    spec.attrs.retain(|attr| !attr.path().is_ident("doc"));
+    let syn::Expr::Lit(literal) = spec.expr.as_ref() else {
+        return Err(Error::Unsupported("specification identifier"));
+    };
+    let syn::Lit::Str(revision) = &literal.lit else {
+        return Err(Error::Unsupported("specification string"));
+    };
+    if !spec.attrs.is_empty()
+        || !revision
+            .value()
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'+' | b'-'))
+    {
+        return Err(Error::Unsupported("conditional specification identifier"));
+    }
+    definitions(
+        tree,
+        MODEL,
+        "Wire",
+        &HEADER.replace("SPEC_REVISION", &revision.value()),
+    )
+}
+
+const IDENTITY: &str = r#"pub(crate) const PROTOCOL: &str = "jlreq.conformance/1";
+pub(crate) const DOCUMENT_PROTOCOL: &str = "jlreq.conformance/2";
+pub(crate) const SPEC: &str = jlreq_core::SPECIFICATION;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IdentityError {
+    Protocol,
+    Specification,
+    Identifier,
+}
+
+pub(crate) fn envelope_identity<'a>(
+    protocol: Option<&'a str>,
+    specification: Option<&str>,
+    id: Option<&'a str>,
+) -> Result<(&'a str, &'a str), IdentityError> {
+    let version = protocol
+        .filter(|value| matches!(*value, PROTOCOL | DOCUMENT_PROTOCOL))
+        .ok_or(IdentityError::Protocol)?;
+    if specification != Some(SPEC) {
+        return Err(IdentityError::Specification);
+    }
+    let name = id
+        .filter(|value| !value.is_empty())
+        .ok_or(IdentityError::Identifier)?;
+    Ok((version, name))
+}"#;
+
+const HEADER: &str = r#"def paragraphProtocol : String := "jlreq.conformance/1"
+
+def documentProtocol : String := "jlreq.conformance/2"
+
+def specRevision : String := "SPEC_REVISION"
+
+def acceptIdentity (version revision name : Option String) : Option (String × String) :=
+  match version, name with
+  | some v, some n =>
+    if (v == paragraphProtocol || v == documentProtocol) &&
+       revision == some specRevision && n.length > 0 then some (v, n)
+    else none
+  | _, _ => none
+
+def headerFault (object version revision name present body closed expected rules : Bool) :
+    Option Nat :=
+  if !object then some 0
+  else if !version then some 1
+  else if !revision then some 2
+  else if !name then some 3
+  else if !present then some 4
+  else if !body then some 5
+  else if !closed then some 6
+  else if expected != rules then some 7
+  else none
+
+def earliest : List Bool → Option Nat
+  | [] => none
+  | false :: _ => some 0
+  | true :: tail => (earliest tail).map Nat.succ"#;
 
 fn decoded_keys(tree: &Tree) -> Result<(), Error> {
     let parse =

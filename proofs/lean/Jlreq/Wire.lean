@@ -626,4 +626,101 @@ private theorem number_priority_witness :
       true = true ∧ ([[['x'], ['y']]].all fun keys => decide keys.Nodup) = true ∧ true = true :=
   number_priority true [[['x'], ['y']]] true
 
+/-- The original measured paragraph envelope. -/
+def paragraphProtocol : String := "jlreq.conformance/1"
+
+/-- The measured document envelope. -/
+def documentProtocol : String := "jlreq.conformance/2"
+
+/-- The shared JLReq and Unicode revision. -/
+def specRevision : String := "jlreq-2020-08-11+unicode-17.0.0"
+
+/-- Project the version and identifier only after checking the revision. -/
+def acceptIdentity (version revision name : Option String) : Option (String × String) :=
+  match version, name with
+  | some v, some n =>
+    if (v == paragraphProtocol || v == documentProtocol) &&
+       revision == some specRevision && n.length > 0 then some (v, n)
+    else none
+  | _, _ => none
+
+/-- Number the checks in the order used by the engine, starting at zero. -/
+def headerFault (object version revision name present body closed expected rules : Bool) :
+    Option Nat :=
+  if !object then some 0
+  else if !version then some 1
+  else if !revision then some 2
+  else if !name then some 3
+  else if !present then some 4
+  else if !body then some 5
+  else if !closed then some 6
+  else if expected != rules then some 7
+  else none
+
+/-- Index the first failing condition independently of the number of fields. -/
+def earliest : List Bool → Option Nat
+  | [] => none
+  | false :: _ => some 0
+  | true :: tail => (earliest tail).map Nat.succ
+
+/-- A successful identity check retains both input strings exactly. -/
+theorem identity_exact (version revision name : Option String) (v n : String) :
+    acceptIdentity version revision name = some (v, n) ↔
+      version = some v ∧ (v = paragraphProtocol ∨ v = documentProtocol) ∧
+      revision = some specRevision ∧ name = some n ∧ 0 < n.length := by
+  cases version <;> cases name <;> simp [acceptIdentity]
+  grind
+
+/-- The field diagnostic is the first failure even when several conditions fail. -/
+theorem header_priority (object version revision name present body closed expected rules : Bool) :
+    headerFault object version revision name present body closed expected rules =
+      earliest [object, version, revision, name, present, body, closed, expected == rules] := by
+  cases object
+  · rfl
+  cases version
+  · rfl
+  cases revision
+  · rfl
+  cases name
+  · rfl
+  cases present
+  · rfl
+  cases body
+  · rfl
+  cases closed
+  · rfl
+  cases expected <;> cases rules <;> rfl
+
+/-- An invalid field fixes the answer regardless of the suffix. -/
+theorem failure_index (prefixChecks suffixChecks : List Bool)
+    (valid : prefixChecks.all id = true) :
+    earliest (prefixChecks ++ false :: suffixChecks) = some prefixChecks.length := by
+  induction prefixChecks with
+  | nil => rfl
+  | cons head tail ih =>
+    cases head
+    · simp at valid
+    · have ht : tail.all id = true := by simpa using valid
+      simp [earliest, ih ht]
+
+/-- A multibyte identifier on a document request. -/
+private theorem identity_exact_witness :
+    acceptIdentity (some documentProtocol) (some specRevision) (some "日") =
+      some (documentProtocol, "日") ↔
+      some documentProtocol = some documentProtocol ∧
+      (documentProtocol = paragraphProtocol ∨ documentProtocol = documentProtocol) ∧
+      some specRevision = some specRevision ∧ some "日" = some "日" ∧ 0 < "日".length :=
+  identity_exact (some documentProtocol) (some specRevision) (some "日") documentProtocol "日"
+
+/-- A request missing its identifier and body. -/
+private theorem header_priority_witness :
+    headerFault true true true false false false true false false =
+      earliest [true, true, true, false, false, false, true, false == false] :=
+  header_priority true true true false false false true false false
+
+/-- Three valid fields precede two failures. -/
+private theorem failure_index_witness :
+    earliest ([true, true, true] ++ false :: [false]) = some [true, true, true].length :=
+  failure_index [true, true, true] [false] rfl
+
 end Jlreq.Wire

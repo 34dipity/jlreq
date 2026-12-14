@@ -1353,6 +1353,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.identity_exact"
+module = "Jlreq.Wire"
+statement = "(version revision name : Option String) (v n : String) : acceptIdentity version revision name = some (v, n) ↔ version = some v ∧ (v = paragraphProtocol ∨ v = documentProtocol) ∧ revision = some specRevision ∧ name = some n ∧ 0 < n.length"
+type = "∀ (version revision name : Option.{0} String) (v n : String), Iff (@Eq.{1} (Option.{0} (Prod.{0, 0} String String)) (Jlreq.Wire.acceptIdentity version revision name) (@Option.some.{0} (Prod.{0, 0} String String) (@Prod.mk.{0, 0} String String v n))) (And (@Eq.{1} (Option.{0} String) version (@Option.some.{0} String v)) (And (Or (@Eq.{1} String v Jlreq.Wire.paragraphProtocol) (@Eq.{1} String v Jlreq.Wire.documentProtocol)) (And (@Eq.{1} (Option.{0} String) revision (@Option.some.{0} String Jlreq.Wire.specRevision)) (And (@Eq.{1} (Option.{0} String) name (@Option.some.{0} String n)) (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (String.length n))))))"
+model = "Jlreq.Wire.acceptIdentity"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.identity_exact_witness"
+rust = "envelope_identity"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.header_priority"
+module = "Jlreq.Wire"
+statement = "(object version revision name present body closed expected rules : Bool) : headerFault object version revision name present body closed expected rules = earliest [object, version, revision, name, present, body, closed, expected == rules]"
+type = "∀ (object version revision name present body closed expected rules : Bool), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.headerFault object version revision name present body closed expected rules) (Jlreq.Wire.earliest (@List.cons.{0} Bool object (@List.cons.{0} Bool version (@List.cons.{0} Bool revision (@List.cons.{0} Bool name (@List.cons.{0} Bool present (@List.cons.{0} Bool body (@List.cons.{0} Bool closed (@List.cons.{0} Bool (@BEq.beq.{0} Bool (@instBEqOfDecidableEq.{0} Bool instDecidableEqBool) expected rules) (@List.nil.{0} Bool))))))))))"
+model = "Jlreq.Wire.headerFault"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.header_priority_witness"
+rust = "request_header"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.failure_index"
+module = "Jlreq.Wire"
+statement = "(prefixChecks suffixChecks : List Bool) (valid : prefixChecks.all id = true) : earliest (prefixChecks ++ false :: suffixChecks) = some prefixChecks.length"
+type = "∀ (prefixChecks suffixChecks : List.{0} Bool) (valid : @Eq.{1} Bool (@List.all.{0} Bool prefixChecks (@id.{1} Bool)) Bool.true), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.earliest (@HAppend.hAppend.{0, 0, 0} (List.{0} Bool) (List.{0} Bool) (List.{0} Bool) (@instHAppendOfAppend.{0} (List.{0} Bool) (@List.instAppend.{0} Bool)) prefixChecks (@List.cons.{0} Bool Bool.false suffixChecks))) (@Option.some.{0} Nat (@List.length.{0} Bool prefixChecks))"
+model = "Jlreq.Wire.earliest"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.failure_index_witness"
+rust = "request_header"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
