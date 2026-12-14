@@ -394,15 +394,17 @@ let class_of ~(piece : string) ~(frame : Model.frame) ~(role : Model.role option
     ~(writing_mode : Model.writing_mode) ~(unlisted_is_ideographic : bool)
     ~(highest_ambiguous_class : bool) ~(grouped_numeral_requires_role : bool) : int =
   let scalars = Utf8.scalars piece in
+  let unlisted =
+    if unlisted_is_ideographic || frame <> Model.Proportional then ideograph else 27
+  in
   match scalars with
   | [] -> ideograph
-  | _ :: _ :: _ :: _ -> if frame = Model.Proportional then 27 else ideograph
+  | _ :: _ :: _ :: _ | [ _; 0 ] -> unlisted
   | scalars ->
     let first = List.nth scalars 0 in
     let second = if List.length scalars = 2 then List.nth scalars 1 else 0 in
-    let found = match scalars with [ _; 0 ] -> 0 | _ -> candidates first second in
-    if found = 0 then
-      if unlisted_is_ideographic || frame <> Model.Proportional then ideograph else 27
+    let found = candidates first second in
+    if found = 0 then unlisted
     else begin
       let narrowed = narrow_by_usage found first second writing_mode in
       let narrowed = narrow_by_frame narrowed first second frame in

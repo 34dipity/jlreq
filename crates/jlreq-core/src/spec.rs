@@ -174,7 +174,7 @@ pub(crate) fn class_of(piece: &str, context: Classification) -> u8 {
     };
     let second = characters.next();
     if characters.next().is_some() {
-        return if frame == Frame::Proportional { 27 } else { 19 };
+        return unlisted_class(frame, unlisted);
     }
     let Some(key) = occurrence_key(first, second) else {
         return unlisted_class(frame, unlisted);
@@ -764,11 +764,9 @@ mod tests {
             return IDEOGRAPH;
         };
         let second = characters.next();
-        if characters.next().is_some() {
-            return if frame == Frame::Proportional { 27 } else { 19 };
-        }
+        let longer = characters.next().is_some();
         let key = [u32::from(first), second.map_or(0, u32::from)];
-        let mut classes = if second == Some('\0') {
+        let mut classes = if longer || second == Some('\0') {
             0
         } else {
             ref_candidates(key)
