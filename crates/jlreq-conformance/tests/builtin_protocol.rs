@@ -2524,6 +2524,91 @@ fn wire_document_checks_paragraph_settings_before_builder_constraints() -> io::R
     Ok(())
 }
 
+fn check_input_error(text: &Value, reason: &str) -> io::Result<()> {
+    let first = empty_request(b"ok");
+    let before = document_exchange("constraint-prefix", &first)?;
+    let mut legacy = parse_json(&utf8(&first))?;
+    let mut paragraph = text.clone();
+    paragraph
+        .as_object_mut()
+        .ok_or_else(|| io::Error::other("missing text object"))?
+        .insert("line_extent".into(), json!(32));
+    legacy
+        .as_object_mut()
+        .ok_or_else(|| io::Error::other("missing envelope"))?
+        .insert("request".into(), paragraph);
+    let document = json!({"writing_mode":"horizontal-tb","line_extent":32,"blocks":[measured_block("p",text)]});
+    for message in [legacy, document_message("p", "request", &document)] {
+        let input = [&first[..], format!("{message}\n").as_bytes(), &first].concat();
+        let output = document_exchange("paragraph-constraints", &input)?;
+        if before.status.code() != Some(0)
+            || output.status.code() != Some(2)
+            || output.stdout != before.stdout
+            || utf8(&output.stderr) != format!("jlreq: input.{reason}\n")
+        {
+            return Err(io::Error::other(format!(
+                "expected {reason} for {message}, got {output:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn wire_document_reports_the_first_invalid_paragraph_constraint() -> io::Result<()> {
+    let split = json!({"offset":2,"kind":"mandatory"});
+    let stop = |position: i32| json!({"position":position,"alignment":"end"});
+    let furiwake =
+        |columns: i32| json!({"kind":"furiwake","range":[0,3],"columns":columns,"line_gap":0});
+    for (settings, reason) in [
+        (
+            json!({"constructs":[{"kind":"formula","range":[0,1]}],"breaks":[split,split]}),
+            "construct-splits-cluster: construct endpoints must be shaped-cluster boundaries",
+        ),
+        (
+            json!({"constructs":[{"kind":"formula","range":[2,5]},{"kind":"formula","range":[0,3]}],"breaks":[split,split]}),
+            "crossing-constructs: inline construct ranges may nest or be disjoint, but may not cross",
+        ),
+        (
+            json!({"breaks":[split,split,{"offset":1,"kind":"allowed"}]}),
+            "break-splits-cluster: break offsets must be shaped-cluster boundaries",
+        ),
+        (
+            json!({"breaks":[split,{"offset":3,"kind":"allowed"},split],"constructs":[furiwake(3)]}),
+            "duplicate-break: each byte offset may carry only one break kind",
+        ),
+        (
+            json!({"constructs":[furiwake(3)]}),
+            "furiwake-empty-subline: every furiwake subline must contain at least one shaped cluster",
+        ),
+        (
+            json!({"constructs":[furiwake(2)]}),
+            "furiwake-split-count: furiwake needs exactly one declared split between adjacent sublines",
+        ),
+        (
+            json!({"tab_stops":[stop(8),stop(8),stop(32)]}),
+            "tab-stop-outside-line: tab stops must be inside the line extent",
+        ),
+        (
+            json!({"tab_stops":[stop(16),stop(8),stop(16)]}),
+            "duplicate-tab-stop: tab stop positions must be unique",
+        ),
+        (
+            json!({"constructs":[{"kind":"tate-chu-yoko","range":[0,3]}],"breaks":[split]}),
+            "insufficient-tab-stops: each tab character needs a declared stop on its mandatory-delimited line",
+        ),
+    ] {
+        let mut text = json!({"source":"abc\tz","size":{"inline":8,"block":8},"frame":"proportional",
+            "clusters":[{"range":[0,2],"advance":8},{"range":[2,3],"advance":8},
+                        {"range":[3,4],"advance":8},{"range":[4,5],"advance":8}]});
+        text.as_object_mut()
+            .expect("text")
+            .extend(settings.as_object().expect("settings").clone());
+        check_input_error(&text, reason)?;
+    }
+    Ok(())
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
