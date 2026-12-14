@@ -2085,13 +2085,23 @@ mod tests {
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "number % 2 == 0 { copy.even }",
-            "number % 2 == 1 { copy.even }",
+            "position == jlreq_core::LabelPosition::ForeEdge",
+            "position != jlreq_core::LabelPosition::ForeEdge",
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "copy.even } else { copy.odd",
-            "copy.odd } else { copy.even",
+            "label_json(text, size, point, header)",
+            "label_json(text, size, point, footer)",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "number % 2 == 0 {",
+            "number % 2 == 1 {",
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            "(copy.even, even)",
+            "(copy.odd, even)",
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
@@ -2105,8 +2115,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "size)| size), copy.number",
-            "size)| size), None",
+            "(copy.odd, odd)",
+            "(copy.odd, even)",
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
@@ -2120,8 +2130,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "label_json(&number.to_string(), size, point)",
-            "label_json(\"1\", size, point)",
+            "label_json(&number.to_string(), size, point, footer)",
+            "label_json(\"1\", size, point, footer)",
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
@@ -4366,6 +4376,7 @@ mod tests {
                     "copy.even.is_some() && copy.number.is_none()",
                 ),
                 ("copy.odd.is_none()", "copy.odd.is_some()"),
+                ("size)| size), number)", "size)| size), None)"),
                 ("if blank {", "if !blank {"),
                 (
                     "validate_labels(page, columns.is_empty())?;",
@@ -4383,6 +4394,38 @@ mod tests {
                     "\"layout.label-does-not-fit\"",
                     "\"layout.line-does-not-fit\"",
                 ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn label_positions_use_the_configured_page_edges() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    "Some(\"top-center\") => Ok(LabelPosition::TopCenter)",
+                    "Some(\"top-center\") => Ok(LabelPosition::TopOuter)",
+                ),
+                (
+                    "Some(\"fore-edge\") => Ok(LabelPosition::ForeEdge)",
+                    "Some(\"fore-edge\") => Ok(LabelPosition::BottomOuter)",
+                ),
+                (
+                    "Some(v) if v == \"one-and-half\" => true",
+                    "Some(v) if v == \"one-and-half\" => false",
+                ),
+                ("layout.with_inset(value)", "layout.with_inset(!value)"),
+                (
+                    "layout.with_gap(jlreq_core::BlockExtent::from_units(value))",
+                    "layout.with_gap(jlreq_core::BlockExtent::zero())",
+                ),
+                (
+                    ".with_positions(header, footer)",
+                    ".with_positions(footer, header)",
+                ),
+                ("layout.with_narrow_pair()", "layout"),
+                ("[odd, even].map(|head|", "[even, odd].map(|head|"),
             ],
         )]);
     }

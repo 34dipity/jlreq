@@ -465,7 +465,12 @@
       "properties": {
         "odd_head": {"$ref": "#/$defs/runningHead"},
         "even_head": {"$ref": "#/$defs/runningHead"},
-        "page_number": {"$ref": "protocol.schema.json#/$defs/size"}
+        "page_number": {"$ref": "protocol.schema.json#/$defs/size"},
+        "head_position": {"$ref": "#/$defs/labelPosition"},
+        "number_position": {"$ref": "#/$defs/labelPosition"},
+        "gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "inset": {"type": "boolean"},
+        "pair_spacing": {"enum": ["double", "one-and-half"]}
       },
       "anyOf": [{"required": ["odd_head"]}, {"required": ["page_number"]}],
       "dependentRequired": {"even_head": ["odd_head"]}
@@ -490,6 +495,7 @@
         "x": {"$ref": "protocol.schema.json#/$defs/i32"},
         "y": {"$ref": "protocol.schema.json#/$defs/i32"}
       }
-    }
+    },
+    "labelPosition": {"enum": ["top-outer", "top-center", "bottom-outer", "bottom-center", "fore-edge"]}
   }
 }

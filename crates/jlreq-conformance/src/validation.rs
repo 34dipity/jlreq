@@ -192,17 +192,90 @@ fn running_head(value: &Value) -> Result<(&str, jlreq_core::Size), ValidationErr
     Ok((text, label_size(required(head, "size")?)?))
 }
 
-fn page_labels(value: &Value) -> Result<PageCopy<'_>, ValidationError> {
-    let labels = object(value, "labels")?;
-    only_fields(labels, &["odd_head", "even_head", "page_number"], "labels")?;
+pub(crate) type LabelPlan<'a> = (
+    PageCopy<'a>,
+    [jlreq_core::PageLabels; 2],
+    [jlreq_core::LabelPosition; 2],
+);
+
+fn label_position(
+    value: Option<&Value>,
+    fallback: jlreq_core::LabelPosition,
+) -> Result<jlreq_core::LabelPosition, ValidationError> {
+    use jlreq_core::LabelPosition;
+    let Some(v) = value else {
+        return Ok(fallback);
+    };
+    match v.as_str() {
+        Some("top-outer") => Ok(LabelPosition::TopOuter),
+        Some("top-center") => Ok(LabelPosition::TopCenter),
+        Some("bottom-outer") => Ok(LabelPosition::BottomOuter),
+        Some("bottom-center") => Ok(LabelPosition::BottomCenter),
+        Some("fore-edge") => Ok(LabelPosition::ForeEdge),
+        _ => Err("invalid label position".into()),
+    }
+}
+
+fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
+    let labels = object(data, "labels")?;
+    only_fields(
+        labels,
+        &[
+            "odd_head",
+            "even_head",
+            "page_number",
+            "gap",
+            "inset",
+            "head_position",
+            "number_position",
+            "pair_spacing",
+        ],
+        "labels",
+    )?;
     let odd = labels.get("odd_head").map(running_head).transpose()?;
     let even = labels.get("even_head").map(running_head).transpose()?;
     let number = labels.get("page_number").map(label_size).transpose()?;
-    Ok(PageCopy { odd, even, number })
+    let header = label_position(
+        labels.get("head_position"),
+        jlreq_core::LabelPosition::TopOuter,
+    )?;
+    let footer = label_position(
+        labels.get("number_position"),
+        jlreq_core::LabelPosition::BottomOuter,
+    )?;
+    let gap = labels
+        .get("gap")
+        .map(|v| non_negative_i32(Some(v), "gap"))
+        .transpose()?;
+    let inset = labels
+        .get("inset")
+        .map(|v| v.as_bool().ok_or("invalid label inset"))
+        .transpose()?;
+    let narrow = match labels.get("pair_spacing") {
+        None => false,
+        Some(v) if v == "one-and-half" => true,
+        Some(v) if v == "double" => false,
+        _ => return Err("invalid label spacing".into()),
+    };
+    let pages = [odd, even].map(|head| {
+        let mut layout = jlreq_core::PageLabels::new(head.map(|(_, size)| size), number)
+            .with_positions(header, footer);
+        if let Some(value) = gap {
+            layout = layout.with_gap(jlreq_core::BlockExtent::from_units(value));
+        }
+        if let Some(value) = inset {
+            layout = layout.with_inset(value);
+        }
+        if narrow {
+            layout = layout.with_narrow_pair();
+        }
+        layout
+    });
+    Ok((PageCopy { odd, even, number }, pages, [header, footer]))
 }
 
 pub(crate) struct DocumentInput<'a> {
-    pub(crate) labels: Option<PageCopy<'a>>,
+    pub(crate) labels: Option<LabelPlan<'a>>,
     pub(crate) grid: Option<PageSettings>,
     pub(crate) blocks: Vec<DocumentBlock<'a>>,
     pub(crate) notes: Vec<NoteInput<'a>>,
@@ -709,7 +782,7 @@ fn empty_document(
         figures: Vec::new(),
         tables: Vec::new(),
     };
-    if let Some(copy) = input.labels
+    if let Some((copy, _, _)) = input.labels
         && copy.odd.is_none()
         && (copy.even.is_some() || copy.number.is_none())
     {

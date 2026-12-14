@@ -1195,8 +1195,7 @@
 (define (label-pages grid copy result)
   (define vertical? (eq? (page-grid-mode grid) 'vertical-rl))
   (define em (page-grid-em grid))
-  (define gap (if vertical? em (+ em (quotient (add1 em) 2))))
-  (define inset (if vertical? em 0))
+  (define inset (if (hash-ref copy 'inset (lambda () vertical?)) em 0))
   (let/ec stop : JsonObject
     (define (reject [number : Natural]) : Nothing
       (define first
@@ -1207,16 +1206,50 @@
     (define (print-page [page : JsonObject]) : JsonObject
       (define number (result-index page 'number))
       (define left? (eq? (odd? number) vertical?))
-      (define (box [top? : Boolean] [text : Json] [size : Json]) : JsonObject
-        (define w (result-index size 'inline))
-        (define h (result-index size 'block))
-        (define x (if left? inset (- (page-grid-width grid) inset w)))
-        (define y (if top? (- 0 gap h) (+ (page-grid-height grid) gap)))
-        (unless (and (<= (+ w inset) (page-grid-width grid)) (i32? gap) (i32? y) (i32? (+ y h)))
-          (reject number))
-        (hasheq 'text text 'size size 'writing_mode "horizontal-tb" 'x x 'y y))
       (define title (hash-ref copy (if (odd? number) 'odd_head 'even_head) (lambda () #f)))
       (define folio (hash-ref copy 'page_number (lambda () #f)))
+      (define head (hash-ref copy 'head_position (lambda () "top-outer")))
+      (define foot (hash-ref copy 'number_position (lambda () "bottom-outer")))
+      (define (upper? [p : Json]) : Boolean (or (equal? p "top-outer") (equal? p "top-center")))
+      (define (center? [p : Json]) : Boolean (or (equal? p "bottom-center") (equal? p "top-center")))
+      (define fore? (or (and title (equal? head "fore-edge")) (and folio (equal? foot "fore-edge"))))
+      (define line-gap (- (page-grid-line-step grid) em))
+      (define gap (cond [(hash-has-key? copy 'gap) (result-index copy 'gap)]
+                        [fore? line-gap] [vertical? em] [else (+ em (quotient (add1 em) 2))]))
+      (define width (page-grid-width grid))
+      (define height (page-grid-height grid))
+      (define shift
+        (cond
+          [(and title folio)
+           (define dims (result-value title 'size))
+           (define w (result-index dims 'inline))
+           (define h (result-index dims 'block))
+           (define m (result-index folio 'inline))
+           (cond
+             [fore? (when (> (+ (* 9 em) w m) height) (reject number)) 0]
+             [(not (eq? (upper? head) (upper? foot))) 0]
+             [(center? head)
+              (when (or (center? foot) (> (+ inset m) (quotient (- width w) 2))) (reject number)) 0]
+             [(center? foot) (when (> (+ inset w) (quotient (- width m) 2)) (reject number)) 0]
+             [else (+ m h (if (equal? (hash-ref copy 'pair_spacing (lambda () #f)) "one-and-half")
+                             (quotient (add1 h) 2) h))])]
+          [else 0]))
+      (define (box [head? : Boolean] [text : Json] [size : Json]) : JsonObject
+        (define w (result-index size 'inline))
+        (define h (result-index size 'block))
+        (define p (if head? head foot))
+        (define margin (cond [fore? (* (if head? 4 5) em)]
+                             [(center? p) (quotient (- width w) 2)]
+                             [else (+ inset (if head? shift 0))]))
+        (define limit (if fore? height width))
+        (define along (if (if fore? head? left?) margin (- limit margin w)))
+        (define across (if (if fore? left? (upper? p)) (- 0 gap h) (+ (if fore? width height) gap)))
+        (unless (and (eq? fore? (equal? p "fore-edge"))
+                     (if fore? (and vertical? (>= gap line-gap)) (if vertical? (>= gap em) (> gap em)))
+                     (>= margin 0) (<= (+ margin w) limit) (i32? gap) (i32? across) (i32? (+ across h)))
+          (reject number))
+        (hasheq 'text text 'size size 'writing_mode (if fore? "vertical-rl" "horizontal-tb")
+                'x (if fore? across along) 'y (if fore? along across)))
       (define numbered
         (if folio (hash-set page 'page_number (box #f (number->string number) folio)) page))
       (if title

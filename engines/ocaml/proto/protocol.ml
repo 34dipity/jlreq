@@ -763,14 +763,21 @@ let grid_span body count gap =
   if Int64.compare total 2147483647L > 0 then fail "page dimension exceeds i32";
   Int64.to_int total
 
+type label_edge = Top_outer | Top_center | Bottom_outer | Bottom_center | Fore_edge
+
 type page_copy = {
+  head_position : label_edge;
+  number_position : label_edge;
+  clearance : int option;
+  label_inset : bool option;
+  narrow_pair : bool;
   odd_head : (string * Model.size) option;
   even_head : (string * Model.size) option;
   page_number : Model.size option;
 }
 
 let page_copy value =
-  closed "labels" value [ "odd_head"; "even_head"; "page_number" ];
+  closed "labels" value [ "odd_head"; "even_head"; "page_number"; "head_position"; "number_position"; "gap"; "inset"; "pair_spacing" ];
   let size data =
     let result = size_of_json "label" data in
     if result.Model.inline <= 0 || result.Model.block <= 0 then fail "invalid label size";
@@ -787,7 +794,25 @@ let page_copy value =
   let page_number = read "page_number" size in
   if Option.is_none odd_head && (Option.is_some even_head || Option.is_none page_number) then
     fail "missing running head";
-  { odd_head; even_head; page_number }
+  let edge item =
+    match Json.string_value item with
+    | Some "top-outer" -> Top_outer
+    | Some "top-center" -> Top_center
+    | Some "bottom-outer" -> Bottom_outer
+    | Some "bottom-center" -> Bottom_center
+    | Some "fore-edge" -> Fore_edge
+    | _ -> fail "unknown label position" in
+  let head_position = Option.value ~default:Top_outer (read "head_position" edge) in
+  let number_position = Option.value ~default:Bottom_outer (read "number_position" edge) in
+  let clearance = read "gap" (fun v ->
+    let n = integer "gap" v in if n < 0 then fail "negative gap"; n) in
+  let label_inset = read "inset" (fun v ->
+    if v = Json.Bool true then true else if v = Json.Bool false then false else fail "invalid inset") in
+  let narrow_pair = match read "pair_spacing" Json.string_value with
+    | Some (Some "one-and-half") -> true
+    | None | Some (Some "double") -> false
+    | _ -> fail "invalid pair spacing" in
+  { odd_head; even_head; page_number; head_position; number_position; clearance; label_inset; narrow_pair }
 
 type page_grid = {
   labels : page_copy option;
@@ -2106,23 +2131,54 @@ let label_pages plan response =
     let span_i = (grid.columns - 1) * grid.column_step + grid.measure in
     let span_b = (grid.capacity - 1) * grid.line_step + grid.em in
     let width,height = if grid.vertical then span_b,span_i else span_i,span_b in
-    let inset = if grid.vertical then grid.em else 0 in
-    let gap = if grid.vertical then grid.em else grid.em + (grid.em + 1) / 2 in
+    let inset = if Option.value copy.label_inset ~default:grid.vertical then grid.em else 0 in
+    let upper = function Top_outer | Top_center -> true | Bottom_center | Bottom_outer | Fore_edge -> false in
+    let centered = function Top_center | Bottom_center -> true | Top_outer | Bottom_outer | Fore_edge -> false in
+    let align edge w = if centered edge then (width - w) / 2 else inset in
     let page item =
       if List.is_empty (array_field "page" item "columns") then item
       else
         let number = integer_field "page" item "number" in
         let recto = number mod 2 = 1 in
-        let add top key text (size : Model.size) fields =
-          let x = if recto = grid.vertical then inset else width - inset - size.Model.inline in
-          let y = if top then -gap - size.Model.block else height + gap in
-          if size.Model.inline + inset > width || gap > 2147483647 || y < -2147483648 ||
-             y + size.Model.block > 2147483647 then raise (Outside number);
+        let left = recto = grid.vertical in
+        let head = if recto then copy.odd_head else copy.even_head in
+        let title = copy.head_position and folio = copy.number_position in
+        let fore = (Option.is_some head && title = Fore_edge) ||
+                   (Option.is_some copy.page_number && folio = Fore_edge) in
+        let line_gap = grid.line_step - grid.em in
+        let minimum = if fore then line_gap else if grid.vertical then grid.em else grid.em + 1 in
+        let default = if fore || grid.vertical then minimum else grid.em + (grid.em + 1) / 2 in
+        let gap = Option.value copy.clearance ~default in
+        let check ok = if not ok then raise (Outside number) in
+        let offset = match head,copy.page_number with
+          | Some (_,a),Some b when fore ->
+            check (a.Model.inline + b.Model.inline + 9 * grid.em <= height); 0
+          | Some (_,a),Some b when upper title = upper folio ->
+            let w = a.Model.inline and h = a.Model.block and m = b.Model.inline in
+            (match centered title,centered folio with
+            | true,true -> raise (Outside number)
+            | true,false -> check (inset + m <= align title w); 0
+            | false,true -> check (inset + w <= align folio m); 0
+            | false,false -> m + h + (if copy.narrow_pair then (h+1)/2 else h))
+          | _ -> 0 in
+        let add is_head key text (size : Model.size) fields =
+          let edge = if is_head then title else folio in
+          check ((edge = Fore_edge) = fore && (not fore || grid.vertical) &&
+                 gap >= minimum && gap <= 2147483647);
+          let w = size.Model.inline and h = size.Model.block in
+          let distance = if fore then (if is_head then 4 else 5) * grid.em
+            else align edge w + (if is_head then offset else 0) in
+          let long,short = if fore then height,width else width,height in
+          check (distance >= 0 && distance + w <= long);
+          let along = if (if fore then is_head else left) then distance else long - distance - w in
+          let across = if (if fore then left else upper edge) then -gap-h else short + gap in
+          check (across >= -2147483648 && across + h <= 2147483647);
+          let x,y,mode = if fore then across,along,"vertical-rl" else along,across,"horizontal-tb" in
           let data = Json.Object [ ("text",Json.String text); ("size",json_of_size size);
-            ("writing_mode",Json.String "horizontal-tb"); ("x",Json.of_int x); ("y",Json.of_int y) ] in
+            ("writing_mode",Json.String mode); ("x",Json.of_int x); ("y",Json.of_int y) ] in
           (key,data) :: fields in
         let fields = Option.value ~default:[] (Json.object_value item) in
-        let fields = match if recto then copy.odd_head else copy.even_head with
+        let fields = match head with
           | None -> fields
           | Some (text,size) -> add true "running_head" text size fields in
         Json.Object (match copy.page_number with

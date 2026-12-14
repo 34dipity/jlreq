@@ -208,17 +208,27 @@ fn close_columns(
     Ok(())
 }
 
-fn label_json(text: &str, size: jlreq_core::Size, point: jlreq_core::PagePoint) -> Value {
+fn label_json(
+    text: &str,
+    size: jlreq_core::Size,
+    point: jlreq_core::PagePoint,
+    position: jlreq_core::LabelPosition,
+) -> Value {
+    let writing = if position == jlreq_core::LabelPosition::ForeEdge {
+        "vertical-rl"
+    } else {
+        "horizontal-tb"
+    };
     let (x, y) = point.coordinates();
     json!({"text":text, "size":{"inline":size.inline().units(),"block":size.block().units()},
-        "writing_mode":"horizontal-tb","x":x,"y":y})
+        "writing_mode":writing,"x":x,"y":y})
 }
 
 fn label_leaf(
     page: &mut Value,
     grid: jlreq_core::PageGrid,
     mode: jlreq_core::WritingMode,
-    copy: validation::PageCopy<'_>,
+    (copy, [odd, even], [header, footer]): validation::LabelPlan<'_>,
 ) -> Result<Option<usize>, RunError> {
     let Some(first) = page.pointer("/columns/0/lines/0").and_then(Value::as_u64) else {
         return Ok(None);
@@ -229,18 +239,24 @@ fn label_leaf(
         .and_then(Value::as_u64)
         .ok_or("invalid page number")?;
     let number = usize::try_from(number).map_err(|e| e.to_string())?;
-    let head = if number % 2 == 0 { copy.even } else { copy.odd };
-    let labels = jlreq_core::PageLabels::new(head.map(|(_, size)| size), copy.number);
+    let (head, labels) = if number % 2 == 0 {
+        (copy.even, even)
+    } else {
+        (copy.odd, odd)
+    };
     let Some(positions) = grid.place_labels(mode, number, labels) else {
         return Ok(Some(usize::try_from(first).map_err(|e| e.to_string())?));
     };
     if let Some(((text, size), point)) = head.zip(positions.running_head()) {
-        leaf.insert("running_head".to_owned(), label_json(text, size, point));
+        leaf.insert(
+            "running_head".to_owned(),
+            label_json(text, size, point, header),
+        );
     }
     if let Some((size, point)) = copy.number.zip(positions.page_number()) {
         leaf.insert(
             "page_number".to_owned(),
-            label_json(&number.to_string(), size, point),
+            label_json(&number.to_string(), size, point, footer),
         );
     }
     Ok(None)

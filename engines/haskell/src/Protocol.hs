@@ -445,17 +445,29 @@ measuredBlock explain mode measure input = do
       pure fields
     textFields _ = Left "Invalid block text."
 
-data PageCopy = PageCopy (Maybe (String,Size)) (Maybe (String,Size)) (Maybe Size)
+data LabelEdge = TopOuter | TopCenter | BottomOuter | BottomCenter | ForeEdge deriving Eq
+
+data PageCopy = PageCopy
+  { oddTitle :: Maybe (String,Size), evenTitle :: Maybe (String,Size), numeralSize :: Maybe Size
+  , headEdge :: LabelEdge, numberEdge :: LabelEdge, marginGap :: Maybe Unit
+  , insetLabels :: Maybe Bool, narrowPair :: Bool }
 
 readPageCopy :: Json -> Either String PageCopy
 readPageCopy value = do
-  fields <- object ["odd_head","even_head","page_number"] value
+  fields <- object ["odd_head","even_head","page_number","head_position","number_position","gap","inset","pair_spacing"] value
   recto <- optional "odd_head" title fields
   verso <- optional "even_head" title fields
   folio <- optional "page_number" size fields
   ensure (isJust recto || (not (isJust verso) && isJust folio)) "missing running head"
-  pure (PageCopy recto verso folio)
+  PageCopy recto verso folio <$> defaulted "head_position" TopOuter edge fields
+    <*> defaulted "number_position" BottomOuter edge fields <*> optional "gap" nonNegative fields
+    <*> optional "inset" flag fields <*> defaulted "pair_spacing" False spacing fields
   where
+    edge = enum [("top-outer",TopOuter),("top-center",TopCenter),("bottom-outer",BottomOuter),
+                 ("bottom-center",BottomCenter),("fore-edge",ForeEdge)]
+    spacing = enum [("double",False),("one-and-half",True)]
+    flag (Boolean enabled) = Right enabled
+    flag _ = Left "invalid inset"
     title item = do
       fields <- object ["text","size"] item
       text <- required "text" stringValue fields
@@ -464,23 +476,49 @@ readPageCopy value = do
       pure (text,extent)
 
 printLabels :: PageGrid -> PageCopy -> Integer -> Maybe [(String,Json)]
-printLabels grid (PageCopy recto verso folio) number = do
+printLabels grid copy number = do
   let vertical = verticalPage grid
       em = pageEm grid
       spanI = (pageColumns grid - 1) * columnStep grid + pageMeasure grid
       spanB = (columnLines grid - 1) * lineStep grid + em
       (width,height) = if vertical then (spanB,spanI) else (spanI,spanB)
-      inset = if vertical then em else 0
-      gap = if vertical then em else em + (em+1) `div` 2
-      box top (text,extent@(Size w h)) = do
-        let x = if odd number == vertical then inset else width - inset - w
-            y = if top then -gap-h else height+gap
-        guard (w+inset <= width && y >= -2147483648 && y+h <= 2147483647 && gap <= 2147483647)
+      left = odd number == vertical
+      inset = if fromMaybe vertical (insetLabels copy) then em else 0
+      start = headEdge copy
+      end = numberEdge copy
+      top p = p == TopCenter || p == TopOuter
+      center p = p == TopCenter || p == BottomCenter
+      title = if odd number then oddTitle copy else evenTitle copy
+      folio = numeralSize copy
+      fore = (isJust title && start == ForeEdge) || (isJust folio && end == ForeEdge)
+      empty = not (isJust title || isJust folio)
+      lineGap = lineStep grid - em
+      gap = fromMaybe (if fore then lineGap else if vertical then em else em + (em+1) `div` 2) (marginGap copy)
+      align p w = if center p then (width-w) `div` 2 else inset
+      separation = case (title,folio) of
+        (Just (_,Size w h),Just (Size m _))
+          | fore -> guard (w+m+9*em <= height) >> pure 0
+          | top start == top end -> case (center start,center end) of
+              (True,True) -> Nothing
+              (True,False) -> guard (inset + m <= align start w) >> pure 0
+              (False,True) -> guard (inset + w <= align end m) >> pure 0
+              (False,False) -> pure (m + h + if narrowPair copy then (h+1) `div` 2 else h)
+        _ -> pure 0
+      box isHead p extra (text,extent@(Size w h)) = do
+        let margin = if fore then (if isHead then 4 else 5) * em else align p w + extra
+            limit = if fore then height else width
+            distance = if (if fore then isHead else left) then margin else limit - margin - w
+            across = if (if fore then left else top p) then -gap-h else (if fore then width else height)+gap
+            (x,y) = if fore then (across,distance) else (distance,across)
+        guard ((p == ForeEdge) == fore && margin >= 0 && margin + w <= limit)
+        guard (across >= -2147483648 && across+h <= 2147483647 && gap <= 2147483647)
         pure (Object [("text",StringValue text),("size",sizeJson extent),
-          ("writing_mode",StringValue "horizontal-tb"),("x",Number x),("y",Number y)])
-  title <- traverse (box True) (if odd number then recto else verso)
-  numeral <- traverse (\extent -> box False (show number,extent)) folio
-  pure ([(name,run) | (name,Just run) <- [("running_head",title),("page_number",numeral)]])
+          ("writing_mode",StringValue (if fore then "vertical-rl" else "horizontal-tb")),("x",Number x),("y",Number y)])
+  guard (empty || if fore then vertical && gap >= lineGap else gap > em || (vertical && gap == em))
+  shift <- separation
+  heading <- traverse (box True start shift) title
+  numeral <- traverse (\extent -> box False end 0 (show number,extent)) folio
+  pure [(name,run) | (name,Just run) <- [("running_head",heading),("page_number",numeral)]]
 
 labelDocument :: Maybe PageGrid -> Json -> Json
 labelDocument (Just grid) result@(Object fields)
