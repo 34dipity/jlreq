@@ -9,6 +9,89 @@ use core::num::{NonZeroI64, NonZeroU64};
 #[cfg(kani)]
 mod kani_laws;
 
+/// Exact weighted levels used to distribute an integer spacing budget.
+pub(crate) mod allocation {
+    #[derive(Clone, Copy)]
+    /// The exact common level of a weighted distribution, together with the amount its sites can take.
+    pub(crate) struct WeightedLevel {
+        /// The amount to distribute, no more than the capacities hold.
+        pub(crate) target: i128,
+        /// The numerator of the common level after every reached capacity is removed.
+        numerator: i128,
+        /// The denominator of the common level, the weights of the sites still below capacity.
+        denominator: i128,
+    }
+
+    impl WeightedLevel {
+        /// Settle the common level for `amount` over matching positive `weights` and non-negative `capacities`.
+        pub(crate) fn for_weights(amount: i64, weights: &[i32], capacities: &[i64]) -> Self {
+            let held = capacities
+                .iter()
+                .map(|capacity| i128::from(*capacity))
+                .sum();
+            let target = i128::from(amount.max(0_i64)).min(held);
+            let mut level = Self {
+                target,
+                numerator: target,
+                denominator: weights
+                    .iter()
+                    .map(|weight| i128::from((*weight).max(1_i32)))
+                    .sum(),
+            };
+            for _ in 0..=weights.len() {
+                let (full, open) = weights.iter().zip(capacities).fold(
+                    (0_i128, 0_i128),
+                    |(full, open), (weight, capacity)| {
+                        if level.holds_ceiling(*weight, *capacity) {
+                            (full.saturating_add(i128::from(*capacity)), open)
+                        } else {
+                            (full, open.saturating_add(i128::from((*weight).max(1_i32))))
+                        }
+                    },
+                );
+                let settled = Self {
+                    target,
+                    numerator: target.saturating_sub(full),
+                    denominator: open,
+                };
+                if settled.numerator == level.numerator && settled.denominator == level.denominator
+                {
+                    break;
+                }
+                level = settled;
+            }
+            level
+        }
+
+        /// Whether a site of `weight` takes all of `capacity` at this level.
+        fn holds_ceiling(self, weight: i32, capacity: i64) -> bool {
+            i128::from(capacity).saturating_mul(self.denominator)
+                <= self.numerator.saturating_mul(i128::from(weight.max(1_i32)))
+        }
+
+        /// The site's exact share rounded down, and whether that share has a nonzero fractional part.
+        pub(crate) fn floor_share(self, weight: i32, capacity: i64) -> (i64, bool) {
+            if self.holds_ceiling(weight, capacity) {
+                return (capacity, false);
+            }
+            let scaled = self.numerator.saturating_mul(i128::from(weight.max(1_i32)));
+            let share = match scaled.checked_div(self.denominator) {
+                Some(share) => share,
+                None => 0_i128,
+            };
+            let share = match i64::try_from(share) {
+                Ok(share) => share,
+                Err(_) => i64::MAX,
+            };
+            let fractional = match scaled.checked_rem(self.denominator) {
+                Some(remainder) => remainder != 0_i128,
+                None => false,
+            };
+            (share, fractional)
+        }
+    }
+}
+
 /// Combine signed layout metrics, clamping at the 32-bit reporting bounds.
 pub(crate) const fn clamped_metric_sum(left: i32, right: i32) -> i32 {
     left.saturating_add(right)

@@ -765,12 +765,12 @@ pub fn translate(text: &str) -> Result<Step, TranslationError> {
 mod tests {
     use super::translate;
 
-    const SOURCE: &str = include_str!("../../../crates/jlreq-core/src/pipeline/adjustment.rs");
+    use super::super::production_level;
     const FULL_ADD: &str = "full.saturating_add(i128::from(*capacity))";
 
     #[test]
     fn the_actual_step_preserves_its_fold_and_settled_roles() {
-        let expression = translate(SOURCE)
+        let expression = translate(production_level())
             .expect("the production step is supported")
             .lean_expression();
         for fragment in [
@@ -788,17 +788,18 @@ mod tests {
 
     #[test]
     fn subtracting_full_capacity_is_a_distinct_supported_meaning() {
-        let mutated = SOURCE.replacen(FULL_ADD, "full.saturating_sub(i128::from(*capacity))", 1);
+        let mutated =
+            production_level().replacen(FULL_ADD, "full.saturating_sub(i128::from(*capacity))", 1);
         let expression = translate(&mutated)
             .expect("the subtraction control is supported")
             .lean_expression();
         assert!(expression.contains("whenFull := (.satSub (.full)"));
-        assert_ne!(translate(&mutated), translate(SOURCE));
+        assert_ne!(translate(&mutated), translate(production_level()));
     }
 
     #[test]
     fn closure_and_result_binding_names_do_not_define_their_roles() {
-        let renamed = SOURCE
+        let renamed = production_level()
             .replacen(
                 "let (full, open) = weights",
                 "let (closed_sum, open_sum) = weights",
@@ -832,29 +833,29 @@ mod tests {
             );
         assert_eq!(
             translate(&renamed).expect("renamed binders are supported"),
-            translate(SOURCE).expect("the source is supported")
+            translate(production_level()).expect("the source is supported")
         );
     }
 
     #[test]
     fn supported_tuple_and_field_swaps_change_the_ir() {
-        let tuple_swap = SOURCE.replacen(
+        let tuple_swap = production_level().replacen(
             "(full.saturating_add(i128::from(*capacity)), open)",
             "(open, full.saturating_add(i128::from(*capacity)))",
             1,
         );
         assert_ne!(
             translate(&tuple_swap).expect("tuple roles are explicit"),
-            translate(SOURCE).expect("the source is supported")
+            translate(production_level()).expect("the source is supported")
         );
-        let field_swap = SOURCE.replacen("denominator: open,", "denominator: full,", 1);
+        let field_swap = production_level().replacen("denominator: open,", "denominator: full,", 1);
         assert!(
             translate(&field_swap)
                 .expect("known field operands are supported")
                 .lean_expression()
                 .contains("denominator := .full")
         );
-        let swapped_names = SOURCE.replacen(
+        let swapped_names = production_level().replacen(
             "let (full, open) = weights",
             "let (open, full) = weights",
             1,
@@ -864,7 +865,7 @@ mod tests {
             .lean_expression();
         assert!(expression.contains("numerator := .satSub (.target) (.open)"));
         assert!(expression.contains("denominator := .full"));
-        let closure_swap = SOURCE.replacen(
+        let closure_swap = production_level().replacen(
             "|(full, open), (weight, capacity)|",
             "|(open, full), (weight, capacity)|",
             1,
@@ -920,9 +921,12 @@ mod tests {
             ),
             ("for _ in 0..=weights.len()", "for _ in 1..=weights.len()"),
         ] {
-            assert!(SOURCE.contains(before), "fixture contains {before}");
             assert!(
-                translate(&SOURCE.replacen(before, after, 1)).is_err(),
+                production_level().contains(before),
+                "fixture contains {before}"
+            );
+            assert!(
+                translate(&production_level().replacen(before, after, 1)).is_err(),
                 "{after}"
             );
         }
@@ -932,10 +936,10 @@ mod tests {
     fn step_token_round_trips_preserve_meaning() {
         use quote::ToTokens as _;
 
-        let rendered = crate::syntax::parse_file(SOURCE)
+        let rendered = crate::syntax::parse_file(production_level())
             .expect("the source parses")
             .to_token_stream()
             .to_string();
-        assert_eq!(translate(&rendered), translate(SOURCE));
+        assert_eq!(translate(&rendered), translate(production_level()));
     }
 }

@@ -18,6 +18,7 @@ use crate::generate::sha256;
 use crate::shared::Gate;
 use crate::{process, shared, smt, write};
 
+const ARITHMETIC: &str = "crates/jlreq-core/src/arith.rs";
 const PRODUCTION: &str = "crates/jlreq-core/src/pipeline/adjustment.rs";
 const SOURCES: &[&str] = &[
     "Cargo.toml",
@@ -28,6 +29,10 @@ const SOURCES: &[&str] = &[
     "crates/jlreq-core/src/lib.rs",
     "crates/jlreq-core/src/pipeline.rs",
     PRODUCTION,
+    ARITHMETIC,
+    "xtask/src/lean.rs",
+    "xtask/src/lean/center.rs",
+    "xtask/src/lean/expansion.rs",
     "xtask/src/native_sum.rs",
     "xtask/src/native_sum/translation.rs",
     "xtask/src/native_sum/comparison.rs",
@@ -91,15 +96,18 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     smt::core_source_identity(&root)?;
     for (path, child) in [
         ("crates/jlreq-core/src/lib.rs", "pipeline"),
+        ("crates/jlreq-core/src/lib.rs", "arith"),
         ("crates/jlreq-core/src/pipeline.rs", "adjustment"),
     ] {
         smt::core_module_link(&fs::read_to_string(root.join(path))?, child)?;
     }
-    let source = fs::read_to_string(root.join(PRODUCTION))?;
-    let translated = translation::translate(&source).map_err(io::Error::other)?;
-    let weights = translation::translate_denominator(&source).map_err(io::Error::other)?;
-    let ceiling = comparison::translate(&source).map_err(io::Error::other)?;
-    let transition = step::translate(&source).map_err(io::Error::other)?;
+    crate::lean::expansion::check_caller(&fs::read_to_string(root.join(PRODUCTION))?)?;
+    let arithmetic = fs::read_to_string(root.join(ARITHMETIC))?;
+    let source = allocation_source(&arithmetic)?;
+    let translated = translation::translate(source).map_err(io::Error::other)?;
+    let weights = translation::translate_denominator(source).map_err(io::Error::other)?;
+    let ceiling = comparison::translate(source).map_err(io::Error::other)?;
+    let transition = step::translate(source).map_err(io::Error::other)?;
     compile_core(&root)?;
     let scratch = write::Scratch::empty("native-sum")?;
     let input = scratch.path().join("NativeSumRefinement.lean");
@@ -297,7 +305,6 @@ fn generated_step_claim(expression: &str) -> String {
     )
 }
 
-#[cfg(test)]
 fn allocation_source(source: &str) -> io::Result<&str> {
     let file = crate::syntax::parse_file(source).map_err(io::Error::other)?;
     let ordinary = |attrs: &[syn::Attribute]| attrs.iter().all(|a| a.path().is_ident("doc"));

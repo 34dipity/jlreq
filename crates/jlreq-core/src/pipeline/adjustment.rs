@@ -1322,85 +1322,6 @@ pub(super) fn push_reduction_site(sites: &mut Vec<ReductionSite>, site: Reductio
     }
 }
 
-#[derive(Clone, Copy)]
-/// The exact common level of a weighted distribution, together with the amount its sites can take.
-struct WeightedLevel {
-    /// The amount to distribute, no more than the capacities hold.
-    target: i128,
-    /// The numerator of the common level after every reached capacity is removed.
-    numerator: i128,
-    /// The denominator of the common level, the weights of the sites still below capacity.
-    denominator: i128,
-}
-
-impl WeightedLevel {
-    /// Settle the common level for `amount` over matching positive `weights` and non-negative `capacities`.
-    fn for_weights(amount: i64, weights: &[i32], capacities: &[i64]) -> Self {
-        let held = capacities
-            .iter()
-            .map(|capacity| i128::from(*capacity))
-            .sum();
-        let target = i128::from(amount.max(0_i64)).min(held);
-        let mut level = Self {
-            target,
-            numerator: target,
-            denominator: weights
-                .iter()
-                .map(|weight| i128::from((*weight).max(1_i32)))
-                .sum(),
-        };
-        for _ in 0..=weights.len() {
-            let (full, open) = weights.iter().zip(capacities).fold(
-                (0_i128, 0_i128),
-                |(full, open), (weight, capacity)| {
-                    if level.holds_ceiling(*weight, *capacity) {
-                        (full.saturating_add(i128::from(*capacity)), open)
-                    } else {
-                        (full, open.saturating_add(i128::from((*weight).max(1_i32))))
-                    }
-                },
-            );
-            let settled = Self {
-                target,
-                numerator: target.saturating_sub(full),
-                denominator: open,
-            };
-            if settled.numerator == level.numerator && settled.denominator == level.denominator {
-                break;
-            }
-            level = settled;
-        }
-        level
-    }
-
-    /// Whether a site of `weight` takes all of `capacity` at this level.
-    fn holds_ceiling(self, weight: i32, capacity: i64) -> bool {
-        i128::from(capacity).saturating_mul(self.denominator)
-            <= self.numerator.saturating_mul(i128::from(weight.max(1_i32)))
-    }
-
-    /// The site's exact share rounded down, and whether that share has a nonzero fractional part.
-    fn floor_share(self, weight: i32, capacity: i64) -> (i64, bool) {
-        if self.holds_ceiling(weight, capacity) {
-            return (capacity, false);
-        }
-        let scaled = self.numerator.saturating_mul(i128::from(weight.max(1_i32)));
-        let share = match scaled.checked_div(self.denominator) {
-            Some(share) => share,
-            None => 0_i128,
-        };
-        let share = match i64::try_from(share) {
-            Ok(share) => share,
-            Err(_) => i64::MAX,
-        };
-        let fractional = match scaled.checked_rem(self.denominator) {
-            Some(remainder) => remainder != 0_i128,
-            None => false,
-        };
-        (share, fractional)
-    }
-}
-
 /// Fill `scratch.assigned` from the weights and capacities already held by `scratch`.
 fn weighted_shares_into(amount: i64, remainder: Remainder, scratch: &mut DistributionScratch) {
     scratch.assigned.clear();
@@ -1410,7 +1331,11 @@ fn weighted_shares_into(amount: i64, remainder: Remainder, scratch: &mut Distrib
         scratch.remainder_eligible.push(false);
         return;
     }
-    let level = WeightedLevel::for_weights(amount, &scratch.weights, &scratch.capacities);
+    let level = crate::arith::allocation::WeightedLevel::for_weights(
+        amount,
+        &scratch.weights,
+        &scratch.capacities,
+    );
     for (weight, capacity) in scratch.weights.iter().zip(&scratch.capacities) {
         let (share, fractional) = level.floor_share(*weight, *capacity);
         scratch.assigned.push(share);

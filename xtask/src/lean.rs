@@ -24,7 +24,7 @@
 mod catalogue;
 mod center;
 pub(crate) mod clauses;
-mod expansion;
+pub(crate) mod expansion;
 mod page_grid;
 mod rust;
 mod search;
@@ -3365,8 +3365,8 @@ mod tests {
             ("(2..=3).contains(&stage)", "(1..=3).contains(&stage)"),
             ("cap.map_or(amount, |cap|", "cap.map_or(0, |cap|"),
             (
-                "WeightedLevel::for_weights(amount,",
-                "WeightedLevel::for_weights(0,",
+                "WeightedLevel::for_weights(\n        amount,",
+                "WeightedLevel::for_weights(\n        0,",
             ),
             (
                 "level.floor_share(*weight, *capacity)",

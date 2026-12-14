@@ -900,19 +900,20 @@ pub fn translate_denominator(source: &str) -> Result<Translation, TranslationErr
 mod tests {
     use super::{translate, translate_denominator};
 
-    const SOURCE: &str = include_str!("../../../crates/jlreq-core/src/pipeline/adjustment.rs");
+    use super::super::production_level;
     const BODY: &str = "i128::from(*capacity)";
     const WEIGHT_BODY: &str = "i128::from((*weight).max(1_i32))";
 
     #[test]
     fn the_denominator_preserves_its_i32_input_and_normalization_nodes() {
         assert_eq!(
-            translate_denominator(SOURCE)
+            translate_denominator(production_level())
                 .expect("the production denominator is supported")
                 .lean_expression(),
             "⟨.weights, .widen32 (.maxI32 (.deref32 .weight) (.literalI32 (1)))⟩"
         );
-        let altered = SOURCE.replacen(WEIGHT_BODY, "i128::from((*weight).max(0_i32))", 1);
+        let altered =
+            production_level().replacen(WEIGHT_BODY, "i128::from((*weight).max(0_i32))", 1);
         assert_eq!(
             translate_denominator(&altered)
                 .expect("a different lower bound is supported")
@@ -920,10 +921,13 @@ mod tests {
             "⟨.weights, .widen32 (.maxI32 (.deref32 .weight) (.literalI32 (0)))⟩"
         );
         assert_ne!(
-            translate_denominator(SOURCE),
+            translate_denominator(production_level()),
             translate_denominator(&altered)
         );
-        assert_ne!(translate_denominator(SOURCE), translate(SOURCE));
+        assert_ne!(
+            translate_denominator(production_level()),
+            translate(production_level())
+        );
     }
 
     #[test]
@@ -939,7 +943,8 @@ mod tests {
             "i128::from((*weight).abs())",
         ] {
             assert!(
-                translate_denominator(&SOURCE.replacen(WEIGHT_BODY, expression, 1)).is_err(),
+                translate_denominator(&production_level().replacen(WEIGHT_BODY, expression, 1))
+                    .is_err(),
                 "{expression}"
             );
         }
@@ -965,9 +970,12 @@ mod tests {
             ),
             (".map(|weight|", ".map(move |weight|"),
         ] {
-            assert!(SOURCE.contains(before), "fixture contains {before}");
             assert!(
-                translate_denominator(&SOURCE.replacen(before, after, 1)).is_err(),
+                production_level().contains(before),
+                "fixture contains {before}"
+            );
+            assert!(
+                translate_denominator(&production_level().replacen(before, after, 1)).is_err(),
                 "{after}"
             );
         }
@@ -977,29 +985,29 @@ mod tests {
     fn denominator_variable_renaming_and_token_round_trips_preserve_meaning() {
         use quote::ToTokens as _;
 
-        let renamed = SOURCE.replacen(
+        let renamed = production_level().replacen(
             "|weight| i128::from((*weight).max(1_i32))",
             "|entry| i128::from((*entry).max(1_i32))",
             1,
         );
         assert_eq!(
             translate_denominator(&renamed),
-            translate_denominator(SOURCE)
+            translate_denominator(production_level())
         );
-        let tokens = crate::syntax::parse_file(SOURCE)
+        let tokens = crate::syntax::parse_file(production_level())
             .expect("the source parses")
             .to_token_stream()
             .to_string();
         assert_eq!(
             translate_denominator(&tokens),
-            translate_denominator(SOURCE)
+            translate_denominator(production_level())
         );
     }
 
     #[test]
     fn the_production_sum_is_translated_from_its_typed_nodes() {
         assert_eq!(
-            translate(SOURCE)
+            translate(production_level())
                 .expect("the production fragment is supported")
                 .lean_expression(),
             "⟨.capacities, .widen (.deref .capacity)⟩"
@@ -1008,14 +1016,14 @@ mod tests {
 
     #[test]
     fn a_supported_behavior_change_changes_the_semantic_expression() {
-        let altered = SOURCE.replacen(BODY, "i128::from(0_i64)", 1);
+        let altered = production_level().replacen(BODY, "i128::from(0_i64)", 1);
         assert_eq!(
             translate(&altered)
                 .expect("an i64 literal is supported")
                 .lean_expression(),
             "⟨.capacities, .widen (.literalI64 (0))⟩"
         );
-        assert_ne!(translate(SOURCE), translate(&altered));
+        assert_ne!(translate(production_level()), translate(&altered));
     }
 
     #[test]
@@ -1031,7 +1039,7 @@ mod tests {
             "{ i128::from(*capacity) }",
         ] {
             assert!(
-                translate(&SOURCE.replacen(BODY, expression, 1)).is_err(),
+                translate(&production_level().replacen(BODY, expression, 1)).is_err(),
                 "{expression}"
             );
         }
@@ -1065,9 +1073,12 @@ mod tests {
                 "type i128 = i64; let target = i128::from(amount.max(0_i64)).min(held);",
             ),
         ] {
-            assert!(SOURCE.contains(before), "fixture contains {before}");
             assert!(
-                translate(&SOURCE.replacen(before, after, 1)).is_err(),
+                production_level().contains(before),
+                "fixture contains {before}"
+            );
+            assert!(
+                translate(&production_level().replacen(before, after, 1)).is_err(),
                 "{after}"
             );
         }
@@ -1091,7 +1102,7 @@ mod tests {
             "trait Evil {}",
         ] {
             assert!(
-                translate(&format!("{prefix}\n{SOURCE}")).is_err(),
+                translate(&format!("{prefix}\n{}", production_level())).is_err(),
                 "{prefix}"
             );
         }
@@ -1101,10 +1112,13 @@ mod tests {
     fn duplicate_or_conditional_target_declarations_are_rejected() {
         for (before, after) in [
             (
-                "struct WeightedLevel {",
-                "#[cfg(any())] struct WeightedLevel {",
+                "pub(crate) struct WeightedLevel {",
+                "#[cfg(any())] pub(crate) struct WeightedLevel {",
             ),
-            ("fn for_weights(", "#[cfg(any())] fn for_weights("),
+            (
+                "pub(crate) fn for_weights(",
+                "#[cfg(any())] pub(crate) fn for_weights(",
+            ),
             (
                 "impl WeightedLevel {",
                 "impl WeightedLevel { inject_methods!();",
@@ -1118,17 +1132,20 @@ mod tests {
                 "let held = 0; let mut level = Self {",
             ),
             (
-                ".iter()\n            .map(|capacity|",
-                ".into_iter()\n            .map(|capacity|",
+                ".iter()\n                .map(|capacity|",
+                ".into_iter()\n                .map(|capacity|",
             ),
             (
-                ".sum();\n        let target",
-                ".sum::<i64>();\n        let target",
+                ".sum();\n            let target",
+                ".sum::<i64>();\n            let target",
             ),
         ] {
-            assert!(SOURCE.contains(before), "fixture contains {before}");
             assert!(
-                translate(&SOURCE.replacen(before, after, 1)).is_err(),
+                production_level().contains(before),
+                "fixture contains {before}"
+            );
+            assert!(
+                translate(&production_level().replacen(before, after, 1)).is_err(),
                 "{after}"
             );
         }
@@ -1138,18 +1155,18 @@ mod tests {
     fn closure_renaming_and_token_round_trips_preserve_meaning() {
         use quote::ToTokens as _;
 
-        let renamed = SOURCE.replacen(
+        let renamed = production_level().replacen(
             "|capacity| i128::from(*capacity)",
             "|entry| i128::from(*entry)",
             1,
         );
-        assert_eq!(translate(&renamed), translate(SOURCE));
-        let tokens = crate::syntax::parse_file(SOURCE)
+        assert_eq!(translate(&renamed), translate(production_level()));
+        let tokens = crate::syntax::parse_file(production_level())
             .expect("the source parses")
             .to_token_stream()
             .to_string();
-        assert_eq!(translate(&tokens), translate(SOURCE));
-        let max = SOURCE.replacen(BODY, "i128::from(9223372036854775807_i64)", 1);
+        assert_eq!(translate(&tokens), translate(production_level()));
+        let max = production_level().replacen(BODY, "i128::from(9223372036854775807_i64)", 1);
         assert_eq!(
             translate(&max)
                 .expect("i64 MAX is supported")

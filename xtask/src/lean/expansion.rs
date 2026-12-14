@@ -341,6 +341,10 @@ fn distribute_adjustment_with_scratch(
 }
 ";
 
+pub(crate) fn check_caller(text: &str) -> std::io::Result<()> {
+    primitives(text, LEVEL_CALLER).map_err(|error| std::io::Error::other(error.to_string()))
+}
+
 const LEVEL_CALLER: &str = r"
 /// Fill `scratch.assigned` from the weights and capacities already held by `scratch`.
 fn weighted_shares_into(amount: i64, remainder: Remainder, scratch: &mut DistributionScratch) {
@@ -351,7 +355,11 @@ fn weighted_shares_into(amount: i64, remainder: Remainder, scratch: &mut Distrib
         scratch.remainder_eligible.push(false);
         return;
     }
-    let level = WeightedLevel::for_weights(amount, &scratch.weights, &scratch.capacities);
+    let level = crate::arith::allocation::WeightedLevel::for_weights(
+        amount,
+        &scratch.weights,
+        &scratch.capacities,
+    );
     for (weight, capacity) in scratch.weights.iter().zip(&scratch.capacities) {
         let (share, fractional) = level.floor_share(*weight, *capacity);
         scratch.assigned.push(share);

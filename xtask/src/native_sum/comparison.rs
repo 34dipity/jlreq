@@ -302,14 +302,14 @@ pub fn translate(text: &str) -> Result<Comparison, TranslationError> {
 mod tests {
     use super::translate;
 
-    const SOURCE: &str = include_str!("../../../crates/jlreq-core/src/pipeline/adjustment.rs");
+    use super::super::production_level;
     const ORIGINAL: &str = "<= self.numerator.saturating_mul(i128::from(weight.max(1_i32)))";
     const INTENDED: &str = ".lessEqual (.satMul (.widen64 .capacity) (.denominator)) (.satMul (.numerator) (.widen32 (.max32 (.weight) (.literalI32 (1)))))";
 
     #[test]
     fn the_actual_comparison_preserves_each_typed_operand() {
         assert_eq!(
-            translate(SOURCE)
+            translate(production_level())
                 .expect("the production comparison is supported")
                 .lean_expression(),
             INTENDED
@@ -318,7 +318,7 @@ mod tests {
 
     #[test]
     fn a_strict_comparison_is_a_distinct_supported_meaning() {
-        let source = SOURCE.replacen(
+        let source = production_level().replacen(
             ORIGINAL,
             "< self.numerator.saturating_mul(i128::from(weight.max(1_i32)))",
             1,
@@ -329,12 +329,12 @@ mod tests {
                 .lean_expression(),
             INTENDED.replacen(".lessEqual", ".less", 1)
         );
-        assert_ne!(translate(&source), translate(SOURCE));
+        assert_ne!(translate(&source), translate(production_level()));
     }
 
     #[test]
     fn supported_operand_changes_are_preserved_in_the_ir() {
-        let changed_bound = SOURCE.replacen(
+        let changed_bound = production_level().replacen(
             ORIGINAL,
             "<= self.numerator.saturating_mul(i128::from(weight.max(0_i32)))",
             1,
@@ -345,7 +345,7 @@ mod tests {
                 .lean_expression(),
             INTENDED.replacen("(.literalI32 (1))", "(.literalI32 (0))", 1)
         );
-        let changed_field = SOURCE.replacen(
+        let changed_field = production_level().replacen(
             ORIGINAL,
             "<= self.denominator.saturating_mul(i128::from(weight.max(1_i32)))",
             1,
@@ -369,7 +369,7 @@ mod tests {
             "<= self.numerator.saturating_mul(i128::from(capacities))",
         ] {
             assert!(
-                translate(&SOURCE.replacen(ORIGINAL, replacement, 1)).is_err(),
+                translate(&production_level().replacen(ORIGINAL, replacement, 1)).is_err(),
                 "{replacement}"
             );
         }
@@ -407,14 +407,17 @@ mod tests {
                 "impl WeightedLevel { fn holds_ceiling() {}",
             ),
         ] {
-            assert!(SOURCE.contains(before), "fixture contains {before}");
             assert!(
-                translate(&SOURCE.replacen(before, after, 1)).is_err(),
+                production_level().contains(before),
+                "fixture contains {before}"
+            );
+            assert!(
+                translate(&production_level().replacen(before, after, 1)).is_err(),
                 "{after}"
             );
         }
         assert_eq!(
-            translate(&format!("type bool = u8;\n{SOURCE}"))
+            translate(&format!("type bool = u8;\n{}", production_level()))
                 .expect_err("a primitive Boolean alias is refused"),
             super::TranslationError::Unsupported("a declaration shadows a required name"),
         );
@@ -424,10 +427,10 @@ mod tests {
     fn comparison_token_round_trips_preserve_meaning() {
         use quote::ToTokens as _;
 
-        let tokens = crate::syntax::parse_file(SOURCE)
+        let tokens = crate::syntax::parse_file(production_level())
             .expect("the source parses")
             .to_token_stream()
             .to_string();
-        assert_eq!(translate(&tokens), translate(SOURCE));
+        assert_eq!(translate(&tokens), translate(production_level()));
     }
 }
