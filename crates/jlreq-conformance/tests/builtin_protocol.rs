@@ -3801,6 +3801,48 @@ fn wire_document_breaks_equal_text_cuts_by_the_first_relative_picture() {
 }
 
 #[test]
+fn wire_document_starts_a_heading_after_a_reserved_column() {
+    let mut text = wrap_paragraph(4);
+    for at in text["text"]["breaks"]
+        .as_array_mut()
+        .expect("three internal breaks")
+    {
+        at["kind"] = json!("mandatory");
+    }
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (start, cols, page) in [
+            ("page", 1, 3),
+            ("column", 1, 3),
+            ("recto", 1, 3),
+            ("verso", 1, 4),
+            ("column", 2, 2),
+            ("page", 2, 2),
+        ] {
+            let mut request = page_request(mode, [8, 4, 6, cols], [0, 4]);
+            let mut head = heading_block(2, false);
+            head["break_before"] = json!(start);
+            request["blocks"] = json!([text, head, one_cell("after")]);
+            request["illustrations"] = json!([{"id":"plate","anchor":{"block_id":"p","offset":9},
+                "size":{"inline":16,"block":48}}]);
+            let output = document_body("reserved-heading", &request)
+                .expect("find a start after the illustration");
+            let rows = output["lines"].as_array().expect("layout");
+            assert_eq!(rows.len(), 7);
+            for row in rows.iter().take(4) {
+                assert_eq!(row["page"], 1);
+                assert_eq!(row["column"], 0);
+            }
+            assert_eq!(rows[4]["illustration"]["placement"], "next-column");
+            assert_eq!(rows[4]["page"], if cols == 1 { 2 } else { 1 });
+            assert_eq!(rows[5]["block_id"], "heading");
+            assert_eq!(rows[5]["page"], page);
+            assert_eq!(rows[5]["column"], 0);
+            assert_eq!(rows[6]["page"], page);
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");

@@ -4550,6 +4550,61 @@ fn page_sequence_preserves_the_anchor_when_a_relative_picture_moves_text() {
 }
 
 #[test]
+fn page_sequence_skips_a_booked_column_for_a_forced_heading() {
+    use jlreq_core::{
+        BlockExtent, BlockHeading, HeadingStart, Illustration, IllustrationPosition, InlineExtent,
+        PageGrid, PagePlan,
+    };
+    let cell = InlineExtent::from_units;
+    let text = |s: &str, breaks: Vec<Break>| {
+        Paragraph::builder(shaped(s, Frame::FullEm, 1_000).expect("text"), cell(4_000))
+            .writing_mode(WritingMode::HorizontalTb)
+            .breaks(breaks)
+            .build()
+            .expect("paragraph")
+    };
+    let lines = text(
+        "一二三四",
+        vec![
+            Break::mandatory(3),
+            Break::mandatory(6),
+            Break::mandatory(9),
+        ],
+    );
+    let title = text("題", vec![]);
+    let style = Style::default();
+    let grid = PageGrid::new(1_000, 4, 6, 1).expect("grid");
+    let picture =
+        Illustration::new(Size::new(cell(2_000), BlockExtent::from_units(6_000)).expect("plate"));
+    for (boundary, leaf) in [
+        (HeadingStart::Page, 3),
+        (HeadingStart::Column, 3),
+        (HeadingStart::Verso, 4),
+    ] {
+        let heading = BlockHeading::new(2)
+            .expect("two lines")
+            .with_start(boundary);
+        let plan = PagePlan::new(grid)
+            .with_heading(1, heading)
+            .expect("heading")
+            .with_relative_illustration(0, 9, picture);
+        let pages = Composer::new()
+            .compose_page_sequence(
+                &[(&lines, &style), (&title, &style), (&title, &style)],
+                &plan,
+            )
+            .expect("skip occupied pages");
+        assert!(pages[0].positions().iter().all(|p| p.page() == 1));
+        assert_eq!(
+            pages[0].relative_illustrations()[0].2,
+            IllustrationPosition::NextColumn
+        );
+        assert_eq!(pages[1].positions()[0].page(), leaf);
+        assert_eq!(pages[2].positions()[0].page(), leaf);
+    }
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
