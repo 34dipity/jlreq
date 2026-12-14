@@ -223,6 +223,68 @@ fn construct_lane_width_accounts_for_proportional_outer_boundaries() {
 }
 
 #[test]
+fn malformed_tab_input_rejects_a_missing_character_field_source() {
+    use crate::axis::InlineExtent;
+    let unit = InlineExtent::from_units(1_000);
+    let mut paragraph = Paragraph::builder(
+        text("\tあ").expect("tab and character"),
+        InlineExtent::from_units(4_000),
+    )
+    .tab_stops([crate::TabStop::new(
+        InlineExtent::from_units(2_000),
+        crate::TabAlignment::Character('あ'),
+    )
+    .expect("positive tab position")])
+    .build()
+    .expect("aligned field");
+    paragraph.text.source.truncate(1);
+    let context = LineContext {
+        start: 0,
+        end: 2,
+        index: 0,
+    };
+    let resolved = crate::pipeline::placement::resolve_line_tabs(
+        context.with_style(&paragraph, &Style::default()),
+        &[unit, unit],
+        &[],
+    );
+    assert!(matches!(
+        resolved,
+        Err(crate::ComposeError::Invariant(
+            crate::InvariantId::ClusterSourceInvalid
+        ))
+    ));
+}
+
+#[test]
+fn malformed_tab_input_rejects_an_ordinary_advance_beyond_the_last_cluster() {
+    use crate::axis::InlineExtent;
+    let unit = InlineExtent::from_units(1_000);
+    let paragraph = Paragraph::builder(
+        text("AB").expect("two complete letters"),
+        InlineExtent::from_units(4_000),
+    )
+    .build()
+    .expect("two letters");
+    let context = LineContext {
+        start: 1,
+        end: 3,
+        index: 0,
+    };
+    let resolved = crate::pipeline::placement::resolve_line_tabs(
+        context.with_style(&paragraph, &Style::default()),
+        &[unit, unit],
+        &[],
+    );
+    assert!(matches!(
+        resolved,
+        Err(crate::ComposeError::Invariant(
+            crate::InvariantId::ClusterSourceInvalid
+        ))
+    ));
+}
+
+#[test]
 fn invalid_parallel_input_rejects_a_lane_without_a_block_extent() {
     let paragraph = Paragraph::builder(
         text("AB").expect("two complete clusters"),
