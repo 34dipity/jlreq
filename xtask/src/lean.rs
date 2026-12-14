@@ -3365,12 +3365,12 @@ mod tests {
             ("(2..=3).contains(&stage)", "(1..=3).contains(&stage)"),
             ("cap.map_or(amount, |cap|", "cap.map_or(0, |cap|"),
             (
-                "saturating_sub(i64::from(*adjustment))",
-                "saturating_add(i64::from(*adjustment))",
+                "clamped_wide_difference(i64::from(cap), i64::from(*adjustment))",
+                "clamped_wide_sum(i64::from(cap), i64::from(*adjustment))",
             ),
             (
-                "saturating_add(clamp_i32(*addition))",
-                "saturating_sub(clamp_i32(*addition))",
+                "clamped_metric_sum(*adjustment, clamp_i32(*addition))",
+                "clamped_metric_difference(*adjustment, clamp_i32(*addition))",
             ),
         ] {
             assert_eq!(original.matches(before).count(), 1, "{before}");

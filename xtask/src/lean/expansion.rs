@@ -226,7 +226,7 @@ fn apply_line_expansion(
             .distribution_sites
             .iter()
             .fold(0_i64, |sum, (_, _, cap)| {
-                sum.saturating_add(i64::from(cap.unwrap_or(0_i32)))
+                clamped_wide_sum(sum, i64::from(cap.unwrap_or(0_i32)))
             });
         let take = remaining.EXTREMUM(capacity);
         distribute_adjustment_with_scratch(
@@ -238,7 +238,7 @@ fn apply_line_expansion(
                 scratch: &mut scratch.distribution,
             },
         );
-        remaining = remaining.saturating_sub(take);
+        remaining = clamped_wide_difference(remaining, take);
         if trace.wants(Categories::EXPAND) {
             trace.push(
                 line_site(paragraph, line, line_start, line_end),
@@ -327,14 +327,14 @@ fn distribute_adjustment_with_scratch(
         .extend(sites.iter().map(|&(index, _, cap)| {
             adjustments.get(index).map_or(0, |adjustment| {
                 cap.map_or(amount, |cap| {
-                    i64::from(cap).saturating_sub(i64::from(*adjustment)).max(0)
+                    clamped_wide_difference(i64::from(cap), i64::from(*adjustment)).max(0)
                 })
             })
         }));
     weighted_shares_into(amount, remainder, scratch);
     for (&(index, _, _), addition) in sites.iter().zip(&scratch.assigned) {
         if let Some(adjustment) = adjustments.get_mut(index) {
-            *adjustment = adjustment.saturating_add(clamp_i32(*addition));
+            *adjustment = clamped_metric_sum(*adjustment, clamp_i32(*addition));
         }
     }
 }

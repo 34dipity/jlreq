@@ -5,6 +5,10 @@
 use alloc::{vec, vec::Vec};
 use core::ops::Range;
 
+use crate::arith::{
+    clamped_metric_difference, clamped_metric_sum, clamped_wide_difference, clamped_wide_sum,
+    wide_product,
+};
 use crate::axis::{Inline, WideExtent};
 use crate::construct::{ConstructKind, RubyKind, RubyRun, is_math_token};
 use crate::layout::{ClusterPlacement, PlacementOrigin};
@@ -179,7 +183,7 @@ fn table_expansion_site(
             crate::spec::scale_spec_units(weight, limit),
         ),
     );
-    let cap = ceiling.saturating_sub(current).max(0_i32);
+    let cap = clamped_metric_difference(ceiling, current).max(0_i32);
     if cap == 0 {
         ExpansionSite::None
     } else {
@@ -202,9 +206,11 @@ fn western_space_expansion_site(
         .size_override()
         .unwrap_or_else(|| paragraph.text.size())
         .inline_units();
-    let cap = half_rounded_up(size)
-        .saturating_sub(effective_cluster_body_advance(paragraph, before))
-        .max(0_i32);
+    let cap = clamped_metric_difference(
+        half_rounded_up(size),
+        effective_cluster_body_advance(paragraph, before),
+    )
+    .max(0_i32);
     let after_class = class_of_cluster_with_style(paragraph, style, after);
     let residual = crate::spec::expansion_cell(26, after_class).is_some_and(|cell| cell.residual);
     ExpansionSite::Site {
@@ -305,8 +311,9 @@ fn boundary_expansion_site_on_line(
     let line_start = line.start;
     let line_end = line.end;
     if (before == line_start && sets_nothing_at_a_line_head(paragraph, style, before))
-        || (before.saturating_add(2) == line_end
-            && is_western_word_space(paragraph, before.saturating_add(1)))
+        || (before.checked_add(1).is_some_and(|after| {
+            after.checked_add(1) == Some(line_end) && is_western_word_space(paragraph, after)
+        }))
         || boundary_touches_tab(paragraph, before)
     {
         ExpansionSite::None
@@ -462,12 +469,12 @@ pub(super) fn prepare_line_adjustments_with_scratch(
     let line_start = context.recorder.start;
     let line_end = context.recorder.end;
     adjustments.clear();
-    adjustments.resize(line_end.saturating_sub(line_start), 0_i32);
+    adjustments.resize((line_start..line_end).len(), 0_i32);
     match need.cmp(&0) {
         core::cmp::Ordering::Less => {
             prepare_line_reductions_with_scratch(
                 context,
-                need.saturating_abs(),
+                clamped_wide_difference(0, need),
                 adjustments,
                 scratch,
             );
@@ -510,7 +517,7 @@ fn collect_line_expansion_sites(
     let style = context.style;
     let line = context.recorder.start..context.recorder.end;
     sites.clear();
-    sites.resize(count.saturating_sub(1), ExpansionSite::None);
+    sites.resize((1..count).len(), ExpansionSite::None);
     let mut local = 0;
     while local < count {
         let next = line_unit_next_local(paragraph, &line, local)?;
@@ -566,7 +573,7 @@ fn apply_line_expansion(
             .distribution_sites
             .iter()
             .fold(0_i64, |sum, (_, _, cap)| {
-                sum.saturating_add(i64::from(cap.unwrap_or(0_i32)))
+                clamped_wide_sum(sum, i64::from(cap.unwrap_or(0_i32)))
             });
         let take = remaining.min(capacity);
         distribute_adjustment_with_scratch(
@@ -578,7 +585,7 @@ fn apply_line_expansion(
                 scratch: &mut scratch.distribution,
             },
         );
-        remaining = remaining.saturating_sub(take);
+        remaining = clamped_wide_difference(remaining, take);
         if trace.wants(Categories::EXPAND) {
             trace.push(
                 line_site(paragraph, line, line_start, line_end),
@@ -673,8 +680,8 @@ pub(super) fn trace_line_spacing(
         return;
     }
     let clusters = paragraph.text.clusters();
-    for ordinal in line_start..line_end.saturating_sub(1) {
-        let after_ordinal = ordinal.saturating_add(1);
+    let members = line_start..line_end;
+    for (boundary, (ordinal, after_ordinal)) in members.clone().zip(members.skip(1)).enumerate() {
         let (Some(before), Some(after)) = (clusters.get(ordinal), clusters.get(after_ordinal))
         else {
             continue;
@@ -706,12 +713,7 @@ pub(super) fn trace_line_spacing(
                 },
             });
         trace.push(
-            boundary_site(
-                paragraph,
-                line,
-                line_start,
-                ordinal.saturating_sub(line_start),
-            ),
+            boundary_site(paragraph, line, line_start, boundary),
             Fact::BoundarySpace {
                 before_class,
                 after_class,
@@ -783,8 +785,12 @@ pub(super) fn boundary_site(
     line_start: usize,
     boundary: usize,
 ) -> Site {
-    let ordinal = line_start.saturating_add(boundary);
-    let end = ordinal.saturating_add(1);
+    let position = line_start
+        .checked_add(boundary)
+        .and_then(|ordinal| ordinal.checked_add(1).map(|end| (ordinal, end)));
+    let Some((ordinal, end)) = position else {
+        return Site::on_line(line, usize::MAX..usize::MAX, 0..0);
+    };
     Site::on_line(
         line,
         ordinal..end,
@@ -869,7 +875,7 @@ fn prepare_line_reductions_with_scratch(
             break;
         };
         need = remaining;
-        let discrete_taken = stage_need.saturating_sub(need);
+        let discrete_taken = clamped_wide_difference(stage_need, need);
 
         if need <= 0 {
             if trace.wants(Categories::REDUCE) {
@@ -898,7 +904,7 @@ fn prepare_line_reductions_with_scratch(
                 scratch: &mut scratch.distribution,
             },
         );
-        need = need.saturating_sub(take);
+        need = clamped_wide_difference(need, take);
         if trace.wants(Categories::REDUCE) {
             trace.push(
                 line_site(paragraph, line, line_start, line_end),
@@ -928,7 +934,7 @@ fn apply_discrete_stage(
     for site in sites {
         if site.stage == stage && site.discrete {
             apply_reduction(site.boundary, i64::from(site.capacity), adjustments);
-            need = need.saturating_sub(i64::from(site.capacity));
+            need = clamped_wide_difference(need, i64::from(site.capacity));
         }
     }
     Some(need)
@@ -944,7 +950,7 @@ fn prepare_reduction_stage(scratch: &mut LineScratch, stage: u8) -> i64 {
             .filter(|site| site.stage == stage && !site.discrete),
     );
     scratch.stage_reductions.iter().fold(0_i64, |sum, site| {
-        sum.saturating_add(i64::from(site.capacity))
+        clamped_wide_sum(sum, i64::from(site.capacity))
     })
 }
 
@@ -961,21 +967,21 @@ fn collect_reduction_sites(
 ) {
     let ParagraphInput { paragraph, style } = input;
     let line_start = line.start;
-    let line_end = line.end;
     sites.clear();
-    for ordinal in line_start..line_end.saturating_sub(1) {
+    let mut members = line.clone().enumerate();
+    let last = members.next_back();
+    for (boundary, ordinal) in members {
         if is_internal_jidori_boundary(paragraph, ordinal)
             || is_internal_stacked_boundary(paragraph, ordinal)
             || (ordinal == line_start && sets_nothing_at_a_line_head(paragraph, style, ordinal))
         {
             continue;
         }
-        let boundary = ordinal.saturating_sub(line_start);
         append_word_space_reduction_site(paragraph, ordinal, boundary, sites);
         append_table_reduction_sites(input, ordinal, boundary, sites);
     }
-    if let Some(ordinal) = line_end.checked_sub(1).filter(|_| line_start < line_end) {
-        append_line_end_reduction_site(input, ordinal, ordinal.saturating_sub(line_start), sites);
+    if let Some((boundary, ordinal)) = last {
+        append_line_end_reduction_site(input, ordinal, boundary, sites);
     }
 }
 
@@ -1012,7 +1018,7 @@ pub(super) fn width_after_available_reduction_with_scratch(
         natural: natural_extent,
         available,
     } = measure;
-    let need = natural_extent.saturating_sub(available);
+    let need = clamped_wide_difference(natural_extent, available);
     if need <= 0 {
         return natural_extent;
     }
@@ -1024,15 +1030,18 @@ pub(super) fn width_after_available_reduction_with_scratch(
         sites,
     );
     let capacity = sites.iter().fold(0_i64, |sum, site| {
-        sum.saturating_add(i64::from(site.capacity))
+        clamped_wide_sum(sum, i64::from(site.capacity))
     });
-    let reduced = natural_extent.saturating_sub(need.min(capacity));
-    reduced.saturating_sub(hanging_amount(
-        ParagraphInput { paragraph, style },
-        line_end,
+    let reduced = clamped_wide_difference(natural_extent, need.min(capacity));
+    clamped_wide_difference(
         reduced,
-        available,
-    ))
+        hanging_amount(
+            ParagraphInput { paragraph, style },
+            line_end,
+            reduced,
+            available,
+        ),
+    )
 }
 
 #[cfg(test)]
@@ -1070,7 +1079,7 @@ pub(super) fn append_line_end_reduction_site(
     let trailing = ReductionSite {
         boundary,
         weight: size.inline_units(),
-        capacity: current.saturating_sub(floor),
+        capacity: clamped_metric_difference(current, floor),
         stage: cell.stage,
         discrete: cell.two_valued,
     };
@@ -1112,8 +1121,7 @@ pub(super) fn hanging_amount(
     ) {
         return 0;
     }
-    occupied
-        .saturating_sub(available)
+    clamped_wide_difference(occupied, available)
         .min(i64::from(effective_cluster_body_advance(paragraph, ordinal)).max(0))
 }
 
@@ -1135,9 +1143,11 @@ pub(super) fn append_word_space_reduction_site(
     else {
         return;
     };
-    let capacity = effective_cluster_body_advance(paragraph, ordinal)
-        .saturating_sub(quarter_inline_size(paragraph, cluster))
-        .max(0_i32);
+    let capacity = clamped_metric_difference(
+        effective_cluster_body_advance(paragraph, ordinal),
+        quarter_inline_size(paragraph, cluster),
+    )
+    .max(0_i32);
     push_reduction_site(
         sites,
         ReductionSite {
@@ -1267,7 +1277,7 @@ pub(super) fn append_special_reduction_sites(
             ReductionSite {
                 boundary,
                 weight,
-                capacity: crate::arith::clamped_metric_difference(amount, floor),
+                capacity: clamped_metric_difference(amount, floor),
                 stage,
                 discrete: false,
             },
@@ -1299,10 +1309,11 @@ pub(super) fn append_special_reduction_sites(
 
 pub(super) fn quarter_rounded_up(value: i32) -> i32 {
     const QUARTERS_PER_WHOLE: i32 = 4;
-    value
-        .checked_div(QUARTERS_PER_WHOLE)
-        .unwrap_or_default()
-        .saturating_add(i32::from(value % QUARTERS_PER_WHOLE != 0))
+    let whole = value.checked_div(QUARTERS_PER_WHOLE).unwrap_or_default();
+    clamped_metric_sum(
+        whole,
+        i32::from(value.checked_rem(QUARTERS_PER_WHOLE) != Some(0)),
+    )
 }
 
 pub(super) fn push_reduction_site(sites: &mut Vec<ReductionSite>, site: ReductionSite) {
@@ -1489,7 +1500,7 @@ fn capped_round_robin_into(
 
 fn apply_reduction(boundary: usize, amount: i64, adjustments: &mut [i32]) {
     if let Some(adjustment) = adjustments.get_mut(boundary) {
-        *adjustment = adjustment.saturating_sub(clamp_i32(amount));
+        *adjustment = clamped_metric_difference(*adjustment, clamp_i32(amount));
     }
 }
 
@@ -1516,14 +1527,14 @@ fn distribute_adjustment_with_scratch(
         .extend(sites.iter().map(|&(index, _, cap)| {
             adjustments.get(index).map_or(0, |adjustment| {
                 cap.map_or(amount, |cap| {
-                    i64::from(cap).saturating_sub(i64::from(*adjustment)).max(0)
+                    clamped_wide_difference(i64::from(cap), i64::from(*adjustment)).max(0)
                 })
             })
         }));
     weighted_shares_into(amount, remainder, scratch);
     for (&(index, _, _), addition) in sites.iter().zip(&scratch.assigned) {
         if let Some(adjustment) = adjustments.get_mut(index) {
-            *adjustment = adjustment.saturating_add(clamp_i32(*addition));
+            *adjustment = clamped_metric_sum(*adjustment, clamp_i32(*addition));
         }
     }
 }
@@ -1552,8 +1563,10 @@ pub(super) fn effective_cluster_advance(
     style: &Style,
     ordinal: usize,
 ) -> i32 {
-    effective_cluster_body_advance(paragraph, ordinal)
-        .saturating_add(boundary_space_after_with_style(paragraph, style, ordinal))
+    clamped_metric_sum(
+        effective_cluster_body_advance(paragraph, ordinal),
+        boundary_space_after_with_style(paragraph, style, ordinal),
+    )
 }
 
 pub(super) fn effective_cluster_body_advance(paragraph: &Paragraph, ordinal: usize) -> i32 {
@@ -1687,9 +1700,10 @@ fn nested_advance_override(paragraph: &Paragraph, ordinal: usize) -> Option<i32>
 /// Every place that means "how wide is this character" reads this rather than `Cluster::advance`, because ADR 0017 decides that there is one geometry and it is the specification's: a warichu's own bracket, a tate-chu-yoko run's members, the floor a line can shrink to and a ruby's overhang bound are all the same question, and two of them answering it differently is how the five commonest punctuation classes end up half an em apart.
 pub(super) fn cluster_own_advance(paragraph: &Paragraph, ordinal: usize) -> i32 {
     paragraph.text.clusters().get(ordinal).map_or(0, |cluster| {
-        cluster
-            .advance_units()
-            .saturating_sub(frame_trim(paragraph, ordinal).total())
+        clamped_metric_difference(
+            cluster.advance_units(),
+            frame_trim(paragraph, ordinal).total(),
+        )
     })
 }
 
@@ -1716,17 +1730,17 @@ pub(super) fn frame_trim(paragraph: &Paragraph, ordinal: usize) -> FrameTrim {
         .size_override()
         .unwrap_or_else(|| paragraph.text.size());
     let intrinsic = crate::spec::half_inline_size(size);
-    let surplus = cluster.advance_units().saturating_sub(intrinsic);
+    let surplus = clamped_metric_difference(cluster.advance_units(), intrinsic);
     if surplus <= 0_i32 {
         return FrameTrim::NONE;
     }
-    let weight = before.saturating_add(after);
+    let weight = clamped_metric_sum(before, after);
     let each = surplus.checked_div(weight).unwrap_or(0_i32);
-    let leading = each.saturating_mul(before);
+    let leading = clamp_i32(wide_product(each, before));
     FrameTrim {
         before: leading,
 
-        after: surplus.saturating_sub(leading),
+        after: clamped_metric_difference(surplus, leading),
     }
 }
 
@@ -1748,7 +1762,7 @@ impl FrameTrim {
 
     /// Everything taken out of the advance, both sides together.
     const fn total(self) -> i32 {
-        self.before.saturating_add(self.after)
+        clamped_metric_sum(self.before, self.after)
     }
 
     /// Whether anything was taken at all.
@@ -1772,13 +1786,15 @@ pub(super) fn ordinary_cluster_advance_on_line(
     let Some(boundary) = ruby_charge_boundary(ordinal, owner.as_ref()) else {
         return Ok(0);
     };
-    Ok(effective_cluster_advance_on_line_without_ruby(
-        paragraph,
-        style,
-        ordinal,
-        &(line_start..line_end),
-    )
-    .saturating_add(ruby_boundary_separation_after(input, boundary)?))
+    Ok(clamped_metric_sum(
+        effective_cluster_advance_on_line_without_ruby(
+            paragraph,
+            style,
+            ordinal,
+            &(line_start..line_end),
+        ),
+        ruby_boundary_separation_after(input, boundary)?,
+    ))
 }
 
 const fn ruby_charge_boundary(ordinal: usize, unit: Option<&Range<usize>>) -> Option<usize> {
@@ -1994,14 +2010,16 @@ pub(super) fn jidori_plan_from_natural(
     measured: &JidoriNatural,
 ) -> JidoriPlan {
     let natural = measured.natural.units();
-    let target =
-        i64::from(paragraph.text.size().inline_units()).saturating_mul(i64::from(measured.cells));
-    let surplus = target.saturating_sub(natural).max(0);
-    let mut extra_after = vec![0_i32; range.end.saturating_sub(range.start)];
+    let target = wide_product(
+        paragraph.text.size().inline_units(),
+        i32::from(measured.cells),
+    );
+    let surplus = clamped_wide_difference(target, natural).max(0);
+    let mut extra_after = vec![0_i32; range.len()];
     let mut eligible = Vec::new();
-    for before in range.start..range.end.saturating_sub(1) {
+    for (index, (before, _)) in range.clone().zip(range.clone().skip(1)).enumerate() {
         if jidori_allows_spacing(paragraph, style, before) {
-            eligible.push(before);
+            eligible.push(index);
         }
     }
     let opened = eligible.len();
@@ -2020,15 +2038,15 @@ pub(super) fn jidori_plan_from_natural(
             Ok(remainder) => remainder,
             Err(_) => usize::MAX,
         };
-        for (position, boundary) in eligible.iter().enumerate() {
+        for ((position, &index), remaining) in
+            eligible.iter().enumerate().zip((0..eligible.len()).rev())
+        {
             let receives_remainder = match style.remainder() {
                 Remainder::Leading => position < remainder,
-                Remainder::Trailing => {
-                    eligible.len().saturating_sub(position.saturating_add(1)) < remainder
-                },
+                Remainder::Trailing => remaining < remainder,
             };
-            if let Some(extra) = extra_after.get_mut(boundary.saturating_sub(range.start)) {
-                *extra = clamp_i32(quotient.saturating_add(i64::from(receives_remainder)));
+            if let Some(extra) = extra_after.get_mut(index) {
+                *extra = clamp_i32(clamped_wide_sum(quotient, i64::from(receives_remainder)));
             }
         }
     }
@@ -2080,13 +2098,15 @@ pub(super) fn effective_cluster_advance_on_line_without_ruby(
         );
     }
     if (ordinal == line_start && sets_nothing_at_a_line_head(paragraph, style, ordinal))
-        || (ordinal.saturating_add(1) == line_end && is_western_word_space(paragraph, ordinal))
+        || (ordinal.checked_add(1) == Some(line_end) && is_western_word_space(paragraph, ordinal))
     {
         return 0;
     }
-    if ordinal.saturating_add(1) == line_end {
-        return effective_cluster_body_advance(paragraph, ordinal)
-            .saturating_add(line_end_space_after(paragraph, style, ordinal));
+    if ordinal.checked_add(1) == Some(line_end) {
+        return clamped_metric_sum(
+            effective_cluster_body_advance(paragraph, ordinal),
+            line_end_space_after(paragraph, style, ordinal),
+        );
     }
     effective_cluster_advance(paragraph, style, ordinal)
 }
