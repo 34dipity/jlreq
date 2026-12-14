@@ -1946,4 +1946,72 @@ private theorem page_values_witness :
         field.1.any fun n => decide (field.2 ≤ n ∧ n ≤ 2147483647)) :=
   page_values (fun _ => some 1)
 
+/-- The first failed lookup in each class has a distinct diagnostic. -/
+def figureTarget : String := "an illustration must reference the start of a body cluster"
+
+/-- Tables share the body index used by illustrations. -/
+def tableTarget : String := "a table must reference the start of a body cluster"
+
+/-- All identifiers are registered before testing the three groups of references. -/
+def objectTargets (ids : List String) (body figures tables notes : List (String × Nat)) : Option String :=
+  if ids.Nodup then
+    if !(figures.all fun mark => body.contains mark) then some figureTarget
+    else if !(tables.all fun mark => body.contains mark) then some tableTarget
+    else referenceError ids body notes
+  else some duplicateName
+
+/-- Start offsets, paired with block identity, are the only lookup keys. -/
+def startsOf (key : String) (spans : List (Nat × Nat)) : List (String × Nat) :=
+  spans.map fun span => (key,span.1)
+
+/-- Every referenced object must target an available cluster in a named block. -/
+theorem object_references (ids : List String) (body figures tables notes : List (String × Nat)) :
+    objectTargets ids body figures tables notes = none ↔
+      ids.Nodup ∧ figures ⊆ body ∧ tables ⊆ body ∧ notes ⊆ body := by
+  have found (refs : List (String × Nat)) :
+      refs.all (fun mark => body.contains mark) = true ↔ refs ⊆ body := by
+    simp only [List.all_eq_true, List.contains_iff_mem]
+    exact ⟨fun h _ hx => h _ hx, fun h _ hx => h hx⟩
+  rw [← found figures, ← found tables]
+  by_cases unique : ids.Nodup
+  · rw [objectTargets, ite_eq_left unique]
+    cases hf : figures.all (fun mark => body.contains mark) <;>
+      cases ht : tables.all (fun mark => body.contains mark) <;>
+      simp [valid_references,unique]
+  · simp [objectTargets, unique]
+
+/-- A duplicate wins even if all three classes refer to missing clusters. -/
+theorem duplicate_reference (ids : List String) (body figures tables notes : List (String × Nat))
+    (repeated : ¬ ids.Nodup) :
+    objectTargets ids body figures tables notes = some duplicateName := by
+  simp [objectTargets, repeated]
+
+/-- Offsets beyond the end cannot coincide with a cluster start. -/
+theorem bounded_target (key : String) (limit : Nat) (boundaries : List Nat)
+    (spans : List (Nat × Nat)) (point : String × Nat)
+    (valid : clusterCoverage boundaries limit 0 spans = true)
+    (hit : point ∈ startsOf key spans) :
+    point.1 = key ∧ point.2 < limit ∧ point.2 ∈ boundaries := by
+  obtain ⟨span,found,rfl⟩ := List.mem_map.mp hit
+  have checked := List.all_eq_true.mp (cluster_partition boundaries limit 0 spans valid).2 span found
+  simp only [decide_eq_true_eq] at checked
+  exact ⟨rfl, Nat.lt_of_lt_of_le checked.2.1 checked.2.2.1, checked.2.2.2.1⟩
+
+/-- All three marks may share the first scalar. -/
+private theorem object_references_witness :
+    objectTargets ["p","f","t","n"] [("p",0)] [("p",0)] [("p",0)] [("p",0)] = none ↔
+      ["p","f","t","n"].Nodup ∧ ([("p",0)] : List (String × Nat)) ⊆ [("p",0)] ∧
+      ([("p",0)] : List (String × Nat)) ⊆ [("p",0)] ∧ ([("p",0)] : List (String × Nat)) ⊆ [("p",0)] :=
+  object_references ["p","f","t","n"] [("p",0)] [("p",0)] [("p",0)] [("p",0)]
+
+/-- The widest protocol integer is still a reference when names collide. -/
+private theorem duplicate_reference_witness :
+    objectTargets ["p","p"] [] [("p",9223372036854775807)] [("p",2)] [("q",1)] = some duplicateName :=
+  duplicate_reference ["p","p"] [] [("p",9223372036854775807)] [("p",2)] [("q",1)] (by decide)
+
+/-- A three-byte mark ends where another may begin. -/
+private theorem bounded_target_witness :
+    ("p",3).1 = "p" ∧ ("p",3).2 < 6 ∧ ("p",3).2 ∈ ([0,3,6] : List Nat) :=
+  bounded_target "p" 6 [0,3,6] [(0,3),(3,6)] ("p",3) (by decide) (by decide)
+
 end Jlreq.Wire

@@ -1785,6 +1785,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.object_references"
+module = "Jlreq.Wire"
+statement = "(ids : List String) (body figures tables notes : List (String × Nat)) : objectTargets ids body figures tables notes = none ↔ ids.Nodup ∧ figures ⊆ body ∧ tables ⊆ body ∧ notes ⊆ body"
+type = "∀ (ids : List.{0} String) (body figures tables notes : List.{0} (Prod.{0, 0} String Nat)), Iff (@Eq.{1} (Option.{0} String) (Jlreq.Wire.objectTargets ids body figures tables notes) (@Option.none.{0} String)) (And (@List.Nodup.{0} String ids) (And (@HasSubset.Subset.{0} (List.{0} (Prod.{0, 0} String Nat)) (@List.instHasSubset.{0} (Prod.{0, 0} String Nat)) figures body) (And (@HasSubset.Subset.{0} (List.{0} (Prod.{0, 0} String Nat)) (@List.instHasSubset.{0} (Prod.{0, 0} String Nat)) tables body) (@HasSubset.Subset.{0} (List.{0} (Prod.{0, 0} String Nat)) (@List.instHasSubset.{0} (Prod.{0, 0} String Nat)) notes body))))"
+model = "Jlreq.Wire.objectTargets"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.object_references_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.duplicate_reference"
+module = "Jlreq.Wire"
+statement = "(ids : List String) (body figures tables notes : List (String × Nat)) (repeated : ¬ ids.Nodup) : objectTargets ids body figures tables notes = some duplicateName"
+type = "∀ (ids : List.{0} String) (body figures tables notes : List.{0} (Prod.{0, 0} String Nat)) (repeated : Not (@List.Nodup.{0} String ids)), @Eq.{1} (Option.{0} String) (Jlreq.Wire.objectTargets ids body figures tables notes) (@Option.some.{0} String Jlreq.Wire.duplicateName)"
+model = "Jlreq.Wire.objectTargets"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.duplicate_reference_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.bounded_target"
+module = "Jlreq.Wire"
+statement = "(key : String) (limit : Nat) (boundaries : List Nat) (spans : List (Nat × Nat)) (point : String × Nat) (valid : clusterCoverage boundaries limit 0 spans = true) (hit : point ∈ startsOf key spans) : point.1 = key ∧ point.2 < limit ∧ point.2 ∈ boundaries"
+type = "∀ (key : String) (limit : Nat) (boundaries : List.{0} Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (point : Prod.{0, 0} String Nat) (valid : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage boundaries limit (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) spans) Bool.true) (hit : @Membership.mem.{0, 0} (Prod.{0, 0} String Nat) (List.{0} (Prod.{0, 0} String Nat)) (@List.instMembership.{0} (Prod.{0, 0} String Nat)) (Jlreq.Wire.startsOf key spans) point), And (@Eq.{1} String (@Prod.fst.{0, 0} String Nat point) key) (And (@LT.lt.{0} Nat instLTNat (@Prod.snd.{0, 0} String Nat point) limit) (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) boundaries (@Prod.snd.{0, 0} String Nat point)))"
+model = "Jlreq.Wire.startsOf"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.bounded_target_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

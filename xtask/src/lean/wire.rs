@@ -19,6 +19,9 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     }
     for (suffix, binding) in [
         ("positive_unit", "positive_unit"),
+        ("object_references", "check_anchors"),
+        ("duplicate_reference", "check_anchors"),
+        ("bounded_target", "check_anchors"),
         ("metric_exact", "page_grid"),
         ("metric_read", "page_grid"),
         ("metric_diagnostic", "page_grid"),
@@ -511,6 +514,8 @@ fn request_fields(tree: &Tree) -> Result<(), Error> {
     recorded_pages(tree, production)?;
     measured_fields(tree, production)?;
     document_fields(tree, production)?;
+    primitives(production, ELEMENTS)?;
+    definitions(tree, MODEL, "Wire", TARGETS)?;
     setting_fields(tree, production)?;
     let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
     let parsed = syntax::parse_file(core).map_err(|error| Error::Syntax(error.to_string()))?;
@@ -602,6 +607,284 @@ fn document_fields(tree: &Tree, production: &str) -> Result<(), Error> {
     primitives(production, &grammar)?;
     definitions(tree, MODEL, "Wire", &projected)
 }
+
+const TARGETS: &str = r#"def duplicateName : String := "duplicate block identifier"
+
+def referenceError (ids : List String) (body refs : List (String × Nat)) : Option String :=
+  if ids.Nodup then
+    if refs.all (fun mark => body.contains mark) then none
+    else some "a footnote must reference the start of a body cluster"
+  else some duplicateName
+
+def figureTarget : String := "an illustration must reference the start of a body cluster"
+
+def tableTarget : String := "a table must reference the start of a body cluster"
+
+def objectTargets (ids : List String) (body figures tables notes : List (String × Nat)) : Option String :=
+  if ids.Nodup then
+    if !(figures.all fun mark => body.contains mark) then some figureTarget
+    else if !(tables.all fun mark => body.contains mark) then some tableTarget
+    else referenceError ids body notes
+  else some duplicateName
+
+def startsOf (key : String) (spans : List (Nat × Nat)) : List (String × Nat) :=
+  spans.map fun span => (key,span.1)"#;
+
+const ELEMENTS: &str = r#"fn block_heading(
+    block: &Map<String, Value>,
+) -> Result<Option<jlreq_core::BlockHeading>, ValidationError> {
+    if string(block.get("kind"), "block kind")? == "paragraph" {
+        only_fields(block, &["id", "kind", "text"], "paragraph")?;
+        return Ok(None);
+    }
+    only_fields(
+        block,
+        &[
+            "id",
+            "kind",
+            "text",
+            "line_span",
+            "even_page_end",
+            "break_before",
+        ],
+        "heading",
+    )?;
+    required_string(block, "kind", "heading")?;
+    let span = positive_i32(block.get("line_span"), "line_span")?;
+    let mut heading = jlreq_core::BlockHeading::new(span).map_err(|error| error.to_string())?;
+    if let Some(value) = block.get("break_before") {
+        heading = heading.with_start(match string(Some(value), "break_before")? {
+            "auto" => jlreq_core::HeadingStart::Auto,
+            "column" => jlreq_core::HeadingStart::Column,
+            "page" => jlreq_core::HeadingStart::Page,
+            "recto" => jlreq_core::HeadingStart::Recto,
+            "verso" => jlreq_core::HeadingStart::Verso,
+            _ => return Err("unknown heading boundary".into()),
+        });
+    }
+    let even_end = block
+        .get("even_page_end")
+        .map(|choice| enum_string(Some(choice), "even_page_end", &["keep", "move"]))
+        .transpose()?;
+    if even_end == Some("move") {
+        heading = heading.move_from_even_page();
+    }
+    Ok(Some(heading))
+}
+
+fn paragraph_block<'a>(
+    value: &'a Value,
+    mode: &str,
+    measure: i32,
+) -> Result<DocumentBlock<'a>, ValidationError> {
+    let block = object(value, "block").map_err(|e| e.field("invalid block"))?;
+    let heading = block_heading(block).map_err(|e| e.field("invalid block"))?;
+    let id =
+        non_empty_string(block.get("id"), "block id").map_err(|e| e.field("invalid block id"))?;
+    let fields = required(block, "text")
+        .and_then(|text| object(text, "text"))
+        .map_err(|e| e.field("invalid block text"))?;
+    let paragraph = measured_text(fields, mode, measure)?;
+    Ok(DocumentBlock {
+        id,
+        paragraph,
+        heading,
+    })
+}
+
+fn measured_text(
+    fields: &Map<String, Value>,
+    mode: &str,
+    measure: i32,
+) -> Result<Value, ValidationError> {
+    if fields.contains_key("line_extent") || fields.contains_key("writing_mode") {
+        return Err(
+            ValidationError::from("block text cannot override document geometry")
+                .field("invalid block text"),
+        );
+    }
+    let mut paragraph = fields.clone();
+    paragraph.insert("line_extent".to_owned(), Value::from(measure));
+    paragraph.insert("writing_mode".to_owned(), Value::from(mode));
+    let text = Value::Object(paragraph);
+    validate_request(&text)?;
+    Ok(text)
+}
+
+fn note_input(value: &Value, grid: jlreq_core::PageGrid) -> Result<NoteInput<'_>, ValidationError> {
+    let fields = object(value, "note")?;
+    only_fields(fields, &["id", "kind", "text", "anchor"], "note")?;
+    required_string(fields, "kind", "footnote")?;
+    let id = non_empty_string(fields.get("id"), "note id")?;
+    let anchor = object(required(fields, "anchor")?, "anchor")?;
+    only_fields(anchor, &["block_id", "offset"], "anchor")?;
+    let target = non_empty_string(anchor.get("block_id"), "anchor block")?;
+    let byte = offset(anchor.get("offset"), "anchor offset")?;
+    let text = object(required(fields, "text")?, "note text")?;
+    let size = object(required(text, "size")?, "note size")?;
+    let cell = jlreq_core::InlineExtent::from_units(positive_i32(size.get("inline"), "inline")?);
+    let measure = grid
+        .footnote_measure(cell)
+        .map_or(1, |(span, _)| span.units());
+    let paragraph = measured_text(text, "horizontal-tb", measure)?;
+    let note = NoteInput {
+        id,
+        target,
+        byte,
+        paragraph,
+    };
+    let measured = object(&note.paragraph, "note text")?;
+    non_empty_string(measured.get("source"), "footnote source")?;
+    Ok(note)
+}
+
+fn wrap_input(
+    value: &Value,
+    item: jlreq_core::Illustration,
+    em: i32,
+) -> Result<WrapInput, ValidationError> {
+    let fields = object(value, "wrap")?;
+    only_fields(fields, &["side", "gap", "minimum_cells"], "wrap")?;
+    let (side, edge) = match string(fields.get("side"), "side")? {
+        "inline-start" => ("inline-start", jlreq_core::IllustrationSide::InlineStart),
+        "inline-end" => ("inline-end", jlreq_core::IllustrationSide::InlineEnd),
+        _ => return Err("invalid illustration side".into()),
+    };
+    let gap = fields
+        .get("gap")
+        .map_or(Ok(em), |n| non_negative_i32(Some(n), "gap"))?;
+    let least = fields
+        .get("minimum_cells")
+        .map_or(Ok(9), |n| positive_i32(Some(n), "minimum_cells"))?;
+    let item = jlreq_core::WrappedIllustration::new(item, edge)
+        .with_clearance(jlreq_core::InlineExtent::from_units(gap), least)
+        .map_err(|e| e.to_string())?;
+    Ok((side, item))
+}
+
+fn table_input(value: &Value) -> Result<TableInput<'_>, ValidationError> {
+    let fields = object(value, "table")?;
+    only_fields(
+        fields,
+        &[
+            "id",
+            "anchor",
+            "inline",
+            "rows",
+            "header",
+            "caption",
+            "gap",
+            "repeat_header",
+            "split_rule",
+        ],
+        "table",
+    )?;
+    let id = non_empty_string(fields.get("id"), "table id")?;
+    let (target, byte) = read_anchor(required(fields, "anchor")?)?;
+    let inline =
+        jlreq_core::InlineExtent::from_units(positive_i32(fields.get("inline"), "inline")?);
+    let heights = |name: &str| -> Result<Vec<_>, ValidationError> {
+        let Some(group) = fields.get(name) else {
+            return Ok(Vec::new());
+        };
+        array(group, name)?
+            .iter()
+            .map(|item| {
+                positive_i32(Some(item), "row depth").map(jlreq_core::BlockExtent::from_units)
+            })
+            .collect()
+    };
+    let rows = heights("rows")?;
+    if rows.is_empty() {
+        return Err("a table needs a data row".into());
+    }
+    let gap = fields
+        .get("gap")
+        .map(|n| non_negative_i32(Some(n), "gap").map(jlreq_core::BlockExtent::from_units))
+        .transpose()?;
+    let every = if let Some(flag) = fields.get("repeat_header") {
+        enum_string(Some(flag), "repeat_header", &["page", "every"])? == "every"
+    } else {
+        false
+    };
+    let both = if let Some(flag) = fields.get("split_rule") {
+        enum_string(Some(flag), "split_rule", &["continuation", "both"])? == "both"
+    } else {
+        false
+    };
+    Ok(TableInput {
+        mark: AnchorInput { id, target, byte },
+        inline,
+        rows,
+        caption: heights("caption")?,
+        header: heights("header")?,
+        gap,
+        every,
+        both,
+    })
+}
+
+fn figure_input(value: &Value, em: i32) -> Result<FigureInput<'_>, ValidationError> {
+    let fields = object(value, "illustration")?;
+    only_fields(
+        fields,
+        &["id", "anchor", "size", "weight", "wrap"],
+        "illustration",
+    )?;
+    let id = non_empty_string(fields.get("id"), "illustration id")?;
+    let (target, byte) = read_anchor(required(fields, "anchor")?)?;
+    let size = object(required(fields, "size")?, "illustration size")?;
+    only_fields(size, &["inline", "block"], "illustration size")?;
+    let size = jlreq_core::Size::new(
+        jlreq_core::InlineExtent::from_units(positive_i32(size.get("inline"), "inline")?),
+        jlreq_core::BlockExtent::from_units(positive_i32(size.get("block"), "block")?),
+    )
+    .map_err(|e| e.to_string())?;
+    let mut item = jlreq_core::Illustration::new(size);
+    if let Some(ratio) = fields.get("weight") {
+        let [inside, outside] = array(ratio, "illustration weight")? else {
+            return Err("expected two illustration weights".into());
+        };
+        item = item
+            .with_weight(
+                positive_i32(Some(inside), "inside")?,
+                positive_i32(Some(outside), "outside")?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    let wrap = fields
+        .get("wrap")
+        .map(|options| wrap_input(options, item, em))
+        .transpose()?;
+    Ok((AnchorInput { id, target, byte }, item, wrap))
+}
+
+fn non_empty_string<'a>(value: Option<&'a Value>, name: &str) -> Result<&'a str, ValidationError> {
+    let value = string(value, name)?;
+    if value.is_empty() {
+        Err(format!("{name} must not be empty").into())
+    } else {
+        Ok(value)
+    }
+}
+
+pub(crate) fn required_string(
+    object: &Map<String, Value>,
+    name: &str,
+    expected: &str,
+) -> Result<(), ValidationError> {
+    match object.get(name).and_then(Value::as_str) {
+        Some(actual) if actual == expected => Ok(()),
+        actual => Err(mismatch(name, actual, expected)),
+    }
+}
+
+fn mismatch(name: &str, actual: Option<&str>, expected: &str) -> ValidationError {
+    match actual {
+        Some(actual) => format!("{name} is {actual:?}, expected {expected:?}").into(),
+        None => format!("{name} is required and must be a string").into(),
+    }
+}"#;
 
 const METRICS: &str = r#"def readMetric (entry : Option Int × Bool × String) : Option Int :=
   if entry.2.1 then positiveUnit entry.1 else
