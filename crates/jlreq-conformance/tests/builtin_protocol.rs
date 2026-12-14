@@ -2968,6 +2968,77 @@ fn wire_document_reserves_the_whole_measured_depth_before_a_column_break() {
 }
 
 #[test]
+fn wire_document_prices_each_short_end_of_a_split_paragraph() {
+    let mut pair = wrap_paragraph(2);
+    pair["text"]["breaks"] = json!([{"offset":3,"kind":"mandatory"}]);
+    for (mode, columns) in [("horizontal-tb", 1), ("vertical-rl", 2)] {
+        for (head, tail, split) in [
+            (1, 1, true),
+            (2, 1, false),
+            (1, 2, false),
+            (2, 2, false),
+            (65_535, 65_535, false),
+        ] {
+            let mut request = page_request(mode, [8, 4, 2, columns], [4, 4]);
+            request["page"]["orphan_minimum_lines"] = json!(head);
+            request["page"]["widow_minimum_lines"] = json!(tail);
+            request["blocks"] = json!([one_cell("lead"), pair]);
+            let body = document_body("short-paragraph", &request).expect("price a split");
+            let rows = body["lines"].as_array().expect("three lines");
+            assert_eq!(rows.len(), 3);
+            let axis = if columns == 1 { "page" } else { "column" };
+            assert_ne!(rows[0][axis], rows[2][axis]);
+            assert_eq!(
+                rows[0][axis] == rows[1][axis],
+                split,
+                "{mode} {head} {tail}"
+            );
+            assert_eq!(rows[1]["line"]["range"], json!([0, 3]));
+            assert_eq!(rows[2]["line"]["range"], json!([3, 6]));
+        }
+    }
+}
+
+#[test]
+fn wire_document_prices_a_short_last_page_before_comparing_slack() {
+    let mut block = wrap_paragraph(4);
+    block["text"]["breaks"] = json!([
+        {"offset":3,"kind":"mandatory"},{"offset":6,"kind":"mandatory"},{"offset":9,"kind":"mandatory"}
+    ]);
+    let mut request = page_request("horizontal-tb", [8, 4, 3, 1], [4, 4]);
+    request["blocks"] = json!([block]);
+    for (tail, middle) in [(1, 1), (2, 2), (3, 2)] {
+        request["page"]["widow_minimum_lines"] = json!(tail);
+        let body = document_body("short-final-page", &request).expect("finish a paragraph");
+        let rows = body["lines"].as_array().expect("four lines");
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[2]["page"], middle);
+        assert_eq!(rows[1]["page"], if tail == 3 { 2 } else { 1 });
+    }
+}
+
+#[test]
+fn wire_document_prices_only_positive_line_minima() -> io::Result<()> {
+    let mut request = page_request("horizontal-tb", [8, 4, 2, 1], [4, 4]);
+    for (head, tail, field) in [
+        (json!(0), json!(false), "orphan"),
+        (json!(65_536), json!(1), "orphan"),
+        (json!(1), json!(null), "widow"),
+        (json!(1), json!(-1), "widow"),
+        (json!(1), json!(65_536), "widow"),
+    ] {
+        request["page"]["orphan_minimum_lines"] = head;
+        request["page"]["widow_minimum_lines"] = tail;
+        check_document_failure(
+            "paragraph-minima",
+            &request,
+            &format!("invalid page {field}_minimum_lines"),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
