@@ -78,6 +78,7 @@ fn links(entries: &[Entry], theorem: &str, address: &str, model: &str) -> bool {
     let (rust, vectors) = match model {
         "lineOrigin" => ("line_origin", "none"),
         "onPage" => ("on_page", "none"),
+        "afterTable" => ("insert", "none"),
         "tableHeader" => ("includes_header", "none"),
         "tableCount" => ("fragment", "none"),
         "dataPrefix" => ("data_rows", "none"),
@@ -842,6 +843,7 @@ fn dividable_table_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.table_spreads", "tableHeader"),
         ("Jlreq.PageGrid.data_prefix", "dataPrefix"),
         ("Jlreq.PageGrid.table_group", "tableCount"),
+        ("Jlreq.PageGrid.table_progress", "afterTable"),
         ("Jlreq.PageGrid.table_clearance", "bodyLimit"),
     ] {
         require("4.4.6", name, model, |en, ja| {

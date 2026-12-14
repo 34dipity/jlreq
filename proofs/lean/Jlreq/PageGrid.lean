@@ -938,4 +938,47 @@ private theorem source_order_witness :
     (bySource [(13,0),(0,1),(3,2),(6,3),(17,4),(9,5)]).Pairwise (fun a b => a.1 ≤ b.1) :=
   source_order [(13,0),(0,1),(3,2),(6,3),(17,4),(9,5)]
 
+/-- Destination data index of a table fragment, or no step if even one row cannot fit. -/
+def afterTable (start room : Nat) (caption header rows : List Nat) : Option Nat :=
+  let count := tableCount room caption header rows
+  if count = 0 then none else some (start + count)
+
+/-- No prefix can include a row that was not offered. -/
+private theorem data_bound (rows : List Nat) (room : Nat) :
+    dataPrefix room rows ≤ rows.length := by
+  induction rows generalizing room with
+  | nil => simp [dataPrefix]
+  | cons row rows ih =>
+    rw [dataPrefix, List.length_cons]
+    have tail := ih (room - row)
+    split <;> omega
+
+/-- A successful split strictly reduces the number of remaining data rows. -/
+theorem table_progress (start room stop : Nat) (caption header rows : List Nat)
+    (placed : afterTable start room caption header rows = some stop) :
+    start < stop ∧ stop ≤ start + rows.length ∧
+    caption.sum + header.sum + (rows.take (stop - start)).sum ≤ room ∧
+    (rows.drop (stop - start)).length < rows.length := by
+  have bound : tableCount room caption header rows ≤ rows.length := by
+    have h := data_bound rows (room - caption.sum - header.sum)
+    unfold tableCount
+    split <;> first | omega | split <;> omega
+  simp only [afterTable] at placed
+  split at placed
+  · contradiction
+  · simp only [Option.some.injEq] at placed
+    have enough : 0 < stop - start := by omega
+    have valid : stop - start ≤ rows.length := by omega
+    refine ⟨by omega, by omega, ?_, ?_⟩
+    · exact (table_group room (stop - start) caption header rows enough valid).mp (by omega)
+    · rw [List.length_drop]
+      omega
+
+/-- A caption and header both fit with just one data row under an exact reservation. -/
+private theorem table_progress_witness :
+    0 < 1 ∧ 1 ≤ 0 + [800,800,800,800].length ∧
+    [200].sum + [200].sum + ([800,800,800,800].take (1 - 0)).sum ≤ 1200 ∧
+    ([800,800,800,800].drop (1 - 0)).length < [800,800,800,800].length :=
+  table_progress 0 1200 1 [200] [200] [800,800,800,800] (by decide)
+
 end Jlreq.PageGrid

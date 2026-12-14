@@ -37,6 +37,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         (REGION, "grid"),
         ("crates/jlreq/src/result.rs", "page_geometry"),
         (REGION, "page_plan"),
+        (PLAN, "tables"),
         (PLAN, "footnotes"),
         (PLAN, "wrapping"),
         (GRID, "cursor"),
@@ -69,6 +70,10 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         ROW_ORDER,
     )?;
     primitives(required(tree, "crates/jlreq/src/pages.rs")?, FRAGMENTS)?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/region/page_plan/tables.rs")?,
+        TABLE_PLAN,
+    )?;
     primitives(required(tree, FACADE)?, SOURCE_INDEX)?;
     primitives(required(tree, "crates/jlreq/src/result.rs")?, CARET_INDEX)?;
     let axis = required(tree, AXIS)?;
@@ -188,6 +193,10 @@ def tableCount (room : Nat) (caption header rows : List Nat) : Nat :=
   if caption.sum > room then 0
   else if header.sum > room - caption.sum then 0
   else dataPrefix (room - caption.sum - header.sum) rows
+
+def afterTable (start room : Nat) (caption header rows : List Nat) : Option Nat :=
+  let count := tableCount room caption header rows
+  if count = 0 then none else some (start + count)
 
 def bodyLimit (free gap : Nat) (notes : Bool) : Int :=
   if notes then (free : Int) - gap else free
@@ -1380,6 +1389,157 @@ impl Text<'_> {
             }
         }
         (at != start).then_some(at)
+    }
+}
+";
+
+const TABLE_PLAN: &str = r"
+impl Table {
+    fn measured(&self) -> DividableTable<'_> {
+        DividableTable {
+            inline: self.inline,
+            caption: &self.caption,
+            header: &self.header,
+            rows: &self.rows,
+            gap: self.gap,
+            repeat: self.repeat,
+            both: self.both,
+        }
+    }
+}
+
+pub(crate) struct PlacedTables {
+    pub(crate) after: PageSlot,
+    pub(crate) remaining: Option<BlockExtent>,
+    pub(crate) parts: Vec<(usize, TableFragment)>,
+    pub(crate) slack: u128,
+    pub(crate) rows: usize,
+}
+
+impl PlacedTables {
+    fn advance(&mut self, plan: &PagePlan) -> Option<()> {
+        let cost = plan.break_cost(self.after, 0, self.remaining)?;
+        self.slack = self.slack.checked_add(cost)?;
+        self.after = self.after.next()?;
+        self.remaining = None;
+        Some(())
+    }
+
+    fn step(
+        &self,
+        grid: PageGrid,
+        mode: WritingMode,
+        table: (DividableTable<'_>, usize),
+    ) -> Option<(TableFragment, PageSlot)> {
+        let cursor = PageCursor::resume(grid, mode, self.after);
+        let bottom = match self.remaining {
+            Some(space) => space.checked_sub(grid.line_gap())?,
+            None => grid.size().block(),
+        };
+        let (part, after) = table.0.fragment(cursor, table.1, bottom)?;
+        Some((part, after.slot()))
+    }
+
+    fn insert(&mut self, plan: &PagePlan, mode: WritingMode, source: &Table) -> Option<()> {
+        let table = source.measured();
+        let mut row = 0;
+        self.rows = self.rows.checked_add(source.rows.len())?;
+        while row < source.rows.len() {
+            let attempt = self.step(plan.grid, mode, (table, row));
+            let (part, after) = if let Some(result) = attempt {
+                result
+            } else {
+                if self.after.used == 0_i32 && self.remaining.is_none() {
+                    return None;
+                }
+                self.advance(plan)?;
+                self.step(plan.grid, mode, (table, row))?
+            };
+            row = part.rows().end;
+            self.after = after;
+            self.parts.push((source.id, part));
+            if row < source.rows.len() {
+                self.advance(plan)?;
+            }
+        }
+        Some(())
+    }
+}
+
+impl PagePlan {
+    #[must_use]
+    pub fn with_table(mut self, paragraph: usize, byte: usize, table: DividableTable<'_>) -> Self {
+        let mark = (paragraph, byte);
+        let record = Table {
+            mark,
+            id: self.tables.len(),
+            inline: table.inline,
+            rows: table.rows.to_vec(),
+            caption: table.caption.to_vec(),
+            header: table.header.to_vec(),
+            gap: table.gap,
+            repeat: table.repeat,
+            both: table.both,
+        };
+        let index = self.tables.partition_point(|t| t.mark <= mark);
+        self.tables.insert(index, record);
+        self
+    }
+
+    pub(crate) fn check_tables<'a>(
+        &self,
+        source: impl Fn(usize) -> Option<(&'a ShapedText, WritingMode)>,
+    ) -> Result<(), PageError> {
+        for table in &self.tables {
+            let (block, byte) = table.mark;
+            let Some((text, mode)) = source(block) else {
+                return Err(PageError::InvalidTableAnchor);
+            };
+            if self.heading(block).is_some()
+                || text
+                    .clusters()
+                    .binary_search_by_key(&byte, |c| c.range().start)
+                    .is_err()
+            {
+                return Err(PageError::InvalidTableAnchor);
+            }
+            let measured = table.measured();
+            let limit = self.grid.size().block();
+            if !measured.valid(self.grid.line_extent())
+                || table.rows.iter().any(|&row| row > limit)
+                || measured
+                    .fragment(PageCursor::new(self.grid, mode), 0, limit)
+                    .is_none()
+            {
+                return Err(PageError::TableDoesNotFit);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn place_tables(
+        &self,
+        from: (PageSlot, Option<BlockExtent>),
+        mode: WritingMode,
+        range: Range<(usize, usize)>,
+    ) -> Option<PlacedTables> {
+        let mut placed = PlacedTables {
+            after: from.0,
+            remaining: from.1,
+            parts: Vec::new(),
+            slack: 0,
+            rows: 0,
+        };
+        let start = self.tables.partition_point(|t| t.mark < range.start);
+        for table in self
+            .tables
+            .iter()
+            .skip(start)
+            .take_while(|t| t.mark < range.end)
+        {
+            placed.insert(self, mode, table)?;
+        }
+        Some(placed)
     }
 }
 ";

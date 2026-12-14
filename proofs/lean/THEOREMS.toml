@@ -1092,7 +1092,7 @@ exported = true
 name = "Jlreq.PageGrid.table_progress"
 module = "Jlreq.PageGrid"
 statement = "(start room stop : Nat) (caption header rows : List Nat) (placed : afterTable start room caption header rows = some stop) : start < stop ∧ stop ≤ start + rows.length ∧ caption.sum + header.sum + (rows.take (stop - start)).sum ≤ room ∧ (rows.drop (stop - start)).length < rows.length"
-type = ""
+type = "∀ (start room stop : Nat) (caption header rows : List.{0} Nat) (placed : @Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.afterTable start room caption header rows) (@Option.some.{0} Nat stop)), And (@LT.lt.{0} Nat instLTNat start stop) (And (@LE.le.{0} Nat instLENat stop (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) start (@List.length.{0} Nat rows))) (And (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) caption) (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) header)) (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (@List.take.{0} Nat (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) stop start) rows))) room) (@LT.lt.{0} Nat instLTNat (@List.length.{0} Nat (@List.drop.{0} Nat (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) stop start) rows)) (@List.length.{0} Nat rows))))"
 model = "Jlreq.PageGrid.afterTable"
 spec = "4.4.6"
 witness = "Jlreq.PageGrid.table_progress_witness"
