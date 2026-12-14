@@ -236,6 +236,11 @@ impl JointTabInputs<'_> {
         paragraph: &Paragraph,
         line: LineContext,
     ) -> Result<(), crate::ComposeError> {
+        if line.end > paragraph.text.clusters().len() {
+            return Err(crate::ComposeError::invariant(
+                crate::InvariantId::ClusterSourceInvalid,
+            ));
+        }
         if self.charges.is_empty() && self.reservations.is_empty() {
             return Ok(());
         }
@@ -249,7 +254,7 @@ impl JointTabInputs<'_> {
             .iter()
             .chain(self.reservations)
             .all(|value| *value >= WideExtent::zero());
-        if !lengths || !nonnegative || line.end > paragraph.text.clusters().len() {
+        if !lengths || !nonnegative {
             return Err(crate::ComposeError::invariant(
                 crate::InvariantId::ClusterSourceInvalid,
             ));
@@ -343,7 +348,7 @@ pub(super) fn resolve_line_tabs_with_pressure(
             let own_reservation = inputs.ordinary.reservation(local);
             let stop = select_tab_stop(&paragraph.tab_stops, next_stop, cursor);
             if let Some((index, stop)) = stop {
-                next_stop = index.saturating_add(1);
+                next_stop = index.checked_add(1).ok_or_else(refuse)?;
                 if let Some(selected) = result.stops.get_mut(local) {
                     *selected = Some(index);
                 }
@@ -352,7 +357,7 @@ pub(super) fn resolve_line_tabs_with_pressure(
                     line,
                     inputs,
                     FieldAnchorRequest {
-                        start: local.saturating_add(1),
+                        start: local.checked_add(1).ok_or_else(refuse)?,
                         alignment: stop.alignment(),
                     },
                 )?;
@@ -759,8 +764,10 @@ fn resolve_field_anchor(
         });
     }
     let advances = inputs.ordinary.advances;
-    let end = (start..advances.len())
-        .find(|local| is_line_tab_sign(paragraph, line.start.saturating_add(*local)))
+    let end = (line.start..line.end)
+        .enumerate()
+        .skip(start)
+        .find_map(|(local, ordinal)| is_line_tab_sign(paragraph, ordinal).then_some(local))
         .unwrap_or(advances.len());
     if start == end {
         return Ok(FieldAnchor {
@@ -768,16 +775,26 @@ fn resolve_field_anchor(
             geometry: FieldGeometry::Ordinary,
         });
     }
-    let marker = match alignment {
-        TabAlignment::Character(character) => (start..end).find(|local| {
-            paragraph
+    let mut marker = None;
+    if let TabAlignment::Character(character) = alignment {
+        let invalid = || crate::ComposeError::invariant(crate::InvariantId::ClusterSourceInvalid);
+        let members = paragraph
+            .text
+            .clusters()
+            .get(line.start..line.end)
+            .ok_or_else(invalid)?;
+        for (local, cluster) in members.iter().enumerate().take(end).skip(start) {
+            let source = paragraph
                 .text
-                .clusters()
-                .get(line.start.saturating_add(*local))
-                .is_some_and(|cluster| paragraph.text.source()[cluster.range()].contains(character))
-        }),
-        TabAlignment::Start | TabAlignment::End | TabAlignment::Center => None,
-    };
+                .source()
+                .get(cluster.range())
+                .ok_or_else(invalid)?;
+            if source.contains(character) {
+                marker = Some(local);
+                break;
+            }
+        }
+    }
     let body = FieldBodyRequest {
         members: start..end,
         origin: WideOffset::zero(),

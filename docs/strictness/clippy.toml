@@ -32,7 +32,6 @@
 
 [files."crates/jlreq-core/src/pipeline/placement.rs"]
 "clippy::indexing_slicing" = 2
-"clippy::string_slice" = 1
 
 [files."crates/jlreq-core/src/pipeline/ruby.rs"]
 "clippy::indexing_slicing" = 3
