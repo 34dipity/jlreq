@@ -46,6 +46,7 @@ mod generated {
     pub(crate) mod ideograph;
 }
 mod options;
+mod pages;
 pub mod replay;
 mod result;
 mod sfnt;
@@ -68,10 +69,14 @@ pub use options::{
     Alignment, BaseDirection, FontVariation, GlyphScale, LayoutOptions, OpenTypeFeature,
     OpenTypeTag, ResourceLimits, RubyScale, TabAlignment, TabStop, Widow, WritingMode,
 };
+pub use pages::{Page, PageColumn, PageFormat};
 pub use result::{
     Affinity, AnnotationSource, Diagnostic, DiagnosticSeverity, GlyphPlacement, GlyphTransform,
     HitTest, Point, Rect, TextLayout, TextLine, Trim,
 };
+
+/// A continuous or paginated layout with original document ranges.
+pub type DocumentLayout = TextLayout;
 
 /// Shape and lay out plain UTF-8 text with a fresh engine.
 ///
@@ -97,6 +102,6 @@ pub fn layout_document(
     document: &Document,
     fonts: &FontLibrary,
     options: LayoutOptions,
-) -> Result<TextLayout, LayoutError> {
+) -> Result<DocumentLayout, LayoutError> {
     LayoutEngine::new().layout_document(document, fonts, options)
 }

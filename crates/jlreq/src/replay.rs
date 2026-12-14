@@ -1281,7 +1281,7 @@ impl Reader {
         let size = fields
             .get(OptionField::FontSize)
             .ok_or_else(|| malformed("an `option` record states no font size"))?;
-        let mut options = LayoutOptions::from_units(
+        let mut options = LayoutOptions::from_dimensions(
             positive_units(extent, OptionKind::LineExtent)?,
             positive_units(size, OptionKind::FontSize)?,
         );

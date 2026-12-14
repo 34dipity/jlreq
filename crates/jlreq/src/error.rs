@@ -5,6 +5,14 @@
 use core::fmt;
 use std::ops::Range;
 
+pub(crate) const fn page_overflow() -> LayoutError {
+    LayoutError::invalid_document(
+        "document.page-coordinate-overflow",
+        None,
+        "a placed cell exceeds the coordinate range",
+    )
+}
+
 /// A validated option whose value was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -15,6 +23,10 @@ pub enum OptionKind {
     FontSize,
     /// Extra distance between lines.
     LineGap,
+    /// Extra distance between columns.
+    ColumnGap,
+    /// Dimensions of a physical page.
+    PageFormat,
     /// OpenType variation coordinate.
     Variation,
     /// OpenType feature tag.

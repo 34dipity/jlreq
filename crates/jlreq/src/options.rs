@@ -634,6 +634,7 @@ fn fraction_of_em(value: f32) -> Result<u16, LayoutError> {
 /// Validated controls for automatic shaping and line layout.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LayoutOptions {
+    pub(crate) page_format: Option<crate::PageFormat>,
     pub(crate) line_extent: Positive26_6,
     pub(crate) font_size: Positive26_6,
     pub(crate) writing_mode: WritingMode,
@@ -663,31 +664,16 @@ impl LayoutOptions {
     ///
     /// [`LayoutError::InvalidOption`] when either input is not a positive 26.6 fixed-point value.
     pub fn try_new(line_extent: f32, font_size: f32) -> Result<Self, LayoutError> {
-        Ok(Self {
-            line_extent: positive(line_extent, OptionKind::LineExtent)?,
-            font_size: positive(font_size, OptionKind::FontSize)?,
-            writing_mode: WritingMode::HorizontalTb,
-            alignment: Alignment::Justify,
-            style: jlreq_core::Style::default(),
-            language: "und".to_owned(),
-            base_direction: BaseDirection::Auto,
-            line_gap: 0,
-            tab_width: Self::DEFAULT_TAB_WIDTH,
-            features: Vec::new(),
-            variations: Vec::new(),
-            widow: Widow::Allow,
-            first_line_indent: 0,
-            tab_stops: Vec::new(),
-            ruby_scale: RubyScale::HALF,
-            limits: ResourceLimits::default(),
-        })
+        Ok(Self::from_dimensions(
+            positive(line_extent, OptionKind::LineExtent)?,
+            positive(font_size, OptionKind::FontSize)?,
+        ))
     }
 
-    /// The same defaults, from values already in 26.6 units.
-    ///
-    /// `try_new` is the public boundary and takes the decimal a caller has; this is the internal one, for `replay`, which reads the integer the crate actually holds and must not send it back through a lossy decimal on the way in.
-    pub(crate) fn from_units(line_extent: Positive26_6, font_size: Positive26_6) -> Self {
+    /// Keep the original 26.6 values when reading a replay or setting a page format.
+    pub(crate) fn from_dimensions(line_extent: Positive26_6, font_size: Positive26_6) -> Self {
         Self {
+            page_format: None,
             line_extent,
             font_size,
             writing_mode: WritingMode::HorizontalTb,
@@ -705,6 +691,21 @@ impl LayoutOptions {
             ruby_scale: RubyScale::HALF,
             limits: ResourceLimits::default(),
         }
+    }
+
+    /// Compose pages with the character size, line measure, and gaps of the supplied grid.
+    #[must_use]
+    pub fn for_pages(format: crate::PageFormat) -> Self {
+        let mut options = Self::from_dimensions(format.measure, format.em);
+        options.line_gap = crate::units::raw_block_extent(format.grid.line_gap());
+        options.page_format = Some(format);
+        options
+    }
+
+    /// The selected grid, or `None` for continuous text.
+    #[must_use]
+    pub const fn page_format(&self) -> Option<crate::PageFormat> {
+        self.page_format
     }
 
     /// Set horizontal or vertical writing.
@@ -765,6 +766,12 @@ impl LayoutOptions {
     /// [`LayoutError::InvalidOption`] when `value` is not a non-negative 26.6 fixed-point value.
     pub fn with_line_gap(mut self, value: f32) -> Result<Self, LayoutError> {
         self.line_gap = non_negative(value, OptionKind::LineGap)?;
+        if let Some(format) = self.page_format {
+            self.page_format = Some(format.gaps(
+                crate::units::block_extent(self.line_gap),
+                format.grid.column_gap(),
+            )?);
+        }
         Ok(self)
     }
 

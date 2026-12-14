@@ -4,4 +4,4 @@
 
 # The total of `uses` in docs/scalar-sites.toml, which `cargo run -p xtask -- lints` holds this number to.
 # The two change together, by hand, in the change a reviewer reads: a new scalar site raises both, and removing one lowers both.
-155
+154

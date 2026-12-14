@@ -213,9 +213,34 @@ fn witnesses() -> Result<Vec<Attempt>, WitnessError> {
     construct_parameter_witnesses(&mut found);
     ruby_run_witnesses(&mut found)?;
     paragraph_witnesses(&mut found, &fonts)?;
+    page_witnesses(&mut found, &fonts)?;
     font_witnesses(&mut found)?;
     resource_witnesses(&mut found, &fonts)?;
     Ok(found)
+}
+
+fn page_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), WitnessError> {
+    let mut layout = jlreq::layout("日", fonts, options()?)?;
+    let mut line = layout.lines.pop().ok_or("missing source line")?;
+    let glyph = line.glyphs.first_mut().ok_or("missing source character")?;
+    glyph.x = i32::MAX;
+    let page = jlreq::PageFormat::from_cell(options()?.font_size, 1, 1, 2)?;
+    let position = page
+        .grid
+        .position(jlreq_core::WritingMode::HorizontalTb, 1, 0)
+        .ok_or("missing column")?;
+    found.push((
+        "document.page-coordinate-overflow",
+        code_of(line.on_page(position, page.grid.em())),
+    ));
+    found.push((
+        "document.incomplete-page",
+        code_of(super::pair_placements(
+            vec![line],
+            Vec::<jlreq_core::PagePosition>::new(),
+        )),
+    ));
+    Ok(())
 }
 
 fn buffer_witnesses(found: &mut Vec<Attempt>) -> Result<(), WitnessError> {

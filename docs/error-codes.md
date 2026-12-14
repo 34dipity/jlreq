@@ -26,6 +26,8 @@ Codes are compatibility keys; messages may change.
 
 | Code | Meaning |
 | --- | --- |
+| `document.incomplete-page` | The page plan omits a measured line or paragraph. |
+| `document.page-coordinate-overflow` | A placed cell exceeds the page coordinate range. |
 | `document.invalid-span-range` | A span range is empty, out of bounds, or not on UTF-8 boundaries. |
 | `document.overlapping-spans` | Two span styles overlap. |
 | `document.invalid-paragraph-style-range` | A paragraph-style range is empty, out of bounds, or not on UTF-8 boundaries. |

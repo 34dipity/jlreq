@@ -336,12 +336,6 @@ uses = 2
 reason = "The typed reservation is recorded in the existing integer extra-after metadata while its advance and meaning retain separate checked slots."
 
 [[site]]
-file = "crates/jlreq/src/replay.rs"
-item = "Reader::read_option"
-uses = 1
-reason = "A replay bundle records the line extent and the font size in the 26.6 units the crate holds, and reading them back must not send them through a lossy decimal on the way in."
-
-[[site]]
 file = "crates/jlreq/src/engine/preparation/kani_laws.rs"
 item = "emphasis_metrics_preserve_the_reserved_ceil_half_on_both_axes"
 uses = 4

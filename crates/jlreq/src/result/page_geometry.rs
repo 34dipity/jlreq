@@ -1,0 +1,73 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Convert a rendered line and its editing cells to a page coordinate system.
+
+use super::{Fixed26_6, Point, Rect, TextLine};
+use crate::{LayoutError, WritingMode};
+
+use crate::error::page_overflow as overflow;
+
+struct Translation {
+    dx: i64,
+    dy: i64,
+}
+
+impl Translation {
+    fn add(value: i32, delta: i64) -> Result<i32, LayoutError> {
+        let translated = i64::from(value).checked_add(delta).ok_or_else(overflow)?;
+        let Ok(result) = i32::try_from(translated) else {
+            return Err(overflow());
+        };
+        Ok(result)
+    }
+
+    fn point(&self, p: Point) -> Result<Point, LayoutError> {
+        Ok(Point::from_fixed(
+            Self::add(p.x.raw(), self.dx)?,
+            Self::add(p.y.raw(), self.dy)?,
+        ))
+    }
+
+    fn rect(&self, r: Rect) -> Result<Rect, LayoutError> {
+        let Point { x, y } = self.point(Point::from_components(r.x, r.y))?;
+        Ok(Rect::from_components(x, y, r.width, r.height))
+    }
+
+    fn between(from: Fixed26_6, to: i32) -> Result<i64, LayoutError> {
+        i64::from(to)
+            .checked_sub(i64::from(from.raw()))
+            .ok_or_else(overflow)
+    }
+}
+
+impl TextLine {
+    pub(crate) fn on_page(
+        &mut self,
+        position: jlreq_core::PagePosition,
+        em: i32,
+    ) -> Result<(), LayoutError> {
+        let (x, y) = position.origin().coordinates();
+        let delta = match self.writing_mode {
+            WritingMode::HorizontalTb => Translation {
+                dx: i64::from(x),
+                dy: Translation::between(self.origin.y, y)?,
+            },
+            WritingMode::VerticalRl => Translation {
+                dx: Translation::between(self.origin.x, x.checked_add(em).ok_or_else(overflow)?)?,
+                dy: i64::from(y),
+            },
+        };
+        self.origin = delta.point(self.origin)?;
+        for glyph in &mut self.glyphs {
+            glyph.x = Translation::add(glyph.x, delta.dx)?;
+            glyph.y = Translation::add(glyph.y, delta.dy)?;
+        }
+        for gap in &mut self.glyphless_cells {
+            gap.cell.bounds = delta.rect(gap.cell.bounds)?;
+        }
+        self.hit_bounds = Self::hit_bounds_for(&self.glyphs);
+        Ok(())
+    }
+}

@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+//! Page coordinates, source identity, and editing through the public interface.
+
 use std::sync::Arc;
 
 use jlreq::{
@@ -50,9 +52,9 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
     ensure!(PageFormat::try_new(f32::NAN, 1, 1, 1).is_err());
     ensure!(PageFormat::try_new(8.0, i32::MAX, 1, 1).is_err());
     ensure!(grid.with_gaps(1.0, -1.0).is_err());
-    let options = LayoutOptions::try_new(152.0, 8.0)?;
-    ensure_eq!(options.page_format(), None);
-    let result: DocumentLayout = jlreq::layout("あ", &fonts()?, options)?;
+    let continuous = LayoutOptions::try_new(152.0, 8.0)?;
+    ensure_eq!(continuous.page_format(), None);
+    let result: DocumentLayout = jlreq::layout("あ", &fonts()?, continuous)?;
     ensure!(result.pages().is_empty());
     Ok(())
 }

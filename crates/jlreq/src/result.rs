@@ -1004,6 +1004,7 @@ impl EditingCell {
 /// Carets, hit testing, and selections therefore retain the positions inside a ligature.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextLayout {
+    pub(crate) pages: Vec<crate::Page>,
     pub(crate) source: String,
     pub(crate) lines: Vec<TextLine>,
     pub(crate) fonts: Vec<FontResource>,
@@ -1012,7 +1013,15 @@ pub struct TextLayout {
     pub(crate) options: LayoutOptions,
 }
 
+mod page_geometry;
+
 impl TextLayout {
+    /// Pages in reading order, or an empty slice for continuous text.
+    #[must_use]
+    pub fn pages(&self) -> &[crate::Page] {
+        &self.pages
+    }
+
     /// Original unnormalized UTF-8 text.
     #[must_use]
     pub fn source(&self) -> &str {
@@ -1368,8 +1377,22 @@ impl TextLayout {
     /// Map a physical point to the nearest logical UTF-8 boundary.
     #[must_use]
     pub fn hit_test(&self, point: Point) -> HitTest {
-        let line = nearest_rect_index(point, self.lines.iter().map(TextLine::bounds))
-            .and_then(|index| self.lines.get(index));
+        self.hit_in(point, &self.lines)
+    }
+
+    /// Find the nearest character on one page using page coordinates.
+    /// The first page has number one.
+    /// An absent page or a page with no text has no hit.
+    #[must_use]
+    pub fn hit_test_on_page(&self, number: usize, point: Point) -> Option<HitTest> {
+        let page = self.pages.get(number.checked_sub(1)?)?;
+        let lines = self.lines.get(page.lines())?;
+        (!lines.is_empty()).then(|| self.hit_in(point, lines))
+    }
+
+    fn hit_in(&self, point: Point, lines: &[TextLine]) -> HitTest {
+        let line = nearest_rect_index(point, lines.iter().map(TextLine::bounds))
+            .and_then(|index| lines.get(index));
         let Some(line) = line else {
             return HitTest {
                 byte_offset: 0,
@@ -2225,6 +2248,7 @@ mod tests {
     #[test]
     fn empty_layout_geometry_queries_are_total() {
         let empty = TextLayout {
+            pages: Vec::new(),
             source: String::new(),
             lines: Vec::new(),
             fonts: Vec::new(),
@@ -2383,6 +2407,7 @@ mod tests {
 
     fn geometry_layout() -> TextLayout {
         TextLayout {
+            pages: Vec::new(),
             source: "abXYZq".to_owned(),
             lines: vec![geometry_line()],
             fonts: Vec::new(),
@@ -2440,6 +2465,7 @@ mod tests {
     #[test]
     fn empty_line_carets_preserve_both_writing_mode_origins() {
         let empty_horizontal = TextLayout {
+            pages: Vec::new(),
             source: "A".into(),
             lines: vec![TextLine {
                 trims: Vec::new(),
@@ -2537,6 +2563,7 @@ mod tests {
         let top_glyphs = vec![top];
         let bottom_glyphs = vec![bottom];
         TextLayout {
+            pages: Vec::new(),
             source: "ab\n".into(),
             lines: vec![
                 wrapped_line(0..1, Point::from_fixed(0, 0), top_glyphs, inline(64)),
@@ -2604,6 +2631,7 @@ mod tests {
             last_in_paragraph: true,
         };
         TextLayout {
+            pages: Vec::new(),
             source: "abcde".into(),
             lines: vec![bidi_line],
             fonts: Vec::new(),
@@ -2665,6 +2693,7 @@ mod tests {
             last_in_paragraph: true,
         };
         let layout = TextLayout {
+            pages: Vec::new(),
             source: "abcde".into(),
             lines: vec![line],
             fonts: Vec::new(),
@@ -2731,6 +2760,7 @@ mod tests {
             });
         }
         TextLayout {
+            pages: Vec::new(),
             source: "abcdef".to_owned(),
             lines,
             fonts: Vec::new(),
@@ -2779,6 +2809,7 @@ mod tests {
             });
         }
         TextLayout {
+            pages: Vec::new(),
             source: "abcdef".to_owned(),
             lines,
             fonts: Vec::new(),
@@ -3011,6 +3042,7 @@ mod tests {
             });
         }
         let layout = TextLayout {
+            pages: Vec::new(),
             source: "abcdef".to_owned(),
             lines,
             fonts: Vec::new(),

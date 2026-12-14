@@ -363,7 +363,7 @@ impl LayoutEngine {
         document: &Document,
         fonts: &FontLibrary,
         options: LayoutOptions,
-    ) -> Result<TextLayout, LayoutError> {
+    ) -> Result<crate::DocumentLayout, LayoutError> {
         self.layout_document_inner(
             document,
             LayoutContext::new(fonts, options),
@@ -383,7 +383,7 @@ impl LayoutEngine {
         document: &Document,
         context: LayoutContext<'_>,
         trace: &mut DocumentTrace,
-    ) -> Result<TextLayout, LayoutError> {
+    ) -> Result<crate::DocumentLayout, LayoutError> {
         self.layout_document_inner(document, context, trace)
     }
 
@@ -399,6 +399,7 @@ impl LayoutEngine {
         validate_mandatory_graphemes(document)?;
         if document.text.is_empty() {
             return Ok(TextLayout {
+                pages: Vec::new(),
                 source: String::new(),
                 lines: Vec::new(),
                 fonts: Vec::new(),
@@ -426,7 +427,8 @@ impl LayoutEngine {
                 font_size: crate::units::inline_extent(options.font_size.raw()),
             },
         );
-        let mut state = DocumentLayout {
+        let mut state = LayoutState {
+            pages: Vec::new(),
             document,
             fonts,
             options,
@@ -435,30 +437,118 @@ impl LayoutEngine {
             block_offset: crate::units::block_offset(0_i32),
             next_construct: 0_usize,
         };
+        if options.page_format.is_some() {
+            self.layout_pages(&mut state, &segments, trace)?;
+            return Ok(state.finish());
+        }
         for (index, segment) in segments.iter().enumerate() {
             let plan = plan_paragraph(document, options, ParagraphSite { index, segment })?;
             plan.record(trace);
-            self.layout_paragraph(&mut state, &plan, trace)?;
+            self.layout_paragraph(&mut state, plan, trace)?;
         }
         Ok(state.finish())
     }
 
     fn layout_paragraph(
         &mut self,
-        state: &mut DocumentLayout<'_>,
-        plan: &ParagraphPlan<'_>,
+        state: &mut LayoutState<'_>,
+        plan: ParagraphPlan<'_>,
         trace: &mut DocumentTrace,
     ) -> Result<(), LayoutError> {
+        if plan.content.is_empty() {
+            state.append_empty(&plan);
+            return Ok(());
+        }
+        let measured = self.measure_paragraph(state, plan, trace)?;
+        let options = state.options;
+        self.composer
+            .set_limits(state.call.core_limits(options.limits)?);
+        let mut core_trace = trace.core_trace();
+        let composed = self.composer.compose_traced(
+            &measured.paragraph,
+            measured.plan.policy(options),
+            &mut core_trace,
+        );
+        trace.absorb(
+            measured.plan.index,
+            measured.plan.segment.content.start,
+            &mut core_trace,
+        );
+        let layout = composed.map_err(|error| state.call.core_error(error, options.limits))?;
+        state
+            .call
+            .charge_core_operations(self.composer.search_transitions(), options.limits)?;
+        let paragraph_lines = state.render(measured, &layout, trace)?;
+        state.block_offset = crate::units::block_offset(next_paragraph_block_offset(
+            &paragraph_lines,
+            crate::units::raw_block_offset(state.block_offset),
+            options,
+        ));
+        state.lines.extend(paragraph_lines);
+        Ok(())
+    }
+
+    fn layout_pages(
+        &mut self,
+        state: &mut LayoutState<'_>,
+        segments: &[super::preparation::ParagraphSegment],
+        trace: &mut DocumentTrace,
+    ) -> Result<(), LayoutError> {
+        let options = state.options;
+        let format = options.page_format.ok_or_else(incomplete_page)?;
+        let mut measured = Vec::with_capacity(segments.len());
+        for (index, segment) in segments.iter().enumerate() {
+            let plan = plan_paragraph(state.document, options, ParagraphSite { index, segment })?;
+            plan.record(trace);
+            measured.push(self.measure_paragraph(state, plan, trace)?);
+        }
+        let plan = jlreq_core::PagePlan::new(format.grid);
+        let inputs = measured
+            .iter()
+            .map(|m| (&m.paragraph, m.plan.policy(options)))
+            .collect::<Vec<_>>();
+        self.composer
+            .set_limits(state.call.core_limits(options.limits)?);
+        let results = self
+            .composer
+            .compose_page_sequence(&inputs, &plan)
+            .map_err(|error| {
+                if let jlreq_core::PageError::Composition(cause) = error {
+                    state.call.core_error(cause, options.limits)
+                } else {
+                    LayoutError::invalid_document(
+                        error.code(),
+                        None,
+                        "no complete placement fits the page grid",
+                    )
+                }
+            })?;
+        state
+            .call
+            .charge_core_operations(self.composer.search_transitions(), options.limits)?;
+        for (source, result) in pair_placements(measured, results)? {
+            let rows = state.render(source, result.layout(), trace)?;
+            for (mut line, &position) in pair_placements(rows, result.positions())? {
+                line.on_page(position, format.grid.em())?;
+                crate::Page::record(&mut state.pages, position, state.lines.len())?;
+                state.lines.push(line);
+            }
+        }
+        Ok(())
+    }
+
+    fn measure_paragraph<'a>(
+        &mut self,
+        state: &mut LayoutState<'_>,
+        plan: ParagraphPlan<'a>,
+        trace: &mut DocumentTrace,
+    ) -> Result<MeasuredParagraph<'a>, LayoutError> {
         let document = state.document;
         let fonts = state.fonts;
         let options = state.options;
         let paragraph_index = plan.index;
         let segment = plan.segment;
         let content = plan.content;
-        if content.is_empty() {
-            state.append_empty(plan);
-            return Ok(());
-        }
         let mut prepared = self.prepare_text(
             &PrepareRequest {
                 source: content,
@@ -479,56 +569,11 @@ impl LayoutEngine {
         for range in &warichu {
             prepared.reduce_to_half(range);
         }
-        let composed = self.compose_paragraph(
-            state,
-            PreparedParagraph {
-                plan,
-                prepared: &prepared,
-            },
-            trace,
-        )?;
-        state.record_core_diagnostics(&composed.layout, segment);
-        if plan.policy(options).iteration_mark_at_line_head()
-            == jlreq_core::style::IterationMarkAtLineHead::Replaced
-        {
-            prepared.repeat_line_heads(content, &composed.layout, &warichu);
-        }
-        let paragraph_lines = place_paragraph(
-            &composed,
-            PreparedParagraph {
-                plan,
-                prepared: &prepared,
-            },
-            state,
-            trace,
-        )?;
-        state.block_offset = crate::units::block_offset(next_paragraph_block_offset(
-            &paragraph_lines,
-            crate::units::raw_block_offset(state.block_offset),
-            options,
-        ));
-        state.lines.extend(paragraph_lines);
-        Ok(())
-    }
-
-    fn compose_paragraph(
-        &mut self,
-        state: &mut DocumentLayout<'_>,
-        request: PreparedParagraph<'_>,
-        trace: &mut DocumentTrace,
-    ) -> Result<ComposedParagraph, LayoutError> {
-        let PreparedParagraph { plan, prepared } = request;
-        let document = state.document;
-        let fonts = state.fonts;
-        let options = state.options;
-        let paragraph_index = plan.index;
-        let segment = plan.segment;
-        let content = plan.content;
         let shaped = prepared.to_core(content, options.font_size.square_size()?)?;
         let mut construct_paragraph = ConstructParagraph {
             context: LowerRequest {
                 document,
-                prepared,
+                prepared: &prepared,
                 fonts,
                 options,
             },
@@ -540,26 +585,16 @@ impl LayoutEngine {
             self.lower_constructs(&mut construct_paragraph, &mut state.call, trace)?;
         let paragraph = build_core_paragraph(
             state,
-            plan,
-            prepared,
+            &plan,
+            &prepared,
             CoreParagraphInput { shaped, constructs },
         )?;
         trace_breaks(trace, paragraph_index, &segment.content, paragraph.breaks());
-        self.composer
-            .set_limits(state.call.core_limits(options.limits)?);
-
-        let mut core_trace = trace.core_trace();
-        let composed =
-            self.composer
-                .compose_traced(&paragraph, plan.policy(options), &mut core_trace);
-        trace.absorb(paragraph_index, segment.content.start, &mut core_trace);
-        let core_layout = composed.map_err(|error| state.call.core_error(error, options.limits))?;
-        state
-            .call
-            .charge_core_operations(self.composer.search_transitions(), options.limits)?;
-
-        Ok(ComposedParagraph {
-            layout: core_layout,
+        Ok(MeasuredParagraph {
+            plan,
+            prepared,
+            warichu,
+            paragraph,
             attachments,
             construct_globals,
         })
@@ -1493,7 +1528,31 @@ fn next_construct<'a>(
     Ok(None)
 }
 
-struct DocumentLayout<'a> {
+fn pair_placements<T, U>(
+    sources: Vec<T>,
+    placed: U,
+) -> Result<impl Iterator<Item = (T, U::Item)>, LayoutError>
+where
+    U: IntoIterator,
+    U::IntoIter: ExactSizeIterator,
+{
+    let destinations = placed.into_iter();
+    if sources.len() != destinations.len() {
+        return Err(incomplete_page());
+    }
+    Ok(sources.into_iter().zip(destinations))
+}
+
+const fn incomplete_page() -> LayoutError {
+    LayoutError::invalid_document(
+        "document.incomplete-page",
+        None,
+        "the page plan omits a measured line",
+    )
+}
+
+struct LayoutState<'a> {
+    pages: Vec<crate::Page>,
     document: &'a Document,
     fonts: &'a FontLibrary,
     options: &'a LayoutOptions,
@@ -1517,17 +1576,15 @@ struct ParagraphPlan<'a> {
     first_line_indent: jlreq_core::InlineExtent,
     widow: crate::Widow,
 }
-#[derive(Clone, Copy)]
-struct PreparedParagraph<'a> {
-    plan: &'a ParagraphPlan<'a>,
-    prepared: &'a PreparedText,
-}
 struct CoreParagraphInput {
     shaped: jlreq_core::ShapedText,
     constructs: Vec<jlreq_core::Construct>,
 }
-struct ComposedParagraph {
-    layout: jlreq_core::Layout,
+struct MeasuredParagraph<'a> {
+    plan: ParagraphPlan<'a>,
+    prepared: PreparedText,
+    warichu: Vec<Range<usize>>,
+    paragraph: jlreq_core::Paragraph,
     attachments: Vec<Option<AttachmentShape>>,
     construct_globals: Vec<(Range<usize>, usize)>,
 }
@@ -1595,7 +1652,25 @@ impl ParagraphPlan<'_> {
             .unwrap_or(&options.style)
     }
 }
-impl DocumentLayout<'_> {
+impl LayoutState<'_> {
+    fn render(
+        &mut self,
+        mut source: MeasuredParagraph<'_>,
+        layout: &jlreq_core::Layout,
+        trace: &mut DocumentTrace,
+    ) -> Result<Vec<TextLine>, LayoutError> {
+        let plan = &source.plan;
+        self.record_core_diagnostics(layout, plan.segment);
+        if plan.policy(self.options).iteration_mark_at_line_head()
+            == jlreq_core::style::IterationMarkAtLineHead::Replaced
+        {
+            source
+                .prepared
+                .repeat_line_heads(plan.content, layout, &source.warichu);
+        }
+        place_paragraph(&source, layout, self, trace)
+    }
+
     fn append_empty(&mut self, plan: &ParagraphPlan<'_>) {
         let options = self.options;
         let paragraph_index = plan.index;
@@ -1677,6 +1752,7 @@ impl DocumentLayout<'_> {
             .filter_map(|id| fonts.get(id).cloned())
             .collect();
         TextLayout {
+            pages: self.pages,
             source: document.text.clone(),
             lines: self.lines,
             fonts: retained_fonts,
@@ -1687,7 +1763,7 @@ impl DocumentLayout<'_> {
     }
 }
 fn build_core_paragraph(
-    state: &DocumentLayout<'_>,
+    state: &LayoutState<'_>,
     plan: &ParagraphPlan<'_>,
     prepared: &PreparedText,
     input: CoreParagraphInput,
@@ -1724,19 +1800,19 @@ fn build_core_paragraph(
     Ok(paragraph)
 }
 fn place_paragraph(
-    composed: &ComposedParagraph,
-    request: PreparedParagraph<'_>,
-    state: &DocumentLayout<'_>,
+    composed: &MeasuredParagraph<'_>,
+    core_layout: &jlreq_core::Layout,
+    state: &LayoutState<'_>,
     trace: &mut DocumentTrace,
 ) -> Result<Vec<TextLine>, LayoutError> {
-    let PreparedParagraph { plan, prepared } = request;
+    let plan = &composed.plan;
+    let prepared = &composed.prepared;
     let document = state.document;
     let options = state.options;
     let paragraph_index = plan.index;
     let segment = plan.segment;
     let content = plan.content;
     let block_offset = state.block_offset;
-    let core_layout = &composed.layout;
     let attachments = &composed.attachments;
     let construct_globals = &composed.construct_globals;
     let mut lane_constructs = Vec::new();
