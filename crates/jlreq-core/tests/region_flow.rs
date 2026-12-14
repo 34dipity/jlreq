@@ -16,7 +16,7 @@ use flow_support::{FixtureError, ensure, ensure_eq, refused};
 
 use jlreq_core::{
     BlockExtent, CompositionLimits, CompositionResource, FlowLine, InlineExtent, InputErrorCode,
-    PageGrid, RegionPlan, WritingMode, flow,
+    PageGrid, PagePoint, RegionPlan, WritingMode, flow,
 };
 
 const fn block(units: i32) -> BlockExtent {
@@ -91,17 +91,31 @@ fn page_grid_locates_the_first_cell_of_each_line() -> Result<(), FixtureError> {
         (1, 1, (40, 12), (0, 40)),
     ] {
         ensure_eq!(
-            grid.line_origin(HorizontalTb, column, line),
+            grid.line_origin(HorizontalTb, column, line)
+                .map(PagePoint::coordinates),
             Some(horizontal)
         );
-        ensure_eq!(grid.line_origin(VerticalRl, column, line), Some(vertical));
+        ensure_eq!(
+            grid.line_origin(VerticalRl, column, line)
+                .map(PagePoint::coordinates),
+            Some(vertical)
+        );
     }
     for (column, line) in [(-1, 0), (0, -1), (2, 0), (0, 2), (i32::MAX, i32::MAX)] {
-        ensure_eq!(grid.line_origin(VerticalRl, column, line), None);
+        ensure_eq!(
+            grid.line_origin(VerticalRl, column, line)
+                .map(PagePoint::coordinates),
+            None
+        );
     }
     let single = PageGrid::new(i32::MAX, 1, 1, 1)?
         .with_gaps(block(i32::MAX), InlineExtent::from_units(i32::MAX))?;
-    ensure_eq!(single.line_origin(VerticalRl, 0, 0), Some((0, 0)));
+    ensure_eq!(
+        single
+            .line_origin(VerticalRl, 0, 0)
+            .map(PagePoint::coordinates),
+        Some((0, 0))
+    );
     Ok(())
 }
 

@@ -80,7 +80,7 @@ pub mod verify;
 
 pub use axis::{
     Axis, Block, BlockExtent, BlockOffset, ExactBlockExtent, ExactExtent, Extent, Inline,
-    InlineExtent, InlineOffset, Offset,
+    InlineExtent, InlineOffset, Offset, PagePoint,
 };
 pub use construct::{Construct, Ruby, RubyKind, RubyRun, ScriptPosition};
 pub use layout::{

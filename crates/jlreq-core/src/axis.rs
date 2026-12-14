@@ -149,6 +149,15 @@ impl<A: Axis> Extent<A> {
         cells.checked_add(spaces).map(Self::from_units)
     }
 
+    /// Locate the leading edge without constructing an unused trailing gap.
+    pub(crate) fn grid_origin(self, index: i32, count: i32, gap: Self) -> Option<Offset<A>> {
+        if !(0_i32..count).contains(&index) {
+            return None;
+        }
+        let end = self.grid_span(index.checked_add(1)?, gap)?;
+        end.units.checked_sub(self.units).map(Offset::from_units)
+    }
+
     /// Add two extents, saturating at the integer boundary.
     #[must_use]
     pub const fn clamped_add(self, other: Self) -> Self {
@@ -453,7 +462,32 @@ pub(crate) const fn inline_extent(units: i32) -> InlineExtent {
     InlineExtent::from_units(units)
 }
 
-#[cfg(kani)]
+/// A physical position relative to the top left of the page grid.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PagePoint {
+    coordinates: (i32, i32),
+}
+
+impl PagePoint {
+    pub(crate) const fn horizontal(inline: InlineOffset, block: BlockOffset) -> Self {
+        Self {
+            coordinates: (inline.units(), block.units()),
+        }
+    }
+
+    pub(crate) const fn vertical(block: BlockOffset, inline: InlineOffset) -> Self {
+        Self {
+            coordinates: (block.units(), inline.units()),
+        }
+    }
+
+    /// Horizontal and downward displacements in caller units.
+    #[must_use]
+    pub const fn coordinates(self) -> (i32, i32) {
+        self.coordinates
+    }
+}
+
 pub(crate) const fn block_extent(units: i32) -> BlockExtent {
     BlockExtent::from_units(units)
 }

@@ -489,6 +489,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.leading_cell"
+module = "Jlreq.PageGrid"
+statement = "(em width lines columns leading gutter column line : Nat) (hc : column < columns) (hl : line < lines) : lineOrigin false em width lines columns leading gutter column line = some (column * (width + gutter), line * (em + leading)) ∧ lineOrigin true em width lines columns leading gutter column line = some ((lines - 1 - line) * (em + leading), column * (width + gutter))"
+type = "∀ (em width lines columns leading gutter column line : Nat) (hc : @LT.lt.{0} Nat instLTNat column columns) (hl : @LT.lt.{0} Nat instLTNat line lines), And (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.lineOrigin Bool.false em width lines columns leading gutter column line) (@Option.some.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) column (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) width gutter)) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) line (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) em leading))))) (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.lineOrigin Bool.true em width lines columns leading gutter column line) (@Option.some.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) lines (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) line) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) em leading)) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) column (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) width gutter)))))"
+model = "Jlreq.PageGrid.lineOrigin"
+spec = "2.3.2"
+witness = "Jlreq.PageGrid.leading_cell_witness"
+rust = "line_origin"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.outside_grid"
+module = "Jlreq.PageGrid"
+statement = "(vertical : Bool) (em width lines columns leading gutter column line : Nat) : lineOrigin vertical em width lines columns leading gutter column line = none ↔ columns ≤ column ∨ lines ≤ line"
+type = "∀ (vertical : Bool) (em width lines columns leading gutter column line : Nat), Iff (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.lineOrigin vertical em width lines columns leading gutter column line) (@Option.none.{0} (Prod.{0, 0} Nat Nat))) (Or (@LE.le.{0} Nat instLENat columns column) (@LE.le.{0} Nat instLENat lines line))"
+model = "Jlreq.PageGrid.lineOrigin"
+spec = "2.3.2"
+witness = "Jlreq.PageGrid.outside_grid_witness"
+rust = "line_origin"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

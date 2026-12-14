@@ -6,7 +6,7 @@
 //!
 //! [JLReq §2.4.1](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#procedure_for_defining_the_kihonhanmen) establishes the grid before placing it within the trim.
 
-use crate::axis::{BlockExtent, InlineExtent};
+use crate::axis::{BlockExtent, InlineExtent, PagePoint, block_extent};
 use crate::model::{InputError, InputErrorCode, Size, WritingMode};
 
 #[cfg(kani)]
@@ -140,6 +140,29 @@ impl PageGrid {
     #[must_use]
     pub const fn size(self) -> Size {
         self.size
+    }
+
+    /// Top left of the first cell, relative to the top left of the grid.
+    ///
+    /// Column and line indices start at zero and follow reading order.
+    /// Returns `None` for a position outside the grid.
+    #[must_use]
+    pub fn line_origin(self, mode: WritingMode, column: i32, line: i32) -> Option<PagePoint> {
+        let inline = self
+            .line_extent
+            .grid_origin(column, self.columns, self.column_gap)?;
+        let cell = block_extent(self.em);
+        match mode {
+            WritingMode::HorizontalTb => {
+                let down = cell.grid_origin(line, self.lines, self.line_gap)?;
+                Some(PagePoint::horizontal(inline, down))
+            },
+            WritingMode::VerticalRl => {
+                let reversed = self.lines.checked_sub(1)?.checked_sub(line)?;
+                let across = cell.grid_origin(reversed, self.lines, self.line_gap)?;
+                Some(PagePoint::vertical(across, inline))
+            },
+        }
     }
 
     /// Physical width and height of the grid in the given writing mode.

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use crate::axis::inline_extent;
+use crate::axis::{InlineOffset, inline_extent};
 
 #[kani::proof]
 fn grid_span_agrees_with_the_wide_formula() {
@@ -38,6 +38,35 @@ fn grid_span_agrees_with_the_wide_formula() {
     kani::cover!(
         total == 320 && count == 2 && gap == 16,
         "jlreq-law-branch:horizontal-grid"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+fn grid_origin_uses_the_end_of_the_indexed_cell() {
+    let body = inline_extent(kani::any());
+    let gap = inline_extent(kani::any());
+    let index: i32 = kani::any();
+    let count: i32 = kani::any();
+    let origin = body.grid_origin(index, count, gap);
+    let target = if index >= 0 && index < count {
+        body.grid_span(index + 1, gap)
+            .and_then(|end| end.checked_sub(body))
+    } else {
+        None
+    };
+    kani::assert(
+        origin.map(|start| InlineOffset::zero().extent_to(start)) == target,
+        "jlreq-law-assertion:origin-is-the-end-less-one-cell",
+    );
+    kani::cover!(
+        index == 0 && origin == Some(InlineOffset::zero()) && gap == inline_extent(i32::MAX),
+        "jlreq-law-branch:no-leading-gap"
+    );
+    kani::cover!(index == count && index > 0, "jlreq-law-branch:past-the-end");
+    kani::cover!(
+        target == Some(inline_extent(40)) && index == 1,
+        "jlreq-law-branch:second-column"
     );
     kani::cover!(true, "jlreq-law-reached");
 }

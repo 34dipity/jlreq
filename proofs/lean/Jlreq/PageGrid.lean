@@ -112,4 +112,42 @@ private theorem native_products_witness :
       span 2147483647 2147483647 2147483647 ≤ 2147483647) :=
   native_products 2147483647 2147483647 2147483647 (by decide) (by decide) (by decide) (by decide)
 
+/-- Take the end of an indexed cell and step back by one body. -/
+def cellStart (body index gap : Nat) : Nat :=
+  span body (index + 1) gap - body
+
+/-- First-cell coordinates in the two directions of Figures 20 and 22. -/
+def lineOrigin (vertical : Bool) (em width lines columns leading gutter column line : Nat) :
+    Option (Nat × Nat) :=
+  if column < columns ∧ line < lines then
+    let columnStart := cellStart width column gutter
+    if vertical then some (cellStart em (lines - 1 - line) leading, columnStart)
+    else some (columnStart, cellStart em line leading)
+  else none
+
+/-- The entering edge and the pitch of both axes for every address inside the grid. -/
+theorem leading_cell (em width lines columns leading gutter column line : Nat)
+    (hc : column < columns) (hl : line < lines) :
+    lineOrigin false em width lines columns leading gutter column line =
+      some (column * (width + gutter), line * (em + leading)) ∧
+    lineOrigin true em width lines columns leading gutter column line = some ((lines - 1 - line) * (em + leading), column * (width + gutter)) := by
+  simp [lineOrigin, hc, hl, cellStart, interior_gaps]
+
+/-- No out-of-bounds address aliases the first or last line of a column. -/
+theorem outside_grid (vertical : Bool) (em width lines columns leading gutter column line : Nat) :
+    lineOrigin vertical em width lines columns leading gutter column line = none ↔
+      columns ≤ column ∨ lines ≤ line := by
+  cases vertical <;> simp [lineOrigin] <;> omega
+
+/-- A gutter of sixteen points precedes the second column. -/
+private theorem leading_cell_witness :
+    lineOrigin false 8 24 2 2 4 16 1 0 = some (40, 0) ∧
+    lineOrigin true 8 24 2 2 4 16 1 0 = some (12, 40) :=
+  leading_cell 8 24 2 2 4 16 1 0 (by decide) (by decide)
+
+/-- Column zero has no third line. -/
+private theorem outside_grid_witness :
+    lineOrigin true 8 24 2 2 4 16 0 2 = none ↔ 2 ≤ 0 ∨ 2 ≤ 2 :=
+  outside_grid true 8 24 2 2 4 16 0 2
+
 end Jlreq.PageGrid

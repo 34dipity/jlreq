@@ -120,6 +120,7 @@ items = [
   "Layout",
   "Line",
   "PageGrid",
+  "PagePoint",
   "Paragraph",
   "ParagraphBuilder",
   "Extent",
@@ -170,6 +171,7 @@ items = [
   "InlineExtent",
   "InlineOffset",
   "Offset",
+  "PagePoint",
 ]
 
 [[module]]
