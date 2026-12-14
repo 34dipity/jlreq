@@ -60,6 +60,114 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn table_only_pages_link_to_the_original_rows() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let table = jlreq::Table::try_new(32.0, &[24.0, 40.0, 32.0, 32.0])?
+        .with_caption(&[4.0])?
+        .with_header(&[4.0])?
+        .with_gap(0.0)?;
+    let mut builder = DocumentBuilder::new("本");
+    builder
+        .table("t", jlreq::Anchor::new("p", 0), table.clone())?
+        .paragraph("p", 0..3)?;
+    let doc = builder.build()?;
+    let options = LayoutOptions::for_pages(PageFormat::try_new(16.0, 4, 3, 1)?)
+        .with_writing_mode(WritingMode::VerticalRl);
+    let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
+    ensure_eq!(doc.tables().next().map(|(_, _, t)| t), Some(&table));
+    check_table_pages(&layout)?;
+    let encoded = jlreq::replay::write(&doc, &options, &fonts);
+    let restored = jlreq::replay::read(&encoded)?;
+    ensure_eq!(restored.document(), &doc);
+    ensure_eq!(restored.replay(&fonts)?, layout);
+    Ok(())
+}
+
+fn check_table_pages(layout: &DocumentLayout) -> Result<(), FixtureError> {
+    let parts = layout.tables();
+    ensure_eq!(layout.lines().len(), 1);
+    ensure_eq!(layout.pages().len(), 4);
+    ensure_eq!(parts.len(), 4);
+    let expected = [
+        (1, 0..1, true, 0, 2048),
+        (2, 1..2, true, 256, 2816),
+        (3, 2..3, false, 1024, 2048),
+        (4, 3..4, true, 768, 2304),
+    ];
+    for (part, (page, rows, header, x, width)) in parts.iter().zip(expected) {
+        ensure_eq!(
+            (part.id(), part.reference(), part.anchor().block_id()),
+            ("t", 0, "p")
+        );
+        ensure_eq!((part.page(), part.column(), part.rows()), (page, 0, rows));
+        ensure_eq!((part.has_caption(), part.has_header()), (page == 1, header));
+        ensure_eq!(
+            (part.leading_rule(), part.trailing_rule()),
+            (true, page == 4)
+        );
+        ensure_eq!(part.bounds().as_26_6(), (x, 0, width, 2048));
+    }
+    let links = parts
+        .iter()
+        .map(|p| (p.previous(), p.next()))
+        .collect::<Vec<_>>();
+    ensure_eq!(
+        links,
+        [
+            (None, Some(1)),
+            (Some(0), Some(2)),
+            (Some(1), Some(3)),
+            (Some(2), None)
+        ]
+    );
+    for page in layout.pages().iter().skip(1) {
+        ensure_eq!(page.lines(), 1..1);
+        ensure_eq!(
+            page.columns().first().map(jlreq::PageColumn::lines),
+            Some(1..1)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn tables_keep_their_rule_and_repetition_options_and_require_a_body_anchor()
+-> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let table = jlreq::Table::try_new(24.0, &[30.0, 40.0, 40.0])?
+        .with_header(&[2.0])?
+        .repeat_every_header()
+        .show_both_rules();
+    for (name, target, reason) in [
+        ("p", "?", "document.duplicate-block-id"),
+        ("t", "?", "document.invalid-anchor"),
+    ] {
+        let mut doc = DocumentBuilder::new("日");
+        doc.paragraph("p", 0..3)?
+            .table(name, jlreq::Anchor::new(target, 0), table.clone())?;
+        ensure!(matches!(doc.build(),Err(err) if err.code()==reason));
+    }
+    let mut doc = DocumentBuilder::new("日");
+    doc.paragraph("p", 0..3)?
+        .table("t", jlreq::Anchor::new("p", 0), table)?;
+    let doc = doc.build()?;
+    let options = LayoutOptions::for_pages(PageFormat::try_new(16.0, 4, 3, 1)?)
+        .with_writing_mode(WritingMode::VerticalRl);
+    let replay = jlreq::replay::read(&jlreq::replay::write(&doc, &options, &fonts))?;
+    let layout = replay.replay(&fonts)?;
+    ensure_eq!(layout.tables().len(), 3);
+    ensure!(
+        layout
+            .tables()
+            .iter()
+            .all(|p| p.has_header() && p.trailing_rule())
+    );
+    ensure!(jlreq::Table::try_new(24.0, &[]).is_err());
+    ensure!(jlreq::Table::try_new(16.0, &[16.0, 0.0]).is_err());
+    Ok(())
+}
+
+#[test]
 fn a_split_footnote_keeps_both_source_and_page_order() -> Result<(), FixtureError> {
     use jlreq::Affinity::{Downstream, Upstream};
     let fonts = fonts()?;
