@@ -33,6 +33,52 @@ fn column_foot_includes_twice_the_overflow() {
 }
 
 #[kani::proof]
+fn the_wrapped_strip_holds_whole_cells_and_preserves_the_gap() {
+    let units: i32 = kani::any();
+    let inline = inline_extent(units);
+    let gap: i32 = kani::any();
+    let count: i32 = kani::any();
+    kani::assume(inline.is_positive() && count > 0);
+    let grid = PageGrid::new(9, 32, 20, 1).expect("positive");
+    let item = Illustration::new(Size::new(inline, block_extent(36)).expect("positive"));
+    let result = item.wrap_with(grid, inline_extent(gap), count);
+    let available = 288_i64 - i64::from(units) - i64::from(gap);
+    let n = available / 9;
+    let exact = match result {
+        Some((text, space)) => {
+            gap >= 0
+                && n >= i64::from(count)
+                && n > 8
+                && i32::try_from(9 * n).is_ok_and(|m| text == inline_extent(m))
+                && i32::try_from(288 - i64::from(units) - 9 * n)
+                    .is_ok_and(|r| space == inline_extent(r))
+        },
+        None => gap < 0 || n < i64::from(count) || n <= 8,
+    };
+    kani::assert(
+        exact,
+        "jlreq-law-assertion:fit-whole-text-cells-beside-a-figure",
+    );
+    kani::cover!(
+        gap == 9 && inline == inline_extent(198) && count == 9 && result.is_some(),
+        "jlreq-law-branch:nine-cells"
+    );
+    kani::cover!(
+        gap == 9 && inline == inline_extent(199) && count == 1 && result.is_none(),
+        "jlreq-law-branch:one-quarter"
+    );
+    kani::cover!(
+        gap == 8 && inline == inline_extent(198) && count == 9 && result.is_some(),
+        "jlreq-law-branch:extra-gap"
+    );
+    kani::cover!(
+        gap == 9 && inline == inline_extent(198) && count == 10 && result.is_none(),
+        "jlreq-law-branch:ten-needed"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn relative_bands_cover_their_space_and_displace_the_anchor_only_on_overflow() {
     let depth: u8 = kani::any();
     let mark: u8 = kani::any();

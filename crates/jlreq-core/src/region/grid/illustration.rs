@@ -6,7 +6,7 @@
 
 use super::super::FlowLine;
 use super::{BlockExtent, InputError, InputErrorCode, PageGrid, PagePosition, Size, WritingMode};
-use crate::axis::{BlockOffset, PagePoint, block_extent};
+use crate::axis::{BlockOffset, InlineExtent, PagePoint, block_extent, inline_extent};
 use alloc::vec::Vec;
 
 #[cfg(kani)]
@@ -65,6 +65,38 @@ impl Illustration {
     #[must_use]
     pub const fn size(self) -> Size {
         self.size
+    }
+
+    /// Return the text measure and the actual gap beside the illustration.
+    ///
+    /// Use the English example in JLReq §4.3.3 and leave at least one full cell as a gap.
+    #[must_use]
+    pub fn wrap_measure(self, grid: PageGrid) -> Option<(InlineExtent, InlineExtent)> {
+        self.wrap_with(grid, inline_extent(grid.em), 9)
+    }
+
+    /// Fit whole cells with a specified gap and a lower bound on the text length.
+    ///
+    /// Keep strips of a quarter of the line or less empty.
+    /// Return `None` for a negative gap, a nonpositive count, or insufficient space.
+    #[must_use]
+    pub fn wrap_with(
+        self,
+        grid: PageGrid,
+        gap: InlineExtent,
+        least: i32,
+    ) -> Option<(InlineExtent, InlineExtent)> {
+        if gap.is_negative() {
+            return None;
+        }
+        let cell = inline_extent(grid.em);
+        let lower = cell.grid_span(least, InlineExtent::zero())?;
+        let room = grid.line_extent.checked_sub(self.size.inline())?;
+        let (measure, _) = room.checked_sub(gap)?.whole_cells(cell)?;
+        if measure < lower || measure.weighted(4)? <= grid.line_extent.weighted(1)? {
+            return None;
+        }
+        Some((measure, room.checked_sub(measure)?))
     }
 
     /// Choose a position from the space left after the reference line and its gap.

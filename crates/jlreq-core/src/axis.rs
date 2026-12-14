@@ -487,7 +487,6 @@ pub type BlockExtent = Extent<Block>;
 /// An exact block-axis extent.
 pub type ExactBlockExtent = ExactExtent<Block>;
 
-#[cfg(kani)]
 pub(crate) const fn inline_extent(units: i32) -> InlineExtent {
     InlineExtent::from_units(units)
 }
