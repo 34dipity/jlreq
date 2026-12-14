@@ -31,19 +31,19 @@ fn a_measured_dimension_is_a_strictly_positive_protocol_integer() {
     use serde_json::Value;
 
     let n: i64 = kani::any();
-    let value = Value::from(n);
-    let actual = positive_unit(Some(&value));
+    let value = serde_json::Number::from(n);
+    let actual = positive_unit(value.as_i64());
     let admitted = n >= 1 && n <= i64::from(i32::MAX);
     kani::assert(
         actual.is_ok() == admitted,
         "jlreq-law-assertion:measured-range",
     );
     kani::assert(
-        actual.ok().is_none_or(|v| i64::from(v) == n),
+        actual.is_ok_and(|v| i64::from(v) == n) == admitted,
         "jlreq-law-assertion:retained-measure",
     );
     kani::assert(
-        positive_unit(None).is_err() && positive_unit(Some(&Value::Null)).is_err(),
+        positive_unit(None).is_err() && positive_unit(Value::Null.as_i64()).is_err(),
         "jlreq-law-assertion:missing-or-null",
     );
     kani::cover!(n == i64::MIN, "jlreq-law-branch:least");

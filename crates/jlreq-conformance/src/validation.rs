@@ -1675,11 +1675,31 @@ fn enum_string<'a>(
     }
 }
 
+#[derive(Debug)]
+pub(crate) enum UnitError {
+    Missing,
+    Range(std::num::TryFromIntError),
+    NonPositive,
+}
+
+impl UnitError {
+    fn describe(self, name: &str) -> ValidationError {
+        match self {
+            Self::Missing => format!("{name} must be an integer"),
+            Self::Range(error) => format!("{name} is outside i32: {error}"),
+            Self::NonPositive => format!("{name} must be positive"),
+        }
+        .into()
+    }
+}
+
+fn checked_unit(value: Option<i64>) -> Result<i32, UnitError> {
+    let value = value.ok_or(UnitError::Missing)?;
+    i32::try_from(value).map_err(UnitError::Range)
+}
+
 fn i32_value(value: Option<&Value>, name: &str) -> Result<i32, ValidationError> {
-    let value = value
-        .and_then(Value::as_i64)
-        .ok_or_else(|| format!("{name} must be an integer"))?;
-    Ok(i32::try_from(value).map_err(|error| format!("{name} is outside i32: {error}"))?)
+    checked_unit(value.and_then(Value::as_i64)).map_err(|error| error.describe(name))
 }
 
 fn non_negative_i32(value: Option<&Value>, name: &str) -> Result<i32, ValidationError> {
@@ -1691,13 +1711,17 @@ fn non_negative_i32(value: Option<&Value>, name: &str) -> Result<i32, Validation
     }
 }
 
-fn positive_i32(value: Option<&Value>, name: &str) -> Result<i32, ValidationError> {
-    let value = i32_value(value, name)?;
+pub(crate) fn positive_unit(value: Option<i64>) -> Result<i32, UnitError> {
+    let value = checked_unit(value)?;
     if value <= 0 {
-        Err(format!("{name} must be positive").into())
+        Err(UnitError::NonPositive)
     } else {
         Ok(value)
     }
+}
+
+fn positive_i32(value: Option<&Value>, name: &str) -> Result<i32, ValidationError> {
+    positive_unit(value.and_then(Value::as_i64)).map_err(|error| error.describe(name))
 }
 
 fn positive_u16(value: Option<&Value>, name: &str) -> Result<u16, ValidationError> {

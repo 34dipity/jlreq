@@ -1536,4 +1536,110 @@ private theorem framing_pairs_witness :
   framing_pairs (fun _ _ => .inr [10]) [[65],[10,255]] [[65,10],[255]] [[65],[10],[255]] [[65,10,255]]
     rfl rfl rfl
 
+/-- Narrow a JSON integer to the strictly positive range of a measured dimension. -/
+def positiveUnit : Option Int → Option Int
+  | none => none
+  | some n =>
+    if n < -2147483648 ∨ n > 2147483647 then none
+    else if n ≤ 0 then none else some n
+
+/-- Inspect fields in protocol order before reading optional layout settings. -/
+def measuredFault (closed source size : Bool) (width depth : Option Int)
+    (frame clusters : Bool) (measure : Option Int) : Option Nat :=
+  if !closed then some 0
+  else if !source then some 1
+  else if !size then some 2
+  else if (positiveUnit width).isNone then some 3
+  else if (positiveUnit depth).isNone then some 4
+  else if !frame then some 5
+  else if !clusters then some 6
+  else if (positiveUnit measure).isNone then some 7
+  else none
+
+/-- Check half-open input ranges against the scalar boundaries in wire order. -/
+def clusterCoverage (boundaries : List Nat) (limit : Nat) : Nat → List (Nat × Nat) → Bool
+  | cursor, [] => cursor == limit
+  | cursor, (a,b) :: rest =>
+    if a ≥ b then false
+    else if a != cursor || b > limit then false
+    else if !boundaries.contains a || !boundaries.contains b then false
+    else clusterCoverage boundaries limit b rest
+
+/-- Every admitted dimension retains its value in the engine. -/
+theorem positive_unit (input : Option Int) (n : Int) :
+    positiveUnit input = some n ↔ input = some n ∧ 1 ≤ n ∧ n < 2147483648 := by
+  cases input with
+  | none => simp [positiveUnit]
+  | some value =>
+    rw [positiveUnit]
+    repeat' split
+    all_goals simp <;> omega
+
+/-- Field order gives a deterministic explanation even with multiple bad values. -/
+theorem measured_priority (closed source size : Bool) (width depth : Option Int)
+    (frame clusters : Bool) (measure : Option Int) :
+    measuredFault closed source size width depth frame clusters measure =
+      earliest [closed,source,size,(positiveUnit width).isSome,(positiveUnit depth).isSome,
+        frame,clusters,(positiveUnit measure).isSome] := by
+  unfold measuredFault
+  cases closed
+  · rfl
+  cases source
+  · rfl
+  cases size
+  · rfl
+  cases positiveUnit width
+  · rfl
+  cases positiveUnit depth
+  · rfl
+  cases frame
+  · rfl
+  cases clusters
+  · rfl
+  cases positiveUnit measure <;> rfl
+
+/-- A validated sequence covers the whole remaining source and ends at scalar boundaries. -/
+theorem cluster_partition (boundaries : List Nat) (limit cursor : Nat) (spans : List (Nat × Nat))
+    (accepted : clusterCoverage boundaries limit cursor spans = true) :
+    cursor + (spans.map (fun span => span.2 - span.1)).sum = limit ∧
+      spans.all (fun span => decide (cursor ≤ span.1 ∧ span.1 < span.2 ∧ span.2 ≤ limit ∧
+        span.1 ∈ boundaries ∧ span.2 ∈ boundaries)) = true := by
+  induction spans generalizing cursor with
+  | nil => simpa [clusterCoverage] using accepted
+  | cons span rest ih =>
+    obtain ⟨a,b⟩ := span
+    rw [clusterCoverage] at accepted
+    split at accepted
+    · contradiction
+    split at accepted
+    · contradiction
+    split at accepted
+    · contradiction
+    rename_i nonempty fits edges
+    simp at fits edges
+    obtain ⟨count,all⟩ := ih b accepted
+    simp only [List.map_cons, List.sum_cons, decide_eq_true_eq, List.all_eq_true, List.mem_cons] at all ⊢
+    constructor
+    · omega
+    · grind
+
+/-- The largest representable measure. -/
+private theorem positive_unit_witness :
+    positiveUnit (some 2147483647) = some 2147483647 ↔
+      some (2147483647 : Int) = some 2147483647 ∧ 1 ≤ (2147483647 : Int) ∧ (2147483647 : Int) < 2147483648 :=
+  positive_unit (some 2147483647) 2147483647
+
+/-- Invalid inline and block sizes precede an invalid frame. -/
+private theorem measured_priority_witness :
+    measuredFault true true true (some 0) none false true (some 1) =
+      earliest [true,true,true,false,false,false,true,true] :=
+  measured_priority true true true (some 0) none false true (some 1)
+
+/-- Two contiguous three-byte clusters. -/
+private theorem cluster_partition_witness :
+    0 + (([(0,3),(3,6)] : List (Nat × Nat)).map (fun span => span.2 - span.1)).sum = 6 ∧
+      ([(0,3),(3,6)] : List (Nat × Nat)).all (fun span => decide (0 ≤ span.1 ∧ span.1 < span.2 ∧
+        span.2 ≤ 6 ∧ span.1 ∈ [0,3,6] ∧ span.2 ∈ [0,3,6])) = true :=
+  cluster_partition [0,3,6] 6 0 [(0,3),(3,6)] (by decide)
+
 end Jlreq.Wire

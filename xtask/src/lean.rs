@@ -3322,8 +3322,8 @@ mod tests {
             &[
                 ("if value <= 0 {", "if value < 0 {"),
                 (
-                    "i32::try_from(value).map_err(|error| format!",
-                    "i32::try_from(0).map_err(|error| format!",
+                    "i32::try_from(value).map_err(UnitError::Range)",
+                    "i32::try_from(0).map_err(UnitError::Range)",
                 ),
                 (
                     "e.field(\"invalid size inline\")",

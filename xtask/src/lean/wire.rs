@@ -18,6 +18,9 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("positive_unit", "positive_unit"),
+        ("measured_priority", "validate_request"),
+        ("cluster_partition", "validate_input_clusters"),
         ("ocaml_step", "account_chunk"),
         ("ocaml_records", "read_limited_line"),
         ("racket_step", "account_chunk"),
@@ -497,6 +500,7 @@ fn request_fields(tree: &Tree) -> Result<(), Error> {
     primitives(production, IDENTITY)?;
     suite_fields(tree, production)?;
     recorded_pages(tree, production)?;
+    measured_fields(tree, production)?;
     let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
     let parsed = syntax::parse_file(core).map_err(|error| Error::Syntax(error.to_string()))?;
     let mut items = parsed.items.into_iter().filter_map(|item| {
@@ -530,6 +534,324 @@ fn request_fields(tree: &Tree) -> Result<(), Error> {
         &HEADER.replace("SPEC_REVISION", &revision.value()),
     )
 }
+
+fn measured_fields(tree: &Tree, production: &str) -> Result<(), Error> {
+    for (gate, test) in [("<=", "≤"), ("<", "<")] {
+        if primitives(production, &MEASURED.replace("POSITIVE", gate)).is_ok() {
+            return definitions(tree, MODEL, "Wire", &UNITS.replace("POSITIVE", test));
+        }
+    }
+    Err(Error::Unsupported("measured request fields"))
+}
+
+const UNITS: &str = r"def positiveUnit : Option Int → Option Int
+  | none => none
+  | some n =>
+    if n < -2147483648 ∨ n > 2147483647 then none
+    else if n POSITIVE 0 then none else some n
+
+def measuredFault (closed source size : Bool) (width depth : Option Int)
+    (frame clusters : Bool) (measure : Option Int) : Option Nat :=
+  if !closed then some 0
+  else if !source then some 1
+  else if !size then some 2
+  else if (positiveUnit width).isNone then some 3
+  else if (positiveUnit depth).isNone then some 4
+  else if !frame then some 5
+  else if !clusters then some 6
+  else if (positiveUnit measure).isNone then some 7
+  else none
+
+def clusterCoverage (boundaries : List Nat) (limit : Nat) : Nat → List (Nat × Nat) → Bool
+  | cursor, [] => cursor == limit
+  | cursor, (a,b) :: rest =>
+    if a ≥ b then false
+    else if a != cursor || b > limit then false
+    else if !boundaries.contains a || !boundaries.contains b then false
+    else clusterCoverage boundaries limit b rest";
+
+const MEASURED: &str = r#"#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ValidationError {
+    detail: String,
+    pub(crate) wire: Option<&'static str>,
+}
+
+impl ValidationError {
+    const fn field(mut self, message: &'static str) -> Self {
+        self.wire = Some(message);
+        self
+    }
+}
+
+const REQUEST_FIELDS: &[&str] = &[
+    "source",
+    "size",
+    "frame",
+    "clusters",
+    "line_extent",
+    "breaks",
+    "constructs",
+    "tab_stops",
+    "first_line_indent",
+    "alignment",
+    "widow_minimum_clusters",
+    "writing_mode",
+    "style",
+];
+
+#[derive(Debug)]
+pub(crate) enum UnitError {
+    Missing,
+    Range(std::num::TryFromIntError),
+    NonPositive,
+}
+
+impl UnitError {
+    fn describe(self, name: &str) -> ValidationError {
+        match self {
+            Self::Missing => format!("{name} must be an integer"),
+            Self::Range(error) => format!("{name} is outside i32: {error}"),
+            Self::NonPositive => format!("{name} must be positive"),
+        }
+        .into()
+    }
+}
+
+fn checked_unit(value: Option<i64>) -> Result<i32, UnitError> {
+    let value = value.ok_or(UnitError::Missing)?;
+    i32::try_from(value).map_err(UnitError::Range)
+}
+
+fn i32_value(value: Option<&Value>, name: &str) -> Result<i32, ValidationError> {
+    checked_unit(value.and_then(Value::as_i64)).map_err(|error| error.describe(name))
+}
+
+fn non_negative_i32(value: Option<&Value>, name: &str) -> Result<i32, ValidationError> {
+    let value = i32_value(value, name)?;
+    if value < 0 {
+        Err(format!("{name} must not be negative").into())
+    } else {
+        Ok(value)
+    }
+}
+
+pub(crate) fn positive_unit(value: Option<i64>) -> Result<i32, UnitError> {
+    let value = checked_unit(value)?;
+    if value POSITIVE 0 {
+        Err(UnitError::NonPositive)
+    } else {
+        Ok(value)
+    }
+}
+
+fn positive_i32(value: Option<&Value>, name: &str) -> Result<i32, ValidationError> {
+    positive_unit(value.and_then(Value::as_i64)).map_err(|error| error.describe(name))
+}
+
+pub(crate) fn validate_request(value: &Value) -> Result<(), ValidationError> {
+    let request = object(value, "request")?;
+    only_fields(request, REQUEST_FIELDS, "request")
+        .map_err(|e| e.field("unexpected request field"))?;
+    validate_shaped_text(request, "request")?;
+    let line_extent = positive_i32(request.get("line_extent"), "line_extent")
+        .map_err(|e| e.field("invalid line_extent"))?;
+
+    let source = string(request.get("source"), "source")?;
+    if let Some(breaks) = request.get("breaks") {
+        for entry in array(breaks, "breaks")? {
+            let entry = object(entry, "break")?;
+            only_fields(entry, &["offset", "kind"], "break")?;
+            let offset = offset(entry.get("offset"), "break offset")?;
+            if offset == 0 || offset >= source.len() || !source.is_char_boundary(offset) {
+                return Err("break offset must be an internal UTF-8 boundary".into());
+            }
+            enum_string(
+                entry.get("kind"),
+                "break kind",
+                &["allowed", "mandatory", "discretionary"],
+            )?;
+        }
+    }
+    if let Some(constructs) = request.get("constructs") {
+        for entry in array(constructs, "constructs")? {
+            validate_construct(entry, source)?;
+        }
+    }
+    if let Some(tab_stops) = request.get("tab_stops") {
+        for entry in array(tab_stops, "tab_stops")? {
+            validate_tab_stop(entry)?;
+        }
+    }
+    if let Some(first_line_indent) = request.get("first_line_indent") {
+        let indent = non_negative_i32(Some(first_line_indent), "first_line_indent")?;
+        if indent >= line_extent {
+            return Err("first_line_indent must be smaller than line_extent".into());
+        }
+    }
+    if let Some(alignment) = request.get("alignment") {
+        enum_string(
+            Some(alignment),
+            "alignment",
+            &["start", "center", "end", "justify"],
+        )?;
+    }
+    if let Some(widow_minimum_clusters) = request.get("widow_minimum_clusters") {
+        positive_u16(Some(widow_minimum_clusters), "widow_minimum_clusters")?;
+    }
+    if let Some(writing_mode_value) = request.get("writing_mode") {
+        writing_mode(Some(writing_mode_value))?;
+    }
+    if let Some(style) = request.get("style") {
+        validate_style(style)?;
+    }
+    Ok(())
+}
+
+fn validate_shaped_text(shaped: &Map<String, Value>, name: &str) -> Result<(), ValidationError> {
+    let source = string(shaped.get("source"), &format!("{name} source"))
+        .map_err(|e| e.field("request source must be a string"))?;
+    let value = required(shaped, "size").map_err(|e| e.field("invalid request size"))?;
+    validate_size(value)?;
+    frame(shaped.get("frame")).map_err(|e| e.field("invalid request frame"))?;
+    validate_input_clusters(shaped, source).map_err(|e| e.field("invalid request clusters"))
+}
+
+fn validate_input_clusters(
+    shaped: &Map<String, Value>,
+    source: &str,
+) -> Result<(), ValidationError> {
+    let clusters = array(required(shaped, "clusters")?, "clusters")?;
+    let mut expected_start = 0_usize;
+    for entry in clusters {
+        let cluster = object(entry, "cluster")?;
+        only_fields(
+            cluster,
+            &["range", "advance", "size", "frame", "role"],
+            "cluster",
+        )?;
+        let (start, end) = range(required(cluster, "range")?, "cluster range")?;
+        if start != expected_start || end > source.len() {
+            return Err("cluster ranges must cover the source exactly in order".into());
+        }
+        if !source.is_char_boundary(start) || !source.is_char_boundary(end) {
+            return Err("cluster range must use UTF-8 boundaries".into());
+        }
+        non_negative_i32(cluster.get("advance"), "cluster advance")?;
+        if let Some(value) = cluster.get("size") {
+            validate_size(value)?;
+        }
+        if let Some(value) = cluster.get("frame") {
+            frame(Some(value))?;
+        }
+        if let Some(value) = cluster.get("role") {
+            enum_string(
+                Some(value),
+                "cluster role",
+                &[
+                    "text",
+                    "decimal-point",
+                    "digit-group-separator",
+                    "sentence-medial",
+                    "sentence-terminator",
+                    "grouped-numeral",
+                    "unit-symbol",
+                    "quantity-symbol",
+                    "formula",
+                    "warichu-bracket",
+                ],
+            )?;
+        }
+        expected_start = end;
+    }
+    if expected_start != source.len() {
+        return Err("cluster ranges must cover the source exactly in order".into());
+    }
+    Ok(())
+}
+
+fn validate_size(value: &Value) -> Result<(), ValidationError> {
+    let size = object(value, "size").map_err(|e| e.field("invalid request size"))?;
+    only_fields(size, &["inline", "block"], "size").map_err(|e| e.field("invalid request size"))?;
+    positive_i32(size.get("inline"), "size inline").map_err(|e| e.field("invalid size inline"))?;
+    positive_i32(size.get("block"), "size block").map_err(|e| e.field("invalid size block"))?;
+    Ok(())
+}
+
+fn frame(value: Option<&Value>) -> Result<&str, ValidationError> {
+    enum_string(value, "frame", &["full-em", "proportional", "half-em"])
+}
+
+fn offset_pair(value: &Value, name: &str) -> Result<(usize, usize), ValidationError> {
+    let values = array(value, name)?;
+    if values.len() != 2 {
+        return Err(format!("{name} must contain exactly two offsets").into());
+    }
+    let start = offset(values.first(), &format!("{name} start"))?;
+    let end = offset(values.get(1), &format!("{name} end"))?;
+    Ok((start, end))
+}
+
+fn only_fields(
+    object: &Map<String, Value>,
+    allowed: &[&str],
+    name: &str,
+) -> Result<(), ValidationError> {
+    if let Some(field) = object
+        .keys()
+        .find(|field| !allowed.contains(&field.as_str()))
+    {
+        return Err(format!("unknown {name} field {field:?}").into());
+    }
+    Ok(())
+}
+
+fn required<'a>(object: &'a Map<String, Value>, name: &str) -> Result<&'a Value, ValidationError> {
+    Ok(object
+        .get(name)
+        .ok_or_else(|| format!("{name} is required"))?)
+}
+
+fn object<'a>(value: &'a Value, name: &str) -> Result<&'a Map<String, Value>, ValidationError> {
+    Ok(value
+        .as_object()
+        .ok_or_else(|| format!("{name} must be an object"))?)
+}
+
+fn array<'a>(value: &'a Value, name: &str) -> Result<&'a [Value], ValidationError> {
+    Ok(value
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or_else(|| format!("{name} must be an array"))?)
+}
+
+fn string<'a>(value: Option<&'a Value>, name: &str) -> Result<&'a str, ValidationError> {
+    Ok(value
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{name} must be a string"))?)
+}
+
+fn enum_string<'a>(
+    value: Option<&'a Value>,
+    name: &str,
+    choices: &[&str],
+) -> Result<&'a str, ValidationError> {
+    let value = string(value, name)?;
+    if choices.contains(&value) {
+        Ok(value)
+    } else {
+        Err(format!("unknown {name} {value:?}").into())
+    }
+}
+
+fn offset(value: Option<&Value>, name: &str) -> Result<usize, ValidationError> {
+    Ok(value
+        .and_then(Value::as_u64)
+        .and_then(|value| match usize::try_from(value) {
+            Ok(narrowed) => Some(narrowed),
+            Err(_) => None,
+        })
+        .ok_or_else(|| format!("{name} must be a non-negative platform-sized integer"))?)
+}"#;
 
 fn recorded_pages(tree: &Tree, production: &str) -> Result<(), Error> {
     for comparison in ["==", "!="] {

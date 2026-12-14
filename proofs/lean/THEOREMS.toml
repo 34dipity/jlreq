@@ -1629,6 +1629,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.positive_unit"
+module = "Jlreq.Wire"
+statement = "(input : Option Int) (n : Int) : positiveUnit input = some n ↔ input = some n ∧ 1 ≤ n ∧ n < 2147483648"
+type = "∀ (input : Option.{0} Int) (n : Int), Iff (@Eq.{1} (Option.{0} Int) (Jlreq.Wire.positiveUnit input) (@Option.some.{0} Int n)) (And (@Eq.{1} (Option.{0} Int) input (@Option.some.{0} Int n)) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 1) (@instOfNat (nat_lit 1))) n) (@LT.lt.{0} Int Int.instLTInt n (@OfNat.ofNat.{0} Int (nat_lit 2147483648) (@instOfNat (nat_lit 2147483648))))))"
+model = "Jlreq.Wire.positiveUnit"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.positive_unit_witness"
+rust = "positive_unit"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.measured_priority"
+module = "Jlreq.Wire"
+statement = "(closed source size : Bool) (width depth : Option Int) (frame clusters : Bool) (measure : Option Int) : measuredFault closed source size width depth frame clusters measure = earliest [closed,source,size,(positiveUnit width).isSome,(positiveUnit depth).isSome, frame,clusters,(positiveUnit measure).isSome]"
+type = "∀ (closed source size : Bool) (width depth : Option.{0} Int) (frame clusters : Bool) (measure : Option.{0} Int), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.measuredFault closed source size width depth frame clusters measure) (Jlreq.Wire.earliest (@List.cons.{0} Bool closed (@List.cons.{0} Bool source (@List.cons.{0} Bool size (@List.cons.{0} Bool (@Option.isSome.{0} Int (Jlreq.Wire.positiveUnit width)) (@List.cons.{0} Bool (@Option.isSome.{0} Int (Jlreq.Wire.positiveUnit depth)) (@List.cons.{0} Bool frame (@List.cons.{0} Bool clusters (@List.cons.{0} Bool (@Option.isSome.{0} Int (Jlreq.Wire.positiveUnit measure)) (@List.nil.{0} Bool))))))))))"
+model = "Jlreq.Wire.measuredFault"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.measured_priority_witness"
+rust = "validate_request"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.cluster_partition"
+module = "Jlreq.Wire"
+statement = "(boundaries : List Nat) (limit cursor : Nat) (spans : List (Nat × Nat)) (accepted : clusterCoverage boundaries limit cursor spans = true) : cursor + (spans.map (fun span => span.2 - span.1)).sum = limit ∧ spans.all (fun span => decide (cursor ≤ span.1 ∧ span.1 < span.2 ∧ span.2 ≤ limit ∧ span.1 ∈ boundaries ∧ span.2 ∈ boundaries)) = true"
+type = "∀ (boundaries : List.{0} Nat) (limit cursor : Nat) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (accepted : @Eq.{1} Bool (Jlreq.Wire.clusterCoverage boundaries limit cursor spans) Bool.true), And (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) cursor (@List.sum.{0} Nat instAddNat (@Zero.ofOfNat0.{0} Nat (instOfNatNat (nat_lit 0))) (@List.map.{0, 0} (Prod.{0, 0} Nat Nat) Nat (fun (span : Prod.{0, 0} Nat Nat) => @HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) (@Prod.snd.{0, 0} Nat Nat span) (@Prod.fst.{0, 0} Nat Nat span)) spans))) limit) (@Eq.{1} Bool (@List.all.{0} (Prod.{0, 0} Nat Nat) spans fun (span : Prod.{0, 0} Nat Nat) => @Decidable.decide (And (@LE.le.{0} Nat instLENat cursor (@Prod.fst.{0, 0} Nat Nat span)) (And (@LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat Nat span) (@Prod.snd.{0, 0} Nat Nat span)) (And (@LE.le.{0} Nat instLENat (@Prod.snd.{0, 0} Nat Nat span) limit) (And (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) boundaries (@Prod.fst.{0, 0} Nat Nat span)) (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) boundaries (@Prod.snd.{0, 0} Nat Nat span)))))) (@instDecidableAnd (@LE.le.{0} Nat instLENat cursor (@Prod.fst.{0, 0} Nat Nat span)) (And (@LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat Nat span) (@Prod.snd.{0, 0} Nat Nat span)) (And (@LE.le.{0} Nat instLENat (@Prod.snd.{0, 0} Nat Nat span) limit) (And (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) boundaries (@Prod.fst.{0, 0} Nat Nat span)) (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) boundaries (@Prod.snd.{0, 0} Nat Nat span))))) (Nat.decLe cursor (@Prod.fst.{0, 0} Nat Nat span)) (@instDecidableAnd (@LT.lt.{0} Nat instLTNat (@Prod.fst.{0, 0} Nat Nat span) (@Prod.snd.{0, 0} Nat Nat span)) (And (@LE.le.{0} Nat instLENat (@Prod.snd.{0, 0} Nat Nat span) limit) (And (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) boundaries (@Prod.fst.{0, 0} Nat Nat span)) (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) boundaries (@Prod.snd.{0, 0} Nat Nat span)))) (Nat.decLt (@Prod.fst.{0, 0} Nat Nat span) (@Prod.snd.{0, 0} Nat Nat span)) (@instDecidableAnd (@LE.le.{0} Nat instLENat (@Prod.snd.{0, 0} Nat Nat span) limit) (And (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) boundaries (@Prod.fst.{0, 0} Nat Nat span)) (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) boundaries (@Prod.snd.{0, 0} Nat Nat span))) (Nat.decLe (@Prod.snd.{0, 0} Nat Nat span) limit) (@instDecidableAnd (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) boundaries (@Prod.fst.{0, 0} Nat Nat span)) (@Membership.mem.{0, 0} Nat (List.{0} Nat) (@List.instMembership.{0} Nat) boundaries (@Prod.snd.{0, 0} Nat Nat span)) (@List.instDecidableMemOfLawfulBEq.{0} Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) Nat.instLawfulBEq (@Prod.fst.{0, 0} Nat Nat span) boundaries) (@List.instDecidableMemOfLawfulBEq.{0} Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) Nat.instLawfulBEq (@Prod.snd.{0, 0} Nat Nat span) boundaries)))))) Bool.true)"
+model = "Jlreq.Wire.clusterCoverage"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.cluster_partition_witness"
+rust = "validate_input_clusters"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
