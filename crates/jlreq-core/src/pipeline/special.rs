@@ -8,6 +8,7 @@ use core::ops::Range;
 use crate::axis::{Block, BlockExtent, ExactBlockExtent, Inline, WideExtent, WideOffset};
 use crate::construct::{ConstructKind, is_math_operator, is_math_symbol};
 use crate::layout::{ClusterPlacement, PlacementOrigin};
+use crate::limits::{ComposeError, InvariantId};
 use crate::model::{ClusterRole, WritingMode};
 use crate::paragraph::Paragraph;
 use crate::style::Style;
@@ -144,18 +145,34 @@ pub(super) fn place_furiwake_segment(
     input: ConstructPlacement<'_>,
     segment: &FuriwakeSegment,
     placed: &mut PlacedBody,
-) {
+) -> Result<(), ComposeError> {
     let ConstructPlacement {
         paragraph,
         inline,
         line_extent,
     } = input;
+    let end = segment
+        .lanes
+        .iter()
+        .try_fold(segment.range.start, |start, lane| {
+            (lane.start == start && !lane.is_empty()).then_some(lane.end)
+        });
+    if segment.lanes.len() != segment.block_extents.len()
+        || end != Some(segment.range.end)
+        || paragraph
+            .text
+            .clusters()
+            .get(segment.range.clone())
+            .is_none()
+    {
+        return Err(ComposeError::invariant(InvariantId::ClusterSourceInvalid));
+    }
     let mut block =
         construct_block_start(paragraph.writing_mode, line_extent, segment.block_extent);
     if paragraph.writing_mode == WritingMode::VerticalRl {
         block = block.advanced_by(WideExtent::from_extent(segment.block_extent));
     }
-    for (lane_index, lane) in segment.lanes.iter().enumerate() {
+    for (lane, depth) in segment.lanes.iter().zip(&segment.block_extents) {
         let mut cursor = inline;
         for ordinal in lane.clone() {
             let logical_end = tate_chu_yoko_cluster_range(paragraph, ordinal)
@@ -179,10 +196,10 @@ pub(super) fn place_furiwake_segment(
                     advance,
                 },
                 placed,
-            );
+            )?;
             cursor = cursor.advanced_by(advance);
         }
-        let step = segment.block_extents[lane_index].clamped_add(segment.line_gap);
+        let step = depth.clamped_add(segment.line_gap);
         match paragraph.writing_mode {
             WritingMode::HorizontalTb => {
                 block = block.advanced_by(WideExtent::from_extent(step));
@@ -192,6 +209,7 @@ pub(super) fn place_furiwake_segment(
             },
         }
     }
+    Ok(())
 }
 
 fn place_construct_member(
@@ -199,12 +217,16 @@ fn place_construct_member(
     ordinal: usize,
     geometry: MemberGeometry,
     placed: &mut PlacedBody,
-) {
+) -> Result<(), ComposeError> {
     let MemberGeometry {
         origin: ConstructOrigin { inline, block },
         advance,
     } = geometry;
-    let cluster = &paragraph.text.clusters()[ordinal];
+    let cluster = paragraph
+        .text
+        .clusters()
+        .get(ordinal)
+        .ok_or_else(|| ComposeError::invariant(InvariantId::ClusterSourceInvalid))?;
     let size = cluster
         .size_override()
         .unwrap_or_else(|| paragraph.text.size());
@@ -223,6 +245,7 @@ fn place_construct_member(
         writing_mode,
         transform,
     });
+    Ok(())
 }
 
 pub(super) fn warichu_segment(
@@ -367,16 +390,35 @@ pub(super) fn warichu_member_advance(
     effective_cluster_body_advance(paragraph, ordinal).saturating_add(boundary)
 }
 
+fn check_warichu_lanes(
+    paragraph: &Paragraph,
+    segment: &WarichuSegment,
+) -> Result<(), ComposeError> {
+    let mut interior = segment.range.clone();
+    if paragraph.text.clusters().get(interior.clone()).is_none()
+        || (segment.leading_bracket.is_some() && segment.leading_bracket != interior.next())
+        || (segment.trailing_bracket.is_some() && segment.trailing_bracket != interior.next_back())
+        || segment.first_lane.start != interior.start
+        || segment.first_lane.end != segment.second_lane.start
+        || segment.second_lane.end != interior.end
+        || !(interior.start..=interior.end).contains(&segment.first_lane.end)
+    {
+        return Err(ComposeError::invariant(InvariantId::ClusterSourceInvalid));
+    }
+    Ok(())
+}
+
 pub(super) fn place_warichu_segment(
     input: ConstructPlacement<'_>,
     segment: &WarichuSegment,
     placed: &mut PlacedBody,
-) {
+) -> Result<(), ComposeError> {
     let ConstructPlacement {
         paragraph,
         inline: cursor,
         line_extent,
     } = input;
+    check_warichu_lanes(paragraph, segment)?;
     let leading_width = segment
         .leading_bracket
         .map_or(0_i32, |ordinal| cluster_own_advance(paragraph, ordinal));
@@ -394,7 +436,7 @@ pub(super) fn place_warichu_segment(
                 ))),
             },
             placed,
-        );
+        )?;
     }
 
     let lane_inline = cursor.advanced_by(WideExtent::from_wide(i64::from(leading_width)));
@@ -422,7 +464,7 @@ pub(super) fn place_warichu_segment(
             block: first_block,
         },
         placed,
-    );
+    )?;
     place_warichu_lane(
         paragraph,
         &segment.second_lane,
@@ -431,7 +473,7 @@ pub(super) fn place_warichu_segment(
             block: second_block,
         },
         placed,
-    );
+    )?;
 
     if let Some(ordinal) = segment.trailing_bracket {
         let inline = lane_inline.advanced_by(WideExtent::from_extent(
@@ -450,8 +492,9 @@ pub(super) fn place_warichu_segment(
                 ))),
             },
             placed,
-        );
+        )?;
     }
+    Ok(())
 }
 
 fn place_warichu_lane(
@@ -459,7 +502,7 @@ fn place_warichu_lane(
     lane: &Range<usize>,
     origin: ConstructOrigin,
     placed: &mut PlacedBody,
-) {
+) -> Result<(), ComposeError> {
     let ConstructOrigin { inline, block } = origin;
     let mut cursor = inline;
     for ordinal in lane.clone() {
@@ -476,9 +519,10 @@ fn place_warichu_lane(
                 advance,
             },
             placed,
-        );
+        )?;
         cursor = cursor.advanced_by(advance);
     }
+    Ok(())
 }
 
 fn warichu_lane_block_extent(paragraph: &Paragraph, lane: &Range<usize>) -> BlockExtent {
@@ -611,15 +655,19 @@ pub(super) fn place_tate_chu_yoko_group(
     members: Range<usize>,
     horizontal_width: BlockExtent,
     placed: &mut PlacedBody,
-) {
+) -> Result<(), ComposeError> {
     let ConstructPlacement {
         paragraph,
         inline,
         line_extent,
     } = input;
     let mut edge = construct_block_start(paragraph.writing_mode, line_extent, horizontal_width);
-    for ordinal in members {
-        let cluster = &paragraph.text.clusters()[ordinal];
+    let clusters = paragraph
+        .text
+        .clusters()
+        .get(members.clone())
+        .ok_or_else(|| ComposeError::invariant(InvariantId::ClusterSourceInvalid))?;
+    for (ordinal, cluster) in members.zip(clusters) {
         let size = cluster
             .size_override()
             .unwrap_or_else(|| paragraph.text.size());
@@ -646,4 +694,5 @@ pub(super) fn place_tate_chu_yoko_group(
         });
         edge = edge.advanced_by(advance);
     }
+    Ok(())
 }

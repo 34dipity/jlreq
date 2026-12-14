@@ -1316,7 +1316,7 @@ fn parallel_ruby_body(
             },
             &segment,
             &mut placed,
-        );
+        )?;
         (segment.range, WideExtent::from_extent(segment.advance))
     } else if let ParallelUnit::Warichu {
         source: members, ..
@@ -1331,7 +1331,7 @@ fn parallel_ruby_body(
             },
             &segment,
             &mut placed,
-        );
+        )?;
         (segment.range, WideExtent::from_extent(segment.advance))
     } else if let ParallelUnit::TateChuYoko(members) = unit {
         place_tate_chu_yoko_group(
@@ -1343,7 +1343,7 @@ fn parallel_ruby_body(
             members.clone(),
             BlockExtent::zero(),
             &mut placed,
-        );
+        )?;
         let advance =
             InlineExtent::from_units(effective_cluster_body_advance(paragraph, members.start))
                 .clamped_add(InlineExtent::from_units(boundary_space_after(

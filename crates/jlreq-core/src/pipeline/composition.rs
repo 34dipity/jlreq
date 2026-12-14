@@ -1870,7 +1870,7 @@ fn render_parallel_body(
                 },
                 &segment,
                 &mut body.placed,
-            );
+            )?;
             let charged = input
                 .advances
                 .get(local)
@@ -1927,7 +1927,7 @@ fn render_furiwake_body(
         },
         &segment,
         &mut body.placed,
-    );
+    )?;
     let charged = input
         .advances
         .get(local)
@@ -1979,7 +1979,7 @@ fn render_tate_chu_yoko_body(
         ordinal..group_end,
         horizontal_extent,
         &mut body.placed,
-    );
+    )?;
     let charged = input
         .advances
         .get(local)

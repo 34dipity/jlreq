@@ -40,7 +40,7 @@
 "clippy::string_slice" = 2
 
 [files."crates/jlreq-core/src/pipeline/special.rs"]
-"clippy::indexing_slicing" = 8
+"clippy::indexing_slicing" = 5
 "clippy::string_slice" = 1
 
 [files."crates/jlreq-core/tests/trace_goldens.rs"]

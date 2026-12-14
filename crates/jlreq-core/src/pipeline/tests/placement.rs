@@ -247,7 +247,13 @@ fn invalid_parallel_input_rejects_a_lane_without_a_block_extent() {
     );
     let mut broken = segment;
     broken.block_extents.clear();
-    place_furiwake_segment(input, &broken, &mut placed);
+    let result = place_furiwake_segment(input, &broken, &mut placed);
+    assert_eq!(
+        result,
+        Err(crate::ComposeError::Invariant(
+            crate::InvariantId::ClusterSourceInvalid
+        ))
+    );
     assert!(placed.clusters.is_empty());
     assert!(placed.exact_inline.is_empty());
 }
@@ -268,7 +274,13 @@ fn invalid_parallel_input_rejects_a_warichu_lane_past_the_source() {
     let mut placed = PlacedBody::default();
     let mut segment = warichu_segment(&paragraph, &Style::default(), 0..2, 0..2);
     segment.second_lane = 1..3;
-    place_warichu_segment(input, &segment, &mut placed);
+    let result = place_warichu_segment(input, &segment, &mut placed);
+    assert_eq!(
+        result,
+        Err(crate::ComposeError::Invariant(
+            crate::InvariantId::ClusterSourceInvalid
+        ))
+    );
     assert!(placed.clusters.is_empty());
     assert!(placed.exact_inline.is_empty());
 }
@@ -287,11 +299,17 @@ fn invalid_parallel_input_rejects_a_tate_chu_yoko_run_past_the_source() {
         line_extent: BlockExtent::from_units(1_000),
     };
     let mut placed = PlacedBody::default();
-    crate::pipeline::special::place_tate_chu_yoko_group(
+    let result = crate::pipeline::special::place_tate_chu_yoko_group(
         input,
         0..3,
         BlockExtent::from_units(1_000),
         &mut placed,
+    );
+    assert_eq!(
+        result,
+        Err(crate::ComposeError::Invariant(
+            crate::InvariantId::ClusterSourceInvalid
+        ))
     );
     assert!(placed.clusters.is_empty());
     assert!(placed.exact_inline.is_empty());
@@ -349,7 +367,8 @@ fn furiwake_lanes_and_placements_are_exact() {
         },
         &segment,
         &mut placed,
-    );
+    )
+    .expect("complete source lanes");
     assert_eq!(
         placed
             .clusters
@@ -549,7 +568,8 @@ fn horizontal_warichu_lanes_have_exact_geometry() {
         },
         &two_segment,
         &mut placed,
-    );
+    )
+    .expect("complete source lanes");
     assert_eq!(
         placed
             .clusters
@@ -585,7 +605,8 @@ fn vertical_warichu_lanes_have_exact_geometry() {
         },
         &vertical_segment,
         &mut vertical_placed,
-    );
+    )
+    .expect("complete source lanes");
     assert_eq!(
         vertical_placed
             .clusters
