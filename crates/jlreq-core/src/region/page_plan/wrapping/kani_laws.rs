@@ -21,10 +21,13 @@ fn release_selects_only_in_range_anchors() {
     let entry = WrappedIllustration::new(image, side)
         .with_clearance(inline_extent(1), 2)
         .expect("two cells");
-    let plan = PagePlan::new(grid).with_illustration(anchor, entry);
+    let paragraph: usize = kani::any();
+    let plan = PagePlan::new(grid).with_block_illustration(paragraph, anchor, entry);
 
-    let released = plan.release(PageSlot::default(), 3..6, &[]).expect("slots");
-    let hit = (3..6).contains(&anchor);
+    let released = plan
+        .release(PageSlot::default(), (1, 3)..(1, 6), &[])
+        .expect("slots");
+    let hit = paragraph == 1 && (3..6).contains(&anchor);
     kani::assert(
         released.len() == usize::from(hit)
             && released
@@ -32,10 +35,18 @@ fn release_selects_only_in_range_anchors() {
                 .is_none_or(|band| band.index == 0 && band.first == 0 && band.end == 2),
         "jlreq-law-assertion:release-at-half-open-boundaries",
     );
-    kani::cover!(anchor == 3 && leading, "jlreq-law-branch:leading");
-    kani::cover!(anchor == 5 && !leading, "jlreq-law-branch:trailing");
-    kani::cover!(anchor == 6, "jlreq-law-branch:next");
-    kani::cover!(anchor == 9, "jlreq-law-branch:beyond");
+    kani::cover!(
+        paragraph == 0 && anchor == 3,
+        "jlreq-law-branch:earlier-block"
+    );
+    kani::cover!(
+        paragraph == 2 && anchor == 3,
+        "jlreq-law-branch:later-block"
+    );
+    kani::cover!(hit && anchor == 3 && leading, "jlreq-law-branch:leading");
+    kani::cover!(hit && anchor == 5 && !leading, "jlreq-law-branch:trailing");
+    kani::cover!(paragraph == 1 && anchor == 6, "jlreq-law-branch:next");
+    kani::cover!(paragraph == 1 && anchor == 9, "jlreq-law-branch:beyond");
     kani::cover!(true, "jlreq-law-reached");
 }
 

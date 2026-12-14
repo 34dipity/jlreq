@@ -33,6 +33,7 @@ struct State {
 
 #[derive(Clone)]
 struct Step {
+    paragraph_index: usize,
     line: CandidateLine,
     at: PageSlot,
     measure: InlineExtent,
@@ -48,9 +49,12 @@ struct Path {
 }
 
 type Layer = BTreeMap<State, Vec<Path>>;
-type Graph = BTreeMap<usize, Layer>;
+type Graph = BTreeMap<(usize, usize), Layer>;
 
 struct Work<'a> {
+    index: usize,
+    candidates: Vec<super::Candidate>,
+    prepared: super::PreparedParagraph,
     paragraph: Paragraph,
     style: &'a Style,
     plan: &'a PagePlan,
@@ -65,8 +69,22 @@ struct Advance {
 }
 
 impl Step {
-    const fn key(&self) -> (usize, Reverse<usize>) {
-        (self.line.candidate.offset, Reverse(self.at.ordinal))
+    fn short_widow(&self, paragraph: &Paragraph) -> bool {
+        self.line.is_last
+            && widow_penalty(
+                paragraph.widow,
+                paragraph,
+                self.line.source_start,
+                self.line.candidate.offset,
+            ) > 0
+    }
+
+    const fn key(&self) -> (usize, usize, Reverse<usize>) {
+        (
+            self.paragraph_index,
+            self.line.candidate.offset,
+            Reverse(self.at.ordinal),
+        )
     }
 }
 
@@ -129,28 +147,27 @@ impl Path {
             .filter_map(|(id, path)| winners.contains(&id).then_some(path))
             .collect();
     }
-
-    fn short_widow(&self, paragraph: &Paragraph) -> bool {
-        self.steps.last().is_some_and(|step| {
-            widow_penalty(
-                paragraph.widow,
-                paragraph,
-                step.line.source_start,
-                step.line.candidate.offset,
-            ) > 0
-        })
-    }
 }
 
 impl State {
+    fn next_paragraph(self) -> Self {
+        Self {
+            lines: 0,
+            pending: Vec::new(),
+            ..self
+        }
+    }
+
     fn advance(
         &self,
-        plan: &PagePlan,
+        work: &Work<'_>,
         strip: LineSpace,
         priced: (CandidateLine, SearchCost),
     ) -> Option<Advance> {
+        let plan = work.plan;
         let (line, cost) = priced;
         let step = Step {
+            paragraph_index: work.index,
             line,
             at: strip.at,
             measure: strip.measure,
@@ -161,7 +178,9 @@ impl State {
         let mut space = 0;
         if step.at.ordinal != self.at.ordinal {
             space = plan.break_cost(PagePlan::reserved(self.at, &self.active), self.lines)?;
-            pending.push(self.lines.checked_add(usize::from(plan.widow()))?);
+            if self.lines > 0 {
+                pending.push(self.lines.checked_add(usize::from(plan.widow()))?);
+            }
         }
         let lines = self.lines.checked_add(1)?;
         pending.retain(|n| *n > lines);
@@ -183,6 +202,11 @@ impl State {
 }
 
 impl Work<'_> {
+    const fn exchange(&mut self, composer: &mut Composer) {
+        core::mem::swap(&mut self.candidates, &mut composer.candidates);
+        core::mem::swap(&mut self.prepared, &mut composer.prepared);
+    }
+
     const fn input(&self) -> ParagraphInput<'_> {
         ParagraphInput {
             paragraph: &self.paragraph,
@@ -219,50 +243,100 @@ impl Composer {
         style: &Style,
         plan: &PagePlan,
     ) -> Result<PageLayout, PageError> {
+        self.compose_page_sequence(&[(paragraph, style)], plan)?
+            .pop()
+            .ok_or(PageError::NoPlacement)
+    }
+
+    /// Optimize a sequence of paragraphs on one grid.
+    ///
+    /// Every paragraph retains its local source ranges and its own logical line origin.
+    /// Active illustrations and available column space survive a paragraph boundary.
+    ///
+    /// # Errors
+    ///
+    /// Reject the entire sequence on an invalid anchor, an impossible layout or a composition limit.
+    pub fn compose_page_sequence(
+        &mut self,
+        paragraphs: &[(&Paragraph, &Style)],
+        plan: &PagePlan,
+    ) -> Result<Vec<PageLayout>, PageError> {
         self.reset_for_call();
-        if !plan.valid_anchors(&paragraph.text) {
+        if !plan.valid_anchors(|i| paragraphs.get(i).map(|(p, _)| &p.text)) {
             return Err(PageError::InvalidIllustrationAnchor);
         }
-        if !paragraph.text.clusters().is_empty() {
+        let mut work = Vec::new();
+        for (index, &(paragraph, style)) in paragraphs.iter().enumerate() {
             self.check_static_limits(paragraph)?;
+            super::super::ruby::validate_ruby_sources(paragraph)?;
+            self.prepare_candidates(paragraph);
+            self.prepare_indexes(paragraph, style);
+            let mut block = Work {
+                index,
+                paragraph: paragraph.clone(),
+                style,
+                plan,
+                widow: Widow::Allow,
+                candidates: Vec::new(),
+                prepared: super::PreparedParagraph::new(),
+            };
+            block.exchange(self);
+            work.push(block);
         }
-        super::super::ruby::validate_ruby_sources(paragraph)?;
-        let mut work = Work {
-            paragraph: paragraph.clone(),
-            style,
-            plan,
-            widow: Widow::Allow,
-        };
-        if paragraph.text.clusters().is_empty() {
-            return self.place_page(&mut work, Path::default());
-        }
-        self.prepare_candidates(paragraph);
-        self.prepare_indexes(paragraph, style);
         let mut path = self.page_search(&mut work)?;
-        if path.short_widow(paragraph) {
-            work.widow = paragraph.widow;
+        let mut retry = false;
+        for step in &path.steps {
+            let block = work.get_mut(step.paragraph_index).ok_or_else(invalid)?;
+            if step.short_widow(&block.paragraph) {
+                block.widow = block.paragraph.widow;
+                retry = true;
+            }
+        }
+        if retry {
             let bought = self.page_search(&mut work)?;
-            if bought.steps.len() == path.steps.len() && !bought.short_widow(paragraph) {
+            if bought.steps.len() == path.steps.len()
+                && bought.steps.iter().zip(&path.steps).all(|(after, before)| {
+                    after.paragraph_index == before.paragraph_index
+                        && work
+                            .get(after.paragraph_index)
+                            .is_some_and(|p| !after.short_widow(&p.paragraph))
+                })
+            {
                 path = bought;
             }
         }
-        self.place_page(&mut work, path)
+        let mut steps = path.steps.into_iter().peekable();
+        let mut laid = Vec::new();
+        for block in &mut work {
+            block.exchange(self);
+            let index = block.index;
+            let rows = core::iter::from_fn(|| steps.next_if(|step| step.paragraph_index == index));
+            laid.push(self.place_page(block, rows)?);
+        }
+        if steps.next().is_some() {
+            return Err(PageError::NoPlacement);
+        }
+        Ok(laid)
     }
 
-    fn page_search(&mut self, work: &mut Work<'_>) -> Result<Path, PageError> {
+    fn page_search(&mut self, work: &mut [Work<'_>]) -> Result<Path, PageError> {
         let mut graph = Graph::new();
-        let mut queue =
-            BTreeSet::from([(SearchCost::default(), 0_u128, 0_usize, State::default())]);
+        let mut queue = BTreeSet::from([(
+            SearchCost::default(),
+            0_u128,
+            (0_usize, 0_usize),
+            State::default(),
+        )]);
         graph
-            .entry(0)
+            .entry((0, 0))
             .or_default()
             .entry(State::default())
             .or_default()
             .push(Path::default());
-        let last = self.candidates.len().checked_sub(1).ok_or_else(invalid)?;
-        while let Some((cost, space, start, state)) = queue.pop_first() {
-            let layer = graph.get(&start).ok_or_else(invalid)?;
-            if start == last {
+        while let Some((cost, space, address, state)) = queue.pop_first() {
+            let layer = graph.get(&address).ok_or_else(invalid)?;
+            let (index, start) = address;
+            if index == work.len() {
                 return layer
                     .values()
                     .flatten()
@@ -277,6 +351,21 @@ impl Composer {
             else {
                 continue;
             };
+            let block = work.get_mut(index).ok_or_else(invalid)?;
+            let last = block.candidates.len().checked_sub(1).ok_or_else(invalid)?;
+            if start == last || block.paragraph.text.clusters().is_empty() {
+                let next = (index.checked_add(1).ok_or_else(invalid)?, 0);
+                let dest = state.next_paragraph();
+                let paths = graph
+                    .entry(next)
+                    .or_default()
+                    .entry(dest.clone())
+                    .or_default();
+                Path::keep(paths, path);
+                queue.extend([(cost, space, next, dest)]);
+                continue;
+            }
+            block.exchange(self);
             for end in start.checked_add(1).ok_or_else(invalid)?..=last {
                 self.charge_transitions(1)?;
                 let line = self.page_candidate(CandidateEdge { start, end }, state.lines)?;
@@ -287,14 +376,14 @@ impl Composer {
                     .copied()
                     .ok_or_else(invalid)?
                 {
-                    let targets = graph.entry(end).or_default();
-                    for edge in self.page_placements(work, &state, line)? {
+                    let targets = graph.entry((index, end)).or_default();
+                    for edge in self.page_placements(block, &state, line)? {
                         let dest = targets.entry(edge.state.clone()).or_default();
                         let candidate = path.extend(&edge).ok_or(PageError::NoPlacement)?;
                         let score = (candidate.cost, candidate.space);
                         Path::keep(dest, candidate);
                         if dest.iter().any(|item| (item.cost, item.space) == score) {
-                            queue.extend([(score.0, score.1, end, edge.state)]);
+                            queue.extend([(score.0, score.1, (index, end), edge.state)]);
                         }
                     }
                 }
@@ -302,6 +391,7 @@ impl Composer {
                     break;
                 }
             }
+            block.exchange(self);
         }
         Err(PageError::NoPlacement)
     }
@@ -377,7 +467,7 @@ impl Composer {
             } else {
                 &[]
             };
-            let range = line.source_start..line.candidate.offset;
+            let range = (work.index, line.source_start)..(work.index, line.candidate.offset);
             let Some(strip) = work.plan.line_space(start, (range, depth), active) else {
                 continue;
             };
@@ -393,14 +483,18 @@ impl Composer {
             let cost = Self::candidate_charges(&pass, line, &fit).edge_cost;
             out.push(
                 state
-                    .advance(work.plan, strip, (line, cost))
+                    .advance(work, strip, (line, cost))
                     .ok_or(PageError::NoPlacement)?,
             );
         }
         Ok(out)
     }
 
-    fn place_page(&mut self, work: &mut Work<'_>, path: Path) -> Result<PageLayout, PageError> {
+    fn place_page(
+        &mut self,
+        work: &mut Work<'_>,
+        steps: impl Iterator<Item = Step>,
+    ) -> Result<PageLayout, PageError> {
         let mut result = PageLayout {
             layout: Layout::empty(),
             positions: Vec::new(),
@@ -409,7 +503,7 @@ impl Composer {
         };
         let mut cursor = WideOffset::<Block>::zero();
         let mode = work.paragraph.writing_mode;
-        for step in path.steps {
+        for step in steps {
             work.paragraph.line_extent = step.measure;
             let position = work
                 .plan

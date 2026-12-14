@@ -29,7 +29,7 @@ struct Band {
 pub struct PagePlan {
     grid: PageGrid,
     bands: Vec<Band>,
-    illustrations: Vec<(usize, usize, WrappedIllustration)>,
+    illustrations: Vec<((usize, usize), usize, WrappedIllustration)>,
     orphan: u16,
     widow: u16,
 }
@@ -215,7 +215,7 @@ impl PagePlan {
             ExactBlockExtent::from_extent(occupied),
             false,
         );
-        slack.checked_add(if lines < usize::from(self.orphan) {
+        slack.checked_add(if lines != 0 && lines < usize::from(self.orphan) {
             BREAK_PENALTY
         } else {
             0

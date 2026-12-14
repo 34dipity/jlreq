@@ -121,7 +121,19 @@ impl PagePlan {
     /// Illustrations in the same column stack in reference order, breaking ties by insertion order.
     /// A strip that cannot hold enough whole cells stays empty.
     #[must_use]
-    pub fn with_illustration(mut self, offset: usize, item: WrappedIllustration) -> Self {
+    pub fn with_illustration(self, offset: usize, item: WrappedIllustration) -> Self {
+        self.with_block_illustration(0, offset, item)
+    }
+
+    /// Use a zero-based paragraph ordinal and a byte offset within its source.
+    #[must_use]
+    pub fn with_block_illustration(
+        mut self,
+        paragraph_index: usize,
+        byte: usize,
+        item: WrappedIllustration,
+    ) -> Self {
+        let offset = (paragraph_index, byte);
         let index = self.illustrations.len();
         let at = self
             .illustrations
@@ -130,11 +142,16 @@ impl PagePlan {
         self
     }
 
-    pub(crate) fn valid_anchors(&self, text: &ShapedText) -> bool {
-        self.illustrations.iter().all(|(offset, _, _)| {
-            text.clusters()
-                .binary_search_by_key(offset, |cluster| cluster.range().start)
-                .is_ok()
+    pub(crate) fn valid_anchors<'a>(
+        &self,
+        source: impl Fn(usize) -> Option<&'a ShapedText>,
+    ) -> bool {
+        self.illustrations.iter().all(|((block, offset), _, _)| {
+            source(*block).is_some_and(|text| {
+                text.clusters()
+                    .binary_search_by_key(offset, |cluster| cluster.range().start)
+                    .is_ok()
+            })
         })
     }
 
@@ -156,7 +173,7 @@ impl PagePlan {
     fn release(
         &self,
         at: PageSlot,
-        range: Range<usize>,
+        range: Range<(usize, usize)>,
         active: &[Reservation],
     ) -> Option<Vec<Reservation>> {
         let start = self
@@ -192,7 +209,7 @@ impl PagePlan {
     pub(crate) fn line_space(
         &self,
         mut at: PageSlot,
-        line: (Range<usize>, BlockExtent),
+        line: (Range<(usize, usize)>, BlockExtent),
         open: &[Reservation],
     ) -> Option<LineSpace> {
         let (range, depth) = line;
