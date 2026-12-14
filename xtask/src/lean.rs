@@ -2085,6 +2085,66 @@ mod tests {
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
             "crates/jlreq-core/src/region/grid/labels.rs",
+            "self.narrow = true;",
+            "self.narrow = false;",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            ".checked_add(labels.pair_gap(head)?)",
+            ".checked_add(number.inline())",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "number_edge.checked_add(number.inline())? > head_edge",
+            "number_edge.checked_add(number.inline())? >= head_edge",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "head_edge.checked_add(head.inline())? <= number_edge",
+            "head_edge.checked_add(head.inline())? < number_edge",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "free.checked_sub(free.half_rounded_up())",
+            "Some(free.half_rounded_up())",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "em.grid_span(4,",
+            "em.grid_span(5,",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "em.grid_span(5,",
+            "em.grid_span(4,",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "if gap < self.line_gap()",
+            "if gap <= self.line_gap()",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "margin.left = false;",
+            "margin.left = true;",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "InlineOffset::zero().advanced_by(end) > down",
+            "InlineOffset::zero().advanced_by(end) >= down",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "margin.offsets(head, left)?",
+            "margin.offsets(head, !left)?",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
+            "em.half_rounded_up()\n        } else {\n            em",
+            "em\n        } else {\n            em.half_rounded_up()",
+        ),
+        (
+            "crates/jlreq-core/src/region/grid/labels.rs",
             "vertical && gap == em",
             "!vertical && gap == em",
         ),
