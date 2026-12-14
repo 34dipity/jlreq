@@ -4672,6 +4672,88 @@ fn page_sequence_keeps_run_in_headings_with_text_at_the_column_foot() {
 }
 
 #[test]
+fn page_sequence_centers_cut_in_rows_and_restores_the_full_measure() {
+    use jlreq_core::{BlockExtent, InlineExtent, InlineHeading, PageGrid, PagePlan};
+    let cell = InlineExtent::from_units;
+    let grid = PageGrid::new(18, 14, 4, 1)
+        .expect("four lines")
+        .with_gaps(BlockExtent::from_units(8), cell(0))
+        .expect("spacing");
+    let plan = PagePlan::new(grid)
+        .with_inline_heading(0, InlineHeading::cut_in())
+        .expect("cut-in");
+    let style = Style::default();
+    for mode in [WritingMode::VerticalRl, WritingMode::HorizontalTb] {
+        let paragraph = |count, em, title| {
+            let s = "文".repeat(count);
+            let clusters = text_support::characters(&s).map(|(r, _)| Cluster::new(r, cell(em)));
+            let text =
+                ShapedText::new(&s, Size::square(em).expect("type"), Frame::FullEm, clusters)
+                    .expect("text");
+            Paragraph::builder(text, cell(252))
+                .writing_mode(mode)
+                .breaks(s.char_indices().skip(1).map(|(i, _)| {
+                    if title {
+                        Break::allowed(i)
+                    } else {
+                        Break::mandatory(i)
+                    }
+                }))
+                .build()
+                .expect("paragraph")
+        };
+        let body = paragraph(4, 18, false);
+        for (n, ends, starts, occupied, slots) in [
+            (5, vec![15], vec![14], 108, 2),
+            (6, vec![18], vec![14], 126, 2),
+            (7, vec![12, 21], vec![17, 37], 108, 3),
+            (11, vec![18, 33], vec![17, 37], 126, 3),
+            (20, vec![30, 60], vec![17, 37], 198, 3),
+            (21, vec![21, 42, 63], vec![9, 29, 49], 144, 3),
+            (22, vec![24, 48, 66], vec![9, 29, 49], 162, 3),
+        ] {
+            let head = paragraph(n, 16, true);
+            let pages = Composer::new()
+                .compose_page_sequence(&[(&head, &style), (&body, &style)], &plan)
+                .expect("body shares the occupied rows");
+            assert_eq!(
+                pages[0]
+                    .layout()
+                    .lines()
+                    .iter()
+                    .map(|line| line.range().end)
+                    .collect::<Vec<_>>(),
+                ends
+            );
+            let vertical = mode == WritingMode::VerticalRl;
+            let origins = pages[0]
+                .positions()
+                .iter()
+                .map(|p| p.origin().coordinates())
+                .collect::<Vec<_>>();
+            let expected = starts
+                .into_iter()
+                .map(|start| {
+                    if vertical {
+                        (80 - start, 9)
+                    } else {
+                        (9, start)
+                    }
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(origins, expected);
+            for (i, p) in pages[1].positions().iter().enumerate() {
+                let inset = if i < slots { occupied } else { 0 };
+                let (x, y) = p.origin().coordinates();
+                assert_eq!(p.page(), 1);
+                assert_eq!(if vertical { y } else { x }, inset);
+                assert_eq!(pages[1].measures()[i], cell(252 - inset));
+            }
+        }
+    }
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
