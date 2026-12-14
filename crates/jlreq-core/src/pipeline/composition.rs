@@ -1611,7 +1611,11 @@ impl Composer {
             ..
         } = preparation;
         let PositionedLine { body, block_origin } = positioned;
-        let clusters = &paragraph.text.clusters()[context.start..context.end];
+        let clusters = paragraph
+            .text
+            .clusters()
+            .get(context.start..context.end)
+            .ok_or_else(invalid_cluster)?;
         let PlannedLineBody {
             rendered,
             ruby,
