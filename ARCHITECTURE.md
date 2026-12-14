@@ -105,7 +105,9 @@ an illustration or a table, or decide when a 改ページ falls.
 The facade does not rasterize, draw, or allocate GPU resources.
 
 It does serialize a document, in exactly one format and for exactly one purpose.
-`jlreq::replay` writes a `Document`, a `LayoutOptions` and the identity of every registered face as `jlreq.replay/1`, and reads them back; `Bundle::replay` composes the layout again.
+`jlreq::replay` records the document, layout options, and identity of every registered face.
+The [document format](docs/adr/replay-page-grids-and-document-references.md) supports continuous text and page grids.
+`Bundle::replay` composes the layout again.
 That is the artifact a layout disagreement is reported with, and it is the reason the format carries 26.6 integers rather than the decimals a caller passed and states every composition policy by its own `spec/derived/questions.tsv` name.
 It carries no font bytes — most faces cannot be redistributed, and a bundle that embedded them would be undeliverable exactly when it was needed — and no `TextLayout`, which is a function of everything it does carry.
 The crate offers no general object-serialization surface and no `serde` derives: a derive on `Document` would publish this crate's private representation as a format and would let a deserializer build a document `DocumentBuilder` would have refused.

@@ -65,7 +65,7 @@ Codes are compatibility keys; messages may change.
 
 | Code | Meaning |
 | --- | --- |
-| `replay.unknown-format` | The first line is not `jlreq.replay/1`. |
+| `replay.unknown-format` | The first line must name `jlreq.replay/1` or `jlreq.replay/2`. |
 | `replay.malformed-record` | A record is not the shape its keyword requires. |
 | `replay.unknown-field` | A record names a field this format version has no meaning for. |
 

@@ -7,7 +7,9 @@
 //! A layout disagreement is only actionable when it can be reproduced, and everything a `TextLayout` was made of is spread across three places: the [`Document`], the [`LayoutOptions`], and the faces the [`FontLibrary`] held.
 //! The conformance protocol carries none of it — a protocol request begins at shaped clusters, which is one whole layer below "this text, in this font, at this measure" — so until now a reporter had to retype the conditions into an issue and hope they had them all.
 //!
-//! `jlreq.replay/1` is that file.
+//! Use `jlreq.replay/1` for continuous text and `jlreq.replay/2` for documents with a page grid.
+//! Replace `line-extent` with `characters-per-line`, `lines-per-column`, `columns`, and `column-gap` for pages.
+//! The grid uses the font size as its character size.
 //! It is written by [`write()`], read by [`read()`], and composed again by [`Bundle::replay`].
 //!
 //! # What it carries, and what it deliberately does not
@@ -64,8 +66,9 @@ use crate::{
     ScriptPosition, SpanStyle, TabAlignment, TabStop, TextLayout, Widow, WritingMode,
 };
 
-/// The version line every bundle begins with.
+/// Version line for a legacy continuous bundle.
 pub const FORMAT: &str = "jlreq.replay/1";
+const DOCUMENT_FORMAT: &str = "jlreq.replay/2";
 const NORMAL_WEIGHT: u16 = FontStyle::NORMAL.weight();
 const NORMAL_WIDTH: u16 = FontStyle::NORMAL.width();
 
@@ -212,7 +215,11 @@ impl Bundle {
 /// Write a bundle that composes this layout again.
 #[must_use]
 pub fn write(document: &Document, options: &LayoutOptions, fonts: &FontLibrary) -> String {
-    let mut out = String::from(FORMAT);
+    let mut out = String::from(if options.page_format.is_some() {
+        DOCUMENT_FORMAT
+    } else {
+        FORMAT
+    });
     out.push('\n');
     write_text(&mut out, document.text());
     write_options(&mut out, options);
@@ -230,10 +237,12 @@ pub fn write(document: &Document, options: &LayoutOptions, fonts: &FontLibrary) 
 pub fn read(text: &str) -> Result<Bundle, LayoutError> {
     let mut lines = text.lines();
     let version = lines.next().map(str::trim).unwrap_or_default();
-    if version != FORMAT {
-        return Err(unknown_format());
-    }
     let mut reader = Reader::new();
+    match version {
+        FORMAT => {},
+        DOCUMENT_FORMAT => reader.document_format = true,
+        _ => return Err(unknown_format()),
+    }
     for line in lines {
         reader.record(line)?;
     }
@@ -249,7 +258,18 @@ fn write_text(out: &mut String, text: &str) {
 
 fn write_options(out: &mut String, options: &LayoutOptions) {
     out.push_str(RecordKind::Option.name());
-    field_i32(out, OptionField::LineExtent, options.line_extent.raw());
+    if let Some(format) = options.page_format {
+        field_i32(out, OptionField::Characters, format.characters_per_line());
+        field_i32(out, OptionField::Lines, format.lines_per_column());
+        field_i32(out, OptionField::Columns, format.columns());
+        field_i32(
+            out,
+            OptionField::ColumnGap,
+            crate::units::raw_inline_extent(format.grid.column_gap()),
+        );
+    } else {
+        field_i32(out, OptionField::LineExtent, options.line_extent.raw());
+    }
     field_i32(out, OptionField::FontSize, options.font_size.raw());
     field_name(
         out,
@@ -942,6 +962,10 @@ named!(ConstructKind {
     Formula => "formula",
 });
 named!(OptionField {
+    Characters => "characters-per-line",
+    Lines => "lines-per-column",
+    Columns => "columns",
+    ColumnGap => "column-gap",
     LineExtent => "line-extent",
     FontSize => "font-size",
     WritingMode => "writing-mode",
@@ -1208,6 +1232,7 @@ impl ParagraphGroups {
 
 /// What a bundle's records build, in the order they arrive.
 struct Reader {
+    document_format: bool,
     text: Once<String>,
     options: Once<LayoutOptions>,
     limits: Once<ResourceLimits>,
@@ -1225,6 +1250,7 @@ struct Reader {
 impl Reader {
     const fn new() -> Self {
         Self {
+            document_format: false,
             text: Once::empty(),
             options: Once::empty(),
             limits: Once::empty(),
@@ -1273,21 +1299,55 @@ impl Reader {
         )
     }
 
-    fn read_option(&mut self, rest: &str) -> Result<(), LayoutError> {
-        let fields = fields_of::<OptionField>(rest)?;
-        let extent = fields
-            .get(OptionField::LineExtent)
-            .ok_or_else(|| malformed("an `option` record states no line extent"))?;
+    fn dimensions(&self, fields: &Fields<'_, OptionField>) -> Result<LayoutOptions, LayoutError> {
+        let page = [
+            OptionField::Characters,
+            OptionField::Lines,
+            OptionField::Columns,
+            OptionField::ColumnGap,
+        ]
+        .map(|key| fields.get(key));
+        let has_page = page.iter().any(Option::is_some);
+        if has_page && !self.document_format {
+            return Err(unknown_field());
+        }
         let size = fields
             .get(OptionField::FontSize)
-            .ok_or_else(|| malformed("an `option` record states no font size"))?;
-        let mut options = LayoutOptions::from_dimensions(
-            positive_units(extent, OptionKind::LineExtent)?,
-            positive_units(size, OptionKind::FontSize)?,
-        );
+            .ok_or_else(|| malformed("an option record needs a font size"))?;
+        let em = positive_units(size, OptionKind::FontSize)?;
+        let line_gap = fields
+            .get(OptionField::LineGap)
+            .map(|value| non_negative_units(value, OptionKind::LineGap))
+            .transpose()?
+            .unwrap_or_default();
+        if let Some(extent) = fields.get(OptionField::LineExtent) {
+            if has_page {
+                return Err(malformed("a page grid already determines the line extent"));
+            }
+            let mut options =
+                LayoutOptions::from_dimensions(positive_units(extent, OptionKind::LineExtent)?, em);
+            options.line_gap = line_gap;
+            return Ok(options);
+        }
+        let [Some(chars), Some(lines), Some(columns), Some(gap)] = page else {
+            return Err(malformed(
+                "an option record needs a line extent or a complete page grid",
+            ));
+        };
+        let grid =
+            crate::PageFormat::from_cell(em, number(chars)?, number(lines)?, number(columns)?)?
+                .gaps(
+                    crate::units::block_extent(line_gap),
+                    crate::units::inline_extent(non_negative_units(gap, OptionKind::ColumnGap)?),
+                )?;
+        Ok(LayoutOptions::for_pages(grid))
+    }
+
+    fn read_option(&mut self, rest: &str) -> Result<(), LayoutError> {
+        let fields = fields_of::<OptionField>(rest)?;
+        let mut options = self.dimensions(&fields)?;
         for field in &fields {
             match field.key {
-                OptionField::LineExtent | OptionField::FontSize => {},
                 OptionField::WritingMode => {
                     options.writing_mode =
                         writing_mode_of(&field.value).ok_or_else(unknown_field)?;
@@ -1299,9 +1359,13 @@ impl Reader {
                     options.base_direction =
                         base_direction_of(&field.value).ok_or_else(unknown_field)?;
                 },
-                OptionField::LineGap => {
-                    options.line_gap = non_negative_units(&field.value, OptionKind::LineGap)?;
-                },
+                OptionField::LineExtent
+                | OptionField::FontSize
+                | OptionField::LineGap
+                | OptionField::Characters
+                | OptionField::Lines
+                | OptionField::Columns
+                | OptionField::ColumnGap => {},
                 OptionField::TabWidth => options.tab_width = number(&field.value)?,
                 OptionField::FirstLineIndent => {
                     options.first_line_indent =
