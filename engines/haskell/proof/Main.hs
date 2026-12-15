@@ -45,8 +45,8 @@ main = do
   arguments <- getArgs
   case arguments of
     [libdir, output] -> runGhc (Just libdir) (extract output Nothing)
-    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata","line-width","heading-start","empty-spreads"] -> runGhc (Just libdir) (extract output (Just mode))
-    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata|line-width|heading-start|empty-spreads]"
+    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label"] -> runGhc (Just libdir) (extract output (Just mode))
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata|line-width|heading-start|empty-spreads|blank-label]"
 
 extract :: FilePath -> Maybe String -> Ghc ()
 extract output readInput = do
@@ -75,7 +75,7 @@ extract output readInput = do
     Just mode -> do
       selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader mode
       case mode of
-        _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads"] -> do
+        _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
           liftIO (either (fail . ("reader: " ++)) putStrLn (jsonChecks mode group))
         _ -> pure ()
@@ -121,7 +121,7 @@ reader mode entry = do
           _ -> Left "expected the record read as the first loop action"
   liftIO $ case checked of
     Left reason -> fail ("reader: " ++ reason)
-    Right _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads"] -> pure ()
+    Right _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label"] -> pure ()
     Right _ | mode == "framing" -> either (fail . ("reader: " ++)) putStrLn (chunkReader entry)
     Right (_,debit,end) | mode == "delivery" -> putStrLn ("deliver\t" ++ debit ++ "\t" ++ show end)
     Right (alphabet,_,_) -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
@@ -134,6 +134,7 @@ jsonChecks mode group = do
   rulePredicates group
   lower <- recordedParagraph group
   (heading,empty) <- documentResult group
+  label <- recordedPartition group
   width <- numberWidth group
   jsonTraversal group "Protocol.uniqueKeys"
   jsonTraversal group "Protocol.integerValues"
@@ -172,6 +173,8 @@ jsonChecks mode group = do
           order <- traverse (jsonGuard (unLoc diagnose) value) [first,second]
           unless (sort order == ["1","2"]) (Left "missing JSON guard")
           case (mode,lower) of
+            ("blank-label","0") | empty == "0", heading == "0", presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("blank-label\t" ++ label)
+            _ | label /= "0" -> Left "changed blank label check"
             ("empty-spreads","0") | heading == "0", presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("empty-spreads\t" ++ empty)
             _ | empty /= "0" -> Left "changed spread check"
             ("heading-start","0") | presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("heading-start\t" ++ heading)
@@ -533,6 +536,218 @@ recordedAttachment group = do
           expectRead "recorded attachment" result (protocolTerm "exactFields" [members,variable (unLoc value)])
         _ -> Left "unexpected symbol predicate"
     _ -> Left "missing attachment object"
+
+-- | Keep the exact binder of each local fold and the final wildcard equation.
+type FoldEquation = (Name,[LPat GhcRn],LHsExpr GhcRn)
+
+foldEquation :: HsLocalBinds GhcRn -> String -> ReadTerm -> Either String FoldEquation
+foldEquation (HsValBinds _ (XValBindsLR (NValBinds bindings []))) wanted fallback =
+  case [(unLoc name,unLoc matches) | (NonRecursive,values) <- bindings,
+          L _ FunBind {fun_id=name,fun_matches=MG _ matches} <- values, occurrence (unLoc name) == wanted] of
+    [(name,[L _ Match {m_pats=params,m_grhss=rhs},L _ Match {m_pats=other,m_grhss=bad}])]
+      | length (unLoc params) == length (unLoc other), all wildcard (unLoc other) -> do
+          failure <- unguarded bad
+          expectRead (wanted ++ " fallback") failure fallback
+          (,,) name (unLoc params) <$> unguarded rhs
+    _ -> Left ("missing page fold " ++ wanted)
+  where
+    wildcard (L _ (WildPat _)) = True
+    wildcard _ = False
+foldEquation _ _ _ = Left "unexpected page fold declarations"
+
+-- | Name the resolved operators common to the three folds.
+pageGuard, pageNot, pageNull, pageLength, pageNumber :: ReadTerm -> ReadTerm
+pageGuard predicate = Primitive "GHC.Internal.Control.Monad.guard" [predicate]
+pageNot predicate = comparisonTerm "not" [predicate]
+pageNull predicate = Primitive "GHC.Internal.Data.Foldable.null" [predicate]
+pageLength predicate = Primitive "GHC.Internal.Data.Foldable.length" [predicate]
+pageNumber predicate = Primitive "GHC.Internal.Maybe.Just" [protocolTerm "Number" [predicate]]
+
+pageBoth, pageEq, pageAll, pagePlus :: ReadTerm -> ReadTerm -> ReadTerm
+pageBoth a b = comparisonTerm "&&" [a,b]
+pageEq a b = comparisonTerm "==" [a,b]
+pageAll a b = Primitive "GHC.Internal.Data.Foldable.all" [a,b]
+pagePlus a b = numberTerm "+" [a,b]
+
+pageFold :: ReadTerm -> ReadTerm -> ReadTerm -> ReadTerm
+pageFold step initial items = Primitive "GHC.Internal.Control.Monad.foldM" [step,initial,items]
+
+pageObject :: LPat GhcRn -> Either String Name
+pageObject pat = constructorField "Protocol.Object" pat >>= patternVariable
+
+pageVariable :: LPat GhcRn -> Either String ReadTerm
+pageVariable pat = variable <$> patternVariable pat
+
+-- | Follow both folds through the final suffix check and both note channels.
+recordedPartition :: HsGroup GhcRn -> Either String String
+recordedPartition group = case [unLoc defs | (name,MG _ defs) <- functions group,
+                                              qualified name == "Protocol.recordedLayout"] of
+  [[L _ Match {m_pats=params,m_grhss=rhs}]] -> do
+    body <- directResult rhs
+    let local = grhssLocalBinds rhs
+        missing = Primitive "GHC.Internal.Maybe.Nothing" []
+        empty = Primitive "Data.Set.Internal.empty" []
+        closed value = protocolTerm "closedPart" [value]
+    spread@(spreadName,_,_) <- foldEquation local "spreadPart" missing
+    page@(pageName,_,_) <- foldEquation local "pagePart" missing
+    column@(columnName,_,_) <- foldEquation local "columnPart" missing
+    case (unLoc params,readerStatements body) of
+      ([ss,rs],
+       [BindStmt _ (L _ (TuplePat _ [L _ (WildPat _),L _ (WildPat _),L _ (WildPat _),suffix] Boxed)) pages,
+        BodyStmt _ final _ _,
+        BindStmt _ (L _ (TuplePat _ [L _ (WildPat _),L _ (WildPat _),L _ (WildPat _),m,e] Boxed)) notes,
+        LastStmt _ done _ _]) -> do
+          spreads <- pageVariable ss
+          rows <- pageVariable rs
+          rest <- pageVariable suffix
+          margin <- pageVariable m
+          ending <- pageVariable e
+          let initial = RecordTuple [Decimal "1",recordedName "Null",Decimal "0",rows]
+              numbered = Primitive "GHC.Internal.List.zip" [Indices (Decimal "0"),spreads]
+              sources = RecordTuple [empty,empty,empty,missing,missing]
+          expectRead "spread fold" pages (pageFold (variable spreadName) initial numbered)
+          expectRead "remaining rows" final (pageGuard (pageNull rest))
+          expectRead "note fold" notes (pageFold (recordedName "recordedRow") sources rows)
+          expectRead "closed note channels" done (pageGuard (pageBoth (closed margin) (closed ending)))
+          spreadStep pageName spread
+          columnStep column
+          pageStep columnName page
+      _ -> Left "changed document folds"
+  _ -> Left "missing recorded layout"
+
+-- | Each numbered spread supplies its index and the previous state to the page fold.
+spreadStep :: Name -> FoldEquation -> Either String ()
+spreadStep page (_,patterns,body) = case (patterns,readerStatements body) of
+  ([seed,L _ (TuplePat _ [key,object] Boxed)],
+   [BindStmt _ array getPages,BodyStmt _ test _ _,LastStmt _ result _ _]) -> do
+     state <- pageVariable seed
+     index <- pageVariable key
+     fields <- pageObject object
+     pages <- constructorField "Protocol.Array" array >>= pageVariable
+     let count = pageEq (pageLength (variable fields)) (Decimal "2")
+         correct = pageEq (envelopeMember fields "index") (pageNumber index)
+     expectRead "spread pages" getPages (envelopeMember fields "pages")
+     expectRead "nonempty spread" test (pageGuard (pageBoth count (pageBoth correct (pageNot (pageNull pages)))))
+     expectRead "page fold" result (pageFold (Bound page [index]) state pages)
+  _ -> Left "unsupported spread fold"
+
+-- | Resolve the pair from genericSplitAt and the predicate over the prefix.
+rowGroup :: HsLocalBinds GhcRn -> (ReadTerm,ReadTerm,ReadTerm,ReadTerm)
+         -> Either String (Name,ReadTerm,ReadTerm)
+rowGroup local@(HsValBinds _ (XValBindsLR (NValBinds bindings []))) (page,index,count,rows)
+  | [L _ PatBind {pat_lhs=L _ (TuplePat _ [prefix,suffix] Boxed),pat_rhs=pair}] <-
+      [v | (NonRecursive,values) <- bindings, v@(L _ PatBind {}) <- values] = do
+      split <- unguarded pair
+      expectRead "column prefix" split (Primitive "GHC.Internal.Data.OldList.genericSplitAt" [count,rows])
+      (belongs,params,test) <- foldEquation local "belongs" (readBoolean False)
+      case params of
+        [object] -> do
+          row <- pageObject object
+          let matches key value = pageEq (envelopeMember row key) (pageNumber value)
+          expectRead "column address" test (pageBoth (matches "page" page) (matches "column" index))
+          (,,) belongs <$> pageVariable prefix <*> pageVariable suffix
+        _ -> Left "missing row object"
+rowGroup _ _ = Left "missing column split"
+
+-- | The lower bound can skip empty columns but the global cursor is exact.
+columnStep :: FoldEquation -> Either String ()
+columnStep (_,patterns,body) = case (patterns,readerStatements body) of
+  ([n,L _ (TuplePat _ [low,offset,rest] Boxed),object],
+   [BindStmt _ number key,BindStmt _ array endpoints,BodyStmt _ order _ _,
+    LetStmt _ local,BodyStmt _ full _ _,LastStmt _ advance _ _]) -> do
+      page <- pageVariable n
+      lower <- pageVariable low
+      cursor <- pageVariable offset
+      rows <- pageVariable rest
+      fields <- pageObject object
+      expectRead "column index" key (envelopeMember fields "index")
+      expectRead "column range" endpoints (envelopeMember fields "lines")
+      let integer pat = constructorField "Protocol.Number" pat >>= pageVariable
+      index <- integer number
+      pair <- constructorField "Protocol.Array" array
+      case unLoc pair of
+        ListPat _ [first,lastPat] -> do
+          start <- integer first
+          stop <- integer lastPat
+          let size = pageEq (pageLength (variable fields)) (Decimal "2")
+              bounds = pageBoth (pageEq start cursor) (comparisonTerm "<" [start,stop])
+              amount = numberTerm "-" [stop,start]
+          expectRead "column order" order (pageGuard (pageBoth size (pageBoth (comparisonTerm "<=" [lower,index]) bounds)))
+          (belongs,items,remaining) <- rowGroup local (page,index,amount,rows)
+          let complete = pageEq (Primitive "GHC.Internal.Real.toInteger" [pageLength items]) amount
+          expectRead "complete column" full (pageGuard (pageBoth complete (pageAll (variable belongs) items)))
+          expectRead "next column" advance (readPure (Triple (pagePlus index (Decimal "1")) stop remaining))
+        _ -> Left "missing column endpoints"
+  _ -> Left "unsupported column fold"
+
+-- | A list comprehension may select only the two optional page labels.
+labelComprehension :: Name -> LHsExpr GhcRn -> Either String ()
+labelComprehension fields expression = case stripExpression (unLoc expression) of
+  HsDo _ ListComp statements
+    | [BindStmt _ (L _ (TuplePat _ [key,item] Boxed)) source,BodyStmt _ test _ _,LastStmt _ result _ _]
+        <- map unLoc (unLoc statements) -> do
+        name <- pageVariable key
+        value <- pageVariable item
+        expectRead "page fields" source (variable fields)
+        let keys = ReadList (map Message ["running_head","page_number"])
+        expectRead "page label names" test (Primitive "GHC.Internal.Data.Foldable.elem" [name,keys])
+        expectRead "page label value" result value
+  _ -> Left "unexpected label comprehension"
+
+-- | Inspect the coordinate parser and return the polarity of the empty column test.
+pageLabels :: (Name,ReadTerm) -> HsLocalBinds GhcRn -> LHsExpr GhcRn -> Either String (ReadTerm,String)
+pageLabels (fields,columns) local expression = do
+  helpers <- parserBindings local
+  (labels,_,select) <- parserHelper helpers "labels"
+  (coordinate,_,bounds) <- parserHelper helpers "coordinate"
+  (valid,_,shape) <- parserHelper helpers "valid"
+  unless (length helpers == 3 && all (\(_,params,_) -> null params) helpers) (Left "changed label helpers")
+  labelComprehension fields select
+  expectRead "label coordinate" bounds recordedSigned
+  let mode = recordedChoice ["horizontal-tb","vertical-rl"]
+      axis = variable coordinate
+      items = variable labels
+      present test = comparisonTerm "||" [pageNull items,test]
+      checked test = pageGuard (pageBoth (present test) (pageAll (variable valid) items))
+  expectRead "page label" shape (recordedObject [("text",recordedName "hasText"),
+    ("size",recordedMeasure (recordedName "size")),("writing_mode",mode),("x",axis),("y",axis)] [])
+  predicate <- readTerm expression
+  case () of
+    _ | predicate == checked (pageNot (pageNull columns)) -> pure (items,"0")
+      | predicate == checked (pageNull columns) -> pure (items,"1")
+      | otherwise -> Left "unexpected label validation"
+
+-- | Validate the cursor handoff across pages and the reset of the physical column bound.
+pageStep :: Name -> FoldEquation -> Either String String
+pageStep column (_,patterns,body) = case (patterns,readerStatements body) of
+  ([key,L _ (TuplePat _ [number,prior,offset,rest] Boxed),object],
+   [BindStmt _ physical getSide,BindStmt _ array getColumns,LetStmt _ local,BodyStmt _ printed _ _,
+    BodyStmt _ progression _ _,BindStmt _ (L _ (TuplePat _ [L _ (WildPat _),at,suffix] Boxed)) foldColumns,
+    LastStmt _ advance _ _]) -> do
+      spread <- pageVariable key
+      page <- pageVariable number
+      previous <- pageVariable prior
+      cursor <- pageVariable offset
+      rows <- pageVariable rest
+      fields <- pageObject object
+      side <- pageVariable physical
+      columns <- constructorField "Protocol.Array" array >>= pageVariable
+      finish <- pageVariable at
+      remaining <- pageVariable suffix
+      expectRead "page side" getSide (envelopeMember fields "side")
+      expectRead "page columns" getColumns (envelopeMember fields "columns")
+      (labels,operator) <- pageLabels (fields,columns) local printed
+      let count = pageEq (pageLength (variable fields)) (pagePlus (Decimal "3") (pageLength labels))
+          actual = pageEq (envelopeMember fields "number") (pageNumber page)
+          index = pageEq spread (Primitive "GHC.Internal.Real.div" [page,Decimal "2"])
+          sides = protocolTerm "oneOfNames" [ReadList (map Message ["left","right"]),side]
+          alternating = pageBoth (comparisonTerm "/=" [side,previous]) sides
+          reset = Triple (Decimal "0") cursor rows
+      expectRead "page order" progression (pageGuard (pageBoth count (pageBoth actual (pageBoth index alternating))))
+      expectRead "column fold" foldColumns (pageFold (Bound column [page]) reset columns)
+      expectRead "next page" advance (readPure (RecordTuple [pagePlus page (Decimal "1"),side,finish,remaining]))
+      pure operator
+  _ -> Left "unsupported page fold"
 
 -- | Resolve the selected local equation without confusing a sibling with the same arity.
 documentHelper :: HsLocalBinds GhcRn -> String -> Either String ParserBinding
@@ -1350,6 +1565,7 @@ data ReadTerm
   | Branch ReadTerm ReadTerm ReadTerm | Triple ReadTerm ReadTerm ReadTerm | Delimiter String
   | ReadChar Char | ReadPair ReadTerm ReadTerm | ReadList [ReadTerm] | ReadSection ReadTerm
   | ReadLambda Int ReadTerm | ReadParameter Int [ReadTerm] | StringItems ReadTerm
+  | RecordTuple [ReadTerm] | Indices ReadTerm
   | ReadPairLambda ReadTerm
   deriving Eq
 
@@ -1377,6 +1593,8 @@ readWithin scope value
             unless (expressionName result == Just name) (Left "changed rule name in comprehension")
             StringItems <$> nested items
       ExplicitList _ items -> ReadList <$> traverse nested items
+      ArithSeq _ Nothing (From start) -> Indices <$> nested start
+      ExplicitTuple _ fields Boxed | length fields `elem` [4,5] -> RecordTuple <$> (tupleExpressions value >>= traverse nested)
       ExplicitTuple _ [Present _ a,Present _ b] Boxed -> ReadPair <$> nested a <*> nested b
       ExplicitTuple _ [Present _ a,Present _ b,Present _ c] Boxed -> Triple <$> nested a <*> nested b <*> nested c
       HsLam _ LamSingle (MG _ alternatives)

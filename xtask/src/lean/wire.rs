@@ -4558,9 +4558,13 @@ def savedColumn (reader : SavedReader) (page : Nat) (state : ColumnCursor)
 def rustBlankPage (blank : Bool) : Bool :=
   NEGATEblank
 
+def haskellPrinted (blank : Bool) : Bool :=
+  !blank
+
 def printablePage (reader : SavedReader) (blank : Bool) : Bool :=
   match reader with
   | .rust => !rustBlankPage blank
+  | .haskell => haskellPrinted blank
   | _ => !blank
 
 def savedLabel (reader : SavedReader) (blank : Bool) : SavedCheck :=

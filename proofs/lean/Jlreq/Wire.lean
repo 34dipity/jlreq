@@ -6492,10 +6492,15 @@ private theorem saved_column_witness :
 def rustBlankPage (blank : Bool) : Bool :=
   blank
 
+/-- Haskell requires an occupied column when the page has a label. -/
+def haskellPrinted (blank : Bool) : Bool :=
+  !blank
+
 /-- A label can appear only when the page has at least one occupied column. -/
 def printablePage (reader : SavedReader) (blank : Bool) : Bool :=
   match reader with
   | .rust => !rustBlankPage blank
+  | .haskell => haskellPrinted blank
   | _ => !blank
 
 /-- A page with no occupied column may carry neither a running head nor a page number. -/
@@ -6510,7 +6515,7 @@ def savedLabel (reader : SavedReader) (blank : Bool) : SavedCheck :=
 private theorem same_label (reader : SavedReader) (blank : Bool) :
     savedLabel reader blank = savedLabel .spec blank := by
   have printed : printablePage reader blank = printablePage .spec blank := by
-    cases reader <;> rfl
+    cases reader <;> cases blank <;> decide
   unfold savedLabel
   rw [printed,same_size reader,same_measure reader]
   cases blank with

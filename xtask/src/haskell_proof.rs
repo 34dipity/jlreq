@@ -2830,15 +2830,29 @@ mod tests {
         }
         write::file(&file, source.as_bytes()).expect("restore reader");
         assert_eq!(extract("json").expect("restored decoder"), original);
+        let label_reader = crate::reader_proof::Reader::HaskellLabel;
         let label = extract("blank-label").expect("blank page check");
         assert_eq!(label, "blank-label\t0\n");
+        label_reader
+            .check(project, &label, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the label predicate");
         let (before, after) = changes[0];
         write::file(&file, source.replace(before, after).as_bytes()).expect("reverse label check");
         let flipped = extract("blank-label").expect("reversed label");
         assert_eq!(flipped, "blank-label\t1\n");
+        label_reader
+            .check(
+                project,
+                &flipped,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("reject the reversed label predicate");
         write::file(&file, source.as_bytes()).expect("restore label");
         let restored = extract("blank-label").expect("restored predicate");
         assert_eq!(restored, label);
+        label_reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the restored predicate");
     }
 
     #[test]
