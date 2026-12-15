@@ -4821,6 +4821,209 @@ fn wire_document_distributes_a_shorter_reading_on_one_group_base() {
     }
 }
 
+fn endnote(count: usize) -> Value {
+    let mut note = footnote("n", "p", count);
+    note["kind"] = json!("endnote");
+    note["text"]["size"] = json!({"inline":7,"block":7});
+    if let Some(items) = note["text"]["clusters"].as_array_mut() {
+        for item in items {
+            item["advance"] = json!(7);
+        }
+    }
+    note
+}
+
+#[test]
+fn wire_document_endnote_moves_surplus_to_the_top_at_the_column_foot() {
+    for (mode, cross, along) in [("horizontal-tb", "y", "x"), ("vertical-rl", "x", "y")] {
+        for (lines, start) in [(4, 17), (3, 25)] {
+            let mut request = page_request(mode, [9, 43, lines, 1], [8, 0]);
+            request["blocks"] = json!([one_cell("p"), endnote(2), one_cell("q")]);
+            let body = document_body("note-at-edge", &request).expect("endnote");
+            let rows = body["lines"].as_array().expect("body and note");
+            assert_eq!(rows.len(), 4);
+            assert!(
+                !rows[0]
+                    .as_object()
+                    .expect("first body")
+                    .contains_key("endnote")
+            );
+            for (row, before, inset) in [(&rows[1], start, 16), (&rows[2], start + 11, 30)] {
+                let position = if mode == "horizontal-tb" {
+                    before
+                } else {
+                    lines * 17 - 8 - before - 7
+                };
+                assert_eq!(row["block_id"], "n");
+                assert_eq!(row["page"], 1);
+                assert_eq!(row[cross], position);
+                assert_eq!(row[along], inset);
+                assert_eq!(row["measure"], 387 - inset);
+                assert_eq!(
+                    row["endnote"],
+                    json!({"anchor":{"block_id":"p","offset":0},"previous":null,"next":null})
+                );
+            }
+            assert_eq!(rows[3]["page"], if lines == 3 { 2 } else { 1 });
+        }
+    }
+}
+
+#[test]
+fn wire_document_endnote_continues_across_columns_and_pages() {
+    for (columns, page, column) in [(1, 2, 0), (2, 1, 1)] {
+        let mut request = page_request("horizontal-tb", [9, 43, 2, columns], [8, 0]);
+        request["blocks"] = json!([one_cell("p"), endnote(5)]);
+        let body = document_body("note-split", &request).expect("split endnote");
+        let rows = body["lines"].as_array().expect("body and split note");
+        assert_eq!(rows.len(), 6);
+        let third = if columns == 1 { 3 } else { 2 };
+        let points = rows
+            .iter()
+            .skip(1)
+            .map(|row| json!([row["page"], row["column"], row["x"], row["y"]]))
+            .collect::<Vec<_>>();
+        let x = column * 387 + 30;
+        assert_eq!(
+            Value::Array(points),
+            json!([
+                [1, 0, 16, 19],
+                [page, column, x, 8],
+                [page, column, x, 19],
+                [third, 0, 30, 8],
+                [third, 0, 30, 19]
+            ])
+        );
+        assert_eq!(rows[1]["endnote"]["next"], json!([page, column]));
+        assert_eq!(rows[2]["endnote"]["previous"], json!([1, 0]));
+        assert_eq!(rows[3]["endnote"]["next"], json!([third, 0]));
+        assert_eq!(rows[4]["endnote"]["previous"], json!([page, column]));
+        assert_eq!(rows[5]["line"]["range"], json!([12, 15]));
+    }
+}
+#[test]
+fn wire_document_endnote_accepts_an_alternate_measure_indent_and_gap() {
+    let mut request = page_request("horizontal-tb", [9, 43, 4, 1], [8, 0]);
+    let mut note = endnote(2);
+    note["first_line_characters"] = json!(52);
+    note["continuation_indent"] = json!(1);
+    note["line_gap"] = json!(3);
+    request["blocks"] = json!([one_cell("p"), note]);
+    let body = document_body("note-options", &request).expect("endnote format");
+    let rows = body["lines"].as_array().expect("body and note");
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[1]["x"], 23);
+    assert_eq!(rows[1]["measure"], 364);
+    assert_eq!(rows[2]["x"], 30);
+    assert_eq!(rows[2]["measure"], 357);
+    assert_eq!(rows[2]["y"], 27);
+}
+
+#[test]
+fn wire_document_endnote_references_an_earlier_body_cluster() {
+    let reason = "an endnote must reference the start of an earlier body cluster";
+    for (target, offset) in [("p", 1), ("q", 0), ("n", 0), ("missing", 0), ("title", 0)] {
+        let mut request = page_request("vertical-rl", [9, 43, 4, 1], [8, 0]);
+        let mut title = one_cell("title");
+        title["kind"] = json!("heading");
+        title["line_span"] = json!(1);
+        let mut note = endnote(1);
+        note["anchor"] = json!({"block_id":target,"offset":offset});
+        request["blocks"] = json!([one_cell("p"), title, note, one_cell("q")]);
+        let line = document_message("endnote", "request", &request);
+        check_diagnostic("endnote", &line.to_string(), reason).expect("endnote reference");
+    }
+}
+
+#[test]
+fn wire_document_endnote_rejects_bad_formats_before_resolving_the_anchor() -> io::Result<()> {
+    let mut request = page_request("vertical-rl", [9, 43, 4, 1], [8, 0]);
+    for (field, value) in [
+        ("continuation_indent", json!(0)),
+        ("continuation_indent", json!(3)),
+        ("first_line_characters", json!(0)),
+        ("first_line_characters", json!(2147483648_i64)),
+        ("line_gap", json!(-1)),
+        ("line_gap", json!(false)),
+        ("line_span", json!(1)),
+        ("anchor", json!({"block_id":"p","offset":0,"page":1})),
+        ("anchor", json!({"block_id":"","offset":0})),
+        ("anchor", json!({"block_id":"p","offset":-1})),
+    ] {
+        let mut note = endnote(1);
+        note[field] = value;
+        request["blocks"] = json!([note]);
+        check_document_failure("bad-endnote", &request, "invalid endnote")?;
+    }
+    let flow = json!({"writing_mode":"horizontal-tb","line_extent":120,"blocks":[one_cell("p"),endnote(1)]});
+    check_document_failure("no-endnote-grid", &flow, "an endnote needs a page grid")?;
+    Ok(())
+}
+
+#[test]
+fn wire_document_endnote_validator_checks_the_anchor_and_both_continuations() {
+    let mut request = page_request("horizontal-tb", [9, 43, 2, 1], [8, 0]);
+    request["blocks"] = json!([one_cell("p"), endnote(3)]);
+    let body = document_body("endnote-validator", &request).expect("split note");
+    let valid = document_message("endnote-validator", "response", &body);
+    for (path, replacement) in [
+        ("", Value::Null),
+        ("/response/lines/1/endnote/next", Value::Null),
+        ("/response/lines/2/endnote/previous", Value::Null),
+        ("/response/lines/1/endnote/anchor/offset", json!(1)),
+        ("/response/lines/3/endnote/anchor/block_id", json!("n")),
+        ("/response/lines/3/endnote/next", json!([3, 0])),
+        ("/response/lines/3/line/range/0", json!(3)),
+        ("/response/lines/1/measure", json!(0)),
+    ] {
+        let mut message = valid.clone();
+        let status = if path.is_empty() {
+            0
+        } else {
+            *message.pointer_mut(path).expect("field") = replacement;
+            2
+        };
+        let mut command = conformance();
+        command.arg("validate");
+        let answer = output_with_stdin(command, "endnote-links", format!("{message}\n").as_bytes())
+            .expect("validate");
+        assert_eq!(
+            answer.status.code(),
+            Some(status),
+            "{path} {}",
+            utf8(&answer.stderr)
+        );
+    }
+}
+
+#[test]
+fn wire_document_endnote_refuses_a_measure_wider_than_the_column_and_continues() {
+    let empty = page_request("horizontal-tb", [8, 4, 1, 1], [4, 0]);
+    let mut request = empty.clone();
+    let mut note = endnote(1);
+    note["first_line_characters"] = json!(5);
+    request["blocks"] = json!([one_cell("p"), note]);
+    let refused = document_message("overflow", "request", &request);
+    let kept = document_message("after", "request", &empty);
+    let output = document_exchange(
+        "endnote-overflow",
+        format!("{refused}\n{kept}\n").as_bytes(),
+    )
+    .expect("compare refusals");
+    let refusal =
+        json!({"refusal":{"block_id":"n","code":"layout.line-does-not-fit","range":[0,3]}});
+    let answer = json!({"grid":{"width":32,"height":8,"line_extent":32},"spreads":[],"lines":[],"diagnostics":[]});
+    let before = document_message("overflow", "response", &refusal);
+    let after = document_message("after", "response", &answer);
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    assert_eq!(utf8(&output.stdout), format!("{before}\n{after}\n"));
+    let mut check = conformance();
+    check.arg("validate");
+    let validated =
+        output_with_stdin(check, "endnote-overflow", &output.stdout).expect("validate refusal");
+    assert!(validated.status.success(), "{}", utf8(&validated.stderr));
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
