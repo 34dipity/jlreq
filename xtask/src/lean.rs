@@ -3653,10 +3653,14 @@ mod tests {
 
     #[test]
     fn page_grid_rejects_early_or_skipped_boundaries() {
+        grid_rejects(BOUNDARY_REWRITES);
+    }
+
+    fn grid_rejects(changes: &[(&str, &str, &str)]) {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
         super::page_grid::check(&tree).expect("production starts");
-        for &(path, before, after) in BOUNDARY_REWRITES {
+        for &(path, before, after) in changes {
             let original = tree.text(path).expect("module").to_owned();
             assert_eq!(original.matches(before).count(), 1, "{before}");
             tree.texts
@@ -4977,6 +4981,62 @@ mod tests {
                     ("cut || compact.isNone", "cut || compact.isSome"),
                     ("some (.inl t)", "some (.inl (!t))"),
                 ],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn spanning_headings_require_an_interior_start_and_a_complete_measure() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/grid/spanning.rs",
+                "columns < 2_i32",
+                "columns < 1_i32",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/spanning.rs",
+                "column < 0_i32",
+                "column <= 0_i32",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/spanning.rs",
+                "self.requested.unwrap_or(0) <= last",
+                "self.requested.unwrap_or(0) < last",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/spanning.rs",
+                ".grid_span(self.columns, grid.column_gap())",
+                ".grid_span(self.columns, InlineExtent::zero())",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/spanning.rs",
+                "(0_i32..grid.columns())",
+                "(1_i32..grid.columns())",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/spanning.rs",
+                "(0_i32..grid.lines_per_column())",
+                "(0_i32..=grid.lines_per_column())",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/spanning.rs",
+                "column > 0_i32 &&",
+                "column > 1_i32 &&",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/spanning.rs",
+                "line < grid.lines_per_column()",
+                "line <= grid.lines_per_column()",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/spanning.rs",
+                "column.checked_sub(i32::from(earlier))?",
+                "column.checked_add(i32::from(earlier))?",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/spanning.rs",
+                "start.min(last)",
+                "start.max(last)",
             ),
         ]);
     }

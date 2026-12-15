@@ -1695,6 +1695,44 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "4.1.11",
+            0,
+            "the heading is set from the previous column",
+            "the heading is set from the last column",
+        ),
+        (
+            "4.1.11",
+            0,
+            "appears before the block direction center",
+            "appears beyond the block direction center",
+        ),
+        (
+            "4.1.11",
+            0,
+            "If the heading block appears after the block direction center",
+            "If the heading block appears before the central line",
+        ),
+        (
+            "4.1.11",
+            0,
+            "the heading block is set from previous columns",
+            "the heading block exceeds the grid",
+        ),
+        (
+            "4.1.11",
+            1,
+            "先頭の段を開始する段とする",
+            "末尾の段を開始する段とする",
+        ),
+        ("4.1.11", 1, "例えば1/2未満の位置", "例えば1/2以下の位置"),
+        ("4.1.11", 1, "すぐ上の段とする", "すぐ下の段とする"),
+        (
+            "4.1.11",
+            1,
+            "版面の領域をはみ出した場合は，上の段にする",
+            "版面の領域をはみ出した場合は，下の段にする",
+        ),
+        (
             "4.1.10",
             0,
             "only two lines of kihon-hanmen are left for the heading",
