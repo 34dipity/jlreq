@@ -3900,9 +3900,14 @@ fn wire_document_shares_cut_in_headings_with_two_or_three_body_lines() {
         assert_eq!(rows[5]["measure"], 128);
         request["blocks"][0]["text"] = wrap_paragraph(5)["text"].clone();
         let short = document_body("cut-in-two", &request).expect("two body lines");
-        assert_eq!(short["lines"][1]["measure"], 72);
-        assert_eq!(short["lines"][2]["measure"], 72);
-        assert_eq!(short["lines"][3]["measure"], 128);
+        assert_eq!(
+            json!([
+                short["lines"][1]["measure"],
+                short["lines"][2]["measure"],
+                short["lines"][3]["measure"]
+            ]),
+            json!([72, 72, 128])
+        );
     }
 }
 

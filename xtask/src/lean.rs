@@ -2760,8 +2760,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/footnotes.rs",
-            "plan\n                .with_heading(index, heading)",
-            "plan\n                .with_heading(0, heading)",
+            "plan.with_heading(index, title)",
+            "plan.with_heading(0, title)",
         ),
         (
             "crates/jlreq-conformance/src/footnotes.rs",

@@ -246,9 +246,11 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
             if parts.0.text().source().is_empty() {
                 return Ok(refusal(block.id, "layout.heading-does-not-fit", 0..0));
             }
-            plan = plan
-                .with_heading(index, heading)
-                .map_err(|e| e.code().as_str())?;
+            plan = match heading {
+                super::validation::Heading::Block(title) => plan.with_heading(index, title),
+                super::validation::Heading::Inline(title) => plan.with_inline_heading(index, title),
+            }
+            .map_err(|e| e.code().as_str())?;
         }
         indexes.insert(block.id, index);
         paragraphs.push(parts);
@@ -346,6 +348,10 @@ fn page_result(
     let (wrapped, relative) = (0..input.figures.len())
         .partition(|i| input.figures.get(*i).is_some_and(|f| f.2.is_some()));
     let mut out = PageRows {
+        shared: input
+            .blocks
+            .iter()
+            .any(|block| matches!(block.heading, Some(super::validation::Heading::Inline(_)))),
         wrapped,
         relative,
         ..PageRows::default()
@@ -365,6 +371,7 @@ fn page_result(
 
 #[derive(Default)]
 struct PageRows {
+    shared: bool,
     wrapped: Vec<usize>,
     relative: Vec<usize>,
     rows: Vec<Value>,
@@ -436,7 +443,7 @@ impl PageRows {
                 self.count = self.count.checked_add(1).ok_or("too many illustrations")?;
             }
             let mut row = json!({"block_id":id,"line":line});
-            if !self.wrapped.is_empty() && block.heading.is_none() {
+            if (self.shared || !self.wrapped.is_empty()) && block.heading.is_none() {
                 let fields = row.as_object_mut().ok_or("missing document row")?;
                 fields.insert("measure".into(), Value::from(measure.units()));
             }

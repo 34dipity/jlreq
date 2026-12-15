@@ -204,6 +204,35 @@ Each resulting dimension must fit a positive signed 32-bit integer.
 Only adjacent lines and adjacent columns contribute gaps.
 Vertical writing exchanges physical width and height.
 
+### Headings beside body text
+
+Use `run-in-heading` or `cut-in-heading` for a measured block immediately before a nonempty paragraph.
+Both require a page grid.
+Keep the heading text and its byte offsets separate from the paragraph.
+Every body row in a document with either kind reports its available `measure`.
+The heading and the first body row share a page, column, and line slot.
+
+A [run-in heading](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_runin_heading) stays on one line, even at the column foot.
+Its `gap` defaults to one body em.
+An explicit gap can be zero.
+
+For a [cut-in heading](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_cutin_heading), supply the measured title without a label or number.
+Count one character per shaped cluster.
+Use one line through six characters, two through twenty, and three from twenty-one.
+The Japanese text includes twenty-one in the last group.
+Round the count per line up and put the shorter line last.
+Supply legal break opportunities at the resulting boundaries.
+
+A single heading line spans two body lines.
+Longer headings span three.
+Set `compact_foot` to `true` to fit a two-line heading into the last two slots when its measured depth permits.
+The indent defaults to half a body em and the internal gap to one quarter of a heading em.
+To override both, give `spacing` nonnegative `indent` and `line_gap` values.
+Leave at least one body em after the widest line by default.
+The optional `gap` overrides the lower bound.
+Round the reserved width up to a whole number of body cells.
+The title must leave a positive measure for body text.
+
 ### Horizontal footnotes
 
 A paginated horizontal document can include a `notes` array.

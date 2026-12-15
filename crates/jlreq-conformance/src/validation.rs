@@ -283,10 +283,16 @@ pub(crate) struct DocumentInput<'a> {
     pub(crate) tables: Vec<TableInput<'a>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Heading {
+    Block(jlreq_core::BlockHeading),
+    Inline(jlreq_core::InlineHeading),
+}
+
 pub(crate) struct DocumentBlock<'a> {
     pub(crate) id: &'a str,
     pub(crate) paragraph: Value,
-    pub(crate) heading: Option<jlreq_core::BlockHeading>,
+    pub(crate) heading: Option<Heading>,
 }
 
 fn line_minima(value: &Value) -> Result<(u16, u16), ValidationError> {
@@ -337,10 +343,52 @@ fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
         .map_err(|e| ValidationError::from(e.to_string()).field("page dimension exceeds i32"))
 }
 
-fn block_heading(
-    block: &Map<String, Value>,
-) -> Result<Option<jlreq_core::BlockHeading>, ValidationError> {
-    if string(block.get("kind"), "block kind")? == "paragraph" {
+fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, ValidationError> {
+    use jlreq_core::{BlockExtent, InlineExtent, InlineHeading};
+    let mut title = if cut {
+        only_fields(
+            block,
+            &["id", "kind", "text", "gap", "spacing", "compact_foot"],
+            "cut-in heading",
+        )?;
+        InlineHeading::cut_in()
+    } else {
+        only_fields(block, &["id", "kind", "text", "gap"], "run-in heading")?;
+        InlineHeading::run_in()
+    };
+    let length = |items: &Map<String, Value>, key: &str| non_negative_i32(items.get(key), key);
+    if let Some(value) = block.get("gap") {
+        title = title
+            .with_gap(InlineExtent::from_units(non_negative_i32(
+                Some(value),
+                "gap",
+            )?))
+            .map_err(|e| e.to_string())?;
+    }
+    if let Some(value) = block.get("spacing") {
+        let spacing = object(value, "spacing")?;
+        only_fields(spacing, &["indent", "line_gap"], "spacing")?;
+        title = title
+            .with_cut_in_spacing(
+                InlineExtent::from_units(length(spacing, "indent")?),
+                BlockExtent::from_units(length(spacing, "line_gap")?),
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    if let Some(value) = block.get("compact_foot")
+        && value.as_bool().ok_or("invalid compact_foot")?
+    {
+        title = title.with_compact_foot().map_err(|e| e.to_string())?;
+    }
+    Ok(Heading::Inline(title))
+}
+
+fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, ValidationError> {
+    let kind = string(block.get("kind"), "block kind")?;
+    if matches!(kind, "run-in-heading" | "cut-in-heading") {
+        return shared_heading(block, kind == "cut-in-heading").map(Some);
+    }
+    if kind == "paragraph" {
         only_fields(block, &["id", "kind", "text"], "paragraph")?;
         return Ok(None);
     }
@@ -376,7 +424,7 @@ fn block_heading(
     if even_end == Some("move") {
         heading = heading.move_from_even_page();
     }
-    Ok(Some(heading))
+    Ok(Some(Heading::Block(heading)))
 }
 
 fn paragraph_block<'a>(

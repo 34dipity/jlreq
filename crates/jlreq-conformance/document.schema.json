@@ -54,7 +54,14 @@
         "page": {"$ref": "#/$defs/page"},
         "blocks": {
           "type": "array",
-          "items": {"oneOf": [{"$ref": "#/$defs/paragraph"}, {"$ref": "#/$defs/heading"}]}
+          "items": {
+            "oneOf": [
+              {"$ref": "#/$defs/paragraph"},
+              {"$ref": "#/$defs/heading"},
+              {"$ref": "#/$defs/runInHeading"},
+              {"$ref": "#/$defs/cutInHeading"}
+            ]
+          }
         },
         "notes": {"type": "array", "items": {"$ref": "#/$defs/note"}},
         "illustrations": {"type": "array", "items": {"$ref": "#/$defs/illustration"}},
@@ -100,6 +107,38 @@
         "line_span": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
         "even_page_end": {"enum": ["keep", "move"]},
         "break_before": {"enum": ["auto", "column", "page", "recto", "verso"]}
+      }
+    },
+    "runInHeading": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "text"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "kind": {"const": "run-in-heading"},
+        "text": {"$ref": "#/$defs/measuredText"},
+        "gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"}
+      }
+    },
+    "cutInHeading": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "text"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "kind": {"const": "cut-in-heading"},
+        "text": {"$ref": "#/$defs/measuredText"},
+        "gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+        "spacing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["indent", "line_gap"],
+          "properties": {
+            "indent": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
+            "line_gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"}
+          }
+        },
+        "compact_foot": {"type": "boolean"}
       }
     },
     "measuredText": {

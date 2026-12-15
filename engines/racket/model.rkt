@@ -33,6 +33,7 @@
          (struct-out paragraph)
          (struct-out page-grid)
          (struct-out block-heading)
+         (struct-out inline-title)
          (struct-out measured-block)
          (struct-out measured-document)
          (struct-out measured-note)
@@ -303,7 +304,9 @@
              (measured-field line "invalid page labels" (lambda () (page-labels body)))))
 
 (struct block-heading ([span : Positive-Integer] [move-even? : Boolean] [boundary : String]) #:transparent)
-(struct measured-block ([id : String] [text : paragraph] [heading : (Option block-heading)]) #:transparent)
+(struct inline-title ([cut? : Boolean] [gap : (Option Natural)] [spacing : (Option (Pairof Natural Natural))]
+                      [compact? : Boolean]) #:transparent)
+(struct measured-block ([id : String] [text : paragraph] [heading : (Option (U block-heading inline-title))]) #:transparent)
 (struct measured-note ([block : measured-block] [target : String] [offset : Natural] [inset : Natural]) #:transparent)
 (struct wrap-setting ([side : String] [gap : (Option Natural)] [least : Positive-Integer]) #:transparent)
 (struct picture ([id : String] [target : String] [offset : Natural] [size : extent]
@@ -328,13 +331,26 @@
 (: parse-block (-> Json String Positive-Integer (Option Positive-Integer) (-> StyleInput Void) measured-block))
 (define (parse-block value mode measure line check-style)
   (define body (measured-field line "invalid block" (lambda () (want-object "block" value))))
-  (define heading : (Option block-heading)
+  (define heading : (Option (U block-heading inline-title))
     (measured-field line "invalid block"
       (lambda ()
         (cond
           [(equal? (require-field body 'kind) "paragraph")
            (closed! "paragraph" body '(id kind text))
            #f]
+          [(member (require-field body 'kind) '("run-in-heading" "cut-in-heading"))
+           (define cut? (equal? (require-field body 'kind) "cut-in-heading"))
+           (closed! "heading" body (if cut? '(id kind text gap spacing compact_foot) '(id kind text gap)))
+           (define compact (hash-ref body 'compact_foot (lambda () #f)))
+           (unless (boolean? compact) (fail-input "invalid compact_foot"))
+           (define spacing
+             (and (hash-has-key? body 'spacing)
+                  (let ([parts (want-object "spacing" (require-field body 'spacing))])
+                    (closed! "spacing" parts '(indent line_gap))
+                    (cons (want-non-negative "indent" (require-field parts 'indent))
+                          (want-non-negative "line_gap" (require-field parts 'line_gap))))))
+           (inline-title cut? (and (hash-has-key? body 'gap) (want-non-negative "gap" (require-field body 'gap)))
+                         spacing compact)]
           [(equal? (require-field body 'kind) "heading")
            (closed! "heading" body '(id kind text line_span even_page_end break_before))
            (define move (hash-ref body 'even_page_end (lambda () "keep")))

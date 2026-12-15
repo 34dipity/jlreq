@@ -829,7 +829,29 @@ type page_grid = {
 
 type heading_start = Auto | Column | Page | Recto | Verso
 
-type heading = { slots : int; move_even : bool; boundary : heading_start }
+type block_heading = { slots : int; move_even : bool; boundary : heading_start }
+type inline_title = { cut : bool; clearance : int option; spacing : (int * int) option; compact : bool }
+type heading = Heading of block_heading | Shared of inline_title
+
+let shared = function Some (Shared _) -> true | Some (Heading _) | None -> false
+
+let title_ranges title paragraph =
+  let clusters = paragraph.Paragraph.text.Model.clusters in
+  let count = Array.length clusters in
+  let rows = if not title.cut || count <= 6 then 1 else if count <= 20 then 2 else 3 in
+  let stride = (count + rows - 1) / rows in
+  Array.init rows (fun i ->
+    let first = i * stride in
+    let last = min count (first + stride) - 1 in
+    clusters.(first).Model.first, clusters.(last).Model.last, paragraph.Paragraph.line_extent)
+
+let title_frame grid title paragraph slot =
+  let rows = Array.length (title_ranges title paragraph) in
+  let slots = if rows = 1 || (title.compact && rows = 2 && grid.capacity - slot = 2)
+    then 2 else 3 in
+  let em = paragraph.Paragraph.text.Model.size.Model.block in
+  let inset,gap = Option.value ~default:((grid.em + 1) / 2,(em + 3) / 4) title.spacing in
+  if title.cut then slots,inset,gap else 1,0,0
 
 let advance grid (ordinal, slot) count =
   (ordinal + ((slot + count) / grid.capacity), (slot + count) mod grid.capacity)
@@ -870,20 +892,23 @@ let heading_first grid start group =
   in
   if fits first then Some first else None
 
-let place_heading grid start group rows =
-  match heading_first grid start group with
+let place_heading grid start title paragraph rows =
+  let leading = grid.line_step - grid.em in
+  let settings = match title with
+    | Heading group -> Option.map (fun first -> first,(group.slots,0,leading)) (heading_first grid start group)
+    | Shared shared_title -> Some (start,title_frame grid shared_title paragraph (snd start)) in
+  match settings with
   | None -> None
-  | Some first ->
-  let gap = grid.line_step - grid.em in
+  | Some (first,(slots,inset,gap)) ->
   if List.is_empty rows || List.exists (fun (n, _) -> n <= 0) rows then None
   else
-    let reserved = group.slots * grid.line_step in
+    let reserved = slots * grid.line_step - leading + gap in
     let spare = List.fold_left (fun free (depth, _) -> free - depth - gap) reserved rows in
     if spare < 0 then None
     else
       let leading = (snd first * grid.line_step) + (spare / 2) in
       let place at (depth, fields) =
-        (at + depth + gap, position_row grid (fst first) at depth fields)
+        (at + depth + gap, position_row ~inset grid (fst first) at depth fields)
       in
       let _, placed = List.fold_left_map place leading rows in
       Some placed
@@ -1159,6 +1184,19 @@ let document_block number mode measure value =
     | "paragraph" ->
       closed "paragraph" value [ "id"; "kind"; "text" ];
       None
+    | "run-in-heading" | "cut-in-heading" as kind ->
+      let cut = String.equal kind "cut-in-heading" in
+      let common = ["id";"kind";"text";"gap"] in
+      closed "heading" value (if cut then "spacing"::"compact_foot"::common else common);
+      let clearance = Option.map (non_negative "gap") (object_field "heading" value "gap") in
+      let spacing = Option.map (fun fields ->
+        closed "spacing" fields ["indent";"line_gap"];
+        non_negative "indent" (required "spacing" fields "indent"),
+        non_negative "line_gap" (required "spacing" fields "line_gap"))
+        (object_field "heading" value "spacing") in
+      let compact = match object_field "heading" value "compact_foot" with
+        | None -> false | Some flag -> if flag = Json.Bool true then true else if flag = Json.Bool false then false else fail "invalid compact_foot" in
+      Some (Shared {cut;clearance;spacing;compact})
     | "heading" ->
       closed "heading" value [ "id"; "kind"; "text"; "line_span"; "even_page_end"; "break_before" ];
       let slots = integer_field "heading" value "line_span" in
@@ -1180,7 +1218,7 @@ let document_block number mode measure value =
           | "verso" -> Verso
           | _ -> fail "invalid heading start"
       in
-      Some { slots; move_even; boundary }
+      Some (Heading { slots; move_even; boundary })
     | _ -> fail "unknown block kind")
   in
   let id = document_field number "invalid block id" (fun () ->
@@ -1290,7 +1328,7 @@ type dividable = {
   both : bool;
 }
 
-type strip = int * int * (int * int) option
+type strip = int * int * (int * int) option * bool
 type page_state = (int * int * int * strip list * int list * int * bool * int option * bool)
                   * (int * int * int) list * int option
 type page_cut = {
@@ -1320,7 +1358,7 @@ end)
 
 let reserve_strip grid active slice_start slice_end pictures slot =
   let step = grid.line_step and width = grid.measure and cell = grid.em in
-  let first = List.fold_left (fun edge (_,b,_) -> max b edge) slot active in
+  let first = List.fold_left (fun edge (_,b,_,_) -> max b edge) slot active in
   let reserve (edge,bands,added) pic =
     if pic.offset < Int64.of_int slice_start || pic.offset >= Int64.of_int slice_end then edge,bands,added
     else
@@ -1331,28 +1369,29 @@ let reserve_strip grid active slice_start slice_end pictures slot =
         if measure < least * cell || measure * 4 <= width then None
         else if String.equal side "inline-start" then Some (width - measure,width)
         else Some (0,measure)) in
-      stop, (edge,stop,limits)::bands, (pic,edge)::added in
+      stop, (edge,stop,limits,false)::bands, (pic,edge)::added in
   let bottom,bands,images = List.fold_left reserve (first,[],[]) pictures in
   bottom, active @ List.rev bands, List.rev images
 
-let line_strip grid pictures (column,slot,total,active,limits,_,_,room,_) slice_start slice_end depth =
+let line_strip grid pictures (column,slot,total,active,limits,_,keep,room,_) slice_start slice_end depth =
   let step = grid.line_step in
   let bottom,bands,images = reserve_strip grid active slice_start slice_end pictures slot in
   let rec seek row =
     let stop = row + ((depth + step - grid.em + step - 1) / step) in
     let rec fit left right = function
       | [] ->
-        let pending = List.filter (fun (_,b,_) -> stop < b) bands in
+        let pending = List.filter (fun (_,b,_,_) -> stop < b) bands in
         let cut = {slice_start;slice_end;absolute = column;row;shift = left;
                    available = right-left;images;notes=[];tables=[]} in
-        Some ((column,stop,total+1,pending,List.filter (fun n -> n > total+1) limits,0,false,room,false),cut)
-      | (a,b,limits)::rest ->
+        let held = List.exists (fun (_,_,_,locked) -> locked) pending in
+        Some ((column,stop,total+1,pending,List.filter (fun n -> n > total+1) limits,0,held,room,false),cut)
+      | (a,b,limits,_)::rest ->
         if b <= row || stop <= a then fit left right rest
         else match limits with
         | Some (lo,hi) when max left lo < min right hi -> fit (max left lo) (min right hi) rest
         | Some _ | None -> seek b
     in
-    if stop > grid.capacity then None else fit 0 grid.measure bands
+    if stop > grid.capacity || (keep && active <> [] && row <> slot) then None else fit 0 grid.measure bands
   in
   if bottom > grid.capacity then None else seek slot
 
@@ -1366,8 +1405,28 @@ let vacancy grid used room =
 let note_depth first one =
   let depth = one.Layout.block_extent in depth + (depth+1)/2 + (if first then 2 else 0)
 
+let shared_strip grid paragraph style (title : inline_title) (column,slot,total,bands,limits,_,_,room,_) slice_start slice_end is_last =
+  let ranges = title_ranges title paragraph in
+  if not (Array.exists (fun (a,b,_) -> a = slice_start && b = slice_end) ranges) then None else
+  let row = List.fold_left (fun used (_,b,_,_) -> max b used) slot bands in
+  let slots,inset,gap = title_frame grid title paragraph row in
+  let stop = row + slots in
+  if stop > grid.capacity || vacancy grid stop room < 0 then None else
+  let lines = (Pipeline.render_measures paragraph style ranges).Layout.lines in
+  let required = List.fold_left (fun size one ->
+    max size (one.Layout.inline_origin + one.Layout.inline_extent)) 0 lines
+    + inset + Option.value ~default:grid.em title.clearance in
+  let occupied = if title.cut then (required+grid.em-1)/grid.em*grid.em else required in
+  let depth = List.fold_left (fun sum one -> sum + gap + one.Layout.block_extent) (-gap) lines in
+  if occupied >= grid.measure || depth > (slots-1)*grid.line_step+grid.em then None else
+  let active = if is_last then [row,stop,Some (occupied,grid.measure),true] else [] in
+  let pending = List.filter (fun n -> n > total+1) limits in
+  let state = column,row,total+1,active,pending,(if is_last then 0 else depth),is_last,room,false in
+  let cut = {slice_start;slice_end;absolute=column;row;shift=0;available=grid.measure;images=[];notes=[];tables=[]} in
+  Some (state,cut)
+
 let title_strip grid group (column,slot,total,bands,limits,prior,_,room,_) slice_start slice_end depth is_last =
-  let used = List.fold_left (fun edge (_,b,_) -> max b edge) slot bands in
+  let used = List.fold_left (fun edge (_,b,_,_) -> max b edge) slot bands in
   match heading_first grid (column,used) group with
   | None -> None
   | Some (absolute,row) ->
@@ -1402,8 +1461,8 @@ let add_space (high,low) amount =
   high + (amount / base) + (sum / base), sum mod base
 
 let release_notes grid marks cost (state,cut) =
-  let base,slot,total,bands,limits,_,_,room,_ = state in
-  let occupied = List.fold_left (fun edge (_,b,_) -> max b edge) slot bands in
+  let base,slot,total,bands,limits,_,keep,room,_ = state in
+  let occupied = List.fold_left (fun edge (_,b,_,_) -> max b edge) slot bands in
   let reserve ((ordinal,used,left,score,placed) as prior) (at,row) =
     if at < cut.slice_start || at >= cut.slice_end then prior
     else
@@ -1420,11 +1479,11 @@ let release_notes grid marks cost (state,cut) =
     let dest,_,remaining,space,placed =
       List.fold_left reserve (base,occupied,room,cost,[]) marks in
     let next,active = if dest = base then slot,bands else 0,[] in
-    Some ((dest,next,total,active,limits,0,false,remaining,false),{cut with notes=List.rev placed},space)
+    Some ((dest,next,total,active,limits,0,keep,remaining,false),{cut with notes=List.rev placed},space)
 
 let release_tables grid tables blocked ((state,cut,cost) as original) =
   let column,slot,total,bands,limits,_,_,room,_ = state in
-  let used = List.fold_left (fun edge (_,b,_) -> max b edge) slot bands in
+  let used = List.fold_left (fun edge (_,b,_,_) -> max b edge) slot bands in
   let step = grid.line_step and gap = grid.line_step - grid.em in
   let move (ordinal,at,free,charge,parts) =
     let slack = max 0 (vacancy grid at free) in
@@ -1476,7 +1535,7 @@ let enter_booking grid ((base,_,reserved,price,entries,shift) as flow) =
   | None -> flow
   | Some next ->
     let col,slot,total,bands,limits,_,_,room,_ = base in
-    let used = List.fold_left (fun edge (_,b,_) -> max edge b) slot bands in
+    let used = List.fold_left (fun edge (_,b,_,_) -> max edge b) slot bands in
     let slack = max 0 (vacancy grid used room) in
     (col+1,next,total,[],limits,0,false,None,true),[],None,
       add_space price (slack*slack),entries,shift
@@ -1487,7 +1546,7 @@ let place_plate grid source final flow pic =
   let step = grid.line_step and gap = grid.line_step-grid.em in
   let height = pic.dimensions.Model.block in
   let slots = (height+gap+step-1)/step in
-  let used = List.fold_left (fun edge (_,b,_) -> max b edge) slot bands in
+  let used = List.fold_left (fun edge (_,b,_,_) -> max b edge) slot bands in
   let bottom = match room with Some free -> max 0 (free-gap) | None -> column_depth grid in
   let free = max 0 (bottom - used*step) in
   let draw ordinal at placement =
@@ -1576,10 +1635,14 @@ let page_search grid inputs registrations tables =
           let widow = if retry.(source) then paragraph.Paragraph.widow else Paragraph.No_widow in
           let extend (((over,rest,space),steps) as path) =
             let (column,slot,total,bands,limits,prior,keep,room,split),trail,booked = here in
-            if index = last || String.length paragraph.Paragraph.text.Model.source = 0 then
+            let paired = source+1 < count &&
+            (let _,role,body,_,_ = inputs.(source+1) in
+             Option.is_none role && String.length body.Paragraph.text.Model.source > 0) in
+          if shared heading && not paired then () else
+          if index = last || String.length paragraph.Paragraph.text.Model.source = 0 then
               retain (source+1,0) ((column,slot,0,bands,[],0,keep,room,false),trail,booked) path
             else
-            let used = List.fold_left (fun edge (_,b,_) -> max b edge) slot bands in
+            let used = List.fold_left (fun edge (_,b,_,_) -> max b edge) slot bands in
             let slack = max 0 (vacancy grid used room) in
             let carried = split || (slot = 0 && Option.is_some room) in
             let pending = if total = 0 then limits else (total+grid.widow_lines)::limits in
@@ -1592,7 +1655,9 @@ let page_search grid inputs registrations tables =
                 let penalty = 1_000_000_000 in
                 let attempt at =
                   let opened = match heading with
-                    | Some group -> title_strip grid group at (offset index) (offset i) depth is_last
+                    | Some (Shared title) -> shared_strip grid paragraph style title at (offset index) (offset i) is_last
+                        |> Option.map (fun (state,cut) -> state,cut,space)
+                    | Some (Heading group) -> title_strip grid group at (offset index) (offset i) depth is_last
                         |> Option.map (fun (state,cut) -> state,cut,space)
                     | None ->
                       let wrapped = List.filter (fun p -> Option.is_some p.wrap) pictures in
@@ -1643,9 +1708,10 @@ let page_search grid inputs registrations tables =
                 attempt (column,slot,total,bands,(if carried then pending else limits),prior,keep,room,false);
                 let allow = match heading with
                   | None -> (slot > 0 || Option.is_some room) && not keep
-                  | Some group -> prior = 0 && (used > 0 || Option.is_some room) && (Option.is_some booked || group.boundary = Auto) in
+                  | Some (Shared _) -> prior = 0 && (used > 0 || Option.is_some room)
+                  | Some (Heading group) -> prior = 0 && (used > 0 || Option.is_some room) && (Option.is_some booked || group.boundary = Auto) in
                 if allow then attempt (column+1,Option.value ~default:0 booked,total,[],pending,0,false,None,false);
-                if Option.is_some booked && Option.is_none heading then
+                if Option.is_some booked && Option.is_none heading && (not keep || bands = []) then
                   attempt (column+2,0,total,[],pending,0,false,None,false)
               end;
               if i < last && not finish.Pipeline.candidate_mandatory then offer (i+1)
@@ -1718,6 +1784,8 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
     | [] -> Ok (Array.of_list (List.rev acc))
     | (key,(_,_,Error index))::_ -> Error (refuse key break_inside_construct (index,index))
     | (key,(heading,_,Ok (paragraph,style)))::rest ->
+      let paragraph = if shared heading && paragraph.Paragraph.alignment = Paragraph.Justify
+        then {paragraph with Paragraph.alignment = Paragraph.Start} else paragraph in
       let ordered = Option.value ~default:[] (By_id.find_opt key plates)
         |> List.stable_sort (fun a b -> compare a.offset b.offset) in
       if Option.is_some heading && String.length paragraph.Paragraph.text.Model.source = 0 then
@@ -1772,6 +1840,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
        let code = if Option.is_some heading then "layout.heading-does-not-fit" else "layout.line-does-not-fit" in
        refuse key code (0,String.length paragraph.Paragraph.text.Model.source)
      | Ok groups ->
+       let sharing = Array.exists (fun (_,title,_,_,_) -> shared title) sources in
        let render index steps =
          let key,heading,paragraph,style,_ = sources.(index) in
          let cuts = Array.of_list (List.map (fun step -> step.slice_start,step.slice_end,step.available) steps) in
@@ -1785,7 +1854,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
              [("block_id",Json.String pic.picture_id);("illustration",meta)] in
          let row step line =
            let fields = [("block_id",Json.String key);("line",json_of_line line)] @
-               (if List.exists (fun p -> Option.is_some p.wrap) pictures then [("measure",Json.of_int step.available)] else []) in
+               (if sharing || List.exists (fun p -> Option.is_some p.wrap) pictures then [("measure",Json.of_int step.available)] else []) in
            let main = position_row ~inset:step.shift grid step.absolute (step.row*grid.line_step) grid.em fields in
            List.map (picture step.absolute) step.images @ (main::step.tables) in
          let rows = match heading,steps with
@@ -1793,7 +1862,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
            | Some group,first::_ ->
              let fields = List.map (fun line ->
                line.Layout.block_extent, [("block_id",Json.String key);("line",json_of_line line)]) output.Layout.lines in
-             (match place_heading grid (first.absolute,first.row) group fields with
+             (match place_heading grid (first.absolute,first.row) group paragraph fields with
               | Some rows -> rows @ List.concat_map (fun step -> step.tables) steps
               | None -> fail "invalid heading positions")
            | Some _,[] -> fail "missing heading" in
@@ -1804,7 +1873,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
        let placed, reports = List.split data in
        let finish start size shallow rows =
          match start with
-         | Some first when List.is_empty pictures && List.is_empty footnotes && List.is_empty tables && grid.orphan_lines = 1 && grid.widow_lines = 1 && shallow ->
+         | Some first when not sharing && List.is_empty pictures && List.is_empty footnotes && List.is_empty tables && grid.orphan_lines = 1 && grid.widow_lines = 1 && shallow ->
            balance_ending grid first (advance grid first size) rows
          | Some _ | None -> rows in
        let gather (start,size,shallow,rows) part (heading,cuts,fits) =
@@ -1814,7 +1883,8 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
              | None,first::_ -> Some (first.absolute,first.row)
              | _ -> start in
            begin_at, size+List.length part, shallow && fits, List.rev_append part rows
-         | Some group ->
+         | Some (Shared _) -> None,0,true,List.rev_append part rows
+         | Some (Heading group) ->
            let preceding = match group.boundary with
              | Page | Recto | Verso -> finish start size shallow rows
              | Column | Auto -> rows in

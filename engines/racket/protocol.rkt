@@ -449,16 +449,20 @@
                                 'x (if vertical? across inline))
                       'y (if vertical? inline start))))
 
-(: place-heading (-> page-grid Integer block-heading String (Listof line)
+(: place-heading (-> page-grid Integer (U block-heading inline-title) measured-block (Listof line)
                      (Option (Pairof Integer (Listof page-row)))))
-(define (place-heading grid initial heading id rows)
-  (define first (heading-origin grid initial heading))
-  (define span (block-heading-span heading))
+(define (place-heading grid initial heading block rows)
+  (define first (if (block-heading? heading) (heading-origin grid initial heading) initial))
+  (define id (measured-block-id block))
   (define capacity (page-grid-lines grid))
   (define step (page-grid-line-step grid))
-  (define gap (- step (page-grid-em grid)))
+  (define leading (- step (page-grid-em grid)))
+  (define-values (span inset gap)
+    (if (inline-title? heading)
+        (inline-frame grid (remainder initial capacity) heading (measured-block-text block))
+        (values (block-heading-span heading) 0 leading)))
   (define spare
-    (- (* span step) (for/sum : Integer ([one (in-list rows)]) (+ gap (line-block-extent one)))))
+    (- (+ (* span step) gap) leading (for/sum : Integer ([one (in-list rows)]) (+ gap (line-block-extent one)))))
   (and (pair? rows) first (>= spare 0)
        (andmap (lambda ([one : line]) (positive? (line-block-extent one))) rows)
        (let-values ([(placed end)
@@ -467,7 +471,7 @@
                                ([one (in-list rows)])
                        (define depth (line-block-extent one))
                        (define data : JsonObject (hasheq 'block_id id 'line (line->json one)))
-                       (values (cons (position-row grid (quotient first capacity) at depth data) placed)
+                       (values (cons (position-inset-row grid (quotient first capacity) at depth inset data) placed)
                                (+ at depth gap)))])
          (cons (+ first span) (reverse placed)))))
 
@@ -675,6 +679,7 @@
 (: paginated-answer (-> measured-document page-grid Json (Listof picture) JsonObject))
 (define (paginated-answer doc grid geometry pictures)
   (define blocks (measured-document-blocks doc))
+  (define shared? (ormap (lambda ([block : measured-block]) (inline-title? (measured-block-heading block))) blocks))
   (define step (page-grid-line-step grid))
   (define width (page-grid-measure grid))
   (define em (page-grid-em grid))
@@ -718,7 +723,7 @@
                                                   [one (in-list (paginated-lines result))])
           (define col (page-cut-column cut))
           (define fields : JsonObject
-            (if (not (ormap picture-wrap pictures))
+            (if (not (or shared? (ormap picture-wrap pictures)))
                (hasheq 'line (line->json one) 'block_id id)
                (hasheq 'line (line->json one) 'block_id id 'measure (page-cut-measure cut))))
           (define body (position-inset-row grid col (* step (page-cut-slot cut)) em (page-cut-inset cut) fields))
@@ -731,7 +736,7 @@
        (+ (* (page-grid-lines grid) (page-cut-column cut)) (page-cut-slot cut)))
      (define (finish [start : (Option Integer)] [count : Integer] [shallow? : Boolean]
                      [rows : (Listof page-row)]) : (Listof page-row)
-       (if (and start shallow? (null? pictures) (null? tables) (null? (measured-document-notes doc)) (= 1 (page-grid-orphans grid) (page-grid-widows grid)))
+       (if (and start shallow? (not shared?) (null? pictures) (null? tables) (null? (measured-document-notes doc)) (= 1 (page-grid-orphans grid) (page-grid-widows grid)))
            (balance-ending grid start (+ start count) rows)
            rows))
      (define (assemble [results : (Listof paginated)]) : (Listof page-row)
@@ -745,10 +750,10 @@
            (cond
              [title
               (unless (pair? cuts) (fail "missing heading"))
-              (define dest (place-heading grid (at (car cuts)) title (measured-block-id block) lines))
+              (define dest (place-heading grid (at (car cuts)) title block lines))
               (unless dest (fail "invalid heading positions"))
               (define previous
-                (if (member (block-heading-boundary title) '("page" "recto" "verso"))
+                (if (and (block-heading? title) (member (block-heading-boundary title) '("page" "recto" "verso")))
                     (finish first size fits? rows) rows))
               (values #f 0 #t (for/fold ([acc : (Listof page-row) (append (reverse (cdr dest)) previous)])
                                           ([cut (in-list cuts)]) (plates cut acc)))]

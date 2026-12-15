@@ -31,6 +31,7 @@
          prepare-page-source
          compose-pages
          heading-origin
+         inline-frame
          (struct-out marked-line)
          (struct-out table-part)
          (struct-out placed-picture)
@@ -2054,7 +2055,7 @@
       [else (walk (add1 index))])))
 
 
-(struct strip ([first : Integer] [end : Integer] [left : Integer] [right : Integer]) #:transparent)
+(struct strip ([first : Integer] [end : Integer] [left : Integer] [right : Integer] [heading? : Boolean]) #:transparent)
 (define-type Images (Listof (Pairof picture Integer)))
 (struct marked-line ([id : String] [item : line] [note : measured-note]) #:transparent)
 (struct table-part ([item : measured-table] [column : Integer] [first : Integer] [end : Integer]
@@ -2068,7 +2069,7 @@
                   [plates : (Listof placed-picture)] [shift : (Option Integer)]) #:transparent)
 (struct page-state ([source : Natural] [start : Natural] [column : Integer] [slot : Integer] [total : Integer]
                     [active : (Listof strip)] [pending : (Listof Integer)]
-                    [taken : Integer] [keep? : Boolean] [room : (Option Integer)] [split? : Boolean]
+                    [taken : Integer] [advance : Integer] [keep? : Boolean] [room : (Option Integer)] [split? : Boolean]
                     [trail : (Listof movable)] [booked : (Option Integer)]) #:transparent)
 (struct page-path ([price : cost] [space : Integer] [cuts : (Listof page-cut)]) #:transparent)
 (struct ticket ([state : page-state] [price : cost] [space : Integer]) #:transparent)
@@ -2282,6 +2283,55 @@
             row))
       rows))
 
+(: title-lines (-> inline-title paragraph Positive-Integer))
+(define (title-lines title para)
+  (define count (vector-length (paragraph-clusters para)))
+  (cond [(or (not (inline-title-cut? title)) (<= count 6)) 1]
+        [(<= count 20) 2]
+        [else 3]))
+
+(: inline-frame (-> page-grid Integer inline-title paragraph (Values Integer Integer Integer)))
+(define (inline-frame grid at title para)
+  (define rows (title-lines title para))
+  (define spacing (inline-title-spacing title))
+  (define short? (and (inline-title-compact? title) (= rows 2) (= (- (page-grid-lines grid) at) 2)))
+  (if (inline-title-cut? title)
+      (values (if (or (= rows 1) short?) 2 3)
+              (if spacing (car spacing) (quotient (add1 (page-grid-em grid)) 2))
+              (if spacing (cdr spacing) (quotient (+ (extent-block (paragraph-size para)) 3) 4)))
+      (values 1 0 0)))
+
+(: inline-strip (-> page-grid inline-title paragraph page-state BreakRange line Boolean
+                    (Option (Pairof page-state page-cut))))
+(define (inline-strip grid title para state span one final?)
+  (define at (reserved-end state))
+  (define-values (slots indent gap) (inline-frame grid at title para))
+  (define stop (+ at slots))
+  (define glyphs (paragraph-clusters para))
+  (define count (vector-length glyphs))
+  (define rows (title-lines title para))
+  (define stride (quotient (+ count (sub1 rows)) rows))
+  (define total (add1 (page-state-total state)))
+  (define end (min (* stride total) count))
+  (define cell (page-grid-em grid))
+  (define used (+ (page-state-taken state) (line-block-extent one) (if (= total 1) 0 gap)))
+  (define edge (max (page-state-advance state) (+ (line-inline-origin one) (line-inline-extent one))))
+  (define needed (+ indent edge (or (inline-title-gap title) cell)))
+  (define width (page-grid-measure grid))
+  (define occupied (if (inline-title-cut? title) (* cell (quotient (+ needed (sub1 cell)) cell)) needed))
+  (define available (page-state-room state))
+  (define limits (filter (lambda ([n : Integer]) (> n total)) (page-state-pending state)))
+  (define col (page-state-column state))
+  (and (positive? end) (= (line-end one) (cluster-end (vector-ref glyphs (sub1 end))))
+       (<= stop (page-grid-lines grid)) (< occupied width)
+       (<= used (+ cell (* (sub1 slots) (page-grid-line-step grid))))
+       (>= (vacancy grid stop available) 0)
+       (cons (struct-copy page-state state
+               [start (add1 (cdr span))] [slot at] [total total] [pending limits]
+               [active (if final? (list (strip at stop occupied width #t)) '())]
+               [advance (if final? 0 edge)] [taken (if final? 0 used)] [keep? final?] [trail '()] [split? #f])
+             (page-cut (page-state-source state) span col at 0 width '() '() '() 0 '() #f))))
+
 (: title-strip (-> page-grid block-heading page-state BreakRange Integer Boolean
                    (Option (Pairof page-state page-cut))))
 (define (title-strip grid heading state span depth final?)
@@ -2299,7 +2349,7 @@
               [limits (filter (lambda ([n : Integer]) (> n total)) (page-state-pending state))]
               [room (and (= column (page-state-column state)) (page-state-room state))]
               [next (page-state (page-state-source state) (add1 (cdr span)) column at total '() limits
-                                (if final? 0 used) (and final? (< at capacity)) room #f '() #f)])
+                                (if final? 0 used) 0 (and final? (< at capacity)) room #f '() #f)])
          (and (or (not room) (positive? (vacancy grid (+ slot held) room)))
               (cons next (page-cut (page-state-source state) span column slot 0 (page-grid-measure grid) '() '() '() 0 '() #f))))))
 
@@ -2324,8 +2374,8 @@
         (if (and spec (>= measure (* (wrap-setting-least spec) cell)) (> (* measure 4) width))
             measure 0))
       (define band (if (and spec (string=? (wrap-setting-side spec) "inline-start"))
-                       (strip edge stop (- width available) width)
-                       (strip edge stop 0 available)))
+                       (strip edge stop (- width available) width #f)
+                       (strip edge stop 0 available #f)))
       (values stop (cons band bands) (cons (cons pic edge) new))))
   (define active (append (page-state-active state) (reverse added)))
   (define col (page-state-column state))
@@ -2333,6 +2383,7 @@
        (let seek : (Option (Pairof page-state page-cut)) ([slot : Integer (page-state-slot state)])
          (define end (+ slot (cells depth)))
          (and (<= end capacity)
+              (or (= slot (page-state-slot state)) (not (page-state-keep? state)) (null? (page-state-active state)))
               (let fit : (Option (Pairof page-state page-cut))
                 ([bands : (Listof strip) active] [lo : Integer 0] [hi : Integer width])
                 (cond
@@ -2340,7 +2391,7 @@
                    (define remaining (filter (lambda ([b : strip]) (> (strip-end b) end)) active))
                    (define next (page-state (page-state-source state) (add1 (cdr span)) col end (add1 (page-state-total state)) remaining
                                             (filter (lambda ([n : Integer]) (> n (add1 (page-state-total state))))
-                                                    (page-state-pending state)) 0 #f (page-state-room state) #f '() #f))
+                                                    (page-state-pending state)) 0 0 (ormap strip-heading? remaining) (page-state-room state) #f '() #f))
                    (cons next (page-cut (page-state-source state) span col slot lo (assert (- hi lo) exact-positive-integer?) (reverse images) '() '() 0 '() #f))]
                   [else
                    (define band (car bands))
@@ -2406,7 +2457,7 @@
     [else (< (page-state-start (ticket-state x)) (page-state-start (ticket-state y)))]))
 
 (struct page-source ([para : paragraph] [style : Style] [items : Items] [pictures : (Listof picture)]
-                     [tables : (Listof measured-table)] [heading : (Option block-heading)]
+                     [tables : (Listof measured-table)] [heading : (Option (U block-heading inline-title))]
                      [kinds : BreakMap] [permitted : BreakMap] [held : ClusterCount]
                      [trims : TrimCollector] [contradictions : ContradictionCollector]) #:transparent)
 
@@ -2420,7 +2471,10 @@
 
 (: prepare-page-source (-> measured-block (Listof picture) (Listof measured-table) page-source))
 (define (prepare-page-source block pictures tables)
-  (define para (measured-block-text block))
+  (define body (measured-block-text block))
+  (define para
+    (if (and (inline-title? (measured-block-heading block)) (eq? (or (paragraph-alignment body) 'justify) 'justify))
+        (struct-copy paragraph body [alignment 'start]) body))
   (define trims : TrimCollector (make-hash))
   (define contradictions : ContradictionCollector (make-hash))
   (parameterize ([current-trims trims] [current-contradictions contradictions])
@@ -2465,6 +2519,11 @@
     (define permitted (page-source-permitted context))
     (define pictures (page-source-pictures context))
     (define title (page-source-heading context))
+    (define paired?
+      (or (not (inline-title? title))
+          (and (< (add1 source) (vector-length sources))
+               (let ([next (vector-ref sources (add1 source))])
+                 (and (not (page-source-heading next)) (positive? (vector-length (page-source-items next))))))))
     (define alignment (or (paragraph-alignment para) 'justify))
     (define held (page-source-held context))
     (define wanted (and (vector-ref retry source) (paragraph-widow-minimum para)))
@@ -2493,9 +2552,12 @@
         (define limits (if (zero? total) pending (cons (+ total (page-grid-widows grid)) pending)))
         (define (attempt! [target : page-state]) : Void
           (define opened
-            (if title (title-strip grid title target span depth final?)
-                (let ([strip (line-strip grid released target span depth)])
-                  (and strip (release-notes grid (vector-ref notes source) from to strip)))))
+            (cond
+              [(inline-title? title) (and paired? (inline-strip grid title para target span (car single) final?))]
+              [title (title-strip grid title target span depth final?)]
+              [else
+               (define strip (line-strip grid released target span depth))
+               (and strip (release-notes grid (vector-ref notes source) from to strip))]))
           (define found
             (and opened
                  (let* ([base (car opened)] [cut (cdr opened)]
@@ -2542,12 +2604,12 @@
         (attempt! (if carried? (struct-copy page-state state [pending limits]) state))
         (when (if title
                   (and (or room (positive? (reserved-end state))) (zero? (page-state-taken state))
-                       (or booked (string=? (block-heading-boundary title) "auto")))
+                       (or booked (inline-title? title) (string=? (block-heading-boundary title) "auto")))
                   (and (or room (positive? (page-state-slot state))) (not (page-state-keep? state))))
-          (attempt! (page-state source first (add1 (page-state-column state)) (or booked 0) total '() limits 0 #f #f #f '() #f)))
-        (when (and booked (not title))
-          (attempt! (page-state source first (+ 2 (page-state-column state)) 0 total '() limits 0 #f #f #f '() #f))))))
-  (offer! (page-state 0 0 0 0 0 '() '() 0 #f #f #f '() #f) (page-path zero-cost 0 '()))
+          (attempt! (page-state source first (add1 (page-state-column state)) (or booked 0) total '() limits 0 0 #f #f #f '() #f)))
+        (when (and booked (not title) (or (not (page-state-keep? state)) (null? (page-state-active state))))
+          (attempt! (page-state source first (+ 2 (page-state-column state)) 0 total '() limits 0 0 #f #f #f '() #f))))))
+  (offer! (page-state 0 0 0 0 0 '() '() 0 0 #f #f #f '() #f) (page-path zero-cost 0 '()))
   (let visit : (U Natural measured-table PageGroups) ()
     (define top
       (for/fold ([best : (Option ticket) #f]) ([entry (in-hash-keys pending)])

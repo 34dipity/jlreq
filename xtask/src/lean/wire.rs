@@ -667,10 +667,52 @@ def objectTargets (ids : List String) (body figures tables notes : List (String 
 def startsOf (key : String) (spans : List (Nat × Nat)) : List (String × Nat) :=
   spans.map fun span => (key,span.1)"#;
 
-const ELEMENTS: &str = r#"fn block_heading(
-    block: &Map<String, Value>,
-) -> Result<Option<jlreq_core::BlockHeading>, ValidationError> {
-    if string(block.get("kind"), "block kind")? == "paragraph" {
+const ELEMENTS: &str = r#"fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, ValidationError> {
+    use jlreq_core::{BlockExtent, InlineExtent, InlineHeading};
+    let mut title = if cut {
+        only_fields(
+            block,
+            &["id", "kind", "text", "gap", "spacing", "compact_foot"],
+            "cut-in heading",
+        )?;
+        InlineHeading::cut_in()
+    } else {
+        only_fields(block, &["id", "kind", "text", "gap"], "run-in heading")?;
+        InlineHeading::run_in()
+    };
+    let length = |items: &Map<String, Value>, key: &str| non_negative_i32(items.get(key), key);
+    if let Some(value) = block.get("gap") {
+        title = title
+            .with_gap(InlineExtent::from_units(non_negative_i32(
+                Some(value),
+                "gap",
+            )?))
+            .map_err(|e| e.to_string())?;
+    }
+    if let Some(value) = block.get("spacing") {
+        let spacing = object(value, "spacing")?;
+        only_fields(spacing, &["indent", "line_gap"], "spacing")?;
+        title = title
+            .with_cut_in_spacing(
+                InlineExtent::from_units(length(spacing, "indent")?),
+                BlockExtent::from_units(length(spacing, "line_gap")?),
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    if let Some(value) = block.get("compact_foot")
+        && value.as_bool().ok_or("invalid compact_foot")?
+    {
+        title = title.with_compact_foot().map_err(|e| e.to_string())?;
+    }
+    Ok(Heading::Inline(title))
+}
+
+fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, ValidationError> {
+    let kind = string(block.get("kind"), "block kind")?;
+    if matches!(kind, "run-in-heading" | "cut-in-heading") {
+        return shared_heading(block, kind == "cut-in-heading").map(Some);
+    }
+    if kind == "paragraph" {
         only_fields(block, &["id", "kind", "text"], "paragraph")?;
         return Ok(None);
     }
@@ -706,7 +748,7 @@ const ELEMENTS: &str = r#"fn block_heading(
     if even_end == Some("move") {
         heading = heading.move_from_even_page();
     }
-    Ok(Some(heading))
+    Ok(Some(Heading::Block(heading)))
 }
 
 fn paragraph_block<'a>(

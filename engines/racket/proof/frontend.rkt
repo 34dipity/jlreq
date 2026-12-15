@@ -346,6 +346,7 @@
                              (struct-out annotation-payload) (struct-out ruby-run-input)
                              (struct-out ruby-payload) (struct-out shaped-value) (struct-out tab-stop)
                              (struct-out paragraph) (struct-out page-grid) (struct-out block-heading)
+                             (struct-out inline-title)
                              (struct-out measured-block) (struct-out measured-document)
                              (struct-out measured-note) (struct-out picture) (struct-out wrap-setting)
                              (struct-out measured-table) parse-document parse-request cluster-text cluster-size-of
