@@ -7769,6 +7769,53 @@ mod tests {
     }
 
     #[test]
+    fn rule_names_must_be_distinct_nonempty_json_strings() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                (
+                    "| .text chars => some (String.ofList chars)",
+                    "| .text chars => some \"\"",
+                ),
+                ("let name ← ruleString first", "let name ← ruleString .null"),
+                (
+                    "let others ← collectRules rest",
+                    "let others ← collectRules []",
+                ),
+                ("return name :: others", "return others ++ [name]"),
+                (
+                    "| .array items => !items.isEmpty && insertRules [] items",
+                    "| .array items => insertRules [] items",
+                ),
+                (
+                    "decide (0 < label.length) && !seen.contains label && insertRules (label :: seen) rest",
+                    "decide (0 < label.length) && !seen.contains label && insertRules seen rest",
+                ),
+                (
+                    "!items.isEmpty && items.all hasRuleText &&",
+                    "items.isEmpty && items.all hasRuleText &&",
+                ),
+                (
+                    "decide (keyCount ((items.filterMap ruleString).map String.toList) = items.length)",
+                    "decide (keyCount ((items.filterMap ruleString).map String.toList) ≤ items.length)",
+                ),
+                (
+                    "| some name => decide (0 < name.length)",
+                    "| some name => true",
+                ),
+                (
+                    "let names ← collectRules items",
+                    "let names ← collectRules []",
+                ),
+                (
+                    "return !names.isEmpty && freshRules [] names",
+                    "return freshRules [] names",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
