@@ -91,6 +91,8 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("ocaml_decimal", "parse_json"),
         ("racket_decimal", "parse_json"),
         ("json_traversals", "parse_json"),
+        ("complete_decimal", "parse_json"),
+        ("prefix_boundary", "parse_json"),
         ("valid_numbers", "parse_json"),
         ("reader_answers", "parse_json"),
         ("checked_tree", "parse_json"),
@@ -4404,7 +4406,59 @@ fn decoded_keys(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     model.check(&KEYS.replace("MATCHED", code.matched))
 }
 
-const JSON_READER_MODEL: &str = r#"def scanText (convert : List Char → Option JsonItem) (limit : Nat) (input : List Char) : Option JsonItem := do
+const JSON_READER_MODEL: &str = r#"def optionalDigits (retry : Bool) (input : List Char) (attempt : Option (Bool × List Char)) :
+    Option (Bool × List Char) :=
+  match attempt with
+  | some value => some value
+  | none => if retry then some (false,input) else none
+
+def pointPrefix (retry : Bool) (input : List Char) : Option (Bool × List Char) :=
+  optionalDigits retry input (fractionalPart input)
+
+def powerDigits : List Char → List Char
+  | '+' :: rest | '-' :: rest => rest
+  | other => other
+
+def powerBody : List Char → Option (Bool × List Char)
+  | 'e' :: rest | 'E' :: rest => do
+    let tail ← afterDigits (powerDigits rest)
+    return (true,tail)
+  | input => some (false,input)
+
+def powerPrefix (retry : Bool) (input : List Char) : Option (Bool × List Char) :=
+  optionalDigits retry input (powerBody input)
+
+def numberPrefix (retry : Bool) (limit : Nat) (signed : Bool) (input : List Char) :
+    Option (JsonItem × List Char) := do
+  let (minus,body) := match input with
+    | '-' :: rest => (true,rest)
+    | _ => (false,input)
+  let (whole,rest) ← integerPart body
+  let (point,tail) ← pointPrefix retry rest
+  let (power,suffix) ← powerPrefix retry tail
+  let value := match boundedInteger limit signed minus whole point power with
+    | some n => jsonLeaf (.number n)
+    | none => ⟨.otherNumber,0,[],true⟩
+  return (value,suffix)
+
+def cursorToken (retry : Bool) (limit : Nat) (signed : Bool) (token : List Char) :
+    Option JsonItem := do
+  let (item,rest) ← numberPrefix retry limit signed token
+  if rest.isEmpty then some item else none
+
+def boundedPrefix (retry : Bool) (limit : Nat) (signed : Bool) (input : List Char) :
+    Option (JsonItem × List Char) := do
+  let (item,rest) ← numberPrefix retry limit signed input
+  if (rest.takeWhile numberChar).isEmpty then some (item,rest) else none
+
+def samePrefix {α : Type} (input : List Char) (full short : Option (α × List Char)) : Prop :=
+  match full with
+  | none => short = none
+  | some (value,rest) =>
+    short = some (value,rest.takeWhile numberChar) ∧
+    rest.dropWhile numberChar = input.dropWhile numberChar
+
+def scanText (convert : List Char → Option JsonItem) (limit : Nat) (input : List Char) : Option JsonItem := do
   let token ← jsonValue convert limit input
   if (jsonSpace token.rest).isEmpty then some token.value else none
 
@@ -4427,10 +4481,10 @@ def rustTree (answer : JsonContent) : Content :=
   parseWith decimalToken rustJson (usingValue .null answer)
 
 def ocamlTree (answer : JsonContent) : Content :=
-  parseWith (nativeDecimal ocamlWidth true) ocamlJson (usingValue .null answer)
+  parseWith (cursorToken false ocamlWidth true) ocamlJson (usingValue .null answer)
 
 def racketTree (answer : JsonContent) : Content :=
-  parseWith (nativeDecimal racketWidth true) racketJson (usingValue (.number 0) answer)
+  parseWith (cursorToken false racketWidth true) racketJson (usingValue (.number 0) answer)
 
 def ocamlWidth : Nat :=
   20
@@ -4491,7 +4545,7 @@ def haskellTest (value : JsonDatum) : JsonTest → Option String
 
 def haskellTree (answer : JsonContent) : Content := fun line input =>
   let fail := fun s => Sum.inl ("line " ++ toString line ++ ": " ++ s)
-  match scanText (nativeDecimal haskellWidth false) haskellJson.limit input with
+  match scanText (cursorToken true haskellWidth false) haskellJson.limit input with
   | none => fail "invalid JSON"
   | some item =>
     match haskellTest item.value haskellJson.first with

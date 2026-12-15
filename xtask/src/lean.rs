@@ -7522,8 +7522,8 @@ mod tests {
                     "if !integerValues value then none",
                 ),
                 (
-                    "match scanText (nativeDecimal haskellWidth false) haskellJson.limit input with",
-                    "match scanText (nativeDecimal haskellWidth false) haskellJson.limit [] with",
+                    "match scanText (cursorToken true haskellWidth false) haskellJson.limit input with",
+                    "match scanText (cursorToken true haskellWidth false) haskellJson.limit [] with",
                 ),
                 (
                     "match haskellTest item.value haskellJson.second with",
@@ -7644,16 +7644,16 @@ mod tests {
                     "parseWith decimalToken rustJson (usingValue (.number 0) answer)",
                 ),
                 (
-                    "scanText (nativeDecimal haskellWidth false) haskellJson.limit input",
-                    "scanText (nativeDecimal haskellWidth true) haskellJson.limit input",
+                    "scanText (cursorToken true haskellWidth false) haskellJson.limit input",
+                    "scanText (cursorToken true haskellWidth true) haskellJson.limit input",
                 ),
                 (
-                    "parseWith (nativeDecimal ocamlWidth true) ocamlJson (usingValue .null answer)",
-                    "parseWith (nativeDecimal ocamlWidth false) ocamlJson (usingValue .null answer)",
+                    "parseWith (cursorToken false ocamlWidth true) ocamlJson (usingValue .null answer)",
+                    "parseWith (cursorToken false ocamlWidth false) ocamlJson (usingValue .null answer)",
                 ),
                 (
-                    "parseWith (nativeDecimal racketWidth true) racketJson (usingValue (.number 0) answer)",
-                    "parseWith (nativeDecimal racketWidth true) racketJson (usingValue .null answer)",
+                    "parseWith (cursorToken false racketWidth true) racketJson (usingValue (.number 0) answer)",
+                    "parseWith (cursorToken false racketWidth true) racketJson (usingValue .null answer)",
                 ),
             ],
         )]);

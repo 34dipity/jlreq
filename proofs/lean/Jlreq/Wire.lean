@@ -3312,6 +3312,308 @@ private theorem ocaml_decimal_witness :
     nativeDecimal ocamlWidth true "-9223372036854775808".toList = decimalToken "-9223372036854775808".toList :=
   ocaml_decimal "-9223372036854775808".toList
 
+/-- The left-biased alternative in ReadP restarts a failed optional part at its original input. -/
+def optionalDigits (retry : Bool) (input : List Char) (attempt : Option (Bool × List Char)) :
+    Option (Bool × List Char) :=
+  match attempt with
+  | some value => some value
+  | none => if retry then some (false,input) else none
+
+/-- The dot commits both indexed cursors to reading at least one digit. -/
+def pointPrefix (retry : Bool) (input : List Char) : Option (Bool × List Char) :=
+  optionalDigits retry input (fractionalPart input)
+
+/-- Skip at most one sign after an exponent marker. -/
+def powerDigits : List Char → List Char
+  | '+' :: rest | '-' :: rest => rest
+  | other => other
+
+/-- Consume a complete exponent without inspecting the following delimiter. -/
+def powerBody : List Char → Option (Bool × List Char)
+  | 'e' :: rest | 'E' :: rest => do
+    let tail ← afterDigits (powerDigits rest)
+    return (true,tail)
+  | input => some (false,input)
+
+/-- A failed exponent can leave its marker for the surrounding ReadP parser. -/
+def powerPrefix (retry : Bool) (input : List Char) : Option (Bool × List Char) :=
+  optionalDigits retry input (powerBody input)
+
+/-- Read the numeric prefix and leave all remaining characters in order. -/
+def numberPrefix (retry : Bool) (limit : Nat) (signed : Bool) (input : List Char) :
+    Option (JsonItem × List Char) := do
+  let (minus,body) := match input with
+    | '-' :: rest => (true,rest)
+    | _ => (false,input)
+  let (whole,rest) ← integerPart body
+  let (point,tail) ← pointPrefix retry rest
+  let (power,suffix) ← powerPrefix retry tail
+  let value := match boundedInteger limit signed minus whole point power with
+    | some n => jsonLeaf (.number n)
+    | none => ⟨.otherNumber,0,[],true⟩
+  return (value,suffix)
+
+/-- A candidate supplied by the whole-token reader has to be consumed completely. -/
+def cursorToken (retry : Bool) (limit : Nat) (signed : Bool) (token : List Char) :
+    Option JsonItem := do
+  let (item,rest) ← numberPrefix retry limit signed token
+  if rest.isEmpty then some item else none
+
+/-- A leftover number character cannot be a comma, closing delimiter, whitespace or end of text. -/
+def boundedPrefix (retry : Bool) (limit : Nat) (signed : Bool) (input : List Char) :
+    Option (JsonItem × List Char) := do
+  let (item,rest) ← numberPrefix retry limit signed input
+  if (rest.takeWhile numberChar).isEmpty then some (item,rest) else none
+
+/-- An optional exponent can backtrack only to an unconsumed marker. -/
+private theorem whole_power (retry : Bool) (input : List Char) :
+    ((powerPrefix retry input).bind fun q => if q.2.isEmpty then some q.1 else none) =
+      exponentPart input := by
+  cases input with
+  | nil => rfl
+  | cons c rest =>
+    by_cases marked : c = 'e' ∨ c = 'E'
+    · rcases marked with rfl | rfl <;>
+        cases read : afterDigits (powerDigits rest) <;> cases retry <;>
+        unfold powerDigits at read <;>
+        simp [powerPrefix,optionalDigits,powerBody,exponentPart,powerDigits,read]
+    have small : c ≠ 'e' := fun h => marked (.inl h)
+    have large : c ≠ 'E' := fun h => marked (.inr h)
+    simp [powerPrefix,optionalDigits,powerBody,exponentPart,small,large]
+
+/-- Reading a complete token with or without optional backtracking gives the same number. -/
+theorem complete_decimal (retry : Bool) (limit : Nat) (signed : Bool) :
+    cursorToken retry limit signed = nativeDecimal limit signed := by
+  funext token
+  unfold cursorToken numberPrefix nativeDecimal
+  generalize (match token with | '-' :: rest => (true,rest) | _ => (false,token)) = parts
+  obtain ⟨minus,digits⟩ := parts
+  dsimp only [bind]
+  cases first : integerPart digits with
+  | none => rfl
+  | some pair =>
+    obtain ⟨whole,rest⟩ := pair
+    simp only [Option.bind_some,pointPrefix]
+    cases fraction : fractionalPart rest with
+    | none =>
+      unfold fractionalPart at fraction
+      split at fraction
+      · cases retry <;> rfl
+      · contradiction
+    | some pair =>
+      obtain ⟨point,tail⟩ := pair
+      simp only [optionalDigits,Option.bind_some]
+      rw [← whole_power retry tail]
+      cases powerPrefix retry tail with
+      | none => rfl
+      | some pair =>
+        obtain ⟨exponent,suffix⟩ := pair
+        cases suffix <;> cases value : boundedInteger limit signed minus whole point exponent <;>
+          simp [value]
+
+/-- A signed token can have nineteen digits under the ReadP limit. -/
+private theorem complete_decimal_witness :
+    cursorToken true 19 false = nativeDecimal 19 false :=
+  complete_decimal true 19 false
+
+/-- Removing a nonnumeric suffix leaves the reader's decision and consumed prefix unchanged. -/
+def samePrefix {α : Type} (input : List Char) (full short : Option (α × List Char)) : Prop :=
+  match full with
+  | none => short = none
+  | some (value,rest) =>
+    short = some (value,rest.takeWhile numberChar) ∧
+    rest.dropWhile numberChar = input.dropWhile numberChar
+
+/-- Each subsequent parser starts at the remaining prefix of the same candidate. -/
+private theorem same_bind {α β : Type} {input : List Char} {full short : Option (α × List Char)}
+    (a : samePrefix input full short) (f : α × List Char → Option (β × List Char))
+    (b : ∀ value rest, samePrefix rest (f (value,rest)) (f (value,rest.takeWhile numberChar))) :
+    samePrefix input (full.bind f) (short.bind f) := by
+  cases full with
+  | none =>
+    change short = none at a
+    subst short
+    rfl
+  | some p =>
+    obtain ⟨x,rest⟩ := p
+    simp only [samePrefix] at a
+    rw [a.1]
+    have later := b x rest
+    simp only [samePrefix, Option.bind_some]
+    unfold samePrefix at later
+    rw [← a.2]
+    exact later
+
+/-- The numeric alphabet contains every decimal digit. -/
+private theorem cut_digits (input : List Char) :
+    (input.takeWhile numberChar).takeWhile Char.isDigit = input.takeWhile Char.isDigit ∧
+    (input.takeWhile numberChar).dropWhile Char.isDigit = (input.dropWhile Char.isDigit).takeWhile numberChar ∧
+    (input.dropWhile Char.isDigit).dropWhile numberChar = input.dropWhile numberChar := by
+  induction input with
+  | nil => simp
+  | cons c rest ih =>
+    by_cases digit : c.isDigit = true
+    · have mark : numberChar c = true := by simp [numberChar,digit]
+      simp [digit,mark,ih]
+    · cases mark : numberChar c <;>
+        simp [digit,mark]
+
+/-- Reading the integer part stops at zero or consumes the longest nonempty run. -/
+private theorem cut_whole (input : List Char) :
+    samePrefix input (integerPart input) (integerPart (input.takeWhile numberChar)) := by
+  cases input with
+  | nil => rfl
+  | cons c rest =>
+    by_cases zero : c = '0'
+    · subst c
+      exact ⟨rfl,rfl⟩
+    by_cases digit : c.isDigit = true
+    · have mark : numberChar c = true := by simp [numberChar,digit]
+      obtain ⟨a,b,d⟩ := cut_digits rest
+      simp [integerPart,afterDigits,zero,digit,mark,samePrefix,a,b,d]
+    · cases mark : numberChar c <;>
+        simp [integerPart,afterDigits,zero,digit,mark,samePrefix]
+
+/-- Requiring digits after a marker needs no lookahead beyond the numeric alphabet. -/
+private theorem cut_after (input : List Char) :
+    samePrefix input ((afterDigits input).bind (fun rest => some (true,rest)))
+      ((afterDigits (input.takeWhile numberChar)).bind (fun rest => some (true,rest))) := by
+  cases input with
+  | nil => rfl
+  | cons c rest =>
+    by_cases digit : c.isDigit = true
+    · have mark : numberChar c = true := by simp [numberChar,digit]
+      obtain ⟨_,b,d⟩ := cut_digits rest
+      simp [afterDigits,digit,mark,samePrefix,b,d]
+    · cases mark : numberChar c <;>
+        simp [afterDigits,digit,mark,samePrefix]
+
+/-- Restarting an optional parse restores the unconsumed prefix exactly. -/
+private theorem cut_optional (retry : Bool) {input : List Char} {full short : Option (Bool × List Char)}
+    (same : samePrefix input full short) :
+    samePrefix input (optionalDigits retry input full)
+      (optionalDigits retry (input.takeWhile numberChar) short) := by
+  cases full with
+  | none =>
+    change short = none at same
+    subst short
+    cases retry
+    · rfl
+    · exact ⟨rfl,rfl⟩
+  | some p =>
+    obtain ⟨x,rest⟩ := p
+    simp only [samePrefix] at same
+    rw [same.1]
+    exact ⟨rfl,same.2⟩
+
+/-- A point and a run of digits end at the same position in both inputs. -/
+private theorem cut_point (retry : Bool) (input : List Char) :
+    samePrefix input (pointPrefix retry input) (pointPrefix retry (input.takeWhile numberChar)) := by
+  apply cut_optional
+  cases input with
+  | nil => exact ⟨rfl,rfl⟩
+  | cons c rest =>
+    by_cases dot : c = '.'
+    · subst c
+      exact cut_after rest
+    cases mark : numberChar c <;> simp [mark,fractionalPart,dot,samePrefix]
+
+/-- Either sign is part of the numeric alphabet and leaves the suffix unchanged. -/
+private theorem cut_sign (rest : List Char) :
+    powerDigits (rest.takeWhile numberChar) = (powerDigits rest).takeWhile numberChar ∧
+    (powerDigits rest).dropWhile numberChar = rest.dropWhile numberChar := by
+  cases rest with
+  | nil => exact ⟨rfl,rfl⟩
+  | cons c tail =>
+    by_cases plus : c = '+'
+    · subst c
+      exact ⟨rfl,rfl⟩
+    by_cases minus : c = '-'
+    · subst c
+      exact ⟨rfl,rfl⟩
+    cases mark : numberChar c <;> simp [mark,powerDigits,plus,minus]
+
+/-- Exponent parsing sees the same sign and nonempty digit run. -/
+private theorem cut_power (retry : Bool) (input : List Char) :
+    samePrefix input (powerPrefix retry input) (powerPrefix retry (input.takeWhile numberChar)) := by
+  apply cut_optional
+  cases input with
+  | nil => exact ⟨rfl,rfl⟩
+  | cons c rest =>
+    by_cases marked : c = 'e' ∨ c = 'E'
+    · have eq := cut_after (powerDigits rest)
+      unfold samePrefix at eq
+      rw [← (cut_sign rest).1,(cut_sign rest).2] at eq
+      rcases marked with rfl | rfl <;> exact eq
+    have small : c ≠ 'e' := fun h => marked (.inl h)
+    have large : c ≠ 'E' := fun h => marked (.inr h)
+    cases mark : numberChar c <;> simp [mark,powerBody,small,large,samePrefix]
+
+/-- No stage of the prefix scan depends on text after the numeric alphabet ends. -/
+private theorem cut_number (retry : Bool) (limit : Nat) (signed : Bool) (input : List Char) :
+    samePrefix input (numberPrefix retry limit signed input)
+      (numberPrefix retry limit signed (input.takeWhile numberChar)) := by
+  let initial := fun s : List Char =>
+    match s with | '-' :: rest => (true,rest) | _ => (false,s)
+  have sign : initial (input.takeWhile numberChar) =
+      ((initial input).1,(initial input).2.takeWhile numberChar) ∧
+      (initial input).2.dropWhile numberChar = input.dropWhile numberChar := by
+    cases input with
+    | nil => exact ⟨rfl,rfl⟩
+    | cons c rest =>
+      by_cases minus : c = '-'
+      · subst c
+        exact ⟨rfl,rfl⟩
+      cases mark : numberChar c <;> simp [initial,minus,mark]
+  dsimp only [initial] at sign
+  unfold numberPrefix
+  rw [sign.1]
+  generalize (match input with | '-' :: rest => (true,rest) | _ => (false,input)) = pair at sign ⊢
+  obtain ⟨minus,body⟩ := pair
+  dsimp only [bind] at sign ⊢
+  have integer := cut_whole body
+  unfold samePrefix at integer
+  rw [sign.2] at integer
+  apply same_bind integer
+  intro whole rest
+  apply same_bind (cut_point retry rest)
+  intro point tail
+  apply same_bind (cut_power retry tail)
+  intro power suffix
+  exact ⟨rfl,rfl⟩
+
+/-- The indexed cursors and ReadP keep exactly the suffix left by the Rust candidate scan. -/
+theorem prefix_boundary (retry : Bool) (limit : Nat) (signed : Bool) (input : List Char) :
+    boundedPrefix retry limit signed input =
+      (nativeDecimal limit signed (input.takeWhile numberChar)).map
+        (fun item => (item,input.dropWhile numberChar)) := by
+  rw [← complete_decimal retry limit signed]
+  unfold boundedPrefix cursorToken
+  have eq := cut_number retry limit signed input
+  cases h : numberPrefix retry limit signed input with
+  | none =>
+    rw [h] at eq
+    change numberPrefix retry limit signed (input.takeWhile numberChar) = none at eq
+    rw [eq]
+    rfl
+  | some pair =>
+    obtain ⟨item,rest⟩ := pair
+    simp only [h,samePrefix] at eq
+    rw [eq.1,← eq.2]
+    have split := List.takeWhile_append_dropWhile (l := rest) (p := numberChar)
+    cases head : rest.takeWhile numberChar with
+    | nil =>
+      rw [head,List.nil_append] at split
+      simp [head,split]
+    | cons c tail => simp [head]
+
+/-- A signed exponent in an array ends just before the comma. -/
+private theorem prefix_boundary_witness :
+    boundedPrefix true 19 false ['4','E','-','8',',','1'] =
+      (nativeDecimal 19 false (['4','E','-','8',',','1'].takeWhile numberChar)).map
+        (fun item => (item,['4','E','-','8',',','1'].dropWhile numberChar)) :=
+  prefix_boundary true 19 false ['4','E','-','8',',','1']
+
 /-- Read the whole decimal candidate, retaining any following delimiter. -/
 def jsonNumber (convert : List Char → Option JsonItem) : JsonScan JsonItem
   | [] => none
@@ -3735,7 +4037,7 @@ def haskellTest (value : JsonDatum) : JsonTest → Option String
 /-- The Haskell handler tests the returned tree only after the entire record parses. -/
 def haskellTree (answer : JsonContent) : Content := fun line input =>
   let fail := fun s => Sum.inl ("line " ++ toString line ++ ": " ++ s)
-  match scanText (nativeDecimal haskellWidth false) haskellJson.limit input with
+  match scanText (cursorToken true haskellWidth false) haskellJson.limit input with
   | none => fail "invalid JSON"
   | some item =>
     match haskellTest item.value haskellJson.first with
@@ -3761,7 +4063,7 @@ theorem checked_tree (answer : JsonContent) :
   funext line input
   unfold haskellTree parsedJson parseWith
   have same : scanText decimalToken = jsonText := rfl
-  rw [funext haskell_decimal,same]
+  rw [complete_decimal,funext haskell_decimal,same]
   cases parse : jsonText haskellJson.limit input with
   | none => rfl
   | some item =>
@@ -3844,11 +4146,11 @@ def rustTree (answer : JsonContent) : Content :=
 
 /-- OCaml counts the sign in the byte slice converted to Int64. -/
 def ocamlTree (answer : JsonContent) : Content :=
-  parseWith (nativeDecimal ocamlWidth true) ocamlJson (usingValue .null answer)
+  parseWith (cursorToken false ocamlWidth true) ocamlJson (usingValue .null answer)
 
 /-- Racket counts signed token characters and substitutes zero before checking the flag. -/
 def racketTree (answer : JsonContent) : Content :=
-  parseWith (nativeDecimal racketWidth true) racketJson (usingValue (.number 0) answer)
+  parseWith (cursorToken false racketWidth true) racketJson (usingValue (.number 0) answer)
 
 /-- Range failure prevents every later observation of the substituted tree. -/
 private theorem hidden_value (fallback : JsonDatum) (answer : JsonContent) :
@@ -3874,7 +4176,8 @@ theorem reader_answers (answer : JsonContent) :
   have zeroes := json_answers (usingValue (.number 0) answer)
   rw [hidden_value] at nulls zeroes
   unfold rustTree ocamlTree racketTree
-  rw [funext ocaml_decimal, funext racket_decimal, checked_tree]
+  rw [complete_decimal false ocamlWidth, complete_decimal false racketWidth,
+    funext ocaml_decimal, funext racket_decimal, checked_tree]
   exact ⟨nulls.1, (json_answers answer).2.1, nulls.2.2.1, zeroes.2.2.2⟩
 
 /-- A handler distinguishing null from zero cannot see a rejected number. -/
