@@ -6260,4 +6260,81 @@ private theorem document_refusal_witness :
     savedDocumentRefusal .racket refusedTable = savedDocumentRefusal .spec refusedTable :=
   document_refusal refusedTable
 
+/-- Rust rejects a nonempty array after selecting continuous layout. -/
+def rustUnexpectedSpreads (empty : Bool) : Bool :=
+  !empty
+
+/-- Each reader checks the array length after requiring an array. -/
+def emptySpreads (reader : SavedReader) (empty : Bool) : Bool :=
+  match reader with
+  | .rust => !rustUnexpectedSpreads empty
+  | _ => empty
+
+/-- A missing array and an explicit null both fail the type check. -/
+def savedSpreads (reader : SavedReader) : SavedCheck
+  | .array items => emptySpreads reader items.isEmpty
+  | _ => false
+
+/-- Continuous layout has an explicit empty array of spreads. -/
+theorem continuous_spreads (reader : SavedReader) (value : JsonDatum) :
+    savedSpreads reader value = true ↔ value = .array [] := by
+  cases value <;> simp only [savedSpreads] <;> try simp
+  rename_i items
+  cases reader <;> cases items <;> simp [emptySpreads,rustUnexpectedSpreads]
+
+/-- A single spread cannot appear in a continuous layout. -/
+private theorem continuous_spreads_witness :
+    savedSpreads .rust (.array [.null]) = true ↔ JsonDatum.array [.null] = .array [] :=
+  continuous_spreads .rust (.array [.null])
+
+/-- A continuous row identifies its block and carries a complete paragraph line. -/
+def savedBlockLine (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("block_id",hasRuleText),("line",savedLine reader)]
+
+/-- A document diagnostic also identifies the block that produced it. -/
+def savedBlockDiagnostic (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("block_id",hasRuleText),("diagnostic",savedDiagnostic reader)]
+
+/-- A successful continuous result has a null grid and no spreads.
+The request determines whether the recorded grid is appropriate. -/
+def savedContinuous (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("grid",savedNull),("lines",savedItems (savedBlockLine reader)),
+    ("spreads",savedSpreads reader),("diagnostics",savedItems (savedBlockDiagnostic reader))]
+
+/-- Every row checks its nested line with the same placement rules. -/
+private theorem same_block_line (reader : SavedReader) :
+    savedBlockLine reader = savedBlockLine .spec := by
+  unfold savedBlockLine
+  rw [funext (saved_line reader)]
+  funext value
+  exact saved_fields _ _ _ (by decide)
+
+/-- A diagnostic has two required fields even when its own source range is null. -/
+private theorem same_block_diagnostic (reader : SavedReader) :
+    savedBlockDiagnostic reader = savedBlockDiagnostic .spec := by
+  unfold savedBlockDiagnostic
+  rw [same_diagnostic reader]
+  funext value
+  exact saved_fields _ _ _ (by decide)
+
+/-- The four decoders agree on the entire shape, including omissions and extra fields. -/
+theorem continuous_response (reader : SavedReader) (value : JsonDatum) :
+    savedContinuous reader value = savedContinuous .spec value := by
+  have spreads : savedSpreads reader = savedSpreads .spec := by
+    funext item
+    exact Bool.eq_iff_iff.mpr ((continuous_spreads reader item).trans (continuous_spreads .spec item).symm)
+  unfold savedContinuous
+  rw [same_block_line reader,same_block_diagnostic reader,spreads]
+  exact saved_fields _ _ _ (by decide)
+
+/-- The output for a continuous document with no blocks still has all four fields. -/
+private def emptyContinuous : JsonDatum :=
+  .object [("grid".toList,.null),("lines".toList,.array []),
+    ("spreads".toList,.array []),("diagnostics".toList,.array [])]
+
+/-- Checking a document with no lines uses the same required fields. -/
+private theorem continuous_response_witness :
+    savedContinuous .rust emptyContinuous = savedContinuous .spec emptyContinuous :=
+  continuous_response .rust emptyContinuous
+
 end Jlreq.Wire

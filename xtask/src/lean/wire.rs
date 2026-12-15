@@ -115,6 +115,8 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("saved_paragraph", "validate_response"),
         ("refusal_endpoints", "validate_document_response"),
         ("document_refusal", "validate_document_response"),
+        ("continuous_spreads", "validate_document_rows"),
+        ("continuous_response", "validate_document_response"),
         ("script_choice", "script_position"),
         ("script_default", "script_position"),
         ("script_edges", "place_attached_run"),
@@ -3999,6 +4001,7 @@ fn recorded_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     suite_fields(model, production)?;
     paragraph_fields(model, production)?;
     recorded_pages(model, production)?;
+    continuous_result(model, production)?;
     document_outcome(model, production)
 }
 
@@ -4482,7 +4485,63 @@ fn validate_footnotes(lines: &[Value]) -> Result<(), ValidationError> {
     Ok(())
 }
 
-fn validate_document_rows(
+pub(crate) fn expected_grid(
+    grid: Option<PageSettings>,
+    expected: &Value,
+) -> Result<(), ValidationError> {
+    if let Some(dimensions) = expected.get("grid") {
+        if let Some((page, _, _)) = grid
+            && let Some(rows) = expected.get("lines").and_then(Value::as_array)
+        {
+            for row in rows {
+                if non_negative_i32(row.get("column"), "column")? >= page.columns() {
+                    return Err("column outside the page grid".into());
+                }
+            }
+        }
+        let actual = grid.map(|(page, mode, _)| {
+            let (width, height) = page.dimensions(mode);
+            serde_json::json!({"width":width, "height":height, "line_extent":page.line_extent().units()})
+        });
+        if actual.as_ref().unwrap_or(&Value::Null) GRID dimensions {
+            return Err("the expected grid differs from the request".into());
+        }
+    }
+    Ok(())
+}"#;
+
+fn continuous_result(model: &Definitions, production: &str) -> Result<(), Error> {
+    for operator in ["!", ""] {
+        if primitives(production, &DOCUMENT_ROWS.replace("NEGATE", operator)).is_ok() {
+            return model.check(&CONTINUOUS_RESULT.replace("NEGATE", operator));
+        }
+    }
+    Err(Error::Unsupported("continuous document rows"))
+}
+
+const CONTINUOUS_RESULT: &str = r#"def rustUnexpectedSpreads (empty : Bool) : Bool :=
+  NEGATEempty
+
+def emptySpreads (reader : SavedReader) (empty : Bool) : Bool :=
+  match reader with
+  | .rust => !rustUnexpectedSpreads empty
+  | _ => empty
+
+def savedSpreads (reader : SavedReader) : SavedCheck
+  | .array items => emptySpreads reader items.isEmpty
+  | _ => false
+
+def savedBlockLine (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("block_id",hasRuleText),("line",savedLine reader)]
+
+def savedBlockDiagnostic (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("block_id",hasRuleText),("diagnostic",savedDiagnostic reader)]
+
+def savedContinuous (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("grid",savedNull),("lines",savedItems (savedBlockLine reader)),
+    ("spreads",savedSpreads reader),("diagnostics",savedItems (savedBlockDiagnostic reader))]"#;
+
+const DOCUMENT_ROWS: &str = r#"fn validate_document_rows(
     response: &Map<String, Value>,
     paginated: bool,
 ) -> Result<(), ValidationError> {
@@ -4491,7 +4550,7 @@ fn validate_document_rows(
     if paginated {
         validate_spreads(spreads, lines)?;
         validate_footnotes(lines)?;
-    } else if !spreads.is_empty() {
+    } else if NEGATEspreads.is_empty() {
         return Err("continuous layout contains pages".into());
     }
     for item in lines {
@@ -4551,31 +4610,6 @@ fn validate_document_rows(
         }
         non_empty_string(row.get("block_id"), "block id")?;
         validate_line(required(row, "line")?)?;
-    }
-    Ok(())
-}
-
-pub(crate) fn expected_grid(
-    grid: Option<PageSettings>,
-    expected: &Value,
-) -> Result<(), ValidationError> {
-    if let Some(dimensions) = expected.get("grid") {
-        if let Some((page, _, _)) = grid
-            && let Some(rows) = expected.get("lines").and_then(Value::as_array)
-        {
-            for row in rows {
-                if non_negative_i32(row.get("column"), "column")? >= page.columns() {
-                    return Err("column outside the page grid".into());
-                }
-            }
-        }
-        let actual = grid.map(|(page, mode, _)| {
-            let (width, height) = page.dimensions(mode);
-            serde_json::json!({"width":width, "height":height, "line_extent":page.line_extent().units()})
-        });
-        if actual.as_ref().unwrap_or(&Value::Null) GRID dimensions {
-            return Err("the expected grid differs from the request".into());
-        }
     }
     Ok(())
 }"#;
