@@ -4210,6 +4210,104 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn racket_object_changes() -> [(&'static str, &'static str); 15] {
+        [
+            (
+                "(eq? #t v)))\n    (cons 'trailing_rule",
+                "(eq? #f v)))\n    (cons 'trailing_rule",
+            ),
+            (
+                "(cons 'offset recorded-ordinal)",
+                "(cons 'offset recorded-positive)",
+            ),
+            (
+                "\"column-foot\" \"next-column\" \"inline-start\" \"inline-end\"",
+                "\"column-foot\" \"next-column\" \"inline-start\" \"end\"",
+            ),
+            ("(and (>= a 0) (>= b 0))", "(and (>= a 0) (> b 0))"),
+            (
+                "(eq? 'null (result-value value 'previous))",
+                "(eq? 'null (result-value value 'next))",
+            ),
+            (
+                "(eq? 'null (result-value value 'next))",
+                "(eq? 'null (result-value value 'previous))",
+            ),
+            (
+                "(< a b) (eq? first? (zero? a))",
+                "(<= a b) (eq? first? (zero? a))",
+            ),
+            ("(or first? (not v))", "(or first? v)"),
+            ("(cons 'header boolean?)", "(cons 'leading boolean?)"),
+            ("(or (not last?) v)", "(or last? v)"),
+            (
+                "(recorded-length (result-value row 'x))",
+                "(recorded-positive (result-value row 'x))",
+            ),
+            (
+                "(hash-has-key? fields 'illustration)",
+                "(hash-has-key? fields 'table)",
+            ),
+            (
+                "(recorded-table (result-value row 'table))",
+                "(recorded-picture (result-value row 'table))",
+            ),
+            (
+                "(recorded-picture (result-value row 'illustration))) (values margin ending)",
+                "(recorded-picture (result-value row 'illustration))) (values ending margin)",
+            ),
+            (
+                "(result-count row 6)\n         (check-record (recorded-table",
+                "(result-count row 7)\n         (check-record (recorded-table",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler and Lean"]
+    fn the_expanded_object_rows_check_both_links_and_keep_the_note_channels() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-object").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("object");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = racket_object_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked object");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore object");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let leading = extract("leading-rule").expect("leading rule");
+        assert_eq!(leading, "leading-rule\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse leading rule");
+        let flipped = extract("leading-rule").expect("reversed leading");
+        assert_eq!(flipped, "leading-rule\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore leading");
+        let restored = extract("leading-rule").expect("restored predicate");
+        assert_eq!(restored, leading);
+    }
+
     #[test]
     #[ignore = "requires the pinned Racket compiler and Lean"]
     fn the_expanded_refusal_checks_the_exception_and_ordered_endpoints() {

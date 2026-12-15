@@ -752,6 +752,7 @@ racket-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_envelope_preserves_rule_names_and_metadata_presence -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_paragraph_preserves_the_field_checks_and_line_width -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_refusal_checks_the_exception_and_ordered_endpoints -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_object_rows_check_both_links_and_keep_the_note_channels -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_page_folds_bind_labels_and_each_column_range -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_continuous_result_checks_spreads_and_row_bindings -- --ignored --exact --nocapture
 
