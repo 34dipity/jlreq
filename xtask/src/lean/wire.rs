@@ -117,6 +117,10 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("document_refusal", "validate_document_response"),
         ("continuous_spreads", "validate_document_rows"),
         ("continuous_response", "validate_document_response"),
+        ("column_consumption", "validate_columns"),
+        ("saved_column", "validate_columns"),
+        ("saved_page", "validate_spreads"),
+        ("saved_partition", "validate_spreads"),
         ("script_choice", "script_position"),
         ("script_default", "script_position"),
         ("script_edges", "place_attached_run"),
@@ -4002,6 +4006,7 @@ fn recorded_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     paragraph_fields(model, production)?;
     recorded_pages(model, production)?;
     continuous_result(model, production)?;
+    page_partition(model, production)?;
     document_outcome(model, production)
 }
 
@@ -4201,24 +4206,6 @@ pub(crate) fn page_out_of_order(
 ) -> bool {
     let (number, side) = page;
     number != next || index != next.div_euclid(2) || previous SIDE Some(side)
-}
-
-fn validate_labels(page: &Map<String, Value>, blank: bool) -> Result<(), ValidationError> {
-    for name in ["running_head", "page_number"] {
-        if let Some(value) = page.get(name) {
-            if blank {
-                return Err("a blank page cannot carry labels".into());
-            }
-            let label = object(value, name)?;
-            only_fields(label, &["text", "size", "writing_mode", "x", "y"], name)?;
-            non_empty_string(label.get("text"), name)?;
-            validate_size(required(label, "size")?)?;
-            input_writing_mode(label.get("writing_mode"))?;
-            i32_value(label.get("x"), "label x")?;
-            i32_value(label.get("y"), "label y")?;
-        }
-    }
-    Ok(())
 }
 
 fn validate_spreads(spreads: &[Value], lines: &[Value]) -> Result<(), ValidationError> {
@@ -4505,6 +4492,159 @@ pub(crate) fn expected_grid(
         });
         if actual.as_ref().unwrap_or(&Value::Null) GRID dimensions {
             return Err("the expected grid differs from the request".into());
+        }
+    }
+    Ok(())
+}"#;
+
+fn page_partition(model: &Definitions, production: &str) -> Result<(), Error> {
+    for operator in ["", "!"] {
+        if primitives(production, &PAGE_LABELS.replace("NEGATE", operator)).is_ok() {
+            return model.check(&SAVED_PARTITION.replace("NEGATE", operator));
+        }
+    }
+    Err(Error::Unsupported("labels on a blank page"))
+}
+
+const SAVED_PARTITION: &str = r#"def takeListedRows : Nat → SavedCheck → List JsonDatum → Option (List JsonDatum)
+  | 0, _, rows => some rows
+  | _ + 1, _, [] => none
+  | count + 1, accepts, row :: rest =>
+    if accepts row then takeListedRows count accepts rest else none
+
+def consumeRows (reader : SavedReader) (count : Nat) (accepts : SavedCheck)
+    (rows : List JsonDatum) : Option (List JsonDatum) :=
+  match reader with
+  | .rust => if count > rows.length then none
+    else if (rows.take count).all accepts then some (rows.drop count) else none
+  | .haskell => if (rows.take count).length == count && (rows.take count).all accepts
+    then some (rows.drop count) else none
+  | .ocaml => takeListedRows count accepts rows
+  | .racket => if count ≤ rows.length ∧ ∀ row ∈ rows.take count, accepts row = true
+    then some (rows.drop count) else none
+  | .spec => if count ≤ rows.length ∧ (rows.take count).all accepts = true
+    then some (rows.drop count) else none
+
+def readOrdinal : Option JsonDatum → Option Nat
+  | some (.number n) => if 0 ≤ n then some n.toNat else none
+  | _ => none
+
+def recordedAddress (number column : Nat) : SavedCheck
+  | .object fields =>
+    readOrdinal (memberValue "page" fields) == some number &&
+    readOrdinal (memberValue "column" fields) == some column
+  | _ => false
+
+def columnProgress (reader : SavedReader) (previous : Option Nat) (index cursor start : Nat) : Bool :=
+  match reader with
+  | .rust => occupiedColumn previous index cursor start
+  | .ocaml => decide (Int.ofNat index > (previous.map Int.ofNat).getD (-1)) && start == cursor
+  | _ => decide ((previous.map Nat.succ).getD 0 ≤ index) && cursor == start
+
+def columnShape (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("index",savedOrdinal),("lines",savedRange reader .run)]
+
+def savedColumn (reader : SavedReader) (page : Nat) (state : ColumnCursor)
+    (value : JsonDatum) : Option ColumnCursor := do
+  let .object fields := value | none
+  guard (columnShape reader value)
+  let (previous,cursor,rows) := state
+  let index ← readOrdinal (memberValue "index" fields)
+  let some (.array [.number a,.number b]) := memberValue "lines" fields | none
+  guard (columnProgress reader previous index cursor a.toNat)
+  let remaining ← consumeRows reader (b.toNat - a.toNat) (recordedAddress page index) rows
+  return (some index,b.toNat,remaining)
+
+def rustBlankPage (blank : Bool) : Bool :=
+  NEGATEblank
+
+def printablePage (reader : SavedReader) (blank : Bool) : Bool :=
+  match reader with
+  | .rust => !rustBlankPage blank
+  | _ => !blank
+
+def savedLabel (reader : SavedReader) (blank : Bool) : SavedCheck :=
+  if printablePage reader blank then
+    savedRecord reader [("text",hasRuleText),("size",savedSize reader),
+      ("writing_mode",savedChoice ["horizontal-tb","vertical-rl"]),
+      ("x",savedMeasure reader .coordinate),("y",savedMeasure reader .coordinate)]
+  else fun _ => false
+
+def optionalCheck (key : String) (accepts : SavedCheck) (fields : List (List Char × JsonDatum)) :
+    List (String × SavedCheck) :=
+  if (memberValue key fields).isSome then [(key,accepts)] else []
+
+def pageLabels (reader : SavedReader) (blank : Bool) (fields : List (List Char × JsonDatum)) :
+    List (String × SavedCheck) :=
+  optionalCheck "running_head" (savedLabel reader blank) fields ++
+  optionalCheck "page_number" (savedLabel reader blank) fields
+
+def savedArray : SavedCheck
+  | .array _ => true
+  | _ => false
+
+def readSide : Option JsonDatum → Option Bool
+  | some (.text name) =>
+    if String.ofList name == "left" then some false
+    else if String.ofList name == "right" then some true
+    else none
+  | _ => none
+
+def pageShape (reader : SavedReader) (columns : List JsonDatum)
+    (fields : List (List Char × JsonDatum)) : Bool :=
+  let labels := pageLabels reader columns.isEmpty fields
+  savedRecord reader ([("number",savedOrdinal),("side",savedChoice ["left","right"]),
+    ("columns",savedArray)] ++ labels) (.object fields)
+
+def pageProgress (reader : SavedReader) (spread number : Nat) (prior : Option Bool)
+    (actual : Nat) (side : Bool) : Bool :=
+  match reader with
+  | .rust => !pageOutOfOrder spread number prior (actual,side)
+  | _ => actual == number && number / 2 == spread && some side != prior
+
+def savedPage (reader : SavedReader) (spread : Nat) (state : PageCursor)
+    (value : JsonDatum) : Option PageCursor := do
+  let .object fields := value | none
+  let some (.array columns) := memberValue "columns" fields | none
+  guard (pageShape reader columns fields)
+  let (number,prior,cursor,rows) := state
+  let side ← readSide (memberValue "side" fields)
+  let actual ← readOrdinal (memberValue "number" fields)
+  guard (pageProgress reader spread number prior actual side)
+  let (_,finish,remaining) ← columns.foldlM (savedColumn reader number) (none,cursor,rows)
+  return (number + 1,some side,finish,remaining)
+
+def spreadShape (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("index",savedOrdinal),("pages",savedArray)]
+
+def savedSpread (reader : SavedReader) (state : PageCursor)
+    (entry : Nat × JsonDatum) : Option PageCursor := do
+  let (index,value) := entry
+  let .object fields := value | none
+  guard (spreadShape reader value)
+  let spread ← readOrdinal (memberValue "index" fields)
+  let some (.array pages) := memberValue "pages" fields | none
+  guard (spread == index && !pages.isEmpty)
+  pages.foldlM (savedPage reader spread) state
+
+def savedPartition (reader : SavedReader) (spreads rows : List JsonDatum) : Bool :=
+  match spreads.zipIdx.map Prod.swap |>.foldlM (savedSpread reader) (1,none,0,rows) with
+  | some (_,_,_,remaining) => remaining.isEmpty
+  | none => false"#;
+
+const PAGE_LABELS: &str = r#"fn validate_labels(page: &Map<String, Value>, blank: bool) -> Result<(), ValidationError> {
+    for name in ["running_head", "page_number"] {
+        if let Some(value) = page.get(name) {
+            if NEGATEblank {
+                return Err("a blank page cannot carry labels".into());
+            }
+            let label = object(value, name)?;
+            only_fields(label, &["text", "size", "writing_mode", "x", "y"], name)?;
+            non_empty_string(label.get("text"), name)?;
+            validate_size(required(label, "size")?)?;
+            input_writing_mode(label.get("writing_mode"))?;
+            i32_value(label.get("x"), "label x")?;
+            i32_value(label.get("y"), "label y")?;
         }
     }
     Ok(())

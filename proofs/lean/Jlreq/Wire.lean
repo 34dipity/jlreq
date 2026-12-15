@@ -6352,4 +6352,316 @@ private theorem continuous_response_witness :
     savedContinuous .rust emptyContinuous = savedContinuous .spec emptyContinuous :=
   continuous_response .rust emptyContinuous
 
+/-- OCaml consumes one list cell per position until the cursor reaches the upper bound. -/
+def takeListedRows : Nat → SavedCheck → List JsonDatum → Option (List JsonDatum)
+  | 0, _, rows => some rows
+  | _ + 1, _, [] => none
+  | count + 1, accepts, row :: rest =>
+    if accepts row then takeListedRows count accepts rest else none
+
+/-- Rust checks the slice bounds, Haskell splits the suffix and Racket checks each vector element. -/
+def consumeRows (reader : SavedReader) (count : Nat) (accepts : SavedCheck)
+    (rows : List JsonDatum) : Option (List JsonDatum) :=
+  match reader with
+  | .rust => if count > rows.length then none
+    else if (rows.take count).all accepts then some (rows.drop count) else none
+  | .haskell => if (rows.take count).length == count && (rows.take count).all accepts
+    then some (rows.drop count) else none
+  | .ocaml => takeListedRows count accepts rows
+  | .racket => if count ≤ rows.length ∧ ∀ row ∈ rows.take count, accepts row = true
+    then some (rows.drop count) else none
+  | .spec => if count ≤ rows.length ∧ (rows.take count).all accepts = true
+    then some (rows.drop count) else none
+
+/-- Consuming a list one row at a time leaves exactly the unchecked suffix. -/
+private theorem listed_suffix (count : Nat) (accepts : SavedCheck) (rows : List JsonDatum) :
+    takeListedRows count accepts rows =
+      if count ≤ rows.length ∧ (rows.take count).all accepts = true then some (rows.drop count) else none := by
+  induction count generalizing rows with
+  | zero => simp [takeListedRows]
+  | succ n ih =>
+    cases rows with
+    | nil => simp [takeListedRows]
+    | cons row rest =>
+      cases ok : accepts row <;> simp [takeListedRows,ih,ok]
+
+/-- A column covers the requested number of rows and each row has the column address. -/
+theorem column_consumption (reader : SavedReader) (count : Nat) (accepts : SavedCheck)
+    (rows : List JsonDatum) :
+    consumeRows reader count accepts rows =
+      if count ≤ rows.length ∧ (rows.take count).all accepts = true then some (rows.drop count) else none := by
+  cases reader with
+  | rust =>
+    simp only [consumeRows]
+    split <;> simp_all <;> omega
+  | haskell =>
+    simp only [consumeRows,Bool.and_eq_true,beq_iff_eq,List.length_take]
+    have full : min count rows.length = count ↔ count ≤ rows.length := by omega
+    simp only [full]
+  | ocaml => exact listed_suffix count accepts rows
+  | racket => simp only [consumeRows,List.all_eq_true]
+  | spec => rfl
+
+/-- An apparently valid prefix does not excuse a missing last row. -/
+private theorem column_consumption_witness :
+    consumeRows .haskell 2 savedNull [.null] =
+      if 2 ≤ [JsonDatum.null].length ∧ ([JsonDatum.null].take 2).all savedNull = true
+      then some ([JsonDatum.null].drop 2) else none :=
+  column_consumption .haskell 2 savedNull [.null]
+
+/-- Project a nonnegative protocol integer after key lookup. -/
+def readOrdinal : Option JsonDatum → Option Nat
+  | some (.number n) => if 0 ≤ n then some n.toNat else none
+  | _ => none
+
+/-- A row must refer to its enclosing page and physical column. -/
+def recordedAddress (number column : Nat) : SavedCheck
+  | .object fields =>
+    readOrdinal (memberValue "page" fields) == some number &&
+    readOrdinal (memberValue "column" fields) == some column
+  | _ => false
+
+/-- Previous occupied column, global row offset and unconsumed rows on this and subsequent pages. -/
+abbrev ColumnCursor := Option Nat × Nat × List JsonDatum
+
+/-- Haskell and Racket store the next lower bound.
+OCaml uses a negative predecessor before the first occupied column. -/
+def columnProgress (reader : SavedReader) (previous : Option Nat) (index cursor start : Nat) : Bool :=
+  match reader with
+  | .rust => occupiedColumn previous index cursor start
+  | .ocaml => decide (Int.ofNat index > (previous.map Int.ofNat).getD (-1)) && start == cursor
+  | _ => decide ((previous.map Nat.succ).getD 0 ≤ index) && cursor == start
+
+/-- Columns can be empty between occupied columns, but the global row offset cannot skip a row. -/
+private theorem same_progress (reader : SavedReader) (previous : Option Nat) (index cursor start : Nat) :
+    columnProgress reader previous index cursor start = columnProgress .spec previous index cursor start := by
+  apply Bool.eq_iff_iff.mpr
+  cases reader <;> cases previous <;> simp [columnProgress,occupiedColumn] <;> omega
+
+/-- Check both required keys before using the two endpoints of a nonempty interval. -/
+def columnShape (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("index",savedOrdinal),("lines",savedRange reader .run)]
+
+/-- All decoders agree on the two column fields. -/
+private theorem same_column_shape (reader : SavedReader) :
+    columnShape reader = columnShape .spec := by
+  unfold columnShape
+  rw [same_range reader]
+  funext value
+  exact saved_fields _ _ _ (by decide)
+
+/-- Read one occupied interval and advance the global row offset on success. -/
+def savedColumn (reader : SavedReader) (page : Nat) (state : ColumnCursor)
+    (value : JsonDatum) : Option ColumnCursor := do
+  let .object fields := value | none
+  guard (columnShape reader value)
+  let (previous,cursor,rows) := state
+  let index ← readOrdinal (memberValue "index" fields)
+  let some (.array [.number a,.number b]) := memberValue "lines" fields | none
+  guard (columnProgress reader previous index cursor a.toNat)
+  let remaining ← consumeRows reader (b.toNat - a.toNat) (recordedAddress page index) rows
+  return (some index,b.toNat,remaining)
+
+/-- A single occupied column advances all four cursors to the same row or rejects the record. -/
+theorem saved_column (reader : SavedReader) (page : Nat) (state : ColumnCursor) (value : JsonDatum) :
+    savedColumn reader page state value = savedColumn .spec page state value := by
+  have test : columnProgress reader = columnProgress .spec := by
+    funext previous index cursor start
+    exact same_progress reader previous index cursor start
+  have takeRows : consumeRows reader = consumeRows .spec := by
+    funext count p rows
+    rw [column_consumption,column_consumption]
+  unfold savedColumn
+  rw [same_column_shape reader,test,takeRows]
+
+/-- The second physical column can be the first occupied one. -/
+private def singleColumn : JsonDatum :=
+  .object [("index".toList,.number 1),("lines".toList,.array [.number 0,.number 1])]
+
+/-- An occupied column consumes its one matching row. -/
+private def singleRow : JsonDatum :=
+  .object [("page".toList,.number 1),("column".toList,.number 1)]
+
+/-- The first column starts at row zero even when it skips the first physical position. -/
+private theorem saved_column_witness :
+    savedColumn .ocaml 1 (none,0,[singleRow]) singleColumn =
+      savedColumn .spec 1 (none,0,[singleRow]) singleColumn :=
+  saved_column .ocaml 1 (none,0,[singleRow]) singleColumn
+
+/-- Rust passes the absence of occupied columns to both label checks. -/
+def rustBlankPage (blank : Bool) : Bool :=
+  blank
+
+/-- A label can appear only when the page has at least one occupied column. -/
+def printablePage (reader : SavedReader) (blank : Bool) : Bool :=
+  match reader with
+  | .rust => !rustBlankPage blank
+  | _ => !blank
+
+/-- A page with no occupied column may carry neither a running head nor a page number. -/
+def savedLabel (reader : SavedReader) (blank : Bool) : SavedCheck :=
+  if printablePage reader blank then
+    savedRecord reader [("text",hasRuleText),("size",savedSize reader),
+      ("writing_mode",savedChoice ["horizontal-tb","vertical-rl"]),
+      ("x",savedMeasure reader .coordinate),("y",savedMeasure reader .coordinate)]
+  else fun _ => false
+
+/-- Labels use signed coordinates, positive dimensions and the two document writing modes. -/
+private theorem same_label (reader : SavedReader) (blank : Bool) :
+    savedLabel reader blank = savedLabel .spec blank := by
+  have printed : printablePage reader blank = printablePage .spec blank := by
+    cases reader <;> rfl
+  unfold savedLabel
+  rw [printed,same_size reader,same_measure reader]
+  cases blank with
+  | true => rfl
+  | false =>
+    funext value
+    exact saved_fields _ _ _ (by decide)
+
+/-- An absent optional key contributes no predicate.
+An explicit null contributes a predicate and must still pass it. -/
+def optionalCheck (key : String) (accepts : SavedCheck) (fields : List (List Char × JsonDatum)) :
+    List (String × SavedCheck) :=
+  if (memberValue key fields).isSome then [(key,accepts)] else []
+
+/-- Each optional label is counted once and checked at its own key. -/
+def pageLabels (reader : SavedReader) (blank : Bool) (fields : List (List Char × JsonDatum)) :
+    List (String × SavedCheck) :=
+  optionalCheck "running_head" (savedLabel reader blank) fields ++
+  optionalCheck "page_number" (savedLabel reader blank) fields
+
+/-- Read the type of a container before traversing it with the current row state. -/
+def savedArray : SavedCheck
+  | .array _ => true
+  | _ => false
+
+/-- A physical side is distinct from an absent predecessor. -/
+def readSide : Option JsonDatum → Option Bool
+  | some (.text name) =>
+    if String.ofList name == "left" then some false
+    else if String.ofList name == "right" then some true
+    else none
+  | _ => none
+
+/-- A leaf contains three required fields and a subset of the two label fields. -/
+def pageShape (reader : SavedReader) (columns : List JsonDatum)
+    (fields : List (List Char × JsonDatum)) : Bool :=
+  let labels := pageLabels reader columns.isEmpty fields
+  savedRecord reader ([("number",savedOrdinal),("side",savedChoice ["left","right"]),
+    ("columns",savedArray)] ++ labels) (.object fields)
+
+/-- The fields selected by either label lookup are distinct from the required page fields. -/
+private theorem same_page_shape (reader : SavedReader) (columns : List JsonDatum)
+    (fields : List (List Char × JsonDatum)) :
+    pageShape reader columns fields = pageShape .spec columns fields := by
+  unfold pageShape pageLabels
+  rw [same_label reader]
+  apply saved_fields
+  unfold optionalCheck
+  split <;> split <;> simp only [savedNames,List.map_append,List.map_cons,List.map_nil] <;> decide
+
+/-- The page number, spread index and physical side must advance together. -/
+def pageProgress (reader : SavedReader) (spread number : Nat) (prior : Option Bool)
+    (actual : Nat) (side : Bool) : Bool :=
+  match reader with
+  | .rust => !pageOutOfOrder spread number prior (actual,side)
+  | _ => actual == number && number / 2 == spread && some side != prior
+
+/-- The guarded Rust failure is the complement of the successful page test. -/
+private theorem same_page_progress (reader : SavedReader) :
+    pageProgress reader = pageProgress .spec := by
+  funext spread number prior actual side
+  apply Bool.eq_iff_iff.mpr
+  cases reader <;> simp [pageProgress,pageOutOfOrder] <;> grind
+
+/-- Next page, previous side, global offset and list of rows still to place. -/
+abbrev PageCursor := Nat × Option Bool × Nat × List JsonDatum
+
+/-- Reset the column predecessor on a new leaf while retaining the row offset. -/
+def savedPage (reader : SavedReader) (spread : Nat) (state : PageCursor)
+    (value : JsonDatum) : Option PageCursor := do
+  let .object fields := value | none
+  let some (.array columns) := memberValue "columns" fields | none
+  guard (pageShape reader columns fields)
+  let (number,prior,cursor,rows) := state
+  let side ← readSide (memberValue "side" fields)
+  let actual ← readOrdinal (memberValue "number" fields)
+  guard (pageProgress reader spread number prior actual side)
+  let (_,finish,remaining) ← columns.foldlM (savedColumn reader number) (none,cursor,rows)
+  return (number + 1,some side,finish,remaining)
+
+/-- A blank page also changes the number and side of the next page. -/
+theorem saved_page (reader : SavedReader) (spread : Nat) (state : PageCursor) (value : JsonDatum) :
+    savedPage reader spread state value = savedPage .spec spread state value := by
+  have columns : savedColumn reader = savedColumn .spec := by
+    funext number cursor item
+    exact saved_column reader number cursor item
+  have shape : pageShape reader = pageShape .spec := by
+    funext cols fields
+    exact same_page_shape reader cols fields
+  unfold savedPage
+  rw [columns,shape,same_page_progress reader]
+
+/-- The first page carries one occupied column. -/
+private def firstPrintedPage : JsonDatum :=
+  .object [("number".toList,.number 1),("side".toList,.text "right".toList),
+    ("columns".toList,.array [singleColumn])]
+
+/-- The occupied column on page one is addressed by the matching row. -/
+private theorem saved_page_witness :
+    savedPage .rust 0 (1,none,0,[singleRow]) firstPrintedPage =
+      savedPage .spec 0 (1,none,0,[singleRow]) firstPrintedPage :=
+  saved_page .rust 0 (1,none,0,[singleRow]) firstPrintedPage
+
+/-- The only spread fields are its zero-based index and the array of leaves. -/
+def spreadShape (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("index",savedOrdinal),("pages",savedArray)]
+
+/-- Every spread must have the two fields even when the page array is empty. -/
+private theorem same_spread_shape (reader : SavedReader) : spreadShape reader = spreadShape .spec := by
+  funext value
+  exact saved_fields _ _ _ (by decide)
+
+/-- Traverse the pages of one nonempty spread in array order. -/
+def savedSpread (reader : SavedReader) (state : PageCursor)
+    (entry : Nat × JsonDatum) : Option PageCursor := do
+  let (index,value) := entry
+  let .object fields := value | none
+  guard (spreadShape reader value)
+  let spread ← readOrdinal (memberValue "index" fields)
+  let some (.array pages) := memberValue "pages" fields | none
+  guard (spread == index && !pages.isEmpty)
+  pages.foldlM (savedPage reader spread) state
+
+/-- Only the leaf sequence can advance the global cursor within a spread. -/
+private theorem same_spread (reader : SavedReader) : savedSpread reader = savedSpread .spec := by
+  have pages : savedPage reader = savedPage .spec := by
+    funext spread state page
+    exact saved_page reader spread state page
+  unfold savedSpread
+  rw [same_spread_shape reader,pages]
+
+/-- The first leaf has number one and no previous side.
+Every row must be consumed by the end of the last spread. -/
+def savedPartition (reader : SavedReader) (spreads rows : List JsonDatum) : Bool :=
+  match spreads.zipIdx.map Prod.swap |>.foldlM (savedSpread reader) (1,none,0,rows) with
+  | some (_,_,_,remaining) => remaining.isEmpty
+  | none => false
+
+/-- The four readers agree on numbering, alternating sides, labels, column order and row coverage. -/
+theorem saved_partition (reader : SavedReader) (spreads rows : List JsonDatum) :
+    savedPartition reader spreads rows = savedPartition .spec spreads rows := by
+  unfold savedPartition
+  rw [same_spread reader]
+
+/-- The initial spread contains only the recto page. -/
+private def singleSpread : JsonDatum :=
+  .object [("index".toList,.number 0),("pages".toList,.array [firstPrintedPage])]
+
+/-- The occupied second column accepts a row addressed to the first page. -/
+private theorem saved_partition_witness :
+    savedPartition .racket [singleSpread] [singleRow] = savedPartition .spec [singleSpread] [singleRow] :=
+  saved_partition .racket [singleSpread] [singleRow]
+
 end Jlreq.Wire

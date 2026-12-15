@@ -3849,6 +3849,54 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.column_consumption"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (count : Nat) (accepts : SavedCheck) (rows : List JsonDatum) : consumeRows reader count accepts rows = if count ≤ rows.length ∧ (rows.take count).all accepts = true then some (rows.drop count) else none"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (count : Nat) (accepts : Jlreq.Wire.SavedCheck) (rows : List.{0} Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} (List.{0} Jlreq.Wire.JsonDatum)) (Jlreq.Wire.consumeRows reader count accepts rows) (@ite.{1} (Option.{0} (List.{0} Jlreq.Wire.JsonDatum)) (And (@LE.le.{0} Nat instLENat count (@List.length.{0} Jlreq.Wire.JsonDatum rows)) (@Eq.{1} Bool (@List.all.{0} Jlreq.Wire.JsonDatum (@List.take.{0} Jlreq.Wire.JsonDatum count rows) accepts) Bool.true)) (@instDecidableAnd (@LE.le.{0} Nat instLENat count (@List.length.{0} Jlreq.Wire.JsonDatum rows)) (@Eq.{1} Bool (@List.all.{0} Jlreq.Wire.JsonDatum (@List.take.{0} Jlreq.Wire.JsonDatum count rows) accepts) Bool.true) (Nat.decLe count (@List.length.{0} Jlreq.Wire.JsonDatum rows)) (instDecidableEqBool (@List.all.{0} Jlreq.Wire.JsonDatum (@List.take.{0} Jlreq.Wire.JsonDatum count rows) accepts) Bool.true)) (@Option.some.{0} (List.{0} Jlreq.Wire.JsonDatum) (@List.drop.{0} Jlreq.Wire.JsonDatum count rows)) (@Option.none.{0} (List.{0} Jlreq.Wire.JsonDatum)))"
+model = "Jlreq.Wire.consumeRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.column_consumption_witness"
+rust = "validate_columns"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_column"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (page : Nat) (state : ColumnCursor) (value : JsonDatum) : savedColumn reader page state value = savedColumn .spec page state value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (page : Nat) (state : Jlreq.Wire.ColumnCursor) (value : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Jlreq.Wire.ColumnCursor) (Jlreq.Wire.savedColumn reader page state value) (Jlreq.Wire.savedColumn Jlreq.Wire.SavedReader.spec page state value)"
+model = "Jlreq.Wire.savedColumn"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_column_witness"
+rust = "validate_columns"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_page"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (spread : Nat) (state : PageCursor) (value : JsonDatum) : savedPage reader spread state value = savedPage .spec spread state value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (spread : Nat) (state : Jlreq.Wire.PageCursor) (value : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Jlreq.Wire.PageCursor) (Jlreq.Wire.savedPage reader spread state value) (Jlreq.Wire.savedPage Jlreq.Wire.SavedReader.spec spread state value)"
+model = "Jlreq.Wire.savedPage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_page_witness"
+rust = "validate_spreads"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_partition"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (spreads rows : List JsonDatum) : savedPartition reader spreads rows = savedPartition .spec spreads rows"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (spreads rows : List.{0} Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.savedPartition reader spreads rows) (Jlreq.Wire.savedPartition Jlreq.Wire.SavedReader.spec spreads rows)"
+model = "Jlreq.Wire.savedPartition"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_partition_witness"
+rust = "validate_spreads"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
