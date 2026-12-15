@@ -4495,6 +4495,88 @@ fn wire_document_applies_number_clearance_before_spacing_heads() {
 }
 
 #[test]
+fn wire_document_applies_label_exceptions_to_physical_pages() {
+    let mut request = page_request("horizontal-tb", [8, 4, 1, 1], [0, 0]);
+    let mut labels = bottom_labels(8);
+    labels["head_position"] = json!("top-outer");
+    labels["number_position"] = json!("top-outer");
+    labels["omit_heads_on"] = json!([4, 1]);
+    labels["omit_numbers_on"] = json!([2, 4]);
+    labels["bottom_center_numbers_on"] = json!([3, 4]);
+    request["page"]["labels"] = labels;
+    request["blocks"] = json!([
+        one_cell("a"),
+        one_cell("b"),
+        one_cell("c"),
+        one_cell("d"),
+        one_cell("e")
+    ]);
+    let out = document_body("exception-pages", &request).expect("five printed pages");
+    let first = &out["spreads"][0]["pages"][0];
+    assert!(first.get("running_head").is_none());
+    assert_eq!(first["page_number"]["text"], "1");
+    let pair = &out["spreads"][1]["pages"];
+    assert!(pair[0].get("page_number").is_none());
+    assert_eq!(pair[0]["running_head"]["x"], 0);
+    assert_eq!(pair[1]["running_head"]["x"], 24);
+    assert_eq!(pair[1]["page_number"]["text"], "3");
+    assert_eq!(pair[1]["page_number"]["x"], 12);
+    assert_eq!(pair[1]["page_number"]["y"], 20);
+    let last = &out["spreads"][2]["pages"];
+    assert!(last[0].get("page_number").is_none());
+    assert!(last[0].get("running_head").is_none());
+    assert_eq!(last[1]["page_number"]["text"], "5");
+    assert_eq!(last[1]["running_head"]["x"], 4);
+}
+
+#[test]
+fn wire_document_keeps_label_exceptions_across_a_blank_leaf() {
+    let mut request = page_request("horizontal-tb", [8, 6, 3, 1], [2, 4]);
+    let mut labels = bottom_labels(8);
+    labels["omit_heads_on"] = json!([1, 3, 99]);
+    labels["omit_numbers_on"] = json!([2]);
+    labels["bottom_center_numbers_on"] = json!([]);
+    request["page"]["labels"] = labels;
+    let mut title = heading_block(2, false);
+    title["break_before"] = json!("verso");
+    request["blocks"] = json!([title, one_cell("p"), one_cell("q")]);
+    let out = document_body("blank-exceptions", &request).expect("blank recto");
+    assert_eq!(out["spreads"][0]["pages"][0]["columns"], json!([]));
+    let pair = &out["spreads"][1]["pages"];
+    assert!(pair[0].get("page_number").is_none());
+    assert_eq!(pair[0]["running_head"]["text"], "日");
+    assert_eq!(pair[1]["page_number"]["text"], "3");
+    assert!(pair[1].get("running_head").is_none());
+}
+
+#[test]
+fn wire_document_checks_label_exception_lists_before_composition() {
+    let mut request = page_request("horizontal-tb", [8, 4, 2, 1], [0, 0]);
+    request["blocks"] = json!([one_cell("p")]);
+    for key in [
+        "omit_heads_on",
+        "omit_numbers_on",
+        "bottom_center_numbers_on",
+    ] {
+        for bad in [
+            json!([0]),
+            json!([-1]),
+            json!([1, 2, 1]),
+            json!([2_147_483_648_i64]),
+            json!(["1"]),
+            json!(1),
+            Value::Null,
+        ] {
+            let mut labels = bottom_labels(8);
+            labels[key] = bad;
+            request["page"]["labels"] = labels;
+            check_document_failure("bad-exceptions", &request, "invalid page labels")
+                .expect("bad page list");
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
