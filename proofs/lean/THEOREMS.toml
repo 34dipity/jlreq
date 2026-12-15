@@ -2373,6 +2373,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.span_absent"
+module = "Jlreq.Wire"
+statement = "(columns : Int) (first : Option Int) : columnDecision columns none first = some true ↔ first = none"
+type = "∀ (columns : Int) (first : Option.{0} Int), Iff (@Eq.{1} (Option.{0} Bool) (Jlreq.Wire.columnDecision columns (@Option.none.{0} Int) first) (@Option.some.{0} Bool Bool.true)) (@Eq.{1} (Option.{0} Int) first (@Option.none.{0} Int))"
+model = "Jlreq.Wire.columnDecision"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.span_absent_witness"
+rust = "block_heading"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.span_outside"
+module = "Jlreq.Wire"
+statement = "(columns width : Int) (first : Option Int) : columnDecision columns (some width) first = some false ↔ 2 ≤ width ∧ width ≤ 2147483647 ∧ 0 ≤ first.getD 0 ∧ first.getD 0 ≤ 2147483647 ∧ columns < first.getD 0 + width"
+type = "∀ (columns width : Int) (first : Option.{0} Int), Iff (@Eq.{1} (Option.{0} Bool) (Jlreq.Wire.columnDecision columns (@Option.some.{0} Int width) first) (@Option.some.{0} Bool Bool.false)) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 2) (@instOfNat (nat_lit 2))) width) (And (@LE.le.{0} Int Int.instLEInt width (@OfNat.ofNat.{0} Int (nat_lit 2147483647) (@instOfNat (nat_lit 2147483647)))) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) (@Option.getD.{0} Int first (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))))) (And (@LE.le.{0} Int Int.instLEInt (@Option.getD.{0} Int first (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0)))) (@OfNat.ofNat.{0} Int (nat_lit 2147483647) (@instOfNat (nat_lit 2147483647)))) (@LT.lt.{0} Int Int.instLTInt columns (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@Option.getD.{0} Int first (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0)))) width))))))"
+model = "Jlreq.Wire.columnDecision"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.span_outside_witness"
+rust = "block_heading"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.span_inside"
+module = "Jlreq.Wire"
+statement = "(columns width : Int) (first : Option Int) : columnDecision columns (some width) first = some true ↔ 2 ≤ width ∧ width ≤ 2147483647 ∧ 0 ≤ first.getD 0 ∧ first.getD 0 ≤ 2147483647 ∧ first.getD 0 + width ≤ columns"
+type = "∀ (columns width : Int) (first : Option.{0} Int), Iff (@Eq.{1} (Option.{0} Bool) (Jlreq.Wire.columnDecision columns (@Option.some.{0} Int width) first) (@Option.some.{0} Bool Bool.true)) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 2) (@instOfNat (nat_lit 2))) width) (And (@LE.le.{0} Int Int.instLEInt width (@OfNat.ofNat.{0} Int (nat_lit 2147483647) (@instOfNat (nat_lit 2147483647)))) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) (@Option.getD.{0} Int first (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))))) (And (@LE.le.{0} Int Int.instLEInt (@Option.getD.{0} Int first (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0)))) (@OfNat.ofNat.{0} Int (nat_lit 2147483647) (@instOfNat (nat_lit 2147483647)))) (@LE.le.{0} Int Int.instLEInt (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@Option.getD.{0} Int first (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0)))) width) columns)))))"
+model = "Jlreq.Wire.columnDecision"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.span_inside_witness"
+rust = "block_heading"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

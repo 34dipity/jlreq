@@ -2146,4 +2146,44 @@ def columnDecision (columns : Int) (span first : Option Int) : Option Bool :=
       some (decide (offset ≤ columns - width))
     else none
 
+/-- A plain heading permits neither an isolated column index nor a second width. -/
+theorem span_absent (columns : Int) (first : Option Int) :
+    columnDecision columns none first = some true ↔ first = none := by
+  cases first <;> simp [columnDecision]
+
+/-- Width and origin are checked independently before the page constraint. -/
+theorem span_outside (columns width : Int) (first : Option Int) :
+    columnDecision columns (some width) first = some false ↔
+      2 ≤ width ∧ width ≤ 2147483647 ∧ 0 ≤ first.getD 0 ∧ first.getD 0 ≤ 2147483647 ∧
+        columns < first.getD 0 + width := by
+  simp only [columnDecision]
+  split <;> simp <;> omega
+
+/-- Every accepted span starts on the page and contains all its columns. -/
+theorem span_inside (columns width : Int) (first : Option Int) :
+    columnDecision columns (some width) first = some true ↔
+      2 ≤ width ∧ width ≤ 2147483647 ∧ 0 ≤ first.getD 0 ∧ first.getD 0 ≤ 2147483647 ∧
+        first.getD 0 + width ≤ columns := by
+  simp only [columnDecision]
+  split <;> simp <;> omega
+
+/-- An ordinary heading has no start column. -/
+private theorem span_absent_witness :
+    columnDecision 5 none none = some true ↔ (none : Option Int) = none :=
+  span_absent 5 none
+
+/-- A requested start of three cannot fit three columns on a five-column page. -/
+private theorem span_outside_witness :
+    columnDecision 5 (some 3) (some 3) = some false ↔
+      (2 : Int) ≤ 3 ∧ (3 : Int) ≤ 2147483647 ∧ (0 : Int) ≤ 3 ∧ (3 : Int) ≤ 2147483647 ∧
+        (5 : Int) < 3 + 3 :=
+  span_outside 5 3 (some 3)
+
+/-- The last possible three-column span starts at two. -/
+private theorem span_inside_witness :
+    columnDecision 5 (some 3) (some 2) = some true ↔
+      (2 : Int) ≤ 3 ∧ (3 : Int) ≤ 2147483647 ∧ (0 : Int) ≤ 2 ∧ (2 : Int) ≤ 2147483647 ∧
+        (2 : Int) + 3 ≤ 5 :=
+  span_inside 5 3 (some 2)
+
 end Jlreq.Wire

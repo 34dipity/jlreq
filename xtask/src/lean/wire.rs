@@ -25,6 +25,9 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         ("complete_preflight", "check_paragraphs"),
         ("object_references", "check_anchors"),
         ("body_targets", "check_anchors"),
+        ("span_absent", "block_heading"),
+        ("span_outside", "block_heading"),
+        ("span_inside", "block_heading"),
         ("duplicate_reference", "check_anchors"),
         ("bounded_target", "check_anchors"),
         ("metric_exact", "page_grid"),
@@ -889,7 +892,16 @@ def startsOf (key : String) (spans : List (Nat × Nat)) : List (String × Nat) :
   spans.map fun span => (key,span.1)
 
 def bodyMarks (blocks : List (String × Bool × List (Nat × Nat))) : List (String × Nat) :=
-  blocks.flatMap fun block => if block.2.1 then [] else startsOf block.1 block.2.2"#;
+  blocks.flatMap fun block => if block.2.1 then [] else startsOf block.1 block.2.2
+
+def columnDecision (columns : Int) (span first : Option Int) : Option Bool :=
+  match span with
+  | none => if first.isSome then none else some true
+  | some width =>
+    let offset := first.getD 0
+    if 2 ≤ width ∧ width < 2147483648 ∧ 0 ≤ offset ∧ offset < 2147483648 then
+      some (decide (offset ≤ columns - width))
+    else none"#;
 
 const ELEMENTS: &str = r#"fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, ValidationError> {
     use jlreq_core::{BlockExtent, InlineExtent, InlineHeading};
