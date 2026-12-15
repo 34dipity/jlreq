@@ -2261,6 +2261,39 @@ fn wire_document_checks_legacy_suite_rules_and_response_shapes() -> io::Result<(
 }
 
 #[test]
+fn wire_document_checks_refusal_ranges_before_recomputing() -> io::Result<()> {
+    let request = json!({"writing_mode":"horizontal-tb","blocks":[],"line_extent":40});
+    let mut record = document_message("refusal", "request", &request);
+    record["rules"] = json!(["case"]);
+    let answer = json!({"grid":null,"diagnostics":[],"spreads":[],"lines":[]});
+    let response = document_message("refusal", "response", &answer);
+    for (code, accepted, rejected) in [
+        ("input.break-inside-construct", [1, 1], [1, 0]),
+        ("layout.heading-does-not-fit", [0, 3], [1, 3]),
+        ("layout.footnote-does-not-fit", [1, 2], [1, 1]),
+        ("layout.sidenote-does-not-fit", [0, 2], [2, 1]),
+        ("layout.line-does-not-fit", [0, 1], [0, 0]),
+        ("layout.illustration-does-not-fit", [0, 0], [0, 1]),
+        ("layout.table-does-not-fit", [0, 0], [1, 1]),
+        ("layout.label-does-not-fit", [0, 0], [1, 0]),
+    ] {
+        record["expected"] = json!({"refusal":{"block_id":"a","code":code,"range":accepted}});
+        let valid = record.to_string();
+        record["expected"]["refusal"]["range"] = json!(rejected);
+        let input = format!("{valid}\n{record}\n{valid}\n");
+        let output = document_exchange("recorded-refusal", input.as_bytes())?;
+        assert_eq!(output.status.code(), Some(2), "{code}");
+        assert_eq!(utf8(&output.stdout), format!("{response}\n"), "{code}");
+        assert_eq!(
+            utf8(&output.stderr),
+            "jlreq: line 2: invalid expected response\n",
+            "{code}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn wire_document_checks_document_suite_data_before_recomputing() {
     let mut mixed = page_request("horizontal-tb", [8, 4, 6, 1], [4, 8]);
     mixed["blocks"] = json!([one_cell("a"), one_cell("b")]);

@@ -8334,6 +8334,79 @@ mod tests {
     }
 
     #[test]
+    fn the_heading_start_comparison_reaches_the_recorded_refusal_proof() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production document");
+        let file = "crates/jlreq-conformance/src/validation.rs";
+        let model = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree.text(file).expect("document refusal").to_owned();
+        let terms = tree.text(model).expect("definitions").to_owned();
+        let field = "if start != 0 {";
+        let predicate = "def rustPartialHeading (start : Int) : Bool :=\n  start != 0";
+        assert_eq!(source.matches(field).count(), 1);
+        tree.texts.insert(
+            file.to_owned(),
+            source.replace(field, &field.replace("!=", "==")),
+        );
+        assert!(super::wire::check(&tree, &list).is_err());
+        assert_eq!(terms.matches(predicate).count(), 1);
+        tree.texts.insert(
+            model.to_owned(),
+            terms.replace(predicate, &predicate.replace("!=", "==")),
+        );
+        super::wire::check(&tree, &list).expect("the reversed comparison must reach Lean");
+    }
+
+    #[test]
+    fn document_refusals_validate_the_identifier_reason_and_endpoints() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "non_empty_string(body.remove(\"block_id\").as_ref()",
+                        "string(body.remove(\"block_id\").as_ref()",
+                    ),
+                    (
+                        "\"illustration range\")? != (0, 0)",
+                        "\"illustration range\")? == (0, 0)",
+                    ),
+                    (
+                        "range(required(&body, \"range\")?, \"footnote range\")",
+                        "offset_pair(required(&body, \"range\")?, \"footnote range\")",
+                    ),
+                    (
+                        "return validate_response(&serde_json::json!({\"refusal\":body}));",
+                        "return Ok(());",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "| .heading => !rustPartialHeading a",
+                        "| .heading => !rustPartialHeading b",
+                    ),
+                    (
+                        "| .object => a == 0 && b == 0",
+                        "| .object => a == 0 || b == 0",
+                    ),
+                    (
+                        "| .passage => decide (a < b)",
+                        "| .passage => decide (a ≤ b)",
+                    ),
+                    ("| .unknown => false", "| .unknown => true"),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn saved_paragraphs_bind_the_placement_and_line_checks() {
         wire_rejects(&[(
             "crates/jlreq-conformance/src/validation.rs",
