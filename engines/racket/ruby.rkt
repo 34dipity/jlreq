@@ -174,13 +174,16 @@
     [(and compound? (answer-is? style "ruby.jukugo_layout" "group"))
      (plan-distributed one bases (whole-reading one) lead trail style #f)]
     [compound? (plan-compound one bases lead trail style)]
-    [(and (eq? (ruby-kind one) 'group) (> (vector-length bases) 1))
+    [(eq? (ruby-kind one) 'group)
      (define first-run
        (match (ruby-runs one)
          [(cons found _) found]
          [_ (fail-input "internal.ruby-without-runs")]))
-     (plan-distributed one bases (run-annotations first-run) lead trail style
-                       (answer-is? style "ruby.group_distribution" "flush"))]
+     (if (and (= (vector-length bases) 1)
+              (> (reading-width first-run) (base-advance (vector-ref bases 0))))
+         (plan-per-run one bases lead trail style mode)
+         (plan-distributed one bases (run-annotations first-run) lead trail style
+                           (answer-is? style "ruby.group_distribution" "flush")))]
     [else (plan-per-run one bases lead trail style mode)]))
 
 (: whole-reading (-> ruby (Listof annotation)))
