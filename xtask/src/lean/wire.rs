@@ -4499,9 +4499,13 @@ def haskellRule (leading : Bool) : Bool :=
 def ocamlRule (leading : Bool) : Bool :=
   leading
 
+def racketRule (leading : Bool) : Bool :=
+  leading
+
 def leadingRule (reader : SavedReader) (leading : Bool) : Bool :=
   match reader with
   | .rust => !rustMissingRule leading
+  | .racket => racketRule leading
   | .ocaml => ocamlRule leading
   | .haskell => haskellRule leading
   | _ => leading

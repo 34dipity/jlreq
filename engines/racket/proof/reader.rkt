@@ -5,7 +5,7 @@
 
 (require (only-in '#%kernel [exn:fail kernel-failure] [apply kernel-apply])
          racket/match racket/list (only-in '#%paramz break-enabled-key parameterization-key extend-parameterization) (prefix-in base: racket/base)
-         (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length unsafe-vector-length unsafe-car unsafe-cdr)
+         (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length unsafe-vector-length unsafe-struct-ref unsafe-car unsafe-cdr)
          "frontend.rkt")
 
 (define main-path "engines/racket/main.rkt")
@@ -67,6 +67,15 @@
        (unless (or length? (builtin? actual (car (definition root 'recorded-positive))))
          (reject 'line-extent))
        (hash-set! limits 'line (if length? 0 1))]
+      ['leading-rule
+       (unless (or (quoted? actual #t) (quoted? actual #f)) (reject pattern))
+       (hash-set! limits 'leading (if (quoted? actual #t) 0 1))]
+      ['text-fields
+       (match (nodes actual)
+         [(list head fields _)
+          (visit head #'base:let-values)
+          (visit fields '(((line) (app (local result-value) row (literal line)))))]
+         [_ (reject 'text-fields)])]
       ['blank-label
        (define blank?
          (match (nodes actual)
@@ -286,7 +295,8 @@
 
 (: disjunction (-> Any Any Any))
 (define (disjunction first second)
-  `(,#'base:let-values (((result) ,first)) (,#'base:if result result ,second)))
+  (define result (gensym 'result))
+  `(,#'base:let-values (((,result) ,first)) (,#'base:if ,result ,result ,second)))
 
 (: result-field (-> Symbol Any Any))
 (define (result-field key predicate)
@@ -668,6 +678,111 @@
        ((final-number final-side last) ,fold))
       (app (local check-record) (app ,#'base:= last (app ,#'unsafe-vector-length rows))))))
 
+;;; Read the anchor, both continuation coordinates and all four table flags.
+(: result-objects (-> Node Operands Void))
+(define (result-objects root limits)
+  (define (verify [name : Symbol] [form : Any])
+    (check root protocol-path (cdr (definition root name)) form limits))
+  (verify 'recorded-anchor
+          (result-fields (result-field 'block_id '(local recorded-text?))
+                         (result-field 'offset '(local recorded-ordinal))))
+  (define anchor (result-field 'anchor '(local recorded-anchor)))
+  (define size (result-field 'size '(local recorded-size)))
+  (define choices (result-choice "after-reference" "column-foot" "next-column" "inline-start" "inline-end"))
+  (verify 'recorded-picture (result-fields anchor size (result-field 'placement choices)))
+  (define coordinates
+    `(,#'base:#%plain-lambda (a b)
+        ,(conjunction `(app ,#'base:>= a (literal 0)) `(app ,#'base:>= b (literal 0)))))
+  (define pair `(app (app (local recorded-range) ,coordinates) value))
+  (verify 'recorded-address
+          `(,#'base:#%plain-lambda (value)
+             ,(disjunction `(app ,#'base:eq? value (literal null)) pair)))
+  (define rows
+    `(,#'base:#%plain-lambda (a b)
+       ,(conjunction `(app ,#'base:< a b) `(app ,#'base:eq? first (app ,#'base:zero? a)))))
+  (define caption
+    `(,#'base:#%plain-lambda (show)
+       ,(conjunction `(app ,#'base:boolean? show) (disjunction 'first `(app ,#'base:not show)))))
+  (define leading `(,#'base:#%plain-lambda (start) (app ,#'base:eq? leading-rule start)))
+  (define trailing
+    `(,#'base:#%plain-lambda (end)
+       ,(conjunction `(app ,#'base:boolean? end) (disjunction `(app ,#'base:not last) 'end))))
+  (define fields
+    (result-fields anchor size (result-field 'rows `(app (local recorded-range) ,rows))
+                   (result-field 'previous '(local recorded-address)) (result-field 'next '(local recorded-address))
+                   (result-field 'header #'base:boolean?) (result-field 'caption caption)
+                   (result-field 'leading_rule leading) (result-field 'trailing_rule trailing)))
+  (define (absent [key : Symbol]) `(app ,#'base:eq? (literal null) (app (local result-value) value (literal ,key))))
+  (verify 'recorded-table
+          `(,#'base:#%plain-lambda (value)
+             (,#'base:let-values (((first) ,(absent 'previous)))
+               (,#'base:let-values (((last) ,(absent 'next))) (app ,fields value))))))
+
+;;; A list iteration with no accumulator must visit the tail after every effect.
+(: each-item (-> Any Symbol Any Any))
+(define (each-item sequence item body)
+  (define items (gensym 'items))
+  (define remaining (gensym 'remaining))
+  (define rest (gensym 'rest))
+  (define loop (gensym 'loop))
+  (define none `(app ,#'base:values))
+  (define read `(,#'base:let-values () (,#'base:let-values () ,body) ,none))
+  (define checked `(,#'base:let-values ((() ,read)) ,none))
+  (define step
+    `(,#'base:let-values ()
+       (,#'base:let-values ((() ,checked))
+         (,#'base:if ,(loop-next #f) (app ,loop ,rest) ,none))))
+  (define iteration
+    `(,#'base:let-values (((,item) (app ,#'unsafe-car ,remaining)))
+       (,#'base:let-values (((,rest) (app ,#'unsafe-cdr ,remaining)))
+         (,#'base:if ,loop-ready ,step ,none))))
+  (define function
+    `(,#'base:#%plain-lambda (,remaining)
+       (,#'base:if (app ,#'base:pair? ,remaining) ,iteration ,none)))
+  `(,#'base:begin
+     (,#'base:let-values ()
+       (,#'base:let-values (((,items) ,sequence))
+         ,(sequence-guard 'check-list items)
+         (app (,#'base:letrec-values (((,loop) ,function)) ,loop) ,items)))
+     (app ,#'base:void)))
+
+;;; The object alternatives leave both pending note streams unchanged.
+(: object-fold (-> Any))
+(define (object-fold)
+  (define (has [key : Symbol]) `(app ,#'base:hash-has-key? fields (literal ,key)))
+  (define (field [key : Symbol]) `(app (local result-value) row (literal ,key)))
+  (define (length? [key : Symbol]) `(app (local recorded-length) ,(field key)))
+  (define (object [key : Symbol] [test : Symbol])
+    `(,#'base:let-values ()
+       (app (local result-count) row (literal 6))
+       (app (local check-record) (app (local ,test) ,(field key)))
+       (app ,#'base:values margin ending)))
+  (define alternatives
+    `(,#'base:if ,(has 'illustration) ,(object 'illustration 'recorded-picture)
+       (,#'base:if ,(has 'table) ,(object 'table 'recorded-table)
+         (,#'base:let-values () text-fields))))
+  (define at `(app ,#'base:list (app (local result-index) row (literal page))
+                               (app (local result-index) row (literal column))))
+  (define action
+    `(,#'base:let-values (((fields) (app (local result-object) row)))
+       (,#'base:let-values (((id) (app (local result-label) row)))
+         (,#'base:let-values (((at) ,at))
+           (app (local check-record) ,(conjunction (length? 'x) (length? 'y)))
+           ,alternatives))))
+  (define fold (fold-items 'rows 'row '(margin ending) '((literal #f) (literal #f)) action))
+  (define absent `(app ,#'base:eq? (literal null) (app ,#'unsafe-struct-ref part (literal 4))))
+  (define closed `(app (local check-record) ,(disjunction `(app ,#'base:not part) absent)))
+  (define pending `(app ,#'base:list final-margin final-endnote))
+  `(,#'base:#%plain-lambda (rows)
+     (,#'base:letrec-values
+       ((() (,#'base:begin (signature (:-internal marks (Mutable-HashTable (Pairof String Natural) Boolean)))
+                           (app ,#'base:values)))
+        ((marks) (app ,#'base:make-hash))
+        (() (,#'base:begin (signature (:-internal ids (Mutable-HashTable String Symbol))) (app ,#'base:values)))
+        ((ids) (app ,#'base:make-hash))
+        ((final-margin final-endnote) ,fold))
+       ,(each-item pending 'part closed))))
+
 (define model-path "engines/racket/model.rkt")
 
 ;;; The same grid and row list must reach the request check and both layout alternatives.
@@ -720,6 +835,8 @@
 (define (result-refusal root limits)
   (define-values (_descriptor make-error bad?) (request-record root 'bad-record #'base:struct:exn:fail '()))
   (result-access root make-error)
+  (result-objects root limits)
+  (check root protocol-path (cdr (definition root 'record-rows)) (object-fold))
   (check root protocol-path (cdr (definition root 'record-columns)) (column-fold))
   (check root protocol-path (cdr (definition root 'record-spreads)) (spread-fold) limits)
   (define detail
@@ -1372,13 +1489,15 @@
   (decode root)
   (match (vector->list (current-command-line-arguments))
     [(list "framing") (framing root)]
-    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width" "heading-start" "empty-spreads" "blank-label")))
+    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width" "heading-start" "empty-spreads" "blank-label" "leading-rule")))
      (define limits : Operands (make-hasheq))
      (define json (expanded json-path))
      (formatting json json-path)
      (define protocol (expanded protocol-path))
      (dispatch protocol)
      (envelope-reader protocol json limits)
+     (define leading (hash-ref limits 'leading))
+     (unless (or (equal? mode "leading-rule") (= leading 0)) (reject 'leading-rule))
      (define label (hash-ref limits 'label))
      (unless (or (equal? mode "blank-label") (= label 0)) (reject 'blank-label))
      (define spread (hash-ref limits 'spread))
@@ -1414,6 +1533,7 @@
        [else
         (unless (and (= depth 127) (= first 1)) (reject 'json-order))
         (cond
+          [(equal? mode "leading-rule") (printf "leading-rule\t~a\n" leading)]
           [(equal? mode "blank-label") (printf "blank-label\t~a\n" label)]
           [(equal? mode "empty-spreads") (printf "empty-spreads\t~a\n" spread)]
           [(equal? mode "heading-start") (printf "heading-start\t~a\n" heading)]
