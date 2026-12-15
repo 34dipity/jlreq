@@ -408,14 +408,16 @@
 
 (: parse-note (-> Json (Option page-grid) (Option Positive-Integer) (-> StyleInput Void) measured-note))
 (define (parse-note value grid line check-style)
-  (unless (and grid (eq? (page-grid-mode grid) 'horizontal-tb))
-    (bad-field line "a footnote requires a horizontal page"))
+  (define side? (and (json-object? value) (equal? (hash-ref value 'kind #f) "sidenote")))
+  (define invalid (if side? "invalid sidenote" "invalid footnote"))
+  (unless (and grid (eq? (page-grid-mode grid) (if side? 'vertical-rl 'horizontal-tb)))
+    (bad-field line (if side? "a sidenote requires a vertical page" "a footnote requires a horizontal page")))
   (match-define (list id target index text em)
-    (measured-field line "invalid footnote"
+    (measured-field line invalid
       (lambda ()
         (define note (want-object "note" value))
         (closed! "note" note '(kind id text anchor))
-        (unless (equal? (require-field note 'kind) "footnote") (fail-input "invalid note kind"))
+        (unless (equal? (require-field note 'kind) (if side? "sidenote" "footnote")) (fail-input "invalid note kind"))
         (define anchor (want-object "anchor" (require-field note 'anchor)))
         (closed! "anchor" anchor '(block_id offset))
         (define text (want-object "footnote text" (require-field note 'text)))
@@ -426,9 +428,9 @@
   (define measure (page-grid-measure grid))
   (define inset (remainder measure em))
   (define block (parse-block (hasheq 'kind "paragraph" 'id id 'text text)
-                             "horizontal-tb" (max 1 (- measure inset)) line check-style))
+                             (if side? "vertical-rl" "horizontal-tb") (max 1 (- measure inset)) line check-style))
   (when (zero? (vector-length (paragraph-clusters (measured-block-text block))))
-    (bad-field line "invalid footnote"))
+    (bad-field line invalid))
   (measured-note block target index inset))
 
 (: parse-picture (-> Json picture))
@@ -552,7 +554,9 @@
       (fail-input "a table must reference the start of a body cluster")))
   (for ([note (in-list notes)])
     (unless (hash-has-key? anchors (cons (measured-note-target note) (measured-note-offset note)))
-      (fail-input "a footnote must reference the start of a body cluster")))
+      (fail-input (if (eq? mode 'vertical-rl)
+                      "a sidenote must reference the start of a body cluster"
+                      "a footnote must reference the start of a body cluster"))))
   (for ([block (in-list blocks)])
     (check-tabs (validate-paragraph (measured-block-text block))))
   (for ([note (in-list notes)])

@@ -69,7 +69,8 @@
         "tables": {"type": "array", "items": {"$ref": "#/$defs/table"}}
       },
       "if": {"properties": {"writing_mode": {"const": "vertical-rl"}}},
-      "then": {"properties": {"notes": {"type": "array", "maxItems": 0}}}
+      "then": {"properties": {"notes": {"items": {"properties": {"kind": {"const": "sidenote"}}}}}},
+      "else": {"properties": {"notes": {"items": {"properties": {"kind": {"const": "footnote"}}}}}}
     },
     "page": {
       "type": "object",
@@ -179,7 +180,7 @@
       "properties": {
         "id": {"type": "string", "minLength": 1},
         "anchor": {"$ref": "#/$defs/anchor"},
-        "kind": {"const": "footnote"},
+        "kind": {"enum": ["footnote", "sidenote"]},
         "text": {"$ref": "#/$defs/measuredText", "properties": {"source": {"minLength": 1}}}
       }
     },
@@ -355,9 +356,13 @@
         "measure": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
         "footnote": {"$ref": "#/$defs/footnote"},
         "interlinear_before": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
-        "endnote": {"$ref": "#/$defs/placedEndnote"}
+        "endnote": {"$ref": "#/$defs/placedEndnote"},
+        "sidenote": {"$ref": "#/$defs/footnote"}
       },
-      "dependentSchemas": {"endnote": {"required": ["measure"], "not": {"required": ["footnote"]}}}
+      "dependentSchemas": {
+        "endnote": {"required": ["measure"], "not": {"required": ["footnote"]}},
+        "sidenote": {"not": {"anyOf": [{"required": ["endnote"]}, {"required": ["footnote"]}]}}
+      }
     },
     "columnAddress": {
       "type": "array",
@@ -498,6 +503,7 @@
                 "input.break-inside-construct",
                 "layout.line-does-not-fit",
                 "layout.footnote-does-not-fit",
+                "layout.sidenote-does-not-fit",
                 "layout.illustration-does-not-fit",
                 "layout.table-does-not-fit",
                 "layout.heading-does-not-fit",

@@ -201,7 +201,7 @@
   (define-values (start end) (result-bounds value 'range))
   (cond [(equal? code "input.break-inside-construct") (<= start end)]
         [(equal? code "layout.heading-does-not-fit") (zero? start)]
-        [(or (equal? code "layout.footnote-does-not-fit") (equal? code "layout.line-does-not-fit"))
+        [(or (equal? code "layout.footnote-does-not-fit") (equal? code "layout.sidenote-does-not-fit") (equal? code "layout.line-does-not-fit"))
          (< start end)]
         [(or (equal? code "layout.label-does-not-fit") (equal? code "layout.table-does-not-fit") (equal? code "layout.illustration-does-not-fit"))
          (= 0 start end)]
@@ -275,7 +275,8 @@
 
 (: record-note (-> Json Json Json (Option note-part) note-part))
 (define (record-note row line at prior)
-  (define note (result-value row 'footnote))
+  (define side? (and (json-object? row) (hash-has-key? row 'sidenote)))
+  (define note (result-value row (if side? 'sidenote 'footnote)))
   (result-count note 4)
   (define-values (a b) (result-bounds line 'range))
   (define mark (result-value note 'anchor))
@@ -289,7 +290,10 @@
       (check-record
        (and ((recorded-fields (cons 'x recorded-length) (cons 'y recorded-length)
                               (cons 'length recorded-positive) (cons 'thickness recorded-positive)) rule)
-            (<= (+ (result-index rule 'y) (result-index rule 'thickness)) (result-index row 'y))))
+            (if side?
+                (and (<= (+ (result-index row 'x) (result-index line 'block_extent)) (result-index rule 'x))
+                     (<= (+ (result-index rule 'x) (result-index rule 'thickness)) 2147483647))
+                (<= (+ (result-index rule 'y) (result-index rule 'thickness)) (result-index row 'y)))))
       (check-record (eq? rule 'null)))
   (if (and prior (equal? key (note-part-id prior)))
       (check-record (and (equal? mark (note-part-mark prior)) (= a (note-part-end prior))
@@ -318,7 +322,7 @@
         [else
          (define line (result-value row 'line))
          (define measure? (hash-has-key? fields 'measure))
-         (define note? (hash-has-key? fields 'footnote))
+         (define note? (or (hash-has-key? fields 'footnote) (hash-has-key? fields 'sidenote)))
          (result-count row (+ (if measure? 7 6) (if note? 1 0)))
          (check-record (and (recorded-line line) (or (not measure?) (recorded-positive (result-value row 'measure)))))
          (cond
@@ -568,10 +572,12 @@
 
 (: bottom-notes (-> page-grid Integer Integer Integer (Listof marked-line) (Listof page-row)))
 (define (bottom-notes grid ordinal before after backwards)
+  (define side? (eq? (page-grid-mode grid) 'vertical-rl))
+  (define cap (if side? (page-grid-width grid) (page-grid-height grid)))
   (define final (and (pair? backwards) (car backwards)))
   (define left (* (remainder ordinal (page-grid-columns grid)) (page-grid-column-step grid)))
   (let loop : (Listof page-row) ([items : (Listof marked-line) backwards]
-                                  [edge : Integer (page-grid-height grid)]
+                                  [edge : Integer cap]
                                   [done : (Listof page-row) '()])
     (cond
       [(null? items) done]
@@ -583,17 +589,22 @@
        (define first? (null? (cdr items)))
        (define top (- edge (line-block-extent line)))
        (define rule-at (- top (note-gap row) 2))
+       (define origin (+ cap (marked-line-surplus row)))
        (define end (bytes-length (paragraph-source (measured-block-text (measured-note-block note)))))
        (define metadata : JsonObject
          (hasheq 'anchor (hasheq 'block_id (measured-note-target note) 'offset (measured-note-offset note))
                  'previous (if (and first? (positive? (line-start line))) (column-address grid before) 'null)
                  'next (if (and (eq? final row) (< (line-end line) end)) (column-address grid after) 'null)
                  'rule (if first?
-                           (hasheq 'x left 'y rule-at 'length (max 1 (quotient (page-grid-measure grid) 3)) 'thickness 1)
+                           (hasheq 'x (if side? (- origin rule-at 1) left) 'y (if side? left rule-at) 'length (max 1 (quotient (page-grid-measure grid) 3)) 'thickness 1)
                            'null)))
-       (define fields (hash-set (marked-data row) 'footnote metadata))
+       (define fields (hash-set (marked-data row) (if side? 'sidenote 'footnote) metadata))
        (define placed (position-row grid ordinal top (line-block-extent line) fields))
-       (define adjusted (page-row ordinal (hash-set (page-row-data placed) 'x (+ left (measured-note-inset note)))))
+       (define along (+ left (measured-note-inset note)))
+       (define data (page-row-data placed))
+       (define adjusted
+         (page-row ordinal (if side? (hash-set (hash-set data 'x (- origin edge)) 'y along)
+                               (hash-set data 'x along))))
        (loop (cdr items) (- top (note-gap row)) (cons adjusted done))])))
 
 
@@ -612,12 +623,13 @@
 (: prepare-notes (-> measured-document page-grid (U JsonObject NotePlan)))
 (define (prepare-notes doc grid)
   (define by-source : (HashTable String (Listof marked-line)) (make-hash))
+  (define side? (eq? (page-grid-mode grid) 'vertical-rl))
   (define mark marked-line-note)
   (define (earlier? [a : marked-line] [b : marked-line]) : Boolean
     (< (measured-note-offset (mark a)) (measured-note-offset (mark b))))
   (define (outside? [row : marked-line]) : Boolean
     (or (>= (measured-note-inset (mark row)) (page-grid-measure grid))
-        (> (+ (line-block-extent (marked-line-item row)) (note-gap row) 2) (page-grid-height grid))))
+        (> (+ (line-block-extent (marked-line-item row)) (note-gap row) 2) (if side? (page-grid-width grid) (page-grid-height grid)))))
   (let register : (U JsonObject NotePlan)
     ([notes : (Listof measured-note) (measured-document-notes doc)] [reports : (Listof Json) '()])
     (cond
@@ -635,7 +647,7 @@
        (cond
          [problem
           (define one (marked-line-item problem))
-          (hasheq 'refusal (hasheq 'block_id (marked-line-id problem) 'code "layout.footnote-does-not-fit"
+          (hasheq 'refusal (hasheq 'block_id (marked-line-id problem) 'code (if side? "layout.sidenote-does-not-fit" "layout.footnote-does-not-fit")
                                     'range (list (line-start one) (line-end one))))]
          [else (cons entries (reverse reports))])]
       [else
@@ -652,7 +664,7 @@
           (define prior (hash-ref by-source target (lambda () '())))
           (hash-set! by-source target
                      (for/fold ([kept : (Listof marked-line) prior]) ([one (in-list (car answer))])
-                       (cons (marked-line key one note) kept)))
+                       (cons (marked-line key one note 0) kept)))
           (register (cdr notes)
                     (for/fold ([acc : (Listof Json) reports]) ([d (in-list (cdr answer))])
                       (cons (hasheq 'block_id key 'diagnostic (diagnostic->json d)) acc)))])])))

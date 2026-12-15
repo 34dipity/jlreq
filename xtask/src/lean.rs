@@ -3115,13 +3115,23 @@ mod tests {
         ),
         (
             "crates/jlreq-core/src/region/page_plan/footnotes.rs",
-            "n.mark < range.start",
-            "n.mark <= range.start",
+            "let start = self.notes.partition_point(|n| n.mark < range.start)",
+            "let start = self.notes.partition_point(|n| n.mark <= range.start)",
         ),
         (
             "crates/jlreq-core/src/region/page_plan/footnotes.rs",
-            "n.mark < range.end",
-            "n.mark <= range.end",
+            "let note = self.notes.partition_point(|n| n.mark < range.start)",
+            "let note = self.notes.partition_point(|n| n.mark <= range.start)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            ".take_while(|(_, n)| n.mark < range.end)",
+            ".take_while(|(_, n)| n.mark <= range.end)",
+        ),
+        (
+            "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+            "let stop = self.notes.partition_point(|n| n.mark < range.end)",
+            "let stop = self.notes.partition_point(|n| n.mark <= range.end)",
         ),
         (
             "crates/jlreq-core/src/region/page_plan/footnotes.rs",
@@ -4928,8 +4938,12 @@ mod tests {
                 ("if rows.is_empty() {", "if !rows.is_empty() {"),
                 ("\"invalid block id\"", "\"invalid block\""),
                 (
-                    "let paragraph = measured_text(text, \"horizontal-tb\", measure)?;",
-                    "let paragraph = measured_text(text, \"horizontal-tb\", 1)?;",
+                    "let mode = if side { \"vertical-rl\" } else { \"horizontal-tb\" };",
+                    "let mode = \"horizontal-tb\";",
+                ),
+                (
+                    "let paragraph = measured_text(text, mode, measure)?;",
+                    "let paragraph = measured_text(text, mode, 1)?;",
                 ),
                 (
                     "non_empty_string(measured.get(\"source\"), \"footnote source\")?;",
@@ -6712,8 +6726,8 @@ mod tests {
                     "notes.endnote.is_some_and(|part| part.next.is_none())",
                 ),
                 (
-                    "row.get(\"footnote\").is_some() || row.get(\"endnote\").is_some()",
-                    "row.get(\"footnote\").is_some() && row.get(\"endnote\").is_some()",
+                    "row.get(\"footnote\").is_some()\n            || row.get(\"sidenote\").is_some()\n            || row.get(\"endnote\").is_some()",
+                    "row.get(\"footnote\").is_some()\n            || row.get(\"sidenote\").is_some()\n            && row.get(\"endnote\").is_some()",
                 ),
                 (
                     "return self.endnote(row, note, (id, at));",
@@ -7018,6 +7032,85 @@ mod tests {
                 "crates/jlreq-core/src/region/grid/footnotes.rs",
                 "BlockOffset::zero().advanced_by(shift)",
                 "BlockOffset::zero()",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn sidenote_checks_both_the_page_direction_and_the_rule() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "side == (mode == \"vertical-rl\")",
+                        "side != (mode == \"vertical-rl\")",
+                    ),
+                    (
+                        "\"a sidenote requires a vertical page\"",
+                        "\"a note requires a page\"",
+                    ),
+                    (
+                        "item.get(\"kind\").and_then(Value::as_str) == Some(\"sidenote\")",
+                        "true",
+                    ),
+                    ("previous != kind", "previous == kind"),
+                    (
+                        "x.checked_add(depth).ok_or(\"invalid sidenote position\")?",
+                        "x",
+                    ),
+                    (
+                        "x < top || x.checked_add(thickness).is_none()",
+                        "x <= top && x.checked_add(thickness).is_none()",
+                    ),
+                    (
+                        "let side = row.contains_key(\"sidenote\");",
+                        "let side = false;",
+                    ),
+                    ("|| row.get(\"sidenote\").is_some()", "|| false"),
+                    ("if note.side {", "if !note.side {"),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    ("if page != some side then", "if page == some side then"),
+                    (
+                        "left + depth ≤ rule ∧ rule + width ≤ limit)",
+                        "left + depth < rule ∧ rule + width < limit)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn sidenote_rows_follow_the_vertical_plan() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "plan.with_sidenote(first.anchor, first.note.byte, &sizes)",
+                "plan.with_footnote(first.anchor, first.note.byte, &sizes)",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "layout.footnotes().iter().chain(layout.sidenotes())",
+                "layout.footnotes().iter().chain(layout.footnotes())",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "if first.note.side {",
+                "if !first.note.side {",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "let kind = if mark.side {",
+                "let kind = if !mark.side {",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "let code = if note.note.side {",
+                "let code = if !note.note.side {",
             ),
         ]);
     }

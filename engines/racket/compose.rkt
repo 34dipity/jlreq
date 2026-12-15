@@ -2061,7 +2061,7 @@
 
 (struct strip ([first : Integer] [end : Integer] [left : Integer] [right : Integer] [heading? : Boolean]) #:transparent)
 (define-type Images (Listof (Pairof picture Integer)))
-(struct marked-line ([id : String] [item : line] [note : measured-note]) #:transparent)
+(struct marked-line ([id : String] [item : line] [note : measured-note] [surplus : Integer]) #:transparent)
 (struct table-part ([item : measured-table] [column : Integer] [first : Integer] [end : Integer]
                     [at : Integer] [depth : Integer] [caption? : Boolean] [header? : Boolean] [last? : Boolean])
   #:transparent)
@@ -2080,7 +2080,8 @@
 (struct page-state ([source : Natural] [start : Natural] [column : Integer] [slot : Integer] [total : Integer]
                     [active : (Listof strip)] [pending : (Listof Integer)]
                     [taken : Integer] [advance : Integer] [keep? : Boolean] [room : (Option Integer)] [split? : Boolean]
-                    [trail : (Listof movable)] [booked : (Option (Pairof Integer Integer))] [columns : column-history]) #:transparent)
+                    [trail : (Listof movable)] [booked : (Option (Pairof Integer Integer))] [columns : column-history]
+                    [sides : (Option (Pairof Integer (Listof marked-line)))]) #:transparent)
 (struct page-path ([price : cost] [space : Integer] [cuts : (Listof page-cut)]) #:transparent)
 (struct ticket ([state : page-state] [price : cost] [space : Integer]) #:transparent)
 (struct paginated ([cuts : (Listof page-cut)] [lines : (Listof line)]
@@ -2132,6 +2133,94 @@
   (define available (or room (page-depth grid)))
   (if (zero? used) available
       (+ (- available (* used step)) (if room 0 (- step (page-grid-em grid))))))
+
+(define-type SideRows (Listof (Pairof Integer marked-line)))
+(define-type SideQueue (Option (Pairof Integer (Listof marked-line))))
+
+;;; Fill one column, charging the separator only for its first note.
+(: side-prefix (-> page-grid Integer Integer (Option Integer) SideRows (Listof marked-line)
+                   (Values (Option Integer) SideRows (Listof marked-line))))
+(define (side-prefix grid column used left placed rows)
+  (cond
+    [(null? rows) (values left placed '())]
+    [else
+     (define row (car rows))
+     (define depth (line-block-extent (marked-line-item row)))
+     (define after (- (or left (page-depth grid)) depth (quotient (add1 depth) 2) (if left 0 2)))
+     (if (negative? (vacancy grid used after))
+         (values left placed rows)
+         (side-prefix grid column used after (cons (cons column row) placed) (cdr rows)))]))
+
+(: side-destination (-> Integer Integer Integer))
+(define (side-destination columns at)
+  (define page (quotient at columns))
+  (sub1 (* columns (+ 1 page (remainder page 2)))))
+
+(: release-sides (-> page-grid (Listof marked-line) Integer Integer Boolean Boolean
+                     page-state page-cut (Listof page-cut)
+                     (Values page-state page-cut (Listof page-cut))))
+(define (release-sides grid marks from to forced? finish? state cut history)
+  (define base (page-state-column state))
+  (define used (reserved-end state))
+  (define columns (page-grid-columns grid))
+  (define pending (page-state-sides state))
+  (define target (if pending (car pending) (side-destination columns base)))
+  (define fresh
+    (for/list : (Listof marked-line) ([row (in-list marks)]
+              #:when (let ([at (measured-note-offset (marked-line-note row))]) (and (<= from at) (< at to))))
+      row))
+  (define rows (if pending (append (cdr pending) fresh) fresh))
+  (define shifts : (HashTable Integer Integer) (make-hash))
+  (define (move [entry : page-cut]) : page-cut
+    (define items
+      (for/list : SideRows ([address (in-list (page-cut-notes entry))])
+        (define column (car address))
+        (define space (hash-ref shifts column #f))
+        (if space (cons column (struct-copy marked-line (cdr address) [surplus space])) address)))
+    (struct-copy page-cut entry [notes items]))
+  (define (result [at : page-state] [placed : SideRows] [charge : Integer] [later : SideQueue])
+    : (Values page-state page-cut (Listof page-cut))
+    (define output (struct-copy page-cut cut [notes (reverse placed)] [charge charge]))
+    (values (struct-copy page-state at [sides later])
+            (if forced? (move output) output)
+            (if forced? (map move history) history)))
+  (define (carry [at : page-state] [ordinal : Integer] [remaining : (Listof marked-line)]
+                 [placed : SideRows] [paid : Integer])
+    : (Values page-state page-cut (Listof page-cut))
+    (define-values (room next rest) (side-prefix grid ordinal 0 #f placed remaining))
+    (define free (vacancy grid 0 room))
+    (define cost (if forced? (+ paid (* free free)) paid))
+    (when forced? (hash-set! shifts ordinal free))
+    (cond
+      [(pair? rest)
+       (carry at (if forced? (add1 ordinal) (side-destination columns (add1 ordinal))) rest next cost)]
+      [else
+       (define final
+         (if forced?
+             (struct-copy page-state at [column ordinal] [slot (page-grid-lines grid)] [room #f] [active '()] [trail '()])
+             at))
+       (result final next cost #f)]))
+  (let visit : (Values page-state page-cut (Listof page-cut))
+      ([ordinal : Integer target] [remaining : (Listof marked-line) rows] [placed : SideRows '()])
+    (cond
+      [(and (< ordinal base) (pair? remaining))
+       (define-values (_ next rest) (side-prefix grid ordinal 0 #f placed remaining))
+       (visit (side-destination columns (add1 ordinal)) rest next)]
+      [else
+       (define-values (room next rest)
+         (if (or forced? (= ordinal base))
+             (side-prefix grid base used (page-state-room state) placed remaining)
+             (values (page-state-room state) placed remaining)))
+       (define free (vacancy grid used room))
+       (define after (struct-copy page-state state [room room]))
+       (define price (page-cut-charge cut))
+       (define dest (if (> ordinal base) ordinal (side-destination columns (add1 base))))
+       (when (and forced? room) (hash-set! shifts base free))
+       (cond
+         [(null? rest) (result after next price #f)]
+         [forced? (carry after (* columns (add1 (quotient base columns))) rest next (+ price (* free free)))]
+         [finish? (carry after dest rest next price)]
+         [else (result after next price (cons dest rest))])])))
 
 (: release-notes (-> page-grid (Listof marked-line) Integer Integer (Pairof page-state page-cut)
                      (Option (Pairof page-state page-cut))))
@@ -2537,7 +2626,7 @@
               [limits (filter (lambda ([n : Integer]) (> n total)) (page-state-pending state))]
               [room (and (= column (page-state-column state)) (page-state-room state))]
               [next (page-state (page-state-source state) (add1 (cdr span)) column at total '() limits
-                                (if final? 0 used) 0 (and final? (< at capacity)) room #f '() #f (page-state-columns state))])
+                                (if final? 0 used) 0 (and final? (< at capacity)) room #f '() #f (page-state-columns state) (page-state-sides state))])
          (and (or (not room) (positive? (vacancy grid (+ slot held) room)))
               (cons next (page-cut (page-state-source state) span column slot 0 (page-grid-measure grid) '() '() '() 0 '() #f))))))
 
@@ -2579,7 +2668,7 @@
                    (define remaining (filter (lambda ([b : strip]) (> (strip-end b) end)) active))
                    (define next (page-state (page-state-source state) (add1 (cdr span)) col end (add1 (page-state-total state)) remaining
                                             (filter (lambda ([n : Integer]) (> n (add1 (page-state-total state))))
-                                                    (page-state-pending state)) 0 0 (ormap strip-heading? remaining) (page-state-room state) #f '() #f (page-state-columns state)))
+                                                    (page-state-pending state)) 0 0 (ormap strip-heading? remaining) (page-state-room state) #f '() #f (page-state-columns state) (page-state-sides state)))
                    (cons next (page-cut (page-state-source state) span col slot lo (assert (- hi lo) exact-positive-integer?) (reverse images) '() '() 0 '() #f))]
                   [else
                    (define band (car bands))
@@ -2684,6 +2773,10 @@
 (: page-search (-> (Vectorof page-source) page-grid (Vectorof (Listof marked-line)) (Vectorof Boolean) (U Natural measured-table PageGroups)))
 (define (page-search sources grid notes retry)
   (define size (vector-length sources))
+  (define side? (and (eq? (page-grid-mode grid) 'vertical-rl) (for/or : Boolean ([rows (in-vector notes)]) (pair? rows))))
+  (define last-body
+    (for/fold ([last : Integer -1]) ([entry (in-vector sources)] [i (in-naturals)])
+      (if (positive? (vector-length (page-source-items entry))) i last)))
   (define upcoming : (Vectorof (Option block-heading)) (make-vector size #f))
   (define spans?
     (for/fold ([later : (Option block-heading) #f]) ([i (in-range (sub1 size) -1 -1)])
@@ -2760,7 +2853,7 @@
               [title (title-strip grid title target span depth final?)]
               [else
                (define strip (line-strip grid released target span depth))
-               (and strip (release-notes grid (vector-ref notes source) from to strip))]))
+               (and strip (release-notes grid (if side? '() (vector-ref notes source)) from to strip))]))
           (define found
             (and opened
                  (let* ([base (car opened)] [cut (cdr opened)]
@@ -2803,6 +2896,15 @@
               (if (and spans? (or (not title) final?))
                   (struct-copy page-state next [columns (remember-columns grid (vector-ref upcoming source) state next cut turn (not (or title note)))])
                   next))
+            (define following (and final? (< (add1 source) size) (page-source-heading (vector-ref sources (add1 source)))))
+            (define forced?
+              (and (block-heading? following)
+                   (let ([where (block-heading-boundary following)])
+                     (or (string=? where "page") (string=? where "recto") (string=? where "verso")))))
+            (define-values (output row earlier)
+              (if side?
+                  (release-sides grid (vector-ref notes source) from to forced? (and final? (= source last-body)) after cut folded)
+                  (values after cut folded)))
             (define orphan (if (< 0 total (page-grid-orphans grid)) 1000000000 0))
             (define fee
               (if (and (or room (positive? (page-state-slot state)))
@@ -2812,19 +2914,19 @@
             (define skipped (if (and moves? booked (> (page-cut-column cut) (car booked))) (* spare spare) 0))
             (define narrow (struct-copy paragraph para [line-extent (page-cut-measure cut)]))
             (define price (line-cost narrow style items first last final? alignment charges wanted held))
-            (offer! after
+            (offer! output
                     (page-path (cost-add (page-path-price path) price)
-                               (+ fee skipped (page-cut-charge cut) (page-path-space path)
-                                 (if final? (* 1000000000 (length (page-state-pending (car found)))) 0)) (move-suffix folded cut)))))
+                               (+ fee skipped (page-cut-charge row) (page-path-space path)
+                                 (if final? (* 1000000000 (length (page-state-pending (car found)))) 0)) (move-suffix earlier row)))))
         (attempt! (if carried? (struct-copy page-state state [pending limits]) state))
         (when (if title
                   (and (not width) (or room (positive? (reserved-end state))) (zero? (page-state-taken state))
                        (or booked (inline-title? title) (string=? (block-heading-boundary title) "auto")))
                   (and (or room (positive? (if note (reserved-end state) (page-state-slot state)))) (not (page-state-keep? state))))
-          (attempt! (page-state source first (add1 (page-state-column state)) (if (and booked adjacent?) (cdr booked) 0) total '() limits 0 0 #f #f #f '() #f (page-state-columns state))))
+          (attempt! (page-state source first (add1 (page-state-column state)) (if (and booked adjacent?) (cdr booked) 0) total '() limits 0 0 #f #f #f '() #f (page-state-columns state) (page-state-sides state))))
         (when (and adjacent? (not title) (not note) (or (not (page-state-keep? state)) (null? (page-state-active state))))
-          (attempt! (page-state source first (+ 2 (page-state-column state)) 0 total '() limits 0 0 #f #f #f '() #f (page-state-columns state)))))))
-  (offer! (page-state 0 0 0 0 0 '() '() 0 0 #f #f #f '() #f clear-columns) (page-path zero-cost 0 '()))
+          (attempt! (page-state source first (+ 2 (page-state-column state)) 0 total '() limits 0 0 #f #f #f '() #f (page-state-columns state) (page-state-sides state)))))))
+  (offer! (page-state 0 0 0 0 0 '() '() 0 0 #f #f #f '() #f clear-columns #f) (page-path zero-cost 0 '()))
   (let visit : (U Natural measured-table PageGroups) ()
     (define top
       (for/fold ([best : (Option ticket) #f]) ([entry (in-hash-keys pending)])

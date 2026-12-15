@@ -366,6 +366,28 @@ Round the rule length down to a third of the column, with at least one unit.
 Use `null` for an absent link or rule.
 If a line can't fit an empty column, return `layout.footnote-does-not-fit` with its block identifier and byte range.
 
+### Vertical sidenotes
+
+Use `sidenote` as the `kind` of each entry in `notes` on a vertical page.
+Use the same `id`, `anchor`, and measured `text` fields as for a footnote.
+The anchor must identify a body cluster.
+
+[JLReq §4.2.6](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_sidenote_in_vertical_writing_mode) collects the marks from both pages of a spread.
+Align the last note line to the left edge of the lowest column on the odd page.
+Keep whole cells along the line and put any unused space at the top.
+Carry excess lines to the next spread ahead of its own notes.
+For instance, a mark on page 2 normally produces a note on page 3.
+
+Before a heading with `break_before` set to `page`, `recto`, or `verso`, place the notes after the last body line on either page.
+Leave any surplus after the notes.
+Start overflow in the first column of the following page and finish it before applying the break.
+
+The `sidenote` object has the same fields as `footnote`.
+The separator starts at the top of the column.
+Its `length` runs down the page.
+The project uses the same rounding and separator allowances as for footnotes.
+If a line can't fit in an empty column, return `layout.sidenote-does-not-fit` with the note identifier and byte range.
+
 ### Relative illustrations
 
 The optional `illustrations` array contains objects with a unique `id`, an `anchor` and a measured `size`.

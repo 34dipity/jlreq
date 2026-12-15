@@ -4758,9 +4758,12 @@ impl<'a> Contents<'a> {
         for group in self.notes.chunk_by(|a, b| a.note.id == b.note.id) {
             let first = group.first().ok_or("empty footnote")?;
             let sizes = group.iter().map(|part| part.size).collect::<Vec<_>>();
-            plan = plan
-                .with_footnote(first.anchor, first.note.byte, &sizes)
-                .map_err(|e| e.code().as_str())?;
+            plan = if first.note.side {
+                plan.with_sidenote(first.anchor, first.note.byte, &sizes)
+            } else {
+                plan.with_footnote(first.anchor, first.note.byte, &sizes)
+            }
+            .map_err(|e| e.code().as_str())?;
         }
         Ok(plan)
     }
@@ -4778,7 +4781,10 @@ impl<'a> Contents<'a> {
                 offsets.push(i);
             }
         }
-        for &(source, item) in results.iter().flat_map(jlreq_core::PageLayout::footnotes) {
+        for &(source, item) in results
+            .iter()
+            .flat_map(|layout| layout.footnotes().iter().chain(layout.sidenotes()))
+        {
             let FootnotePlacement::Note {
                 index,
                 position,
@@ -4821,9 +4827,12 @@ impl<'a> Contents<'a> {
             .iter()
             .find(|part| !part.model.fits_column(grid))?;
         let (id, line) = (note.note.id, &note.line);
-        Some(
-            json!({"refusal":{"block_id":id,"code":"layout.footnote-does-not-fit","range":line.get("range")?}}),
-        )
+        let code = if note.note.side {
+            "layout.sidenote-does-not-fit"
+        } else {
+            "layout.footnote-does-not-fit"
+        };
+        Some(json!({"refusal":{"block_id":id,"code":code,"range":line.get("range")?}}))
     }
 
     fn append(
@@ -4900,7 +4909,8 @@ fn place(
             "rule":rule.map(|point|separator(point,grid)),
             "anchor":{"block_id":mark.target,"offset":mark.byte},
         });
-        rows.push(json!({"block_id":mark.id,"line":part.line,"footnote":data}));
+        let kind = if mark.side { "sidenote" } else { "footnote" };
+        rows.push(json!({"block_id":mark.id,"line":part.line,(kind):data}));
     }
     rows
 }
@@ -5233,8 +5243,13 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
             .get(f.anchor)
             .is_some_and(|b| b.heading.is_some())
     }) {
+        let code = if part.note.side {
+            "layout.sidenote-does-not-fit"
+        } else {
+            "layout.footnote-does-not-fit"
+        };
         return Ok(
-            json!({"refusal":{"block_id":part.note.id,"code":"layout.footnote-does-not-fit","range":part.line.get("range")}}),
+            json!({"refusal":{"block_id":part.note.id,"code":code,"range":part.line.get("range")}}),
         );
     }
     plan = notes.reserve_notes(plan)?;

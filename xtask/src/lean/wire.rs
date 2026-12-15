@@ -15,6 +15,8 @@ const MODEL: &str = "proofs/lean/Jlreq/Wire.lean";
 
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("sidenote_page", "read_document"),
+        ("sidenote_clearance", "validate_separator"),
         ("shared_role", "read_role"),
         ("saved_endnote", "read_endnote"),
         ("saved_spacing", "read_inline_heading"),
@@ -1681,6 +1683,18 @@ def endnoteTargets (seen : List (String × Nat)) :
   | item :: tail =>
     (item.2.all fun hit => decide (hit ∈ seen)) && endnoteTargets (seen ++ markBlock item) tail
 
+def noteLabel (side : Bool) : String := if side then "sidenote" else "footnote"
+
+def noteKind (page : Option Bool) (kind : String) : String ⊕ Bool :=
+  let side := kind == "sidenote"
+  if page != some side then
+    .inl (if side then "a sidenote requires a vertical page" else "a footnote requires a horizontal page")
+  else if side || kind == "footnote" then .inr side else .inl "invalid footnote"
+
+def sideSeparator (limit left depth rule width : Nat) : Bool :=
+  if limit < left + depth then false
+  else decide (left + depth ≤ rule ∧ rule + width ≤ limit)
+
 def columnDecision (columns : Int) (span first : Option Int) : Option Bool :=
   match span with
   | none => if first.isSome then none else some true
@@ -1875,23 +1889,30 @@ fn measured_text(
     Ok(text)
 }
 
-fn note_input(value: &Value, grid: jlreq_core::PageGrid) -> Result<NoteInput<'_>, ValidationError> {
+fn note_input(
+    value: &Value,
+    grid: jlreq_core::PageGrid,
+    side: bool,
+) -> Result<NoteInput<'_>, ValidationError> {
     let fields = object(value, "note")?;
     only_fields(fields, &["id", "kind", "text", "anchor"], "note")?;
-    required_string(fields, "kind", "footnote")?;
+    required_string(fields, "kind", if side { "sidenote" } else { "footnote" })?;
     let id = non_empty_string(fields.get("id"), "note id")?;
     let anchor = object(required(fields, "anchor")?, "anchor")?;
     only_fields(anchor, &["block_id", "offset"], "anchor")?;
     let target = non_empty_string(anchor.get("block_id"), "anchor block")?;
     let byte = offset(anchor.get("offset"), "anchor offset")?;
     let text = object(required(fields, "text")?, "note text")?;
-    let size = object(required(text, "size")?, "note size")?;
-    let cell = jlreq_core::InlineExtent::from_units(positive_i32(size.get("inline"), "inline")?);
+    let dimensions = object(required(text, "size")?, "note size")?;
+    let cell =
+        jlreq_core::InlineExtent::from_units(positive_i32(dimensions.get("inline"), "inline")?);
     let measure = grid
         .footnote_measure(cell)
         .map_or(1, |(span, _)| span.units());
-    let paragraph = measured_text(text, "horizontal-tb", measure)?;
+    let mode = if side { "vertical-rl" } else { "horizontal-tb" };
+    let paragraph = measured_text(text, mode, measure)?;
     let note = NoteInput {
+        side,
         id,
         target,
         byte,
@@ -2350,14 +2371,23 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
         .map(|item| paragraph_block(item, mode, measure))
         .collect::<Result<Vec<_>, _>>()?;
     for item in document_items(document, "notes", "invalid notes")? {
-        let Some((page, jlreq_core::WritingMode::HorizontalTb, _)) = grid else {
-            return Err(ValidationError::message(
-                "a footnote requires a horizontal page",
-            ));
+        let side = item.get("kind").and_then(Value::as_str) == Some("sidenote");
+        let required = if side {
+            "a sidenote requires a vertical page"
+        } else {
+            "a footnote requires a horizontal page"
+        };
+        let (page, _, _) = grid
+            .filter(|_| side == (mode == "vertical-rl"))
+            .ok_or_else(|| ValidationError::message(required))?;
+        let reason = if side {
+            "invalid sidenote"
+        } else {
+            "invalid footnote"
         };
         input
             .notes
-            .push(note_input(item, page).map_err(|e| e.or_field("invalid footnote"))?);
+            .push(note_input(item, page, side).map_err(|e| e.or_field(reason))?);
     }
     for picture in document_items(document, "illustrations", "invalid illustrations")? {
         let (page, _, _) =
@@ -2437,7 +2467,12 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
     }
     for note in &input.notes {
         if !marks.contains(&(note.target, note.byte)) {
-            return Err("a footnote must reference the start of a body cluster".into());
+            return Err(if note.side {
+                "a sidenote must reference the start of a body cluster"
+            } else {
+                "a footnote must reference the start of a body cluster"
+            }
+            .into());
         }
     }
     Ok(())
@@ -3631,7 +3666,11 @@ fn continuation(value: &Value) -> Result<Option<Address>, ValidationError> {
     offset_pair(value, "footnote continuation").map(Some)
 }
 
-fn validate_separator(value: &Value, top: i32, first: bool) -> Result<(), ValidationError> {
+fn validate_separator(
+    value: &Value,
+    (top, side): (i32, bool),
+    first: bool,
+) -> Result<(), ValidationError> {
     if !first {
         return if value.is_null() {
             Ok(())
@@ -3645,11 +3684,15 @@ fn validate_separator(value: &Value, top: i32, first: bool) -> Result<(), Valida
         &["x", "y", "length", "thickness"],
         "footnote separator",
     )?;
-    non_negative_i32(rule.get("x"), "separator x")?;
+    let x = non_negative_i32(rule.get("x"), "separator x")?;
     positive_i32(rule.get("length"), "separator length")?;
     let y = non_negative_i32(rule.get("y"), "separator y")?;
     let thickness = positive_i32(rule.get("thickness"), "separator thickness")?;
-    if y.checked_add(thickness).is_none_or(|edge| edge > top) {
+    if side {
+        if x < top || x.checked_add(thickness).is_none() {
+            return Err("sidenote separator overlaps the note".into());
+        }
+    } else if y.checked_add(thickness).is_none_or(|edge| edge > top) {
         return Err("footnote separator overlaps the note".into());
     }
     Ok(())
@@ -3665,6 +3708,7 @@ struct Part<'a> {
 
 #[derive(Default)]
 struct Footnotes<'a> {
+    note_kind: Option<&'static str>,
     marks: BTreeSet<(&'a str, usize)>,
     ids: BTreeSet<&'a str>,
     body: BTreeSet<&'a str>,
@@ -3730,7 +3774,10 @@ impl<'a> Footnotes<'a> {
         data: &'a Value,
         (id, at): (&'a str, Address),
     ) -> Result<(), ValidationError> {
-        if row.contains_key("footnote") || self.last.as_ref().is_some_and(|part| part.at == at) {
+        if row.contains_key("footnote")
+            || row.contains_key("sidenote")
+            || self.last.as_ref().is_some_and(|part| part.at == at)
+        {
             return Err("endnote outside the body".into());
         }
         positive_i32(row.get("measure"), "endnote measure")?;
@@ -3766,9 +3813,19 @@ impl<'a> Footnotes<'a> {
         if let Some(note) = row.get("endnote") {
             return self.endnote(row, note, (id, at));
         }
-        let Some(data) = row.get("footnote") else {
+        let side = row.contains_key("sidenote");
+        let kind = if side { "sidenote" } else { "footnote" };
+        let Some(data) = row.get(kind) else {
             return self.body_line(id, line, at);
         };
+        if (side && row.contains_key("footnote"))
+            || self
+                .note_kind
+                .replace(kind)
+                .is_some_and(|previous| previous != kind)
+        {
+            return Err("mixed footnotes and sidenotes".into());
+        }
         let fields = object(data, "footnote")?;
         only_fields(fields, &["anchor", "previous", "next", "rule"], "footnote")?;
         let anchor = object(required(fields, "anchor")?, "anchor")?;
@@ -3782,11 +3839,14 @@ impl<'a> Footnotes<'a> {
             "footnote range",
         )?;
         let first = self.last.as_ref().is_none_or(|last| last.at != at);
-        validate_separator(
-            required(fields, "rule")?,
-            non_negative_i32(row.get("y"), "y")?,
-            first,
-        )?;
+        let edge = if side {
+            let x = non_negative_i32(row.get("x"), "x")?;
+            let depth = positive_i32(line.get("block_extent"), "sidenote depth")?;
+            x.checked_add(depth).ok_or("invalid sidenote position")?
+        } else {
+            non_negative_i32(row.get("y"), "y")?
+        };
+        validate_separator(required(fields, "rule")?, (edge, side), first)?;
         let next = continuation(required(fields, "next")?)?;
         let part = Part {
             id,
@@ -3806,10 +3866,11 @@ impl<'a> Footnotes<'a> {
 }
 
 fn validate_footnotes(lines: &[Value]) -> Result<(), ValidationError> {
-    if lines
-        .iter()
-        .any(|row| row.get("footnote").is_some() || row.get("endnote").is_some())
-    {
+    if lines.iter().any(|row| {
+        row.get("footnote").is_some()
+            || row.get("sidenote").is_some()
+            || row.get("endnote").is_some()
+    }) {
         let mut notes = Footnotes::default();
         for row in lines {
             notes.record(object(row, "document line")?)?;
@@ -3879,6 +3940,7 @@ fn validate_document_rows(
                     "x",
                     "y",
                     "footnote",
+                    "sidenote",
                     "endnote",
                     "measure",
                     "interlinear_before",
@@ -3938,7 +4000,9 @@ pub(crate) fn validate_document_response(value: &Value) -> Result<(), Validation
             .is_some_and(|code| {
                 matches!(
                     code,
-                    "layout.footnote-does-not-fit" | "layout.line-does-not-fit"
+                    "layout.footnote-does-not-fit"
+                        | "layout.sidenote-does-not-fit"
+                        | "layout.line-does-not-fit"
                 )
             })
         {

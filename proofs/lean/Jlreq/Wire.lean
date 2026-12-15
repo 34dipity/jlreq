@@ -2769,4 +2769,48 @@ private theorem saved_endnote_witness :
         0 ≤ (some (192 : Int)).getD 0 ∧ (some (192 : Int)).getD 0 < 2147483648 :=
   saved_endnote false (some 0) (some 52) (some 1) (some 192) 0
 
+/-- Margin note kinds on the document wire. -/
+def noteLabel (side : Bool) : String := if side then "sidenote" else "footnote"
+
+/-- Match the requested margin note to a page before checking any other note fields. -/
+def noteKind (page : Option Bool) (kind : String) : String ⊕ Bool :=
+  let side := kind == "sidenote"
+  if page != some side then
+    .inl (if side then "a sidenote requires a vertical page" else "a footnote requires a horizontal page")
+  else if side || kind == "footnote" then .inr side else .inl "invalid footnote"
+
+/-- A margin note needs a page and the matching direction. -/
+theorem sidenote_page (page : Option Bool) (kind : String) (side : Bool) :
+    noteKind page kind = .inr side ↔
+      page = some side ∧ kind = noteLabel side := by
+  by_cases h : kind = "sidenote"
+  · subst kind
+    by_cases present : page = some true <;> cases side <;> simp [noteKind, noteLabel, present]
+  · have b : (kind == "sidenote") = false := by simp [h]
+    by_cases present : page = some false <;> by_cases foot : kind = "footnote" <;>
+      cases side <;> simp [noteKind, noteLabel, b, h, foot, present]
+
+/-- A vertical page takes a sidenote. -/
+private theorem sidenote_page_witness :
+    noteKind (some true) "sidenote" = .inr true ↔
+      some true = some true ∧ "sidenote" = noteLabel true :=
+  sidenote_page (some true) "sidenote" true
+
+/-- Compare the right edge of the placed line to the thin vertical separator. -/
+def sideSeparator (limit left depth rule width : Nat) : Bool :=
+  if limit < left + depth then false
+  else decide (left + depth ≤ rule ∧ rule + width ≤ limit)
+
+/-- Neither the rule nor the note can overrun the coordinate type on a valid side. -/
+theorem sidenote_clearance (limit left depth rule width : Nat) :
+    sideSeparator limit left depth rule width = true ↔
+      left + depth ≤ rule ∧ rule + width ≤ limit := by
+  unfold sideSeparator
+  split <;> simp <;> omega
+
+/-- A rule of width one ends exactly at the right limit. -/
+private theorem sidenote_clearance_witness :
+    sideSeparator 8 1 3 7 1 = true ↔ 1 + 3 ≤ 7 ∧ 7 + 1 ≤ 8 :=
+  sidenote_clearance 8 1 3 7 1
+
 end Jlreq.Wire

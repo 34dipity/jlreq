@@ -174,7 +174,7 @@ recordedRefusal value@(Object fields) =
         Just (StringValue "input.break-inside-construct") -> orderedOffsets (<=)
         Just (StringValue "layout.heading-does-not-fit") -> orderedOffsets (\start _ -> start == 0)
         Just (StringValue name)
-          | name `elem` ["layout.footnote-does-not-fit","layout.line-does-not-fit"] -> orderedOffsets (<)
+          | name `elem` ["layout.footnote-does-not-fit","layout.sidenote-does-not-fit","layout.line-does-not-fit"] -> orderedOffsets (<)
           | name `elem` ["layout.illustration-does-not-fit","layout.table-does-not-fit","layout.label-does-not-fit"] -> (== Array [Number 0,Number 0])
         _ -> const False
   in exactFields [("block_id",hasText), ("code",hasText), ("range",validRange)] value
@@ -259,7 +259,8 @@ recordedRow state@(marks,body,ids,prior) (Object row) = do
     (_,Just table) -> guard (length row == 6 && suiteTable table) >> pure state
     _ -> do
       field@(Object line) <- lookup "line" row
-      let note = lookup "footnote" row
+      let side = isJust (lookup "sidenote" row)
+          note = lookup (if side then "sidenote" else "footnote") row
           measure = lookup "measure" row
       guard (suiteLine field && maybe True (isRight . positive) measure &&
              length row == 6 + fromEnum (isJust note) + fromEnum (isJust measure))
@@ -279,8 +280,11 @@ recordedRow state@(marks,body,ids,prior) (Object row) = do
           rule <- lookup "rule" fields
           let link = (target,byte)
               first = maybe True (\(_,_,_,here,_) -> here /= at) prior
+          Number x <- lookup "x" row
+          Number extent <- lookup "block_extent" line
+          let ruleCheck = if side then recordedSideRule (x+extent) else recordedRule top
           guard (length fields == 4 && suiteMark mark && suiteAddress before && suiteAddress later &&
-                 (if first then recordedRule top rule else rule == Null))
+                 (if first then ruleCheck rule else rule == Null))
           case prior of
             Just (old,ref,end,here,after) | old == key ->
               guard (ref == link && end == a && after == (if first then at else Null) &&
@@ -290,6 +294,16 @@ recordedRow state@(marks,body,ids,prior) (Object row) = do
           pure (marks,body,Set.insert key ids,Just (key,link,b,at,later))
         _ -> Nothing
 recordedRow _ _ = Nothing
+
+recordedSideRule :: Integer -> Check
+recordedSideRule edge value@(Object fields) =
+  case (lookup "x" fields,lookup "thickness" fields) of
+    (Just (Number x),Just (Number width)) ->
+      x >= edge && x+width <= 2147483647 && exactFields
+        [("x",isRight . nonNegative),("y",isRight . nonNegative),
+         ("length",isRight . positive),("thickness",isRight . positive)] value
+    _ -> False
+recordedSideRule _ _ = False
 
 recordedRule :: Integer -> Check
 recordedRule top value@(Object fields) =
@@ -353,8 +367,7 @@ documentResponse compose line input = do
   blocks <- field "invalid blocks" (required "blocks" (array Right) document)
   paragraphs <- traverse (measuredBlock explain mode measure) blocks
   noteValues <- items "notes"
-  ensure (null noteValues || maybe False (not . verticalPage) plan) (explain "a footnote requires a horizontal page")
-  footnotes <- traverse (readFootnote explain measure) noteValues
+  footnotes <- traverse (readFootnote explain measure plan) noteValues
   pictures <- items "illustrations"
   ensure (null pictures || isJust plan) (explain "an illustration requires a page")
   figures <- traverse (field "invalid illustration" . readPicture) pictures
@@ -369,7 +382,7 @@ documentResponse compose line input = do
   marks <- bodyMarks paragraphs
   ensure (all (\p -> Set.member (plateTarget p,plateOffset p) marks) figures) "an illustration must reference the start of a body cluster"
   ensure (all (\t -> Set.member (tableTarget t,tableByte t) marks) tables) "a table must reference the start of a body cluster"
-  ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) "a footnote must reference the start of a body cluster"
+  ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) (if mode == "vertical-rl" then "a sidenote must reference the start of a body cluster" else "a footnote must reference the start of a body cluster")
   mapM_ (\(_,_,request) -> validateRequest request) paragraphs
   mapM_ (validateRequest . noteRequest) footnotes
   result <- case plan of
@@ -1153,6 +1166,76 @@ pageWinners [] = []
 pageWinners paths = Map.elems (Map.fromList [(pageRank False False best,best)
   | a <- [False,True], b <- [False,True], let best = minimumBy (comparing (pageRank a b)) paths])
 
+type SideQueue = Maybe (Integer,Int)
+
+-- | Collect pending marks in reading order before taking any from the new spread.
+sideLines :: PageGrid -> [(Int,Int,Row)] -> SideQueue -> (Int,Int,Int) -> Bool -> Bool
+          -> (PageState,PageCut,Unit) -> (PageState,PageCut,Unit,SideQueue,[(Integer,Unit)])
+sideLines grid marks held (source,start,end) forced done (current,cut,cost)
+  | not (verticalPage grid) || null marks = (current,cut,cost,Nothing,[])
+  | otherwise = visit first pending []
+  where
+    (base,slot,n,bands,limits,taken,keep,room,split) = current
+    PageCut s e col at x w pics _ entries = cut
+    used = maximum (slot:[stop | (_,stop,_,_) <- bands])
+    cols = pageColumns grid
+    target ordinal = let page = ordinal `div` cols in (page + page `mod` 2 + 1)*cols-1
+    (first,countHeld) = fromMaybe (target base,0) held
+    known = [r | (i,a,r) <- marks, (i,a) < (source,start)]
+    new = [r | (i,a,r) <- marks, i == source, start <= a, a < end]
+    pending = drop (length known - countHeld) known ++ new
+    fill ordinal height vacant rest = case rest of
+      [] -> ([],vacant,[])
+      one@(Row _ ln _):xs ->
+        let space = fromMaybe (columnDepth grid) vacant - noteDepth (not (isJust vacant)) ln
+        in if vacancy grid height (Just space) < 0 then ([],vacant,rest)
+           else let (here,after,more) = fill ordinal height (Just space) xs
+                in ((ordinal,one):here,after,more)
+    completed next items price todo shifts =
+      (next,PageCut s e col at x w pics items entries,price,todo,shifts)
+    visit ordinal work items
+      | ordinal < base && not (null work) =
+          let (here,_,more) = fill ordinal 0 Nothing work
+          in visit (target (ordinal+1)) more (items ++ here)
+      | otherwise =
+          let (here,left,rest) = if ordinal == base || forced
+                                   then fill base used room work else ([],room,work)
+              filled = items ++ here
+              next = (base,slot,n,bands,limits,taken,keep,left,split)
+              dest = if ordinal > base then ordinal else target (base+1)
+              free = vacancy grid used left
+              offsets = [(base,free) | forced && isJust left]
+          in case rest of
+              [] -> completed next filled cost Nothing offsets
+              _ | forced -> overflow ((base `div` cols+1)*cols) rest filled (cost+free*free) offsets
+                | done -> completed next (filled ++ flush dest rest) cost Nothing []
+                | otherwise -> completed next filled cost (Just (dest,length rest)) []
+    flush _ [] = []
+    flush ordinal rest =
+      let (here,_,more) = fill ordinal 0 Nothing rest
+      in here ++ flush (target (ordinal+1)) more
+    overflow ordinal rest items fee offsets =
+      let (here,left,more) = fill ordinal 0 Nothing rest
+          spare = vacancy grid 0 left
+          charge = fee + spare*spare
+          shifted = (ordinal,spare):offsets
+          filled = items ++ here
+      in if null more
+         then completed (ordinal,columnLines grid,n,[],limits,taken,keep,Nothing,split) filled charge Nothing shifted
+         else overflow (ordinal+1) more filled charge shifted
+
+-- | Move all notes already in the closing column when the body ends early.
+sideOffsets :: [(Integer,Unit)] -> [(Int,PageCut)] -> [(Int,PageCut)]
+sideOffsets [] steps = steps
+sideOffsets offsets steps = map shiftCut steps
+  where
+    shifts = Map.fromList offsets
+    shiftRow (ordinal,Row key ln note) =
+      let surplus = Map.findWithDefault (noteSurplus note) ordinal shifts
+      in (ordinal,Row key ln (note { noteSurplus = surplus }))
+    shiftCut (i,PageCut a b c d x w pics items entries) =
+      (i,PageCut a b c d x w pics (map shiftRow items) entries)
+
 pageSearch :: PageGrid -> [(String,PageRole,Request)] -> [Picture] -> Map.Map String [(Int,Row)] -> [Dividable] -> Set.Set Int -> Either (Int,Maybe String) [[PageCut]]
 pageSearch grid paragraphs figures registrations tables widows = do
   steps <- visit (Set.singleton (zero,(0,0),initial)) (Map.singleton ((0,0),initial) [(zero,[])]) Nothing
@@ -1160,7 +1243,7 @@ pageSearch grid paragraphs figures registrations tables widows = do
   pure [Map.findWithDefault [] i bySource | i <- Map.keys sources]
   where
     zero = (0,0,0)
-    initial = ((0,0,0,[],[],0,False,Nothing,False),[],Nothing,Columns [] Nothing [])
+    initial = ((0,0,0,[],[],0,False,Nothing,False),[],Nothing,Columns [] Nothing [],Nothing)
     spans = Map.mapMaybe (\(_,title,_,_,_,_,_) -> spanning (asTitle title)) sources
     lastPlate = maximum (Nothing:[Just (i,plateOffset p) | (i,(_,_,_,_,pics,_,_)) <- Map.toList sources,
                                             p <- pics, not (isJust (wrapSpec p))])
@@ -1171,6 +1254,11 @@ pageSearch grid paragraphs figures registrations tables widows = do
           pictures = sortOn plateOffset (Map.findWithDefault [] key groups)
       in (req,title,atoms,Core.choices req atoms,pictures,Map.findWithDefault [] key registrations,Map.findWithDefault [] key records)
     sources = Map.fromList (zip [0..] (map prepare paragraphs))
+    sideMarks = [(i,a,r) | (i,(_,_,_,_,_,marks,_)) <- Map.toAscList sources, (a,r) <- marks]
+    lastBody = maximum (-1:[i | (i,(p,_,_,_,_,_,_)) <- Map.toList sources, Spacing.sourceEnd p > 0])
+    closes i = case Map.lookup (i+1) sources of
+      Just (_,PageTitle (Heading _ _ boundary _),_,_,_,_,_) -> boundary `elem` [NewPage,Recto,Verso]
+      _ -> False
     reachable [] = []
     reachable (c:cs) = c : if Core.candidateKind c == Mandatory then [] else reachable cs
     visit queue paths failures = do
@@ -1188,14 +1276,14 @@ pageSearch grid paragraphs figures registrations tables widows = do
         Just (req,title,atoms,candidates,pictures,marks,tabular) -> case [steps | (cost,steps) <- allPaths, score == cost] of
           [] -> visit tailQueue paths failures
           steps:_ ->
-            let ((col,slot,_,bands,_,_,keep,space,_),history,waiting,columns) = state
+            let ((col,slot,_,bands,_,_,keep,space,_),history,waiting,columns,side) = state
                 paired = case Map.lookup (index+1) sources of
                   Just (body,BodyText,_,_,_,_,_) -> Spacing.sourceEnd body > 0
                   _ -> False
                 options = reachable (dropWhile ((<= s) . Core.candidateOffset) candidates)
                 edges
                   | sharesLine (asTitle title) && not paired = []
-                  | s == Spacing.sourceEnd req = [Right ((index+1,0),((col,slot,0,bands,[],0,keep,space,False),history,waiting,columns),(score,steps))]
+                  | s == Spacing.sourceEnd req = [Right ((index+1,0),((col,slot,0,bands,[],0,keep,space,False),history,waiting,columns,side),(score,steps))]
                   | otherwise = concatMap (transitions index req title atoms pictures marks tabular s state (score,steps)) options
                 (next,cache,failedAt) = foldl retain (tailQueue,paths,failures) edges
             in visit next cache failedAt
@@ -1204,7 +1292,7 @@ pageSearch grid paragraphs figures registrations tables widows = do
       let winners = pageWinners (edge:Map.findWithDefault [] (e,state) paths)
           pending = if any ((== fst edge) . fst) winners then Set.insert (fst edge,e,state) queue else queue
       in (pending,Map.insert (e,state) winners paths,failures)
-    transitions index req role atoms pictures marks tabular s ((column,slot,totalLines,bands,limits,prior,keep,room,split),trail,booked,columns) ((a,b,c),steps) candidate =
+    transitions index req role atoms pictures marks tabular s ((column,slot,totalLines,bands,limits,prior,keep,room,split),trail,booked,columns,side) ((a,b,c),steps) candidate =
       let title = asTitle role
           body = role == BodyText
           e = Core.candidateOffset candidate
@@ -1234,7 +1322,7 @@ pageSearch grid paragraphs figures registrations tables widows = do
           place proposed = do
             let start = afterSpan columns proposed
             (raw@(dest,_,_,held,_,_,_,_,_),cut@(PageCut _ _ ordinal at inset measure images notes _),price) <- case role of
-              BodyText -> lineStrip grid (filter (isJust . wrapSpec) pictures) start (s,e,depth) >>= releaseNotes grid columns marks
+              BodyText -> lineStrip grid (filter (isJust . wrapSpec) pictures) start (s,e,depth) >>= releaseNotes grid columns (if verticalPage grid then [] else marks)
               Endnote noteFormat -> do
                 (after,one) <- endStrip grid req noteFormat start (s,e,depth)
                 pure (after,one,0)
@@ -1269,9 +1357,13 @@ pageSearch grid paragraphs figures registrations tables widows = do
                          (not same || null bands) && null active && null images && null notes && null relative
                   layout = if Map.null spans || (isJust title && not final)
                            then columns else columnHistory grid (snd <$> Map.lookupGE index spans) columns action free placed target
-              pure ((target,if tab then [] else history,reserved,layout),placed,charge,shift)
+                  (next,out,paid,pendingSide,offsets) = sideLines grid sideMarks side (index,s,e)
+                    (final && closes index) (final && index == lastBody) (target,placed,charge)
+                  (after,_,_,_,_,_,_,_,_) = target
+                  (actual,_,_,_,_,_,_,_,_) = next
+              pure ((next,if tab || actual /= after then [] else history,reserved,layout,pendingSide),out,paid,shift,offsets)
           advance (Left (order,key)) = Left ((index,s),order,key)
-          advance (Right (target@((_,_,_,_,unpaid,_,_,_,_),_,_,_),cut@(PageCut _ _ ordinal _ _ measure _ _ _),charge,shift)) =
+          advance (Right (target@((_,_,_,_,unpaid,_,_,_,_),_,_,_,_),cut@(PageCut _ _ ordinal _ _ measure _ _ _),charge,shift,offsets)) =
             let moving = if turning then final && ordinal > column else ordinal /= column
                 fee | moving && (slot > 0 || isJust room) = slack*slack+orphan
                     | carried = orphan
@@ -1285,7 +1377,7 @@ pageSearch grid paragraphs figures registrations tables widows = do
                 earlier = case action of
                   Just turn | final -> turnPrefix index turn steps
                   _ -> steps
-                moved = moveSuffix ordinal shift (earlier++[(index,cut)])
+                moved = sideOffsets offsets (moveSuffix ordinal shift (earlier++[(index,cut)]))
             in Right ((index,e),target,((costBound (a+v),costBound (b+r),c+fee+short+charge+skipped),moved))
       in [advance result | start <- attempts, Just result <- [place start]]
 
@@ -1429,7 +1521,7 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
                         noteIndent n >= pageMeasure grid || noteDepth True ln > columnDepth grid]
             onTitle = [(key,ln) | (source,Row key ln _) <- ordered, Set.member source titles]
         in case overflow ++ onTitle of
-          (key,ln):_ -> refused key "layout.footnote-does-not-fit" (lineRange ln)
+          (key,ln):_ -> refused key (if verticalPage grid then "layout.sidenote-does-not-fit" else "layout.footnote-does-not-fit") (lineRange ln)
           [] -> case filter invalidTable tables of
             t:_ -> refused (tableId t) "layout.table-does-not-fit" (Range 0 0)
             [] -> finish (concat (reverse reports)) (chosen byTarget)
@@ -1455,16 +1547,22 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
 
 data Footnote = Footnote
   { noteKey :: String, noteTarget :: String, noteByte :: Int
-  , noteIndent :: Unit, noteEnd :: Int, noteRequest :: Request }
+  , noteIndent :: Unit, noteEnd :: Int, noteRequest :: Request, noteSurplus :: Unit }
 
 data Row = Row String Line Footnote
 
-readFootnote :: (String -> String) -> Unit -> Json -> Either String Footnote
-readFootnote explain measure value = do
-  let invalid = explain "invalid footnote"
+readFootnote :: (String -> String) -> Unit -> Maybe PageGrid -> Json -> Either String Footnote
+readFootnote explain measure grid value = do
+  let side = case value of
+        Object items -> lookup "kind" items == Just (StringValue "sidenote")
+        _ -> False
+      invalid = explain (if side then "invalid sidenote" else "invalid footnote")
+      mode = if side then "vertical-rl" else "horizontal-tb"
+  ensure (maybe False ((== side) . verticalPage) grid)
+    (explain (if side then "a sidenote requires a vertical page" else "a footnote requires a horizontal page"))
   (key,target,index,text,em) <- documentField invalid $ do
     fields <- object ["kind","id","text","anchor"] value
-    _ <- required "kind" (enum [("footnote",())]) fields
+    _ <- required "kind" (enum [("footnote",()),("sidenote",())]) fields
     key <- required "id" stringValue fields
     mark <- required "anchor" (object ["block_id","offset"]) fields
     target <- required "block_id" stringValue mark
@@ -1479,10 +1577,10 @@ readFootnote explain measure value = do
     pure (key,target,index,text,em)
   let inset = measure `mod` em
       block = Object [("kind",StringValue "paragraph"),("id",StringValue key),("text",text)]
-  (_,_,request) <- measuredBlock explain "horizontal-tb" (max 1 (measure - inset)) block
+  (_,_,request) <- measuredBlock explain mode (max 1 (measure - inset)) block
   ensure (not (null (shapedClusters (requestText request)))) invalid
   let bytes = sum (map utf8Width (Text.unpack (shapedSource (requestText request))))
-  pure (Footnote key target index inset bytes request)
+  pure (Footnote key target index inset bytes request 0)
 
 
 renderColumn :: PageGrid -> Map.Map Integer [Row] -> Integer -> [Row] -> [PlacedRow]
@@ -1501,14 +1599,18 @@ renderColumn grid notes ordinal foot =
         let depth = lineBlockExtent ln
             y = bottom - depth
             after = y - (depth+1) `div` 2
-            rule = Object [("x",Number left),("y",Number (after-2)),
+            side = verticalPage grid
+            x = cap - bottom + noteSurplus mark
+            inline = left + noteIndent mark
+            (ruleX,ruleY) = if side then (cap-after+1+noteSurplus mark,left) else (left,after-2)
+            rule = Object [("x",Number ruleX),("y",Number ruleY),
               ("length",Number (max 1 (pageMeasure grid `div` 3))),("thickness",Number 1)]
-            annotate n = [("footnote",Object [
+            annotate n = [(if side then "sidenote" else "footnote",Object [
               ("anchor",Object [("block_id",StringValue (noteTarget n)),("offset",indexJson (noteByte n))]),
               ("previous",if null rest && rangeStart (lineRange ln) > 0 then maybe Null (address . fst) (Map.lookupLT ordinal notes) else Null),
               ("next",if null placed && rangeEnd (lineRange ln) < noteEnd n then maybe Null (address . fst) (Map.lookupGT ordinal notes) else Null),
               ("rule",if null rest then rule else Null)])]
-            here = row key ln (left + noteIndent mark) y (annotate mark)
+            here = if side then row key ln x inline (annotate mark) else row key ln inline y (annotate mark)
         in lower after (here:placed) rest
   in lower cap [] foot
 
