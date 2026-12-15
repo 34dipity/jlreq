@@ -2976,6 +2976,8 @@ inductive JsonDatum where
   | text (value : List Char)
   /-- A signed protocol integer. -/
   | number (value : Int)
+  /-- A numeric token outside the permitted domain. -/
+  | otherNumber
   /-- Elements in encounter order. -/
   | array (items : List JsonDatum)
   /-- Member names and values before lookup or sorting. -/
@@ -3142,7 +3144,7 @@ def decimalToken (token : List Char) : Option JsonItem := do
   let magnitude := whole.foldl (fun n c => 10 * n + (c.toNat - 48)) 0
   match integerToken negative magnitude fraction power with
   | some n => return jsonLeaf (.number n)
-  | none => return ⟨.null,0,[],true⟩
+  | none => return ⟨.otherNumber,0,[],true⟩
 
 /-- Read the whole decimal candidate, retaining any following delimiter. -/
 def jsonNumber : JsonScan JsonItem
@@ -3312,26 +3314,309 @@ private theorem json_success_witness :
         (Sum.inr "[]" : String ⊕ String) = .inr "[]" :=
   json_success (fun _ _ => .inr "[]") 2 ['[','-','3',']'] "[]"
 
+/-- Count a distinct decoded name exactly once. -/
+def keyCount : List (List Char) → Nat
+  | [] => 0
+  | name :: rest => if name ∈ rest then keyCount rest else keyCount rest + 1
+
+/-- The renamed Haskell equations compare an object's field count with its key set size. -/
+def uniqueKeys : JsonDatum → Bool
+  | .object fields => decide (fields.length = keyCount (fields.map Prod.fst)) &&
+      (fields.map fun p => uniqueKeys p.2).all id
+  | .array items => (items.map uniqueKeys).all id
+  | _ => true
+decreasing_by
+  all_goals simp_wf
+  · have bound := List.sizeOf_lt_of_mem (by assumption : p ∈ fields)
+    cases p
+    simp at *
+    omega
+  · have bound := List.sizeOf_lt_of_mem (by assumption : _ ∈ items)
+    omega
+
+/-- The Haskell traversal rejects every occurrence of a non-protocol number. -/
+def integerValues : JsonDatum → Bool
+  | .object fields => (fields.map fun p => integerValues p.2).all id
+  | .array items => (items.map integerValues).all id
+  | .otherNumber => false
+  | _ => true
+decreasing_by
+  all_goals simp_wf
+  · have bound := List.sizeOf_lt_of_mem (by assumption : p ∈ fields)
+    cases p
+    simp at *
+    omega
+  · have bound := List.sizeOf_lt_of_mem (by assumption : _ ∈ items)
+    omega
+
+/-- The field count bounds the key set size, with equality exactly for distinct keys. -/
+private theorem count_bound (names : List (List Char)) :
+    keyCount names ≤ names.length ∧ (names.length = keyCount names ↔ names.Nodup) := by
+  induction names with
+  | nil => simp [keyCount]
+  | cons name rest ih =>
+    rw [keyCount,List.length_cons,List.nodup_cons]
+    split
+    · rename_i present
+      simp only [present,not_true_eq_false,false_and,iff_false]
+      omega
+    · rename_i fresh
+      simp [fresh,ih.1,ih.2]
+
+/-- Compare a decoded subtree with the flags collected by a streaming reader. -/
+def recordsGuards (limit : Nat) (item : JsonItem) : Prop :=
+  item.depth ≤ limit ∧
+  (uniqueKeys item.value = true ↔ item.scopes.any repeated = false) ∧
+  (integerValues item.value = true ↔ item.outside = false)
+
+/-- A fold beginning below the limit stays below it when every child fits. -/
+private theorem maximum_depth (items : List JsonItem) (limit initial : Nat) (start : initial ≤ limit)
+    (ok : ∀ i ∈ items, i.depth ≤ limit) :
+    items.foldl (fun d item => max d item.depth) initial ≤ limit := by
+  induction items generalizing initial with
+  | nil => exact start
+  | cons i rest ih =>
+    simp only [List.forall_mem_cons] at ok
+    exact ih (max initial i.depth) (by omega) ok.2
+
+/-- Arrays propagate child observations without adding a key scope. -/
+private theorem array_guards (depth : Nat) (items : List JsonItem)
+    (ok : ∀ i ∈ items, recordsGuards depth i) :
+    recordsGuards (depth + 1) (jsonGroup (.array (items.map JsonItem.value)) [] items) := by
+  refine ⟨Nat.succ_le_succ (maximum_depth items depth 0 (Nat.zero_le depth)
+    fun i mem => (ok i mem).1), ?_⟩
+  simp [recordsGuards, jsonGroup, uniqueKeys, integerValues, List.any_flatMap] at ok ⊢
+  exact ⟨forall_congr' fun i => forall_congr' fun mem => (ok i mem).2.1,
+    forall_congr' fun i => forall_congr' fun mem => by rw [(ok i mem).2.2]; simp⟩
+
+/-- Objects check their own key set and recurse on the values. -/
+private theorem object_guards (depth : Nat) (fields : List (List Char × JsonItem))
+    (ok : ∀ i ∈ fields, recordsGuards depth i.2) :
+    recordsGuards (depth + 1) (jsonGroup (.object (fields.map fun p => (p.1,p.2.value)))
+      [fields.map Prod.fst] (fields.map Prod.snd)) := by
+  have child : ∀ item ∈ fields.map Prod.snd, item.depth ≤ depth := by
+    intro item mem
+    obtain ⟨pair,hit,rfl⟩ := List.mem_map.mp mem
+    exact (ok pair hit).1
+  refine ⟨Nat.succ_le_succ (maximum_depth _ depth 0 (Nat.zero_le depth) child), ?_⟩
+  have distinct := (count_bound (fields.map Prod.fst)).2
+  simp only [List.length_map] at distinct
+  simp [recordsGuards, jsonGroup, uniqueKeys, integerValues, Function.comp_def,
+    distinct, repeated_exact, List.any_flatMap] at ok ⊢
+  exact ⟨fun _ => forall_congr' fun a => forall_congr' fun b => forall_congr' fun mem => (ok a b mem).2.1,
+    forall_congr' fun a => forall_congr' fun b => forall_congr' fun mem => by rw [(ok a b mem).2.2]; simp⟩
+
+/-- Specify the result of a successful read for every remaining suffix. -/
+private def scanPreserves {α : Type} (scan : JsonScan α) (p : α → Prop) : Prop :=
+  ∀ input token, scan input = some token → p token.value
+
+/-- Leading spaces do not affect a reader's postcondition. -/
+private theorem skip_preserves {α : Type} {scan : JsonScan α} {p : α → Prop} (ok : scanPreserves scan p) :
+    scanPreserves (skipJsonSpace scan) p := by
+  intro input token success
+  simp only [skipJsonSpace,bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at success
+  obtain ⟨first,parse,rfl⟩ := success
+  exact ok _ first parse
+
+/-- Each recursive step consumes another member and a delimiter. -/
+private theorem members_preserve {α : Type} {scan : JsonScan α} {p : α → Prop}
+    (close : Char) (ok : scanPreserves scan p) :
+    scanPreserves (jsonMembers close scan) (fun items => ∀ i ∈ items, p i) := by
+  intro input
+  induction input using jsonMembers.induct (α := α) with
+  | case1 input ih =>
+    intro token parsed
+    rw [jsonMembers] at parsed
+    simp only [bind,Option.bind_eq_some_iff] at parsed
+    obtain ⟨first,h,parsed⟩ := parsed
+    have good := skip_preserves ok _ _ h
+    split at parsed
+    · contradiction
+    · rename_i c tail space
+      split at parsed
+      · cases parsed
+        simpa using good
+      · split at parsed
+        · simp only [Option.bind_eq_some_iff] at parsed
+          obtain ⟨rest,more,done⟩ := parsed
+          cases done
+          simp [good]
+          exact ih first c tail space rest more
+        · contradiction
+
+/-- The empty case adds no obligations for the elements. -/
+private theorem collection_preserves {α : Type} {scan : JsonScan α} {p : α → Prop}
+    (close : Char) (ok : scanPreserves scan p) :
+    scanPreserves (jsonCollection close scan) (fun items => ∀ i ∈ items, p i) := by
+  intro input token success
+  unfold jsonCollection at success
+  split at success
+  · cases success
+    simp
+  · exact members_preserve close ok input token success
+
+/-- The value of a named field satisfies the nested checks. -/
+private theorem field_preserves {depth : Nat} {scan : JsonScan JsonItem} (ok : scanPreserves scan (recordsGuards depth)) :
+    scanPreserves (jsonField scan) (fun field => recordsGuards depth field.2) := by
+  intro input token success
+  simp only [jsonField,bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at success
+  obtain ⟨name,_,colon,_,item,h,rfl⟩ := success
+  exact ok _ item h
+
+/-- Every accepted array meets the recursive bounds and checks. -/
+private theorem array_preserves {depth : Nat} {scan : JsonScan JsonItem} (ok : scanPreserves scan (recordsGuards depth)) :
+    scanPreserves (jsonArray scan) (recordsGuards (depth + 1)) := by
+  intro input token success
+  simp only [jsonArray,bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at success
+  obtain ⟨openMark,_,items,h,rfl⟩ := success
+  exact array_guards depth _ (collection_preserves ']' ok _ items h)
+
+/-- Every accepted object meets the recursive bounds and checks. -/
+private theorem object_preserves {depth : Nat} {scan : JsonScan JsonItem} (ok : scanPreserves scan (recordsGuards depth)) :
+    scanPreserves (jsonObject scan) (recordsGuards (depth + 1)) := by
+  intro input token success
+  simp only [jsonObject,bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at success
+  obtain ⟨openMark,_,fields,h,rfl⟩ := success
+  exact object_guards depth _ (collection_preserves '}' (field_preserves ok) _ fields h)
+
+/-- Both numeric outcomes agree with the corresponding Haskell constructor. -/
+private theorem decimal_guards (limit : Nat) (chars : List Char) (item : JsonItem) (ok : decimalToken chars = some item) :
+    recordsGuards limit item := by
+  simp only [decimalToken,bind,Option.bind_eq_some_iff] at ok
+  obtain ⟨⟨whole,rest⟩,_,⟨fraction,tail⟩,_,power,_,ok⟩ := ok
+  split at ok <;> cases ok <;> simp [recordsGuards, jsonLeaf, uniqueKeys, integerValues]
+
+/-- Parsing the numeric candidate records precisely the status of the resulting value. -/
+private theorem number_guards (limit : Nat) : scanPreserves jsonNumber (recordsGuards limit) := by
+  intro input token success
+  cases input with
+  | nil => contradiction
+  | cons c tail =>
+    simp only [jsonNumber,bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at success
+    obtain ⟨num,h,rfl⟩ := success
+    exact decimal_guards limit _ num h
+
+/-- A recognized keyword has the status of its corresponding leaf. -/
+private theorem keyword_guards (limit : Nat) (word : List Char) (value : JsonDatum) (ok : recordsGuards limit (jsonLeaf value)) :
+    scanPreserves (jsonKeyword word value) (recordsGuards limit) := by
+  intro input token success
+  unfold jsonKeyword at success
+  split at success
+  · cases success
+    exact ok
+  · contradiction
+
+/-- Every scalar case preserves the recursive checks. -/
+private theorem atom_guards (limit : Nat) : scanPreserves jsonAtom (recordsGuards limit) := by
+  intro input token success
+  unfold jsonAtom at success
+  split at success
+  · exact keyword_guards limit _ .null (by simp [recordsGuards, jsonLeaf, uniqueKeys, integerValues]) input token success
+  · exact keyword_guards limit _ (.truth true) (by simp [recordsGuards, jsonLeaf, uniqueKeys, integerValues]) input token success
+  · exact keyword_guards limit _ (.truth false) (by simp [recordsGuards, jsonLeaf, uniqueKeys, integerValues]) input token success
+  · simp only [bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at success
+    obtain ⟨value,_,rfl⟩ := success
+    simp [recordsGuards, jsonLeaf, uniqueKeys, integerValues]
+  · exact number_guards limit input token success
+
+/-- Peeling one enclosing container reduces the remaining nesting budget. -/
+private theorem value_guards (limit : Nat) : scanPreserves (jsonValue limit) (recordsGuards limit) := by
+  induction limit with
+  | zero => exact skip_preserves (atom_guards 0)
+  | succ depth ih =>
+    rw [jsonValue]
+    apply skip_preserves
+    intro input token success
+    dsimp only at success
+    split at success
+    · exact array_preserves ih input token success
+    · exact object_preserves ih input token success
+    · exact atom_guards _ input token success
+
+/-- Recursive validation of a complete text and the incremental observations agree. -/
+theorem json_traversals (limit : Nat) (input : List Char) (item : JsonItem)
+    (parsed : jsonText limit input = some item) :
+    item.depth ≤ limit ∧
+    (uniqueKeys item.value = true ↔ item.scopes.any repeated = false) ∧
+    (integerValues item.value = true ↔ item.outside = false) := by
+  simp only [jsonText,bind,Option.bind_eq_some_iff] at parsed
+  obtain ⟨token,h,parsed⟩ := parsed
+  split at parsed
+  · cases parsed
+    exact value_guards limit input token h
+  · contradiction
+
+/-- A valid exponent has JSON syntax but fails the recursive integer check. -/
+private theorem json_traversals_witness :
+    0 ≤ (0 : Nat) ∧
+    (uniqueKeys (JsonDatum.otherNumber) = true ↔ ([] : List (List (List Char))).any repeated = false) ∧
+    (integerValues (JsonDatum.otherNumber) = true ↔ true = false) :=
+  json_traversals 0 ['1','e','0'] ⟨.otherNumber,0,[],true⟩ rfl
+
+/-- Run a resolved Haskell validation predicate on the parsed value. -/
+def haskellTest (value : JsonDatum) : JsonTest → Option String
+  | .keys => if uniqueKeys value then none else some "object key appears more than once"
+  | .integers => if integerValues value then none else some "expected a protocol integer"
+
+/-- The Haskell handler tests the returned tree only after the entire record parses. -/
+def haskellTree (answer : JsonContent) : Content := fun line input =>
+  let fail := fun s => Sum.inl ("line " ++ toString line ++ ": " ++ s)
+  match jsonText haskellJson.limit input with
+  | none => fail "invalid JSON"
+  | some item =>
+    match haskellTest item.value haskellJson.first with
+    | some message => fail message
+    | none =>
+      match haskellTest item.value haskellJson.second with
+      | some message => fail message
+      | none => answer line item.value
+
+/-- Each guard has the same result as its incremental counterpart. -/
+private theorem guard_from_tree (item : JsonItem) (ok : recordsGuards haskellJson.limit item) (test : JsonTest) :
+    haskellTest item.value test = jsonTest ⟨true,item.depth,item.scopes,item.outside⟩ test := by
+  rcases ok with ⟨_,keys,integers⟩
+  cases test
+  · simp only [haskellTest,jsonTest,keys]
+    cases item.scopes.any repeated <;> rfl
+  · simp only [haskellTest,jsonTest,integers]
+    cases item.outside <;> rfl
+
+/-- Recursing on the completed tree selects the same result for any envelope continuation. -/
+theorem checked_tree (answer : JsonContent) :
+    haskellTree answer = parsedJson haskellJson answer := by
+  funext line input
+  unfold haskellTree parsedJson
+  cases parse : jsonText haskellJson.limit input with
+  | none => rfl
+  | some item =>
+    have ok := json_traversals _ _ _ parse
+    simp only [jsonChecks, ok.1, decide_true, Bool.and_self, ite_true, guard_from_tree item ok]
+
+/-- A handler may reject every well-formed value with a fixed envelope diagnostic. -/
+private theorem checked_tree_witness :
+    haskellTree (fun _ _ => .inl "expected object") = parsedJson haskellJson (fun _ _ => .inl "expected object") :=
+  checked_tree (fun _ _ => .inl "expected object")
+
 /-- Every partition has the same transcript through JSON parsing for a common envelope handler. -/
 theorem json_delivery_pairs (answer : JsonContent) (r h o k : List (List UInt8))
     (hs : r.flatten = h.flatten) (ml : r.flatten = o.flatten) (rk : r.flatten = k.flatten) :
-    rustMessages (parsedJson rustJson answer) r = haskellMessages (parsedJson haskellJson answer) h ∧
+    rustMessages (parsedJson rustJson answer) r = haskellMessages (haskellTree answer) h ∧
     rustMessages (parsedJson rustJson answer) r = ocamlMessages (parsedJson ocamlJson answer) o ∧
     rustMessages (parsedJson rustJson answer) r = racketMessages (parsedJson racketJson answer) k ∧
-    haskellMessages (parsedJson haskellJson answer) h = ocamlMessages (parsedJson ocamlJson answer) o ∧
-    haskellMessages (parsedJson haskellJson answer) h = racketMessages (parsedJson racketJson answer) k ∧
+    haskellMessages (haskellTree answer) h = ocamlMessages (parsedJson ocamlJson answer) o ∧
+    haskellMessages (haskellTree answer) h = racketMessages (parsedJson racketJson answer) k ∧
     ocamlMessages (parsedJson ocamlJson answer) o = racketMessages (parsedJson racketJson answer) k := by
   obtain ⟨rust,hsReader,mlReader,rkReader⟩ := json_answers answer
-  rw [rust, hsReader, mlReader, rkReader]
+  rw [checked_tree, rust, hsReader, mlReader, rkReader]
   exact delivery_pairs (jsonResponse answer) r h o k hs ml rk
 
 /-- The four executables receive independent reads of the same two records and final invalid byte. -/
 private theorem json_delivery_pairs_witness :
-    rustMessages (parsedJson rustJson (fun _ _ => .inr "{}")) [[32],[10,123,125,10],[255]] = haskellMessages (parsedJson haskellJson (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] ∧
+    rustMessages (parsedJson rustJson (fun _ _ => .inr "{}")) [[32],[10,123,125,10],[255]] = haskellMessages (haskellTree (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] ∧
     rustMessages (parsedJson rustJson (fun _ _ => .inr "{}")) [[32],[10,123,125,10],[255]] = ocamlMessages (parsedJson ocamlJson (fun _ _ => .inr "{}")) [[32,10],[123,125,10],[255]] ∧
     rustMessages (parsedJson rustJson (fun _ _ => .inr "{}")) [[32],[10,123,125,10],[255]] = racketMessages (parsedJson racketJson (fun _ _ => .inr "{}")) [[32,10,123,125,10,255]] ∧
-    haskellMessages (parsedJson haskellJson (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] = ocamlMessages (parsedJson ocamlJson (fun _ _ => .inr "{}")) [[32,10],[123,125,10],[255]] ∧
-    haskellMessages (parsedJson haskellJson (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] = racketMessages (parsedJson racketJson (fun _ _ => .inr "{}")) [[32,10,123,125,10,255]] ∧
+    haskellMessages (haskellTree (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] = ocamlMessages (parsedJson ocamlJson (fun _ _ => .inr "{}")) [[32,10],[123,125,10],[255]] ∧
+    haskellMessages (haskellTree (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] = racketMessages (parsedJson racketJson (fun _ _ => .inr "{}")) [[32,10,123,125,10,255]] ∧
     ocamlMessages (parsedJson ocamlJson (fun _ _ => .inr "{}")) [[32,10],[123,125,10],[255]] = racketMessages (parsedJson racketJson (fun _ _ => .inr "{}")) [[32,10,123,125,10,255]] :=
   json_delivery_pairs (fun _ _ => .inr "{}") [[32],[10,123,125,10],[255]] [[32,10,123],[125],[10,255]]
     [[32,10],[123,125,10],[255]] [[32,10,123,125,10,255]] rfl rfl rfl

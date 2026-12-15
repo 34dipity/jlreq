@@ -87,6 +87,8 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("token_range", "number_syntax"),
         ("token_zero", "read_number"),
         ("number_priority", "parse_json"),
+        ("json_traversals", "parse_json"),
+        ("checked_tree", "parse_json"),
         ("json_success", "parse_json"),
         ("json_answers", "parse_json"),
         ("json_delivery_pairs", "run_stream"),
@@ -4406,7 +4408,44 @@ fn decoded_keys(tree: &Tree) -> Result<(), Error> {
     definitions(tree, MODEL, "Wire", &KEYS.replace("MATCHED", code.matched))
 }
 
-const JSON_READER_MODEL: &str = r#"def haskellJson : JsonOrder :=
+const JSON_READER_MODEL: &str = r#"def keyCount : List (List Char) → Nat
+  | [] => 0
+  | name :: rest => if name ∈ rest then keyCount rest else keyCount rest + 1
+
+def uniqueKeys : JsonDatum → Bool
+  | .object fields => decide (fields.length = keyCount (fields.map Prod.fst)) &&
+      (fields.map fun p => uniqueKeys p.2).all id
+  | .array items => (items.map uniqueKeys).all id
+  | _ => true
+
+def integerValues : JsonDatum → Bool
+  | .object fields => (fields.map fun p => integerValues p.2).all id
+  | .array items => (items.map integerValues).all id
+  | .otherNumber => false
+  | _ => true
+
+def recordsGuards (limit : Nat) (item : JsonItem) : Prop :=
+  item.depth ≤ limit ∧
+  (uniqueKeys item.value = true ↔ item.scopes.any repeated = false) ∧
+  (integerValues item.value = true ↔ item.outside = false)
+
+def haskellTest (value : JsonDatum) : JsonTest → Option String
+  | .keys => if uniqueKeys value then none else some "object key appears more than once"
+  | .integers => if integerValues value then none else some "expected a protocol integer"
+
+def haskellTree (answer : JsonContent) : Content := fun line input =>
+  let fail := fun s => Sum.inl ("line " ++ toString line ++ ": " ++ s)
+  match jsonText haskellJson.limit input with
+  | none => fail "invalid JSON"
+  | some item =>
+    match haskellTest item.value haskellJson.first with
+    | some message => fail message
+    | none =>
+      match haskellTest item.value haskellJson.second with
+      | some message => fail message
+      | none => answer line item.value
+
+def haskellJson : JsonOrder :=
   ⟨127, .keys, .integers⟩
 
 def ocamlJson : JsonOrder :=
@@ -4522,7 +4561,7 @@ def decimalToken (token : List Char) : Option JsonItem := do
   let magnitude := whole.foldl (fun n c => 10 * n + (c.toNat - 48)) 0
   match integerToken negative magnitude fraction power with
   | some n => return jsonLeaf (.number n)
-  | none => return ⟨.null,0,[],true⟩
+  | none => return ⟨.otherNumber,0,[],true⟩
 
 def jsonNumber : JsonScan JsonItem
   | [] => none

@@ -129,6 +129,8 @@ reader mode entry = do
 -- | Follow the caller's line and payload into the checks on the single complete parse.
 jsonChecks :: HsGroup GhcRn -> Either String String
 jsonChecks group = do
+  jsonTraversal group "Protocol.uniqueKeys"
+  jsonTraversal group "Protocol.integerValues"
   (guardArgs,guardBody) <- functionBodyNamed group "Protocol.ensure" 2
   case guardArgs of
     [test,message] -> expectRead "guard" guardBody
@@ -164,6 +166,56 @@ jsonChecks group = do
           unless (sort order == ["1","2"]) (Left "missing JSON guard")
           pure ("json\t" ++ limit ++ concatMap ('\t':) order)
     _ -> Left "unsupported JSON validation sequence"
+
+-- | Retain constructor order and the identity of each field or element list.
+data JsonEquation
+  = Children String Name ReadTerm
+  | OtherNumber ReadTerm
+  | Scalar ReadTerm
+
+jsonEquation :: Match GhcRn (LHsExpr GhcRn) -> Either String JsonEquation
+jsonEquation Match {m_pats=patterns,m_grhss=rhs} = do
+  termBody <- unguarded rhs >>= readTerm
+  case unLoc patterns of
+    [L _ (WildPat _)] -> pure (Scalar termBody)
+    [L _ (ParPat _ (L _ ConPat {pat_con=ctor,pat_args=PrefixCon [arg]}))] ->
+      let tag = qualified (unWithUserRdr (unLoc ctor))
+      in case unLoc arg of
+        WildPat _ | tag == "Protocol.OtherNumber" -> pure (OtherNumber termBody)
+        VarPat _ name -> pure (Children tag (unLoc name) termBody)
+        _ -> Left "unsupported JSON guard argument"
+    _ -> Left "unsupported JSON guard pattern"
+
+-- | Match the resolved field projection, set construction, and cardinality comparison.
+distinctNames :: Name -> ReadTerm
+distinctNames fields =
+  let names = Primitive "GHC.Internal.Base.map" [Primitive "GHC.Internal.Data.Tuple.fst" [],variable fields]
+      keys = Primitive "Data.Set.Internal.fromList" [names]
+      count = Primitive "Data.Set.Internal.size" [keys]
+      size = Primitive "GHC.Internal.Data.Foldable.length" [variable fields]
+  in Primitive "GHC.Internal.Classes.==" [size,count]
+
+-- | Require both recursive descents and the scalar outcomes used by the tree proof.
+jsonTraversal :: HsGroup GhcRn -> String -> Either String ()
+jsonTraversal group function = do
+  equations <- case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == function] of
+    [matches] -> traverse (jsonEquation . unLoc) matches
+    _ -> Left "missing JSON guard definition"
+  let recursive = Primitive function []
+      project = Primitive "GHC.Internal.Data.Tuple.snd" []
+      child = Primitive "GHC.Internal.Base.." [recursive,project]
+      every test xs = Primitive "GHC.Internal.Data.Foldable.all" [test,variable xs]
+      fieldsCheck xs = case function of
+        "Protocol.uniqueKeys" -> Primitive "GHC.Internal.Classes.&&" [distinctNames xs,every child xs]
+        _ -> every child xs
+      remaining [Scalar yes] = function == "Protocol.uniqueKeys" && yes == Primitive "GHC.Internal.Types.True" []
+      remaining [OtherNumber no,Scalar yes] = function == "Protocol.integerValues"
+        && no == Primitive "GHC.Internal.Types.False" [] && yes == Primitive "GHC.Internal.Types.True" []
+      remaining _ = False
+  case equations of
+    Children "Protocol.Object" fields objectCheck : Children "Protocol.Array" items arrayCheck : rest
+      | objectCheck == fieldsCheck fields, arrayCheck == every recursive items, remaining rest -> pure ()
+    _ -> Left ("unsupported JSON traversal in " ++ function)
 
 jsonGuard :: Name -> Name -> LHsExpr GhcRn -> Either String String
 jsonGuard diagnose value expression = do

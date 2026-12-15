@@ -3167,12 +3167,36 @@ exported = true
 [[theorem]]
 name = "Jlreq.Wire.json_delivery_pairs"
 module = "Jlreq.Wire"
-statement = "(answer : JsonContent) (r h o k : List (List UInt8)) (hs : r.flatten = h.flatten) (ml : r.flatten = o.flatten) (rk : r.flatten = k.flatten) : rustMessages (parsedJson rustJson answer) r = haskellMessages (parsedJson haskellJson answer) h ∧ rustMessages (parsedJson rustJson answer) r = ocamlMessages (parsedJson ocamlJson answer) o ∧ rustMessages (parsedJson rustJson answer) r = racketMessages (parsedJson racketJson answer) k ∧ haskellMessages (parsedJson haskellJson answer) h = ocamlMessages (parsedJson ocamlJson answer) o ∧ haskellMessages (parsedJson haskellJson answer) h = racketMessages (parsedJson racketJson answer) k ∧ ocamlMessages (parsedJson ocamlJson answer) o = racketMessages (parsedJson racketJson answer) k"
-type = "∀ (answer : Jlreq.Wire.JsonContent) (r h o k : List.{0} (List.{0} UInt8)) (hs : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (ml : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rk : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages (Jlreq.Wire.parsedJson Jlreq.Wire.rustJson answer) r) (Jlreq.Wire.haskellMessages (Jlreq.Wire.parsedJson Jlreq.Wire.haskellJson answer) h)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages (Jlreq.Wire.parsedJson Jlreq.Wire.rustJson answer) r) (Jlreq.Wire.ocamlMessages (Jlreq.Wire.parsedJson Jlreq.Wire.ocamlJson answer) o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages (Jlreq.Wire.parsedJson Jlreq.Wire.rustJson answer) r) (Jlreq.Wire.racketMessages (Jlreq.Wire.parsedJson Jlreq.Wire.racketJson answer) k)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.haskellMessages (Jlreq.Wire.parsedJson Jlreq.Wire.haskellJson answer) h) (Jlreq.Wire.ocamlMessages (Jlreq.Wire.parsedJson Jlreq.Wire.ocamlJson answer) o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.haskellMessages (Jlreq.Wire.parsedJson Jlreq.Wire.haskellJson answer) h) (Jlreq.Wire.racketMessages (Jlreq.Wire.parsedJson Jlreq.Wire.racketJson answer) k)) (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.ocamlMessages (Jlreq.Wire.parsedJson Jlreq.Wire.ocamlJson answer) o) (Jlreq.Wire.racketMessages (Jlreq.Wire.parsedJson Jlreq.Wire.racketJson answer) k))))))"
+statement = "(answer : JsonContent) (r h o k : List (List UInt8)) (hs : r.flatten = h.flatten) (ml : r.flatten = o.flatten) (rk : r.flatten = k.flatten) : rustMessages (parsedJson rustJson answer) r = haskellMessages (haskellTree answer) h ∧ rustMessages (parsedJson rustJson answer) r = ocamlMessages (parsedJson ocamlJson answer) o ∧ rustMessages (parsedJson rustJson answer) r = racketMessages (parsedJson racketJson answer) k ∧ haskellMessages (haskellTree answer) h = ocamlMessages (parsedJson ocamlJson answer) o ∧ haskellMessages (haskellTree answer) h = racketMessages (parsedJson racketJson answer) k ∧ ocamlMessages (parsedJson ocamlJson answer) o = racketMessages (parsedJson racketJson answer) k"
+type = "∀ (answer : Jlreq.Wire.JsonContent) (r h o k : List.{0} (List.{0} UInt8)) (hs : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (ml : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rk : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages (Jlreq.Wire.parsedJson Jlreq.Wire.rustJson answer) r) (Jlreq.Wire.haskellMessages (Jlreq.Wire.haskellTree answer) h)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages (Jlreq.Wire.parsedJson Jlreq.Wire.rustJson answer) r) (Jlreq.Wire.ocamlMessages (Jlreq.Wire.parsedJson Jlreq.Wire.ocamlJson answer) o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages (Jlreq.Wire.parsedJson Jlreq.Wire.rustJson answer) r) (Jlreq.Wire.racketMessages (Jlreq.Wire.parsedJson Jlreq.Wire.racketJson answer) k)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.haskellMessages (Jlreq.Wire.haskellTree answer) h) (Jlreq.Wire.ocamlMessages (Jlreq.Wire.parsedJson Jlreq.Wire.ocamlJson answer) o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.haskellMessages (Jlreq.Wire.haskellTree answer) h) (Jlreq.Wire.racketMessages (Jlreq.Wire.parsedJson Jlreq.Wire.racketJson answer) k)) (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.ocamlMessages (Jlreq.Wire.parsedJson Jlreq.Wire.ocamlJson answer) o) (Jlreq.Wire.racketMessages (Jlreq.Wire.parsedJson Jlreq.Wire.racketJson answer) k))))))"
 model = "Jlreq.Wire.parsedJson"
 spec = "docs/design/conformance.md#versioning"
 witness = "Jlreq.Wire.json_delivery_pairs_witness"
 rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.json_traversals"
+module = "Jlreq.Wire"
+statement = "(limit : Nat) (input : List Char) (item : JsonItem) (parsed : jsonText limit input = some item) : item.depth ≤ limit ∧ (uniqueKeys item.value = true ↔ item.scopes.any repeated = false) ∧ (integerValues item.value = true ↔ item.outside = false)"
+type = "∀ (limit : Nat) (input : List.{0} Char) (item : Jlreq.Wire.JsonItem) (parsed : @Eq.{1} (Option.{0} Jlreq.Wire.JsonItem) (Jlreq.Wire.jsonText limit input) (@Option.some.{0} Jlreq.Wire.JsonItem item)), And (@LE.le.{0} Nat instLENat (Jlreq.Wire.JsonItem.depth item) limit) (And (Iff (@Eq.{1} Bool (Jlreq.Wire.uniqueKeys (Jlreq.Wire.JsonItem.value item)) Bool.true) (@Eq.{1} Bool (@List.any.{0} (List.{0} (List.{0} Char)) (Jlreq.Wire.JsonItem.scopes item) Jlreq.Wire.repeated) Bool.false)) (Iff (@Eq.{1} Bool (Jlreq.Wire.integerValues (Jlreq.Wire.JsonItem.value item)) Bool.true) (@Eq.{1} Bool (Jlreq.Wire.JsonItem.outside item) Bool.false)))"
+model = "Jlreq.Wire.jsonText"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.json_traversals_witness"
+rust = "parse_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.checked_tree"
+module = "Jlreq.Wire"
+statement = "(answer : JsonContent) : haskellTree answer = parsedJson haskellJson answer"
+type = "∀ (answer : Jlreq.Wire.JsonContent), @Eq.{1} Jlreq.Wire.Content (Jlreq.Wire.haskellTree answer) (Jlreq.Wire.parsedJson Jlreq.Wire.haskellJson answer)"
+model = "Jlreq.Wire.haskellTree"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.checked_tree_witness"
+rust = "parse_json"
 vectors = "none"
 exported = true
 
