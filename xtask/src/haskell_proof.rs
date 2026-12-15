@@ -2972,7 +2972,7 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
-    fn page_geometry_changes() -> [(&'static str, &'static str); 34] {
+    fn page_geometry_changes() -> [(&'static str, &'static str); 20] {
         [
             (
                 "if mode == \"vertical-rl\" then (block, inline) else (inline, block)",
@@ -3048,6 +3048,11 @@ mod tests {
                 "pure (measure, grid, Just settings)",
                 "pure (em, grid, Just settings)",
             ),
+        ]
+    }
+
+    fn running_head_changes() -> [(&'static str, &'static str); 14] {
+        [
             (
                 "(isJust recto || (not (isJust verso) && isJust folio))",
                 "(isJust recto || isJust folio)",
@@ -3107,7 +3112,7 @@ mod tests {
         let original = extract("json").expect("production decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
         let changes = page_geometry_changes();
-        for (before, after) in changes {
+        for (before, after) in changes.into_iter().chain(running_head_changes()) {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes())
                 .expect("change page reader");
@@ -3123,13 +3128,27 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
         let direction = extract("page-direction").expect("axes");
         assert_eq!(direction, "page-direction\t0\n");
+        let page_reader = crate::reader_proof::Reader::HaskellPage;
+        page_reader
+            .check(project, &direction, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the page axis selection");
         let (before, after) = changes[0];
         write::file(&file, source.replace(before, after).as_bytes()).expect("reverse axes");
         let flipped = extract("page-direction").expect("reversed axes");
         assert_eq!(flipped, "page-direction\t1\n");
+        page_reader
+            .check(
+                project,
+                &flipped,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("reject the reversed selection");
         write::file(&file, source.as_bytes()).expect("restore axes");
         let restored = extract("page-direction").expect("restored axes");
         assert_eq!(restored, direction);
+        page_reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the restored selection");
     }
 
     fn recorded_grid_changes() -> [(&'static str, &'static str); 20] {

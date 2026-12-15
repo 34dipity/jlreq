@@ -7722,12 +7722,19 @@ private theorem requested_labels_witness :
 /-- The vertical arm of the Rust direction match selects the transposed dimensions. -/
 def rustVerticalPage : Bool := true
 
+/-- The Haskell page reader uses the block extent as the width of vertical text. -/
+def haskellVerticalPage : Bool :=
+  true
+
 /-- A mistyped mode and an unsupported string have separate diagnostics. -/
 def pageDirection (reader : SavedReader) (request : JsonDatum) : Except String Bool :=
   match ruleString (noteField "writing_mode" request) with
   | none => .error "writing_mode must be a string"
   | some "horizontal-tb" => .ok false
-  | some "vertical-rl" => .ok (match reader with | .rust => rustVerticalPage | _ => true)
+  | some "vertical-rl" => .ok (match reader with
+    | .rust => rustVerticalPage
+    | .haskell => haskellVerticalPage
+    | _ => true)
   | some _ => .error "invalid writing_mode"
 
 /-- The direction match agrees for every spelling and every nonstring value. -/

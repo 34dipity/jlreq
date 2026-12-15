@@ -37,6 +37,7 @@ pub(crate) enum Reader {
     HaskellLeading,
     HaskellSeparator,
     HaskellColumn,
+    HaskellPage,
     OcamlJson,
     OcamlWidth,
     OcamlPair,
@@ -198,6 +199,12 @@ const RACKET_LINE: (&str, &str, &str) = (
     "private theorem same_width ",
 );
 
+const HASKELL_PAGE: (&str, &str, &str) = (
+    "page-direction",
+    "def haskellVerticalPage : Bool :=\n",
+    "private theorem page_direction ",
+);
+
 const HASKELL_COLUMN: (&str, &str, &str) = (
     "column-limit",
     "def haskellColumn (n count : Int) : Bool :=\n",
@@ -271,6 +278,14 @@ fn json_order(first: &str, second: &str) -> io::Result<&'static str> {
         ("1", "2") => Ok(".keys, .integers"),
         ("2", "1") => Ok(".integers, .keys"),
         _ => Err(invalid("expected one key and one integer guard")),
+    }
+}
+
+fn page_test(value: &str) -> io::Result<String> {
+    match value {
+        "0" => Ok("  true".to_owned()),
+        "1" => Ok("  false".to_owned()),
+        _ => Err(invalid("expected one page axis selection")),
     }
 }
 
@@ -356,6 +371,7 @@ impl Reader {
             Self::HaskellLeading => HASKELL_LEADING,
             Self::HaskellSeparator => HASKELL_SEPARATOR,
             Self::HaskellColumn => HASKELL_COLUMN,
+            Self::HaskellPage => HASKELL_PAGE,
             Self::OcamlPair => OCAML_PAIR,
             Self::OcamlLine => OCAML_LINE,
             Self::OcamlHeading => OCAML_HEADING,
@@ -439,6 +455,7 @@ impl Reader {
             | Self::HaskellLabel
             | Self::HaskellLeading
             | Self::HaskellSeparator
+            | Self::HaskellPage
             | Self::HaskellColumn
             | Self::HaskellLine
             | Self::HaskellHeading
@@ -525,6 +542,7 @@ impl Reader {
             Self::HaskellSeparator | Self::RacketSeparator | Self::OcamlSeparator => {
                 separator_test(&values)
             },
+            Self::HaskellPage => page_test(&values),
             Self::HaskellColumn | Self::RacketColumn | Self::OcamlColumn => column_test(&values),
             Self::OcamlSymbol => symbol_test(&values),
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values),
@@ -575,6 +593,9 @@ impl Reader {
 
     fn counterexample(self, report: &str) -> bool {
         match self {
+            Self::HaskellPage => {
+                report.contains("is not definitionally equal") && report.contains("VerticalPage")
+            },
             Self::HaskellColumn
             | Self::RacketColumn
             | Self::OcamlColumn

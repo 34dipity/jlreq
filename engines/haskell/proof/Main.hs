@@ -45,8 +45,8 @@ main = do
   arguments <- getArgs
   case arguments of
     [libdir, output] -> runGhc (Just libdir) (extract output Nothing)
-    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit"] -> runGhc (Just libdir) (extract output (Just mode))
-    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata|line-width|heading-start|empty-spreads|blank-label|leading-rule|first-separator|column-limit]"
+    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit","page-direction"] -> runGhc (Just libdir) (extract output (Just mode))
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata|line-width|heading-start|empty-spreads|blank-label|leading-rule|first-separator|column-limit|page-direction]"
 
 extract :: FilePath -> Maybe String -> Ghc ()
 extract output readInput = do
@@ -75,7 +75,7 @@ extract output readInput = do
     Just mode -> do
       selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader mode
       case mode of
-        _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit"] -> do
+        _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit","page-direction"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
           liftIO (either (fail . ("reader: " ++)) putStrLn (jsonChecks mode group))
         _ -> pure ()
@@ -121,15 +121,267 @@ reader mode entry = do
           _ -> Left "expected the record read as the first loop action"
   liftIO $ case checked of
     Left reason -> fail ("reader: " ++ reason)
-    Right _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit"] -> pure ()
+    Right _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit","page-direction"] -> pure ()
     Right _ | mode == "framing" -> either (fail . ("reader: " ++)) putStrLn (chunkReader entry)
     Right (_,debit,end) | mode == "delivery" -> putStrLn ("deliver\t" ++ debit ++ "\t" ++ show end)
     Right (alphabet,_,_) -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
+
+-- | Follow a value bound by a successful page parser into subsequent statements.
+pageBind :: ParserStmt -> ReadTerm -> Either String ReadTerm
+pageBind (BindStmt XBindStmtRn {xbsrn_bindOp=SyntaxExprRn op} pat expression) expected
+  | Just (name,[]) <- applicationView op, qualified name == "GHC.Internal.Base.>>=" = do
+      value <- patternVariable pat
+      expectRead (occurrence value) expression expected
+      pure (variable value)
+pageBind _ _ = Left "missing page binding"
+
+-- | Local field readers must use the object bound by the enclosing page parser.
+pageLocal :: ParserStmt -> String -> Either String ParserBinding
+pageLocal (LetStmt _ local) name = do
+  bindings <- parserBindings local
+  unless (length bindings == 1) (Left "unexpected page helper")
+  parserHelper bindings name
+pageLocal _ _ = Left "missing page helper"
+
+-- | Check lookup, optional-value conversion and the count used for the paragraph limits.
+pageDefaults :: HsGroup GhcRn -> Either String ()
+pageDefaults group = do
+  (optional,select) <- functionBodyNamed group "Protocol.optional" 3
+  case optional of
+    [key,readValue,fields] -> do
+      let member = Primitive "GHC.Internal.List.lookup" [variable key,variable fields]
+      expectRead "optional field" select (walk (variable readValue) member)
+    _ -> Left "missing optional field parser"
+  (args,body) <- functionBodyNamed group "Protocol.defaulted" 4
+  case args of
+    [key,fallback,readValue,fields] -> do
+      let fromOption = Primitive "GHC.Internal.Data.Maybe.maybe" [variable fallback,baseTerm "id" []]
+          value = protocolTerm "optional" (map variable [key,readValue,fields])
+      expectRead "default value" body (readMap fromOption value)
+    _ -> Left "missing default value"
+  (numbers,parse) <- functionBodyNamed group "Protocol.smallPositive" 1
+  case numbers of
+    [n] -> expectRead "page line count" parse (readMap (numberTerm "fromInteger" [])
+      (protocolTerm "integer" [Decimal "1",Decimal "65535",variable n]))
+    _ -> Left "missing paragraph limit"
+  let bad = Primitive "GHC.Internal.Data.Either.Left" [Message "Expected an array."]
+  (patterns,rhs) <- recordedEquation group "array" 2 bad
+  case patterns of
+    [test,items] -> do
+      predicate <- pageVariable test
+      values <- constructorField "Protocol.Array" items >>= pageVariable
+      unguarded rhs >>= \value -> expectRead "array elements" value (walk predicate values)
+    _ -> Left "missing array parser"
+  (reasons,wrap) <- functionBodyNamed group "Protocol.documentField" 1
+  case reasons of
+    [reason] -> do
+      let failure = Primitive "GHC.Internal.Data.Either.Left" [variable reason]
+      expectRead "page diagnostic" wrap (Primitive "GHC.Internal.Data.Either.either"
+        [baseTerm "const" [failure],Primitive "GHC.Internal.Data.Either.Right" []])
+    _ -> Left "missing page diagnostic"
+  where
+    walk f items = Primitive "GHC.Internal.Data.Traversable.traverse" [f,items]
+
+-- | Only interior gaps contribute to the span, whose maximum is inclusive.
+pageSpan :: HsGroup GhcRn -> Either String ()
+pageSpan group = do
+  (args,body) <- functionBodyNamed group "Protocol.gridSpan" 3
+  case (map variable args,readerStatements body) of
+    ([cell,count,gap],[local,BodyStmt _ check _ _,LastStmt _ result _ _]) -> do
+      (extent,parameters,total) <- pageLocal local "extent"
+      unless (null parameters) (Left "unexpected span parameters")
+      let productOf a b = numberTerm "*" [a,b]
+          spaces = productOf (numberTerm "-" [count,Decimal "1"]) gap
+          fits = comparisonTerm "<=" [variable extent,Decimal "2147483647"]
+      expectRead "cells and gaps" total (pagePlus (productOf count cell) spaces)
+      expectRead "page overflow" check (protocolTerm "ensure" [fits,Message "page dimension exceeds i32"])
+      expectRead "validated span" result (readPure (variable extent))
+    _ -> Left "missing page span"
+
+-- | Every exception list is checked independently for positive and distinct physical pages.
+pageLeaves :: HsLocalBinds GhcRn -> Either String ReadTerm
+pageLeaves local = do
+  (leaves,args,body) <- documentHelper local "leaves"
+  case (args,readerStatements body) of
+    ([item],[values,choice,BodyStmt _ check _ _,LastStmt _ result _ _]) -> do
+      pages <- pageBind values (protocolTerm "array" [recordedName "positive",variable item])
+      (chosen,parameters,collect) <- pageLocal choice "chosen"
+      unless (null parameters) (Left "changed exception set arity")
+      expectRead "exception set" collect (noteSet "fromList" [pages])
+      let same = pageEq (noteSet "size" [variable chosen]) (pageLength pages)
+      expectRead "distinct exceptions" check (protocolTerm "ensure" [same,Message "repeated page number"])
+      expectRead "selected exceptions" result (readPure (variable chosen))
+      pure (variable leaves)
+    _ -> Left "missing exception set"
+
+-- | Resolve the nonempty title and its two measured dimensions.
+pageTitle :: HsLocalBinds GhcRn -> Either String ReadTerm
+pageTitle local = do
+  (title,args,body) <- documentHelper local "title"
+  case (args,readerStatements body) of
+    ([item],[members,text,BodyStmt _ check _ _,extent,LastStmt _ result _ _]) -> do
+      fields <- pageBind members (protocolTerm "object" [ReadList [Message "text",Message "size"],variable item])
+      name <- pageBind text (protocolTerm "required" [Message "text",recordedName "stringValue",fields])
+      expectRead "running head length" check
+        (protocolTerm "ensure" [pageNot (pageNull name),Message "empty running head"])
+      size <- pageBind extent (protocolTerm "required" [Message "size",recordedName "size",fields])
+      expectRead "running head" result (readPure (ReadPair name size))
+      pure (variable title)
+    _ -> Left "unexpected running head fields"
+
+-- | Bind the exact edge and spacing tables and the required Boolean constructor.
+pageOptions :: HsLocalBinds GhcRn -> Either String (ReadTerm,ReadTerm,ReadTerm)
+pageOptions local = do
+  let edgeNames = [("top-outer","TopOuter"),("top-center","TopCenter"),("bottom-outer","BottomOuter"),
+                   ("bottom-center","BottomCenter"),("fore-edge","ForeEdge")]
+  (edge,args,table) <- documentHelper local "edge"
+  (spacing,params,choices) <- documentHelper local "spacing"
+  unless (null args && null params) (Left "changed edge helper arity")
+  expectRead "label edges" table (protocolTerm "enum"
+    [ReadList [ReadPair (Message key) (recordedName position) | (key,position) <- edgeNames]])
+  expectRead "pair spacing" choices (pagePair "double" "one-and-half")
+  let bad = Primitive "GHC.Internal.Data.Either.Left" [Message "invalid inset"]
+  (flag,patterns,result) <- foldEquation local "flag" bad
+  case patterns of
+    [boolean] -> do
+      value <- constructorField "Protocol.Boolean" boolean >>= pageVariable
+      expectRead "inset flag" result (Primitive "GHC.Internal.Data.Either.Right" [value])
+      pure (variable edge,variable spacing,variable flag)
+    _ -> Left "unexpected inset flag"
+
+pagePair :: String -> String -> ReadTerm
+pagePair first second = protocolTerm "enum" [ReadList
+  [ReadPair (Message first) (readBoolean False),ReadPair (Message second) (readBoolean True)]]
+
+-- | Follow the page copy constructor through all three independent omission lists.
+pageCopyReader :: HsGroup GhcRn -> Either String ()
+pageCopyReader group = case [unLoc cases | (name,MG _ cases) <- functions group,
+    qualified name == "Protocol.readPageCopy"] of
+  [[L _ Match {m_pats=parameters,m_grhss=rhs}]] -> do
+    body <- directResult rhs
+    let local = grhssLocalBinds rhs
+    case (unLoc parameters,readerStatements body) of
+      ([value],[members,recto,verso,folio,BodyStmt _ check _ _,LastStmt _ result _ _]) -> do
+        argument <- pageVariable value
+        let keys = ["odd_head","even_head","page_number","head_position","number_position","gap","inset",
+                    "pair_spacing","number_clearance","omit_heads_on","omit_numbers_on","bottom_center_numbers_on"]
+        fields <- pageBind members (protocolTerm "object" [ReadList (map Message keys),argument])
+        title <- pageTitle local
+        leaves <- pageLeaves local
+        (edge,spacing,flag) <- pageOptions local
+        let option key decodeField = protocolTerm "optional" [Message key,decodeField,fields]
+            fallback key defaultValue decodeField = protocolTerm "defaulted" [Message key,defaultValue,decodeField,fields]
+            exceptions key = fallback key (noteSet "empty" []) leaves
+        front <- pageBind recto (option "odd_head" title)
+        reverseHead <- pageBind verso (option "even_head" title)
+        numeral <- pageBind folio (option "page_number" (recordedName "size"))
+        let present = notePresent front
+            numbered = pageBoth (pageNot (notePresent reverseHead)) (notePresent numeral)
+            allowed = comparisonTerm "||" [present,numbered]
+        expectRead "running head requirement" check (protocolTerm "ensure" [allowed,Message "missing running head"])
+        let initial = readMap (protocolTerm "PageCopy" [front,reverseHead,numeral])
+                        (fallback "head_position" (recordedName "TopOuter") edge)
+            settings = [fallback "number_position" (recordedName "BottomOuter") edge,
+                        option "gap" (recordedName "nonNegative"),option "inset" flag,
+                        fallback "pair_spacing" (readBoolean False) spacing,
+                        fallback "number_clearance" (readBoolean False) (pagePair "adjacent" "overlap"),
+                        exceptions "omit_heads_on",exceptions "omit_numbers_on",exceptions "bottom_center_numbers_on"]
+        expectRead "label settings" result (foldl (\prior next -> baseTerm "<*>" [prior,next]) initial settings)
+      _ -> Left "unexpected page labels"
+  _ -> Left "missing page copy reader"
+
+-- | Validate the request page and the two local functions that read its fields.
+pageFields :: ReadTerm -> ParserStmt -> ParserStmt -> ParserStmt -> Either String (ReadTerm,Name,Name)
+pageFields request members scalarReader limits = do
+  let keys = ["em","characters_per_line","lines_per_column","columns","line_gap","column_gap",
+              "orphan_minimum_lines","widow_minimum_lines","labels"]
+      object = protocolTerm "object" [ReadList (map Message keys)]
+      select = protocolTerm "required" [Message "page",object,request]
+      diagnostic key = baseTerm "++" [Message "invalid page ",variable key]
+  fields <- pageBind members (baseTerm "$" [protocolTerm "documentField" [Message "invalid page"],select])
+  (field,parameters,check) <- pageLocal scalarReader "field"
+  case parameters of
+    [name,predicate] -> do
+      let readValue = protocolTerm "required" [variable name,variable predicate,fields]
+      expectRead "page count" check (protocolTerm "documentField" [diagnostic name,readValue])
+    _ -> Left "missing page field parser"
+  (limit,keysRead,readLimit) <- pageLocal limits "limit"
+  case keysRead of
+    [key] -> do
+      let fallback = protocolTerm "defaulted" [variable key,Decimal "1",recordedName "smallPositive",fields]
+      expectRead "page limit" readLimit (protocolTerm "documentField" [diagnostic key,fallback])
+    _ -> Left "missing paragraph limits"
+  pure (fields,field,limit)
+
+-- | Read the transposition at the tuple binding that supplies both physical lengths.
+pageAxes :: HsLocalBinds GhcRn -> (ReadTerm,ReadTerm,ReadTerm) -> Either String (ReadTerm,ReadTerm,String)
+pageAxes (HsValBinds _ (XValBindsLR (NValBinds bindings []))) (vertical,inline,block)
+  | [L _ PatBind {pat_lhs=L _ (TuplePat _ [width,height] Boxed),pat_rhs=axes}] <-
+      [v | (NonRecursive,values) <- bindings,v@(L _ PatBind {}) <- values]
+  , length [v | (_,values) <- bindings,v <- values] == 3 = do
+      across <- pageVariable width
+      down <- pageVariable height
+      choice <- unguarded axes >>= readTerm
+      let horizontal = ReadPair inline block
+      case () of
+        _ | choice == Branch vertical (ReadPair block inline) horizontal -> pure (across,down,"0")
+          | choice == Branch vertical horizontal horizontal -> pure (across,down,"1")
+          | otherwise -> Left "unexpected axis selection"
+pageAxes _ _ = Left "missing page axes"
+
+-- | Require both the serialized grid and the page settings to use the same checked span.
+pageOutput :: HsLocalBinds GhcRn -> LHsExpr GhcRn -> (ReadTerm,ReadTerm,ReadTerm)
+  -> (ReadTerm,[ReadTerm]) -> Either String String
+pageOutput local result axes (measure,inputs) = do
+  (width,height,direction) <- pageAxes local axes
+  (grid,parameters,record) <- documentHelper local "grid"
+  (settings,args,layout) <- documentHelper local "settings"
+  unless (null parameters && null args) (Left "changed page output arity")
+  let field key n = ReadPair (Message key) (protocolTerm "Number" [n])
+      values = [field "width" width,field "height" height,field "line_extent" measure]
+  expectRead "physical page" record (protocolTerm "Object" [ReadList values])
+  expectRead "column settings" layout (protocolTerm "PageGrid" inputs)
+  expectRead "page output" result (readPure (Triple measure (variable grid) (noteJust (variable settings))))
+  pure direction
+
+-- | Follow all six scalars and both line limits from the document to the page constructor.
+requestedPage :: HsGroup GhcRn -> Either String String
+requestedPage group = do
+  pageDefaults group
+  pageSpan group
+  pageCopyReader group
+  (args,body) <- functionBodyNamed group "Protocol.pageGeometry" 2
+  steps <- parserSteps body
+  case (args,steps) of
+    ([request,mode],[members,scalarReader,cell,characters,capacity,count,leading,gutter,
+        measure,across,down,limits,orphans,widows,copy,LetStmt _ local,LastStmt _ result _ _]) -> do
+      (fields,field,limit) <- pageFields (variable request) members scalarReader limits
+      let metric key predicate = Bound field [Message key,recordedName predicate]
+          positive key = metric key "positive"
+          gap key = metric key "nonNegative"
+          vertical = pageEq (variable mode) (Message "vertical-rl")
+      em <- pageBind cell (positive "em")
+      chars <- pageBind characters (positive "characters_per_line")
+      rows <- pageBind capacity (positive "lines_per_column")
+      columns <- pageBind count (positive "columns")
+      lineGap <- pageBind leading (gap "line_gap")
+      columnGap <- pageBind gutter (gap "column_gap")
+      extent <- pageBind measure (protocolTerm "gridSpan" [em,chars,Decimal "0"])
+      inline <- pageBind across (protocolTerm "gridSpan" [extent,columns,columnGap])
+      block <- pageBind down (protocolTerm "gridSpan" [em,rows,lineGap])
+      orphan <- pageBind orphans (Bound limit [Message "orphan_minimum_lines"])
+      widow <- pageBind widows (Bound limit [Message "widow_minimum_lines"])
+      let selection = protocolTerm "optional" [Message "labels",recordedName "readPageCopy",fields]
+      labels <- pageBind copy (protocolTerm "documentField" [Message "invalid page labels",selection])
+      let inputs = [vertical,columns,rows,pagePlus extent columnGap,pagePlus em lineGap,em,extent,orphan,widow,labels]
+      pageOutput local result (vertical,inline,block) (extent,inputs)
+    _ -> Left "missing requested page geometry"
 
 -- | Follow the caller's line and payload into the checks on the single complete parse.
 jsonChecks :: String -> HsGroup GhcRn -> Either String String
 jsonChecks mode group = do
   valueGrammar group
+  axes <- requestedPage group
   stringGrammar group
   rulePredicates group
   lower <- recordedParagraph group
@@ -174,6 +426,8 @@ jsonChecks mode group = do
           order <- traverse (jsonGuard (unLoc diagnose) value) [first,second]
           unless (sort order == ["1","2"]) (Left "missing JSON guard")
           case (mode,lower) of
+            ("page-direction","0") | column == "0", separator == "0", leading == "0", label == "0", empty == "0", heading == "0", presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("page-direction\t" ++ axes)
+            _ | axes /= "0" -> Left "changed vertical page axes"
             ("column-limit","0") | separator == "0", leading == "0", label == "0", empty == "0", heading == "0", presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("column-limit\t" ++ column)
             _ | column /= "0" -> Left "changed column limit"
             ("first-separator","0") | leading == "0", label == "0", empty == "0", heading == "0", presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("first-separator\t" ++ separator)

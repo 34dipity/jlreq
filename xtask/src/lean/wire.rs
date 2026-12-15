@@ -2637,11 +2637,17 @@ fn requested_grid(model: &Definitions, production: &str) -> Result<(), Error> {
 
 const REQUEST_GRID: &str = r#"def rustVerticalPage : Bool := VERTICAL_MODE
 
+def haskellVerticalPage : Bool :=
+  true
+
 def pageDirection (reader : SavedReader) (request : JsonDatum) : Except String Bool :=
   match ruleString (noteField "writing_mode" request) with
   | none => .error "writing_mode must be a string"
   | some "horizontal-tb" => .ok false
-  | some "vertical-rl" => .ok (match reader with | .rust => rustVerticalPage | _ => true)
+  | some "vertical-rl" => .ok (match reader with
+    | .rust => rustVerticalPage
+    | .haskell => haskellVerticalPage
+    | _ => true)
   | some _ => .error "invalid writing_mode"
 
 def pageKeys : SavedCheck
