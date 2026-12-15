@@ -8238,6 +8238,44 @@ mod tests {
     }
 
     #[test]
+    fn malformed_prefixes_do_not_depend_on_unreached_body_or_record_checks() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                (
+                    "earliest (envelopeChecks (fun _ _ => true) input)",
+                    "earliest (envelopeChecks (fun _ _ => false) input)",
+                ),
+                (
+                    "| some code => .inl (lineReason line (headerMessage code))",
+                    "| some code => .inl (lineReason line (headerMessage (code + 1)))",
+                ),
+                ("| none => .inr \"accepted\"", "| none => .inl \"accepted\""),
+                (
+                    "readStream (send (jsonResponse headerProbe)) chunks",
+                    "readStream (send (jsonResponse headerProbe)) []",
+                ),
+                (
+                    "rustMessages (rustTree (rustRequest handlers.1 handlers.2))",
+                    "rustMessages (rustTree (ocamlRequest handlers.1 handlers.2))",
+                ),
+                (
+                    "haskellMessages (haskellTree (haskellRequest handlers.1 handlers.2))",
+                    "haskellMessages (haskellTree (rustRequest handlers.1 handlers.2))",
+                ),
+                (
+                    "ocamlMessages (ocamlTree (ocamlRequest handlers.1 handlers.2))",
+                    "ocamlMessages (ocamlTree (racketRequest handlers.1 handlers.2))",
+                ),
+                (
+                    "racketMessages (racketTree (racketRequest handlers.1 handlers.2))",
+                    "racketMessages (racketTree (haskellRequest handlers.1 handlers.2))",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
