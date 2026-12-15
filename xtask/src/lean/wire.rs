@@ -82,6 +82,9 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
         ("recorded_priority", "request_header"),
         ("identity_exact", "envelope_identity"),
         ("header_priority", "request_header"),
+        ("member_exact", "request_header"),
+        ("header_order", "request_header"),
+        ("decoded_header", "request_header"),
         ("failure_index", "request_header"),
     ]
 }
@@ -4344,7 +4347,24 @@ pub(crate) fn envelope_identity<'a>(
     Ok((version, name))
 }"#;
 
-const HEADER: &str = r#"def paragraphProtocol : String := "jlreq.conformance/1"
+const HEADER: &str = r#"def memberValue (name : String) : List (List Char × JsonDatum) → Option JsonDatum
+  | [] => none
+  | (key,value) :: rest =>
+    if key = name.toList then some value else memberValue name rest
+
+def headerName (key : List Char) : Bool :=
+  ["protocol","spec","id","request","expected","rules"].contains (String.ofList key)
+
+def projectHeader (fields : List (List Char × JsonDatum)) : EnvelopeHeader :=
+  { version := memberValue "protocol" fields >>= ruleString,
+    revision := memberValue "spec" fields >>= ruleString,
+    identifier := memberValue "id" fields >>= ruleString,
+    request := memberValue "request" fields,
+    expected := memberValue "expected" fields,
+    rules := memberValue "rules" fields,
+    closed := fields.all (fun field => headerName field.1) }
+
+def paragraphProtocol : String := "jlreq.conformance/1"
 
 def documentProtocol : String := "jlreq.conformance/2"
 

@@ -4404,4 +4404,100 @@ private theorem rule_readers_witness :
       suiteRules (.array [.text ['注'],.text ['注','記']]) :=
   rule_readers (.array [.text ['注'],.text ['注','記']])
 
+/-- Look up a decoded name. A present null value is distinct from a missing member. -/
+def memberValue (name : String) : List (List Char × JsonDatum) → Option JsonDatum
+  | [] => none
+  | (key,value) :: rest =>
+    if key = name.toList then some value else memberValue name rest
+
+/-- Both protocol versions use the same set of envelope fields. -/
+def headerName (key : List Char) : Bool :=
+  ["protocol","spec","id","request","expected","rules"].contains (String.ofList key)
+
+/-- The six field projections and the result of the extra field check. -/
+structure EnvelopeHeader where
+  /-- Only a string can name the protocol. -/
+  version : Option String
+  /-- The JLReq and Unicode revision. -/
+  revision : Option String
+  /-- The identifier is returned unchanged on success. -/
+  identifier : Option String
+  /-- The request can be absent or mistyped. -/
+  request : Option JsonDatum
+  /-- A recorded response can also be explicitly null. -/
+  expected : Option JsonDatum
+  /-- Keep malformed rule lists until their turn in the diagnostic order. -/
+  rules : Option JsonDatum
+  /-- Every key must name one of the six fields. -/
+  closed : Bool
+
+/-- Keep the three string fields and the original JSON for the other three members. -/
+def projectHeader (fields : List (List Char × JsonDatum)) : EnvelopeHeader :=
+  { version := memberValue "protocol" fields >>= ruleString,
+    revision := memberValue "spec" fields >>= ruleString,
+    identifier := memberValue "id" fields >>= ruleString,
+    request := memberValue "request" fields,
+    expected := memberValue "expected" fields,
+    rules := memberValue "rules" fields,
+    closed := fields.all (fun field => headerName field.1) }
+
+/-- A lookup on a duplicate-free object returns exactly the value paired with the decoded key. -/
+theorem member_exact (name : String) (fields : List (List Char × JsonDatum)) (value : JsonDatum)
+    (distinct : (fields.map Prod.fst).Nodup) :
+    memberValue name fields = some value ↔ (name.toList,value) ∈ fields := by
+  induction fields with
+  | nil => simp [memberValue]
+  | cons field rest ih =>
+    obtain ⟨key,head⟩ := field
+    rw [List.map_cons,List.nodup_cons] at distinct
+    rw [memberValue,List.mem_cons]
+    by_cases hit : key = name.toList
+    · subst key
+      have absent : (name.toList,value) ∉ rest :=
+        fun found => distinct.1 (List.mem_map_of_mem (f := Prod.fst) (a := (name.toList,value)) found)
+      simp [absent,eq_comm]
+    · simp [hit,Ne.symm hit,ih distinct.2]
+
+/-- A present null value still satisfies the membership condition. -/
+private theorem member_exact_witness :
+    memberValue "id" [(['i','d'],.null)] = some .null ↔
+      (['i','d'],JsonDatum.null) ∈ [(['i','d'],.null)] :=
+  member_exact "id" [(['i','d'],.null)] .null (by decide)
+
+/-- Sorting the fields or traversing a hash table preserves every envelope observation. -/
+theorem header_order (fields reordered : List (List Char × JsonDatum))
+    (distinct : (fields.map Prod.fst).Nodup) (same : fields.Perm reordered) :
+    projectHeader fields = projectHeader reordered := by
+  have permuted := (same.map Prod.fst).nodup_iff.mp distinct
+  have lookup (name : String) : memberValue name fields = memberValue name reordered := by
+    apply Option.ext
+    intro value
+    rw [member_exact name fields value distinct,member_exact name reordered value permuted]
+    exact same.mem_iff
+  simp only [projectHeader,lookup,same.all_eq]
+
+/-- Reordering the body and identifier does not change the header. -/
+private theorem header_order_witness :
+    projectHeader [("id".toList,.text ['n']),("request".toList,.object [])] =
+      projectHeader [("request".toList,.object []),("id".toList,.text ['n'])] :=
+  header_order [("id".toList,.text ['n']),("request".toList,.object [])]
+    [("request".toList,.object []),("id".toList,.text ['n'])] (by decide) (List.Perm.swap _ _ _)
+
+/-- A parsed object that passes the duplicate check satisfies the lookup premise. -/
+theorem decoded_header (input : List Char) (item : JsonItem) (fields reordered : List (List Char × JsonDatum))
+    (parsed : jsonText 127 input = some item) (keys : item.scopes.any repeated = false)
+    (object : item.value = .object fields) (same : fields.Perm reordered) :
+    (fields.map Prod.fst).Nodup ∧ projectHeader fields = projectHeader reordered := by
+  have valid := (json_traversals _ _ _ parsed).2.1.mpr keys
+  rw [object,uniqueKeys,Bool.and_eq_true,decide_eq_true_eq] at valid
+  have count := (count_bound (fields.map Prod.fst)).2
+  rw [List.length_map] at count
+  have distinct := count.mp valid.1
+  exact ⟨distinct,header_order fields reordered distinct same⟩
+
+/-- An empty object has an empty key set and proceeds to the missing protocol check. -/
+private theorem decoded_header_witness :
+    (([] : List (List Char × JsonDatum)).map Prod.fst).Nodup ∧ projectHeader [] = projectHeader [] :=
+  decoded_header ['{','}'] ⟨.object [],1,[[]],false⟩ [] [] rfl rfl rfl .nil
+
 end Jlreq.Wire
