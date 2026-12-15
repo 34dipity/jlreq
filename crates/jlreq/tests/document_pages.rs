@@ -106,12 +106,12 @@ fn printed_labels_hide_folios_on_full_page_plates_in_either_direction() -> Resul
         let options =
             LayoutOptions::for_pages(PageFormat::try_new(16.0, 4, 4, 1)?).with_writing_mode(mode);
         let layout = jlreq::layout_document(&doc, &fonts, options)?;
-        let [body, plate] = layout.pages() else {
+        let [body, plate_page] = layout.pages() else {
             return Err(FixtureError::Mismatch("one body and one plate".into()));
         };
         ensure_eq!(body.page_number().map(jlreq::PageLabel::text), Some("1"));
-        ensure_eq!(plate.page_number(), None);
-        ensure_eq!(plate.number(), 2);
+        ensure_eq!(plate_page.page_number(), None);
+        ensure_eq!(plate_page.number(), 2);
         ensure!(jlreq::verify::inspect(&layout).is_sound());
     }
     Ok(())

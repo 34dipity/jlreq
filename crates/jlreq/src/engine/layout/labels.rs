@@ -55,6 +55,39 @@ fn position(
     Ok(Box::new(label))
 }
 
+type MarginBox = ((i32, i32), jlreq_core::Size);
+type PageObjects = std::collections::BTreeMap<usize, Vec<MarginBox>>;
+
+pub(super) fn measured_object(
+    mode: WritingMode,
+    bounds: crate::Rect,
+) -> Result<MarginBox, jlreq_core::InputError> {
+    let (x, y, w, h) = bounds.as_26_6();
+    let (inline, block) = match mode {
+        WritingMode::HorizontalTb => (w, h),
+        WritingMode::VerticalRl => (h, w),
+    };
+    let extent = jlreq_core::Size::new(
+        crate::units::inline_extent(inline),
+        crate::units::block_extent(block),
+    )?;
+    Ok(((x, y), extent))
+}
+
+fn page_objects(state: &LayoutState<'_>) -> Result<PageObjects, LayoutError> {
+    let pictures = state
+        .illustrations
+        .iter()
+        .map(|image| (image.page(), image.bounds()));
+    let tables = state.tables.iter().map(|part| (part.page(), part.bounds()));
+    let mut objects = PageObjects::new();
+    for (page, bounds) in pictures.chain(tables) {
+        let area = measured_object(state.options.writing_mode, bounds)?;
+        objects.entry(page).or_default().push(area);
+    }
+    Ok(objects)
+}
+
 impl LayoutEngine {
     pub(super) fn finish_pages(
         &mut self,
@@ -73,6 +106,7 @@ impl LayoutEngine {
             .ok_or_else(super::incomplete_page)?;
         let options = label_options(state.options, format, labels, labels.positions.0)?;
         let numerals = label_options(state.options, format, labels, labels.positions.1)?;
+        let objects = page_objects(state)?;
         for page in &mut pages {
             if page.columns().is_empty() {
                 continue;
@@ -90,9 +124,10 @@ impl LayoutEngine {
                 head.as_ref().map(size).transpose()?,
                 folio.as_ref().map(size).transpose()?,
             );
+            let adjacent: &[_] = objects.get(&number).map_or(&[], Vec::as_slice);
             let origins = format
                 .grid
-                .place_labels(state.options.writing_mode.core(), number, sizes)
+                .place_labels_around((state.options.writing_mode.core(), number), sizes, adjacent)
                 .map_err(|error| {
                     LayoutError::invalid_document(
                         error.code(),
@@ -104,7 +139,8 @@ impl LayoutEngine {
                 .map(|title| position(title, origins.running_head()))
                 .transpose()?;
             page.folio = folio
-                .map(|item| position(item, origins.page_number()))
+                .zip(origins.page_number())
+                .map(|(item, point)| position(item, Some(point)))
                 .transpose()?;
         }
         Ok(pages)

@@ -2395,13 +2395,13 @@ mod tests {
         ),
         (
             "crates/jlreq/src/engine/layout/labels.rs",
-            ".place_labels(state.options.writing_mode.core(), number, sizes)",
-            ".place_labels(state.options.writing_mode.core(), 1, sizes)",
+            ".place_labels_around((state.options.writing_mode.core(), number), sizes, adjacent)",
+            ".place_labels_around((state.options.writing_mode.core(), 1), sizes, adjacent)",
         ),
         (
             "crates/jlreq/src/engine/layout/labels.rs",
-            "position(item, origins.page_number())",
-            "position(item, origins.running_head())",
+            ".zip(origins.page_number())",
+            ".zip(origins.running_head())",
         ),
         (
             "crates/jlreq/src/engine/layout/labels.rs",
@@ -5793,6 +5793,32 @@ mod tests {
                 "crates/jlreq-conformance/src/sample_engine.rs",
                 "grid.place_labels_around((mode, number), labels, adjacent)",
                 "grid.place_labels_around((mode, number), labels, &[])",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn measured_figures_and_tables_share_the_facing_margin() {
+        grid_rejects(&[
+            (
+                "crates/jlreq/src/engine/layout/labels.rs",
+                "pictures.chain(tables)",
+                "pictures",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/labels.rs",
+                "objects.get(&number).map_or(&[], Vec::as_slice)",
+                "objects.get(&1).map_or(&[], Vec::as_slice)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/labels.rs",
+                "WritingMode::VerticalRl => (h, w)",
+                "WritingMode::VerticalRl => (w, h)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/labels.rs",
+                "Ok(((x, y), extent))",
+                "Ok(((y, x), extent))",
             ),
         ]);
     }

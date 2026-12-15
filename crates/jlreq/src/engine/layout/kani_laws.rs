@@ -45,3 +45,44 @@ fn reservation_refusal_preserves_requested_codepoints() {
     );
     kani::cover!(true, "jlreq-law-reached");
 }
+
+#[kani::proof]
+fn margin_objects_keep_exact_origins_and_logical_sizes() {
+    use crate::units::{block_extent, inline_extent};
+    use crate::{Rect, WritingMode};
+    let (x, y, w, h): (i32, i32, i32, i32) = kani::any();
+    let vertical: bool = kani::any();
+    let mode = if vertical {
+        WritingMode::VerticalRl
+    } else {
+        WritingMode::HorizontalTb
+    };
+    let result = super::labels::measured_object(mode, Rect::from_fixed(x, y, w, h));
+    kani::assert(
+        result.is_ok() == (w > 0 && h > 0),
+        "jlreq-law-assertion:positive-rectangle-only",
+    );
+    let rejected = result.is_err();
+    match result {
+        Err(error) => kani::assert(
+            error.code() == jlreq_core::InputErrorCode::InvalidSize,
+            "jlreq-law-assertion:invalid-rectangle-code",
+        ),
+        Ok((origin, size)) => {
+            kani::assert(origin == (x, y), "jlreq-law-assertion:fixed-page-point");
+            let valid = if vertical {
+                size.inline() == inline_extent(h) && size.block() == block_extent(w)
+            } else {
+                size.inline() == inline_extent(w) && size.block() == block_extent(h)
+            };
+            kani::assert(
+                valid,
+                "jlreq-law-assertion:logical-axes-match-the-rectangle",
+            );
+            kani::cover!(vertical && w > h, "jlreq-law-branch:vertical-nonsquare");
+            kani::cover!(!vertical && w < h, "jlreq-law-branch:horizontal-nonsquare");
+        },
+    }
+    kani::cover!(rejected, "jlreq-law-branch:empty-object");
+    kani::cover!(true, "jlreq-law-reached");
+}
