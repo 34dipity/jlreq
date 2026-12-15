@@ -6113,6 +6113,115 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_label_pages_and_missing_running_heads_reach_the_page_reader() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production page labels");
+        let file = "crates/jlreq-conformance/src/validation.rs";
+        let model = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree.text(file).expect("page labels").to_owned();
+        let terms = tree.text(model).expect("definitions").to_owned();
+        for (guard, flipped, term, changed) in [
+            (
+                "if !pages.insert(page)",
+                "if pages.insert(page)",
+                "def rustRepeatedPage (fresh : Bool) : Bool := !fresh",
+                "def rustRepeatedPage (fresh : Bool) : Bool := fresh",
+            ),
+            (
+                "&& (copy.even.is_some() || copy.number.is_none())",
+                "&& (copy.even.is_some() && copy.number.is_none())",
+                "  !odd && (even || !number)",
+                "  !odd && (even && !number)",
+            ),
+        ] {
+            assert_eq!(source.matches(guard).count(), 1, "{guard}");
+            tree.texts
+                .insert(file.to_owned(), source.replace(guard, flipped));
+            tree.texts.insert(model.to_owned(), terms.clone());
+            assert!(super::wire::check(&tree, &list).is_err(), "{flipped}");
+            assert_eq!(terms.matches(term).count(), 1, "{term}");
+            tree.texts
+                .insert(model.to_owned(), terms.replace(term, changed));
+            super::wire::check(&tree, &list).expect("the changed guard must reach Lean");
+        }
+    }
+
+    #[test]
+    fn requested_labels_keep_their_distinct_pages_fields_and_head_requirements() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "let odd = labels.get(\"odd_head\").map(running_head)",
+                        "let odd = labels.get(\"even_head\").map(running_head)",
+                    ),
+                    (
+                        "labels.get(\"page_number\").map(label_size)",
+                        "labels.get(\"number\").map(label_size)",
+                    ),
+                    (
+                        "let text = non_empty_string(head.get(\"text\"), \"running head\")?",
+                        "let text = string(head.get(\"text\"), \"running head\")?",
+                    ),
+                    (
+                        "\"bottom-center\") => Ok(LabelPosition::BottomCenter)",
+                        "\"bottom-center\") => Ok(LabelPosition::TopCenter)",
+                    ),
+                    (
+                        ".map(|v| non_negative_i32(Some(v), \"gap\"))",
+                        ".map(|v| positive_i32(Some(v), \"gap\"))",
+                    ),
+                    ("\"one-and-half\" => true,", "\"one-and-half\" => false,"),
+                    ("\"overlap\" => true,", "\"overlap\" => false,"),
+                    (
+                        ".and_then(|page| page.get(\"labels\"))",
+                        ".and_then(|page| page.get(\"label\"))",
+                    ),
+                    ("&& copy.odd.is_none()", "&& copy.odd.is_some()"),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "    (\"page_number\",savedSize reader),",
+                        "    (\"page_number\",savedSize .rust),",
+                    ),
+                    (
+                        "    (\"pair_spacing\",savedChoice [\"double\",\"one-and-half\"]),",
+                        "    (\"pair_spacing\",savedChoice [\"double\"]),",
+                    ),
+                    (
+                        "    (\"number_clearance\",savedChoice [\"adjacent\",\"overlap\"]),",
+                        "    (\"number_clearance\",savedChoice [\"overlap\"]),",
+                    ),
+                    (
+                        "    (\"omit_heads_on\",pageNumbers reader),",
+                        "    (\"omit_heads_on\",savedArray),",
+                    ),
+                    (
+                        "    (\"bottom_center_numbers_on\",pageNumbers reader)]",
+                        "    (\"bottom_center_numbers_on\",savedArray)]",
+                    ),
+                    (
+                        "    | .rust => !rustMissingHead odd even number",
+                        "    | .rust => !rustMissingHead even odd number",
+                    ),
+                    (
+                        "    | .rust => !rustRepeatedPage (!seen.contains n)",
+                        "    | .rust => !rustRepeatedPage (seen.contains n)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn label_selectors_use_valid_and_distinct_physical_pages() {
         wire_rejects(&[(
             "crates/jlreq-conformance/src/validation.rs",
