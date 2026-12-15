@@ -5173,4 +5173,231 @@ private theorem header_delivery_pairs_witness :
     [headerBytes,[123],[125,10,255]] [headerBytes,[123,125],[10,255]]
     [headerBytes,[123,125,10],[255]] rfl rfl rfl
 
+/-- If a dispatch writes nothing, it started without replies and both handlers took the same branch. -/
+private theorem silent_dispatch (initial actual : Handler) (s : Reader)
+    (preserves : ∀ n cs e, initial n cs = .inl e → actual n cs = .inl e)
+    (silent : (dispatch initial s).replies = []) :
+    s.replies = [] ∧ dispatch actual s = dispatch initial s := by
+  simp only [dispatch] at silent ⊢
+  cases decoded : decode ⟨s.bytes.reverse.toArray⟩ with
+  | none => simp_all [stop]
+  | some chars =>
+    by_cases skip : blank s.bytes.reverse = true
+    · simp_all
+    by_cases limit : s.messages = 0
+    · simp_all [stop]
+    cases outcome : initial s.number chars with
+    | inl failure =>
+      have same := preserves _ _ _ outcome
+      simp_all
+    | inr reply => simp_all
+
+/-- Byte limits and pending data depend only on the previous state until delivery succeeds. -/
+private theorem silent_step (initial actual : Handler) (s : Reader) (b : UInt8)
+    (preserves : ∀ n cs e, initial n cs = .inl e → actual n cs = .inl e)
+    (silent : (byteStep initial s b).replies = []) :
+    s.replies = [] ∧ byteStep actual s b = byteStep initial s b := by
+  unfold byteStep at silent ⊢
+  by_cases error : s.error.isSome = true
+  · simp_all
+  by_cases full : s.stream = 0
+  · simp_all [stop]
+  by_cases lf : b = 10
+  · simp only [error,full,lf,↓reduceIte] at silent ⊢
+    exact silent_dispatch initial actual { s with stream := s.stream - 1 } preserves silent
+  by_cases long : s.bytes.length = 1048576 <;> simp_all [stop]
+
+/-- Work back from the end of the byte list, where no successful response has been emitted. -/
+private theorem silent_feed (initial actual : Handler) (s : Reader) (input : List UInt8)
+    (preserves : ∀ n cs e, initial n cs = .inl e → actual n cs = .inl e)
+    (silent : (feed initial s input).replies = []) :
+    s.replies = [] ∧ feed actual s input = feed initial s input := by
+  induction input generalizing s with
+  | nil => exact ⟨silent,rfl⟩
+  | cons b more ih =>
+    obtain ⟨empty,same⟩ := ih (byteStep initial s b) silent
+    obtain ⟨before,first⟩ := silent_step initial actual s b preserves empty
+    exact ⟨before,by simpa only [feed,List.foldl_cons,first] using same⟩
+
+/-- The final partial record has the same guarantee as a record terminated by LF. -/
+private theorem silent_close (initial actual : Handler) (s : Reader)
+    (preserves : ∀ n cs e, initial n cs = .inl e → actual n cs = .inl e)
+    (silent : (close initial s).1 = []) :
+    s.replies = [] ∧ close actual s = close initial s := by
+  unfold close at silent ⊢
+  split at silent
+  · next h => cases state : s.error <;> simp_all
+  · next h =>
+    have empty : (dispatch initial s).replies = [] := by
+      cases state : (dispatch initial s).error <;> simp_all
+    obtain ⟨prior,same⟩ := silent_dispatch initial actual s preserves empty
+    exact ⟨prior,by simp only [h,same]⟩
+
+/-- Handlers that preserve all initial failures agree on every stream without an initial success. -/
+theorem failure_prefix (initial actual : Handler) (chunks : List (List UInt8))
+    (preserves : ∀ number chars error, initial number chars = .inl error → actual number chars = .inl error)
+    (silent : (readStream initial chunks).1 = []) :
+    readStream actual chunks = readStream initial chunks := by
+  unfold readStream at silent ⊢
+  rw [read_chunks] at silent
+  rw [read_chunks,read_chunks]
+  obtain ⟨empty,same⟩ := silent_close initial actual _ preserves silent
+  rw [(silent_feed initial actual _ _ preserves empty).2,same]
+
+/-- Mark every handoff to a recorded response or body check with one reply.
+Even a bad recording reaches the marker if the rule list passes. -/
+def headerProbe : JsonContent := fun line input =>
+  match earliest (envelopeChecks (fun _ _ => true) input) with
+  | some code => .inl (lineReason line (headerMessage code))
+  | none => .inr "accepted"
+
+/-- The marker is emitted exactly for a well-formed header before inspecting any recorded answer. -/
+theorem probe_success (line : Nat) (value : JsonDatum) :
+    (headerProbe line value).isRight = true ↔
+      ∃ fields, value = .object fields ∧
+        inspectHeader rustMismatch incrementalRules (fun _ _ => true) (projectHeader fields) = none := by
+  simp only [headerProbe,← envelope_priority]
+  cases value with
+  | object fields =>
+    simp only [envelopeIssue]
+    cases result : inspectHeader rustMismatch incrementalRules (fun _ _ => true) (projectHeader fields) <;> simp_all
+  | _ => simp [envelopeIssue]
+
+/-- The last check cannot change a rejection by an earlier guard. -/
+private theorem earlier_guard (recorded : EnvelopeHeader → JsonDatum → Bool)
+    (value : JsonDatum) (index : Nat)
+    (failed : earliest (envelopeChecks (fun _ _ => true) value) = some index) :
+    earliest (envelopeChecks recorded value) = some index := by
+  rw [← envelope_priority] at failed ⊢
+  cases value with
+  | object fields =>
+    simp only [envelopeIssue,inspectHeader] at failed ⊢
+    grind (splits := 14)
+  | _ => exact failed
+
+/-- On a rejected header the reference handler returns the same diagnostic as the marker run. -/
+private theorem early_header (checks : RecordedCheck) (next : RequestContent)
+    (line : Nat) (value : JsonDatum) (error : String)
+    (failed : headerProbe line value = .inl error) :
+    requestSpec checks next line value = .inl error := by
+  unfold headerProbe at failed
+  split at failed
+  · next index rejected =>
+    exact (request_diagnostic checks value line index (earlier_guard _ _ _ rejected) next).trans failed
+  · contradiction
+
+/-- Parser failures and rejected headers are the same before or after supplying downstream code. -/
+private theorem early_json (checks : RecordedCheck) (next : RequestContent)
+    (line : Nat) (chars : List Char) (error : String)
+    (failed : jsonResponse headerProbe line chars = .inl error) :
+    jsonResponse (requestSpec checks next) line chars = .inl error := by
+  unfold jsonResponse at failed ⊢
+  split at failed
+  · exact failed
+  · simp only [jsonLine] at failed ⊢
+    split at failed
+    · exact early_header checks next _ _ _ failed
+    all_goals exact failed
+
+/-- Run the same byte limits, UTF-8 check, message quota and JSON grammar with the marker handler. -/
+def probeStream (chunks : List (List UInt8)) : Transcript :=
+  readStream (send (jsonResponse headerProbe)) chunks
+
+/-- No successful marker means neither validator nor layout code can affect the transcript. -/
+theorem header_independence (checks : RecordedCheck) (next : RequestContent)
+    (chunks : List (List UInt8)) (early : (probeStream chunks).1 = []) :
+    readStream (send (jsonResponse (requestSpec checks next))) chunks = probeStream chunks := by
+  refine failure_prefix _ _ chunks ?_ early
+  intro line chars error failed
+  unfold send at failed ⊢
+  split at failed
+  · next message rejected => rw [early_json checks next _ _ _ rejected]; exact failed
+  · contradiction
+
+/-- A valid header can carry a request even when the body will be rejected later. -/
+private theorem probe_success_witness :
+    (headerProbe 1 (.object originalFields)).isRight = true ↔
+      ∃ fields, JsonDatum.object originalFields = .object fields ∧
+        inspectHeader rustMismatch incrementalRules (fun _ _ => true) (projectHeader fields) = none :=
+  probe_success 1 (.object originalFields)
+
+/-- A handler can reject every line even if the initial handler would accept a later line. -/
+private theorem failure_prefix_witness :
+    readStream (fun _ _ => .inl [9]) [[65,10,66]] =
+      readStream (fun n _ => if n = 1 then .inl [9] else .inr [66]) [[65,10,66]] :=
+  failure_prefix (fun n _ => if n = 1 then .inl [9] else .inr [66]) (fun _ _ => .inl [9]) [[65,10,66]]
+    (by intro n _ _ h; split at h <;> simp_all) (by decide)
+
+/-- A blank record followed by an empty object cannot reach the body reader. -/
+private theorem header_independence_witness :
+    readStream (send (jsonResponse (requestSpec disjointChecks keepName))) [[32,10,123],[125]] =
+      probeStream [[32,10,123],[125]] :=
+  header_independence disjointChecks keepName [[32,10,123],[125]] (by decide)
+
+/-- Each engine supplies its own recorded checks and its own body reader. -/
+abbrev RequestHandlers := RecordedCheck × RequestContent
+
+/-- The Rust byte stream through the protocol header. -/
+def rustWire (handlers : RequestHandlers) : List (List UInt8) → Transcript :=
+  rustMessages (rustTree (rustRequest handlers.1 handlers.2))
+
+/-- The Haskell byte stream through the protocol header. -/
+def haskellWire (handlers : RequestHandlers) : List (List UInt8) → Transcript :=
+  haskellMessages (haskellTree (haskellRequest handlers.1 handlers.2))
+
+/-- The OCaml byte stream through the protocol header. -/
+def ocamlWire (handlers : RequestHandlers) : List (List UInt8) → Transcript :=
+  ocamlMessages (ocamlTree (ocamlRequest handlers.1 handlers.2))
+
+/-- The Racket byte stream through the protocol header. -/
+def racketWire (handlers : RequestHandlers) : List (List UInt8) → Transcript :=
+  racketMessages (racketTree (racketRequest handlers.1 handlers.2))
+
+/-- The validators and request handlers may all differ if the input stops before the first handoff. -/
+theorem early_pairs (rust hs ml rk : RequestHandlers) (r h o k : List (List UInt8))
+    (hBytes : r.flatten = h.flatten) (oBytes : r.flatten = o.flatten)
+    (kBytes : r.flatten = k.flatten) (early : (probeStream r).1 = []) :
+    rustWire rust r = haskellWire hs h ∧ rustWire rust r = ocamlWire ml o ∧
+    rustWire rust r = racketWire rk k ∧ haskellWire hs h = ocamlWire ml o ∧
+    haskellWire hs h = racketWire rk k ∧ ocamlWire ml o = racketWire rk k := by
+  have rEq : rustWire rust r = probeStream r := by
+    rw [rustWire,rust_messages,(reader_answers _).1,(request_answers _ _).1]
+    exact header_independence _ _ _ early
+  have hEq : haskellWire hs h = probeStream r := by
+    rw [haskellWire,haskell_messages,(reader_answers _).2.1,(request_answers _ _).2.1,
+      stream_partition _ h r hBytes.symm]
+    exact header_independence _ _ _ early
+  have oEq : ocamlWire ml o = probeStream r := by
+    rw [ocamlWire,ocaml_messages,(reader_answers _).2.2.1,(request_answers _ _).2.2.1,
+      stream_partition _ o r oBytes.symm]
+    exact header_independence _ _ _ early
+  have kEq : racketWire rk k = probeStream r := by
+    rw [racketWire,racket_messages,(reader_answers _).2.2.2,(request_answers _ _).2.2.2,
+      stream_partition _ k r kBytes.symm]
+    exact header_independence _ _ _ early
+  rw [rEq,hEq,oEq,kEq]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- Make each engine's observed body response depend on a separate value. -/
+private def distinctReaders (n : Nat) : RequestHandlers :=
+  ((fun _ => n == 1, fun _ _ => n == 2),fun _ _ _ _ => .inr (toString n))
+
+/-- A rejected object prevents all four different handlers from consuming the invalid suffix. -/
+private theorem early_pairs_witness :
+    rustWire (distinctReaders 1) [[32,10,123,125,10,255]] =
+      haskellWire (distinctReaders 2) [[32],[10,123],[125,10,255]] ∧
+    rustWire (distinctReaders 1) [[32,10,123,125,10,255]] =
+      ocamlWire (distinctReaders 3) [[32,10],[123,125,10],[255]] ∧
+    rustWire (distinctReaders 1) [[32,10,123,125,10,255]] =
+      racketWire (distinctReaders 4) [[32,10,123,125],[10],[255]] ∧
+    haskellWire (distinctReaders 2) [[32],[10,123],[125,10,255]] =
+      ocamlWire (distinctReaders 3) [[32,10],[123,125,10],[255]] ∧
+    haskellWire (distinctReaders 2) [[32],[10,123],[125,10,255]] =
+      racketWire (distinctReaders 4) [[32,10,123,125],[10],[255]] ∧
+    ocamlWire (distinctReaders 3) [[32,10],[123,125,10],[255]] =
+      racketWire (distinctReaders 4) [[32,10,123,125],[10],[255]] :=
+  early_pairs (distinctReaders 1) (distinctReaders 2) (distinctReaders 3) (distinctReaders 4)
+    [[32,10,123,125,10,255]] [[32],[10,123],[125,10,255]]
+    [[32,10],[123,125,10],[255]] [[32,10,123,125],[10],[255]] rfl rfl rfl (by decide)
+
 end Jlreq.Wire

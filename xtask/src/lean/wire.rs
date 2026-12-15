@@ -127,6 +127,10 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("request_diagnostic", "run_stream"),
         ("request_success", "run_stream"),
         ("header_delivery_pairs", "run_stream"),
+        ("probe_success", "request_header"),
+        ("failure_prefix", "run_stream"),
+        ("header_independence", "run_stream"),
+        ("early_pairs", "run_stream"),
         ("rust_json", "parse_json"),
         ("haskell_json", "parse_json"),
         ("racket_json", "parse_json"),
@@ -855,7 +859,27 @@ fn envelope(root: &str, model: &Definitions) -> Result<(), Error> {
     Err(Error::Unsupported("request envelope"))
 }
 
-const ENVELOPE: &str = r#"def rustRecording (checks : RecordedCheck) (h : EnvelopeHeader) (answer : JsonDatum) : Bool :=
+const ENVELOPE: &str = r#"def headerProbe : JsonContent := fun line input =>
+  match earliest (envelopeChecks (fun _ _ => true) input) with
+  | some code => .inl (lineReason line (headerMessage code))
+  | none => .inr "accepted"
+
+def probeStream (chunks : List (List UInt8)) : Transcript :=
+  readStream (send (jsonResponse headerProbe)) chunks
+
+def rustWire (handlers : RequestHandlers) : List (List UInt8) → Transcript :=
+  rustMessages (rustTree (rustRequest handlers.1 handlers.2))
+
+def haskellWire (handlers : RequestHandlers) : List (List UInt8) → Transcript :=
+  haskellMessages (haskellTree (haskellRequest handlers.1 handlers.2))
+
+def ocamlWire (handlers : RequestHandlers) : List (List UInt8) → Transcript :=
+  ocamlMessages (ocamlTree (ocamlRequest handlers.1 handlers.2))
+
+def racketWire (handlers : RequestHandlers) : List (List UInt8) → Transcript :=
+  racketMessages (racketTree (racketRequest handlers.1 handlers.2))
+
+def rustRecording (checks : RecordedCheck) (h : EnvelopeHeader) (answer : JsonDatum) : Bool :=
   !((h.version == some paragraphProtocol && !checks.1 answer) ||
     (h.version == some documentProtocol && !checks.2 (h.request.getD .null) answer))
 

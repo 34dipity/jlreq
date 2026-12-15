@@ -3621,6 +3621,54 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.probe_success"
+module = "Jlreq.Wire"
+statement = "(line : Nat) (value : JsonDatum) : (headerProbe line value).isRight = true ↔ ∃ fields, value = .object fields ∧ inspectHeader rustMismatch incrementalRules (fun _ _ => true) (projectHeader fields) = none"
+type = "∀ (line : Nat) (value : Jlreq.Wire.JsonDatum), Iff (@Eq.{1} Bool (@Sum.isRight.{0, 0} String String (Jlreq.Wire.headerProbe line value)) Bool.true) (@Exists.{1} (List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) fun (fields : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) => And (@Eq.{1} Jlreq.Wire.JsonDatum value (Jlreq.Wire.JsonDatum.object fields)) (@Eq.{1} (Option.{0} Nat) (Jlreq.Wire.inspectHeader Jlreq.Wire.rustMismatch Jlreq.Wire.incrementalRules (fun (x : Jlreq.Wire.EnvelopeHeader) (x_1 : Jlreq.Wire.JsonDatum) => Bool.true) (Jlreq.Wire.projectHeader fields)) (@Option.none.{0} Nat)))"
+model = "Jlreq.Wire.headerProbe"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.probe_success_witness"
+rust = "request_header"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.failure_prefix"
+module = "Jlreq.Wire"
+statement = "(initial actual : Handler) (chunks : List (List UInt8)) (preserves : ∀ number chars error, initial number chars = .inl error → actual number chars = .inl error) (silent : (readStream initial chunks).1 = []) : readStream actual chunks = readStream initial chunks"
+type = "∀ (initial actual : Jlreq.Wire.Handler) (chunks : List.{0} (List.{0} UInt8)) (preserves : ∀ (number : Nat) (chars : List.{0} Char) (error : List.{0} UInt8), @Eq.{1} Jlreq.Wire.Reply (initial number chars) (@Sum.inl.{0, 0} (List.{0} UInt8) (List.{0} UInt8) error) → @Eq.{1} Jlreq.Wire.Reply (actual number chars) (@Sum.inl.{0, 0} (List.{0} UInt8) (List.{0} UInt8) error)) (silent : @Eq.{1} (List.{0} (List.{0} UInt8)) (@Prod.fst.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat) (Jlreq.Wire.readStream initial chunks)) (@List.nil.{0} (List.{0} UInt8))), @Eq.{1} (Prod.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat)) (Jlreq.Wire.readStream actual chunks) (Jlreq.Wire.readStream initial chunks)"
+model = "Jlreq.Wire.readStream"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.failure_prefix_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.header_independence"
+module = "Jlreq.Wire"
+statement = "(checks : RecordedCheck) (next : RequestContent) (chunks : List (List UInt8)) (early : (probeStream chunks).1 = []) : readStream (send (jsonResponse (requestSpec checks next))) chunks = probeStream chunks"
+type = "∀ (checks : Jlreq.Wire.RecordedCheck) (next : Jlreq.Wire.RequestContent) (chunks : List.{0} (List.{0} UInt8)) (early : @Eq.{1} (List.{0} (List.{0} UInt8)) (@Prod.fst.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat) (Jlreq.Wire.probeStream chunks)) (@List.nil.{0} (List.{0} UInt8))), @Eq.{1} (Prod.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat)) (Jlreq.Wire.readStream (Jlreq.Wire.send (Jlreq.Wire.jsonResponse (Jlreq.Wire.requestSpec checks next))) chunks) (Jlreq.Wire.probeStream chunks)"
+model = "Jlreq.Wire.probeStream"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.header_independence_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.early_pairs"
+module = "Jlreq.Wire"
+statement = "(rust hs ml rk : RequestHandlers) (r h o k : List (List UInt8)) (hBytes : r.flatten = h.flatten) (oBytes : r.flatten = o.flatten) (kBytes : r.flatten = k.flatten) (early : (probeStream r).1 = []) : rustWire rust r = haskellWire hs h ∧ rustWire rust r = ocamlWire ml o ∧ rustWire rust r = racketWire rk k ∧ haskellWire hs h = ocamlWire ml o ∧ haskellWire hs h = racketWire rk k ∧ ocamlWire ml o = racketWire rk k"
+type = "∀ (rust hs ml rk : Jlreq.Wire.RequestHandlers) (r h o k : List.{0} (List.{0} UInt8)) (hBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (oBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (kBytes : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)) (early : @Eq.{1} (List.{0} (List.{0} UInt8)) (@Prod.fst.{0, 0} (List.{0} (List.{0} UInt8)) (Prod.{0, 0} (List.{0} UInt8) Nat) (Jlreq.Wire.probeStream r)) (@List.nil.{0} (List.{0} UInt8))), And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustWire rust r) (Jlreq.Wire.haskellWire hs h)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustWire rust r) (Jlreq.Wire.ocamlWire ml o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustWire rust r) (Jlreq.Wire.racketWire rk k)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.haskellWire hs h) (Jlreq.Wire.ocamlWire ml o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.haskellWire hs h) (Jlreq.Wire.racketWire rk k)) (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.ocamlWire ml o) (Jlreq.Wire.racketWire rk k))))))"
+model = "Jlreq.Wire.rustWire"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.early_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
