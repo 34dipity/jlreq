@@ -147,17 +147,25 @@ fn picture_method(tree: &Tree) -> Result<&'static str, Error> {
     Err(Error::Unsupported("picture registrations"))
 }
 
-fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
+fn inline_terms(tree: &Tree) -> Result<(&'static str, &'static str), Error> {
     let source = required(
         tree,
         "crates/jlreq-core/src/region/page_plan/inline_heading.rs",
     )?;
-    let clearance = if primitives(source, &INLINE_LINES.replace("SPACE_FOR_BODY", "<")).is_ok() {
-        "<"
-    } else {
-        primitives(source, &INLINE_LINES.replace("SPACE_FOR_BODY", "<="))?;
-        "≤"
-    };
+
+    for last in ["20", "21"] {
+        let grammar = INLINE_LINES.replace("CUT_LAST", last);
+        for (cmp, term) in [("<", "<"), ("<=", "≤")] {
+            if primitives(source, &grammar.replace("SPACE_FOR_BODY", cmp)).is_ok() {
+                return Ok((term, last));
+            }
+        }
+    }
+    Err(Error::Unsupported("inline heading widths and line counts"))
+}
+
+fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
+    let (clearance, last) = inline_terms(tree)?;
     let kind = picture_method(tree)?;
     let (fore, flat) = label_axes(tree)?;
     let engine = required(tree, ENGINE)?;
@@ -181,6 +189,7 @@ fn page_coordinates(tree: &Tree, edge: &str) -> Result<(), Error> {
                 .replace("SUBTRACT", decrement)
                 .replace("EDGE", edge)
                 .replace("BODY_TEST", clearance)
+                .replace("CUT_LAST", last)
                 .replace("SAME_KIND", kind)
                 .replace("GAP_TEST", test)
                 .replace("EVEN_PAGE", parity)
@@ -257,6 +266,12 @@ def marginOrigin (left top : Bool) (width height inset gap advance depth : Nat) 
 
 def spreadSide (vertical : Bool) (page : Nat) : Nat × Bool :=
   (page / 2, if vertical then decide (page % 2 = 1) else decide (page % 2 = 0))
+
+def cutRows (count : Nat) : Nat :=
+  if count ≤ 6 then 1 else if count ≤ CUT_LAST then 2 else 3
+
+def cutMeasure (em title : Nat) : Nat :=
+  span em (coveringLines ((em + 1) / 2 + title + em) em 0) 0
 
 def runInLine (lines slot em depth advance measure : Nat) (gap : Option Nat) :
     Option (Nat × Nat × Nat × Nat) :=
@@ -1294,7 +1309,7 @@ impl InlineHeading {
         match count {
             _ if !self.cut => 1,
             ..=6 => 1,
-            7..=20 => 2,
+            7..=CUT_LAST => 2,
             _ => 3,
         }
     }

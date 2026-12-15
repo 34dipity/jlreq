@@ -2084,6 +2084,16 @@ mod tests {
     }
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
+        (
+            MODEL,
+            "if count ≤ 6 then 1 else if count ≤ 20 then 2 else 3",
+            "if count ≤ 6 then 1 else if count ≤ 21 then 2 else 3",
+        ),
+        (
+            MODEL,
+            "((em + 1) / 2 + title + em)",
+            "((em + 1) / 2 + title)",
+        ),
         (INLINE_HEADING, "..=6 => 1", "..=7 => 1"),
         (INLINE_HEADING, "7..=20 => 2", "7..=21 => 2"),
         (INLINE_HEADING, "count.div_ceil(rows)", "count / rows"),

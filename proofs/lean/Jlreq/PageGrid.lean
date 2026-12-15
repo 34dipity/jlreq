@@ -1451,4 +1451,58 @@ private theorem run_in_limit_witness :
       1 < 2 ∧ 9 ≤ 9 ∧ 27 + 4 < 36 ∧ 27 + 4 ≤ 2147483647 :=
   run_in_limit 2 1 9 9 27 36 4
 
+/-- The Japanese text of §4.1.10 includes a title of exactly twenty-one characters. -/
+def cutRows (count : Nat) : Nat :=
+  if count ≤ 6 then 1 else if count ≤ 20 then 2 else 3
+
+/-- The default row count partitions every nonempty title with only the last row shorter. -/
+theorem cut_partition (count : Nat) (present : 0 < count) :
+    (let rows := cutRows count
+     let stride := (count + rows - 1) / rows
+     let used := (rows - 1) * stride
+     0 < count - used ∧ count - used ≤ stride ∧ used + (count - used) = count ∧
+       (count ≤ 30 ↔ stride ≤ 10) ∧ (rows = 3 ↔ 21 ≤ count)) := by
+  unfold cutRows
+  split
+  · simp [present]
+    omega
+  · split <;> simp <;> omega
+
+/-- Three rows of seven characters give the shortest default three-line title. -/
+private theorem cut_partition_witness :
+    (let rows := cutRows 21
+     let stride := (21 + rows - 1) / rows
+     let used := (rows - 1) * stride
+     0 < 21 - used ∧ 21 - used ≤ stride ∧ used + (21 - used) = 21 ∧
+       (21 ≤ 30 ↔ stride ≤ 10) ∧ (rows = 3 ↔ 21 ≤ 21)) :=
+  cut_partition 21 (by decide)
+
+/-- Round the default half-em indent, title and following em up to a whole number of cells. -/
+def cutMeasure (em title : Nat) : Nat :=
+  span em (coveringLines ((em + 1) / 2 + title + em) em 0) 0
+
+/-- The body starts on the grid, leaving at least one em and less than two after the title. -/
+theorem cut_clearance (em title : Nat) (cell : 0 < em) :
+    em ∣ cutMeasure em title ∧
+      (em + 1) / 2 + title + em ≤ cutMeasure em title ∧
+      cutMeasure em title < (em + 1) / 2 + title + 2 * em := by
+  let required := (em + 1) / 2 + title + em
+  let slots := coveringLines required em 0
+  have fits := (covers_exactly required em 0 slots (by unfold required; omega) cell).mp (Nat.le_refl _)
+  have tight : ¬ required ≤ span em (slots - 1) 0 := by
+    rw [← covers_exactly required em 0 _ (by unfold required; omega) cell]
+    change ¬ slots ≤ slots - 1
+    exact Nat.not_succ_le_self _
+  change em ∣ span em slots 0 ∧ required ≤ span em slots 0 ∧
+    span em slots 0 < (em + 1) / 2 + title + 2 * em
+  simp only [span, Nat.zero_mul, Nat.mul_sub, Nat.mul_one] at *
+  exact ⟨⟨slots, rfl⟩, fits, by unfold required at tight; omega⟩
+
+/-- The five eight-point characters in Figure 224 occupy six nine-point cells. -/
+private theorem cut_clearance_witness :
+    18 ∣ cutMeasure 18 80 ∧
+      (18 + 1) / 2 + 80 + 18 ≤ cutMeasure 18 80 ∧
+      cutMeasure 18 80 < (18 + 1) / 2 + 80 + 2 * 18 :=
+  cut_clearance 18 80 (by decide)
+
 end Jlreq.PageGrid

@@ -218,7 +218,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "labelFrame" => "label_options",
         "bookLabels" if theorem == "Jlreq.PageGrid.unnumbered_heads" => "finish_pages",
         "bookLabels" => "document_response",
-        "marginGap" => "clearance",
+        "marginGap" | "cutMeasure" => "clearance",
         "marginOrigin" => "horizontal",
         "lineOrigin" => "line_origin",
         "onPage" => "on_page",
@@ -245,6 +245,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "noteMeasure" => "footnote_measure",
         "closingHeight" => "closing_height",
         "runInLine" => "prefix",
+        "cutRows" => "row_count",
         "headingLeading" => "leading",
         "headingFits" => "fits",
         "dimensions" => "dimensions",
@@ -1046,7 +1047,30 @@ const GRID_PROGRESSION: [(&str, &str); 4] = [
     ),
 ];
 
+fn cut_in_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.cut_partition", "cutRows"),
+        ("Jlreq.PageGrid.cut_clearance", "cutMeasure"),
+    ] {
+        require("4.1.10", name, model, |en, ja| {
+            en.contains("up to six characters should be one line")
+                && en.contains("up to twenty characters should be two lines")
+                && ja.contains("21字以上は3行")
+                && ja.contains("6字までは1行")
+                && en.contains("a fourth of an em of the heading character size")
+                && en.contains("a half em of the base character size")
+                && ja.contains("基本版面の文字サイズの整数倍とする")
+                && ja.contains("全角以上，2倍未満とする")
+                && en.contains("in the center of a two line space")
+                && ja.contains("3行取りの中央に配置し")
+                && en.contains("One cut-in heading is not set across two pages or two columns.")
+                && ja.contains("2つの段にまたがって配置してはならない")
+        });
+    }
+}
+
 fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    cut_in_rules(&mut require);
     for (name, model) in [
         ("Jlreq.PageGrid.first_unused_page", "alignPage"),
         ("Jlreq.PageGrid.first_permitted_side", "pageStart"),
