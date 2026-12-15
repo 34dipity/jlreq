@@ -8334,6 +8334,83 @@ mod tests {
     }
 
     #[test]
+    fn the_continuous_spread_test_reaches_the_saved_document_proof() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production document");
+        let file = "crates/jlreq-conformance/src/validation.rs";
+        let model = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree.text(file).expect("continuous layout").to_owned();
+        let terms = tree.text(model).expect("definitions").to_owned();
+        let field = "else if !spreads.is_empty() {";
+        let predicate = "def rustUnexpectedSpreads (empty : Bool) : Bool :=\n  !empty";
+        assert_eq!(source.matches(field).count(), 1);
+        tree.texts.insert(
+            file.to_owned(),
+            source.replace(field, &field.replace('!', "")),
+        );
+        assert!(super::wire::check(&tree, &list).is_err());
+        assert_eq!(terms.matches(predicate).count(), 1);
+        tree.texts.insert(
+            model.to_owned(),
+            terms.replace(predicate, &predicate.replace('!', "")),
+        );
+        super::wire::check(&tree, &list).expect("the reversed comparison must reach Lean");
+    }
+
+    #[test]
+    fn continuous_records_require_the_grid_and_each_block_identifier() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "validate_document_rows(response, !grid.is_null())",
+                        "validate_document_rows(response, grid.is_null())",
+                    ),
+                    (
+                        "only_fields(row, &[\"block_id\", \"line\"], \"document line\")",
+                        "only_fields(row, &[\"block_id\", \"line\", \"column\"], \"document line\")",
+                    ),
+                    (
+                        "non_empty_string(note.get(\"block_id\"), \"block id\")",
+                        "string(note.get(\"block_id\"), \"block id\")",
+                    ),
+                    (
+                        "validate_diagnostic(required(note, \"diagnostic\")?)",
+                        "validate_diagnostic(required(note, \"line\")?)",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "| .rust => !rustUnexpectedSpreads empty",
+                        "| .rust => rustUnexpectedSpreads empty",
+                    ),
+                    (
+                        "(\"line\",savedLine reader)",
+                        "(\"line\",savedDiagnostic reader)",
+                    ),
+                    (
+                        "(\"diagnostic\",savedDiagnostic reader)",
+                        "(\"diagnostic\",savedLine reader)",
+                    ),
+                    ("(\"grid\",savedNull)", "(\"grid\",hasRuleText)"),
+                    (
+                        "(\"spreads\",savedSpreads reader)",
+                        "(\"spreads\",savedNull)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_heading_start_comparison_reaches_the_recorded_refusal_proof() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");

@@ -2294,6 +2294,42 @@ fn wire_document_checks_refusal_ranges_before_recomputing() {
 }
 
 #[test]
+fn wire_document_rejects_pages_and_unlabeled_rows_in_continuous_results() {
+    let request = json!({"writing_mode":"horizontal-tb","blocks":[one_cell("a")],"line_extent":40});
+    let mut record = checked_document_record("continuous", &request).expect("saved paragraph");
+    let response = document_message("continuous", "response", &record["expected"]);
+    let diagnostic = json!({"code":"c","jlreq":"J","severity":"info","range":null});
+    record["expected"]["diagnostics"] = json!([{"block_id":"a","diagnostic":diagnostic}]);
+    let valid = record.to_string();
+    let line = record["expected"]["lines"][0]["line"].clone();
+    for (key, invalid) in [
+        ("spreads", json!([{}])),
+        ("spreads", Value::Null),
+        ("grid", json!({"width":40,"height":8,"line_extent":40})),
+        ("lines", json!([{"line":line}])),
+        ("lines", json!([{"block_id":"a","line":line,"page":1}])),
+        ("diagnostics", json!([{"diagnostic":diagnostic}])),
+        (
+            "diagnostics",
+            json!([{"block_id":"","diagnostic":diagnostic}]),
+        ),
+    ] {
+        let mut malformed = record.clone();
+        malformed["expected"][key] = invalid;
+        let input = format!("{valid}\n{malformed}\n{valid}\n");
+        let output =
+            document_exchange("continuous-answer", input.as_bytes()).expect("saved result");
+        assert_eq!(output.status.code(), Some(2), "{key}");
+        assert_eq!(utf8(&output.stdout), format!("{response}\n"), "{key}");
+        assert_eq!(
+            utf8(&output.stderr),
+            "jlreq: line 2: invalid expected response\n",
+            "{key}"
+        );
+    }
+}
+
+#[test]
 fn wire_document_checks_document_suite_data_before_recomputing() {
     let mut mixed = page_request("horizontal-tb", [8, 4, 6, 1], [4, 8]);
     mixed["blocks"] = json!([one_cell("a"), one_cell("b")]);
