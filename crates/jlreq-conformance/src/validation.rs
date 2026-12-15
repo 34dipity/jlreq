@@ -1060,11 +1060,13 @@ fn validate_columns(
     lines: &[Value],
     cursor: &mut usize,
 ) -> Result<(), ValidationError> {
-    for (index, item) in columns.iter().enumerate() {
+    let mut previous = None;
+    for item in columns {
         let column = object(item, "column")?;
         only_fields(column, &["index", "lines"], "column")?;
         let (start, end) = range(required(column, "lines")?, "column lines")?;
-        if offset(column.get("index"), "column index")? != index || start != *cursor {
+        let index = offset(column.get("index"), "column index")?;
+        if previous.is_some_and(|prior| prior >= index) || start != *cursor {
             return Err("columns must partition the lines in order".into());
         }
         for row in lines
@@ -1077,6 +1079,7 @@ fn validate_columns(
                 return Err("line belongs to a different page or column".into());
             }
         }
+        previous = Some(index);
         *cursor = end;
     }
     Ok(())
@@ -1452,6 +1455,15 @@ pub(crate) fn expected_grid(
     expected: &Value,
 ) -> Result<(), ValidationError> {
     if let Some(dimensions) = expected.get("grid") {
+        if let Some((page, _, _)) = grid
+            && let Some(rows) = expected.get("lines").and_then(Value::as_array)
+        {
+            for row in rows {
+                if non_negative_i32(row.get("column"), "column")? >= page.columns() {
+                    return Err("column outside the page grid".into());
+                }
+            }
+        }
         let actual = grid.map(|(page, mode, _)| {
             let (width, height) = page.dimensions(mode);
             serde_json::json!({"width":width, "height":height, "line_extent":page.line_extent().units()})

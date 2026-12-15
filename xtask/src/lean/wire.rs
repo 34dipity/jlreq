@@ -102,6 +102,8 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("recorded_length", "validate_document_rows"),
         ("margin_notes", "record"),
         ("sidenote_edge", "record"),
+        ("occupied_columns", "validate_columns"),
+        ("column_capacity", "expected_grid"),
         ("token_range", "number_syntax"),
         ("token_zero", "read_number"),
         ("number_priority", "parse_json"),
@@ -3637,7 +3639,23 @@ fn recorded_pages(model: &Definitions, production: &str) -> Result<(), Error> {
 }
 
 const LEAVES: &str =
-    "def recordedSideEdge (limit left depth : Nat) : Bool :=
+    "def occupiedColumn (previous : Option Nat) (index cursor start : Nat) : Bool :=
+  !(previous.any (fun prior => decide (prior ≥ index)) || start != cursor)
+
+def recordedColumns (previous : Option Nat) (cursor stop : Nat) :
+    List (Nat × Nat × Nat) → Bool
+  | [] => cursor == stop
+  | (index, start, finish) :: tail =>
+    occupiedColumn previous index cursor start && decide (start < finish) &&
+      recordedColumns (some index) finish stop tail
+
+def rowsPartition (cursor stop : Nat) : List (Nat × Nat) → Prop
+  | [] => cursor = stop
+  | (start, finish) :: tail => start = cursor ∧ start < finish ∧ rowsPartition finish stop tail
+
+def insidePage (count index : Nat) : Bool := !decide (index ≥ count)
+
+def recordedSideEdge (limit left depth : Nat) : Bool :=
   if depth == 0 then false else decide (left + depth ≤ limit)
 
 def recordedMargins (previous : Option Bool) : List Bool → Bool
@@ -3769,11 +3787,13 @@ fn validate_columns(
     lines: &[Value],
     cursor: &mut usize,
 ) -> Result<(), ValidationError> {
-    for (index, item) in columns.iter().enumerate() {
+    let mut previous = None;
+    for item in columns {
         let column = object(item, "column")?;
         only_fields(column, &["index", "lines"], "column")?;
         let (start, end) = range(required(column, "lines")?, "column lines")?;
-        if offset(column.get("index"), "column index")? != index || start != *cursor {
+        let index = offset(column.get("index"), "column index")?;
+        if previous.is_some_and(|prior| prior >= index) || start != *cursor {
             return Err("columns must partition the lines in order".into());
         }
         for row in lines
@@ -3786,6 +3806,7 @@ fn validate_columns(
                 return Err("line belongs to a different page or column".into());
             }
         }
+        previous = Some(index);
         *cursor = end;
     }
     Ok(())
@@ -4161,6 +4182,15 @@ pub(crate) fn expected_grid(
     expected: &Value,
 ) -> Result<(), ValidationError> {
     if let Some(dimensions) = expected.get("grid") {
+        if let Some((page, _, _)) = grid
+            && let Some(rows) = expected.get("lines").and_then(Value::as_array)
+        {
+            for row in rows {
+                if non_negative_i32(row.get("column"), "column")? >= page.columns() {
+                    return Err("column outside the page grid".into());
+                }
+            }
+        }
         let actual = grid.map(|(page, mode, _)| {
             let (width, height) = page.dimensions(mode);
             serde_json::json!({"width":width, "height":height, "line_extent":page.line_extent().units()})

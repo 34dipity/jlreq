@@ -4876,4 +4876,60 @@ private theorem sidenote_edge_witness :
       0 < 6 ∧ 2147483641 + 6 ≤ 2147483647 :=
   sidenote_edge 2147483647 2147483641 6
 
+/-- Select a strictly later physical column whose first row follows the previous range. -/
+def occupiedColumn (previous : Option Nat) (index cursor start : Nat) : Bool :=
+  !(previous.any (fun prior => decide (prior ≥ index)) || start != cursor)
+
+/-- Read the occupied columns of one page in the order printed in the response. -/
+def recordedColumns (previous : Option Nat) (cursor stop : Nat) :
+    List (Nat × Nat × Nat) → Bool
+  | [] => cursor == stop
+  | (index, start, finish) :: tail =>
+    occupiedColumn previous index cursor start && decide (start < finish) &&
+      recordedColumns (some index) finish stop tail
+
+/-- Consecutive nonempty ranges exhaust exactly the interval of rows on this page. -/
+def rowsPartition (cursor stop : Nat) : List (Nat × Nat) → Prop
+  | [] => cursor = stop
+  | (start, finish) :: tail => start = cursor ∧ start < finish ∧ rowsPartition finish stop tail
+
+/-- Test the column index against the count supplied by a valid request. -/
+def insidePage (count index : Nat) : Bool := !decide (index ≥ count)
+
+/-- Include the previous column when reading the suffix of a page. -/
+private theorem column_suffix (previous : Option Nat) (cursor stop : Nat)
+    (columns : List (Nat × Nat × Nat)) :
+    recordedColumns previous cursor stop columns = true ↔
+      (previous.toList ++ columns.map Prod.fst).Pairwise (· < ·) ∧
+        rowsPartition cursor stop (columns.map Prod.snd) := by
+  induction columns generalizing previous cursor with
+  | nil => cases previous <;> simp [recordedColumns, rowsPartition]
+  | cons head tail ih =>
+    obtain ⟨index, start, finish⟩ := head
+    cases previous <;>
+      simp [recordedColumns, occupiedColumn, ih, rowsPartition, List.pairwise_cons] <;> grind
+
+/-- Empty columns may be absent, while every row belongs to one occupied interval. -/
+theorem occupied_columns (cursor stop : Nat) (columns : List (Nat × Nat × Nat)) :
+    recordedColumns none cursor stop columns = true ↔
+      (columns.map Prod.fst).Pairwise (· < ·) ∧ rowsPartition cursor stop (columns.map Prod.snd) := by
+  simpa using column_suffix none cursor stop columns
+
+/-- The last physical column is one less than the declared count. -/
+theorem column_capacity (count index : Nat) :
+    insidePage count index = true ↔ index < count := by
+  simp [insidePage]
+
+/-- The first and third columns have one line each. -/
+private theorem occupied_columns_witness :
+    recordedColumns none 0 2 [(0,0,1),(2,1,2)] = true ↔
+      ([0,2] : List Nat).Pairwise (· < ·) ∧
+        rowsPartition 0 2 [(0,1),(1,2)] :=
+  occupied_columns 0 2 [(0,0,1),(2,1,2)]
+
+/-- The third column fits on a three-column page. -/
+private theorem column_capacity_witness :
+    insidePage 3 2 = true ↔ 2 < 3 :=
+  column_capacity 3 2
+
 end Jlreq.Wire

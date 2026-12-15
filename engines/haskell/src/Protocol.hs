@@ -152,17 +152,21 @@ suiteDocument (Object body) value@(Object result) =
     Nothing -> case (lookup "grid" result, lookup "lines" result, lookup "spreads" result) of
       (Just grid, Just (Array rows), Just (Array spreads)) ->
         length result == 4 && maybe False (everyItem diagnostic) (lookup "diagnostics" result) &&
-        matchesGrid grid && if grid == Null
+        matchesGrid grid rows && if grid == Null
           then null spreads && all (exactFields [("block_id",hasText),("line",suiteLine)]) rows
           else isJust (recordedLayout spreads rows)
       _ -> False
   where
     diagnostic = exactFields [("block_id",hasText), ("diagnostic",suiteDiagnostic)]
-    matchesGrid grid = case (lookup "page" body, lookup "writing_mode" body) of
+    within page (Object row) = case lookup "column" row of
+      Just (Number index) -> index >= 0 && index < pageColumns page
+      _ -> False
+    within _ _ = False
+    matchesGrid grid rows = case (lookup "page" body, lookup "writing_mode" body) of
       (Nothing, _) -> grid == Null
       (_, Just (StringValue mode)) | mode `elem` ["horizontal-tb", "vertical-rl"] ->
         case pageGeometry body mode of
-          Right (_, actual, _) -> render grid == render actual
+          Right (_, actual, page) -> render grid == render actual && maybe True (\p -> all (within p) rows) page
           Left _ -> validDimensions grid
       _ -> validDimensions grid
     validDimensions grid = grid == Null ||
@@ -230,17 +234,18 @@ recordedLayout spreads rows = do
       guard ((null labels || not (null cols)) && all valid labels)
       guard (length fields == 3 + length labels && lookup "number" fields == Just (Number n) &&
              i == n `div` 2 && side /= previous && oneOfNames ["left","right"] side)
-      (at,remaining) <- foldM (columnPart n) (cursor,rest) (zip [0..] cols)
+      (_,at,remaining) <- foldM (columnPart n) (0,cursor,rest) cols
       pure (n+1,side,at,remaining)
     pagePart _ _ _ = Nothing
-    columnPart n (cursor,rest) (i,Object fields) = do
+    columnPart n (lower,cursor,rest) (Object fields) = do
+      Number i <- lookup "index" fields
       Array [Number a, Number b] <- lookup "lines" fields
-      guard (length fields == 2 && lookup "index" fields == Just (Number i) && a == cursor && a < b)
+      guard (length fields == 2 && lower <= i && a == cursor && a < b)
       let (group,remaining) = genericSplitAt (b-a) rest
           belongs (Object row) = lookup "page" row == Just (Number n) && lookup "column" row == Just (Number i)
           belongs _ = False
       guard (toInteger (length group) == b-a && all belongs group)
-      pure (b,remaining)
+      pure (i+1,b,remaining)
     columnPart _ _ _ = Nothing
 
 type SuiteMark = (String,Integer)

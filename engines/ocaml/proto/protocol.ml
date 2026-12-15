@@ -260,10 +260,11 @@ module Expected = struct
             (marks, body, Keys.add key ids, (if is_endnote then margin else piece), (if is_endnote then piece else ending)))
 
   let partition spreads rows =
-    let column n (index, cursor, rest) item =
+    let column n (previous, cursor, rest) item =
       count item 2;
       let a, b = pair item "lines" in
-      require (raw item "index" = index && a = cursor && a < b);
+      let index = raw item "index" in
+      require (index > previous && a = cursor && a < b);
       let rec consume at tail =
         if at = b then tail
         else match tail with
@@ -272,7 +273,7 @@ module Expected = struct
               require (raw row "page" = n && raw row "column" = index);
               consume (Int64.succ at) remaining
       in
-      (Int64.succ index, b, consume a rest)
+      (index, b, consume a rest)
     in
     let page index (n, previous, cursor, rest) leaf =
       let labels = List.filter_map (fun key -> Json.member key leaf) ["running_head";"page_number"] in
@@ -284,7 +285,7 @@ module Expected = struct
       let side = name leaf "side" in
       require (raw leaf "number" = n && index = Int64.div n 2L &&
                (side = "left" || side = "right") && side <> previous);
-      let _, pos, remaining = List.fold_left (column n) (0L, cursor, rest) (values leaf "columns") in
+      let _, pos, remaining = List.fold_left (column n) (-1L, cursor, rest) (values leaf "columns") in
       (Int64.succ n, side, pos, remaining)
     in
     let spread (index, state) group =
@@ -305,7 +306,7 @@ module Expected = struct
           let grid = field value "grid" and rows = values value "lines" in
           let spreads = values value "spreads" in
           let message = record [ ("block_id", text); ("diagnostic", diagnostic) ] in
-          require (matches_grid grid && items message (field value "diagnostics"));
+          require (matches_grid grid rows && items message (field value "diagnostics"));
           if Json.is_null grid then
             spreads = [] && List.for_all (record [ ("block_id", text); ("line", line) ]) rows
           else (
@@ -1223,11 +1224,13 @@ let request_of_json ?(number = 1) (envelope : Json.t) : request =
   (match (Json.member "rules" envelope, Json.member "expected" envelope) with
   | Some labels, Some result ->
       if not (Expected.rules labels) then fail "invalid suite rules";
-      let matches_grid grid =
+      let matches_grid grid rows =
         if Json.has "page" body then
           try
-            let _, actual, _ = page_geometry body in
+            let _, actual, page = page_geometry body in
+            let fits layout row = Expected.raw row "column" < Int64.of_int layout.columns in
             Json.canonical grid = Json.canonical actual
+            && Option.fold ~none:true ~some:(fun layout -> List.for_all (fits layout) rows) page
           with Invalid _ -> true
         else Json.is_null grid
       in

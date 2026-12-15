@@ -3501,6 +3501,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.occupied_columns"
+module = "Jlreq.Wire"
+statement = "(cursor stop : Nat) (columns : List (Nat × Nat × Nat)) : recordedColumns none cursor stop columns = true ↔ (columns.map Prod.fst).Pairwise (· < ·) ∧ rowsPartition cursor stop (columns.map Prod.snd)"
+type = "∀ (cursor stop : Nat) (columns : List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))), Iff (@Eq.{1} Bool (Jlreq.Wire.recordedColumns (@Option.none.{0} Nat) cursor stop columns) Bool.true) (And (@List.Pairwise.{0} Nat (fun (x1 x2 : Nat) => @LT.lt.{0} Nat instLTNat x1 x2) (@List.map.{0, 0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) Nat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat)) columns)) (Jlreq.Wire.rowsPartition cursor stop (@List.map.{0, 0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat)) (Prod.{0, 0} Nat Nat) (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat)) columns)))"
+model = "Jlreq.Wire.recordedColumns"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.occupied_columns_witness"
+rust = "validate_columns"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.column_capacity"
+module = "Jlreq.Wire"
+statement = "(count index : Nat) : insidePage count index = true ↔ index < count"
+type = "∀ (count index : Nat), Iff (@Eq.{1} Bool (Jlreq.Wire.insidePage count index) Bool.true) (@LT.lt.{0} Nat instLTNat index count)"
+model = "Jlreq.Wire.insidePage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.column_capacity_witness"
+rust = "expected_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
