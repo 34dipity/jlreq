@@ -3964,6 +3964,124 @@ fn wire_document_excludes_headings_from_body_cluster_references() -> io::Result<
     Ok(())
 }
 
+fn spanning_page(mode: &str, columns: i32, front: usize, after: usize) -> Value {
+    let mut request = page_request(mode, [8, 4, 8, columns], [0, 8]);
+    let mut title = wrap_paragraph(12);
+    title["id"] = json!("title");
+    title["kind"] = json!("heading");
+    title["line_span"] = json!(2);
+    title["column_span"] = json!(3);
+    let blocks = (0..front)
+        .map(|n| one_cell(&format!("p{n}")))
+        .chain([title])
+        .chain((0..after).map(|n| one_cell(&format!("a{n}"))))
+        .collect::<Vec<_>>();
+    request["blocks"] = Value::Array(blocks);
+    request
+}
+
+#[test]
+fn wire_document_turns_body_lines_above_full_headings() {
+    for (mode, cross, advance) in [("horizontal-tb", "y", "x"), ("vertical-rl", "x", "y")] {
+        let request = spanning_page(mode, 3, 7, 10);
+        let out = document_body("column-span", &request).expect("full heading");
+        let rows = out["lines"].as_array().expect("lines");
+        let ids = rows
+            .iter()
+            .map(|r| r["block_id"].as_str().expect("block"))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ids,
+            [
+                "p0", "p1", "p2", "title", "a0", "a1", "a2", "p3", "p4", "p5", "a3", "a4", "a5",
+                "p6", "a6", "a7", "a8", "a9"
+            ]
+        );
+        assert_eq!(rows[3]["measure"], 112);
+        assert_eq!(rows[3]["line"]["range"], json!([0, 36]));
+        assert_eq!(rows[3][advance], 0);
+        assert_eq!(rows[3][cross], 28);
+        let columns = &out["spreads"][0]["pages"][0]["columns"];
+        assert_eq!(columns[0]["lines"], json!([0, 7]));
+        assert_eq!(columns[1]["lines"], json!([7, 13]));
+        assert_eq!(columns[2]["lines"], json!([13, 17]));
+        for index in [4, 10, 14] {
+            assert_eq!(
+                rows[index][cross],
+                if mode == "horizontal-tb" { 40 } else { 16 }
+            );
+        }
+        assert_eq!(rows[17]["page"], 2);
+    }
+}
+
+#[test]
+fn wire_document_chooses_the_first_spanned_column_at_the_midpoint() {
+    for (mode, cross, advance) in [("horizontal-tb", "y", "x"), ("vertical-rl", "x", "y")] {
+        for (front, explicit, start, from, reflected) in [
+            (3, None, 0, 12, 44),
+            (9, None, 0, 28, 28),
+            (12, None, 1, 20, 36),
+            (13, None, 1, 20, 36),
+            (7, Some(2), 2, 4, 52),
+            (12, Some(0), 0, 36, 20),
+        ] {
+            let mut request = spanning_page(mode, 5, front, 1);
+            if let Some(col) = explicit {
+                request["blocks"][front]["first_column"] = json!(col);
+            }
+            let out = document_body("span-column", &request).expect("partial heading");
+            let rows = out["lines"].as_array().expect("lines");
+            let title = rows
+                .iter()
+                .find(|r| r["block_id"] == "title")
+                .expect("title");
+            assert_eq!(title["page"], 1);
+            assert_eq!(title["column"], start);
+            assert_eq!(title[advance], [0, 40, 80][start]);
+            assert_eq!(
+                title[cross],
+                if mode == "horizontal-tb" {
+                    from
+                } else {
+                    reflected
+                }
+            );
+            let body = rows
+                .iter()
+                .find(|r| r["block_id"] == "a0")
+                .expect("first body line");
+            assert_eq!(body["column"], start);
+        }
+    }
+}
+
+#[test]
+fn wire_document_distinguishes_bad_span_fields_from_no_space() {
+    for (key, value) in [
+        ("column_span", json!(1)),
+        ("first_column", json!(-1)),
+        ("column_span", json!(null)),
+        ("first_column", json!("0")),
+    ] {
+        let mut request = spanning_page("horizontal-tb", 3, 0, 1);
+        request["blocks"][0][key] = value;
+        check_document_failure("invalid-span", &request, "invalid block").expect("bad value");
+    }
+    let mut request = spanning_page("horizontal-tb", 3, 0, 1);
+    request["blocks"][0]["first_column"] = json!(1);
+    let out = document_body("span-outside", &request).expect("unavailable column");
+    assert_eq!(
+        out,
+        json!({"refusal":{"block_id":"title","range":[0,36],"code":"layout.heading-does-not-fit"}})
+    );
+    request["blocks"][0]
+        .as_object_mut()
+        .expect("heading")
+        .remove("column_span");
+    check_document_failure("no-span", &request, "invalid block").expect("missing span");
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
