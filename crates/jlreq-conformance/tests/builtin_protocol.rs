@@ -4795,6 +4795,33 @@ fn wire_document_interlinear_marks_remain_visible_on_headings() {
 }
 
 #[test]
+fn wire_document_distributes_a_shorter_reading_on_one_group_base() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (distribution, remainder, expected) in [
+            ("jis", "leading", 3),
+            ("jis", "trailing", 2),
+            ("flush", "leading", 0),
+            ("flush", "trailing", 0),
+        ] {
+            let mut request = page_mark(mode, 0, 3, 1);
+            let text = &mut request["blocks"][0]["text"];
+            let ruby = &mut text["constructs"][0];
+            ruby["kind"] = json!("ruby");
+            ruby["ruby_kind"] = json!("group");
+            ruby["runs"] = json!([{"base":[0,3],"annotation":[0,3]}]);
+            text["style"] =
+                json!({"ruby.group_distribution":distribution,"adjustment.remainder":remainder});
+            let body = document_body("single-group", &request).expect("single group base");
+            assert_eq!(
+                body["lines"][0]["line"]["attachments"][0]["inline"],
+                json!(expected),
+                "{mode} {distribution} {remainder}"
+            );
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
