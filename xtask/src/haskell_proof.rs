@@ -2583,6 +2583,92 @@ mod tests {
         ]
     }
 
+    fn recorded_refusal_changes() -> [(&'static str, &'static str); 12] {
+        [
+            (
+                "orderedOffsets (\\start _ -> start == 0)",
+                "orderedOffsets (\\start _ -> start /= 0)",
+            ),
+            (
+                "Just _ -> exactFields [(\"refusal\", recordedRefusal)] value",
+                "Just _ -> exactFields [(\"refusal\", suiteResponse)] value",
+            ),
+            (
+                "case lookup \"refusal\" result of",
+                "case lookup \"lines\" result of",
+            ),
+            (
+                "let validRange = case lookup \"code\" fields of",
+                "let validRange = case lookup \"range\" fields of",
+            ),
+            (
+                "\"input.break-inside-construct\") -> orderedOffsets (<=)",
+                "\"input.break-inside-construct\") -> orderedOffsets (<)",
+            ),
+            (
+                "\"layout.heading-does-not-fit\") -> orderedOffsets",
+                "\"layout.title-does-not-fit\") -> orderedOffsets",
+            ),
+            (
+                "\"layout.line-does-not-fit\"] -> orderedOffsets (<)",
+                "\"layout.line-does-not-fit\"] -> orderedOffsets (<=)",
+            ),
+            (
+                "\"layout.label-does-not-fit\"] -> (== Array [Number 0,Number 0])",
+                "\"layout.label-does-not-fit\"] -> (== Array [Number 0,Number 1])",
+            ),
+            (
+                "        _ -> const False\n  in exactFields",
+                "        _ -> const True\n  in exactFields",
+            ),
+            (
+                "(\"code\",hasText), (\"range\",validRange)",
+                "(\"code\",hasText), (\"offsets\",validRange)",
+            ),
+            ("recordedRefusal _ = False", "recordedRefusal _ = True"),
+            ("suiteDocument _ _ = False", "suiteDocument _ _ = True"),
+        ]
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn the_renamed_document_refusal_preserves_each_code_and_offset_test() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-refusal").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("refusal reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = recorded_refusal_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let heading = extract("heading-start").expect("heading start comparison");
+        assert_eq!(heading, "heading-start\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse start");
+        let flipped = extract("heading-start").expect("reversed heading");
+        assert_eq!(flipped, "heading-start\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore heading");
+        let restored = extract("heading-start").expect("restored predicate");
+        assert_eq!(restored, heading);
+    }
+
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn the_renamed_paragraph_checks_the_recorded_lines_and_refusals() {
