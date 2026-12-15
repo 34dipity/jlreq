@@ -2486,6 +2486,51 @@ impl PagePlan {
     ) -> Option<(InlineExtent, InlineExtent)> {
         note.measure(self.grid, cell, continuation)
     }
+    pub(crate) fn endnote_space(
+        &self,
+        note: Endnote,
+        band: (PageSlot, BlockExtent),
+        row: (InlineExtent, InlineExtent, BlockExtent),
+    ) -> Option<(LineSpace, BlockExtent)> {
+        let (after, total) = self.column_measure().endnote_space(note, band, row)?;
+        let (at, _) = band;
+        let (measure, inset, _) = row;
+        let strip = LineSpace {
+            at,
+            after,
+            inset,
+            measure,
+            active: Vec::new(),
+            released: Vec::new(),
+        };
+        Some((strip, total))
+    }
+    pub(crate) fn endnote_positions(
+        &self,
+        note: Endnote,
+        mode: WritingMode,
+        rows: &[(PageSlot, InlineExtent, BlockExtent)],
+    ) -> Option<Vec<PagePosition>> {
+        let column = self.column_measure();
+        let mut positions = Vec::with_capacity(rows.len());
+        for group in rows.chunk_by(|a, b| a.0 == b.0) {
+            let at = group.first()?.0;
+            let total = group.iter().try_fold(BlockExtent::zero(), |used, r| {
+                column.extend_note(note, used, r.2)
+            })?;
+            let cursor = PageCursor::resume(self.grid, mode, at);
+            let mut start = column.note_origin(at, total)?;
+            for &(_, inset, depth) in group {
+                positions.push(cursor.inset_line(start, depth, inset)?);
+                start = start
+                    .advanced_by(depth)
+                    .advanced_by(note.line_gap(self.grid));
+            }
+        }
+        Some(positions)
+    }
+}
+impl<'a, B: IntoIterator<Item = &'a super::Band> + Copy> ColumnMeasure<B> {
     fn extend_note(
         &self,
         note: Endnote,
@@ -2499,12 +2544,12 @@ impl PagePlan {
             .checked_add(note.line_gap(self.grid))?
             .checked_add(depth)
     }
-    pub(crate) fn endnote_space(
+    fn endnote_space(
         &self,
         note: Endnote,
         band: (PageSlot, BlockExtent),
         row: (InlineExtent, InlineExtent, BlockExtent),
-    ) -> Option<(LineSpace, BlockExtent)> {
+    ) -> Option<(PageSlot, BlockExtent)> {
         let (at, previous) = band;
         let (measure, inset, depth) = row;
         let total = self.extend_note(note, previous, depth)?;
@@ -2512,15 +2557,7 @@ impl PagePlan {
         if measure.checked_add(inset)? > available {
             return None;
         }
-        let strip = LineSpace {
-            at,
-            after,
-            inset,
-            measure,
-            active: Vec::new(),
-            released: Vec::new(),
-        };
-        Some((strip, total))
+        Some((after, total))
     }
     fn note_origin(&self, at: PageSlot, total: BlockExtent) -> Option<BlockOffset> {
         let em = block_extent(self.grid.em());
@@ -2532,29 +2569,6 @@ impl PagePlan {
             return Some(first.advanced_by(room.checked_sub(total)?));
         }
         Some(first)
-    }
-    pub(crate) fn endnote_positions(
-        &self,
-        note: Endnote,
-        mode: WritingMode,
-        rows: &[(PageSlot, InlineExtent, BlockExtent)],
-    ) -> Option<Vec<PagePosition>> {
-        let mut positions = Vec::with_capacity(rows.len());
-        for group in rows.chunk_by(|a, b| a.0 == b.0) {
-            let at = group.first()?.0;
-            let total = group.iter().try_fold(BlockExtent::zero(), |used, r| {
-                self.extend_note(note, used, r.2)
-            })?;
-            let cursor = PageCursor::resume(self.grid, mode, at);
-            let mut start = self.note_origin(at, total)?;
-            for &(_, inset, depth) in group {
-                positions.push(cursor.inset_line(start, depth, inset)?);
-                start = start
-                    .advanced_by(depth)
-                    .advanced_by(note.line_gap(self.grid));
-            }
-        }
-        Some(positions)
     }
 }
 "#;
@@ -4251,6 +4265,28 @@ impl PagePlan {
 ";
 
 const LINE_PLAN: &str = r"
+struct ColumnMeasure<B> {
+    grid: PageGrid,
+    bands: B,
+}
+
+impl<'a, B: IntoIterator<Item = &'a Band> + Copy> ColumnMeasure<B> {
+    fn fit(&self, at: PageSlot, depth: BlockExtent) -> Option<(PageSlot, InlineExtent)> {
+        let count = depth.covering_cells(block_extent(self.grid.em()), self.grid.line_gap())?;
+        let used = at.used.checked_add(count)?;
+        if used > self.grid.lines_per_column() {
+            return None;
+        }
+        let mut measure = self.grid.line_extent();
+        for band in self.bands {
+            if band.ordinal == at.ordinal && band.slots.start < used && at.used < band.slots.end {
+                measure = measure.min(band.measure);
+            }
+        }
+        Some((PageSlot { used, ..at }, measure))
+    }
+}
+
 impl PagePlan {
     pub(crate) fn position(
         &self,
@@ -4262,19 +4298,15 @@ impl PagePlan {
             .locate(mode, slot, (inset, block_extent(self.grid.em())))
     }
 
+    fn column_measure(&self) -> ColumnMeasure<&[Band]> {
+        ColumnMeasure {
+            grid: self.grid,
+            bands: &self.bands,
+        }
+    }
+
     pub(crate) fn fit(&self, at: PageSlot, depth: BlockExtent) -> Option<(PageSlot, InlineExtent)> {
-        let count = depth.covering_cells(block_extent(self.grid.em()), self.grid.line_gap())?;
-        let used = at.used.checked_add(count)?;
-        if used > self.grid.lines_per_column() {
-            return None;
-        }
-        let mut measure = self.grid.line_extent();
-        for band in &self.bands {
-            if band.ordinal == at.ordinal && band.slots.start < used && at.used < band.slots.end {
-                measure = measure.min(band.measure);
-            }
-        }
-        Some((PageSlot { used, ..at }, measure))
+        self.column_measure().fit(at, depth)
     }
 }
 ";

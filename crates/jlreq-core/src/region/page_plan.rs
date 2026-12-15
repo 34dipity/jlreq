@@ -38,6 +38,28 @@ struct Band {
     measure: InlineExtent,
 }
 
+struct ColumnMeasure<B> {
+    grid: PageGrid,
+    bands: B,
+}
+
+impl<'a, B: IntoIterator<Item = &'a Band> + Copy> ColumnMeasure<B> {
+    fn fit(&self, at: PageSlot, depth: BlockExtent) -> Option<(PageSlot, InlineExtent)> {
+        let count = depth.covering_cells(block_extent(self.grid.em()), self.grid.line_gap())?;
+        let used = at.used.checked_add(count)?;
+        if used > self.grid.lines_per_column() {
+            return None;
+        }
+        let mut measure = self.grid.line_extent();
+        for band in self.bands {
+            if band.ordinal == at.ordinal && band.slots.start < used && at.used < band.slots.end {
+                measure = measure.min(band.measure);
+            }
+        }
+        Some((PageSlot { used, ..at }, measure))
+    }
+}
+
 /// A grid with local changes to the available line measure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PagePlan {
@@ -431,19 +453,15 @@ impl PagePlan {
             .locate(mode, slot, (inset, block_extent(self.grid.em())))
     }
 
+    fn column_measure(&self) -> ColumnMeasure<&[Band]> {
+        ColumnMeasure {
+            grid: self.grid,
+            bands: &self.bands,
+        }
+    }
+
     pub(crate) fn fit(&self, at: PageSlot, depth: BlockExtent) -> Option<(PageSlot, InlineExtent)> {
-        let count = depth.covering_cells(block_extent(self.grid.em()), self.grid.line_gap())?;
-        let used = at.used.checked_add(count)?;
-        if used > self.grid.lines_per_column() {
-            return None;
-        }
-        let mut measure = self.grid.line_extent();
-        for band in &self.bands {
-            if band.ordinal == at.ordinal && band.slots.start < used && at.used < band.slots.end {
-                measure = measure.min(band.measure);
-            }
-        }
-        Some((PageSlot { used, ..at }, measure))
+        self.column_measure().fit(at, depth)
     }
 
     pub(crate) fn break_cost(

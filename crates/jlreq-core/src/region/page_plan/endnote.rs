@@ -4,11 +4,9 @@
 
 //! Endnote measures for [JLReq §4.2.4](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_endnotes_in_vertical_writing_mode_or_horizontal_writing_mode).
 
-use super::{LineSpace, PageCursor, PageGrid, PagePlan, PagePosition, PageSlot};
-use crate::axis::{BlockExtent, InlineExtent, inline_extent};
-use crate::axis::{BlockOffset, block_extent};
-use crate::model::WritingMode;
-use crate::model::{InputError, InputErrorCode};
+use super::{ColumnMeasure, LineSpace, PageCursor, PageGrid, PagePlan, PagePosition, PageSlot};
+use crate::axis::{BlockExtent, BlockOffset, InlineExtent, block_extent, inline_extent};
+use crate::model::{InputError, InputErrorCode, WritingMode};
 use alloc::vec::Vec;
 
 #[cfg(kani)]
@@ -159,6 +157,53 @@ impl PagePlan {
         note.measure(self.grid, cell, continuation)
     }
 
+    pub(crate) fn endnote_space(
+        &self,
+        note: Endnote,
+        band: (PageSlot, BlockExtent),
+        row: (InlineExtent, InlineExtent, BlockExtent),
+    ) -> Option<(LineSpace, BlockExtent)> {
+        let (after, total) = self.column_measure().endnote_space(note, band, row)?;
+        let (at, _) = band;
+        let (measure, inset, _) = row;
+        let strip = LineSpace {
+            at,
+            after,
+            inset,
+            measure,
+            active: Vec::new(),
+            released: Vec::new(),
+        };
+        Some((strip, total))
+    }
+
+    pub(crate) fn endnote_positions(
+        &self,
+        note: Endnote,
+        mode: WritingMode,
+        rows: &[(PageSlot, InlineExtent, BlockExtent)],
+    ) -> Option<Vec<PagePosition>> {
+        let column = self.column_measure();
+        let mut positions = Vec::with_capacity(rows.len());
+        for group in rows.chunk_by(|a, b| a.0 == b.0) {
+            let at = group.first()?.0;
+            let total = group.iter().try_fold(BlockExtent::zero(), |used, r| {
+                column.extend_note(note, used, r.2)
+            })?;
+            let cursor = PageCursor::resume(self.grid, mode, at);
+            let mut start = column.note_origin(at, total)?;
+            for &(_, inset, depth) in group {
+                positions.push(cursor.inset_line(start, depth, inset)?);
+                start = start
+                    .advanced_by(depth)
+                    .advanced_by(note.line_gap(self.grid));
+            }
+        }
+        Some(positions)
+    }
+}
+
+impl<'a, B: IntoIterator<Item = &'a super::Band> + Copy> ColumnMeasure<B> {
     fn extend_note(
         &self,
         note: Endnote,
@@ -173,12 +218,12 @@ impl PagePlan {
             .checked_add(depth)
     }
 
-    pub(crate) fn endnote_space(
+    fn endnote_space(
         &self,
         note: Endnote,
         band: (PageSlot, BlockExtent),
         row: (InlineExtent, InlineExtent, BlockExtent),
-    ) -> Option<(LineSpace, BlockExtent)> {
+    ) -> Option<(PageSlot, BlockExtent)> {
         let (at, previous) = band;
         let (measure, inset, depth) = row;
         let total = self.extend_note(note, previous, depth)?;
@@ -186,15 +231,7 @@ impl PagePlan {
         if measure.checked_add(inset)? > available {
             return None;
         }
-        let strip = LineSpace {
-            at,
-            after,
-            inset,
-            measure,
-            active: Vec::new(),
-            released: Vec::new(),
-        };
-        Some((strip, total))
+        Some((after, total))
     }
 
     fn note_origin(&self, at: PageSlot, total: BlockExtent) -> Option<BlockOffset> {
@@ -207,29 +244,5 @@ impl PagePlan {
             return Some(first.advanced_by(room.checked_sub(total)?));
         }
         Some(first)
-    }
-
-    pub(crate) fn endnote_positions(
-        &self,
-        note: Endnote,
-        mode: WritingMode,
-        rows: &[(PageSlot, InlineExtent, BlockExtent)],
-    ) -> Option<Vec<PagePosition>> {
-        let mut positions = Vec::with_capacity(rows.len());
-        for group in rows.chunk_by(|a, b| a.0 == b.0) {
-            let at = group.first()?.0;
-            let total = group.iter().try_fold(BlockExtent::zero(), |used, r| {
-                self.extend_note(note, used, r.2)
-            })?;
-            let cursor = PageCursor::resume(self.grid, mode, at);
-            let mut start = self.note_origin(at, total)?;
-            for &(_, inset, depth) in group {
-                positions.push(cursor.inset_line(start, depth, inset)?);
-                start = start
-                    .advanced_by(depth)
-                    .advanced_by(note.line_gap(self.grid));
-            }
-        }
-        Some(positions)
     }
 }

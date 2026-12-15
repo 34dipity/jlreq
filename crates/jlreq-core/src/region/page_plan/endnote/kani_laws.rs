@@ -76,13 +76,23 @@ fn endnote_measures_respect_the_selected_count_and_indent() {
 
 #[kani::proof]
 fn endnote_slack_precedes_only_the_last_fragment_in_a_full_column() {
-    use super::{BlockOffset, PagePlan, PageSlot, block_extent};
+    use super::{BlockOffset, ColumnMeasure, PageSlot, block_extent};
     let Ok(grid) =
         PageGrid::new(9, 43, 4, 1).and_then(|g| g.with_gaps(block_extent(8), inline_extent(0)))
     else {
         return;
     };
-    let plan = PagePlan::new(grid);
+    let restricted: bool = kani::any();
+    let narrow: bool = restricted && kani::any();
+    let band = super::super::Band {
+        ordinal: 0,
+        slots: 0..4,
+        measure: inline_extent(if narrow { 386 } else { 387 }),
+    };
+    let plan = ColumnMeasure {
+        grid,
+        bands: restricted.then_some(&band),
+    };
     let used: i32 = kani::any();
     let previous: i32 = kani::any();
     let depth: i32 = kani::any();
@@ -97,10 +107,10 @@ fn endnote_slack_precedes_only_the_last_fragment_in_a_full_column() {
         (inline_extent(371), inline_extent(16), block_extent(depth)),
     );
     kani::assert(
-        placed.is_some() == (edge <= 60),
+        placed.is_some() == (edge <= 60 && !narrow),
         "jlreq-law-assertion:endnote-fits-the-remaining-depth",
     );
-    if let Some((strip, occupied)) = placed {
+    if let Some((after, occupied)) = placed {
         let origin = plan.note_origin(slot, occupied);
         let aligned = if edge > 43 {
             60 - previous - depth - if previous > 0 { 4 } else { 0 }
@@ -109,14 +119,31 @@ fn endnote_slack_precedes_only_the_last_fragment_in_a_full_column() {
         };
         kani::assert(
             origin == Some(BlockOffset::zero().advanced_by(block_extent(aligned)))
-                && (strip.after.used == 4) == (edge > 43),
+                && (after.used == 4) == (edge > 43),
             "jlreq-law-assertion:endnote-absorbs-only-the-spare-space",
         );
     }
-    kani::cover!(edge == 43, "jlreq-law-branch:endnote-before-last-slot");
-    kani::cover!(edge == 44, "jlreq-law-branch:endnote-in-last-slot");
-    kani::cover!(edge == 60, "jlreq-law-branch:endnote-fills-last-slot");
-    kani::cover!(edge == 61, "jlreq-law-branch:endnote-displaced");
+    kani::cover!(
+        !restricted && edge == 43 && placed.is_some(),
+        "jlreq-law-branch:endnote-no-band"
+    );
+    kani::cover!(
+        edge == 43 && narrow && placed.is_none(),
+        "jlreq-law-branch:endnote-crosses-band"
+    );
+    kani::cover!(
+        edge == 43 && !narrow,
+        "jlreq-law-branch:endnote-before-last-slot"
+    );
+    kani::cover!(
+        edge == 44 && !narrow,
+        "jlreq-law-branch:endnote-in-last-slot"
+    );
+    kani::cover!(
+        edge == 60 && !narrow,
+        "jlreq-law-branch:endnote-fills-last-slot"
+    );
+    kani::cover!(edge == 61 && !narrow, "jlreq-law-branch:endnote-displaced");
     kani::cover!(
         previous > 0 && total > i64::from(i32::MAX),
         "jlreq-law-branch:endnote-group-overflow"

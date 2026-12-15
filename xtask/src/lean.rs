@@ -6561,6 +6561,32 @@ mod tests {
     }
 
     #[test]
+    fn column_measure_uses_the_active_bands() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/page_plan.rs",
+                "self.column_measure().fit(at, depth)",
+                "self.column_measure().fit(at, block_extent(self.grid.em()))",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "self.column_measure().endnote_space(note, band, row)?",
+                "self.column_measure().endnote_space(Endnote::new(), band, row)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan.rs",
+                "bands: &self.bands,",
+                "bands: &[],",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan.rs",
+                "measure = measure.min(band.measure)",
+                "measure = measure.max(band.measure)",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
