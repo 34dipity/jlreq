@@ -4819,6 +4819,97 @@ fn page_sequence_keeps_the_cut_in_on_one_page_and_allows_a_compact_foot() {
         .expect_err("run-in");
 }
 
+/// Figure 228 leaves the missing lines in the last column before the heading.
+#[test]
+fn page_sequence_turns_text_before_a_spanning_heading_and_resumes_below_it() {
+    use jlreq_core::{BlockHeading, InlineExtent, PageGrid, PagePlan, SpanningHeading};
+    let grid = PageGrid::new(1_000, 4, 8, 3)
+        .expect("three columns")
+        .with_gaps(
+            jlreq_core::BlockExtent::zero(),
+            InlineExtent::from_units(1_000),
+        )
+        .expect("gutter");
+    let title =
+        SpanningHeading::new(BlockHeading::new(2).expect("two slots"), 3).expect("all columns");
+    let plan = PagePlan::new(grid)
+        .with_spanning_heading(1, title)
+        .expect("spanning heading");
+    let style = Style::default();
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let paragraph = |n, title| {
+            let text = "日".repeat(n);
+            Paragraph::builder(
+                shaped(&text, Frame::FullEm, 1_000).expect("text"),
+                InlineExtent::from_units(4_000),
+            )
+            .writing_mode(mode)
+            .breaks(text.char_indices().skip(1).map(|(i, _)| {
+                if title {
+                    Break::allowed(i)
+                } else {
+                    Break::mandatory(i)
+                }
+            }))
+            .build()
+            .expect("paragraph")
+        };
+        let front = paragraph(7, false);
+        let label = paragraph(12, true);
+        let body = paragraph(10, false);
+        let pages = Composer::new()
+            .compose_page_sequence(
+                &[(&front, &style), (&label, &style), (&body, &style)],
+                &plan,
+            )
+            .expect("turn back before heading");
+        let at = |block: usize| {
+            pages[block]
+                .positions()
+                .iter()
+                .map(|p| {
+                    let (x, y) = p.origin().coordinates();
+                    let slots = if mode == WritingMode::HorizontalTb {
+                        y
+                    } else {
+                        7_000 - x
+                    };
+                    (p.page(), p.column(), slots)
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            at(0),
+            [
+                (1, 0, 0),
+                (1, 0, 1_000),
+                (1, 0, 2_000),
+                (1, 1, 0),
+                (1, 1, 1_000),
+                (1, 1, 2_000),
+                (1, 2, 0)
+            ]
+        );
+        assert_eq!(at(1), [(1, 0, 3_500)]);
+        assert_eq!(pages[1].measures(), [InlineExtent::from_units(14_000)]);
+        assert_eq!(
+            at(2),
+            [
+                (1, 0, 5_000),
+                (1, 0, 6_000),
+                (1, 0, 7_000),
+                (1, 1, 5_000),
+                (1, 1, 6_000),
+                (1, 1, 7_000),
+                (1, 2, 5_000),
+                (1, 2, 6_000),
+                (1, 2, 7_000),
+                (2, 0, 0)
+            ]
+        );
+    }
+}
+
 #[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
