@@ -3141,6 +3141,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.json_success"
+module = "Jlreq.Wire"
+statement = "(answer : JsonContent) (line : Nat) (input : List Char) (body : String) : jsonResponse answer line input = .inr body ↔ ∃ item, jsonText 127 input = some item ∧ item.depth ≤ 127 ∧ (item.scopes.all fun names => decide names.Nodup) = true ∧ item.outside = false ∧ answer line item.value = .inr body"
+type = "∀ (answer : Jlreq.Wire.JsonContent) (line : Nat) (input : List.{0} Char) (body : String), Iff (@Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.jsonResponse answer line input) (@Sum.inr.{0, 0} String String body)) (@Exists.{1} Jlreq.Wire.JsonItem fun (item : Jlreq.Wire.JsonItem) => And (@Eq.{1} (Option.{0} Jlreq.Wire.JsonItem) (Jlreq.Wire.jsonText (@OfNat.ofNat.{0} Nat (nat_lit 127) (instOfNatNat (nat_lit 127))) input) (@Option.some.{0} Jlreq.Wire.JsonItem item)) (And (@LE.le.{0} Nat instLENat (Jlreq.Wire.JsonItem.depth item) (@OfNat.ofNat.{0} Nat (nat_lit 127) (instOfNatNat (nat_lit 127)))) (And (@Eq.{1} Bool (@List.all.{0} (List.{0} (List.{0} Char)) (Jlreq.Wire.JsonItem.scopes item) fun (names : List.{0} (List.{0} Char)) => @Decidable.decide (@List.Nodup.{0} (List.{0} Char) names) (@List.nodupDecidable.{0} (List.{0} Char) (fun (a b : List.{0} Char) => @instDecidableEqList.{0} Char instDecidableEqChar a b) names)) Bool.true) (And (@Eq.{1} Bool (Jlreq.Wire.JsonItem.outside item) Bool.false) (@Eq.{1} (Sum.{0, 0} String String) (answer line (Jlreq.Wire.JsonItem.value item)) (@Sum.inr.{0, 0} String String body))))))"
+model = "Jlreq.Wire.jsonResponse"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.json_success_witness"
+rust = "parse_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.json_answers"
+module = "Jlreq.Wire"
+statement = "(answer : JsonContent) : parsedJson rustJson answer = jsonResponse answer ∧ parsedJson haskellJson answer = jsonResponse answer ∧ parsedJson ocamlJson answer = jsonResponse answer ∧ parsedJson racketJson answer = jsonResponse answer"
+type = "∀ (answer : Jlreq.Wire.JsonContent), And (@Eq.{1} Jlreq.Wire.Content (Jlreq.Wire.parsedJson Jlreq.Wire.rustJson answer) (Jlreq.Wire.jsonResponse answer)) (And (@Eq.{1} Jlreq.Wire.Content (Jlreq.Wire.parsedJson Jlreq.Wire.haskellJson answer) (Jlreq.Wire.jsonResponse answer)) (And (@Eq.{1} Jlreq.Wire.Content (Jlreq.Wire.parsedJson Jlreq.Wire.ocamlJson answer) (Jlreq.Wire.jsonResponse answer)) (@Eq.{1} Jlreq.Wire.Content (Jlreq.Wire.parsedJson Jlreq.Wire.racketJson answer) (Jlreq.Wire.jsonResponse answer))))"
+model = "Jlreq.Wire.parsedJson"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.json_answers_witness"
+rust = "parse_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.json_delivery_pairs"
+module = "Jlreq.Wire"
+statement = "(answer : JsonContent) (r h o k : List (List UInt8)) (hs : r.flatten = h.flatten) (ml : r.flatten = o.flatten) (rk : r.flatten = k.flatten) : rustMessages (parsedJson rustJson answer) r = haskellMessages (parsedJson haskellJson answer) h ∧ rustMessages (parsedJson rustJson answer) r = ocamlMessages (parsedJson ocamlJson answer) o ∧ rustMessages (parsedJson rustJson answer) r = racketMessages (parsedJson racketJson answer) k ∧ haskellMessages (parsedJson haskellJson answer) h = ocamlMessages (parsedJson ocamlJson answer) o ∧ haskellMessages (parsedJson haskellJson answer) h = racketMessages (parsedJson racketJson answer) k ∧ ocamlMessages (parsedJson ocamlJson answer) o = racketMessages (parsedJson racketJson answer) k"
+type = "∀ (answer : Jlreq.Wire.JsonContent) (r h o k : List.{0} (List.{0} UInt8)) (hs : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (ml : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rk : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages (Jlreq.Wire.parsedJson Jlreq.Wire.rustJson answer) r) (Jlreq.Wire.haskellMessages (Jlreq.Wire.parsedJson Jlreq.Wire.haskellJson answer) h)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages (Jlreq.Wire.parsedJson Jlreq.Wire.rustJson answer) r) (Jlreq.Wire.ocamlMessages (Jlreq.Wire.parsedJson Jlreq.Wire.ocamlJson answer) o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages (Jlreq.Wire.parsedJson Jlreq.Wire.rustJson answer) r) (Jlreq.Wire.racketMessages (Jlreq.Wire.parsedJson Jlreq.Wire.racketJson answer) k)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.haskellMessages (Jlreq.Wire.parsedJson Jlreq.Wire.haskellJson answer) h) (Jlreq.Wire.ocamlMessages (Jlreq.Wire.parsedJson Jlreq.Wire.ocamlJson answer) o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.haskellMessages (Jlreq.Wire.parsedJson Jlreq.Wire.haskellJson answer) h) (Jlreq.Wire.racketMessages (Jlreq.Wire.parsedJson Jlreq.Wire.racketJson answer) k)) (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.ocamlMessages (Jlreq.Wire.parsedJson Jlreq.Wire.ocamlJson answer) o) (Jlreq.Wire.racketMessages (Jlreq.Wire.parsedJson Jlreq.Wire.racketJson answer) k))))))"
+model = "Jlreq.Wire.parsedJson"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.json_delivery_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

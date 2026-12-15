@@ -87,6 +87,9 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("token_range", "number_syntax"),
         ("token_zero", "read_number"),
         ("number_priority", "parse_json"),
+        ("json_success", "parse_json"),
+        ("json_answers", "parse_json"),
+        ("json_delivery_pairs", "run_stream"),
         ("rust_json", "parse_json"),
         ("haskell_json", "parse_json"),
         ("racket_json", "parse_json"),
@@ -4396,11 +4399,220 @@ pub(super) fn json_report(source: &str) -> Result<String, Error> {
 
 fn decoded_keys(tree: &Tree) -> Result<(), Error> {
     let code = json_program(required(tree, JSON)?)?;
+    definitions(tree, MODEL, "Wire", JSON_READER_MODEL)?;
     definitions(tree, MODEL, "Wire", JSON_CHECKS)?;
     definitions(tree, MODEL, "Wire", &code.order())?;
     definitions(tree, MODEL, "Wire", &NUMBERS.replace("LIMIT", code.limit))?;
     definitions(tree, MODEL, "Wire", &KEYS.replace("MATCHED", code.matched))
 }
+
+const JSON_READER_MODEL: &str = r#"def haskellJson : JsonOrder :=
+  ⟨127, .keys, .integers⟩
+
+def ocamlJson : JsonOrder :=
+  ⟨127, .keys, .integers⟩
+
+def racketJson : JsonOrder :=
+  ⟨127, .keys, .integers⟩
+
+def jsonSpace (input : List Char) : List Char :=
+  input.dropWhile fun c => [32,9,10,13].contains c.toNat
+
+def skipJsonSpace {α : Type} (scan : JsonScan α) : JsonScan α := fun input => do
+  let token ← scan (jsonSpace input)
+  return ⟨token.value, token.rest, Nat.lt_of_lt_of_le token.shorter (json_space_length input)⟩
+
+def jsonMark (mark : Char) : JsonScan Unit
+  | [] => none
+  | c :: tail => if c = mark then some ⟨(), tail, by simp⟩ else none
+
+def jsonUnit : JsonScan Nat
+  | a :: b :: c :: d :: rest => do
+    let n ← readHex4 [a.toNat,b.toNat,c.toNat,d.toNat]
+    return ⟨n,rest,by simp only [List.length_cons]; omega⟩
+  | _ => none
+
+def jsonUnicode : JsonScan Char := fun input => do
+  let first ← jsonUnit input
+  let hi := first.value
+  if 55296 ≤ hi ∧ hi ≤ 56319 then
+    let slash ← jsonMark (Char.ofNat 92) first.rest
+    let u ← jsonMark 'u' slash.rest
+    let second ← jsonUnit u.rest
+    let lo := second.value
+    if 56320 ≤ lo ∧ lo ≤ 57343 then
+      let c := Char.ofNat (65536 + (hi - 55296) * 1024 + (lo - 56320))
+      return ⟨c, second.rest, Nat.lt_trans second.shorter
+        (Nat.lt_trans u.shorter (Nat.lt_trans slash.shorter first.shorter))⟩
+    else none
+  else if 56320 ≤ hi ∧ hi ≤ 57343 then none
+  else return ⟨Char.ofNat hi, first.rest, first.shorter⟩
+
+def jsonEscape : JsonScan Char
+  | [] => none
+  | c :: tail => do
+    if c = 'u' then
+      let scalar ← jsonUnicode tail
+      return ⟨scalar.value, scalar.rest, Nat.lt_succ_of_lt scalar.shorter⟩
+    else
+      let pairs : List (Nat × Nat) :=
+        [(34,34),(47,47),(92,92),(98,8),(102,12),(110,10),(114,13),(116,9)]
+      let n ← pairs.lookup c.toNat
+      return ⟨Char.ofNat n,tail,by simp⟩
+
+def jsonStringBody : JsonScan (List Char)
+  | [] => none
+  | c :: tail => do
+    if c.toNat = 34 then return ⟨[],tail,by simp⟩
+    else if c.toNat < 32 then none
+    else if c.toNat = 92 then
+      let scalar ← jsonEscape tail
+      let body ← jsonStringBody scalar.rest
+      return ⟨scalar.value :: body.value,body.rest,
+        Nat.lt_succ_of_lt (Nat.lt_trans body.shorter scalar.shorter)⟩
+    else
+      let body ← jsonStringBody tail
+      return ⟨c :: body.value,body.rest,Nat.lt_succ_of_lt body.shorter⟩
+
+def jsonString : JsonScan (List Char) := fun input => do
+  let start ← jsonMark (Char.ofNat 34) input
+  let token ← jsonStringBody start.rest
+  return ⟨token.value, token.rest, Nat.lt_trans token.shorter start.shorter⟩
+
+def jsonLeaf (value : JsonDatum) : JsonItem :=
+  ⟨value,0,[],false⟩
+
+def numberChar (c : Char) : Bool :=
+  c.isDigit || ['-', '+', '.', 'e', 'E'].contains c
+
+def afterDigits : List Char → Option (List Char)
+  | [] => none
+  | c :: rest => if c.isDigit then some (rest.dropWhile Char.isDigit) else none
+
+def integerPart (input : List Char) : Option (List Char × List Char) :=
+  match input with
+  | '0' :: rest => some (['0'],rest)
+  | _ => do
+    let rest ← afterDigits input
+    return (input.takeWhile Char.isDigit,rest)
+
+def fractionalPart : List Char → Option (Bool × List Char)
+  | '.' :: rest => do
+    let tail ← afterDigits rest
+    return (true,tail)
+  | rest => some (false,rest)
+
+def exponentPart : List Char → Option Bool
+  | [] => some false
+  | 'e' :: rest | 'E' :: rest => do
+    let unsigned := match rest with
+      | '+' :: tail | '-' :: tail => tail
+      | other => other
+    let tail ← afterDigits unsigned
+    if tail.isEmpty then some true else none
+  | _ => none
+
+def decimalToken (token : List Char) : Option JsonItem := do
+  let (negative,digits) := match token with
+    | '-' :: rest => (true,rest)
+    | _ => (false,token)
+  let (whole,rest) ← integerPart digits
+  let (fraction,tail) ← fractionalPart rest
+  let power ← exponentPart tail
+  let magnitude := whole.foldl (fun n c => 10 * n + (c.toNat - 48)) 0
+  match integerToken negative magnitude fraction power with
+  | some n => return jsonLeaf (.number n)
+  | none => return ⟨.null,0,[],true⟩
+
+def jsonNumber : JsonScan JsonItem
+  | [] => none
+  | c :: tail => do
+    let num ← decimalToken (c :: tail.takeWhile numberChar)
+    return ⟨num, tail.dropWhile numberChar, Nat.lt_succ_of_le (dropped_length tail numberChar)⟩
+
+def jsonKeyword (word : List Char) (value : JsonDatum) : JsonScan JsonItem := fun input =>
+  if h : 0 < word.length ∧ word.length ≤ input.length ∧ word.isPrefixOf input then
+    some ⟨jsonLeaf value,input.drop word.length,by rw [List.length_drop]; omega⟩
+  else none
+
+def jsonMembers {α : Type} (close : Char) (scan : JsonScan α) (input : List Char) :
+    Option (Consumed (List α) input) := do
+  let first ← skipJsonSpace scan input
+  match h : jsonSpace first.rest with
+  | [] => none
+  | c :: tail =>
+    have shorter : tail.length < input.length := by
+      have size := json_space_length first.rest
+      rw [h,List.length_cons] at size
+      exact Nat.lt_trans size first.shorter
+    if c = close then return ⟨[first.value],tail,shorter⟩
+    else if c = ',' then
+      let following ← jsonMembers close scan tail
+      return ⟨first.value :: following.value,following.rest,Nat.lt_trans following.shorter shorter⟩
+    else none
+
+def jsonCollection {α : Type} (close : Char) (scan : JsonScan α) : JsonScan (List α) :=
+  fun input =>
+    match skipJsonSpace (jsonMark close) input with
+    | some finish => some ⟨[],finish.rest,finish.shorter⟩
+    | none => jsonMembers close scan input
+
+def jsonField (scan : JsonScan JsonItem) : JsonScan (List Char × JsonItem) := fun input => do
+  let name ← jsonString input
+  let colon ← skipJsonSpace (jsonMark ':') name.rest
+  let item ← scan colon.rest
+  return ⟨(name.value,item.value),item.rest,
+    Nat.lt_trans item.shorter (Nat.lt_trans colon.shorter name.shorter)⟩
+
+def jsonGroup (value : JsonDatum) (names : List (List (List Char))) (items : List JsonItem) : JsonItem :=
+  let extent := items.foldl (fun depth item => max depth item.depth) 0
+  ⟨value,extent + 1,names ++ items.flatMap JsonItem.scopes,items.any JsonItem.outside⟩
+
+def jsonArray (scan : JsonScan JsonItem) : JsonScan JsonItem := fun input => do
+  let start ← jsonMark '[' input
+  let items ← jsonCollection ']' scan start.rest
+  let value := jsonGroup (.array (items.value.map JsonItem.value)) [] items.value
+  return ⟨value,items.rest,Nat.lt_trans items.shorter start.shorter⟩
+
+def jsonObject (scan : JsonScan JsonItem) : JsonScan JsonItem := fun input => do
+  let start ← jsonMark '{' input
+  let fields ← jsonCollection '}' (jsonField scan) start.rest
+  let entries := fields.value.map fun p => (p.1,p.2.value)
+  let value := jsonGroup (.object entries) [fields.value.map Prod.fst] (fields.value.map Prod.snd)
+  return ⟨value,fields.rest,Nat.lt_trans fields.shorter start.shorter⟩
+
+def jsonAtom : JsonScan JsonItem := fun input =>
+  match input.head? with
+  | some 'n' => jsonKeyword "null".toList .null input
+  | some 't' => jsonKeyword "true".toList (.truth true) input
+  | some 'f' => jsonKeyword "false".toList (.truth false) input
+  | some '"' => do
+    let token ← jsonString input
+    return ⟨jsonLeaf (.text token.value),token.rest,token.shorter⟩
+  | _ => jsonNumber input
+
+def jsonValue : Nat → JsonScan JsonItem
+  | 0 => skipJsonSpace jsonAtom
+  | depth + 1 => skipJsonSpace fun input =>
+    match input.head? with
+    | some '[' => jsonArray (jsonValue depth) input
+    | some '{' => jsonObject (jsonValue depth) input
+    | _ => jsonAtom input
+
+def jsonText (limit : Nat) (input : List Char) : Option JsonItem := do
+  let token ← jsonValue limit input
+  if (jsonSpace token.rest).isEmpty then some token.value else none
+
+def parsedJson (order : JsonOrder) (answer : JsonContent) : Content := fun line input =>
+  match jsonText order.limit input with
+  | none => jsonChecks order ⟨false,0,[],false⟩ line (.inl "")
+  | some item =>
+    jsonChecks order ⟨true,item.depth,item.scopes,item.outside⟩ line (answer line item.value)
+
+def jsonResponse (answer : JsonContent) : Content := fun line input =>
+  match jsonText 127 input with
+  | none => .inl ("line " ++ toString line ++ ": invalid JSON")
+  | some item => jsonLine ⟨true,item.depth,item.scopes,item.outside⟩ line (answer line item.value)"#;
 
 const JSON_CHECKS: &str = r#"def jsonTest (seen : JsonFacts) : JsonTest → Option String
   | .keys => if seen.keys.any repeated then some "object key appears more than once" else none

@@ -7433,12 +7433,56 @@ mod tests {
             );
             tree.texts.insert(path.to_owned(), source.clone());
         }
-        let mut missing = catalogue.clone();
+        let mut missing = catalogue;
         missing.retain(|entry| entry.name != "Jlreq.Wire.json_delivery_pairs");
         assert!(
             super::wire::check(&tree, &missing).is_err(),
             "unchecked JSON path"
         );
+    }
+
+    #[test]
+    fn json_values_keep_delimiters_scopes_and_exact_number_tokens() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                ("jsonText order.limit input", "jsonText order.limit []"),
+                (
+                    "match jsonText 127 input with",
+                    "match jsonText 0 input with",
+                ),
+                (
+                    "let token ← jsonValue limit input",
+                    "let token ← jsonValue 127 input",
+                ),
+                ("if (jsonSpace token.rest).isEmpty then", "if true then"),
+                ("let lo := second.value", "let lo := hi"),
+                ("if c.toNat < 32 then", "if c.toNat < 31 then"),
+                ("65536 + (hi - 55296) * 1024", "65536 + (hi - 55296) * 1023"),
+                (
+                    "jsonGroup (.object entries) [fields.value.map Prod.fst]",
+                    "jsonGroup (.object entries) []",
+                ),
+                ("names ++ items.flatMap JsonItem.scopes", "names"),
+                ("items.any JsonItem.outside", "items.all JsonItem.outside"),
+                (
+                    "jsonArray (jsonValue depth) input",
+                    "jsonArray jsonAtom input",
+                ),
+                (
+                    "let following ← jsonMembers close scan tail",
+                    "let following ← jsonCollection close scan tail",
+                ),
+                (
+                    "let power ← exponentPart tail",
+                    "let power ← exponentPart []",
+                ),
+                (
+                    "let colon ← skipJsonSpace (jsonMark ':') name.rest",
+                    "let colon ← skipJsonSpace (jsonMark ',') name.rest",
+                ),
+            ],
+        )]);
     }
 
     #[test]

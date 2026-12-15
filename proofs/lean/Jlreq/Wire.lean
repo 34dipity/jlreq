@@ -2844,7 +2844,7 @@ private theorem saved_sidenote_witness :
 
 /-- Facts about one decoded text, including checks delayed until the whole text parses. -/
 structure JsonFacts where
-  /-- Syntax and end-of-input success without applying a depth bound. -/
+  /-- Syntax and end-of-input success for the given reader. -/
   complete : Bool
   /-- Maximum number of simultaneously open objects and arrays. -/
   depth : Nat
@@ -2965,5 +2965,375 @@ private theorem rust_json_witness :
     jsonChecks rustJson ⟨true,1,[[['a'],['a']]],true⟩ 3 (.inr "{}") =
       jsonLine ⟨true,1,[[['a'],['a']]],true⟩ 3 (.inr "{}") :=
   rust_json ⟨true,1,[[['a'],['a']]],true⟩ 3 (.inr "{}")
+
+/-- JSON values in source order before envelope validation. -/
+inductive JsonDatum where
+  /-- The null literal. -/
+  | null
+  /-- A Boolean literal. -/
+  | truth (value : Bool)
+  /-- A decoded string. -/
+  | text (value : List Char)
+  /-- A signed protocol integer. -/
+  | number (value : Int)
+  /-- Elements in encounter order. -/
+  | array (items : List JsonDatum)
+  /-- Member names and values before lookup or sorting. -/
+  | object (fields : List (List Char × JsonDatum))
+
+/-- A value and the observations retained while its enclosing text is read. -/
+structure JsonItem where
+  /-- Only a fully checked text may pass a value to the envelope handler. -/
+  value : JsonDatum
+  /-- Number of open containers at the deepest descendant, including the root. -/
+  depth : Nat
+  /-- Decoded names in separate object scopes. -/
+  scopes : List (List (List Char))
+  /-- Whether any number fails the protocol range or spelling check. -/
+  outside : Bool
+
+/-- The remaining input shrinks on every successful token or value read. -/
+structure Consumed (α : Type) (input : List Char) where
+  /-- Result of the read. -/
+  value : α
+  /-- Unused characters in the current record. -/
+  rest : List Char
+  /-- Proof that a loop can continue on the remaining text. -/
+  private shorter : rest.length < input.length
+
+/-- Failure to read a token or a value rejects the containing text. -/
+abbrev JsonScan (α : Type) := (input : List Char) → Option (Consumed α input)
+
+/-- Skip the four characters in the JSON whitespace production. -/
+def jsonSpace (input : List Char) : List Char :=
+  input.dropWhile fun c => [32,9,10,13].contains c.toNat
+
+/-- Dropping a prefix never increases the number of remaining characters. -/
+private theorem dropped_length (input : List Char) (p : Char → Bool) :
+    (input.dropWhile p).length ≤ input.length := by
+  have h := congrArg List.length (List.takeWhile_append_dropWhile (l := input) (p := p))
+  rw [List.length_append] at h
+  omega
+
+/-- Skipping whitespace leaves at most the original number of characters. -/
+private theorem json_space_length (input : List Char) :
+    (jsonSpace input).length ≤ input.length :=
+  dropped_length input (fun c => [32,9,10,13].contains c.toNat)
+
+/-- Ignore leading whitespace before applying a token reader. -/
+def skipJsonSpace {α : Type} (scan : JsonScan α) : JsonScan α := fun input => do
+  let token ← scan (jsonSpace input)
+  return ⟨token.value, token.rest, Nat.lt_of_lt_of_le token.shorter (json_space_length input)⟩
+
+/-- Require and consume one exact delimiter. -/
+def jsonMark (mark : Char) : JsonScan Unit
+  | [] => none
+  | c :: tail => if c = mark then some ⟨(), tail, by simp⟩ else none
+
+/-- Read four ASCII hex digits and keep the next character for the caller. -/
+def jsonUnit : JsonScan Nat
+  | a :: b :: c :: d :: rest => do
+    let n ← readHex4 [a.toNat,b.toNat,c.toNat,d.toNat]
+    return ⟨n,rest,by simp only [List.length_cons]; omega⟩
+  | _ => none
+
+/-- A leading surrogate must be followed by the escape for a trailing surrogate. -/
+def jsonUnicode : JsonScan Char := fun input => do
+  let first ← jsonUnit input
+  let hi := first.value
+  if 55296 ≤ hi ∧ hi ≤ 56319 then
+    let slash ← jsonMark (Char.ofNat 92) first.rest
+    let u ← jsonMark 'u' slash.rest
+    let second ← jsonUnit u.rest
+    let lo := second.value
+    if 56320 ≤ lo ∧ lo ≤ 57343 then
+      let c := Char.ofNat (65536 + (hi - 55296) * 1024 + (lo - 56320))
+      return ⟨c, second.rest, Nat.lt_trans second.shorter
+        (Nat.lt_trans u.shorter (Nat.lt_trans slash.shorter first.shorter))⟩
+    else none
+  else if 56320 ≤ hi ∧ hi ≤ 57343 then none
+  else return ⟨Char.ofNat hi, first.rest, first.shorter⟩
+
+/-- Translate one escape after the initial backslash. -/
+def jsonEscape : JsonScan Char
+  | [] => none
+  | c :: tail => do
+    if c = 'u' then
+      let scalar ← jsonUnicode tail
+      return ⟨scalar.value, scalar.rest, Nat.lt_succ_of_lt scalar.shorter⟩
+    else
+      let pairs : List (Nat × Nat) :=
+        [(34,34),(47,47),(92,92),(98,8),(102,12),(110,10),(114,13),(116,9)]
+      let n ← pairs.lookup c.toNat
+      return ⟨Char.ofNat n,tail,by simp⟩
+
+/-- Consume the closing quote or read one scalar and continue on a strictly shorter suffix. -/
+def jsonStringBody : JsonScan (List Char)
+  | [] => none
+  | c :: tail => do
+    if c.toNat = 34 then return ⟨[],tail,by simp⟩
+    else if c.toNat < 32 then none
+    else if c.toNat = 92 then
+      let scalar ← jsonEscape tail
+      let body ← jsonStringBody scalar.rest
+      return ⟨scalar.value :: body.value,body.rest,
+        Nat.lt_succ_of_lt (Nat.lt_trans body.shorter scalar.shorter)⟩
+    else
+      let body ← jsonStringBody tail
+      return ⟨c :: body.value,body.rest,Nat.lt_succ_of_lt body.shorter⟩
+termination_by input => input.length
+decreasing_by
+  all_goals simp
+  exact Nat.lt_succ_of_lt scalar.shorter
+
+/-- Require a quote before accepting a key or a string value. -/
+def jsonString : JsonScan (List Char) := fun input => do
+  let start ← jsonMark (Char.ofNat 34) input
+  let token ← jsonStringBody start.rest
+  return ⟨token.value, token.rest, Nat.lt_trans token.shorter start.shorter⟩
+
+/-- A single JSON literal has no child objects or containers. -/
+def jsonLeaf (value : JsonDatum) : JsonItem :=
+  ⟨value,0,[],false⟩
+
+/-- Include exponent and fraction punctuation in the token before checking the grammar. -/
+def numberChar (c : Char) : Bool :=
+  c.isDigit || ['-', '+', '.', 'e', 'E'].contains c
+
+/-- A decimal point and an exponent each require at least one digit. -/
+def afterDigits : List Char → Option (List Char)
+  | [] => none
+  | c :: rest => if c.isDigit then some (rest.dropWhile Char.isDigit) else none
+
+/-- A single leading zero consumes the entire integer part. -/
+def integerPart (input : List Char) : Option (List Char × List Char) :=
+  match input with
+  | '0' :: rest => some (['0'],rest)
+  | _ => do
+    let rest ← afterDigits input
+    return (input.takeWhile Char.isDigit,rest)
+
+/-- Parse the optional fractional part before any power of ten. -/
+def fractionalPart : List Char → Option (Bool × List Char)
+  | '.' :: rest => do
+    let tail ← afterDigits rest
+    return (true,tail)
+  | rest => some (false,rest)
+
+/-- A power of ten consumes the rest of a number token. -/
+def exponentPart : List Char → Option Bool
+  | [] => some false
+  | 'e' :: rest | 'E' :: rest => do
+    let unsigned := match rest with
+      | '+' :: tail | '-' :: tail => tail
+      | other => other
+    let tail ← afterDigits unsigned
+    if tail.isEmpty then some true else none
+  | _ => none
+
+/-- Separate a syntax error from a valid number outside the protocol domain. -/
+def decimalToken (token : List Char) : Option JsonItem := do
+  let (negative,digits) := match token with
+    | '-' :: rest => (true,rest)
+    | _ => (false,token)
+  let (whole,rest) ← integerPart digits
+  let (fraction,tail) ← fractionalPart rest
+  let power ← exponentPart tail
+  let magnitude := whole.foldl (fun n c => 10 * n + (c.toNat - 48)) 0
+  match integerToken negative magnitude fraction power with
+  | some n => return jsonLeaf (.number n)
+  | none => return ⟨.null,0,[],true⟩
+
+/-- Read the whole decimal candidate, retaining any following delimiter. -/
+def jsonNumber : JsonScan JsonItem
+  | [] => none
+  | c :: tail => do
+    let num ← decimalToken (c :: tail.takeWhile numberChar)
+    return ⟨num, tail.dropWhile numberChar, Nat.lt_succ_of_le (dropped_length tail numberChar)⟩
+
+/-- A nonempty keyword consumes exactly its spelling. -/
+def jsonKeyword (word : List Char) (value : JsonDatum) : JsonScan JsonItem := fun input =>
+  if h : 0 < word.length ∧ word.length ≤ input.length ∧ word.isPrefixOf input then
+    some ⟨jsonLeaf value,input.drop word.length,by rw [List.length_drop]; omega⟩
+  else none
+
+/-- Read at least one member, so a comma cannot introduce a trailing delimiter. -/
+def jsonMembers {α : Type} (close : Char) (scan : JsonScan α) (input : List Char) :
+    Option (Consumed (List α) input) := do
+  let first ← skipJsonSpace scan input
+  match h : jsonSpace first.rest with
+  | [] => none
+  | c :: tail =>
+    have shorter : tail.length < input.length := by
+      have size := json_space_length first.rest
+      rw [h,List.length_cons] at size
+      exact Nat.lt_trans size first.shorter
+    if c = close then return ⟨[first.value],tail,shorter⟩
+    else if c = ',' then
+      let following ← jsonMembers close scan tail
+      return ⟨first.value :: following.value,following.rest,Nat.lt_trans following.shorter shorter⟩
+    else none
+termination_by input.length
+
+/-- Only the position just after an opening bracket admits an empty sequence. -/
+def jsonCollection {α : Type} (close : Char) (scan : JsonScan α) : JsonScan (List α) :=
+  fun input =>
+    match skipJsonSpace (jsonMark close) input with
+    | some finish => some ⟨[],finish.rest,finish.shorter⟩
+    | none => jsonMembers close scan input
+
+/-- Read a quoted name and a colon before starting a member value. -/
+def jsonField (scan : JsonScan JsonItem) : JsonScan (List Char × JsonItem) := fun input => do
+  let name ← jsonString input
+  let colon ← skipJsonSpace (jsonMark ':') name.rest
+  let item ← scan colon.rest
+  return ⟨(name.value,item.value),item.rest,
+    Nat.lt_trans item.shorter (Nat.lt_trans colon.shorter name.shorter)⟩
+
+/-- Enclosing a value adds one level, propagates the numeric flag, and keeps object scopes distinct. -/
+def jsonGroup (value : JsonDatum) (names : List (List (List Char))) (items : List JsonItem) : JsonItem :=
+  let extent := items.foldl (fun depth item => max depth item.depth) 0
+  ⟨value,extent + 1,names ++ items.flatMap JsonItem.scopes,items.any JsonItem.outside⟩
+
+/-- Read all elements before completing the array. -/
+def jsonArray (scan : JsonScan JsonItem) : JsonScan JsonItem := fun input => do
+  let start ← jsonMark '[' input
+  let items ← jsonCollection ']' scan start.rest
+  let value := jsonGroup (.array (items.value.map JsonItem.value)) [] items.value
+  return ⟨value,items.rest,Nat.lt_trans items.shorter start.shorter⟩
+
+/-- Keep the current member names together and the child objects in their own scopes. -/
+def jsonObject (scan : JsonScan JsonItem) : JsonScan JsonItem := fun input => do
+  let start ← jsonMark '{' input
+  let fields ← jsonCollection '}' (jsonField scan) start.rest
+  let entries := fields.value.map fun p => (p.1,p.2.value)
+  let value := jsonGroup (.object entries) [fields.value.map Prod.fst] (fields.value.map Prod.snd)
+  return ⟨value,fields.rest,Nat.lt_trans fields.shorter start.shorter⟩
+
+/-- A value at the nesting limit must be a literal, a string, or a number. -/
+def jsonAtom : JsonScan JsonItem := fun input =>
+  match input.head? with
+  | some 'n' => jsonKeyword "null".toList .null input
+  | some 't' => jsonKeyword "true".toList (.truth true) input
+  | some 'f' => jsonKeyword "false".toList (.truth false) input
+  | some '"' => do
+    let token ← jsonString input
+    return ⟨jsonLeaf (.text token.value),token.rest,token.shorter⟩
+  | _ => jsonNumber input
+
+/-- Spend the nesting budget only when an array or object opens. -/
+def jsonValue : Nat → JsonScan JsonItem
+  | 0 => skipJsonSpace jsonAtom
+  | depth + 1 => skipJsonSpace fun input =>
+    match input.head? with
+    | some '[' => jsonArray (jsonValue depth) input
+    | some '{' => jsonObject (jsonValue depth) input
+    | _ => jsonAtom input
+
+/-- Require exactly one value and permit only JSON whitespace after it. -/
+def jsonText (limit : Nat) (input : List Char) : Option JsonItem := do
+  let token ← jsonValue limit input
+  if (jsonSpace token.rest).isEmpty then some token.value else none
+
+/-- A continuation for an envelope that has already passed JSON validation. -/
+abbrev JsonContent := Nat → JsonDatum → String ⊕ String
+
+/-- Inspect the decoded record, including empty and incomplete values, before any envelope check. -/
+def parsedJson (order : JsonOrder) (answer : JsonContent) : Content := fun line input =>
+  match jsonText order.limit input with
+  | none => jsonChecks order ⟨false,0,[],false⟩ line (.inl "")
+  | some item =>
+    jsonChecks order ⟨true,item.depth,item.scopes,item.outside⟩ line (answer line item.value)
+
+/-- Apply the specified diagnostic priorities to one complete JSON text. -/
+def jsonResponse (answer : JsonContent) : Content := fun line input =>
+  match jsonText 127 input with
+  | none => .inl ("line " ++ toString line ++ ": invalid JSON")
+  | some item => jsonLine ⟨true,item.depth,item.scopes,item.outside⟩ line (answer line item.value)
+
+/-- Agreement on guard outcomes and the nesting limit gives the same answer on every input. -/
+private theorem json_response_of_guard (order : JsonOrder) (answer : JsonContent)
+    (limit : order.limit = 127)
+    (law : ∀ seen line result, jsonChecks order seen line result = jsonLine seen line result) :
+    parsedJson order answer = jsonResponse answer := by
+  funext line input
+  simp only [parsedJson, jsonResponse, limit]
+  cases jsonText 127 input with
+  | none => rw [law]; simp [jsonLine,numberStatus,jsonFault,String.append_assoc]
+  | some item => exact law _ _ _
+
+/-- Each guard program agrees with the protocol on the decoded text and any envelope handler. -/
+theorem json_answers (answer : JsonContent) :
+    parsedJson rustJson answer = jsonResponse answer ∧
+    parsedJson haskellJson answer = jsonResponse answer ∧
+    parsedJson ocamlJson answer = jsonResponse answer ∧
+    parsedJson racketJson answer = jsonResponse answer := by
+  exact ⟨json_response_of_guard rustJson answer rfl rust_json,
+    json_response_of_guard haskellJson answer rfl haskell_json,
+    json_response_of_guard ocamlJson answer rfl ocaml_json,
+    json_response_of_guard racketJson answer rfl racket_json⟩
+
+/-- A continuation may distinguish a null input from all other values. -/
+private theorem json_answers_witness :
+    parsedJson rustJson (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") =
+      jsonResponse (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") ∧
+    parsedJson haskellJson (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") =
+      jsonResponse (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") ∧
+    parsedJson ocamlJson (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") =
+      jsonResponse (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") ∧
+    parsedJson racketJson (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") =
+      jsonResponse (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") :=
+  json_answers (fun _ v => match v with | .null => .inr "0" | _ => .inr "1")
+
+/-- A response requires a complete text, a legal depth, fresh object names, and exact integers. -/
+theorem json_success (answer : JsonContent) (line : Nat) (input : List Char) (body : String) :
+    jsonResponse answer line input = .inr body ↔
+      ∃ item, jsonText 127 input = some item ∧ item.depth ≤ 127 ∧
+        (item.scopes.all fun names => decide names.Nodup) = true ∧ item.outside = false ∧
+        answer line item.value = .inr body := by
+  unfold jsonResponse
+  cases h : jsonText 127 input with
+  | none => simp
+  | some item =>
+    simp only [Option.some.injEq, ← key_scope]
+    simp only [exists_eq_left', jsonLine, numberStatus, Bool.true_and]
+    by_cases depth : item.depth ≤ 127
+    · simp only [depth, decide_true, true_and]
+      cases names : jsonFault true item.scopes with
+      | none => cases item.outside <;> simp
+      | some b => cases b <;> simp
+    · simp [depth,jsonFault]
+
+/-- An array containing one negative integer preserves the successful response. -/
+private theorem json_success_witness :
+    jsonResponse (fun _ _ => .inr "[]") 2 ['[','-','3',']'] = .inr "[]" ↔
+      ∃ item, jsonText 127 ['[','-','3',']'] = some item ∧ item.depth ≤ 127 ∧
+        (item.scopes.all fun names => decide names.Nodup) = true ∧ item.outside = false ∧
+        (Sum.inr "[]" : String ⊕ String) = .inr "[]" :=
+  json_success (fun _ _ => .inr "[]") 2 ['[','-','3',']'] "[]"
+
+/-- Every partition has the same transcript through JSON parsing for a common envelope handler. -/
+theorem json_delivery_pairs (answer : JsonContent) (r h o k : List (List UInt8))
+    (hs : r.flatten = h.flatten) (ml : r.flatten = o.flatten) (rk : r.flatten = k.flatten) :
+    rustMessages (parsedJson rustJson answer) r = haskellMessages (parsedJson haskellJson answer) h ∧
+    rustMessages (parsedJson rustJson answer) r = ocamlMessages (parsedJson ocamlJson answer) o ∧
+    rustMessages (parsedJson rustJson answer) r = racketMessages (parsedJson racketJson answer) k ∧
+    haskellMessages (parsedJson haskellJson answer) h = ocamlMessages (parsedJson ocamlJson answer) o ∧
+    haskellMessages (parsedJson haskellJson answer) h = racketMessages (parsedJson racketJson answer) k ∧
+    ocamlMessages (parsedJson ocamlJson answer) o = racketMessages (parsedJson racketJson answer) k := by
+  obtain ⟨rust,hsReader,mlReader,rkReader⟩ := json_answers answer
+  rw [rust, hsReader, mlReader, rkReader]
+  exact delivery_pairs (jsonResponse answer) r h o k hs ml rk
+
+/-- The four executables receive independent reads of the same two records and final invalid byte. -/
+private theorem json_delivery_pairs_witness :
+    rustMessages (parsedJson rustJson (fun _ _ => .inr "{}")) [[32],[10,123,125,10],[255]] = haskellMessages (parsedJson haskellJson (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] ∧
+    rustMessages (parsedJson rustJson (fun _ _ => .inr "{}")) [[32],[10,123,125,10],[255]] = ocamlMessages (parsedJson ocamlJson (fun _ _ => .inr "{}")) [[32,10],[123,125,10],[255]] ∧
+    rustMessages (parsedJson rustJson (fun _ _ => .inr "{}")) [[32],[10,123,125,10],[255]] = racketMessages (parsedJson racketJson (fun _ _ => .inr "{}")) [[32,10,123,125,10,255]] ∧
+    haskellMessages (parsedJson haskellJson (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] = ocamlMessages (parsedJson ocamlJson (fun _ _ => .inr "{}")) [[32,10],[123,125,10],[255]] ∧
+    haskellMessages (parsedJson haskellJson (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] = racketMessages (parsedJson racketJson (fun _ _ => .inr "{}")) [[32,10,123,125,10,255]] ∧
+    ocamlMessages (parsedJson ocamlJson (fun _ _ => .inr "{}")) [[32,10],[123,125,10],[255]] = racketMessages (parsedJson racketJson (fun _ _ => .inr "{}")) [[32,10,123,125,10,255]] :=
+  json_delivery_pairs (fun _ _ => .inr "{}") [[32],[10,123,125,10],[255]] [[32,10,123],[125],[10,255]]
+    [[32,10],[123,125,10],[255]] [[32,10,123,125,10,255]] rfl rfl rfl
 
 end Jlreq.Wire
