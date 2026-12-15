@@ -4668,4 +4668,33 @@ private theorem accepted_header_witness :
           suiteRules names = true ∧ false = true) :=
   accepted_header (fun _ _ => false) plainDocument
 
+/-- The renamed Haskell guard requires equal presence before selecting a suite case. -/
+def haskellMismatch (expected rules : Bool) : Bool :=
+  !(expected == rules)
+
+/-- Failure of the Haskell assertion agrees with the Rust rejection branch. -/
+theorem haskell_pair (expected rules : Bool) :
+    haskellMismatch expected rules = rustMismatch expected rules := by
+  cases expected <;> cases rules <;> decide
+
+/-- A lone rules member reaches the same error in both readers. -/
+private theorem haskell_pair_witness :
+    haskellMismatch false true = rustMismatch false true :=
+  haskell_pair false true
+
+/-- The set cardinality check and the paired case select the first failing condition. -/
+theorem haskell_envelope (recorded : EnvelopeHeader → JsonDatum → Bool) (value : JsonDatum) :
+    envelopeIssue haskellMismatch countedRules recorded value =
+      earliest (envelopeChecks recorded value) := by
+  have pair : haskellMismatch = rustMismatch := funext fun expected => funext (haskell_pair expected)
+  have names : countedRules = incrementalRules :=
+    funext fun labels => (rule_readers labels).2.trans (rule_readers labels).1.symm
+  rw [pair,names,envelope_priority]
+
+/-- An object with metadata alone cannot bypass the initial identity check. -/
+private theorem haskell_envelope_witness :
+    envelopeIssue haskellMismatch countedRules (fun _ _ => true) (.object [("expected".toList,.null)]) =
+      earliest (envelopeChecks (fun _ _ => true) (.object [("expected".toList,.null)])) :=
+  haskell_envelope (fun _ _ => true) (.object [("expected".toList,.null)])
+
 end Jlreq.Wire

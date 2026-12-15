@@ -45,8 +45,8 @@ main = do
   arguments <- getArgs
   case arguments of
     [libdir, output] -> runGhc (Just libdir) (extract output Nothing)
-    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal"] -> runGhc (Just libdir) (extract output (Just mode))
-    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal]"
+    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata"] -> runGhc (Just libdir) (extract output (Just mode))
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata]"
 
 extract :: FilePath -> Maybe String -> Ghc ()
 extract output readInput = do
@@ -75,7 +75,7 @@ extract output readInput = do
     Just mode -> do
       selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader mode
       case mode of
-        _ | mode `elem` ["json","decimal"] -> do
+        _ | mode `elem` ["json","decimal","metadata"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
           liftIO (either (fail . ("reader: " ++)) putStrLn (jsonChecks mode group))
         _ -> pure ()
@@ -121,7 +121,7 @@ reader mode entry = do
           _ -> Left "expected the record read as the first loop action"
   liftIO $ case checked of
     Left reason -> fail ("reader: " ++ reason)
-    Right _ | mode `elem` ["json","decimal"] -> pure ()
+    Right _ | mode `elem` ["json","decimal","metadata"] -> pure ()
     Right _ | mode == "framing" -> either (fail . ("reader: " ++)) putStrLn (chunkReader entry)
     Right (_,debit,end) | mode == "delivery" -> putStrLn ("deliver\t" ++ debit ++ "\t" ++ show end)
     Right (alphabet,_,_) -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
@@ -131,6 +131,7 @@ jsonChecks :: String -> HsGroup GhcRn -> Either String String
 jsonChecks mode group = do
   valueGrammar group
   stringGrammar group
+  rulePredicates group
   width <- numberWidth group
   jsonTraversal group "Protocol.uniqueKeys"
   jsonTraversal group "Protocol.integerValues"
@@ -142,16 +143,16 @@ jsonChecks mode group = do
     _ -> Left "unexpected validation helper"
   (caller,handler) <- functionBodyNamed group "Protocol.respondWith" 3
   case (caller,readerStatements handler) of
-    ([_compose,line,input],[BindStmt _ (L _ (TuplePat _ fields Boxed)) decoder,LastStmt {}])
+    ([compose,line,input],[BindStmt _ (L _ (TuplePat _ fields Boxed)) decoder,LastStmt _ result _ _])
       | length fields == 3 -> do
-          _ <- traverse patternVariable fields
+          envelopeDispatch (compose,line) fields result
           expectRead "envelope caller" decoder (Primitive "Protocol.decodeEnvelope" [variable line,variable input])
     _ -> Left "missing envelope dispatch"
   (args,body) <- functionBodyNamed group "Protocol.decodeEnvelope" 2
   case (args,readerStatements body) of
     ([line,input], LetStmt _ (HsValBinds _ (XValBindsLR (NValBinds bindings []))) :
       BindStmt _ payload parse : BodyStmt _ first _ _ : BodyStmt _ second _ _ :
-      BindStmt _ _ envelope : _)
+      rest@(BindStmt _ _ envelope : _))
       | [FunBind {fun_id=diagnose,fun_matches=MG _ local}] <- [v | (_,vs) <- bindings,L _ v <- vs]
       , [L _ Match {m_pats=parameters,m_grhss=message}] <- unLoc local
       , [reason] <- unLoc parameters
@@ -164,14 +165,215 @@ jsonChecks mode group = do
           expectRead "numbered diagnostic" format rendered
           value <- patternVariable payload
           expectRead "envelope value" record (variable value)
+          presenceCode <- envelopeFields (unLoc diagnose,value) rest
           limit <- jsonResult (unLoc diagnose) input parse
           order <- traverse (jsonGuard (unLoc diagnose) value) [first,second]
           unless (sort order == ["1","2"]) (Left "missing JSON guard")
           case mode of
-            "decimal" | limit == "127", order == ["1","2"] -> pure ("decimal\t" ++ width)
-            "json" | width == "19" -> pure ("json\t" ++ limit ++ concatMap ('\t':) order)
+            "metadata" | limit == "127", order == ["1","2"], width == "19" -> pure ("metadata\t" ++ presenceCode)
+            "decimal" | presenceCode == "1", limit == "127", order == ["1","2"] -> pure ("decimal\t" ++ width)
+            "json" | presenceCode == "1", width == "19" -> pure ("json\t" ++ limit ++ concatMap ('\t':) order)
             _ -> Left "unexpected parser guard"
     _ -> Left "unsupported JSON validation sequence"
+
+-- | Keep each case pattern with its guards and the selected result.
+type EnvelopeArm = (LPat GhcRn, GRHSs GhcRn (LHsExpr GhcRn))
+
+envelopeCase :: ReadTerm -> LHsExpr GhcRn -> Either String [EnvelopeArm]
+envelopeCase expected expression = case stripExpression (unLoc expression) of
+  HsCase _ input (MG _ alternatives) -> do
+    expectRead "envelope case input" input expected
+    traverse arm (unLoc alternatives)
+  _ -> Left "expected an envelope case"
+  where
+    arm :: LMatch GhcRn (LHsExpr GhcRn) -> Either String EnvelopeArm
+    arm (L _ Match {m_pats=patterns,m_grhss=rhs}) = case unLoc patterns of
+      [item] -> pure (item,rhs)
+      _ -> Left "expected a single case pattern"
+
+constructorField :: String -> LPat GhcRn -> Either String (LPat GhcRn)
+constructorField wanted (L _ (ParPat _ pattern)) = constructorField wanted pattern
+constructorField wanted (L _ ConPat {pat_con=ctor,pat_args=PrefixCon [field]})
+  | qualified (unWithUserRdr (unLoc ctor)) == wanted = pure field
+constructorField wanted _ = Left ("expected a single field of " ++ wanted)
+
+envelopeMember :: Name -> String -> ReadTerm
+envelopeMember fields key = Primitive "GHC.Internal.List.lookup" [Message key,variable fields]
+
+envelopeGuard :: Name -> String -> ReadTerm -> ReadTerm
+envelopeGuard diagnose reason test = protocolTerm "ensure" [test,Bound diagnose [Message reason]]
+
+envelopeFailure :: Name -> String -> EnvelopeArm -> Either String ()
+envelopeFailure diagnose reason (L _ (WildPat _),rhs) = do
+  rejected <- unguarded rhs
+  expectRead reason rejected (Primitive "GHC.Internal.Data.Either.Left" [Bound diagnose [Message reason]])
+envelopeFailure _ reason _ = Left ("missing fallback for " ++ reason)
+
+rightField :: Name -> LHsExpr GhcRn -> Either String ()
+rightField name expression =
+  expectRead "returned field" expression (Primitive "GHC.Internal.Data.Either.Right" [variable name])
+
+-- | The protocol and identifier cases both test a decoded string and return the same binding.
+envelopeString :: (Name,Name) -> (String,String) -> (Name -> ReadTerm) -> LHsExpr GhcRn -> Either String ()
+envelopeString (diagnose,fields) (key,reason) predicate expression = do
+  cases <- envelopeCase (envelopeMember fields key) expression
+  case cases of
+    [(found,GRHSs {grhssGRHSs=guards,grhssLocalBinds=EmptyLocalBinds _}),failure]
+      | [L _ (GRHS _ [L _ (BodyStmt _ condition _ _)] success)] <- NonEmpty.toList guards -> do
+          name <- constructorField "GHC.Internal.Maybe.Just" found >>= constructorField "Protocol.StringValue" >>= patternVariable
+          expectRead key condition (predicate name)
+          rightField name success
+          envelopeFailure diagnose reason failure
+    _ -> Left ("missing string guard for " ++ key)
+
+-- | Distinguish an absent request from a present value of the wrong type.
+envelopeBody :: Name -> Name -> LHsExpr GhcRn -> Either String ()
+envelopeBody diagnose fields expression = do
+  cases <- envelopeCase (envelopeMember fields "request") expression
+  case cases of
+    [(L _ ConPat {pat_con=ctor,pat_args=PrefixCon []},missing),(found,success),bad]
+      | qualified (unWithUserRdr (unLoc ctor)) == "GHC.Internal.Maybe.Nothing" -> do
+          failure <- unguarded missing
+          expectRead "missing request" failure (Primitive "GHC.Internal.Data.Either.Left" [Bound diagnose [Message "request is required"]])
+          binding <- constructorField "GHC.Internal.Maybe.Just" found
+          case unLoc binding of
+            AsPat _ name pattern -> do
+              child <- constructorField "Protocol.Object" pattern
+              case unLoc child of
+                WildPat _ -> unguarded success >>= rightField (unLoc name)
+                _ -> Left "restricted request pattern"
+            _ -> Left "missing request binding"
+          envelopeFailure diagnose "request must be an object" bad
+    _ -> Left "missing request cases"
+
+hasCharacters :: Name -> ReadTerm
+hasCharacters name = comparisonTerm "not" [Primitive "GHC.Internal.Data.Foldable.null" [variable name]]
+
+-- | Inspect the operator only after resolving both applications of the presence test.
+metadataComparison :: Name -> Name -> LHsExpr GhcRn -> Either String String
+metadataComparison diagnose carries expression = do
+  actual <- readTerm expression
+  let member field = Bound carries [Message field]
+      check op = envelopeGuard diagnose "expected and rules must occur together"
+        (comparisonTerm op [member "expected",member "rules"])
+  if actual == check "==" then pure "1"
+  else if actual == check "/=" then pure "0"
+  else Left "unknown field presence comparison"
+
+-- | Check the result selected by the protocol version only after the rule list succeeds.
+recordedFields :: (Name,Name) -> (Name,Name) -> LHsExpr GhcRn -> Either String ()
+recordedFields (diagnose,fields) (version,body) expression = do
+  cases <- envelopeCase (ReadPair (envelopeMember fields "rules") (envelopeMember fields "expected")) expression
+  case cases of
+    [(L _ (TuplePat _ [names,answer] Boxed),some),(L _ (WildPat _),other)] -> do
+      labels <- constructorField "GHC.Internal.Maybe.Just" names >>= patternVariable
+      result <- constructorField "GHC.Internal.Maybe.Just" answer >>= patternVariable
+      let legacy = comparisonTerm "==" [variable version,Message "jlreq.conformance/1"]
+          paragraph = protocolTerm "suiteResponse" [variable result]
+          document = protocolTerm "suiteDocument" [variable body,variable result]
+      selectedChecks <- unguarded some
+      case readerStatements selectedChecks of
+        [BodyStmt _ first _ _,LastStmt _ second _ _] -> do
+          expectRead "rule guard" first (envelopeGuard diagnose "invalid suite rules" (protocolTerm "suiteRules" [variable labels]))
+          expectRead "response guard" second (envelopeGuard diagnose "invalid expected response" (Branch legacy paragraph document))
+        _ -> Left "missing recording guards"
+      skipped <- unguarded other
+      expectRead "ordinary request" skipped (readPure (Primitive (qualified (getName unitDataCon)) []))
+    _ -> Left "unexpected recording branch"
+
+-- | Recover the nonempty string test and the exact set cardinality comparison.
+rulePredicates :: HsGroup GhcRn -> Either String ()
+rulePredicates group = do
+  check "Protocol.hasText" "Protocol.StringValue" hasCharacters
+  check "Protocol.suiteRules" "Protocol.Array" array
+  where
+    check function kind expected = do
+      equations <- case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == function] of
+        [matches] -> traverse (jsonEquation . unLoc) matches
+        _ -> Left ("missing " ++ function)
+      case equations of
+        [Children tag name termBody,Scalar bad]
+          | tag == kind, termBody == expected name, bad == readBoolean False -> pure ()
+        _ -> Left ("unsupported predicate " ++ function)
+    array names =
+      let allText = Primitive "GHC.Internal.Data.Foldable.all" [protocolTerm "hasText" [],variable names]
+          labels = Primitive "Data.Set.Internal.fromList" [StringItems (variable names)]
+          cardinality = Primitive "Data.Set.Internal.size" [labels]
+          size = Primitive "GHC.Internal.Data.Foldable.length" [variable names]
+      in comparisonTerm "&&" [hasCharacters names,comparisonTerm "&&" [allText,comparisonTerm "==" [cardinality,size]]]
+
+-- | Follow the parsed object into every lookup, the key policy, the two recorded fields and the returned triple.
+envelopeFields :: (Name,Name) -> [ParserStmt] -> Either String String
+envelopeFields (diagnose,value) statements = case statements of
+  [BindStmt _ envelope object,BindStmt _ version protocol,BodyStmt _ revision _ _,BindStmt _ identifier name,
+   BindStmt _ body request,BodyStmt _ closed _ _,LetStmt _ bindings,BodyStmt _ paired _ _,BodyStmt _ recording _ _,LastStmt _ result _ _] -> do
+    fields <- patternVariable envelope
+    choices <- envelopeCase (variable value) object
+    case choices of
+      [(pattern,success),failure] -> do
+        members <- constructorField "Protocol.Object" pattern >>= patternVariable
+        unguarded success >>= rightField members
+        envelopeFailure diagnose "message must be an object" failure
+      _ -> Left "missing object check"
+    let known v = Primitive "GHC.Internal.Data.Foldable.elem"
+          [variable v,ReadList (map Message ["jlreq.conformance/1","jlreq.conformance/2"])]
+        spec = Primitive "GHC.Internal.Maybe.Just" [protocolTerm "StringValue" [Message "jlreq-2020-08-11+unicode-17.0.0"]]
+        equal = comparisonTerm "==" [envelopeMember fields "spec",spec]
+        keys = ReadList (map Message ["protocol","spec","id","request","expected","rules"])
+        permitted = baseTerm "." [ReadSection keys,Primitive "GHC.Internal.Data.Tuple.fst" []]
+        complete = Primitive "GHC.Internal.Data.Foldable.all" [permitted,variable fields]
+    envelopeString (diagnose,fields) ("protocol","unsupported protocol") known protocol
+    expectRead "revision" revision (envelopeGuard diagnose "unsupported specification" equal)
+    envelopeString (diagnose,fields) ("id","id must be a non-empty string") hasCharacters name
+    envelopeBody diagnose fields request
+    expectRead "extra field guard" closed (envelopeGuard diagnose "unexpected envelope field" complete)
+    helpers <- parserBindings bindings
+    operator <- case helpers of
+      [(carries,[field],presence)] -> do
+        let member = Primitive "GHC.Internal.List.lookup" [variable field,variable fields]
+        expectRead "presence test" presence (Primitive "GHC.Internal.Data.Maybe.isJust" [member])
+        metadataComparison diagnose carries paired
+      _ -> Left "missing presence test"
+    v <- patternVariable version
+    key <- patternVariable identifier
+    payload <- patternVariable body
+    recordedFields (diagnose,fields) (v,payload) recording
+    expectRead "envelope triple" result (readPure (Triple (variable v) (variable key) (variable payload)))
+    pure operator
+  _ -> Left "missing or reordered envelope checks"
+
+-- | Preserve both destinations of the triple returned by the envelope reader.
+envelopeDispatch :: (Name,Name) -> [LPat GhcRn] -> LHsExpr GhcRn -> Either String ()
+envelopeDispatch (compose,line) fields expression = case (fields,stripExpression (unLoc expression)) of
+  ([version,identifier,body],HsIf _ predicate document paragraph) -> do
+    v <- patternVariable version
+    key <- patternVariable identifier
+    payload <- patternVariable body
+    expectRead "document version" predicate (comparisonTerm "==" [variable v,Message "jlreq.conformance/2"])
+    let encode = protocolTerm "encodeEnvelope" [variable v,variable key]
+        compute = protocolTerm "documentResponse" [variable compose,variable line,variable payload]
+    expectRead "document dispatch" document (readMap encode compute)
+    case readerStatements paragraph of
+      [BindStmt _ request checked,LastStmt _ reply _ _] -> do
+        let append a b = baseTerm "++" [a,b]
+            number = Primitive "GHC.Internal.Show.show" [variable line]
+            message = ReadLambda 1 (append (Message "line ") (append number (append (Message ": ") (readParameter 0))))
+        expectRead "paragraph input" checked (protocolTerm "paragraphAt" [message,variable payload])
+        parsed <- patternVariable request
+        responses <- envelopeCase (Bound compose [variable parsed]) reply
+        case responses of
+          [(failure,bad),(success,good)] -> do
+            problem <- constructorField "GHC.Internal.Data.Either.Left" failure >>= constructorField "Model.EngineError" >>= patternVariable
+            result <- constructorField "GHC.Internal.Data.Either.Right" success >>= patternVariable
+            rejected <- unguarded bad
+            accepted <- unguarded good
+            let unpack = Primitive "Data.Text.Show.unpack" [variable problem]
+                encoded = protocolTerm "encodeResponse" [variable key,variable result]
+            expectRead "paragraph failure" rejected (Primitive "GHC.Internal.Data.Either.Left" [unpack])
+            expectRead "paragraph response" accepted (Primitive "GHC.Internal.Data.Either.Right" [encoded])
+          _ -> Left "unsupported paragraph result"
+      _ -> Left "missing paragraph dispatch"
+  _ -> Left "missing version dispatch"
 
 -- | Restrict parser sequences to the ordinary monadic bind and a single final result.
 type ParserStmt = StmtLR GhcRn GhcRn (LHsExpr GhcRn)
@@ -706,7 +908,7 @@ data ReadTerm
   = Bound Name [ReadTerm] | Primitive String [ReadTerm] | Decimal String | Message String
   | Branch ReadTerm ReadTerm ReadTerm | Triple ReadTerm ReadTerm ReadTerm | Delimiter String
   | ReadChar Char | ReadPair ReadTerm ReadTerm | ReadList [ReadTerm] | ReadSection ReadTerm
-  | ReadLambda Int ReadTerm | ReadParameter Int [ReadTerm]
+  | ReadLambda Int ReadTerm | ReadParameter Int [ReadTerm] | StringItems ReadTerm
   deriving Eq
 
 readTerm :: LHsExpr GhcRn -> Either String ReadTerm
@@ -727,6 +929,11 @@ readWithin scope value
         apply (unWithUserRdr (unLoc minus)) <$> traverse nested [magnitude]
       OpApp _ lhs op rhs | Just callee <- expressionName op -> apply callee <$> traverse nested [lhs,rhs]
       HsIf _ cond yes no -> Branch <$> nested cond <*> nested yes <*> nested no
+      HsDo _ ListComp statements
+        | [BindStmt _ binding items,LastStmt _ result _ _] <- map unLoc (unLoc statements) -> do
+            name <- constructorField "Protocol.StringValue" binding >>= patternVariable
+            unless (expressionName result == Just name) (Left "changed rule name in comprehension")
+            StringItems <$> nested items
       ExplicitList _ items -> ReadList <$> traverse nested items
       ExplicitTuple _ [Present _ a,Present _ b] Boxed -> ReadPair <$> nested a <*> nested b
       ExplicitTuple _ [Present _ a,Present _ b,Present _ c] Boxed -> Triple <$> nested a <*> nested b <*> nested c
@@ -742,13 +949,21 @@ readWithin scope value
         , expressionName resolved == expressionName operator ->
             case expressionName operator of
               Just op | op == eqName, Just n <- classInteger literal, classInteger operand == Just n -> pure (Delimiter n)
-              Just op | qualified op == "GHC.Internal.Data.Foldable.elem"
-                      , Just word <- textLiteral literal, textLiteral operand == Just word -> pure (ReadSection (Message word))
+              Just op | qualified op == "GHC.Internal.Data.Foldable.elem" -> do
+                before <- nested literal
+                after <- nested operand
+                unless (before == after) (Left "expanded membership section differs")
+                case before of
+                  Message _ -> pure (ReadSection before)
+                  ReadList keys | all isKey keys -> pure (ReadSection before)
+                  _ -> Left "expected a string or a list of field names"
               _ -> Left "unsupported reader section"
       _ -> Left "unsupported expression in the record reader"
   where
     body = stripExpression (unLoc value)
     nested = readWithin scope
+    isKey (Message _) = True
+    isKey _ = False
     apply callee = case nameModule_maybe callee of
       Nothing -> case elemIndex callee scope of
         Nothing -> Bound callee

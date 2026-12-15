@@ -2353,7 +2353,7 @@ mod tests {
             .expect("prove restored digit limit");
     }
 
-    fn envelope_changes() -> [(&'static str, &'static str); 30] {
+    fn envelope_changes() -> [(&'static str, &'static str); 18] {
         [
             ("Object fields -> Right fields", "Object fields -> Right []"),
             (
@@ -2418,6 +2418,11 @@ mod tests {
                 "pure (protocol, identifier, body)",
                 "pure (identifier, protocol, body)",
             ),
+        ]
+    }
+
+    fn rule_and_dispatch_changes() -> [(&'static str, &'static str); 12] {
+        [
             (
                 "not (null labels) && all hasText labels",
                 "not (null labels) || all hasText labels",
@@ -2474,7 +2479,10 @@ mod tests {
         let source = fs::read_to_string(&file).expect("envelope reader");
         let original = extract("json").expect("production decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
-        for (before, after) in envelope_changes() {
+        for (before, after) in envelope_changes()
+            .into_iter()
+            .chain(rule_and_dispatch_changes())
+        {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("alter envelope");
             assert!(
@@ -2489,6 +2497,10 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
         let pair = extract("metadata").expect("field presence comparison");
         assert_eq!(pair, "metadata\t1\n");
+        let reader = crate::reader_proof::Reader::HaskellPair;
+        reader
+            .check(project, &pair, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the paired assertion");
         let test = "carries \"expected\" == carries \"rules\"";
         assert_eq!(source.matches(test).count(), 1);
         write::file(
@@ -2498,9 +2510,19 @@ mod tests {
         .expect("reverse field presence");
         let flipped = extract("metadata").expect("reversed comparison");
         assert_eq!(flipped, "metadata\t0\n");
+        reader
+            .check(
+                project,
+                &flipped,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("reversing equality must break the proof");
         write::file(&file, source.as_bytes()).expect("restore comparison");
         let restored = extract("metadata").expect("restored comparison");
         assert_eq!(restored, pair);
+        reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the restored assertion");
     }
 
     fn json_traversal_changes() -> [(&'static str, &'static str); 9] {
