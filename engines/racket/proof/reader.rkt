@@ -5,7 +5,7 @@
 
 (require (only-in '#%kernel [exn:fail kernel-failure] [apply kernel-apply])
          racket/match racket/list (only-in '#%paramz break-enabled-key parameterization-key extend-parameterization) (prefix-in base: racket/base)
-         (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length)
+         (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length unsafe-car unsafe-cdr)
          "frontend.rkt")
 
 (define main-path "engines/racket/main.rkt")
@@ -51,6 +51,17 @@
        (define-values (rank form) (json-guard root actual))
        (hash-set! limits role rank)
        (visit actual form)]
+      [(list 'presence condition failure)
+       (match (nodes actual)
+         [(list _ _ yes _)
+          (define paired?
+            (match (nodes yes)
+              [(list head op) (and (application? head) (builtin? op #'base:void))]
+              [_ #f]))
+          (define pass `(app ,#'base:void))
+          (visit actual `(,#'base:if ,condition ,(if paired? pass failure) ,(if paired? failure pass)))
+          (hash-set! limits 'pair (if paired? 1 0))]
+         [_ (reject 'presence)])]
       [(list 'signature type)
        (match (nodes actual)
          [(list head declaration scope)
@@ -146,6 +157,217 @@
             (app ,#'base:raise
                  (app ,#'kernel-failure (app ,#'kernel-apply ,#'base:format template arguments)
                       (app ,#'base:current-continuation-marks))))))
+
+;;; Match the generated descriptor, parent and selectors before using a constructor in a request.
+(: request-record (-> Node Symbol (Option Node) (Listof Symbol) (Values Node Node Node)))
+(define (request-record root name parent fields)
+  (define (tag [suffix : String]) (string->symbol (string-append (symbol->string name) suffix)))
+  (define descriptor (string->symbol (format "struct:~a" name)))
+  (define groups
+    (for/list : Definitions ([form (in-list (cdr (nodes (last (nodes root)))))]
+                             #:when (match (nodes form)
+                                      [(list head names _)
+                                       (and (builtin? head #'base:define-values)
+                                            (pair? (nodes names))
+                                            (eq? descriptor (syntax-e (car (nodes names)))))]
+                                      [_ #f]))
+      (cons (cadr (nodes form)) (last (nodes form)))))
+  (match groups
+    [(list (cons names expression))
+     (define count (length fields))
+     (define accessors
+       (for/list : (Listof Any) ([field (in-list fields)] [i (in-naturals)])
+         `(app ,#'base:make-struct-field-accessor ref (literal ,i) (literal ,field))))
+     (check root protocol-path expression
+            `(,#'base:let-values
+              (((type new is? ref set-field!)
+                (,#'base:let-values ()
+                 (,#'base:let-values ()
+                  (app ,#'base:make-struct-type (literal ,name) ,(or parent '(literal #f))
+                       (literal ,count) (literal 0) (literal #f) ,#'base:null
+                       (literal #f) (literal #f) (datum ,(range count)) (literal #f) (literal ,name))))))
+              (app ,#'base:values type new is? ,@accessors)))
+     (match (nodes names)
+       [(list descriptor-id constructor predicate selectors ...)
+        (unless (and (eq? (syntax-e predicate) (tag "?"))
+                     (equal? (map (lambda ([s : Node]) (syntax-e s)) selectors)
+                             (map (lambda ([f : Symbol]) (tag (format "-~a" f))) fields)))
+          (reject name))
+        (values descriptor-id constructor predicate)]
+       [_ (reject name)])]
+    [_ (reject name)]))
+
+(define loop-source (path->string (collection-file-path "for.rkt" "racket" "private")))
+(define loop-ready `(,#'base:begin (literal #t) (literal #t)))
+(define check-sequence
+  `(,#'base:if (app ,#'base:variable-reference-from-unsafe? (,#'base:#%variable-reference))
+     (app ,#'base:void)
+     (,#'base:let-values () (app (external ,loop-source check-list) items))))
+
+(: nonempty-name (-> Symbol Any Any))
+(define (nonempty-name name success)
+  `(,#'base:if (app ,#'base:string? ,name)
+     (,#'base:if (app ,#'base:positive? (app ,#'unsafe-string-length ,name)) ,success (literal #f))
+     (literal #f)))
+
+;;; Follow the result of each iteration through the short circuit introduced by for/and.
+(: suite-labels (-> Node Void))
+(define (suite-labels root)
+  (define fresh
+    `(,#'base:if (app ,#'base:not (app ,#'base:hash-has-key? seen label))
+        (,#'base:begin (app ,#'base:hash-set! seen label (literal #t)) (literal #t)) (literal #f)))
+  (define step
+    `(,#'base:let-values
+       (((checked) (,#'base:let-values () (,#'base:let-values () ,(nonempty-name 'label fresh)))))
+       (app ,#'base:values checked)))
+  (define continue?
+    `(,#'base:if
+       (,#'base:if ,loop-ready
+         (app ,#'base:not (app (,#'base:#%plain-lambda ignored (app ,#'base:not result)) label))
+         (literal #f))
+       (app ,#'base:not (literal #f)) (literal #f)))
+  (define loop
+    `(,#'base:#%plain-lambda (prior remaining)
+       (,#'base:let-values ()
+        (,#'base:if (app ,#'base:pair? remaining)
+         (,#'base:let-values (((label) (app ,#'unsafe-car remaining)))
+          (,#'base:let-values (((rest) (app ,#'unsafe-cdr remaining)))
+           (,#'base:if ,loop-ready
+            (,#'base:let-values ()
+             (,#'base:let-values (((result) ,step))
+              (,#'base:if ,continue? (app loop result rest) result)))
+            prior)))
+         prior))))
+  (check root protocol-path (cdr (definition root 'suite-rules?))
+         `(,#'base:#%plain-lambda (value)
+            (,#'base:if (app ,#'base:list? value)
+             (,#'base:if (app ,#'base:pair? value)
+              (,#'base:let-values (((seen) (app ,#'base:make-hash)))
+               (,#'base:let-values (((initial) (,#'base:let-values (((seed) (literal #t))) seed)))
+                (,#'base:let-values (((items) value))
+                 ,check-sequence
+                 (app (,#'base:letrec-values (((loop) ,loop)) loop) initial items))))
+              (literal #f))
+             (literal #f)))))
+
+(: header-error (-> String Any))
+(define (header-error message)
+  `(,#'base:let-values () (app (local fail) (literal ,(string-append "line ~a: " message)) number)))
+
+(: require-header (-> Any String Any))
+(define (require-header test message)
+  `(,#'base:if ,test (app ,#'base:void) ,(header-error message)))
+
+;;; Every key must match one of the six symbols, independent of the order of the hash keys.
+(: closed-header (-> Any))
+(define (closed-header)
+  (define allowed
+    (foldr (lambda ([field : Symbol] [tail : Any])
+             `(,#'base:if (app ,#'base:equal? key (literal ,field)) (literal #t) ,tail))
+           (ann `(app ,#'base:equal? key (literal rules)) Any) '(protocol spec id request expected)))
+  (define visit
+    `(,#'base:let-values ()
+       (,#'base:let-values ()
+        (,#'base:let-values (((key) name))
+         (,#'base:if ,allowed (,#'base:let-values () (app ,#'base:void))
+           ,(header-error "unexpected envelope field"))))
+       (app ,#'base:values)))
+  (define advance?
+    `(,#'base:begin
+       (,#'base:if ,loop-ready (app ,#'base:not (literal #f)) (literal #f)) (literal #t)))
+  (define loop
+    `(,#'base:#%plain-lambda (remaining)
+       (,#'base:if (app ,#'base:pair? remaining)
+        (,#'base:let-values (((name) (app ,#'unsafe-car remaining)))
+         (,#'base:let-values (((rest) (app ,#'unsafe-cdr remaining)))
+          (,#'base:if ,loop-ready
+           (,#'base:let-values ()
+            (,#'base:let-values ((() (,#'base:let-values ((() ,visit)) (app ,#'base:values))))
+             (,#'base:if ,advance? (app loop rest) (app ,#'base:values))))
+           (app ,#'base:values))))
+        (app ,#'base:values))))
+  `(,#'base:begin
+     (,#'base:let-values ()
+      (,#'base:let-values (((items) (app ,#'base:hash-keys envelope)))
+       ,check-sequence
+       (app (,#'base:letrec-values (((loop) ,loop)) loop) items)))
+     (app ,#'base:void)))
+
+(: suite-routing (-> Node Node Any))
+(define (suite-routing wire document)
+  (define paired
+    `(presence (app ,#'base:equal? expected? (app ,#'base:hash-has-key? envelope (literal rules)))
+               ,(header-error "expected and rules must occur together")))
+  (define rules
+    (require-header `(app (local suite-rules?) (app ,#'base:hash-ref envelope (literal rules)))
+                    "invalid suite rules"))
+  (define recorded
+    (require-header `(,#'base:if document? (app (local suite-document?) body expected)
+                         (app (local suite-response?) expected))
+                    "invalid expected response"))
+  (define answer
+    `(,#'base:let-values (((expected) (app ,#'base:hash-ref envelope (literal expected)))) ,recorded))
+  `(,#'base:let-values (((expected?) (app ,#'base:hash-has-key? envelope (literal expected))))
+    ,paired
+    (,#'base:if expected? (,#'base:let-values () ,(side-effect rules answer)) (app ,#'base:void))
+    (,#'base:if document? (app ,document id body number) (app ,wire id body number))))
+
+(: header-fields (-> Node Any Any))
+(define (header-fields missing? rest)
+  (define object `(app (external ,json-path json-object?) envelope))
+  (define version
+    `(,#'base:let-values (((known) document?))
+       (,#'base:if known known (app ,#'base:equal? version (local protocol)))))
+  (define spec `(app ,#'base:equal? (app (local member*) envelope (literal spec)) (local specification)))
+  (define id
+    `(,#'base:if (app ,#'base:string? id)
+       (app ,#'base:positive? (app ,#'unsafe-string-length id)) (literal #f)))
+  (define body
+    `(,#'base:if (app ,missing? body) ,(header-error "request is required") (app ,#'base:void)))
+  (define valid
+    (require-header `(app (external ,json-path json-object?) body) "request must be an object"))
+  (define payload
+    `(,#'base:let-values (((body) (app (local member*) envelope (literal request))))
+       ,(side-effect body (side-effect valid (side-effect (closed-header) rest)))))
+  (define identified
+    `(,#'base:let-values (((id) (app (local member*) envelope (literal id))))
+       ,(side-effect (require-header id "id must be a non-empty string") payload)))
+  (define supported
+    (side-effect (require-header version "unsupported protocol")
+                 (side-effect (require-header spec "unsupported specification") identified)))
+  (side-effect (require-header object "message must be an object")
+               `(,#'base:let-values (((version) (app (local member*) envelope (literal protocol))))
+                  (,#'base:let-values (((document?) (app ,#'base:equal? version (local document-protocol))))
+                   ,supported))))
+
+(: envelope-reader (-> Node Node Operands Void))
+(define (envelope-reader root json limits)
+  (check json json-path (cdr (definition json 'json-object?))
+         `(,#'base:#%plain-lambda (value) (app ,#'base:hash? value)))
+  (define-values (request _ctor _test) (request-record root 'request #f '(id body)))
+  (define-values (wire make-wire _wire?) (request-record root 'wire-request request '(number)))
+  (define-values (_doc make-document _doc?) (request-record root 'document-request wire '()))
+  (define-values (_none missing missing?) (request-record root 'missing #f '()))
+  (check root protocol-path (cdr (definition root 'absent)) `(app ,missing))
+  (check root protocol-path (cdr (definition root 'member*))
+         `(,#'base:#%plain-lambda (object name)
+            (app ,#'base:hash-ref object name (,#'base:#%plain-lambda () (local absent)))))
+  (check root protocol-path (cdr (definition root 'protocol)) '(literal "jlreq.conformance/1"))
+  (check root protocol-path (cdr (definition root 'document-protocol)) '(literal "jlreq.conformance/2"))
+  (check root protocol-path (cdr (definition root 'specification)) '(literal "jlreq-2020-08-11+unicode-17.0.0"))
+  (suite-labels root)
+  (define checks (header-fields missing? (suite-routing make-wire make-document)))
+  (check root protocol-path (cdr (definition root 'envelope->request))
+         `(,#'base:let-values
+           (((read)
+             (,#'base:#%plain-lambda (input index)
+              (,#'base:let-values (((envelope) input))
+               (,#'base:let-values (((number) (,#'base:if (literal #f) (literal 1) index)))
+                (,#'base:let-values () ,checks))))))
+           (,#'base:case-lambda
+            ((x) (app read x (literal 1)))
+            ((value line) (app read value line))))
+         limits))
 
 (: dispatch (-> Node Void))
 (define (dispatch root)
@@ -655,11 +877,15 @@
   (decode root)
   (match (vector->list (current-command-line-arguments))
     [(list "framing") (framing root)]
-    [(list (and mode (or "unicode" "json" "decimal")))
+    [(list (and mode (or "unicode" "json" "decimal" "metadata")))
      (define limits : Operands (make-hasheq))
      (define json (expanded json-path))
      (formatting json json-path)
-     (dispatch (expanded protocol-path))
+     (define protocol (expanded protocol-path))
+     (dispatch protocol)
+     (envelope-reader protocol json limits)
+     (define pair (hash-ref limits 'pair))
+     (unless (or (equal? mode "metadata") (= pair 1)) (reject 'pair))
      (json-parser json limits)
      (value-reader json limits)
      (array-reader json)
@@ -684,9 +910,10 @@
        [(equal? mode "json") (printf "json\t~a\t~a\t~a\n" depth first second)]
        [else
         (unless (and (= depth 127) (= first 1)) (reject 'json-order))
-        (if (equal? mode "decimal")
-            (printf "decimal\t~a\n" width)
-            (printf "hex-digits\t~a\t~a\t~a\n" (car hex) (cadr hex) (caddr hex)))])]
+        (cond
+          [(equal? mode "metadata") (printf "metadata\t~a\n" pair)]
+          [(equal? mode "decimal") (printf "decimal\t~a\n" width)]
+          [else (printf "hex-digits\t~a\t~a\t~a\n" (car hex) (cadr hex) (caddr hex))])])]
     [(list)
      (define json (expanded json-path))
      (formatting json json-path)

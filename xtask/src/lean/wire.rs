@@ -107,6 +107,8 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("occupied_columns", "validate_columns"),
         ("column_capacity", "expected_grid"),
         ("token_range", "number_syntax"),
+        ("racket_pair", "request_header"),
+        ("racket_envelope", "request_header"),
         ("token_zero", "read_number"),
         ("number_priority", "parse_json"),
         ("haskell_decimal", "parse_json"),
@@ -849,7 +851,10 @@ fn envelope(root: &str, model: &Definitions) -> Result<(), Error> {
     Err(Error::Unsupported("request envelope"))
 }
 
-const ENVELOPE: &str = r#"def ocamlMismatch (expected rules : Bool) : Bool :=
+const ENVELOPE: &str = r#"def racketMismatch (expected rules : Bool) : Bool :=
+  !(expected == rules)
+
+def ocamlMismatch (expected rules : Bool) : Bool :=
   expected != rules
 
 def haskellMismatch (expected rules : Bool) : Bool :=

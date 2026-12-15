@@ -4961,4 +4961,31 @@ private theorem ocaml_envelope_witness :
       earliest (envelopeChecks (fun _ _ => true) (.object [("expected".toList,.null)])) :=
   ocaml_envelope (fun _ _ => true) (.object [("expected".toList,.null)])
 
+/-- The expanded Racket guard requires equal presence before selecting a suite case. -/
+def racketMismatch (expected rules : Bool) : Bool :=
+  !(expected == rules)
+
+/-- Failure of the Racket assertion agrees with the Rust rejection branch. -/
+theorem racket_pair (expected rules : Bool) :
+    racketMismatch expected rules = rustMismatch expected rules := by
+  cases expected <;> cases rules <;> decide
+
+/-- A lone rules member reaches the same error in both readers. -/
+private theorem racket_pair_witness :
+    racketMismatch false true = rustMismatch false true :=
+  racket_pair false true
+
+/-- The table of seen labels and the presence check select the first failing condition. -/
+theorem racket_envelope (recorded : EnvelopeHeader → JsonDatum → Bool) (value : JsonDatum) :
+    envelopeIssue racketMismatch incrementalRules recorded value =
+      earliest (envelopeChecks recorded value) := by
+  have pair : racketMismatch = rustMismatch := funext fun expected => funext (racket_pair expected)
+  rw [pair,envelope_priority]
+
+/-- An object with metadata alone cannot bypass the initial identity check. -/
+private theorem racket_envelope_witness :
+    envelopeIssue racketMismatch incrementalRules (fun _ _ => true) (.object [("expected".toList,.null)]) =
+      earliest (envelopeChecks (fun _ _ => true) (.object [("expected".toList,.null)])) :=
+  racket_envelope (fun _ _ => true) (.object [("expected".toList,.null)])
+
 end Jlreq.Wire

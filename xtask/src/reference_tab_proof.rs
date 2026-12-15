@@ -3205,6 +3205,10 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
         let pair = extract("metadata").expect("field presence comparison");
         assert_eq!(pair, "metadata\t1\n");
+        let reader = crate::reader_proof::Reader::RacketPair;
+        reader
+            .check(project, &pair, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the paired assertion");
         let test = "(unless (equal? expected? (hash-has-key? envelope 'rules))";
         assert_eq!(source.matches(test).count(), 1);
         write::file(
@@ -3216,9 +3220,19 @@ mod tests {
         .expect("reverse assertion");
         let flipped = extract("metadata").expect("reversed assertion");
         assert_eq!(flipped, "metadata\t0\n");
+        reader
+            .check(
+                project,
+                &flipped,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("reversing equality must break the proof");
         write::file(&file, source.as_bytes()).expect("restore assertion");
         let restored = extract("metadata").expect("restored assertion");
         assert_eq!(restored, pair);
+        reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the restored assertion");
     }
 
     fn racket_scalar_changes() -> [(&'static str, &'static str); 13] {
