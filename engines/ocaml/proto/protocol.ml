@@ -468,7 +468,7 @@ let ruby_kind_of_string = function
   | "jukugo" -> Construct.Jukugo
   | other -> fail "a ruby states the kind `%s`" other
 
-let construct_of_json (value : Json.t) : Construct.t =
+let construct_of_json ~document (value : Json.t) : Construct.t =
   let kind_name = string_field "construct" value "kind" in
   let range () = range_field "construct" value "range" in
   match kind_name with
@@ -532,7 +532,9 @@ let construct_of_json (value : Json.t) : Construct.t =
       Construct.kind = Construct.Jidori { cells = integer_field "construct" value "cells" };
     }
   | "reference-mark" | "script" ->
-    closed "construct" value [ "kind"; "range"; "annotation" ];
+    let positioned = document && String.equal kind_name "script" in
+    let keys = [ "kind"; "range"; "annotation" ] in
+    closed "construct" value (if positioned then "position" :: keys else keys);
     let annotation =
       shaped_text_of_json "a construct annotation" (required "construct" value "annotation")
         ~extra:[]
@@ -540,7 +542,16 @@ let construct_of_json (value : Json.t) : Construct.t =
     let kind =
       if String.equal kind_name "reference-mark" then
         Construct.Reference_mark { annotation }
-      else Construct.Script { annotation }
+      else
+        let position = match object_field "construct" value "position" with
+          | None -> Construct.Superscript
+          | Some side ->
+              match Json.string_value side with
+              | Some "superscript" -> Construct.Superscript
+              | Some "subscript" -> Construct.Subscript
+              | _ -> fail "invalid script position"
+        in
+        Construct.Script { annotation; position }
     in
     { Construct.range = range (); Construct.kind }
   | other -> fail "a construct states the kind `%s`" other
@@ -605,7 +616,7 @@ let style_of_json (value : Json.t) : Style.t =
       Style.build ~profile overrides)
 
 (** One [request] object as a paragraph and the style to set it in. *)
-let paragraph_of_json (body : Json.t) : Paragraph.t * Style.t =
+let paragraph_of_json ~document (body : Json.t) : Paragraph.t * Style.t =
   closed "request" body
     [
       "source"; "size"; "frame"; "clusters"; "line_extent"; "breaks"; "constructs"; "tab_stops";
@@ -656,7 +667,7 @@ let paragraph_of_json (body : Json.t) : Paragraph.t * Style.t =
     Paragraph.build ~text
       ~line_extent:(integer_field "request" body "line_extent")
       ~breaks:(List.map break_of_json (optional_array "request" body "breaks"))
-      ~constructs:(List.map construct_of_json (optional_array "request" body "constructs"))
+      ~constructs:(List.map (construct_of_json ~document) (optional_array "request" body "constructs"))
       ~tab_stops:(List.map tab_stop_of_json (optional_array "request" body "tab_stops"))
       ~first_line_indent:
         (match object_field "request" body "first_line_indent" with
@@ -1106,9 +1117,9 @@ let page_geometry body =
   in
   (measure, grid, Some plan)
 
-let check_construct source value =
+let check_construct ~document source value =
   let open Construct in
-  let item = construct_of_json value in
+  let item = construct_of_json ~document value in
   let first, last = item.range in
   if first >= last || not (Utf8.is_boundary source first && Utf8.is_boundary source last)
   then fail "invalid construct range";
@@ -1122,7 +1133,7 @@ let check_construct source value =
           fail "empty ruby run") runs
   | Tate_chu_yoko | Warichu | Formula | Emphasis_dots _ | Reference_mark _ | Script _ -> ()
 
-let optional_fields source body =
+let optional_fields ~document source body =
   let items name check =
     measured_field ("invalid " ^ name) (fun () ->
       List.iter check (optional_array "request" body name))
@@ -1135,7 +1146,7 @@ let optional_fields source body =
     let offset = (break_of_json entry).Paragraph.offset in
     if offset <= 0 || offset >= String.length source || not (Utf8.is_boundary source offset)
     then fail "expected an internal break");
-  items "constructs" (check_construct source);
+  items "constructs" (check_construct ~document source);
   items "tab_stops" (fun entry ->
     if (tab_stop_of_json entry).Paragraph.position <= 0 then fail "invalid position");
   setting "first_line_indent" (fun value ->
@@ -1155,7 +1166,7 @@ let optional_fields source body =
   setting "style" (fun value -> ignore (style_of_json value))
 
 (** Inspect the measured fields in protocol order before normalization. *)
-let measured_fields body =
+let measured_fields ~document body =
   let field = measured_field in
   field "unexpected request field" (fun () ->
       closed "request" body
@@ -1191,7 +1202,7 @@ let measured_fields body =
       let last = List.fold_left next 0 (array_field "request" body "clusters") in
       if last <> String.length source then fail "incomplete coverage");
   positive body "line_extent" "invalid line_extent";
-  optional_fields source body
+  optional_fields ~document source body
 
 (** Check the envelope in field order before reading the paragraph or document. *)
 let request_of_json ?(number = 1) (envelope : Json.t) : request =
@@ -1331,13 +1342,13 @@ let document_block number mode measure value =
   let request =
     Json.Object (("line_extent", Json.of_int measure) :: ("writing_mode", Json.String mode) :: fields)
   in
-  (try measured_fields request with Invalid reason -> fail "line %d: %s" number reason);
+  (try measured_fields ~document:true request with Invalid reason -> fail "line %d: %s" number reason);
   let length = String.length (string_field "request" request "source") in
   if length = 0 && is_endnote heading then fail "line %d: invalid endnote" number;
   (id,(heading,length,request))
 
 let build_block request =
-  match paragraph_of_json request with
+  match paragraph_of_json ~document:true request with
   | paragraph -> Ok paragraph
   | exception Paragraph.Break_inside_construct offset -> Error offset
 
@@ -1571,7 +1582,7 @@ let note_depth first one =
   let depth = one.Layout.block_extent in depth + (depth+1)/2 + (if first then 2 else 0)
 
 let reserved_depth paragraph line =
-  min 2147483647 (line.Layout.block_extent - Pipeline.interlinear_before paragraph line)
+  Pipeline.body_depth paragraph line
 
 let endnote_gap grid note =
   Option.value ~default:((grid.line_step - grid.em + 1) / 2) note.end_gap
@@ -2580,9 +2591,9 @@ let answer (request : request) : Json.t =
   let response =
     if String.equal request.version document_protocol then document_response request.number request.body
     else (
-      (try measured_fields request.body
+      (try measured_fields ~document:false request.body
        with Invalid reason -> fail "line %d: %s" request.number reason);
-      match paragraph_of_json request.body with
+      match paragraph_of_json ~document:false request.body with
       | measured -> json_of_layout (compose_paragraph measured)
       | exception Paragraph.Break_inside_construct offset -> refusal_response ~offset)
   in

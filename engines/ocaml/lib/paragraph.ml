@@ -181,7 +181,7 @@ let check_constructs (text : Model.shaped_text) (constructs : Construct.t array)
       | Construct.Ruby { annotation; ruby_kind; runs } ->
         Normalize.check annotation;
         check_ruby_runs text ordinal ~first ~last ruby_kind annotation runs
-      | Construct.Reference_mark { annotation } | Construct.Script { annotation } ->
+      | Construct.Reference_mark { annotation } | Construct.Script { annotation; _ } ->
         Normalize.check annotation
       | Construct.Emphasis_dots _ | Construct.Tate_chu_yoko | Construct.Warichu
       | Construct.Formula ->

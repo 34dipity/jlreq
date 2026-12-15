@@ -566,7 +566,7 @@ fn measured_text(
     paragraph.insert("line_extent".to_owned(), Value::from(measure));
     paragraph.insert("writing_mode".to_owned(), Value::from(mode));
     let text = Value::Object(paragraph);
-    validate_request(&text)?;
+    validate_text(&text, TextFormat::Document)?;
     Ok(text)
 }
 
@@ -1674,7 +1674,17 @@ const PROFILES: &[&str] = &[
     "jis-reading-2020",
 ];
 
+#[derive(Clone, Copy)]
+enum TextFormat {
+    Paragraph,
+    Document,
+}
+
 pub(crate) fn validate_request(value: &Value) -> Result<(), ValidationError> {
+    validate_text(value, TextFormat::Paragraph)
+}
+
+fn validate_text(value: &Value, format: TextFormat) -> Result<(), ValidationError> {
     let request = object(value, "request")?;
     only_fields(request, REQUEST_FIELDS, "request")
         .map_err(|e| e.field("unexpected request field"))?;
@@ -1686,7 +1696,7 @@ pub(crate) fn validate_request(value: &Value) -> Result<(), ValidationError> {
     validate_items(request, "breaks", |entry| validate_break(entry, source))
         .map_err(|e| e.field("invalid breaks"))?;
     validate_items(request, "constructs", |entry| {
-        validate_construct(entry, source)
+        validate_construct(entry, source, format)
     })
     .map_err(|e| e.field("invalid constructs"))?;
     validate_items(request, "tab_stops", validate_tab_stop)
@@ -1847,7 +1857,35 @@ fn validate_annotation(value: &Value, name: &str) -> Result<(), ValidationError>
     validate_shaped_text(annotation, name)
 }
 
-fn validate_construct(value: &Value, source: &str) -> Result<(), ValidationError> {
+fn annotated_fields(
+    construct: &Map<String, Value>,
+    kind: &str,
+    format: TextFormat,
+) -> Result<(), ValidationError> {
+    if kind == "script" && matches!(format, TextFormat::Document) {
+        only_fields(
+            construct,
+            &["kind", "range", "annotation", "position"],
+            "script construct",
+        )?;
+        if let Some(side) = construct.get("position") {
+            enum_string(Some(side), "script position", &["superscript", "subscript"])?;
+        }
+        Ok(())
+    } else {
+        only_fields(
+            construct,
+            &["kind", "range", "annotation"],
+            "annotated construct",
+        )
+    }
+}
+
+fn validate_construct(
+    value: &Value,
+    source: &str,
+    format: TextFormat,
+) -> Result<(), ValidationError> {
     let construct = object(value, "construct")?;
     let kind = string(construct.get("kind"), "construct kind")?;
     let base_fields = &["kind", "range"];
@@ -1893,11 +1931,7 @@ fn validate_construct(value: &Value, source: &str) -> Result<(), ValidationError
             positive_u16(construct.get("cells"), "jidori cells")?;
         },
         "reference-mark" | "script" => {
-            only_fields(
-                construct,
-                &["kind", "range", "annotation"],
-                "annotated construct",
-            )?;
+            annotated_fields(construct, kind, format)?;
             validate_source_range(construct, source, "construct range")?;
             validate_annotation(required(construct, "annotation")?, "construct annotation")?;
         },
@@ -2311,11 +2345,11 @@ fn one_char(value: Option<&Value>, name: &str) -> Result<char, ValidationError> 
 #[cfg(test)]
 mod tests {
     use super::{
-        Value, frame, i32_value, non_empty_string, non_negative_i32, offset, one_char, only_fields,
-        positive_i32, positive_u16, transform, validate_annotation, validate_attachment,
-        validate_construct, validate_diagnostic, validate_line, validate_placement,
-        validate_request, validate_response, validate_size, validate_source_range,
-        validate_tab_stop, validate_trim, writing_mode,
+        TextFormat, Value, frame, i32_value, non_empty_string, non_negative_i32, offset, one_char,
+        only_fields, positive_i32, positive_u16, transform, validate_annotation,
+        validate_attachment, validate_construct, validate_diagnostic, validate_line,
+        validate_placement, validate_request, validate_response, validate_size,
+        validate_source_range, validate_tab_stop, validate_trim, writing_mode,
     };
     use serde_json::json;
 
@@ -2517,7 +2551,14 @@ mod tests {
         });
         assert!(validate_annotation(&annotation, "annotation").is_err());
 
-        assert!(validate_construct(&json!({"kind": "unknown", "range": [0, 1]}), "a").is_err());
+        assert!(
+            validate_construct(
+                &json!({"kind": "unknown", "range": [0, 1]}),
+                "a",
+                TextFormat::Paragraph
+            )
+            .is_err()
+        );
 
         let source = "éa";
         let invalid_start = json!({"range": [1, 2]});

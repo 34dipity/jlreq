@@ -34,7 +34,7 @@ constructPriorityChecks = do
   check "An earlier declaration covering another cluster does not consume this cluster's annotation slot."
     (classes HorizontalTb [preceding,emphasis] == [22,21])
   let annotations = [(Ruby range kind reading [RubyRun range (Range 0 3)],if kind == Jukugo then 23 else 22) | kind <- [Mono,Group,Jukugo]]
-        ++ [(emphasis,21),(Script range reading,21),(ReferenceMark range reading,20)]
+        ++ [(emphasis,21),(Script range reading Superscript,21),(ReferenceMark range reading,20)]
       ignored = [Warichu range,Formula range,Furiwake range 1 0,Jidori range 2]
       tcy = TateChuYoko range
   forM_ [HorizontalTb,VerticalRl] $ \mode ->
@@ -178,7 +178,7 @@ preparedPairChecks = do
     Right (Layout [line] []) -> check "A same-sized source update cannot retain an earlier pair decision." (map placementRange (lineClusters line) == [Range 0 4,Range 4 7])
     other -> fail ("Unexpected same-sized source layout: " ++ show other)
   let base = ShapedText "日本" (Size 1000 1000) FullEm [Cluster (Range 0 3) 1000 Nothing Nothing TextRole,Cluster (Range 3 6) 1000 Nothing Nothing TextRole]
-      annotations = [ReferenceMark (Range 0 3) shape,Script (Range 0 3) shape,Ruby (Range 0 3) Group shape [RubyRun (Range 0 3) (Range 0 7)]]
+      annotations = [ReferenceMark (Range 0 3) shape,Script (Range 0 3) shape Superscript,Ruby (Range 0 3) Group shape [RubyRun (Range 0 3) (Range 0 7)]]
   forM_ annotations $ \annotation ->
     check "Pair validation reads each annotation's actual source before layout." (isFailure (layout ((input base) { requestConstructs=[annotation] })))
 

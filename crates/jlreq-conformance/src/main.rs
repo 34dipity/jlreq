@@ -261,6 +261,22 @@ mod tests {
         let fields = text["properties"].as_object_mut().expect("request fields");
         fields.remove("writing_mode").expect("writing mode");
         fields.remove("line_extent").expect("line extent");
+        let items = &mut fields.get_mut("constructs").expect("constructs")["items"];
+        *items = json!({"oneOf":[items.clone(), {"$ref":"#/$defs/positionedScript"}]});
+        assert_eq!(
+            defs["positionedScript"],
+            json!({
+                "type":"object",
+                "additionalProperties":false,
+                "required":["kind","range","annotation","position"],
+                "properties":{
+                    "kind":{"const":"script"},
+                    "range":{"$ref":"protocol.schema.json#/$defs/range"},
+                    "annotation":{"$ref":"protocol.schema.json#/$defs/shapedText"},
+                    "position":{"enum":["superscript","subscript"]}
+                }
+            })
+        );
         text["required"]
             .as_array_mut()
             .expect("required fields")

@@ -3693,6 +3693,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.script_choice"
+module = "Jlreq.Wire"
+statement = "(doc script below : Bool) (field : JsonDatum) : scriptPosition doc script (some field) = some below ↔ doc = true ∧ script = true ∧ field = .text (scriptName below).toList"
+type = "∀ (doc script below : Bool) (field : Jlreq.Wire.JsonDatum), Iff (@Eq.{1} (Option.{0} Bool) (Jlreq.Wire.scriptPosition doc script (@Option.some.{0} Jlreq.Wire.JsonDatum field)) (@Option.some.{0} Bool below)) (And (@Eq.{1} Bool doc Bool.true) (And (@Eq.{1} Bool script Bool.true) (@Eq.{1} Jlreq.Wire.JsonDatum field (Jlreq.Wire.JsonDatum.text (String.toList (Jlreq.Wire.scriptName below))))))"
+model = "Jlreq.Wire.scriptPosition"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.script_choice_witness"
+rust = "script_position"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.script_default"
+module = "Jlreq.Wire"
+statement = "(doc script : Bool) : scriptPosition doc script none = some false"
+type = "∀ (doc script : Bool), @Eq.{1} (Option.{0} Bool) (Jlreq.Wire.scriptPosition doc script (@Option.none.{0} Jlreq.Wire.JsonDatum)) (@Option.some.{0} Bool Bool.false)"
+model = "Jlreq.Wire.scriptPosition"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.script_default_witness"
+rust = "script_position"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.script_edges"
+module = "Jlreq.Wire"
+statement = "(vertical : Bool) (start : Int) (before body mark : Nat) : scriptOrigin vertical true start before body mark = start + (if vertical then -((before : Int) + body) else (before : Int) + body) ∧ scriptOrigin vertical false start before body mark = start + (if vertical then (mark : Int) - before else (before : Int) - mark)"
+type = "∀ (vertical : Bool) (start : Int) (before body mark : Nat), And (@Eq.{1} Int (Jlreq.Wire.scriptOrigin vertical Bool.true start before body mark) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) start (@ite.{1} Int (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) (@Neg.neg.{0} Int Int.instNegInt (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@Nat.cast.{0} Int instNatCastInt before) (@Nat.cast.{0} Int instNatCastInt body))) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@Nat.cast.{0} Int instNatCastInt before) (@Nat.cast.{0} Int instNatCastInt body))))) (@Eq.{1} Int (Jlreq.Wire.scriptOrigin vertical Bool.false start before body mark) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) start (@ite.{1} Int (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) (@Nat.cast.{0} Int instNatCastInt mark) (@Nat.cast.{0} Int instNatCastInt before)) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) (@Nat.cast.{0} Int instNatCastInt before) (@Nat.cast.{0} Int instNatCastInt mark)))))"
+model = "Jlreq.Wire.scriptOrigin"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.script_edges_witness"
+rust = "place_attached_run"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

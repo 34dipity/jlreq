@@ -160,7 +160,7 @@ annotationOrientationChecks = forM_ [HorizontalTb,VerticalRl] $ \mode ->
           effective = case override of Nothing -> frame; Just value -> value
           expected = if mode == VerticalRl && effective == Proportional then RotateClockwise else Identity
           base = (sample 1 []) { requestStyle=Style "jlreq-2020" (Map.singleton "ruby.jukugo_layout" "phonetic") }
-      forM_ [Ruby (Range 0 3) Group reading [RubyRun (Range 0 3) (Range 0 1)],Ruby (Range 0 3) Jukugo reading [RubyRun (Range 0 3) (Range 0 1)],Script (Range 0 3) reading,ReferenceMark (Range 0 3) reading] $ \construct -> do
+      forM_ [Ruby (Range 0 3) Group reading [RubyRun (Range 0 3) (Range 0 1)],Ruby (Range 0 3) Jukugo reading [RubyRun (Range 0 3) (Range 0 1)],Script (Range 0 3) reading Superscript,ReferenceMark (Range 0 3) reading] $ \construct -> do
         let (placements,marks,height) = renderAnnotations (base { requestWritingMode=mode,requestConstructs=[construct] })
         check "Shaped annotation orientation uses its effective frame and the paragraph mode." (map attachmentTransform marks == [expected] && map attachmentWritingMode marks == [mode])
         check "Centered shaped annotations retain the half-em reading position." (case construct of Ruby _ Jukugo _ _ -> True; _ -> map attachmentInline marks == [250])

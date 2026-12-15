@@ -2971,14 +2971,31 @@
            (advance! state path)))
        (visit)])))
 
+(: subscript-at? (-> paragraph Natural Boolean))
+(define (subscript-at? para ordinal)
+  (for/or : Boolean ([one : construct (in-list (paragraph-constructs para))]
+                     [index : Natural (in-naturals)])
+    (define payload (construct-payload one))
+    (and (= ordinal index) (eq? (construct-kind one) 'script)
+         (annotation-payload? payload) (annotation-payload-subscript? payload))))
+
+(: annotation-bands (-> paragraph (Listof attached) (Values Integer Integer)))
+(define (annotation-bands para marks)
+  (for/fold ([before : Integer 0] [after : Integer 0]) ([mark (in-list marks)])
+    (define depth (extent-block (attached-size mark)))
+    (if (subscript-at? para (attached-construct mark))
+        (values before (max depth after))
+        (values (max depth before) after))))
+
 (: interlinear-before (-> paragraph line Integer))
-(define (interlinear-before _para row)
-  (for/fold ([room : Integer 0]) ([mark (in-list (line-attachments row))])
-    (max room (extent-block (attached-size mark)))))
+(define (interlinear-before para row)
+  (define-values (before _) (annotation-bands para (line-attachments row)))
+  before)
 
 (: reserved-depth (-> paragraph line Integer))
 (define (reserved-depth para row)
-  (clamp-i32 (- (line-block-extent row) (interlinear-before para row))))
+  (define-values (before after) (annotation-bands para (line-attachments row)))
+  (clamp-i32 (- (line-block-extent row) before after)))
 
 (define current-measures : (Parameterof (Option (Immutable-HashTable Natural Positive-Integer)))
   (make-parameter #f))
@@ -3059,18 +3076,10 @@
        (define block-origin block)
        (define-values (raw-placements raw-marks)
          (place para style items first last found origin block-origin body-depth))
-       (define annotation-room
-         (for/fold ([most : Integer 0]) ([offset : Natural (in-range span)])
-           (define one (vector-ref items (+ first offset)))
-           (for/fold ([beside : Integer most])
-                     ([found : attachment (in-list (item-attachments one))])
-             (max beside (extent-block (attachment-size found))))))
+       (define-values (before after) (annotation-bands para raw-marks))
+       (define annotation-room (chk+ before after))
        (define block-extent (chk+ body-depth annotation-room))
-       (define shift
-         (cond
-           [(zero? annotation-room) 0]
-           [block-forward? annotation-room]
-           [else (- annotation-room)]))
+       (define shift (if block-forward? before (- before)))
        (define placements : (Listof placed)
          (if (zero? shift)
              raw-placements
@@ -3158,12 +3167,12 @@
                                         (vector-ref designed offset) writing-mode
                                         (hash-ref spots (+ first offset) #f)))
                    out)
-             (cons (reverse (marks-of para one cursor block-origin writing-mode designed offset count))
+             (cons (reverse (marks-of para one cursor block-origin writing-mode designed offset count block-extent))
                    marks))])))
 
 (: marks-of
-   (-> paragraph item Integer Integer WritingMode IntVector Natural Natural (Listof attached)))
-(define (marks-of para one cursor block-origin writing-mode designed offset count)
+   (-> paragraph item Integer Integer WritingMode IntVector Natural Natural Integer (Listof attached)))
+(define (marks-of para one cursor block-origin writing-mode designed offset count body-depth)
   (define vertical? (eq? writing-mode 'vertical-rl))
   (for/list : (Listof attached) ([found : attachment (in-list (item-attachments one))])
     (define size (attachment-size found))
@@ -3184,13 +3193,15 @@
         [(zero? span) cursor]
         [end-aligned? (max 0 (chk- (chk+ cursor across) (attachment-whole found)))]
         [else (chk+ cursor (div-trunc (chk- across (attachment-whole found)) 2))]))
+    (define distance
+      (if (subscript-at? para (attachment-construct found)) body-depth (- (extent-block size))))
     (attached (attachment-construct found)
               (attachment-start found)
               (attachment-end found)
               (chk+ start (attachment-offset found))
               (if vertical?
-                  (chk+ block-origin (extent-block size))
-                  (chk- block-origin (extent-block size)))
+                  (chk- block-origin distance)
+                  (chk+ block-origin distance))
               (attachment-advance found)
               size
               writing-mode

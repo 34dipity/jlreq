@@ -99,7 +99,7 @@
 (struct mark-payload ([mark : Char]) #:transparent)
 (struct count-payload ([cells : Positive-Integer]) #:transparent)
 (struct furiwake-payload ([columns : Positive-Integer] [line-gap : Natural]) #:transparent)
-(struct annotation-payload ([annotation : shaped-value]) #:transparent)
+(struct annotation-payload ([annotation : shaped-value] [subscript? : Boolean]) #:transparent)
 (struct ruby-run-input ([base-start : Natural]
                         [base-end : Natural]
                         [annotation-start : Natural]
@@ -408,7 +408,7 @@
           (fail-input "conflicting document settings"))
         content)))
   (define request : JsonObject (hash-set (hash-set text 'line_extent measure) 'writing_mode mode))
-  (define content (paragraph-fields request line check-style))
+  (define content (paragraph-fields request line check-style #t))
   (when (and note (zero? (bytes-length (paragraph-source content)))) (bad-field line "invalid endnote"))
   (measured-block id content heading note))
 
@@ -652,10 +652,10 @@
 
 (: parse-request (->* (JsonObject) ((Option Positive-Integer) (-> StyleInput Void)) paragraph))
 (define (parse-request body [line #f] [check-style void])
-  (validate-paragraph (paragraph-fields body line check-style)))
+  (validate-paragraph (paragraph-fields body line check-style #f)))
 
-(: paragraph-fields (-> JsonObject (Option Positive-Integer) (-> StyleInput Void) paragraph))
-(define (paragraph-fields body line check-style)
+(: paragraph-fields (-> JsonObject (Option Positive-Integer) (-> StyleInput Void) Boolean paragraph))
+(define (paragraph-fields body line check-style document?)
   (measured-field line "unexpected request field"
     (lambda ()
       (closed! "the request" body
@@ -689,7 +689,7 @@
       (lambda ()
         (define stated (field body 'constructs))
         (for/list : (Listof construct) ([one : Json (in-list (if (present? stated) (want-array "constructs" stated) '()))])
-          (define item (parse-construct one limit))
+          (define item (parse-construct one limit document?))
           (when (and line
                      (not (and (< (construct-start item) (construct-end item))
                                (utf8-boundary? source (construct-start item))
@@ -1015,8 +1015,8 @@
                    annotation-limit))
     (ruby-run-input base-start base-end annotation-start annotation-end)))
 
-(: parse-construct (-> Json Natural construct))
-(define (parse-construct value limit)
+(: parse-construct (-> Json Natural Boolean construct))
+(define (parse-construct value limit document?)
   (define object (want-object "a construct" value))
   (define kind (want-enum "a construct kind" (field-or-fail object 'kind "a construct") construct-kinds))
   (define-values (start end)
@@ -1048,13 +1048,18 @@
                  (want-count "columns" (field-or-fail object 'columns "a furiwake construct"))
                  (want-non-negative "line_gap" (field-or-fail object 'line_gap "a furiwake construct"))))]
     [(reference-mark script)
-     (closed! "a construct" object '(kind range annotation))
-     (construct kind
-                start
-                end
+     (closed! "a construct" object
+              (if (and document? (eq? kind 'script))
+                  '(kind range annotation position)
+                  '(kind range annotation)))
+     (define side (hash-ref object 'position (lambda () "superscript")))
+     (unless (or (equal? side "superscript") (equal? side "subscript"))
+       (fail-input "invalid script position"))
+     (construct kind start end
                 (annotation-payload
                  (validate-shaped-value "the construct annotation"
-                                        (field-or-fail object 'annotation "the construct"))))]
+                                        (field-or-fail object 'annotation "the construct"))
+                 (equal? side "subscript")))]
     [(ruby)
      (closed! "a construct" object '(kind range ruby_kind annotation runs))
      (define ruby-kind

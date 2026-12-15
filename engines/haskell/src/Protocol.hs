@@ -345,7 +345,7 @@ paragraphRequest = paragraphAt id
 
 paragraphAt :: (String -> String) -> Json -> Either String Request
 paragraphAt describe body = do
-  request <- requestValue describe body
+  request <- requestValue False describe body
   validateRequest request
   pure request
 
@@ -561,7 +561,7 @@ measuredBlock explain mode measure input = do
   key <- field "invalid block id" (required "id" stringValue block)
   ensure (not (null key)) (explain "invalid block id")
   fields <- field "invalid block text" (required "text" textFields block)
-  request <- requestValue explain (Object (("writing_mode", StringValue mode) : ("line_extent", Number measure) : fields))
+  request <- requestValue True explain (Object (("writing_mode", StringValue mode) : ("line_extent", Number measure) : fields))
   ensure (not (isEndnote heading) || Spacing.sourceEnd request > 0) (explain "invalid endnote")
   let prepared = if sharesLine (asTitle heading) && requestAlignment request == Justify then request { requestAlignment = Start } else request
   pure (key, heading, prepared)
@@ -744,7 +744,7 @@ pageFields key req one = [("block_id", StringValue key), ("line", lineJson one)]
   where before = Core.interlinearBefore req (lineAttachments one)
 
 reservedDepth :: Request -> Line -> Unit
-reservedDepth req one = min 2147483647 (lineBlockExtent one-Core.interlinearBefore req (lineAttachments one))
+reservedDepth req one = Core.bodyDepth req (lineBlockExtent one) (lineAttachments one)
 
 placeHeading :: PageGrid -> Integer -> String -> Heading -> Request -> [Line] -> Maybe [PlacedRow]
 placeHeading grid start key title req ls = do
@@ -1871,9 +1871,9 @@ scalarValue :: Json -> Either String Char
 scalarValue (StringValue [c]) | scalar c = Right c
 scalarValue _ = Left "Expected one Unicode scalar."
 
-construct :: Json -> Either String Construct
-construct value = do
-  fields <- object ["kind", "range", "ruby_kind", "annotation", "runs", "mark", "columns", "line_gap", "cells"] value
+construct :: Bool -> Json -> Either String Construct
+construct document value = do
+  fields <- object ["kind", "range", "ruby_kind", "annotation", "runs", "mark", "columns", "line_gap", "cells", "position"] value
   kind <- required "kind" stringValue fields
   let checked allowed action = object ("kind" : "range" : allowed) value >> action
   r <- required "range" range fields
@@ -1886,7 +1886,9 @@ construct value = do
     "furiwake" -> checked ["columns", "line_gap"] (Furiwake r <$> required "columns" smallPositive fields <*> required "line_gap" nonNegative fields)
     "jidori" -> checked ["cells"] (Jidori r <$> required "cells" smallPositive fields)
     "reference-mark" -> checked ["annotation"] (ReferenceMark r <$> required "annotation" shaped fields)
-    "script" -> checked ["annotation"] (Script r <$> required "annotation" shaped fields)
+    "script" -> checked (if document then ["annotation","position"] else ["annotation"]) $
+      Script r <$> required "annotation" shaped fields
+               <*> defaulted "position" Superscript (enum [("superscript",Superscript),("subscript",Subscript)]) fields
     _ -> Left "Unknown construct kind."
 
 tabStop :: Json -> Either String TabStop
@@ -1945,8 +1947,8 @@ style value = do
       ensure (maybe False (name `elem`) (lookup key styleOptions)) "Unknown style setting."
       pure (key, name)
 
-requestValue :: (String -> String) -> Json -> Either String Request
-requestValue describe value = do
+requestValue :: Bool -> (String -> String) -> Json -> Either String Request
+requestValue document describe value = do
   let field reason = either (const (Left (describe reason))) Right
   fields <- field "unexpected request field" $ object ["source", "size", "frame", "clusters", "line_extent", "breaks", "constructs", "tab_stops", "first_line_indent", "alignment", "widow_minimum_clusters", "writing_mode", "style"] value
   source <- field "request source must be a string" (required "source" stringValue fields)
@@ -1966,7 +1968,7 @@ requestValue describe value = do
                      in a < b && Set.member a scalars && Set.member b scalars
   breaks <- field "invalid breaks" (defaulted "breaks" [] (array breakValue) fields)
   ensure (all (internal . breakOffset) breaks) (describe "invalid breaks")
-  items <- field "invalid constructs" (defaulted "constructs" [] (array construct) fields)
+  items <- field "invalid constructs" (defaulted "constructs" [] (array (construct document)) fields)
   ensure (all covered items) (describe "invalid constructs")
   stops <- field "invalid tab_stops" (defaulted "tab_stops" [] (array tabStop) fields)
   indent <- field "invalid first_line_indent" (defaulted "first_line_indent" 0 nonNegative fields)
@@ -2067,7 +2069,7 @@ validateRequest request = do
             Group -> ensure (length runs == 1) "Group ruby requires one run."
             Mono -> ensure (all (\run -> rubyBase run `elem` map clusterRange (shapedClusters text)) runs) "Mono ruby requires one base cluster per run."
             Jukugo -> pure ()
-        Script _ mark -> annotation mark
+        Script _ mark _ -> annotation mark
         ReferenceMark _ mark -> annotation mark
         _ -> pure ()
 

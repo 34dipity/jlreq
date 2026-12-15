@@ -15,8 +15,8 @@ use std::fmt;
 
 use jlreq_core::{
     Alignment, BlockExtent, Break, Cluster, ClusterRole, Construct, CoordinateTransform, Frame,
-    InlineExtent, Paragraph, Ruby, RubyKind, RubyRun, ShapedText, Size, Style, TabAlignment,
-    TabStop, Widow, WritingMode,
+    InlineExtent, Paragraph, Ruby, RubyKind, RubyRun, ScriptPosition, ShapedText, Size, Style,
+    TabAlignment, TabStop, Widow, WritingMode,
     style::{
         AdjustmentPreference, AmbiguousContext, ExpansionOrder, GroupRubyDistribution,
         GroupedNumeralBeforeWestern, GroupedNumeralQualification, HangingPunctuation,
@@ -231,6 +231,28 @@ fn parse_shaped_text(value: &Value) -> Result<ShapedText, RequestError> {
         .map_err(|error| render_input_error(&error))?)
 }
 
+fn script_position(entry: &Map<String, Value>) -> Result<ScriptPosition, RequestError> {
+    let field = entry
+        .get("position")
+        .map(|side| side.as_str().ok_or("script position must be a string"))
+        .transpose()?;
+    script_side(field)
+        .map_err(|InvalidScriptPosition| RequestError::from("invalid script position"))
+}
+
+struct InvalidScriptPosition;
+
+fn script_side(side: Option<&str>) -> Result<ScriptPosition, InvalidScriptPosition> {
+    match side {
+        None => Ok(ScriptPosition::Superscript),
+        Some(value) => match value {
+            "superscript" => Ok(ScriptPosition::Superscript),
+            "subscript" => Ok(ScriptPosition::Subscript),
+            _ => Err(InvalidScriptPosition),
+        },
+    }
+}
+
 fn parse_construct(value: &Value) -> Result<Construct, RequestError> {
     let entry = object(value, "construct")?;
     let kind = string(entry, "kind")?;
@@ -298,13 +320,14 @@ fn parse_construct(value: &Value) -> Result<Construct, RequestError> {
                     .ok_or_else(|| "reference-mark annotation is required".to_owned())?,
             )?,
         )),
-        "script" => Ok(Construct::script(
+        "script" => Ok(Construct::script_at(
             range()?,
             parse_shaped_text(
                 entry
                     .get("annotation")
                     .ok_or_else(|| "script annotation is required".to_owned())?,
             )?,
+            script_position(entry)?,
         )),
         "formula" => Ok(Construct::formula(range()?)),
         other => Err(format!("unknown construct kind {other:?}").into()),

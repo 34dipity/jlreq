@@ -311,7 +311,7 @@ let built_paragraph ?(mode = Model.Horizontal_tb) ?(alignment = Paragraph.Start)
       {
         Construct.range = range first last;
         Construct.kind =
-          (if String.equal kind "script" then Construct.Script { annotation }
+          (if String.equal kind "script" then Construct.Script { annotation; position = Construct.Superscript }
            else Construct.Reference_mark { annotation });
       }
     | Warichu (first, last) ->
@@ -883,7 +883,7 @@ let construct_break_refusal () =
     (fun (what, construct, expected) ->
       expect what expected (refused_at ~breaks:(allowed [ 3 ]) ~constructs:[ construct ] nihon))
     [
-      ("a script refuses a break inside its complex", over (Construct.Script { annotation }) (0, 6), Some 3);
+      ("a script refuses a break inside its complex", over (Construct.Script { annotation; position = Construct.Superscript }) (0, 6), Some 3);
       ("and so does a reference mark", over (Construct.Reference_mark { annotation }) (0, 6), Some 3);
       ("and a jidori", jidori 4 (0, 6), Some 3);
       ("and a group ruby", ruby_over Construct.Group [ (0, 6) ], Some 3);
@@ -918,7 +918,7 @@ let construct_break_refusal () =
        [ digit "1"; latin "+"; digit "2" ]);
   invalid "a break inside a cluster is invalid, not refused, inside a script" (fun () ->
       refused_at ~breaks:(allowed [ 1 ])
-        ~constructs:[ over (Construct.Script { annotation }) (0, 2) ]
+        ~constructs:[ over (Construct.Script { annotation; position = Construct.Superscript }) (0, 2) ]
         [ latin "ab" ]);
   invalid "and outside any construct" (fun () ->
       refused_at ~breaks:(allowed [ 1 ]) ~constructs:[] [ latin "ab" ]);
@@ -1193,7 +1193,7 @@ let annotated_pieces ?base_ordinals ?(extra_constructs = [])
         annotation = reading;
         runs = [{ Construct.run_base = whole; run_annotation = (0, String.length reading.Model.source) }];
       }
-    | "script" -> Construct.Script { annotation = reading }
+    | "script" -> Construct.Script { annotation = reading; position = Construct.Superscript }
     | "reference-mark" -> Construct.Reference_mark { annotation = reading }
     | _ -> invalid_arg "an annotation fixture needs a published kind"
   in
@@ -1396,7 +1396,7 @@ let annotation_declaration_order () : unit =
         ruby_kind = Construct.Group; annotation = reading;
         runs = [{ Construct.run_base = (0, 6); run_annotation = (0, 6) }]; } };
     { Construct.range = (6, 12); kind = Construct.Emphasis_dots { mark = 0x2022 } };
-    { Construct.range = (12, 18); kind = Construct.Script { annotation = reading } };
+    { Construct.range = (12, 18); kind = Construct.Script { annotation = reading; position = Construct.Superscript } };
     { Construct.range = (18, 24); kind = Construct.Reference_mark { annotation = reading } };
   ] in
   List.iter (fun mode ->

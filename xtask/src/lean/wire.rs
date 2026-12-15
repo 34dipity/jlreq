@@ -107,6 +107,9 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("occupied_columns", "validate_columns"),
         ("column_capacity", "expected_grid"),
         ("token_range", "number_syntax"),
+        ("script_choice", "script_position"),
+        ("script_default", "script_position"),
+        ("script_edges", "place_attached_run"),
         ("racket_pair", "request_header"),
         ("racket_envelope", "request_header"),
         ("token_zero", "read_number"),
@@ -1787,6 +1790,7 @@ fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     primitives(production, ELEMENTS)?;
     model.check(TARGETS)?;
     setting_fields(model, production)?;
+    script_placement(tree, model)?;
     let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
     let parsed = syntax::parse_file(core).map_err(|error| Error::Syntax(error.to_string()))?;
     let mut items = parsed.items.into_iter().filter_map(|item| {
@@ -2110,7 +2114,7 @@ fn measured_text(
     paragraph.insert("line_extent".to_owned(), Value::from(measure));
     paragraph.insert("writing_mode".to_owned(), Value::from(mode));
     let text = Value::Object(paragraph);
-    validate_request(&text)?;
+    validate_text(&text, TextFormat::Document)?;
     Ok(text)
 }
 
@@ -3062,6 +3066,257 @@ fn refuse_breaks_inside_constructs(
     })
 }"#;
 
+fn script_placement(tree: &Tree, model: &Definitions) -> Result<(), Error> {
+    let protocol = required(
+        tree,
+        "crates/jlreq-conformance/src/sample_engine/protocol.rs",
+    )?;
+    let placement = required(tree, "crates/jlreq-core/src/pipeline/placement.rs")?;
+    primitives(placement, SCRIPT_EDGES)?;
+    for (side, below) in [("Subscript", "true"), ("Superscript", "false")] {
+        if primitives(protocol, &SCRIPT_INPUT.replace("SIDE", side)).is_ok() {
+            return model.check(&SCRIPT_POSITION.replace("BELOW", below));
+        }
+    }
+    Err(Error::Unsupported("measured script position"))
+}
+
+const SCRIPT_POSITION: &str = r#"def scriptName (below : Bool) : String :=
+  if below then "subscript" else "superscript"
+
+def scriptPosition (document script : Bool) (field : Option JsonDatum) : Option Bool :=
+  match field with
+  | none => some false
+  | some value =>
+    if document && script then
+      match (match value with | .text chars => some (String.ofList chars) | _ => none) with
+      | some "subscript" => some BELOW
+      | some "superscript" => some false
+      | _ => none
+    else none
+
+def scriptOffset (vertical below : Bool) (body mark : Nat) : Int :=
+  if below then (if vertical then -(body : Int) else body)
+  else if vertical then mark else -(mark : Int)
+
+def scriptOrigin (vertical below : Bool) (start : Int) (before body mark : Nat) : Int :=
+  start + (if vertical then -(before : Int) else before) + scriptOffset vertical below body mark"#;
+
+const SCRIPT_EDGES: &str = r"/// Where an annotation cluster of `size` stands beside the body, as an offset from the line's block origin: just before the body's block-start edge.
+const fn attachment_block(paragraph: &Paragraph, size: Size) -> BlockOffset {
+    match paragraph.writing_mode {
+        WritingMode::HorizontalTb => BlockOffset::zero().retreated_by(size.block()),
+        WritingMode::VerticalRl => BlockOffset::zero().advanced_by(size.block()),
+    }
+}
+
+/// The block position mirroring [`attachment_block`] to the opposite side of the line's own text extent, used by subscript placement, as an offset from the line's block origin.
+///
+/// `line.block_extent` is still the body's own extent here, as the placement loop left it, because the annotations' room is added to it only after every annotation is placed.
+const fn mirrored_attachment_block(paragraph: &Paragraph, line: &Line) -> BlockOffset {
+    match paragraph.writing_mode {
+        WritingMode::HorizontalTb => BlockOffset::zero().advanced_by(line.block_extent),
+        WritingMode::VerticalRl => BlockOffset::zero().retreated_by(line.block_extent),
+    }
+}";
+
+const SCRIPT_INPUT: &str = r#"/// Read a request into the paragraph and style it states, or say why it is answered with no layout.
+///
+/// The paragraph is built last, after the style is read, so a request whose style is invalid is invalid whatever else it states, and the builder's own refusal of a break inside a construct comes after every other check it makes.
+pub(crate) fn parse_request(value: &Value) -> Result<(Paragraph, Style), Unanswered> {
+    let request = object(value, "request")?;
+    let text = parse_shaped_text(value)?;
+    let line_extent = integer(request, "line_extent")?;
+    let mut builder = Paragraph::builder(text, InlineExtent::from_units(line_extent));
+
+    if let Some(values) = request.get("breaks") {
+        let mut breaks = Vec::new();
+        for element in array(values, "breaks")? {
+            let entry = object(element, "break")?;
+            let offset = usize_integer(entry, "offset")?;
+            let opportunity = match string(entry, "kind")? {
+                "allowed" => Break::allowed(offset),
+                "mandatory" => Break::mandatory(offset),
+                "discretionary" => Break::discretionary(offset),
+                other => return Err(format!("unknown break kind {other:?}").into()),
+            };
+            breaks.push(opportunity);
+        }
+        builder = builder.breaks(breaks);
+    }
+    if let Some(values) = request.get("constructs") {
+        let mut constructs = Vec::new();
+        for element in array(values, "constructs")? {
+            constructs.push(parse_construct(element)?);
+        }
+        builder = builder.constructs(constructs);
+    }
+    if let Some(values) = request.get("tab_stops") {
+        let mut stops = Vec::new();
+        for element in array(values, "tab_stops")? {
+            let stop = object(element, "tab stop")?;
+            let alignment = match string(stop, "alignment")? {
+                "start" => TabAlignment::Start,
+                "center" => TabAlignment::Center,
+                "end" => TabAlignment::End,
+                "character" => {
+                    let character = one_char(string(stop, "character")?, "tab character")?;
+                    TabAlignment::Character(character)
+                },
+                other => return Err(format!("unknown tab alignment {other:?}").into()),
+            };
+            let position = InlineExtent::from_units(integer(stop, "position")?);
+            let tab_stop =
+                TabStop::new(position, alignment).map_err(|error| render_input_error(&error))?;
+            stops.push(tab_stop);
+        }
+        builder = builder.tab_stops(stops);
+    }
+    if let Some(indent) = request.get("first_line_indent").and_then(Value::as_i64) {
+        builder = builder.first_line_indent(InlineExtent::from_units(to_i32(
+            indent,
+            "first_line_indent",
+        )?));
+    }
+    if let Some(alignment) = request.get("alignment").and_then(Value::as_str) {
+        builder = builder.alignment(match alignment {
+            "start" => Alignment::Start,
+            "center" => Alignment::Center,
+            "end" => Alignment::End,
+            "justify" => Alignment::Justify,
+            other => return Err(format!("unknown alignment {other:?}").into()),
+        });
+    }
+    if let Some(minimum) = request
+        .get("widow_minimum_clusters")
+        .and_then(Value::as_u64)
+    {
+        builder = builder
+            .widow(Widow::MinimumClusters(u16::try_from(minimum).map_err(
+                |error| format!("widow minimum is too large: {error}"),
+            )?));
+    }
+    if let Some(mode) = request.get("writing_mode").and_then(Value::as_str) {
+        builder = builder.writing_mode(parse_writing_mode(mode)?);
+    }
+    let style = request
+        .get("style")
+        .map_or_else(|| Ok(Style::default()), parse_style)?;
+    Ok((builder.build().map_err(|error| unanswered(&error))?, style))
+}
+
+fn script_position(entry: &Map<String, Value>) -> Result<ScriptPosition, RequestError> {
+    let field = entry
+        .get("position")
+        .map(|side| side.as_str().ok_or("script position must be a string"))
+        .transpose()?;
+    script_side(field).map_err(|InvalidScriptPosition| RequestError::from("invalid script position"))
+}
+
+struct InvalidScriptPosition;
+
+fn script_side(side: Option<&str>) -> Result<ScriptPosition, InvalidScriptPosition> {
+    match side {
+        None => Ok(ScriptPosition::Superscript),
+        Some(value) => match value {
+            "superscript" => Ok(ScriptPosition::Superscript),
+            "subscript" => Ok(ScriptPosition::SIDE),
+            _ => Err(InvalidScriptPosition),
+        },
+    }
+}
+
+fn parse_construct(value: &Value) -> Result<Construct, RequestError> {
+    let entry = object(value, "construct")?;
+    let kind = string(entry, "kind")?;
+    let range = || {
+        parse_range(
+            entry
+                .get("range")
+                .ok_or_else(|| "construct range is required".to_owned())?,
+        )
+    };
+    match kind {
+        "ruby" => {
+            let base = range()?;
+            let ruby_kind = match string(entry, "ruby_kind")? {
+                "mono" => RubyKind::Mono,
+                "group" => RubyKind::Group,
+                "jukugo" => RubyKind::Jukugo,
+                other => return Err(format!("unknown ruby kind {other:?}").into()),
+            };
+            let annotation = parse_shaped_text(
+                entry
+                    .get("annotation")
+                    .ok_or_else(|| "ruby annotation is required".to_owned())?,
+            )?;
+            let mut runs = Vec::new();
+            for element in array(
+                entry
+                    .get("runs")
+                    .ok_or_else(|| "ruby runs are required".to_owned())?,
+                "ruby runs",
+            )? {
+                let run = object(element, "ruby run")?;
+                runs.push(RubyRun::new(
+                    parse_range(
+                        run.get("base")
+                            .ok_or_else(|| "ruby run base is required".to_owned())?,
+                    )?,
+                    parse_range(
+                        run.get("annotation")
+                            .ok_or_else(|| "ruby run annotation is required".to_owned())?,
+                    )?,
+                ));
+            }
+            let ruby = Ruby::new(ruby_kind, base, annotation, runs)
+                .map_err(|error| render_input_error(&error))?;
+            Ok(Construct::ruby(ruby))
+        },
+        "tate-chu-yoko" => Ok(Construct::tate_chu_yoko(range()?)),
+        "emphasis-dots" => Ok(Construct::emphasis_dots(
+            range()?,
+            one_char(string(entry, "mark")?, "emphasis mark")?,
+        )),
+        "warichu" => Ok(Construct::warichu(range()?)),
+        "furiwake" => Ok(Construct::furiwake(
+            range()?,
+            u16_integer(entry, "columns")?,
+            BlockExtent::from_units(integer(entry, "line_gap")?),
+        )),
+        "jidori" => Ok(Construct::jidori(range()?, u16_integer(entry, "cells")?)),
+        "reference-mark" => Ok(Construct::reference_mark(
+            range()?,
+            parse_shaped_text(
+                entry
+                    .get("annotation")
+                    .ok_or_else(|| "reference-mark annotation is required".to_owned())?,
+            )?,
+        )),
+        "script" => Ok(Construct::script_at(
+            range()?,
+            parse_shaped_text(
+                entry
+                    .get("annotation")
+                    .ok_or_else(|| "script annotation is required".to_owned())?,
+            )?,
+            script_position(entry)?,
+        )),
+        "formula" => Ok(Construct::formula(range()?)),
+        other => Err(format!("unknown construct kind {other:?}").into()),
+    }
+}
+
+pub(crate) fn string<'a>(
+    object: &'a Map<String, Value>,
+    name: &str,
+) -> Result<&'a str, RequestError> {
+    Ok(object
+        .get(name)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("{name} must be a string"))?)
+}"#;
+
 fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     for (end, test) in [(">=", "≥"), (">", ">")] {
         if primitives(production, &SETTINGS.replace("SAFETY", end)).is_ok() {
@@ -3186,7 +3441,35 @@ fn validate_break(value: &Value, source: &str) -> Result<(), ValidationError> {
     Ok(())
 }
 
-fn validate_construct(value: &Value, source: &str) -> Result<(), ValidationError> {
+fn annotated_fields(
+    construct: &Map<String, Value>,
+    kind: &str,
+    format: TextFormat,
+) -> Result<(), ValidationError> {
+    if kind == "script" && matches!(format, TextFormat::Document) {
+        only_fields(
+            construct,
+            &["kind", "range", "annotation", "position"],
+            "script construct",
+        )?;
+        if let Some(side) = construct.get("position") {
+            enum_string(Some(side), "script position", &["superscript", "subscript"])?;
+        }
+        Ok(())
+    } else {
+        only_fields(
+            construct,
+            &["kind", "range", "annotation"],
+            "annotated construct",
+        )
+    }
+}
+
+fn validate_construct(
+    value: &Value,
+    source: &str,
+    format: TextFormat,
+) -> Result<(), ValidationError> {
     let construct = object(value, "construct")?;
     let kind = string(construct.get("kind"), "construct kind")?;
     let base_fields = &["kind", "range"];
@@ -3232,11 +3515,7 @@ fn validate_construct(value: &Value, source: &str) -> Result<(), ValidationError
             positive_u16(construct.get("cells"), "jidori cells")?;
         },
         "reference-mark" | "script" => {
-            only_fields(
-                construct,
-                &["kind", "range", "annotation"],
-                "annotated construct",
-            )?;
+            annotated_fields(construct, kind, format)?;
             validate_source_range(construct, source, "construct range")?;
             validate_annotation(required(construct, "annotation")?, "construct annotation")?;
         },
@@ -3505,7 +3784,17 @@ fn input_writing_mode(value: Option<&Value>) -> Result<&str, ValidationError> {
     })
 }
 
+#[derive(Clone, Copy)]
+enum TextFormat {
+    Paragraph,
+    Document,
+}
+
 pub(crate) fn validate_request(value: &Value) -> Result<(), ValidationError> {
+    validate_text(value, TextFormat::Paragraph)
+}
+
+fn validate_text(value: &Value, format: TextFormat) -> Result<(), ValidationError> {
     let request = object(value, "request")?;
     only_fields(request, REQUEST_FIELDS, "request")
         .map_err(|e| e.field("unexpected request field"))?;
@@ -3517,7 +3806,7 @@ pub(crate) fn validate_request(value: &Value) -> Result<(), ValidationError> {
     validate_items(request, "breaks", |entry| validate_break(entry, source))
         .map_err(|e| e.field("invalid breaks"))?;
     validate_items(request, "constructs", |entry| {
-        validate_construct(entry, source)
+        validate_construct(entry, source, format)
     })
     .map_err(|e| e.field("invalid constructs"))?;
     validate_items(request, "tab_stops", validate_tab_stop)

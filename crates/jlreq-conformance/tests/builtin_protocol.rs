@@ -5452,32 +5452,34 @@ fn wire_document_rechecks_only_occupied_columns_in_reading_order() {
     }
 }
 
-fn script_request(mode: &str, position: &Value, paged: bool, mixed: bool) -> Value {
-    let mut request = page_mark(mode, 0, 3, 1);
-    let text = &mut request["blocks"][0]["text"];
-    let mut script = text["constructs"][0].clone();
-    script["kind"] = json!("script");
-    script["position"] = position.clone();
-    text["constructs"] = if mixed {
-        json!([script, {"kind":"emphasis-dots","range":[3,6],"mark":"・"}])
-    } else {
-        json!([script])
-    };
+fn script_request(mode: &str, side: &Value, paged: bool, extra: Option<Value>) -> Value {
+    let mark = json!({
+        "source":"※", "size":{"inline":3,"block":3}, "frame":"full-em",
+        "clusters":[{"range":[0,3],"advance":3}]
+    });
+    let script = json!({"kind":"script","position":side,"range":[0,3],"annotation":mark});
+    let mut constructs = vec![script];
+    constructs.extend(extra);
+    let block = measured_block(
+        "p",
+        &json!({
+            "source":"日日", "size":{"inline":8,"block":8}, "frame":"full-em",
+            "clusters":[{"range":[0,3],"advance":8},{"range":[3,6],"advance":8}],
+            "constructs":constructs
+        }),
+    );
     if paged {
-        request["page"]["lines_per_column"] = json!(2);
-        request["blocks"]
-            .as_array_mut()
-            .expect("blocks")
-            .push(one_cell("after"));
+        json!({
+            "writing_mode":mode, "blocks":[block,one_cell("after")],
+            "page":{"em":8,"characters_per_line":5,"lines_per_column":2,"columns":1,"line_gap":4,"column_gap":0}
+        })
     } else {
-        request.as_object_mut().expect("document").remove("page");
-        request["line_extent"] = json!(40);
+        json!({"writing_mode":mode, "line_extent":40, "blocks":[block]})
     }
-    request
 }
 
 #[test]
-fn wire_document_script_positions_share_the_body_cell() -> io::Result<()> {
+fn wire_document_script_positions_share_the_body_cell() {
     for (mode, direction) in [("horizontal-tb", 1), ("vertical-rl", -1)] {
         for paged in [false, true] {
             for (side, mixed, before, after) in [
@@ -5486,8 +5488,9 @@ fn wire_document_script_positions_share_the_body_cell() -> io::Result<()> {
                 ("subscript", true, 4, 3),
                 ("superscript", true, 4, 0),
             ] {
-                let request = script_request(mode, &json!(side), paged, mixed);
-                let body = document_body("script-position", &request)?;
+                let dots = mixed.then(|| json!({"kind":"emphasis-dots","range":[3,6],"mark":"・"}));
+                let request = script_request(mode, &json!(side), paged, dots);
+                let body = document_body("script-position", &request).expect("positioned script");
                 let row = &body["lines"][0];
                 let line = &row["line"];
                 let base = &line["clusters"][0];
@@ -5505,26 +5508,22 @@ fn wire_document_script_positions_share_the_body_cell() -> io::Result<()> {
                     let (axis, coordinate) = if direction == 1 { ("y", 12) } else { ("x", 0) };
                     assert_eq!(next[axis], coordinate);
                 }
-                if paged && before > 0 {
-                    assert_eq!(row["interlinear_before"], before);
-                } else {
-                    assert!(row.get("interlinear_before").is_none());
-                }
+                let offset = (paged && before > 0).then(|| json!(before));
+                assert_eq!(row.get("interlinear_before"), offset.as_ref());
             }
         }
     }
-    Ok(())
 }
 
 #[test]
 fn wire_document_script_positions_are_closed_and_versioned() -> io::Result<()> {
     let reason = "line 3: invalid constructs";
     for position in [Value::Null, json!(false), json!("below"), json!(0)] {
-        let request = script_request("horizontal-tb", &position, true, false);
+        let request = script_request("horizontal-tb", &position, true, None);
         let message = document_message("script", "request", &request);
         check_diagnostic("invalid-script-position", &message.to_string(), reason)?;
     }
-    let mut request = script_request("vertical-rl", &json!("subscript"), false, false);
+    let mut request = script_request("vertical-rl", &json!("subscript"), false, None);
     let mut paragraph = request["blocks"][0]["text"].clone();
     paragraph["line_extent"] = json!(40);
     let mut legacy = document_message("legacy-position", "request", &paragraph);

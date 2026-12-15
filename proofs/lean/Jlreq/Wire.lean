@@ -5400,4 +5400,75 @@ private theorem early_pairs_witness :
     [[32,10,123,125,10,255]] [[32],[10,123],[125,10,255]]
     [[32,10],[123,125,10],[255]] [[32,10,123,125],[10],[255]] rfl rfl rfl (by decide)
 
+/-- Each script position has one spelling in a measured document. -/
+def scriptName (below : Bool) : String :=
+  if below then "subscript" else "superscript"
+
+/-- Decode the field only on a document script.
+A missing field uses the leading side and a present non-string fails. -/
+def scriptPosition (document script : Bool) (field : Option JsonDatum) : Option Bool :=
+  match field with
+  | none => some false
+  | some value =>
+    if document && script then
+      match (match value with | .text chars => some (String.ofList chars) | _ => none) with
+      | some "subscript" => some true
+      | some "superscript" => some false
+      | _ => none
+    else none
+
+/-- Locate a script relative to the body's leading edge before clipping the reported coordinates. -/
+def scriptOffset (vertical below : Bool) (body mark : Nat) : Int :=
+  if below then (if vertical then -(body : Int) else body)
+  else if vertical then mark else -(mark : Int)
+
+/-- Place both script origins in a line box that includes the largest leading annotation. -/
+def scriptOrigin (vertical below : Bool) (start : Int) (before body mark : Nat) : Int :=
+  start + (if vertical then -(before : Int) else before) + scriptOffset vertical below body mark
+
+/-- Only the two spellings on document scripts encode an explicit position. -/
+theorem script_choice (doc script below : Bool) (field : JsonDatum) :
+    scriptPosition doc script (some field) = some below ↔
+    doc = true ∧ script = true ∧ field = .text (scriptName below).toList := by
+  cases field <;> simp [scriptPosition]
+  rename_i chars
+  cases doc <;> cases script <;> cases below <;> simp [scriptName]
+  all_goals
+    split <;> simp_all
+    all_goals
+      first
+      | assumption
+      | (rename_i h; simpa using congrArg String.toList h)
+      | (intro h; subst chars; simp_all)
+
+/-- The original script request without a position always uses the leading side. -/
+theorem script_default (doc script : Bool) :
+    scriptPosition doc script none = some false := by
+  rfl
+
+/-- Scripts meet opposite edges of the body regardless of the leading band and the line origin. -/
+theorem script_edges (vertical : Bool) (start : Int) (before body mark : Nat) :
+    scriptOrigin vertical true start before body mark =
+        start + (if vertical then -((before : Int) + body) else (before : Int) + body) ∧
+    scriptOrigin vertical false start before body mark =
+        start + (if vertical then (mark : Int) - before else (before : Int) - mark) := by
+  cases vertical <;> simp [scriptOrigin, scriptOffset] <;> omega
+
+/-- A document selects the trailing edge explicitly. -/
+private theorem script_choice_witness :
+    scriptPosition true true (some (.text "subscript".toList)) = some true ↔
+    true = true ∧ true = true ∧ JsonDatum.text "subscript".toList = .text (scriptName true).toList :=
+  script_choice true true true (.text "subscript".toList)
+
+/-- A paragraph without a position keeps the original default. -/
+private theorem script_default_witness :
+    scriptPosition false true none = some false :=
+  script_default false true
+
+/-- A 400-unit band and a 1000-unit body separate the two horizontal marks. -/
+private theorem script_edges_witness :
+    scriptOrigin false true 0 400 1000 300 = 0 + ((400 : Int) + 1000) ∧
+    scriptOrigin false false 0 400 1000 300 = 0 + ((400 : Int) - 300) :=
+  script_edges false 0 400 1000 300
+
 end Jlreq.Wire

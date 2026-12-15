@@ -21,6 +21,8 @@ type ruby_run = {
   run_annotation : int * int;  (** A byte range of the annotation's source. *)
 }
 
+type script_position = Superscript | Subscript
+
 type kind =
   | Ruby of {
       ruby_kind : ruby_kind;
@@ -34,7 +36,7 @@ type kind =
   | Furiwake of { columns : int; line_gap : int }
   | Jidori of { cells : int }
   | Reference_mark of { annotation : Model.shaped_text }
-  | Script of { annotation : Model.shaped_text }
+  | Script of { annotation : Model.shaped_text; position : script_position }
 
 type t = {
   range : int * int;

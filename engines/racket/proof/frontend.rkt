@@ -35,7 +35,7 @@
 (define shaped-layout
   (RecordLayout "engines/racket/model.rkt" 'shaped-value '(source size frame clusters)))
 (define annotation-payload-layout
-  (RecordLayout "engines/racket/model.rkt" 'annotation-payload '(annotation)))
+  (RecordLayout "engines/racket/model.rkt" 'annotation-payload '(annotation subscript?)))
 (define paragraph-layout
   (RecordLayout "engines/racket/model.rkt" 'paragraph
                 '(source size frame clusters line-extent breaks constructs tab-stops first-line-indent
@@ -1016,7 +1016,7 @@
   (define constructor (local-structure root-node 'attached))
   (define calls (Findings-calls (scan-node body (lambda ([callee : Node]) (local-constructor? callee constructor)))))
   (match (list parameters calls)
-    [(list (list _para _one _cursor _block writing-mode _designed _offset _count) (list arguments))
+    [(list (list _para _one _cursor _block writing-mode _designed _offset _count _depth) (list arguments))
      (define found (field-owner (record-argument arguments attached-layout 'start) attachment-layout 'start))
      (define environment : ShapeEnvironment (list (cons found 'found) (cons writing-mode 'writing-mode)))
      (for ([field '(end transform)])

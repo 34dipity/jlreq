@@ -4,7 +4,7 @@
 module Model
   ( Unit, Range (..), Size (..), Frame (..), WritingMode (..), Transform (..)
   , Role (..), Cluster (..), ShapedText (..), BreakKind (..), Break (..)
-  , RubyKind (..), RubyRun (..), Construct (..), TabAlignment (..), TabStop (..)
+  , RubyKind (..), RubyRun (..), ScriptPosition (..), Construct (..), TabAlignment (..), TabStop (..)
   , Alignment (..), Style (..), Request (..), Origin (..), Placement (..)
   , Attachment (..), Side (..), Trim (..), Line (..), Severity (..)
   , Diagnostic (..), Response (..), EngineError (..), constructRange
@@ -27,6 +27,7 @@ data BreakKind = Allowed | Mandatory | Discretionary deriving (Eq, Show)
 data Break = Break { breakOffset :: !Int, breakKind :: !BreakKind } deriving (Eq, Show)
 data RubyKind = Mono | Group | Jukugo deriving (Eq, Show)
 data RubyRun = RubyRun { rubyBase :: !Range, rubyAnnotation :: !Range } deriving (Eq, Show)
+data ScriptPosition = Superscript | Subscript deriving (Eq, Show)
 data Construct
   = Ruby !Range !RubyKind !ShapedText ![RubyRun]
   | TateChuYoko !Range
@@ -36,7 +37,7 @@ data Construct
   | Furiwake !Range !Int !Unit
   | Jidori !Range !Int
   | ReferenceMark !Range !ShapedText
-  | Script !Range !ShapedText
+  | Script !Range !ShapedText !ScriptPosition
   deriving (Eq, Show)
 data TabAlignment = TabStart | TabCenter | TabEnd | TabCharacter !Char deriving (Eq, Show)
 data TabStop = TabStop { tabPosition :: !Unit, tabAlignment :: !TabAlignment } deriving (Eq, Show)
@@ -89,7 +90,7 @@ constructRange c = case c of
   Furiwake r _ _ -> r
   Jidori r _ -> r
   ReferenceMark r _ -> r
-  Script r _ -> r
+  Script r _ _ -> r
 
 offLineConstruct :: WritingMode -> Construct -> Bool
 offLineConstruct mode construct = case construct of

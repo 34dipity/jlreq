@@ -3,7 +3,7 @@
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TemplateHaskell #-}
-module Constructs (Piece (..), TabTarget (..), FieldPhase (..), offLineConstruct, offLineAt, lineTabAtom, tabBreakAllowed, tabGap, extentResidual, reservedEndGap, reservedCenterGap, centeredBlockOffset, tabAdvance, tabTargets, pieceAt, bindPieceField, plainPiece, structuralPieces, rubySolidBoundary, annotationTransform, rubySpacing, clearTabFields, annotate) where
+module Constructs (Piece (..), TabTarget (..), FieldPhase (..), offLineConstruct, offLineAt, lineTabAtom, tabBreakAllowed, tabGap, extentResidual, reservedEndGap, reservedCenterGap, centeredBlockOffset, tabAdvance, tabTargets, pieceAt, bindPieceField, plainPiece, structuralPieces, rubySolidBoundary, annotationTransform, rubySpacing, clearTabFields, annotationBands, annotate) where
 
 import Data.List (find, minimumBy, sortOn)
 import qualified Data.Map.Strict as Map
@@ -528,12 +528,23 @@ overhang req atoms before base rubyEm = min rubyEm $ case neighbor of
     kana a = kanaScript a `elem` ["Hiragana","Katakana"]
     kanaScript a = case Text.uncons (atomText a) of Just (c,_) -> fromMaybe "" (lookup True [(fromEnum c >= lo && fromEnum c <= hi,s) | (lo,hi,s) <- scriptRanges]); _ -> ""
 
+isTrailing :: Request -> Attachment -> Bool
+isTrailing req = (\mark -> Map.member (attachmentConstruct mark) trailing)
+  where trailing = Map.fromList [(i,()) | (i,Script _ _ Subscript) <- zip [0..] (requestConstructs req)]
+
+annotationBands :: Request -> [Attachment] -> (Unit,Unit)
+annotationBands req marks = (depth False,depth True)
+  where
+    trailing = isTrailing req
+    depth side = maximum (0:[sizeBlock (attachmentSize a) | a <- marks, trailing a == side])
+
 annotate :: Request -> [Atom] -> [Placement] -> ([Placement],[Attachment],Unit)
-annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeight+room)
+annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeight+room+after)
   where
     leadingShares = snd (rubyPlan req atoms)
     raw = concatMap annotation (zip [0..] (requestConstructs req))
-    room = maximum (0:map (sizeBlock . attachmentSize) raw)
+    (room,after) = annotationBands req raw
+    trailing = isTrailing req
     pieces = structuralPieces req atoms
     baseHeight = maximum (sizeBlock (shapedSize (requestText req)) : map pieceHeight pieces)
     noteCenters = mapMaybe pieceBlockCentering pieces
@@ -548,12 +559,12 @@ annotate req atoms placements = (map shiftBase placements,map raise raw,baseHeig
           Just (TateChuYoko r) | placementTransform p == TateChuYokoTransform ->
             tateChuYokoRightMargin (max 0 (baseHeight-sum [atomRaw a | a <- atoms,contains r (atomRange a)]))
           _ -> 0
-    raise a = a { attachmentBlock=room-sizeBlock (attachmentSize a) }
+    raise a = a { attachmentBlock=if trailing a then room+baseHeight else room-sizeBlock (attachmentSize a) }
     selected range = filter (contains range . placementRange) placements
     annotation :: (Int,Construct) -> [Attachment]
     annotation (i,k) = case k of
       EmphasisDots range mark -> [Attachment i (Range 0 0) (placementInline p+(placementAdvance p-sizeInline size) `quot` 2) 0 0 size (requestWritingMode req) Identity (Just mark) | p <- selected range, let size = Size (parts (sizeInline (placementSize p)) 360) (parts (sizeBlock (placementSize p)) 360)]
-      Script range shape -> centered i range shape
+      Script range shape _ -> centered i range shape
       ReferenceMark range shape -> centered i range shape
       Ruby _ kind shape runs
         | kind == Jukugo && setting (requestStyle req) "ruby.jukugo_layout" == "phonetic" -> phoneticAttachments req atoms placements i shape (rubyRuns req atoms kind shape runs)

@@ -2457,7 +2457,7 @@ let ornamented_attachments (paragraph : Paragraph.t) ~(line_start : int) ~(line_
     (fun construct_ordinal (construct : Construct.t) ->
       let annotation =
         match construct.Construct.kind with
-        | Construct.Script { annotation } -> Some (annotation, false)
+        | Construct.Script { annotation; _ } -> Some (annotation, false)
         | Construct.Reference_mark { annotation } -> Some (annotation, paragraph.Paragraph.on_grid)
         | Construct.Ruby _ | Construct.Tate_chu_yoko | Construct.Warichu | Construct.Formula
         | Construct.Emphasis_dots _ | Construct.Furiwake _ | Construct.Jidori _ -> None
@@ -3257,6 +3257,30 @@ let backtrack (nodes : node option array) : int array =
   in
   Array.of_list (walk (Array.length nodes - 1) [])
 
+let below_base (paragraph : Paragraph.t) (mark : Layout.attachment) =
+  match paragraph.Paragraph.constructs.(mark.Layout.attachment_construct).Construct.kind with
+  | Construct.Script { position = Construct.Subscript; _ } -> true
+  | Construct.Script { position = Construct.Superscript; _ }
+  | Construct.Tate_chu_yoko | Construct.Formula | Construct.Ruby _ | Construct.Warichu
+  | Construct.Furiwake _ | Construct.Jidori _ | Construct.Emphasis_dots _
+  | Construct.Reference_mark _ -> false
+
+let annotation_bands paragraph marks =
+  List.fold_left (fun (before,after) (mark : Layout.attachment) ->
+      let depth = mark.Layout.attachment_size.Model.block in
+      if below_base paragraph mark then before, max after depth
+      else max before depth, after) (0,0) marks
+
+let interlinear_before paragraph (line : Layout.line) =
+  fst (annotation_bands paragraph line.Layout.attachments)
+
+let reserved_depth paragraph (line : Layout.line) depth =
+  let before,after = annotation_bands paragraph line.Layout.attachments in
+  Num.clamp_i32 (depth -| i64 before -| i64 after)
+
+let body_depth paragraph (line : Layout.line) =
+  reserved_depth paragraph line (i64 line.Layout.block_extent)
+
 (** A line as {!place_line} sets it, with the two numbers the rest of composition reads whole where the line reports them clamped (docs/decisions/integer-contract-edges.md). *)
 type placed_line = {
   line : Layout.line;
@@ -3452,12 +3476,7 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     @ emphasis_attachments paragraph ~line_start ~line_end ~block_origin inlines advances
     @ ornamented_attachments paragraph ~line_start ~line_end ~block_origin inlines advances
   in
-  let overhead =
-    List.fold_left
-      (fun widest (attachment : Layout.attachment) ->
-        max widest attachment.Layout.attachment_size.block)
-      0 attachments
-  in
+  let overhead,trailing = annotation_bands paragraph attachments in
   let shift =
     if overhead = 0 then 0
     else
@@ -3474,15 +3493,16 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
         !placed
   in
   let attachments =
-    if shift = 0 then attachments
-    else
-      List.map
-        (fun (attachment : Layout.attachment) ->
-          {
-            attachment with
-            Layout.attachment_block = Num.i32_add attachment.Layout.attachment_block shift;
-          })
-        attachments
+    List.map
+      (fun (mark : Layout.attachment) ->
+        let displacement =
+          if below_base paragraph mark then i64 overhead +| i64 !block_extent
+          else i64 overhead -| i64 mark.Layout.attachment_size.Model.block in
+        let position = match paragraph.Paragraph.writing_mode with
+          | Horizontal_tb -> block_origin +| displacement
+          | Vertical_rl -> block_origin -| displacement in
+        { mark with Layout.attachment_block = Num.clamp_i32 position })
+      attachments
   in
   let range =
     if count = 0 then (0, 0)
@@ -3493,7 +3513,7 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
     hanging_amount paragraph style ~line_end occupied (i64 paragraph.Paragraph.line_extent)
   in
   let width = occupied -| hanging in
-  let depth = i64 !block_extent +| i64 overhead in
+  let depth = i64 !block_extent +| i64 overhead +| i64 trailing in
   let line =
     {
       Layout.line_range = range;
@@ -3531,15 +3551,11 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
   in
   { line; width; depth }
 
-let interlinear_before (_ : Paragraph.t) (line : Layout.line) =
-  List.fold_left (fun largest (mark : Layout.attachment) ->
-      max largest mark.Layout.attachment_size.Model.block) 0 line.Layout.attachments
-
 let page_depth paragraph style ~start ~finish ~line_index ~is_last =
   let line_start = Paragraph.cluster_index_at_or_after paragraph start in
   let line_end = Paragraph.cluster_index_at_or_after paragraph finish in
   let placed = place_line paragraph style ~line_start ~line_end ~line_index ~block_origin:0L ~is_last in
-  Num.clamp_i32 (placed.depth -| i64 (interlinear_before paragraph placed.line))
+  reserved_depth paragraph placed.line placed.depth
 
 let render_measures (source : Paragraph.t) (style : Style.t) (cuts : (int * int * int) array) =
   let lines = ref [] and diagnostics = ref [] in

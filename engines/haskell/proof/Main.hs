@@ -1320,11 +1320,12 @@ checkDomains parsed = do
       mode = "data WritingMode = HorizontalTb | VerticalRl deriving (Eq, Show)"
       frame = "data Frame = FullEm | Proportional | HalfEm deriving (Eq, Ord, Show)"
       transform = "data Transform = Identity | RotateClockwise | TateChuYokoTransform deriving (Eq, Show)"
-      construct = "data Construct = Ruby !Range !RubyKind !ShapedText ![RubyRun] | TateChuYoko !Range | Warichu !Range | Formula !Range | EmphasisDots !Range !Char | Furiwake !Range !Int !Unit | Jidori !Range !Int | ReferenceMark !Range !ShapedText | Script !Range !ShapedText deriving (Eq, Show)"
+      construct = "data Construct = Ruby !Range !RubyKind !ShapedText ![RubyRun] | TateChuYoko !Range | Warichu !Range | Formula !Range | EmphasisDots !Range !Char | Furiwake !Range !Int !Unit | Jidori !Range !Int | ReferenceMark !Range !ShapedText | Script !Range !ShapedText !ScriptPosition deriving (Eq, Show)"
       rubyKind = "data RubyKind = Mono | Group | Jukugo deriving (Eq, Show)"
   unless (named "WritingMode" == [mode]) (fail "WritingMode domain or derived equality differs")
   unless (named "Frame" == [frame]) (fail "Frame domain or derived equality differs")
   unless (named "Transform" == [transform]) (fail "Transform domain differs")
+  unless (named "ScriptPosition" == ["data ScriptPosition = Superscript | Subscript deriving (Eq, Show)"]) (fail "ScriptPosition domain differs")
   unless (named "Construct" == [construct]) (fail "Construct domain differs")
   unless (named "RubyKind" == [rubyKind]) (fail "RubyKind domain differs")
   unless (null [() | L _ (InstD {}) <- declarations]) (fail "explicit Model instances are outside the fragment")
@@ -1737,7 +1738,7 @@ classRangeProducer group = do
       _ -> Left "annotation range projection pattern differs"
     wildcard (L _ (WildPat _)) = True
     wildcard _ = False
-    payloads name = case name of "Ruby" -> 3; "Furiwake" -> 2; "EmphasisDots" -> 1; "Jidori" -> 1; "ReferenceMark" -> 1; "Script" -> 1; _ -> 0
+    payloads name = case name of "Ruby" -> 3; "Furiwake" -> 2; "EmphasisDots" -> 1; "Jidori" -> 1; "ReferenceMark" -> 1; "Script" -> 2; _ -> 0
 
 classCoverage :: ListBindings -> HsGroup GhcRn -> Either String [String]
 classCoverage lists group = case [(matches) | (name,matches) <- functions group,qualified name == "Normalize.contains"] of

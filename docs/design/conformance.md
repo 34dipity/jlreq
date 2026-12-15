@@ -111,6 +111,15 @@ Choose `horizontal-tb` or `vertical-rl` in the required `writing_mode` field.
 Each paragraph has a unique nonempty string `id`, the `kind` value `paragraph`, and a `text` object.
 The object holds the version 1 request fields except for the measure and writing mode, which apply to the entire document.
 
+In a document, a `script` construct can also set `position` to `superscript` or `subscript`.
+Omitting `position` selects `superscript`.
+A superscript touches the top of a horizontal base or the right edge of a vertical base.
+A subscript touches the bottom or left edge, respectively.
+The two sides reserve space independently in the line box.
+Only the leading band contributes to `interlinear_before` on a page.
+The [script position decision](../adr/select-script-positions-in-measured-documents.md) keeps the field exclusive to document scripts.
+The paragraph protocol rejects an explicit position.
+
 Continuous composition returns a null `grid` and an empty `spreads` array.
 Each entry in `lines` or `diagnostics` pairs a `block_id` with the original `line` or `diagnostic`.
 Byte ranges refer to the source of the named paragraph.

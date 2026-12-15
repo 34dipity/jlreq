@@ -146,6 +146,17 @@
         "compact_foot": {"type": "boolean"}
       }
     },
+    "positionedScript": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "range", "annotation", "position"],
+      "properties": {
+        "kind": {"const": "script"},
+        "range": {"$ref": "protocol.schema.json#/$defs/range"},
+        "annotation": {"$ref": "protocol.schema.json#/$defs/shapedText"},
+        "position": {"enum": ["superscript", "subscript"]}
+      }
+    },
     "measuredText": {
       "type": "object",
       "additionalProperties": false,
@@ -156,7 +167,15 @@
         "frame": {"$ref": "protocol.schema.json#/$defs/frame"},
         "clusters": {"type": "array", "items": {"$ref": "protocol.schema.json#/$defs/cluster"}},
         "breaks": {"type": "array", "items": {"$ref": "protocol.schema.json#/$defs/break"}},
-        "constructs": {"type": "array", "items": {"$ref": "protocol.schema.json#/$defs/construct"}},
+        "constructs": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {"$ref": "protocol.schema.json#/$defs/construct"},
+              {"$ref": "#/$defs/positionedScript"}
+            ]
+          }
+        },
         "tab_stops": {"type": "array", "items": {"$ref": "protocol.schema.json#/$defs/tabStop"}},
         "first_line_indent": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
         "alignment": {"enum": ["start", "center", "end", "justify"]},

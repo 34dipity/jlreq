@@ -2,7 +2,7 @@
 --
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 {-# LANGUAGE OverloadedStrings #-}
-module Core (layout, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, lineCost, slice) where
+module Core (layout, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, bodyDepth, lineCost, slice) where
 
 import Data.List (find, minimumBy, sortOn)
 import qualified Data.Map.Strict as Map
@@ -22,10 +22,14 @@ data Measured = Measured
   } deriving (Eq,Show)
 
 interlinearBefore :: Request -> [Attachment] -> Unit
-interlinearBefore _ marks = maximum (0:map (sizeBlock . attachmentSize) marks)
+interlinearBefore req = fst . annotationBands req
+
+bodyDepth :: Request -> Unit -> [Attachment] -> Unit
+bodyDepth req height marks = clamp32 (height-before-after)
+  where (before,after) = annotationBands req marks
 
 pageDepth :: Request -> Measured -> Unit
-pageDepth req geometry = clamp32 (measuredHeight geometry-interlinearBefore req (measuredAttachments geometry))
+pageDepth req geometry = bodyDepth req (measuredHeight geometry) (measuredAttachments geometry)
 
 data Candidate = Candidate { candidateOffset :: !Int, candidateKind :: !BreakKind, candidateTab :: !Bool } deriving (Eq,Show)
 data Kept = Kept { keptOverrun :: !Unit, keptBadness :: !Unit, keptLines :: ![(Int,Int)] } deriving (Eq,Show)
@@ -50,7 +54,7 @@ layout req
   where
     atoms = normalize req
     end = sourceEnd req
-    splitPair = any shapedPairSplit (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])
+    splitPair = any shapedPairSplit (requestText req : [text | construct <- requestConstructs req, text <- case construct of Ruby _ _ annotation _ -> [annotation]; Script _ annotation _ -> [annotation]; ReferenceMark _ annotation -> [annotation]; _ -> []])
     refusals = sortOn id [o | Break o _ <- requestBreaks req, o > 0, k <- requestConstructs req, inside o (constructRange k), refuses k o]
     refuses :: Construct -> Int -> Bool
     refuses Furiwake {} _ = False
