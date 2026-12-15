@@ -3309,6 +3309,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.rule_values"
+module = "Jlreq.Wire"
+statement = "(value : JsonDatum) : suiteRules value = true ↔ ∃ labels : List String, value = .array (labels.map (fun name => .text name.toList)) ∧ labels ≠ [] ∧ labels.Nodup ∧ (labels.all fun name => decide (0 < name.length)) = true"
+type = "∀ (value : Jlreq.Wire.JsonDatum), Iff (@Eq.{1} Bool (Jlreq.Wire.suiteRules value) Bool.true) (@Exists.{1} (List.{0} String) fun (labels : List.{0} String) => And (@Eq.{1} Jlreq.Wire.JsonDatum value (Jlreq.Wire.JsonDatum.array (@List.map.{0, 0} String Jlreq.Wire.JsonDatum (fun (name : String) => Jlreq.Wire.JsonDatum.text (String.toList name)) labels))) (And (@Ne.{1} (List.{0} String) labels (@List.nil.{0} String)) (And (@List.Nodup.{0} String labels) (@Eq.{1} Bool (@List.all.{0} String labels fun (name : String) => @Decidable.decide (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (String.length name)) (Nat.decLt (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (String.length name))) Bool.true))))"
+model = "Jlreq.Wire.suiteRules"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.rule_values_witness"
+rust = "validate_rules"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.rule_readers"
+module = "Jlreq.Wire"
+statement = "(value : JsonDatum) : incrementalRules value = suiteRules value ∧ countedRules value = suiteRules value"
+type = "∀ (value : Jlreq.Wire.JsonDatum), And (@Eq.{1} Bool (Jlreq.Wire.incrementalRules value) (Jlreq.Wire.suiteRules value)) (@Eq.{1} Bool (Jlreq.Wire.countedRules value) (Jlreq.Wire.suiteRules value))"
+model = "Jlreq.Wire.incrementalRules"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.rule_readers_witness"
+rust = "validate_rules"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

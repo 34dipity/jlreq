@@ -75,6 +75,8 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
         ("alternating_leaves", "validate_spreads"),
         ("first_leaf", "validate_spreads"),
         ("fresh_rules", "validate_rules"),
+        ("rule_values", "validate_rules"),
+        ("rule_readers", "validate_rules"),
         ("suite_priority", "request_header"),
         ("recorded_grid", "validate_recorded_document"),
         ("recorded_priority", "request_header"),
@@ -4135,7 +4137,46 @@ fn suite_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     Err(Error::Unsupported("suite metadata validation"))
 }
 
-const LABELS: &str = "def freshRules : List String → List String → Bool
+const LABELS: &str = "def ruleString : JsonDatum → Option String
+  | .text chars => some (String.ofList chars)
+  | _ => none
+
+def collectRules : List JsonDatum → Option (List String)
+  | [] => some []
+  | first :: rest => do
+    let name ← ruleString first
+    let others ← collectRules rest
+    return name :: others
+
+def suiteRules : JsonDatum → Bool
+  | .array items => (do
+      let names ← collectRules items
+      return !names.isEmpty && freshRules [] names).getD false
+  | _ => false
+
+def insertRules (seen : List String) : List JsonDatum → Bool
+  | [] => true
+  | .text chars :: rest =>
+    let label := String.ofList chars
+    decide (0 < label.length) && FRESH && insertRules (label :: seen) rest
+  | _ :: _ => false
+
+def incrementalRules : JsonDatum → Bool
+  | .array items => !items.isEmpty && insertRules [] items
+  | _ => false
+
+def hasRuleText (item : JsonDatum) : Bool :=
+  match ruleString item with
+  | some name => decide (0 < name.length)
+  | none => false
+
+def countedRules : JsonDatum → Bool
+  | .array items =>
+    !items.isEmpty && items.all hasRuleText &&
+      decide (keyCount ((items.filterMap ruleString).map String.toList) = items.length)
+  | _ => false
+
+def freshRules : List String → List String → Bool
   | _, [] => true
   | seen, label :: rest =>
     decide (0 < label.length) && FRESH && freshRules (label :: seen) rest

@@ -4258,4 +4258,150 @@ private theorem json_delivery_pairs_witness :
   json_delivery_pairs (fun _ _ => .inr "{}") [[32],[10,123,125,10],[255]] [[32,10,123],[125],[10,255]]
     [[32,10],[123,125,10],[255]] [[32,10,123,125,10,255]] rfl rfl rfl
 
+/-- Keep the decoded sequence of scalars, including whitespace and embedded NUL. -/
+def ruleString : JsonDatum → Option String
+  | .text chars => some (String.ofList chars)
+  | _ => none
+
+/-- Project all strings or reject the entire array at the first mistyped item. -/
+def collectRules : List JsonDatum → Option (List String)
+  | [] => some []
+  | first :: rest => do
+    let name ← ruleString first
+    let others ← collectRules rest
+    return name :: others
+
+/-- Apply the protocol rule predicate to a nonempty array of strings. -/
+def suiteRules : JsonDatum → Bool
+  | .array items => (do
+      let names ← collectRules items
+      return !names.isEmpty && freshRules [] names).getD false
+  | _ => false
+
+/-- Rust and Racket reject a malformed name before extending the set for the next element. -/
+def insertRules (seen : List String) : List JsonDatum → Bool
+  | [] => true
+  | .text chars :: rest =>
+    let label := String.ofList chars
+    decide (0 < label.length) && !seen.contains label && insertRules (label :: seen) rest
+  | _ :: _ => false
+
+/-- The two incremental readers require at least one insertion. -/
+def incrementalRules : JsonDatum → Bool
+  | .array items => !items.isEmpty && insertRules [] items
+  | _ => false
+
+/-- Only a nonempty string can be a rule name. -/
+def hasRuleText (item : JsonDatum) : Bool :=
+  match ruleString item with
+  | some name => decide (0 < name.length)
+  | none => false
+
+/-- Haskell and OCaml count distinct names after checking all element types and lengths. -/
+def countedRules : JsonDatum → Bool
+  | .array items =>
+    !items.isEmpty && items.all hasRuleText &&
+      decide (keyCount ((items.filterMap ruleString).map String.toList) = items.length)
+  | _ => false
+
+/-- Collection reconstructs every input node in its original position. -/
+private theorem collect_same (items : List JsonDatum) (names : List String) :
+    collectRules items = some names ↔ items = names.map (fun name => .text name.toList) := by
+  induction items generalizing names with
+  | nil => cases names <;> simp [collectRules]
+  | cons first rest ih =>
+    cases first <;> cases names <;>
+      simp [collectRules,ruleString,Option.bind_eq_some_iff,ih]
+    rename_i chars name tail
+    have eq : String.ofList chars = name ↔ chars = name.toList := by
+      simpa using (@String.toList_inj (String.ofList chars) name).symm
+    rw [eq,and_comm]
+
+/-- A missing string rejects both the incremental and cardinality-based scans. -/
+private theorem collect_reject (items : List JsonDatum) (bad : collectRules items = none) (seen : List String) :
+    insertRules seen items = false ∧ items.all hasRuleText = false := by
+  induction items generalizing seen with
+  | nil => contradiction
+  | cons first rest ih =>
+    cases first with
+    | text chars =>
+      have miss : collectRules rest = none := by
+        cases remaining : collectRules rest with
+        | none => rfl
+        | some names => simp [collectRules,ruleString,remaining] at bad
+      have h := ih miss (String.ofList chars :: seen)
+      simp [insertRules,h]
+    | _ => exact ⟨rfl,rfl⟩
+
+/-- Projecting a typed array and inserting each name use the same evolving set. -/
+private theorem insert_names (seen names : List String) :
+    insertRules seen (names.map (fun name => .text name.toList)) = freshRules seen names := by
+  induction names generalizing seen with
+  | nil => rfl
+  | cons name rest ih => simp [insertRules,freshRules,ih]
+
+/-- Decoding each Unicode scalar sequence preserves distinctions between names. -/
+private theorem distinct_scalars (names : List String) :
+    (names.map String.toList).Nodup ↔ names.Nodup := by
+  induction names with
+  | nil => simp
+  | cons name rest ih =>
+    simp [List.nodup_cons,ih,String.toList_inj]
+
+/-- A successful projection loses no names, so a size comparison proves uniqueness. -/
+private theorem count_names (names : List String) :
+    countedRules (.array (names.map (fun name => .text name.toList))) =
+      (!names.isEmpty && freshRules [] names) := by
+  have projected : (names.map (fun name => JsonDatum.text name.toList)).filterMap ruleString = names := by
+    induction names with
+    | nil => rfl
+    | cons name rest ih => simp [ruleString,ih]
+  have count := (count_bound (names.map String.toList)).2
+  rw [List.length_map,distinct_scalars] at count
+  rw [Bool.eq_iff_iff]
+  simp [countedRules,projected,hasRuleText,ruleString,fresh_rules]
+  exact ⟨fun h => ⟨h.1.1, count.mp h.2.symm, h.1.2⟩,
+    fun h => ⟨⟨h.1,h.2.2⟩,(count.mpr h.2.1).symm⟩⟩
+
+/-- Every accepted rules field consists of its original distinct nonempty strings. -/
+theorem rule_values (value : JsonDatum) :
+    suiteRules value = true ↔
+      ∃ labels : List String, value = .array (labels.map (fun name => .text name.toList)) ∧
+        labels ≠ [] ∧ labels.Nodup ∧ (labels.all fun name => decide (0 < name.length)) = true := by
+  cases value with
+  | array items =>
+    simp only [JsonDatum.array.injEq,← collect_same,suiteRules]
+    cases h : collectRules items <;> simp [fresh_rules]
+  | _ => simp [suiteRules]
+
+/-- A nonempty array cannot contain even one number in place of a label. -/
+private theorem rule_values_witness :
+    suiteRules (.array [.number 1]) = true ↔
+      ∃ labels : List String, JsonDatum.array [.number 1] = .array (labels.map (fun name => .text name.toList)) ∧
+        labels ≠ [] ∧ labels.Nodup ∧ (labels.all fun name => decide (0 < name.length)) = true :=
+  rule_values (.array [.number 1])
+
+/-- Incremental insertion and counting the set both implement the typed rule check. -/
+theorem rule_readers (value : JsonDatum) :
+    incrementalRules value = suiteRules value ∧ countedRules value = suiteRules value := by
+  cases value with
+  | array items =>
+    cases collected : collectRules items with
+    | none =>
+      have no := collect_reject items collected []
+      simp [incrementalRules,suiteRules,countedRules,no,collected]
+    | some names =>
+      have original := (collect_same items names).mp collected
+      subst items
+      simp [incrementalRules,insert_names,count_names,suiteRules,collected]
+  | _ => exact ⟨rfl,rfl⟩
+
+/-- Two names sharing a Unicode prefix are distinct. -/
+private theorem rule_readers_witness :
+    incrementalRules (.array [.text ['注'],.text ['注','記']]) =
+      suiteRules (.array [.text ['注'],.text ['注','記']]) ∧
+    countedRules (.array [.text ['注'],.text ['注','記']]) =
+      suiteRules (.array [.text ['注'],.text ['注','記']]) :=
+  rule_readers (.array [.text ['注'],.text ['注','記']])
+
 end Jlreq.Wire
