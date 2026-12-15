@@ -5043,7 +5043,13 @@ fn page_sequence_keeps_interlinear_annotations_out_of_the_cell_advance() {
     let plan = PagePlan::new(grid);
     let mut composer = Composer::new();
     for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-        let mark = shaped("※", Frame::FullEm, 400).expect("mark");
+        let mark = ShapedText::new(
+            "※",
+            Size::square(400).expect("size"),
+            Frame::FullEm,
+            [Cluster::new(0..3, InlineExtent::from_units(400))],
+        )
+        .expect("mark");
         let ruby = Ruby::new(
             RubyKind::Group,
             0..3,
@@ -5070,7 +5076,11 @@ fn page_sequence_keeps_interlinear_annotations_out_of_the_cell_advance() {
                 .expect("page");
             let position = blocks[1].positions()[0];
             assert_eq!(position.page(), second_page);
-            let slot = if second_page == 1 { 1 } else { 0 };
+            assert_eq!(
+                position.interlinear_before().units(),
+                if second_page == 1 { depth } else { 0 }
+            );
+            let slot = i32::from(second_page == 1);
             assert_eq!(
                 position.origin(),
                 grid.position(mode, 0, slot).expect("cell").origin()

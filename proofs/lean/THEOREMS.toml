@@ -2817,6 +2817,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.retained_bands"
+module = "Jlreq.PageGrid"
+statement = "(body annotation script mirrored : Nat) (included : script ≤ annotation) : (bandDepth body annotation script mirrored).1 + script = annotation ∧ (bandDepth body annotation script mirrored).2 = min 2147483647 (body + script + mirrored)"
+type = ""
+model = "Jlreq.PageGrid.bandDepth"
+spec = "4.5.1"
+witness = "Jlreq.PageGrid.retained_bands_witness"
+rust = "from_bands"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.mark_advance"
+module = "Jlreq.PageGrid"
+statement = "(em gap mark : Nat) (positive : 0 < em) (fits : em ≤ 2147483647) : (bandDepth em mark 0 0).1 = mark ∧ coveringLines (bandDepth em mark 0 0).2 em gap = 1"
+type = ""
+model = "Jlreq.PageGrid.bandDepth"
+spec = "4.2.3"
+witness = "Jlreq.PageGrid.mark_advance_witness"
+rust = "from_bands"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

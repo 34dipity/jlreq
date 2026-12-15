@@ -2885,13 +2885,13 @@ mod tests {
         ),
         (
             "crates/jlreq-core/src/region/page_plan.rs",
-            "line.block_extent() > block_extent(self.grid.em())",
-            "line.block_extent() >= block_extent(self.grid.em())",
+            "block.max_reserved > block_extent(self.grid.em())",
+            "block.max_reserved >= block_extent(self.grid.em())",
         ),
         (
             "crates/jlreq-core/src/region/page_plan.rs",
-            "cursor.closing_line(index, count)?",
-            "cursor.closing_line(0, count)?",
+            ".closing_line(index, count)?",
+            ".closing_line(0, count)?",
         ),
         (
             "crates/jlreq-core/src/region/page_plan.rs",
@@ -3674,6 +3674,23 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        ("Ok(depth.reserved)", "Ok(depth.full.narrow())"),
+        (
+            "result.max_reserved.max(depth.reserved)",
+            "result.max_reserved.min(depth.reserved)",
+        ),
+        (
+            "position.with_interlinear(depth.before)",
+            "position.with_interlinear(BlockExtent::zero())",
+        ),
+        (
+            "cell.with_interlinear(row.interlinear_before())",
+            "cell.with_interlinear(BlockExtent::zero())",
+        ),
+        (
+            "cursor.advanced_by(depth.full)",
+            "cursor.advanced_by(WideExtent::from_extent(depth.reserved))",
+        ),
         ("on_grid: true,", "on_grid: false,"),
         (
             ".reserve_notes((occupied, edge.state.remaining), &edge.state.spans, range)",
@@ -6243,6 +6260,42 @@ mod tests {
             "mark_origin(end, annotation_extent)",
             "mark_origin(start, annotation_extent)",
         )]);
+    }
+
+    #[test]
+    fn page_marks_cannot_displace_the_grid_or_shrink_script_space() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/pipeline/placement.rs",
+                "clamped_sub(WideExtent::from_extent(script))",
+                "clamped_sub(WideExtent::from_extent(mirrored))",
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/placement.rs",
+                "reserved: full.clamped_sub(before).narrow(),",
+                "reserved: full.narrow(),",
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/placement.rs",
+                "self.script_extent = self.script_extent.max(placed);",
+                "self.script_extent = self.script_extent.min(placed);",
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/placement.rs",
+                "if matches!(run.kind, OrnamentKind::Script(_)) {",
+                "if matches!(run.kind, OrnamentKind::Reference) {",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid.rs",
+                "self.interlinear = before;",
+                "self.interlinear = BlockExtent::zero();",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan.rs",
+                ".with_interlinear(position.interlinear_before());",
+                ".with_interlinear(BlockExtent::zero());",
+            ),
+        ]);
     }
 
     #[test]
