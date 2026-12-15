@@ -47,6 +47,61 @@ fn page_grid_uses_only_the_intervening_gaps_on_each_axis() -> Result<(), Fixture
 }
 
 #[test]
+fn page_grid_omits_a_number_only_beside_an_object_on_its_edge() -> Result<(), FixtureError> {
+    use jlreq_core::{LabelPosition, PageLabels, Size};
+    let grid = PageGrid::new(8, 4, 6, 1)?;
+    let size = Size::new(InlineExtent::from_units(8), block(6))?;
+    let labels = PageLabels::new(Some(size), Some(size))
+        .with_positions(LabelPosition::BottomOuter, LabelPosition::BottomOuter);
+    for (page, x, y, number, head) in [
+        (1, 24, 40, None, 24),
+        (1, 17, 40, None, 24),
+        (1, 16, 40, Some(24), 4),
+        (1, 24, 39, Some(24), 4),
+        (2, 7, 40, None, 0),
+        (2, 8, 40, Some(0), 20),
+    ] {
+        let origins = grid
+            .place_labels_around(
+                (WritingMode::HorizontalTb, page),
+                labels,
+                &[((x, y), Size::square(8)?)],
+            )
+            .map_err(|e| FixtureError::Mismatch(e.to_string()))?;
+        ensure_eq!(origins.page_number().map(|p| p.coordinates().0), number);
+        ensure_eq!(
+            origins.running_head().map(|p| p.coordinates().0),
+            Some(head)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn page_grid_checks_the_physical_edge_in_vertical_books() -> Result<(), FixtureError> {
+    use jlreq_core::{LabelPosition, PageLabels, Size};
+    let grid = PageGrid::new(8, 12, 6, 1)?;
+    let size = Size::square(8)?;
+    let object = Size::new(InlineExtent::from_units(12), block(4))?;
+    for (position, page, x, y, show) in [
+        (LabelPosition::TopOuter, 1, 8, 0, false),
+        (LabelPosition::BottomOuter, 1, 8, 84, false),
+        (LabelPosition::BottomOuter, 1, 8, 83, true),
+        (LabelPosition::ForeEdge, 1, 0, 37, false),
+        (LabelPosition::ForeEdge, 1, 0, 36, true),
+        (LabelPosition::ForeEdge, 2, 44, 48, false),
+        (LabelPosition::ForeEdge, 2, 43, 48, true),
+    ] {
+        let labels = PageLabels::new(None, Some(size)).with_positions(position, position);
+        let origins = grid
+            .place_labels_around((WritingMode::VerticalRl, page), labels, &[((x, y), object)])
+            .map_err(|e| FixtureError::Mismatch(e.to_string()))?;
+        ensure_eq!(origins.page_number().is_some(), show);
+    }
+    Ok(())
+}
+
+#[test]
 fn page_grid_preserves_a_single_cell_and_rejects_invalid_geometry() -> Result<(), FixtureError> {
     let maximum = PageGrid::new(i32::MAX, 1, 1, 1)?
         .with_gaps(block(i32::MAX), InlineExtent::from_units(i32::MAX))?;
