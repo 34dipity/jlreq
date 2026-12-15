@@ -1929,21 +1929,14 @@ pub(super) struct LineDepth {
 }
 
 impl LineDepth {
-    fn from_bands(
-        body: BlockExtent,
-        annotation: BlockExtent,
-        script: BlockExtent,
-        mirrored: BlockExtent,
-    ) -> Self {
+    fn from_bands(body: BlockExtent, annotation: BlockExtent, mirrored: BlockExtent) -> Self {
         let full = WideExtent::from_extent(body)
             .clamped_add(WideExtent::from_extent(annotation))
             .clamped_add(WideExtent::from_extent(mirrored));
-        let before =
-            WideExtent::from_extent(annotation).clamped_sub(WideExtent::from_extent(script));
         Self {
             full,
-            before: before.narrow(),
-            reserved: full.clamped_sub(before).narrow(),
+            before: annotation,
+            reserved: body,
         }
     }
 }
@@ -1967,7 +1960,6 @@ pub(super) fn place_attachments(
         trace,
         attachment_extent: BlockExtent::zero(),
         mirrored_extent: BlockExtent::zero(),
-        script_extent: BlockExtent::zero(),
         ruby_plans: exact.ruby.map(|ruby| ruby.constructs.into_iter()),
     };
     paragraph.collect_constructs_overlapping(context.start, context.end, construct_ordinals);
@@ -1981,7 +1973,6 @@ pub(super) fn place_attachments(
         line: placed_line,
         attachment_extent,
         mirrored_extent,
-        script_extent,
         ruby_plans,
         ..
     } = frame;
@@ -1990,12 +1981,7 @@ pub(super) fn place_attachments(
             crate::InvariantId::ClusterSourceInvalid,
         ));
     }
-    let depth = LineDepth::from_bands(
-        placed_line.block_extent,
-        attachment_extent,
-        script_extent,
-        mirrored_extent,
-    );
+    let depth = LineDepth::from_bands(placed_line.block_extent, attachment_extent, mirrored_extent);
     placed_line.block_extent = depth.full.narrow();
     let annotation_side = match paragraph.writing_mode {
         WritingMode::HorizontalTb => WideExtent::from_extent(attachment_extent),
@@ -2011,7 +1997,6 @@ struct AttachmentFrame<'a> {
     trace: &'a mut Trace,
     attachment_extent: BlockExtent,
     mirrored_extent: BlockExtent,
-    script_extent: BlockExtent,
     ruby_plans: Option<vec::IntoIter<PlannedRubyConstruct>>,
 }
 
@@ -2196,9 +2181,6 @@ impl AttachmentFrame<'_> {
             self.mirrored_extent = self.mirrored_extent.max(placed);
         } else {
             self.attachment_extent = self.attachment_extent.max(placed);
-            if matches!(run.kind, OrnamentKind::Script(_)) {
-                self.script_extent = self.script_extent.max(placed);
-            }
         }
         if self.trace.wants(Categories::ORNAMENT) {
             let fact = match run.kind {

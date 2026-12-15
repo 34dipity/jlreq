@@ -2819,8 +2819,8 @@ exported = true
 [[theorem]]
 name = "Jlreq.PageGrid.retained_bands"
 module = "Jlreq.PageGrid"
-statement = "(body annotation script mirrored : Nat) (included : script ≤ annotation) : (bandDepth body annotation script mirrored).1 + script = annotation ∧ (bandDepth body annotation script mirrored).2 = min 2147483647 (body + script + mirrored)"
-type = "∀ (body annotation script mirrored : Nat) (included : @LE.le.{0} Nat instLENat script annotation), And (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@Prod.fst.{0, 0} Nat Nat (Jlreq.PageGrid.bandDepth body annotation script mirrored)) script) annotation) (@Eq.{1} Nat (@Prod.snd.{0, 0} Nat Nat (Jlreq.PageGrid.bandDepth body annotation script mirrored)) (@Min.min.{0} Nat instMinNat (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647))) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) body script) mirrored)))"
+statement = "(body annotation mirrored : Nat) : (bandDepth body annotation mirrored).1 = annotation ∧ (bandDepth body annotation mirrored).2.1 = body ∧ (bandDepth body annotation mirrored).2.2 = body + annotation + mirrored"
+type = "∀ (body annotation mirrored : Nat), And (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.bandDepth body annotation mirrored)) annotation) (And (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.bandDepth body annotation mirrored))) body) (@Eq.{1} Nat (@Prod.snd.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.bandDepth body annotation mirrored))) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) body annotation) mirrored)))"
 model = "Jlreq.PageGrid.bandDepth"
 spec = "4.5.1"
 witness = "Jlreq.PageGrid.retained_bands_witness"
@@ -2831,8 +2831,8 @@ exported = true
 [[theorem]]
 name = "Jlreq.PageGrid.mark_advance"
 module = "Jlreq.PageGrid"
-statement = "(em gap mark : Nat) (positive : 0 < em) (fits : em ≤ 2147483647) : (bandDepth em mark 0 0).1 = mark ∧ coveringLines (bandDepth em mark 0 0).2 em gap = 1"
-type = "∀ (em gap mark : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em) (fits : @LE.le.{0} Nat instLENat em (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))), And (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat Nat (Jlreq.PageGrid.bandDepth em mark (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))) mark) (@Eq.{1} Nat (Jlreq.PageGrid.coveringLines (@Prod.snd.{0, 0} Nat Nat (Jlreq.PageGrid.bandDepth em mark (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))) em gap) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))"
+statement = "(em gap mark : Nat) (positive : 0 < em) : (bandDepth em mark 0).1 = mark ∧ coveringLines (bandDepth em mark 0).2.1 em gap = 1"
+type = "∀ (em gap mark : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em), And (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.bandDepth em mark (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))))) mark) (@Eq.{1} Nat (Jlreq.PageGrid.coveringLines (@Prod.fst.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.bandDepth em mark (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))))) em gap) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1))))"
 model = "Jlreq.PageGrid.bandDepth"
 spec = "4.2.3"
 witness = "Jlreq.PageGrid.mark_advance_witness"
@@ -3665,6 +3665,30 @@ model = "Jlreq.Wire.rustWire"
 spec = "docs/design/conformance.md#versioning"
 witness = "Jlreq.Wire.early_pairs_witness"
 rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.script_advance"
+module = "Jlreq.PageGrid"
+statement = "(em gap mark script mirrored : Nat) (positive : 0 < em) : (bandDepth em (max mark script) mirrored).1 = max mark script ∧ coveringLines (bandDepth em (max mark script) mirrored).2.1 em gap = 1 ∧ (bandDepth em (max mark script) mirrored).2.2 = em + max mark script + mirrored"
+type = "∀ (em gap mark script mirrored : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em), And (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.bandDepth em (@Max.max.{0} Nat Nat.instMax mark script) mirrored)) (@Max.max.{0} Nat Nat.instMax mark script)) (And (@Eq.{1} Nat (Jlreq.PageGrid.coveringLines (@Prod.fst.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.bandDepth em (@Max.max.{0} Nat Nat.instMax mark script) mirrored))) em gap) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (@Eq.{1} Nat (@Prod.snd.{0, 0} Nat Nat (@Prod.snd.{0, 0} Nat (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.bandDepth em (@Max.max.{0} Nat Nat.instMax mark script) mirrored))) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) em (@Max.max.{0} Nat Nat.instMax mark script)) mirrored)))"
+model = "Jlreq.PageGrid.bandDepth"
+spec = "4.5.1"
+witness = "Jlreq.PageGrid.script_advance_witness"
+rust = "from_bands"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.script_edge"
+module = "Jlreq.PageGrid"
+statement = "(vertical : Bool) (em before after : Nat) (slot origin : Int × Int) (visible : 0 < after) : if vertical then (onPage vertical em (markedSlot vertical before slot) origin (origin.1 - before - em - after, origin.2)).1 < slot.1 else slot.2 + em < (onPage vertical em (markedSlot vertical before slot) origin (origin.1, origin.2 + before + em + after)).2"
+type = "∀ (vertical : Bool) (em before after : Nat) (slot origin : Prod.{0, 0} Int Int) (visible : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) after), @ite.{1} Prop (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) (@LT.lt.{0} Int Int.instLTInt (@Prod.fst.{0, 0} Int Int (Jlreq.PageGrid.onPage vertical (@Nat.cast.{0} Int instNatCastInt em) (Jlreq.PageGrid.markedSlot vertical before slot) origin (@Prod.mk.{0, 0} Int Int (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) (@Prod.fst.{0, 0} Int Int origin) (@Nat.cast.{0} Int instNatCastInt before)) (@Nat.cast.{0} Int instNatCastInt em)) (@Nat.cast.{0} Int instNatCastInt after)) (@Prod.snd.{0, 0} Int Int origin)))) (@Prod.fst.{0, 0} Int Int slot)) (@LT.lt.{0} Int Int.instLTInt (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@Prod.snd.{0, 0} Int Int slot) (@Nat.cast.{0} Int instNatCastInt em)) (@Prod.snd.{0, 0} Int Int (Jlreq.PageGrid.onPage vertical (@Nat.cast.{0} Int instNatCastInt em) (Jlreq.PageGrid.markedSlot vertical before slot) origin (@Prod.mk.{0, 0} Int Int (@Prod.fst.{0, 0} Int Int origin) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@Prod.snd.{0, 0} Int Int origin) (@Nat.cast.{0} Int instNatCastInt before)) (@Nat.cast.{0} Int instNatCastInt em)) (@Nat.cast.{0} Int instNatCastInt after))))))"
+model = "Jlreq.PageGrid.markedSlot"
+spec = "4.5.1"
+witness = "Jlreq.PageGrid.script_edge_witness"
+rust = "at_page_point"
 vectors = "none"
 exported = true
 

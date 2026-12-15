@@ -1776,6 +1776,30 @@ fn label_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn protruding_scripts(en: &str, ja: &str) -> bool {
+    ordered_passages(
+        en,
+        ja,
+        &[
+            (
+                "objects might jut into the interlinear space",
+                "文字の大きさなどにより行間にはみ出して配置する場合がある",
+            ),
+            ("Ornament characters", "添え字"),
+            (
+                "the very top line of the hanmen or column area, the part of the object that juts out is set outside of the hanmen or column area",
+                "はみ出した部分を先頭行に接する版面又は段の領域の外側に配置する",
+            ),
+            ("ornamented characters", "添え字"),
+            (
+                "the very end line of the hanmen or column area, the part of the objects that juts out is set outside of the hanmen or column area",
+                "はみ出した部分を末尾行に接する版面又は段の領域の外側に配置する",
+            ),
+            ("ornamented characters", "添え字"),
+        ],
+    )
+}
+
 fn interlinear_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     require(
         "4.2.3",
@@ -1802,6 +1826,12 @@ fn interlinear_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
             )
         },
     );
+    for (name, model) in [
+        ("Jlreq.PageGrid.script_advance", "bandDepth"),
+        ("Jlreq.PageGrid.script_edge", "markedSlot"),
+    ] {
+        require("4.5.1", name, model, protruding_scripts);
+    }
     for (name, model) in [
         ("Jlreq.PageGrid.retained_bands", "bandDepth"),
         ("Jlreq.PageGrid.interlinear_cells", "markedSlot"),

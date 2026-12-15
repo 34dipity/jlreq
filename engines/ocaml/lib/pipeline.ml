@@ -3531,18 +3531,9 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
   in
   { line; width; depth }
 
-let interlinear_before (paragraph : Paragraph.t) (line : Layout.line) =
-  let room, scripts =
-    List.fold_left (fun (all,kept) (mark : Layout.attachment) ->
-        let size = mark.Layout.attachment_size.Model.block in
-        let index = mark.Layout.attachment_construct in
-        let retained = match paragraph.Paragraph.constructs.(index).Construct.kind with
-          | Construct.Script _ -> max kept size
-          | Construct.Tate_chu_yoko | Construct.Formula | Construct.Ruby _ | Construct.Warichu
-          | Construct.Furiwake _ | Construct.Jidori _ | Construct.Emphasis_dots _
-          | Construct.Reference_mark _ -> kept in
-        max all size, retained) (0,0) line.Layout.attachments in
-  room - scripts
+let interlinear_before (_ : Paragraph.t) (line : Layout.line) =
+  List.fold_left (fun largest (mark : Layout.attachment) ->
+      max largest mark.Layout.attachment_size.Model.block) 0 line.Layout.attachments
 
 let page_depth paragraph style ~start ~finish ~line_index ~is_last =
   let line_start = Paragraph.cluster_index_at_or_after paragraph start in

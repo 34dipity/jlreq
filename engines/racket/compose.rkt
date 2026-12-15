@@ -2972,17 +2972,9 @@
        (visit)])))
 
 (: interlinear-before (-> paragraph line Integer))
-(define (interlinear-before para row)
-  (define-values (room script)
-    (for/fold ([all : Integer 0] [kept : Integer 0])
-              ([mark (in-list (line-attachments row))])
-      (define depth (extent-block (attached-size mark)))
-      (define script?
-        (for/or : Boolean ([one (in-list (paragraph-constructs para))]
-                           [index : Natural (in-naturals)])
-          (and (= index (attached-construct mark)) (eq? (construct-kind one) 'script))))
-      (values (max all depth) (if script? (max kept depth) kept))))
-  (- room script))
+(define (interlinear-before _para row)
+  (for/fold ([room : Integer 0]) ([mark (in-list (line-attachments row))])
+    (max room (extent-block (attached-size mark)))))
 
 (: reserved-depth (-> paragraph line Integer))
 (define (reserved-depth para row)

@@ -22,11 +22,7 @@ data Measured = Measured
   } deriving (Eq,Show)
 
 interlinearBefore :: Request -> [Attachment] -> Unit
-interlinearBefore req marks = maximum (0:map depth marks)-maximum (0:scripts)
-  where
-    depth = sizeBlock . attachmentSize
-    indices = Map.fromList [(i,()) | (i,Script {}) <- zip [0..] (requestConstructs req)]
-    scripts = [depth a | a <- marks, Map.member (attachmentConstruct a) indices]
+interlinearBefore _ marks = maximum (0:map (sizeBlock . attachmentSize) marks)
 
 pageDepth :: Request -> Measured -> Unit
 pageDepth req geometry = clamp32 (measuredHeight geometry-interlinearBefore req (measuredAttachments geometry))

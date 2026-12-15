@@ -2086,40 +2086,35 @@ private theorem mark_head_witness :
     markOrigin 1000 1200 = 0 ∧ 1000 < markOrigin 1000 1200 + 1200 :=
   mark_head 1000 1200 (by decide)
 
-/-- The annotation excess and the grid advance under the signed 32-bit result limit. -/
-def bandDepth (body annotation script mirrored : Nat) : Nat × Nat :=
-  let before := annotation - script
-  (before, min 2147483647 (body + annotation + mirrored - before))
+/-- Record the leading offset, the depth charged to the page and the complete drawing depth. -/
+def bandDepth (body annotation mirrored : Nat) : Nat × Nat × Nat :=
+  (annotation, body, body + annotation + mirrored)
 
-/-- Section 4.5.1 places only the excess beyond an existing script reservation outside the grid. -/
-theorem retained_bands (body annotation script mirrored : Nat) (included : script ≤ annotation) :
-    (bandDepth body annotation script mirrored).1 + script = annotation ∧
-    (bandDepth body annotation script mirrored).2 = min 2147483647 (body + script + mirrored) := by
-  unfold bandDepth
-  dsimp
-  omega
+/-- Section 4.5.1 charges only the body while keeping both protruding bands in the line box. -/
+theorem retained_bands (body annotation mirrored : Nat) :
+    (bandDepth body annotation mirrored).1 = annotation ∧
+    (bandDepth body annotation mirrored).2.1 = body ∧
+    (bandDepth body annotation mirrored).2.2 = body + annotation + mirrored := by
+  exact ⟨rfl, rfl, rfl⟩
 
-/-- Three hundred units of the space above the base are reserved independently. -/
+/-- A leading mark and a trailing subscript extend a single body box. -/
 private theorem retained_bands_witness :
-    (bandDepth 1000 500 300 100).1 + 300 = 500 ∧
-    (bandDepth 1000 500 300 100).2 = min 2147483647 (1000 + 300 + 100) :=
-  retained_bands 1000 500 300 100 (by decide)
+    (bandDepth 1000 500 100).1 = 500 ∧
+    (bandDepth 1000 500 100).2.1 = 1000 ∧
+    (bandDepth 1000 500 100).2.2 = 1000 + 500 + 100 :=
+  retained_bands 1000 500 100
 
 /-- Section 4.2.3 keeps a reference mark outside the first cell without consuming another row. -/
-theorem mark_advance (em gap mark : Nat) (positive : 0 < em) (fits : em ≤ 2147483647) :
-    (bandDepth em mark 0 0).1 = mark ∧
-    coveringLines (bandDepth em mark 0 0).2 em gap = 1 := by
-  obtain ⟨pos, depth⟩ := retained_bands em mark 0 0 (Nat.zero_le _)
-  have contained : min 2147483647 em = em := by omega
-  simp [contained] at pos depth
-  rw [depth]
-  exact ⟨pos, (single_cell em em gap positive positive).mpr (Nat.le_refl _)⟩
+theorem mark_advance (em gap mark : Nat) (positive : 0 < em) :
+    (bandDepth em mark 0).1 = mark ∧
+    coveringLines (bandDepth em mark 0).2.1 em gap = 1 := by
+  exact ⟨rfl, (single_cell em em gap positive positive).mpr (Nat.le_refl _)⟩
 
 /-- A two-fifths mark leaves the line pitch unchanged. -/
 private theorem mark_advance_witness :
-    (bandDepth 1000 400 0 0).1 = 400 ∧
-    coveringLines (bandDepth 1000 400 0 0).2 1000 500 = 1 :=
-  mark_advance 1000 500 400 (by decide) (by decide)
+    (bandDepth 1000 400 0).1 = 400 ∧
+    coveringLines (bandDepth 1000 400 0).2.1 1000 500 = 1 :=
+  mark_advance 1000 500 400 (by decide)
 
 /-- Translate the outer edge past the reading space without moving the body grid. -/
 def markedSlot (vertical : Bool) (before : Nat) (slot : Int × Int) : Int × Int :=
@@ -2151,6 +2146,36 @@ private theorem interlinear_cells_witness :
 private theorem interlinear_edge_witness :
     24 + 16 < (onPage true 16 (markedSlot true 8 (24, 0)) (0, 0) (0, 0)).1 :=
   interlinear_edge true 16 8 (24, 0) (0, 0) (by decide)
+
+/-- Section 4.5.1 keeps both scripts outside the body pitch even when a taller mark shares the line. -/
+theorem script_advance (em gap mark script mirrored : Nat) (positive : 0 < em) :
+    (bandDepth em (max mark script) mirrored).1 = max mark script ∧
+    coveringLines (bandDepth em (max mark script) mirrored).2.1 em gap = 1 ∧
+    (bandDepth em (max mark script) mirrored).2.2 = em + max mark script + mirrored := by
+  exact ⟨rfl, (single_cell em em gap positive positive).mpr (Nat.le_refl _), rfl⟩
+
+/-- Two scripts and a smaller leading mark fit a single row. -/
+private theorem script_advance_witness :
+    (bandDepth 1000 (max 250 400) 300).1 = max 250 400 ∧
+    coveringLines (bandDepth 1000 (max 250 400) 300).2.1 1000 500 = 1 ∧
+    (bandDepth 1000 (max 250 400) 300).2.2 = 1000 + max 250 400 + 300 :=
+  script_advance 1000 500 250 400 300 (by decide)
+
+/-- A subscript extends below a horizontal row or to the left of a vertical row. -/
+theorem script_edge (vertical : Bool) (em before after : Nat) (slot origin : Int × Int)
+    (visible : 0 < after) :
+    if vertical then
+      (onPage vertical em (markedSlot vertical before slot) origin
+        (origin.1 - before - em - after, origin.2)).1 < slot.1
+    else
+      slot.2 + em < (onPage vertical em (markedSlot vertical before slot) origin
+        (origin.1, origin.2 + before + em + after)).2 := by
+  cases vertical <;> simp [onPage, markedSlot] <;> omega
+
+/-- The trailing script extends beyond the bottom of a single horizontal row. -/
+private theorem script_edge_witness :
+    0 + (1000 : Int) < (onPage false 1000 (markedSlot false 400 (0, 0)) (0, 0) (0, 1700)).2 :=
+  script_edge false 1000 400 300 (0, 0) (0, 0) (by decide)
 
 /-- Round toward the closer whole endnote cell and prefer the larger indent on a tie. -/
 def endnoteFirst (span body cell : Nat) : Nat :=
