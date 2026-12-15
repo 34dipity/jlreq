@@ -2855,6 +2855,109 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn recorded_object_changes() -> [(&'static str, &'static str); 17] {
+        [
+            (
+                "(\"leading_rule\",(== Boolean True))",
+                "(\"leading_rule\",(== Boolean False))",
+            ),
+            (
+                "(\"block_id\",hasText), (\"offset\",suiteOrdinal)",
+                "(\"block_id\",hasText), (\"offset\",hasText)",
+            ),
+            ("suiteAddress Null = True", "suiteAddress Null = False"),
+            (
+                "suiteOrdinal a && suiteOrdinal b",
+                "suiteOrdinal a && suiteOrdinal a",
+            ),
+            (
+                "\"after-reference\",\"column-foot\",\"next-column\",\"inline-start\",\"inline-end\"",
+                "\"after-reference\",\"column-foot\",\"next-column\",\"inline-start\",\"inline\"",
+            ),
+            (
+                "let boolean (Boolean _) = True",
+                "let boolean (Boolean _) = False",
+            ),
+            (
+                "other = lookup \"previous\" fields /= Just Null",
+                "other = lookup \"previous\" fields == Just Null",
+            ),
+            (
+                "trailing = lookup \"next\" fields == Just Null",
+                "trailing = lookup \"next\" fields /= Just Null",
+            ),
+            ("a < b && (a > 0) == other", "a <= b && (a > 0) == other"),
+            (
+                "if other then (== Boolean False) else boolean",
+                "if other then (== Boolean True) else boolean",
+            ),
+            ("(\"header\",boolean)", "(\"footer\",boolean)"),
+            (
+                "if trailing then (== Boolean True) else boolean",
+                "if trailing then (== Boolean False) else boolean",
+            ),
+            (
+                "maybe False (isRight . nonNegative) (lookup \"x\" row)",
+                "maybe True (isRight . nonNegative) (lookup \"x\" row)",
+            ),
+            (
+                "length row == 6 && suitePicture plate",
+                "length row == 7 && suitePicture plate",
+            ),
+            (
+                "length row == 6 && suiteTable table",
+                "length row == 6 && suitePicture table",
+            ),
+            (
+                "(lookup \"illustration\" row, lookup \"table\" row)",
+                "(lookup \"table\" row, lookup \"illustration\" row)",
+            ),
+            (
+                "(Object row) = do\n  StringValue key <- lookup \"block_id\" row",
+                "(Object row) = do\n  StringValue key <- lookup \"leading_id\" row",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn the_renamed_object_rows_bind_the_table_rules_and_picture_placement() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-object").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("object reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = recorded_object_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let leading = extract("leading-rule").expect("leading rule");
+        assert_eq!(leading, "leading-rule\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse leading rule");
+        let flipped = extract("leading-rule").expect("reversed leading");
+        assert_eq!(flipped, "leading-rule\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore leading");
+        let restored = extract("leading-rule").expect("restored predicate");
+        assert_eq!(restored, leading);
+    }
+
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn the_renamed_document_refusal_preserves_each_code_and_offset_test() {
