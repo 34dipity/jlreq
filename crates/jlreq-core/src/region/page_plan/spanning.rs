@@ -1,0 +1,248 @@
+// SPDX-FileCopyrightText: 2026 jlreq contributors
+//
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+//! Turn preceding body lines before a column-spanning heading in JLReq §4.1.11.
+
+use super::{PageCursor, PagePlan, PageSlot, SpanningHeading};
+use crate::model::{InputError, InputErrorCode, WritingMode};
+use crate::region::HeadingStart;
+use alloc::vec::Vec;
+
+impl PagePlan {
+    /// Reserve adjacent columns for a heading at a zero-based paragraph index.
+    ///
+    /// # Errors
+    ///
+    /// Returns an input error for incompatible reservations or a span outside the page.
+    pub fn with_spanning_heading(
+        mut self,
+        index: usize,
+        heading: SpanningHeading,
+    ) -> Result<Self, InputError> {
+        if heading.measure(self.grid).is_none() {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "a spanning heading must fit the page",
+            ));
+        }
+        self = self.with_heading(index, heading.heading())?;
+        self.spans.insert(index, heading);
+        Ok(self)
+    }
+
+    pub(crate) fn spanning(&self, index: usize) -> Option<SpanningHeading> {
+        self.spans.get(&index).copied()
+    }
+
+    pub(crate) fn spanning_measure(
+        &self,
+        heading: SpanningHeading,
+    ) -> Option<crate::axis::InlineExtent> {
+        heading.measure(self.grid)
+    }
+
+    pub(crate) fn has_spans(&self) -> bool {
+        !self.spans.is_empty()
+    }
+}
+
+/// The suffix before a heading, in source order.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BodyFold {
+    first: PageSlot,
+    through: usize,
+    pub(crate) count: usize,
+    rows: usize,
+}
+
+impl BodyFold {
+    pub(crate) fn heading(self) -> Option<PageSlot> {
+        let Ok(rows) = i32::try_from(self.rows) else {
+            return None;
+        };
+        Some(PageSlot {
+            used: self.first.used.checked_add(rows)?,
+            ..self.first
+        })
+    }
+
+    pub(crate) fn line(self, index: usize) -> Option<PageSlot> {
+        if index >= self.count {
+            return None;
+        }
+        let ordinal = self
+            .first
+            .ordinal
+            .checked_add(index.checked_div(self.rows)?)?;
+        let Ok(offset) = i32::try_from(index.checked_rem(self.rows)?) else {
+            return None;
+        };
+        Some(PageSlot {
+            ordinal,
+            used: self.first.used.checked_add(offset)?,
+        })
+    }
+}
+
+/// Store only columns that already contain lines or a reservation.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct SpanColumns {
+    movable: Vec<PageSlot>,
+    fixed: Option<PageSlot>,
+    reserved: Vec<(usize, usize, i32)>,
+}
+
+impl SpanColumns {
+    pub(crate) fn start(&self, mut at: PageSlot) -> PageSlot {
+        for &(first, end, used) in &self.reserved {
+            if (first..end).contains(&at.ordinal) {
+                at.used = at.used.max(used);
+            }
+        }
+        at
+    }
+
+    fn page(&mut self, plan: &PagePlan, at: PageSlot) -> Option<()> {
+        let Ok(columns) = usize::try_from(plan.grid.columns()) else {
+            return None;
+        };
+        let page = at.ordinal.checked_sub(at.ordinal.checked_rem(columns)?)?;
+        if self.movable.first().is_some_and(|p| p.ordinal < page) {
+            self.movable.clear();
+        }
+        self.reserved.retain(|&(_, end, _)| end > page);
+        self.fixed = self.fixed.filter(|p| p.ordinal >= page);
+        Some(())
+    }
+
+    pub(crate) fn record(
+        &mut self,
+        plan: &PagePlan,
+        slots: (PageSlot, PageSlot),
+        unobstructed: bool,
+    ) -> Option<()> {
+        if !plan.has_spans() {
+            return Some(());
+        }
+        let (at, after) = slots;
+        self.page(plan, after)?;
+        if unobstructed
+            && plan.bands.is_empty()
+            && after.ordinal == at.ordinal
+            && at.used.checked_add(1) == Some(after.used)
+        {
+            self.movable.push(at);
+        } else {
+            self.movable.clear();
+            self.fixed = Some(after);
+        }
+        Some(())
+    }
+
+    pub(crate) fn reserve(
+        &mut self,
+        plan: &PagePlan,
+        fold: BodyFold,
+        after: PageSlot,
+    ) -> Option<()> {
+        self.page(plan, after)?;
+        self.movable.clear();
+        self.fixed = Some(after);
+        self.reserved
+            .push((after.ordinal, fold.through, after.used));
+        Some(())
+    }
+
+    fn over(&self, heading: SpanningHeading, first: usize, lines: i32) -> Option<BodyFold> {
+        let Ok(columns) = usize::try_from(heading.columns()) else {
+            return None;
+        };
+        let through = first.checked_add(columns)?;
+        let mut first_slot = PageSlot {
+            ordinal: first,
+            used: 0,
+        };
+        if let Some(fixed) = self.fixed {
+            if fixed.ordinal > first {
+                return None;
+            }
+            if fixed.ordinal == first {
+                first_slot.used = fixed.used;
+            }
+        }
+        for &(start, end, used) in &self.reserved {
+            if start < through && first < end {
+                first_slot.used = first_slot.used.max(used);
+            }
+        }
+        let prior = self.movable.partition_point(|at| at.ordinal < first);
+        let count = self.movable.len().checked_sub(prior)?;
+        let fold = BodyFold {
+            first: first_slot,
+            through,
+            count,
+            rows: count.div_ceil(columns),
+        };
+        let bottom = fold
+            .heading()?
+            .used
+            .checked_add(heading.heading().line_span())?;
+        (bottom < lines).then_some(fold)
+    }
+
+    pub(crate) fn turn(
+        &self,
+        plan: &PagePlan,
+        head: (SpanningHeading, WritingMode),
+        at: PageSlot,
+    ) -> Option<BodyFold> {
+        let (heading, mode) = head;
+        let grid = plan.grid;
+        let Ok(columns) = usize::try_from(grid.columns()) else {
+            return None;
+        };
+        let policy = heading.heading().start();
+        let cursor = PageCursor::resume(grid, mode, at)
+            .heading_start(policy)?
+            .slot();
+        let column = cursor.ordinal.checked_rem(columns)?;
+        let page = cursor.ordinal.checked_sub(column)?;
+        let next = page.checked_add(columns)?;
+        let Ok(local) = i32::try_from(column) else {
+            return None;
+        };
+        let Ok(preferred) = usize::try_from(heading.first_column(grid, local, cursor.used)?) else {
+            return None;
+        };
+        let initial = page.checked_add(preferred)?;
+        let explicit = heading.requested_column().is_some();
+        let first = if !explicit && policy == HeadingStart::Column {
+            cursor.ordinal
+        } else {
+            initial
+        };
+        let options = [
+            Some(first),
+            first.checked_add(1),
+            cursor.ordinal.checked_add(1),
+        ];
+        for start in options.into_iter().flatten() {
+            if explicit && start != initial {
+                continue;
+            }
+            if let Some(fold) = self.over(heading, start, grid.lines_per_column())
+                && fold.through <= next
+                && (policy == HeadingStart::Auto
+                    || fold.heading()?.used == 0_i32 && start >= cursor.ordinal)
+            {
+                return Some(fold);
+            }
+        }
+        let Ok(offset) = usize::try_from(heading.requested_column().unwrap_or(0_i32)) else {
+            return None;
+        };
+        self.over(heading, next.checked_add(offset)?, grid.lines_per_column())
+    }
+}

@@ -3675,6 +3675,41 @@ mod tests {
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
         (
+            "steps.partition_point(|step| step.paragraph_index < edge.step.paragraph_index)",
+            "steps.len()",
+        ),
+        ("step.at = fold.line(index)?;", "step.at = fold.line(0)?;"),
+        (
+            "self.state.active.is_empty()\n            && self.step.tables.is_empty()",
+            "!self.state.active.is_empty()\n            && self.step.tables.is_empty()",
+        ),
+        (
+            ".record(plan, (self.step.at, after), free)",
+            ".record(plan, (self.step.at, after), false)",
+        ),
+        (
+            "edge.track_columns(work.plan, active.is_empty())?;",
+            "edge.track_columns(work.plan, false)?;",
+        ),
+        (
+            "let start = state.spans.start(start);\n            self.charge_line(work, line)?;\n            let Some((_, initial))",
+            "let start = start;\n            self.charge_line(work, line)?;\n            let Some((_, initial))",
+        ),
+        (
+            "strip.measure = measure;",
+            "strip.measure = work.paragraph.text.size().inline();",
+        ),
+        ("edge.fold = Some(fold);", "edge.fold = None;"),
+        (
+            ".reserve(plan, fold, edge.state.at)",
+            ".reserve(plan, fold, state.at)",
+        ),
+        ("edge.step.at = start;", "edge.step.at = state.at;"),
+        (
+            "heading.heading().with_start(HeadingStart::Auto)",
+            "heading.heading().with_start(HeadingStart::Recto)",
+        ),
+        (
             "if state.inline_rows.is_empty() &&",
             "if !state.inline_rows.is_empty() &&",
         ),
@@ -3692,7 +3727,14 @@ mod tests {
             "edge.step.heading = Some(centers);",
             "edge.step.heading = None;",
         ),
-        ("edge.state.keep = true;", "edge.state.keep = false;"),
+        (
+            "\n                edge.state.keep = true;",
+            "\n                edge.state.keep = false;",
+        ),
+        (
+            "\n            edge.state.keep = true;",
+            "\n            edge.state.keep = false;",
+        ),
         (
             "!state.keep || state.active.is_empty()",
             "!state.keep && state.active.is_empty()",
@@ -3832,17 +3874,29 @@ mod tests {
             "let keep = false;",
         ),
         (
-            "edge.state.heading = depths;",
-            "edge.state.heading = Vec::new();",
+            "\n            edge.state.heading = depths;",
+            "\n            edge.state.heading = Vec::new();",
+        ),
+        (
+            "\n                edge.state.heading = depths;",
+            "\n                edge.state.heading = Vec::new();",
         ),
         ("strip.after = strip.at;", "strip.at = strip.after;"),
         (
-            "edge.step.heading = Some(positions);",
-            "edge.step.heading = None;",
+            "\n            edge.step.heading = Some(positions);",
+            "\n            edge.step.heading = None;",
         ),
         (
-            "let mut depths = state.heading.clone();",
-            "let mut depths = Vec::new();",
+            "\n                edge.step.heading = Some(positions);",
+            "\n                edge.step.heading = None;",
+        ),
+        (
+            "\n        let mut depths = state.heading.clone();",
+            "\n        let mut depths = Vec::new();",
+        ),
+        (
+            "\n            let mut depths = state.heading.clone();",
+            "\n            let mut depths = Vec::new();",
         ),
         (
             "&& state.remaining.is_none()) || state.keep",

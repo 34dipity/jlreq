@@ -14,8 +14,9 @@ use crate::layout::{Diagnostic, DiagnosticCode, Layout, Severity};
 use crate::limits::{ComposeError, InvariantId};
 use crate::paragraph::{Paragraph, Widow};
 use crate::region::{
-    BlockHeading, HeadingStart, Illustration, IllustrationPosition, InlineHeading, LineSpace,
-    NoteRow, PageError, PageLayout, PagePlan, PagePosition, PageSlot, Reservation,
+    BlockHeading, BodyFold, HeadingStart, Illustration, IllustrationPosition, InlineHeading,
+    LineSpace, NoteRow, PageError, PageLayout, PagePlan, PagePosition, PageSlot, Reservation,
+    SpanColumns, SpanningHeading,
 };
 use crate::style::Style;
 use crate::trace::{SearchCost, Trace};
@@ -42,6 +43,7 @@ struct State {
     remaining: Option<BlockExtent>,
     trail: Vec<Trail>,
     booked: Option<PageSlot>,
+    spans: SpanColumns,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
@@ -90,6 +92,7 @@ struct Advance {
     state: State,
     step: Step,
     shift: Option<i32>,
+    fold: Option<BodyFold>,
     cost: SearchCost,
     space: u128,
 }
@@ -121,6 +124,22 @@ struct Ceilings {
 }
 
 impl Advance {
+    fn track_columns(&mut self, plan: &PagePlan, unobstructed: bool) -> Result<(), ComposeError> {
+        let after = PagePlan::reserved(self.state.at, &self.state.active);
+        let free = unobstructed
+            && self.step.released.is_empty()
+            && self.state.active.is_empty()
+            && self.step.tables.is_empty()
+            && self.step.pictures.is_empty()
+            && self.step.notes.is_empty()
+            && self.state.remaining.is_none()
+            && self.state.booked.is_none();
+        self.state
+            .spans
+            .record(plan, (self.step.at, after), free)
+            .ok_or_else(invalid)
+    }
+
     fn record_line(&mut self, work: &Work<'_>, movable: bool) -> Option<()> {
         let start = (work.index, self.step.line.source_start);
         if movable
@@ -266,6 +285,17 @@ impl Path {
 
     fn extend(&self, edge: &Advance) -> Option<Self> {
         let mut steps = self.steps.clone();
+        if let Some(fold) = edge.fold {
+            let end =
+                steps.partition_point(|step| step.paragraph_index < edge.step.paragraph_index);
+            for (index, step) in steps
+                .get_mut(end.checked_sub(fold.count)?..end)?
+                .iter_mut()
+                .enumerate()
+            {
+                step.at = fold.line(index)?;
+            }
+        }
         steps.push(edge.step.clone());
         if let Some(first) = edge.shift {
             let source = edge.step.at.ordinal;
@@ -389,6 +419,7 @@ impl State {
                 table_split: false,
                 remaining: self.remaining_at(strip.at),
                 booked: if moved { None } else { self.booked },
+                spans: self.spans.clone(),
                 trail: if moved {
                     Vec::new()
                 } else {
@@ -399,6 +430,7 @@ impl State {
             },
             step,
             shift: None,
+            fold: None,
             cost,
             space,
         })
@@ -722,6 +754,9 @@ impl Composer {
         if let Some(heading) = work.plan.inline_heading(work.index) {
             return self.inline_candidates(work, state, (line, heading));
         }
+        if let Some(heading) = work.plan.spanning(work.index) {
+            return self.spanning_candidates(work, state, (line, heading));
+        }
         if let Some(heading) = work.plan.heading(work.index) {
             return self.heading_candidates(work, state, (line, heading));
         }
@@ -737,6 +772,7 @@ impl Composer {
             .filter(|_| !state.keep || state.active.is_empty())
             .and_then(PageSlot::next);
         for start in [Some(at), next, beyond].into_iter().flatten() {
+            let start = state.spans.start(start);
             self.charge_line(work, line)?;
             let Some((_, initial)) = work.plan.fit(start, work.paragraph.text.size().block())
             else {
@@ -770,6 +806,7 @@ impl Composer {
             }
             self.attach_pictures(work, &mut edge, !state.keep && active.is_empty())?;
             if self.attach_tables(work, &mut edge)? {
+                edge.track_columns(work.plan, active.is_empty())?;
                 out.push(edge);
             }
         }
@@ -890,6 +927,7 @@ impl Composer {
             ..line
         };
         for at in [Some(first), next].into_iter().flatten() {
+            let at = state.spans.start(at);
             self.charge_line(work, row)?;
             let Some((_, measure)) = work.plan.fit(at, work.paragraph.text.size().block()) else {
                 continue;
@@ -924,12 +962,65 @@ impl Composer {
                 edge.step.heading = Some(centers);
                 edge.state.keep = true;
                 edge.state.trail.clear();
+                edge.track_columns(work.plan, false)?;
             } else {
                 edge.state.inline_rows = rows;
             }
             out.push(edge);
         }
         Ok(out)
+    }
+
+    fn spanning_candidates(
+        &mut self,
+        work: &mut Work<'_>,
+        state: &State,
+        row: (CandidateLine, SpanningHeading),
+    ) -> Result<Vec<Advance>, PageError> {
+        let (line, heading) = row;
+        let mode = work.paragraph.writing_mode;
+        let plan = work.plan;
+        let first = PagePlan::reserved(state.at, &state.active);
+        let Some(fold) = state.spans.turn(plan, (heading, mode), first) else {
+            return Ok(Vec::new());
+        };
+        self.charge_line(work, line)?;
+        self.charge_transitions(state.heading.len())?;
+        let start = fold.heading().ok_or_else(invalid)?;
+        let measure = plan.spanning_measure(heading).ok_or_else(invalid)?;
+        work.paragraph.line_extent = measure;
+        let mut depths = state.heading.clone();
+        depths.push(self.page_depth(work, line)?);
+        let block = heading.heading().with_start(HeadingStart::Auto);
+        let Some((mut strip, positions)) = plan.heading_space((block, mode), start, &depths) else {
+            return Ok(Vec::new());
+        };
+        if !plan.above_notes(strip.after, state.remaining_at(start), true) {
+            return Ok(Vec::new());
+        }
+        strip.measure = measure;
+        if !line.is_last {
+            strip.at = state.at;
+            strip.after = state.at;
+        } else if start.ordinal < state.at.ordinal {
+            strip.at = state.at;
+        }
+        let mut edge = self.price_slot(work, state, (line, strip))?;
+        edge.step.at = start;
+        if line.is_last {
+            self.charge_transitions(fold.count)?;
+            edge.fold = Some(fold);
+            edge.step.heading = Some(positions);
+            edge.state
+                .spans
+                .reserve(plan, fold, edge.state.at)
+                .ok_or_else(invalid)?;
+            edge.state.keep = true;
+            edge.state.trail.clear();
+        } else {
+            edge.state.heading = depths;
+        }
+        Ok(alloc::vec![edge])
     }
 
     fn heading_candidates(
@@ -951,6 +1042,7 @@ impl Composer {
             None
         };
         for start in [Some(first), next].into_iter().flatten() {
+            let start = state.spans.start(start);
             self.charge_line(work, line)?;
             self.charge_transitions(state.heading.len())?;
             let mut depths = state.heading.clone();
@@ -989,6 +1081,7 @@ impl Composer {
             if line.is_last {
                 edge.step.heading = Some(positions);
                 self.attach_pictures(work, &mut edge, false)?;
+                edge.track_columns(work.plan, false)?;
             } else {
                 edge.state.heading = depths;
             }

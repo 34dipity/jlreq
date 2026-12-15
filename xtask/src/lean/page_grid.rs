@@ -2911,6 +2911,7 @@ impl PagePlan {
             relative: Vec::new(),
             tables: Vec::new(),
             headings: BTreeMap::new(),
+            spans: BTreeMap::new(),
             inline_headings: BTreeMap::new(),
             illustrations: Vec::new(),
             orphan: 1,
@@ -2938,6 +2939,7 @@ impl PagePlan {
             || (self.orphan, self.widow) != (1, 1)
             || !self.bands.is_empty()
             || !self.inline_headings.is_empty()
+            || self.has_spans()
             || !self.illustrations.is_empty()
             || !self.relative.is_empty()
             || !self.notes.is_empty()
@@ -3916,7 +3918,7 @@ impl PageCursor {
         }
     }
 
-    fn heading_start(self, boundary: HeadingStart) -> Option<Self> {
+    pub(in crate::region) fn heading_start(self, boundary: HeadingStart) -> Option<Self> {
         let cursor = self.available()?;
         if boundary == HeadingStart::Auto {
             return Some(cursor);

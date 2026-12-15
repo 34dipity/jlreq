@@ -18,10 +18,10 @@
 mod grid;
 mod page_plan;
 
+pub(crate) use page_plan::{BodyFold, LineSpace, NoteRow, PageSlot, Reservation, SpanColumns};
 pub use page_plan::{
     IllustrationSide, InlineHeading, PageError, PageLayout, PagePlan, WrappedIllustration,
 };
-pub(crate) use page_plan::{LineSpace, NoteRow, PageSlot, Reservation};
 
 pub use grid::{
     BlockHeading, DividableTable, FootnoteLine, FootnotePlacement, HeadingStart, IllustratedRow,

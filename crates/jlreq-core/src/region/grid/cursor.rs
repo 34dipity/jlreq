@@ -200,7 +200,7 @@ impl PageCursor {
         }
     }
 
-    fn heading_start(self, boundary: HeadingStart) -> Option<Self> {
+    pub(in crate::region) fn heading_start(self, boundary: HeadingStart) -> Option<Self> {
         let cursor = self.available()?;
         if boundary == HeadingStart::Auto {
             return Some(cursor);

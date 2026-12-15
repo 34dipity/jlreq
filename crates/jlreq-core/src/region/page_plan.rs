@@ -6,7 +6,7 @@
 
 use super::{
     BREAK_PENALTY, BlockHeading, FootnotePlacement, PageCursor, PageGrid, PagePosition,
-    slack_demerits,
+    SpanningHeading, slack_demerits,
 };
 use crate::axis::{BlockExtent, ExactBlockExtent, InlineExtent, block_extent};
 use crate::layout::Layout;
@@ -20,6 +20,8 @@ mod footnotes;
 mod inline_heading;
 pub use inline_heading::InlineHeading;
 mod relative;
+mod spanning;
+pub(crate) use spanning::{BodyFold, SpanColumns};
 mod tables;
 mod wrapping;
 pub(crate) use footnotes::NoteRow;
@@ -43,6 +45,7 @@ pub struct PagePlan {
     relative: Vec<relative::Relative>,
     tables: Vec<tables::Table>,
     headings: BTreeMap<usize, BlockHeading>,
+    spans: BTreeMap<usize, SpanningHeading>,
     inline_headings: BTreeMap<usize, InlineHeading>,
     illustrations: Vec<((usize, usize), usize, WrappedIllustration)>,
     orphan: u16,
@@ -198,6 +201,7 @@ impl PagePlan {
             relative: Vec::new(),
             tables: Vec::new(),
             headings: BTreeMap::new(),
+            spans: BTreeMap::new(),
             inline_headings: BTreeMap::new(),
             illustrations: Vec::new(),
             orphan: 1,
@@ -211,6 +215,7 @@ impl PagePlan {
             || (self.orphan, self.widow) != (1, 1)
             || !self.bands.is_empty()
             || !self.inline_headings.is_empty()
+            || self.has_spans()
             || !self.illustrations.is_empty()
             || !self.relative.is_empty()
             || !self.notes.is_empty()

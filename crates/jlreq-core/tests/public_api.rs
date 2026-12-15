@@ -4819,6 +4819,21 @@ fn page_sequence_keeps_the_cut_in_on_one_page_and_allows_a_compact_foot() {
         .expect_err("run-in");
 }
 
+fn spanning_sample(
+    mode: WritingMode,
+    n: usize,
+    boundary: fn(usize) -> Break,
+) -> Result<Paragraph, jlreq_core::InputError> {
+    let text = "日".repeat(n);
+    Paragraph::builder(
+        shaped(&text, Frame::FullEm, 1_000)?,
+        jlreq_core::InlineExtent::from_units(4_000),
+    )
+    .writing_mode(mode)
+    .breaks(text.char_indices().skip(1).map(|(i, _)| boundary(i)))
+    .build()
+}
+
 /// Figure 228 leaves the missing lines in the last column before the heading.
 #[test]
 fn page_sequence_turns_text_before_a_spanning_heading_and_resumes_below_it() {
@@ -4837,26 +4852,9 @@ fn page_sequence_turns_text_before_a_spanning_heading_and_resumes_below_it() {
         .expect("spanning heading");
     let style = Style::default();
     for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-        let paragraph = |n, title| {
-            let text = "日".repeat(n);
-            Paragraph::builder(
-                shaped(&text, Frame::FullEm, 1_000).expect("text"),
-                InlineExtent::from_units(4_000),
-            )
-            .writing_mode(mode)
-            .breaks(text.char_indices().skip(1).map(|(i, _)| {
-                if title {
-                    Break::allowed(i)
-                } else {
-                    Break::mandatory(i)
-                }
-            }))
-            .build()
-            .expect("paragraph")
-        };
-        let front = paragraph(7, false);
-        let label = paragraph(12, true);
-        let body = paragraph(10, false);
+        let front = spanning_sample(mode, 7, Break::mandatory).expect("preceding text");
+        let label = spanning_sample(mode, 12, Break::allowed).expect("title");
+        let body = spanning_sample(mode, 10, Break::mandatory).expect("body");
         let pages = Composer::new()
             .compose_page_sequence(
                 &[(&front, &style), (&label, &style), (&body, &style)],
