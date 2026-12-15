@@ -3309,15 +3309,29 @@ mod tests {
         }
         write::file(&file, source.as_bytes()).expect("restore reader");
         assert_eq!(extract("json").expect("restored decoder"), original);
+        let separator_reader = crate::reader_proof::Reader::OcamlSeparator;
         let separator = extract("first-separator").expect("separator");
         assert_eq!(separator, "first-separator\t0\n");
+        separator_reader
+            .check(project, &separator, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the separator predicate");
         let (before, after) = changes[0];
         write::file(&file, source.replace(before, after).as_bytes()).expect("reverse separator");
         let flipped = extract("first-separator").expect("reversed separator");
         assert_eq!(flipped, "first-separator\t1\n");
+        separator_reader
+            .check(
+                project,
+                &flipped,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("reject the reversed separator predicate");
         write::file(&file, source.as_bytes()).expect("restore separator");
         let restored = extract("first-separator").expect("restored predicate");
         assert_eq!(restored, separator);
+        separator_reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the restored predicate");
     }
 
     #[test]

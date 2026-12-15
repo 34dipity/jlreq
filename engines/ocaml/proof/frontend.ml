@@ -1301,6 +1301,9 @@ module Reader = struct
       | Extent of bool option ref
       | Leading of bool option ref
       | Set_member of string * string
+      | Set_call of string * string * form list
+      | Fold_option of form * form
+      | Together of (string * form) list * form
       | External of Uid.t
       | Text of string
       | Get of string
@@ -1335,13 +1338,15 @@ module Reader = struct
 
     type context = { datum : Path.t; cursor : Path.t; mutable width : int option }
 
-    let type_path info name =
+    let declared_type items name =
       match List.concat_map (fun item -> match item.str_desc with
         | Tstr_type (_,declarations) -> List.filter_map (fun d ->
             if Ident.name d.typ_id = name then Some (Path.Pident d.typ_id) else None) declarations
-        | _ -> []) (implementation info).str_items with
+        | _ -> []) items with
       | [path] -> path
       | _ -> refuse "reader type is absent or ambiguous"
+
+    let type_path info = declared_type (implementation info).str_items
 
     let result_type path typ = match Types.get_desc typ with
       | Types.Tconstr (actual,_,_) -> check (Path.same path actual)
@@ -1444,6 +1449,9 @@ module Reader = struct
       | Record_error uid,Texp_construct (_,ctor,[]) -> check (Uid.equal uid ctor.cstr_uid)
       | Set_member (key,field),Texp_ident (Path.Pdot (Path.Pident id,name),_,_) ->
           check (name = field && Ident.same id (List.assoc key env))
+      | Set_call (key,name,items),Texp_apply (callee,args) ->
+          visit (Set_member (key,name)) callee;
+          fields items (positional args)
       | Leading choice,Texp_construct (_,tag,[]) ->
           check (Option.is_none !choice && (tag.cstr_name = "true" || tag.cstr_name = "false"));
           constructor ctx tag.cstr_name tag;
@@ -1467,6 +1475,10 @@ module Reader = struct
       | Primitive names,Texp_ident (path,_,_) -> check (resolved path ("Stdlib" :: names))
       | Exposed (uid,items),Texp_apply (callee,args) when called uid callee ->
           fields items (positional args)
+      | Fold_option (missing,present),Texp_apply ({exp_desc=Texp_ident (path,_,_);_},
+          [(Labelled "none",Arg a);(Labelled "some",Arg b)])
+        when resolved path ["Stdlib";"Option";"fold"] ->
+          visit missing a; visit present b
       | Options (missing,present,input),Texp_apply ({exp_desc=Texp_ident (path,_,_);_},
           [(Labelled "none",Arg a);(Labelled "some",Arg b);(Nolabel,Arg c)])
         when resolved path ["Stdlib";"Option";"fold"] ->
@@ -1520,6 +1532,9 @@ module Reader = struct
           visit test scrutinee;
           check (List.length choices = List.length branches);
           List.iter2 (read_case ctx env) choices branches
+      | Together (bindings,body),_ ->
+          let local,tail = document_bindings ctx env bindings actual in
+          read ctx local body tail
       | Let (key,init,body),Texp_let (Nonrecursive,[item],tail) ->
           visit init item.vb_expr;
           read ctx ((key,variable item.vb_pat) :: env) body tail
@@ -1541,6 +1556,16 @@ module Reader = struct
       | Texp_function (params,Tfunction_body body) ->
           read ctx (parameters ctx env args params) expected body
       | _ -> refuse "missing reader function"
+
+    (** Verify simultaneous definitions in the outer scope and use their identities in the body. *)
+    and document_bindings ctx env fields item =
+      match item.exp_desc with
+      | Texp_let (Nonrecursive,defs,body) when List.length fields = List.length defs ->
+          let bind (key,expected) def =
+            read ctx env expected def.vb_expr;
+            key,variable def.vb_pat in
+          List.map2 bind fields defs @ env,body
+      | _ -> refuse "reader document bindings differ"
 
     let reader = Name "reader"
     let at = Get "at"
@@ -1782,7 +1807,7 @@ module Reader = struct
             | Tstr_value (Nonrecursive,bindings) -> bindings
             | _ -> []) body.str_items in
           let sets = List.map (fun name -> name,ordered_set body.str_items name) ["Keys";"Marks"] in
-          (match errors with [bad] -> bindings,bad,sets | _ -> refuse "reader record exception differs")
+          (match errors with [bad] -> bindings,bad,sets,declared_type body.str_items "part" | _ -> refuse "reader record exception differs")
       | _ -> refuse "reader expected response module differs"
 
     let member key args = Exposed (exported json key,args)
@@ -1968,16 +1993,6 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       | Texp_sequence (first,next) -> read ctx env test first; next
       | _ -> refuse "reader document sequence differs"
 
-    (** Verify simultaneous definitions in the outer scope and use their identities in the body. *)
-    let document_bindings ctx env fields item =
-      match item.exp_desc with
-      | Texp_let (Nonrecursive,defs,body) when List.length fields = List.length defs ->
-          let bind (key,expected) def =
-            read ctx env expected def.vb_expr;
-            key,variable def.vb_pat in
-          List.map2 bind fields defs @ env,body
-      | _ -> refuse "reader document bindings differ"
-
     (** The two address components are independent and only the first fragment may have a caption. *)
     let object_helpers ctx env definitions =
       let verify = inspect ctx env definitions in
@@ -2010,10 +2025,127 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       verify "fragment" (Closure ([item],Let ("flag",test,body)));
       match !leading with Some reversed -> reversed | None -> refuse "missing table rule"
 
+    let note_field record key = Local ("field",[record;Text key])
+    let note_raw record key = Local ("raw",[record;Text key])
+    let note_sum x y = Standard (["Int64";"add"],[x;y])
+    let note_null value = member "is_null" [value]
+    let note_steps = List.fold_right ( >> )
+    let note_lets = List.fold_right (fun (key,value) body -> Let (key,value,body))
+    let note_all = List.fold_right both
+    let note_require test = Local ("require",[test])
+    let note_count value size = Local ("count",[value;size])
+    let note_fresh key set = Standard (["not"],[Set_call ("Keys","mem",[key;set])])
+
+    (** A vertical separator fits after the line, while a horizontal separator fits above it. *)
+    let note_helpers ctx env definitions part =
+      let verify = inspect ctx env definitions in
+      let side = Name "side" and row = Name "row" and data = Name "data" and rule = Name "rule" in
+      let length = Name "length" and positive = Name "positive" in
+      let shape = closed ["x",length;"y",length;"length",positive;"thickness",positive] [rule] in
+      let x = note_raw rule "x" and y = note_raw rule "y" and width = note_raw rule "thickness" in
+      let edge = note_sum (note_raw row "x") (note_raw data "block_extent") in
+      let vertical = both (binary ">=" x edge) (binary "<=" (note_sum x width) (Wide 2147483647L)) in
+      let horizontal = binary "<=" (note_sum y width) (note_raw row "y") in
+      verify "separator" (Closure ([side;row;data;rule],both shape (choose side vertical horizontal)));
+      let p = Name "part" in
+      verify "closed_part" (Fold_option (truth,Closure ([p],note_null (Project (part,"after",p)))))
+
+    (** A body row records every cluster start, preserves the margin and closes the endnote. *)
+    let body_row =
+      let key = Name "key" and set = Name "set" and cluster = Name "cluster" in
+      let ids = Name "ids" and margin = Name "margin" and ending = Name "ending" in
+      let valid = note_all [Local ("elsewhere",[margin]);Local ("closed_part",[ending])]
+                    (note_fresh key ids) in
+      let range = Local ("pair",[cluster;Text "range"]) in
+      let mark = Pair (key,Standard (["fst"],[range])) in
+      let add = Closure ([set;cluster],Set_call ("Marks","add",[mark;set])) in
+      let clusters = Local ("values",[Name "data";Text "clusters"]) in
+      let marks = Standard (["List";"fold_left"],[Name "add";Name "marks";clusters]) in
+      let body = Set_call ("Keys","add",[key;Name "body"]) in
+      note_steps [note_count (Name "row") (plus (Number 6) (Name "extra"));note_require valid]
+        (Let ("add",add,Tuple [marks;body;ids;margin;none]))
+
+    (** A change of page or column requires both links and the first separator. *)
+    let margin_note part separator =
+      let p = Name "p" and side = Name "side" and rule = Name "rule" in
+      let row = Name "row" and data = Name "data" in
+      let same = Standard (["Bool";"equal"],[Project (part,"side",p);side]) in
+      let axis = Options (truth,Closure ([p],same),Name "margin") in
+      let extent = Local ("positive",[note_field data "block_extent"]) in
+      let edge = note_sum (note_raw row "x") (note_raw data "block_extent") in
+      let bound = both extent (binary "<=" edge (Wide 2147483647L)) in
+      let test = Local ("separator",[side;row;data;rule]) in
+      let required = choose (Negation (Name "moved",separator)) test (note_null rule) in
+      Let ("rule",note_field (Name "note") "rule",
+        note_steps [note_require axis;when_ side (note_require bound)] (note_require required))
+
+    (** Continue the same anchor and range or start a fresh identifier at a recorded mark. *)
+    let note_link part =
+      let p = Name "p" and key = Name "key" and prior = Name "prior" and anchor = Name "anchor" in
+      let first = Name "first" and before = Name "before" and moved = Name "moved" in
+      let prior_field name = Project (part,name,p) in
+      let same = Standard (["String";"equal"],[prior_field "key";key]) in
+      let address at = choose moved at (Tag ("Null",[])) in
+      let next = note_all [eq (prior_field "anchor") anchor;eq (prior_field "last") first;
+                           eq (prior_field "after") (address (Name "here"))]
+                 (eq before (address (prior_field "at"))) in
+      let used set = Set_call ("Keys","mem",[key;Name set]) in
+      let fresh = Standard (["not"],[binary "||" (used "body") (used "ids")]) in
+      let start = note_all [Local ("closed_part",[prior]);eq first (Wide 0L);note_null before;
+                            Set_call ("Marks","mem",[anchor;Name "marks"])] fresh in
+      Cases (prior,[guard (some p) same (note_require next);case Any (note_require start)])
+
+    (** Store the new part in exactly one pending channel after validating its links. *)
+    let note_row part separator =
+      let note = Name "note" and target = Name "target" and ending = Name "ending" in
+      let key = Name "key" and last = Name "last" and margin = Name "margin" in
+      let endnote = Name "is_endnote" and piece = Name "piece" and after = Name "after" in
+      let count = note_count (Name "row") (plus (Number 7) (Name "extra")) in
+      let fields = note_count note (choose endnote (Number 3) (Number 4)) in
+      let link value = Local ("continuation",[value]) in
+      let valid = note_all [Local ("mark",[target]);link (Name "before")] (link after) in
+      let anchor = Pair (Local ("name",[target;Text "block_id"]),note_raw target "offset") in
+      let width = both (eq (Name "width") (Number 1)) (Local ("elsewhere",[margin])) in
+      let extent = choose endnote (note_require width) (margin_note part separator) in
+      let output = Output (part,["key",key;"anchor",Name "anchor";"last",last;"at",Name "here";
+                                 "after",after;"side",Name "side"]) in
+      let ids = Set_call ("Keys","add",[key;Name "ids"]) in
+      let result = Tuple [Name "marks";Name "body";ids;choose endnote margin piece;choose endnote piece ending] in
+      let close = note_steps [extent;note_link part] (Let ("piece",some output,result)) in
+      let connected = note_require valid >> Let ("anchor",anchor,close) in
+      let range = Local ("pair",[Name "data";Text "range"]) in
+      let positions = Unpack (Tuple [Name "first";last],range,connected) in
+      let addresses = Together (["before",note_field note "previous";"after",note_field note "next"],positions) in
+      note_steps [count;fields] (Let ("target",note_field note "anchor",addresses))
+
+    (** Every optional field counted in the row is present with a positive length. *)
+    let text_row part separator =
+      let field = Name "field_name" and value = Name "value" and row = Name "row" in
+      let valid = note_require (Local ("positive",[value])) >> Number 1 in
+      let optional = Closure ([field],Cases (member "member" [field;row],
+        [case (some value) valid;case none (Number 0)])) in
+      let size name = Local ("optional_length",[Text name]) in
+      let p = Name "p" and endnote = Name "is_endnote" and side = Name "side" in
+      let different = binary "<>" (Project (part,"at",p)) (Name "here") in
+      let earlier = ["optional_length",optional;"width",size "measure";
+                     "extra",plus (Name "width") (size "interlinear_before");
+                     "elsewhere",Fold_option (truth,Closure ([p],different))] in
+      let has name = member "has" [Text name;row] in
+      let parallel = ["is_endnote",has "endnote";"side",has "sidenote"] in
+      let kind = choose endnote (Text "endnote") (choose side (Text "sidenote") (Text "footnote")) in
+      let parts = ["prior",choose endnote (Name "ending") (Name "margin");
+                   "moved",Local ("elsewhere",[Name "prior"]);"kind",kind] in
+      let branches = [case none body_row;case (some (Name "note")) (note_row part separator)] in
+      let result = Cases (member "member" [Name "kind";row],branches) in
+      note_lets earlier (Together (parallel,note_lets parts result))
+
     (** An object row returns the input state without adding a body mark or consuming a note. *)
-    let object_rows ctx definitions =
-      let env = bindings_for definitions ["mark";"fragment";"picture";"size";"ordinal";"choice";
-        "offsets";"continuation";"record";"field";"name";"text";"length";"count";"require";"line"] in
+    let object_rows ctx definitions sets part =
+      let separator = ref None in
+      let env = sets @ bindings_for definitions ["mark";"fragment";"picture";"size";"ordinal";"choice";
+        "offsets";"continuation";"record";"field";"name";"text";"length";"count";"require";"line";
+        "separator";"closed_part";"raw";"positive";"pair";"values"] in
+      note_helpers ctx env definitions part;
       let reversed = object_helpers ctx env definitions in
       let state = Tuple (List.map (fun key -> Name key) ["marks";"body";"ids";"margin";"ending"]) in
       let row = Name "row" and key = Name "key" and require test = Local ("require",[test]) in
@@ -2038,8 +2170,11 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                let local = case_env ctx local (Tuple [none;none]) text in
                check (Option.is_none text.c_guard);
                let local,line = document_bindings ctx local ["data",field "line"] text.c_rhs in
-               ignore (before ctx local (require (Local ("line",[Name "data"]))) line);
-               reversed
+               let rest = before ctx local (require (Local ("line",[Name "data"]))) line in
+               read ctx local (text_row part separator) rest;
+               (match !separator with
+                | Some first -> reversed,not first
+                | None -> refuse "missing note separator")
            | _ -> refuse "reader object alternatives differ")
       | _ -> refuse "reader row fold differs"
 
@@ -2226,13 +2361,13 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     let envelope info protocol_info decoding =
       let ctx = { datum = type_path info "t"; cursor = type_path info "reader"; width = None } in
       members ctx (native_bindings info);
-      let expected,bad,sets = expected_bindings protocol_info in
+      let expected,bad,sets,part = expected_bindings protocol_info in
       labels ctx expected;
       let positive = paragraph ctx expected in
       let reversed,spread = document_refusal ctx expected bad sets in
       let root = Path.Pident (Ident.create_persistent "Jlreq_proto") in
       let datum = Path.Pdot (Path.Pdot (root,"Json"),"t") in
-      let leading = object_rows { ctx with datum } expected in
+      let leading,separator = object_rows { ctx with datum } expected sets part in
       let label = read_partition ctx expected bad in
       let unequal = symbol_bound ctx decoding in
       let bindings = native_bindings protocol_info in
@@ -2248,7 +2383,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           check (integer start = 1);
           let scope = ("number",variable at) :: ("envelope",variable input) :: env in
           read ctx scope expression body;
-          (match !choice with Some mismatch -> mismatch,positive,unequal,reversed,spread,label,leading | None -> refuse "missing metadata guard")
+          (match !choice with Some mismatch -> mismatch,positive,unequal,reversed,spread,label,leading,separator | None -> refuse "missing metadata guard")
       | _ -> refuse "reader request parameters differ"
 
     let digit_width info bindings =
@@ -2302,7 +2437,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         | _ -> refuse "reader JSON value differs")
     | _ -> refuse "reader syntax handler differs"
 
-  let json_order info mode (paired,positive,unequal,reversed,spread,label,leading) =
+  let json_order info mode (paired,positive,unequal,reversed,spread,label,leading,separator) =
     let bindings = native_bindings info in
     let width = Grammar.digit_width info bindings in
     let local key = variable (named_binding bindings key).vb_pat in
@@ -2329,6 +2464,10 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
             let order = List.map (json_guard fail number cursor) [a;b] in
             check (List.sort String.compare order = ["1";"2"]);
             (match mode with
+            | "first-separator" when paired && not positive && not unequal && not reversed && not spread
+                                    && not label && not leading && limit = 127 && width = 20 && order = ["1";"2"] ->
+                Printf.printf "first-separator\t%d\n" (Bool.to_int separator)
+            | _ when separator -> refuse "reader separator test differs"
             | "leading-rule" when paired && not positive && not unequal && not reversed && not spread
                                   && not label && limit = 127 && width = 20 && order = ["1";"2"] ->
                 Printf.printf "leading-rule\t%d\n" (Bool.to_int leading)
@@ -2399,7 +2538,7 @@ let main () =
     ruby_helpers helper source model model_source layout layout_source
   | [_; "framing"] ->
     (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
-  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound" | "heading-start" | "empty-spreads" | "blank-label" | "leading-rule") as mode] ->
+  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound" | "heading-start" | "empty-spreads" | "blank-label" | "leading-rule" | "first-separator") as mode] ->
     (try Reader.run mode with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
     dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"

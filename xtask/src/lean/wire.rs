@@ -4464,9 +4464,13 @@ def rustRepeatedSeparator (first : Bool) : Bool :=
 def haskellSeparator (first : Bool) : Bool :=
   first
 
+def ocamlSeparator (first : Bool) : Bool :=
+  first
+
 def requiresSeparator (reader : SavedReader) (first : Bool) : Bool :=
   match reader with
   | .rust => !rustRepeatedSeparator first
+  | .ocaml => ocamlSeparator first
   | .haskell => haskellSeparator first
   | _ => first
 

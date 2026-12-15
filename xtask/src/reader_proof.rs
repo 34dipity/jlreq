@@ -44,6 +44,7 @@ pub(crate) enum Reader {
     OcamlSpreads,
     OcamlLabel,
     OcamlLeading,
+    OcamlSeparator,
     OcamlSymbol,
     RacketJson,
     RacketWidth,
@@ -107,6 +108,12 @@ const OCAML_SYMBOL: (&str, &str, &str) = (
     "symbol-bound",
     "def ocamlComplete (width size : Nat) : Bool :=\n",
     "private theorem ocaml_span ",
+);
+
+const OCAML_SEPARATOR: (&str, &str, &str) = (
+    "first-separator",
+    "def ocamlSeparator (first : Bool) : Bool :=\n",
+    "private theorem same_separator ",
 );
 
 const OCAML_LEADING: (&str, &str, &str) = (
@@ -318,6 +325,7 @@ impl Reader {
             Self::OcamlSpreads => OCAML_SPREADS,
             Self::OcamlLabel => OCAML_LABEL,
             Self::OcamlLeading => OCAML_LEADING,
+            Self::OcamlSeparator => OCAML_SEPARATOR,
             Self::OcamlSymbol => OCAML_SYMBOL,
             Self::RacketPair => RACKET_PAIR,
             Self::RacketLine => RACKET_LINE,
@@ -397,6 +405,7 @@ impl Reader {
             | Self::OcamlPair
             | Self::OcamlLabel
             | Self::OcamlLeading
+            | Self::OcamlSeparator
             | Self::OcamlLine
             | Self::OcamlHeading
             | Self::OcamlSpreads
@@ -469,7 +478,7 @@ impl Reader {
             Self::HaskellLeading | Self::RacketLeading | Self::OcamlLeading => {
                 leading_test(&values)
             },
-            Self::HaskellSeparator => separator_test(&values),
+            Self::HaskellSeparator | Self::OcamlSeparator => separator_test(&values),
             Self::OcamlSymbol => symbol_test(&values),
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values),
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values),
@@ -550,6 +559,7 @@ impl Reader {
             | Self::OcamlPair
             | Self::OcamlLabel
             | Self::OcamlLeading
+            | Self::OcamlSeparator
             | Self::RacketPair
             | Self::RacketLabel
             | Self::RacketLeading
