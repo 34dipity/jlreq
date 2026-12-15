@@ -8334,6 +8334,124 @@ mod tests {
     }
 
     #[test]
+    fn the_exclusive_column_limit_reaches_the_recorded_document_proof() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production document");
+        let file = "crates/jlreq-conformance/src/validation.rs";
+        let model = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree.text(file).expect("recorded column limit").to_owned();
+        let terms = tree.text(model).expect("definitions").to_owned();
+        let field = "non_negative_i32(row.get(\"column\"), \"column\")? >= page.columns()";
+        let predicate = "def insidePage (count index : Nat) : Bool := !decide (index ≥ count)";
+        assert_eq!(source.matches(field).count(), 1);
+        tree.texts.insert(
+            file.to_owned(),
+            source.replace(
+                field,
+                "non_negative_i32(row.get(\"column\"), \"column\")? > page.columns()",
+            ),
+        );
+        assert!(super::wire::check(&tree, &list).is_err());
+        assert_eq!(terms.matches(predicate).count(), 1);
+        tree.texts.insert(
+            model.to_owned(),
+            terms.replace(
+                predicate,
+                "def insidePage (count index : Nat) : Bool := !decide (index > count)",
+            ),
+        );
+        super::wire::check(&tree, &list).expect("the reversed comparison must reach Lean");
+    }
+
+    #[test]
+    fn saved_documents_bind_shape_dimensions_occupied_rows_and_request_priority() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "let Some(dimensions) = expected.get(\"grid\")",
+                        "let Some(dimensions) = expected.get(\"lines\")",
+                    ),
+                    (
+                        "let Some(rows) = expected.get(\"lines\").and_then(Value::as_array)",
+                        "let Some(rows) = expected.get(\"spreads\").and_then(Value::as_array)",
+                    ),
+                    (
+                        "\"width\":width, \"height\":height, \"line_extent\":page.line_extent().units()",
+                        "\"width\":height, \"height\":width, \"line_extent\":page.line_extent().units()",
+                    ),
+                    (
+                        "actual.as_ref().unwrap_or(&Value::Null) != dimensions",
+                        "actual.as_ref().unwrap_or(&Value::Null) == dimensions",
+                    ),
+                    (
+                        "positive_i32(grid.get(key), key)?;",
+                        "non_negative_i32(grid.get(key), key)?;",
+                    ),
+                    (
+                        "validate_document_rows(response, !grid.is_null())?",
+                        "validate_document_rows(response, grid.is_null())?",
+                    ),
+                    (
+                        "for item in array(required(response, \"diagnostics\")?, \"diagnostics\")?",
+                        "for item in array(required(response, \"lines\")?, \"diagnostics\")?",
+                    ),
+                    (
+                        "validate_diagnostic(required(note, \"diagnostic\")?)?",
+                        "validate_diagnostic(required(note, \"block_id\")?)?",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "insidePage count.val n.toNat",
+                        "insidePage n.toNat count.val",
+                    ),
+                    (
+                        "noteNumber \"line_extent\" grid",
+                        "noteNumber \"height\" grid",
+                    ),
+                    (
+                        "savedPartition reader leaves lines && savedRows reader lines",
+                        "savedPartition reader leaves lines || savedRows reader lines",
+                    ),
+                    (
+                        "recordedGrid true (gridRequest page) (some shown)",
+                        "recordedGrid true none (some shown)",
+                    ),
+                    (
+                        "lines.all (fitsSavedPage reader columns)",
+                        "lines.any (fitsSavedPage reader columns)",
+                    ),
+                    (
+                        "if hasRefusal value then savedDocumentRefusal reader value",
+                        "if !hasRefusal value then savedDocumentRefusal reader value",
+                    ),
+                    (
+                        "savedContinuous reader value && gridMatches reader page none",
+                        "savedContinuous reader value || gridMatches reader page none",
+                    ),
+                    (
+                        "savedBlockDiagnostic reader))] value",
+                        "savedBlockLine reader))] value",
+                    ),
+                    (
+                        "noteField \"spreads\" value, noteField \"lines\" value",
+                        "noteField \"lines\" value, noteField \"spreads\" value",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_repeat_separator_branch_reaches_the_saved_note_proof() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");
