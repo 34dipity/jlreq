@@ -96,6 +96,15 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
     ]
 }
 
+const fn request_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("page_insertion", "label_pages"),
+        ("page_numbers", "label_pages"),
+        ("head_combination", "empty_document"),
+        ("requested_labels", "page_labels"),
+    ]
+}
+
 const fn saved_response_bindings() -> &'static [(&'static str, &'static str)] {
     &[
         ("saved_fields", "only_fields"),
@@ -193,6 +202,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         .iter()
         .chain(reader_bindings())
         .chain(saved_response_bindings())
+        .chain(request_bindings())
     {
         let name = format!("Jlreq.Wire.{suffix}");
         if !entries
@@ -1825,6 +1835,7 @@ fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     primitives(production, IDENTITY)?;
     recorded_fields(model, production)?;
     measured_fields(model, production)?;
+    requested_labels(model, production)?;
     document_fields(model, production)?;
     primitives(production, ELEMENTS)?;
     model.check(TARGETS)?;
@@ -2369,7 +2380,85 @@ def pageScalars (read : String → Option Int) : List (Option Int × Int) :=
    (read "line_gap",0),
    (read "column_gap",0)]"#;
 
-const DOCUMENT: &str = r#"pub(crate) fn label_size(value: &Value) -> Result<jlreq_core::Size, ValidationError> {
+fn requested_labels(model: &Definitions, production: &str) -> Result<(), Error> {
+    for (guard, duplicate) in [
+        ("!pages.insert(page)", "!fresh"),
+        ("pages.insert(page)", "fresh"),
+    ] {
+        let fields = LABEL_FIELDS.replace("DUPLICATE", guard);
+        for missing in ["||", "&&"] {
+            if primitives(production, &fields.replace("MISSING", missing)).is_ok() {
+                let labels = REQUESTED_LABELS.replace("DUPLICATE", duplicate);
+                return model.check(&labels.replace("MISSING", missing));
+            }
+        }
+    }
+    Err(Error::Unsupported("page numbers and running heads"))
+}
+
+const REQUESTED_LABELS: &str = r#"def rustRepeatedPage (fresh : Bool) : Bool := DUPLICATE
+
+def unusedPage (reader : SavedReader) (seen : List Nat) (n : Nat) : Bool :=
+  match reader with
+    | .rust => !rustRepeatedPage (!seen.contains n)
+    | _ => !seen.contains n
+
+def insertPages (reader : SavedReader) (seen : List Nat) : List Nat → Bool
+  | [] => true
+  | n :: rest => unusedPage reader seen n && insertPages reader (n :: seen) rest
+
+def physicalPageCount : List Nat → Nat
+  | [] => 0
+  | n :: rest => if n ∈ rest then physicalPageCount rest else physicalPageCount rest + 1
+
+def uniquePages (reader : SavedReader) (pages : List Nat) : Bool :=
+  match reader with
+  | .haskell => decide (physicalPageCount pages = pages.length)
+  | .spec => decide pages.Nodup
+  | _ => insertPages reader [] pages
+
+def pageNumbers (reader : SavedReader) : SavedCheck
+  | .array items => items.all (savedMeasure reader .dimension) &&
+      uniquePages reader (items.map fun item => (readOrdinal (some item)).getD 0)
+  | _ => false
+
+def runningTitle (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("text",hasRuleText),("size",savedSize reader)]
+
+def requestedEdge : SavedCheck :=
+  savedChoice ["top-outer","top-center","bottom-outer","bottom-center","fore-edge"]
+
+def labelFields (reader : SavedReader) : List (String × SavedCheck) :=
+  [("odd_head",runningTitle reader),("even_head",runningTitle reader),
+    ("page_number",savedSize reader),
+    ("gap",savedMeasure reader .extent),("inset",savedFlag),
+    ("head_position",requestedEdge),("number_position",requestedEdge),
+    ("pair_spacing",savedChoice ["double","one-and-half"]),
+    ("number_clearance",savedChoice ["adjacent","overlap"]),
+    ("omit_heads_on",pageNumbers reader),("omit_numbers_on",pageNumbers reader),
+    ("bottom_center_numbers_on",pageNumbers reader)]
+
+def optionalRecord (checks : List (String × SavedCheck)) : SavedCheck
+  | .object fields =>
+    (fields.all fun field => (savedNames checks).contains field.1) &&
+    (checks.all fun test => (memberValue test.1 fields).all test.2)
+  | _ => false
+
+def rustMissingHead (odd even number : Bool) : Bool :=
+  !odd && (even MISSING !number)
+
+def headCombination (reader : SavedReader) (odd even number : Bool) : Bool :=
+  match reader with
+    | .rust => !rustMissingHead odd even number
+    | .ocaml => !(!odd && (even || !number))
+    | _ => odd || (!even && number)
+
+def requestedLabels (reader : SavedReader) (value : JsonDatum) : Bool :=
+  optionalRecord (labelFields reader) value &&
+    headCombination reader (savedPresent "odd_head" value)
+      (savedPresent "even_head" value) (savedPresent "page_number" value)"#;
+
+const LABEL_FIELDS: &str = r#"pub(crate) fn label_size(value: &Value) -> Result<jlreq_core::Size, ValidationError> {
     let size = object(value, "label size")?;
     only_fields(size, &["inline", "block"], "label size")?;
     jlreq_core::Size::new(
@@ -2410,7 +2499,7 @@ fn label_pages(value: Option<&Value>) -> Result<BTreeSet<usize>, ValidationError
         for item in array(list, "page numbers")? {
             let n = positive_i32(Some(item), "physical page")?;
             let page = usize::try_from(n).map_err(|e| e.to_string())?;
-            if !pages.insert(page) {
+            if DUPLICATE {
                 return Err("repeated page number".into());
             }
         }
@@ -2519,14 +2608,14 @@ fn empty_document(
     };
     if let Some((copy, ..)) = &input.labels
         && copy.odd.is_none()
-        && (copy.even.is_some() || copy.number.is_none())
+        && (copy.even.is_some() MISSING copy.number.is_none())
     {
         return Err(ValidationError::message("invalid page labels"));
     }
     Ok(input)
-}
+}"#;
 
-fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
+const DOCUMENT: &str = r#"fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
     let page = object(value, "page").map_err(|e| e.field("invalid page"))?;
     only_fields(
         page,

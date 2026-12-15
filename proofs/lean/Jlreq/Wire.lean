@@ -7538,4 +7538,185 @@ private theorem saved_document_witness :
       savedDocument .spec (.page (320,476,152) 2) refusedTable :=
   saved_document .racket (.page (320,476,152) 2) refusedTable
 
+/-- The Rust set insertion returns false for a repeated physical page. -/
+def rustRepeatedPage (fresh : Bool) : Bool := !fresh
+
+/-- Check the result of insertion in Rust and the prior membership test in OCaml and Racket. -/
+def unusedPage (reader : SavedReader) (seen : List Nat) (n : Nat) : Bool :=
+  match reader with
+    | .rust => !rustRepeatedPage (!seen.contains n)
+    | _ => !seen.contains n
+
+/-- Scan one list of page exceptions independently of the other two lists. -/
+def insertPages (reader : SavedReader) (seen : List Nat) : List Nat → Bool
+  | [] => true
+  | n :: rest => unusedPage reader seen n && insertPages reader (n :: seen) rest
+
+/-- Every remaining page must occur once and be absent from the pages already selected. -/
+theorem page_insertion (reader : SavedReader) (seen pages : List Nat) :
+    insertPages reader seen pages = true ↔ pages.Nodup ∧
+      (pages.all fun n => decide (n ∉ seen)) = true := by
+  simp only [List.all_eq_true,decide_eq_true_eq]
+  induction pages generalizing seen with
+  | nil => simp [insertPages]
+  | cons n rest ih =>
+    have fresh : unusedPage reader seen n = true ↔ n ∉ seen := by
+      cases reader <;> simp [unusedPage,rustRepeatedPage]
+    rw [insertPages,Bool.and_eq_true,fresh,ih,List.nodup_cons]
+    constructor
+    · rintro ⟨newPage,distinct,prior⟩
+      refine ⟨⟨fun used => prior n used (by simp),distinct⟩,?_⟩
+      intro m inside
+      rcases List.mem_cons.mp inside with rfl | later
+      · exact newPage
+      · exact fun used => prior m later (List.mem_cons_of_mem _ used)
+    · rintro ⟨⟨absent,distinct⟩,prior⟩
+      refine ⟨prior n (by simp),distinct,?_⟩
+      intro m later earlier
+      rcases List.mem_cons.mp earlier with rfl | used
+      · exact absent later
+      · exact prior m (List.mem_cons_of_mem _ later) used
+
+/-- The earlier page reappears after an intervening page. -/
+private theorem page_insertion_witness :
+    insertPages .rust [2] [3,2] = true ↔ [3,2].Nodup ∧
+      ([3,2].all fun n => decide (n ∉ [2])) = true :=
+  page_insertion .rust [2] [3,2]
+
+/-- The Haskell set gains one element only for a page absent from the suffix. -/
+def physicalPageCount : List Nat → Nat
+  | [] => 0
+  | n :: rest => if n ∈ rest then physicalPageCount rest else physicalPageCount rest + 1
+
+/-- Counting the set detects a duplicate even when the list is unsorted. -/
+private theorem physical_count (pages : List Nat) :
+    physicalPageCount pages ≤ pages.length ∧ (pages.length = physicalPageCount pages ↔ pages.Nodup) := by
+  induction pages with
+  | nil => simp [physicalPageCount]
+  | cons page rest ih =>
+    rw [physicalPageCount,List.length_cons,List.nodup_cons]
+    split
+    · rename_i present
+      simp only [present,not_true_eq_false,false_and,iff_false]
+      omega
+    · rename_i absent
+      simp [absent,ih.1,ih.2]
+
+/-- Select the counting or insertion strategy used for one array of exceptions. -/
+def uniquePages (reader : SavedReader) (pages : List Nat) : Bool :=
+  match reader with
+  | .haskell => decide (physicalPageCount pages = pages.length)
+  | .spec => decide pages.Nodup
+  | _ => insertPages reader [] pages
+
+/-- The two strategies accept the same lists, including the empty list. -/
+private theorem unique_pages (reader : SavedReader) (pages : List Nat) :
+    uniquePages reader pages = uniquePages .spec pages := by
+  apply Bool.eq_iff_iff.mpr
+  cases reader <;> simp [uniquePages,page_insertion]
+  exact eq_comm.trans (physical_count pages).2
+
+/-- The positive size check excludes zero, negative integers and values beyond the signed unit. -/
+def pageNumbers (reader : SavedReader) : SavedCheck
+  | .array items => items.all (savedMeasure reader .dimension) &&
+      uniquePages reader (items.map fun item => (readOrdinal (some item)).getD 0)
+  | _ => false
+
+/-- The insertion and cardinality checks agree on every decoded array of physical pages. -/
+theorem page_numbers (reader : SavedReader) (value : JsonDatum) :
+    pageNumbers reader value = pageNumbers .spec value := by
+  cases value <;> try rfl
+  simp only [pageNumbers,same_measure reader,unique_pages reader]
+
+/-- An unsorted list with two different physical pages is valid. -/
+private theorem page_numbers_witness :
+    pageNumbers .haskell (.array [.number 7,.number 1]) = pageNumbers .spec (.array [.number 7,.number 1]) :=
+  page_numbers .haskell (.array [.number 7,.number 1])
+
+/-- Read the body of a running head, including its nonempty text and two positive dimensions. -/
+def runningTitle (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("text",hasRuleText),("size",savedSize reader)]
+
+/-- The title has exactly two required fields in all four implementations. -/
+private theorem same_running_title (reader : SavedReader) :
+    runningTitle reader = runningTitle .spec := by
+  unfold runningTitle
+  rw [same_size reader]
+  funext value
+  exact saved_fields reader _ value (by decide)
+
+/-- A position uses a complete edge name. -/
+def requestedEdge : SavedCheck :=
+  savedChoice ["top-outer","top-center","bottom-outer","bottom-center","fore-edge"]
+
+/-- All label fields are individually optional.
+A missing member differs from an explicit null value. -/
+def labelFields (reader : SavedReader) : List (String × SavedCheck) :=
+  [("odd_head",runningTitle reader),("even_head",runningTitle reader),
+    ("page_number",savedSize reader),
+    ("gap",savedMeasure reader .extent),("inset",savedFlag),
+    ("head_position",requestedEdge),("number_position",requestedEdge),
+    ("pair_spacing",savedChoice ["double","one-and-half"]),
+    ("number_clearance",savedChoice ["adjacent","overlap"]),
+    ("omit_heads_on",pageNumbers reader),("omit_numbers_on",pageNumbers reader),
+    ("bottom_center_numbers_on",pageNumbers reader)]
+
+/-- Exception lists are independent, so a page may appear in several different lists. -/
+private theorem same_label_fields (reader : SavedReader) :
+    labelFields reader = labelFields .spec := by
+  have numbers : pageNumbers reader = pageNumbers .spec := funext (page_numbers reader)
+  unfold labelFields
+  rw [same_running_title reader,same_size reader,same_measure reader,numbers]
+
+/-- Validate the known fields that occur and reject every name outside the schema. -/
+def optionalRecord (checks : List (String × SavedCheck)) : SavedCheck
+  | .object fields =>
+    (fields.all fun field => (savedNames checks).contains field.1) &&
+    (checks.all fun test => (memberValue test.1 fields).all test.2)
+  | _ => false
+
+/-- Rust reports the missing odd running head after constructing the empty document. -/
+def rustMissingHead (odd even number : Bool) : Bool :=
+  !odd && (even || !number)
+
+/-- Choose the admission test for a pair of titles and a page number. -/
+def headCombination (reader : SavedReader) (odd even number : Bool) : Bool :=
+  match reader with
+    | .rust => !rustMissingHead odd even number
+    | .ocaml => !(!odd && (even || !number))
+    | _ => odd || (!even && number)
+
+/-- An even head requires an odd head.
+With no running head the page number is mandatory. -/
+theorem head_combination (reader : SavedReader) (odd even number : Bool) :
+    headCombination reader odd even number = (odd || (!even && number)) := by
+  cases reader <;> cases odd <;> cases even <;> cases number <;> rfl
+
+/-- An even title alone is invalid even when a number is present. -/
+private theorem head_combination_witness :
+    headCombination .rust false true true = (false || (!true && true)) :=
+  head_combination .rust false true true
+
+/-- A label plan includes one or more printable items and validates each optional setting. -/
+def requestedLabels (reader : SavedReader) (value : JsonDatum) : Bool :=
+  optionalRecord (labelFields reader) value &&
+    headCombination reader (savedPresent "odd_head" value)
+      (savedPresent "even_head" value) (savedPresent "page_number" value)
+
+/-- All readers admit exactly the same label plans before reading blocks or composing pages. -/
+theorem requested_labels (reader : SavedReader) (value : JsonDatum) :
+    requestedLabels reader value = requestedLabels .spec value := by
+  unfold requestedLabels
+  rw [same_label_fields reader,head_combination reader,head_combination .spec]
+
+/-- Page two appears in both exception lists of a valid numbered document. -/
+private def numberedCopy : JsonDatum :=
+  .object [("page_number".toList,.object [("inline".toList,.number 8),("block".toList,.number 6)]),
+    ("omit_numbers_on".toList,.array [.number 2]),("omit_heads_on".toList,.array [.number 2])]
+
+/-- The same page may independently omit its running head and its number. -/
+private theorem requested_labels_witness :
+    requestedLabels .ocaml numberedCopy = requestedLabels .spec numberedCopy :=
+  requested_labels .ocaml numberedCopy
+
 end Jlreq.Wire
