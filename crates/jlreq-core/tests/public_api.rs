@@ -4980,6 +4980,56 @@ fn page_sequence_forgets_column_breaks_before_the_earliest_possible_span() {
 }
 
 #[test]
+fn page_sequence_aligns_reference_marks_with_the_end_of_their_base() {
+    use jlreq_core::{InlineExtent, PageGrid, PagePlan};
+    let grid = PageGrid::new(1_000, 5, 4, 1).expect("one column");
+    let style = Style::default();
+    let mut composer = Composer::new();
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for (base, cells, expected, centered) in [
+            (0..6, 1, vec![1_600], 800),
+            (3..6, 3, vec![800, 1_200, 1_600], 900),
+            (0..3, 3, vec![0, 400, 800], -100),
+        ] {
+            let mark = shaped(&"※".repeat(cells), Frame::FullEm, 400).expect("mark");
+            let build = |construct| {
+                Paragraph::builder(
+                    shaped("日本語", Frame::FullEm, 1_000).expect("word"),
+                    InlineExtent::from_units(5_000),
+                )
+                .constructs([construct])
+                .writing_mode(mode)
+                .build()
+                .expect("marked text")
+            };
+            let paragraph = build(Construct::reference_mark(base.clone(), mark.clone()));
+            let plan = PagePlan::new(grid);
+            let page = composer
+                .compose_pages(&paragraph, &style, &plan)
+                .expect("page");
+            assert_eq!(
+                page.layout().lines()[0]
+                    .attachments()
+                    .iter()
+                    .map(|part| part.inline().units())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            let text = composer.compose(&paragraph, &style).expect("continuous");
+            assert_eq!(text.lines()[0].attachments()[0].inline().units(), centered);
+            let script = build(Construct::script(base, mark));
+            let page = composer
+                .compose_pages(&script, &style, &plan)
+                .expect("script");
+            assert_eq!(
+                page.layout().lines()[0].attachments()[0].inline().units(),
+                centered
+            );
+        }
+    }
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
