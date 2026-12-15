@@ -3674,6 +3674,7 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        ("on_grid: true,", "on_grid: false,"),
         (
             ".reserve_notes((occupied, edge.state.remaining), &edge.state.spans, range)",
             ".reserve_notes((occupied, edge.state.remaining), &SpanColumns::default(), range)",
@@ -6192,6 +6193,47 @@ mod tests {
     #[test]
     fn native_reader_models_retain_their_calls_and_constants() {
         wire_rejects(READER_REWRITES);
+    }
+
+    #[test]
+    fn page_reference_marks_use_the_final_base_edge_and_protect_the_line_start() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/pipeline/placement.rs",
+                "if paragraph.on_grid && matches!(kind, OrnamentKind::Reference)",
+                "if paragraph.on_grid || matches!(kind, OrnamentKind::Reference)",
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/placement.rs",
+                "end.retreated_by(annotation_extent)",
+                "start.retreated_by(annotation_extent)",
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/placement.rs",
+                "end.retreated_by(annotation_extent).max(WideOffset::zero())",
+                "end.retreated_by(annotation_extent).min(WideOffset::zero())",
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/placement.rs",
+                "kind: OrnamentKind::Reference,",
+                "kind: OrnamentKind::Script(crate::construct::ScriptPosition::Subscript),",
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/placement.rs",
+                "end.max(placement_inline_end(placement, placement_start))",
+                "end.min(placement_inline_end(placement, placement_start))",
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/placement.rs",
+                "frame.place_construct(settings, ordinal, attachment.structure())?;",
+                "drop(attachment);",
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/composition.rs",
+                "let exact_block_extent = place_attachments(",
+                "let exact_block_extent = skip_marks(",
+            ),
+        ]);
     }
 
     #[test]

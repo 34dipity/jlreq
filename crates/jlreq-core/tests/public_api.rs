@@ -5018,12 +5018,15 @@ fn page_sequence_aligns_reference_marks_with_the_end_of_their_base() {
             let text = composer.compose(&paragraph, &style).expect("continuous");
             assert_eq!(text.lines()[0].attachments()[0].inline().units(), centered);
             let script = build(Construct::script(base, mark));
-            let page = composer
+            let script_page = composer
                 .compose_pages(&script, &style, &plan)
                 .expect("script");
+            let script_text = composer
+                .compose(&script, &style)
+                .expect("continuous script");
             assert_eq!(
-                page.layout().lines()[0].attachments()[0].inline().units(),
-                centered
+                script_page.layout().lines()[0].attachments(),
+                script_text.lines()[0].attachments()
             );
         }
     }
