@@ -1272,7 +1272,7 @@ def pageScalars (read : String → Option Int) : List (Option Int × Int) :=
    (read "line_gap",0),
    (read "column_gap",0)]"#;
 
-const DOCUMENT: &str = r#"fn label_size(value: &Value) -> Result<jlreq_core::Size, ValidationError> {
+const DOCUMENT: &str = r#"pub(crate) fn label_size(value: &Value) -> Result<jlreq_core::Size, ValidationError> {
     let size = object(value, "label size")?;
     only_fields(size, &["inline", "block"], "label size")?;
     jlreq_core::Size::new(

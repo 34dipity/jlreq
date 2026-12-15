@@ -4413,15 +4413,20 @@ fn bottom_labels(width: i32) -> Value {
 }
 
 fn labeled_picture(mode: &str, depth: i32) -> Value {
-    let mut request = if mode == "vertical-rl" {
-        two_column_heading(mode)
-    } else {
-        let mut single = page_request(mode, [8, 4, 6, 1], [0, 0]);
-        single["blocks"] = json!([one_cell("a0")]);
-        single
-    };
-    request["page"]["labels"] = bottom_labels(8);
-    request["illustrations"] = json!([{"id":"pic","anchor":{"block_id":"a0","offset":0},"size":{"inline":32,"block":depth}}]);
+    let mut request = two_column_heading(mode);
+    if let Some(page) = request.get_mut("page").and_then(Value::as_object_mut) {
+        page.insert("labels".into(), bottom_labels(8));
+        if mode == "horizontal-tb" {
+            page.insert("columns".into(), json!(1));
+            page.insert("column_gap".into(), json!(0));
+        }
+    }
+    if let Some(fields) = request.as_object_mut() {
+        if mode == "horizontal-tb" {
+            fields.insert("blocks".into(), json!([one_cell("a0")]));
+        }
+        fields.insert("illustrations".into(),json!([{"id":"pic","anchor":{"block_id":"a0","offset":0},"size":{"inline":32,"block":depth}}]));
+    }
     request
 }
 

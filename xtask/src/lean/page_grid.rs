@@ -3890,10 +3890,42 @@ fn label_json(
         "writing_mode":writing,"x":x,"y":y})
 }
 
+type PageObjects = std::collections::BTreeMap<u64, Vec<((i32, i32), jlreq_core::Size)>>;
+
+fn page_objects(result: &Value) -> Result<PageObjects, RunError> {
+    let mut objects = PageObjects::new();
+    let lines = result
+        .get("lines")
+        .and_then(Value::as_array)
+        .ok_or("missing page lines")?;
+    for line in lines {
+        let Some(item) = line.get("illustration").or_else(|| line.get("table")) else {
+            continue;
+        };
+        let coord = |key: &str| {
+            let n = line
+                .get(key)
+                .and_then(Value::as_i64)
+                .ok_or("invalid object position")?;
+            i32::try_from(n).map_err(|error| error.to_string())
+        };
+        let page = line
+            .get("page")
+            .and_then(Value::as_u64)
+            .ok_or("missing object page")?;
+        let size = validation::label_size(item.get("size").ok_or("missing object size")?)?;
+        objects
+            .entry(page)
+            .or_default()
+            .push(((coord("x")?, coord("y")?), size));
+    }
+    Ok(objects)
+}
+
 fn label_leaf(
     page: &mut Value,
-    grid: jlreq_core::PageGrid,
-    mode: jlreq_core::WritingMode,
+    (grid, mode): (jlreq_core::PageGrid, jlreq_core::WritingMode),
+    objects: &PageObjects,
     (copy, [odd, even], [header, footer]): validation::LabelPlan<'_>,
 ) -> Result<Option<(usize, &'static str)>, RunError> {
     let Some(first) = page.pointer("/columns/0/lines/0").and_then(Value::as_u64) else {
@@ -3904,13 +3936,14 @@ fn label_leaf(
         .get("number")
         .and_then(Value::as_u64)
         .ok_or("invalid page number")?;
+    let adjacent: &[_] = objects.get(&number).map_or(&[], Vec::as_slice);
     let number = usize::try_from(number).map_err(|e| e.to_string())?;
     let (head, labels) = if number % 2 == EVEN_PAGE {
         (copy.even, even)
     } else {
         (copy.odd, odd)
     };
-    let positions = match grid.place_labels(mode, number, labels) {
+    let positions = match grid.place_labels_around((mode, number), labels, adjacent) {
         Ok(placed) => placed,
         Err(error) => {
             return Ok(Some((
@@ -3951,15 +3984,20 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
     let labels = input.grid.zip(input.labels);
     let mut result = place_document(input)?;
     if let Some(((grid, mode, _), copy)) = labels
-        && let Some(spreads) = result.get_mut("spreads").and_then(Value::as_array_mut)
+        && result.get("spreads").is_some()
     {
+        let objects = page_objects(&result)?;
+        let spreads = result
+            .get_mut("spreads")
+            .and_then(Value::as_array_mut)
+            .ok_or("invalid spreads")?;
         for spread in spreads {
             let pages = spread
                 .get_mut("pages")
                 .and_then(Value::as_array_mut)
                 .ok_or("missing spread pages")?;
             for leaf in pages {
-                if let Some((first, code)) = label_leaf(leaf, grid, mode, copy)? {
+                if let Some((first, code)) = label_leaf(leaf, (grid, mode), &objects, copy)? {
                     let id = result
                         .get("lines")
                         .and_then(|rows| rows.get(first))

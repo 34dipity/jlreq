@@ -569,12 +569,48 @@ printLabels grid copy number = do
   numeral <- traverse (\extent -> box False end 0 (show number,extent)) folio
   pure [(name,run) | (name,Just run) <- [("running_head",heading),("page_number",numeral)]]
 
+type MarginBox = (Integer,Integer,Integer,Integer)
+
+marginBoxes :: PageGrid -> [Json] -> Map.Map Integer [MarginBox]
+marginBoxes grid rows = Map.fromListWith (++)
+  [ (number, [(x,y,w,h)])
+  | Object row <- rows, Just (Number number) <- [lookup "page" row]
+  , Just (Number x) <- [lookup "x" row], Just (Number y) <- [lookup "y" row]
+  , kind <- ["illustration","table"], Just (Object item) <- [lookup kind row]
+  , Just (Object extent) <- [lookup "size" item]
+  , Just (Number i) <- [lookup "inline" extent], Just (Number b) <- [lookup "block" extent]
+  , let (w,h) = if verticalPage grid then (b,i) else (i,b) ]
+
+visibleCopy :: PageGrid -> Integer -> PageCopy -> [MarginBox] -> Maybe PageCopy
+visibleCopy grid number copy objects@(_:_) | Just (Size len _) <- numeralSize copy = do
+  only <- printLabels grid (copy { oddTitle = Nothing, evenTitle = Nothing }) number
+  Object box <- lookup "page_number" only
+  Number px <- lookup "x" box
+  Number py <- lookup "y" box
+  let fore = numberEdge copy == ForeEdge
+      em = pageEm grid
+      long = (pageColumns grid - 1) * columnStep grid + pageMeasure grid
+      short = (columnLines grid - 1) * lineStep grid + em
+      (start,across) = if fore then (py,px) else (px,py)
+      edge | across < 0 = 0
+           | fore == verticalPage grid = short - 1
+           | otherwise = long - 1
+      touches (x,y,w,h) =
+        let (u,v,a,b) = if fore then (y,x,h,w) else (x,y,w,h)
+        in v <= edge && edge < v+b && max u start < min (u+a) (start+len)
+  pure (if any touches objects then copy { numeralSize = Nothing } else copy)
+visibleCopy _ _ copy _ = Just copy
+
 labelDocument :: Maybe PageGrid -> Json -> Json
 labelDocument (Just grid) result@(Object fields)
   | Just copy <- pageCopy grid, Just (Array rows) <- lookup "lines" fields =
-      let leaf item@(Object page)
+      let objects = marginBoxes grid rows
+          displayed n = do
+            chosen <- visibleCopy grid n copy (Map.findWithDefault [] n objects)
+            printLabels grid chosen n
+          leaf item@(Object page)
             | Just (Number number) <- lookup "number" page, Just (Array (_:_)) <- lookup "columns" page =
-              maybe (Left number) (Right . Object . (++ page)) (printLabels grid copy number)
+              maybe (Left number) (Right . Object . (++ page)) (displayed number)
             | otherwise = Right item
           leaf item = Right item
           spread (Object pairs) = Object <$> traverse (edit "pages" leaf) pairs

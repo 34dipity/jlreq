@@ -175,7 +175,7 @@ pub(crate) struct PageCopy<'a> {
     pub(crate) number: Option<jlreq_core::Size>,
 }
 
-fn label_size(value: &Value) -> Result<jlreq_core::Size, ValidationError> {
+pub(crate) fn label_size(value: &Value) -> Result<jlreq_core::Size, ValidationError> {
     let size = object(value, "label size")?;
     only_fields(size, &["inline", "block"], "label size")?;
     jlreq_core::Size::new(

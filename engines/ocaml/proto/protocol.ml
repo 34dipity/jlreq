@@ -2142,6 +2142,26 @@ let valid_marks blocks notes pictures tables =
     | Some _ | None -> fail "a footnote must reference the start of a body cluster") notes
 
 
+module By_page = Map.Make (Int)
+
+let page_objects vertical response =
+  let add seen row =
+    let item = match object_field "row" row "illustration" with
+      | None -> object_field "row" row "table"
+      | value -> value in
+    match item with
+    | None -> seen
+    | Some data ->
+      let size = size_of_json "object" (required "object" data "size") in
+      let i,b = size.Model.inline,size.Model.block in
+      let w,h = if vertical then b,i else i,b in
+      let read = integer_field "row" row in
+      let box = (read "x",read "y",w,h) in
+      By_page.update (read "page") (fun xs -> Some (box :: Option.value xs ~default:[])) seen in
+  match object_field "document" response "lines" with
+  | Some _ -> List.fold_left add By_page.empty (array_field "document" response "lines")
+  | None -> By_page.empty
+
 let label_pages plan response =
   let exception Outside of int in
   let map_items name convert item =
@@ -2161,6 +2181,7 @@ let label_pages plan response =
     let upper = function Top_outer | Top_center -> true | Bottom_center | Bottom_outer | Fore_edge -> false in
     let centered = function Top_center | Bottom_center -> true | Top_outer | Bottom_outer | Fore_edge -> false in
     let align edge w = if centered edge then (width - w) / 2 else inset in
+    let marks = page_objects grid.vertical response in
     let page item =
       if List.is_empty (array_field "page" item "columns") then item
       else
@@ -2169,47 +2190,63 @@ let label_pages plan response =
         let left = recto = grid.vertical in
         let head = if recto then copy.odd_head else copy.even_head in
         let title = copy.head_position and folio = copy.number_position in
-        let fore = (Option.is_some head && title = Fore_edge) ||
-                   (Option.is_some copy.page_number && folio = Fore_edge) in
-        let line_gap = grid.line_step - grid.em in
-        let minimum = if fore then line_gap else if grid.vertical then grid.em else grid.em + 1 in
-        let default = if fore || grid.vertical then minimum else grid.em + (grid.em + 1) / 2 in
-        let gap = Option.value copy.clearance ~default in
-        let check ok = if not ok then raise (Outside number) in
-        let offset = match head,copy.page_number with
-          | Some (_,a),Some b when fore ->
-            check (a.Model.inline + b.Model.inline + 9 * grid.em <= height); 0
-          | Some (_,a),Some b when upper title = upper folio ->
-            let w = a.Model.inline and h = a.Model.block and m = b.Model.inline in
-            (match centered title,centered folio with
-            | true,true -> raise (Outside number)
-            | true,false -> check (inset + m <= align title w); 0
-            | false,true -> check (inset + w <= align folio m); 0
-            | false,false -> m + h + (if copy.narrow_pair then (h+1)/2 else h))
-          | _ -> 0 in
-        let add is_head key text (size : Model.size) fields =
-          let edge = if is_head then title else folio in
-          check ((edge = Fore_edge) = fore && (not fore || grid.vertical) &&
-                 gap >= minimum && gap <= 2147483647);
-          let w = size.Model.inline and h = size.Model.block in
-          let distance = if fore then (if is_head then 4 else 5) * grid.em
-            else align edge w + (if is_head then offset else 0) in
-          let long,short = if fore then height,width else width,height in
-          check (distance >= 0 && distance + w <= long);
-          let along = if (if fore then is_head else left) then distance else long - distance - w in
-          let across = if (if fore then left else upper edge) then -gap-h else short + gap in
-          check (across >= -2147483648 && across + h <= 2147483647);
-          let x,y,mode = if fore then across,along,"vertical-rl" else along,across,"horizontal-tb" in
-          let data = Json.Object [ ("text",Json.String text); ("size",json_of_size size);
-            ("writing_mode",Json.String mode); ("x",Json.of_int x); ("y",Json.of_int y) ] in
-          (key,data) :: fields in
-        let fields = Option.value ~default:[] (Json.object_value item) in
-        let fields = match head with
-          | None -> fields
-          | Some (text,size) -> add true "running_head" text size fields in
-        Json.Object (match copy.page_number with
-          | None -> fields
-          | Some size -> add false "page_number" (string_of_int number) size fields)
+        let place head numeral =
+          let fore = (Option.is_some head && title = Fore_edge) ||
+                     (Option.is_some numeral && folio = Fore_edge) in
+          let line_gap = grid.line_step - grid.em in
+          let minimum = if fore then line_gap else if grid.vertical then grid.em else grid.em + 1 in
+          let default = if fore || grid.vertical then minimum else grid.em + (grid.em + 1) / 2 in
+          let gap = Option.value copy.clearance ~default in
+          let check ok = if not ok then raise (Outside number) in
+          let offset = match head,numeral with
+            | Some (_,a),Some b when fore ->
+              check (a.Model.inline + b.Model.inline + 9 * grid.em <= height); 0
+            | Some (_,a),Some b when upper title = upper folio ->
+              let w = a.Model.inline and h = a.Model.block and m = b.Model.inline in
+              (match centered title,centered folio with
+              | true,true -> raise (Outside number)
+              | true,false -> check (inset + m <= align title w); 0
+              | false,true -> check (inset + w <= align folio m); 0
+              | false,false -> m + h + (if copy.narrow_pair then (h+1)/2 else h))
+            | _ -> 0 in
+          let add is_head key text (size : Model.size) fields =
+            let edge = if is_head then title else folio in
+            check ((edge = Fore_edge) = fore && (not fore || grid.vertical) &&
+                   gap >= minimum && gap <= 2147483647);
+            let w = size.Model.inline and h = size.Model.block in
+            let distance = if fore then (if is_head then 4 else 5) * grid.em
+              else align edge w + (if is_head then offset else 0) in
+            let long,short = if fore then height,width else width,height in
+            check (distance >= 0 && distance + w <= long);
+            let along = if (if fore then is_head else left) then distance else long - distance - w in
+            let across = if (if fore then left else upper edge) then -gap-h else short + gap in
+            check (across >= -2147483648 && across + h <= 2147483647);
+            let x,y,mode = if fore then across,along,"vertical-rl" else along,across,"horizontal-tb" in
+            let data = Json.Object [ ("text",Json.String text); ("size",json_of_size size);
+              ("writing_mode",Json.String mode); ("x",Json.of_int x); ("y",Json.of_int y) ] in
+            (key,data) :: fields in
+          let fields = Option.value ~default:[] (Json.object_value item) in
+          let fields = match head with
+            | None -> fields
+            | Some (text,size) -> add true "running_head" text size fields in
+          Json.Object (match numeral with
+            | None -> fields
+            | Some size -> add false "page_number" (string_of_int number) size fields)
+        in
+        let beside size objects =
+          let label = required "page" (place None (Some size)) "page_number" in
+          let fore = folio = Fore_edge in
+          let start = integer_field "label" label (if fore then "y" else "x") in
+          let across = integer_field "label" label (if fore then "x" else "y") in
+          let edge = if across < 0 then 0 else (if fore then width else height) - 1 in
+          let adjacent (x,y,w,h) =
+            let u,v,a,b = if fore then y,x,h,w else x,y,w,h in
+            v <= edge && edge < v+b && u < start+size.Model.inline && start < u+a in
+          List.exists adjacent objects in
+        let numeral = match copy.page_number, By_page.find_opt number marks with
+          | Some size, Some objects when beside size objects -> None
+          | value, _ -> value in
+        place head numeral
     in
     (try map_items "spreads" (map_items "pages" page) response with
      | Outside n ->

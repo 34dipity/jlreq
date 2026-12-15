@@ -2475,8 +2475,8 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "grid.place_labels(mode, number, labels)",
-            "grid.place_labels(mode, 1, labels)",
+            "grid.place_labels_around((mode, number), labels, adjacent)",
+            "grid.place_labels_around((mode, 1), labels, adjacent)",
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
@@ -2505,7 +2505,7 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "label_leaf(leaf, grid, mode, copy)?",
+            "label_leaf(leaf, (grid, mode), &objects, copy)?",
             "None",
         ),
         (
@@ -5767,6 +5767,32 @@ mod tests {
                 "proofs/lean/Jlreq/PageGrid.lean",
                 "along < stop ∧ first < along + span",
                 "along ≤ stop ∧ first < along + span",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn document_pages_match_labels_with_every_object_on_that_leaf() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                "objects.get(&number).map_or(&[], Vec::as_slice)",
+                "objects.get(&1).map_or(&[], Vec::as_slice)",
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                "line.get(\"illustration\").or_else(|| line.get(\"table\"))",
+                "line.get(\"illustration\")",
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                "((coord(\"x\")?, coord(\"y\")?), size)",
+                "((coord(\"y\")?, coord(\"x\")?), size)",
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                "grid.place_labels_around((mode, number), labels, adjacent)",
+                "grid.place_labels_around((mode, number), labels, &[])",
             ),
         ]);
     }
