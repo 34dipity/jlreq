@@ -2357,4 +2357,81 @@ private theorem haskell_messages_witness :
       readStream (send (fun _ _ => .inr "{}")) [[227], [129,130,10,255]] :=
   haskell_messages (fun _ _ => .inr "{}") [[227], [129,130,10,255]]
 
+/-- Print the compact JSON string and the line feed as two writes. -/
+def printReply (answer : Content) (s : Reader) (chars : List Char) : Reader :=
+  match answer s.number chars with
+  | .inl reason => stop s reason
+  | .inr json =>
+    { s with
+      messages := s.messages - 1
+      number := s.number + 1
+      bytes := []
+      replies := (json.toUTF8.data.toList ++ [10]) :: s.replies }
+
+/-- The OCaml protocol tests the original bytes for whitespace after UTF-8 validation. -/
+def ocamlRecord (answer : Content) (s : Reader) : Reader :=
+  let line := s.bytes.reverse
+  match decode line.toByteArray with
+  | none => stop s ("line " ++ toString s.number ++ ": input is not UTF-8")
+  | some chars =>
+    if ocamlBlank line then { s with bytes := [], number := s.number + 1 }
+    else if s.messages = 0 then stop s "input exceeds the 200000 message limit"
+    else printReply answer s chars
+
+/-- The OCaml error paths and successful output agree with protocol dispatch. -/
+theorem ocaml_record (answer : Content) (s : Reader) :
+    ocamlRecord answer s = dispatch (send answer) s := by
+  unfold ocamlRecord dispatch
+  dsimp only
+  rw [show (⟨s.bytes.reverse.toArray⟩ : ByteArray) = s.bytes.reverse.toByteArray by apply ByteArray.ext; simp]
+  cases decoded : decode s.bytes.reverse.toByteArray with
+  | none => rfl
+  | some chars =>
+    dsimp only
+    rw [ocaml_blank]
+    split
+    · rfl
+    split
+    · rfl
+    unfold printReply send
+    cases answer s.number chars <;> rfl
+
+/-- A malformed scalar after a valid response. -/
+private theorem ocaml_record_witness :
+    ocamlRecord (fun _ _ => .inr "{}") ⟨4, 1, 2, [255], [[10]], none⟩ =
+      dispatch (send (fun _ _ => .inr "{}")) ⟨4, 1, 2, [255], [[10]], none⟩ :=
+  ocaml_record (fun _ _ => .inr "{}") ⟨4, 1, 2, [255], [[10]], none⟩
+
+/-- Install a complete native record procedure in the byte loop. -/
+def readByte (program : ByteLoop) (respond : Reader → Reader) (s : Reader) (byte : UInt8) : Reader :=
+  if s.error.isSome then s
+  else if s.stream = program.total then stop s "input exceeds the 268435456 byte total limit"
+  else if byte = program.delimiter then respond { s with stream := s.stream + 1 }
+  else if s.bytes.length = program.limit then stop s "input message exceeds the 1048576 byte line limit"
+  else { s with stream := s.stream + 1, bytes := byte :: s.bytes }
+
+/-- Connect both counter-based readers to their own decoder at LF and at EOF. -/
+def byteMessages (program : ByteLoop) (respond : Reader → Reader)
+    (chunks : List (List UInt8)) : Transcript :=
+  let state := chunks.foldl (fun s part => part.foldl (readByte program respond) s)
+    ⟨0, 200000, 1, [], [], none⟩
+  endWith respond (remaining state)
+
+/-- Run the typed OCaml reader and request guard. -/
+def ocamlMessages (answer : Content) : List (List UInt8) → Transcript :=
+  byteMessages ocamlLoop (ocamlRecord answer)
+
+/-- OCaml delivery agrees with a contiguous input for every partition. -/
+theorem ocaml_messages (answer : Content) (chunks : List (List UInt8)) :
+    ocamlMessages answer chunks = readStream (send answer) chunks := by
+  unfold ocamlMessages
+  rw [funext (ocaml_record answer)]
+  exact ocaml_records (send answer) chunks
+
+/-- A split after the opening brace and a malformed last record. -/
+private theorem ocaml_messages_witness :
+    ocamlMessages (fun _ _ => .inr "{}") [[32],[10,123],[125,10,255]] =
+      readStream (send (fun _ _ => .inr "{}")) [[32],[10,123],[125,10,255]] :=
+  ocaml_messages (fun _ _ => .inr "{}") [[32],[10,123],[125,10,255]]
+
 end Jlreq.Wire

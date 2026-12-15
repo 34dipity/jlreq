@@ -948,8 +948,87 @@ module Reader = struct
     | Texp_construct (_,tag,[field]) when tag.cstr_name = "Some" -> field
     | _ -> refuse "reader argument missing"
 
-  let decoded_json bindings line number value = match value.exp_desc with
-    | Texp_let (Nonrecursive,[parsed],{exp_desc=Texp_try (wrap,_,[]); _}) ->
+  let invalid_uid file =
+    let cmi = Cmi_format.read_cmi (Filename.chop_extension file ^ ".cmi") in
+    match List.filter_map (function
+      | Types.Sig_typext (id,ext,_,_) when Ident.name id = "Invalid" -> Some ext.Types.ext_uid
+      | _ -> None) cmi.cmi_sign with
+    | [id] -> id
+    | _ -> refuse "reader exception is missing or ambiguous"
+
+  let local_invalid info =
+    match List.filter_map (fun item -> match item.str_desc with
+      | Tstr_exception {tyexn_constructor=ext;_} when Ident.name ext.ext_id = "Invalid" ->
+          Some ext.ext_type.Types.ext_uid
+      | _ -> None) (implementation info).str_items with
+    | [id] -> id
+    | _ -> refuse "reader local exception differs"
+
+  let exception_arg uid branch =
+    check (Option.is_none branch.c_guard);
+    match branch.c_lhs.pat_desc with
+    | Tpat_construct (_,ctor,[message],None) when Uid.equal uid ctor.cstr_uid -> variable message
+    | _ -> refuse "reader received a different exception"
+
+  let diagnostic_helper info bindings =
+    let uid = local_invalid info in
+    let fail = named_binding bindings "fail" in
+    (match function_parts fail with
+    | [format],body ->
+        (match application ["Stdlib"; "Printf"; "ksprintf"] body with
+        | [{exp_desc=Texp_function ([{fp_kind=Tparam_pat parameter;_}],Tfunction_body abort);_};fmt] ->
+            check (references format fmt);
+            (match application ["Stdlib";"raise"] abort with
+            | [{exp_desc=Texp_construct (_,ctor,[message]);_}] ->
+                check (Uid.equal uid ctor.cstr_uid && references (variable parameter) message)
+            | _ -> refuse "reader failure argument differs")
+        | _ -> refuse "reader formatting differs")
+    | _ -> refuse "reader failure function differs");
+    variable fail.vb_pat
+
+  let constant_string expr = match expr.exp_desc with
+    | Texp_constant (Const_string (text,_,_)) -> text
+    | _ -> refuse "reader expected a string literal"
+
+  let tag name node = match node.exp_desc with
+    | Texp_construct (_,constructor,[]) -> check (constructor.cstr_name = name)
+    | _ -> refuse "reader format constructor differs"
+
+  let rec format_text node = match node.exp_desc with
+    | Texp_construct (_,c,[prefix;rest]) when c.cstr_name = "String_literal" ->
+        constant_string prefix ^ format_text rest
+    | Texp_construct (_,c,[mode;pad;precision;rest]) when c.cstr_name = "Int" ->
+        tag "Int_d" mode;
+        tag "No_padding" pad;
+        tag "No_precision" precision;
+        "%d" ^ format_text rest
+    | Texp_construct (_,c,[pad;rest]) when c.cstr_name = "String" ->
+        tag "No_padding" pad;
+        "%s" ^ format_text rest
+    | Texp_construct (_,c,[]) when c.cstr_name = "End_of_format" -> ""
+    | _ -> refuse "reader unsupported diagnostic format"
+
+  let diagnostic fail expected parameters expr = match expr.exp_desc with
+    | Texp_apply (callee,(Nolabel,Arg {exp_desc=Texp_construct (_,c,[fmt;literal]);_}) :: args)
+      when c.cstr_name = "Format" && references fail callee ->
+        check (constant_string literal = expected && format_text fmt = expected);
+        check (List.length args = List.length parameters &&
+               List.for_all2 (fun id arg -> match arg with
+                 | Nolabel,Arg value -> references id value
+                 | _ -> false) parameters args)
+    | _ -> refuse "reader diagnostic bypasses the failure function"
+
+  let handled die uid branch =
+    let message = exception_arg uid branch in
+    match branch.c_rhs.exp_desc with
+    | Texp_apply (callee,[(Nolabel,Arg output)]) ->
+        check (references die callee && references message output)
+    | _ -> refuse "reader error path differs"
+
+  let decoded_json (bindings,fail,invalid) line number value = match value.exp_desc with
+    | Texp_let (Nonrecursive,[parsed],{exp_desc=Texp_try (wrap,[branch],[]); _}) ->
+        let reason = exception_arg invalid branch in
+        diagnostic fail "line %d: %s" [number;reason] branch.c_rhs;
         (match parsed.vb_expr.exp_desc with
         | Texp_apply (parse,[(Optional "number",Arg at); (Nolabel,Arg input)])
           when called (exported json "parse") parse ->
@@ -962,7 +1041,9 @@ module Reader = struct
         | _ -> refuse "reader envelope result differs")
     | _ -> refuse "reader JSON binding differs"
 
-  let dispatch bindings =
+  let dispatch info =
+    let bindings = native_bindings info in
+    let fail = diagnostic_helper info bindings in
     let request = named_binding bindings "request_of_line" in
     match request.vb_expr.exp_desc with
     | Texp_function
@@ -970,10 +1051,10 @@ module Reader = struct
           {fp_arg_label=Optional "at_limit";fp_kind=Tparam_optional_default (full,_);_};
           {fp_arg_label=Nolabel;fp_kind=Tparam_pat input;_}],
          Tfunction_body {exp_desc=Texp_sequence
-           ({exp_desc=Texp_ifthenelse (malformed,_,None);_},
+           ({exp_desc=Texp_ifthenelse (malformed,bad,None);_},
             {exp_desc=Texp_ifthenelse (blank,
               {exp_desc=Texp_construct (_,skip,[]);_},
-              Some {exp_desc=Texp_ifthenelse (limit,_,Some message);_});_});_}) ->
+              Some {exp_desc=Texp_ifthenelse (limit,excess,Some message);_});_});_}) ->
         let line = variable input in
         builtin Predef.path_string input.pat_type;
         (match application ["Stdlib";"not"] malformed with
@@ -983,7 +1064,9 @@ module Reader = struct
         | [test;source] -> check (called (exported json "is_space") test && references line source)
         | _ -> refuse "reader blank test differs");
         check (skip.cstr_name = "None" && references (variable full) limit);
-        decoded_json bindings line (variable at) message
+        diagnostic fail "line %d: input is not UTF-8" [variable at] bad;
+        diagnostic fail "input exceeds the 200000 message limit" [] excess;
+        decoded_json (bindings,fail,local_invalid info) line (variable at) message
     | _ -> refuse "reader checks are absent or reordered"
 
   let case tag choice =
@@ -1188,13 +1271,17 @@ module Reader = struct
 
   let entry () =
     let bindings = native_bindings (annotation executable "engines/ocaml/bin/jlreq_ocaml_engine.ml") in
+    let die = fatal bindings in
     let service = named_binding bindings "serve" in
     (match List.rev bindings with
     | entry :: _ ->
         (match actions entry.vb_expr with
         | [_;_;_;{exp_desc=Texp_try
-            ({exp_desc=Texp_apply (start,[(Nolabel,Arg {exp_desc=Texp_construct (_,unit,[]);_})]);_},_,[]);_};_] ->
-            check (unit.cstr_name = "()" && references (variable service.vb_pat) start)
+            ({exp_desc=Texp_apply (start,[(Nolabel,Arg {exp_desc=Texp_construct (_,unit,[]);_})]);_},syntax :: envelope :: _,[]);_};done_] ->
+            check (unit.cstr_name = "()" && references (variable service.vb_pat) start);
+            handled die (invalid_uid json) syntax;
+            handled die (invalid_uid protocol) envelope;
+            channel "stdout" (argument ["flush"] done_)
         | _ -> refuse "reader entry point bypasses serve")
     | [] -> refuse "reader entry point missing");
     serve bindings service;
@@ -1209,7 +1296,7 @@ module Reader = struct
         | [input] -> check (references text input)
         | _ -> refuse "reader UTF-8 argument differs")
     | _ -> refuse "reader UTF-8 validation differs");
-    dispatch (native_bindings (annotation protocol "engines/ocaml/proto/protocol.ml"));
+    dispatch (annotation protocol "engines/ocaml/proto/protocol.ml");
     let fields = native_bindings (annotation json "engines/ocaml/proto/json.ml") in
     match function_parts (named_binding fields "is_space") with
     | [byte],body -> print_endline (String.concat "\t" ("all-bytes" :: alphabet byte body))
