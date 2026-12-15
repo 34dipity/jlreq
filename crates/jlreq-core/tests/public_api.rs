@@ -5057,11 +5057,11 @@ fn page_sequence_keeps_interlinear_annotations_out_of_the_cell_advance() {
             [RubyRun::new(0..3, 0..3)],
         )
         .expect("group");
-        for (construct, depth, second_page) in [
-            (Construct::reference_mark(0..3, mark.clone()), 400, 1),
-            (Construct::emphasis_dots(0..3, '•'), 500, 1),
-            (Construct::ruby(ruby), 400, 1),
-            (Construct::script(0..3, mark.clone()), 400, 2),
+        for (construct, depth) in [
+            (Construct::reference_mark(0..3, mark.clone()), 400),
+            (Construct::emphasis_dots(0..3, '•'), 500),
+            (Construct::ruby(ruby), 400),
+            (Construct::script(0..3, mark.clone()), 400),
         ] {
             let paragraph = Paragraph::builder(
                 shaped("日本語", Frame::FullEm, 1_000).expect("body"),
@@ -5075,20 +5075,63 @@ fn page_sequence_keeps_interlinear_annotations_out_of_the_cell_advance() {
                 .compose_page_sequence(&[(&paragraph, &style); 2], &plan)
                 .expect("page");
             let position = blocks[1].positions()[0];
-            assert_eq!(position.page(), second_page);
-            assert_eq!(
-                position.interlinear_before().units(),
-                if second_page == 1 { depth } else { 0 }
-            );
-            let slot = i32::from(second_page == 1);
+            assert_eq!(position.page(), 1);
+            assert_eq!(position.interlinear_before().units(), depth);
             assert_eq!(
                 position.origin(),
-                grid.position(mode, 0, slot).expect("cell").origin()
+                grid.position(mode, 0, 1).expect("cell").origin()
             );
             let line = &blocks[0].layout().lines()[0];
             assert_eq!(line.block_extent().units(), 1_000 + depth);
             assert_eq!(line.attachments()[0].block().units(), 0);
         }
+    }
+}
+
+#[test]
+fn a_single_page_cell_keeps_both_script_bands_outside_the_body() {
+    use jlreq_core::{InlineExtent, PageGrid, PagePlan, ScriptPosition};
+    let grid = PageGrid::new(1_000, 5, 1, 1).expect("single line");
+    let style = Style::default();
+    let mut composer = Composer::new();
+    for (mode, direction) in [
+        (WritingMode::HorizontalTb, 1),
+        (WritingMode::VerticalRl, -1),
+    ] {
+        let make = |position, range, depth| {
+            Construct::script_at(
+                range,
+                shaped("※", Frame::FullEm, depth).expect("script"),
+                position,
+            )
+        };
+        let paragraph = Paragraph::builder(
+            shaped("日本語", Frame::FullEm, 1_000).expect("bases"),
+            InlineExtent::from_units(5_000),
+        )
+        .constructs([
+            make(ScriptPosition::Superscript, 0..3, 400),
+            make(ScriptPosition::Subscript, 3..6, 300),
+        ])
+        .writing_mode(mode)
+        .build()
+        .expect("scripts");
+        let continuous = composer.compose(&paragraph, &style).expect("continuous");
+        let page = composer
+            .compose_pages(&paragraph, &style, &PagePlan::new(grid))
+            .expect("one cell");
+        let row = page.positions()[0];
+        assert_eq!(row.interlinear_before().units(), 400);
+        assert_eq!(
+            row.origin(),
+            grid.position(mode, 0, 0).expect("slot").origin()
+        );
+        let line = &page.layout().lines()[0];
+        assert_eq!(line.block_extent().units(), 1_700);
+        assert_eq!(line.attachments(), continuous.lines()[0].attachments());
+        assert_eq!(line.attachments()[0].block().units(), 0);
+        assert_eq!(line.clusters()[0].block().units(), 400 * direction);
+        assert_eq!(line.attachments()[1].block().units(), 1_400 * direction);
     }
 }
 

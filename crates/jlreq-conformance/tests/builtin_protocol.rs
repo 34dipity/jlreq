@@ -4708,12 +4708,12 @@ fn wire_document_counts_only_ruby_overhang_in_tabbed_line_widths() {
 #[test]
 fn wire_document_interlinear_marks_preserve_the_body_cells() {
     for mode in ["horizontal-tb", "vertical-rl"] {
-        for (kind, before, slots) in [
-            ("reference-mark", 3, 1),
-            ("ruby", 3, 1),
-            ("emphasis-dots", 4, 1),
-            ("script", 0, 2),
-            ("mixed", 1, 2),
+        for (kind, before) in [
+            ("reference-mark", 3),
+            ("ruby", 3),
+            ("emphasis-dots", 4),
+            ("script", 3),
+            ("mixed", 4),
         ] {
             let mut request = page_mark(mode, 0, 3, 1);
             let text = &mut request["blocks"][0]["text"];
@@ -4747,18 +4747,14 @@ fn wire_document_interlinear_marks_preserve_the_body_cells() {
             } else {
                 &lines[1]["x"]
             };
-            let position = if mode == "horizontal-tb" {
-                12 * slots
-            } else {
-                36 - 12 * slots
-            };
+            let position = if mode == "horizontal-tb" { 12 } else { 24 };
             assert_eq!(following, &json!(position), "{mode} {kind}");
-            let expected = if before > 0 {
-                json!(before)
-            } else {
-                Value::Null
-            };
-            assert_eq!(lines[0]["interlinear_before"], expected, "{mode} {kind}");
+            assert_eq!(
+                lines[0]["line"]["block_extent"],
+                8 + before,
+                "{mode} {kind}"
+            );
+            assert_eq!(lines[0]["interlinear_before"], before, "{mode} {kind}");
             assert!(lines[1].get("interlinear_before").is_none());
         }
     }

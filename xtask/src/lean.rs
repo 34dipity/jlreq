@@ -6389,27 +6389,37 @@ mod tests {
     }
 
     #[test]
-    fn page_marks_cannot_displace_the_grid_or_shrink_script_space() {
+    fn page_marks_keep_both_script_bands_outside_the_body() {
         grid_rejects(&[
             (
                 "crates/jlreq-core/src/pipeline/placement.rs",
-                "clamped_sub(WideExtent::from_extent(script))",
-                "clamped_sub(WideExtent::from_extent(mirrored))",
+                "before: annotation,",
+                "before: mirrored,",
             ),
             (
                 "crates/jlreq-core/src/pipeline/placement.rs",
-                "reserved: full.clamped_sub(before).narrow(),",
+                "reserved: body,",
                 "reserved: full.narrow(),",
             ),
             (
                 "crates/jlreq-core/src/pipeline/placement.rs",
-                "self.script_extent = self.script_extent.max(placed);",
-                "self.script_extent = self.script_extent.min(placed);",
+                "self.mirrored_extent = self.mirrored_extent.max(placed);",
+                "self.mirrored_extent = self.mirrored_extent.min(placed);",
             ),
             (
                 "crates/jlreq-core/src/pipeline/placement.rs",
-                "if matches!(run.kind, OrnamentKind::Script(_)) {",
-                "if matches!(run.kind, OrnamentKind::Reference) {",
+                "self.attachment_extent = self.attachment_extent.max(placed);",
+                "self.attachment_extent = self.attachment_extent.min(placed);",
+            ),
+            (
+                "crates/jlreq-core/src/pipeline/placement.rs",
+                "if run.kind.mirrored() {",
+                "if !run.kind.mirrored() {",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "(annotation, body, body + annotation + mirrored)",
+                "(annotation, body + mirrored, body + annotation + mirrored)",
             ),
             (
                 "crates/jlreq-core/src/region/grid.rs",
