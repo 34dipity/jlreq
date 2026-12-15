@@ -732,6 +732,7 @@ ocaml-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_cursor_checks_every_value_and_decimal_conversion -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_envelope_retains_member_reads_and_metadata_checks -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_paragraph_checks_each_field_and_interprets_the_width -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_symbol_requires_exactly_one_valid_scalar -- --ignored --exact --nocapture
 
 # Check the Racket reader and the hexadecimal digits in Unicode escapes.
 racket-reader-proof:

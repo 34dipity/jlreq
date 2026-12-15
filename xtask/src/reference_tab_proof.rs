@@ -2724,6 +2724,77 @@ mod tests {
         ]
     }
 
+    fn ocaml_symbol_changes() -> [(&'static str, &'static str); 8] {
+        [
+            (
+                "Uchar.utf_decode_length decoded = size",
+                "Uchar.utf_decode_length decoded <> size",
+            ),
+            ("if size = 0 then None", "if size <> 0 then None"),
+            (
+                "String.get_utf_8_uchar text 0",
+                "String.get_utf_8_uchar text 1",
+            ),
+            (
+                "Uchar.utf_decode_is_valid decoded &&",
+                "not (Uchar.utf_decode_is_valid decoded) &&",
+            ),
+            (
+                "Uchar.utf_decode_is_valid decoded &&",
+                "Uchar.utf_decode_is_valid decoded ||",
+            ),
+            (
+                "Uchar.utf_decode_length decoded = size",
+                "Uchar.utf_decode_length decoded <= size",
+            ),
+            (
+                "Some (Uchar.to_int (Uchar.utf_decode_uchar decoded))",
+                "Some (Uchar.to_int (Uchar.utf_decode_uchar decoded) + 1)",
+            ),
+            ("if size = 0 then None", "if size = 0 then Some 0"),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn the_typed_symbol_requires_exactly_one_valid_scalar() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-symbol").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/lib/utf8.ml");
+        let source = fs::read_to_string(&file).expect("symbol reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = ocaml_symbol_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let bound = extract("symbol-bound").expect("bound predicate");
+        assert_eq!(bound, "symbol-bound\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes())
+            .expect("reverse the size test");
+        let flipped = extract("symbol-bound").expect("reversed bound");
+        assert_eq!(flipped, "symbol-bound\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore bound");
+        let restored = extract("symbol-bound").expect("restored predicate");
+        assert_eq!(restored, bound);
+    }
+
     #[test]
     #[ignore = "requires the pinned OCaml compiler and Lean"]
     fn the_typed_paragraph_checks_each_field_and_interprets_the_width() {
