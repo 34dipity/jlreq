@@ -7270,6 +7270,54 @@ mod tests {
     }
 
     #[test]
+    fn rust_json_checks_read_the_depth_and_flags_from_the_parser() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("Rust sources");
+        let mut errors = Vec::new();
+        let mut list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("reader and model agree");
+        let full = list.clone();
+        list.retain(|entry| entry.name != "Jlreq.Wire.rust_json");
+        assert!(
+            super::wire::check(&tree, &list).is_err(),
+            "unchecked Rust JSON order"
+        );
+
+        let file = "crates/jlreq-conformance/src/strict_json.rs";
+        let model = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree.text(file).expect("JSON reader").to_owned();
+        let spec = tree.text(model).expect("JSON model").to_owned();
+        let keys = "    if reader.repeated {\n        return Err(JsonFault::Keys);\n    }";
+        let ints = "    if reader.outside {\n        return Err(JsonFault::Integer);\n    }";
+        let both = format!("{keys}\n{ints}");
+        let swapped = format!("{ints}\n{keys}");
+        let term = "def rustJson : JsonOrder :=\n  ⟨127, .keys, .integers⟩";
+        assert_eq!(spec.matches(term).count(), 1);
+        for (before, after, program) in [
+            (
+                "MAX_NESTING: u8 = 127",
+                "MAX_NESTING: u8 = 126",
+                "126, .keys, .integers",
+            ),
+            (both.as_str(), swapped.as_str(), "127, .integers, .keys"),
+        ] {
+            assert_eq!(source.matches(before).count(), 1);
+            let altered = format!("def rustJson : JsonOrder :=\n  ⟨{program}⟩");
+            tree.texts
+                .insert(file.to_owned(), source.replace(before, after));
+            assert!(super::wire::check(&tree, &full).is_err(), "stale model");
+            tree.texts
+                .insert(model.to_owned(), spec.replace(term, &altered));
+            super::wire::check(&tree, &full).expect("translation follows the changed reader");
+            tree.texts.insert(file.to_owned(), source.clone());
+            assert!(super::wire::check(&tree, &full).is_err(), "stale reader");
+            tree.texts.insert(model.to_owned(), spec.clone());
+        }
+        super::wire::check(&tree, &full).expect("restored");
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
