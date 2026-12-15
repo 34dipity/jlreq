@@ -8051,6 +8051,39 @@ mod tests {
     }
 
     #[test]
+    fn recorded_margin_notes_keep_one_kind_beyond_the_first_note() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        ".is_some_and(|previous| previous != kind)",
+                        ".is_some_and(|previous| previous == kind)",
+                    ),
+                    (".replace(kind)", ".replace(\"sidenote\")"),
+                    (
+                        "if (side && row.contains_key(\"footnote\"))",
+                        "if (side && !row.contains_key(\"footnote\"))",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "previous.any (fun seen => seen != kind)",
+                        "previous.any (fun seen => seen == kind)",
+                    ),
+                    (
+                        "recordedMargins (some kind) rest",
+                        "recordedMargins none rest",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

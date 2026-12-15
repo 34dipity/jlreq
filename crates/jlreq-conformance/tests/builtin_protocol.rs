@@ -5313,6 +5313,39 @@ fn wire_document_rechecks_interlinear_space_in_paginated_rows() {
     }
 }
 
+fn recorded_sidenotes() -> Value {
+    let mut page = page_request("vertical-rl", [8, 4, 6, 2], [1, 8]);
+    page["blocks"] = json!([one_cell("body"), one_cell("after")]);
+    page["notes"] = json!([
+        measured_note("local", "after", 1, ("sidenote", 5)),
+        measured_note("n", "body", 2, ("sidenote", 6))
+    ]);
+    checked_document_record("recorded-sidenotes", &page).expect("sidenotes")
+}
+
+#[test]
+fn wire_document_rechecks_a_single_margin_note_kind_across_blocks() {
+    let record = recorded_sidenotes();
+    let rows = &record["expected"]["lines"];
+    assert!(rows[2]["sidenote"]["rule"].is_object());
+    assert_eq!(rows[3]["block_id"], "n");
+    assert_eq!(rows[4]["block_id"], "local");
+    for index in 2..=4 {
+        let mut mixed = record.clone();
+        let row = mixed["expected"]["lines"][index]
+            .as_object_mut()
+            .expect("note row");
+        let data = row.remove("sidenote").expect("sidenote");
+        row.insert("footnote".into(), data);
+        check_record_failure(
+            "mixed-margin-kinds",
+            &mixed.to_string(),
+            "invalid expected response",
+        )
+        .expect("mixed margin notes");
+    }
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
