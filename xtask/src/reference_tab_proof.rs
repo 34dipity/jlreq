@@ -4553,6 +4553,136 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn racket_grid_model_changes() -> [(&'static str, &'static str); 4] {
+        [
+            (
+                "(struct page-grid ([width : Positive-Integer] [height : Positive-Integer]",
+                "(struct page-grid ([height : Positive-Integer] [width : Positive-Integer]",
+            ),
+            (
+                "(and (hash-has-key? request 'page)\n       (parse-page",
+                "(and (hash-has-key? request 'layout)\n       (parse-page",
+            ),
+            (
+                "(parse-page request (want-enum \"writing_mode\" (require-field request 'writing_mode) writing-modes) #f)",
+                "(parse-page request (want-enum \"writing_mode\" (require-field request 'mode) writing-modes) #f)",
+            ),
+            (
+                "(parse-page request (want-enum \"writing_mode\" (require-field request 'writing_mode) writing-modes) #f)",
+                "(parse-page request (want-enum \"writing_mode\" (require-field request 'writing_mode) writing-modes) 1)",
+            ),
+        ]
+    }
+
+    fn racket_grid_changes() -> [(&'static str, &'static str); 13] {
+        [
+            (
+                "(< (result-index row 'column) (page-grid-columns layout))",
+                "(<= (result-index row 'column) (page-grid-columns layout))",
+            ),
+            (
+                "(< (result-index row 'column) (page-grid-columns layout))",
+                "(< (result-index row 'page) (page-grid-columns layout))",
+            ),
+            (
+                "(< (result-index row 'column) (page-grid-columns layout))",
+                "(> (result-index row 'column) (page-grid-columns layout))",
+            ),
+            (
+                "(< (result-index row 'column) (page-grid-columns layout))",
+                "(< (result-index row 'column) (page-grid-measure layout))",
+            ),
+            (
+                "(define layout (recorded-page request))",
+                "(define layout (recorded-page (result-object value)))",
+            ),
+            (
+                "(equal? grid (result-geometry layout))",
+                "(equal? value (result-geometry layout))",
+            ),
+            (
+                "(lambda ([_ : exn:fail]) #t)])\n          (define layout",
+                "(lambda ([_ : exn:fail]) #f)])\n          (define layout",
+            ),
+            (
+                "(for/and : Boolean ([row (in-list lines)])\n                     (<",
+                "(for/and : Boolean ([row (in-list spreads)])\n                     (<",
+            ),
+            (
+                "(for/and : Boolean ([row (in-list lines)])\n                     (<",
+                "(for/or : Boolean ([row (in-list lines)])\n                     (<",
+            ),
+            (
+                "(if grid\n      (hasheq 'width (page-grid-width grid) 'height",
+                "(if grid\n      (hasheq 'width (page-grid-height grid) 'height",
+            ),
+            (
+                "'height (page-grid-height grid) 'line_extent (page-grid-measure grid)",
+                "'height (page-grid-width grid) 'line_extent (page-grid-measure grid)",
+            ),
+            (
+                "'line_extent (page-grid-measure grid))\n      'null",
+                "'line_extent (page-grid-measure grid))\n      #f",
+            ),
+            (
+                "'line_extent (page-grid-measure grid))\n      'null",
+                "'line_extent (page-grid-width grid))\n      'null",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler and Lean"]
+    fn expanded_document_checks_use_the_page_geometry_and_exclusive_column_limit() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-grid").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("grid");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = racket_grid_changes();
+        for (before, after) in changes.into_iter().rev() {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked grid");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore grid");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let model = project.join("engines/racket/model.rkt");
+        let page = fs::read_to_string(&model).expect("page model");
+        for (before, after) in racket_grid_model_changes() {
+            assert_eq!(page.matches(before).count(), 1, "{before}");
+            write::file(&model, page.replace(before, after).as_bytes()).expect("change page");
+            let failure = extract("json").expect_err("unchecked request grid");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&model, page.as_bytes()).expect("restore page");
+        let limit = extract("column-limit").expect("column comparison");
+        assert_eq!(limit, "column-limit\t0\n");
+    }
+
     fn racket_note_row_changes() -> [(&'static str, &'static str); 20] {
         [
             (
