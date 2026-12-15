@@ -6969,10 +6969,15 @@ def haskellSeparator (first : Bool) : Bool :=
 def ocamlSeparator (first : Bool) : Bool :=
   first
 
+/-- Racket tests the separator on the first margin line of each column. -/
+def racketSeparator (first : Bool) : Bool :=
+  first
+
 /-- The first margin note in each column carries the only separator for that column. -/
 def requiresSeparator (reader : SavedReader) (first : Bool) : Bool :=
   match reader with
   | .rust => !rustRepeatedSeparator first
+  | .racket => racketSeparator first
   | .ocaml => ocamlSeparator first
   | .haskell => haskellSeparator first
   | _ => first

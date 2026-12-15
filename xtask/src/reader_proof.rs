@@ -54,6 +54,7 @@ pub(crate) enum Reader {
     RacketSpreads,
     RacketLabel,
     RacketLeading,
+    RacketSeparator,
     RustJson,
     Ocaml,
     OcamlLoop,
@@ -144,6 +145,12 @@ const OCAML_LINE: (&str, &str, &str) = (
     "line-width",
     "def ocamlInlineExtent : SavedMeasure :=\n",
     "private theorem same_width ",
+);
+
+const RACKET_SEPARATOR: (&str, &str, &str) = (
+    "first-separator",
+    "def racketSeparator (first : Bool) : Bool :=\n",
+    "private theorem same_separator ",
 );
 
 const RACKET_LEADING: (&str, &str, &str) = (
@@ -333,6 +340,7 @@ impl Reader {
             Self::RacketSpreads => RACKET_SPREADS,
             Self::RacketLabel => RACKET_LABEL,
             Self::RacketLeading => RACKET_LEADING,
+            Self::RacketSeparator => RACKET_SEPARATOR,
             Self::HaskellWidth => HASKELL_WIDTH,
             Self::HaskellJson => HASKELL_JSON,
             Self::HaskellDelivery => (
@@ -413,6 +421,7 @@ impl Reader {
             | Self::RacketPair
             | Self::RacketLabel
             | Self::RacketLeading
+            | Self::RacketSeparator
             | Self::RacketLine
             | Self::RacketHeading
             | Self::RacketSpreads
@@ -478,7 +487,9 @@ impl Reader {
             Self::HaskellLeading | Self::RacketLeading | Self::OcamlLeading => {
                 leading_test(&values)
             },
-            Self::HaskellSeparator | Self::OcamlSeparator => separator_test(&values),
+            Self::HaskellSeparator | Self::RacketSeparator | Self::OcamlSeparator => {
+                separator_test(&values)
+            },
             Self::OcamlSymbol => symbol_test(&values),
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values),
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values),
@@ -563,6 +574,7 @@ impl Reader {
             | Self::RacketPair
             | Self::RacketLabel
             | Self::RacketLeading
+            | Self::RacketSeparator
             | Self::OcamlJson
             | Self::OcamlWidth
             | Self::RacketJson

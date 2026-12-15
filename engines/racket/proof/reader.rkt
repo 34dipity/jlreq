@@ -39,7 +39,8 @@
           (visit head first)
           (visit rest tail)]
          [_ (reject 'rest)])]
-      [(list 'literal value) (unless (quoted? actual value) (reject pattern))]
+      [(list 'literal value)
+       (unless (and (syntax->list actual) (quoted? actual value)) (reject pattern))]
       [(list 'scalar (? symbol? role))
        (match (nodes actual)
          [(list head value)
@@ -70,12 +71,10 @@
       ['leading-rule
        (unless (or (quoted? actual #t) (quoted? actual #f)) (reject pattern))
        (hash-set! limits 'leading (if (quoted? actual #t) 0 1))]
-      ['text-fields
-       (match (nodes actual)
-         [(list head fields _)
-          (visit head #'base:let-values)
-          (visit fields '(((line) (app (local result-value) row (literal line)))))]
-         [_ (reject 'text-fields)])]
+      ['first-separator
+       (define flipped? (not (identifier? actual)))
+       (visit actual (if flipped? `(app ,#'base:not moved?) 'moved?))
+       (hash-set! limits 'separator (if flipped? 1 0))]
       ['blank-label
        (define blank?
          (match (nodes actual)
@@ -746,6 +745,160 @@
          (app (,#'base:letrec-values (((,loop) ,function)) ,loop) ,items)))
      (app ,#'base:void)))
 
+;;; Every part stores the identifier, anchor, end, address, next address and axis in that order.
+(: note-member (-> Symbol Natural Any))
+(define (note-member part index) `(app ,#'unsafe-struct-ref ,part (literal ,index)))
+
+(: prior-closed (-> Symbol Any))
+(define (prior-closed name)
+  (disjunction `(app ,#'base:not ,name) `(app ,#'base:eq? (literal null) ,(note-member name 4))))
+
+(: note-index (-> Symbol Symbol Any))
+(define (note-index target field) `(app (local result-index) ,target (literal ,field)))
+
+;;; A separator belongs to the first margin row in the column and stays within the chosen axis.
+(: note-separator (-> Any))
+(define (note-separator)
+  (define shape
+    (result-fields (result-field 'x '(local recorded-length)) (result-field 'y '(local recorded-length))
+                   (result-field 'length '(local recorded-positive)) (result-field 'thickness '(local recorded-positive))))
+  (define (edge [axis : Symbol])
+    `(app ,#'base:+ ,(note-index 'rule axis) ,(note-index 'rule 'thickness)))
+  (define depth `(app ,#'base:+ ,(note-index 'row 'x) ,(note-index 'line 'block_extent)))
+  (define vertical (conjunction `(app ,#'base:<= ,depth ,(note-index 'rule 'x))
+                                `(app ,#'base:<= ,(edge 'x) (literal 2147483647))))
+  (define horizontal `(app ,#'base:<= ,(edge 'y) ,(note-index 'row 'y)))
+  (define valid (conjunction `(app ,shape rule) `(,#'base:if side? ,vertical ,horizontal)))
+  `(,#'base:if ,(conjunction 'first-separator `(app ,#'base:not end?))
+     (app (local check-record) ,valid)
+     (app (local check-record) (app ,#'base:eq? rule (literal null)))))
+
+;;; A continuation joins the prior interval and supplies both addresses exactly when it moves.
+(: note-continuation (-> Any))
+(define (note-continuation)
+  (define (prior [index : Natural]) (note-member 'prior index))
+  (define (address [where : Any]) `(,#'base:if moved? ,where (literal null)))
+  (define same (conjunction 'prior `(app ,#'base:equal? key ,(prior 0))))
+  (define next
+    (foldr conjunction `(app ,#'base:equal? back ,(address (prior 3)))
+           (list `(app ,#'base:equal? mark ,(prior 1)) `(app ,#'base:= a ,(prior 2))
+                 `(app ,#'base:equal? ,(prior 4) ,(address 'at)))))
+  (define start (conjunction (prior-closed 'prior)
+                  (conjunction `(app ,#'base:zero? a) `(app ,#'base:eq? back (literal null)))))
+  `(,#'base:if ,same (app (local check-record) ,next) (app (local check-record) ,start)))
+
+;;; Read the operand that controls the separator along with its resolved note fields.
+(: note-expression (-> Node Any))
+(define (note-expression make-part)
+  (define side (conjunction `(app (external ,json-path json-object?) row)
+                            `(app ,#'base:hash-has-key? row (literal sidenote))))
+  (define end `(app ,#'base:hash-has-key? (app (local result-object) row) (literal endnote)))
+  (define (kind [key : Symbol]) `(,#'base:let-values () (literal ,key)))
+  (define label `(,#'base:if end? ,(kind 'endnote) (,#'base:if side? ,(kind 'sidenote) ,(kind 'footnote))))
+  (define count `(app (local result-count) note (,#'base:if end? (literal 3) (literal 4))))
+  (define (field [key : Symbol]) `(app (local result-value) note (literal ,key)))
+  (define rule `(,#'base:if end? (literal null) ,(field 'rule)))
+  (define here (conjunction 'prior `(app ,#'base:equal? ,(note-member 'prior 3) at)))
+  (define axis (disjunction 'end? (disjunction `(app ,#'base:not prior)
+                                              `(app ,#'base:eq? ,(note-member 'prior 5) side?))))
+  (define links (conjunction '(app (local recorded-anchor) mark)
+                 (conjunction '(app (local recorded-address) back) '(app (local recorded-address) next))))
+  (define edge `(app ,#'base:+ ,(note-index 'row 'x) depth))
+  (define valid (conjunction `(app ,#'base:positive? depth) `(app ,#'base:<= ,edge (literal 2147483647))))
+  (define check-side
+    `(,#'base:if side?
+       (,#'base:let-values ()
+         (,#'base:let-values (((depth) ,(note-index 'line 'block_extent))) (app (local check-record) ,valid)))
+       (app ,#'base:void)))
+  (define checks
+    `(,#'base:let-values (((moved?) (app ,#'base:not ,here)))
+       (app (local check-record) ,axis)
+       (app (local check-record) ,links)
+       ,check-side
+       ,(note-separator)
+       ,(note-continuation)
+       (app ,make-part key mark b at next side?)))
+  (define contents
+    `(,#'base:let-values (((a b) (app (local result-bounds) line (literal range))))
+       (,#'base:let-values (((mark) ,(field 'anchor)))
+         (,#'base:let-values (((back) ,(field 'previous)))
+           (,#'base:let-values (((next) ,(field 'next)))
+             (,#'base:let-values (((rule) ,rule))
+               (,#'base:let-values (((key) (app (local result-label) row))) ,checks)))))))
+  `(,#'base:#%plain-lambda (row line at prior)
+     (,#'base:let-values (((side?) ,side))
+       (,#'base:let-values (((end?) ,end))
+         (,#'base:let-values (((note) (app (local result-value) row ,label)))
+           ,(side-effect count contents))))))
+
+;;; Only a new identifier needs a prior body mark and a fresh entry in the identifier set.
+(: apply-note (-> Any))
+(define (apply-note)
+  (define required
+    `(,#'base:if end?
+       (,#'base:let-values () (app (local check-record) ,(conjunction 'measure? 'body-open?)))
+       (app ,#'base:void)))
+  (define continued (conjunction 'prior `(app ,#'base:equal? ,(note-member 'prior 0) id)))
+  (define anchor `(app ,#'base:cons (app (local result-label) mark) ,(note-index 'mark 'offset)))
+  (define valid (conjunction `(app ,#'base:not (app ,#'base:hash-has-key? ids id))
+                             `(app ,#'base:hash-has-key? marks ,anchor)))
+  (define fresh
+    `(,#'base:if ,continued (app ,#'base:void)
+       (,#'base:let-values ()
+         (app (local check-record) ,valid)
+         (app ,#'base:hash-set! ids id (literal footnote)))))
+  (define read
+    `(,#'base:let-values (((part) (app (local record-note) row line at prior)))
+       (,#'base:let-values (((mark) ,(note-member 'part 1)))
+         ,fresh
+         (,#'base:if end? (app ,#'base:values margin part) (app ,#'base:values part ending)))))
+  `(,#'base:let-values () ,(side-effect required read)))
+
+;;; Body rows record all source starts and close the endnote stream.
+(: apply-body (-> Any))
+(define (apply-body)
+  (define used `(app ,#'base:hash-ref ids id (,#'base:#%plain-lambda () (literal body))))
+  (define available `(app ,#'base:not (app ,#'base:eq? ,used (literal footnote))))
+  (define valid (conjunction available (conjunction 'body-open? (prior-closed 'ending))))
+  (define add
+    `(,#'base:let-values (((a stop) (app (local result-bounds) item (literal range))))
+       (app ,#'base:hash-set! marks (app ,#'base:cons id a) (literal #t))))
+  `(,#'base:let-values ()
+     (app (local check-record) ,valid)
+     (app ,#'base:hash-set! ids id (literal body))
+     ,(each-item '(app (local result-array) line (literal clusters)) 'item add)
+     (app ,#'base:values margin (literal #f))))
+
+;;; Both optional lengths affect the field count and must be positive when present.
+(: text-fields (-> Any))
+(define (text-fields)
+  (define (has [key : Symbol]) `(app ,#'base:hash-has-key? fields (literal ,key)))
+  (define (length-field [flag : Symbol] [key : Symbol])
+    (disjunction `(app ,#'base:not ,flag)
+                 `(app (local recorded-positive) (app (local result-value) row (literal ,key)))))
+  (define elsewhere `(app ,#'base:not (app ,#'base:equal? ,(note-member 'margin 3) at)))
+  (define open (disjunction `(app ,#'base:not margin) elsewhere))
+  (define note (disjunction 'end? (disjunction (has 'footnote) (has 'sidenote))))
+  (define count
+    `(app ,#'unsafe-fx+
+          (app ,#'unsafe-fx+ (,#'base:if measure? (literal 7) (literal 6))
+                             (,#'base:if note? (literal 1) (literal 0)))
+          (,#'base:if before? (literal 1) (literal 0))))
+  (define valid
+    (conjunction '(app (local recorded-line) line)
+                 (conjunction (length-field 'measure? 'measure) (length-field 'before? 'interlinear_before))))
+  (define fields
+    `(,#'base:let-values (((note?) ,note))
+       (app (local result-count) row ,count)
+       (app (local check-record) ,valid)
+       (,#'base:if note? ,(apply-note) ,(apply-body))))
+  `(,#'base:let-values (((line) (app (local result-value) row (literal line))))
+     (,#'base:let-values (((measure?) ,(has 'measure)))
+       (,#'base:let-values (((before?) ,(has 'interlinear_before)))
+         (,#'base:let-values (((end?) ,(has 'endnote)))
+           (,#'base:let-values (((prior) (,#'base:if end? ending margin)))
+             (,#'base:let-values (((body-open?) ,open)) ,fields)))))))
+
 ;;; The object alternatives leave both pending note streams unchanged.
 (: object-fold (-> Any))
 (define (object-fold)
@@ -760,7 +913,7 @@
   (define alternatives
     `(,#'base:if ,(has 'illustration) ,(object 'illustration 'recorded-picture)
        (,#'base:if ,(has 'table) ,(object 'table 'recorded-table)
-         (,#'base:let-values () text-fields))))
+         (,#'base:let-values () ,(text-fields)))))
   (define at `(app ,#'base:list (app (local result-index) row (literal page))
                                (app (local result-index) row (literal column))))
   (define action
@@ -770,8 +923,8 @@
            (app (local check-record) ,(conjunction (length? 'x) (length? 'y)))
            ,alternatives))))
   (define fold (fold-items 'rows 'row '(margin ending) '((literal #f) (literal #f)) action))
-  (define absent `(app ,#'base:eq? (literal null) (app ,#'unsafe-struct-ref part (literal 4))))
-  (define closed `(app (local check-record) ,(disjunction `(app ,#'base:not part) absent)))
+  (define absent `(app ,#'base:eq? (literal null) (app ,#'unsafe-struct-ref final-part (literal 4))))
+  (define closed `(app (local check-record) ,(disjunction `(app ,#'base:not final-part) absent)))
   (define pending `(app ,#'base:list final-margin final-endnote))
   `(,#'base:#%plain-lambda (rows)
      (,#'base:letrec-values
@@ -781,7 +934,7 @@
         (() (,#'base:begin (signature (:-internal ids (Mutable-HashTable String Symbol))) (app ,#'base:values)))
         ((ids) (app ,#'base:make-hash))
         ((final-margin final-endnote) ,fold))
-       ,(each-item pending 'part closed))))
+       ,(each-item pending 'final-part closed))))
 
 (define model-path "engines/racket/model.rkt")
 
@@ -836,6 +989,8 @@
   (define-values (_descriptor make-error bad?) (request-record root 'bad-record #'base:struct:exn:fail '()))
   (result-access root make-error)
   (result-objects root limits)
+  (define-values (_part make-part _part?) (request-record root 'note-part #f '(id mark end at next side)))
+  (check root protocol-path (cdr (definition root 'record-note)) (note-expression make-part) limits)
   (check root protocol-path (cdr (definition root 'record-rows)) (object-fold))
   (check root protocol-path (cdr (definition root 'record-columns)) (column-fold))
   (check root protocol-path (cdr (definition root 'record-spreads)) (spread-fold) limits)
@@ -1489,13 +1644,15 @@
   (decode root)
   (match (vector->list (current-command-line-arguments))
     [(list "framing") (framing root)]
-    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width" "heading-start" "empty-spreads" "blank-label" "leading-rule")))
+    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width" "heading-start" "empty-spreads" "blank-label" "leading-rule" "first-separator")))
      (define limits : Operands (make-hasheq))
      (define json (expanded json-path))
      (formatting json json-path)
      (define protocol (expanded protocol-path))
      (dispatch protocol)
      (envelope-reader protocol json limits)
+     (define separator (hash-ref limits 'separator))
+     (unless (or (equal? mode "first-separator") (= separator 0)) (reject 'first-separator))
      (define leading (hash-ref limits 'leading))
      (unless (or (equal? mode "leading-rule") (= leading 0)) (reject 'leading-rule))
      (define label (hash-ref limits 'label))
@@ -1533,6 +1690,7 @@
        [else
         (unless (and (= depth 127) (= first 1)) (reject 'json-order))
         (cond
+          [(equal? mode "first-separator") (printf "first-separator\t~a\n" separator)]
           [(equal? mode "leading-rule") (printf "leading-rule\t~a\n" leading)]
           [(equal? mode "blank-label") (printf "blank-label\t~a\n" label)]
           [(equal? mode "empty-spreads") (printf "empty-spreads\t~a\n" spread)]
