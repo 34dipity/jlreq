@@ -2211,4 +2211,150 @@ private theorem saved_span_witness :
         (0 : Int) ≤ (some 2).getD 0 ∧ (some (2 : Int)).getD 0 < 2147483648 :=
   saved_span (some 2) (some 3) (some 2) 2 3 (some 2)
 
+/-- The protocol handler supplies the diagnostic text or a compact response without its line feed. -/
+abbrev Content := Nat → List Char → String ⊕ String
+
+/-- Add framing to an already serialized response or diagnostic. -/
+def send (answer : Content) : Handler := fun number input =>
+  match answer number input with
+  | .inl message => .inl (diagnostic message)
+  | .inr response => .inr (response.toUTF8.data.toList ++ [10])
+
+/-- The decrement and final character of a successful output branch. -/
+structure Delivery where
+  /-- Number of messages consumed by one response. -/
+  charge : Nat
+  /-- Last scalar of the string handed to the encoder. -/
+  last : Char
+
+/-- The operands of the GHC response branch. -/
+def haskellDelivery : Delivery :=
+  ⟨1, Char.ofNat 10⟩
+
+/-- Append the terminator before encoding and update the quota only on success. -/
+def writeReply (code : Delivery) (answer : Content) (s : Reader) (chars : List Char) : Reader :=
+  match answer s.number chars with
+  | .inl message => stop s message
+  | .inr response =>
+    let bytes := (response ++ String.singleton code.last).toUTF8.data.toList
+    { s with
+      number := s.number + 1
+      bytes := []
+      messages := s.messages - code.charge
+      replies := bytes :: s.replies }
+
+/-- Decode once, skip blank records before the quota test, and deliver the remaining record. -/
+def haskellRecord (answer : Content) (s : Reader) : Reader :=
+  match decode s.bytes.reverse.toByteArray with
+  | none => stop s ("line " ++ toString s.number ++ ": input is not UTF-8")
+  | some text =>
+    if haskellBlank text then { s with number := s.number + 1, bytes := [] }
+    else if s.messages = 0 then stop s "input exceeds the 200000 message limit"
+    else writeReply haskellDelivery answer s text
+
+/-- The Haskell branches preserve every response, diagnostic, and counter on a complete record. -/
+theorem haskell_record (answer : Content) (s : Reader) (payload : 10 ∉ s.bytes) :
+    haskellRecord answer s = dispatch (send answer) s := by
+  have operands : haskellDelivery.charge = 1 ∧ haskellDelivery.last = Char.ofNat 10 := by decide
+  unfold haskellRecord dispatch
+  dsimp only
+  rw [show (⟨s.bytes.reverse.toArray⟩ : ByteArray) = s.bytes.reverse.toByteArray by apply ByteArray.ext; simp]
+  cases decoded : decode s.bytes.reverse.toByteArray with
+  | none => rfl
+  | some text =>
+    dsimp only
+    rw [haskell_blank _ text decoded (by simpa using payload)]
+    split
+    · rfl
+    split
+    · rfl
+    unfold writeReply send
+    cases answer s.number text with
+    | inl => rfl
+    | inr response =>
+      simp only [operands.1, operands.2]
+      rfl
+
+/-- A response at the last available message. -/
+private theorem haskell_record_witness :
+    haskellRecord (fun _ _ => .inr "{}") ⟨3, 1, 2, [125,123], [], none⟩ =
+      dispatch (send (fun _ _ => .inr "{}")) ⟨3, 1, 2, [125,123], [], none⟩ :=
+  haskell_record (fun _ _ => .inr "{}") ⟨3, 1, 2, [125,123], [], none⟩ (by decide)
+
+/-- Finish an input stream using a record interpreter at the last unterminated line. -/
+def endWith (respond : Reader → Reader) (s : Reader) : Transcript :=
+  let last := if s.error.isSome || s.bytes.isEmpty then s else respond s
+  match last.error with
+  | none => (last.replies.reverse, [], 0)
+  | some failure => (last.replies.reverse, failure, 2)
+
+/-- Connect the decoder to the actual vector or reverse-list accumulator. -/
+def deliverParts (respond : Reader → Reader) (s : Reader) (buffer : Buffer) : List Part → Transcript
+  | [] => endWith respond { s with bytes := buffer.payload.reverse }
+  | (bytes,lf) :: rest =>
+    if s.error.isSome then endWith respond s else
+    match buffer.check s bytes.length lf with
+    | .inl err => overflow s err
+    | .inr (_, budget) =>
+      let charged := { s with bytes := (buffer.finish bytes).reverse, stream := budget }
+      deliverParts respond (if lf then respond charged else charged) (buffer.next bytes lf) rest
+
+/-- A terminator is absent from every delivered record, including the one at EOF. -/
+theorem records_delivered (respond : Reader → Reader) (answer : Handler)
+    (record : ∀ r, 10 ∉ r.bytes → respond r = dispatch answer r)
+    (s : Reader) (buffer : Buffer) (parts : List Part)
+    (prior : 10 ∉ buffer.payload)
+    (clean : parts.all (fun p => !p.1.contains 10) = true) :
+    deliverParts respond s buffer parts = readParts answer s buffer parts := by
+  induction parts generalizing s buffer with
+  | nil =>
+    rw [deliverParts, readParts]
+    unfold endWith close
+    rw [record _ (by simpa using prior)]
+  | cons head tail ih =>
+    obtain ⟨bytes,lf⟩ := head
+    have data : 10 ∉ bytes ∧ tail.all (fun p => !p.1.contains 10) = true := by simpa using clean
+    rw [deliverParts, readParts]
+    split
+    · rename_i failed
+      simp only [endWith, close, failed, Bool.true_or, ↓reduceIte]
+    · cases buffer.check s bytes.length lf with
+      | inl => rfl
+      | inr pair =>
+        have payload : 10 ∉ buffer.finish bytes := by simp [finish_part, prior, data.1]
+        have next : 10 ∉ (buffer.next bytes lf).payload := by
+          cases lf
+          · exact payload
+          · cases buffer <;> simp [Buffer.next, Buffer.payload, gather]
+        cases pair
+        dsimp only [afterPart]
+        rw [record _ (by simpa using payload)]
+        exact ih _ _ next data.2
+
+/-- The final byte sequence starts with an earlier read. -/
+private theorem records_delivered_witness :
+    deliverParts (haskellRecord (fun _ _ => .inr "{}")) ⟨10, 1, 2, [123], [], none⟩
+      (.pieces [[123]]) [([125],false)] =
+    readParts (send (fun _ _ => .inr "{}")) ⟨10, 1, 2, [123], [], none⟩
+      (.pieces [[123]]) [([125],false)] :=
+  records_delivered _ _ (haskell_record (fun _ _ => .inr "{}")) ⟨10, 1, 2, [123], [], none⟩
+    (.pieces [[123]]) [([125],false)] (by decide) (by decide)
+
+/-- Start the Haskell executable with no buffered bytes. -/
+def haskellMessages (answer : Content) (chunks : List (List UInt8)) : Transcript :=
+  deliverParts (haskellRecord answer) ⟨268435456,200000,1,[],[],none⟩ (.pieces []) (chunks.flatMap recordParts)
+
+/-- All reads use the GHC guards, quota updates, and output terminator. -/
+theorem haskell_messages (answer : Content) (chunks : List (List UInt8)) :
+    haskellMessages answer chunks = readStream (send answer) chunks := by
+  unfold haskellMessages
+  rw [records_delivered _ _ (haskell_record answer) _ _ _ (by decide) (break_chunks chunks).2]
+  exact haskell_records (send answer) chunks
+
+/-- Split a scalar in the first message and omit the last delimiter. -/
+private theorem haskell_messages_witness :
+    haskellMessages (fun _ _ => .inr "{}") [[227], [129,130,10,255]] =
+      readStream (send (fun _ _ => .inr "{}")) [[227], [129,130,10,255]] :=
+  haskell_messages (fun _ _ => .inr "{}") [[227], [129,130,10,255]]
+
 end Jlreq.Wire

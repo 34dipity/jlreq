@@ -2125,6 +2125,8 @@ mod tests {
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private executable snapshot"]
     fn record_delivery_checks_outputs_failures_and_termination() {
+        use crate::reader_proof::{Outcome, Reader};
+
         let root = shared::workspace_root().expect("workspace root");
         let scratch = write::Scratch::empty("haskell-delivery").expect("fixture");
         let project = scratch.path();
@@ -2160,7 +2162,11 @@ mod tests {
             );
         }
         write::file(&main, source.as_bytes()).expect("restore");
+        let reader = Reader::HaskellDelivery;
         let production = extract("delivery").expect("delivery operands");
+        reader
+            .check(project, &production, Outcome::Accepted)
+            .expect("prove delivery");
         assert_eq!(production, "deliver\t1\t10\n");
         for (before, after, expected) in [
             ("remaining - 1", "remaining - 0", "deliver\t0\t10\n"),
@@ -2174,9 +2180,16 @@ mod tests {
             write::file(&main, source.replace(before, after).as_bytes()).expect("alter output");
             let altered = extract("delivery").expect("changed delivery");
             assert_eq!(altered, expected);
+            reader
+                .check(project, &altered, Outcome::Counterexample)
+                .expect("changed output");
         }
         write::file(&main, source.as_bytes()).expect("restore");
-        assert_eq!(extract("delivery").expect("restored delivery"), production);
+        let restored = extract("delivery").expect("restored delivery");
+        assert_eq!(restored, production);
+        reader
+            .check(project, &restored, Outcome::Accepted)
+            .expect("prove restored delivery");
     }
 
     type ChunkChange = (&'static str, &'static str, Option<&'static str>);

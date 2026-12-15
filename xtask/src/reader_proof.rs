@@ -26,6 +26,7 @@ fn invalid(problem: impl Into<String>) -> io::Error {
 pub(crate) enum Reader {
     Haskell,
     HaskellChunks,
+    HaskellDelivery,
     Ocaml,
     OcamlLoop,
     RacketLoop,
@@ -35,6 +36,11 @@ pub(crate) enum Reader {
 impl Reader {
     fn definition(self) -> (&'static str, &'static str, &'static str) {
         match self {
+            Self::HaskellDelivery => (
+                "deliver",
+                "def haskellDelivery : Delivery :=\n",
+                "theorem haskell_record ",
+            ),
             Self::HaskellChunks => (
                 "chunks",
                 "def haskellLoop : ChunkLoop :=\n",
@@ -79,7 +85,9 @@ impl Reader {
             Self::Haskell | Self::Racket if char::from_u32(number).is_some() => {
                 Ok(format!("Char.ofNat {number}"))
             },
-            Self::HaskellChunks | Self::OcamlLoop | Self::RacketLoop => Ok(field.to_owned()),
+            Self::HaskellChunks | Self::OcamlLoop | Self::RacketLoop | Self::HaskellDelivery => {
+                Ok(field.to_owned())
+            },
             Self::Ocaml if u8::try_from(number).is_ok() => Ok(field.to_owned()),
             Self::Haskell | Self::Ocaml | Self::Racket => {
                 Err(invalid("invalid character in reader program"))
@@ -121,6 +129,14 @@ impl Reader {
                     .map_err(|error| invalid(error.to_string()))?;
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
             },
+            Self::HaskellDelivery => {
+                let [debit, end] = operands.as_slice() else {
+                    return Err(invalid("expected a charge and response terminator"));
+                };
+                let value = end.parse::<u32>().map_err(|err| invalid(err.to_string()))?;
+                char::from_u32(value).ok_or_else(|| invalid("invalid response terminator"))?;
+                format!("  ⟨{debit}, Char.ofNat {end}⟩")
+            },
             Self::Haskell => format!("  chars.all [{values}].contains"),
             Self::Racket => format!("  decide (skipChars [{values}] chars 0 = chars.length)"),
             Self::OcamlLoop | Self::RacketLoop => {
@@ -146,7 +162,9 @@ impl Reader {
                     && report.contains("UInt8.toNat 9")
                     && report.contains("Char.ofNat 12")
             },
-            Self::Haskell | Self::OcamlLoop | Self::RacketLoop => report.contains("is false"),
+            Self::Haskell | Self::HaskellDelivery | Self::OcamlLoop | Self::RacketLoop => {
+                report.contains("is false")
+            },
             Self::Ocaml => {
                 report.contains("unsolved goals")
                     && report.contains("x = 12")

@@ -11,7 +11,7 @@ import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.ByteString.Char8 as SourceBytes
 import GHC
 import GHC.Builtin.Names (eqName, minusName, fromIntegerName)
-import GHC.Builtin.Types (falseDataCon, trueDataCon, integerTy, intTy, integerTyConName, boolTy, mkListTy, consDataCon, nilDataCon)
+import GHC.Builtin.Types (falseDataCon, trueDataCon, unitDataCon, integerTy, intTy, integerTyConName, boolTy, mkListTy, consDataCon, nilDataCon)
 import GHC.Core.Type (mkVisFunTysMany, mkTyConTy, mkTyConApp)
 import GHC.Core.DataCon (dataConOrigArgTys)
 import GHC.Core.TyCo.Rep (scaledThing)
@@ -45,8 +45,8 @@ main = do
   arguments <- getArgs
   case arguments of
     [libdir, output] -> runGhc (Just libdir) (extract output Nothing)
-    [libdir, output, mode] | mode `elem` ["reader","framing"] -> runGhc (Just libdir) (extract output (Just mode))
-    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing]"
+    [libdir, output, mode] | mode `elem` ["reader","framing","delivery"] -> runGhc (Just libdir) (extract output (Just mode))
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery]"
 
 extract :: FilePath -> Maybe String -> Ghc ()
 extract output readInput = do
@@ -87,7 +87,11 @@ reader mode entry = do
   inject <- builtin "Prelude" "pure"
   alternative <- builtin "Prelude" "otherwise"
   noBytes <- builtin "Data.ByteString" "empty"
+  output <- OutputFunctions <$> builtin "Data.ByteString" "hPut" <*> builtin "Data.Text" "pack"
+    <*> builtin "Data.Text.Encoding" "encodeUtf8" <*> builtin "System.IO" "stdout"
+    <*> builtin "System.IO" "hFlush" <*> pure inject
   let checked = do
+        checkFatal entry
         (_,mainBody) <- functionBodyNamed entry "Main.main" 0
         case stripExpression (unLoc mainBody) of
           OpApp _ start operator failure
@@ -107,12 +111,13 @@ reader mode entry = do
             , expressionName used == Just total, expressionName input == Just rest -> do
                 record <- patternVariable next
                 (bytes,action) <- readerRecord line record recordCase
-                textGuard (decode,every,member,inject,unpack,alternative) (line,count,bytes) action
+                textGuard output (decode,every,member,inject,unpack,alternative) (line,count,bytes) action
           _ -> Left "expected the record read as the first loop action"
   liftIO $ case checked of
     Left reason -> fail ("reader: " ++ reason)
     Right _ | mode == "framing" -> either (fail . ("reader: " ++)) putStrLn (chunkReader entry)
-    Right alphabet -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
+    Right (_,debit,end) | mode == "delivery" -> putStrLn ("deliver\t" ++ debit ++ "\t" ++ show end)
+    Right (alphabet,_,_) -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
 
 readerStatements :: LHsExpr GhcRn -> [StmtLR GhcRn GhcRn (LHsExpr GhcRn)]
 readerStatements body = case stripExpression (unLoc body) of
@@ -126,11 +131,16 @@ readerRecord :: Name -> Name -> LHsExpr GhcRn -> Either String (Name,LHsExpr Ghc
 readerRecord line record recordCase = case stripExpression (unLoc recordCase) of
   HsCase _ actual (MG _ alternatives)
     | expressionName actual == Just record
-    , [L _ Match {m_pats=stop}, L _ Match {m_pats=present,m_grhss=result}] <- unLoc alternatives
+    , [L _ Match {m_pats=stop,m_grhss=eof}, L _ Match {m_pats=present,m_grhss=result}] <- unLoc alternatives
     , [L _ ConPat {pat_con=absent,pat_args=PrefixCon []}] <- unLoc stop
     , qualified (unWithUserRdr (unLoc absent)) == "GHC.Internal.Maybe.Nothing"
     , [L _ ConPat {pat_con=found,pat_args=PrefixCon [L _ (TuplePat _ [input,consumed,suffix] Boxed)]}] <- unLoc present
     , qualified (unWithUserRdr (unLoc found)) == "GHC.Internal.Maybe.Just" -> do
+        end <- unguarded eof
+        case applicationView (unLoc end) of
+          Just (inject,[unit]) | qualified inject == "GHC.Internal.Base.pure"
+            , expressionName unit == Just (getName unitDataCon) -> pure ()
+          _ -> Left "end of input must return normally"
         bytes <- patternVariable input
         actions <- unguarded result
         total <- patternVariable consumed
@@ -139,30 +149,80 @@ readerRecord line record recordCase = case stripExpression (unLoc recordCase) of
         pure (bytes,decoded)
   _ -> Left "expected the actual record returned by readOne"
 
-textGuard :: (Name,Name,Name,Name,Name,Name) -> (Name,Name,Name) -> LHsExpr GhcRn -> Either String String
-textGuard (decode,every,member,inject,unpack,alternative) (line,count,bytes) action = case stripExpression (unLoc action) of
+-- | Compare the resolved output functions and the local response and counter bindings.
+data OutputFunctions = OutputFunctions Name Name Name Name Name Name
+
+checkDelivery :: OutputFunctions -> Name -> MatchGroup GhcRn (LHsExpr GhcRn) -> Either String (String,Int)
+checkDelivery writers count (MG _ cases) = case unLoc cases of
+  [L _ Match {m_pats=bad,m_grhss=diagnostic}, L _ Match {m_pats=ok,m_grhss=send}]
+    | [L _ ConPat {pat_con=failure,pat_args=PrefixCon [message]}] <- unLoc bad
+    , qualified (unWithUserRdr (unLoc failure)) == "GHC.Internal.Data.Either.Left"
+    , [L _ ConPat {pat_con=success,pat_args=PrefixCon [reply]}] <- unLoc ok
+    , qualified (unWithUserRdr (unLoc success)) == "GHC.Internal.Data.Either.Right" -> do
+        problem <- patternVariable message
+        abort <- unguarded diagnostic
+        expectRead "request failure" abort (Primitive "Main.fatal" [variable problem])
+        response <- patternVariable reply
+        action <- unguarded send
+        outputOperands writers count response action
+  _ -> Left "the answer must either fail or send exactly one response"
+
+outputOperands :: OutputFunctions -> Name -> Name -> LHsExpr GhcRn -> Either String (String,Int)
+outputOperands (OutputFunctions write pack encode out flush inject) count response action =
+  case readerStatements action of
+    [BodyStmt _ send _ _, BodyStmt _ commit _ _, LastStmt _ charge _ _]
+      | Just (put,[handle,bytes]) <- applicationView (unLoc send)
+      , put == write, expressionName handle == Just out
+      , Just (encoder,[chars]) <- applicationView (unLoc bytes), encoder == encode
+      , Just (convert,[terminated]) <- applicationView (unLoc chars), convert == pack
+      , OpApp _ prefix concatenate end <- stripExpression (unLoc terminated)
+      , refers "GHC.Internal.Base.++" concatenate, expressionName prefix == Just response
+      , Just [lastChar] <- textLiteral end
+      , Just (force,[target]) <- applicationView (unLoc commit)
+      , force == flush, expressionName target == Just out
+      , Just (returning,[balance]) <- applicationView (unLoc charge), returning == inject
+      , OpApp _ before op amount <- stripExpression (unLoc balance)
+      , expressionName before == Just count, expressionName op == Just minusName
+      , Just debit <- classInteger amount -> pure (debit,fromEnum lastChar)
+    _ -> Left "unverified response destination, encoding, delimiter, flush, or quota update"
+
+checkDecodeFailure :: Name -> LHsExpr GhcRn -> Either String ()
+checkDecodeFailure line abort =
+  let append a b = Primitive "GHC.Internal.Base.++" [a,b]
+      number = Primitive "GHC.Internal.Show.show" [variable line]
+      problem = append (Message "line ") (append number (Message ": input is not UTF-8"))
+  in expectRead "UTF-8 failure" abort (Primitive "Main.fatal" [problem])
+
+textGuard :: OutputFunctions -> (Name,Name,Name,Name,Name,Name) -> (Name,Name,Name) -> LHsExpr GhcRn -> Either String (String,String,Int)
+textGuard output (decode,every,member,inject,unpack,alternative) (line,count,bytes) action = case stripExpression (unLoc action) of
   HsCase _ actual (MG _ alternatives)
     | Just (decoder,[input]) <- applicationView (unLoc actual), decoder == decode, expressionName input == Just bytes
-    , [L _ Match {m_pats=bad}, L _ Match {m_pats=good,m_grhss=GRHSs {grhssGRHSs=guards,grhssLocalBinds=EmptyLocalBinds _}}] <- unLoc alternatives
+    , [L _ Match {m_pats=bad,m_grhss=failure}, L _ Match {m_pats=good,m_grhss=GRHSs {grhssGRHSs=guards,grhssLocalBinds=EmptyLocalBinds _}}] <- unLoc alternatives
     , [L _ ConPat {pat_con=invalid,pat_args=PrefixCon [L _ (WildPat _)]}] <- unLoc bad
     , qualified (unWithUserRdr (unLoc invalid)) == "GHC.Internal.Data.Either.Left"
     , [L _ ConPat {pat_con=valid,pat_args=PrefixCon [decoded]}] <- unLoc good
     , qualified (unWithUserRdr (unLoc valid)) == "GHC.Internal.Data.Either.Right" -> do
+        unguarded failure >>= checkDecodeFailure line
         text <- patternVariable decoded
         case NonEmpty.toList guards of
           [L _ (GRHS _ [L _ (BodyStmt _ condition _ _)] skipped),
-           L _ (GRHS _ [L _ (BodyStmt _ limit _ _)] _),
+           L _ (GRHS _ [L _ (BodyStmt _ limit _ _)] exhausted),
            L _ (GRHS _ [L _ (BodyStmt _ fallback _ _)] answered)]
             | Just (pureName,[remaining]) <- applicationView (unLoc skipped), pureName == inject, expressionName remaining == Just count
             , OpApp _ left equal zero <- stripExpression (unLoc limit), expressionName equal == Just eqName
             , expressionName left == Just count, classInteger zero == Just "0"
             , expressionName fallback == Just alternative
-            , HsCase _ handle _ <- stripExpression (unLoc answered)
+            , HsCase _ handle cases <- stripExpression (unLoc answered)
             , Just (respond,[compose,number,payload]) <- applicationView (unLoc handle)
             , qualified respond == "Protocol.respondWith", refers "Core.layout" compose, expressionName number == Just line
             , Just (expand,[source]) <- applicationView (unLoc payload), expand == unpack, expressionName source == Just text
             , Just (test,[predicate,checked]) <- applicationView (unLoc condition), test == every
-            , expressionName checked == Just text -> readAlphabet member predicate
+            , expressionName checked == Just text -> do
+                expectRead "message limit" exhausted
+                  (Primitive "Main.fatal" [Message "input exceeds the 200000 message limit"])
+                alphabet <- readAlphabet member predicate
+                (debit,end) <- checkDelivery output count cases
+                pure (alphabet,debit,end)
           _ -> Left "the decoded text must reach the blank guard and response"
   _ -> Left "expected UTF-8 decoding of the input record"
 

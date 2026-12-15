@@ -2637,6 +2637,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.haskell_record"
+module = "Jlreq.Wire"
+statement = "(answer : Content) (s : Reader) (payload : 10 ∉ s.bytes) : haskellRecord answer s = dispatch (send answer) s"
+type = "∀ (answer : Jlreq.Wire.Content) (s : Jlreq.Wire.Reader) (payload : Not (@Membership.mem.{0, 0} UInt8 (List.{0} UInt8) (@List.instMembership.{0} UInt8) (Jlreq.Wire.Reader.bytes s) (@OfNat.ofNat.{0} UInt8 (nat_lit 10) (@UInt8.instOfNat (nat_lit 10))))), @Eq.{1} Jlreq.Wire.Reader (Jlreq.Wire.haskellRecord answer s) (Jlreq.Wire.dispatch (Jlreq.Wire.send answer) s)"
+model = "Jlreq.Wire.haskellRecord"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.haskell_record_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.records_delivered"
+module = "Jlreq.Wire"
+statement = "(respond : Reader → Reader) (answer : Handler) (record : ∀ r, 10 ∉ r.bytes → respond r = dispatch answer r) (s : Reader) (buffer : Buffer) (parts : List Part) (prior : 10 ∉ buffer.payload) (clean : parts.all (fun p => !p.1.contains 10) = true) : deliverParts respond s buffer parts = readParts answer s buffer parts"
+type = "∀ (respond : Jlreq.Wire.Reader → Jlreq.Wire.Reader) (answer : Jlreq.Wire.Handler) (record : ∀ (r : Jlreq.Wire.Reader), Not (@Membership.mem.{0, 0} UInt8 (List.{0} UInt8) (@List.instMembership.{0} UInt8) (Jlreq.Wire.Reader.bytes r) (@OfNat.ofNat.{0} UInt8 (nat_lit 10) (@UInt8.instOfNat (nat_lit 10)))) → @Eq.{1} Jlreq.Wire.Reader (respond r) (Jlreq.Wire.dispatch answer r)) (s : Jlreq.Wire.Reader) (buffer : Jlreq.Wire.Buffer) (parts : List.{0} Jlreq.Wire.Part) (prior : Not (@Membership.mem.{0, 0} UInt8 (List.{0} UInt8) (@List.instMembership.{0} UInt8) (Jlreq.Wire.Buffer.payload buffer) (@OfNat.ofNat.{0} UInt8 (nat_lit 10) (@UInt8.instOfNat (nat_lit 10))))) (clean : @Eq.{1} Bool (@List.all.{0} Jlreq.Wire.Part parts fun (p : Jlreq.Wire.Part) => Bool.not (@List.contains.{0} UInt8 (@instBEqOfDecidableEq.{0} UInt8 instDecidableEqUInt8) (@Prod.fst.{0, 0} (List.{0} UInt8) Bool p) (@OfNat.ofNat.{0} UInt8 (nat_lit 10) (@UInt8.instOfNat (nat_lit 10))))) Bool.true), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.deliverParts respond s buffer parts) (Jlreq.Wire.readParts answer s buffer parts)"
+model = "Jlreq.Wire.deliverParts"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.records_delivered_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.haskell_messages"
+module = "Jlreq.Wire"
+statement = "(answer : Content) (chunks : List (List UInt8)) : haskellMessages answer chunks = readStream (send answer) chunks"
+type = "∀ (answer : Jlreq.Wire.Content) (chunks : List.{0} (List.{0} UInt8)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.haskellMessages answer chunks) (Jlreq.Wire.readStream (Jlreq.Wire.send answer) chunks)"
+model = "Jlreq.Wire.haskellMessages"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.haskell_messages_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

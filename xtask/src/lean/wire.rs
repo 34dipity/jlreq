@@ -13,11 +13,8 @@ const TRANSPORT: &str = "crates/jlreq-conformance/src/transport.rs";
 const JSON: &str = "crates/jlreq-conformance/src/strict_json.rs";
 const MODEL: &str = "proofs/lean/Jlreq/Wire.lean";
 
-pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
-    if !tree.paths.contains(ROOT) && !tree.paths.contains(MODEL) {
-        return Ok(());
-    }
-    for (suffix, binding) in [
+const fn bindings() -> &'static [(&'static str, &'static str)] {
+    &[
         ("shared_role", "read_role"),
         ("saved_spacing", "read_inline_heading"),
         ("saved_span", "read_heading"),
@@ -52,6 +49,9 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         ("rust_records", "read_limited_line"),
         ("haskell_records", "read_limited_line"),
         ("framing_pairs", "run_stream"),
+        ("haskell_record", "run_stream"),
+        ("records_delivered", "run_stream"),
+        ("haskell_messages", "run_stream"),
         ("haskell_charge", "account_chunk"),
         ("haskell_count_safe", "read_limited_line"),
         ("skip_prefix", "blank_line"),
@@ -77,7 +77,14 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         ("stream_error", "run_stream"),
         ("charge_first", "account_chunk"),
         ("charge_split", "append_limited_line"),
-    ] {
+    ]
+}
+
+pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
+    if !tree.paths.contains(ROOT) && !tree.paths.contains(MODEL) {
+        return Ok(());
+    }
+    for &(suffix, binding) in bindings() {
         let name = format!("Jlreq.Wire.{suffix}");
         if !entries
             .iter()
