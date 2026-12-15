@@ -3563,6 +3563,142 @@ mod tests {
         ]
     }
 
+    fn racket_record_errors() -> [(&'static str, &'static str); 9] {
+        [
+            ("(unless ok? (reject-record))", "(when ok? (reject-record))"),
+            (
+                "(bad-record \"invalid expected response\" (current-continuation-marks))",
+                "(exn:fail \"invalid expected response\" (current-continuation-marks))",
+            ),
+            (
+                "(if (json-object? value) value (reject-record))",
+                "(if (json-object? value) value (ann (hasheq) JsonObject))",
+            ),
+            (
+                "(hash-ref (result-object item) key (lambda () (reject-record)))",
+                "(hash-ref (result-object item) key (lambda () 'null))",
+            ),
+            (
+                "(if (list? field) field (reject-record))",
+                "(if (list? field) field '())",
+            ),
+            (
+                "(define id (result-value value 'block_id))",
+                "(define id (result-value value 'id))",
+            ),
+            (
+                "(positive? (string-length id))) id (reject-record)",
+                "(>= (string-length id) 0)) id (reject-record)",
+            ),
+            (
+                "(values (car xs) (cadr xs)))",
+                "(values (cadr xs) (car xs)))",
+            ),
+            (
+                "(check-record (= (hash-count (result-object item)) count))",
+                "(check-record (<= (hash-count (result-object item)) count))",
+            ),
+        ]
+    }
+
+    fn racket_refusal_changes() -> [(&'static str, &'static str); 12] {
+        [
+            (
+                "\"layout.heading-does-not-fit\") (zero? start)",
+                "\"layout.heading-does-not-fit\") (not (zero? start))",
+            ),
+            (
+                "[(hash-has-key? (result-object value) 'refusal)",
+                "[(hash-has-key? (result-object value) 'lines)",
+            ),
+            (
+                "(result-count value 1)\n       (document-refusal?",
+                "(result-count value 2)\n       (document-refusal?",
+            ),
+            (
+                "(document-refusal? (result-value value 'refusal))",
+                "(document-refusal? (result-value value 'response))",
+            ),
+            (
+                "[bad-record? (lambda ([_ : bad-record]) #f)]",
+                "[bad-record? (lambda ([_ : bad-record]) #t)]",
+            ),
+            (
+                "(result-count value 3)\n  (result-label value)",
+                "(result-count value 2)\n  (result-label value)",
+            ),
+            (
+                "(define code (result-value value 'code))",
+                "(define code (result-value value 'reason))",
+            ),
+            (
+                "(define-values (start end) (result-bounds value 'range))",
+                "(define-values (start end) (result-bounds value 'offsets))",
+            ),
+            (
+                "\"input.break-inside-construct\") (<= start end)",
+                "\"input.break-inside-construct\") (< start end)",
+            ),
+            (
+                "\"layout.line-does-not-fit\"))\n         (< start end)",
+                "\"layout.line-does-not-fit\"))\n         (<= start end)",
+            ),
+            (
+                "(= 0 start end)]\n        [else #f]",
+                "(= 0 start end)]\n        [else #t]",
+            ),
+            (
+                "(= 0 start end)]\n        [else #f]",
+                "(= 1 start end)]\n        [else #f]",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler and Lean"]
+    fn the_expanded_refusal_checks_the_exception_and_ordered_endpoints() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-refusal").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("refusal");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = racket_refusal_changes();
+        for (before, after) in changes.into_iter().chain(racket_record_errors()) {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked refusal");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore refusal");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let heading = extract("heading-start").expect("heading start comparison");
+        assert_eq!(heading, "heading-start\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse start");
+        let flipped = extract("heading-start").expect("reversed heading");
+        assert_eq!(flipped, "heading-start\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore heading");
+        let restored = extract("heading-start").expect("restored predicate");
+        assert_eq!(restored, heading);
+    }
+
     #[test]
     #[ignore = "requires the pinned Racket compiler and Lean"]
     fn the_expanded_paragraph_preserves_the_field_checks_and_line_width() {
