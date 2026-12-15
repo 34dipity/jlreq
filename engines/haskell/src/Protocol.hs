@@ -790,8 +790,8 @@ releaseNotes grid marks (state@(base,slot,total,bands,limits,_,keep,room,_),cut@
          in pure ((dest,next,total,active,limits,0,keep,space,False),
                   PageCut s e col at inset width images (reverse items) [],charge)
 
-releaseTables :: PageGrid -> [Dividable] -> (PageState,PageCut,Unit) -> Either (Int,String) (PageState,PageCut,Unit)
-releaseTables grid tables original@(state,cut,initial) =
+releaseTables :: PageGrid -> Columns -> [Dividable] -> (PageState,PageCut,Unit) -> Either (Int,String) (PageState,PageCut,Unit)
+releaseTables grid columns tables original@(state,cut,initial) =
   let (column,slot,total,bands,limits,_,_,room,_) = state
       PageCut s e origin row inset width images notes entries = cut
       marked = [table | table <- tables, s <= tableByte table, tableByte table < e]
@@ -803,7 +803,12 @@ releaseTables grid tables original@(state,cut,initial) =
       address n = Array [Number (n `div` cols+1),Number (n `mod` cols)]
       advance (ordinal,at,free,price,placed) =
         let slack = max 0 (vacancy grid at free)
-        in (ordinal+1,0,Nothing,price+slack*slack,placed)
+            dest = afterReserved columns ordinal at free
+        in (dest,spanFloor columns dest,Nothing,price+(dest-ordinal)*slack*slack,placed)
+      link _ [] = []
+      link later ((n,build):rest) =
+        let previous = maybe Null (address . fst) (listToMaybe rest)
+        in (n,build previous later):link (address n) rest
       consume space index (h:hs) | h <= space = consume (space-h) (index+1) hs
       consume space index hs = (index,space,hs)
       insert here (order,item) = maybe (Left (order,tableId item)) Right (fragment here item 0 (tableRows item))
@@ -818,16 +823,17 @@ releaseTables grid tables original@(state,cut,initial) =
             depth = edge-top-unused
             lastPart = null later
             mark = Object [("block_id",StringValue (tableTarget item)),("offset",indexJson (tableByte item))]
-            fields = Object [("anchor",mark),("rows",Array [Number start,Number end]),
+            fields previous following = Object [("anchor",mark),("rows",Array [Number start,Number end]),
               ("size",sizeJson (Size (tableWidth item) depth)),("header",Boolean (header > 0)),
               ("caption",Boolean (caption > 0)),("leading_rule",Boolean True),
               ("trailing_rule",Boolean (bothRules item || lastPart)),
-              ("previous",if start == 0 then Null else address (ordinal-1)),
-              ("next",if lastPart then Null else address (ordinal+1))]
+              ("previous",if start == 0 then Null else previous),
+              ("next",if lastPart then Null else following)]
             inline = col*columnStep grid
             (x,y) = if verticalPage grid then (columnDepth grid-top-depth,inline) else (inline,top)
-            entry = (ordinal,Object [("page",Number (page+1)),("column",Number col),("x",Number x),("y",Number y),
-                                    ("block_id",StringValue (tableId item)),("table",fields)])
+            entry = (ordinal,\previous following -> Object
+                     [("page",Number (page+1)),("column",Number col),("x",Number x),("y",Number y),
+                      ("block_id",StringValue (tableId item)),("table",fields previous following)])
             next = (ordinal,(top+depth+gap+step-1) `div` step,free,price,entry:placed)
         in if at >= cap || end == start then
              if at == 0 && not (isJust free) then Nothing else fragment (advance here) item start rows
@@ -835,16 +841,28 @@ releaseTables grid tables original@(state,cut,initial) =
   in if null marked then Right original else do
     (dest,after,left,fee,parts) <- foldM insert (column,used,room,initial,[]) (zip [0..] marked)
     pure ((dest,after,total,[],limits,0,False,left,dest /= origin),
-          PageCut s e origin row inset width images notes (entries ++ reverse parts),fee)
+          PageCut s e origin row inset width images notes (entries ++ reverse (link Null parts)),fee)
 
 type Trail = [(Integer,Int,Int)]
 -- | Track preceding unit lines and the area occupied by earlier headings on this page.
 data Columns = Columns [(Integer,Int)] (Maybe (Integer,Integer)) [(Integer,Integer,Integer)] deriving (Eq,Ord)
 data Turn = Turn Integer Integer Integer Integer Int
 
+spanFloor :: Columns -> Integer -> Integer
+spanFloor (Columns _ _ walls) col =
+  maximum (0:[edge | (a,b,edge) <- walls, a <= col, col < b])
+
+afterReserved :: Columns -> Integer -> Integer -> Maybe Unit -> Integer
+afterReserved history@(Columns _ _ walls) col at left
+  | at > 0 && at == spanFloor history col && not (isJust left) =
+    case [n | (a,b,_) <- walls, n <- [a,b], n > col] of
+      n:ns -> foldl min n ns
+      [] -> col+1
+  | otherwise = col+1
+
 afterSpan :: Columns -> PageState -> PageState
-afterSpan (Columns _ _ walls) (col,slot,n,bands,limits,taken,keep,room,split) =
-  (col,maximum (slot:[floorAt | (a,b,floorAt) <- walls,a <= col,col < b]),n,bands,limits,taken,keep,room,split)
+afterSpan columns (col,slot,n,bands,limits,taken,keep,room,split) =
+  (col,max slot (spanFloor columns col),n,bands,limits,taken,keep,room,split)
 
 turnColumns :: PageGrid -> Columns -> Heading -> PageState -> Maybe Turn
 turnColumns grid (Columns loose fixed walls) (Heading height _ policy (Just (ColumnSpan width requested)))
@@ -1093,7 +1111,7 @@ pageSearch grid paragraphs figures registrations tables widows = do
             guard (turning || not (isJust waiting) || dest == ordinal)
             guard (turning || ordinal /= column+1 || at >= nextSlot)
             pure $ do
-              (target,placed,charge) <- releaseTables grid tabular (step,stamped,cost)
+              (target,placed,charge) <- releaseTables grid columns tabular (step,stamped,cost)
               let (_,_,_,active,_,_,_,remaining,_) = target
                   free = not (isJust title || isJust remaining || isJust reserved || tab) &&
                          (not same || null bands) && null active && null images && null notes && null relative

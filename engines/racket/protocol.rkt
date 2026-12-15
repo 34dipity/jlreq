@@ -663,8 +663,8 @@
       (append (bottom-notes grid i backwards) kept)))
   (sort (append rows notes) (lambda ([x : page-row] [y : page-row]) (< (page-row-ordinal x) (page-row-ordinal y)))))
 
-(: table-row (-> page-grid table-part page-row))
-(define (table-row grid part)
+(: table-row (-> page-grid table-part Json Json page-row))
+(define (table-row grid part previous following)
   (define item (table-part-item part))
   (define ordinal (table-part-column part))
   (define first (table-part-first part))
@@ -676,8 +676,8 @@
     (hasheq 'anchor mark 'rows (list first end) 'size (hasheq 'inline width 'block depth)
             'caption (table-part-caption? part) 'header (table-part-header? part)
             'leading_rule #t 'trailing_rule (or (measured-table-both? item) (table-part-last? part))
-            'previous (if (zero? first) 'null (column-address grid (sub1 ordinal)))
-            'next (if (table-part-last? part) 'null (column-address grid (add1 ordinal)))))
+            'previous (if (zero? first) 'null previous)
+            'next (if (table-part-last? part) 'null following)))
   (define fields : JsonObject (hasheq 'block_id (measured-table-id item) 'table data))
   (position-row grid ordinal (table-part-at part) depth fields))
 
@@ -735,8 +735,17 @@
           (define with-images
             (for/fold ([prior : (Listof page-row) acc]) ([image (in-list (page-cut-images cut))])
               (cons (graphic col image) prior)))
-          (for/fold ([rows : (Listof page-row) (plates cut (cons body with-images))]) ([part (in-list (page-cut-tables cut))])
-            (cons (table-row grid part) rows)))))
+          (let include : (Listof page-row)
+            ([parts : (Listof table-part) (page-cut-tables cut)] [previous : Json 'null]
+             [rows : (Listof page-row) (plates cut (cons body with-images))])
+            (cond
+              [(null? parts) rows]
+              [else
+               (define part (car parts))
+               (define tail (cdr parts))
+               (define following (if (pair? tail) (column-address grid (table-part-column (car tail))) 'null))
+               (include tail (column-address grid (table-part-column part))
+                        (cons (table-row grid part previous following) rows))])))))
      (define (at [cut : page-cut]) : Integer
        (+ (* (page-grid-lines grid) (page-cut-column cut)) (page-cut-slot cut)))
      (define (finish [start : (Option Integer)] [count : Integer] [shallow? : Boolean]

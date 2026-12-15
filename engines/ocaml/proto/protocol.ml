@@ -1355,9 +1355,17 @@ type fold_plan = { left : int; limit : int; top : int; height : int; prior : int
 
 let clear_columns = { loose=[]; fixed=None; stops=[] }
 
+let span_floor history column =
+  List.fold_left (fun row (a,b,edge) -> if a <= column && column < b then max row edge else row) 0 history.stops
+
+let after_reserved history column slot remaining =
+  if slot = 0 || Option.is_some remaining || slot <> span_floor history column then column+1
+  else
+    let closer n edge = if edge > column then min n edge else n in
+    List.fold_left (fun n (first,last,_) -> closer (closer n first) last) max_int history.stops
+
 let below_heading history (column,slot,n,bands,limits,prior,keep,room,split) =
-  let used = List.fold_left (fun row (a,b,edge) -> if a <= column && column < b then max row edge else row) slot history.stops in
-  column,used,n,bands,limits,prior,keep,room,split
+  column,max slot (span_floor history column),n,bands,limits,prior,keep,room,split
 
 let turn_columns grid history group (span : column_span) (column,used) =
   let natural,row = heading_start grid (advance grid (column,used) 0) group.boundary in
@@ -1563,6 +1571,10 @@ let add_space (high,low) amount =
   let sum = low + (amount mod base) in
   high + (amount / base) + (sum / base), sum mod base
 
+let add_columns (high,low) slack count =
+  let base = 1 lsl 31 and amount = slack * slack in
+  add_space (high + (amount / base) * count,low) ((amount mod base) * count)
+
 let release_notes grid marks cost (state,cut) =
   let base,slot,total,bands,limits,_,keep,room,_ = state in
   let occupied = List.fold_left (fun edge (_,b,_,_) -> max b edge) slot bands in
@@ -1584,14 +1596,20 @@ let release_notes grid marks cost (state,cut) =
     let next,active = if dest = base then slot,bands else 0,[] in
     Some ((dest,next,total,active,limits,0,keep,remaining,false),{cut with notes=List.rev placed},space)
 
-let release_tables grid tables blocked ((state,cut,cost) as original) =
+let release_tables grid columns tables blocked ((state,cut,cost) as original) =
   let column,slot,total,bands,limits,_,_,room,_ = state in
   let used = List.fold_left (fun edge (_,b,_,_) -> max b edge) slot bands in
   let step = grid.line_step and gap = grid.line_step - grid.em in
   let move (ordinal,at,free,charge,parts) =
     let slack = max 0 (vacancy grid at free) in
-    ordinal+1,0,None,add_space charge (slack*slack),parts in
+    let dest = after_reserved columns ordinal at free in
+    dest,span_floor columns dest,None,add_columns charge slack (dest-ordinal),parts in
   let address n = Json.Array [Json.of_int ((n / grid.columns) + 1); Json.of_int (n mod grid.columns)] in
+  let rec link acc following = function
+    | [] -> acc
+    | (ordinal,build)::rest ->
+      let previous = match rest with [] -> Json.Null | (before,_)::_ -> address before in
+      link (build previous following :: acc) (address ordinal) rest in
   let rec consume free index = function
     | height :: more when height <= free -> consume (free-height) (index+1) more
     | remaining -> index,free,remaining
@@ -1608,16 +1626,17 @@ let release_tables grid tables blocked ((state,cut,cost) as original) =
       if at_slot = 0 && Option.is_none free then None else fragment item (move current) index rows
     else
       let last = List.is_empty later and height = edge - rest - at in
-      let prior = if first then Json.Null else address (ordinal-1) in
-      let next = if last then Json.Null else address (ordinal+1) in
+      let prior previous = if first then Json.Null else previous in
+      let next following = if last then Json.Null else following in
       let anchor = Json.Object [("block_id",Json.String item.reference);("offset",Json.Int item.mark_byte)] in
       let size = Json.Object [("inline",Json.of_int item.width);("block",Json.of_int height)] in
-      let data = Json.Object [("anchor",anchor);("size",size);("rows",json_of_range (index,finish));
+      let data previous following = Json.Object [("anchor",anchor);("size",size);("rows",json_of_range (index,finish));
         ("header",Json.Bool (header > 0));("caption",Json.Bool (caption > 0));
         ("leading_rule",Json.Bool true);("trailing_rule",Json.Bool (last || item.both));
-        ("previous",prior);("next",next)] in
-      let row = position_row grid ordinal at height [("block_id",Json.String item.table_id);("table",data)] in
-      let placed = ordinal,(at+height+gap+step-1)/step,free,charge,row::parts in
+        ("previous",prior previous);("next",next following)] in
+      let row previous following = position_row grid ordinal at height
+          [("block_id",Json.String item.table_id);("table",data previous following)] in
+      let placed = ordinal,(at+height+gap+step-1)/step,free,charge,(ordinal,row)::parts in
       if last then Some placed else fragment item (move placed) finish later in
   let insert current (rank,item) =
     let offset = Int64.to_int item.mark_byte in
@@ -1631,7 +1650,7 @@ let release_tables grid tables blocked ((state,cut,cost) as original) =
   | Some (_,_,_,_,[]) -> Some original
   | Some (dest,after,left,fee,parts) ->
     let final = dest,after,total,[],limits,0,false,left,dest <> cut.absolute in
-    Some (final,{cut with tables=cut.tables @ List.rev parts},fee)
+    Some (final,{cut with tables=cut.tables @ link [] Json.Null parts},fee)
 
 let enter_booking grid ((base,_,reserved,price,entries,shift) as flow) =
   match reserved with
@@ -1806,7 +1825,7 @@ let page_search grid inputs registrations tables =
                       (base,past,waiting,price,[],None) relative in
                     let step,history,reserved,cost,entries,shift = if tab then enter_booking grid drawn else drawn in
                     let stamped = {cut with tables=List.rev entries} in
-                    release_tables grid tabular (blocked source index) (step,stamped,cost)
+                    release_tables grid columns tabular (blocked source index) (step,stamped,cost)
                     |> Option.map (fun (after,row,charge) ->
                          let _,_,_,active,_,_,_,remaining,_ = after in
                          let clear = Option.is_none heading && (not same || bands = []) && active = [] &&

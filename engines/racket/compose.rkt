@@ -2201,13 +2201,14 @@
        (define edge (if room (- room gap) (page-depth grid)))
        (define-values (end rest later)
          (take-rows (- edge at caption header) first (if (zero? first) (measured-table-rows item) rows)))
-       (define (move [used : Integer]) : Integer
+       (define (move [used : Integer] [dest : Integer]) : Integer
          (define slack (max 0 (vacancy grid used room)))
-         (+ cost (* slack slack)))
+         (+ cost (* (- dest ordinal) slack slack)))
        (cond
          [(or (= end first) (>= slot (page-grid-lines grid)))
           (if (or room (positive? slot))
-              (place pending first rows (add1 ordinal) 0 #f (move slot) parts)
+              (let ([dest (after-reserved state ordinal slot room)])
+                (place pending first rows dest (span-floor state dest) #f (move slot dest) parts))
               item)]
          [else
           (define depth (- edge at rest))
@@ -2215,7 +2216,8 @@
           (define part (table-part item ordinal first end at depth (positive? caption) (positive? header) (null? later)))
           (if (null? later)
               (place (cdr pending) 0 '() ordinal used room cost (cons part parts))
-              (place pending end later (add1 ordinal) 0 #f (move used) (cons part parts)))])])))
+              (place pending end later (add1 ordinal) (span-floor state (add1 ordinal)) #f
+                     (move used (add1 ordinal)) (cons part parts)))])])))
 
 (define-type PlateStep (Pairof page-state page-cut))
 
@@ -2338,12 +2340,26 @@
                [advance (if final? 0 edge)] [taken (if final? 0 used)] [keep? final?] [trail '()] [split? #f])
              (page-cut (page-state-source state) span col at 0 width '() '() '() 0 '() #f))))
 
+(: span-floor (-> page-state Integer Integer))
+(define (span-floor state col)
+  (for/fold ([at : Integer 0]) ([wall (in-list (column-history-walls (page-state-columns state)))])
+    (if (and (<= (span-area-start wall) col) (< col (span-area-end wall))) (max at (span-area-stop wall)) at)))
+
+(: after-reserved (-> page-state Integer Integer (Option Integer) Integer))
+(define (after-reserved state col row room)
+  (cond
+    [(or room (zero? row) (not (= row (span-floor state col)))) (add1 col)]
+    [else
+     (or (for*/fold ([edge : (Option Integer) #f])
+                    ([wall (in-list (column-history-walls (page-state-columns state)))]
+                     [n (in-list (list (span-area-start wall) (span-area-end wall)))] #:when (> n col))
+           (if edge (min edge n) n))
+         (add1 col))]))
+
 (: below-heading (-> page-state page-state))
 (define (below-heading state)
   (define col (page-state-column state))
-  (define row
-    (for/fold ([at : Integer (page-state-slot state)]) ([wall (in-list (column-history-walls (page-state-columns state)))])
-      (if (and (<= (span-area-start wall) col) (< col (span-area-end wall))) (max at (span-area-stop wall)) at)))
+  (define row (max (page-state-slot state) (span-floor state col)))
   (if (= row (page-state-slot state)) state (struct-copy page-state state [slot row])))
 
 (: turn-columns (-> page-grid block-heading Positive-Integer page-state (Option body-turn)))

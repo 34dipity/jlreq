@@ -162,8 +162,8 @@ names = 1
 file = "crates/jlreq-core/src/region/page_plan/tables/kani_laws.rs"
 item = "the_table_reservation_stops_before_the_footnote_band"
 kind = "mapping"
-rule = "4.2.5"
-names = 1
+rule = "4.4.6"
+names = 2
 
 [[site]]
 file = "crates/jlreq-core/src/region/grid/labels.rs"

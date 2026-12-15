@@ -4,7 +4,7 @@
 
 //! Release measured tables after the line and all notes sharing its reference.
 
-use super::{PageError, PagePlan, PageSlot};
+use super::{PageError, PagePlan, PageSlot, SpanColumns};
 use crate::axis::{BlockExtent, InlineExtent};
 use crate::model::{ShapedText, WritingMode};
 use crate::region::{DividableTable, PageCursor, PageGrid, TableFragment};
@@ -50,10 +50,10 @@ pub(crate) struct PlacedTables {
 }
 
 impl PlacedTables {
-    fn advance(&mut self, plan: &PagePlan) -> Option<()> {
-        let cost = plan.break_cost(self.after, 0, self.remaining)?;
+    fn advance(&mut self, plan: &PagePlan, spans: &SpanColumns) -> Option<()> {
+        let (next, cost) = spans.carry(plan, self.after, self.remaining)?;
         self.slack = self.slack.checked_add(cost)?;
-        self.after = self.after.next()?;
+        self.after = next;
         self.remaining = None;
         Some(())
     }
@@ -73,26 +73,28 @@ impl PlacedTables {
         Some((part, after.slot()))
     }
 
-    fn insert(&mut self, plan: &PagePlan, mode: WritingMode, source: &Table) -> Option<()> {
+    fn insert(
+        &mut self,
+        plan: &PagePlan,
+        (mode, spans): (WritingMode, &SpanColumns),
+        source: &Table,
+    ) -> Option<()> {
         let table = source.measured();
         let mut row = 0;
         self.rows = self.rows.checked_add(source.rows.len())?;
         while row < source.rows.len() {
-            let attempt = self.step(plan.grid, mode, (table, row));
-            let (part, after) = if let Some(result) = attempt {
-                result
-            } else {
+            let Some((part, after)) = self.step(plan.grid, mode, (table, row)) else {
                 if self.after.used == 0_i32 && self.remaining.is_none() {
                     return None;
                 }
-                self.advance(plan)?;
-                self.step(plan.grid, mode, (table, row))?
+                self.advance(plan, spans)?;
+                continue;
             };
             row = part.rows().end;
             self.after = after;
             self.parts.push((source.id, part));
             if row < source.rows.len() {
-                self.advance(plan)?;
+                self.advance(plan, spans)?;
             }
         }
         Some(())
@@ -177,7 +179,7 @@ impl PagePlan {
     pub(crate) fn place_tables(
         &self,
         from: (PageSlot, Option<BlockExtent>),
-        mode: WritingMode,
+        geometry: (WritingMode, &SpanColumns),
         range: Range<(usize, usize)>,
     ) -> Result<PlacedTables, (usize, usize)> {
         let mut placed = PlacedTables {
@@ -195,7 +197,7 @@ impl PagePlan {
             .take_while(|t| t.mark < range.end)
         {
             placed
-                .insert(self, mode, table)
+                .insert(self, geometry, table)
                 .ok_or((table.mark.1, table.id))?;
         }
         Ok(placed)

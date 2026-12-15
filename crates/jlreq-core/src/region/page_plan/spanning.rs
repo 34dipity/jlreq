@@ -107,6 +107,33 @@ impl SpanColumns {
         at
     }
 
+    /// All columns up to the next edge have the same reserved rows.
+    fn next_edge(&self, column: usize) -> Option<usize> {
+        self.reserved
+            .iter()
+            .flat_map(|&(first, end, _)| [first, end])
+            .filter(|&edge| edge > column)
+            .min()
+    }
+
+    /// Skip a whole run only after an object fails in the space below its heading.
+    pub(super) fn carry(
+        &self,
+        plan: &PagePlan,
+        at: PageSlot,
+        remaining: Option<crate::axis::BlockExtent>,
+    ) -> Option<(PageSlot, u128)> {
+        let cost = plan.break_cost(at, 0, remaining)?;
+        let mut next = at.next()?;
+        if remaining.is_none() && at.used > 0_i32 && self.start(PageSlot { used: 0, ..at }) == at {
+            next.ordinal = self.next_edge(at.ordinal)?;
+        }
+        let Ok(count) = u128::try_from(next.ordinal.checked_sub(at.ordinal)?) else {
+            return None;
+        };
+        Some((self.start(next), cost.checked_mul(count)?))
+    }
+
     fn page(&mut self, plan: &PagePlan, at: PageSlot) -> Option<()> {
         let Ok(columns) = usize::try_from(plan.grid.columns()) else {
             return None;

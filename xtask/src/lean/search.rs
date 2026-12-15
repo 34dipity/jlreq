@@ -1113,7 +1113,7 @@ impl Composer {
         let occupied = PagePlan::reserved(edge.state.at, &edge.state.active);
         let tables = match work.plan.place_tables(
             (occupied, edge.state.remaining),
-            work.paragraph.writing_mode,
+            (work.paragraph.writing_mode, &edge.state.spans),
             range,
         ) {
             Ok(tables) => tables,

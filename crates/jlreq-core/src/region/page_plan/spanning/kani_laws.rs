@@ -51,6 +51,62 @@ fn the_fold_before_a_heading_covers_each_source_line_once() {
 }
 
 #[kani::proof]
+#[kani::unwind(4)]
+fn the_first_changed_column_caps_a_heading_reservation() {
+    use super::{PagePlan, SpanColumns};
+    use crate::region::PageGrid;
+    let grid = PageGrid::new(8, 4, 6, 8).expect("eight columns");
+    let plan = PagePlan::new(grid);
+    let ordinal = usize::from(kani::any::<u8>());
+    let used = i32::from(kani::any::<u8>());
+    kani::assume(ordinal < 8 && used <= 6);
+    let mut spans = SpanColumns::default();
+    spans.reserved.push((0, 7, 2));
+    spans.reserved.push((1, 4, 3));
+    let floor = |n: usize| {
+        if (1..4).contains(&n) {
+            3
+        } else if n < 7 {
+            2
+        } else {
+            0
+        }
+    };
+    kani::assume(used >= floor(ordinal));
+    let at = PageSlot { ordinal, used };
+    let (next, fee) = spans.carry(&plan, at, None).expect("next available column");
+    let target = if used > floor(ordinal) || ordinal == 0 || ordinal == 7 {
+        ordinal + 1
+    } else if ordinal < 4 {
+        4
+    } else {
+        7
+    };
+    kani::assert(
+        next.ordinal == target && next.used == floor(target),
+        "jlreq-law-assertion:carry-stops-at-the-first-change",
+    );
+    let free = u128::try_from((6 - used) * 8).expect("nonnegative");
+    kani::assert(
+        fee == free * free * u128::try_from(target - ordinal).expect("distance"),
+        "jlreq-law-assertion:charge-each-skipped-column",
+    );
+    kani::cover!(
+        ordinal == 1 && next.ordinal == 4 && next.used == 2,
+        "jlreq-law-branch:overlapping-spans"
+    );
+    kani::cover!(
+        ordinal == 4 && next.ordinal == 7 && next.used == 0,
+        "jlreq-law-branch:first-free-column"
+    );
+    kani::cover!(
+        ordinal == 1 && next.ordinal == 2 && next.used == 3,
+        "jlreq-law-branch:advance-with-body"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn the_remaining_column_window_preserves_every_later_heading() {
     use super::SpanColumns;
     use crate::region::{BlockHeading, PageGrid, SpanningHeading};
