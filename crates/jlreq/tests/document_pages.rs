@@ -60,6 +60,49 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn cut_in_heading_rows_and_body_rows_progress_independently() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let grid = PageFormat::try_new(16.0, 8, 4, 1)?;
+    let mut builder = DocumentBuilder::new("一二三四五六七\n一二三四五六七八九十");
+    builder
+        .inline_heading("h", 0..21, jlreq::InlineHeading::cut_in())?
+        .paragraph("p", 22..52)?;
+    let book = builder.build()?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let options = LayoutOptions::for_pages(grid).with_writing_mode(mode);
+        let layout = jlreq::layout_document(&book, &fonts, options)?;
+        let [first, second, a, b, c, d] = layout.lines() else {
+            return Err(FixtureError::Mismatch(format!(
+                "ranges {:?}",
+                layout
+                    .lines()
+                    .iter()
+                    .map(jlreq::TextLine::range)
+                    .collect::<Vec<_>>()
+            )));
+        };
+        ensure_eq!(first.range(), 0..12);
+        ensure_eq!(second.range(), 12..21);
+        ensure_eq!(
+            [a, b, c, d].map(jlreq::TextLine::range),
+            [22..28, 28..34, 34..40, 40..52]
+        );
+        let starts = [first, second, a, b, c, d].map(|line| {
+            let (x, y, _, _) = line.bounds().as_26_6();
+            if mode == WritingMode::HorizontalTb {
+                x
+            } else {
+                y
+            }
+        });
+        ensure_eq!(starts, [512, 512, 6144, 6144, 6144, 0]);
+        let report = jlreq::verify::inspect(&layout);
+        ensure!(report.is_sound(), "{report}");
+    }
+    Ok(())
+}
+
+#[test]
 fn replay_round_trips_inline_heading_roles_and_lengths() -> Result<(), FixtureError> {
     use jlreq::{BlockExtent, InlineExtent, InlineHeading};
     let fonts = fonts()?;
