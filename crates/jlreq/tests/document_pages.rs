@@ -1355,6 +1355,103 @@ fn tables_keep_their_rule_and_repetition_options_and_require_a_body_anchor()
 }
 
 #[test]
+fn sidenotes_keep_vertical_selection_and_replay_across_spreads() -> Result<(), FixtureError> {
+    use jlreq::Affinity::{Downstream, Upstream};
+    let fonts = fonts()?;
+    let options = LayoutOptions::for_pages(PageFormat::try_new(16.0, 4, 3, 1)?)
+        .with_writing_mode(WritingMode::VerticalRl);
+    let mark = jlreq::Anchor::new("p", 0);
+    let mut doc = DocumentBuilder::new("甲乙丙丁\n本\n文");
+    doc.sidenote("side", 0..12, mark.clone())?
+        .paragraph("p", 13..16)?
+        .paragraph("q", 17..20)?
+        .span(0..12, jlreq::SpanStyle::plain().with_font_size(10.0)?)?;
+    for stop in [3, 6, 9] {
+        doc.mandatory_break(stop)?;
+    }
+    let doc = doc.build()?;
+    ensure_eq!(
+        doc.blocks()
+            .first()
+            .and_then(jlreq::DocumentBlock::sidenote),
+        Some(&mark)
+    );
+    let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
+    let [first, second] = layout.sidenotes() else {
+        return Err(FixtureError::Mismatch(
+            "two linked sidenote fragments".into(),
+        ));
+    };
+    ensure!(layout.footnotes().is_empty());
+    ensure!(layout.endnotes().is_empty());
+    ensure_eq!((first.page(), first.column(), first.lines()), (1, 0, 1..3));
+    ensure_eq!(
+        (second.page(), second.column(), second.lines()),
+        (3, 0, 4..6)
+    );
+    ensure_eq!((first.previous(), first.next()), (None, Some(1)));
+    ensure_eq!((second.previous(), second.next()), (Some(0), None));
+    for fragment in layout.sidenotes() {
+        ensure_eq!(
+            fragment.separator().map(jlreq::Rect::as_26_6),
+            Some((1_921, 0, 1, 1_365))
+        );
+    }
+    let logical = layout
+        .lines_in_source_order()
+        .map(jlreq::TextLine::index)
+        .collect::<Vec<_>>();
+    ensure_eq!(logical, [1, 2, 4, 5, 0, 3]);
+    ensure_eq!(layout.caret_page(6, Downstream), Some(1));
+    ensure_eq!(layout.caret_page(6, Upstream), Some(3));
+    ensure_eq!(layout.selection_rects_on_page(1, 0..12).len(), 2);
+    ensure_eq!(layout.selection_rects_on_page(3, 0..12).len(), 2);
+    let hit = layout
+        .hit_test_on_page(3, Point::try_new(18.0, 5.0)?)
+        .ok_or_else(|| FixtureError::Mismatch("first carried line".into()))?;
+    ensure_eq!(hit.byte_offset(), 6);
+    let report = jlreq::verify::inspect(&layout);
+    ensure!(report.is_sound(), "{report}");
+    let saved = jlreq::replay::write(&doc, &options, &fonts);
+    ensure!(saved.contains("sidenote-of=\"p\" offset=0"));
+    ensure_eq!(jlreq::replay::read(&saved)?.replay(&fonts)?, layout);
+    for extra in [
+        "footnote-of=\"p\"",
+        "endnote-of=\"p\"",
+        "line-span=1",
+        "first-line-characters=5",
+    ] {
+        let bad = saved.replace("sidenote-of=\"p\"", &format!("sidenote-of=\"p\" {extra}"));
+        ensure!(jlreq::replay::read(&bad).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn sidenotes_require_a_body_cluster_and_a_vertical_grid() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let mut document = DocumentBuilder::new("注\n本");
+    document
+        .sidenote("side", 0..3, jlreq::Anchor::new("p", 1))?
+        .paragraph("p", 4..7)?;
+    ensure!(matches!(document.build(),Err(e) if e.code()=="document.invalid-anchor"));
+    let mut valid = DocumentBuilder::new("注\n本");
+    valid
+        .sidenote("side", 0..3, jlreq::Anchor::new("p", 0))?
+        .paragraph("p", 4..7)?;
+    let doc = valid.build()?;
+    let continuous = LayoutOptions::try_new(80.0, 16.0)?.with_writing_mode(WritingMode::VerticalRl);
+    let horizontal = LayoutOptions::for_pages(PageFormat::try_new(16.0, 4, 3, 1)?);
+    ensure!(
+        matches!(jlreq::layout_document(&doc,&fonts,continuous), Err(e) if e.code()=="document.requires-pages")
+    );
+    ensure!(
+        matches!(jlreq::layout_document(&doc,&fonts,horizontal),Err(e) if e.code()=="layout.line-does-not-fit")
+    );
+    Ok(())
+}
+
+#[test]
 fn a_split_footnote_keeps_both_source_and_page_order() -> Result<(), FixtureError> {
     use jlreq::Affinity::{Downstream, Upstream};
     let fonts = fonts()?;
