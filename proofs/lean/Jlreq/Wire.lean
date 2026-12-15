@@ -6127,10 +6127,15 @@ def rustRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
     | .construct => !decide (a > b)
     | _ => false
 
+/-- Haskell tests whether the heading begins at the start of the block. -/
+def haskellWholeHeading (start : Int) : Bool :=
+  start == 0
+
 /-- Haskell uses ordered offsets for text and compares the complete array for other objects. -/
 def haskellRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
   match kind with
   | .object => decide ((a,b) = (0,0))
+  | .heading => decide (0 ≤ a) && decide (a ≤ b) && haskellWholeHeading a
   | _ => decide (0 ≤ a) && decide (a ≤ b) && refusalSpan kind a b
 
 /-- OCaml checks the first offset once and the second inside the selected branch. -/
@@ -6173,7 +6178,7 @@ theorem refusal_endpoints (reader : SavedReader) (kind : RefusalClass) (range : 
           0 ≤ a ∧ 0 ≤ b ∧ refusalSpan kind a b = true := by
         cases reader <;> cases kind <;>
           simp [refusalBounds,rustRefusalBounds,rustPartialHeading,haskellRefusalBounds,
-            ocamlRefusalBounds,racketRefusalBounds,refusalSpan] <;> omega
+            ocamlRefusalBounds,haskellWholeHeading,racketRefusalBounds,refusalSpan] <;> omega
       rw [law]
       constructor
       · exact fun h => ⟨a,b,rfl,h⟩

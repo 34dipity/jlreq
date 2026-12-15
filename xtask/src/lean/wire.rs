@@ -4621,9 +4621,13 @@ def rustRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
     | .construct => !decide (a > b)
     | _ => false
 
+def haskellWholeHeading (start : Int) : Bool :=
+  start == 0
+
 def haskellRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
   match kind with
   | .object => decide ((a,b) = (0,0))
+  | .heading => decide (0 ≤ a) && decide (a ≤ b) && haskellWholeHeading a
   | _ => decide (0 ≤ a) && decide (a ≤ b) && refusalSpan kind a b
 
 def ocamlRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=

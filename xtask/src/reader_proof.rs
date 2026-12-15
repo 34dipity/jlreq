@@ -31,6 +31,7 @@ pub(crate) enum Reader {
     HaskellWidth,
     HaskellPair,
     HaskellLine,
+    HaskellHeading,
     OcamlJson,
     OcamlWidth,
     OcamlPair,
@@ -84,10 +85,28 @@ const RACKET_LINE: (&str, &str, &str) = (
     "private theorem same_width ",
 );
 
+const HASKELL_HEADING: (&str, &str, &str) = (
+    "heading-start",
+    "def haskellWholeHeading (start : Int) : Bool :=\n",
+    "theorem refusal_endpoints ",
+);
+
 const HASKELL_LINE: (&str, &str, &str) = (
     "line-width",
     "def haskellInlineExtent : SavedMeasure :=\n",
     "private theorem same_width ",
+);
+
+const RACKET_WIDTH: (&str, &str, &str) = (
+    "decimal",
+    "def racketWidth : Nat :=\n",
+    "theorem racket_decimal ",
+);
+
+const OCAML_WIDTH: (&str, &str, &str) = (
+    "decimal",
+    "def ocamlWidth : Nat :=\n",
+    "theorem ocaml_decimal ",
 );
 
 const HASKELL_WIDTH: (&str, &str, &str) = (
@@ -101,6 +120,14 @@ fn symbol_test(value: &str) -> io::Result<String> {
         "0" => Ok("  width == size".to_owned()),
         "1" => Ok("  width != size".to_owned()),
         _ => Err(invalid("expected one symbol length comparison")),
+    }
+}
+
+fn heading_test(value: &str) -> io::Result<String> {
+    match value {
+        "0" => Ok("  start == 0".to_owned()),
+        "1" => Ok("  start != 0".to_owned()),
+        _ => Err(invalid("expected one heading start comparison")),
     }
 }
 
@@ -130,21 +157,13 @@ impl Reader {
                 "def rustJson : JsonOrder :=\n",
                 "theorem rust_json ",
             ),
-            Self::RacketWidth => (
-                "decimal",
-                "def racketWidth : Nat :=\n",
-                "theorem racket_decimal ",
-            ),
+            Self::RacketWidth => RACKET_WIDTH,
             Self::RacketJson => (
                 "json",
                 "def racketJson : JsonOrder :=\n",
                 "theorem racket_json ",
             ),
-            Self::OcamlWidth => (
-                "decimal",
-                "def ocamlWidth : Nat :=\n",
-                "theorem ocaml_decimal ",
-            ),
+            Self::OcamlWidth => OCAML_WIDTH,
             Self::OcamlJson => (
                 "json",
                 "def ocamlJson : JsonOrder :=\n",
@@ -152,6 +171,7 @@ impl Reader {
             ),
             Self::HaskellPair => HASKELL_PAIR,
             Self::HaskellLine => HASKELL_LINE,
+            Self::HaskellHeading => HASKELL_HEADING,
             Self::OcamlPair => OCAML_PAIR,
             Self::OcamlLine => OCAML_LINE,
             Self::OcamlSymbol => OCAML_SYMBOL,
@@ -225,6 +245,7 @@ impl Reader {
             | Self::HaskellWidth
             | Self::HaskellPair
             | Self::HaskellLine
+            | Self::HaskellHeading
             | Self::OcamlPair
             | Self::OcamlLine
             | Self::OcamlSymbol
@@ -282,6 +303,7 @@ impl Reader {
                     .map_err(|error| invalid(error.to_string()))?;
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
             },
+            Self::HaskellHeading => heading_test(&values)?,
             Self::OcamlSymbol => symbol_test(&values)?,
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values)?,
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values)?,
@@ -333,6 +355,10 @@ impl Reader {
 
     fn counterexample(self, report: &str) -> bool {
         match self {
+            Self::HaskellHeading => {
+                report.contains("omega could not prove the goal")
+                    && report.contains("a possible counterexample")
+            },
             Self::OcamlSymbol => report.contains("unsolved goals") && report.contains("⊢ False"),
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => {
                 report.contains("SavedMeasure.dimension")

@@ -45,8 +45,8 @@ main = do
   arguments <- getArgs
   case arguments of
     [libdir, output] -> runGhc (Just libdir) (extract output Nothing)
-    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata","line-width"] -> runGhc (Just libdir) (extract output (Just mode))
-    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata|line-width]"
+    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata","line-width","heading-start"] -> runGhc (Just libdir) (extract output (Just mode))
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata|line-width|heading-start]"
 
 extract :: FilePath -> Maybe String -> Ghc ()
 extract output readInput = do
@@ -75,7 +75,7 @@ extract output readInput = do
     Just mode -> do
       selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader mode
       case mode of
-        _ | mode `elem` ["json","decimal","metadata","line-width"] -> do
+        _ | mode `elem` ["json","decimal","metadata","line-width","heading-start"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
           liftIO (either (fail . ("reader: " ++)) putStrLn (jsonChecks mode group))
         _ -> pure ()
@@ -121,7 +121,7 @@ reader mode entry = do
           _ -> Left "expected the record read as the first loop action"
   liftIO $ case checked of
     Left reason -> fail ("reader: " ++ reason)
-    Right _ | mode `elem` ["json","decimal","metadata","line-width"] -> pure ()
+    Right _ | mode `elem` ["json","decimal","metadata","line-width","heading-start"] -> pure ()
     Right _ | mode == "framing" -> either (fail . ("reader: " ++)) putStrLn (chunkReader entry)
     Right (_,debit,end) | mode == "delivery" -> putStrLn ("deliver\t" ++ debit ++ "\t" ++ show end)
     Right (alphabet,_,_) -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
@@ -133,6 +133,7 @@ jsonChecks mode group = do
   stringGrammar group
   rulePredicates group
   lower <- recordedParagraph group
+  heading <- documentRefusal group
   width <- numberWidth group
   jsonTraversal group "Protocol.uniqueKeys"
   jsonTraversal group "Protocol.integerValues"
@@ -171,6 +172,8 @@ jsonChecks mode group = do
           order <- traverse (jsonGuard (unLoc diagnose) value) [first,second]
           unless (sort order == ["1","2"]) (Left "missing JSON guard")
           case (mode,lower) of
+            ("heading-start","0") | presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("heading-start\t" ++ heading)
+            _ | heading /= "0" -> Left "changed heading comparison"
             ("line-width",_) | presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("line-width\t" ++ lower)
             ("metadata","0") | limit == "127", order == ["1","2"], width == "19" -> pure ("metadata\t" ++ presenceCode)
             ("decimal","0") | presenceCode == "1", limit == "127", order == ["1","2"] -> pure ("decimal\t" ++ width)
@@ -528,6 +531,103 @@ recordedAttachment group = do
           expectRead "recorded attachment" result (protocolTerm "exactFields" [members,variable (unLoc value)])
         _ -> Left "unexpected symbol predicate"
     _ -> Left "missing attachment object"
+
+-- | A present refusal must reach the complete object predicate through the same binding.
+documentRefusal :: HsGroup GhcRn -> Either String String
+documentRefusal group = do
+  (patterns,rhs) <- recordedEquation group "suiteDocument" 2 (readBoolean False)
+  case (patterns,NonEmpty.toList (grhssGRHSs rhs)) of
+    ([input,L _ (AsPat _ value object)],[L _ (GRHS _ [] expression)]) -> do
+      _ <- constructorField "Protocol.Object" input >>= patternVariable
+      fields <- constructorField "Protocol.Object" object >>= patternVariable
+      arms <- envelopeCase (envelopeMember fields "refusal") expression
+      case arms of
+        [(found,rejection),(L _ ConPat {pat_con=ctor,pat_args=PrefixCon []},_)]
+          | qualified (unWithUserRdr (unLoc ctor)) == "GHC.Internal.Maybe.Nothing" -> do
+              item <- constructorField "GHC.Internal.Maybe.Just" found
+              case unLoc item of
+                WildPat _ -> do
+                  result <- unguarded rejection
+                  expectRead "document refusal" result
+                    (recordedObject [("refusal",recordedName "recordedRefusal")] [variable (unLoc value)])
+                _ -> Left "restricted refusal payload"
+        _ -> Left "missing refusal alternative"
+    _ -> Left "missing document response"
+  (args,checks) <- recordedEquation group "recordedRefusal" 1 (readBoolean False)
+  body <- unguarded checks
+  case (args,stripExpression (unLoc body)) of
+    ([L _ (AsPat _ value object)],HsLet _ local result) -> do
+      fields <- constructorField "Protocol.Object" object >>= patternVariable
+      bindings <- parserBindings local
+      case bindings of
+        [(range,[],choice)] -> do
+          let text = recordedName "hasText"
+          expectRead "refusal fields" result (recordedObject
+            [("block_id",text),("code",text),("range",variable range)] [variable (unLoc value)])
+          envelopeCase (envelopeMember fields "code") choice >>= refusalRanges
+        _ -> Left "unexpected refusal checks"
+    _ -> Left "missing refusal object"
+
+-- | Read the string patterns, both membership guards and the rejection of unknown codes.
+refusalRanges :: [EnvelopeArm] -> Either String String
+refusalRanges [(first,construct),(second,heading),(named,other),(L _ (WildPat _),fallback)] = do
+  literal first "input.break-inside-construct"
+  literal second "layout.heading-does-not-fit"
+  ordered <- unguarded construct
+  expectRead "construct range" ordered (recordedOrder "<=")
+  name <- code named >>= patternVariable
+  refusalGroups name other
+  failure <- unguarded fallback
+  expectRead "unknown refusal" failure (baseTerm "const" [readBoolean False])
+  unguarded heading >>= headingRange
+  where
+    code item = constructorField "GHC.Internal.Maybe.Just" item >>= constructorField "Protocol.StringValue"
+    literal item expected = do
+      field <- code item
+      case unLoc field of
+        LitPat _ (HsString _ text) | unpackFS text == expected -> pure ()
+        _ -> Left ("missing refusal code " ++ expected)
+refusalRanges _ = Left "unexpected refusal code alternatives"
+
+refusalGroups :: Name -> GRHSs GhcRn (LHsExpr GhcRn) -> Either String ()
+refusalGroups name GRHSs {grhssGRHSs=guards,grhssLocalBinds=EmptyLocalBinds _} =
+  case NonEmpty.toList guards of
+    [L _ (GRHS _ [L _ (BodyStmt _ passage _ _)] nonempty),
+     L _ (GRHS _ [L _ (BodyStmt _ object _ _)] empty)] -> do
+      let member codes = Primitive "GHC.Internal.Data.Foldable.elem" [variable name,ReadList (map Message codes)]
+          zero = protocolTerm "Number" [Decimal "0"]
+          pair = protocolTerm "Array" [ReadList [zero,zero]]
+      expectRead "passage codes" passage (member
+        ["layout.footnote-does-not-fit","layout.sidenote-does-not-fit","layout.line-does-not-fit"])
+      expectRead "passage range" nonempty (recordedOrder "<")
+      expectRead "object codes" object (member
+        ["layout.illustration-does-not-fit","layout.table-does-not-fit","layout.label-does-not-fit"])
+      case stripExpression (unLoc empty) of
+        XExpr ExpandedThingRn {xrn_orig=OrigExpr (SectionR _ operator literal),xrn_expanded=expanded}
+          | expressionName operator == Just eqName
+          , Just (section,[resolved,operand]) <- applicationView expanded
+          , samePackage section eqName, qualified section == "GHC.Internal.Prim.rightSection"
+          , expressionName resolved == Just eqName -> do
+              expectRead "object range" literal pair
+              expectRead "expanded object range" operand pair
+        _ -> Left "unexpected object range comparison"
+    _ -> Left "missing refusal guards"
+refusalGroups _ _ = Left "unexpected local refusal helpers"
+
+-- | Preserve the comparison on the first endpoint while ignoring the second ordered offset.
+headingRange :: LHsExpr GhcRn -> Either String String
+headingRange value = case applicationView (stripExpression (unLoc value)) of
+  Just (callee,[check]) | qualified callee == "Protocol.orderedOffsets"
+    , HsLam _ LamSingle (MG _ alternatives) <- stripExpression (unLoc check)
+    , [L _ Match {m_pats=parameters,m_grhss=rhs}] <- unLoc alternatives
+    , [first,L _ (WildPat _)] <- unLoc parameters -> do
+        start <- patternVariable first
+        test <- unguarded rhs >>= readTerm
+        let bound op = comparisonTerm op [variable start,Decimal "0"]
+        if test == bound "==" then pure "0"
+          else if test == bound "/=" then pure "1"
+          else Left "unknown heading comparison"
+  _ -> Left "missing ordered heading offsets"
 
 -- | Check both alternatives and recover the minimum allowed inline extent.
 recordedParagraph :: HsGroup GhcRn -> Either String String
