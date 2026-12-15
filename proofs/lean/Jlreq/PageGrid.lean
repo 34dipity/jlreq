@@ -1720,4 +1720,44 @@ private theorem column_run_witness :
 def carriedNote (em gap free column depth : Nat) (walls : List (Nat × Nat × Nat)) : Option Nat :=
   admitNote true free (span em (reservedRow column walls) gap) gap depth
 
+/-- A carried row fits precisely when every occupied cell, its gap and the note fit together. -/
+theorem carried_clearance (em gap free column depth : Nat) (walls : List (Nat × Nat × Nat))
+    (positive : 0 < em) :
+    carriedNote em gap free column depth walls =
+      (if (em + gap) * reservedRow column walls + noteCost true depth ≤ free
+       then some (free - noteCost true depth) else none) := by
+  unfold carriedNote
+  rw [note_clearance]
+  cases reservedRow column walls with
+  | zero => simp [span]
+  | succ n =>
+    have nonzero : span em (n+1) gap ≠ 0 := by
+      simp only [span, Nat.add_sub_cancel, Nat.mul_succ]
+      omega
+    rw [ite_eq_right nonzero]
+    simp only [span, Nat.add_sub_cancel, Nat.add_mul, Nat.mul_succ, Nat.add_assoc]
+    rw [Nat.add_left_comm em (gap * n)]
+
+/-- The first carried row cannot fit anywhere before the next reservation edge. -/
+theorem carried_run (em gap free column depth boundary here : Nat)
+    (walls : List (Nat × Nat × Nat)) (after : column ≤ here)
+    (inside : here < columnRun column boundary walls) (page : column < boundary)
+    (blocked : carriedNote em gap free column depth walls = none) :
+    carriedNote em gap free here depth walls = none := by
+  have same := (column_run column boundary here walls page after).2.2.resolve_left (by omega)
+  unfold carriedNote at *
+  rw [same, blocked]
+
+/-- A note whose separator overlaps the heading by two units moves to a later column. -/
+private theorem carried_clearance_witness :
+    carriedNote 8 0 48 1 16 [(0,2,3)] =
+      (if (8+0) * reservedRow 1 [(0,2,3)] + noteCost true 16 ≤ 48
+       then some (48 - noteCost true 16) else none) :=
+  carried_clearance 8 0 48 1 16 [(0,2,3)] (by decide)
+
+/-- The third column under a full heading still lacks two units. -/
+private theorem carried_run_witness :
+    carriedNote 8 0 48 2 16 [(0,3,3)] = none :=
+  carried_run 8 0 48 1 16 3 2 [(0,3,3)] (by decide) (by decide) (by decide) (by decide)
+
 end Jlreq.PageGrid

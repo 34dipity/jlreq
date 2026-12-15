@@ -474,7 +474,10 @@ def columnRun (column boundary : Nat) : List (Nat × Nat × Nat) → Nat
   | [] => boundary
   | (start,stop,_) :: rest =>
     min (if column < start then start else boundary)
-      (min (if column < stop then stop else boundary) (columnRun column boundary rest))";
+      (min (if column < stop then stop else boundary) (columnRun column boundary rest))
+
+def carriedNote (em gap free column depth : Nat) (walls : List (Nat × Nat × Nat)) : Option Nat :=
+  admitNote true free (span em (reservedRow column walls) gap) gap depth";
 
 fn spanning_column(tree: &Tree) -> Result<(), Error> {
     let source = required(tree, "crates/jlreq-core/src/region/grid/spanning.rs")?;

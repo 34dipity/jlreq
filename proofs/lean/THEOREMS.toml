@@ -2469,6 +2469,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.carried_clearance"
+module = "Jlreq.PageGrid"
+statement = "(em gap free column depth : Nat) (walls : List (Nat × Nat × Nat)) (positive : 0 < em) : carriedNote em gap free column depth walls = (if (em + gap) * reservedRow column walls + noteCost true depth ≤ free then some (free - noteCost true depth) else none)"
+type = "∀ (em gap free column depth : Nat) (walls : List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) em), @Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.carriedNote em gap free column depth walls) (@ite.{1} (Option.{0} Nat) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) em gap) (Jlreq.PageGrid.reservedRow column walls)) (Jlreq.PageGrid.noteCost Bool.true depth)) free) (Nat.decLe (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) em gap) (Jlreq.PageGrid.reservedRow column walls)) (Jlreq.PageGrid.noteCost Bool.true depth)) free) (@Option.some.{0} Nat (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) free (Jlreq.PageGrid.noteCost Bool.true depth))) (@Option.none.{0} Nat))"
+model = "Jlreq.PageGrid.carriedNote"
+spec = "4.2.5"
+witness = "Jlreq.PageGrid.carried_clearance_witness"
+rust = "insert_note_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.carried_run"
+module = "Jlreq.PageGrid"
+statement = "(em gap free column depth boundary here : Nat) (walls : List (Nat × Nat × Nat)) (after : column ≤ here) (inside : here < columnRun column boundary walls) (page : column < boundary) (blocked : carriedNote em gap free column depth walls = none) : carriedNote em gap free here depth walls = none"
+type = "∀ (em gap free column depth boundary here : Nat) (walls : List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (after : @LE.le.{0} Nat instLENat column here) (inside : @LT.lt.{0} Nat instLTNat here (Jlreq.PageGrid.columnRun column boundary walls)) (page : @LT.lt.{0} Nat instLTNat column boundary) (blocked : @Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.carriedNote em gap free column depth walls) (@Option.none.{0} Nat)), @Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.carriedNote em gap free here depth walls) (@Option.none.{0} Nat)"
+model = "Jlreq.PageGrid.carriedNote"
+spec = "4.2.5"
+witness = "Jlreq.PageGrid.carried_run_witness"
+rust = "insert_note_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

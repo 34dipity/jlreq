@@ -239,6 +239,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "pictureStream" => "collect",
         "displacedSlot" => "extend",
         "reserveNotes" => "reserve_notes",
+        "carriedNote" => "insert_note_line",
         "admitNote" => "note_room",
         "bodyLimit" => "bottom",
         "notePrefix" => "fill",
@@ -1336,6 +1337,8 @@ fn illustration_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
 fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for (name, model) in [
         ("Jlreq.PageGrid.carry_first", "notePrefix"),
+        ("Jlreq.PageGrid.carried_run", "carriedNote"),
+        ("Jlreq.PageGrid.carried_clearance", "carriedNote"),
         ("Jlreq.PageGrid.maximal_note_prefix", "notePrefix"),
         ("Jlreq.PageGrid.reserved_note_prefix", "reserveNotes"),
         ("Jlreq.PageGrid.picture_note_prefix", "reserveNotes"),
@@ -1352,6 +1355,7 @@ fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.reserved_note_prefix", "reserveNotes"),
         ("Jlreq.PageGrid.picture_note_prefix", "reserveNotes"),
         ("Jlreq.PageGrid.note_clearance", "admitNote"),
+        ("Jlreq.PageGrid.carried_clearance", "carriedNote"),
     ] {
         require("4.2.5", name, model, |en, ja| {
             en.contains("a half em of a footnote character size")
