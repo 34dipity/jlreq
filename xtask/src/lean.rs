@@ -4930,6 +4930,58 @@ mod tests {
     }
 
     #[test]
+    fn replay_requires_matching_inline_heading_roles_and_distances() {
+        wire_rejects(&[
+            (
+                "crates/jlreq/src/replay.rs",
+                &[
+                    (
+                        "role: read_role(&fields)?",
+                        "role: crate::document::BlockRole::Body",
+                    ),
+                    (
+                        "if let Some(title) = block.inline_heading()",
+                        "if let Some(title) = block.heading()",
+                    ),
+                    ("if title.is_cut_in()", "if !title.is_cut_in()"),
+                    (
+                        "field_i32(out, BlockField::Indent, raw_inline_extent(indent));",
+                        "field_i32(out, BlockField::Indent, 0);",
+                    ),
+                    (
+                        "if title.uses_compact_foot()",
+                        "if !title.uses_compact_foot()",
+                    ),
+                    (
+                        "(None, Some(title), None, None)",
+                        "(None, Some(title), Some(_), None)",
+                    ),
+                    (
+                        "Some(\"run-in\") if compact.is_none()",
+                        "Some(\"run-in\") if compact.is_some()",
+                    ),
+                    ("Some(title.with_compact_foot()?)", "Some(title)"),
+                    (
+                        "title.with_gap(inline_extent(number(width)?))?",
+                        "title.with_gap(inline_extent(0))?",
+                    ),
+                    (
+                        "inline_extent(number(x)?), block_extent(number(y)?)",
+                        "inline_extent(number(y)?), block_extent(number(x)?)",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    ("cut || compact.isNone", "cut || compact.isSome"),
+                    ("some (.inl t)", "some (.inl (!t))"),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
