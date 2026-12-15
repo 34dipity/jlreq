@@ -8185,6 +8185,59 @@ mod tests {
     }
 
     #[test]
+    fn the_envelope_handler_preserves_diagnostics_and_the_selected_body() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                (
+                    "h.version == some paragraphProtocol && !checks.1 answer",
+                    "h.version == some documentProtocol && !checks.1 answer",
+                ),
+                (
+                    "h.version == some documentProtocol && !checks.2 (h.request.getD .null) answer",
+                    "h.version == some documentProtocol && !checks.2 answer answer",
+                ),
+                (
+                    "if h.version == some paragraphProtocol then checks.1 answer",
+                    "if h.version == some paragraphProtocol then !checks.1 answer",
+                ),
+                (
+                    "if h.version == some documentProtocol then checks.2 (h.request.getD .null) answer",
+                    "if h.version == some documentProtocol then checks.2 answer answer",
+                ),
+                (
+                    "| some index => .inl (\"line \" ++ toString line ++ \": \" ++ headerMessage index)",
+                    "| some index => .inl (\"line \" ++ toString (line + 1) ++ \": \" ++ headerMessage index)",
+                ),
+                (
+                    "next line (h.version.getD \"\") (h.identifier.getD \"\") (h.request.getD .null)",
+                    "next line (h.version.getD \"\") (h.identifier.getD \"\") (h.expected.getD .null)",
+                ),
+                (
+                    "envelopeIssue rustMismatch incrementalRules (rustRecording checks)",
+                    "envelopeIssue rustMismatch incrementalRules (racketRecording checks)",
+                ),
+                (
+                    "envelopeIssue haskellMismatch countedRules (recordedCase checks)",
+                    "envelopeIssue haskellMismatch countedRules (fun _ _ => true)",
+                ),
+                (
+                    "envelopeIssue ocamlMismatch countedRules (recordedCase checks)",
+                    "envelopeIssue ocamlMismatch incrementalRules (recordedCase checks)",
+                ),
+                (
+                    "envelopeIssue racketMismatch incrementalRules (racketRecording checks)",
+                    "envelopeIssue racketMismatch countedRules (racketRecording checks)",
+                ),
+                (
+                    "earliest (envelopeChecks (recordedCase checks) value)) next",
+                    "earliest (envelopeChecks (recordedCase checks) value)) (fun _ _ _ _ => .inr \"\")",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
