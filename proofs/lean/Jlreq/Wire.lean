@@ -4500,4 +4500,172 @@ private theorem decoded_header_witness :
     (([] : List (List Char × JsonDatum)).map Prod.fst).Nodup ∧ projectHeader [] = projectHeader [] :=
   decoded_header ['{','}'] ⟨.object [],1,[[]],false⟩ [] [] rfl rfl rfl .nil
 
+/-- The Rust branch compares the presence of both metadata fields. -/
+def rustMismatch (expected rules : Bool) : Bool :=
+  expected != rules
+
+/-- A present body can still fail its type check. -/
+def objectBody : Option JsonDatum → Bool
+  | some (.object _) => true
+  | _ => false
+
+/-- Check the envelope in program order before handing the body to either request reader. -/
+def inspectHeader (mismatch : Bool → Bool → Bool) (labels : JsonDatum → Bool)
+    (recorded : EnvelopeHeader → JsonDatum → Bool) (h : EnvelopeHeader) : Option Nat :=
+  let known := h.version == some paragraphProtocol || h.version == some documentProtocol
+  let supported := h.revision == some specRevision
+  let identified := decide (0 < (h.identifier.getD "").length)
+  if !known then some 1
+  else if !supported then some 2
+  else if !identified then some 3
+  else if !h.request.isSome then some 4
+  else if !objectBody h.request then some 5
+  else if !h.closed then some 6
+  else if mismatch h.expected.isSome h.rules.isSome then some 7
+  else match h.rules,h.expected with
+  | some names,some answer =>
+    if !labels names then some 8
+    else if !recorded h answer then some 9
+    else none
+  | _,_ => none
+
+/-- Only a top-level object has a header. -/
+def envelopeIssue (mismatch : Bool → Bool → Bool) (labels : JsonDatum → Bool)
+    (recorded : EnvelopeHeader → JsonDatum → Bool) : JsonDatum → Option Nat
+  | .object fields => inspectHeader mismatch labels recorded (projectHeader fields)
+  | _ => some 0
+
+/-- The ordered observations of a header with both recorded fields optional. -/
+def headerChecks (recorded : EnvelopeHeader → JsonDatum → Bool) (h : EnvelopeHeader) : List Bool :=
+  [true,[some paragraphProtocol,some documentProtocol].contains h.version,
+   h.revision == some specRevision, h.identifier.any (fun value => 0 < value.length),
+   h.request.isSome, objectBody h.request, h.closed, h.expected.isSome == h.rules.isSome,
+   h.rules.all suiteRules, h.expected.all (recorded h)]
+
+/-- Check object type first and then the version, revision, identifier, body, and metadata. -/
+def envelopeChecks (recorded : EnvelopeHeader → JsonDatum → Bool) : JsonDatum → List Bool
+  | .object fields => headerChecks recorded (projectHeader fields)
+  | _ => [false]
+
+/-- Preserve the exact messages of the engine for the first failed check. -/
+def headerMessage : Nat → String
+  | 0 => "message must be an object"
+  | 1 => "unsupported protocol"
+  | 2 => "unsupported specification"
+  | 3 => "id must be a non-empty string"
+  | 4 => "request is required"
+  | 5 => "request must be an object"
+  | 6 => "unexpected envelope field"
+  | 7 => "expected and rules must occur together"
+  | 8 => "invalid suite rules"
+  | _ => "invalid expected response"
+
+/-- The extracted branch fires exactly when one of the metadata fields is missing. -/
+theorem rust_pair (expected rules : Bool) :
+    rustMismatch expected rules = !(expected == rules) := by
+  cases expected <;> cases rules <;> decide
+
+/-- Null and an empty array are both present even though neither is a valid recording. -/
+private theorem rust_pair_witness :
+    rustMismatch true true = !(true == true) :=
+  rust_pair true true
+
+/-- Testing the default empty name agrees with requiring a name of positive length. -/
+private theorem identifier_guard (identifier : Option String) :
+    decide (0 < (identifier.getD "").length) = identifier.any (fun value => 0 < value.length) := by
+  cases identifier <;> rfl
+
+/-- A disjunction of the two version comparisons is membership in the supported pair. -/
+private theorem version_guard (version : Option String) :
+    (version == some paragraphProtocol || version == some documentProtocol) =
+      [some paragraphProtocol,some documentProtocol].contains version := by
+  rw [Bool.eq_iff_iff]
+  simp
+
+/-- Once the first seven conditions pass, metadata presence determines which checks remain. -/
+private theorem fields_priority (recorded : EnvelopeHeader → JsonDatum → Bool) (h : EnvelopeHeader) :
+    inspectHeader rustMismatch incrementalRules recorded h = earliest (headerChecks recorded h) := by
+  simp only [inspectHeader,headerChecks,identifier_guard,version_guard,rust_pair]
+  cases [some paragraphProtocol,some documentProtocol].contains h.version
+  · rfl
+  cases (h.revision == some specRevision)
+  · rfl
+  cases h.identifier.any (fun value => 0 < value.length)
+  · rfl
+  cases h.request.isSome
+  · rfl
+  cases objectBody h.request
+  · rfl
+  cases h.closed
+  · rfl
+  cases h.rules with
+  | none => cases h.expected <;> rfl
+  | some names =>
+    cases h.expected with
+    | none => rfl
+    | some answer =>
+      simp only [(rule_readers names).1,Option.all]
+      cases suiteRules names <;> cases recorded h answer <;> rfl
+
+/-- A metadata error cannot mask a preceding envelope error. -/
+theorem envelope_priority (recorded : EnvelopeHeader → JsonDatum → Bool) (value : JsonDatum) :
+    envelopeIssue rustMismatch incrementalRules recorded value =
+      earliest (envelopeChecks recorded value) := by
+  cases value with
+  | object fields => exact fields_priority recorded (projectHeader fields)
+  | _ => rfl
+
+/-- An object without a protocol is rejected before any recorded response can be considered. -/
+private theorem envelope_priority_witness :
+    envelopeIssue rustMismatch incrementalRules (fun _ _ => false) (.object []) =
+      earliest (envelopeChecks (fun _ _ => false) (.object [])) :=
+  envelope_priority (fun _ _ => false) (.object [])
+
+/-- If there is no first failure, every test passes. -/
+private theorem no_failure (tests : List Bool) :
+    earliest tests = none ↔ tests.all id = true := by
+  induction tests with
+  | nil => simp [earliest]
+  | cons t ts ih => cases t <;> simp [earliest,ih]
+
+/-- A valid body is a present object with its original fields. -/
+private theorem valid_body (body : Option JsonDatum) :
+    (body.isSome = true ∧ objectBody body = true) ↔ ∃ fields, body = some (.object fields) := by
+  cases body with
+  | none => simp
+  | some value => cases value <;> simp [objectBody]
+
+/-- A recorded response needs both fields and must satisfy both predicates. -/
+private theorem valid_recording (rules expected : Option JsonDatum) (recorded : JsonDatum → Bool) :
+    (expected.isSome = rules.isSome ∧ rules.all suiteRules = true ∧ expected.all recorded = true) ↔
+      ((expected = none ∧ rules = none) ∨
+        ∃ answer names, expected = some answer ∧ rules = some names ∧
+          suiteRules names = true ∧ recorded answer = true) := by
+  cases expected <;> cases rules <;> simp [Option.all]
+
+/-- Only an accepted identity, an object body, and optional valid metadata can reach layout. -/
+theorem accepted_header (recorded : EnvelopeHeader → JsonDatum → Bool) (h : EnvelopeHeader) :
+    inspectHeader rustMismatch incrementalRules recorded h = none ↔
+      (∃ v name, acceptIdentity h.version h.revision h.identifier = some (v,name)) ∧
+      (∃ fields, h.request = some (.object fields)) ∧ h.closed = true ∧
+      ((h.expected = none ∧ h.rules = none) ∨
+        ∃ answer names, h.expected = some answer ∧ h.rules = some names ∧
+          suiteRules names = true ∧ recorded h answer = true) := by
+  rw [fields_priority,no_failure,← valid_body,← valid_recording]
+  cases version : h.version <;> simp [headerChecks,identity_exact,Option.any_eq_true,version,and_assoc]
+
+/-- A document with a nonempty identifier, an object body and no recorded response. -/
+private def plainDocument : EnvelopeHeader :=
+  ⟨some documentProtocol,some specRevision,some "文",some (.object []),none,none,true⟩
+
+/-- Missing metadata skips the recorded response check even when it would reject every value. -/
+private theorem accepted_header_witness :
+    inspectHeader rustMismatch incrementalRules (fun _ _ => false) plainDocument = none ↔
+      (∃ v name, acceptIdentity plainDocument.version plainDocument.revision plainDocument.identifier = some (v,name)) ∧
+      (∃ fields, plainDocument.request = some (.object fields)) ∧ plainDocument.closed = true ∧
+      ((plainDocument.expected = none ∧ plainDocument.rules = none) ∨
+        ∃ answer names, plainDocument.expected = some answer ∧ plainDocument.rules = some names ∧
+          suiteRules names = true ∧ false = true) :=
+  accepted_header (fun _ _ => false) plainDocument
+
 end Jlreq.Wire

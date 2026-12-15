@@ -85,6 +85,9 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
         ("member_exact", "request_header"),
         ("header_order", "request_header"),
         ("decoded_header", "request_header"),
+        ("rust_pair", "request_header"),
+        ("envelope_priority", "request_header"),
+        ("accepted_header", "request_header"),
         ("failure_index", "request_header"),
     ]
 }
@@ -825,9 +828,71 @@ def savedSpan (height width first : Option Int) : Option (Int × Int × Option I
     else none
   | _,_ => none";
 
+fn envelope(root: &str, model: &Definitions) -> Result<(), Error> {
+    for comparison in ["!=", "=="] {
+        if primitives(root, &ENTRY.replace("METADATA", comparison)).is_ok() {
+            return model.check(&ENVELOPE.replace("METADATA", comparison));
+        }
+    }
+    Err(Error::Unsupported("request envelope"))
+}
+
+const ENVELOPE: &str = r#"def rustMismatch (expected rules : Bool) : Bool :=
+  expected METADATA rules
+
+def objectBody : Option JsonDatum → Bool
+  | some (.object _) => true
+  | _ => false
+
+def inspectHeader (mismatch : Bool → Bool → Bool) (labels : JsonDatum → Bool)
+    (recorded : EnvelopeHeader → JsonDatum → Bool) (h : EnvelopeHeader) : Option Nat :=
+  let known := h.version == some paragraphProtocol || h.version == some documentProtocol
+  let supported := h.revision == some specRevision
+  let identified := decide (0 < (h.identifier.getD "").length)
+  if !known then some 1
+  else if !supported then some 2
+  else if !identified then some 3
+  else if !h.request.isSome then some 4
+  else if !objectBody h.request then some 5
+  else if !h.closed then some 6
+  else if mismatch h.expected.isSome h.rules.isSome then some 7
+  else match h.rules,h.expected with
+  | some names,some answer =>
+    if !labels names then some 8
+    else if !recorded h answer then some 9
+    else none
+  | _,_ => none
+
+def envelopeIssue (mismatch : Bool → Bool → Bool) (labels : JsonDatum → Bool)
+    (recorded : EnvelopeHeader → JsonDatum → Bool) : JsonDatum → Option Nat
+  | .object fields => inspectHeader mismatch labels recorded (projectHeader fields)
+  | _ => some 0
+
+def headerChecks (recorded : EnvelopeHeader → JsonDatum → Bool) (h : EnvelopeHeader) : List Bool :=
+  [true,[some paragraphProtocol,some documentProtocol].contains h.version,
+   h.revision == some specRevision, h.identifier.any (fun value => 0 < value.length),
+   h.request.isSome, objectBody h.request, h.closed, h.expected.isSome == h.rules.isSome,
+   h.rules.all suiteRules, h.expected.all (recorded h)]
+
+def envelopeChecks (recorded : EnvelopeHeader → JsonDatum → Bool) : JsonDatum → List Bool
+  | .object fields => headerChecks recorded (projectHeader fields)
+  | _ => [false]
+
+def headerMessage : Nat → String
+  | 0 => "message must be an object"
+  | 1 => "unsupported protocol"
+  | 2 => "unsupported specification"
+  | 3 => "id must be a non-empty string"
+  | 4 => "request is required"
+  | 5 => "request must be an object"
+  | 6 => "unexpected envelope field"
+  | 7 => "expected and rules must occur together"
+  | 8 => "invalid suite rules"
+  | _ => "invalid expected response""#;
+
 fn framing(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let reader = required(tree, TRANSPORT)?;
-    primitives(required(tree, ROOT)?, ENTRY)?;
+    envelope(required(tree, ROOT)?, model)?;
     primitives(
         required(
             tree,
@@ -1255,7 +1320,7 @@ fn request_header(value: &Value) -> Result<(&str, &str, &Value), EnvelopeError> 
     }) {
         return Err(EnvelopeError::ExtraField);
     }
-    if fields.contains_key("expected") != fields.contains_key("rules") {
+    if fields.contains_key("expected") METADATA fields.contains_key("rules") {
         return Err(EnvelopeError::Metadata);
     }
     if let (Some(rules), Some(expected)) = (fields.get("rules"), fields.get("expected")) {

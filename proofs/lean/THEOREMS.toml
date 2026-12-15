@@ -3369,6 +3369,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.rust_pair"
+module = "Jlreq.Wire"
+statement = "(expected rules : Bool) : rustMismatch expected rules = !(expected == rules)"
+type = "∀ (expected rules : Bool), @Eq.{1} Bool (Jlreq.Wire.rustMismatch expected rules) (Bool.not (@BEq.beq.{0} Bool (@instBEqOfDecidableEq.{0} Bool instDecidableEqBool) expected rules))"
+model = "Jlreq.Wire.rustMismatch"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.rust_pair_witness"
+rust = "request_header"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.envelope_priority"
+module = "Jlreq.Wire"
+statement = "(recorded : EnvelopeHeader → JsonDatum → Bool) (value : JsonDatum) : envelopeIssue rustMismatch incrementalRules recorded value = earliest (envelopeChecks recorded value)"
+type = "∀ (recorded : Jlreq.Wire.EnvelopeHeader → Jlreq.Wire.JsonDatum → Bool) (value : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.envelopeIssue Jlreq.Wire.rustMismatch Jlreq.Wire.incrementalRules recorded value) (Jlreq.Wire.earliest (Jlreq.Wire.envelopeChecks recorded value))"
+model = "Jlreq.Wire.envelopeIssue"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.envelope_priority_witness"
+rust = "request_header"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.accepted_header"
+module = "Jlreq.Wire"
+statement = "(recorded : EnvelopeHeader → JsonDatum → Bool) (h : EnvelopeHeader) : inspectHeader rustMismatch incrementalRules recorded h = none ↔ (∃ v name, acceptIdentity h.version h.revision h.identifier = some (v,name)) ∧ (∃ fields, h.request = some (.object fields)) ∧ h.closed = true ∧ ((h.expected = none ∧ h.rules = none) ∨ ∃ answer names, h.expected = some answer ∧ h.rules = some names ∧ suiteRules names = true ∧ recorded h answer = true)"
+type = "∀ (recorded : Jlreq.Wire.EnvelopeHeader → Jlreq.Wire.JsonDatum → Bool) (h : Jlreq.Wire.EnvelopeHeader), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.Wire.inspectHeader Jlreq.Wire.rustMismatch Jlreq.Wire.incrementalRules recorded h) (@Option.none.{0} Nat)) (And (@Exists.{1} String fun (v : String) => @Exists.{1} String fun (name : String) => @Eq.{1} (Option.{0} (Prod.{0, 0} String String)) (Jlreq.Wire.acceptIdentity (Jlreq.Wire.EnvelopeHeader.version h) (Jlreq.Wire.EnvelopeHeader.revision h) (Jlreq.Wire.EnvelopeHeader.identifier h)) (@Option.some.{0} (Prod.{0, 0} String String) (@Prod.mk.{0, 0} String String v name))) (And (@Exists.{1} (List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) fun (fields : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) => @Eq.{1} (Option.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.EnvelopeHeader.request h) (@Option.some.{0} Jlreq.Wire.JsonDatum (Jlreq.Wire.JsonDatum.object fields))) (And (@Eq.{1} Bool (Jlreq.Wire.EnvelopeHeader.closed h) Bool.true) (Or (And (@Eq.{1} (Option.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.EnvelopeHeader.expected h) (@Option.none.{0} Jlreq.Wire.JsonDatum)) (@Eq.{1} (Option.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.EnvelopeHeader.rules h) (@Option.none.{0} Jlreq.Wire.JsonDatum))) (@Exists.{1} Jlreq.Wire.JsonDatum fun (answer : Jlreq.Wire.JsonDatum) => @Exists.{1} Jlreq.Wire.JsonDatum fun (names : Jlreq.Wire.JsonDatum) => And (@Eq.{1} (Option.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.EnvelopeHeader.expected h) (@Option.some.{0} Jlreq.Wire.JsonDatum answer)) (And (@Eq.{1} (Option.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.EnvelopeHeader.rules h) (@Option.some.{0} Jlreq.Wire.JsonDatum names)) (And (@Eq.{1} Bool (Jlreq.Wire.suiteRules names) Bool.true) (@Eq.{1} Bool (recorded h answer) Bool.true))))))))"
+model = "Jlreq.Wire.inspectHeader"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.accepted_header_witness"
+rust = "request_header"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
