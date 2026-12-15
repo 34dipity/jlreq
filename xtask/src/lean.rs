@@ -8334,6 +8334,152 @@ mod tests {
     }
 
     #[test]
+    fn the_repeat_separator_branch_reaches_the_saved_note_proof() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production document");
+        let file = "crates/jlreq-conformance/src/validation.rs";
+        let model = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree.text(file).expect("note separator").to_owned();
+        let terms = tree.text(model).expect("definitions").to_owned();
+        let field = "if !first {";
+        let predicate = "def rustRepeatedSeparator (first : Bool) : Bool :=\n  !first";
+        assert_eq!(source.matches(field).count(), 1);
+        tree.texts
+            .insert(file.to_owned(), source.replace(field, "if first {"));
+        assert!(super::wire::check(&tree, &list).is_err());
+        assert_eq!(terms.matches(predicate).count(), 1);
+        tree.texts.insert(
+            model.to_owned(),
+            terms.replace(
+                predicate,
+                "def rustRepeatedSeparator (first : Bool) : Bool :=\n  first",
+            ),
+        );
+        super::wire::check(&tree, &list).expect("the reversed comparison must reach Lean");
+    }
+
+    #[test]
+    fn saved_rows_bind_body_marks_links_and_both_note_channels() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "x < top || x.checked_add(thickness).is_none()",
+                        "x <= top || x.checked_add(thickness).is_none()",
+                    ),
+                    (
+                        "y.checked_add(thickness).is_none_or(|edge| edge > top)",
+                        "y.checked_add(thickness).is_none_or(|edge| edge >= top)",
+                    ),
+                    (
+                        "positive_i32(rule.get(\"length\"), \"separator length\")",
+                        "non_negative_i32(rule.get(\"length\"), \"separator length\")",
+                    ),
+                    (
+                        "self.ids.contains(id) || self.last.as_ref().is_some_and(|last| last.at == at)",
+                        "self.body.contains(id) || self.last.as_ref().is_some_and(|last| last.at == at)",
+                    ),
+                    (
+                        "self.marks.insert((id, start));",
+                        "self.marks.insert((id, 0));",
+                    ),
+                    ("|| last.end != start", "|| last.end == start"),
+                    (
+                        "last.next != moved.then_some(part.at)",
+                        "last.next != moved.then_some(last.at)",
+                    ),
+                    (
+                        "previous != moved.then_some(last.at)",
+                        "previous != moved.then_some(part.at)",
+                    ),
+                    (
+                        "|| !self.marks.contains(&part.mark)",
+                        "|| self.marks.contains(&part.mark)",
+                    ),
+                    (
+                        "self.verify_link(&part, (start, previous), true)?;",
+                        "self.verify_link(&part, (start, previous), false)?;",
+                    ),
+                    (
+                        "x.checked_add(depth).ok_or(\"invalid sidenote position\")",
+                        "x.checked_sub(depth).ok_or(\"invalid sidenote position\")",
+                    ),
+                    ("(edge, side), first)?;", "(edge, side), !first)?;"),
+                    (
+                        "notes.endnote.is_some_and(|part| part.next.is_some())",
+                        "notes.endnote.is_some_and(|part| part.next.is_none())",
+                    ),
+                    (
+                        "notes.last.is_some_and(|part| part.next.is_some())",
+                        "notes.last.is_some_and(|part| part.next.is_none())",
+                    ),
+                    ("validate_footnotes(lines)?;", "validate_footnotes(&[])?;"),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "!rustRepeatedSeparator first",
+                        "rustRepeatedSeparator first",
+                    ),
+                    (
+                        "decide (edge ≤ x) && decide (x + width ≤ 2147483647)",
+                        "decide (edge < x) && decide (x + width ≤ 2147483647)",
+                    ),
+                    ("decide (y + width ≤ edge)", "decide (y + width < edge)"),
+                    (
+                        "(\"thickness\",savedMeasure reader .dimension)",
+                        "(\"thickness\",savedMeasure reader .extent)",
+                    ),
+                    (
+                        "(\"interlinear_before\",savedMeasure reader .dimension)",
+                        "(\"interlinear_before\",savedMeasure reader .extent)",
+                    ),
+                    (
+                        "(\"measure\",savedMeasure reader .dimension)",
+                        "(\"measure\",savedMeasure reader .extent)",
+                    ),
+                    (
+                        "if ending then state.ending else state.margin",
+                        "if ending then state.margin else state.ending",
+                    ),
+                    ("(\"rule\",check)", "(\"line\",check)"),
+                    (
+                        "savedMark reader),(\"previous\",savedLink reader)",
+                        "savedMark reader),(\"previous\",savedNull)",
+                    ),
+                    (
+                        "if ending then state.margin else some piece",
+                        "if ending then some piece else state.margin",
+                    ),
+                    (
+                        "state.seen.notes.contains name",
+                        "state.seen.body.contains name",
+                    ),
+                    (
+                        "state.ending.all (fun part => part.next.isNone)",
+                        "state.ending.all (fun part => part.next.isSome)",
+                    ),
+                    (
+                        "if rows.any hasSavedNote then",
+                        "if rows.all hasSavedNote then",
+                    ),
+                    (
+                        "savedRowFold reader emptyNotes rows",
+                        "savedRowFold reader emptyNotes []",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_leading_table_rule_reaches_the_recorded_fragment_proof() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");
