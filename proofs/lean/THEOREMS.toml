@@ -2289,6 +2289,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.shared_role"
+module = "Jlreq.Wire"
+statement = "(block : Option Nat) (title : Option Bool) (target : Option String) (offset : Option Nat) (cut : Bool) : sharedRole block title target offset = some (.inl cut) ↔ block = none ∧ title = some cut ∧ target = none ∧ offset = none"
+type = "∀ (block : Option.{0} Nat) (title : Option.{0} Bool) (target : Option.{0} String) (offset : Option.{0} Nat) (cut : Bool), Iff (@Eq.{1} (Option.{0} (Sum.{0, 0} Bool (Sum.{0, 0} (Option.{0} Nat) (Prod.{0, 0} String Nat)))) (Jlreq.Wire.sharedRole block title target offset) (@Option.some.{0} (Sum.{0, 0} Bool (Sum.{0, 0} (Option.{0} Nat) (Prod.{0, 0} String Nat))) (@Sum.inl.{0, 0} Bool (Sum.{0, 0} (Option.{0} Nat) (Prod.{0, 0} String Nat)) cut))) (And (@Eq.{1} (Option.{0} Nat) block (@Option.none.{0} Nat)) (And (@Eq.{1} (Option.{0} Bool) title (@Option.some.{0} Bool cut)) (And (@Eq.{1} (Option.{0} String) target (@Option.none.{0} String)) (@Eq.{1} (Option.{0} Nat) offset (@Option.none.{0} Nat)))))"
+model = "Jlreq.Wire.sharedRole"
+spec = "docs/adr/replay-page-grids-and-document-references.md#decision"
+witness = "Jlreq.Wire.shared_role_witness"
+rust = "read_role"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_spacing"
+module = "Jlreq.Wire"
+statement = "(cut : Bool) (gap indent lineGap : Option Nat) (compact : Option Bool) : (savedTitle cut gap indent lineGap compact).isSome = true ↔ (indent.isSome = lineGap.isSome ∧ (cut = true ∨ (indent = none ∧ compact = none)))"
+type = "∀ (cut : Bool) (gap indent lineGap : Option.{0} Nat) (compact : Option.{0} Bool), Iff (@Eq.{1} Bool (@Option.isSome.{0} (Prod.{0, 0} Bool (Prod.{0, 0} (Option.{0} Nat) (Prod.{0, 0} (Option.{0} (Prod.{0, 0} Nat Nat)) Bool))) (Jlreq.Wire.savedTitle cut gap indent lineGap compact)) Bool.true) (And (@Eq.{1} Bool (@Option.isSome.{0} Nat indent) (@Option.isSome.{0} Nat lineGap)) (Or (@Eq.{1} Bool cut Bool.true) (And (@Eq.{1} (Option.{0} Nat) indent (@Option.none.{0} Nat)) (@Eq.{1} (Option.{0} Bool) compact (@Option.none.{0} Bool)))))"
+model = "Jlreq.Wire.savedTitle"
+spec = "docs/adr/replay-page-grids-and-document-references.md#decision"
+witness = "Jlreq.Wire.saved_spacing_witness"
+rust = "read_inline_heading"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

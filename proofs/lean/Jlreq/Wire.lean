@@ -2091,4 +2091,49 @@ private theorem body_targets_witness :
         ∃ stop, (0,stop) ∈ spans :=
   body_targets [("h",true,[(0,3)]),("p",false,[(0,3)])] "p" 0
 
+/-- Resolve the optional inline role only when no block reservation or note competes. -/
+def sharedRole (block : Option Nat) (title : Option Bool) (target : Option String) (offset : Option Nat) :
+    Option (Bool ⊕ (Option Nat ⊕ String × Nat)) :=
+  match title, block, target, offset with
+  | none, b, id, byte => (replayRole b id byte).map Sum.inr
+  | some t, none, none, none => some (.inl t)
+  | _, _, _, _ => none
+
+/-- An inline heading needs its own field and excludes all other roles. -/
+theorem shared_role (block : Option Nat) (title : Option Bool)
+    (target : Option String) (offset : Option Nat) (cut : Bool) :
+    sharedRole block title target offset = some (.inl cut) ↔
+      block = none ∧ title = some cut ∧ target = none ∧ offset = none := by
+  cases block <;> cases title <;> cases target <;> cases offset <;> simp [sharedRole,replayRole]
+
+/-- Preserve explicit gaps after parsing the nonnegative fixed point distances. -/
+def savedTitle (cut : Bool) (gap : Option Nat) (indent lineGap : Option Nat) (compact : Option Bool) :
+    Option (Bool × Option Nat × Option (Nat × Nat) × Bool) :=
+  match indent, lineGap with
+  | none, none =>
+    if cut || compact.isNone then some (cut,gap,none,compact.getD false) else none
+  | some left, some between =>
+    if cut then some (true,gap,some (left,between),compact.getD false) else none
+  | _, _ => none
+
+/-- Only cut-in titles carry paired spacing and a compact-foot switch. -/
+theorem saved_spacing (cut : Bool) (gap indent lineGap : Option Nat) (compact : Option Bool) :
+    (savedTitle cut gap indent lineGap compact).isSome = true ↔
+      (indent.isSome = lineGap.isSome ∧ (cut = true ∨ (indent = none ∧ compact = none))) := by
+  cases cut <;> cases indent <;> cases lineGap <;> cases compact <;> simp [savedTitle]
+
+/-- A run-in heading has no footnote target or offset. -/
+private theorem shared_role_witness :
+    sharedRole none (some false) none none = some (.inl false) ↔
+      (none : Option Nat) = none ∧ some false = some false ∧
+      (none : Option String) = none ∧ (none : Option Nat) = none :=
+  shared_role none (some false) none none false
+
+/-- A cut-in title may specify zero for both spacing values. -/
+private theorem saved_spacing_witness :
+    (savedTitle true none (some 0) (some 0) (some true)).isSome = true ↔
+      (some 0).isSome = (some 0).isSome ∧
+      (true = true ∨ (some 0 = none ∧ some true = none)) :=
+  saved_spacing true none (some 0) (some 0) (some true)
+
 end Jlreq.Wire

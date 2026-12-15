@@ -502,6 +502,9 @@ fn write_records(out: &mut String, document: &Document) {
             field_quoted(out, BlockField::Target, anchor.block_id());
             field_usize(out, BlockField::Offset, anchor.offset());
         }
+        if let Some(title) = block.inline_heading() {
+            write_inline_heading(out, title);
+        }
         if let Some(heading) = block.heading() {
             field_i32(out, BlockField::Span, heading.line_span());
             field_name(out, BlockField::Start, heading.start().name());
@@ -524,6 +527,30 @@ fn write_records(out: &mut String, document: &Document) {
     write_breaks(out, document);
     for construct in &document.constructs {
         write_construct(out, construct);
+    }
+}
+
+fn write_inline_heading(out: &mut String, title: crate::InlineHeading) {
+    use crate::units::{raw_block_extent, raw_inline_extent};
+
+    field_name(
+        out,
+        BlockField::Heading,
+        if title.is_cut_in() {
+            "cut-in"
+        } else {
+            "run-in"
+        },
+    );
+    if let Some(gap) = title.gap() {
+        field_i32(out, BlockField::Gap, raw_inline_extent(gap));
+    }
+    if let Some((indent, line_gap)) = title.cut_in_spacing() {
+        field_i32(out, BlockField::Indent, raw_inline_extent(indent));
+        field_i32(out, BlockField::LineGap, raw_block_extent(line_gap));
+    }
+    if title.uses_compact_foot() {
+        field_name(out, BlockField::Compact, "true");
     }
 }
 
@@ -1224,6 +1251,11 @@ named!(ImageField {
     Outside => "outside-weight",
 });
 named!(BlockField {
+    Heading => "heading",
+    Gap => "gap",
+    Indent => "indent",
+    LineGap => "line-gap",
+    Compact => "compact-foot",
     Target => "footnote-of",
     Offset => "offset",
     Span => "line-span",
@@ -2145,18 +2177,56 @@ fn read_role(fields: &Fields<'_, BlockField>) -> Result<crate::document::BlockRo
     use crate::document::BlockRole;
     match (
         read_heading(fields)?,
+        read_inline_heading(fields)?,
         fields.get(BlockField::Target),
         fields.get(BlockField::Offset),
     ) {
-        (None, None, None) => Ok(BlockRole::Body),
-        (Some(title), None, None) => Ok(BlockRole::Heading(title)),
-        (None, Some(target), Some(offset)) => Ok(BlockRole::Footnote(crate::Anchor::new(
+        (None, None, None, None) => Ok(BlockRole::Body),
+        (Some(title), None, None, None) => Ok(BlockRole::Heading(title)),
+        (None, Some(title), None, None) => Ok(BlockRole::Inline(title)),
+        (None, None, Some(target), Some(offset)) => Ok(BlockRole::Footnote(crate::Anchor::new(
             target,
             number(offset)?,
         ))),
         _ => Err(malformed(
-            "a footnote needs a target and an offset and excludes heading fields",
+            "expected a single heading style or a footnote target with an offset",
         )),
+    }
+}
+
+fn read_inline_heading(
+    fields: &Fields<'_, BlockField>,
+) -> Result<Option<crate::InlineHeading>, LayoutError> {
+    use crate::units::{block_extent, inline_extent};
+    let gap = fields.get(BlockField::Gap);
+    let indent = fields.get(BlockField::Indent);
+    let line_gap = fields.get(BlockField::LineGap);
+    let compact = fields.get(BlockField::Compact);
+    let mut title = match fields.get(BlockField::Heading) {
+        None if [gap, indent, line_gap, compact].iter().all(Option::is_none) => return Ok(None),
+        Some("run-in") if compact.is_none() => crate::InlineHeading::run_in(),
+        Some("cut-in") => crate::InlineHeading::cut_in(),
+        _ => {
+            return Err(malformed(
+                "expected a run-in or cut-in heading and matching fields",
+            ));
+        },
+    };
+    if let Some(width) = gap {
+        title = title.with_gap(inline_extent(number(width)?))?;
+    }
+    match (indent, line_gap) {
+        (None, None) => {},
+        (Some(x), Some(y)) => {
+            title =
+                title.with_cut_in_spacing(inline_extent(number(x)?), block_extent(number(y)?))?;
+        },
+        _ => return Err(malformed("a cut-in heading needs both indent and line gap")),
+    }
+    match compact {
+        Some("true") => Ok(Some(title.with_compact_foot()?)),
+        None | Some("false") => Ok(Some(title)),
+        _ => Err(malformed("expected a Boolean for compact-foot")),
     }
 }
 

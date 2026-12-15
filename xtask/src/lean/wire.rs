@@ -18,6 +18,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         return Ok(());
     }
     for (suffix, binding) in [
+        ("shared_role", "read_role"),
+        ("saved_spacing", "read_inline_heading"),
         ("positive_unit", "positive_unit"),
         ("refusal_priority", "check_paragraphs"),
         ("complete_preflight", "check_paragraphs"),
@@ -80,12 +82,226 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
             return Err(Error::Missing(name));
         }
     }
+    saved_titles(tree)?;
     document_order(tree)?;
     request_fields(tree)?;
     paragraph(tree)?;
     decoded_keys(tree)?;
     framing(tree)
 }
+
+fn saved_titles(tree: &Tree) -> Result<(), Error> {
+    let source = required(tree, "crates/jlreq/src/replay.rs")?;
+    for (compact, selected) in [
+        ("compact.is_none()", "compact.isNone"),
+        ("compact.is_some()", "compact.isSome"),
+    ] {
+        if primitives(source, &SAVED_ROLES.replace("COMPACT", compact)).is_ok() {
+            return definitions(
+                tree,
+                MODEL,
+                "Wire",
+                &TITLE_FIELDS.replace("COMPACT", selected),
+            );
+        }
+    }
+    Err(Error::Unsupported("replay heading and reference fields"))
+}
+
+const SAVED_ROLES: &str = r#"fn write_records(out: &mut String, document: &Document) {
+    if let Some(labels) = document.page_labels() {
+        write_labels(out, labels);
+    }
+    for block in document.blocks() {
+        out.push_str(RecordKind::Block.name());
+        field_range(out, BlockField::Range, &block.range);
+        field_quoted(out, BlockField::Id, block.id());
+        if let Some(anchor) = block.footnote() {
+            field_quoted(out, BlockField::Target, anchor.block_id());
+            field_usize(out, BlockField::Offset, anchor.offset());
+        }
+        if let Some(title) = block.inline_heading() {
+            write_inline_heading(out, title);
+        }
+        if let Some(heading) = block.heading() {
+            field_i32(out, BlockField::Span, heading.line_span());
+            field_name(out, BlockField::Start, heading.start().name());
+            field_name(
+                out,
+                BlockField::Even,
+                if heading.moves_from_even_page() {
+                    "move"
+                } else {
+                    "keep"
+                },
+            );
+        }
+        out.push('\n');
+    }
+    write_images(out, document);
+    write_tables(out, document);
+    write_spans(out, document);
+    write_paragraphs(out, document);
+    write_breaks(out, document);
+    for construct in &document.constructs {
+        write_construct(out, construct);
+    }
+}
+
+fn write_inline_heading(out: &mut String, title: crate::InlineHeading) {
+    use crate::units::{raw_block_extent, raw_inline_extent};
+
+    field_name(
+        out,
+        BlockField::Heading,
+        if title.is_cut_in() {
+            "cut-in"
+        } else {
+            "run-in"
+        },
+    );
+    if let Some(gap) = title.gap() {
+        field_i32(out, BlockField::Gap, raw_inline_extent(gap));
+    }
+    if let Some((indent, line_gap)) = title.cut_in_spacing() {
+        field_i32(out, BlockField::Indent, raw_inline_extent(indent));
+        field_i32(out, BlockField::LineGap, raw_block_extent(line_gap));
+    }
+    if title.uses_compact_foot() {
+        field_name(out, BlockField::Compact, "true");
+    }
+}
+
+fn read_role(fields: &Fields<'_, BlockField>) -> Result<crate::document::BlockRole, LayoutError> {
+    use crate::document::BlockRole;
+    match (
+        read_heading(fields)?,
+        read_inline_heading(fields)?,
+        fields.get(BlockField::Target),
+        fields.get(BlockField::Offset),
+    ) {
+        (None, None, None, None) => Ok(BlockRole::Body),
+        (Some(title), None, None, None) => Ok(BlockRole::Heading(title)),
+        (None, Some(title), None, None) => Ok(BlockRole::Inline(title)),
+        (None, None, Some(target), Some(offset)) => Ok(BlockRole::Footnote(crate::Anchor::new(
+            target,
+            number(offset)?,
+        ))),
+        _ => Err(malformed(
+            "expected a single heading style or a footnote target with an offset",
+        )),
+    }
+}
+
+fn read_heading(
+    fields: &Fields<'_, BlockField>,
+) -> Result<Option<crate::BlockHeading>, LayoutError> {
+    use crate::HeadingStart;
+    let start = fields.get(BlockField::Start);
+    let even = fields.get(BlockField::Even);
+    let Some(span) = fields.get(BlockField::Span) else {
+        if start.is_some() || even.is_some() {
+            return Err(malformed("a heading requires a line span"));
+        }
+        return Ok(None);
+    };
+    let boundary = [
+        HeadingStart::Auto,
+        HeadingStart::Column,
+        HeadingStart::Page,
+        HeadingStart::Recto,
+        HeadingStart::Verso,
+    ]
+    .into_iter()
+    .find(|value| value.name() == start.unwrap_or("auto"))
+    .ok_or_else(unknown_field)?;
+    let heading = crate::BlockHeading::new(number(span)?)?.with_start(boundary);
+    match even {
+        None | Some("keep") => Ok(Some(heading)),
+        Some("move") => Ok(Some(heading.move_from_even_page())),
+        _ => Err(unknown_field()),
+    }
+}
+
+fn read_inline_heading(
+    fields: &Fields<'_, BlockField>,
+) -> Result<Option<crate::InlineHeading>, LayoutError> {
+    use crate::units::{block_extent, inline_extent};
+    let gap = fields.get(BlockField::Gap);
+    let indent = fields.get(BlockField::Indent);
+    let line_gap = fields.get(BlockField::LineGap);
+    let compact = fields.get(BlockField::Compact);
+    let mut title = match fields.get(BlockField::Heading) {
+        None if [gap, indent, line_gap, compact].iter().all(Option::is_none) => return Ok(None),
+        Some("run-in") if COMPACT => crate::InlineHeading::run_in(),
+        Some("cut-in") => crate::InlineHeading::cut_in(),
+        _ => {
+            return Err(malformed(
+                "expected a run-in or cut-in heading and matching fields",
+            ));
+        },
+    };
+    if let Some(width) = gap {
+        title = title.with_gap(inline_extent(number(width)?))?;
+    }
+    match (indent, line_gap) {
+        (None, None) => {},
+        (Some(x), Some(y)) => {
+            title =
+                title.with_cut_in_spacing(inline_extent(number(x)?), block_extent(number(y)?))?;
+        },
+        _ => return Err(malformed("a cut-in heading needs both indent and line gap")),
+    }
+    match compact {
+        Some("true") => Ok(Some(title.with_compact_foot()?)),
+        None | Some("false") => Ok(Some(title)),
+        _ => Err(malformed("expected a Boolean for compact-foot")),
+    }
+}
+
+impl Reader {
+    fn read_block(&mut self, rest: &str) -> Result<(), LayoutError> {
+        if !self.document_format {
+            return Err(unknown_field());
+        }
+        let fields = fields_of::<BlockField>(rest)?;
+        let range = fields
+            .get(BlockField::Range)
+            .ok_or_else(|| malformed("a block needs a source range"))
+            .and_then(range_of)?;
+        let id = fields
+            .get(BlockField::Id)
+            .ok_or_else(|| malformed("a block needs a name"))?;
+        self.blocks.push(crate::DocumentBlock {
+            id: id.to_owned(),
+            range,
+            role: read_role(&fields)?,
+        });
+        Ok(())
+    }
+}"#;
+
+const TITLE_FIELDS: &str = r"def replayRole : Option Nat → Option String → Option Nat → Option (Option Nat ⊕ String × Nat)
+  | none, none, none => some (.inl none)
+  | some h, none, none => some (.inl (some h))
+  | none, some id, some byte => some (.inr (id, byte))
+  | _, _, _ => none
+
+def sharedRole (block : Option Nat) (title : Option Bool) (target : Option String) (offset : Option Nat) :
+    Option (Bool ⊕ (Option Nat ⊕ String × Nat)) :=
+  match title, block, target, offset with
+  | none, b, id, byte => (replayRole b id byte).map Sum.inr
+  | some t, none, none, none => some (.inl t)
+  | _, _, _, _ => none
+
+def savedTitle (cut : Bool) (gap : Option Nat) (indent lineGap : Option Nat) (compact : Option Bool) :
+    Option (Bool × Option Nat × Option (Nat × Nat) × Bool) :=
+  match indent, lineGap with
+  | none, none =>
+    if cut || COMPACT then some (cut,gap,none,compact.getD false) else none
+  | some left, some between =>
+    if cut then some (true,gap,some (left,between),compact.getD false) else none
+  | _, _ => none";
 
 fn framing(tree: &Tree) -> Result<(), Error> {
     let reader = required(tree, TRANSPORT)?;
