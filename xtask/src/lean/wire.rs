@@ -4900,10 +4900,14 @@ def haskellInlineExtent : SavedMeasure :=
 def ocamlInlineExtent : SavedMeasure :=
   .extent
 
+def racketInlineExtent : SavedMeasure :=
+  .extent
+
 def savedWidth : SavedReader → SavedCheck
   | .rust => savedMeasure .rust WIDTH
   | .haskell => savedMeasure .haskell haskellInlineExtent
   | .ocaml => savedMeasure .ocaml ocamlInlineExtent
+  | .racket => savedMeasure .racket racketInlineExtent
   | reader => savedMeasure reader .extent
 
 def savedLine (reader : SavedReader) : SavedCheck :=

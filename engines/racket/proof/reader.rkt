@@ -62,6 +62,11 @@
           (visit actual `(,#'base:if ,condition ,(if paired? pass failure) ,(if paired? failure pass)))
           (hash-set! limits 'pair (if paired? 1 0))]
          [_ (reject 'presence)])]
+      ['line-extent
+       (define length? (builtin? actual (car (definition root 'recorded-length))))
+       (unless (or length? (builtin? actual (car (definition root 'recorded-positive))))
+         (reject 'line-extent))
+       (hash-set! limits 'line (if length? 0 1))]
       [(list 'signature type)
        (match (nodes actual)
          [(list head declaration scope)
@@ -210,27 +215,24 @@
      (,#'base:if (app ,#'base:positive? (app ,#'unsafe-string-length ,name)) ,success (literal #f))
      (literal #f)))
 
-;;; Follow the result of each iteration through the short circuit introduced by for/and.
-(: suite-labels (-> Node Void))
-(define (suite-labels root)
-  (define fresh
-    `(,#'base:if (app ,#'base:not (app ,#'base:hash-has-key? seen label))
-        (,#'base:begin (app ,#'base:hash-set! seen label (literal #t)) (literal #t)) (literal #f)))
+;;; Follow the loop accumulator and every shortcut introduced by for/and.
+(: all-items (-> Symbol Symbol Any Any))
+(define (all-items sequence item body)
   (define step
     `(,#'base:let-values
-       (((checked) (,#'base:let-values () (,#'base:let-values () ,(nonempty-name 'label fresh)))))
+       (((checked) (,#'base:let-values () (,#'base:let-values () ,body))))
        (app ,#'base:values checked)))
   (define continue?
     `(,#'base:if
        (,#'base:if ,loop-ready
-         (app ,#'base:not (app (,#'base:#%plain-lambda ignored (app ,#'base:not result)) label))
+         (app ,#'base:not (app (,#'base:#%plain-lambda ignored (app ,#'base:not result)) ,item))
          (literal #f))
        (app ,#'base:not (literal #f)) (literal #f)))
   (define loop
     `(,#'base:#%plain-lambda (prior remaining)
        (,#'base:let-values ()
         (,#'base:if (app ,#'base:pair? remaining)
-         (,#'base:let-values (((label) (app ,#'unsafe-car remaining)))
+         (,#'base:let-values (((,item) (app ,#'unsafe-car remaining)))
           (,#'base:let-values (((rest) (app ,#'unsafe-cdr remaining)))
            (,#'base:if ,loop-ready
             (,#'base:let-values ()
@@ -238,17 +240,170 @@
               (,#'base:if ,continue? (app loop result rest) result)))
             prior)))
          prior))))
+  `(,#'base:let-values (((initial) (,#'base:let-values (((seed) (literal #t))) seed)))
+    (,#'base:let-values (((items) ,sequence))
+     ,check-sequence
+     (app (,#'base:letrec-values (((loop) ,loop)) loop) initial items))))
+
+(: suite-labels (-> Node Void))
+(define (suite-labels root)
+  (define fresh
+    `(,#'base:if (app ,#'base:not (app ,#'base:hash-has-key? seen label))
+        (,#'base:begin (app ,#'base:hash-set! seen label (literal #t)) (literal #t)) (literal #f)))
   (check root protocol-path (cdr (definition root 'suite-rules?))
          `(,#'base:#%plain-lambda (value)
             (,#'base:if (app ,#'base:list? value)
              (,#'base:if (app ,#'base:pair? value)
               (,#'base:let-values (((seen) (app ,#'base:make-hash)))
-               (,#'base:let-values (((initial) (,#'base:let-values (((seed) (literal #t))) seed)))
-                (,#'base:let-values (((items) value))
-                 ,check-sequence
-                 (app (,#'base:letrec-values (((loop) ,loop)) loop) initial items))))
+               ,(all-items 'value 'label (nonempty-name 'label fresh)))
               (literal #f))
              (literal #f)))))
+
+(: conjunction (-> Any Any Any))
+(define (conjunction test body)
+  `(,#'base:if ,test ,body (literal #f)))
+
+(: disjunction (-> Any Any Any))
+(define (disjunction first second)
+  `(,#'base:let-values (((result) ,first)) (,#'base:if result result ,second)))
+
+(: result-field (-> Symbol Any Any))
+(define (result-field key predicate)
+  `(app ,#'base:cons (literal ,key) ,predicate))
+
+(: result-fields (-> Any * Any))
+(define (result-fields . fields)
+  `(app (local recorded-fields) ,@fields))
+
+(: result-choice (-> String * Any))
+(define (result-choice . choices)
+  `(app (local recorded-choice) ,@(for/list : (Listof Any) ([name (in-list choices)]) `(literal ,name))))
+
+(: result-items (-> Symbol Any))
+(define (result-items predicate)
+  `(app (local recorded-items) (local ,predicate)))
+
+;;; Every field must be present even when its value may be null.
+(: result-predicates (-> Node Node Void))
+(define (result-predicates root missing?)
+  (: verify (-> Symbol Any Void))
+  (define (verify name expression) (check root protocol-path (cdr (definition root name)) expression))
+  (define member
+    `(,#'base:let-values (((field) (app (local member*) value (app ,#'unsafe-car entry))))
+       ,(conjunction `(app ,#'base:not (app ,missing? field)) `(app (app ,#'unsafe-cdr entry) field))))
+  (define count `(app ,#'unsafe-fx= (app ,#'base:hash-count value) (app ,#'base:length checks)))
+  (verify 'recorded-fields
+          `(,#'base:#%plain-lambda checks
+             (,#'base:#%plain-lambda (value)
+               ,(conjunction `(app (external ,json-path json-object?) value)
+                             (conjunction count (all-items 'checks 'entry member))))))
+  (verify 'recorded-items
+          `(,#'base:#%plain-lambda (predicate)
+             (,#'base:#%plain-lambda (value)
+               ,(conjunction `(app ,#'base:list? value) `(app ,#'base:andmap predicate value)))))
+  (verify 'recorded-choice
+          `(,#'base:#%plain-lambda names
+             (,#'base:#%plain-lambda (value)
+               ,(conjunction `(app ,#'base:string? value)
+                             (conjunction `(app ,#'base:member value names) '(literal #t))))))
+  (verify 'recorded-text?
+          `(,#'base:#%plain-lambda (value)
+             ,(conjunction `(app ,#'base:string? value)
+                           `(app ,#'base:positive? (app ,#'unsafe-string-length value)))))
+  (verify 'recorded-ordinal `(,#'base:#%plain-lambda (value) (app ,#'base:exact-nonnegative-integer? value)))
+  (define tail `(app ,#'unsafe-cdr value))
+  (define first `(app ,#'unsafe-car value))
+  (define second `(app ,#'unsafe-car ,tail))
+  (define pair
+    (list `(app ,#'base:list? value) `(app ,#'base:pair? value) `(app ,#'base:pair? ,tail)
+          `(app ,#'base:null? (app ,#'unsafe-cdr ,tail))
+          `(app ,#'base:exact-nonnegative-integer? ,first) `(app ,#'base:exact-nonnegative-integer? ,second)))
+  (verify 'recorded-range
+          `(,#'base:#%plain-lambda (order)
+             (,#'base:#%plain-lambda (value)
+               ,(foldr conjunction `(app order ,first ,second) pair))))
+  (for ([name (in-list '(recorded-int recorded-length recorded-positive))]
+        [low (in-list '(-2147483648 0 1))])
+    (verify name
+            `(,#'base:#%plain-lambda (value)
+               ,(conjunction `(app ,#'base:exact-integer? value)
+                             `(app ,#'base:<= (literal ,low) value (literal 2147483647)))))))
+
+;;; Cluster and annotation placements use the same metrics but different source ranges.
+(: result-placements (-> Node Void))
+(define (result-placements root)
+  (: verify (-> Symbol Any Void))
+  (define (verify name expression) (check root protocol-path (cdr (definition root name)) expression))
+  (verify 'recorded-size (result-fields (result-field 'inline '(local recorded-positive))
+                                        (result-field 'block '(local recorded-positive))))
+  (: origin (-> Symbol Any))
+  (define (origin key) `(app ,(result-fields (result-field key '(local recorded-ordinal))) value))
+  (verify 'recorded-origin
+          `(,#'base:#%plain-lambda (value) ,(disjunction (origin 'cluster) (origin 'construct))))
+  (verify 'recorded-mode (result-choice "horizontal-tb" "vertical-rl"))
+  (verify 'recorded-transform (result-choice "identity" "rotate-clockwise" "tate-chu-yoko"))
+  (define metrics
+    (list (result-field 'inline '(local recorded-int)) (result-field 'block '(local recorded-int))
+          (result-field 'advance '(local recorded-length)) (result-field 'size '(local recorded-size))))
+  (define axes
+    (list (result-field 'writing_mode '(local recorded-mode)) (result-field 'transform '(local recorded-transform))))
+  (define frame (result-field 'frame (result-choice "full-em" "half-em" "proportional")))
+  (verify 'recorded-cluster
+          (apply result-fields (result-field 'origin '(local recorded-origin))
+                 (result-field 'range `(app (local recorded-range) ,#'base:<)) (append metrics (list frame) axes)))
+  (define scalar (conjunction `(app ,#'base:string? value)
+                              `(app ,#'unsafe-fx= (literal 1) (app ,#'unsafe-string-length value))))
+  (verify 'recorded-mark
+          `(,#'base:#%plain-lambda (value) ,(disjunction `(app ,#'base:eq? value (literal null)) scalar)))
+  (define offsets
+    `(,#'base:if (app ,#'base:eq? (app (local member*) value (literal symbol)) (literal null))
+       (app (local recorded-range) ,#'base:<) (app (local recorded-range) ,#'base:=)))
+  (define attachment
+    (apply result-fields (result-field 'construct '(local recorded-ordinal)) (result-field 'range 'offsets)
+           (append metrics axes (list (result-field 'symbol '(local recorded-mark))))))
+  (verify 'recorded-attachment
+          `(,#'base:#%plain-lambda (value)
+             ,(conjunction `(app (external ,json-path json-object?) value)
+                           `(,#'base:let-values (((offsets) ,offsets)) (app ,attachment value))))))
+
+;;; Read the selected inline extent predicate from the line reached by the paragraph response.
+(: result-paragraph (-> Node Operands Void))
+(define (result-paragraph root limits)
+  (: verify (-> Symbol Any Void))
+  (define (verify name expression)
+    (check root protocol-path (cdr (definition root name)) expression limits))
+  (verify 'recorded-trim
+          (result-fields (result-field 'cluster '(local recorded-ordinal))
+                         (result-field 'amount '(local recorded-length))
+                         (result-field 'side (result-choice "before" "after"))
+                         (result-field 'rule '(local recorded-text?))))
+  (define run `(app (local recorded-range) ,#'base:<))
+  (verify 'recorded-line
+          (result-fields (result-field 'range run)
+                         (result-field 'inline_origin '(local recorded-int))
+                         (result-field 'block_origin '(local recorded-int))
+                         (result-field 'inline_extent 'line-extent)
+                         (result-field 'block_extent '(local recorded-length))
+                         (result-field 'clusters (result-items 'recorded-cluster))
+                         (result-field 'attachments (result-items 'recorded-attachment))
+                         (result-field 'trims (result-items 'recorded-trim))))
+  (define location
+    `(,#'base:#%plain-lambda (entry)
+       ,(disjunction `(app ,#'base:eq? entry (literal null)) `(app ,run entry))))
+  (verify 'recorded-diagnostic
+          (result-fields (result-field 'code '(local recorded-text?))
+                         (result-field 'jlreq '(local recorded-text?))
+                         (result-field 'severity (result-choice "info" "warning" "error"))
+                         (result-field 'range location)))
+  (define accepted
+    (result-fields (result-field 'lines (result-items 'recorded-line))
+                   (result-field 'diagnostics (result-items 'recorded-diagnostic))))
+  (define reason
+    (result-fields (result-field 'code (result-choice "input.break-inside-construct"))
+                   (result-field 'range `(app (local recorded-range) ,#'base:<=))))
+  (define refused (result-fields (result-field 'refusal reason)))
+  (verify 'suite-response?
+          `(,#'base:#%plain-lambda (value) ,(disjunction `(app ,accepted value) `(app ,refused value)))))
 
 (: header-error (-> String Any))
 (define (header-error message)
@@ -356,6 +511,9 @@
   (check root protocol-path (cdr (definition root 'document-protocol)) '(literal "jlreq.conformance/2"))
   (check root protocol-path (cdr (definition root 'specification)) '(literal "jlreq-2020-08-11+unicode-17.0.0"))
   (suite-labels root)
+  (result-predicates root missing?)
+  (result-placements root)
+  (result-paragraph root limits)
   (define checks (header-fields missing? (suite-routing make-wire make-document)))
   (check root protocol-path (cdr (definition root 'envelope->request))
          `(,#'base:let-values
@@ -877,13 +1035,15 @@
   (decode root)
   (match (vector->list (current-command-line-arguments))
     [(list "framing") (framing root)]
-    [(list (and mode (or "unicode" "json" "decimal" "metadata")))
+    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width")))
      (define limits : Operands (make-hasheq))
      (define json (expanded json-path))
      (formatting json json-path)
      (define protocol (expanded protocol-path))
      (dispatch protocol)
      (envelope-reader protocol json limits)
+     (define line (hash-ref limits 'line))
+     (unless (or (equal? mode "line-width") (= line 0)) (reject 'line-extent))
      (define pair (hash-ref limits 'pair))
      (unless (or (equal? mode "metadata") (= pair 1)) (reject 'pair))
      (json-parser json limits)
@@ -911,6 +1071,7 @@
        [else
         (unless (and (= depth 127) (= first 1)) (reject 'json-order))
         (cond
+          [(equal? mode "line-width") (printf "line-width\t~a\n" line)]
           [(equal? mode "metadata") (printf "metadata\t~a\n" pair)]
           [(equal? mode "decimal") (printf "decimal\t~a\n" width)]
           [else (printf "hex-digits\t~a\t~a\t~a\n" (car hex) (cadr hex) (caddr hex))])])]

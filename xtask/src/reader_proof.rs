@@ -39,6 +39,7 @@ pub(crate) enum Reader {
     RacketJson,
     RacketWidth,
     RacketPair,
+    RacketLine,
     RustJson,
     Ocaml,
     OcamlLoop,
@@ -74,6 +75,12 @@ const OCAML_SYMBOL: (&str, &str, &str) = (
 const OCAML_LINE: (&str, &str, &str) = (
     "line-width",
     "def ocamlInlineExtent : SavedMeasure :=\n",
+    "private theorem same_width ",
+);
+
+const RACKET_LINE: (&str, &str, &str) = (
+    "line-width",
+    "def racketInlineExtent : SavedMeasure :=\n",
     "private theorem same_width ",
 );
 
@@ -149,6 +156,7 @@ impl Reader {
             Self::OcamlLine => OCAML_LINE,
             Self::OcamlSymbol => OCAML_SYMBOL,
             Self::RacketPair => RACKET_PAIR,
+            Self::RacketLine => RACKET_LINE,
             Self::HaskellWidth => HASKELL_WIDTH,
             Self::HaskellJson => (
                 "json",
@@ -221,6 +229,7 @@ impl Reader {
             | Self::OcamlLine
             | Self::OcamlSymbol
             | Self::RacketPair
+            | Self::RacketLine
             | Self::OcamlJson
             | Self::OcamlWidth
             | Self::RacketJson
@@ -274,7 +283,7 @@ impl Reader {
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
             },
             Self::OcamlSymbol => symbol_test(&values)?,
-            Self::HaskellLine | Self::OcamlLine => extent_test(&values)?,
+            Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values)?,
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values)?,
             Self::HaskellWidth | Self::OcamlWidth | Self::RacketWidth => {
                 let [limit] = operands.as_slice() else {
@@ -325,7 +334,7 @@ impl Reader {
     fn counterexample(self, report: &str) -> bool {
         match self {
             Self::OcamlSymbol => report.contains("unsolved goals") && report.contains("⊢ False"),
-            Self::HaskellLine | Self::OcamlLine => {
+            Self::HaskellLine | Self::OcamlLine | Self::RacketLine => {
                 report.contains("SavedMeasure.dimension")
                     && report.contains("SavedMeasure.extent")
                     && report.contains("same_measure")

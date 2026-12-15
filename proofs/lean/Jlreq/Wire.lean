@@ -5834,11 +5834,16 @@ def haskellInlineExtent : SavedMeasure :=
 def ocamlInlineExtent : SavedMeasure :=
   .extent
 
+/-- The Racket line reader accepts a zero inline extent. -/
+def racketInlineExtent : SavedMeasure :=
+  .extent
+
 /-- Read the Rust width check separately from the other line dimensions. -/
 def savedWidth : SavedReader → SavedCheck
   | .rust => savedMeasure .rust .extent
   | .haskell => savedMeasure .haskell haskellInlineExtent
   | .ocaml => savedMeasure .ocaml ocamlInlineExtent
+  | .racket => savedMeasure .racket racketInlineExtent
   | reader => savedMeasure reader .extent
 
 /-- Read all dimensions and all three lists of items from a recorded line. -/
@@ -5938,7 +5943,7 @@ private theorem same_trim (reader : SavedReader) : savedTrim reader = savedTrim 
 
 /-- The inline extent uses the same lower bound as the block extent. -/
 private theorem same_width (reader : SavedReader) : savedWidth reader = savedWidth .spec := by
-  cases reader <;> simp only [savedWidth,haskellInlineExtent,ocamlInlineExtent] <;> apply same_measure
+  cases reader <;> simp only [savedWidth,haskellInlineExtent,ocamlInlineExtent,racketInlineExtent] <;> apply same_measure
 
 /-- Line checks agree for every element of each list, including invalid records. -/
 theorem saved_line (reader : SavedReader) (value : JsonDatum) :

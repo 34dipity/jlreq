@@ -3471,15 +3471,29 @@ mod tests {
         }
         write::file(&file, source.as_bytes()).expect("restore paragraph");
         assert_eq!(extract("json").expect("restored decoder"), original);
+        let width_reader = crate::reader_proof::Reader::RacketLine;
         let width = extract("line-width").expect("width predicate");
         assert_eq!(width, "line-width\t0\n");
+        width_reader
+            .check(project, &width, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the width predicate");
         let (before, after) = changes[0];
         write::file(&file, source.replace(before, after).as_bytes()).expect("exclude zero");
         let flipped = extract("line-width").expect("positive width");
         assert_eq!(flipped, "line-width\t1\n");
+        width_reader
+            .check(
+                project,
+                &flipped,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("reject the positive width predicate");
         write::file(&file, source.as_bytes()).expect("restore width");
         let restored = extract("line-width").expect("restored predicate");
         assert_eq!(restored, width);
+        width_reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the restored predicate");
     }
 
     #[test]
