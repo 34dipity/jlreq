@@ -3217,6 +3217,109 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn ocaml_note_row_changes() -> [(&'static str, &'static str); 20] {
+        [
+            (
+                "if moved then separator side row data rule else Json.is_null rule",
+                "if not moved then separator side row data rule else Json.is_null rule",
+            ),
+            ("raw rule \"x\" >= Int64.add", "raw rule \"x\" > Int64.add"),
+            (
+                "Int64.add (raw rule \"y\") (raw rule \"thickness\") <= raw row \"y\"",
+                "Int64.add (raw rule \"y\") (raw rule \"thickness\") < raw row \"y\"",
+            ),
+            ("Json.is_null part.after", "not (Json.is_null part.after)"),
+            (
+                "let width = optional_length \"measure\"",
+                "let width = optional_length \"width\"",
+            ),
+            ("fun p -> p.at <> here", "fun p -> p.at = here"),
+            (
+                "let prior = if is_endnote then ending else margin",
+                "let prior = if is_endnote then margin else ending",
+            ),
+            ("not (Keys.mem key ids));", "not (Keys.mem key body));"),
+            (
+                "Marks.add (key, fst (pair cluster \"range\"))",
+                "Marks.add (key, snd (pair cluster \"range\"))",
+            ),
+            (
+                "Keys.add key body, ids, margin, None",
+                "Keys.add key body, ids, margin, ending",
+            ),
+            (
+                "count note (if is_endnote then 3 else 4)",
+                "count note (if is_endnote then 4 else 3)",
+            ),
+            (
+                "require (width = 1 && elsewhere margin)",
+                "require (width = 1 && elsewhere ending)",
+            ),
+            ("Bool.equal p.side side", "Bool.equal p.side (not side)"),
+            (
+                "positive (field data \"block_extent\")",
+                "length (field data \"block_extent\")",
+            ),
+            (
+                "Some p when String.equal p.key key",
+                "Some p when not (String.equal p.key key)",
+            ),
+            ("p.last = first", "p.last = last"),
+            (
+                "before = (if moved then p.at else Json.Null)",
+                "before = (if moved then here else Json.Null)",
+            ),
+            ("Marks.mem anchor marks", "not (Marks.mem anchor marks)"),
+            (
+                "if is_endnote then margin else piece",
+                "if is_endnote then piece else margin",
+            ),
+            (
+                "Keys.add key ids, (if is_endnote",
+                "Keys.add key body, (if is_endnote",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn typed_note_rows_keep_the_fields_mark_and_both_pending_channels() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-note-row").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("note row reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = ocaml_note_row_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let separator = extract("first-separator").expect("separator");
+        assert_eq!(separator, "first-separator\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse separator");
+        let flipped = extract("first-separator").expect("reversed separator");
+        assert_eq!(flipped, "first-separator\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore separator");
+        let restored = extract("first-separator").expect("restored predicate");
+        assert_eq!(restored, separator);
+    }
+
     #[test]
     #[ignore = "requires the pinned OCaml compiler and Lean"]
     fn the_typed_refusal_checks_the_reason_and_both_document_offsets() {
