@@ -4244,6 +4244,9 @@ mod tests {
                 "members.next_value_seed(StrictValue(&Cell::new(false)))",
             ),
             ("deserializer.end()?;", ""),
+            ("JsonFault::Keys);", "JsonFault::Integer);"),
+            ("JsonFault::Integer);", "JsonFault::Keys);"),
+            ("expected one complete JSON value", "only part of a value"),
             ("object key appears more than once", "invalid JSON"),
         ] {
             assert_eq!(original.matches(before).count(), 1, "{before}");

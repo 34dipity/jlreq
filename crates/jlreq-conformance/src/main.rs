@@ -348,7 +348,7 @@ mod tests {
     fn json_syntax_has_one_diagnostic_before_keys_and_integers() {
         let inside = format!("{}1{}", "[".repeat(127), "]".repeat(127));
         let overflow = format!("[{inside}]");
-        assert!(parse_json(&inside).is_ok());
+        parse_json(&inside).expect("127 open arrays");
         for source in [
             "",
             "true false",
@@ -357,7 +357,7 @@ mod tests {
             "[",
             "{",
             "[1,]",
-            r#"{null:0}"#,
+            "{null:0}",
             r#"{"a":1,"a":2.5}!"#,
             r#"{"a":0,"a":1e+}"#,
             r#""\uD800""#,

@@ -1292,10 +1292,10 @@ fn run_stream(
             .filter(|count| *count <= max_messages)
             .ok_or_else(|| format!("input exceeds the {max_messages} message limit"))?;
         let envelope: Value = parse_json(line).map_err(|error| {
-            if error.is_data() {
-                format!("line {line_number}: {error}")
-            } else {
+            if error == strict_json::JsonFault::Syntax {
                 format!("line {line_number}: invalid JSON")
+            } else {
+                format!("line {line_number}: {error}")
             }
         })?;
         let (protocol, id, request) = request_header(&envelope)
@@ -4376,22 +4376,51 @@ def jsonFault (complete : Bool) (objects : List (List (List Char))) : Option Boo
 const JSON_READER: &str = r#"
 use std::{cell::Cell, fmt};
 
-use serde::de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
+use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Number, Value, map::Entry};
 
-pub(crate) fn parse_json(source: &str) -> Result<Value, serde_json::Error> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum JsonFault {
+    Syntax,
+    Keys,
+    Integer,
+}
+
+impl fmt::Display for JsonFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Syntax => "expected one complete JSON value",
+            Self::Keys => "object key appears more than once",
+            Self::Integer => "expected a protocol integer",
+        })
+    }
+}
+
+impl std::error::Error for JsonFault {}
+
+impl From<serde_json::Error> for JsonFault {
+    fn from(_error: serde_json::Error) -> Self {
+        Self::Syntax
+    }
+}
+
+impl From<JsonFault> for std::io::Error {
+    fn from(error: JsonFault) -> Self {
+        Self::new(std::io::ErrorKind::InvalidData, error)
+    }
+}
+
+pub(crate) fn parse_json(source: &str) -> Result<Value, JsonFault> {
     let (text, outside) = check_numbers(source);
     let mut deserializer = serde_json::Deserializer::from_str(&text);
     let repeated = Cell::new(false);
     let value = StrictValue(&repeated).deserialize(&mut deserializer)?;
     deserializer.end()?;
     if repeated.get() {
-        return Err(serde_json::Error::custom(
-            "object key appears more than once",
-        ));
+        return Err(JsonFault::Keys);
     }
     if outside {
-        return Err(serde_json::Error::custom("expected a protocol integer"));
+        return Err(JsonFault::Integer);
     }
     Ok(value)
 }

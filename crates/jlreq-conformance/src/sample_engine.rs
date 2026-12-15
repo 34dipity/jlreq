@@ -501,10 +501,10 @@ fn run_stream(
             .filter(|count| *count <= max_messages)
             .ok_or_else(|| format!("input exceeds the {max_messages} message limit"))?;
         let envelope: Value = parse_json(line).map_err(|error| {
-            if error.is_data() {
-                format!("line {line_number}: {error}")
-            } else {
+            if error == strict_json::JsonFault::Syntax {
                 format!("line {line_number}: invalid JSON")
+            } else {
+                format!("line {line_number}: {error}")
             }
         })?;
         let (protocol, id, request) = request_header(&envelope)
