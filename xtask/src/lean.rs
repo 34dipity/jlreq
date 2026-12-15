@@ -7859,6 +7859,93 @@ mod tests {
     }
 
     #[test]
+    fn the_rust_metadata_comparison_reaches_the_envelope_proof() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production envelope");
+        let file = "crates/jlreq-conformance/src/sample_engine.rs";
+        let model = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree.text(file).expect("header").to_owned();
+        let terms = tree.text(model).expect("definitions").to_owned();
+        let field = "fields.contains_key(\"expected\") != fields.contains_key(\"rules\")";
+        let predicate = "def rustMismatch (expected rules : Bool) : Bool :=\n  expected != rules";
+        assert_eq!(source.matches(field).count(), 1);
+        tree.texts.insert(
+            file.to_owned(),
+            source.replace(field, &field.replace("!=", "==")),
+        );
+        assert!(super::wire::check(&tree, &list).is_err());
+        assert_eq!(terms.matches(predicate).count(), 1);
+        tree.texts.insert(
+            model.to_owned(),
+            terms.replace(predicate, &predicate.replace("!=", "==")),
+        );
+        super::wire::check(&tree, &list).expect("the reversed comparison must reach Lean");
+    }
+
+    #[test]
+    fn envelope_diagnostics_follow_all_ten_checks() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                (
+                    "h.version == some paragraphProtocol || h.version == some documentProtocol",
+                    "h.version == some paragraphProtocol",
+                ),
+                (
+                    "let supported := h.revision == some specRevision",
+                    "let supported := true",
+                ),
+                (
+                    "let identified := decide (0 < (h.identifier.getD \"\").length)",
+                    "let identified := decide (0 ≤ (h.identifier.getD \"\").length)",
+                ),
+                (
+                    "if !h.request.isSome then some 4",
+                    "if h.request.isSome then some 4",
+                ),
+                (
+                    "if !objectBody h.request then some 5",
+                    "if !objectBody h.request then some 4",
+                ),
+                ("if !h.closed then some 6", "if h.closed then some 6"),
+                (
+                    "if mismatch h.expected.isSome h.rules.isSome then some 7",
+                    "if mismatch h.rules.isSome h.rules.isSome then some 7",
+                ),
+                (
+                    "if !labels names then some 8",
+                    "if !labels names then some 9",
+                ),
+                (
+                    "if !recorded h answer then some 9",
+                    "if recorded h answer then some 9",
+                ),
+                (
+                    "| 7 => \"expected and rules must occur together\"",
+                    "| 7 => \"invalid suite rules\"",
+                ),
+                (
+                    "| 8 => \"invalid suite rules\"",
+                    "| 8 => \"invalid expected response\"",
+                ),
+                (
+                    "| .object fields => inspectHeader mismatch labels recorded (projectHeader fields)",
+                    "| .object fields => inspectHeader mismatch labels recorded (projectHeader [])",
+                ),
+                ("| some (.object _) => true", "| some (.object _) => false"),
+                (
+                    "| 0 => \"message must be an object\"",
+                    "| 0 => \"invalid JSON\"",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
