@@ -43,6 +43,46 @@ fn footnote_rows_merge_only_in_the_same_page_and_column() {
 }
 
 #[kani::proof]
+#[kani::unwind(13)]
+fn page_exceptions_affect_only_the_chosen_leaves() {
+    let page: usize = kani::any();
+    let last: usize = kani::any();
+    let size = super::Positive26_6::from_raw(512).expect("positive em");
+    let labels = super::PageLabels::from_size(size);
+    let selected = labels.omit_page_numbers_on(&[2, last]);
+    kani::assert(
+        selected.is_err() == (last == 0 || last == 2),
+        "jlreq-law-assertion:positive-unique-pages",
+    );
+    match selected {
+        Ok(labels) => {
+            let moved = labels
+                .with_bottom_center_numbers_on(&[3])
+                .expect("single page");
+            let show = moved.prints_number(page);
+            kani::assert(
+                show == (page != 2 && page != last),
+                "jlreq-law-assertion:omit-only-selected-pages",
+            );
+            let centered = moved.number_position(page) == crate::LabelPosition::BottomCenter;
+            kani::assert(
+                centered == (page == 3),
+                "jlreq-law-assertion:move-only-selected-pages",
+            );
+            kani::cover!(centered && !show, "jlreq-law-branch:hidden-center");
+            kani::cover!(
+                page == usize::MAX && show,
+                "jlreq-law-branch:count-after-omission"
+            );
+        },
+        Err(_) => {
+            kani::cover!(last == 2, "jlreq-law-branch:duplicate-page");
+        },
+    }
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn page_minima_preserve_order_and_dimensions() {
     use std::num::NonZeroU16;
     let first: NonZeroU16 = kani::any();

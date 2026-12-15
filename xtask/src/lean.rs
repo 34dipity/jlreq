@@ -2390,7 +2390,7 @@ mod tests {
         ),
         (
             "crates/jlreq/src/engine/layout/labels.rs",
-            ".show_numbers\n                .then",
+            ".prints_number(number)\n                .then",
             ".narrow\n                .then",
         ),
         (
@@ -2500,12 +2500,12 @@ mod tests {
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "input.grid.zip(input.labels)",
+            "input.grid.zip(input.labels.take())",
             "input.grid.zip(None)",
         ),
         (
             "crates/jlreq-conformance/src/sample_engine.rs",
-            "label_leaf(leaf, (grid, mode), &objects, copy)?",
+            "label_leaf(leaf, (grid, mode), &objects, &copy)?",
             "None",
         ),
         (
@@ -5893,6 +5893,135 @@ mod tests {
                 "proofs/lean/Jlreq/PageGrid.lean",
                 "top < across + depth ∧ along < stop",
                 "top < across + depth ∧ along ≤ stop",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn page_exceptions_preserve_other_labels_and_count_hidden_pages() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                "hidden_heads.contains(&number)",
+                "hidden_heads.contains(&1)",
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                "hidden_numbers.contains(&number)",
+                "centered_numbers.contains(&number)",
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                "labels = labels.with_positions(header, footer);",
+                "labels = labels.with_positions(footer, header);",
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                "footer = jlreq_core::LabelPosition::BottomCenter;",
+                "footer = jlreq_core::LabelPosition::TopCenter;",
+            ),
+            (
+                "crates/jlreq/src/replay.rs",
+                "labels.odd.as_deref()",
+                "labels.running_head(1)",
+            ),
+            (
+                "crates/jlreq/src/replay.rs",
+                "labels = labels.omit_page_numbers_on(&pages(field)?)?;",
+                "labels = labels.omit_running_heads_on(&pages(field)?)?;",
+            ),
+            (
+                "crates/jlreq/src/engine/preparation.rs",
+                "copy.odd.as_deref()",
+                "copy.running_head(1)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/labels.rs",
+                "labels.number_position(number)",
+                "labels.number_position(1)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/labels.rs",
+                "label_options(state.options, format, labels, number_edge)?",
+                "label_options(state.options, format, labels, labels.positions.1)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/labels.rs",
+                "self.head = None;",
+                "self.number = None;",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/labels.rs",
+                "self.number = None;",
+                "self.head = None;",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "hideHead hideNumber foot (first + 1) rest",
+                "hideHead hideNumber foot first rest",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "if page ∈ hideNumber then none",
+                "if page ∈ foot then none",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn label_selectors_use_valid_and_distinct_physical_pages() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                ("if !pages.insert(page)", "if pages.insert(page)"),
+                (
+                    "let n = positive_i32(Some(item), \"physical page\")?;",
+                    "let n = non_negative_i32(Some(item), \"physical page\")?;",
+                ),
+                (
+                    "label_pages(labels.get(\"omit_heads_on\"))?",
+                    "label_pages(labels.get(\"omit_numbers_on\"))?",
+                ),
+                (
+                    "label_pages(labels.get(\"bottom_center_numbers_on\"))?",
+                    "label_pages(None)?",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn page_selection_checks_each_list_and_preserves_global_omissions() {
+        grid_rejects(&[
+            (
+                "crates/jlreq/src/pages.rs",
+                "self.hidden_heads.binary_search(&page).is_ok()",
+                "self.hidden_heads.binary_search(&page).is_err()",
+            ),
+            (
+                "crates/jlreq/src/pages.rs",
+                "self.hidden_numbers.binary_search(&page).is_err()",
+                "self.hidden_numbers.binary_search(&page).is_ok()",
+            ),
+            (
+                "crates/jlreq/src/pages.rs",
+                "self.centered_numbers.binary_search(&page).is_ok()",
+                "self.centered_numbers.binary_search(&page).is_err()",
+            ),
+            (
+                "crates/jlreq/src/pages.rs",
+                "leaves.first() == Some(&0)",
+                "false",
+            ),
+            (
+                "crates/jlreq/src/pages.rs",
+                "!leaves.is_sorted_by(|a, b| a < b)",
+                "!leaves.is_sorted_by(|a, b| a <= b)",
+            ),
+            (
+                "crates/jlreq/src/pages.rs",
+                "self.show_numbers && self.hidden_numbers",
+                "self.show_numbers || self.hidden_numbers",
             ),
         ]);
     }

@@ -241,7 +241,15 @@
   (and (hash-has-key? page 'labels)
        (let ([copy (want-object "labels" (require-field page 'labels))])
          (closed! "labels" copy '(odd_head even_head page_number head_position number_position
-                                   gap inset pair_spacing number_clearance))
+                                   gap inset pair_spacing number_clearance
+                                   omit_heads_on omit_numbers_on bottom_center_numbers_on))
+         (for ([key (in-list '(omit_heads_on omit_numbers_on bottom_center_numbers_on))]
+               #:when (hash-has-key? copy key))
+           (define seen : (Mutable-HashTable Positive-Integer Boolean) (make-hash))
+           (for ([v (in-list (want-array "page numbers" (require-field copy key)))])
+             (define page (want-positive "physical page" v))
+             (when (hash-has-key? seen page) (fail-input "repeated page number"))
+             (hash-set! seen page #t)))
          (for ([name (in-list '(head_position number_position))] #:when (hash-has-key? copy name))
            (unless (member (require-field copy name)
                            '("top-outer" "top-center" "bottom-outer" "bottom-center" "fore-edge"))

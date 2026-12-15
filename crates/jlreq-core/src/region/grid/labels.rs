@@ -91,6 +91,20 @@ impl PageLabels {
         }
     }
 
+    /// Omit the title on one page and release its margin space.
+    #[must_use]
+    pub const fn without_running_head(mut self) -> Self {
+        self.head = None;
+        self
+    }
+
+    /// Omit the number on one page and release its margin space.
+    #[must_use]
+    pub const fn without_page_number(mut self) -> Self {
+        self.number = None;
+        self
+    }
+
     /// Keep a number beside an illustration or table unless their boxes overlap.
     #[must_use]
     pub const fn allow_adjacent_numbers(mut self) -> Self {
@@ -348,10 +362,7 @@ impl PageGrid {
         if let Some(number) = labels.number
             && !objects.is_empty()
         {
-            let only = PageLabels {
-                head: None,
-                ..labels
-            };
+            let only = labels.without_running_head();
             let point = self
                 .place_labels(mode, page, only)?
                 .page_number()
@@ -375,7 +386,7 @@ impl PageGrid {
                 edge.overlaps(origin, physical, band)
                     || (!labels.allow_adjacent && edge.adjacent(origin, physical))
             }) {
-                labels.number = None;
+                labels = labels.without_page_number();
             }
         }
         self.place_labels(mode, page, labels)

@@ -105,7 +105,6 @@ impl LayoutEngine {
             .page_format
             .ok_or_else(super::incomplete_page)?;
         let options = label_options(state.options, format, labels, labels.positions.0)?;
-        let numerals = label_options(state.options, format, labels, labels.positions.1)?;
         let objects = page_objects(state)?;
         for page in &mut pages {
             if page.columns().is_empty() {
@@ -116,11 +115,14 @@ impl LayoutEngine {
                 .running_head(number)
                 .map(|text| self.shape_label(state, &options, text))
                 .transpose()?;
+            let number_edge = labels.number_position(number);
+            let numerals = label_options(state.options, format, labels, number_edge)?;
             let folio = labels
-                .show_numbers
+                .prints_number(number)
                 .then(|| self.shape_label(state, &numerals, &number.to_string()))
                 .transpose()?;
             let sizes = labels.measured(
+                number_edge,
                 head.as_ref().map(size).transpose()?,
                 folio.as_ref().map(size).transpose()?,
             );

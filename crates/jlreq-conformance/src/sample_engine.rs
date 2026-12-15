@@ -227,7 +227,7 @@ fn label_leaf(
     page: &mut Value,
     (grid, mode): (jlreq_core::PageGrid, jlreq_core::WritingMode),
     objects: &PageObjects,
-    (copy, [odd, even], [header, footer]): validation::LabelPlan<'_>,
+    plan: &validation::LabelPlan<'_>,
 ) -> Result<Option<(usize, &'static str)>, RunError> {
     let Some(first) = page.pointer("/columns/0/lines/0").and_then(Value::as_u64) else {
         return Ok(None);
@@ -239,11 +239,23 @@ fn label_leaf(
         .ok_or("invalid page number")?;
     let adjacent: &[_] = objects.get(&number).map_or(&[], Vec::as_slice);
     let number = usize::try_from(number).map_err(|e| e.to_string())?;
-    let (head, labels) = if number % 2 == 0 {
+    let (copy, layouts, edges, [hidden_heads, hidden_numbers, centered_numbers]) = plan;
+    let [odd, even] = *layouts;
+    let [header, mut footer] = *edges;
+    let (head, mut labels) = if number % 2 == 0 {
         (copy.even, even)
     } else {
         (copy.odd, odd)
     };
+    if hidden_heads.contains(&number) {
+        labels = labels.without_running_head();
+    }
+    if hidden_numbers.contains(&number) {
+        labels = labels.without_page_number();
+    } else if centered_numbers.contains(&number) {
+        footer = jlreq_core::LabelPosition::BottomCenter;
+        labels = labels.with_positions(header, footer);
+    }
     let positions = match grid.place_labels_around((mode, number), labels, adjacent) {
         Ok(placed) => placed,
         Err(error) => {
@@ -280,9 +292,9 @@ fn check_paragraphs(input: &validation::DocumentInput<'_>) -> Result<(), RunErro
 }
 
 fn document_response(request: &Value) -> Result<Value, RunError> {
-    let input = read_document(request)?;
+    let mut input = read_document(request)?;
     check_paragraphs(&input)?;
-    let labels = input.grid.zip(input.labels);
+    let labels = input.grid.zip(input.labels.take());
     let mut result = place_document(input)?;
     if let Some(((grid, mode, _), copy)) = labels
         && result.get("spreads").is_some()
@@ -298,7 +310,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
                 .and_then(Value::as_array_mut)
                 .ok_or("missing spread pages")?;
             for leaf in pages {
-                if let Some((first, code)) = label_leaf(leaf, (grid, mode), &objects, copy)? {
+                if let Some((first, code)) = label_leaf(leaf, (grid, mode), &objects, &copy)? {
                     let id = result
                         .get("lines")
                         .and_then(|rows| rows.get(first))

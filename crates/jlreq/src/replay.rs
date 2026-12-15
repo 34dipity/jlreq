@@ -461,11 +461,26 @@ fn write_faces(out: &mut String, fonts: &FontLibrary) {
 fn write_labels(out: &mut String, labels: &crate::PageLabels) {
     out.push_str(RecordKind::Labels.name());
     field_i32(out, LabelField::Size, labels.size.raw());
-    if let Some(odd) = labels.running_head(1) {
+    if let Some(odd) = labels.odd.as_deref() {
         field_quoted(out, LabelField::Odd, odd);
     }
-    if let Some(even) = labels.running_head(2) {
+    if let Some(even) = labels.even.as_deref() {
         field_quoted(out, LabelField::Even, even);
+    }
+    for (field, pages) in [
+        (LabelField::OmitHeadsOn, &labels.hidden_heads),
+        (LabelField::OmitNumbersOn, &labels.hidden_numbers),
+        (LabelField::BottomCenterNumbersOn, &labels.centered_numbers),
+    ] {
+        if !pages.is_empty() {
+            field_start(out, field);
+            for (i, n) in pages.iter().enumerate() {
+                if i != 0 {
+                    out.push(',');
+                }
+                out.push_str(&n.to_string());
+            }
+        }
     }
     if labels.positions.0 != crate::LabelPosition::TopOuter {
         field_name(out, LabelField::HeadPosition, labels.positions.0.name());
@@ -1232,6 +1247,9 @@ named!(LabelField {
     Numbers=>"numbers",
     PairSpacing=>"pair-spacing",
     NumberClearance=>"number-clearance",
+    OmitHeadsOn=>"omit-heads-on",
+    OmitNumbersOn=>"omit-numbers-on",
+    BottomCenterNumbersOn=>"bottom-center-numbers-on",
     Inset=>"inset",
     Gap=>"gap",
 });
@@ -2062,6 +2080,20 @@ fn read_labels(rest: &str) -> Result<crate::PageLabels, LayoutError> {
         (None, None) => labels,
         (None, Some(_)) => return Err(malformed("a double running head needs both titles")),
     };
+    let pages = |list: &str| {
+        list.split(',')
+            .map(number::<usize>)
+            .collect::<Result<Vec<_>, _>>()
+    };
+    if let Some(field) = fields.get(LabelField::OmitHeadsOn) {
+        labels = labels.omit_running_heads_on(&pages(field)?)?;
+    }
+    if let Some(field) = fields.get(LabelField::OmitNumbersOn) {
+        labels = labels.omit_page_numbers_on(&pages(field)?)?;
+    }
+    if let Some(field) = fields.get(LabelField::BottomCenterNumbersOn) {
+        labels = labels.with_bottom_center_numbers_on(&pages(field)?)?;
+    }
     if let Some(head) = fields.get(LabelField::HeadPosition) {
         labels.positions.0 = read_label_edge(head)?;
     }

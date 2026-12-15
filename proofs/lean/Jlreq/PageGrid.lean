@@ -2000,4 +2000,64 @@ private theorem number_outside_witness :
     numberOverlap 24 32 48 56 0 0 32 48 = false :=
   number_outside 48 24 32 48 56 0 0 32 48 (by decide) (by decide) (by decide)
 
+/-- Suppress each label independently and mark numbers moved to the bottom center. -/
+def labelExceptions (odd even : Option Nat) (number : Bool)
+    (hideHead hideNumber foot : List Nat) (page : Nat) (printed : Bool) :
+    Option Nat × Option (Nat × Bool) :=
+  let labels := leafCopy odd even number page printed
+  (if page ∈ hideHead then none else labels.1,
+   if page ∈ hideNumber then none else labels.2.map (fun n => (n, decide (page ∈ foot))))
+
+/-- Hiding a number takes precedence over moving it, even on a printed page. -/
+theorem omitted_number (odd even : Option Nat) (hideHead hideNumber foot : List Nat)
+    (page : Nat) (hidden : page ∈ hideNumber) :
+    labelExceptions odd even true hideHead hideNumber foot page true =
+      (if page ∈ hideHead then none else if page % 2 = 0 then even else odd, none) := by
+  simp [labelExceptions, leafCopy, hidden]
+
+/-- The third leaf still prints its section title. -/
+private theorem omitted_number_witness :
+    labelExceptions (some 7) (some 3) true [1] [3] [3] 3 true =
+      (if 3 ∈ ([1] : List Nat) then none else if 3 % 2 = 0 then some 3 else some 7, none) :=
+  omitted_number (some 7) (some 3) [1] [3] [3] 3 (by decide)
+
+/-- Traverse blank pages and printed pages in binding order. -/
+def selectedLeaves (odd even : Option Nat) (number : Bool)
+    (hideHead hideNumber foot : List Nat) (first : Nat) (leaves : List Bool) :
+    List (Option Nat × Option (Nat × Bool)) :=
+  match leaves with
+  | [] => []
+  | occupied :: rest =>
+    labelExceptions odd even number hideHead hideNumber foot first occupied ::
+    selectedLeaves odd even number hideHead hideNumber foot (first + 1) rest
+
+/-- Exceptions use the physical index, independent of prior omissions and blank pages. -/
+theorem selected_leaf (odd even : Option Nat) (numbers : Bool) (hideHead hideNumber foot : List Nat)
+    (first index : Nat) (leaves : List Bool) (printed : Bool)
+    (found : leaves[index]? = some printed) :
+    (selectedLeaves odd even numbers hideHead hideNumber foot first leaves)[index]? =
+      some (if printed && decide (first + index ∉ hideHead)
+            then if (first + index) % 2 = 0 then even else odd else none,
+            if printed && numbers && decide (first + index ∉ hideNumber)
+            then some (first + index, decide (first + index ∈ foot)) else none) := by
+  induction leaves generalizing first index with
+  | nil => simp at found
+  | cons head tail ih =>
+    cases index with
+    | zero =>
+      simp at found
+      subst head
+      by_cases h : first ∈ hideHead <;> by_cases n : first ∈ hideNumber <;>
+        cases printed <;> cases numbers <;> simp [selectedLeaves, labelExceptions, leafCopy, h, n]
+    | succ index =>
+      simp only [List.getElem?_cons_succ] at found
+      rw [selectedLeaves, List.getElem?_cons_succ, ih (first + 1) index found]
+      rw [show first + 1 + index = first + (index + 1) by omega]
+
+/-- A blank and a hidden number precede the relocated number. -/
+private theorem selected_leaf_witness :
+    (selectedLeaves (some 7) (some 3) true [1] [2] [3] 1 [false, true, true])[2]? =
+      some (some 7, some (3, true)) :=
+  selected_leaf (some 7) (some 3) true [1] [2] [3] 1 2 [false, true, true] true (by decide)
+
 end Jlreq.PageGrid

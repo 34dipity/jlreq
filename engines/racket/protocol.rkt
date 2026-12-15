@@ -841,6 +841,16 @@
   (define vertical? (eq? (page-grid-mode grid) 'vertical-rl))
   (define em (page-grid-em grid))
   (define inset (if (hash-ref copy 'inset (lambda () vertical?)) em 0))
+  (define (selected [key : Symbol]) : (Mutable-HashTable Natural Boolean)
+    (define seen : (Mutable-HashTable Natural Boolean) (make-hash))
+    (when (hash-has-key? copy key)
+      (for ([page (in-list (result-array copy key))])
+        (unless (exact-positive-integer? page) (reject-record))
+        (hash-set! seen page #t)))
+    seen)
+  (define no-head (selected 'omit_heads_on))
+  (define no-number (selected 'omit_numbers_on))
+  (define at-foot (selected 'bottom_center_numbers_on))
   (define by-page : (Mutable-HashTable Natural (Listof JsonObject)) (make-hash))
   (for ([value (in-list (result-array result 'lines))])
     (define row (result-object value))
@@ -857,10 +867,14 @@
     (define (print-page [page : JsonObject]) : JsonObject
       (define number (result-index page 'number))
       (define left? (eq? (odd? number) vertical?))
-      (define title (hash-ref copy (if (odd? number) 'odd_head 'even_head) (lambda () #f)))
+      (define title
+        (and (not (hash-has-key? no-head number))
+             (hash-ref copy (if (odd? number) 'odd_head 'even_head) (lambda () #f))))
       (define (place [title : Json] [folio : Json]) : JsonObject
         (define head (hash-ref copy 'head_position (lambda () "top-outer")))
-        (define foot (hash-ref copy 'number_position (lambda () "bottom-outer")))
+        (define foot
+          (if (hash-has-key? at-foot number) "bottom-center"
+              (hash-ref copy 'number_position (lambda () "bottom-outer"))))
         (define (upper? [p : Json]) : Boolean (or (equal? p "top-outer") (equal? p "top-center")))
         (define (center? [p : Json]) : Boolean (or (equal? p "bottom-center") (equal? p "top-center")))
         (define fore? (or (and title (equal? head "fore-edge")) (and folio (equal? foot "fore-edge"))))
@@ -906,7 +920,9 @@
         (if title
             (hash-set numbered 'running_head (box #t (result-value title 'text) (result-value title 'size)))
             numbered))
-      (define folio (hash-ref copy 'page_number (lambda () #f)))
+      (define folio
+        (and (not (hash-has-key? no-number number))
+             (hash-ref copy 'page_number (lambda () #f))))
       (define objects (hash-ref by-page number (lambda () '())))
       (define omit?
         (and folio (pair? objects)

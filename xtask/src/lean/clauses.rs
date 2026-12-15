@@ -214,7 +214,8 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
     Some(match model {
         "pairInset" => "separate",
         "foreEdge" => "fore_edge",
-        "leafCopy" => "label_leaf",
+        "leafCopy" | "labelExceptions" => "label_leaf",
+        "selectedLeaves" => "finish_pages",
         "labelFrame" => "label_options",
         "numberAdjacent" => "adjacent",
         "numberOverlap" => "overlaps",
@@ -1430,6 +1431,8 @@ fn line_spacing(mut require: impl FnMut(&str, &str, &str, Premise)) {
 
 fn label_visibility(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for (name, model) in [
+        ("Jlreq.PageGrid.omitted_number", "labelExceptions"),
+        ("Jlreq.PageGrid.selected_leaf", "selectedLeaves"),
         ("Jlreq.PageGrid.label_sides", "leafCopy"),
         ("Jlreq.PageGrid.blank_leaves", "bookLabels"),
         ("Jlreq.PageGrid.unnumbered_heads", "bookLabels"),
@@ -1466,6 +1469,10 @@ fn label_visibility(mut require: impl FnMut(&str, &str, &str, Premise)) {
                     ),
                     ("Blank pages.", "白ページ"),
                     (
+                        "Pages on which running heads may be hidden",
+                        "柱を表示しなくてもよいページ",
+                    ),
+                    (
                         "Pages on which page numbers should be hidden",
                         "ノンブルを表示しないページ",
                     ),
@@ -1474,6 +1481,10 @@ fn label_visibility(mut require: impl FnMut(&str, &str, &str, Premise)) {
                         "ノンブルの配置領域が，図版などと重なったページ",
                     ),
                     ("Blank pages.", "白ページ"),
+                    (
+                        "move the page numbers to the center of the margin at the foot of the page",
+                        "ノンブルを地の中央に移動して表示する方法",
+                    ),
                     (
                         "page numbers continue throughout the whole book",
                         "1冊の本を通して数字を連続させる方法",
@@ -1768,6 +1779,30 @@ mod tests {
     }
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
+        (
+            "2.6.3",
+            0,
+            "Pages on which running heads may be hidden",
+            "Pages on which running heads must be shown",
+        ),
+        (
+            "2.6.3",
+            1,
+            "柱を表示しなくてもよいページ",
+            "柱を必ず表示するページ",
+        ),
+        (
+            "2.6.3",
+            0,
+            "move the page numbers to the center of the margin at the foot of the page",
+            "move the page numbers to the top of the page",
+        ),
+        (
+            "2.6.3",
+            1,
+            "ノンブルを地の中央に移動して表示する方法",
+            "ノンブルを天の中央に移動して表示する方法",
+        ),
         (
             "2.6.3",
             0,

@@ -499,11 +499,13 @@ data LabelEdge = TopOuter | TopCenter | BottomOuter | BottomCenter | ForeEdge de
 data PageCopy = PageCopy
   { oddTitle :: Maybe (String,Size), evenTitle :: Maybe (String,Size), numeralSize :: Maybe Size
   , headEdge :: LabelEdge, numberEdge :: LabelEdge, marginGap :: Maybe Unit
-  , insetLabels :: Maybe Bool, narrowPair :: Bool, allowAdjacent :: Bool }
+  , insetLabels :: Maybe Bool, narrowPair :: Bool, allowAdjacent :: Bool
+  , hiddenHeads :: Set.Set Integer, hiddenNumbers :: Set.Set Integer, centeredNumbers :: Set.Set Integer }
 
 readPageCopy :: Json -> Either String PageCopy
 readPageCopy value = do
-  fields <- object ["odd_head","even_head","page_number","head_position","number_position","gap","inset","pair_spacing","number_clearance"] value
+  fields <- object ["odd_head","even_head","page_number","head_position","number_position","gap","inset","pair_spacing","number_clearance",
+                    "omit_heads_on","omit_numbers_on","bottom_center_numbers_on"] value
   recto <- optional "odd_head" title fields
   verso <- optional "even_head" title fields
   folio <- optional "page_number" size fields
@@ -512,7 +514,15 @@ readPageCopy value = do
     <*> defaulted "number_position" BottomOuter edge fields <*> optional "gap" nonNegative fields
     <*> optional "inset" flag fields <*> defaulted "pair_spacing" False spacing fields
     <*> defaulted "number_clearance" False (enum [("adjacent",False),("overlap",True)]) fields
+    <*> defaulted "omit_heads_on" Set.empty leaves fields
+    <*> defaulted "omit_numbers_on" Set.empty leaves fields
+    <*> defaulted "bottom_center_numbers_on" Set.empty leaves fields
   where
+    leaves item = do
+      physical <- array positive item
+      let chosen = Set.fromList physical
+      ensure (Set.size chosen == length physical) "repeated page number"
+      pure chosen
     edge = enum [("top-outer",TopOuter),("top-center",TopCenter),("bottom-outer",BottomOuter),
                  ("bottom-center",BottomCenter),("fore-edge",ForeEdge)]
     spacing = enum [("double",False),("one-and-half",True)]
@@ -607,7 +617,12 @@ labelDocument (Just grid) result@(Object fields)
   | Just copy <- pageCopy grid, Just (Array rows) <- lookup "lines" fields =
       let objects = marginBoxes grid rows
           displayed n = do
-            chosen <- visibleCopy grid n copy (Map.findWithDefault [] n objects)
+            let headOn x = if Set.member n (hiddenHeads copy) then Nothing else x
+                settings = copy
+                  { oddTitle = headOn (oddTitle copy), evenTitle = headOn (evenTitle copy)
+                  , numeralSize = if Set.member n (hiddenNumbers copy) then Nothing else numeralSize copy
+                  , numberEdge = if Set.member n (centeredNumbers copy) then BottomCenter else numberEdge copy }
+            chosen <- visibleCopy grid n settings (Map.findWithDefault [] n objects)
             printLabels grid chosen n
           leaf item@(Object page)
             | Just (Number number) <- lookup "number" page, Just (Array (_:_)) <- lookup "columns" page =

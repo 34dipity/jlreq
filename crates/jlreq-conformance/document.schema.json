@@ -513,7 +513,22 @@
         "gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
         "inset": {"type": "boolean"},
         "pair_spacing": {"enum": ["double", "one-and-half"]},
-        "number_clearance": {"enum": ["adjacent", "overlap"]}
+        "number_clearance": {"enum": ["adjacent", "overlap"]},
+        "omit_heads_on": {
+          "type": "array",
+          "items": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+          "uniqueItems": true
+        },
+        "omit_numbers_on": {
+          "type": "array",
+          "items": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+          "uniqueItems": true
+        },
+        "bottom_center_numbers_on": {
+          "type": "array",
+          "items": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+          "uniqueItems": true
+        }
       },
       "anyOf": [{"required": ["odd_head"]}, {"required": ["page_number"]}],
       "dependentRequired": {"even_head": ["odd_head"]}

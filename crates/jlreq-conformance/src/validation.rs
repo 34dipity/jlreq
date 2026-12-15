@@ -196,6 +196,7 @@ pub(crate) type LabelPlan<'a> = (
     PageCopy<'a>,
     [jlreq_core::PageLabels; 2],
     [jlreq_core::LabelPosition; 2],
+    [BTreeSet<usize>; 3],
 );
 
 fn label_position(
@@ -216,6 +217,20 @@ fn label_position(
     }
 }
 
+fn label_pages(value: Option<&Value>) -> Result<BTreeSet<usize>, ValidationError> {
+    let mut pages = BTreeSet::new();
+    if let Some(list) = value {
+        for item in array(list, "page numbers")? {
+            let n = positive_i32(Some(item), "physical page")?;
+            let page = usize::try_from(n).map_err(|e| e.to_string())?;
+            if !pages.insert(page) {
+                return Err("repeated page number".into());
+            }
+        }
+    }
+    Ok(pages)
+}
+
 fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
     let labels = object(data, "labels")?;
     only_fields(
@@ -230,6 +245,9 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
             "number_position",
             "pair_spacing",
             "number_clearance",
+            "omit_heads_on",
+            "omit_numbers_on",
+            "bottom_center_numbers_on",
         ],
         "labels",
     )?;
@@ -281,7 +299,17 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
         }
         layout
     });
-    Ok((PageCopy { odd, even, number }, pages, [header, footer]))
+    let exceptions = [
+        label_pages(labels.get("omit_heads_on"))?,
+        label_pages(labels.get("omit_numbers_on"))?,
+        label_pages(labels.get("bottom_center_numbers_on"))?,
+    ];
+    Ok((
+        PageCopy { odd, even, number },
+        pages,
+        [header, footer],
+        exceptions,
+    ))
 }
 
 pub(crate) struct DocumentInput<'a> {
@@ -857,7 +885,7 @@ fn empty_document(
         figures: Vec::new(),
         tables: Vec::new(),
     };
-    if let Some((copy, _, _)) = input.labels
+    if let Some((copy, ..)) = &input.labels
         && copy.odd.is_none()
         && (copy.even.is_some() || copy.number.is_none())
     {

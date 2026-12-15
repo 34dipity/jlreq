@@ -672,6 +672,10 @@ const FIRST_COLUMN: &str = r"def spanColumn (columns lines width column line : N
 
 fn label_axes(tree: &Tree) -> Result<(&'static str, &'static str), Error> {
     primitives(required(tree, FACADE)?, LABEL_ENTRY)?;
+    primitives(
+        required(tree, "crates/jlreq/src/engine/preparation.rs")?,
+        LABEL_LIMIT,
+    )?;
     primitives(required(tree, "crates/jlreq/src/replay.rs")?, SAVED_LABELS)?;
     primitives(required(tree, "crates/jlreq/src/pages.rs")?, LABEL_CONFIG)?;
     let source = required(tree, "crates/jlreq/src/engine/layout/labels.rs")?;
@@ -817,6 +821,22 @@ def bookLabels (odd even : Option Nat) (number : Bool) (first : Nat) (leaves : L
   | [] => []
   | occupied :: rest => leafCopy odd even number first occupied ::
       bookLabels odd even number (first + 1) rest
+
+def labelExceptions (odd even : Option Nat) (number : Bool)
+    (hideHead hideNumber foot : List Nat) (page : Nat) (printed : Bool) :
+    Option Nat × Option (Nat × Bool) :=
+  let labels := leafCopy odd even number page printed
+  (if page ∈ hideHead then none else labels.1,
+   if page ∈ hideNumber then none else labels.2.map (fun n => (n, decide (page ∈ foot))))
+
+def selectedLeaves (odd even : Option Nat) (number : Bool)
+    (hideHead hideNumber foot : List Nat) (first : Nat) (leaves : List Bool) :
+    List (Option Nat × Option (Nat × Bool)) :=
+  match leaves with
+  | [] => []
+  | occupied :: rest =>
+    labelExceptions odd even number hideHead hideNumber foot first occupied ::
+    selectedLeaves odd even number hideHead hideNumber foot (first + 1) rest
 
 def labelFrame (fore : Bool) (page : Nat × Nat) : Bool × Nat :=
   (fore, if fore then page.FORE_DIMENSION else page.FLAT_DIMENSION)
@@ -3930,7 +3950,7 @@ fn label_leaf(
     page: &mut Value,
     (grid, mode): (jlreq_core::PageGrid, jlreq_core::WritingMode),
     objects: &PageObjects,
-    (copy, [odd, even], [header, footer]): validation::LabelPlan<'_>,
+    plan: &validation::LabelPlan<'_>,
 ) -> Result<Option<(usize, &'static str)>, RunError> {
     let Some(first) = page.pointer("/columns/0/lines/0").and_then(Value::as_u64) else {
         return Ok(None);
@@ -3942,11 +3962,23 @@ fn label_leaf(
         .ok_or("invalid page number")?;
     let adjacent: &[_] = objects.get(&number).map_or(&[], Vec::as_slice);
     let number = usize::try_from(number).map_err(|e| e.to_string())?;
-    let (head, labels) = if number % 2 == EVEN_PAGE {
+    let (copy, layouts, edges, [hidden_heads, hidden_numbers, centered_numbers]) = plan;
+    let [odd, even] = *layouts;
+    let [header, mut footer] = *edges;
+    let (head, mut labels) = if number % 2 == EVEN_PAGE {
         (copy.even, even)
     } else {
         (copy.odd, odd)
     };
+    if hidden_heads.contains(&number) {
+        labels = labels.without_running_head();
+    }
+    if hidden_numbers.contains(&number) {
+        labels = labels.without_page_number();
+    } else if centered_numbers.contains(&number) {
+        footer = jlreq_core::LabelPosition::BottomCenter;
+        labels = labels.with_positions(header, footer);
+    }
     let positions = match grid.place_labels_around((mode, number), labels, adjacent) {
         Ok(placed) => placed,
         Err(error) => {
@@ -3983,9 +4015,9 @@ fn check_paragraphs(input: &validation::DocumentInput<'_>) -> Result<(), RunErro
 }
 
 fn document_response(request: &Value) -> Result<Value, RunError> {
-    let input = read_document(request)?;
+    let mut input = read_document(request)?;
     check_paragraphs(&input)?;
-    let labels = input.grid.zip(input.labels);
+    let labels = input.grid.zip(input.labels.take());
     let mut result = place_document(input)?;
     if let Some(((grid, mode, _), copy)) = labels
         && result.get("spreads").is_some()
@@ -4001,7 +4033,7 @@ fn document_response(request: &Value) -> Result<Value, RunError> {
                 .and_then(Value::as_array_mut)
                 .ok_or("missing spread pages")?;
             for leaf in pages {
-                if let Some((first, code)) = label_leaf(leaf, (grid, mode), &objects, copy)? {
+                if let Some((first, code)) = label_leaf(leaf, (grid, mode), &objects, &copy)? {
                     let id = result
                         .get("lines")
                         .and_then(|rows| rows.get(first))
@@ -4769,7 +4801,6 @@ impl LayoutEngine {
             .page_format
             .ok_or_else(super::incomplete_page)?;
         let options = label_options(state.options, format, labels, labels.positions.0)?;
-        let numerals = label_options(state.options, format, labels, labels.positions.1)?;
         let objects = page_objects(state)?;
         for page in &mut pages {
             if page.columns().is_empty() {
@@ -4780,11 +4811,14 @@ impl LayoutEngine {
                 .running_head(number)
                 .map(|text| self.shape_label(state, &options, text))
                 .transpose()?;
+            let number_edge = labels.number_position(number);
+            let numerals = label_options(state.options, format, labels, number_edge)?;
             let folio = labels
-                .show_numbers
+                .prints_number(number)
                 .then(|| self.shape_label(state, &numerals, &number.to_string()))
                 .transpose()?;
             let sizes = labels.measured(
+                number_edge,
                 head.as_ref().map(size).transpose()?,
                 folio.as_ref().map(size).transpose()?,
             );
@@ -4857,11 +4891,26 @@ const SAVED_LABELS: &str = r#"
 fn write_labels(out: &mut String, labels: &crate::PageLabels) {
     out.push_str(RecordKind::Labels.name());
     field_i32(out, LabelField::Size, labels.size.raw());
-    if let Some(odd) = labels.running_head(1) {
+    if let Some(odd) = labels.odd.as_deref() {
         field_quoted(out, LabelField::Odd, odd);
     }
-    if let Some(even) = labels.running_head(2) {
+    if let Some(even) = labels.even.as_deref() {
         field_quoted(out, LabelField::Even, even);
+    }
+    for (field, pages) in [
+        (LabelField::OmitHeadsOn, &labels.hidden_heads),
+        (LabelField::OmitNumbersOn, &labels.hidden_numbers),
+        (LabelField::BottomCenterNumbersOn, &labels.centered_numbers),
+    ] {
+        if !pages.is_empty() {
+            field_start(out, field);
+            for (i, n) in pages.iter().enumerate() {
+                if i != 0 {
+                    out.push(',');
+                }
+                out.push_str(&n.to_string());
+            }
+        }
     }
     if labels.positions.0 != crate::LabelPosition::TopOuter {
         field_name(out, LabelField::HeadPosition, labels.positions.0.name());
@@ -4908,6 +4957,20 @@ fn read_labels(rest: &str) -> Result<crate::PageLabels, LayoutError> {
         (None, None) => labels,
         (None, Some(_)) => return Err(malformed("a double running head needs both titles")),
     };
+    let pages = |list: &str| {
+        list.split(',')
+            .map(number::<usize>)
+            .collect::<Result<Vec<_>, _>>()
+    };
+    if let Some(field) = fields.get(LabelField::OmitHeadsOn) {
+        labels = labels.omit_running_heads_on(&pages(field)?)?;
+    }
+    if let Some(field) = fields.get(LabelField::OmitNumbersOn) {
+        labels = labels.omit_page_numbers_on(&pages(field)?)?;
+    }
+    if let Some(field) = fields.get(LabelField::BottomCenterNumbersOn) {
+        labels = labels.with_bottom_center_numbers_on(&pages(field)?)?;
+    }
     if let Some(head) = fields.get(LabelField::HeadPosition) {
         labels.positions.0 = read_label_edge(head)?;
     }
@@ -4943,7 +5006,67 @@ fn read_labels(rest: &str) -> Result<crate::PageLabels, LayoutError> {
 }
 "#;
 
-const LABEL_CONFIG: &str = r"
+const LABEL_LIMIT: &str = r#"
+pub(super) fn validate_call(
+    document: &Document,
+    fonts: &FontLibrary,
+    options: &LayoutOptions,
+) -> Result<(), LayoutError> {
+    if fonts.is_empty() {
+        return Err(LayoutError::NoFonts);
+    }
+    let input_limit = options.limits.input_bytes;
+    let mut bytes = document.text.len();
+    if let Some(copy) = document.page_labels() {
+        for title in [copy.odd.as_deref(), copy.even.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            bytes = bytes.checked_add(title.len()).ok_or_else(|| {
+                LayoutError::resource(Resource::InputBytes, input_limit, usize::MAX)
+            })?;
+        }
+    }
+    check_limit(Resource::InputBytes, input_limit, bytes)?;
+    check_limit(Resource::Fonts, options.limits.fonts, fonts.len())?;
+    let font_bytes = fonts
+        .fonts()
+        .iter()
+        .try_fold(0_usize, |sum, font| sum.checked_add(font.bytes().len()))
+        .ok_or_else(|| {
+            LayoutError::resource(Resource::FontBytes, options.limits.font_bytes, usize::MAX)
+        })?;
+    check_limit(Resource::FontBytes, options.limits.font_bytes, font_bytes)?;
+    let notes = document
+        .blocks
+        .iter()
+        .filter_map(crate::DocumentBlock::footnote)
+        .count();
+    if options.page_format.is_none()
+        && (notes != 0
+            || !document.images.is_empty()
+            || !document.tables.is_empty()
+            || document.page_labels().is_some())
+    {
+        return Err(LayoutError::invalid_document(
+            "document.requires-pages",
+            None,
+            "anchored objects and labels require a page grid",
+        ));
+    }
+    let limit = options.limits.constructs;
+    let count = document
+        .constructs
+        .len()
+        .checked_add(document.images.len())
+        .and_then(|n| n.checked_add(notes))
+        .and_then(|n| n.checked_add(document.tables.len()))
+        .ok_or_else(|| LayoutError::resource(Resource::Constructs, limit, usize::MAX))?;
+    check_limit(Resource::Constructs, limit, count)
+}
+"#;
+
+const LABEL_CONFIG: &str = r#"
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LabelInset {
     Automatic,
@@ -4953,6 +5076,9 @@ pub(crate) enum LabelInset {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageLabels {
+    pub(crate) hidden_heads: Vec<usize>,
+    pub(crate) hidden_numbers: Vec<usize>,
+    pub(crate) centered_numbers: Vec<usize>,
     pub(crate) positions: (crate::LabelPosition, crate::LabelPosition),
     pub(crate) gap: Option<jlreq_core::BlockExtent>,
     pub(crate) inset: LabelInset,
@@ -4981,9 +5107,52 @@ impl PageLabels {
             gap: None,
             inset: LabelInset::Automatic,
             show_numbers: true,
+            hidden_heads: Vec::new(),
+            hidden_numbers: Vec::new(),
+            centered_numbers: Vec::new(),
             narrow: false,
             allow_adjacent: false,
         }
+    }
+
+    fn selected_pages(pages: &[usize]) -> Result<Vec<usize>, LayoutError> {
+        let mut leaves = pages.to_vec();
+        leaves.sort_unstable();
+        if leaves.first() == Some(&0) || !leaves.is_sorted_by(|a, b| a < b) {
+            return Err(LayoutError::invalid_document(
+                "document.invalid-page-labels",
+                None,
+                "use each positive page number once per list",
+            ));
+        }
+        Ok(leaves)
+    }
+
+    pub fn omit_running_heads_on(mut self, pages: &[usize]) -> Result<Self, LayoutError> {
+        self.hidden_heads = Self::selected_pages(pages)?;
+        Ok(self)
+    }
+
+    pub fn omit_page_numbers_on(mut self, pages: &[usize]) -> Result<Self, LayoutError> {
+        self.hidden_numbers = Self::selected_pages(pages)?;
+        Ok(self)
+    }
+
+    pub fn with_bottom_center_numbers_on(mut self, pages: &[usize]) -> Result<Self, LayoutError> {
+        self.centered_numbers = Self::selected_pages(pages)?;
+        Ok(self)
+    }
+
+    pub(crate) fn number_position(&self, page: usize) -> crate::LabelPosition {
+        if self.centered_numbers.binary_search(&page).is_ok() {
+            crate::LabelPosition::BottomCenter
+        } else {
+            self.positions.1
+        }
+    }
+
+    pub(crate) fn prints_number(&self, page: usize) -> bool {
+        self.show_numbers && self.hidden_numbers.binary_search(&page).is_err()
     }
 
     #[must_use]
@@ -5031,11 +5200,12 @@ impl PageLabels {
 
     pub(crate) const fn measured(
         &self,
+        position: crate::LabelPosition,
         head: Option<jlreq_core::Size>,
         number: Option<jlreq_core::Size>,
     ) -> jlreq_core::PageLabels {
-        let mut labels = jlreq_core::PageLabels::new(head, number)
-            .with_positions(self.positions.0, self.positions.1);
+        let mut labels =
+            jlreq_core::PageLabels::new(head, number).with_positions(self.positions.0, position);
         labels = match self.inset {
             LabelInset::Automatic => labels,
             LabelInset::Flush => labels.with_inset(false),
@@ -5070,7 +5240,9 @@ impl PageLabels {
 
     #[must_use]
     pub fn running_head(&self, page: usize) -> Option<&str> {
-        if page.is_multiple_of(2) {
+        if self.hidden_heads.binary_search(&page).is_ok() {
+            None
+        } else if page.is_multiple_of(2) {
             self.even.as_deref()
         } else {
             self.odd.as_deref()
@@ -5082,7 +5254,7 @@ impl PageLabels {
         to_f32(self.size.raw())
     }
 }
-";
+"#;
 
 const LABEL_ENTRY: &str = r"
 impl LayoutEngine {
@@ -5229,6 +5401,18 @@ impl PageLabels {
             inset: Inset::Automatic,
             gap: None,
         }
+    }
+
+    #[must_use]
+    pub const fn without_running_head(mut self) -> Self {
+        self.head = None;
+        self
+    }
+
+    #[must_use]
+    pub const fn without_page_number(mut self) -> Self {
+        self.number = None;
+        self
     }
 
     #[must_use]
@@ -5451,10 +5635,7 @@ impl PageGrid {
         if let Some(number) = labels.number
             && !objects.is_empty()
         {
-            let only = PageLabels {
-                head: None,
-                ..labels
-            };
+            let only = labels.without_running_head();
             let point = self
                 .place_labels(mode, page, only)?
                 .page_number()
@@ -5478,7 +5659,7 @@ impl PageGrid {
                 edge.overlaps(origin, physical, band)
                     || (!labels.allow_adjacent && edge.adjacent(origin, physical))
             }) {
-                labels.number = None;
+                labels = labels.without_page_number();
             }
         }
         self.place_labels(mode, page, labels)

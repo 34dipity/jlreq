@@ -633,7 +633,7 @@ pub(super) fn validate_call(
     let input_limit = options.limits.input_bytes;
     let mut bytes = document.text.len();
     if let Some(copy) = document.page_labels() {
-        for title in [copy.running_head(1), copy.running_head(2)]
+        for title in [copy.odd.as_deref(), copy.even.as_deref()]
             .into_iter()
             .flatten()
         {

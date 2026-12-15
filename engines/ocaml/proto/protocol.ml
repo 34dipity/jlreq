@@ -765,7 +765,12 @@ let grid_span body count gap =
 
 type label_edge = Top_outer | Top_center | Bottom_outer | Bottom_center | Fore_edge
 
+module Leaf_set = Set.Make (Int)
+
 type page_copy = {
+  hidden_heads : Leaf_set.t;
+  hidden_numbers : Leaf_set.t;
+  centered_numbers : Leaf_set.t;
   head_position : label_edge;
   number_position : label_edge;
   clearance : int option;
@@ -778,7 +783,14 @@ type page_copy = {
 }
 
 let page_copy value =
-  closed "labels" value [ "odd_head"; "even_head"; "page_number"; "head_position"; "number_position"; "gap"; "inset"; "pair_spacing"; "number_clearance" ];
+  closed "labels" value [ "odd_head"; "even_head"; "page_number"; "head_position"; "number_position"; "gap"; "inset"; "pair_spacing"; "number_clearance";
+    "omit_heads_on"; "omit_numbers_on"; "bottom_center_numbers_on" ];
+  let leaves name =
+    let add seen v =
+      let n = integer name v in
+      if n <= 0 || Leaf_set.mem n seen then fail "invalid page number";
+      Leaf_set.add n seen in
+    List.fold_left add Leaf_set.empty (optional_array "labels" value name) in
   let size data =
     let result = size_of_json "label" data in
     if result.Model.inline <= 0 || result.Model.block <= 0 then fail "invalid label size";
@@ -818,7 +830,8 @@ let page_copy value =
     | None | Some (Some "adjacent") -> false
     | _ -> fail "invalid number clearance" in
   { odd_head; even_head; page_number; head_position; number_position; clearance; label_inset;
-    narrow_pair; allow_adjacent }
+    narrow_pair; allow_adjacent; hidden_heads = leaves "omit_heads_on";
+    hidden_numbers = leaves "omit_numbers_on"; centered_numbers = leaves "bottom_center_numbers_on" }
 
 type page_grid = {
   labels : page_copy option;
@@ -2194,8 +2207,10 @@ let label_pages plan response =
         let number = integer_field "page" item "number" in
         let recto = number mod 2 = 1 in
         let left = recto = grid.vertical in
-        let head = if recto then copy.odd_head else copy.even_head in
-        let title = copy.head_position and folio = copy.number_position in
+        let head = if Leaf_set.mem number copy.hidden_heads then None
+          else if recto then copy.odd_head else copy.even_head in
+        let title = copy.head_position in
+        let folio = if Leaf_set.mem number copy.centered_numbers then Bottom_center else copy.number_position in
         let place head numeral =
           let fore = (Option.is_some head && title = Fore_edge) ||
                      (Option.is_some numeral && folio = Fore_edge) in
@@ -2249,7 +2264,8 @@ let label_pages plan response =
             let u,v,a,b = if fore then y,x,h,w else x,y,w,h in
             v <= edge && edge < v+b && u < start+size.Model.inline && start < u+a in
           List.exists adjacent objects in
-        let numeral = match copy.page_number, By_page.find_opt number marks with
+        let visible = if Leaf_set.mem number copy.hidden_numbers then None else copy.page_number in
+        let numeral = match visible, By_page.find_opt number marks with
           | Some size, Some objects when not copy.allow_adjacent && beside size objects -> None
           | value, _ -> value in
         place head numeral

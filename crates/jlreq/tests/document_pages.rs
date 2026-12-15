@@ -123,9 +123,13 @@ fn printed_labels_apply_page_exceptions_without_losing_the_saved_heads() -> Resu
 fn printed_labels_reject_zero_and_repeated_page_exceptions() -> Result<(), FixtureError> {
     let labels = jlreq::PageLabels::try_new(8.0)?;
     for pages in [&[0_usize][..], &[2, 1, 2][..]] {
-        ensure!(labels.clone().omit_running_heads_on(pages).is_err());
-        ensure!(labels.clone().omit_page_numbers_on(pages).is_err());
-        ensure!(labels.clone().with_bottom_center_numbers_on(pages).is_err());
+        for result in [
+            labels.clone().omit_running_heads_on(pages),
+            labels.clone().omit_page_numbers_on(pages),
+            labels.clone().with_bottom_center_numbers_on(pages),
+        ] {
+            ensure!(matches!(result,Err(e) if e.code()=="document.invalid-page-labels"));
+        }
     }
     Ok(())
 }

@@ -401,6 +401,9 @@ pub(crate) enum LabelInset {
 /// Running head text and the character size for both page labels.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageLabels {
+    pub(crate) hidden_heads: Vec<usize>,
+    pub(crate) hidden_numbers: Vec<usize>,
+    pub(crate) centered_numbers: Vec<usize>,
     pub(crate) positions: (crate::LabelPosition, crate::LabelPosition),
     pub(crate) gap: Option<jlreq_core::BlockExtent>,
     pub(crate) inset: LabelInset,
@@ -434,9 +437,77 @@ impl PageLabels {
             gap: None,
             inset: LabelInset::Automatic,
             show_numbers: true,
+            hidden_heads: Vec::new(),
+            hidden_numbers: Vec::new(),
+            centered_numbers: Vec::new(),
             narrow: false,
             allow_adjacent: false,
         }
+    }
+
+    fn selected_pages(pages: &[usize]) -> Result<Vec<usize>, LayoutError> {
+        let mut leaves = pages.to_vec();
+        leaves.sort_unstable();
+        if leaves.first() == Some(&0) || !leaves.is_sorted_by(|a, b| a < b) {
+            return Err(LayoutError::invalid_document(
+                "document.invalid-page-labels",
+                None,
+                "use each positive page number once per list",
+            ));
+        }
+        Ok(leaves)
+    }
+
+    /// Omit the running head on the listed physical pages.
+    ///
+    /// Count blank pages from page one.
+    /// Replace the current list.
+    ///
+    /// # Errors
+    ///
+    /// A zero or repeated page number is invalid.
+    pub fn omit_running_heads_on(mut self, pages: &[usize]) -> Result<Self, LayoutError> {
+        self.hidden_heads = Self::selected_pages(pages)?;
+        Ok(self)
+    }
+
+    /// Hide selected page numbers and keep the count.
+    ///
+    /// Count blank pages from page one.
+    /// Replace the current list.
+    ///
+    /// # Errors
+    ///
+    /// A zero or repeated page number is invalid.
+    pub fn omit_page_numbers_on(mut self, pages: &[usize]) -> Result<Self, LayoutError> {
+        self.hidden_numbers = Self::selected_pages(pages)?;
+        Ok(self)
+    }
+
+    /// Move selected numbers to the bottom center before checking for adjacent figures.
+    ///
+    /// Count blank pages from page one.
+    /// Replace the current list.
+    /// Hidden numbers stay hidden.
+    ///
+    /// # Errors
+    ///
+    /// A zero or repeated page number is invalid.
+    pub fn with_bottom_center_numbers_on(mut self, pages: &[usize]) -> Result<Self, LayoutError> {
+        self.centered_numbers = Self::selected_pages(pages)?;
+        Ok(self)
+    }
+
+    pub(crate) fn number_position(&self, page: usize) -> crate::LabelPosition {
+        if self.centered_numbers.binary_search(&page).is_ok() {
+            crate::LabelPosition::BottomCenter
+        } else {
+            self.positions.1
+        }
+    }
+
+    pub(crate) fn prints_number(&self, page: usize) -> bool {
+        self.show_numbers && self.hidden_numbers.binary_search(&page).is_err()
     }
 
     /// Keep a number beside an illustration or table unless their boxes overlap.
@@ -494,11 +565,12 @@ impl PageLabels {
 
     pub(crate) const fn measured(
         &self,
+        position: crate::LabelPosition,
         head: Option<jlreq_core::Size>,
         number: Option<jlreq_core::Size>,
     ) -> jlreq_core::PageLabels {
-        let mut labels = jlreq_core::PageLabels::new(head, number)
-            .with_positions(self.positions.0, self.positions.1);
+        let mut labels =
+            jlreq_core::PageLabels::new(head, number).with_positions(self.positions.0, position);
         labels = match self.inset {
             LabelInset::Automatic => labels,
             LabelInset::Flush => labels.with_inset(false),
@@ -539,7 +611,9 @@ impl PageLabels {
     /// Text intended for a numbered page before the blank page rule applies.
     #[must_use]
     pub fn running_head(&self, page: usize) -> Option<&str> {
-        if page.is_multiple_of(2) {
+        if self.hidden_heads.binary_search(&page).is_ok() {
+            None
+        } else if page.is_multiple_of(2) {
             self.even.as_deref()
         } else {
             self.odd.as_deref()
