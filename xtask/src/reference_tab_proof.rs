@@ -3217,6 +3217,177 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn ocaml_geometry_changes() -> [(&'static str, &'static str); 18] {
+        [
+            (
+                "| \"vertical-rl\" -> (block, inline)",
+                "| \"vertical-rl\" -> (inline, block)",
+            ),
+            ("product gap (count - 1)", "product gap count"),
+            (
+                "Int64.compare total 2147483647L > 0",
+                "Int64.compare total 2147483647L >= 0",
+            ),
+            (
+                "\"orphan_minimum_lines\"; \"widow_minimum_lines\"; \"labels\"",
+                "\"orphan_minimum_lines\"; \"widow_minimum_lines\"; \"labels\"; \"x\"",
+            ),
+            (
+                "if value < minimum then fail \"invalid page field\"",
+                "if value <= minimum then fail \"invalid page field\"",
+            ),
+            (
+                "let columns = field 1 \"columns\"",
+                "let columns = field 0 \"columns\"",
+            ),
+            (
+                "let line_gap = field 0 \"line_gap\"",
+                "let line_gap = field 1 \"line_gap\"",
+            ),
+            ("grid_span em characters 0", "grid_span em characters 1"),
+            (
+                "grid_span measure columns column_gap",
+                "grid_span measure capacity line_gap",
+            ),
+            (
+                "grid_span em capacity line_gap",
+                "grid_span em columns column_gap",
+            ),
+            (
+                "if n < 1 || n > 65535 then fail \"invalid line minimum\"",
+                "if n < 1 || n > 65536 then fail \"invalid line minimum\"",
+            ),
+            (
+                "let orphan_lines = limit \"orphan_minimum_lines\"",
+                "let orphan_lines = limit \"widow_minimum_lines\"",
+            ),
+            (
+                "Option.map page_copy (object_field \"page\" page \"labels\")",
+                "Option.map page_copy (object_field \"page\" body \"labels\")",
+            ),
+            (
+                "\"width\", Json.of_int width); (\"height\", Json.of_int height",
+                "\"width\", Json.of_int height); (\"height\", Json.of_int width",
+            ),
+            (
+                "column_step = measure + column_gap",
+                "column_step = measure + line_gap",
+            ),
+            (
+                "\"vertical-rl\";\n      columns;",
+                "\"horizontal-tb\";\n      columns;",
+            ),
+            ("(measure, grid, Some plan)", "(em, grid, Some plan)"),
+            (
+                "try check ()\n  with Invalid _ | Normalize.Invalid _ | Style.Invalid _ -> fail \"%s\" reason",
+                "try check ()\n  with Invalid _ | Normalize.Invalid _ -> fail \"%s\" reason",
+            ),
+        ]
+    }
+
+    fn ocaml_copy_changes() -> [(&'static str, &'static str); 16] {
+        [
+            (
+                "\"omit_heads_on\"; \"omit_numbers_on\"; \"bottom_center_numbers_on\"",
+                "\"omit_heads_on\"; \"omit_numbers_on\"; \"center_numbers_on\"",
+            ),
+            (
+                "n <= 0 || Leaf_set.mem n seen",
+                "n < 0 || Leaf_set.mem n seen",
+            ),
+            ("Leaf_set.add n seen", "Leaf_set.add 1 seen"),
+            (
+                "result.Model.inline <= 0 || result.Model.block <= 0",
+                "result.Model.inline < 0 || result.Model.block <= 0",
+            ),
+            (
+                "if String.equal text \"\" then fail \"empty running head\"",
+                "if String.equal text \" \" then fail \"empty running head\"",
+            ),
+            (
+                "even_head = read \"even_head\" title",
+                "even_head = read \"odd_head\" title",
+            ),
+            (
+                "Option.is_some even_head || Option.is_none page_number",
+                "Option.is_some even_head && Option.is_none page_number",
+            ),
+            (
+                "Some \"fore-edge\" -> Fore_edge",
+                "Some \"fore-edge\" -> Top_outer",
+            ),
+            (
+                "Option.value ~default:Top_outer (read \"head_position\" edge)",
+                "Option.value ~default:Bottom_outer (read \"head_position\" edge)",
+            ),
+            (
+                "if n < 0 then fail \"negative gap\"",
+                "if n <= 0 then fail \"negative gap\"",
+            ),
+            ("else fail \"invalid inset\"", "else false"),
+            (
+                "Some (Some \"one-and-half\") -> true",
+                "Some (Some \"one-and-half\") -> false",
+            ),
+            (
+                "Some (Some \"overlap\") -> true",
+                "Some (Some \"overlap\") -> false",
+            ),
+            (
+                "hidden_numbers = leaves \"omit_numbers_on\"",
+                "hidden_numbers = leaves \"omit_heads_on\"",
+            ),
+            (
+                "if not (Int64.equal (Int64.of_int native) number) then",
+                "if Int64.equal (Int64.of_int native) number then",
+            ),
+            (
+                "if not (List.mem name accepted) then",
+                "if List.mem name accepted then",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn typed_page_geometry_preserves_the_axes_line_limits_and_running_heads() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-page-geometry").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("page geometry");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = ocaml_geometry_changes();
+        for (before, after) in changes.into_iter().chain(ocaml_copy_changes()) {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes())
+                .expect("change page reader");
+            assert!(
+                extract("json")
+                    .expect_err("unverified page geometry")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let direction = extract("page-direction").expect("axes");
+        assert_eq!(direction, "page-direction\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse axes");
+        let flipped = extract("page-direction").expect("reversed axes");
+        assert_eq!(flipped, "page-direction\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore axes");
+        let restored = extract("page-direction").expect("restored axes");
+        assert_eq!(restored, direction);
+    }
+
     fn ocaml_grid_changes() -> [(&'static str, &'static str); 14] {
         [
             (
