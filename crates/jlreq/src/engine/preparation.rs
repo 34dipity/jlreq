@@ -655,7 +655,7 @@ pub(super) fn validate_call(
     let notes = document
         .blocks
         .iter()
-        .filter_map(crate::DocumentBlock::footnote)
+        .filter_map(crate::DocumentBlock::note_anchor)
         .count();
     if options.page_format.is_none()
         && (notes != 0

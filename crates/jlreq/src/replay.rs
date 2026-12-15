@@ -520,6 +520,9 @@ fn write_records(out: &mut String, document: &Document) {
             field_quoted(out, BlockField::Target, anchor.block_id());
             field_usize(out, BlockField::Offset, anchor.offset());
         }
+        if let Some(note) = block.endnote() {
+            write_endnote(out, note);
+        }
         if let Some(title) = block.inline_heading() {
             write_inline_heading(out, title);
         }
@@ -551,6 +554,24 @@ fn write_records(out: &mut String, document: &Document) {
     write_breaks(out, document);
     for construct in &document.constructs {
         write_construct(out, construct);
+    }
+}
+
+fn write_endnote(out: &mut String, note: &crate::Endnote) {
+    field_quoted(out, BlockField::Endnote, note.anchor().block_id());
+    field_usize(out, BlockField::Offset, note.anchor().offset());
+    if let Some(count) = note.format.first_line_characters() {
+        field_i32(out, BlockField::FirstLine, count);
+    }
+    if note.format.continuation_indent() == 1_i32 {
+        field_i32(out, BlockField::Continuation, 1);
+    }
+    if let Some(gap) = note.format.requested_line_gap() {
+        field_i32(
+            out,
+            BlockField::LineGap,
+            crate::units::raw_block_extent(gap),
+        );
     }
 }
 
@@ -1285,6 +1306,9 @@ named!(BlockField {
     LineGap => "line-gap",
     Compact => "compact-foot",
     Target => "footnote-of",
+    Endnote => "endnote-of",
+    FirstLine => "first-line-characters",
+    Continuation => "continuation-indent",
     Offset => "offset",
     Span => "line-span",
     Columns => "column-span",
@@ -2222,8 +2246,59 @@ fn read_image(rest: &str) -> Result<crate::document::Anchored<crate::Illustratio
     })
 }
 
+fn read_endnote(
+    fields: &Fields<'_, BlockField>,
+    target: &str,
+) -> Result<crate::document::BlockRole, LayoutError> {
+    use BlockField as Key;
+    if read_heading(fields)?.is_some()
+        || [
+            Key::Heading,
+            Key::Target,
+            Key::Gap,
+            Key::Indent,
+            Key::Compact,
+        ]
+        .into_iter()
+        .any(|key| fields.get(key).is_some())
+    {
+        return Err(malformed(
+            "an endnote cannot also be a heading or a footnote",
+        ));
+    }
+    let byte = fields
+        .get(Key::Offset)
+        .ok_or_else(|| malformed("an endnote requires an offset"))?;
+    let mut note = crate::Endnote::new(crate::Anchor::new(target, number(byte)?));
+    if let Some(n) = fields.get(Key::FirstLine) {
+        note = note.with_first_line_characters(number(n)?)?;
+    }
+    match fields.get(Key::Continuation) {
+        None | Some("2") => {},
+        Some("1") => note = note.with_single_cell_indent(),
+        _ => {
+            return Err(malformed(
+                "an endnote continuation indent must be one or two cells",
+            ));
+        },
+    }
+    if let Some(n) = fields.get(Key::LineGap) {
+        note = note.gap(crate::units::block_extent(number(n)?))?;
+    }
+    Ok(crate::document::BlockRole::Endnote(note))
+}
+
 fn read_role(fields: &Fields<'_, BlockField>) -> Result<crate::document::BlockRole, LayoutError> {
     use crate::document::BlockRole;
+    if let Some(target) = fields.get(BlockField::Endnote) {
+        return read_endnote(fields, target);
+    }
+    if fields.get(BlockField::FirstLine).is_some() || fields.get(BlockField::Continuation).is_some()
+    {
+        return Err(malformed(
+            "endnote line lengths and indents require a target",
+        ));
+    }
     match (
         read_heading(fields)?,
         read_inline_heading(fields)?,

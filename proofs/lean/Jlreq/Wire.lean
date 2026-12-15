@@ -2735,4 +2735,38 @@ private theorem endnote_source_witness :
       some ("p",0) = none ∧ false = false ∧ ∃ stop, (0,stop) ∈ [(0,3)] :=
   endnote_source "n" false [(0,3)] (some ("p",0)) 0
 
+/-- A parsed endnote needs an offset and excludes all fields specific to other roles. -/
+def savedEndnote (conflict : Bool) (offset : Option Nat)
+    (first : Option Int) (indent : Option Nat) (gap : Option Int) :
+    Option (Nat × Option Int × Nat × Option Int) :=
+  if conflict then none else
+  match offset with
+  | none => none
+  | some atByte =>
+    if 0 < first.getD 1 ∧ first.getD 1 < 2147483648 ∧
+        (indent.getD 2 = 1 ∨ indent.getD 2 = 2) ∧
+        0 ≤ gap.getD 0 ∧ gap.getD 0 < 2147483648 then
+      some (atByte,first,indent.getD 2,gap)
+    else none
+
+/-- Reading the role preserves every chosen distance and defaults the hanging indent to two. -/
+theorem saved_endnote (conflict : Bool) (offset : Option Nat) (first : Option Int)
+    (indent : Option Nat) (gap : Option Int) (atByte : Nat) :
+    savedEndnote conflict offset first indent gap = some (atByte,first,indent.getD 2,gap) ↔
+      conflict = false ∧ offset = some atByte ∧
+        0 < first.getD 1 ∧ first.getD 1 < 2147483648 ∧
+        1 ≤ indent.getD 2 ∧ indent.getD 2 ≤ 2 ∧
+        0 ≤ gap.getD 0 ∧ gap.getD 0 < 2147483648 := by
+  cases conflict <;> cases offset <;> simp [savedEndnote]
+  omega
+
+/-- The shorter 52-cell line has a one-cell continuation and a three-point gap. -/
+private theorem saved_endnote_witness :
+    savedEndnote false (some 0) (some 52) (some 1) (some 192) = some (0,some 52,1,some 192) ↔
+      false = false ∧ some 0 = some 0 ∧
+        0 < (some (52 : Int)).getD 1 ∧ (some (52 : Int)).getD 1 < 2147483648 ∧
+        1 ≤ (some 1).getD 2 ∧ (some 1).getD 2 ≤ 2 ∧
+        0 ≤ (some (192 : Int)).getD 0 ∧ (some (192 : Int)).getD 0 < 2147483648 :=
+  saved_endnote false (some 0) (some 52) (some 1) (some 192) 0
+
 end Jlreq.Wire

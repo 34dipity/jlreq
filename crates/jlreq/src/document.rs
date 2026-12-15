@@ -744,6 +744,7 @@ pub(crate) enum BlockRole {
     Spanning(crate::SpanningHeading),
     Inline(crate::InlineHeading),
     Footnote(Anchor),
+    Endnote(crate::Endnote),
 }
 
 /// A named paragraph in the original source.
@@ -761,7 +762,10 @@ impl DocumentBlock {
         match self.role {
             BlockRole::Heading(title) => Some(title),
             BlockRole::Spanning(span) => Some(span.heading()),
-            BlockRole::Body | BlockRole::Inline(_) | BlockRole::Footnote(_) => None,
+            BlockRole::Body
+            | BlockRole::Inline(_)
+            | BlockRole::Footnote(_)
+            | BlockRole::Endnote(_) => None,
         }
     }
 
@@ -773,7 +777,8 @@ impl DocumentBlock {
             BlockRole::Body
             | BlockRole::Heading(_)
             | BlockRole::Inline(_)
-            | BlockRole::Footnote(_) => None,
+            | BlockRole::Footnote(_)
+            | BlockRole::Endnote(_) => None,
         }
     }
 
@@ -785,8 +790,27 @@ impl DocumentBlock {
             BlockRole::Body
             | BlockRole::Heading(_)
             | BlockRole::Spanning(_)
+            | BlockRole::Footnote(_)
+            | BlockRole::Endnote(_) => None,
+        }
+    }
+
+    /// The anchor and line format of an endnote.
+    #[must_use]
+    pub const fn endnote(&self) -> Option<&crate::Endnote> {
+        match &self.role {
+            BlockRole::Endnote(note) => Some(note),
+            BlockRole::Body
+            | BlockRole::Heading(_)
+            | BlockRole::Spanning(_)
+            | BlockRole::Inline(_)
             | BlockRole::Footnote(_) => None,
         }
+    }
+
+    pub(crate) fn note_anchor(&self) -> Option<&Anchor> {
+        self.footnote()
+            .or_else(|| self.endnote().map(crate::Endnote::anchor))
     }
 
     /// The reference in the body for a footnote paragraph.
@@ -794,7 +818,8 @@ impl DocumentBlock {
     pub const fn footnote(&self) -> Option<&Anchor> {
         match &self.role {
             BlockRole::Footnote(anchor) => Some(anchor),
-            BlockRole::Body
+            BlockRole::Endnote(_)
+            | BlockRole::Body
             | BlockRole::Heading(_)
             | BlockRole::Spanning(_)
             | BlockRole::Inline(_) => None,
@@ -880,6 +905,18 @@ impl<'a> References<'a> {
             .segment_str(text)
             .collect();
         Self { names, boundaries }
+    }
+
+    fn validate_notes(&self, blocks: &[DocumentBlock]) -> Result<(), LayoutError> {
+        for block in blocks {
+            if let Some(anchor) = block.note_anchor() {
+                let target = self.resolve(anchor)?;
+                if block.endnote().is_some() && target >= block.range.start {
+                    return Err(invalid_anchor());
+                }
+            }
+        }
+        Ok(())
     }
 
     fn resolve(&self, anchor: &Anchor) -> Result<usize, LayoutError> {
@@ -1201,6 +1238,26 @@ impl DocumentBuilder {
             id: id.into(),
             range,
             role: BlockRole::Inline(heading),
+        })
+    }
+
+    /// Place a note paragraph in source order after the body paragraph it cites.
+    /// Include the note number and its following space in the source range.
+    ///
+    /// # Errors
+    ///
+    /// Applies the same name and range checks as [`Self::paragraph`].
+    /// [`Self::build`] requires a cluster start in an earlier named body paragraph.
+    pub fn endnote(
+        &mut self,
+        id: impl Into<String>,
+        range: Range<usize>,
+        note: crate::Endnote,
+    ) -> Result<&mut Self, LayoutError> {
+        self.block(DocumentBlock {
+            id: id.into(),
+            range,
+            role: BlockRole::Endnote(note),
         })
     }
 
@@ -1652,14 +1709,12 @@ impl DocumentBuilder {
         validate_blocks(&self.text, &mut self.blocks, &self.images, &self.tables)?;
         let (images, tables) = if self.images.is_empty()
             && self.tables.is_empty()
-            && self.blocks.iter().all(|b| b.footnote().is_none())
+            && self.blocks.iter().all(|b| b.note_anchor().is_none())
         {
             (Vec::new(), Vec::new())
         } else {
             let refs = References::new(&self.text, &self.blocks);
-            for anchor in self.blocks.iter().filter_map(DocumentBlock::footnote) {
-                refs.resolve(anchor)?;
-            }
+            refs.validate_notes(&self.blocks)?;
             (refs.bind(self.images)?, refs.bind(self.tables)?)
         };
         self.spans.sort_by_key(|(range, _)| range.start);

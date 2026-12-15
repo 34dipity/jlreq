@@ -88,10 +88,21 @@ Supply its byte range in the full source, excluding the paragraph separator.
 Use `heading`, `spanning_heading`, or `inline_heading` to register a heading with its own range.
 A run-in or cut-in heading shares space with the paragraph that follows it.
 
-Use `Anchor::new` to attach a footnote, illustration, or table to a body cluster.
+Use `Anchor::new` to attach a footnote, endnote, illustration, or table to a body cluster.
 Pass the name of the body paragraph and the byte offset of the cluster within the paragraph.
 A footnote has its own range in the source.
 For figures and tables, supply measured dimensions and keep the artwork and cell content for drawing.
+
+Call `DocumentBuilder::endnote` with a name, a source range, and an `Endnote::new(anchor)` value.
+Place the note after the paragraph it cites and include the note number and space in the text.
+The initial font size of the note sets the cell size for its hanging indent.
+For a 387-point line with 9-point body text and 7-point notes, the default first line fits 53 characters.
+Use `with_first_line_characters(52)` for the shorter line in [JLReq §4.2.4](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_endnotes_in_vertical_writing_mode_or_horizontal_writing_mode).
+Use `with_single_cell_indent` to add one cell of indent on later lines and `with_line_gap` to choose the space between lines.
+
+`DocumentLayout::endnotes` and `DocumentLayout::footnotes` return separate lists of fragments in reading order.
+Each fragment gives its page, column, and range of lines.
+Follow `previous` and `next` within the same list when a note spans columns or pages.
 
 `DocumentBuilder::page_labels` accepts a `PageLabels` value.
 Count pages from one, including blank pages, when calling `omit_running_heads_on`, `omit_page_numbers_on`, or `with_bottom_center_numbers_on`.
@@ -103,6 +114,9 @@ Use `caret_page` to locate a caret by byte offset and affinity.
 Pass the page number to `hit_test_on_page` or `selection_rects_on_page` to disambiguate coordinates that recur on different pages.
 
 `replay::write_document` saves the grid, labels, and references in `jlreq.replay/2`.
+A block record with `endnote-of` and `offset` cites an earlier body paragraph.
+Optional `first-line-characters` and `continuation-indent` count note cells.
+The `line-gap` field uses the same 26.6 fixed-point units as the page grid.
 The reader also accepts continuous layouts in `jlreq.replay/1`.
 
 ## Renderer-facing results

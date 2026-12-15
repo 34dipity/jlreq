@@ -70,6 +70,24 @@ impl Endnote {
         Ok(self)
     }
 
+    /// Requested length in endnote cells, or `None` for the closest whole-cell fit.
+    #[must_use]
+    pub const fn first_line_characters(self) -> Option<i32> {
+        self.first
+    }
+
+    /// Number of additional note cells at the start of a continuation line.
+    #[must_use]
+    pub const fn continuation_indent(self) -> i32 {
+        if self.single { 1 } else { 2 }
+    }
+
+    /// Explicit gap, or `None` to derive the gap from the body grid.
+    #[must_use]
+    pub const fn requested_line_gap(self) -> Option<BlockExtent> {
+        self.gap
+    }
+
     /// Return the chosen gap or half the body line gap rounded up.
     #[must_use]
     pub fn line_gap(self, grid: PageGrid) -> BlockExtent {

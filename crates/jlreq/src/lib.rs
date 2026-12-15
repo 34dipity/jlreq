@@ -73,7 +73,10 @@ pub use options::{
     Alignment, BaseDirection, FontVariation, GlyphScale, LayoutOptions, OpenTypeFeature,
     OpenTypeTag, ResourceLimits, RubyScale, TabAlignment, TabStop, Widow, WritingMode,
 };
-pub use pages::{FootnoteFragment, Page, PageColumn, PageFormat, PageLabel, PageLabels, Spread};
+pub use pages::{
+    Endnote, FootnoteFragment, NoteFragment, Page, PageColumn, PageFormat, PageLabel, PageLabels,
+    Spread,
+};
 pub use result::{
     Affinity, AnnotationSource, Diagnostic, DiagnosticSeverity, GlyphPlacement, GlyphTransform,
     HitTest, Point, Rect, TextLayout, TextLine, Trim,

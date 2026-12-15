@@ -2086,13 +2086,13 @@ mod tests {
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
             "crates/jlreq/src/engine/layout.rs",
-            "pages.with_inline_heading(measured.len(), title)?",
             "pages.with_inline_heading(index, title)?",
+            "pages.with_inline_heading(0, title)?",
         ),
         (
             "crates/jlreq/src/engine/layout.rs",
-            "block.and_then(crate::DocumentBlock::inline_heading)",
-            "block.and_then(crate::DocumentBlock::heading)",
+            "if let Some(title) = block.inline_heading() {",
+            "if let Some(title) = block.heading() {",
         ),
         (
             "crates/jlreq-conformance/src/footnotes.rs",
@@ -3050,8 +3050,8 @@ mod tests {
         ),
         (
             "crates/jlreq/src/engine/layout/footnotes.rs",
-            "r.position.column(), r.note.is_some()",
-            "r.position.column(), r.note.is_none()",
+            "matches!(r.source, Source::Footnote(..))",
+            "!matches!(r.source, Source::Footnote(..))",
         ),
         (
             "crates/jlreq/src/engine/layout/footnotes.rs",
@@ -5511,12 +5511,12 @@ mod tests {
         grid_rejects(&[
             (
                 "crates/jlreq/src/engine/layout.rs",
-                "block.and_then(crate::DocumentBlock::spanning_heading)",
-                "block.and_then(crate::DocumentBlock::heading)",
+                "if let Some(title) = block.spanning_heading() {",
+                "if let Some(title) = block.heading() {",
             ),
             (
                 "crates/jlreq/src/engine/layout.rs",
-                "pages.with_spanning_heading(measured.len(), title)?",
+                "pages.with_spanning_heading(index, title)?",
                 "pages.with_spanning_heading(0, title)?",
             ),
             (
@@ -5526,8 +5526,8 @@ mod tests {
             ),
             (
                 "crates/jlreq/src/engine/layout/footnotes.rs",
-                ".sort_by_key(|r| (r.position.page(), r.position.column(), r.note.is_some()))",
-                ".sort_by_key(|r| (r.position.column(), r.position.page(), r.note.is_some()))",
+                "r.position.page(),\n                r.position.column(),",
+                "r.position.column(),\n                r.position.page(),",
             ),
         ]);
     }
@@ -6739,6 +6739,121 @@ mod tests {
                 ),
             ],
         )]);
+    }
+
+    #[test]
+    fn replay_checks_endnote_targets_and_exclusive_fields() {
+        wire_rejects(&[
+            (
+                "crates/jlreq/src/replay.rs",
+                &[
+                    (
+                        "if let Some(note) = block.endnote() {",
+                        "if let Some(note) = block.endnote().filter(|_|false) {",
+                    ),
+                    (
+                        "note.format.continuation_indent() == 1_i32",
+                        "note.format.continuation_indent() == 2_i32",
+                    ),
+                    ("note.format.requested_line_gap()", "None"),
+                    (
+                        ".get(Key::Offset)\n        .ok_or_else(|| malformed(\"an endnote requires an offset\"))?",
+                        ".get(Key::Offset).unwrap_or(\"0\")",
+                    ),
+                    (
+                        "Some(\"1\") => note = note.with_single_cell_indent(),",
+                        "Some(\"1\") => {},",
+                    ),
+                    ("Key::Target,\n            Key::Gap,", "Key::Gap,"),
+                    (
+                        "if fields.get(BlockField::FirstLine).is_some()",
+                        "if fields.get(BlockField::FirstLine).is_none()",
+                    ),
+                    (
+                        "note.with_first_line_characters(number(n)?)?",
+                        "note.with_first_line_characters(1)?",
+                    ),
+                    (
+                        "note.gap(crate::units::block_extent(number(n)?))?",
+                        "note.gap(crate::units::block_extent(0))?",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq/src/document.rs",
+                &[
+                    ("target >= block.range.start", "target < block.range.start"),
+                    ("refs.validate_notes(&self.blocks)?;", ""),
+                    ("&& boundaries.binary_search(byte).is_ok()", ""),
+                    (
+                        ".all(|b| b.note_anchor().is_none())",
+                        ".all(|b| b.footnote().is_none())",
+                    ),
+                    ("role: BlockRole::Endnote(note),", "role: BlockRole::Body,"),
+                ],
+            ),
+            (
+                "crates/jlreq/src/pages.rs",
+                &[
+                    ("self.format = self.format.with_single_cell_indent();", ""),
+                    (
+                        "self.format.with_first_line_characters(count)?",
+                        "self.format.with_first_line_characters(1)?",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn endnote_rows_belong_to_the_measured_block() {
+        grid_rejects(&[
+            (
+                "crates/jlreq/src/engine/preparation.rs",
+                ".filter_map(crate::DocumentBlock::note_anchor)",
+                ".filter_map(crate::DocumentBlock::footnote)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "pages = reserve_block(pages, measured.len(), named)?;",
+                "pages = reserve_block(pages, index, named)?;",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "pages.with_endnote(index, note.format)?",
+                "pages.with_endnote(0, note.format)?",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                ".and_then(crate::DocumentBlock::endnote)",
+                ".and_then(crate::DocumentBlock::footnote)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "placed.add((rows, endnote), &result, &mut notes)?",
+                "placed.add((rows, None), &result, &mut notes)?",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "endnotes: self.endnotes,",
+                "endnotes: Vec::new(),",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/footnotes.rs",
+                "endnote.map_or(Source::Body, Source::Endnote)",
+                "Source::Body",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/footnotes.rs",
+                "ends.entry(id).or_default()",
+                "ends.entry(0).or_default()",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/footnotes.rs",
+                "&mut state.endnotes,",
+                "&mut state.footnotes,",
+            ),
+        ]);
     }
 
     #[test]

@@ -16,6 +16,7 @@ const MODEL: &str = "proofs/lean/Jlreq/Wire.lean";
 const fn bindings() -> &'static [(&'static str, &'static str)] {
     &[
         ("shared_role", "read_role"),
+        ("saved_endnote", "read_endnote"),
         ("saved_spacing", "read_inline_heading"),
         ("saved_span", "read_heading"),
         ("positive_unit", "positive_unit"),
@@ -111,6 +112,8 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
 }
 
 fn saved_titles(tree: &Tree) -> Result<(), Error> {
+    primitives(required(tree, "crates/jlreq/src/document.rs")?, NOTE_SOURCE)?;
+    primitives(required(tree, "crates/jlreq/src/pages.rs")?, NOTE_ROLE)?;
     let source = required(tree, "crates/jlreq/src/replay.rs")?;
     for (compact, selected) in [
         ("compact.is_none()", "compact.isNone"),
@@ -128,6 +131,314 @@ fn saved_titles(tree: &Tree) -> Result<(), Error> {
     Err(Error::Unsupported("replay heading and reference fields"))
 }
 
+const NOTE_SOURCE: &str = r#"
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum BlockRole {
+    Body,
+    Heading(crate::BlockHeading),
+    Spanning(crate::SpanningHeading),
+    Inline(crate::InlineHeading),
+    Footnote(Anchor),
+    Endnote(crate::Endnote),
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentBlock {
+    pub(crate) id: String,
+    pub(crate) role: BlockRole,
+    pub(crate) range: Range<usize>,
+}
+impl DocumentBlock {
+    #[must_use]
+    pub const fn heading(&self) -> Option<crate::BlockHeading> {
+        match self.role {
+            BlockRole::Heading(title) => Some(title),
+            BlockRole::Spanning(span) => Some(span.heading()),
+            BlockRole::Body
+            | BlockRole::Inline(_)
+            | BlockRole::Footnote(_)
+            | BlockRole::Endnote(_) => None,
+        }
+    }
+    #[must_use]
+    pub const fn spanning_heading(&self) -> Option<crate::SpanningHeading> {
+        match self.role {
+            BlockRole::Spanning(span) => Some(span),
+            BlockRole::Body
+            | BlockRole::Heading(_)
+            | BlockRole::Inline(_)
+            | BlockRole::Footnote(_)
+            | BlockRole::Endnote(_) => None,
+        }
+    }
+    #[must_use]
+    pub const fn inline_heading(&self) -> Option<crate::InlineHeading> {
+        match self.role {
+            BlockRole::Inline(title) => Some(title),
+            BlockRole::Body
+            | BlockRole::Heading(_)
+            | BlockRole::Spanning(_)
+            | BlockRole::Footnote(_)
+            | BlockRole::Endnote(_) => None,
+        }
+    }
+    #[must_use]
+    pub const fn endnote(&self) -> Option<&crate::Endnote> {
+        match &self.role {
+            BlockRole::Endnote(note) => Some(note),
+            BlockRole::Body
+            | BlockRole::Heading(_)
+            | BlockRole::Spanning(_)
+            | BlockRole::Inline(_)
+            | BlockRole::Footnote(_) => None,
+        }
+    }
+    pub(crate) fn note_anchor(&self) -> Option<&Anchor> {
+        self.footnote()
+            .or_else(|| self.endnote().map(crate::Endnote::anchor))
+    }
+    #[must_use]
+    pub const fn footnote(&self) -> Option<&Anchor> {
+        match &self.role {
+            BlockRole::Footnote(anchor) => Some(anchor),
+            BlockRole::Endnote(_)
+            | BlockRole::Body
+            | BlockRole::Heading(_)
+            | BlockRole::Spanning(_)
+            | BlockRole::Inline(_) => None,
+        }
+    }
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    #[must_use]
+    pub fn range(&self) -> Range<usize> {
+        self.range.clone()
+    }
+}
+impl<'a> References<'a> {
+    fn new(text: &str, blocks: &'a [DocumentBlock]) -> Self {
+        let names = blocks
+            .iter()
+            .filter(|block| matches!(block.role, BlockRole::Body))
+            .map(|block| (block.id(), &block.range))
+            .collect();
+        let boundaries = icu_segmenter::GraphemeClusterSegmenter::new()
+            .segment_str(text)
+            .collect();
+        Self { names, boundaries }
+    }
+    fn validate_notes(&self, blocks: &[DocumentBlock]) -> Result<(), LayoutError> {
+        for block in blocks {
+            if let Some(anchor) = block.note_anchor() {
+                let target = self.resolve(anchor)?;
+                if block.endnote().is_some() && target >= block.range.start {
+                    return Err(invalid_anchor());
+                }
+            }
+        }
+        Ok(())
+    }
+    fn resolve(&self, anchor: &Anchor) -> Result<usize, LayoutError> {
+        let span = self
+            .names
+            .get(anchor.block_id())
+            .ok_or_else(invalid_anchor)?;
+        Self::resolve_in(span, &self.boundaries, anchor.offset()).ok_or_else(invalid_anchor)
+    }
+    fn resolve_in(span: &Range<usize>, boundaries: &[usize], offset: usize) -> Option<usize> {
+        span.start
+            .checked_add(offset)
+            .filter(|byte| span.contains(byte) && boundaries.binary_search(byte).is_ok())
+    }
+    fn bind<T>(&self, items: Vec<Anchored<T>>) -> Result<Vec<(Anchored<T>, usize)>, LayoutError> {
+        items
+            .into_iter()
+            .map(|item| self.resolve(&item.anchor).map(|offset| (item, offset)))
+            .collect()
+    }
+}
+impl DocumentBuilder {
+    pub fn endnote(
+        &mut self,
+        id: impl Into<String>,
+        range: Range<usize>,
+        note: crate::Endnote,
+    ) -> Result<&mut Self, LayoutError> {
+        self.block(DocumentBlock {
+            id: id.into(),
+            range,
+            role: BlockRole::Endnote(note),
+        })
+    }
+    pub fn footnote(
+        &mut self,
+        id: impl Into<String>,
+        range: Range<usize>,
+        anchor: Anchor,
+    ) -> Result<&mut Self, LayoutError> {
+        self.block(DocumentBlock {
+            id: id.into(),
+            range,
+            role: BlockRole::Footnote(anchor),
+        })
+    }
+    pub(crate) fn block(&mut self, block: DocumentBlock) -> Result<&mut Self, LayoutError> {
+        if block.id.is_empty() {
+            return Err(LayoutError::invalid_document(
+                "document.invalid-block-id",
+                Some(block.range),
+                "a block needs a nonempty name",
+            ));
+        }
+        if block.range.is_empty() || self.text.get(block.range()).is_none() {
+            return Err(invalid_block_range(block.range));
+        }
+        self.blocks.push(block);
+        Ok(self)
+    }
+    pub fn build(mut self) -> Result<Document, LayoutError> {
+        validate_blocks(&self.text, &mut self.blocks, &self.images, &self.tables)?;
+        let (images, tables) = if self.images.is_empty()
+            && self.tables.is_empty()
+            && self.blocks.iter().all(|b| b.note_anchor().is_none())
+        {
+            (Vec::new(), Vec::new())
+        } else {
+            let refs = References::new(&self.text, &self.blocks);
+            refs.validate_notes(&self.blocks)?;
+            (refs.bind(self.images)?, refs.bind(self.tables)?)
+        };
+        self.spans.sort_by_key(|(range, _)| range.start);
+        self.paragraph_styles.sort_by_key(|(range, _)| range.start);
+        self.constructs.sort_by_key(|construct| {
+            let range = construct.range();
+            (range.start, range.end)
+        });
+        self.mandatory_breaks.sort_unstable();
+        self.mandatory_breaks.dedup();
+        self.discretionary_breaks.sort_unstable();
+        self.discretionary_breaks.dedup();
+        self.prohibited_breaks.sort_unstable();
+        self.prohibited_breaks.dedup();
+        if let Some(offset) = self
+            .mandatory_breaks
+            .iter()
+            .chain(self.discretionary_breaks.iter())
+            .find(|offset| self.prohibited_breaks.binary_search(offset).is_ok())
+        {
+            return Err(LayoutError::invalid_document(
+                "document.conflicting-break",
+                Some(*offset..*offset),
+                "an offset cannot be both a requested and a prohibited break",
+            ));
+        }
+        for construct in &self.constructs {
+            if let DocumentConstruct::Ruby {
+                kind,
+                base,
+                annotation,
+                runs,
+                ..
+            } = construct
+            {
+                validate_ruby_runs(
+                    &self.text,
+                    base,
+                    annotation,
+                    RubyRunInput { kind: *kind, runs },
+                )?;
+            }
+        }
+        Ok(Document {
+            labels: self.labels,
+            images,
+            tables,
+            blocks: self.blocks,
+            text: self.text,
+            spans: self.spans,
+            paragraph_styles: self.paragraph_styles,
+            constructs: self.constructs,
+            mandatory_breaks: self.mandatory_breaks,
+            discretionary_breaks: self.discretionary_breaks,
+            prohibited_breaks: self.prohibited_breaks,
+        })
+    }
+}
+fn validate_blocks(
+    text: &str,
+    blocks: &mut [DocumentBlock],
+    images: &[Anchored<Illustration>],
+    tables: &[Anchored<Table>],
+) -> Result<(), LayoutError> {
+    let mut ids = std::collections::BTreeSet::new();
+    for block in blocks.iter() {
+        check_name(block.id(), Some(block.range()), &mut ids)?;
+    }
+    for picture in images {
+        check_name(&picture.id, None, &mut ids)?;
+    }
+    for table in tables {
+        check_name(&table.id, None, &mut ids)?;
+    }
+    blocks.sort_by_key(|block| block.range.start);
+    let mut ranges = paragraph_ranges(text);
+    for block in blocks {
+        if !ranges.any(|range| range == block.range) {
+            return Err(invalid_block_range(block.range()));
+        }
+    }
+    Ok(())
+}
+"#;
+
+const NOTE_ROLE: &str = r"
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Endnote {
+    anchor: crate::Anchor,
+    pub(crate) format: jlreq_core::Endnote,
+}
+impl Endnote {
+    #[must_use]
+    pub const fn new(anchor: crate::Anchor) -> Self {
+        Self {
+            anchor,
+            format: jlreq_core::Endnote::new(),
+        }
+    }
+    #[must_use]
+    pub const fn anchor(&self) -> &crate::Anchor {
+        &self.anchor
+    }
+    pub fn with_first_line_characters(mut self, count: i32) -> Result<Self, LayoutError> {
+        self.format = self.format.with_first_line_characters(count)?;
+        Ok(self)
+    }
+    #[must_use]
+    pub const fn with_single_cell_indent(mut self) -> Self {
+        self.format = self.format.with_single_cell_indent();
+        self
+    }
+    pub fn with_line_gap(self, gap: f32) -> Result<Self, LayoutError> {
+        self.gap(block_extent(non_negative(gap, OptionKind::LineGap)?))
+    }
+    pub(crate) fn gap(mut self, gap: jlreq_core::BlockExtent) -> Result<Self, LayoutError> {
+        self.format = self.format.with_line_gap(gap)?;
+        Ok(self)
+    }
+}
+pub type FootnoteFragment = NoteFragment;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteFragment {
+    page: usize,
+    column: i32,
+    lines: Range<usize>,
+    previous: Option<usize>,
+    next: Option<usize>,
+    separator: Option<Rect>,
+}
+";
+
 const SAVED_ROLES: &str = r#"fn write_records(out: &mut String, document: &Document) {
     if let Some(labels) = document.page_labels() {
         write_labels(out, labels);
@@ -139,6 +450,9 @@ const SAVED_ROLES: &str = r#"fn write_records(out: &mut String, document: &Docum
         if let Some(anchor) = block.footnote() {
             field_quoted(out, BlockField::Target, anchor.block_id());
             field_usize(out, BlockField::Offset, anchor.offset());
+        }
+        if let Some(note) = block.endnote() {
+            write_endnote(out, note);
         }
         if let Some(title) = block.inline_heading() {
             write_inline_heading(out, title);
@@ -174,6 +488,24 @@ const SAVED_ROLES: &str = r#"fn write_records(out: &mut String, document: &Docum
     }
 }
 
+fn write_endnote(out: &mut String, note: &crate::Endnote) {
+    field_quoted(out, BlockField::Endnote, note.anchor().block_id());
+    field_usize(out, BlockField::Offset, note.anchor().offset());
+    if let Some(count) = note.format.first_line_characters() {
+        field_i32(out, BlockField::FirstLine, count);
+    }
+    if note.format.continuation_indent() == 1_i32 {
+        field_i32(out, BlockField::Continuation, 1);
+    }
+    if let Some(gap) = note.format.requested_line_gap() {
+        field_i32(
+            out,
+            BlockField::LineGap,
+            crate::units::raw_block_extent(gap),
+        );
+    }
+}
+
 fn write_inline_heading(out: &mut String, title: crate::InlineHeading) {
     use crate::units::{raw_block_extent, raw_inline_extent};
 
@@ -198,8 +530,59 @@ fn write_inline_heading(out: &mut String, title: crate::InlineHeading) {
     }
 }
 
+fn read_endnote(
+    fields: &Fields<'_, BlockField>,
+    target: &str,
+) -> Result<crate::document::BlockRole, LayoutError> {
+    use BlockField as Key;
+    if read_heading(fields)?.is_some()
+        || [
+            Key::Heading,
+            Key::Target,
+            Key::Gap,
+            Key::Indent,
+            Key::Compact,
+        ]
+        .into_iter()
+        .any(|key| fields.get(key).is_some())
+    {
+        return Err(malformed(
+            "an endnote cannot also be a heading or a footnote",
+        ));
+    }
+    let byte = fields
+        .get(Key::Offset)
+        .ok_or_else(|| malformed("an endnote requires an offset"))?;
+    let mut note = crate::Endnote::new(crate::Anchor::new(target, number(byte)?));
+    if let Some(n) = fields.get(Key::FirstLine) {
+        note = note.with_first_line_characters(number(n)?)?;
+    }
+    match fields.get(Key::Continuation) {
+        None | Some("2") => {},
+        Some("1") => note = note.with_single_cell_indent(),
+        _ => {
+            return Err(malformed(
+                "an endnote continuation indent must be one or two cells",
+            ));
+        },
+    }
+    if let Some(n) = fields.get(Key::LineGap) {
+        note = note.gap(crate::units::block_extent(number(n)?))?;
+    }
+    Ok(crate::document::BlockRole::Endnote(note))
+}
+
 fn read_role(fields: &Fields<'_, BlockField>) -> Result<crate::document::BlockRole, LayoutError> {
     use crate::document::BlockRole;
+    if let Some(target) = fields.get(BlockField::Endnote) {
+        return read_endnote(fields, target);
+    }
+    if fields.get(BlockField::FirstLine).is_some() || fields.get(BlockField::Continuation).is_some()
+    {
+        return Err(malformed(
+            "endnote line lengths and indents require a target",
+        ));
+    }
     match (
         read_heading(fields)?,
         read_inline_heading(fields)?,
@@ -320,7 +703,20 @@ impl Reader {
     }
 }"#;
 
-const TITLE_FIELDS: &str = r"def replayRole : Option Nat → Option String → Option Nat → Option (Option Nat ⊕ String × Nat)
+const TITLE_FIELDS: &str = r"def savedEndnote (conflict : Bool) (offset : Option Nat)
+    (first : Option Int) (indent : Option Nat) (gap : Option Int) :
+    Option (Nat × Option Int × Nat × Option Int) :=
+  if conflict then none else
+  match offset with
+  | none => none
+  | some atByte =>
+    if 0 < first.getD 1 ∧ first.getD 1 < 2147483648 ∧
+        (indent.getD 2 = 1 ∨ indent.getD 2 = 2) ∧
+        0 ≤ gap.getD 0 ∧ gap.getD 0 < 2147483648 then
+      some (atByte,first,indent.getD 2,gap)
+    else none
+
+def replayRole : Option Nat → Option String → Option Nat → Option (Option Nat ⊕ String × Nat)
   | none, none, none => some (.inl none)
   | some h, none, none => some (.inl (some h))
   | none, some id, some byte => some (.inr (id, byte))

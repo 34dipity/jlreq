@@ -89,10 +89,17 @@ pub(super) fn reserve(
     Ok(plan)
 }
 
+#[derive(Clone, Copy)]
+enum Source {
+    Body,
+    Footnote(usize, Option<PagePoint>),
+    Endnote(usize),
+}
+
 struct Row {
     line: TextLine,
     position: PagePosition,
-    note: Option<(usize, Option<PagePoint>)>,
+    source: Source,
 }
 
 #[derive(Default)]
@@ -101,15 +108,17 @@ pub(super) struct Rows(Vec<Row>);
 impl Rows {
     pub(super) fn add(
         &mut self,
-        body: Vec<TextLine>,
+        body: (Vec<TextLine>, Option<usize>),
         layout: &PageLayout,
         notes: &mut [Note<'_>],
     ) -> Result<(), LayoutError> {
+        let (body, endnote) = body;
+        let source = endnote.map_or(Source::Body, Source::Endnote);
         for (line, &position) in pair_placements(body, layout.positions())? {
             self.0.push(Row {
                 line,
                 position,
-                note: None,
+                source,
             });
         }
         for &(id, placement) in layout.footnotes() {
@@ -129,7 +138,7 @@ impl Rows {
             self.0.push(Row {
                 line,
                 position,
-                note: Some((id, rule)),
+                source: Source::Footnote(id, rule),
             });
         }
         Ok(())
@@ -147,8 +156,13 @@ impl Rows {
         {
             return Err(incomplete_page());
         }
-        self.0
-            .sort_by_key(|r| (r.position.page(), r.position.column(), r.note.is_some()));
+        self.0.sort_by_key(|r| {
+            (
+                r.position.page(),
+                r.position.column(),
+                matches!(r.source, Source::Footnote(..)),
+            )
+        });
         let length = raw_inline_extent(grid.line_extent())
             .div_euclid(3_i32)
             .max(1_i32);
@@ -160,10 +174,11 @@ impl Rows {
             .collect::<Vec<_>>();
         objects.sort_by_key(|p| (p.page(), p.column()));
         let mut objects = objects.into_iter().peekable();
+        let mut ends = BTreeMap::new();
         for Row {
             mut line,
             position,
-            note,
+            source,
         } in self.0
         {
             let index = state.lines.len();
@@ -176,18 +191,27 @@ impl Rows {
                 PageBody::include(&mut state.pages, at, index..index)?;
             }
             PageBody::record(&mut state.pages, position, index)?;
-            if let Some((id, rule)) = note {
-                let source = notes.get_mut(id).ok_or_else(incomplete_page)?;
-                let separator = rule.map(|p| {
-                    let (x, y) = p.coordinates();
-                    Rect::from_fixed(x, y, length, 1)
-                });
-                FootnoteFragment::record(
-                    &mut state.footnotes,
-                    &mut source.last,
-                    (position, separator),
+            match source {
+                Source::Body => {},
+                Source::Endnote(id) => crate::NoteFragment::record(
+                    &mut state.endnotes,
+                    ends.entry(id).or_default(),
+                    (position, None),
                     index,
-                )?;
+                )?,
+                Source::Footnote(id, rule) => {
+                    let note = notes.get_mut(id).ok_or_else(incomplete_page)?;
+                    let separator = rule.map(|p| {
+                        let (x, y) = p.coordinates();
+                        Rect::from_fixed(x, y, length, 1)
+                    });
+                    FootnoteFragment::record(
+                        &mut state.footnotes,
+                        &mut note.last,
+                        (position, separator),
+                        index,
+                    )?;
+                },
             }
             state.lines.push(line);
         }

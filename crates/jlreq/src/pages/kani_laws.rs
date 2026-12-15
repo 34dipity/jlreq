@@ -11,15 +11,17 @@ fn footnote_rows_merge_only_in_the_same_page_and_column() {
     let grid = PageGrid::new(8, 4, 3, 2).expect("grid");
     let column: usize = kani::any();
     kani::assume(column <= 2);
-    let place = |n| {
-        grid.position(WritingMode::HorizontalTb, n, 0)
-            .expect("column")
+    let vertical = kani::any::<bool>();
+    let mode = if vertical {
+        WritingMode::VerticalRl
+    } else {
+        WritingMode::HorizontalTb
     };
-    let mut links = Vec::new();
+    let place = |n| grid.position(mode, n, 0).expect("column");
+    let mut links = Vec::with_capacity(2);
     let mut last = None;
-    let separator = Rect::from_fixed(0, 1, 4, 1);
-    FootnoteFragment::record(&mut links, &mut last, (place(0), Some(separator)), 1)
-        .expect("first row");
+    let separator = kani::any::<bool>().then_some(Rect::from_fixed(0, 1, 4, 1));
+    FootnoteFragment::record(&mut links, &mut last, (place(0), separator), 1).expect("first row");
     FootnoteFragment::record(&mut links, &mut last, (place(column), None), 2).expect("second row");
     let split = column != 0;
     let first = links.first().expect("nonempty");
@@ -29,12 +31,25 @@ fn footnote_rows_merge_only_in_the_same_page_and_column() {
             && first.lines == (1..if split { 2 } else { 3 })
             && first.previous().is_none()
             && first.next() == split.then_some(1)
-            && first.separator() == Some(separator)
+            && first.separator() == separator
+            && tail.separator() == if split { None } else { separator }
             && tail.lines() == (if split { 2 } else { 1 }..3)
             && tail.previous() == split.then_some(0)
             && tail.next().is_none()
             && last == Some(usize::from(split)),
         "jlreq-law-assertion:each-note-line-belongs-to-one-fragment",
+    );
+    kani::cover!(
+        separator.is_none() && split,
+        "jlreq-law-branch:split-endnote"
+    );
+    kani::cover!(
+        separator.is_some() && split,
+        "jlreq-law-branch:split-footnote"
+    );
+    kani::cover!(
+        vertical && separator.is_none() && column == 2,
+        "jlreq-law-branch:vertical-endnote"
     );
     kani::cover!(column == 0, "jlreq-law-branch:two-rows-one-column");
     kani::cover!(column == 1, "jlreq-law-branch:continued-in-another-column");

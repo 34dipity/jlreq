@@ -81,42 +81,7 @@ fn endnote_fragments_link_the_rendered_lines_after_a_page_break() -> Result<(), 
         Some(&note)
     );
     let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
-    ensure!(layout.footnotes().is_empty());
-    let [front, middle, last] = layout.endnotes() else {
-        return Err(FixtureError::Mismatch("three endnote fragments".into()));
-    };
-    ensure_eq!((front.page(), front.column(), front.lines()), (1, 0, 1..2));
-    ensure_eq!((middle.page(), middle.lines()), (2, 2..4));
-    ensure_eq!((last.page(), last.lines()), (3, 4..6));
-    ensure_eq!((front.previous(), front.next()), (None, Some(1)));
-    ensure_eq!((middle.previous(), middle.next()), (Some(0), Some(2)));
-    ensure_eq!((last.previous(), last.next()), (Some(1), None));
-    for (page, at, x, y) in [
-        (1, 4, 23.0, 19.0),
-        (2, 7, 30.0, 9.0),
-        (2, 10, 30.0, 19.0),
-        (3, 16, 30.0, 19.0),
-    ] {
-        ensure_eq!(layout.caret_page(at, jlreq::Affinity::Upstream), Some(page));
-        ensure_eq!(
-            layout
-                .hit_test_on_page(page, Point::try_new(x + 1.0, y + 2.0)?)
-                .map(|h| h.byte_offset()),
-            Some(at)
-        );
-        ensure_eq!(
-            layout
-                .selection_rects_on_page(page, at..at + 3)
-                .first()
-                .map(|r| r.as_26_6()),
-            Some((
-                if page == 1 { 1472 } else { 1920 },
-                if at == 7 { 576 } else { 1216 },
-                448,
-                448
-            ))
-        );
-    }
+    check_endnote_lines(&layout)?;
     let saved = jlreq::replay::write_document(&doc, &options, &fonts);
     ensure!(saved.contains(
         "endnote-of=\"body\" offset=0 first-line-characters=52 continuation-indent=1 line-gap=192"
@@ -128,6 +93,47 @@ fn endnote_fragments_link_the_rendered_lines_after_a_page_break() -> Result<(), 
     ensure!(
         matches!(jlreq::layout_document(&doc,&fonts,continuous),Err(e) if e.code()=="document.requires-pages")
     );
+    Ok(())
+}
+
+fn check_endnote_lines(layout: &DocumentLayout) -> Result<(), FixtureError> {
+    ensure!(layout.footnotes().is_empty());
+    let [front, middle, last] = layout.endnotes() else {
+        return Err(FixtureError::Mismatch("three endnote fragments".into()));
+    };
+    ensure_eq!((front.page(), front.column(), front.lines()), (1, 0, 1..2));
+    ensure_eq!((middle.page(), middle.lines()), (2, 2..4));
+    ensure_eq!((last.page(), last.lines()), (3, 4..6));
+    ensure_eq!((front.previous(), front.next()), (None, Some(1)));
+    ensure_eq!((middle.previous(), middle.next()), (Some(0), Some(2)));
+    ensure_eq!((last.previous(), last.next()), (Some(1), None));
+    for (page, bytes, x, y) in [
+        (1, 4..7, 23.0, 19.0),
+        (2, 7..10, 30.0, 9.0),
+        (2, 10..13, 30.0, 19.0),
+        (3, 16..19, 30.0, 19.0),
+    ] {
+        let at = bytes.start;
+        ensure_eq!(layout.caret_page(at, jlreq::Affinity::Upstream), Some(page));
+        ensure_eq!(
+            layout
+                .hit_test_on_page(page, Point::try_new(x + 1.0, y + 2.0)?)
+                .map(jlreq::HitTest::byte_offset),
+            Some(at)
+        );
+        ensure_eq!(
+            layout
+                .selection_rects_on_page(page, bytes)
+                .first()
+                .map(|r| r.as_26_6()),
+            Some((
+                if page == 1 { 1472 } else { 1920 },
+                if at == 7 { 576 } else { 1216 },
+                448,
+                448
+            ))
+        );
+    }
     Ok(())
 }
 
@@ -171,11 +177,12 @@ fn endnotes_need_an_earlier_body_cluster_and_distinct_replay_fields() -> Result<
         ("after", 0),
         ("missing", 0),
     ] {
-        let mut doc = DocumentBuilder::new("か\u{3099}\n注\n後");
-        doc.paragraph("body", 0..6)?
+        let mut invalid = DocumentBuilder::new("か\u{3099}\n注\n後");
+        invalid
+            .paragraph("body", 0..6)?
             .endnote("n", 7..10, jlreq::Endnote::new(jlreq::Anchor::new(id, at)))?
             .paragraph("after", 11..14)?;
-        ensure!(matches!(doc.build(),Err(e) if e.code()=="document.invalid-anchor"));
+        ensure!(matches!(invalid.build(),Err(e) if e.code()=="document.invalid-anchor"));
     }
     Ok(())
 }

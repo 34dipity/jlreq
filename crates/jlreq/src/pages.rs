@@ -139,10 +139,68 @@ impl PageFormat {
     }
 }
 
-/// A contiguous part of a footnote in one column.
-/// Links are indices in [`crate::TextLayout::footnotes`].
+/// An endnote at its reading position, with a reference to an earlier body cluster.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FootnoteFragment {
+pub struct Endnote {
+    anchor: crate::Anchor,
+    pub(crate) format: jlreq_core::Endnote,
+}
+
+impl Endnote {
+    /// Use a first indent near two body ems and a further two note cells on later lines.
+    #[must_use]
+    pub const fn new(anchor: crate::Anchor) -> Self {
+        Self {
+            anchor,
+            format: jlreq_core::Endnote::new(),
+        }
+    }
+
+    /// The body cluster that refers to the note.
+    #[must_use]
+    pub const fn anchor(&self) -> &crate::Anchor {
+        &self.anchor
+    }
+
+    /// Set the first line length in cells of the note's initial font size.
+    ///
+    /// # Errors
+    ///
+    /// The cell count must be positive.
+    pub fn with_first_line_characters(mut self, count: i32) -> Result<Self, LayoutError> {
+        self.format = self.format.with_first_line_characters(count)?;
+        Ok(self)
+    }
+
+    /// Indent later lines by one additional note cell.
+    #[must_use]
+    pub const fn with_single_cell_indent(mut self) -> Self {
+        self.format = self.format.with_single_cell_indent();
+        self
+    }
+
+    /// Set the gap between note lines in the same units as the font size.
+    ///
+    /// # Errors
+    ///
+    /// The gap must be finite, nonnegative and fit the coordinate range.
+    pub fn with_line_gap(self, gap: f32) -> Result<Self, LayoutError> {
+        self.gap(block_extent(non_negative(gap, OptionKind::LineGap)?))
+    }
+
+    pub(crate) fn gap(mut self, gap: jlreq_core::BlockExtent) -> Result<Self, LayoutError> {
+        self.format = self.format.with_line_gap(gap)?;
+        Ok(self)
+    }
+}
+
+/// A part of a footnote in one column.
+pub type FootnoteFragment = NoteFragment;
+
+/// A contiguous part of a note in one column.
+/// Links index the same slice returned by [`crate::TextLayout::footnotes`] or [`crate::TextLayout::endnotes`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteFragment {
     page: usize,
     column: i32,
     lines: Range<usize>,
@@ -151,7 +209,7 @@ pub struct FootnoteFragment {
     separator: Option<Rect>,
 }
 
-impl FootnoteFragment {
+impl NoteFragment {
     /// One-based page number.
     #[must_use]
     pub const fn page(&self) -> usize {
@@ -182,7 +240,7 @@ impl FootnoteFragment {
         self.next
     }
 
-    /// Rule rectangle on the first fragment in the column.
+    /// Rule on the first footnote in a column, or `None` for an endnote or a later footnote.
     #[must_use]
     pub const fn separator(&self) -> Option<Rect> {
         self.separator

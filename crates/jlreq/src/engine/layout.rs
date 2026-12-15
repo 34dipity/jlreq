@@ -415,6 +415,7 @@ impl LayoutEngine {
                 blocks: Vec::new(),
                 pages: Vec::new(),
                 footnotes: Vec::new(),
+                endnotes: Vec::new(),
                 tables: Vec::new(),
                 source_order: Vec::new(),
                 illustrations: Vec::new(),
@@ -448,6 +449,7 @@ impl LayoutEngine {
         let mut state = LayoutState {
             tables: Vec::new(),
             footnotes: Vec::new(),
+            endnotes: Vec::new(),
             pages: Vec::new(),
             illustrations: Vec::new(),
             document,
@@ -536,17 +538,11 @@ impl LayoutEngine {
             .with_blank_lines();
         for (index, segment) in segments.iter().enumerate() {
             let block = state.document.block_at(segment.content.start);
-            if let Some(title) = block.and_then(crate::DocumentBlock::spanning_heading) {
-                pages = pages.with_spanning_heading(measured.len(), title)?;
-            } else if let Some(title) = block.and_then(crate::DocumentBlock::heading) {
-                pages = pages.with_heading(measured.len(), title)?;
-            } else if let Some(title) = block.and_then(crate::DocumentBlock::inline_heading) {
-                pages = pages.with_inline_heading(measured.len(), title)?;
-            }
             let anchor = block.and_then(crate::DocumentBlock::footnote);
             let mut plan =
                 plan_paragraph(state.document, options, ParagraphSite { index, segment })?;
             if let Some(named) = block {
+                pages = reserve_block(pages, measured.len(), named)?;
                 plan.apply_block(state.document, named, format.grid)?;
             }
             plan.record(trace);
@@ -591,8 +587,14 @@ impl LayoutEngine {
         let mut placed = footnotes::Rows::default();
         for (source, result) in pair_placements(measured, results)? {
             state.record_objects(&result)?;
+            let start = source.plan.segment.content.start;
+            let endnote = state
+                .document
+                .block_at(start)
+                .and_then(crate::DocumentBlock::endnote)
+                .map(|_| start);
             let rows = state.render(source, result.layout(), trace)?;
-            placed.add(rows, &result, &mut notes)?;
+            placed.add((rows, endnote), &result, &mut notes)?;
         }
         placed.finish(state, &mut notes, format.grid)?;
         let completed = state
@@ -1607,6 +1609,26 @@ where
     Ok(sources.into_iter().zip(destinations))
 }
 
+fn reserve_block(
+    pages: jlreq_core::PagePlan,
+    index: usize,
+    block: &crate::DocumentBlock,
+) -> Result<jlreq_core::PagePlan, LayoutError> {
+    if let Some(title) = block.spanning_heading() {
+        return Ok(pages.with_spanning_heading(index, title)?);
+    }
+    if let Some(title) = block.heading() {
+        return Ok(pages.with_heading(index, title)?);
+    }
+    if let Some(title) = block.inline_heading() {
+        return Ok(pages.with_inline_heading(index, title)?);
+    }
+    if let Some(note) = block.endnote() {
+        return Ok(pages.with_endnote(index, note.format)?);
+    }
+    Ok(pages)
+}
+
 fn add_objects(
     mut pages: jlreq_core::PagePlan,
     document: &Document,
@@ -1648,6 +1670,7 @@ const fn incomplete_page() -> LayoutError {
 struct LayoutState<'a> {
     tables: Vec<crate::TableFragment>,
     footnotes: Vec<crate::FootnoteFragment>,
+    endnotes: Vec<crate::NoteFragment>,
     illustrations: Vec<crate::PlacedIllustration>,
     pages: Vec<crate::pages::PageBody>,
     document: &'a Document,
@@ -1733,7 +1756,7 @@ impl ParagraphPlan<'_> {
     ) -> Result<(), LayoutError> {
         if block.heading().is_some()
             || block.inline_heading().is_some()
-            || block.footnote().is_some()
+            || block.note_anchor().is_some()
         {
             self.use_initial_cell(document);
         }
@@ -1917,6 +1940,7 @@ impl LayoutState<'_> {
             blocks: document.blocks.clone(),
             pages,
             footnotes: self.footnotes,
+            endnotes: self.endnotes,
             tables: self.tables,
             source_order,
             illustrations: self.illustrations,
