@@ -57,10 +57,28 @@ pub(crate) enum Reader {
     Racket,
 }
 
+const RUST_JSON: (&str, &str, &str) = (
+    "json",
+    "def rustJson : JsonOrder :=\n",
+    "theorem rust_json ",
+);
+
 const RACKET_JSON: (&str, &str, &str) = (
     "json",
     "def racketJson : JsonOrder :=\n",
     "theorem racket_json ",
+);
+
+const OCAML_JSON: (&str, &str, &str) = (
+    "json",
+    "def ocamlJson : JsonOrder :=\n",
+    "theorem ocaml_json ",
+);
+
+const HASKELL_JSON: (&str, &str, &str) = (
+    "json",
+    "def haskellJson : JsonOrder :=\n",
+    "theorem haskell_json ",
 );
 
 const OCAML_PAIR: (&str, &str, &str) = (
@@ -230,19 +248,11 @@ fn metadata_test(reader: Reader, operator: &str) -> io::Result<String> {
 impl Reader {
     fn definition(self) -> (&'static str, &'static str, &'static str) {
         match self {
-            Self::RustJson => (
-                "json",
-                "def rustJson : JsonOrder :=\n",
-                "theorem rust_json ",
-            ),
+            Self::RustJson => RUST_JSON,
             Self::RacketWidth => RACKET_WIDTH,
             Self::RacketJson => RACKET_JSON,
             Self::OcamlWidth => OCAML_WIDTH,
-            Self::OcamlJson => (
-                "json",
-                "def ocamlJson : JsonOrder :=\n",
-                "theorem ocaml_json ",
-            ),
+            Self::OcamlJson => OCAML_JSON,
             Self::HaskellPair => HASKELL_PAIR,
             Self::HaskellLine => HASKELL_LINE,
             Self::HaskellHeading => HASKELL_HEADING,
@@ -260,11 +270,7 @@ impl Reader {
             Self::RacketSpreads => RACKET_SPREADS,
             Self::RacketLabel => RACKET_LABEL,
             Self::HaskellWidth => HASKELL_WIDTH,
-            Self::HaskellJson => (
-                "json",
-                "def haskellJson : JsonOrder :=\n",
-                "theorem haskell_json ",
-            ),
+            Self::HaskellJson => HASKELL_JSON,
             Self::HaskellDelivery => (
                 "deliver",
                 "def haskellDelivery : Delivery :=\n",
