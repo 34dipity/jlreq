@@ -4363,6 +4363,50 @@ fn wire_document_skips_reserved_column_tops_for_a_heading() {
 }
 
 #[test]
+fn wire_document_excludes_booked_pictures_from_spanning_headings() {
+    for (depth, slots, boundary, page, at) in [
+        (24, 1, "auto", 2, 0),
+        (25, 1, "auto", 1, 32),
+        (25, 2, "auto", 3, 4),
+        (25, 1, "page", 3, 0),
+        (25, 1, "verso", 4, 0),
+        (48, 2, "auto", 3, 4),
+    ] {
+        let mut request = two_column_heading("horizontal-tb");
+        let mut next = heading_block(slots, false);
+        next["id"] = json!("next-heading");
+        next["column_span"] = json!(2);
+        next["break_before"] = json!(boundary);
+        request["blocks"]
+            .as_array_mut()
+            .expect("blocks")
+            .extend([next, one_cell("body")]);
+        request["illustrations"] = json!([{"id":"pic","anchor":{"block_id":"a0","offset":0},"size":{"inline":32,"block":depth}}]);
+        let out = document_body("picture-before-span", &request).expect("keep both reservations");
+        let lines = out["lines"].as_array().expect("lines");
+        assert_eq!(lines.len(), 5);
+        let title = lines
+            .iter()
+            .find(|row| row["block_id"] == "next-heading")
+            .expect("title");
+        assert_eq!(
+            json!([title["page"], title["column"], title["y"]]),
+            json!([page, 0, at]),
+            "{boundary} {depth} {slots}"
+        );
+        let pic = lines
+            .iter()
+            .find(|row| row["block_id"] == "pic")
+            .expect("picture");
+        let position = if depth == 24 { [1, 1, 24] } else { [2, 0, 0] };
+        assert_eq!(
+            json!([pic["page"], pic["column"], pic["y"]]),
+            json!(position)
+        );
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
