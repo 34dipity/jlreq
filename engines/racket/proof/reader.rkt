@@ -71,6 +71,15 @@
       ['leading-rule
        (unless (or (quoted? actual #t) (quoted? actual #f)) (reject pattern))
        (hash-set! limits 'leading (if (quoted? actual #t) 0 1))]
+      ['column-limit
+       (match (nodes actual)
+         [(list head op index count)
+          (define inclusive? (builtin? op #'base:<=))
+          (unless (and (application? head) (or inclusive? (builtin? op #'base:<))) (reject pattern))
+          (visit index `(app (local result-index) row (literal column)))
+          (visit count `(app (external ,model-path page-grid-columns) layout))
+          (hash-set! limits 'column (if inclusive? 1 0))]
+         [_ (reject pattern)])]
       ['first-separator
        (define flipped? (not (identifier? actual)))
        (visit actual (if flipped? `(app ,#'base:not moved?) 'moved?))
@@ -188,8 +197,8 @@
                       (app ,#'base:current-continuation-marks))))))
 
 ;;; Match the generated descriptor, parent and selectors before using a constructor in a request.
-(: request-record (-> Node Symbol (Option Node) (Listof Symbol) (Values Node Node Node)))
-(define (request-record root name parent fields)
+(: request-record (->* (Node Symbol (Option Node) (Listof Symbol)) (Path-String) (Values Node Node Node)))
+(define (request-record root name parent fields [path protocol-path])
   (define (tag [suffix : String]) (string->symbol (string-append (symbol->string name) suffix)))
   (define descriptor (string->symbol (format "struct:~a" name)))
   (define groups
@@ -207,7 +216,7 @@
      (define accessors
        (for/list : (Listof Any) ([field (in-list fields)] [i (in-naturals)])
          `(app ,#'base:make-struct-field-accessor ref (literal ,i) (literal ,field))))
-     (check root protocol-path expression
+     (check root path expression
             `(,#'base:let-values
               (((type new is? ref set-field!)
                 (,#'base:let-values ()
@@ -938,12 +947,34 @@
 
 (define model-path "engines/racket/model.rkt")
 
+;;; Resolve each compact field access through the page structure that supplied the constructor.
+(: page-geometry (-> Node Void))
+(define (page-geometry root)
+  (define model (expanded model-path))
+  (define-values (_grid _make-grid _grid?)
+    (request-record model 'page-grid #f
+                    '(width height measure mode em lines columns line-step column-step orphans widows labels)
+                    model-path))
+  (check model model-path (cdr (definition model 'recorded-page))
+         `(,#'base:#%plain-lambda (request)
+            (,#'base:if (app ,#'base:hash-has-key? request (literal page))
+              (app (local parse-page) request
+                   (app (local want-enum) (literal "writing_mode")
+                        (app (local require-field) request (literal writing_mode)) (local writing-modes))
+                   (literal #f))
+              (literal #f))))
+  (check root protocol-path (cdr (definition root 'result-geometry))
+         `(,#'base:#%plain-lambda (grid)
+            (,#'base:if grid
+              (app ,#'base:hasheq (literal width) (app ,#'unsafe-struct-ref grid (literal 0))
+                   (literal height) (app ,#'unsafe-struct-ref grid (literal 1))
+                   (literal line_extent) (app ,#'unsafe-struct-ref grid (literal 2)))
+              (literal null)))))
+
 ;;; The same grid and row list must reach the request check and both layout alternatives.
 (: document-geometry (-> Any))
 (define (document-geometry)
-  (define within
-    `(app ,#'base:< (app (local result-index) row (literal column))
-          (app (external ,model-path page-grid-columns) layout)))
+  (define within 'column-limit)
   (define fits
     `(,#'base:let-values (((absent) (app ,#'base:not layout)))
        (,#'base:if absent absent ,(all-items 'lines 'row within #:paired? #t))))
@@ -988,6 +1019,7 @@
 (define (result-refusal root limits)
   (define-values (_descriptor make-error bad?) (request-record root 'bad-record #'base:struct:exn:fail '()))
   (result-access root make-error)
+  (page-geometry root)
   (result-objects root limits)
   (define-values (_part make-part _part?) (request-record root 'note-part #f '(id mark end at next side)))
   (check root protocol-path (cdr (definition root 'record-note)) (note-expression make-part) limits)
@@ -1644,13 +1676,15 @@
   (decode root)
   (match (vector->list (current-command-line-arguments))
     [(list "framing") (framing root)]
-    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width" "heading-start" "empty-spreads" "blank-label" "leading-rule" "first-separator")))
+    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width" "heading-start" "empty-spreads" "blank-label" "leading-rule" "first-separator" "column-limit")))
      (define limits : Operands (make-hasheq))
      (define json (expanded json-path))
      (formatting json json-path)
      (define protocol (expanded protocol-path))
      (dispatch protocol)
      (envelope-reader protocol json limits)
+     (define column (hash-ref limits 'column))
+     (unless (or (equal? mode "column-limit") (= column 0)) (reject 'column-limit))
      (define separator (hash-ref limits 'separator))
      (unless (or (equal? mode "first-separator") (= separator 0)) (reject 'first-separator))
      (define leading (hash-ref limits 'leading))
@@ -1690,6 +1724,7 @@
        [else
         (unless (and (= depth 127) (= first 1)) (reject 'json-order))
         (cond
+          [(equal? mode "column-limit") (printf "column-limit\t~a\n" column)]
           [(equal? mode "first-separator") (printf "first-separator\t~a\n" separator)]
           [(equal? mode "leading-rule") (printf "leading-rule\t~a\n" leading)]
           [(equal? mode "blank-label") (printf "blank-label\t~a\n" label)]

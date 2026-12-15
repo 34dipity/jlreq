@@ -57,6 +57,7 @@ pub(crate) enum Reader {
     RacketLabel,
     RacketLeading,
     RacketSeparator,
+    RacketColumn,
     RustJson,
     Ocaml,
     OcamlLoop,
@@ -153,6 +154,12 @@ const OCAML_LINE: (&str, &str, &str) = (
     "line-width",
     "def ocamlInlineExtent : SavedMeasure :=\n",
     "private theorem same_width ",
+);
+
+const RACKET_COLUMN: (&str, &str, &str) = (
+    "column-limit",
+    "def racketColumn (n count : Nat) : Bool :=\n",
+    "theorem recorded_column ",
 );
 
 const RACKET_SEPARATOR: (&str, &str, &str) = (
@@ -365,6 +372,7 @@ impl Reader {
             Self::RacketLabel => RACKET_LABEL,
             Self::RacketLeading => RACKET_LEADING,
             Self::RacketSeparator => RACKET_SEPARATOR,
+            Self::RacketColumn => RACKET_COLUMN,
             Self::HaskellWidth => HASKELL_WIDTH,
             Self::HaskellJson => HASKELL_JSON,
             Self::HaskellDelivery => (
@@ -448,6 +456,7 @@ impl Reader {
             | Self::RacketLabel
             | Self::RacketLeading
             | Self::RacketSeparator
+            | Self::RacketColumn
             | Self::RacketLine
             | Self::RacketHeading
             | Self::RacketSpreads
@@ -516,7 +525,7 @@ impl Reader {
             Self::HaskellSeparator | Self::RacketSeparator | Self::OcamlSeparator => {
                 separator_test(&values)
             },
-            Self::HaskellColumn | Self::OcamlColumn => column_test(&values),
+            Self::HaskellColumn | Self::RacketColumn | Self::OcamlColumn => column_test(&values),
             Self::OcamlSymbol => symbol_test(&values),
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values),
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values),
@@ -567,6 +576,7 @@ impl Reader {
     fn counterexample(self, report: &str) -> bool {
         match self {
             Self::HaskellColumn
+            | Self::RacketColumn
             | Self::OcamlColumn
             | Self::HaskellHeading
             | Self::OcamlHeading
