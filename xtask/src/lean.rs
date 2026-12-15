@@ -8163,6 +8163,17 @@ mod tests {
     }
 
     #[test]
+    fn the_ocaml_metadata_comparison_reaches_the_envelope_proof() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[(
+                "def ocamlMismatch (expected rules : Bool) : Bool :=\n  expected != rules",
+                "def ocamlMismatch (expected rules : Bool) : Bool :=\n  expected == rules",
+            )],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

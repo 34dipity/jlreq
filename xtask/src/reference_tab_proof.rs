@@ -2465,9 +2465,250 @@ mod tests {
                 "2",
                 "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt",
+                "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt",
+                "engines/ocaml/bin/.jlreq_ocaml_engine.eobjs/byte/dune__exe__Jlreq_ocaml_engine.cmt",
             ],
         )?;
         super::checked(project, "./frontend", &[mode])
+    }
+
+    fn ocaml_header_changes() -> [(&'static str, &'static str); 19] {
+        [
+            (
+                "\"jlreq.conformance/1\"\nlet document_protocol",
+                "\"jlreq.conformance/8\"\nlet document_protocol",
+            ),
+            (
+                "let document_protocol = \"jlreq.conformance/2\"",
+                "let document_protocol = \"jlreq.conformance/1\"",
+            ),
+            (
+                "let spec = \"jlreq-2020-08-11+unicode-17.0.0\"",
+                "let spec = \"jlreq-2020-08-11+unicode-16.0.0\"",
+            ),
+            (
+                "Option.is_none (Json.object_value envelope)",
+                "Option.is_some (Json.object_value envelope)",
+            ),
+            (
+                "fail \"message must be an object\"",
+                "fail \"bad message must be an object\"",
+            ),
+            (
+                "fail \"unsupported protocol\"",
+                "fail \"bad unsupported protocol\"",
+            ),
+            (
+                "fail \"unsupported specification\"",
+                "fail \"bad unsupported specification\"",
+            ),
+            (
+                "fail \"id must be a non-empty string\"",
+                "fail \"bad id must be a non-empty string\"",
+            ),
+            (
+                "fail \"request is required\"",
+                "fail \"bad request is required\"",
+            ),
+            (
+                "fail \"request must be an object\"",
+                "fail \"bad request must be an object\"",
+            ),
+            (
+                "fail \"unexpected envelope field\"",
+                "fail \"bad unexpected envelope field\"",
+            ),
+            (
+                "fail \"expected and rules must occur together\"",
+                "fail \"bad expected and rules must occur together\"",
+            ),
+            (
+                "fail \"invalid suite rules\"",
+                "fail \"bad invalid suite rules\"",
+            ),
+            (
+                "fail \"invalid expected response\"",
+                "fail \"bad invalid expected response\"",
+            ),
+            (
+                "Json.member_string \"protocol\" envelope",
+                "Json.member_string \"version\" envelope",
+            ),
+            (
+                "found protocol || String.equal found document_protocol",
+                "found protocol && String.equal found document_protocol",
+            ),
+            (
+                "Json.member_string \"spec\" envelope <> Some spec",
+                "Json.member_string \"spec\" envelope = Some spec",
+            ),
+            (
+                "Json.member_string \"id\" envelope",
+                "Json.member_string \"request\" envelope",
+            ),
+            (
+                "String.length found > 0 -> found",
+                "String.length found > 1 -> found",
+            ),
+        ]
+    }
+
+    fn ocaml_suite_changes() -> [(&'static str, &'static str); 19] {
+        [
+            (
+                "Json.member \"request\" envelope",
+                "Json.member \"result\" envelope",
+            ),
+            (
+                "Some found when Option.is_some (Json.object_value found) -> found",
+                "Some found when Option.is_none (Json.object_value found) -> found",
+            ),
+            (
+                "let names = Json.names envelope in",
+                "let names = Json.names body in",
+            ),
+            (
+                "\"request\" | \"expected\" | \"rules\" -> ()",
+                "\"request\" | \"expected\" | \"unknown\" -> ()",
+            ),
+            (
+                "List.mem \"expected\" names <>",
+                "List.mem \"request\" names <>",
+            ),
+            (
+                "Json.member \"rules\" envelope, Json.member \"expected\" envelope",
+                "Json.member \"expected\" envelope, Json.member \"rules\" envelope",
+            ),
+            (
+                "if not (Expected.rules labels)",
+                "if not (Expected.rules result)",
+            ),
+            ("List.for_all text labels", "List.exists text labels"),
+            ("List.sort_uniq compare labels", "List.sort compare labels"),
+            ("String.length name > 0)", "String.length name > 1)"),
+            (
+                "Option.fold ~none:false ~some:check (Json.string_value value)",
+                "Option.fold ~none:true ~some:check (Json.string_value value)",
+            ),
+            (
+                "if Json.has \"page\" body then\n          try",
+                "if Json.has \"page\" envelope then\n          try",
+            ),
+            (
+                "let _, actual, page = page_geometry body",
+                "let _, actual, page = page_geometry envelope",
+            ),
+            (
+                "Json.canonical grid = Json.canonical actual",
+                "Json.canonical grid <> Json.canonical actual",
+            ),
+            (
+                "Expected.raw row \"column\" < Int64.of_int layout.columns",
+                "Expected.raw row \"column\" <= Int64.of_int layout.columns",
+            ),
+            (
+                "with Invalid _ -> true\n        else Json.is_null grid",
+                "with Invalid _ -> false\n        else Json.is_null grid",
+            ),
+            (
+                "if String.equal version protocol then Expected.paragraph result",
+                "if String.equal version document_protocol then Expected.paragraph result",
+            ),
+            (
+                "Expected.document matches_grid result",
+                "Expected.document matches_grid body",
+            ),
+            (
+                "{ id; body; number; version }",
+                "{ id; body = envelope; number; version }",
+            ),
+        ]
+    }
+
+    fn ocaml_member_changes() -> [(&'static str, &'static str); 7] {
+        [
+            (
+                "Object fields -> List.assoc_opt name fields",
+                "Object fields -> List.assoc_opt name (List.rev fields)",
+            ),
+            (
+                "Object fields -> List.map fst fields",
+                "Object fields -> List.rev_map fst fields",
+            ),
+            (
+                "Object fields -> List.mem_assoc name fields",
+                "Object fields -> not (List.mem_assoc name fields)",
+            ),
+            (
+                "Option.bind (member name value) string_value",
+                "Option.bind (member name value) (fun _ -> None)",
+            ),
+            (
+                "String value -> Some value",
+                "String value -> Some (String.trim value)",
+            ),
+            (
+                "Array value -> Some value",
+                "Array value -> Some (List.rev value)",
+            ),
+            (
+                "Object value -> Some value",
+                "Object value -> Some (List.rev value)",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn the_typed_envelope_retains_member_reads_and_metadata_checks() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-envelope").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        super::prepare_ocaml(project).expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let json = project.join("engines/ocaml/proto/json.ml");
+        let source = fs::read_to_string(&file).expect("envelope");
+        let members = fs::read_to_string(&json).expect("member operations");
+        let extract = |mode| typed_json_reader(project, mode);
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let reject = |path: &std::path::Path, text: &str, before: &str, after: &str| {
+            assert_eq!(text.matches(before).count(), 1, "{before}");
+            write::file(path, text.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked envelope");
+            assert!(
+                failure.to_string().contains("Failure(\"reader:"),
+                "{after}: {failure}"
+            );
+        };
+        for (before, after) in ocaml_header_changes()
+            .into_iter()
+            .chain(ocaml_suite_changes())
+        {
+            reject(&file, &source, before, after);
+        }
+        write::file(&file, source.as_bytes()).expect("restore envelope");
+        for (before, after) in ocaml_member_changes() {
+            reject(&json, &members, before, after);
+        }
+        write::file(&json, members.as_bytes()).expect("restore member operations");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let pair = extract("metadata").expect("field presence comparison");
+        assert_eq!(pair, "metadata\t1\n");
+        let test = "List.mem \"expected\" names <> List.mem \"rules\" names";
+        assert_eq!(source.matches(test).count(), 1);
+        write::file(
+            &file,
+            source.replace(test, &test.replace("<>", "=")).as_bytes(),
+        )
+        .expect("reverse comparison");
+        let flipped = extract("metadata").expect("reversed comparison");
+        assert_eq!(flipped, "metadata\t0\n");
+        write::file(&file, source.as_bytes()).expect("restore comparison");
+        let restored = extract("metadata").expect("restored comparison");
+        assert_eq!(restored, pair);
     }
 
     fn ocaml_number_changes() -> [(&'static str, &'static str); 15] {
