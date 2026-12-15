@@ -41,6 +41,7 @@ spec/
     folding.tsv              the Wide and Narrow decompositions, with the frame each asserts
     scripts.tsv              Script=Hiragana and Script=Katakana
     anchors.tsv              rendered section number → anchor id → heading
+    passages.tsv             source lines for text, lists, notes, tables, and figures
     notes.tsv                every note of §B.2, §C.2, §D.2, §E.2, both locales
     rules.tsv                the rule inventory: address, standing, statement
     questions.tsv            the policy space: question, constant, permitting address,
@@ -141,6 +142,24 @@ A `divergent` row is also checked for still diverging: the derivation compares t
 No row carries that value today.
 §B.2 note 7 was read as one and is not: its English half states all four answers in so many words, which makes the row `stated` — a permission JLReq grants — and makes the locale difference beside it a defect of the document rather than the reason the alternatives exist.
 It is recorded once, as `b2-note-7-locale-class-divergence` in `defects.tsv`, and this check is what a future row recorded as a divergence would have to survive.
+
+### Locate a passage in the snapshot
+
+Use [the passage index](../../spec/derived/passages.tsv) to read a condition in [the snapshot](../../spec/snapshot/index.html).
+Each row carries the rendered section address and the closest anchor for the passage or its container.
+The `first` and `last` columns give one-based line numbers and include both endpoints.
+A list item or note can contain more than one paragraph.
+The `en` and `ja` columns locate the opening line of each paragraph or caption.
+A dash marks an absent or inapplicable value.
+
+For [figure 300](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#fig3_4_15), look up `fig3_4_15` in §4.4.6.
+The range covers both images and the caption.
+Figures 41, 42, and 275 have both images and only an English caption.
+The [note in §3.6.1](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#n146) has separate rows because the Japanese text repeats the caption of figure 160 and the English text cites a standard.
+Shared examples have one row each.
+
+An address locates the text.
+The [passage decision](../adr/index-bilingual-passages-by-section-and-source-line.md) keeps interpretations and test coverage separate from source locations.
 
 ## What the captured stage must get right
 

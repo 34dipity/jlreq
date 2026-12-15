@@ -4,7 +4,7 @@
 
 //! The two kana scripts §C.2 note 3's small-kana fallback reads.
 //!
-//! Source: `spec/derived/scripts.tsv` (`440459a0f02d501b1f681a52aa8eb01b1dfde7e08b5c80c95bc123288a5f4b9a`).
+//! Source: `spec/derived/scripts.tsv` (`df975aadb01dcc5b1bb96ad88d7c943fd06bb8fc3a1dc1479c4a25a2e156e93b`).
 //! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`f430fe765f46b0f15f21147f3919bffceb99bf5e0da24095a050cfae1b418258`).
 //! JLReq 2020-08-11; 22 entries.
 

@@ -4,7 +4,7 @@
 
 //! The ideographs in cl-19 that the table in Appendix A.19 omits.
 //!
-//! Source: `spec/derived/ideographs.tsv` (`2adb44c4a033ddc597a1ea68fe7ce206b68ad164da0e9220264b30ac73ebac23`).
+//! Source: `spec/derived/ideographs.tsv` (`f811dda0e915824bdb41e742a3270641c457f650c453c36b51208d81f938c181`).
 //! Generator: `xtask/src/classes.rs`, `xtask/src/generate.rs` (`f430fe765f46b0f15f21147f3919bffceb99bf5e0da24095a050cfae1b418258`).
 //! JLReq 2020-08-11; 16 entries.
 

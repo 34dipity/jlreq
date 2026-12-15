@@ -108,6 +108,7 @@ pub(crate) const DERIVATIONS: &[Derivation] = &[
     classes::CLASSES,
     classes::APPENDIX_A,
     inventory::ANCHORS,
+    inventory::PASSAGES,
     inventory::NOTES,
     inventory::RULES,
     policy::QUESTIONS,

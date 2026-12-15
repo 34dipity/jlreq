@@ -2,13 +2,14 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! The rule inventory and the document skeleton: three derivations of the `derive` gate.
+//! Index the rendered sections and their source passages.
 //!
-//! `crate::derive` is stage 1 of the specification data pipeline and this module is three entries in its registry, reading the ReSpec-rendered snapshot vendored at `spec/snapshot/index.html`:
+//! Stage 1 of the specification pipeline reads the published snapshot in `spec/snapshot/index.html`.
 //!
-//! - `spec/derived/anchors.tsv` — the document skeleton: every section the published rendering numbers, with its anchor id and its heading in both locales.
-//! - `spec/derived/rules.tsv` — the rule inventory ADR 0013 addresses: one row per statement, with its standing, its direction mark, and the sentence quoted in both locales.
-//! - `spec/derived/notes.tsv` — every note of §B.2, §C.2, §D.2 and §E.2, in both locales.
+//! - `spec/derived/anchors.tsv` maps rendered section numbers to anchors and titles in both languages.
+//! - `spec/derived/passages.tsv` locates paragraphs, list items, notes, tables, and figures.
+//! - `spec/derived/rules.tsv` identifies the statements that the line composition suite tests.
+//! - `spec/derived/notes.tsv` lists each note in §B.2, §C.2, §D.2, and §E.2 in both languages.
 //!
 //! Everything else about a derived file — that it is not to be edited, which sources it was read from and their digests, byte identity on a second run — is the frame's, so this module is the reading and nothing else.
 //!
@@ -30,9 +31,11 @@
 //! `anchors.tsv` holds every numbered section, because a citation to any of them has to resolve.
 //! `rules.tsv` holds fewer, and the two criteria are stated here rather than left to whatever the scan happens to do.
 //!
-//! **Scope.** §3 Line Composition and Appendices B through F. §1.4 states that the document has four parts and says what each is; §3 is the one it describes as line composition, and Appendices B, C, D and E hold the matrices §3 defers to for the amounts, the break opportunities, the reduction and the expansion, with F the jukugo-ruby (熟語ルビ) detail §3.3.7 defers to.
-//! `ARCHITECTURE.md` places this library at line composition only, so §2 (the kihon-hanmen 基本版面 and page design) and §4 (headings, notes, illustrations and tables) state requirements no layer here answers for — and a rule nothing can answer for could never gain the conformance case ADR 0013 requires of every inventoried rule.
-//! Appendix A is the character-class data rather than a rule, which is `appendix-a.tsv`, and G, H, I and J are terminology, references, acknowledgements and the revision log.
+//! The line composition inventory covers §3 and appendices B through F.
+//! Appendix A supplies the character classes in `appendix-a.tsv`.
+//! The passage index also covers §2, §4, and appendix A.
+//! A passage locates the source of a requirement, alternative, or example.
+//! Its presence alone makes no claim about conformance.
 //!
 //! **A section states a rule when it states something in its own words**: at least one paragraph at the top level of its own body, before its first subsection.
 //! A container like §3.1, which is a heading and then immediately §3.1.1, states nothing itself.
@@ -60,7 +63,11 @@
 //!
 //! See `docs/design/generation.md`, `docs/adr/0009`, `docs/adr/0011` and `docs/adr/0013`.
 
+mod passages;
+
 use std::collections::{BTreeMap, BTreeSet};
+
+pub(crate) use passages::PASSAGES;
 
 use crate::derive::Derivation;
 use crate::generate::{Emission, Record, Table, Unit};
