@@ -3102,6 +3102,107 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn ocaml_object_changes() -> [(&'static str, &'static str); 15] {
+        [
+            (
+                "(\"leading_rule\", ( = ) (Json.Bool true))",
+                "(\"leading_rule\", ( = ) (Json.Bool false))",
+            ),
+            (
+                "(\"block_id\", text); (\"offset\", ordinal)",
+                "(\"block_id\", text); (\"offset\", positive)",
+            ),
+            (
+                "\"inline-start\"; \"inline-end\" ]) ]",
+                "\"inline-start\"; \"end\" ]) ]",
+            ),
+            (
+                "Json.is_null value || offsets (fun _ other -> other >= 0L) value",
+                "Json.is_null value || offsets (fun _ other -> other > 0L) value",
+            ),
+            (
+                "value = Json.Bool true || value = Json.Bool false",
+                "value = Json.Bool false || value = Json.Bool false",
+            ),
+            (
+                "let more = not (Json.is_null (field item \"previous\"))",
+                "let more = Json.is_null (field item \"previous\")",
+            ),
+            (
+                "let last = Json.is_null (field item \"next\")",
+                "let last = Json.is_null (field item \"previous\")",
+            ),
+            ("a < b && (a > 0L) = more", "a <= b && (a > 0L) = more"),
+            (
+                "flag v && (not more || v = Json.Bool false)",
+                "flag v && (more || v = Json.Bool false)",
+            ),
+            (
+                "flag v && (not last || v = Json.Bool true)",
+                "flag v && (last || v = Json.Bool true)",
+            ),
+            (
+                "String.length key > 0 && length (field row \"x\")",
+                "String.length key > 0 && positive (field row \"x\")",
+            ),
+            (
+                "(Json.member \"table\" row, Json.member \"illustration\" row)",
+                "(Json.member \"illustration\" row, Json.member \"table\" row)",
+            ),
+            (
+                "count row 6; require (fragment table)",
+                "count row 6; require (picture table)",
+            ),
+            (
+                "count row 6; require (picture image)",
+                "count row 7; require (picture image)",
+            ),
+            (
+                "require (picture image); state",
+                "require (picture image); (marks, body, ids, margin, None)",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn typed_object_rows_apply_the_fragment_checks_without_consuming_note_state() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-object").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("object reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = ocaml_object_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let leading = extract("leading-rule").expect("leading rule");
+        assert_eq!(leading, "leading-rule\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse leading rule");
+        let flipped = extract("leading-rule").expect("reversed leading");
+        assert_eq!(flipped, "leading-rule\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore leading");
+        let restored = extract("leading-rule").expect("restored predicate");
+        assert_eq!(restored, leading);
+    }
+
     #[test]
     #[ignore = "requires the pinned OCaml compiler and Lean"]
     fn the_typed_refusal_checks_the_reason_and_both_document_offsets() {
