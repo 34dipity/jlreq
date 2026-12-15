@@ -7411,6 +7411,37 @@ mod tests {
     }
 
     #[test]
+    fn each_json_entry_reads_the_current_text_before_handling_its_value() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let catalogue = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &catalogue).expect("production reader");
+        let path = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree.text(path).expect("wire semantics").to_owned();
+        for language in ["rust", "haskell", "ocaml", "racket"] {
+            let order = format!("def {language}Json : JsonOrder :=\n  ⟨127, .keys, .integers⟩");
+            assert_eq!(source.matches(&order).count(), 1);
+            tree.texts.insert(
+                path.to_owned(),
+                source.replace(&order, &order.replace("127", "126")),
+            );
+            assert!(
+                super::wire::check(&tree, &catalogue).is_err(),
+                "accepted a stale {language} bound"
+            );
+            tree.texts.insert(path.to_owned(), source.clone());
+        }
+        let mut missing = catalogue.clone();
+        missing.retain(|entry| entry.name != "Jlreq.Wire.json_delivery_pairs");
+        assert!(
+            super::wire::check(&tree, &missing).is_err(),
+            "unchecked JSON path"
+        );
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
