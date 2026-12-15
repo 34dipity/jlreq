@@ -2060,4 +2060,30 @@ private theorem selected_leaf_witness :
       some (some 7, some (3, true)) :=
   selected_leaf (some 7) (some 3) true [1] [2] [3] 1 2 [false, true, true] true (by decide)
 
+/-- The inline position before narrowing, including signed saturation at the lower bound. -/
+def markOrigin (edge : Int) (width : Nat) : Int :=
+  max (max (-9223372036854775808) (edge - width)) 0
+
+/-- Section 4.2.3 keeps the end edges together whenever the mark fits before the target edge. -/
+theorem mark_end (edge : Int) (width : Nat) (room : (width : Int) ≤ edge) :
+    0 ≤ markOrigin edge width ∧ markOrigin edge width + width = edge := by
+  unfold markOrigin
+  omega
+
+/-- A mark made of three equal advances ends with its base. -/
+private theorem mark_end_witness :
+    0 ≤ markOrigin 2000 1200 ∧ markOrigin 2000 1200 + 1200 = 2000 :=
+  mark_end 2000 1200 (by decide)
+
+/-- Section 4.2.3 protects the line start even when the complete mark passes the base end. -/
+theorem mark_head (edge : Int) (width : Nat) (overhang : edge < (width : Int)) :
+    markOrigin edge width = 0 ∧ edge < markOrigin edge width + width := by
+  unfold markOrigin
+  omega
+
+/-- The first character is narrower than its attached number. -/
+private theorem mark_head_witness :
+    markOrigin 1000 1200 = 0 ∧ 1000 < markOrigin 1000 1200 + 1200 :=
+  mark_head 1000 1200 (by decide)
+
 end Jlreq.PageGrid

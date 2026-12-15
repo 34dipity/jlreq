@@ -795,7 +795,10 @@ impl Composer {
             self.prepare_indexes(paragraph, style);
             let mut block = Work {
                 index,
-                paragraph: paragraph.clone(),
+                paragraph: Paragraph {
+                    on_grid: true,
+                    ..paragraph.clone()
+                },
                 style,
                 plan,
                 widow: Widow::Allow,

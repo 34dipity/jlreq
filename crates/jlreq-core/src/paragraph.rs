@@ -257,6 +257,7 @@ pub struct Paragraph {
     pub(crate) alignment: Alignment,
     pub(crate) widow: Widow,
     pub(crate) writing_mode: WritingMode,
+    pub(crate) on_grid: bool,
 }
 
 impl Paragraph {
@@ -552,6 +553,7 @@ impl ParagraphBuilder {
             alignment: self.alignment,
             widow: self.widow,
             writing_mode: self.writing_mode,
+            on_grid: false,
         })
     }
 

@@ -2793,6 +2793,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.mark_end"
+module = "Jlreq.PageGrid"
+statement = "(edge : Int) (width : Nat) (room : (width : Int) ≤ edge) : 0 ≤ markOrigin edge width ∧ markOrigin edge width + width = edge"
+type = "∀ (edge : Int) (width : Nat) (room : @LE.le.{0} Int Int.instLEInt (@Nat.cast.{0} Int instNatCastInt width) edge), And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) (Jlreq.PageGrid.markOrigin edge width)) (@Eq.{1} Int (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (Jlreq.PageGrid.markOrigin edge width) (@Nat.cast.{0} Int instNatCastInt width)) edge)"
+model = "Jlreq.PageGrid.markOrigin"
+spec = "4.2.3"
+witness = "Jlreq.PageGrid.mark_end_witness"
+rust = "place_attached_run"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.mark_head"
+module = "Jlreq.PageGrid"
+statement = "(edge : Int) (width : Nat) (overhang : edge < (width : Int)) : markOrigin edge width = 0 ∧ edge < markOrigin edge width + width"
+type = "∀ (edge : Int) (width : Nat) (overhang : @LT.lt.{0} Int Int.instLTInt edge (@Nat.cast.{0} Int instNatCastInt width)), And (@Eq.{1} Int (Jlreq.PageGrid.markOrigin edge width) (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0)))) (@LT.lt.{0} Int Int.instLTInt edge (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (Jlreq.PageGrid.markOrigin edge width) (@Nat.cast.{0} Int instNatCastInt width)))"
+model = "Jlreq.PageGrid.markOrigin"
+spec = "4.2.3"
+witness = "Jlreq.PageGrid.mark_head_witness"
+rust = "place_attached_run"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

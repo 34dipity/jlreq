@@ -2048,6 +2048,7 @@ const BUILDER: &str = r#"impl ParagraphBuilder {
             alignment: self.alignment,
             widow: self.widow,
             writing_mode: self.writing_mode,
+            on_grid: false,
         })
     }
 }

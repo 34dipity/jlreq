@@ -104,10 +104,384 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         required(tree, "crates/jlreq/src/engine/preparation.rs")?,
         SCALE,
     )?;
+    interlinear_marks(tree)?;
     spanning_column(tree)?;
     folded_prefix(tree)?;
     page_coordinates(tree, edge)
 }
+
+fn interlinear_marks(tree: &Tree) -> Result<(), Error> {
+    primitives(
+        required(tree, "crates/jlreq-core/src/pipeline/composition.rs")?,
+        RENDER_MARKS,
+    )?;
+    let source = required(tree, "crates/jlreq-core/src/pipeline/placement.rs")?;
+    for (method, shift) in [("retreated_by", "-"), ("advanced_by", "+")] {
+        let expected = MARKS.replace("SHIFT", method);
+        for edge in ["max", "min"] {
+            if primitives(source, &expected.replace("EDGE", edge)).is_ok() {
+                return definitions(
+                    tree,
+                    MODEL,
+                    "PageGrid",
+                    &MARK_POSITION
+                        .replace("SHIFT", shift)
+                        .replace("PROTECT", edge),
+                );
+            }
+        }
+    }
+    Err(Error::Unsupported("interlinear reference mark"))
+}
+
+const MARK_POSITION: &str = r"def markOrigin (edge : Int) (width : Nat) : Int :=
+  PROTECT (max (-9223372036854775808) (edge SHIFT width)) 0";
+
+const RENDER_MARKS: &str = r"
+impl Composer {
+    fn place_line(
+        &mut self,
+        preparation: &LinePreparation<'_>,
+        block_origin: WideOffset<Block>,
+        trace: &mut Trace,
+    ) -> Result<(Line, i64, WideExtent<Block>), ComposeError> {
+        let body = self.prepare_line_body(preparation, trace)?;
+        self.finish_placed_line(preparation, PositionedLine { body, block_origin }, trace)
+    }
+    fn finish_placed_line(
+        &mut self,
+        preparation: &LinePreparation<'_>,
+        positioned: PositionedLine,
+        trace: &mut Trace,
+    ) -> Result<(Line, i64, WideExtent<Block>), ComposeError> {
+        let &LinePreparation {
+            paragraph,
+            style,
+            context,
+            ..
+        } = preparation;
+        let PositionedLine { body, block_origin } = positioned;
+        let range = context.source_range(paragraph.text.clusters())?;
+        let PlannedLineBody {
+            rendered,
+            ruby,
+            alignment_offset,
+            jidori,
+            ..
+        } = body;
+        let RenderedLineBody {
+            placed,
+            cursor,
+            block_extent,
+        } = rendered;
+
+        trace_placed_clusters(
+            context,
+            &placed.clusters,
+            |offset| block_origin.translated_by(offset).narrow(),
+            trace,
+        );
+
+        let occupied = WideOffset::<Inline>::from_wide(alignment_offset)
+            .extent_to(cursor)
+            .units();
+        let hanging = placed_line_hanging(context.with_style(paragraph, style), occupied, trace);
+        record_line_reasoning(
+            &JidoriRecording {
+                paragraph,
+                style,
+                context,
+                runs: jidori.as_deref(),
+            },
+            trace,
+        )?;
+        let PlacedBody {
+            clusters: placed,
+            exact_inline,
+        } = placed;
+        let mut line = Line {
+            range,
+            inline_origin: WideOffset::<Inline>::from_wide(alignment_offset).narrow(),
+            block_origin: block_origin.narrow(),
+            inline_extent: WideExtent::<Inline>::from_wide(line_width(occupied, hanging)).narrow(),
+            block_extent,
+            clusters: placed,
+            attachments: Vec::new(),
+            trims: line_trims(paragraph, context.start, context.end),
+        };
+        let exact_block_extent = place_attachments(
+            AttachmentInput {
+                input: context.with_style(paragraph, style),
+                exact: ExactLine {
+                    block_origin,
+                    positions: &exact_inline,
+                    ruby: Some(ruby),
+                },
+            },
+            &mut line,
+            &mut self.line_scratch.construct_ordinals,
+            trace,
+        )?;
+        trace_line_finished(
+            line_site(paragraph, context.ordinal(), context.start, context.end),
+            &line,
+            trace,
+        );
+        Ok((line, line_width(occupied, hanging), exact_block_extent))
+    }
+}
+";
+
+const MARKS: &str = r"
+pub(super) fn place_attachments(
+    input: AttachmentInput<'_>,
+    line: &mut Line,
+    construct_ordinals: &mut Vec<usize>,
+    trace: &mut Trace,
+) -> Result<WideExtent<Block>, crate::ComposeError> {
+    let AttachmentInput {
+        input: settings,
+        exact,
+    } = input;
+    let LineInput {
+        paragraph, context, ..
+    } = settings;
+    let mut frame = AttachmentFrame {
+        line,
+        exact_inline: exact.positions,
+        trace,
+        attachment_extent: BlockExtent::zero(),
+        mirrored_extent: BlockExtent::zero(),
+        ruby_plans: exact.ruby.map(|ruby| ruby.constructs.into_iter()),
+    };
+    paragraph.collect_constructs_overlapping(context.start, context.end, construct_ordinals);
+    for ordinal in construct_ordinals.iter().copied() {
+        let Some(attachment) = paragraph.constructs.get(ordinal) else {
+            continue;
+        };
+        frame.place_construct(settings, ordinal, attachment.structure())?;
+    }
+    let AttachmentFrame {
+        line: placed_line,
+        attachment_extent,
+        mirrored_extent,
+        ruby_plans,
+        ..
+    } = frame;
+    if ruby_plans.is_some_and(|mut plans| plans.next().is_some()) {
+        return Err(crate::ComposeError::invariant(
+            crate::InvariantId::ClusterSourceInvalid,
+        ));
+    }
+    let exact_block_extent = WideExtent::from_extent(placed_line.block_extent)
+        .clamped_add(WideExtent::from_extent(attachment_extent))
+        .clamped_add(WideExtent::from_extent(mirrored_extent));
+    placed_line.block_extent = exact_block_extent.narrow();
+    let annotation_side = match paragraph.writing_mode {
+        WritingMode::HorizontalTb => WideExtent::from_extent(attachment_extent),
+        WritingMode::VerticalRl => WideExtent::from_extent(attachment_extent).reflected(),
+    };
+    open_the_annotation_side(placed_line, exact.block_origin.advanced_by(annotation_side));
+    Ok(exact_block_extent)
+}
+
+#[derive(Clone, Copy)]
+enum OrnamentKind {
+    Reference,
+    Script(crate::construct::ScriptPosition),
+}
+
+impl OrnamentKind {
+    const fn mirrored(self) -> bool {
+        matches!(
+            self,
+            Self::Script(crate::construct::ScriptPosition::Subscript)
+        )
+    }
+}
+
+impl AttachmentFrame<'_> {
+    fn place_construct(
+        &mut self,
+        input: LineInput<'_>,
+        ordinal: usize,
+        kind: &ConstructKind,
+    ) -> Result<(), crate::ComposeError> {
+        match kind {
+            ConstructKind::Ruby(ruby) => self.place_ruby(
+                input,
+                RubyConstruct {
+                    construct: ordinal,
+                    ruby,
+                },
+            )?,
+            ConstructKind::Emphasis { range, mark } => self.place_emphasis(
+                input,
+                EmphasisMark {
+                    construct: ordinal,
+                    range,
+                    mark: *mark,
+                },
+            ),
+            ConstructKind::ReferenceMark { range, mark } => self.place_run(
+                input,
+                AttachedRun {
+                    ordinal,
+                    range,
+                    mark,
+                    kind: OrnamentKind::Reference,
+                },
+            ),
+            ConstructKind::Script {
+                range,
+                annotation: mark,
+                position,
+            } => self.place_run(
+                input,
+                AttachedRun {
+                    ordinal,
+                    range,
+                    mark,
+                    kind: OrnamentKind::Script(*position),
+                },
+            ),
+            ConstructKind::TateChuYoko(_)
+            | ConstructKind::Warichu(_)
+            | ConstructKind::Furiwake { .. }
+            | ConstructKind::Jidori { .. }
+            | ConstructKind::Formula(_) => {},
+        }
+        Ok(())
+    }
+    fn place_run(&mut self, input: LineInput<'_>, run: AttachedRun<'_>) {
+        let placed = place_attached_run(input.paragraph, self.line, self.exact_inline, run);
+        if run.kind.mirrored() {
+            self.mirrored_extent = self.mirrored_extent.max(placed);
+        } else {
+            self.attachment_extent = self.attachment_extent.max(placed);
+        }
+        if self.trace.wants(Categories::ORNAMENT) {
+            let fact = match run.kind {
+                OrnamentKind::Reference => Fact::ReferenceMark {
+                    construct: run.ordinal,
+                    advance: annotation_run_advance(run.mark),
+                    size: run.mark.size().inline(),
+                },
+                OrnamentKind::Script(_) => Fact::Script {
+                    construct: run.ordinal,
+                    mirrored: run.kind.mirrored(),
+                    advance: annotation_run_advance(run.mark),
+                    size: run.mark.size().inline(),
+                },
+            };
+            self.trace.push(
+                line_site(
+                    input.paragraph,
+                    input.context.ordinal(),
+                    input.context.start,
+                    input.context.end,
+                ),
+                fact,
+            );
+        }
+    }
+}
+
+fn place_attached_run(
+    paragraph: &Paragraph,
+    line: &mut Line,
+    exact_inline: &[WideOffset<Inline>],
+    run: AttachedRun<'_>,
+) -> BlockExtent {
+    let AttachedRun {
+        ordinal,
+        range,
+        mark,
+        kind,
+    } = run;
+
+    let Some((start, end)) = bounds_for_range(line, exact_inline, range) else {
+        return BlockExtent::zero();
+    };
+    let annotation_extent = mark
+        .clusters()
+        .iter()
+        .fold(WideExtent::zero(), |sum, cluster| {
+            sum.clamped_add(WideExtent::from_extent(cluster.advance()))
+        });
+    let mut inline = if paragraph.on_grid && matches!(kind, OrnamentKind::Reference) {
+        end.SHIFT(annotation_extent).EDGE(WideOffset::zero())
+    } else {
+        start.advanced_by(
+            start
+                .extent_to(end)
+                .clamped_sub(annotation_extent)
+                .half_trunc(),
+        )
+    };
+    let mut extent = BlockExtent::zero();
+    for cluster in mark.clusters() {
+        let size = cluster.size_override().unwrap_or_else(|| mark.size());
+        let block = if kind.mirrored() {
+            mirrored_attachment_block(paragraph, line)
+        } else {
+            attachment_block(paragraph, size)
+        };
+        line.attachments.push(Attachment {
+            construct: ordinal,
+            base_range: range.clone(),
+            range: cluster.range(),
+            inline: inline.narrow(),
+            block,
+            advance: cluster.advance(),
+            size,
+            writing_mode: paragraph.writing_mode,
+            transform: annotation_transform(
+                paragraph.writing_mode,
+                cluster.frame_override().unwrap_or_else(|| mark.frame()),
+            ),
+            symbol: None,
+        });
+        extent = extent.max(size.block());
+        inline = inline.advanced_by(WideExtent::from_extent(cluster.advance()));
+    }
+    extent
+}
+
+/// The exact inline extent of the placements a line set for the source bytes `range`: the first one's position, and the furthest any of them reaches.
+///
+/// `exact_inline` is the exact position of each of the line's clusters, so the extent is the one the base has and not one measured between clamped positions.
+pub(super) fn bounds_for_range(
+    line: &Line,
+    exact_inline: &[WideOffset<Inline>],
+    range: &Range<usize>,
+) -> Option<(WideOffset<Inline>, WideOffset<Inline>)> {
+    let mut matching = line
+        .clusters
+        .iter()
+        .zip(exact_inline.iter().copied())
+        .filter(|(placement, _)| ranges_overlap(&placement.range, range));
+    let (first, start) = matching.next()?;
+    let mut end = placement_inline_end(first, start);
+    for (placement, placement_start) in matching {
+        end = end.max(placement_inline_end(placement, placement_start));
+    }
+    Some((start, end))
+}
+
+/// Where a placement that starts at the exact inline position `start` ends along the line: past its advance, or past its block size for a tate-chu-yoko member, which stands across the line.
+pub(super) fn placement_inline_end(
+    placement: &ClusterPlacement,
+    start: WideOffset<Inline>,
+) -> WideOffset<Inline> {
+    let advance = if placement.transform == CoordinateTransform::TateChuYoko {
+        WideExtent::from_extent(placement.size.block().turned())
+    } else {
+        WideExtent::from_extent(placement.advance)
+    };
+    start.advanced_by(advance)
+}
+";
 
 fn folded_prefix(tree: &Tree) -> Result<(), Error> {
     let source = required(tree, "crates/jlreq-core/src/region/page_plan/spanning.rs")?;

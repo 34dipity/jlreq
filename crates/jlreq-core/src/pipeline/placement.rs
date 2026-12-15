@@ -1992,7 +1992,16 @@ struct EmphasisMark<'a> {
 #[derive(Clone, Copy)]
 enum OrnamentKind {
     Reference,
-    Script,
+    Script(crate::construct::ScriptPosition),
+}
+
+impl OrnamentKind {
+    const fn mirrored(self) -> bool {
+        matches!(
+            self,
+            Self::Script(crate::construct::ScriptPosition::Subscript)
+        )
+    }
 }
 
 impl AttachmentFrame<'_> {
@@ -2024,9 +2033,8 @@ impl AttachmentFrame<'_> {
                     ordinal,
                     range,
                     mark,
-                    mirrored: false,
+                    kind: OrnamentKind::Reference,
                 },
-                OrnamentKind::Reference,
             ),
             ConstructKind::Script {
                 range,
@@ -2038,9 +2046,8 @@ impl AttachmentFrame<'_> {
                     ordinal,
                     range,
                     mark,
-                    mirrored: *position == crate::construct::ScriptPosition::Subscript,
+                    kind: OrnamentKind::Script(*position),
                 },
-                OrnamentKind::Script,
             ),
             ConstructKind::TateChuYoko(_)
             | ConstructKind::Warichu(_)
@@ -2150,23 +2157,23 @@ impl AttachmentFrame<'_> {
         }
     }
 
-    fn place_run(&mut self, input: LineInput<'_>, run: AttachedRun<'_>, kind: OrnamentKind) {
+    fn place_run(&mut self, input: LineInput<'_>, run: AttachedRun<'_>) {
         let placed = place_attached_run(input.paragraph, self.line, self.exact_inline, run);
-        if run.mirrored {
+        if run.kind.mirrored() {
             self.mirrored_extent = self.mirrored_extent.max(placed);
         } else {
             self.attachment_extent = self.attachment_extent.max(placed);
         }
         if self.trace.wants(Categories::ORNAMENT) {
-            let fact = match kind {
+            let fact = match run.kind {
                 OrnamentKind::Reference => Fact::ReferenceMark {
                     construct: run.ordinal,
                     advance: annotation_run_advance(run.mark),
                     size: run.mark.size().inline(),
                 },
-                OrnamentKind::Script => Fact::Script {
+                OrnamentKind::Script(_) => Fact::Script {
                     construct: run.ordinal,
-                    mirrored: run.mirrored,
+                    mirrored: run.kind.mirrored(),
                     advance: annotation_run_advance(run.mark),
                     size: run.mark.size().inline(),
                 },
@@ -2222,17 +2229,14 @@ fn open_the_annotation_side(line: &mut Line, shift: WideOffset<Block>) {
     }
 }
 
-/// Center one pre-shaped annotation run over its base and push its clusters.
-///
-/// Returns the largest block size placed, so the caller can reserve line space on the chosen side.
-/// `mirrored` selects the block side opposite the annotation side: below the line in horizontal writing, left of the line in vertical writing.
-/// The base is measured between the exact positions `exact_inline` holds for the line's clusters, so a run is centered on where its base is and not on where the base is reported.
+/// A reference mark or script beside an exact base interval.
+/// On a grid, §4.2.3 aligns the mark with the end of the target and protects the line start.
 #[derive(Clone, Copy)]
 struct AttachedRun<'a> {
     ordinal: usize,
     range: &'a Range<usize>,
     mark: &'a crate::model::ShapedText,
-    mirrored: bool,
+    kind: OrnamentKind,
 }
 
 #[derive(Clone, Copy)]
@@ -2251,7 +2255,7 @@ fn place_attached_run(
         ordinal,
         range,
         mark,
-        mirrored,
+        kind,
     } = run;
 
     let Some((start, end)) = bounds_for_range(line, exact_inline, range) else {
@@ -2263,16 +2267,20 @@ fn place_attached_run(
         .fold(WideExtent::zero(), |sum, cluster| {
             sum.clamped_add(WideExtent::from_extent(cluster.advance()))
         });
-    let mut inline = start.advanced_by(
-        start
-            .extent_to(end)
-            .clamped_sub(annotation_extent)
-            .half_trunc(),
-    );
+    let mut inline = if paragraph.on_grid && matches!(kind, OrnamentKind::Reference) {
+        end.retreated_by(annotation_extent).max(WideOffset::zero())
+    } else {
+        start.advanced_by(
+            start
+                .extent_to(end)
+                .clamped_sub(annotation_extent)
+                .half_trunc(),
+        )
+    };
     let mut extent = BlockExtent::zero();
     for cluster in mark.clusters() {
         let size = cluster.size_override().unwrap_or_else(|| mark.size());
-        let block = if mirrored {
+        let block = if kind.mirrored() {
             mirrored_attachment_block(paragraph, line)
         } else {
             attachment_block(paragraph, size)

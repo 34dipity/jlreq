@@ -223,6 +223,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "bookLabels" => "document_response",
         "marginGap" | "cutMeasure" => "clearance",
         "marginOrigin" => "horizontal",
+        "markOrigin" => "place_attached_run",
         "lineOrigin" => "line_origin",
         "onPage" => "on_page",
         "afterTable" => "insert",
@@ -1575,6 +1576,32 @@ fn label_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn reference_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for name in ["Jlreq.PageGrid.mark_end", "Jlreq.PageGrid.mark_head"] {
+        require("4.2.3", name, "markOrigin", |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "the bottom edges of the character frames of the target word",
+                        "該当項目の最下端とをそろえる",
+                    ),
+                    (
+                        "and the target word are aligned",
+                        "該当項目の最右端とをそろえる",
+                    ),
+                    ("are aligned at the top of the line", "先頭を行頭にそろえる"),
+                    (
+                        "may jut out of the bottom of the target word",
+                        "最下端又は最右端よりはみ出してもよい",
+                    ),
+                ],
+            )
+        });
+    }
+}
+
 fn page_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for name in [
         "Jlreq.PageGrid.closing_capacity",
@@ -1724,6 +1751,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
         });
     }
     label_rules(&mut require);
+    reference_rules(&mut require);
     page_rules(&mut require);
     line_spacing(&mut require);
     illustration_rules(&mut require);
@@ -1779,6 +1807,25 @@ mod tests {
     }
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
+        (
+            "4.2.3",
+            0,
+            "and the target word are aligned",
+            "and the target word remain centered",
+        ),
+        ("4.2.3", 1, "先頭を行頭にそろえる", "先頭を行末にそろえる"),
+        (
+            "4.2.3",
+            0,
+            "are aligned at the top of the line",
+            "are centered on the target word",
+        ),
+        (
+            "4.2.3",
+            1,
+            "該当項目の最下端とをそろえる",
+            "該当項目の最上端とをそろえる",
+        ),
         (
             "2.6.3",
             0,
