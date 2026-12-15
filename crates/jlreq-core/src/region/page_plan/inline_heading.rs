@@ -2,14 +2,15 @@
 //
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! Headings that share the first body line in JLReq §4.1.9.
+//! Headings that share space with body lines in JLReq §§4.1.9 and 4.1.10.
 
 use super::{LineSpace, PageCursor, PagePlan, PagePosition, PageSlot, Reservation};
-use crate::axis::{InlineExtent, InlineOffset, block_extent, inline_extent};
+use crate::axis::{BlockExtent, InlineExtent, InlineOffset, block_extent, inline_extent};
 use crate::layout::Line;
-use crate::model::{InputError, InputErrorCode, WritingMode};
+use crate::model::{InputError, InputErrorCode, ShapedText, WritingMode};
 use alloc::vec;
 use alloc::vec::Vec;
+use core::ops::Range;
 
 #[cfg(kani)]
 mod kani_laws;
@@ -17,6 +18,7 @@ mod kani_laws;
 /// A heading set at the inline start of the following paragraph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InlineHeading {
+    cut: bool,
     gap: Option<InlineExtent>,
 }
 
@@ -24,7 +26,62 @@ impl InlineHeading {
     /// Set the heading on the first body line with a gap of one body em.
     #[must_use]
     pub const fn run_in() -> Self {
-        Self { gap: None }
+        Self {
+            cut: false,
+            gap: None,
+        }
+    }
+
+    /// Center one, two or three heading lines across the first two or three body lines.
+    #[must_use]
+    pub const fn cut_in() -> Self {
+        Self {
+            cut: true,
+            gap: None,
+        }
+    }
+
+    /// Whether the heading spans the starts of multiple body lines.
+    #[must_use]
+    pub const fn is_cut_in(self) -> bool {
+        self.cut
+    }
+
+    const fn row_count(self, count: usize) -> usize {
+        match count {
+            _ if !self.cut => 1,
+            ..=6 => 1,
+            7..=20 => 2,
+            _ => 3,
+        }
+    }
+
+    pub(crate) fn shape(self, text: &ShapedText, range: Range<usize>) -> Option<InlineShape> {
+        let count = text.clusters().len();
+        let rows = self.row_count(count);
+        let per_row = count.div_ceil(rows);
+        if range.end != range.start.checked_add(per_row)?.min(count) || range.is_empty() {
+            return None;
+        }
+        let slots = if !self.cut {
+            1_i32
+        } else if rows == 1 {
+            2_i32
+        } else {
+            3_i32
+        };
+        Some(InlineShape {
+            heading: self,
+            slots,
+            cell: text.size().block(),
+        })
+    }
+
+    pub(crate) fn metrics(line: &Line) -> Option<(InlineExtent, BlockExtent)> {
+        let advance = InlineOffset::zero()
+            .extent_to(line.inline_origin())
+            .checked_add(line.inline_extent())?;
+        Some((advance, line.block_extent()))
     }
 
     /// Override the gap between the heading and the body.
@@ -57,6 +114,38 @@ impl InlineHeading {
     ) -> Option<InlineExtent> {
         let prefix = advance.checked_add(self.gap.unwrap_or(em))?;
         (prefix < measure).then_some(prefix)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct InlineShape {
+    heading: InlineHeading,
+    slots: i32,
+    cell: BlockExtent,
+}
+
+impl InlineShape {
+    fn clearance(
+        self,
+        em: InlineExtent,
+        advance: InlineExtent,
+        measure: InlineExtent,
+    ) -> Option<(InlineExtent, InlineExtent, BlockExtent)> {
+        let heading = self.heading;
+        if !heading.cut {
+            return Some((
+                heading.prefix(em, advance, measure)?,
+                InlineExtent::zero(),
+                BlockExtent::zero(),
+            ));
+        }
+        let indent = em.half_rounded_up();
+        let start = indent.checked_add(advance)?;
+        let required = heading.prefix(em, start, measure)?;
+        let cells = required.covering_cells(em, InlineExtent::zero())?;
+        let occupied = em.grid_span(cells, InlineExtent::zero())?;
+        let gap = self.cell.half_rounded_up().half_rounded_up();
+        (occupied < measure).then_some((occupied, indent, gap))
     }
 }
 
@@ -101,17 +190,17 @@ impl PagePlan {
     pub(crate) fn inline_space(
         &self,
         at: PageSlot,
-        heading: (InlineHeading, WritingMode),
-        line: &Line,
-    ) -> Option<(LineSpace, PagePosition)> {
-        let (heading, mode) = heading;
-        let (end, measure) = self.fit(at, block_extent(self.grid.em()))?;
-        let advance = InlineOffset::zero()
-            .extent_to(line.inline_origin())
-            .checked_add(line.inline_extent())?;
-        let occupied = heading.prefix(inline_extent(self.grid.em()), advance, measure)?;
-        let position =
-            PageCursor::resume(self.grid, mode, at).run_in_position(line.block_extent())?;
+        head: (InlineShape, WritingMode),
+        rows: &[(InlineExtent, BlockExtent)],
+    ) -> Option<(LineSpace, Vec<PagePosition>)> {
+        let (shape, mode) = head;
+        let room = block_extent(self.grid.em()).grid_span(shape.slots, self.grid.line_gap())?;
+        let (end, measure) = self.fit(at, room)?;
+        let advance = rows.iter().map(|row| row.0).max()?;
+        let (occupied, indent, gap) =
+            shape.clearance(inline_extent(self.grid.em()), advance, measure)?;
+        let positions =
+            PageCursor::resume(self.grid, mode, at).inline_positions(room, (indent, gap), rows)?;
         let band = Reservation::heading(at.used, end.used, occupied);
         Some((
             LineSpace {
@@ -122,7 +211,7 @@ impl PagePlan {
                 active: vec![band],
                 released: Vec::new(),
             },
-            position,
+            positions,
         ))
     }
 }

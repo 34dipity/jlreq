@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use super::super::PageSlot;
 use super::{PageGrid, PagePosition};
-use crate::axis::{BlockExtent, BlockOffset, PagePoint, block_extent};
+use crate::axis::{BlockExtent, BlockOffset, InlineExtent, PagePoint, block_extent};
 use crate::model::{InputError, InputErrorCode, WritingMode};
 
 mod elements;
@@ -294,24 +294,51 @@ impl PageCursor {
         self.grid.position(self.mode, ordinal, line)
     }
 
-    pub(in crate::region) fn run_in_position(self, depth: BlockExtent) -> Option<PagePosition> {
+    pub(in crate::region) fn inline_positions(
+        self,
+        room: BlockExtent,
+        spacing: (InlineExtent, BlockExtent),
+        rows: &[(InlineExtent, BlockExtent)],
+    ) -> Option<Vec<PagePosition>> {
+        let (indent, gap) = spacing;
         let em = block_extent(self.grid.em);
-        let space = em.checked_sub(depth)?;
-        if space.is_negative() {
-            return None;
+        let mut space = room;
+        for (row, &(_, depth)) in rows.iter().enumerate() {
+            if row > 0 {
+                space = space.checked_sub(gap)?;
+            }
+            space = space.checked_sub(depth)?;
+            if space.is_negative() {
+                return None;
+            }
         }
         let leading = space.checked_sub(space.half_rounded_up())?;
         let origin = em.grid_origin(self.slot, self.grid.lines, self.grid.line_gap)?;
-        self.on_line(origin.advanced_by(leading), depth)
+        let mut at = origin.advanced_by(leading);
+        let mut positions = Vec::with_capacity(rows.len());
+        for &(_, depth) in rows {
+            positions.push(self.inset_line(at, depth, indent)?);
+            at = at.advanced_by(depth).advanced_by(gap);
+        }
+        Some(positions)
     }
 
     fn on_line(self, first: BlockOffset, size: BlockExtent) -> Option<PagePosition> {
+        self.inset_line(first, size, InlineExtent::zero())
+    }
+
+    fn inset_line(
+        self,
+        first: BlockOffset,
+        size: BlockExtent,
+        indent: InlineExtent,
+    ) -> Option<PagePosition> {
         let mut position = self.grid.position(self.mode, self.ordinal, self.slot)?;
-        let inline = self.grid.line_extent.grid_origin(
-            position.column,
-            self.grid.columns,
-            self.grid.column_gap,
-        )?;
+        let inline = self
+            .grid
+            .line_extent
+            .grid_origin(position.column, self.grid.columns, self.grid.column_gap)?
+            .advanced_by(indent);
         position.origin = match self.mode {
             WritingMode::HorizontalTb => PagePoint::horizontal(inline, first),
             WritingMode::VerticalRl => {

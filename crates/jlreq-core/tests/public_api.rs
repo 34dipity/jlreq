@@ -4709,8 +4709,8 @@ fn page_sequence_centers_cut_in_rows_and_restores_the_full_measure() {
             (7, vec![12, 21], vec![17, 37], 108, 3),
             (11, vec![18, 33], vec![17, 37], 126, 3),
             (20, vec![30, 60], vec![17, 37], 198, 3),
-            (21, vec![21, 42, 63], vec![9, 29, 49], 144, 3),
-            (22, vec![24, 48, 66], vec![9, 29, 49], 162, 3),
+            (21, vec![21, 42, 63], vec![7, 27, 47], 144, 3),
+            (22, vec![24, 48, 66], vec![7, 27, 47], 162, 3),
         ] {
             let head = paragraph(n, 16, true);
             let pages = Composer::new()

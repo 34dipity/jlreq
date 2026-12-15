@@ -1264,13 +1264,67 @@ impl PagePlan {
 const INLINE_LINES: &str = r#"
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InlineHeading {
+    cut: bool,
     gap: Option<InlineExtent>,
 }
 
 impl InlineHeading {
     #[must_use]
     pub const fn run_in() -> Self {
-        Self { gap: None }
+        Self {
+            cut: false,
+            gap: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn cut_in() -> Self {
+        Self {
+            cut: true,
+            gap: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_cut_in(self) -> bool {
+        self.cut
+    }
+
+    const fn row_count(self, count: usize) -> usize {
+        match count {
+            _ if !self.cut => 1,
+            ..=6 => 1,
+            7..=20 => 2,
+            _ => 3,
+        }
+    }
+
+    pub(crate) fn shape(self, text: &ShapedText, range: Range<usize>) -> Option<InlineShape> {
+        let count = text.clusters().len();
+        let rows = self.row_count(count);
+        let per_row = count.div_ceil(rows);
+        if range.end != range.start.checked_add(per_row)?.min(count) || range.is_empty() {
+            return None;
+        }
+        let slots = if !self.cut {
+            1_i32
+        } else if rows == 1 {
+            2_i32
+        } else {
+            3_i32
+        };
+        Some(InlineShape {
+            heading: self,
+            slots,
+            cell: text.size().block(),
+        })
+    }
+
+    pub(crate) fn metrics(line: &Line) -> Option<(InlineExtent, BlockExtent)> {
+        let advance = InlineOffset::zero()
+            .extent_to(line.inline_origin())
+            .checked_add(line.inline_extent())?;
+        Some((advance, line.block_extent()))
     }
 
     pub const fn with_gap(mut self, gap: InlineExtent) -> Result<Self, InputError> {
@@ -1298,6 +1352,38 @@ impl InlineHeading {
     ) -> Option<InlineExtent> {
         let prefix = advance.checked_add(self.gap.unwrap_or(em))?;
         (prefix SPACE_FOR_BODY measure).then_some(prefix)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct InlineShape {
+    heading: InlineHeading,
+    slots: i32,
+    cell: BlockExtent,
+}
+
+impl InlineShape {
+    fn clearance(
+        self,
+        em: InlineExtent,
+        advance: InlineExtent,
+        measure: InlineExtent,
+    ) -> Option<(InlineExtent, InlineExtent, BlockExtent)> {
+        let heading = self.heading;
+        if !heading.cut {
+            return Some((
+                heading.prefix(em, advance, measure)?,
+                InlineExtent::zero(),
+                BlockExtent::zero(),
+            ));
+        }
+        let indent = em.half_rounded_up();
+        let start = indent.checked_add(advance)?;
+        let required = heading.prefix(em, start, measure)?;
+        let cells = required.covering_cells(em, InlineExtent::zero())?;
+        let occupied = em.grid_span(cells, InlineExtent::zero())?;
+        let gap = self.cell.half_rounded_up().half_rounded_up();
+        (occupied < measure).then_some((occupied, indent, gap))
     }
 }
 
@@ -1338,17 +1424,17 @@ impl PagePlan {
     pub(crate) fn inline_space(
         &self,
         at: PageSlot,
-        heading: (InlineHeading, WritingMode),
-        line: &Line,
-    ) -> Option<(LineSpace, PagePosition)> {
-        let (heading, mode) = heading;
-        let (end, measure) = self.fit(at, block_extent(self.grid.em()))?;
-        let advance = InlineOffset::zero()
-            .extent_to(line.inline_origin())
-            .checked_add(line.inline_extent())?;
-        let occupied = heading.prefix(inline_extent(self.grid.em()), advance, measure)?;
-        let position =
-            PageCursor::resume(self.grid, mode, at).run_in_position(line.block_extent())?;
+        head: (InlineShape, WritingMode),
+        rows: &[(InlineExtent, BlockExtent)],
+    ) -> Option<(LineSpace, Vec<PagePosition>)> {
+        let (shape, mode) = head;
+        let room = block_extent(self.grid.em()).grid_span(shape.slots, self.grid.line_gap())?;
+        let (end, measure) = self.fit(at, room)?;
+        let advance = rows.iter().map(|row| row.0).max()?;
+        let (occupied, indent, gap) =
+            shape.clearance(inline_extent(self.grid.em()), advance, measure)?;
+        let positions =
+            PageCursor::resume(self.grid, mode, at).inline_positions(room, (indent, gap), rows)?;
         let band = Reservation::heading(at.used, end.used, occupied);
         Some((
             LineSpace {
@@ -1359,7 +1445,7 @@ impl PagePlan {
                 active: vec![band],
                 released: Vec::new(),
             },
-            position,
+            positions,
         ))
     }
 }
@@ -1407,6 +1493,9 @@ pub(crate) struct Reservation {
 }
 
 impl Reservation {
+    pub(crate) const fn is_heading(self) -> bool {
+        matches!(self.occupant, Occupant::Heading(_))
+    }
     pub(super) const fn heading(first: i32, end: i32, prefix: InlineExtent) -> Self {
         Self {
             occupant: Occupant::Heading(prefix),
@@ -3722,24 +3811,51 @@ impl PageCursor {
         self.grid.position(self.mode, ordinal, line)
     }
 
-    pub(in crate::region) fn run_in_position(self, depth: BlockExtent) -> Option<PagePosition> {
+    pub(in crate::region) fn inline_positions(
+        self,
+        room: BlockExtent,
+        spacing: (InlineExtent, BlockExtent),
+        rows: &[(InlineExtent, BlockExtent)],
+    ) -> Option<Vec<PagePosition>> {
+        let (indent, gap) = spacing;
         let em = block_extent(self.grid.em);
-        let space = em.checked_sub(depth)?;
-        if space.is_negative() {
-            return None;
+        let mut space = room;
+        for (row, &(_, depth)) in rows.iter().enumerate() {
+            if row > 0 {
+                space = space.checked_sub(gap)?;
+            }
+            space = space.checked_sub(depth)?;
+            if space.is_negative() {
+                return None;
+            }
         }
         let leading = space.checked_sub(space.half_rounded_up())?;
         let origin = em.grid_origin(self.slot, self.grid.lines, self.grid.line_gap)?;
-        self.on_line(origin.advanced_by(leading), depth)
+        let mut at = origin.advanced_by(leading);
+        let mut positions = Vec::with_capacity(rows.len());
+        for &(_, depth) in rows {
+            positions.push(self.inset_line(at, depth, indent)?);
+            at = at.advanced_by(depth).advanced_by(gap);
+        }
+        Some(positions)
     }
 
     fn on_line(self, first: BlockOffset, size: BlockExtent) -> Option<PagePosition> {
+        self.inset_line(first, size, InlineExtent::zero())
+    }
+
+    fn inset_line(
+        self,
+        first: BlockOffset,
+        size: BlockExtent,
+        indent: InlineExtent,
+    ) -> Option<PagePosition> {
         let mut position = self.grid.position(self.mode, self.ordinal, self.slot)?;
-        let inline = self.grid.line_extent.grid_origin(
-            position.column,
-            self.grid.columns,
-            self.grid.column_gap,
-        )?;
+        let inline = self
+            .grid
+            .line_extent
+            .grid_origin(position.column, self.grid.columns, self.grid.column_gap)?
+            .advanced_by(indent);
         position.origin = match self.mode {
             WritingMode::HorizontalTb => PagePoint::horizontal(inline, first),
             WritingMode::VerticalRl => {

@@ -104,6 +104,9 @@ pub(crate) struct Reservation {
 }
 
 impl Reservation {
+    pub(crate) const fn is_heading(self) -> bool {
+        matches!(self.occupant, Occupant::Heading(_))
+    }
     pub(super) const fn heading(first: i32, end: i32, prefix: InlineExtent) -> Self {
         Self {
             occupant: Occupant::Heading(prefix),

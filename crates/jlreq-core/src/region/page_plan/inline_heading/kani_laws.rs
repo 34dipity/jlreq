@@ -52,3 +52,63 @@ fn run_in_clearance_leaves_positive_body_space_without_overflow() {
     );
     kani::cover!(true, "jlreq-law-reached");
 }
+
+#[kani::proof]
+fn the_cut_in_row_count_includes_twenty_one_in_the_last_group() {
+    let count: usize = kani::any();
+    let rows = InlineHeading::cut_in().row_count(count);
+    kani::assert(
+        rows == 1 + usize::from(count >= 7) + usize::from(count >= 21),
+        "jlreq-law-assertion:cut-in-row-count",
+    );
+    kani::assert(
+        InlineHeading::run_in().row_count(count) == 1,
+        "jlreq-law-assertion:single-run-in-row",
+    );
+    kani::cover!(count == 6, "jlreq-law-branch:six");
+    kani::cover!(count == 7, "jlreq-law-branch:seven");
+    kani::cover!(count == 20, "jlreq-law-branch:twenty");
+    kani::cover!(count == 21, "jlreq-law-branch:twenty-one");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+fn cut_in_rounding_reserves_the_least_number_of_whole_cells() {
+    use crate::axis::block_extent;
+    let title: i32 = kani::any();
+    kani::assume((0..=252).contains(&title));
+    let shape = super::InlineShape {
+        heading: InlineHeading::cut_in(),
+        cell: block_extent(16),
+        slots: 3,
+    };
+    let actual = shape.clearance(inline_extent(18), inline_extent(title), inline_extent(252));
+    let reserved = ((title + 44) / 18) * 18;
+    kani::assert(
+        actual.is_some() == (reserved < 252),
+        "jlreq-law-assertion:cut-in-positive-measure",
+    );
+    kani::assert(
+        actual.is_none_or(|(n, i, g)| {
+            n == inline_extent(reserved) && i == inline_extent(9) && g == block_extent(4)
+        }),
+        "jlreq-law-assertion:cut-in-clearance",
+    );
+    kani::cover!(
+        title == 80 && actual.is_some(),
+        "jlreq-law-branch:cut-in-figure"
+    );
+    kani::cover!(
+        title == 81 && actual.is_some(),
+        "jlreq-law-branch:cut-in-full-em"
+    );
+    kani::cover!(
+        title == 207 && actual.is_some(),
+        "jlreq-law-branch:cut-in-last-cell"
+    );
+    kani::cover!(
+        title == 208 && actual.is_none(),
+        "jlreq-law-branch:cut-in-no-room"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}

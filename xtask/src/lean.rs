@@ -3570,9 +3570,12 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
-        ("if !line.is_last || line.source_start != 0", "if false"),
         (
-            "edge.step.heading = Some(alloc::vec![position]);",
+            "line.context.start..line.context.end",
+            "line.context.start..line.context.start",
+        ),
+        (
+            "edge.step.heading = Some(centers);",
             "edge.step.heading = None;",
         ),
         ("edge.state.keep = true;", "edge.state.keep = false;"),

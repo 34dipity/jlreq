@@ -36,6 +36,7 @@ struct State {
     pending: Vec<usize>,
     active: Vec<Reservation>,
     heading: Vec<BlockExtent>,
+    inline_rows: Vec<(InlineExtent, BlockExtent)>,
     keep: bool,
     table_split: bool,
     remaining: Option<BlockExtent>,
@@ -381,9 +382,10 @@ impl State {
         Some(Advance {
             state: Self {
                 at: strip.after,
+                keep: strip.active.iter().any(|band| band.is_heading()),
                 active: strip.active,
                 heading: Vec::new(),
-                keep: false,
+                inline_rows: Vec::new(),
                 table_split: false,
                 remaining: self.remaining_at(strip.at),
                 booked: if moved { None } else { self.booked },
@@ -751,6 +753,9 @@ impl Composer {
             let Some(strip) = work.plan.line_space(start, (range, depth), active) else {
                 continue;
             };
+            if state.keep && !active.is_empty() && strip.at != start {
+                continue;
+            }
             let occupied = PagePlan::reserved(strip.after, &strip.active);
             if !work
                 .plan
@@ -868,28 +873,40 @@ impl Composer {
     ) -> Result<Vec<Advance>, PageError> {
         let (line, heading) = pair;
         let mut out = Vec::new();
-        if !line.is_last || line.source_start != 0 {
+        let mode = work.paragraph.writing_mode;
+        let range = line.context.start..line.context.end;
+        let Some(shape) = heading.shape(&work.paragraph.text, range) else {
             return Ok(out);
-        }
+        };
         let first = PagePlan::reserved(state.at, &state.active);
-        let next = if first.used > 0_i32 || state.remaining.is_some() {
-            state.booked.or_else(|| first.next())
-        } else {
-            None
+        let next =
+            if state.inline_rows.is_empty() && (first.used > 0_i32 || state.remaining.is_some()) {
+                state.booked.or_else(|| first.next())
+            } else {
+                None
+            };
+        let row = CandidateLine {
+            is_last: true,
+            ..line
         };
         for at in [Some(first), next].into_iter().flatten() {
-            self.charge_line(work, line)?;
+            self.charge_line(work, row)?;
             let Some((_, measure)) = work.plan.fit(at, work.paragraph.text.size().block()) else {
                 continue;
             };
             work.paragraph.line_extent = measure;
             let (placed, _, _) = self.place_line(
-                &work.preparation(line),
+                &work.preparation(row),
                 WideOffset::zero(),
                 &mut Trace::off(),
             )?;
-            let head = (heading, work.paragraph.writing_mode);
-            let Some((strip, position)) = work.plan.inline_space(at, head, &placed) else {
+            let Some(metrics) = InlineHeading::metrics(&placed) else {
+                continue;
+            };
+            let mut rows = state.inline_rows.clone();
+            rows.push(metrics);
+            let Some((mut strip, centers)) = work.plan.inline_space(at, (shape, mode), &rows)
+            else {
                 continue;
             };
             let occupied = PagePlan::reserved(at, &strip.active);
@@ -899,10 +916,17 @@ impl Composer {
             {
                 continue;
             }
-            let mut edge = self.price_slot(work, state, (line, strip))?;
-            edge.step.heading = Some(alloc::vec![position]);
-            edge.state.keep = true;
-            edge.state.trail.clear();
+            if !line.is_last {
+                strip.active.clear();
+            }
+            let mut edge = self.price_slot(work, state, (row, strip))?;
+            if line.is_last {
+                edge.step.heading = Some(centers);
+                edge.state.keep = true;
+                edge.state.trail.clear();
+            } else {
+                edge.state.inline_rows = rows;
+            }
             out.push(edge);
         }
         Ok(out)

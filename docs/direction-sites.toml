@@ -41,7 +41,7 @@ names = 1
 
 [[site]]
 file = "crates/jlreq-core/src/region/grid/cursor.rs"
-item = "PageCursor::on_line"
+item = "PageCursor::inset_line"
 kind = "mapping"
 rule = "2.3.1"
 names = 2
