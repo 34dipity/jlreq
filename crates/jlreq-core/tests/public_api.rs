@@ -5204,6 +5204,113 @@ fn page_sequence_packs_endnote_lines_and_preserves_the_body_pitch() {
 }
 
 #[test]
+fn page_sequence_collects_sidenotes_before_filling_the_last_column() {
+    use jlreq_core::{BlockExtent, FootnotePlacement, InlineExtent, PageGrid, PagePlan};
+    let grid = PageGrid::new(1_000, 4, 3, 2).expect("grid");
+    let cell = InlineExtent::from_units;
+    let style = Style::default();
+    let line = Paragraph::builder(
+        shaped("日", Frame::FullEm, 1_000).expect("text"),
+        cell(4_000),
+    )
+    .writing_mode(WritingMode::VerticalRl)
+    .build()
+    .expect("one line");
+    let row = (cell(700), BlockExtent::from_units(600));
+    let plan = PagePlan::new(grid)
+        .with_sidenote(12, 0, &[row])
+        .expect("odd page")
+        .with_sidenote(6, 0, &[row])
+        .expect("even page");
+    let input = [(&line, &style); 17];
+    let layout = Composer::new()
+        .compose_page_sequence(&input, &plan)
+        .expect("spread");
+    for (block, id, x, rule_x) in [(6, 1, 900, Some(1_801)), (12, 0, 0, None)] {
+        let [
+            (
+                name,
+                FootnotePlacement::Note {
+                    index: 0,
+                    position,
+                    rule,
+                },
+            ),
+        ] = layout[block].sidenotes()
+        else {
+            panic!("each mark has a line on the odd page")
+        };
+        assert_eq!(*name, id);
+        assert_eq!((position.page(), position.column()), (3, 1));
+        assert_eq!(position.origin().coordinates(), (x, 4_500));
+        assert_eq!(position.line_depth(), row.1);
+        assert_eq!(rule.map(|r| r.coordinates()), rule_x.map(|v| (v, 4_000)));
+        assert!(layout[block].footnotes().is_empty());
+    }
+    assert_eq!(layout[6].positions()[0].page(), 2);
+    assert_eq!(layout[12].positions()[0].page(), 3);
+    assert_eq!(layout[15].positions()[0].column(), 1);
+    assert_eq!(layout[16].positions()[0].page(), 4);
+}
+
+#[test]
+fn page_sequence_carries_sidenotes_ahead_of_marks_on_the_following_spread() {
+    use jlreq_core::{BlockExtent, FootnotePlacement, InlineExtent, PageGrid, PagePlan};
+    let grid = PageGrid::new(1_000, 4, 3, 1).expect("grid");
+    let cell = InlineExtent::from_units;
+    let style = Style::default();
+    let line = Paragraph::builder(
+        shaped("日", Frame::FullEm, 1_000).expect("text"),
+        cell(4_000),
+    )
+    .writing_mode(WritingMode::VerticalRl)
+    .build()
+    .expect("one line");
+    let row = (cell(700), BlockExtent::from_units(700));
+    let plan = PagePlan::new(grid)
+        .with_sidenote(0, 0, &[row; 4])
+        .expect("long")
+        .with_sidenote(1, 0, &[row])
+        .expect("later");
+    let input = [(&line, &style); 2];
+    let layout = Composer::new()
+        .compose_page_sequence(&input, &plan)
+        .expect("successive spreads");
+    let notes = layout
+        .iter()
+        .flat_map(|page| page.sidenotes())
+        .map(|(id, part): &(usize, FootnotePlacement)| {
+            let FootnotePlacement::Note {
+                index,
+                position,
+                rule,
+            } = part
+            else {
+                panic!("only note lines here")
+            };
+            (
+                *id,
+                *index,
+                position.page(),
+                position.origin().coordinates(),
+                rule.is_some(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        notes,
+        vec![
+            (0, 0, 1, (0, 500), true),
+            (0, 1, 3, (1_050, 500), true),
+            (0, 2, 3, (0, 500), false),
+            (0, 3, 5, (1_050, 500), true),
+            (1, 0, 5, (0, 500), false),
+        ]
+    );
+    assert_eq!(layout[1].positions()[0].page(), 2);
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
