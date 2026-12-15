@@ -42,6 +42,7 @@ pub(crate) enum Reader {
     RacketWidth,
     RacketPair,
     RacketLine,
+    RacketHeading,
     RustJson,
     Ocaml,
     OcamlLoop,
@@ -84,6 +85,12 @@ const OCAML_LINE: (&str, &str, &str) = (
     "line-width",
     "def ocamlInlineExtent : SavedMeasure :=\n",
     "private theorem same_width ",
+);
+
+const RACKET_HEADING: (&str, &str, &str) = (
+    "heading-start",
+    "def racketWholeHeading (start : Int) : Bool :=\n",
+    "theorem refusal_endpoints ",
 );
 
 const RACKET_LINE: (&str, &str, &str) = (
@@ -185,6 +192,7 @@ impl Reader {
             Self::OcamlSymbol => OCAML_SYMBOL,
             Self::RacketPair => RACKET_PAIR,
             Self::RacketLine => RACKET_LINE,
+            Self::RacketHeading => RACKET_HEADING,
             Self::HaskellWidth => HASKELL_WIDTH,
             Self::HaskellJson => (
                 "json",
@@ -260,6 +268,7 @@ impl Reader {
             | Self::OcamlSymbol
             | Self::RacketPair
             | Self::RacketLine
+            | Self::RacketHeading
             | Self::OcamlJson
             | Self::OcamlWidth
             | Self::RacketJson
@@ -312,7 +321,9 @@ impl Reader {
                     .map_err(|error| invalid(error.to_string()))?;
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
             },
-            Self::HaskellHeading | Self::OcamlHeading => heading_test(&values)?,
+            Self::HaskellHeading | Self::OcamlHeading | Self::RacketHeading => {
+                heading_test(&values)?
+            },
             Self::OcamlSymbol => symbol_test(&values)?,
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values)?,
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values)?,
@@ -364,7 +375,7 @@ impl Reader {
 
     fn counterexample(self, report: &str) -> bool {
         match self {
-            Self::HaskellHeading | Self::OcamlHeading => {
+            Self::HaskellHeading | Self::OcamlHeading | Self::RacketHeading => {
                 report.contains("omega could not prove the goal")
                     && report.contains("a possible counterexample")
             },

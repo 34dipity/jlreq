@@ -67,6 +67,21 @@
        (unless (or length? (builtin? actual (car (definition root 'recorded-positive))))
          (reject 'line-extent))
        (hash-set! limits 'line (if length? 0 1))]
+      ['heading-start
+       (define reversed?
+         (match (nodes actual)
+           [(list head op _) (and (application? head) (builtin? op #'base:not))]
+           [_ #f]))
+       (define test `(app ,#'base:zero? start))
+       (visit actual (if reversed? `(app ,#'base:not ,test) test))
+       (hash-set! limits 'heading (if reversed? 1 0))]
+      [(list 'on-refusal present response)
+       (match (nodes actual)
+         [(list branch condition result _)
+          (visit branch #'base:if)
+          (visit condition present)
+          (visit result response)]
+         [_ (reject 'document-refusal)])]
       [(list 'signature type)
        (match (nodes actual)
          [(list head declaration scope)
@@ -405,6 +420,97 @@
   (verify 'suite-response?
           `(,#'base:#%plain-lambda (value) ,(disjunction `(app ,accepted value) `(app ,refused value)))))
 
+;;; Check the projected values before matching the integer operations on a refusal.
+(: result-access (-> Node Node Void))
+(define (result-access root make-error)
+  (: verify (-> Symbol Any Void))
+  (define (verify name expression) (check root protocol-path (cdr (definition root name)) expression))
+  (define stop '(app (local reject-record)))
+  (define missing `(,#'base:let-values () ,stop))
+  (verify 'reject-record
+          `(,#'base:#%plain-lambda ()
+             (app ,#'base:raise (app ,make-error (literal "invalid expected response")
+                                    (app ,#'base:current-continuation-marks)))))
+  (verify 'check-record
+          `(,#'base:#%plain-lambda (ok) (,#'base:if ok (app ,#'base:void) ,missing)))
+  (verify 'result-object
+          `(,#'base:#%plain-lambda (value)
+             (,#'base:if (app (external ,json-path json-object?) value) value ,stop)))
+  (verify 'result-value
+          `(,#'base:#%plain-lambda (item key)
+             (app ,#'base:hash-ref (app (local result-object) item) key (,#'base:#%plain-lambda () ,stop))))
+  (verify 'result-count
+          `(,#'base:#%plain-lambda (item count)
+             (app (local check-record) (app ,#'base:= (app ,#'base:hash-count (app (local result-object) item)) count))))
+  (verify 'result-array
+          `(,#'base:#%plain-lambda (item key)
+             (,#'base:let-values (((field) (app (local result-value) item key)))
+               (,#'base:if (app ,#'base:list? field) field ,stop))))
+  (define present
+    (conjunction `(app ,#'base:string? id) `(app ,#'base:positive? (app ,#'unsafe-string-length id))))
+  (verify 'result-label
+          `(,#'base:#%plain-lambda (value)
+             (,#'base:let-values (((id) (app (local result-value) value (literal block_id))))
+               (,#'base:if ,present id ,stop))))
+  (define tail `(app ,#'unsafe-cdr xs))
+  (define start `(app ,#'unsafe-car xs))
+  (define end `(app ,#'unsafe-car ,tail))
+  (define bounds
+    (foldr conjunction `(app ,#'base:exact-nonnegative-integer? ,end)
+           (list `(app ,#'base:pair? xs) `(app ,#'base:pair? ,tail)
+                 `(app ,#'base:null? (app ,#'unsafe-cdr ,tail))
+                 `(app ,#'base:exact-nonnegative-integer? ,start))))
+  (verify 'result-bounds
+          `(,#'base:#%plain-lambda (item key)
+             (,#'base:let-values (((xs) (app (local result-array) item key)))
+               (,#'base:if ,bounds (app ,#'base:void) ,missing)
+               (app ,#'base:values ,start ,end)))))
+
+;;; The two disjunctions use separate bindings for every expanded alternative.
+(: refusal-codes (-> Any))
+(define (refusal-codes)
+  (define (reason [code : String]) `(app ,#'base:equal? code (literal ,code)))
+  (: choices (-> Symbol Symbol String String String Any))
+  (define (choices first second a b c)
+    `(,#'base:let-values (((,first) ,(reason a)))
+       (,#'base:if ,first ,first
+        (,#'base:let-values (((,second) ,(reason b))) (,#'base:if ,second ,second ,(reason c))))))
+  (define passage
+    (choices 'footnote 'sidenote "layout.footnote-does-not-fit" "layout.sidenote-does-not-fit" "layout.line-does-not-fit"))
+  (define object
+    (choices 'label 'table "layout.label-does-not-fit" "layout.table-does-not-fit" "layout.illustration-does-not-fit"))
+  (define test
+    `(,#'base:if ,(reason "input.break-inside-construct")
+       (,#'base:let-values () (app ,#'base:<= start end))
+       (,#'base:if ,(reason "layout.heading-does-not-fit")
+        (,#'base:let-values () heading-start)
+        (,#'base:if ,passage
+         (,#'base:let-values () (app ,#'base:< start end))
+         (,#'base:if ,object
+          (,#'base:let-values () (app ,#'base:= (literal 0) start end))
+          (,#'base:let-values () (literal #f)))))))
+  `(,#'base:let-values (((code) (app (local result-value) value (literal code))))
+     (,#'base:let-values (((start end) (app (local result-bounds) value (literal range))))
+       ,test)))
+
+;;; Match the refusal under the exception handler reached by the document version.
+(: result-refusal (-> Node Operands Void))
+(define (result-refusal root limits)
+  (define-values (_descriptor make-error bad?) (request-record root 'bad-record #'base:struct:exn:fail '()))
+  (result-access root make-error)
+  (define detail
+    (side-effect '(app (local result-count) value (literal 3))
+                 (side-effect '(app (local result-label) value) (refusal-codes))))
+  (check root protocol-path (cdr (definition root 'document-refusal?))
+         `(,#'base:#%plain-lambda (value) ,detail) limits)
+  (define response
+    `(on-refusal (app ,#'base:hash-has-key? (app (local result-object) value) (literal refusal))
+       (,#'base:let-values ()
+        (app (local result-count) value (literal 1))
+        (app (local document-refusal?) (app (local result-value) value (literal refusal))))))
+  (check root protocol-path (cdr (definition root 'suite-document?))
+         `(,#'base:#%plain-lambda (request value) ,(handled bad? '(literal #f) response))))
+
 (: header-error (-> String Any))
 (define (header-error message)
   `(,#'base:let-values () (app (local fail) (literal ,(string-append "line ~a: " message)) number)))
@@ -514,6 +620,7 @@
   (result-predicates root missing?)
   (result-placements root)
   (result-paragraph root limits)
+  (result-refusal root limits)
   (define checks (header-fields missing? (suite-routing make-wire make-document)))
   (check root protocol-path (cdr (definition root 'envelope->request))
          `(,#'base:let-values
@@ -1035,13 +1142,15 @@
   (decode root)
   (match (vector->list (current-command-line-arguments))
     [(list "framing") (framing root)]
-    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width")))
+    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width" "heading-start")))
      (define limits : Operands (make-hasheq))
      (define json (expanded json-path))
      (formatting json json-path)
      (define protocol (expanded protocol-path))
      (dispatch protocol)
      (envelope-reader protocol json limits)
+     (define heading (hash-ref limits 'heading))
+     (unless (or (equal? mode "heading-start") (= heading 0)) (reject 'heading-start))
      (define line (hash-ref limits 'line))
      (unless (or (equal? mode "line-width") (= line 0)) (reject 'line-extent))
      (define pair (hash-ref limits 'pair))
@@ -1071,6 +1180,7 @@
        [else
         (unless (and (= depth 127) (= first 1)) (reject 'json-order))
         (cond
+          [(equal? mode "heading-start") (printf "heading-start\t~a\n" heading)]
           [(equal? mode "line-width") (printf "line-width\t~a\n" line)]
           [(equal? mode "metadata") (printf "metadata\t~a\n" pair)]
           [(equal? mode "decimal") (printf "decimal\t~a\n" width)]

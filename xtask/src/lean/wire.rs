@@ -4639,10 +4639,14 @@ def ocamlRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
     | .heading => ocamlWholeHeading a && decide (b ≥ 0)
     | _ => refusalSpan kind a b
 
+def racketWholeHeading (start : Int) : Bool :=
+  start == 0
+
 def racketRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
   decide (0 ≤ a) && decide (0 ≤ b) &&
     match kind with
     | .object => 0 == a && a == b
+    | .heading => racketWholeHeading a
     | _ => refusalSpan kind a b
 
 def refusalBounds (reader : SavedReader) (kind : RefusalClass) (a b : Int) : Bool :=
