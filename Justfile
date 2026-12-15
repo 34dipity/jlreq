@@ -724,6 +724,7 @@ haskell-reader-proof:
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_envelope_keeps_each_field_and_dispatches_the_original_body -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_paragraph_checks_the_recorded_lines_and_refusals -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_document_refusal_preserves_each_code_and_offset_test -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_page_folds_preserve_labels_and_the_unplaced_suffix -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_continuous_result_preserves_the_empty_spread_check -- --ignored --exact --nocapture
 
 # Prove the OCaml byte loop and blank guard with changed limits, delimiters, and whitespace as controls.

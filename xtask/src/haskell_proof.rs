@@ -2737,6 +2737,110 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn recorded_partition_changes() -> [(&'static str, &'static str); 18] {
+        [
+            ("null labels || not (null cols)", "null labels || null cols"),
+            (
+                "foldM spreadPart (1,Null,0,rows)",
+                "foldM spreadPart (1,Null,1,rows)",
+            ),
+            ("(zip [0..] spreads)", "(zip [1..] spreads)"),
+            (
+                "guard (null rest)\n  (_,_,_,margin,ending)",
+                "guard (not (null rest))\n  (_,_,_,margin,ending)",
+            ),
+            (
+                "guard (closedPart margin && closedPart ending)",
+                "guard (closedPart margin || closedPart ending)",
+            ),
+            (
+                "lookup \"index\" fields == Just (Number i) && not (null pages)",
+                "lookup \"index\" fields == Just (Number i) || not (null pages)",
+            ),
+            (
+                "foldM (pagePart i) state pages",
+                "foldM (pagePart (i+1)) state pages",
+            ),
+            (
+                "name `elem` [\"running_head\",\"page_number\"]",
+                "name `elem` [\"running_head\",\"page_label\"]",
+            ),
+            (
+                "(\"x\",coordinate),(\"y\",coordinate)",
+                "(\"x\",coordinate),(\"y\",suiteOrdinal)",
+            ),
+            (
+                "length fields == 3 + length labels",
+                "length fields == 2 + length labels",
+            ),
+            (
+                "i == n `div` 2 && side /= previous",
+                "i == n `div` 2 && side == previous",
+            ),
+            (
+                "foldM (columnPart n) (0,cursor,rest) cols",
+                "foldM (columnPart n) (0,0,rest) cols",
+            ),
+            (
+                "pure (n+1,side,at,remaining)",
+                "pure (n+1,previous,at,remaining)",
+            ),
+            (
+                "lower <= i && a == cursor && a < b",
+                "lower < i && a == cursor && a < b",
+            ),
+            ("genericSplitAt (b-a) rest", "genericSplitAt (b-a+1) rest"),
+            (
+                "lookup \"column\" row == Just (Number i)",
+                "lookup \"column\" row == Just (Number n)",
+            ),
+            (
+                "toInteger (length group) == b-a && all belongs group",
+                "toInteger (length group) <= b-a && all belongs group",
+            ),
+            ("pure (i+1,b,remaining)", "pure (i,b,remaining)"),
+        ]
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn the_renamed_page_folds_preserve_labels_and_the_unplaced_suffix() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-partition").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("partition reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = recorded_partition_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let label = extract("blank-label").expect("blank page check");
+        assert_eq!(label, "blank-label\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse label check");
+        let flipped = extract("blank-label").expect("reversed label");
+        assert_eq!(flipped, "blank-label\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore label");
+        let restored = extract("blank-label").expect("restored predicate");
+        assert_eq!(restored, label);
+    }
+
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn the_renamed_document_refusal_preserves_each_code_and_offset_test() {
