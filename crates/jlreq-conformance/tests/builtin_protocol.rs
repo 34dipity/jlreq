@@ -4282,6 +4282,38 @@ fn wire_document_fills_free_lines_before_a_deferred_picture() {
 }
 
 #[test]
+fn wire_document_shifts_the_reference_below_the_spanning_heading() {
+    for (mode, x, y, offsets) in [
+        ("horizontal-tb", 0, 36, [24, 32, 40]),
+        ("vertical-rl", 0, 0, [16, 8, 0]),
+    ] {
+        let mut request = two_column_heading(mode);
+        request["blocks"]
+            .as_array_mut()
+            .expect("blocks")
+            .extend((1..=3).map(|n| one_cell(&format!("a{n}"))));
+        request["illustrations"] = json!([{"id":"pic","anchor":{"block_id":"a1","offset":0},"size":{"inline":32,"block":12}}]);
+        let out = document_body("shift-reference", &request).expect("picture at the foot");
+        let lines = out["lines"].as_array().expect("lines");
+        assert_eq!(lines.len(), 6, "{out}");
+        let pic = &lines[2];
+        assert_eq!(pic["illustration"]["placement"], "column-foot");
+        assert_eq!(
+            json!([pic["page"], pic["column"], pic["x"], pic["y"]]),
+            json!([1, 0, x, y])
+        );
+        let axis = if mode == "horizontal-tb" { "y" } else { "x" };
+        for ((row, id), at) in lines[3..].iter().zip(1..=3).zip(offsets) {
+            assert_eq!(row["block_id"], format!("a{id}"));
+            assert_eq!(
+                json!([row["page"], row["column"], row[axis]]),
+                json!([1, 1, at])
+            );
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
