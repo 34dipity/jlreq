@@ -5181,6 +5181,41 @@ fn wire_document_sidenote_waits_for_a_column_with_room_after_a_table() {
 }
 
 #[test]
+fn wire_document_checks_the_recorded_grid_before_blocks() -> io::Result<()> {
+    let mut page = page_request("horizontal-tb", [8, 4, 4, 1], [4, 8]);
+    page["blocks"] = json!([one_cell("p")]);
+    let actual = document_body("grid-record", &page)?;
+    let continuous = json!({"grid":null,"lines":[],"spreads":[],"diagnostics":[]});
+    let mut missing = page.clone();
+    missing.as_object_mut().expect("request").remove("blocks");
+    let mut record = document_message("grid", "request", &missing);
+    record["rules"] = json!(["grid"]);
+    let mut check = |request: &Value, expected: &Value, reason: &str| {
+        record["request"] = request.clone();
+        record["expected"] = expected.clone();
+        check_record_failure("recorded-grid", &record.to_string(), reason)
+    };
+    let mismatch = "invalid expected response";
+    check(&missing, &continuous, mismatch)?;
+    check(&missing, &actual, "invalid blocks")?;
+    let mut wrong = actual.clone();
+    wrong["grid"]["height"] = json!(17);
+    check(&missing, &wrong, mismatch)?;
+    check(
+        &json!({"writing_mode":"horizontal-tb","line_extent":8}),
+        &actual,
+        mismatch,
+    )?;
+    let mut invalid = page.clone();
+    invalid["writing_mode"] = json!("unsupported");
+    check(&invalid, &continuous, "invalid writing_mode")?;
+    let mut unreadable = page;
+    unreadable["page"]["em"] = json!(0);
+    check(&unreadable, &continuous, "invalid page em")?;
+    check(&unreadable, &json!({}), mismatch)
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");

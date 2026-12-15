@@ -7729,6 +7729,46 @@ mod tests {
     }
 
     #[test]
+    fn recorded_grid_uses_the_same_geometry_without_reading_blocks() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                &[
+                    (
+                        "let Ok(input) = validation::read_document_grid(request) else {",
+                        "let Ok(input) = read_document(request) else {",
+                    ),
+                    (
+                        "validation::expected_grid(input.grid, expected)",
+                        "validation::expected_grid(None, expected)",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "let Some(page) = document.get(\"page\") else {",
+                        "let Some(page) = document.get(\"blocks\") else {",
+                    ),
+                    (
+                        "return empty_document(document, None);",
+                        "return Err(ValidationError::message(\"missing page\"));",
+                    ),
+                    (
+                        "empty_document(document, Some((dimensions, direction, limits)))",
+                        "empty_document(document, None)",
+                    ),
+                    (
+                        "let mut input = read_document_grid(value)?;",
+                        "let mut input = empty_document(document, None)?;",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
