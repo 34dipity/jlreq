@@ -7848,6 +7848,117 @@ mod tests {
     }
 
     #[test]
+    fn vertical_page_axes_and_the_orphan_minimum_reach_the_request_proof() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production page grid");
+        let file = "crates/jlreq-conformance/src/validation.rs";
+        let model = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree.text(file).expect("page grid").to_owned();
+        let terms = tree.text(model).expect("definitions").to_owned();
+        for (guard, flipped, term, changed) in [
+            (
+                "\"vertical-rl\" => jlreq_core::WritingMode::VerticalRl,",
+                "\"vertical-rl\" => jlreq_core::WritingMode::HorizontalTb,",
+                "def rustVerticalPage : Bool := true",
+                "def rustVerticalPage : Bool := false",
+            ),
+            (
+                "minimum(\"orphan_minimum_lines\", \"invalid page orphan_minimum_lines\")?",
+                "minimum(\"widow_minimum_lines\", \"invalid page orphan_minimum_lines\")?",
+                "def rustOrphanField : String := \"orphan_minimum_lines\"",
+                "def rustOrphanField : String := \"widow_minimum_lines\"",
+            ),
+        ] {
+            assert_eq!(source.matches(guard).count(), 1, "{guard}");
+            tree.texts
+                .insert(file.to_owned(), source.replace(guard, flipped));
+            tree.texts.insert(model.to_owned(), terms.clone());
+            assert!(super::wire::check(&tree, &list).is_err(), "{flipped}");
+            assert_eq!(terms.matches(term).count(), 1, "{term}");
+            tree.texts
+                .insert(model.to_owned(), terms.replace(term, changed));
+            super::wire::check(&tree, &list).expect("the changed guard must reach Lean");
+        }
+    }
+
+    #[test]
+    fn requested_grids_preserve_metric_order_boundaries_and_the_selected_page() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "jlreq_core::PageGrid::new(em, characters, lines, columns)",
+                        "jlreq_core::PageGrid::new(em, characters, columns, lines)",
+                    ),
+                    (
+                        "jlreq_core::BlockExtent::from_units(line_gap),\n                jlreq_core::InlineExtent::from_units(column_gap),",
+                        "jlreq_core::BlockExtent::from_units(column_gap),\n                jlreq_core::InlineExtent::from_units(line_gap),",
+                    ),
+                    (
+                        "value.get(field).map_or(Ok(1), |n| {",
+                        "value.get(field).map_or(Ok(2), |n| {",
+                    ),
+                    ("if value == 0 {", "if value == 1 {"),
+                    (
+                        "let limits = line_minima(page)?;",
+                        "let limits = line_minima(value)?;",
+                    ),
+                    (
+                        "minimum(\"widow_minimum_lines\", \"invalid page widow_minimum_lines\")?",
+                        "minimum(\"orphan_minimum_lines\", \"invalid page widow_minimum_lines\")?",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "let measure := em * characters",
+                        "let measure := em * lines",
+                    ),
+                    (
+                        "let inline := measure * columns + columnGap * (columns - 1)",
+                        "let inline := measure * columns + columnGap * columns",
+                    ),
+                    (
+                        "let block := em * lines + lineGap * (lines - 1)",
+                        "let block := em * lines + lineGap * lines",
+                    ),
+                    (
+                        "if vertical then (block,inline,measure) else (inline,block,measure)",
+                        "if vertical then (inline,block,measure) else (inline,block,measure)",
+                    ),
+                    (
+                        "  | .rust => decide (0 ≤ n ∧ n ≤ 65535) && !decide (n = 0)",
+                        "  | .rust => decide (0 ≤ n ∧ n ≤ 65536) && !decide (n = 0)",
+                    ),
+                    (
+                        "  match noteMember \"page\" request with",
+                        "  match noteMember \"blocks\" request with",
+                    ),
+                    (
+                        "  if !(noteMember \"labels\" page).all (requestedLabels reader) then",
+                        "  if !(noteMember \"labels\" page).all savedNull then",
+                    ),
+                    (
+                        "  let _ ← pageMetrics reader page",
+                        "  let _ ← pageMetrics .spec page",
+                    ),
+                    (
+                        "  let _ ← lineMinima reader page",
+                        "  let _ ← lineMinima .spec page",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn recorded_grid_uses_the_same_geometry_without_reading_blocks() {
         wire_rejects(&[
             (
