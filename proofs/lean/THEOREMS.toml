@@ -4041,6 +4041,66 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.recorded_column"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (count : Fin 2147483648) (row : JsonDatum) (valid : savedRowShape .spec row = true) : fitsSavedPage reader count row = decide (savedColumnIndex row < count.val)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (count : Fin (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648)))) (row : Jlreq.Wire.JsonDatum) (valid : @Eq.{1} Bool (Jlreq.Wire.savedRowShape Jlreq.Wire.SavedReader.spec row) Bool.true), @Eq.{1} Bool (Jlreq.Wire.fitsSavedPage reader count row) (@Decidable.decide (@LT.lt.{0} Nat instLTNat (Jlreq.Wire.savedColumnIndex row) (@Fin.val (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648))) count)) (Nat.decLt (Jlreq.Wire.savedColumnIndex row) (@Fin.val (@OfNat.ofNat.{0} Nat (nat_lit 2147483648) (instOfNatNat (nat_lit 2147483648))) count)))"
+model = "Jlreq.Wire.fitsSavedPage"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.recorded_column_witness"
+rust = "expected_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.recorded_dimensions"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (page : RequestedGrid) (shown : Option GridSize) : gridMatches reader page shown = ((gridRequest page).all fun wanted => wanted == shown)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (page : Jlreq.Wire.RequestedGrid) (shown : Option.{0} Jlreq.Wire.GridSize), @Eq.{1} Bool (Jlreq.Wire.gridMatches reader page shown) (@Option.all.{0} (Option.{0} Jlreq.Wire.GridSize) (fun (wanted : Option.{0} Jlreq.Wire.GridSize) => @BEq.beq.{0} (Option.{0} Jlreq.Wire.GridSize) (@Option.instBEq.{0} Jlreq.Wire.GridSize (@instBEqProd.{0, 0} Nat (Prod.{0, 0} Nat Nat) (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) (@instBEqProd.{0, 0} Nat Nat (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat) (@instBEqOfDecidableEq.{0} Nat instDecidableEqNat)))) wanted shown) (Jlreq.Wire.gridRequest page))"
+model = "Jlreq.Wire.gridMatches"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.recorded_dimensions_witness"
+rust = "expected_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.recorded_capacity"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (page : RequestedGrid) (lines : List JsonDatum) (valid : savedRows .spec lines = true) : rowsFit reader page lines = rowsFit .spec page lines"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (page : Jlreq.Wire.RequestedGrid) (lines : List.{0} Jlreq.Wire.JsonDatum) (valid : @Eq.{1} Bool (Jlreq.Wire.savedRows Jlreq.Wire.SavedReader.spec lines) Bool.true), @Eq.{1} Bool (Jlreq.Wire.rowsFit reader page lines) (Jlreq.Wire.rowsFit Jlreq.Wire.SavedReader.spec page lines)"
+model = "Jlreq.Wire.rowsFit"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.recorded_capacity_witness"
+rust = "expected_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_paged"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (page : RequestedGrid) (value : JsonDatum) : savedPaged reader page value = savedPaged .spec page value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (page : Jlreq.Wire.RequestedGrid) (value : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.savedPaged reader page value) (Jlreq.Wire.savedPaged Jlreq.Wire.SavedReader.spec page value)"
+model = "Jlreq.Wire.savedPaged"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_paged_witness"
+rust = "validate_document_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_document"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (page : RequestedGrid) (value : JsonDatum) : savedDocument reader page value = savedDocument .spec page value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (page : Jlreq.Wire.RequestedGrid) (value : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.savedDocument reader page value) (Jlreq.Wire.savedDocument Jlreq.Wire.SavedReader.spec page value)"
+model = "Jlreq.Wire.savedDocument"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_document_witness"
+rust = "validate_recorded_document"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

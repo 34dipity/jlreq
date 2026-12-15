@@ -96,17 +96,8 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
     ]
 }
 
-const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
+const fn saved_response_bindings() -> &'static [(&'static str, &'static str)] {
     &[
-        ("note_continuation", "verify_link"),
-        ("note_channels", "verify_link"),
-        ("note_origin", "verify_link"),
-        ("recorded_length", "validate_document_rows"),
-        ("margin_notes", "record"),
-        ("sidenote_edge", "record"),
-        ("occupied_columns", "validate_columns"),
-        ("column_capacity", "expected_grid"),
-        ("token_range", "number_syntax"),
         ("saved_fields", "only_fields"),
         ("saved_offsets", "offset_pair"),
         ("saved_units", "i32_value"),
@@ -133,6 +124,25 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("saved_row_fold", "validate_footnotes"),
         ("saved_body_only", "validate_footnotes"),
         ("saved_rows", "validate_document_rows"),
+        ("recorded_column", "expected_grid"),
+        ("recorded_dimensions", "expected_grid"),
+        ("recorded_capacity", "expected_grid"),
+        ("saved_paged", "validate_document_response"),
+        ("saved_document", "validate_recorded_document"),
+    ]
+}
+
+const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
+        ("note_continuation", "verify_link"),
+        ("note_channels", "verify_link"),
+        ("note_origin", "verify_link"),
+        ("recorded_length", "validate_document_rows"),
+        ("margin_notes", "record"),
+        ("sidenote_edge", "record"),
+        ("occupied_columns", "validate_columns"),
+        ("column_capacity", "expected_grid"),
+        ("token_range", "number_syntax"),
         ("script_choice", "script_position"),
         ("script_default", "script_position"),
         ("script_edges", "place_attached_run"),
@@ -179,7 +189,11 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     if !tree.paths.contains(ROOT) && !tree.paths.contains(MODEL) {
         return Ok(());
     }
-    for &(suffix, binding) in bindings().iter().chain(reader_bindings()) {
+    for &(suffix, binding) in bindings()
+        .iter()
+        .chain(reader_bindings())
+        .chain(saved_response_bindings())
+    {
         let name = format!("Jlreq.Wire.{suffix}");
         if !entries
             .iter()
@@ -4017,6 +4031,7 @@ fn recorded_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     suite_fields(model, production)?;
     paragraph_fields(model, production)?;
     recorded_pages(model, production)?;
+    recorded_settings(model, production)?;
     continuous_result(model, production)?;
     page_partition(model, production)?;
     recorded_objects(model, production)?;
@@ -4025,12 +4040,12 @@ fn recorded_fields(model: &Definitions, production: &str) -> Result<(), Error> {
 }
 
 fn recorded_pages(model: &Definitions, production: &str) -> Result<(), Error> {
-    for (side, grid) in [("==", "!="), ("==", "=="), ("!=", "!="), ("!=", "==")] {
-        let source = RECORDED.replace("SIDE", side).replace("GRID", grid);
+    for side in ["==", "!="] {
+        let source = RECORDED.replace("SIDE", side);
         for (moved, kind) in [("!=", "!="), ("==", "!="), ("!=", "=="), ("==", "==")] {
             let candidate = source.replace("MOVED", moved).replace("MIXED", kind);
             if primitives(production, &candidate).is_ok() {
-                let leaves = LEAVES.replace("SIDE", side).replace("GRID", grid);
+                let leaves = LEAVES.replace("SIDE", side);
                 return model.check(&leaves.replace("MOVED", moved).replace("MIXED", kind));
             }
         }
@@ -4052,8 +4067,6 @@ def recordedColumns (previous : Option Nat) (cursor stop : Nat) :
 def rowsPartition (cursor stop : Nat) : List (Nat × Nat) → Prop
   | [] => cursor = stop
   | (start, finish) :: tail => start = cursor ∧ start < finish ∧ rowsPartition finish stop tail
-
-def insidePage (count index : Nat) : Bool := !decide (index ≥ count)
 
 def recordedSideEdge (limit left depth : Nat) : Bool :=
   if depth == 0 then false else decide (left + depth ≤ limit)
@@ -4087,15 +4100,6 @@ def checkNoteLink (isEndnote : Bool) (endnote margin : Option NotePart)
     if last.name == part.name then recordedContinuation last part start previous
     else last.next.isNone && firstNoteLine part start previous seen
   | none => firstNoteLine part start previous seen
-
-def recordedGrid (shape : Bool) (requested recorded : Option (Option GridSize)) : Bool :=
-  if !shape then false
-  else match requested with
-  | none => true
-  | some actual =>
-    match recorded with
-    | none => true
-    | some dimensions => if actual GRID dimensions then false else true
 
 def pageOutOfOrder (index next : Nat) (previous : Option Bool) (page : Nat × Bool) : Bool :=
   let (number, side) := page
@@ -4412,9 +4416,94 @@ fn validate_footnotes(lines: &[Value]) -> Result<(), ValidationError> {
         }
     }
     Ok(())
+}"#;
+
+fn recorded_settings(model: &Definitions, production: &str) -> Result<(), Error> {
+    for (operator, bound) in [(">=", "≥"), (">", ">")] {
+        let source = EXPECTED_GRID.replace("LIMIT", operator);
+        for grid in ["!=", "=="] {
+            if primitives(production, &source.replace("GRID", grid)).is_ok() {
+                return model.check(&SAVED_DOCUMENT.replace("LIMIT", bound).replace("GRID", grid));
+            }
+        }
+    }
+    Err(Error::Unsupported(
+        "the requested grid and recorded column limits",
+    ))
 }
 
-pub(crate) fn expected_grid(
+const SAVED_DOCUMENT: &str = r#"def insidePage (count index : Nat) : Bool := !decide (index LIMIT count)
+
+def recordedGrid (shape : Bool) (requested recorded : Option (Option GridSize)) : Bool :=
+  if !shape then false
+  else match requested with
+  | none => true
+  | some actual =>
+    match recorded with
+    | none => true
+    | some dimensions => if actual GRID dimensions then false else true
+
+def savedColumnIndex (row : JsonDatum) : Nat :=
+  noteNumber "column" row
+
+def fitsSavedPage (reader : SavedReader) (count : Fin 2147483648) (row : JsonDatum) : Bool :=
+  match noteField "column" row with
+  | .number n =>
+    match reader with
+    | .rust => savedMeasure .rust .extent (.number n) && insidePage count.val n.toNat
+    | .ocaml => decide (n < (count.val : Int))
+    | .haskell => decide (n ≥ 0) && decide (n < (count.val : Int))
+    | .racket => savedOrdinal (.number n) && decide (n.toNat < count.val)
+    | .spec => decide (0 ≤ n ∧ n.toNat < count.val)
+  | _ => false
+
+def gridRequest : RequestedGrid → Option (Option GridSize)
+  | .invalid => none
+  | .continuous => some none
+  | .page size _ => some (some size)
+
+def gridMatches (reader : SavedReader) (page : RequestedGrid) (shown : Option GridSize) : Bool :=
+  match reader with
+  | .rust => recordedGrid true (gridRequest page) (some shown)
+  | .spec => (gridRequest page).all fun wanted => wanted == shown
+  | _ =>
+    match page with
+    | .invalid => true
+    | .continuous => shown.isNone
+    | .page size _ => shown == some size
+
+def rowsFit (reader : SavedReader) (page : RequestedGrid) (lines : List JsonDatum) : Bool :=
+  match page with
+  | .page _ columns => lines.all (fitsSavedPage reader columns)
+  | _ => true
+
+def savedGrid (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("width",savedMeasure reader .dimension),("height",savedMeasure reader .dimension),
+    ("line_extent",savedMeasure reader .dimension)]
+
+def shownSize (grid : JsonDatum) : GridSize :=
+  (noteNumber "width" grid,noteNumber "height" grid,noteNumber "line_extent" grid)
+
+def pagedRecord (reader : SavedReader) (value : JsonDatum) : Bool :=
+  savedRecord reader [("grid",savedGrid reader),("lines",savedArray),("spreads",savedArray),
+    ("diagnostics",savedItems (savedBlockDiagnostic reader))] value
+
+def savedPaged (reader : SavedReader) (page : RequestedGrid) (value : JsonDatum) : Bool :=
+  let grid := noteField "grid" value
+  pagedRecord reader value &&
+    match noteField "spreads" value, noteField "lines" value with
+    | .array leaves, .array lines =>
+      savedPartition reader leaves lines && savedRows reader lines &&
+      rowsFit reader page lines && gridMatches reader page (some (shownSize grid))
+    | _, _ => false
+
+def savedDocument (reader : SavedReader) (page : RequestedGrid) (value : JsonDatum) : Bool :=
+  if hasRefusal value then savedDocumentRefusal reader value
+  else if savedNull (noteField "grid" value) then
+    savedContinuous reader value && gridMatches reader page none
+  else savedPaged reader page value"#;
+
+const EXPECTED_GRID: &str = r#"pub(crate) fn expected_grid(
     grid: Option<PageSettings>,
     expected: &Value,
 ) -> Result<(), ValidationError> {
@@ -4423,7 +4512,7 @@ pub(crate) fn expected_grid(
             && let Some(rows) = expected.get("lines").and_then(Value::as_array)
         {
             for row in rows {
-                if non_negative_i32(row.get("column"), "column")? >= page.columns() {
+                if non_negative_i32(row.get("column"), "column")? LIMIT page.columns() {
                     return Err("column outside the page grid".into());
                 }
             }

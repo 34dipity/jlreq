@@ -7322,4 +7322,208 @@ private theorem saved_rows_witness :
     savedRows .rust [bodyRow,markedFootnote] = savedRows .spec [bodyRow,markedFootnote] :=
   saved_rows .rust [bodyRow,markedFootnote]
 
+/-- The requested page can be unreadable before the request decoder reports its own diagnostic. -/
+inductive RequestedGrid where
+  /-- The page reader failed, so the response still needs an independent shape check. -/
+  | invalid
+  /-- The request omits the page field. -/
+  | continuous
+  /-- A decoded page contains three dimensions and a column count that fits a signed unit. -/
+  | page (size : GridSize) (columns : Fin 2147483648)
+
+/-- Read the integer from the row whose shape was checked by the document validator. -/
+def savedColumnIndex (row : JsonDatum) : Nat :=
+  noteNumber "column" row
+
+/-- Rust narrows the column before comparing it.
+OCaml uses a signed comparison after the partition has established the address. -/
+def fitsSavedPage (reader : SavedReader) (count : Fin 2147483648) (row : JsonDatum) : Bool :=
+  match noteField "column" row with
+  | .number n =>
+    match reader with
+    | .rust => savedMeasure .rust .extent (.number n) && insidePage count.val n.toNat
+    | .ocaml => decide (n < (count.val : Int))
+    | .haskell => decide (n ≥ 0) && decide (n < (count.val : Int))
+    | .racket => savedOrdinal (.number n) && decide (n.toNat < count.val)
+    | .spec => decide (0 ≤ n ∧ n.toNat < count.val)
+  | _ => false
+
+/-- Each valid record with a column field supplies a nonnegative integer. -/
+private theorem column_member (checks : List (String × SavedCheck)) (value : JsonDatum)
+    (member : ("column",savedOrdinal) ∈ checks) (ok : countedRecord checks value = true) :
+    ∃ n : Int, noteMember "column" value = some (.number n) ∧ 0 ≤ n := by
+  cases value <;> try contradiction
+  rename_i fields
+  have valid := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp ok).2 _ member
+  change ((memberValue "column" fields).map savedOrdinal).getD false = true at valid
+  cases h : memberValue "column" fields with
+  | none => simp [h] at valid
+  | some datum =>
+    cases datum <;> simp [h,savedOrdinal] at valid
+    exact ⟨_,h,valid⟩
+
+/-- Table, illustration and text records share the physical column of their saved position. -/
+private theorem row_column (row : JsonDatum) (ok : savedRowShape .spec row = true) :
+    ∃ n : Int, noteMember "column" row = some (.number n) ∧ 0 ≤ n := by
+  unfold savedRowShape at ok
+  split at ok
+  · unfold savedObjectRow at ok
+    rcases (Bool.or_eq_true _ _).mp ok with table | picture
+    · exact column_member (("table",savedTable .spec) :: savedPosition .spec) row
+        (by simp [savedPosition]) table
+    · exact column_member (("illustration",savedPicture .spec) :: savedPosition .spec) row
+        (by simp [savedPosition]) picture
+  · exact column_member (textFields .spec row) row (by simp [textFields,savedPosition]) ok
+
+/-- For a valid row, a column that falls inside the page always fits the Rust integer conversion. -/
+theorem recorded_column (reader : SavedReader) (count : Fin 2147483648) (row : JsonDatum)
+    (valid : savedRowShape .spec row = true) :
+    fitsSavedPage reader count row = decide (savedColumnIndex row < count.val) := by
+  obtain ⟨n,found,lower⟩ := row_column row valid
+  have limit := count.isLt
+  apply Bool.eq_iff_iff.mpr
+  cases reader <;>
+    simp [fitsSavedPage,noteField,savedColumnIndex,noteNumber,found,readOrdinal,savedMeasure,
+      savedOrdinal,lower,insidePage] <;> omega
+
+/-- A picture at column zero belongs to a one-column layout. -/
+private theorem recorded_column_witness :
+    fitsSavedPage .rust 1 pictureRow = decide (savedColumnIndex pictureRow < (1 : Fin 2147483648).val) :=
+  recorded_column .rust 1 pictureRow (by decide)
+
+/-- A missing outer value suppresses the comparison for an invalid request. -/
+def gridRequest : RequestedGrid → Option (Option GridSize)
+  | .invalid => none
+  | .continuous => some none
+  | .page size _ => some (some size)
+
+/-- Compare a validated grid with the page read from the request, including the continuous case. -/
+def gridMatches (reader : SavedReader) (page : RequestedGrid) (shown : Option GridSize) : Bool :=
+  match reader with
+  | .rust => recordedGrid true (gridRequest page) (some shown)
+  | .spec => (gridRequest page).all fun wanted => wanted == shown
+  | _ =>
+    match page with
+    | .invalid => true
+    | .continuous => shown.isNone
+    | .page size _ => shown == some size
+
+/-- Only successfully decoded settings constrain the dimensions of a well-formed response. -/
+theorem recorded_dimensions (reader : SavedReader) (page : RequestedGrid) (shown : Option GridSize) :
+    gridMatches reader page shown = ((gridRequest page).all fun wanted => wanted == shown) := by
+  apply Bool.eq_iff_iff.mpr
+  cases reader <;> cases page <;> cases shown <;>
+    simp [gridMatches,gridRequest,recordedGrid,Option.all] <;> exact eq_comm
+
+/-- A missing page requires a null grid even when a recorded page is otherwise valid. -/
+private theorem recorded_dimensions_witness :
+    gridMatches .rust .continuous (some (320,476,152)) =
+      ((gridRequest .continuous).all fun wanted => wanted == some (320,476,152)) :=
+  recorded_dimensions .rust .continuous (some (320,476,152))
+
+/-- A paginated request bounds every occupied column, including columns with only notes. -/
+def rowsFit (reader : SavedReader) (page : RequestedGrid) (lines : List JsonDatum) : Bool :=
+  match page with
+  | .page _ columns => lines.all (fitsSavedPage reader columns)
+  | _ => true
+
+/-- A complete row pass establishes the column premise on the whole list. -/
+theorem recorded_capacity (reader : SavedReader) (page : RequestedGrid) (lines : List JsonDatum)
+    (valid : savedRows .spec lines = true) :
+    rowsFit reader page lines = rowsFit .spec page lines := by
+  cases page <;> try rfl
+  rename_i size count
+  have shaped : lines.all (savedRowShape .spec) = true := ((Bool.and_eq_true _ _).mp valid).1
+  apply Bool.eq_iff_iff.mpr
+  simp only [rowsFit,List.all_eq_true]
+  refine forall_congr' fun row => forall_congr' fun present => ?_
+  have ok := List.all_eq_true.mp shaped row present
+  rw [recorded_column reader count row ok,recorded_column .spec count row ok]
+
+/-- A body row and a footnote share the first column. -/
+private theorem recorded_capacity_witness :
+    rowsFit .ocaml (.page (320,476,152) 2) [bodyRow,markedFootnote] =
+      rowsFit .spec (.page (320,476,152) 2) [bodyRow,markedFootnote] :=
+  recorded_capacity .ocaml (.page (320,476,152) 2) [bodyRow,markedFootnote] (by decide)
+
+/-- The response names each positive physical dimension and its line measure exactly once. -/
+def savedGrid (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("width",savedMeasure reader .dimension),("height",savedMeasure reader .dimension),
+    ("line_extent",savedMeasure reader .dimension)]
+
+/-- Extract a tuple after validating the three fields, independently of their order in the object. -/
+def shownSize (grid : JsonDatum) : GridSize :=
+  (noteNumber "width" grid,noteNumber "height" grid,noteNumber "line_extent" grid)
+
+/-- Validate the result object and the nested diagnostics before interpreting its two arrays. -/
+def pagedRecord (reader : SavedReader) (value : JsonDatum) : Bool :=
+  savedRecord reader [("grid",savedGrid reader),("lines",savedArray),("spreads",savedArray),
+    ("diagnostics",savedItems (savedBlockDiagnostic reader))] value
+
+/-- Physical dimensions and diagnostics have the same shape in each reader. -/
+private theorem same_paged_record (reader : SavedReader) (value : JsonDatum) :
+    pagedRecord reader value = pagedRecord .spec value := by
+  have size : savedGrid reader = savedGrid .spec := by
+    unfold savedGrid
+    rw [same_measure reader]
+    funext item
+    exact saved_fields _ _ _ (by decide)
+  unfold pagedRecord
+  rw [size,same_block_diagnostic reader]
+  exact saved_fields _ _ _ (by decide)
+
+/-- Use the same rows for the partition, the ordered note checks and the column bound. -/
+def savedPaged (reader : SavedReader) (page : RequestedGrid) (value : JsonDatum) : Bool :=
+  let grid := noteField "grid" value
+  pagedRecord reader value &&
+    match noteField "spreads" value, noteField "lines" value with
+    | .array leaves, .array lines =>
+      savedPartition reader leaves lines && savedRows reader lines &&
+      rowsFit reader page lines && gridMatches reader page (some (shownSize grid))
+    | _, _ => false
+
+/-- A request with an unreadable grid still requires complete, well-formed pages. -/
+theorem saved_paged (reader : SavedReader) (page : RequestedGrid) (value : JsonDatum) :
+    savedPaged reader page value = savedPaged .spec page value := by
+  unfold savedPaged
+  rw [same_paged_record reader]
+  cases noteField "spreads" value <;> cases noteField "lines" value <;> try rfl
+  rename_i leaves lines
+  simp only [saved_partition reader,saved_rows reader,recorded_dimensions]
+  cases ok : savedRows .spec lines with
+  | false => simp
+  | true => rw [recorded_capacity reader page lines ok]
+
+/-- An empty result can retain the physical dimensions from section 2.4.2. -/
+private def emptyPaged : JsonDatum :=
+  .object [("grid".toList,.object [("width".toList,.number 320),("line_extent".toList,.number 152),
+    ("height".toList,.number 476)]),("lines".toList,.array []),("spreads".toList,.array []),
+    ("diagnostics".toList,.array [])]
+
+/-- Reordering dimension fields does not affect the saved page. -/
+private theorem saved_paged_witness :
+    savedPaged .haskell (.page (320,476,152) 2) emptyPaged =
+      savedPaged .spec (.page (320,476,152) 2) emptyPaged :=
+  saved_paged .haskell (.page (320,476,152) 2) emptyPaged
+
+/-- Select a refusal before inspecting the grid, then dispatch on the explicit null marker. -/
+def savedDocument (reader : SavedReader) (page : RequestedGrid) (value : JsonDatum) : Bool :=
+  if hasRefusal value then savedDocumentRefusal reader value
+  else if savedNull (noteField "grid" value) then
+    savedContinuous reader value && gridMatches reader page none
+  else savedPaged reader page value
+
+/-- Given the result of reading the request grid, every reader accepts exactly the same saved documents. -/
+theorem saved_document (reader : SavedReader) (page : RequestedGrid) (value : JsonDatum) :
+    savedDocument reader page value = savedDocument .spec page value := by
+  unfold savedDocument
+  rw [same_document_refusal reader,continuous_response reader,saved_paged reader]
+  simp only [recorded_dimensions]
+
+/-- A table refusal does not need a grid field even if the request specifies columns. -/
+private theorem saved_document_witness :
+    savedDocument .racket (.page (320,476,152) 2) refusedTable =
+      savedDocument .spec (.page (320,476,152) 2) refusedTable :=
+  saved_document .racket (.page (320,476,152) 2) refusedTable
+
 end Jlreq.Wire
