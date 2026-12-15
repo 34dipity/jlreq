@@ -4446,13 +4446,16 @@ def recordedGrid (shape : Bool) (requested recorded : Option (Option GridSize)) 
 def savedColumnIndex (row : JsonDatum) : Nat :=
   noteNumber "column" row
 
+def haskellColumn (n count : Int) : Bool :=
+  decide (n < count)
+
 def fitsSavedPage (reader : SavedReader) (count : Fin 2147483648) (row : JsonDatum) : Bool :=
   match noteField "column" row with
   | .number n =>
     match reader with
     | .rust => savedMeasure .rust .extent (.number n) && insidePage count.val n.toNat
     | .ocaml => decide (n < (count.val : Int))
-    | .haskell => decide (n ≥ 0) && decide (n < (count.val : Int))
+    | .haskell => decide (n ≥ 0) && haskellColumn n (count.val : Int)
     | .racket => savedOrdinal (.number n) && decide (n.toNat < count.val)
     | .spec => decide (0 ≤ n ∧ n.toNat < count.val)
   | _ => false

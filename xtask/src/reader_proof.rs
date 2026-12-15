@@ -36,6 +36,7 @@ pub(crate) enum Reader {
     HaskellLabel,
     HaskellLeading,
     HaskellSeparator,
+    HaskellColumn,
     OcamlJson,
     OcamlWidth,
     OcamlPair,
@@ -183,6 +184,12 @@ const RACKET_LINE: (&str, &str, &str) = (
     "private theorem same_width ",
 );
 
+const HASKELL_COLUMN: (&str, &str, &str) = (
+    "column-limit",
+    "def haskellColumn (n count : Int) : Bool :=\n",
+    "theorem recorded_column ",
+);
+
 const HASKELL_SEPARATOR: (&str, &str, &str) = (
     "first-separator",
     "def haskellSeparator (first : Bool) : Bool :=\n",
@@ -250,6 +257,14 @@ fn json_order(first: &str, second: &str) -> io::Result<&'static str> {
         ("1", "2") => Ok(".keys, .integers"),
         ("2", "1") => Ok(".integers, .keys"),
         _ => Err(invalid("expected one key and one integer guard")),
+    }
+}
+
+fn column_test(value: &str) -> io::Result<String> {
+    match value {
+        "0" => Ok("  decide (n < count)".to_owned()),
+        "1" => Ok("  decide (n ≤ count)".to_owned()),
+        _ => Err(invalid("expected one column comparison")),
     }
 }
 
@@ -326,6 +341,7 @@ impl Reader {
             Self::HaskellLabel => HASKELL_LABEL,
             Self::HaskellLeading => HASKELL_LEADING,
             Self::HaskellSeparator => HASKELL_SEPARATOR,
+            Self::HaskellColumn => HASKELL_COLUMN,
             Self::OcamlPair => OCAML_PAIR,
             Self::OcamlLine => OCAML_LINE,
             Self::OcamlHeading => OCAML_HEADING,
@@ -407,6 +423,7 @@ impl Reader {
             | Self::HaskellLabel
             | Self::HaskellLeading
             | Self::HaskellSeparator
+            | Self::HaskellColumn
             | Self::HaskellLine
             | Self::HaskellHeading
             | Self::HaskellSpreads
@@ -490,6 +507,7 @@ impl Reader {
             Self::HaskellSeparator | Self::RacketSeparator | Self::OcamlSeparator => {
                 separator_test(&values)
             },
+            Self::HaskellColumn => column_test(&values),
             Self::OcamlSymbol => symbol_test(&values),
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values),
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values),
@@ -539,7 +557,10 @@ impl Reader {
 
     fn counterexample(self, report: &str) -> bool {
         match self {
-            Self::HaskellHeading | Self::OcamlHeading | Self::RacketHeading => {
+            Self::HaskellColumn
+            | Self::HaskellHeading
+            | Self::OcamlHeading
+            | Self::RacketHeading => {
                 report.contains("omega could not prove the goal")
                     && report.contains("a possible counterexample")
             },

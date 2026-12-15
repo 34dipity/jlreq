@@ -3061,6 +3061,29 @@ mod tests {
         }
         write::file(&file, source.as_bytes()).expect("restore reader");
         assert_eq!(extract("json").expect("restored decoder"), original);
+        let limit_reader = crate::reader_proof::Reader::HaskellColumn;
+        let limit = extract("column-limit").expect("limit");
+        assert_eq!(limit, "column-limit\t0\n");
+        limit_reader
+            .check(project, &limit, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the limit predicate");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse limit");
+        let flipped = extract("column-limit").expect("reversed limit");
+        assert_eq!(flipped, "column-limit\t1\n");
+        limit_reader
+            .check(
+                project,
+                &flipped,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("reject the reversed limit predicate");
+        write::file(&file, source.as_bytes()).expect("restore limit");
+        let restored = extract("column-limit").expect("restored predicate");
+        assert_eq!(restored, limit);
+        limit_reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the restored predicate");
     }
 
     fn recorded_note_row_changes() -> [(&'static str, &'static str); 20] {

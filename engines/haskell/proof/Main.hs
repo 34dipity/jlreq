@@ -45,8 +45,8 @@ main = do
   arguments <- getArgs
   case arguments of
     [libdir, output] -> runGhc (Just libdir) (extract output Nothing)
-    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator"] -> runGhc (Just libdir) (extract output (Just mode))
-    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata|line-width|heading-start|empty-spreads|blank-label|leading-rule|first-separator]"
+    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit"] -> runGhc (Just libdir) (extract output (Just mode))
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata|line-width|heading-start|empty-spreads|blank-label|leading-rule|first-separator|column-limit]"
 
 extract :: FilePath -> Maybe String -> Ghc ()
 extract output readInput = do
@@ -75,7 +75,7 @@ extract output readInput = do
     Just mode -> do
       selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader mode
       case mode of
-        _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator"] -> do
+        _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
           liftIO (either (fail . ("reader: " ++)) putStrLn (jsonChecks mode group))
         _ -> pure ()
@@ -121,7 +121,7 @@ reader mode entry = do
           _ -> Left "expected the record read as the first loop action"
   liftIO $ case checked of
     Left reason -> fail ("reader: " ++ reason)
-    Right _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator"] -> pure ()
+    Right _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule","first-separator","column-limit"] -> pure ()
     Right _ | mode == "framing" -> either (fail . ("reader: " ++)) putStrLn (chunkReader entry)
     Right (_,debit,end) | mode == "delivery" -> putStrLn ("deliver\t" ++ debit ++ "\t" ++ show end)
     Right (alphabet,_,_) -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
@@ -133,7 +133,7 @@ jsonChecks mode group = do
   stringGrammar group
   rulePredicates group
   lower <- recordedParagraph group
-  (heading,empty) <- documentResult group
+  (heading,empty,column) <- documentResult group
   label <- recordedPartition group
   (leading,separator) <- recordedObjects group
   width <- numberWidth group
@@ -174,6 +174,8 @@ jsonChecks mode group = do
           order <- traverse (jsonGuard (unLoc diagnose) value) [first,second]
           unless (sort order == ["1","2"]) (Left "missing JSON guard")
           case (mode,lower) of
+            ("column-limit","0") | separator == "0", leading == "0", label == "0", empty == "0", heading == "0", presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("column-limit\t" ++ column)
+            _ | column /= "0" -> Left "changed column limit"
             ("first-separator","0") | leading == "0", label == "0", empty == "0", heading == "0", presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("first-separator\t" ++ separator)
             _ | separator /= "0" -> Left "changed separator condition"
             ("leading-rule","0") | label == "0", empty == "0", heading == "0", presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("leading-rule\t" ++ leading)
@@ -1188,12 +1190,97 @@ documentHelper (HsValBinds _ (XValBindsLR (NValBinds bindings []))) wanted = cas
   _ -> Left ("missing document helper " ++ wanted)
 documentHelper _ _ = Left "unexpected document bindings"
 
+-- | Extract the comparison at the resolved page selector and require both malformed cases to fail.
+rowLimit :: HsLocalBinds GhcRn -> Either String (Name,String)
+rowLimit local = do
+  (within,patterns,body) <- foldEquation local "within" (readBoolean False)
+  case patterns of
+    [page,object] -> do
+      settings <- pageVariable page
+      fields <- pageObject object
+      arms <- envelopeCase (envelopeMember fields "column") body
+      case arms of
+        [(number,valid),(L _ (WildPat _),bad)] -> do
+          index <- constructorField "GHC.Internal.Maybe.Just" number >>= noteNumber
+          unguarded bad >>= \result -> expectRead "invalid column" result (readBoolean False)
+          test <- unguarded valid >>= readTerm
+          let lower = comparisonTerm ">=" [index,Decimal "0"]
+              limit op = pageBoth lower (comparisonTerm op [index,protocolTerm "pageColumns" [settings]])
+          case () of
+            _ | test == limit "<" -> pure (within,"0")
+              | test == limit "<=" -> pure (within,"1")
+              | otherwise -> Left "unexpected column comparison"
+        _ -> Left "missing saved column"
+    _ -> Left "unexpected column arguments"
+
+-- | Unreadable requests still require exactly three positive lengths or a null grid.
+gridDimensions :: HsLocalBinds GhcRn -> Either String Name
+gridDimensions local = do
+  (valid,parameters,body) <- documentHelper local "validDimensions"
+  case (parameters,stripExpression (unLoc body)) of
+    ([grid],OpApp _ missing op required)
+      | Just (exact,[checks,value]) <- applicationView (unLoc required)
+      , qualified exact == "Protocol.exactFields"
+      , HsDo _ ListComp statements <- stripExpression (unLoc checks)
+      , [BindStmt _ binding items,LastStmt _ result _ _] <- map unLoc (unLoc statements) -> do
+          name <- pageVariable binding
+          expectRead "missing grid" missing (pageEq (variable grid) (recordedName "Null"))
+          expectRead "grid alternative" op (comparisonTerm "||" [])
+          expectRead "recorded grid" value (variable grid)
+          expectRead "dimension names" items (ReadList (map Message ["width","height","line_extent"]))
+          expectRead "positive dimension" result (ReadPair name (recordedMeasure (recordedName "positive")))
+          pure valid
+    _ -> Left "missing dimensions"
+
+-- | Both lookups must read the request object that was passed to the document predicate.
+documentGrid :: Name -> HsLocalBinds GhcRn -> Either String (Name,String)
+documentGrid request local = do
+  (within,operator) <- rowLimit local
+  valid <- gridDimensions local
+  (matches,parameters,body) <- documentHelper local "matchesGrid"
+  let field = envelopeMember request
+  arms <- envelopeCase (ReadPair (field "page") (field "writing_mode")) body
+  case (parameters,arms) of
+    ([grid,rows],[(L _ (TuplePat _ [L _ ConPat {pat_con=none,pat_args=PrefixCon []},L _ (WildPat _)] Boxed),empty),
+                  (L _ (TuplePat _ [L _ (WildPat _),present] Boxed),paginated),(L _ (WildPat _),other)])
+      | qualified (unWithUserRdr (unLoc none)) == "GHC.Internal.Maybe.Nothing"
+      , EmptyLocalBinds _ <- grhssLocalBinds paginated
+      , [L _ (GRHS _ [L _ (BodyStmt _ test _ _)] result)] <- NonEmpty.toList (grhssGRHSs paginated) -> do
+          mode <- constructorField "GHC.Internal.Maybe.Just" present >>= constructorField "Protocol.StringValue" >>= pageVariable
+          let continuous = pageEq (variable grid) (recordedName "Null")
+              fallback = Bound valid [variable grid]
+              modes = ReadList (map Message ["horizontal-tb","vertical-rl"])
+          unguarded empty >>= \expr -> expectRead "continuous grid" expr continuous
+          unguarded other >>= \expr -> expectRead "unreadable mode" expr fallback
+          expectRead "known writing mode" test (Primitive "GHC.Internal.Data.Foldable.elem" [mode,modes])
+          geometry <- envelopeCase (protocolTerm "pageGeometry" [variable request,mode]) result
+          gridGeometry (variable grid,variable rows) within fallback geometry
+          pure (matches,operator)
+    _ -> Left "unexpected request grid alternatives"
+
+-- | Keep the dimensions and optional page from the same call to the page reader.
+gridGeometry :: (ReadTerm,ReadTerm) -> Name -> ReadTerm -> [EnvelopeArm] -> Either String ()
+gridGeometry (grid,rows) within fallback [(ok,yes),(bad,no)] = do
+  value <- constructorField "GHC.Internal.Data.Either.Right" ok
+  reason <- constructorField "GHC.Internal.Data.Either.Left" bad
+  case (unLoc value,unLoc reason) of
+    (TuplePat _ [L _ (WildPat _),actual,page] Boxed,WildPat _) -> do
+      wanted <- pageVariable actual
+      settings <- pageVariable page
+      let display item = protocolTerm "render" [item]
+          dimensions = pageEq (display grid) (display wanted)
+          limits = ReadLambda 1 (pageAll (Bound within [readParameter 0]) rows)
+      unguarded yes >>= \expr -> expectRead "matching grid" expr (pageBoth dimensions (noteMaybe limits settings))
+      unguarded no >>= \expr -> expectRead "unreadable page" expr fallback
+    _ -> Left "unexpected geometry patterns"
+gridGeometry _ _ _ _ = Left "missing page geometry alternatives"
+
 -- | Follow the three successful lookups and the empty array predicate into the selected branch.
-documentRows :: Name -> HsLocalBinds GhcRn -> LHsExpr GhcRn -> Either String String
-documentRows fields local expression = do
+documentRows :: (Name,Name) -> HsLocalBinds GhcRn -> LHsExpr GhcRn -> Either String (String,String)
+documentRows (request,fields) local expression = do
   (diagnostic,args,check) <- documentHelper local "diagnostic"
-  (matches,parameters,_) <- documentHelper local "matchesGrid"
-  unless (null args && length parameters == 2) (Left "changed document helper arity")
+  (matches,operator) <- documentGrid request local
+  unless (null args) (Left "changed document helper arity")
   let field = envelopeMember fields
       block key test = recordedObject [("block_id",recordedName "hasText"),(key,recordedName test)] []
   expectRead "document diagnostic" check (block "diagnostic" "suiteDiagnostic")
@@ -1221,18 +1308,18 @@ documentRows fields local expression = do
           expected test = both count (both diagnostics (both layout (Branch continuous (both test checked) paged)))
           empty = foldable "null" [variable spreads]
       case () of
-        _ | actual == expected empty -> pure "0"
-          | actual == expected (comparisonTerm "not" [empty]) -> pure "1"
+        _ | actual == expected empty -> pure ("0",operator)
+          | actual == expected (comparisonTerm "not" [empty]) -> pure ("1",operator)
           | otherwise -> Left "unexpected document row checks"
     _ -> Left "missing document rows"
 
 -- | A present refusal must reach the complete object predicate through the same binding.
-documentResult :: HsGroup GhcRn -> Either String (String,String)
+documentResult :: HsGroup GhcRn -> Either String (String,String,String)
 documentResult group = do
   (patterns,rhs) <- recordedEquation group "suiteDocument" 2 (readBoolean False)
-  empty <- case (patterns,NonEmpty.toList (grhssGRHSs rhs)) of
+  (empty,operator) <- case (patterns,NonEmpty.toList (grhssGRHSs rhs)) of
     ([input,L _ (AsPat _ value object)],[L _ (GRHS _ [] expression)]) -> do
-      _ <- constructorField "Protocol.Object" input >>= patternVariable
+      request <- pageObject input
       fields <- constructorField "Protocol.Object" object >>= patternVariable
       arms <- envelopeCase (envelopeMember fields "refusal") expression
       case arms of
@@ -1244,7 +1331,7 @@ documentResult group = do
                   result <- unguarded rejection
                   expectRead "document refusal" result
                     (recordedObject [("refusal",recordedName "recordedRefusal")] [variable (unLoc value)])
-                  unguarded success >>= documentRows fields (grhssLocalBinds rhs)
+                  unguarded success >>= documentRows (request,fields) (grhssLocalBinds rhs)
                 _ -> Left "restricted refusal payload"
         _ -> Left "missing refusal alternative"
     _ -> Left "missing document response"
@@ -1262,7 +1349,7 @@ documentResult group = do
           envelopeCase (envelopeMember fields "code") choice >>= refusalRanges
         _ -> Left "unexpected refusal checks"
     _ -> Left "missing refusal object"
-  pure (heading,empty)
+  pure (heading,empty,operator)
 
 -- | Read the string patterns, both membership guards and the rejection of unknown codes.
 refusalRanges :: [EnvelopeArm] -> Either String String
