@@ -60,6 +60,60 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn page_marks_keep_base_cells_and_selection_on_the_grid() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let format = PageFormat::try_new(16.0, 4, 2, 1)?.with_gaps(8.0, 0.0)?;
+    let mut builder = DocumentBuilder::new("日本\n語");
+    builder.reference_mark(0..6, "一")?;
+    let document = builder.build()?;
+    let plain = DocumentBuilder::new("日本\n語").build()?;
+    for (mode, base, mark, after) in [
+        (WritingMode::HorizontalTb, (0, 0), (1536, -512), (0, 1536)),
+        (WritingMode::VerticalRl, (1536, 0), (2560, 1536), (0, 0)),
+    ] {
+        let options = LayoutOptions::for_pages(format).with_writing_mode(mode);
+        let layout = jlreq::layout_document(&document, &fonts, options.clone())?;
+        ensure_eq!(layout.pages().len(), 1);
+        let [first, last] = layout.lines() else {
+            return Err(FixtureError::Mismatch("two marked lines".into()));
+        };
+        let glyph = |line: &jlreq::TextLine, reading| {
+            line.glyphs()
+                .iter()
+                .find(|g| g.annotation().is_some() == reading)
+                .map(|g| g.cell_bounds().as_26_6())
+        };
+        ensure_eq!(glyph(first, false), Some((base.0, base.1, 1024, 1024)));
+        ensure_eq!(glyph(first, true), Some((mark.0, mark.1, 512, 512)));
+        ensure_eq!(glyph(last, false), Some((after.0, after.1, 1024, 1024)));
+        ensure_eq!(layout.caret_page(3, jlreq::Affinity::Downstream), Some(1));
+        let unmarked = jlreq::layout_document(&plain, &fonts, options.clone())?;
+        ensure_eq!(
+            layout.selection_rects_on_page(1, 0..6),
+            unmarked.selection_rects_on_page(1, 0..6)
+        );
+        ensure_eq!(
+            layout.caret_rect(3, jlreq::Affinity::Downstream),
+            unmarked.caret_rect(3, jlreq::Affinity::Downstream)
+        );
+        let probe = if mode == WritingMode::VerticalRl {
+            Point::try_new(30.0, 6.0)?
+        } else {
+            Point::try_new(6.0, 6.0)?
+        };
+        ensure_eq!(
+            layout.hit_test_on_page(1, probe),
+            unmarked.hit_test_on_page(1, probe)
+        );
+        ensure!(jlreq::verify::inspect(&layout).is_sound());
+        let saved = jlreq::replay::write_document(&document, &options, &fonts);
+        let restored = jlreq::replay::read(&saved)?.replay(&fonts)?;
+        ensure_eq!(layout, restored);
+    }
+    Ok(())
+}
+
+#[test]
 fn printed_labels_apply_page_exceptions_without_losing_the_saved_heads() -> Result<(), FixtureError>
 {
     use jlreq::{LabelPosition::TopOuter, PageLabels};
