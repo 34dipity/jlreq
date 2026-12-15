@@ -126,6 +126,13 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("saved_table", "validate_table"),
         ("saved_picture", "validate_figure"),
         ("saved_object_row", "validate_document_rows"),
+        ("separator_edges", "validate_separator"),
+        ("saved_separator", "validate_separator"),
+        ("saved_text_row", "validate_document_rows"),
+        ("saved_note_step", "validate_footnotes"),
+        ("saved_row_fold", "validate_footnotes"),
+        ("saved_body_only", "validate_footnotes"),
+        ("saved_rows", "validate_document_rows"),
         ("script_choice", "script_position"),
         ("script_default", "script_position"),
         ("script_edges", "place_attached_run"),
@@ -4013,6 +4020,7 @@ fn recorded_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     continuous_result(model, production)?;
     page_partition(model, production)?;
     recorded_objects(model, production)?;
+    recorded_notes(model, production)?;
     document_outcome(model, production)
 }
 
@@ -4217,38 +4225,6 @@ fn continuation(value: &Value) -> Result<Option<Address>, ValidationError> {
         return Ok(None);
     }
     offset_pair(value, "footnote continuation").map(Some)
-}
-
-fn validate_separator(
-    value: &Value,
-    (top, side): (i32, bool),
-    first: bool,
-) -> Result<(), ValidationError> {
-    if !first {
-        return if value.is_null() {
-            Ok(())
-        } else {
-            Err("repeated footnote separator".into())
-        };
-    }
-    let rule = object(value, "footnote separator")?;
-    only_fields(
-        rule,
-        &["x", "y", "length", "thickness"],
-        "footnote separator",
-    )?;
-    let x = non_negative_i32(rule.get("x"), "separator x")?;
-    positive_i32(rule.get("length"), "separator length")?;
-    let y = non_negative_i32(rule.get("y"), "separator y")?;
-    let thickness = positive_i32(rule.get("thickness"), "separator thickness")?;
-    if side {
-        if x < top || x.checked_add(thickness).is_none() {
-            return Err("sidenote separator overlaps the note".into());
-        }
-    } else if y.checked_add(thickness).is_none_or(|edge| edge > top) {
-        return Err("footnote separator overlaps the note".into());
-    }
-    Ok(())
 }
 
 struct Part<'a> {
@@ -4459,6 +4435,196 @@ pub(crate) fn expected_grid(
         if actual.as_ref().unwrap_or(&Value::Null) GRID dimensions {
             return Err("the expected grid differs from the request".into());
         }
+    }
+    Ok(())
+}"#;
+
+fn recorded_notes(model: &Definitions, production: &str) -> Result<(), Error> {
+    for operator in ["!", ""] {
+        if primitives(production, &SEPARATOR.replace("NEGATE", operator)).is_ok() {
+            return model.check(&SAVED_NOTES.replace("NEGATE", operator));
+        }
+    }
+    Err(Error::Unsupported("the first separator in a note column"))
+}
+
+const SAVED_NOTES: &str = r#"def noteMember (name : String) : JsonDatum → Option JsonDatum
+  | .object fields => memberValue name fields
+  | _ => none
+
+def noteField (name : String) (value : JsonDatum) : JsonDatum :=
+  (noteMember name value).getD .null
+
+def noteNumber (name : String) (value : JsonDatum) : Nat :=
+  (readOrdinal (noteMember name value)).getD 0
+
+def rustRepeatedSeparator (first : Bool) : Bool :=
+  NEGATEfirst
+
+def requiresSeparator (reader : SavedReader) (first : Bool) : Bool :=
+  match reader with
+  | .rust => !rustRepeatedSeparator first
+  | _ => first
+
+def separatorCheck (reader : SavedReader) (side : Bool) (edge x y width : Nat) : Bool :=
+  match reader with
+  | .rust =>
+    if side then !(decide (x < edge) || decide (2147483647 < x + width))
+    else !(decide (2147483647 < y + width) || decide (edge < y + width))
+  | .ocaml =>
+    if side then decide (x ≥ edge) && decide (x + width ≤ 2147483647)
+    else decide (edge ≥ y + width)
+  | _ =>
+    if side then decide (edge ≤ x) && decide (x + width ≤ 2147483647)
+    else decide (y + width ≤ edge)
+
+def savedSeparator (reader : SavedReader) (first side : Bool) (edge : Nat) (value : JsonDatum) : Bool :=
+  if requiresSeparator reader first then
+    savedRecord reader
+      [("x",savedMeasure reader .extent),("y",savedMeasure reader .extent),
+       ("length",savedMeasure reader .dimension),("thickness",savedMeasure reader .dimension)] value &&
+    separatorCheck reader side edge (noteNumber "x" value) (noteNumber "y" value) (noteNumber "thickness" value)
+  else savedNull value
+
+def hasSavedNote (row : JsonDatum) : Bool :=
+  savedPresent "endnote" row || savedPresent "sidenote" row || savedPresent "footnote" row
+
+def attachedNote (row : JsonDatum) : List (String × SavedCheck) :=
+  if hasSavedNote row then
+    let name := if savedPresent "endnote" row then "endnote" else noteLabel (savedPresent "sidenote" row)
+    [(name,fun _ => true)]
+  else []
+
+def textFields (reader : SavedReader) (row : JsonDatum) : List (String × SavedCheck) :=
+  let width := if savedPresent "measure" row then [("measure",savedMeasure reader .dimension)] else []
+  let extra := if savedPresent "interlinear_before" row then
+    [("interlinear_before",savedMeasure reader .dimension)] else []
+  [("line",savedLine reader)] ++ savedPosition reader ++ width ++ extra ++ attachedNote row
+
+def savedTextRow (reader : SavedReader) (value : JsonDatum) : Bool :=
+  savedRecord reader (textFields reader value) value
+
+def emptyNotes : SavedNotes := ⟨⟨[],[],[]⟩,none,none,none⟩
+
+def notesClosed (state : SavedNotes) : Bool :=
+  state.ending.all (fun part => part.next.isNone) && state.margin.all (fun part => part.next.isNone)
+
+def noteLocation (row : JsonDatum) : Nat × Nat :=
+  (noteNumber "page" row,noteNumber "column" row)
+
+def notePair : JsonDatum → Option (Nat × Nat)
+  | .array [.number a,.number b] => some (a.toNat,b.toNat)
+  | _ => none
+
+def noteInterval (item : JsonDatum) : Nat × Nat :=
+  (notePair (noteField "range" item)).getD (0,0)
+
+def noteName (value : JsonDatum) : String :=
+  (noteMember "block_id" value >>= ruleString).getD ""
+
+def savedClusterStarts (name : String) (line : JsonDatum) : List (String × Nat) :=
+  match noteField "clusters" line with
+  | .array clusters => clusters.map fun cell => (name,(noteInterval cell).1)
+  | _ => []
+
+def bodyOpen (state : SavedNotes) (row : JsonDatum) : Bool :=
+  state.margin.all (fun prior => prior.address != noteLocation row)
+
+def bodyStep (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
+  let name := noteName row
+  if state.seen.notes.contains name || !bodyOpen state row || state.ending.any (fun part => part.next.isSome)
+  then none
+  else
+    let marks := savedClusterStarts name (noteField "line" row)
+    let seen := { state.seen with body := name :: state.seen.body, marks := marks ++ state.seen.marks }
+    some { state with seen := seen, ending := none }
+
+def noteFields (reader : SavedReader) (ending : Bool) (check : SavedCheck) : SavedCheck :=
+  let members := [("anchor",savedMark reader),("previous",savedLink reader),("next",savedLink reader)]
+  savedRecord reader (if ending then members else ("rule",check) :: members)
+
+def marginFields (reader : SavedReader) (first side : Bool) (row note : JsonDatum) : Bool :=
+  let x := noteNumber "x" row
+  let depth := noteNumber "block_extent" (noteField "line" row)
+  let edge := if side then x + depth else noteNumber "y" row
+  if edge ≤ 2147483647 then
+    (!side || recordedSideEdge 2147483647 x depth) &&
+      noteFields reader false (savedSeparator reader first side edge) note
+  else false
+
+def hasSavedObject (row : JsonDatum) : Bool :=
+  savedPresent "illustration" row || savedPresent "table" row
+
+def noteStep (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
+  let ending := savedPresent "endnote" row
+  let side := savedPresent "sidenote" row
+  let prior := if ending then state.ending else state.margin
+  let note := noteField (if ending then "endnote" else noteLabel side) row
+  let here := noteLocation row
+  let moved := prior.all (fun last => last.address != here)
+  let fields := if ending then
+      savedPresent "measure" row && bodyOpen state row && noteFields reader true savedNull note
+    else state.side.all (fun previous => previous == side) && marginFields reader moved side row note
+  let range := noteInterval (noteField "line" row)
+  let mark := noteField "anchor" note
+  let before := notePair (noteField "previous" note)
+  let after := notePair (noteField "next" note)
+  let piece : NotePart := ⟨noteName row,(noteName mark,noteNumber "offset" mark),range.2,here,after⟩
+  if fields && checkNoteLink ending state.ending state.margin piece range.1 before state.seen then
+    let names := if state.seen.notes.contains piece.name then state.seen.notes else piece.name :: state.seen.notes
+    let seen := { state.seen with notes := names }
+    let margin := if ending then state.margin else some piece
+    let tail := if ending then some piece else state.ending
+    some ⟨seen,margin,tail,if ending then state.side else some side⟩
+  else none
+
+def savedStep (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
+  if hasSavedObject row then some state
+  else if hasSavedNote row then noteStep reader state row
+  else bodyStep state row
+
+def savedRowFold (reader : SavedReader) (state : SavedNotes) : List JsonDatum → Option SavedNotes
+  | [] => some state
+  | row :: rows => savedStep reader state row >>= fun next => savedRowFold reader next rows
+
+def savedRowShape (reader : SavedReader) (row : JsonDatum) : Bool :=
+  if hasSavedObject row then savedObjectRow reader row else savedTextRow reader row
+
+def savedRows (reader : SavedReader) (rows : List JsonDatum) : Bool :=
+  let pass := (savedRowFold reader emptyNotes rows).any notesClosed
+  let shape := rows.all (savedRowShape reader)
+  match reader with
+  | .rust => (if rows.any hasSavedNote then pass else true) && shape
+  | _ => shape && pass"#;
+
+const SEPARATOR: &str = r#"fn validate_separator(
+    value: &Value,
+    (top, side): (i32, bool),
+    first: bool,
+) -> Result<(), ValidationError> {
+    if NEGATEfirst {
+        return if value.is_null() {
+            Ok(())
+        } else {
+            Err("repeated footnote separator".into())
+        };
+    }
+    let rule = object(value, "footnote separator")?;
+    only_fields(
+        rule,
+        &["x", "y", "length", "thickness"],
+        "footnote separator",
+    )?;
+    let x = non_negative_i32(rule.get("x"), "separator x")?;
+    positive_i32(rule.get("length"), "separator length")?;
+    let y = non_negative_i32(rule.get("y"), "separator y")?;
+    let thickness = positive_i32(rule.get("thickness"), "separator thickness")?;
+    if side {
+        if x < top || x.checked_add(thickness).is_none() {
+            return Err("sidenote separator overlaps the note".into());
+        }
+    } else if y.checked_add(thickness).is_none_or(|edge| edge > top) {
+        return Err("footnote separator overlaps the note".into());
     }
     Ok(())
 }"#;

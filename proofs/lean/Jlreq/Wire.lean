@@ -6944,4 +6944,367 @@ private theorem saved_object_row_witness :
     savedObjectRow .haskell pictureRow = savedObjectRow .spec pictureRow :=
   saved_object_row .haskell pictureRow
 
+/-- Project a member without treating a missing field as an explicit null. -/
+def noteMember (name : String) : JsonDatum → Option JsonDatum
+  | .object fields => memberValue name fields
+  | _ => none
+
+/-- A failed projection has no effect on an accepted row because the field schema is checked separately. -/
+def noteField (name : String) (value : JsonDatum) : JsonDatum :=
+  (noteMember name value).getD .null
+
+/-- All coordinates, offsets and addresses used by the row fold have passed the ordinal check. -/
+def noteNumber (name : String) (value : JsonDatum) : Nat :=
+  (readOrdinal (noteMember name value)).getD 0
+
+/-- Rust takes the null branch before reading any coordinates. -/
+def rustRepeatedSeparator (first : Bool) : Bool :=
+  !first
+
+/-- The first margin note in each column carries the only separator for that column. -/
+def requiresSeparator (reader : SavedReader) (first : Bool) : Bool :=
+  match reader with
+  | .rust => !rustRepeatedSeparator first
+  | _ => first
+
+/-- The branch selected by each reader is the column change test. -/
+private theorem same_separator (reader : SavedReader) (first : Bool) :
+    requiresSeparator reader first = first := by
+  cases reader <;> cases first <;> decide
+
+/-- Rust rejects addition overflow and overlap while the other readers use widened endpoint comparisons. -/
+def separatorCheck (reader : SavedReader) (side : Bool) (edge x y width : Nat) : Bool :=
+  match reader with
+  | .rust =>
+    if side then !(decide (x < edge) || decide (2147483647 < x + width))
+    else !(decide (2147483647 < y + width) || decide (edge < y + width))
+  | .ocaml =>
+    if side then decide (x ≥ edge) && decide (x + width ≤ 2147483647)
+    else decide (edge ≥ y + width)
+  | _ =>
+    if side then decide (edge ≤ x) && decide (x + width ≤ 2147483647)
+    else decide (y + width ≤ edge)
+
+/-- At a bounded coordinate a horizontal rule that overflows already overlaps the note. -/
+theorem separator_edges (reader : SavedReader) (side : Bool) (edge x y width : Nat)
+    (bounded : edge ≤ 2147483647) :
+    separatorCheck reader side edge x y width =
+      (if side then decide (edge ≤ x ∧ x + width ≤ 2147483647) else decide (y + width ≤ edge)) := by
+  rw [Bool.eq_iff_iff]
+  cases reader <;> cases side <;> simp [separatorCheck] <;> omega
+
+/-- A separator can touch the note and also reach the coordinate limit. -/
+private theorem separator_edges_witness :
+    separatorCheck .rust true 2147483646 2147483646 0 1 =
+      (if true then decide (2147483646 ≤ 2147483646 ∧ 2147483646 + 1 ≤ 2147483647)
+       else decide (0 + 1 ≤ 2147483646)) :=
+  separator_edges .rust true 2147483646 2147483646 0 1 (by decide)
+
+/-- A sidenote checks the horizontal endpoint and a footnote checks the vertical endpoint. -/
+def savedSeparator (reader : SavedReader) (first side : Bool) (edge : Nat) (value : JsonDatum) : Bool :=
+  if requiresSeparator reader first then
+    savedRecord reader
+      [("x",savedMeasure reader .extent),("y",savedMeasure reader .extent),
+       ("length",savedMeasure reader .dimension),("thickness",savedMeasure reader .dimension)] value &&
+    separatorCheck reader side edge (noteNumber "x" value) (noteNumber "y" value) (noteNumber "thickness" value)
+  else savedNull value
+
+/-- The first line checks every field and both numeric bounds, and subsequent lines require null. -/
+theorem saved_separator (reader : SavedReader) (first side : Bool) (edge : Nat)
+    (bounded : edge ≤ 2147483647) (value : JsonDatum) :
+    savedSeparator reader first side edge value = savedSeparator .spec first side edge value := by
+  unfold savedSeparator
+  rw [same_separator reader,same_separator .spec,same_measure reader .extent,
+      same_measure reader .dimension,separator_edges reader _ _ _ _ _ bounded,
+      separator_edges .spec _ _ _ _ _ bounded,saved_fields reader _ value (by decide)]
+  rfl
+
+/-- A horizontal rule ends at the top of the note. -/
+private def touchingRule : JsonDatum :=
+  .object [("x".toList,.number 0),("y".toList,.number 4),
+    ("length".toList,.number 4),("thickness".toList,.number 1)]
+
+/-- The separator is present at the first footnote. -/
+private theorem saved_separator_witness :
+    savedSeparator .racket true false 5 touchingRule = savedSeparator .spec true false 5 touchingRule :=
+  saved_separator .racket true false 5 (by decide) touchingRule
+
+/-- A margin note and an endnote cannot share a single line. -/
+def hasSavedNote (row : JsonDatum) : Bool :=
+  savedPresent "endnote" row || savedPresent "sidenote" row || savedPresent "footnote" row
+
+/-- Count one note field and defer its contents to the stateful check. -/
+def attachedNote (row : JsonDatum) : List (String × SavedCheck) :=
+  if hasSavedNote row then
+    let name := if savedPresent "endnote" row then "endnote" else noteLabel (savedPresent "sidenote" row)
+    [(name,fun _ => true)]
+  else []
+
+/-- The two optional text measures are positive whenever present. -/
+def textFields (reader : SavedReader) (row : JsonDatum) : List (String × SavedCheck) :=
+  let width := if savedPresent "measure" row then [("measure",savedMeasure reader .dimension)] else []
+  let extra := if savedPresent "interlinear_before" row then
+    [("interlinear_before",savedMeasure reader .dimension)] else []
+  [("line",savedLine reader)] ++ savedPosition reader ++ width ++ extra ++ attachedNote row
+
+/-- Closed field validation also rejects mixed note kinds by counting a single attachment. -/
+def savedTextRow (reader : SavedReader) (value : JsonDatum) : Bool :=
+  savedRecord reader (textFields reader value) value
+
+/-- Optional roles have distinct names from each other and from every required position field. -/
+private theorem text_names (row : JsonDatum) :
+    (savedNames (textFields .spec row)).Nodup := by
+  unfold textFields attachedNote
+  cases savedPresent "measure" row <;> cases savedPresent "interlinear_before" row <;>
+    cases hasSavedNote row <;> cases savedPresent "endnote" row <;> cases savedPresent "sidenote" row <;>
+    decide
+
+/-- Checking the optional lengths before or after the line does not change a text row. -/
+theorem saved_text_row (reader : SavedReader) (value : JsonDatum) :
+    savedTextRow reader value = savedTextRow .spec value := by
+  have line : savedLine reader = savedLine .spec := funext (saved_line reader)
+  have fields : textFields reader value = textFields .spec value := by
+    unfold textFields
+    rw [line,same_position reader,same_measure reader]
+  unfold savedTextRow
+  rw [fields]
+  exact saved_fields reader _ _ (text_names value)
+
+/-- The sample body line has one source cluster at byte zero. -/
+private def sourceLine : JsonDatum :=
+  .object [("range".toList,.array [.number 0,.number 3]),("inline_origin".toList,.number 0),
+    ("block_origin".toList,.number 0),("inline_extent".toList,.number 8),("block_extent".toList,.number 8),
+    ("clusters".toList,.array [.object [("range".toList,.array [.number 0,.number 3]),
+      ("origin".toList,.object [("cluster".toList,.number 0)]),("inline".toList,.number 0),
+      ("block".toList,.number 0),("advance".toList,.number 8),("size".toList,sampleSize),
+      ("frame".toList,.text "full-em".toList),("transform".toList,.text "identity".toList),
+      ("writing_mode".toList,.text "horizontal-tb".toList)]]),
+    ("attachments".toList,.array []),("trims".toList,.array [])]
+
+/-- The first body cluster supplies the target for a later note. -/
+private def bodyRow : JsonDatum :=
+  .object [("page".toList,.number 1),("column".toList,.number 0),("x".toList,.number 0),
+    ("y".toList,.number 0),("block_id".toList,.text "p".toList),("line".toList,sourceLine)]
+
+/-- A recorded body row can omit both measures. -/
+private theorem saved_text_row_witness :
+    savedTextRow .ocaml bodyRow = savedTextRow .spec bodyRow :=
+  saved_text_row .ocaml bodyRow
+
+/-- Keep both pending channels and the sets used by their first lines. -/
+structure SavedNotes where
+  /-- Earlier body names, note names and marked positions. -/
+  seen : NoteSources
+  /-- Most recent footnote or sidenote, even after a body line in a later column. -/
+  margin : Option NotePart
+  /-- A body line clears a completed endnote. -/
+  ending : Option NotePart
+  /-- All margin notes must stay on the same side of the text. -/
+  side : Option Bool
+
+/-- No source or continuation is present before the first row. -/
+def emptyNotes : SavedNotes := ⟨⟨[],[],[]⟩,none,none,none⟩
+
+/-- A final line may not promise another part in either channel. -/
+def notesClosed (state : SavedNotes) : Bool :=
+  state.ending.all (fun part => part.next.isNone) && state.margin.all (fun part => part.next.isNone)
+
+/-- Read page followed by column, including the zero column. -/
+def noteLocation (row : JsonDatum) : Nat × Nat :=
+  (noteNumber "page" row,noteNumber "column" row)
+
+/-- Validated pairs contain only two nonnegative integers. -/
+def notePair : JsonDatum → Option (Nat × Nat)
+  | .array [.number a,.number b] => some (a.toNat,b.toNat)
+  | _ => none
+
+/-- The source interval of a line or cluster supplies its first and following byte. -/
+def noteInterval (item : JsonDatum) : Nat × Nat :=
+  (notePair (noteField "range" item)).getD (0,0)
+
+/-- A recorded name is read after its nonempty string check. -/
+def noteName (value : JsonDatum) : String :=
+  (noteMember "block_id" value >>= ruleString).getD ""
+
+/-- Every cluster start in the body can be the target of a later note. -/
+def savedClusterStarts (name : String) (line : JsonDatum) : List (String × Nat) :=
+  match noteField "clusters" line with
+  | .array clusters => clusters.map fun cell => (name,(noteInterval cell).1)
+  | _ => []
+
+/-- A body row cannot follow a margin note in the same column. -/
+def bodyOpen (state : SavedNotes) (row : JsonDatum) : Bool :=
+  state.margin.all (fun prior => prior.address != noteLocation row)
+
+/-- Record new body targets and clear only a completed endnote. -/
+def bodyStep (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
+  let name := noteName row
+  if state.seen.notes.contains name || !bodyOpen state row || state.ending.any (fun part => part.next.isSome)
+  then none
+  else
+    let marks := savedClusterStarts name (noteField "line" row)
+    let seen := { state.seen with body := name :: state.seen.body, marks := marks ++ state.seen.marks }
+    some { state with seen := seen, ending := none }
+
+/-- A new endnote has no separator member, even when its value would be null. -/
+def noteFields (reader : SavedReader) (ending : Bool) (check : SavedCheck) : SavedCheck :=
+  let members := [("anchor",savedMark reader),("previous",savedLink reader),("next",savedLink reader)]
+  savedRecord reader (if ending then members else ("rule",check) :: members)
+
+/-- All readers close the record after the three links and the optional rule. -/
+private theorem same_note_fields (reader : SavedReader) (ending : Bool) (check : SavedCheck) :
+    noteFields reader ending check = noteFields .spec ending check := by
+  unfold noteFields
+  rw [same_mark reader,same_link reader]
+  funext value
+  cases ending <;> simp only [Bool.false_eq_true,↓reduceIte] <;>
+    exact saved_fields reader _ _ (by simp only [savedNames,List.map_cons,List.map_nil]; decide)
+
+/-- Even a repeated sidenote without a rule needs positive depth and a representable edge. -/
+def marginFields (reader : SavedReader) (first side : Bool) (row note : JsonDatum) : Bool :=
+  let x := noteNumber "x" row
+  let depth := noteNumber "block_extent" (noteField "line" row)
+  let edge := if side then x + depth else noteNumber "y" row
+  if edge ≤ 2147483647 then
+    (!side || recordedSideEdge 2147483647 x depth) &&
+      noteFields reader false (savedSeparator reader first side edge) note
+  else false
+
+/-- The finite edge check supplies the exact hypothesis of the separator theorem. -/
+private theorem same_margin_fields (reader : SavedReader) (first side : Bool) (row note : JsonDatum) :
+    marginFields reader first side row note = marginFields .spec first side row note := by
+  cases side <;> simp only [marginFields,Bool.false_eq_true,↓reduceIte] <;> split <;> try rfl
+  all_goals
+    rename_i valid
+    rw [same_note_fields reader,funext (saved_separator reader first _ _ valid)]
+
+/-- An object row leaves the two note sequences unchanged. -/
+def hasSavedObject (row : JsonDatum) : Bool :=
+  savedPresent "illustration" row || savedPresent "table" row
+
+/-- Interpret one note in the channel selected by its record field. -/
+def noteStep (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
+  let ending := savedPresent "endnote" row
+  let side := savedPresent "sidenote" row
+  let prior := if ending then state.ending else state.margin
+  let note := noteField (if ending then "endnote" else noteLabel side) row
+  let here := noteLocation row
+  let moved := prior.all (fun last => last.address != here)
+  let fields := if ending then
+      savedPresent "measure" row && bodyOpen state row && noteFields reader true savedNull note
+    else state.side.all (fun previous => previous == side) && marginFields reader moved side row note
+  let range := noteInterval (noteField "line" row)
+  let mark := noteField "anchor" note
+  let before := notePair (noteField "previous" note)
+  let after := notePair (noteField "next" note)
+  let piece : NotePart := ⟨noteName row,(noteName mark,noteNumber "offset" mark),range.2,here,after⟩
+  if fields && checkNoteLink ending state.ending state.margin piece range.1 before state.seen then
+    let names := if state.seen.notes.contains piece.name then state.seen.notes else piece.name :: state.seen.notes
+    let seen := { state.seen with notes := names }
+    let margin := if ending then state.margin else some piece
+    let tail := if ending then some piece else state.ending
+    some ⟨seen,margin,tail,if ending then state.side else some side⟩
+  else none
+
+/-- A mark must have appeared earlier in the body before the first line can enter the channel. -/
+private theorem same_note_step (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) :
+    noteStep reader state row = noteStep .spec state row := by
+  simp only [noteStep,same_margin_fields reader,same_note_fields reader]
+
+/-- Check links separately from the row shape so the Rust pass can skip all body-only input. -/
+def savedStep (reader : SavedReader) (state : SavedNotes) (row : JsonDatum) : Option SavedNotes :=
+  if hasSavedObject row then some state
+  else if hasSavedNote row then noteStep reader state row
+  else bodyStep state row
+
+/-- Both channels, all earlier marks and the kind of margin note survive a successful transition. -/
+theorem saved_note_step (reader : SavedReader) (state : SavedNotes) (value : JsonDatum) :
+    savedStep reader state value = savedStep .spec state value := by
+  simp only [savedStep,same_note_step reader]
+
+/-- A footnote at the end of the first column refers to the beginning of the body. -/
+private def markedFootnote : JsonDatum :=
+  .object [("page".toList,.number 1),("column".toList,.number 0),("x".toList,.number 0),
+    ("y".toList,.number 5),("block_id".toList,.text "n".toList),("line".toList,sourceLine),
+    ("footnote".toList,.object [("anchor".toList,sampleAnchor),("previous".toList,.null),
+      ("next".toList,.null),("rule".toList,touchingRule)])]
+
+/-- A valid mark is present before the footnote. -/
+private theorem saved_note_step_witness :
+    savedStep .haskell ⟨⟨["p"],[],[("p",0)]⟩,none,none,none⟩ markedFootnote =
+      savedStep .spec ⟨⟨["p"],[],[("p",0)]⟩,none,none,none⟩ markedFootnote :=
+  saved_note_step .haskell ⟨⟨["p"],[],[("p",0)]⟩,none,none,none⟩ markedFootnote
+
+/-- Every successful transition consumes one row, including object rows. -/
+def savedRowFold (reader : SavedReader) (state : SavedNotes) : List JsonDatum → Option SavedNotes
+  | [] => some state
+  | row :: rows => savedStep reader state row >>= fun next => savedRowFold reader next rows
+
+/-- Induction on the input rows preserves the complete result, including rejection. -/
+theorem saved_row_fold (reader : SavedReader) (state : SavedNotes) (rows : List JsonDatum) :
+    savedRowFold reader state rows = savedRowFold .spec state rows := by
+  induction rows generalizing state with
+  | nil => rfl
+  | cons row rows ih =>
+    simp only [savedRowFold,saved_note_step reader,ih]
+
+/-- A figure does not clear the source marks of the preceding line. -/
+private theorem saved_row_fold_witness :
+    savedRowFold .ocaml emptyNotes [bodyRow,pictureRow,markedFootnote] =
+      savedRowFold .spec emptyNotes [bodyRow,pictureRow,markedFootnote] :=
+  saved_row_fold .ocaml emptyNotes [bodyRow,pictureRow,markedFootnote]
+
+/-- With no notes, body and object rows can only extend the known sources. -/
+private theorem plain_row_fold (rows : List JsonDatum) (plain : rows.any hasSavedNote = false)
+    (names : List String) (marks : List (String × Nat)) :
+    (savedRowFold .spec ⟨⟨names,[],marks⟩,none,none,none⟩ rows).any notesClosed = true := by
+  induction rows generalizing names marks with
+  | nil => rfl
+  | cons row rows ih =>
+    simp only [List.any_cons,Bool.or_eq_false_iff] at plain
+    cases object : hasSavedObject row <;>
+      simp [savedRowFold,savedStep,object,plain.1,bodyStep,bodyOpen,ih plain.2]
+
+/-- Rust can omit the note pass exactly on rows that have no note fields. -/
+theorem saved_body_only (rows : List JsonDatum) (plain : rows.any hasSavedNote = false) :
+    (savedRowFold .spec emptyNotes rows).any notesClosed = true := by
+  exact plain_row_fold rows plain [] []
+
+/-- A body line followed by an illustration needs no note processing. -/
+private theorem saved_body_only_witness :
+    (savedRowFold .spec emptyNotes [bodyRow,pictureRow]).any notesClosed = true :=
+  saved_body_only [bodyRow,pictureRow] (by decide)
+
+/-- Test one row against the mutually exclusive attachment and text alternatives. -/
+def savedRowShape (reader : SavedReader) (row : JsonDatum) : Bool :=
+  if hasSavedObject row then savedObjectRow reader row else savedTextRow reader row
+
+/-- Row shape validation is independent of the running state. -/
+private theorem same_row_shape (reader : SavedReader) : savedRowShape reader = savedRowShape .spec := by
+  funext row
+  simp only [savedRowShape,saved_object_row reader,saved_text_row reader]
+
+/-- All rows need a valid shape and neither channel may end in a pending link. -/
+def savedRows (reader : SavedReader) (rows : List JsonDatum) : Bool :=
+  let pass := (savedRowFold reader emptyNotes rows).any notesClosed
+  let shape := rows.all (savedRowShape reader)
+  match reader with
+  | .rust => (if rows.any hasSavedNote then pass else true) && shape
+  | _ => shape && pass
+
+/-- The separate Rust pass and the three combined checks accept the same finite row sequences. -/
+theorem saved_rows (reader : SavedReader) (rows : List JsonDatum) :
+    savedRows reader rows = savedRows .spec rows := by
+  unfold savedRows
+  simp only [saved_row_fold reader,same_row_shape reader]
+  cases reader <;> try rfl
+  cases plain : rows.any hasSavedNote with
+  | false => simp only [Bool.false_eq_true,↓reduceIte,saved_body_only rows plain,Bool.true_and,Bool.and_true]
+  | true => exact Bool.and_comm _ _
+
+/-- A marked footnote closes the sequence without promising another line. -/
+private theorem saved_rows_witness :
+    savedRows .rust [bodyRow,markedFootnote] = savedRows .spec [bodyRow,markedFootnote] :=
+  saved_rows .rust [bodyRow,markedFootnote]
+
 end Jlreq.Wire

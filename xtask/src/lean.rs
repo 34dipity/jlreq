@@ -8362,64 +8362,66 @@ mod tests {
         super::wire::check(&tree, &list).expect("the reversed comparison must reach Lean");
     }
 
+    const NOTE_VALIDATOR_CHANGES: &[(&str, &str)] = &[
+        (
+            "x < top || x.checked_add(thickness).is_none()",
+            "x <= top || x.checked_add(thickness).is_none()",
+        ),
+        (
+            "y.checked_add(thickness).is_none_or(|edge| edge > top)",
+            "y.checked_add(thickness).is_none_or(|edge| edge >= top)",
+        ),
+        (
+            "positive_i32(rule.get(\"length\"), \"separator length\")",
+            "non_negative_i32(rule.get(\"length\"), \"separator length\")",
+        ),
+        (
+            "self.ids.contains(id) || self.last.as_ref().is_some_and(|last| last.at == at)",
+            "self.body.contains(id) || self.last.as_ref().is_some_and(|last| last.at == at)",
+        ),
+        (
+            "self.marks.insert((id, start));",
+            "self.marks.insert((id, 0));",
+        ),
+        ("|| last.end != start", "|| last.end == start"),
+        (
+            "last.next != moved.then_some(part.at)",
+            "last.next != moved.then_some(last.at)",
+        ),
+        (
+            "previous != moved.then_some(last.at)",
+            "previous != moved.then_some(part.at)",
+        ),
+        (
+            "|| !self.marks.contains(&part.mark)",
+            "|| self.marks.contains(&part.mark)",
+        ),
+        (
+            "self.verify_link(&part, (start, previous), true)?;",
+            "self.verify_link(&part, (start, previous), false)?;",
+        ),
+        (
+            "x.checked_add(depth).ok_or(\"invalid sidenote position\")",
+            "x.checked_sub(depth).ok_or(\"invalid sidenote position\")",
+        ),
+        ("(edge, side), first)?;", "(edge, side), !first)?;"),
+        (
+            "notes.endnote.is_some_and(|part| part.next.is_some())",
+            "notes.endnote.is_some_and(|part| part.next.is_none())",
+        ),
+        (
+            "notes.last.is_some_and(|part| part.next.is_some())",
+            "notes.last.is_some_and(|part| part.next.is_none())",
+        ),
+        ("validate_footnotes(lines)?;", "validate_footnotes(&[])?;"),
+    ];
+
     #[test]
     fn saved_rows_bind_body_marks_links_and_both_note_channels() {
         wire_rejects(&[
             (
                 "crates/jlreq-conformance/src/validation.rs",
-                &[
-                    (
-                        "x < top || x.checked_add(thickness).is_none()",
-                        "x <= top || x.checked_add(thickness).is_none()",
-                    ),
-                    (
-                        "y.checked_add(thickness).is_none_or(|edge| edge > top)",
-                        "y.checked_add(thickness).is_none_or(|edge| edge >= top)",
-                    ),
-                    (
-                        "positive_i32(rule.get(\"length\"), \"separator length\")",
-                        "non_negative_i32(rule.get(\"length\"), \"separator length\")",
-                    ),
-                    (
-                        "self.ids.contains(id) || self.last.as_ref().is_some_and(|last| last.at == at)",
-                        "self.body.contains(id) || self.last.as_ref().is_some_and(|last| last.at == at)",
-                    ),
-                    (
-                        "self.marks.insert((id, start));",
-                        "self.marks.insert((id, 0));",
-                    ),
-                    ("|| last.end != start", "|| last.end == start"),
-                    (
-                        "last.next != moved.then_some(part.at)",
-                        "last.next != moved.then_some(last.at)",
-                    ),
-                    (
-                        "previous != moved.then_some(last.at)",
-                        "previous != moved.then_some(part.at)",
-                    ),
-                    (
-                        "|| !self.marks.contains(&part.mark)",
-                        "|| self.marks.contains(&part.mark)",
-                    ),
-                    (
-                        "self.verify_link(&part, (start, previous), true)?;",
-                        "self.verify_link(&part, (start, previous), false)?;",
-                    ),
-                    (
-                        "x.checked_add(depth).ok_or(\"invalid sidenote position\")",
-                        "x.checked_sub(depth).ok_or(\"invalid sidenote position\")",
-                    ),
-                    ("(edge, side), first)?;", "(edge, side), !first)?;"),
-                    (
-                        "notes.endnote.is_some_and(|part| part.next.is_some())",
-                        "notes.endnote.is_some_and(|part| part.next.is_none())",
-                    ),
-                    (
-                        "notes.last.is_some_and(|part| part.next.is_some())",
-                        "notes.last.is_some_and(|part| part.next.is_none())",
-                    ),
-                    ("validate_footnotes(lines)?;", "validate_footnotes(&[])?;"),
-                ],
+                NOTE_VALIDATOR_CHANGES,
             ),
             (
                 "proofs/lean/Jlreq/Wire.lean",
@@ -8432,7 +8434,10 @@ mod tests {
                         "decide (edge ≤ x) && decide (x + width ≤ 2147483647)",
                         "decide (edge < x) && decide (x + width ≤ 2147483647)",
                     ),
-                    ("decide (y + width ≤ edge)", "decide (y + width < edge)"),
+                    (
+                        "    else decide (y + width ≤ edge)",
+                        "    else decide (y + width < edge)",
+                    ),
                     (
                         "(\"thickness\",savedMeasure reader .dimension)",
                         "(\"thickness\",savedMeasure reader .extent)",
@@ -8554,8 +8559,8 @@ mod tests {
                     ("first == decide (a = 0)", "first != decide (a = 0)"),
                     ("!last || flag", "last || flag"),
                     (
-                        "(\"previous\",savedLink reader)",
-                        "(\"previous\",savedNull)",
+                        "(\"rows\",savedRange reader .run),(\"previous\",savedLink reader)",
+                        "(\"rows\",savedRange reader .run),(\"previous\",savedNull)",
                     ),
                     ("(\"header\",savedFlag)", "(\"header\",savedNull)"),
                     (
@@ -8720,8 +8725,8 @@ mod tests {
                         "| .rust => rustUnexpectedSpreads empty",
                     ),
                     (
-                        "(\"line\",savedLine reader)",
-                        "(\"line\",savedDiagnostic reader)",
+                        "(\"block_id\",hasRuleText),(\"line\",savedLine reader)",
+                        "(\"block_id\",hasRuleText),(\"line\",savedDiagnostic reader)",
                     ),
                     (
                         "(\"diagnostic\",savedDiagnostic reader)",

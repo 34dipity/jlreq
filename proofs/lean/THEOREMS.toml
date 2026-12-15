@@ -3957,6 +3957,90 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.separator_edges"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (side : Bool) (edge x y width : Nat) (bounded : edge ≤ 2147483647) : separatorCheck reader side edge x y width = (if side then decide (edge ≤ x ∧ x + width ≤ 2147483647) else decide (y + width ≤ edge))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (side : Bool) (edge x y width : Nat) (bounded : @LE.le.{0} Nat instLENat edge (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))), @Eq.{1} Bool (Jlreq.Wire.separatorCheck reader side edge x y width) (@ite.{1} Bool (@Eq.{1} Bool side Bool.true) (instDecidableEqBool side Bool.true) (@Decidable.decide (And (@LE.le.{0} Nat instLENat edge x) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) x width) (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647))))) (@instDecidableAnd (@LE.le.{0} Nat instLENat edge x) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) x width) (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))) (Nat.decLe edge x) (Nat.decLe (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) x width) (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))))) (@Decidable.decide (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) y width) edge) (Nat.decLe (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) y width) edge)))"
+model = "Jlreq.Wire.separatorCheck"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.separator_edges_witness"
+rust = "validate_separator"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_separator"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (first side : Bool) (edge : Nat) (bounded : edge ≤ 2147483647) (value : JsonDatum) : savedSeparator reader first side edge value = savedSeparator .spec first side edge value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (first side : Bool) (edge : Nat) (bounded : @LE.le.{0} Nat instLENat edge (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))) (value : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.savedSeparator reader first side edge value) (Jlreq.Wire.savedSeparator Jlreq.Wire.SavedReader.spec first side edge value)"
+model = "Jlreq.Wire.savedSeparator"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_separator_witness"
+rust = "validate_separator"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_text_row"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (value : JsonDatum) : savedTextRow reader value = savedTextRow .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.savedTextRow reader value) (Jlreq.Wire.savedTextRow Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.savedTextRow"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_text_row_witness"
+rust = "validate_document_rows"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_note_step"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (state : SavedNotes) (value : JsonDatum) : savedStep reader state value = savedStep .spec state value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (state : Jlreq.Wire.SavedNotes) (value : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Jlreq.Wire.SavedNotes) (Jlreq.Wire.savedStep reader state value) (Jlreq.Wire.savedStep Jlreq.Wire.SavedReader.spec state value)"
+model = "Jlreq.Wire.savedStep"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_note_step_witness"
+rust = "validate_footnotes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_row_fold"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (state : SavedNotes) (rows : List JsonDatum) : savedRowFold reader state rows = savedRowFold .spec state rows"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (state : Jlreq.Wire.SavedNotes) (rows : List.{0} Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Jlreq.Wire.SavedNotes) (Jlreq.Wire.savedRowFold reader state rows) (Jlreq.Wire.savedRowFold Jlreq.Wire.SavedReader.spec state rows)"
+model = "Jlreq.Wire.savedRowFold"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_row_fold_witness"
+rust = "validate_footnotes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_body_only"
+module = "Jlreq.Wire"
+statement = "(rows : List JsonDatum) (plain : rows.any hasSavedNote = false) : (savedRowFold .spec emptyNotes rows).any notesClosed = true"
+type = "∀ (rows : List.{0} Jlreq.Wire.JsonDatum) (plain : @Eq.{1} Bool (@List.any.{0} Jlreq.Wire.JsonDatum rows Jlreq.Wire.hasSavedNote) Bool.false), @Eq.{1} Bool (@Option.any.{0} Jlreq.Wire.SavedNotes Jlreq.Wire.notesClosed (Jlreq.Wire.savedRowFold Jlreq.Wire.SavedReader.spec Jlreq.Wire.emptyNotes rows)) Bool.true"
+model = "Jlreq.Wire.savedRowFold"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_body_only_witness"
+rust = "validate_footnotes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_rows"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (rows : List JsonDatum) : savedRows reader rows = savedRows .spec rows"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (rows : List.{0} Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.savedRows reader rows) (Jlreq.Wire.savedRows Jlreq.Wire.SavedReader.spec rows)"
+model = "Jlreq.Wire.savedRows"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_rows_witness"
+rust = "validate_document_rows"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
