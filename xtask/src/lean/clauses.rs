@@ -1667,6 +1667,63 @@ mod tests {
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
         (
+            "4.1.10",
+            0,
+            "up to six characters should be one line",
+            "up to seven characters should be one line",
+        ),
+        (
+            "4.1.10",
+            0,
+            "up to twenty characters should be two lines",
+            "up to twenty-one characters should be two lines",
+        ),
+        ("4.1.10", 1, "21字以上は3行", "22字以上は3行"),
+        ("4.1.10", 1, "6字までは1行", "7字までは1行"),
+        (
+            "4.1.10",
+            0,
+            "a fourth of an em of the heading character size",
+            "a third of an em",
+        ),
+        (
+            "4.1.10",
+            0,
+            "a half em of the base character size",
+            "one quarter of an em",
+        ),
+        (
+            "4.1.10",
+            1,
+            "基本版面の文字サイズの整数倍とする",
+            "整数倍でなくてよい",
+        ),
+        (
+            "4.1.10",
+            1,
+            "全角以上，2倍未満とする",
+            "全角以上，3倍未満とする",
+        ),
+        (
+            "4.1.10",
+            0,
+            "in the center of a two line space",
+            "at the top of one line",
+        ),
+        ("4.1.10", 1, "3行取りの中央に配置し", "2行取りの上に配置し"),
+        (
+            "4.1.10",
+            0,
+            "One cut-in heading is not set across two pages or two columns.",
+            "A heading may cross pages.",
+        ),
+        (
+            "4.1.10",
+            1,
+            "2つの段にまたがって配置してはならない",
+            "2つの段にまたがって配置してよい",
+        ),
+        (
             "4.1.9",
             0,
             "is usually one em spacing of the base character size",

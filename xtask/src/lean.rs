@@ -2084,6 +2084,50 @@ mod tests {
     }
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
+        (INLINE_HEADING, "..=6 => 1", "..=7 => 1"),
+        (INLINE_HEADING, "7..=20 => 2", "7..=21 => 2"),
+        (INLINE_HEADING, "count.div_ceil(rows)", "count / rows"),
+        (
+            INLINE_HEADING,
+            "range.start.checked_add(per_row)?",
+            "range.start",
+        ),
+        (INLINE_HEADING, "if rows == 1", "if rows == 2"),
+        (
+            INLINE_HEADING,
+            "let indent = em.half_rounded_up();",
+            "let indent = em;",
+        ),
+        (
+            INLINE_HEADING,
+            "self.cell.half_rounded_up().half_rounded_up()",
+            "self.cell.half_rounded_up()",
+        ),
+        (
+            INLINE_HEADING,
+            "required.covering_cells(em, InlineExtent::zero())",
+            "required.covering_cells(em, em)",
+        ),
+        (
+            INLINE_HEADING,
+            "(occupied < measure)",
+            "(occupied <= measure)",
+        ),
+        (
+            INLINE_HEADING,
+            "rows.iter().map(|row| row.0).max()",
+            "rows.iter().map(|row| row.0).min()",
+        ),
+        (
+            CURSOR,
+            "self.inset_line(at, depth, indent)",
+            "self.inset_line(at, depth, InlineExtent::zero())",
+        ),
+        (
+            CURSOR,
+            "space = space.checked_sub(gap)?;",
+            "space = space.checked_sub(room)?;",
+        ),
         (
             MODEL,
             "reserved < measure ∧ reserved < 2 ^ 31",
@@ -3570,6 +3614,16 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        (
+            "if state.inline_rows.is_empty() &&",
+            "if !state.inline_rows.is_empty() &&",
+        ),
+        (
+            "edge.state.inline_rows = rows;",
+            "edge.state.inline_rows.clear();",
+        ),
+        ("strip.at != start", "strip.at == start"),
+        ("strip.active.iter().any(|band| band.is_heading())", "false"),
         (
             "line.context.start..line.context.end",
             "line.context.start..line.context.start",
