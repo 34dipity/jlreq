@@ -4561,9 +4561,13 @@ def rustBlankPage (blank : Bool) : Bool :=
 def haskellPrinted (blank : Bool) : Bool :=
   !blank
 
+def ocamlPrinted (blank : Bool) : Bool :=
+  !blank
+
 def printablePage (reader : SavedReader) (blank : Bool) : Bool :=
   match reader with
   | .rust => !rustBlankPage blank
+  | .ocaml => ocamlPrinted blank
   | .haskell => haskellPrinted blank
   | _ => !blank
 

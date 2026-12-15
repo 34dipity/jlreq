@@ -40,6 +40,7 @@ pub(crate) enum Reader {
     OcamlLine,
     OcamlHeading,
     OcamlSpreads,
+    OcamlLabel,
     OcamlSymbol,
     RacketJson,
     RacketWidth,
@@ -77,6 +78,12 @@ const OCAML_SYMBOL: (&str, &str, &str) = (
     "symbol-bound",
     "def ocamlComplete (width size : Nat) : Bool :=\n",
     "private theorem ocaml_span ",
+);
+
+const OCAML_LABEL: (&str, &str, &str) = (
+    "blank-label",
+    "def ocamlPrinted (blank : Bool) : Bool :=\n",
+    "private theorem same_label ",
 );
 
 const OCAML_SPREADS: (&str, &str, &str) = (
@@ -236,6 +243,7 @@ impl Reader {
             Self::OcamlLine => OCAML_LINE,
             Self::OcamlHeading => OCAML_HEADING,
             Self::OcamlSpreads => OCAML_SPREADS,
+            Self::OcamlLabel => OCAML_LABEL,
             Self::OcamlSymbol => OCAML_SYMBOL,
             Self::RacketPair => RACKET_PAIR,
             Self::RacketLine => RACKET_LINE,
@@ -313,6 +321,7 @@ impl Reader {
             | Self::HaskellHeading
             | Self::HaskellSpreads
             | Self::OcamlPair
+            | Self::OcamlLabel
             | Self::OcamlLine
             | Self::OcamlHeading
             | Self::OcamlSpreads
@@ -379,7 +388,7 @@ impl Reader {
             Self::HaskellSpreads | Self::RacketSpreads | Self::OcamlSpreads => {
                 spread_test(&values)?
             },
-            Self::HaskellLabel => label_test(&values)?,
+            Self::HaskellLabel | Self::OcamlLabel => label_test(&values)?,
             Self::OcamlSymbol => symbol_test(&values)?,
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values)?,
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values)?,
@@ -458,6 +467,7 @@ impl Reader {
             | Self::HaskellPair
             | Self::HaskellLabel
             | Self::OcamlPair
+            | Self::OcamlLabel
             | Self::RacketPair
             | Self::OcamlJson
             | Self::OcamlWidth

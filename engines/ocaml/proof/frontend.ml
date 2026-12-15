@@ -1318,6 +1318,8 @@ module Reader = struct
       | Handle of Uid.t * form * form
       | Failure_text of string
       | Comparison of form * form * bool option ref
+      | Negation of form * bool option ref
+      | Recursion of string * form list * form * form
       | Project of Path.t * string * form
       | Output of Path.t * (string * form) list
       | Syntax_error of form list
@@ -1476,6 +1478,17 @@ module Reader = struct
           | _ -> refuse "reader grid exception differs");
           visit item body; visit handler fallback
       | Failure_text message,_ -> diagnostic (List.assoc "fail" env) message [] actual
+      | Negation (arg,choice),_ ->
+          check (Option.is_none !choice);
+          (match actual.exp_desc with
+           | Texp_apply ({exp_desc=Texp_ident (path,_,_);_},[Nolabel,Arg inner]) when standard path "not" ->
+               visit arg inner; choice := Some false
+           | _ -> visit arg actual; choice := Some true)
+      | Recursion (key,args,body,result),Texp_let (Recursive,[item],tail) ->
+          let local = (key,variable item.vb_pat) :: env in
+          function_body ctx local args body item.vb_expr;
+          read ctx local result tail
+      | Tuple items,Texp_tuple components -> fields items (List.map unlabeled components)
       | Comparison (a,b,choice),Texp_apply (callee,args) ->
           comparisons choice callee;
           fields [a;b] (positional args)
@@ -1846,6 +1859,78 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         binary "||" (closed ["refusal",refusal] [value]) accepted)));
       match !lower with Some positive -> positive | None -> refuse "missing line width"
 
+    (** Follow the recursive list consumer down the suffix it actually receives. *)
+    let column_partition bad =
+      let n = Name "n" and previous = Name "previous" and cursor = Name "cursor" in
+      let rest = Name "rest" and item = Name "item" and index = Name "index" in
+      let a = Name "a" and b = Name "b" and pos = Name "at" and tail = Name "tail" in
+      let row = Name "row" and remaining = Name "remaining" in
+      let cell = Tag ("::",[row;remaining]) and stop = Standard (["raise"],[Record_error bad]) in
+      let address = both (eq (Local ("raw",[row;Text "page"])) n)
+                         (eq (Local ("raw",[row;Text "column"])) index) in
+      let advance = Local ("consume",[Standard (["Int64";"succ"],[pos]);remaining]) in
+      let take = choose (eq pos b) tail (Cases (tail,
+        [case empty stop;case cell (Local ("require",[address]) >> advance)])) in
+      let ordered = both (binary ">" index previous) (both (eq a cursor) (less a b)) in
+      let state = Tuple [index;b;Local ("consume",[a;rest])] in
+      let consume = Recursion ("consume",[pos;tail],take,state) in
+      Closure ([n;Tuple [previous;cursor;rest];item],Local ("count",[item;Number 2]) >>
+        Unpack (Tuple [a;b],Local ("pair",[item;Text "lines"]),
+          Let ("index",Local ("raw",[item;Text "index"]),Local ("require",[ordered]) >> consume)))
+
+    (** A label requires an occupied column and retains both signed page coordinates. *)
+    let page_partition comparison =
+      let index = Name "index" and n = Name "n" and previous = Name "previous" in
+      let cursor = Name "cursor" and rest = Name "rest" and leaf = Name "leaf" in
+      let labels = Name "labels" and side = Name "side" and key = Name "key" in
+      let columns = Local ("values",[leaf;Text "columns"]) in
+      let keys = entries [Text "running_head";Text "page_number"] empty in
+      let lookup = Closure ([key],member "member" [key;leaf]) in
+      let collect = Standard (["List";"filter_map"],[lookup;keys]) in
+      let count = plus (Number 3) (Standard (["List";"length"],[labels])) in
+      let no_labels = Standard (["List";"is_empty"],[labels]) in
+      let available = Negation (Standard (["List";"is_empty"],[columns]),comparison) in
+      let printed = Local ("require",[binary "||" no_labels available]) in
+      let mode = permitted ["horizontal-tb";"vertical-rl"] and signed = Name "signed" in
+      let label = closed ["text",Name "text";"size",Name "size";"writing_mode",mode;
+                          "x",signed;"y",signed] [] in
+      let valid = Local ("require",[Standard (["List";"for_all"],[Name "valid";labels])]) in
+      let number = eq (Local ("raw",[leaf;Text "number"])) n in
+      let spread = eq index (Standard (["Int64";"div"],[n;Wide 2L])) in
+      let known = binary "||" (eq side (Text "left")) (eq side (Text "right")) in
+      let order = both number (both spread (both known (binary "<>" side previous))) in
+      let start = Tuple [Wide (-1L);cursor;rest] and pos = Name "pos" and remaining = Name "remaining" in
+      let folded = Standard (["List";"fold_left"],[Local ("column",[n]);start;columns]) in
+      let state = Tuple [Standard (["Int64";"succ"],[n]);side;pos;remaining] in
+      let finish = Unpack (Tuple [Any;pos;remaining],folded,state) in
+      let after = Let ("side",Local ("name",[leaf;Text "side"]),Local ("require",[order]) >> finish) in
+      let checks = Local ("count",[leaf;count]) >> (printed >> Let ("valid",label,valid >> after)) in
+      Closure ([index;Tuple [n;previous;cursor;rest];leaf],Let ("labels",collect,checks))
+
+    (** Start with no previous side and require exhaustion of the complete row list. *)
+    let read_partition ctx definitions bad =
+      let names = ["require";"count";"field";"get";"values";"name";"pair";"raw";
+                   "record";"text";"size";"choice";"signed"] in
+      let verify = inspect ctx (bindings_for definitions names) definitions in
+      let obj = Name "obj" and key = Name "key" in
+      let integer = member "integer_value" [Local ("field",[obj;key])] in
+      verify "raw" (Closure ([obj;key],Local ("get",[integer])));
+      let label = ref None and index = Name "index" and state = Name "state" in
+      let group = Name "group" and pages = Name "pages" in
+      let correct = eq (Local ("raw",[group;Text "index"])) index in
+      let nonempty = Local ("require",[both correct (binary "<>" pages empty)]) in
+      let folded = Standard (["List";"fold_left"],[Local ("page",[index]);state;pages]) in
+      let advance = Pair (Standard (["Int64";"succ"],[index]),folded) in
+      let spread = Closure ([Tuple [index;state];group],Local ("count",[group;Number 2]) >>
+        Let ("pages",Local ("values",[group;Text "pages"]),nonempty >> advance)) in
+      let rows = Name "rows" and spreads = Name "spreads" and rest = Name "rest" in
+      let initial = Pair (Wide 0L,Tuple [Wide 1L;Text "";Wide 0L;rows]) in
+      let consume = Standard (["List";"fold_left"],[Name "spread";initial;spreads]) in
+      let finish = Unpack (Tuple [Any;Tuple [Any;Any;Any;rest]],consume,Local ("require",[eq rest empty])) in
+      verify "partition" (Closure ([spreads;rows],Let ("column",column_partition bad,
+        Let ("page",page_partition label,Let ("spread",spread,finish)))));
+      match !label with Some reversed -> reversed | None -> refuse "missing label check"
+
     (** Read a sequence without losing the order of the checks that can raise Bad_record. *)
     let before ctx env test item =
       match item.exp_desc with
@@ -2040,6 +2125,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       labels ctx expected;
       let positive = paragraph ctx expected in
       let reversed,spread = document_refusal ctx expected bad in
+      let label = read_partition ctx expected bad in
       let unequal = symbol_bound ctx decoding in
       let bindings = native_bindings protocol_info in
       let literals = ["protocol","jlreq.conformance/1"; "document_protocol","jlreq.conformance/2";
@@ -2054,7 +2140,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           check (integer start = 1);
           let scope = ("number",variable at) :: ("envelope",variable input) :: env in
           read ctx scope expression body;
-          (match !choice with Some mismatch -> mismatch,positive,unequal,reversed,spread | None -> refuse "missing metadata guard")
+          (match !choice with Some mismatch -> mismatch,positive,unequal,reversed,spread,label | None -> refuse "missing metadata guard")
       | _ -> refuse "reader request parameters differ"
 
     let digit_width info bindings =
@@ -2108,7 +2194,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         | _ -> refuse "reader JSON value differs")
     | _ -> refuse "reader syntax handler differs"
 
-  let json_order info mode (paired,positive,unequal,reversed,spread) =
+  let json_order info mode (paired,positive,unequal,reversed,spread,label) =
     let bindings = native_bindings info in
     let width = Grammar.digit_width info bindings in
     let local key = variable (named_binding bindings key).vb_pat in
@@ -2135,6 +2221,10 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
             let order = List.map (json_guard fail number cursor) [a;b] in
             check (List.sort String.compare order = ["1";"2"]);
             (match mode with
+            | "blank-label" when paired && not positive && not unequal && not reversed && not spread
+                                 && limit = 127 && width = 20 && order = ["1";"2"] ->
+                Printf.printf "blank-label\t%d\n" (Bool.to_int label)
+            | _ when label -> refuse "reader blank page check differs"
             | "empty-spreads" when paired && not positive && not unequal && not reversed
                                    && limit = 127 && width = 20 && order = ["1";"2"] ->
                 Printf.printf "empty-spreads\t%d\n" (Bool.to_int spread)
@@ -2197,7 +2287,7 @@ let main () =
     ruby_helpers helper source model model_source layout layout_source
   | [_; "framing"] ->
     (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
-  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound" | "heading-start" | "empty-spreads") as mode] ->
+  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound" | "heading-start" | "empty-spreads" | "blank-label") as mode] ->
     (try Reader.run mode with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
     dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"

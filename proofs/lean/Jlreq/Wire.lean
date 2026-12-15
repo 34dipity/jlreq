@@ -6496,10 +6496,15 @@ def rustBlankPage (blank : Bool) : Bool :=
 def haskellPrinted (blank : Bool) : Bool :=
   !blank
 
+/-- OCaml requires an occupied column when the page has a label. -/
+def ocamlPrinted (blank : Bool) : Bool :=
+  !blank
+
 /-- A label can appear only when the page has at least one occupied column. -/
 def printablePage (reader : SavedReader) (blank : Bool) : Bool :=
   match reader with
   | .rust => !rustBlankPage blank
+  | .ocaml => ocamlPrinted blank
   | .haskell => haskellPrinted blank
   | _ => !blank
 
