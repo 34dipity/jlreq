@@ -2589,4 +2589,81 @@ private theorem hex4_exact_witness :
       ([48,65,97,57,43].take 4).all (fun c => decide ((48 ≤ c ∧ c ≤ 57) ∨ (65 ≤ c ∧ c ≤ 70) ∨ (97 ≤ c ∧ c ≤ 102))) = true :=
   hex4_exact [48,65,97,57,43]
 
+/-- The Rust engine checks the incremented message count before parsing. -/
+def rustRecord (answer : Content) (s : Reader) : Reader :=
+  let line := s.bytes.reverse
+  match decode line.toByteArray with
+  | none => stop s ("line " ++ toString s.number ++ ": input is not UTF-8")
+  | some chars =>
+    if blank line then { s with bytes := [], number := s.number + 1 }
+    else if 200000 - s.messages + 1 ≤ 200000 then printReply answer s chars
+    else stop s "input exceeds the 200000 message limit"
+
+/-- The Rust checked count rejects exactly the first excess message. -/
+theorem rust_record (answer : Content) (s : Reader) :
+    rustRecord answer s = dispatch (send answer) s := by
+  unfold rustRecord dispatch
+  dsimp only
+  rw [show (⟨s.bytes.reverse.toArray⟩ : ByteArray) = s.bytes.reverse.toByteArray by apply ByteArray.ext; simp]
+  cases decoded : decode s.bytes.reverse.toByteArray with
+  | none => rfl
+  | some chars =>
+    dsimp only
+    split
+    · rfl
+    simp only [show 200000 - s.messages + 1 ≤ 200000 ↔ ¬ s.messages = 0 by omega, ite_not]
+    split
+    · rfl
+    unfold printReply send
+    cases answer s.number chars <;> rfl
+
+/-- A message beyond the quota. -/
+private theorem rust_record_witness :
+    rustRecord (fun _ _ => .inr "{}") ⟨3, 0, 2, [123], [[10]], none⟩ =
+      dispatch (send (fun _ _ => .inr "{}")) ⟨3, 0, 2, [123], [[10]], none⟩ :=
+  rust_record (fun _ _ => .inr "{}") ⟨3, 0, 2, [123], [[10]], none⟩
+
+/-- Run the Rust vector reader and checked message increment. -/
+def rustMessages (answer : Content) (chunks : List (List UInt8)) : Transcript :=
+  deliverParts (rustRecord answer) ⟨268435456,200000,1,[],[],none⟩ (.vector []) (chunks.flatMap recordParts)
+
+/-- The Rust vector loop and message count agree with the stream definition. -/
+theorem rust_messages (answer : Content) (chunks : List (List UInt8)) :
+    rustMessages answer chunks = readStream (send answer) chunks := by
+  unfold rustMessages
+  rw [records_delivered _ (send answer) (fun r _ => rust_record answer r) _ _ _
+    (by decide) (break_chunks chunks).2]
+  exact rust_records (send answer) chunks
+
+/-- A split after the opening brace and a malformed last record. -/
+private theorem rust_messages_witness :
+    rustMessages (fun _ _ => .inr "{}") [[32],[10,123],[125,10,255]] =
+      readStream (send (fun _ _ => .inr "{}")) [[32],[10,123],[125,10,255]] :=
+  rust_messages (fun _ _ => .inr "{}") [[32],[10,123],[125,10,255]]
+
+/-- Pairwise equality at the boundary where a nonblank request reaches the protocol handler. -/
+theorem delivery_pairs (answer : Content) (r h o k : List (List UInt8))
+    (hs : r.flatten = h.flatten) (ml : r.flatten = o.flatten) (rk : r.flatten = k.flatten) :
+    rustMessages answer r = haskellMessages answer h ∧
+    rustMessages answer r = ocamlMessages answer o ∧
+    rustMessages answer r = racketMessages answer k ∧
+    haskellMessages answer h = ocamlMessages answer o ∧
+    haskellMessages answer h = racketMessages answer k ∧
+    ocamlMessages answer o = racketMessages answer k := by
+  rw [rust_messages, haskell_messages, ocaml_messages, racket_messages,
+    ← stream_partition (send answer) r h hs, ← stream_partition (send answer) r o ml,
+    ← stream_partition (send answer) r k rk]
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
+/-- The four executables receive independent reads of the same two records and final invalid byte. -/
+private theorem delivery_pairs_witness :
+    rustMessages (fun _ _ => .inr "{}") [[32],[10,123,125,10],[255]] = haskellMessages (fun _ _ => .inr "{}") [[32,10,123],[125],[10,255]] ∧
+    rustMessages (fun _ _ => .inr "{}") [[32],[10,123,125,10],[255]] = ocamlMessages (fun _ _ => .inr "{}") [[32,10],[123,125,10],[255]] ∧
+    rustMessages (fun _ _ => .inr "{}") [[32],[10,123,125,10],[255]] = racketMessages (fun _ _ => .inr "{}") [[32,10,123,125,10,255]] ∧
+    haskellMessages (fun _ _ => .inr "{}") [[32,10,123],[125],[10,255]] = ocamlMessages (fun _ _ => .inr "{}") [[32,10],[123,125,10],[255]] ∧
+    haskellMessages (fun _ _ => .inr "{}") [[32,10,123],[125],[10,255]] = racketMessages (fun _ _ => .inr "{}") [[32,10,123,125,10,255]] ∧
+    ocamlMessages (fun _ _ => .inr "{}") [[32,10],[123,125,10],[255]] = racketMessages (fun _ _ => .inr "{}") [[32,10,123,125,10,255]] :=
+  delivery_pairs (fun _ _ => .inr "{}") [[32],[10,123,125,10],[255]] [[32,10,123],[125],[10,255]]
+    [[32,10],[123,125,10],[255]] [[32,10,123,125,10,255]] rfl rfl rfl
+
 end Jlreq.Wire

@@ -2757,6 +2757,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.rust_record"
+module = "Jlreq.Wire"
+statement = "(answer : Content) (s : Reader) : rustRecord answer s = dispatch (send answer) s"
+type = "∀ (answer : Jlreq.Wire.Content) (s : Jlreq.Wire.Reader), @Eq.{1} Jlreq.Wire.Reader (Jlreq.Wire.rustRecord answer s) (Jlreq.Wire.dispatch (Jlreq.Wire.send answer) s)"
+model = "Jlreq.Wire.rustRecord"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.rust_record_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.rust_messages"
+module = "Jlreq.Wire"
+statement = "(answer : Content) (chunks : List (List UInt8)) : rustMessages answer chunks = readStream (send answer) chunks"
+type = "∀ (answer : Jlreq.Wire.Content) (chunks : List.{0} (List.{0} UInt8)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages answer chunks) (Jlreq.Wire.readStream (Jlreq.Wire.send answer) chunks)"
+model = "Jlreq.Wire.rustMessages"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.rust_messages_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.delivery_pairs"
+module = "Jlreq.Wire"
+statement = "(answer : Content) (r h o k : List (List UInt8)) (hs : r.flatten = h.flatten) (ml : r.flatten = o.flatten) (rk : r.flatten = k.flatten) : rustMessages answer r = haskellMessages answer h ∧ rustMessages answer r = ocamlMessages answer o ∧ rustMessages answer r = racketMessages answer k ∧ haskellMessages answer h = ocamlMessages answer o ∧ haskellMessages answer h = racketMessages answer k ∧ ocamlMessages answer o = racketMessages answer k"
+type = "∀ (answer : Jlreq.Wire.Content) (r h o k : List.{0} (List.{0} UInt8)) (hs : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (ml : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rk : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages answer r) (Jlreq.Wire.haskellMessages answer h)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages answer r) (Jlreq.Wire.ocamlMessages answer o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages answer r) (Jlreq.Wire.racketMessages answer k)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.haskellMessages answer h) (Jlreq.Wire.ocamlMessages answer o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.haskellMessages answer h) (Jlreq.Wire.racketMessages answer k)) (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.ocamlMessages answer o) (Jlreq.Wire.racketMessages answer k))))))"
+model = "Jlreq.Wire.rustMessages"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.delivery_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

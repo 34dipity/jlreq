@@ -6026,104 +6026,106 @@ mod tests {
         ]);
     }
 
+    const DIAGNOSTIC_CHANGES: &[(&str, &[(&str, &str)])] = &[
+        (
+            "crates/jlreq-conformance/src/sample_engine.rs",
+            &[
+                (
+                    "\"line {line}: input is not UTF-8\"",
+                    "\"input is not UTF-8\"",
+                ),
+                (
+                    "Self::Message(message) => formatter.write_str(message)",
+                    "Self::Message(_) => formatter.write_str(\"invalid JSON\")",
+                ),
+                (
+                    "Self::Read(error) => fmt::Display::fmt(error, formatter)",
+                    "Self::Read(error) => fmt::Debug::fmt(error, formatter)",
+                ),
+                (
+                    "Self::Request(error) => fmt::Display::fmt(error, formatter)",
+                    "Self::Request(error) => fmt::Debug::fmt(error, formatter)",
+                ),
+                (
+                    "Self::Validation(error) => fmt::Display::fmt(error, formatter)",
+                    "Self::Validation(error) => fmt::Debug::fmt(error, formatter)",
+                ),
+                (
+                    "Self::Message(message.to_owned())",
+                    "Self::Message(message.trim().to_owned())",
+                ),
+                (
+                    "Self::Message(message)\n    }",
+                    "Self::Message(message.to_lowercase())\n    }",
+                ),
+                (
+                    "Self::Read(error)\n    }",
+                    "Self::Message(error.to_string().to_uppercase())\n    }",
+                ),
+                (
+                    "Self::Request(error)\n    }",
+                    "Self::Message(error.to_string().to_uppercase())\n    }",
+                ),
+                (
+                    "Self::Validation(error)\n    }",
+                    "Self::Message(error.to_string().to_uppercase())\n    }",
+                ),
+                (
+                    "#[path = \"sample_engine/protocol.rs\"]",
+                    "#[path = \"alternate/protocol.rs\"]",
+                ),
+                (
+                    "io::{self, BufRead, Write}",
+                    "io::{self, BufRead, Read as Write}",
+                ),
+            ],
+        ),
+        (
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    "formatter.write_str(&self.detail)",
+                    "formatter.write_str(\"validation\")",
+                ),
+                ("detail: message,", "detail: message.trim().to_owned(),"),
+                (
+                    "Self::from(message.to_owned())",
+                    "Self::from(String::new())",
+                ),
+            ],
+        ),
+        (
+            "crates/jlreq-conformance/src/sample_engine/protocol.rs",
+            &[
+                (
+                    "formatter.write_str(&self.0)",
+                    "formatter.write_str(\"request\")",
+                ),
+                ("Self(message.to_owned())", "Self(message.to_lowercase())"),
+                (
+                    "Self(message)\n    }",
+                    "Self(message.trim().to_owned())\n    }",
+                ),
+            ],
+        ),
+        (
+            "crates/jlreq-conformance/src/transport.rs",
+            &[
+                (
+                    "formatter.write_str(&self.0)",
+                    "formatter.write_str(\"bytes\")",
+                ),
+                (
+                    "Self(message)\n    }",
+                    "Self(message.to_lowercase())\n    }",
+                ),
+            ],
+        ),
+    ];
+
     #[test]
     fn diagnostics_follow_the_active_error_conversions() {
-        wire_rejects(&[
-            (
-                "crates/jlreq-conformance/src/sample_engine.rs",
-                &[
-                    (
-                        "\"line {line}: input is not UTF-8\"",
-                        "\"input is not UTF-8\"",
-                    ),
-                    (
-                        "Self::Message(message) => formatter.write_str(message)",
-                        "Self::Message(_) => formatter.write_str(\"invalid JSON\")",
-                    ),
-                    (
-                        "Self::Read(error) => fmt::Display::fmt(error, formatter)",
-                        "Self::Read(error) => fmt::Debug::fmt(error, formatter)",
-                    ),
-                    (
-                        "Self::Request(error) => fmt::Display::fmt(error, formatter)",
-                        "Self::Request(error) => fmt::Debug::fmt(error, formatter)",
-                    ),
-                    (
-                        "Self::Validation(error) => fmt::Display::fmt(error, formatter)",
-                        "Self::Validation(error) => fmt::Debug::fmt(error, formatter)",
-                    ),
-                    (
-                        "Self::Message(message.to_owned())",
-                        "Self::Message(message.trim().to_owned())",
-                    ),
-                    (
-                        "Self::Message(message)\n    }",
-                        "Self::Message(message.to_lowercase())\n    }",
-                    ),
-                    (
-                        "Self::Read(error)\n    }",
-                        "Self::Message(error.to_string().to_uppercase())\n    }",
-                    ),
-                    (
-                        "Self::Request(error)\n    }",
-                        "Self::Message(error.to_string().to_uppercase())\n    }",
-                    ),
-                    (
-                        "Self::Validation(error)\n    }",
-                        "Self::Message(error.to_string().to_uppercase())\n    }",
-                    ),
-                    (
-                        "#[path = \"sample_engine/protocol.rs\"]",
-                        "#[path = \"alternate/protocol.rs\"]",
-                    ),
-                    (
-                        "io::{self, BufRead, Write}",
-                        "io::{self, BufRead, Read as Write}",
-                    ),
-                ],
-            ),
-            (
-                "crates/jlreq-conformance/src/validation.rs",
-                &[
-                    (
-                        "formatter.write_str(&self.detail)",
-                        "formatter.write_str(\"validation\")",
-                    ),
-                    ("detail: message,", "detail: message.trim().to_owned(),"),
-                    (
-                        "Self::from(message.to_owned())",
-                        "Self::from(String::new())",
-                    ),
-                ],
-            ),
-            (
-                "crates/jlreq-conformance/src/sample_engine/protocol.rs",
-                &[
-                    (
-                        "formatter.write_str(&self.0)",
-                        "formatter.write_str(\"request\")",
-                    ),
-                    ("Self(message.to_owned())", "Self(message.to_lowercase())"),
-                    (
-                        "Self(message)\n    }",
-                        "Self(message.trim().to_owned())\n    }",
-                    ),
-                ],
-            ),
-            (
-                "crates/jlreq-conformance/src/transport.rs",
-                &[
-                    (
-                        "formatter.write_str(&self.0)",
-                        "formatter.write_str(\"bytes\")",
-                    ),
-                    (
-                        "Self(message)\n    }",
-                        "Self(message.to_lowercase())\n    }",
-                    ),
-                ],
-            ),
-        ]);
+        wire_rejects(DIAGNOSTIC_CHANGES);
     }
 
     #[test]

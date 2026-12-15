@@ -104,12 +104,13 @@ pub(super) fn required<'a>(tree: &'a Tree, path: &str) -> Result<&'a str, Error>
 fn matches_item(actual: &Item, expected: &Item) -> bool {
     match (actual, expected) {
         (Item::Fn(left), Item::Fn(right)) => left.sig.ident == right.sig.ident,
+        (Item::Mod(left), Item::Mod(right)) => left.ident == right.ident,
         (Item::Const(left), Item::Const(right)) => left.ident == right.ident,
         (Item::Enum(left), Item::Enum(right)) => left.ident == right.ident,
         (Item::Struct(left), Item::Struct(right)) => left.ident == right.ident,
         (Item::Type(left), Item::Type(right)) => left.ident == right.ident,
         (Item::Impl(left), Item::Impl(right)) => {
-            left.trait_.is_none() && left.self_ty == right.self_ty
+            left.trait_ == right.trait_ && left.self_ty == right.self_ty
         },
         _ => actual == expected,
     }
@@ -146,6 +147,7 @@ pub(super) fn primitives(text: &str, grammar: &str) -> Result<(), Error> {
         };
         match (&mut *actual, &expected) {
             (Item::Struct(item), _) => item.attrs.retain(|attr| !documentation(attr)),
+            (Item::Mod(item), _) => item.attrs.retain(|attr| !documentation(attr)),
             (Item::Type(item), _) => item.attrs.retain(|attr| !documentation(attr)),
             (Item::Impl(left), Item::Impl(right)) => {
                 left.items

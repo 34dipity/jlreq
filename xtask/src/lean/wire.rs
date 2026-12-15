@@ -52,6 +52,9 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
         ("haskell_record", "run_stream"),
         ("records_delivered", "run_stream"),
         ("haskell_messages", "run_stream"),
+        ("rust_record", "run_stream"),
+        ("rust_messages", "run_stream"),
+        ("delivery_pairs", "run_stream"),
         ("racket_record", "run_stream"),
         ("racket_messages", "run_stream"),
         ("ocaml_record", "run_stream"),
@@ -348,6 +351,13 @@ def savedSpan (height width first : Option Int) : Option (Int × Int × Option I
 fn framing(tree: &Tree) -> Result<(), Error> {
     let reader = required(tree, TRANSPORT)?;
     primitives(required(tree, ROOT)?, ENTRY)?;
+    primitives(
+        required(
+            tree,
+            "crates/jlreq-conformance/src/sample_engine/protocol.rs",
+        )?,
+        REQUEST_ERROR,
+    )?;
     let (patterns, tests) = pattern_test(reader)?;
     let grammar = READER.replace("PATTERNS", &patterns);
     definitions(tree, MODEL, "Wire", &STREAM.replace("TESTS", &tests))?;
@@ -457,6 +467,31 @@ const CAPACITY: &str = "def charge : Capacity → Nat → Nat → Capacity
     else if content + extra > stream then .inl false
     else .inr (line - content, stream - (content + extra))";
 
+const REQUEST_ERROR: &str = r"
+use std::fmt;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RequestError(String);
+
+impl From<String> for RequestError {
+    fn from(message: String) -> Self {
+        Self(message)
+    }
+}
+
+impl From<&str> for RequestError {
+    fn from(message: &str) -> Self {
+        Self(message.to_owned())
+    }
+}
+
+impl fmt::Display for RequestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+";
+
 const READER: &str = r#"
 use std::{fmt, io::BufRead};
 
@@ -515,6 +550,18 @@ fn account_chunk(counts: ChunkCounts, limits: LineLimits) -> Result<usize, Chunk
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ReadError(String);
+
+impl From<String> for ReadError {
+    fn from(message: String) -> Self {
+        Self(message)
+    }
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
 
 /// Read one bounded NDJSON line into reusable storage.
 ///
@@ -584,15 +631,79 @@ const ENTRY: &str = r#"
 mod strict_json;
 mod transport;
 mod validation;
+#[path = "sample_engine/protocol.rs"]
+mod protocol;
+use std::{
+    fmt,
+    io::{self, BufRead, Write},
+    process::ExitCode,
+};
+
+use jlreq_core::PagePosition;
+use protocol::{RequestError, Unanswered, layout_json, parse_request, refusal_json};
+use serde_json::{Value, json};
 use strict_json::parse_json;
 use transport::{LineBuffer, LineLimits, ReadError, decode_line, read_limited_line};
 use validation::{
     DOCUMENT_PROTOCOL, IdentityError, SPEC, ValidationError, envelope_identity, read_document,
     validate_envelope,
 };
+
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 const MAX_STREAM_BYTES: usize = 256 * 1024 * 1024;
 const MAX_MESSAGES: usize = 200_000;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RunError {
+    InvalidUtf8 { line: usize },
+    Message(String),
+    Read(ReadError),
+    Request(RequestError),
+    Validation(ValidationError),
+}
+
+impl From<String> for RunError {
+    fn from(message: String) -> Self {
+        Self::Message(message)
+    }
+}
+
+impl From<&str> for RunError {
+    fn from(message: &str) -> Self {
+        Self::Message(message.to_owned())
+    }
+}
+
+impl From<RequestError> for RunError {
+    fn from(error: RequestError) -> Self {
+        Self::Request(error)
+    }
+}
+
+impl From<ReadError> for RunError {
+    fn from(error: ReadError) -> Self {
+        Self::Read(error)
+    }
+}
+
+impl From<ValidationError> for RunError {
+    fn from(error: ValidationError) -> Self {
+        Self::Validation(error)
+    }
+}
+
+impl fmt::Display for RunError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidUtf8 { line } => write!(formatter, "line {line}: input is not UTF-8"),
+            Self::Message(message) => formatter.write_str(message),
+            Self::Read(error) => fmt::Display::fmt(error, formatter),
+            Self::Request(error) => fmt::Display::fmt(error, formatter),
+            Self::Validation(error) => fmt::Display::fmt(error, formatter),
+        }
+    }
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -2306,7 +2417,9 @@ def clusterCoverage (boundaries : List Nat) (limit : Nat) : Nat → List (Nat ×
     else if !boundaries.contains a || !boundaries.contains b then false
     else clusterCoverage boundaries limit b rest";
 
-const MEASURED: &str = r#"#[derive(Debug, Clone, PartialEq, Eq)]
+const MEASURED: &str = r#"use std::fmt;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ValidationError {
     detail: String,
     pub(crate) wire: Option<&'static str>,
@@ -2328,6 +2441,27 @@ impl ValidationError {
     const fn field(mut self, message: &'static str) -> Self {
         self.wire = Some(message);
         self
+    }
+}
+
+impl From<String> for ValidationError {
+    fn from(message: String) -> Self {
+        Self {
+            detail: message,
+            wire: None,
+        }
+    }
+}
+
+impl From<&str> for ValidationError {
+    fn from(message: &str) -> Self {
+        Self::from(message.to_owned())
+    }
+}
+
+impl fmt::Display for ValidationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.detail)
     }
 }
 
