@@ -1575,10 +1575,10 @@ let add_columns (high,low) slack count =
   let base = 1 lsl 31 and amount = slack * slack in
   add_space (high + (amount / base) * count,low) ((amount mod base) * count)
 
-let release_notes grid marks cost (state,cut) =
+let release_notes grid columns marks cost (state,cut) =
   let base,slot,total,bands,limits,_,keep,room,_ = state in
   let occupied = List.fold_left (fun edge (_,b,_,_) -> max b edge) slot bands in
-  let reserve ((ordinal,used,left,score,placed) as prior) (at,row) =
+  let rec reserve ((ordinal,used,left,score,placed) as prior) (at,row) =
     if at < cut.slice_start || at >= cut.slice_end then prior
     else
       let available = Option.value ~default:(column_depth grid) left in
@@ -1587,14 +1587,14 @@ let release_notes grid marks cost (state,cut) =
         ordinal, used, Some after, score, (ordinal,row)::placed
       else
         let slack = vacancy grid used left in
-        let rest = column_depth grid - note_depth true row.item in
-        ordinal+1, 0, Some rest, add_space score (slack*slack), (ordinal+1,row)::placed in
+        let dest = after_reserved columns ordinal used left in
+        reserve (dest,span_floor columns dest,None,add_columns score slack (dest-ordinal),placed) (at,row) in
   if vacancy grid occupied room < 0 then None
   else
-    let dest,_,remaining,space,placed =
+    let dest,top,remaining,space,placed =
       List.fold_left reserve (base,occupied,room,cost,[]) marks in
-    let next,active = if dest = base then slot,bands else 0,[] in
-    Some ((dest,next,total,active,limits,0,keep,remaining,false),{cut with notes=List.rev placed},space)
+    let next,active = if dest = base then slot,bands else top,[] in
+    Some ((dest,next,total,active,limits,0,keep,remaining,dest <> base),{cut with notes=List.rev placed},space)
 
 let release_tables grid columns tables blocked ((state,cut,cost) as original) =
   let column,slot,total,bands,limits,_,_,room,_ = state in
@@ -1801,7 +1801,7 @@ let page_search grid inputs registrations tables =
                     | None ->
                       let wrapped = List.filter (fun p -> Option.is_some p.wrap) pictures in
                       let line = line_strip grid wrapped at (offset index) (offset i) depth in
-                      Option.bind line (release_notes grid marks space) in
+                      Option.bind line (release_notes grid columns marks space) in
                   let next_slot = Option.value ~default:0 booked in
                   let found = Option.bind opened (fun (((dest,_,_,held,_,_,_,_,_) as base),cut,price) ->
                     let same = cut.absolute = column in
@@ -1889,7 +1889,7 @@ let page_search grid inputs registrations tables =
       | Ok _ | Error _ -> natural
     else natural) (search (Array.make count false))
 
-let render_column grid ordinal foot =
+let render_column grid ordinal (before,following) foot =
   let address n = Json.Array [Json.of_int ((n / grid.columns) + 1); Json.of_int (n mod grid.columns)] in
   let column = ordinal mod grid.columns in
   let left = column * grid.column_step in
@@ -1910,8 +1910,8 @@ let render_column grid ordinal foot =
       let bottom = y - ((depth+1)/2) in
       let first = List.is_empty rest in
       let a,b = row.item.Layout.line_range in
-      let previous = if first && a > 0 then address (ordinal - 1) else Json.Null in
-      let next = if List.is_empty acc && b < mark.source_end then address (ordinal + 1) else Json.Null in
+      let previous = if first && a > 0 then address before else Json.Null in
+      let next = if List.is_empty acc && b < mark.source_end then address following else Json.Null in
       let rule = if first then Json.Object [("x",Json.of_int left);("y",Json.of_int (bottom - 2));
           ("length",Json.of_int (max 1 (grid.measure / 3)));("thickness",Json.of_int 1)] else Json.Null in
       let anchor = Json.Object [("block_id",Json.String mark.target);("offset",Json.Int mark.byte)] in
@@ -2048,7 +2048,13 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
        let start,size,shallow,prior,_ = List.fold_left2 gather (None,0,true,[],0) placed positions in
        let main = List.rev (finish start size shallow prior) in
        let released = Array.to_list groups |> List.concat |> List.concat_map (fun step -> step.notes) in
-       let foot = List.concat_map (fun (i,lines) -> render_column grid i (List.rev lines)) (grouped released) in
+       let rec notes before rows = function
+         | [] -> List.rev rows
+         | (ordinal,lines)::rest ->
+           let following = match rest with [] -> ordinal | (n,_)::_ -> n in
+           let items = render_column grid ordinal (before,following) (List.rev lines) in
+           notes ordinal (List.rev_append items rows) rest in
+       let foot = notes 0 [] (grouped released) in
        let rows = List.stable_sort (fun (a,_) (b,_) -> compare a b) (main @ foot) in
        Json.Object [("grid",geometry);("diagnostics",Json.Array (List.concat reports @ note_reports));
          ("lines",Json.Array (List.map snd rows));("spreads",Json.Array (document_spreads grid rows))])))

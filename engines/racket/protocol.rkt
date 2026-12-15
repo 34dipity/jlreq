@@ -560,8 +560,8 @@
 (define (marked-data row)
   (hasheq 'block_id (marked-line-id row) 'line (line->json (marked-line-item row))))
 
-(: bottom-notes (-> page-grid Integer (Listof marked-line) (Listof page-row)))
-(define (bottom-notes grid ordinal backwards)
+(: bottom-notes (-> page-grid Integer Integer Integer (Listof marked-line) (Listof page-row)))
+(define (bottom-notes grid ordinal before after backwards)
   (define final (and (pair? backwards) (car backwards)))
   (define left (* (remainder ordinal (page-grid-columns grid)) (page-grid-column-step grid)))
   (let loop : (Listof page-row) ([items : (Listof marked-line) backwards]
@@ -580,8 +580,8 @@
        (define end (bytes-length (paragraph-source (measured-block-text (measured-note-block note)))))
        (define metadata : JsonObject
          (hasheq 'anchor (hasheq 'block_id (measured-note-target note) 'offset (measured-note-offset note))
-                 'previous (if (and first? (positive? (line-start line))) (column-address grid (sub1 ordinal)) 'null)
-                 'next (if (and (eq? final row) (< (line-end line) end)) (column-address grid (add1 ordinal)) 'null)
+                 'previous (if (and first? (positive? (line-start line))) (column-address grid before) 'null)
+                 'next (if (and (eq? final row) (< (line-end line) end)) (column-address grid after) 'null)
                  'rule (if first?
                            (hasheq 'x left 'y rule-at 'length (max 1 (quotient (page-grid-measure grid) 3)) 'thickness 1)
                            'null)))
@@ -659,8 +659,15 @@
     (define i (car entry))
     (hash-set! grouped i (cons (cdr entry) (hash-ref grouped i (lambda () '())))))
   (define notes
-    (for/fold ([kept : (Listof page-row) '()]) ([(i backwards) (in-hash grouped)])
-      (append (bottom-notes grid i backwards) kept)))
+    (let place : (Listof page-row) ([keys : (Listof Integer) (sort (hash-keys grouped) <)]
+                                    [before : Integer 0] [kept : (Listof page-row) '()])
+      (cond
+        [(null? keys) kept]
+        [else
+         (define i (car keys))
+         (define rest (cdr keys))
+         (define after (if (pair? rest) (car rest) i))
+         (place rest i (append (bottom-notes grid i before after (hash-ref grouped i)) kept))])))
   (sort (append rows notes) (lambda ([x : page-row] [y : page-row]) (< (page-row-ordinal x) (page-row-ordinal y)))))
 
 (: table-row (-> page-grid table-part Json Json page-row))

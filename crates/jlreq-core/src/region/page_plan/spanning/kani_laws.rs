@@ -50,6 +50,14 @@ fn the_fold_before_a_heading_covers_each_source_line_once() {
     kani::cover!(true, "jlreq-law-reached");
 }
 
+impl super::SpanColumns {
+    pub(in crate::region::page_plan) fn under_two_column_heading() -> Self {
+        let mut spans = Self::default();
+        spans.reserved.push((0, 2, 3));
+        spans
+    }
+}
+
 #[kani::proof]
 #[kani::unwind(4)]
 fn the_first_changed_column_caps_a_heading_reservation() {

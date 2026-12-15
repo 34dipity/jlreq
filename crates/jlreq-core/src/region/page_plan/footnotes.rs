@@ -4,7 +4,7 @@
 
 //! Carry whole note lines while the page search still has a choice of body breaks.
 
-use super::{PageError, PageLayout, PagePlan, PageSlot};
+use super::{PageError, PageLayout, PagePlan, PageSlot, SpanColumns};
 use crate::axis::{BlockExtent, InlineExtent, block_extent};
 use crate::model::{InputError, InputErrorCode, ShapedText, WritingMode};
 use crate::region::{FootnoteLine, FootnotePlacement};
@@ -129,23 +129,26 @@ impl PagePlan {
     fn insert_note_line(
         &self,
         out: &mut ReleasedNotes,
-        position: NoteRow,
-        line: FootnoteLine,
+        (position, line): (NoteRow, FootnoteLine),
+        spans: &SpanColumns,
     ) -> Option<()> {
         let full = self.grid.size().block();
-        let before = out.remaining.unwrap_or(full);
-        let room = line
-            .take(before, out.remaining.is_none())
-            .filter(|&left| self.above_notes(out.at, Some(left), false));
-        out.remaining = if let Some(left) = room {
-            Some(left)
-        } else {
-            out.slack = out
-                .slack
-                .checked_add(self.break_cost(out.at, 0, out.remaining)?)?;
-            out.at = out.at.next()?;
-            Some(line.take(full, true)?)
-        };
+        loop {
+            let before = out.remaining.unwrap_or(full);
+            if let Some(left) = line.take(before, out.remaining.is_none())
+                && self.above_notes(out.at, Some(left), false)
+            {
+                out.remaining = Some(left);
+                break;
+            }
+            if out.at.used == 0_i32 && out.remaining.is_none() {
+                return None;
+            }
+            let (next, cost) = spans.carry(self, out.at, out.remaining)?;
+            out.slack = out.slack.checked_add(cost)?;
+            out.at = next;
+            out.remaining = None;
+        }
         out.placed.push(NoteRow {
             ordinal: out.at.ordinal,
             ..position
@@ -155,8 +158,8 @@ impl PagePlan {
 
     pub(crate) fn reserve_notes(
         &self,
-        at: PageSlot,
-        remaining: Option<BlockExtent>,
+        (at, remaining): (PageSlot, Option<BlockExtent>),
+        spans: &SpanColumns,
         range: Range<(usize, usize)>,
     ) -> Option<ReleasedNotes> {
         let mut out = ReleasedNotes {
@@ -179,7 +182,7 @@ impl PagePlan {
                     note,
                     row,
                 };
-                self.insert_note_line(&mut out, position, line)?;
+                self.insert_note_line(&mut out, (position, line), spans)?;
             }
         }
         Some(out)

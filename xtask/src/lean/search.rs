@@ -1149,11 +1149,12 @@ impl Composer {
         let range = (index, line.source_start)..(index, line.candidate.offset);
         let notes = work
             .plan
-            .reserve_notes(occupied, edge.state.remaining, range)
+            .reserve_notes((occupied, edge.state.remaining), &edge.state.spans, range)
             .ok_or(PageError::NoPlacement)?;
         self.charge_transitions(notes.placed.len())?;
         if notes.at.ordinal != occupied.ordinal {
             edge.state.at = notes.at;
+            edge.state.table_split = true;
             edge.state.active.clear();
             edge.space = edge
                 .space

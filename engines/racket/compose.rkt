@@ -2146,7 +2146,7 @@
            [(null? pending)
             (define next
               (if (= base column) (struct-copy page-state state [room left])
-                  (struct-copy page-state state [room left] [slot 0] [column column] [active '()])))
+                  (struct-copy page-state state [room left] [slot edge] [column column] [active '()] [split? #t])))
             (cons next (struct-copy page-cut cut [notes (reverse placed)] [charge cost]))]
            [else
             (define row (car pending))
@@ -2161,8 +2161,9 @@
                (reserve (cdr pending) column edge after cost (cons (cons column row) placed))]
               [else
                (define slack (vacancy grid edge left))
-               (reserve (cdr pending) (add1 column) 0 (- (page-depth grid) amount 2)
-                        (+ cost (* slack slack)) (cons (cons (add1 column) row) placed))])]))))
+               (define dest (after-reserved state column edge left))
+               (reserve pending dest (span-floor state dest) #f
+                        (+ cost (* (- dest column) slack slack)) placed)])]))))
 
 (: release-tables (-> page-grid (Listof measured-table) Integer Integer (Pairof page-state page-cut)
                       (U measured-table (Pairof page-state page-cut))))

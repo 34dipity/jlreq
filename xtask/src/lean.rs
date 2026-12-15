@@ -3025,8 +3025,8 @@ mod tests {
         ),
         (
             "crates/jlreq-core/src/region/page_plan/tables.rs",
-            "self.after.next()?",
-            "self.after",
+            "self.after = next;",
+            "self.after = self.after;",
         ),
         (
             "crates/jlreq-core/src/region/page_plan/tables.rs",
@@ -3135,12 +3135,12 @@ mod tests {
         ),
         (
             "crates/jlreq-core/src/region/page_plan/footnotes.rs",
-            "Some(line.take(full, true)?)",
-            "Some(line.take(full, false)?)",
+            "out.remaining = None;",
+            "out.remaining = Some(full);",
         ),
         (
             "crates/jlreq-core/src/region/page_plan/footnotes.rs",
-            "out.at = out.at.next()?;",
+            "out.at = next;",
             "out.at = out.at;",
         ),
         (
@@ -3675,6 +3675,14 @@ mod tests {
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
         (
+            ".reserve_notes((occupied, edge.state.remaining), &edge.state.spans, range)",
+            ".reserve_notes((occupied, edge.state.remaining), &SpanColumns::default(), range)",
+        ),
+        (
+            "edge.state.at = notes.at;\n            edge.state.table_split = true;",
+            "edge.state.at = notes.at;\n            edge.state.table_split = false;",
+        ),
+        (
             "(work.paragraph.writing_mode, &edge.state.spans),",
             "(work.paragraph.writing_mode, &SpanColumns::default()),",
         ),
@@ -3852,8 +3860,8 @@ mod tests {
             "usize::from(plan.widow())",
         ),
         (
-            ".reserve_notes(occupied, edge.state.remaining, range)",
-            ".reserve_notes(occupied, None, range)",
+            ".reserve_notes((occupied, edge.state.remaining), &edge.state.spans, range)",
+            ".reserve_notes((occupied, None), &edge.state.spans, range)",
         ),
         ("edge.state.at = notes.at;", "edge.state.at = occupied;"),
         (

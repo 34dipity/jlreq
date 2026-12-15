@@ -772,22 +772,23 @@ noteDepth :: Bool -> Line -> Unit
 noteDepth leading one = let depth = lineBlockExtent one
                         in depth + (depth+1) `div` 2 + if leading then 2 else 0
 
-releaseNotes :: PageGrid -> [(Int,Row)] -> (PageState,PageCut) -> Maybe (PageState,PageCut,Unit)
-releaseNotes grid marks (state@(base,slot,total,bands,limits,_,keep,room,_),cut@(PageCut s e col at inset width images _ _)) = do
+releaseNotes :: PageGrid -> Columns -> [(Int,Row)] -> (PageState,PageCut) -> Maybe (PageState,PageCut,Unit)
+releaseNotes grid columns marks (state@(base,slot,total,bands,limits,_,keep,room,_),cut@(PageCut s e col at inset width images _ _)) = do
   let used = maximum (slot:[end | (_,end,_,_) <- bands])
       reserve (ordinal,edge,left,price,placed) row@(Row _ line _) =
         let after = fromMaybe (columnDepth grid) left - noteDepth (not (isJust left)) line
             slack = vacancy grid edge left
         in if vacancy grid edge (Just after) >= 0
            then (ordinal,edge,Just after,price,(ordinal,row):placed)
-           else (ordinal+1,0,Just (columnDepth grid - noteDepth True line),price+slack*slack,(ordinal+1,row):placed)
+           else let dest = afterReserved columns ordinal edge left
+                in reserve (dest,spanFloor columns dest,Nothing,price+(dest-ordinal)*slack*slack,placed) row
       released = [row | (offset',row) <- marks, s <= offset', offset' < e]
   guard (vacancy grid used room >= 0)
   case released of
     [] -> pure (state,cut,0)
-    _ -> let (dest,_,space,charge,items) = foldl reserve (base,used,room,0,[]) released
-             (next,active) = if dest == base then (slot,bands) else (0,[])
-         in pure ((dest,next,total,active,limits,0,keep,space,False),
+    _ -> let (dest,top,space,charge,items) = foldl reserve (base,used,room,0,[]) released
+             (next,active) = if dest == base then (slot,bands) else (top,[])
+         in pure ((dest,next,total,active,limits,0,keep,space,dest /= base),
                   PageCut s e col at inset width images (reverse items) [],charge)
 
 releaseTables :: PageGrid -> Columns -> [Dividable] -> (PageState,PageCut,Unit) -> Either (Int,String) (PageState,PageCut,Unit)
@@ -1088,7 +1089,7 @@ pageSearch grid paragraphs figures registrations tables widows = do
           place proposed = do
             let start = afterSpan columns proposed
             (raw@(dest,_,_,held,_,_,_,_,_),cut@(PageCut _ _ ordinal at inset measure images notes _),price) <- case title of
-              Nothing -> lineStrip grid (filter (isJust . wrapSpec) pictures) start (s,e,depth) >>= releaseNotes grid marks
+              Nothing -> lineStrip grid (filter (isJust . wrapSpec) pictures) start (s,e,depth) >>= releaseNotes grid columns marks
               Just group -> do
                 (after,one) <- if turning then do
                   turn <- action
@@ -1261,7 +1262,7 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
           rendered <- sequence (zipWith renderParagraph paragraphs groups)
           let (placed,reports) = unzip rendered
               released = Map.fromListWith (++) [(col,[one]) | group <- groups, PageCut _ _ _ _ _ _ _ items _ <- group, (col,one) <- items]
-              foot = concat [renderColumn grid col backwards | (col,backwards) <- Map.toAscList released]
+              foot = concat [renderColumn grid released col backwards | (col,backwards) <- Map.toAscList released]
               rows = sortOn fst (balance 0 placed ++ foot)
           Right (Object [("grid",geometry),("lines",Array (map snd rows)),
                ("spreads",Array (documentSpreads grid rows)),("diagnostics",Array (concat reports ++ noteReports))])
@@ -1300,8 +1301,8 @@ readFootnote explain measure value = do
   pure (Footnote key target index inset bytes request)
 
 
-renderColumn :: PageGrid -> Integer -> [Row] -> [PlacedRow]
-renderColumn grid ordinal foot =
+renderColumn :: PageGrid -> Map.Map Integer [Row] -> Integer -> [Row] -> [PlacedRow]
+renderColumn grid notes ordinal foot =
   let cols = pageColumns grid
       (page,col) = ordinal `divMod` cols
       left = col * columnStep grid
@@ -1320,8 +1321,8 @@ renderColumn grid ordinal foot =
               ("length",Number (max 1 (pageMeasure grid `div` 3))),("thickness",Number 1)]
             annotate n = [("footnote",Object [
               ("anchor",Object [("block_id",StringValue (noteTarget n)),("offset",indexJson (noteByte n))]),
-              ("previous",if null rest && rangeStart (lineRange ln) > 0 then address (ordinal-1) else Null),
-              ("next",if null placed && rangeEnd (lineRange ln) < noteEnd n then address (ordinal+1) else Null),
+              ("previous",if null rest && rangeStart (lineRange ln) > 0 then maybe Null (address . fst) (Map.lookupLT ordinal notes) else Null),
+              ("next",if null placed && rangeEnd (lineRange ln) < noteEnd n then maybe Null (address . fst) (Map.lookupGT ordinal notes) else Null),
               ("rule",if null rest then rule else Null)])]
             here = row key ln (left + noteIndent mark) y (annotate mark)
         in lower after (here:placed) rest
