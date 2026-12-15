@@ -2527,6 +2527,35 @@ mod tests {
 
     #[test]
     #[ignore = "requires the pinned Racket compiler"]
+    fn group_ruby_dispatch_rejects_an_inverted_width_guard() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("group-ruby").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let path = "engines/racket/ruby.rkt";
+        let frontend = "engines/racket/proof/frontend.rkt";
+        super::checked(project, "raco", &["make", frontend, path]).expect("typed modules");
+        let file = project.join(path);
+        let original = fs::read_to_string(&file).expect("ruby planner");
+        let extract = || super::checked(project, "racket", &[frontend, "ruby-producers"]);
+        extract().expect("production ruby dispatch");
+        let guard = "(> (reading-width first-run) (base-advance (vector-ref bases 0)))";
+        assert_eq!(original.matches(guard).count(), 1);
+        let inverted = original.replace(guard, &guard.replace('>', "<"));
+        write::file(&file, inverted.as_bytes()).expect("inverted width guard");
+        let message = extract().expect_err("different group distribution");
+        assert!(
+            message
+                .to_string()
+                .contains("group ruby must distribute a shorter reading even on one base"),
+            "{message}"
+        );
+        write::file(&file, original.as_bytes()).expect("restore ruby");
+        extract().expect("restored ruby dispatch");
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler"]
     fn line_depth_uses_the_expanded_paragraph_and_maximum() {
         let root = shared::workspace_root().expect("root");
         let program = super::checked(
