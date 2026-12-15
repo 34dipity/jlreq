@@ -1045,6 +1045,8 @@
          (unless (or (string? import)
                      (memq import '(racket/list racket/match racket/vector racket/string
                                    racket/port racket/hash json))
+                     (and (equal? path "engines/racket/protocol.rkt")
+                          (equal? import '(only-in "style.rkt" resolve-style)))
                      (equal? import '(prefix-in tables: "tables.rkt")))
            (refuse "producer imports outside checked native language")))]
       [(list* 'define declaration _)
@@ -1052,7 +1054,7 @@
          (match declaration [(? symbol? name) name] [(list* (? symbol? name) _) name]
            [_ (refuse "producer declaration outside checked native language")]))
        (when (memq name '(for for/list for/vector for/and for/fold let: define cond if and or let lambda
-                            in-list in-vector map cdr car list append length positive? ormap vector-length <= >))
+                            in-list in-vector map cdr car list append length positive? ormap vector-length vector-ref match = eq? <= >))
          (refuse "producer cannot shadow checked standard syntax or operators"))]
       [_ (refuse "producer module outside checked native language")])))
 
@@ -1138,9 +1140,41 @@
      (match matches [(list identifier) identifier] [_ (refuse "native record accessor identity differs")])]
     [_ (refuse "native record accessor module differs")]))
 
+(: group-distribution (-> Node Path-String Void))
+(define (group-distribution root-node path)
+  (unless (equal? (source-function path 'plan-ruby)
+                  '(define (plan-ruby one bases lead trail style mode)
+                     (define compound? : Boolean
+                       (and (eq? (ruby-kind one) 'jukugo)
+                            (for/or : Boolean ([piece : run (in-list (ruby-runs one))])
+                              (>= (length (run-annotations piece)) 3))))
+                     (cond
+                       [(and compound? (answer-is? style "ruby.jukugo_layout" "group"))
+                        (plan-distributed one bases (whole-reading one) lead trail style #f)]
+                       [compound? (plan-compound one bases lead trail style)]
+                       [(eq? (ruby-kind one) 'group)
+                        (define first-run
+                          (match (ruby-runs one)
+                            [(cons found _) found]
+                            [_ (fail-input "internal.ruby-without-runs")]))
+                        (if (and (= (vector-length bases) 1)
+                                 (> (reading-width first-run) (base-advance (vector-ref bases 0))))
+                            (plan-per-run one bases lead trail style mode)
+                            (plan-distributed one bases (run-annotations first-run) lead trail style
+                                              (answer-is? style "ruby.group_distribution" "flush")))]
+                       [else (plan-per-run one bases lead trail style mode)])))
+    (refuse "group ruby must distribute a shorter reading even on one base"))
+  (define-values (_dispatch _parameters body) (function-parts root-node 'plan-ruby))
+  (for ([name '(plan-distributed plan-per-run reading-width)] [count '(2 2 1)])
+    (define-values (identity _arguments _body) (function-parts root-node name))
+    (define uses (scan-node body (lambda ([callee : Node]) (builtin? callee identity))))
+    (unless (and (= (Findings-references uses) count) (= (length (Findings-calls uses)) count))
+      (refuse "group ruby must call the actual planners and reading measure"))))
+
 (: pair-producers (-> Node Void))
 (define (pair-producers root-node)
   (define path "engines/racket/ruby.rkt")
+  (group-distribution root-node path)
   (define distribution (source-function path 'distribution-weights))
   (unless
       (equal? distribution
