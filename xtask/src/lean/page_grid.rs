@@ -1109,10 +1109,11 @@ impl LayoutEngine {
             .with_blank_lines();
         for (index, segment) in segments.iter().enumerate() {
             let block = state.document.block_at(segment.content.start);
-            if let Some(title) = block.and_then(crate::DocumentBlock::heading) {
+            if let Some(title) = block.and_then(crate::DocumentBlock::spanning_heading) {
+                pages = pages.with_spanning_heading(measured.len(), title)?;
+            } else if let Some(title) = block.and_then(crate::DocumentBlock::heading) {
                 pages = pages.with_heading(measured.len(), title)?;
-            }
-            if let Some(title) = block.and_then(crate::DocumentBlock::inline_heading) {
+            } else if let Some(title) = block.and_then(crate::DocumentBlock::inline_heading) {
                 pages = pages.with_inline_heading(measured.len(), title)?;
             }
             let anchor = block.and_then(crate::DocumentBlock::footnote);
@@ -1346,10 +1347,8 @@ impl Rows {
         {
             return Err(incomplete_page());
         }
-        if !notes.is_empty() {
-            self.0
-                .sort_by_key(|r| (r.position.page(), r.position.column(), r.note.is_some()));
-        }
+        self.0
+            .sort_by_key(|r| (r.position.page(), r.position.column(), r.note.is_some()));
         let length = raw_inline_extent(grid.line_extent())
             .div_euclid(3_i32)
             .max(1_i32);
@@ -1408,7 +1407,7 @@ impl LayoutState<'_> {
         let fonts = self.fonts;
         let options = self.options;
         let mut source_order = Vec::new();
-        if !self.footnotes.is_empty() {
+        if !self.lines.is_sorted_by_key(|line| line.range.start) {
             source_order.extend(0..self.lines.len());
             source_order.sort_by_key(|&i| self.lines.get(i).map(|l| l.range.start));
         }

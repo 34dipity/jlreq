@@ -536,10 +536,11 @@ impl LayoutEngine {
             .with_blank_lines();
         for (index, segment) in segments.iter().enumerate() {
             let block = state.document.block_at(segment.content.start);
-            if let Some(title) = block.and_then(crate::DocumentBlock::heading) {
+            if let Some(title) = block.and_then(crate::DocumentBlock::spanning_heading) {
+                pages = pages.with_spanning_heading(measured.len(), title)?;
+            } else if let Some(title) = block.and_then(crate::DocumentBlock::heading) {
                 pages = pages.with_heading(measured.len(), title)?;
-            }
-            if let Some(title) = block.and_then(crate::DocumentBlock::inline_heading) {
+            } else if let Some(title) = block.and_then(crate::DocumentBlock::inline_heading) {
                 pages = pages.with_inline_heading(measured.len(), title)?;
             }
             let anchor = block.and_then(crate::DocumentBlock::footnote);
@@ -1862,7 +1863,7 @@ impl LayoutState<'_> {
         let fonts = self.fonts;
         let options = self.options;
         let mut source_order = Vec::new();
-        if !self.footnotes.is_empty() {
+        if !self.lines.is_sorted_by_key(|line| line.range.start) {
             source_order.extend(0..self.lines.len());
             source_order.sort_by_key(|&i| self.lines.get(i).map(|l| l.range.start));
         }

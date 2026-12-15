@@ -160,10 +160,8 @@ impl Rows {
         {
             return Err(incomplete_page());
         }
-        if !notes.is_empty() {
-            self.0
-                .sort_by_key(|r| (r.position.page(), r.position.column(), r.note.is_some()));
-        }
+        self.0
+            .sort_by_key(|r| (r.position.page(), r.position.column(), r.note.is_some()));
         let length = raw_inline_extent(grid.line_extent())
             .div_euclid(3_i32)
             .max(1_i32);

@@ -128,6 +128,12 @@ const SAVED_ROLES: &str = r#"fn write_records(out: &mut String, document: &Docum
         }
         if let Some(heading) = block.heading() {
             field_i32(out, BlockField::Span, heading.line_span());
+            if let Some(span) = block.spanning_heading() {
+                field_i32(out, BlockField::Columns, span.columns());
+                if let Some(start) = span.requested_column() {
+                    field_i32(out, BlockField::FirstColumn, start);
+                }
+            }
             field_name(out, BlockField::Start, heading.start().name());
             field_name(
                 out,
@@ -184,7 +190,7 @@ fn read_role(fields: &Fields<'_, BlockField>) -> Result<crate::document::BlockRo
         fields.get(BlockField::Offset),
     ) {
         (None, None, None, None) => Ok(BlockRole::Body),
-        (Some(title), None, None, None) => Ok(BlockRole::Heading(title)),
+        (Some(title), None, None, None) => Ok(title),
         (None, Some(title), None, None) => Ok(BlockRole::Inline(title)),
         (None, None, Some(target), Some(offset)) => Ok(BlockRole::Footnote(crate::Anchor::new(
             target,
@@ -198,12 +204,14 @@ fn read_role(fields: &Fields<'_, BlockField>) -> Result<crate::document::BlockRo
 
 fn read_heading(
     fields: &Fields<'_, BlockField>,
-) -> Result<Option<crate::BlockHeading>, LayoutError> {
-    use crate::HeadingStart;
+) -> Result<Option<crate::document::BlockRole>, LayoutError> {
+    use crate::{HeadingStart, document::BlockRole};
+    let columns = fields.get(BlockField::Columns);
+    let first = fields.get(BlockField::FirstColumn);
     let start = fields.get(BlockField::Start);
     let even = fields.get(BlockField::Even);
     let Some(span) = fields.get(BlockField::Span) else {
-        if start.is_some() || even.is_some() {
+        if start.is_some() || even.is_some() || columns.is_some() || first.is_some() {
             return Err(malformed("a heading requires a line span"));
         }
         return Ok(None);
@@ -219,11 +227,22 @@ fn read_heading(
     .find(|value| value.name() == start.unwrap_or("auto"))
     .ok_or_else(unknown_field)?;
     let heading = crate::BlockHeading::new(number(span)?)?.with_start(boundary);
-    match even {
-        None | Some("keep") => Ok(Some(heading)),
-        Some("move") => Ok(Some(heading.move_from_even_page())),
-        _ => Err(unknown_field()),
+    let heading = match even {
+        None | Some("keep") => heading,
+        Some("move") => heading.move_from_even_page(),
+        _ => return Err(unknown_field()),
+    };
+    let Some(columns) = columns else {
+        if first.is_some() {
+            return Err(malformed("a starting column requires a column span"));
+        }
+        return Ok(Some(BlockRole::Heading(heading)));
+    };
+    let mut title = crate::SpanningHeading::new(heading, number(columns)?)?;
+    if let Some(index) = first {
+        title = title.with_first_column(number(index)?)?;
     }
+    Ok(Some(BlockRole::Spanning(title)))
 }
 
 fn read_inline_heading(

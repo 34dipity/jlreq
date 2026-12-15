@@ -170,7 +170,9 @@ fn spanning_headings_keep_source_order_when_page_columns_interleave() -> Result<
             Point::try_new(60.0, 177.0)?
         };
         ensure_eq!(
-            layout.hit_test_on_page(1, point).map(|h| h.byte_offset()),
+            layout
+                .hit_test_on_page(1, point)
+                .map(jlreq::HitTest::byte_offset),
             Some(61)
         );
         ensure_eq!(layout.selection_rects_on_page(1, 28..64).len(), 1);

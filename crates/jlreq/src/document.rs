@@ -741,6 +741,7 @@ impl InlineConstruct<'_> {
 pub(crate) enum BlockRole {
     Body,
     Heading(crate::BlockHeading),
+    Spanning(crate::SpanningHeading),
     Inline(crate::InlineHeading),
     Footnote(Anchor),
 }
@@ -759,7 +760,20 @@ impl DocumentBlock {
     pub const fn heading(&self) -> Option<crate::BlockHeading> {
         match self.role {
             BlockRole::Heading(title) => Some(title),
+            BlockRole::Spanning(span) => Some(span.heading()),
             BlockRole::Body | BlockRole::Inline(_) | BlockRole::Footnote(_) => None,
+        }
+    }
+
+    /// The columns reserved for a spanning heading.
+    #[must_use]
+    pub const fn spanning_heading(&self) -> Option<crate::SpanningHeading> {
+        match self.role {
+            BlockRole::Spanning(span) => Some(span),
+            BlockRole::Body
+            | BlockRole::Heading(_)
+            | BlockRole::Inline(_)
+            | BlockRole::Footnote(_) => None,
         }
     }
 
@@ -768,7 +782,10 @@ impl DocumentBlock {
     pub const fn inline_heading(&self) -> Option<crate::InlineHeading> {
         match self.role {
             BlockRole::Inline(title) => Some(title),
-            BlockRole::Body | BlockRole::Heading(_) | BlockRole::Footnote(_) => None,
+            BlockRole::Body
+            | BlockRole::Heading(_)
+            | BlockRole::Spanning(_)
+            | BlockRole::Footnote(_) => None,
         }
     }
 
@@ -777,7 +794,10 @@ impl DocumentBlock {
     pub const fn footnote(&self) -> Option<&Anchor> {
         match &self.role {
             BlockRole::Footnote(anchor) => Some(anchor),
-            BlockRole::Body | BlockRole::Heading(_) | BlockRole::Inline(_) => None,
+            BlockRole::Body
+            | BlockRole::Heading(_)
+            | BlockRole::Spanning(_)
+            | BlockRole::Inline(_) => None,
         }
     }
 
@@ -1143,6 +1163,25 @@ impl DocumentBuilder {
             id: id.into(),
             range,
             role: BlockRole::Heading(heading),
+        })
+    }
+
+    /// Reserve adjacent columns for a heading on a page grid.
+    /// Continuous layout keeps the heading at the paragraph measure.
+    ///
+    /// # Errors
+    ///
+    /// Applies the same name and range checks as [`Self::paragraph`].
+    pub fn spanning_heading(
+        &mut self,
+        id: impl Into<String>,
+        range: Range<usize>,
+        heading: crate::SpanningHeading,
+    ) -> Result<&mut Self, LayoutError> {
+        self.block(DocumentBlock {
+            id: id.into(),
+            range,
+            role: BlockRole::Spanning(heading),
         })
     }
 
