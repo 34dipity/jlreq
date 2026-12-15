@@ -5021,6 +5021,133 @@ fn wire_document_endnote_refuses_a_measure_wider_than_the_column_and_continues()
 }
 
 #[test]
+fn wire_document_sidenote_carries_split_lines_ahead_of_local_notes() {
+    let mut request = page_request("vertical-rl", [8, 4, 3, 1], [0, 0]);
+    request["blocks"] = json!([one_cell("a"), one_cell("b")]);
+    request["notes"] = json!([
+        measured_note("local", "b", 1, ("sidenote", 6)),
+        measured_note("long", "a", 4, ("sidenote", 6))
+    ]);
+    let body = document_body("side-spreads", &request).expect("three spreads");
+    let rows = body["lines"].as_array().expect("body and notes");
+    let positions = rows
+        .iter()
+        .map(|r| json!([r["block_id"], r["page"], r["column"], r["x"], r["y"]]))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        Value::Array(positions),
+        json!([
+            ["a", 1, 0, 16, 0],
+            ["long", 1, 0, 0, 2],
+            ["b", 2, 0, 16, 0],
+            ["long", 3, 0, 9, 2],
+            ["long", 3, 0, 0, 2],
+            ["long", 5, 0, 9, 2],
+            ["local", 5, 0, 0, 2]
+        ])
+    );
+    assert_eq!(rows[1]["sidenote"]["next"], json!([3, 0]));
+    assert_eq!(rows[3]["sidenote"]["previous"], json!([1, 0]));
+    assert_eq!(rows[4]["sidenote"]["next"], json!([5, 0]));
+    assert_eq!(rows[5]["sidenote"]["previous"], json!([3, 0]));
+    assert_eq!(rows[6]["sidenote"]["previous"], Value::Null);
+    assert_eq!(
+        rows[6]["sidenote"]["anchor"],
+        json!({"block_id":"b","offset":0})
+    );
+    assert_eq!(
+        rows[1]["sidenote"]["rule"],
+        json!({"x":10,"y":0,"length":10,"thickness":1})
+    );
+    assert_eq!(
+        rows[5]["sidenote"]["rule"],
+        json!({"x":19,"y":0,"length":10,"thickness":1})
+    );
+    assert_eq!(rows[6]["sidenote"]["rule"], Value::Null);
+    assert_eq!(
+        rows[1]["line"]["clusters"][0]["writing_mode"],
+        "vertical-rl"
+    );
+    assert_eq!(body["spreads"].as_array().expect("spreads").len(), 3);
+}
+
+#[test]
+fn wire_document_sidenote_reaches_the_lowest_column_from_the_even_page() {
+    let mut request = page_request("vertical-rl", [8, 4, 2, 2], [0, 8]);
+    request["blocks"] = Value::Array((0..5).map(|i| one_cell(&format!("p{i}"))).collect());
+    request["notes"] = json!([measured_note("n", "p4", 1, ("sidenote", 6))]);
+    let body = document_body("side-columns", &request).expect("a note on its own");
+    let rows = body["lines"].as_array().expect("all lines");
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[4]["page"], 2);
+    let n = &rows[5];
+    assert_eq!(n["block_id"], "n");
+    assert_eq!(
+        json!([n["page"], n["column"], n["x"], n["y"]]),
+        json!([3, 1, 0, 42])
+    );
+    assert_eq!(
+        n["sidenote"]["rule"],
+        json!({"x":10,"y":40,"length":10,"thickness":1})
+    );
+}
+
+#[test]
+fn wire_document_sidenote_keeps_surplus_after_the_note_before_a_page_break() {
+    for (boundary, count, page) in [
+        ("page", 1, 3),
+        ("page", 2, 4),
+        ("recto", 2, 5),
+        ("verso", 2, 4),
+    ] {
+        let mut request = page_request("vertical-rl", [8, 4, 2, 1], [0, 0]);
+        let mut head = heading_block(1, false);
+        head["break_before"] = json!(boundary);
+        let mut first = heading_block(1, false);
+        first["id"] = json!("opening");
+        request["blocks"] = json!([first, one_cell("a"), one_cell("b"), head, one_cell("c")]);
+        request["notes"] = json!([measured_note("n", "b", count, ("sidenote", 3))]);
+        let body = document_body("side-break", &request).expect("new section");
+        let rows = body["lines"].as_array().expect("all lines");
+        assert_eq!(rows.len(), 5 + count);
+        for (i, r) in rows.iter().skip(3).take(count).enumerate() {
+            assert_eq!(r["block_id"], "n");
+            assert_eq!(r["page"], 2 + i);
+            assert_eq!(r["x"], 1 + i * 8);
+            assert_eq!(r["y"], 2);
+            assert_eq!(
+                r["sidenote"]["rule"],
+                json!({"x":6+i*8,"y":0,"length":10,"thickness":1})
+            );
+        }
+        assert_eq!(rows[3 + count]["block_id"], "heading");
+        assert_eq!(rows[3 + count]["page"], page);
+    }
+}
+
+#[test]
+fn wire_document_sidenote_requires_a_vertical_page_and_a_complete_mark() -> io::Result<()> {
+    let mut request = page_request("horizontal-tb", [8, 4, 2, 1], [0, 0]);
+    request["blocks"] = json!([one_cell("p")]);
+    request["notes"] = json!([measured_note("n", "p", 1, ("sidenote", 6))]);
+    check_document_failure(
+        "horizontal-side",
+        &request,
+        "a sidenote requires a vertical page",
+    )?;
+    request["writing_mode"] = json!("vertical-rl");
+    request["notes"][0]["anchor"]["offset"] = json!(-1);
+    check_document_failure("bad-mark", &request, "invalid sidenote")?;
+    request["notes"][0]["anchor"]["offset"] = json!(0);
+    request["notes"][0]["text"]["size"]["block"] = json!(16);
+    assert_eq!(
+        document_body("deep-side", &request)?,
+        json!({"refusal":{"block_id":"n","code":"layout.sidenote-does-not-fit","range":[0,3]}})
+    );
+    Ok(())
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
