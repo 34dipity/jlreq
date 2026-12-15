@@ -2443,6 +2443,101 @@ mod tests {
             .expect("restored alphabet");
     }
 
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn the_typed_json_reader_reports_only_the_first_failed_check() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-json").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        super::prepare_ocaml(project).expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let file = project.join("engines/ocaml/proto/json.ml");
+        let source = fs::read_to_string(&file).expect("reader");
+        let extract = || {
+            super::checked(
+                project,
+                "dune",
+                &[
+                    "build",
+                    "--root",
+                    ".",
+                    "--build-dir",
+                    "build",
+                    "-j",
+                    "2",
+                    "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt",
+                    "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt",
+                ],
+            )
+            .expect("compile the JSON reader");
+            super::checked(project, "./frontend", &["json"])
+        };
+        let original = extract().expect("resolved checks in the JSON parser");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            ("text; at = 0; repeated", "text; at = 1; repeated"),
+            (
+                "repeated = false; outside = false",
+                "repeated = true; outside = false",
+            ),
+            ("read_value reader 127", "read_value {reader with at=0} 127"),
+            (
+                "skip_space reader;\n      if reader.at",
+                "skip_space {reader with at=0};\n      if reader.at",
+            ),
+            (
+                "reader.at <> String.length text",
+                "reader.at > String.length text",
+            ),
+            ("with Invalid _ -> fail", "with _ -> fail"),
+            ("invalid JSON\" number", "invalid JSON\" 1"),
+            ("if reader.repeated then", "if reader.outside then"),
+            ("if reader.outside then", "if not reader.outside then"),
+            (
+                "expected a protocol integer\" number",
+                "expected a number\" number",
+            ),
+            (
+                "integer\" number;\n  value",
+                "integer\" number;\n  Array [value]",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("alter check");
+            assert!(
+                extract()
+                    .expect_err("unsupported guard")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        let keys =
+            "if reader.repeated then fail \"line %d: object key appears more than once\" number;";
+        let numbers =
+            "if reader.outside then fail \"line %d: expected a protocol integer\" number;";
+        let both = format!("{keys}\n  {numbers}");
+        let reversed = format!("{numbers}\n  {keys}");
+        for (before, after, expected) in [
+            (
+                "read_value reader 127",
+                "read_value reader 128",
+                "json\t128\t1\t2\n",
+            ),
+            (both.as_str(), reversed.as_str(), "json\t127\t2\t1\n"),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes())
+                .expect("alter guard order");
+            let altered = extract().expect("changed checks");
+            assert_eq!(altered, expected);
+        }
+        write::file(&file, source.as_bytes()).expect("restore");
+        let restored = extract().expect("restored JSON checks");
+        assert_eq!(restored, original);
+    }
+
     fn racket_frame_controls() -> [FramingChange; 9] {
         [
             (
