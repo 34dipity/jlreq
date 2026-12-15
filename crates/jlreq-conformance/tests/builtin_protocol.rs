@@ -4188,6 +4188,55 @@ fn wire_document_keeps_deep_note_links_across_a_reserved_column() {
 }
 
 #[test]
+fn wire_lines_keep_the_paragraph_depth_under_smaller_clusters() {
+    for (mode, middle, end) in [("horizontal-tb", 8, 20), ("vertical-rl", -8, -20)] {
+        let sizes = [6, 12, 7];
+        let clusters = sizes
+            .into_iter()
+            .zip([[0, 3], [3, 6], [6, 9]])
+            .map(|(n, range)| json!({"range":range,"advance":n,"size":{"inline":n,"block":n}}))
+            .collect::<Vec<_>>();
+        let request = json!({
+            "source":"日月火","size":{"inline":8,"block":8},"frame":"full-em","clusters":clusters,
+            "breaks":[{"offset":3,"kind":"mandatory"},{"offset":6,"kind":"mandatory"}],
+            "line_extent":24,"writing_mode":mode
+        });
+        let out = wire_layout("paragraph-depth", &request).expect("mixed sizes");
+        let rows = out["lines"].as_array().expect("composed lines");
+        let depths = rows
+            .iter()
+            .map(|r| {
+                json!([
+                    r["block_origin"],
+                    r["block_extent"],
+                    r["clusters"][0]["size"]["block"]
+                ])
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            Value::Array(depths),
+            json!([[0, 8, 6], [middle, 12, 12], [end, 8, 7]])
+        );
+    }
+}
+
+#[test]
+fn wire_document_keeps_the_note_depth_under_smaller_marked_text() {
+    let mut request = two_column_heading("horizontal-tb");
+    request["notes"] = json!([footnote("n", "a0", 2)]);
+    for index in [0, 1] {
+        request["notes"][0]["text"]["clusters"][index]["size"] = json!({"inline":6,"block":2});
+    }
+    let out = document_body("smaller-note-text", &request).expect("note");
+    let lines = out["lines"].as_array().expect("lines");
+    assert_eq!(lines.len(), 4);
+    assert_eq!(lines[2]["line"]["block_extent"], 6);
+    assert_eq!(lines[2]["footnote"]["rule"]["y"], 37);
+    assert_eq!(lines[2]["footnote"]["next"], json!([1, 1]));
+    assert_eq!(lines[3]["footnote"]["previous"], json!([1, 0]));
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
