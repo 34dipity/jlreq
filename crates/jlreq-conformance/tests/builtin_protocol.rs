@@ -1268,6 +1268,10 @@ fn wire_document_counts_the_heading_reservation_when_closing_a_page() {
 }
 
 fn footnote(id: &str, block_id: &str, count: usize) -> Value {
+    measured_note(id, block_id, count, ("footnote", 6))
+}
+
+fn measured_note(id: &str, block_id: &str, count: usize, (kind, cell): (&str, i32)) -> Value {
     let source = "注".repeat(count);
     let boundaries = source
         .char_indices()
@@ -1276,7 +1280,7 @@ fn footnote(id: &str, block_id: &str, count: usize) -> Value {
         .collect::<Vec<_>>();
     let clusters = boundaries
         .windows(2)
-        .map(|range| json!({"range":range,"advance":6}))
+        .map(|range| json!({"range":range,"advance":cell}))
         .collect::<Vec<_>>();
     let breaks = source
         .char_indices()
@@ -1284,9 +1288,9 @@ fn footnote(id: &str, block_id: &str, count: usize) -> Value {
         .map(|(offset, _)| json!({"offset":offset,"kind":"mandatory"}))
         .collect::<Vec<_>>();
     json!({
-        "id":id,"kind":"footnote","anchor":{"block_id":block_id,"offset":0},
+        "id":id,"kind":kind,"anchor":{"block_id":block_id,"offset":0},
         "text":{
-            "source":source, "size":{"inline":6,"block":6}, "frame":"full-em",
+            "source":source, "size":{"inline":cell,"block":cell}, "frame":"full-em",
             "clusters":clusters,"breaks":breaks,
         }
     })
@@ -4822,15 +4826,7 @@ fn wire_document_distributes_a_shorter_reading_on_one_group_base() {
 }
 
 fn endnote(count: usize) -> Value {
-    let mut note = footnote("n", "p", count);
-    note["kind"] = json!("endnote");
-    note["text"]["size"] = json!({"inline":7,"block":7});
-    if let Some(items) = note["text"]["clusters"].as_array_mut() {
-        for item in items {
-            item["advance"] = json!(7);
-        }
-    }
-    note
+    measured_note("n", "p", count, ("endnote", 7))
 }
 
 #[test]
@@ -4942,7 +4938,7 @@ fn wire_document_endnote_rejects_bad_formats_before_resolving_the_anchor() -> io
         ("continuation_indent", json!(0)),
         ("continuation_indent", json!(3)),
         ("first_line_characters", json!(0)),
-        ("first_line_characters", json!(2147483648_i64)),
+        ("first_line_characters", json!(2_147_483_648_i64)),
         ("line_gap", json!(-1)),
         ("line_gap", json!(false)),
         ("line_span", json!(1)),

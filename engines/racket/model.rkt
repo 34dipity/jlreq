@@ -34,6 +34,7 @@
          (struct-out page-grid)
          (struct-out block-heading)
          (struct-out inline-title)
+         (struct-out endnote)
          (struct-out measured-block)
          (struct-out measured-document)
          (struct-out measured-note)
@@ -318,7 +319,10 @@
                        [columns : (Option Positive-Integer)] [first : (Option Natural)]) #:transparent)
 (struct inline-title ([cut? : Boolean] [gap : (Option Natural)] [spacing : (Option (Pairof Natural Natural))]
                       [compact? : Boolean]) #:transparent)
-(struct measured-block ([id : String] [text : paragraph] [heading : (Option (U block-heading inline-title))]) #:transparent)
+(struct endnote ([target : String] [offset : Natural] [cells : (Option Positive-Integer)]
+                 [indent : Positive-Integer] [gap-override : (Option Natural)]) #:transparent)
+(struct measured-block ([id : String] [text : paragraph] [heading : (Option (U block-heading inline-title))]
+                        [note : (Option endnote)]) #:transparent)
 (struct measured-note ([block : measured-block] [target : String] [offset : Natural] [inset : Natural]) #:transparent)
 (struct wrap-setting ([side : String] [gap : (Option Natural)] [least : Positive-Integer]) #:transparent)
 (struct picture ([id : String] [target : String] [offset : Natural] [size : extent]
@@ -343,10 +347,25 @@
 (: parse-block (-> Json String Positive-Integer (Option Positive-Integer) (-> StyleInput Void) measured-block))
 (define (parse-block value mode measure line check-style)
   (define body (measured-field line "invalid block" (lambda () (want-object "block" value))))
+  (define note
+    (and (equal? (hash-ref body 'kind (lambda () #f)) "endnote")
+         (measured-field line "invalid endnote"
+           (lambda ()
+             (closed! "endnote" body '(id kind text anchor continuation_indent line_gap first_line_characters))
+             (define mark (want-object "anchor" (require-field body 'anchor)))
+             (closed! "anchor" mark '(block_id offset))
+             (define cells
+               (and (hash-has-key? body 'first_line_characters)
+                    (want-positive "first_line_characters" (require-field body 'first_line_characters))))
+             (define indent (want-positive "continuation_indent" (hash-ref body 'continuation_indent (lambda () 2))))
+             (when (> indent 2) (fail-input "invalid endnote indent"))
+             (endnote (identifier mark 'block_id) (want-offset "offset" (require-field mark 'offset)) cells indent
+                      (and (hash-has-key? body 'line_gap) (want-non-negative "line_gap" (require-field body 'line_gap))))))))
   (define heading : (Option (U block-heading inline-title))
     (measured-field line "invalid block"
       (lambda ()
         (cond
+          [note #f]
           [(equal? (require-field body 'kind) "paragraph")
            (closed! "paragraph" body '(id kind text))
            #f]
@@ -383,7 +402,9 @@
           (fail-input "conflicting document settings"))
         content)))
   (define request : JsonObject (hash-set (hash-set text 'line_extent measure) 'writing_mode mode))
-  (measured-block id (paragraph-fields request line check-style) heading))
+  (define content (paragraph-fields request line check-style))
+  (when (and note (zero? (bytes-length (paragraph-source content)))) (bad-field line "invalid endnote"))
+  (measured-block id content heading note))
 
 (: parse-note (-> Json (Option page-grid) (Option Positive-Integer) (-> StyleInput Void) measured-note))
 (define (parse-note value grid line check-style)
@@ -495,16 +516,14 @@
       (measured-field line "invalid table" (lambda () (parse-table item)))))
   (when (and (not grid) (ormap measured-block-heading blocks))
     (bad-field line "a block heading needs a page grid"))
+  (define ends (ormap measured-block-note blocks))
+  (when (and (not grid) ends) (bad-field line "an endnote needs a page grid"))
   (define seen : (HashTable String Boolean) (make-hash))
   (define anchors : (HashTable (Pairof String Natural) Boolean) (make-hash))
   (for ([one (in-list blocks)])
     (define key (measured-block-id one))
     (when (hash-has-key? seen key) (fail-input "duplicate block identifier"))
-    (hash-set! seen key #t)
-    (when (and (not (measured-block-heading one))
-               (or (pair? notes) (pair? pictures) (pair? tables)))
-      (for ([item (in-vector (paragraph-clusters (measured-block-text one)))])
-        (hash-set! anchors (cons key (cluster-start item)) #t))))
+    (hash-set! seen key #t))
   (for ([note (in-list notes)])
     (define key (measured-block-id (measured-note-block note)))
     (when (hash-has-key? seen key) (fail-input "duplicate block identifier"))
@@ -515,6 +534,16 @@
   (for ([item (in-list tables)])
     (when (hash-has-key? seen (measured-table-id item)) (fail-input "duplicate block identifier"))
     (hash-set! seen (measured-table-id item) #t))
+  (when (or ends (pair? notes) (pair? pictures) (pair? tables))
+    (for ([one (in-list blocks)])
+      (define note (measured-block-note one))
+      (cond
+        [note
+         (unless (hash-has-key? anchors (cons (endnote-target note) (endnote-offset note)))
+           (fail-input "an endnote must reference the start of an earlier body cluster"))]
+        [(not (measured-block-heading one))
+         (for ([item (in-vector (paragraph-clusters (measured-block-text one)))])
+           (hash-set! anchors (cons (measured-block-id one) (cluster-start item)) #t))])))
   (for ([pic (in-list pictures)])
     (unless (hash-has-key? anchors (cons (picture-target pic) (picture-offset pic)))
       (fail-input "an illustration must reference the start of a body cluster")))

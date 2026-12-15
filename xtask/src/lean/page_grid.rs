@@ -4879,13 +4879,8 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
                 let code = "layout.heading-does-not-fit";
                 return Ok(refusal(block.id, code, 0..source.len()));
             }
-            plan = match heading {
-                Heading::Block(title) => plan.with_heading(index, title),
-                Heading::Spanning(title) => plan.with_spanning_heading(index, title),
-                Heading::Inline(title) => plan.with_inline_heading(index, title),
-            }
-            .map_err(|e| e.code().as_str())?;
         }
+        plan = reserve_block(plan, index, block).map_err(|e| e.code().as_str())?;
         indexes.insert(block.id, index);
         paragraphs.push(parts);
     }
@@ -4940,6 +4935,23 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
         Err(error) => return page_failure(input, &composer, &error),
     };
     page_result(input, geometry, &results, notes)
+}
+
+fn reserve_block(
+    plan: jlreq_core::PagePlan,
+    index: usize,
+    block: &super::validation::DocumentBlock<'_>,
+) -> Result<jlreq_core::PagePlan, jlreq_core::InputError> {
+    use super::validation::Heading;
+    if let Some((_, note)) = block.endnote {
+        return plan.with_endnote(index, note);
+    }
+    match block.heading {
+        Some(Heading::Block(title)) => plan.with_heading(index, title),
+        Some(Heading::Spanning(title)) => plan.with_spanning_heading(index, title),
+        Some(Heading::Inline(title)) => plan.with_inline_heading(index, title),
+        None => Ok(plan),
+    }
 }
 
 fn page_failure(
@@ -5032,6 +5044,37 @@ impl PageRows {
         }
     }
 
+    fn text_row(
+        &self,
+        block: &super::validation::DocumentBlock<'_>,
+        result: &jlreq_core::PageLayout,
+        data: (usize, &Value, InlineExtent),
+    ) -> Result<Value, RunError> {
+        let (index, line, measure) = data;
+        let mut row = json!({"block_id":block.id,"line":line});
+        if let Some(((target, offset), _)) = block.endnote {
+            let positions = result.positions();
+            let current = *positions.get(index).ok_or("missing endnote line")?;
+            let previous = address(index.checked_sub(1).and_then(|i| positions.get(i)), current);
+            let next = address(index.checked_add(1).and_then(|i| positions.get(i)), current);
+            let fields = row.as_object_mut().ok_or("missing endnote row")?;
+            fields.insert(
+                "endnote".into(),
+                json!({
+                    "anchor":{"block_id":target,"offset":offset},"previous":previous,"next":next,
+                }),
+            );
+        }
+        if block.endnote.is_some()
+            || (self.shared || !self.wrapped.is_empty()) && block.heading.is_none()
+            || matches!(block.heading, Some(super::validation::Heading::Spanning(_)))
+        {
+            let fields = row.as_object_mut().ok_or("missing document row")?;
+            fields.insert("measure".into(), Value::from(measure.units()));
+        }
+        Ok(row)
+    }
+
     fn push(
         &mut self,
         input: &DocumentInput<'_>,
@@ -5076,14 +5119,8 @@ impl PageRows {
                 figures.next().ok_or("missing illustration")?;
                 self.count = self.count.checked_add(1).ok_or("too many illustrations")?;
             }
-            let mut row = json!({"block_id":id,"line":line});
-            if (self.shared || !self.wrapped.is_empty()) && block.heading.is_none()
-                || matches!(block.heading, Some(super::validation::Heading::Spanning(_)))
-            {
-                let fields = row.as_object_mut().ok_or("missing document row")?;
-                fields.insert("measure".into(), Value::from(measure.units()));
-            }
-            self.rows.push(row);
+            self.rows
+                .push(self.text_row(block, result, (n, line, *measure))?);
             self.positions.push(*position);
             if block.heading.is_some() && n.checked_add(1) != Some(lines.len()) {
                 continue;

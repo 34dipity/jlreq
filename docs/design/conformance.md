@@ -320,6 +320,30 @@ The optional `gap` overrides the lower bound.
 Round the reserved width up to a whole number of body cells.
 The title must leave a positive measure for body text.
 
+### Endnotes
+
+A paginated document can include an `endnote` in `blocks` at the point where the note should appear.
+Give the block a unique `id`, nonempty measured `text`, and an `anchor`.
+The anchor names an earlier body paragraph by `block_id` and a cluster start in the paragraph by byte `offset`.
+Include the note number and its following space in the measured text.
+
+[JLReq §4.2.4](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_endnotes_in_vertical_writing_mode_or_horizontal_writing_mode) gives two lengths for a 387-point line of 9-point text with 7-point notes.
+By default, choose the whole number of cells that brings the first indent closest to two body ems.
+Prefer a larger indent in a tie.
+The default length in the example is 53 cells, leaving 16 points at the start.
+Set `first_line_characters` to 52 to leave 23 points instead.
+
+Align every line to the inline end of the column.
+The `continuation_indent` adds one or two note cells to the first indent and defaults to two.
+The nonnegative `line_gap` between note lines defaults to half the body line gap rounded up.
+Reserve whole body lines and leave any surplus below the note in horizontal text or to its left in vertical text.
+At the end of a column, move the surplus before the note.
+
+Each note row gives the available `measure`.
+Its `endnote` object repeats the `anchor` and reports `previous` and `next` as page and column pairs at fragment boundaries.
+Use `null` for a missing link or a neighbor in the same column.
+An impossible measure produces a `layout.line-does-not-fit` refusal.
+
 ### Horizontal footnotes
 
 A paginated horizontal document can include a `notes` array.

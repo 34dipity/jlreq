@@ -23,6 +23,8 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
         ("complete_preflight", "check_paragraphs"),
         ("object_references", "check_anchors"),
         ("body_targets", "check_anchors"),
+        ("earlier_endnotes", "check_anchors"),
+        ("endnote_source", "check_anchors"),
         ("span_absent", "block_heading"),
         ("span_outside", "block_heading"),
         ("span_inside", "block_heading"),
@@ -1273,6 +1275,16 @@ def startsOf (key : String) (spans : List (Nat × Nat)) : List (String × Nat) :
 def bodyMarks (blocks : List (String × Bool × List (Nat × Nat))) : List (String × Nat) :=
   blocks.flatMap fun block => if block.2.1 then [] else startsOf block.1 block.2.2
 
+def markBlock (entry : (String × Bool × List (Nat × Nat)) × Option (String × Nat)) :
+    List (String × Nat) :=
+  if entry.2.isSome then [] else bodyMarks [entry.1]
+
+def endnoteTargets (seen : List (String × Nat)) :
+    List ((String × Bool × List (Nat × Nat)) × Option (String × Nat)) → Bool
+  | [] => true
+  | item :: tail =>
+    (item.2.all fun hit => decide (hit ∈ seen)) && endnoteTargets (seen ++ markBlock item) tail
+
 def columnDecision (columns : Int) (span first : Option Int) : Option Bool :=
   match span with
   | none => if first.isSome then none else some true
@@ -1379,23 +1391,72 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     Ok(Some(Heading::Spanning(spanning)))
 }
 
+fn endnote_input(block: &Map<String, Value>) -> Result<EndnoteInput<'_>, ValidationError> {
+    only_fields(
+        block,
+        &[
+            "id",
+            "kind",
+            "text",
+            "anchor",
+            "first_line_characters",
+            "continuation_indent",
+            "line_gap",
+        ],
+        "endnote",
+    )?;
+    let mark = read_anchor(required(block, "anchor")?)?;
+    let mut format = jlreq_core::Endnote::new();
+    if let Some(value) = block.get("first_line_characters") {
+        let cells = positive_i32(Some(value), "first_line_characters")?;
+        format = format
+            .with_first_line_characters(cells)
+            .map_err(|e| e.to_string())?;
+    }
+    if let Some(value) = block.get("continuation_indent") {
+        match positive_i32(Some(value), "continuation_indent")? {
+            1 => format = format.with_single_cell_indent(),
+            2 => {},
+            _ => return Err("invalid endnote indent".into()),
+        }
+    }
+    if let Some(value) = block.get("line_gap") {
+        let gap = non_negative_i32(Some(value), "line_gap")?;
+        format = format
+            .with_line_gap(jlreq_core::BlockExtent::from_units(gap))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok((mark, format))
+}
+
 fn paragraph_block<'a>(
     value: &'a Value,
     mode: &str,
     measure: i32,
 ) -> Result<DocumentBlock<'a>, ValidationError> {
     let block = object(value, "block").map_err(|e| e.field("invalid block"))?;
-    let heading = block_heading(block).map_err(|e| e.field("invalid block"))?;
+    let (heading, endnote) = if block.get("kind").and_then(Value::as_str) == Some("endnote") {
+        let note = endnote_input(block).map_err(|e| e.field("invalid endnote"))?;
+        (None, Some(note))
+    } else {
+        let heading = block_heading(block).map_err(|e| e.field("invalid block"))?;
+        (heading, None)
+    };
     let id =
         non_empty_string(block.get("id"), "block id").map_err(|e| e.field("invalid block id"))?;
     let fields = required(block, "text")
         .and_then(|text| object(text, "text"))
         .map_err(|e| e.field("invalid block text"))?;
     let paragraph = measured_text(fields, mode, measure)?;
+    if endnote.is_some() {
+        non_empty_string(fields.get("source"), "endnote source")
+            .map_err(|e| e.field("invalid endnote"))?;
+    }
     Ok(DocumentBlock {
         id,
         paragraph,
         heading,
+        endnote,
     })
 }
 
@@ -1922,6 +1983,9 @@ pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, Validati
             "a block heading needs a page grid",
         ));
     }
+    if input.grid.is_none() && input.blocks.iter().any(|block| block.endnote.is_some()) {
+        return Err(ValidationError::message("an endnote needs a page grid"));
+    }
     check_anchors(&input)?;
     Ok(input)
 }
@@ -1938,12 +2002,24 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
     {
         return Err("duplicate block identifier".into());
     }
-    if input.notes.is_empty() && input.figures.is_empty() && input.tables.is_empty() {
+    if input.notes.is_empty()
+        && input.figures.is_empty()
+        && input.tables.is_empty()
+        && input.blocks.iter().all(|block| block.endnote.is_none())
+    {
         return Ok(());
     }
     let mut marks = BTreeSet::new();
     for block in &input.blocks {
         if block.heading.is_some() {
+            continue;
+        }
+        if let Some((mark, _)) = block.endnote {
+            if !marks.contains(&mark) {
+                return Err(
+                    "an endnote must reference the start of an earlier body cluster".into(),
+                );
+            }
             continue;
         }
         let fields = object(&block.paragraph, "text")?;
@@ -3197,12 +3273,16 @@ struct Footnotes<'a> {
     ids: BTreeSet<&'a str>,
     body: BTreeSet<&'a str>,
     last: Option<Part<'a>>,
+    endnote: Option<Part<'a>>,
 }
 
 impl<'a> Footnotes<'a> {
     fn body_line(&mut self, id: &'a str, line: &Value, at: Address) -> Result<(), ValidationError> {
         if self.ids.contains(id) || self.last.as_ref().is_some_and(|last| last.at == at) {
             return Err("invalid body line after a footnote".into());
+        }
+        if self.endnote.take().is_some_and(|part| part.next.is_some()) {
+            return Err("interrupted endnote".into());
         }
         self.body.insert(id);
         let line = object(line, "body line")?;
@@ -3217,10 +3297,11 @@ impl<'a> Footnotes<'a> {
     fn verify_link(
         &mut self,
         part: &Part<'a>,
-        start: usize,
-        previous: Option<Address>,
+        (start, previous): (usize, Option<Address>),
+        endnote: bool,
     ) -> Result<(), ValidationError> {
-        if let Some(last) = &self.last {
+        let prior = if endnote { &self.endnote } else { &self.last };
+        if let Some(last) = prior {
             if last.id == part.id {
                 let moved = last.at != part.at;
                 if last.mark != part.mark
@@ -3247,6 +3328,35 @@ impl<'a> Footnotes<'a> {
         Ok(())
     }
 
+    fn endnote(
+        &mut self,
+        row: &'a Map<String, Value>,
+        data: &'a Value,
+        (id, at): (&'a str, Address),
+    ) -> Result<(), ValidationError> {
+        if row.contains_key("footnote") || self.last.as_ref().is_some_and(|part| part.at == at) {
+            return Err("endnote outside the body".into());
+        }
+        positive_i32(row.get("measure"), "endnote measure")?;
+        let fields = object(data, "endnote")?;
+        only_fields(fields, &["anchor", "previous", "next"], "endnote")?;
+        let mark = read_anchor(required(fields, "anchor")?)?;
+        let line = object(required(row, "line")?, "endnote line")?;
+        let (start, end) = range(required(line, "range")?, "endnote range")?;
+        let next = continuation(required(fields, "next")?)?;
+        let previous = continuation(required(fields, "previous")?)?;
+        let part = Part {
+            id,
+            mark,
+            at,
+            next,
+            end,
+        };
+        self.verify_link(&part, (start, previous), true)?;
+        self.endnote = Some(part);
+        Ok(())
+    }
+
     fn record(&mut self, row: &'a Map<String, Value>) -> Result<(), ValidationError> {
         let at = (
             offset(row.get("page"), "page")?,
@@ -3257,6 +3367,9 @@ impl<'a> Footnotes<'a> {
             return Ok(());
         }
         let line = required(row, "line")?;
+        if let Some(note) = row.get("endnote") {
+            return self.endnote(row, note, (id, at));
+        }
         let Some(data) = row.get("footnote") else {
             return self.body_line(id, line, at);
         };
@@ -3286,17 +3399,27 @@ impl<'a> Footnotes<'a> {
             next,
             end,
         };
-        self.verify_link(&part, start, continuation(required(fields, "previous")?)?)?;
+        self.verify_link(
+            &part,
+            (start, continuation(required(fields, "previous")?)?),
+            false,
+        )?;
         self.last = Some(part);
         Ok(())
     }
 }
 
 fn validate_footnotes(lines: &[Value]) -> Result<(), ValidationError> {
-    if lines.iter().any(|row| row.get("footnote").is_some()) {
+    if lines
+        .iter()
+        .any(|row| row.get("footnote").is_some() || row.get("endnote").is_some())
+    {
         let mut notes = Footnotes::default();
         for row in lines {
             notes.record(object(row, "document line")?)?;
+        }
+        if notes.endnote.is_some_and(|part| part.next.is_some()) {
+            return Err("dangling endnote continuation".into());
         }
         if notes.last.is_some_and(|part| part.next.is_some()) {
             return Err("dangling footnote continuation".into());
@@ -3360,6 +3483,7 @@ fn validate_document_rows(
                     "x",
                     "y",
                     "footnote",
+                    "endnote",
                     "measure",
                     "interlinear_before",
                 ],

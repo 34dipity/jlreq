@@ -851,11 +851,21 @@ type heading_start = Auto | Column | Page | Recto | Verso
 type column_span = { breadth : int; requested : int option }
 type block_heading = { slots : int; move_even : bool; boundary : heading_start; across : column_span option }
 type inline_title = { cut : bool; clearance : int option; spacing : (int * int) option; compact : bool }
-type heading = Heading of block_heading | Shared of inline_title
+type endnote = {
+  anchor_id : string;
+  anchor_byte : int64;
+  cells : int option;
+  indent : int;
+  end_gap : int option;
+}
+type block_role = Heading of block_heading | Shared of inline_title | Endnote of endnote
+
+let is_endnote = function Some (Endnote _) -> true | Some (Heading _ | Shared _) | None -> false
+let is_heading = function Some (Heading _ | Shared _) -> true | Some (Endnote _) | None -> false
 
 let spanning = function
   | Some (Heading group) -> group.across
-  | Some (Shared _) | None -> None
+  | Some (Shared _ | Endnote _) | None -> None
 
 let fits_columns grid heading =
   match spanning heading with
@@ -864,7 +874,7 @@ let fits_columns grid heading =
 
 let span_width grid span = grid.measure + (span.breadth-1)*grid.column_step
 
-let shared = function Some (Shared _) -> true | Some (Heading _) | None -> false
+let shared = function Some (Shared _) -> true | Some (Heading _ | Endnote _) | None -> false
 
 let title_ranges title paragraph =
   let clusters = paragraph.Paragraph.text.Model.clusters in
@@ -929,6 +939,7 @@ let place_heading grid start title paragraph rows =
     | Heading group ->
       let first = if Option.is_some group.across then Some start else heading_first grid start group in
       Option.map (fun position -> position,(group.slots,0,leading)) first
+    | Endnote _ -> None
     | Shared shared_title -> Some (start,title_frame grid shared_title paragraph (snd start)) in
   match settings with
   | None -> None
@@ -1211,9 +1222,30 @@ let request_of_json ?(number = 1) (envelope : Json.t) : request =
 let document_field number reason read =
   try measured_field reason read with Invalid message -> fail "line %d: %s" number message
 
+let anchor_offset anchor =
+  match Json.integer_value (required "anchor" anchor "offset") with
+  | Some value when Int64.compare value 0L >= 0 -> value
+  | Some _ | None -> fail "invalid anchor offset"
+
+let read_endnote value =
+  closed "endnote" value ["kind";"id";"text";"anchor";"first_line_characters";"continuation_indent";"line_gap"];
+  let anchor = required "endnote" value "anchor" in
+  closed "anchor" anchor ["block_id";"offset"];
+  let anchor_id = string_field "anchor" anchor "block_id" in
+  if String.equal anchor_id "" then fail "empty endnote anchor";
+  let anchor_byte = anchor_offset anchor in
+  let field key = Option.map (non_negative key) (object_field "endnote" value key) in
+  let cells = field "first_line_characters" in
+  let indent = Option.value ~default:2 (field "continuation_indent") in
+  if cells = Some 0 || (indent <> 1 && indent <> 2) then fail "invalid endnote length";
+  Endnote {anchor_id;anchor_byte;cells;indent;end_gap=field "line_gap"}
+
 let document_block number mode measure value =
-  let heading = document_field number "invalid block" (fun () ->
-    match string_field "block" value "kind" with
+  let kind = document_field number "invalid block" (fun () -> string_field "block" value "kind") in
+  let reason = if String.equal kind "endnote" then "invalid endnote" else "invalid block" in
+  let heading = document_field number reason (fun () ->
+      match kind with
+      | "endnote" -> Some (read_endnote value)
     | "paragraph" ->
       closed "paragraph" value [ "id"; "kind"; "text" ];
       None
@@ -1278,7 +1310,9 @@ let document_block number mode measure value =
     Json.Object (("line_extent", Json.of_int measure) :: ("writing_mode", Json.String mode) :: fields)
   in
   (try measured_fields request with Invalid reason -> fail "line %d: %s" number reason);
-  (id, (heading, String.length (string_field "request" request "source"), request))
+  let length = String.length (string_field "request" request "source") in
+  if length = 0 && is_endnote heading then fail "line %d: invalid endnote" number;
+  (id,(heading,length,request))
 
 let build_block request =
   match paragraph_of_json request with
@@ -1289,10 +1323,6 @@ module Block_ids = Set.Make (String)
 
 let compose_paragraph (paragraph, style) = Pipeline.compose paragraph style
 
-let anchor_offset anchor =
-  match Json.integer_value (required "anchor" anchor "offset") with
-  | Some value when Int64.compare value 0L >= 0 -> value
-  | Some _ | None -> fail "invalid anchor offset"
 
 type note_mark = { target : string; byte : int64; inset : int; source_end : int }
 type marked_line = { key : string; item : Layout.line; mark : note_mark }
@@ -1518,6 +1548,31 @@ let note_depth first one =
 
 let reserved_depth paragraph line =
   min 2147483647 (line.Layout.block_extent - Pipeline.interlinear_before paragraph line)
+
+let endnote_gap grid note =
+  Option.value ~default:((grid.line_step - grid.em + 1) / 2) note.end_gap
+
+let endnote_slots grid depth =
+  (depth + grid.line_step - grid.em + grid.line_step - 1) / grid.line_step
+
+let endnote_strip grid paragraph note (column,slot,total,bands,limits,prior,_,room,_) slice_start slice_end depth =
+  let cell = paragraph.Paragraph.text.Model.size.Model.inline in
+  let target = max 0 (grid.measure - 2*grid.em) in
+  let lower = target / cell and rest = target mod cell in
+  let nearest = if rest > cell - rest && (lower+1)*cell <= grid.measure then lower+1 else max 1 lower in
+  let first = Option.value ~default:nearest note.cells * cell in
+  let available = if total = 0 then first else first - note.indent*cell in
+  let row = if prior = 0 then List.fold_left (fun n (_,edge,_,_) -> max n edge) slot bands
+            else slot - endnote_slots grid prior in
+  let taken = prior + depth + (if prior = 0 then 0 else endnote_gap grid note) in
+  let stop = row + endnote_slots grid taken in
+  if first > grid.measure || available <= 0 || row < 0 || stop > grid.capacity || vacancy grid stop room < 0 then None
+  else
+    let pending = List.filter (fun n -> n > total+1) limits in
+    let shift = grid.measure - available in
+    let state = column,stop,total+1,[],pending,taken,false,room,false in
+    let cut = {slice_start;slice_end;absolute=column;row;shift;available;images=[];notes=[];tables=[]} in
+    Some (state,cut)
 
 let shared_strip grid paragraph style (title : inline_title) (column,slot,total,bands,limits,_,_,room,_) slice_start slice_end is_last =
   let ranges = title_ranges title paragraph in
@@ -1820,7 +1875,7 @@ let page_search grid inputs registrations tables =
             let turning = Option.is_some (spanning heading) in
             let action = match heading with
               | Some (Heading group) -> Option.bind group.across (fun span -> turn_columns grid columns booked group span (column,used))
-              | None | Some (Shared _) -> None in
+              | None | Some (Shared _ | Endnote _) -> None in
             let rec offer i =
               let start = candidates.(index) and finish = candidates.(i) in
               let is_last = i = last and line_index = total in
@@ -1833,6 +1888,8 @@ let page_search grid inputs registrations tables =
                 let attempt proposed =
                   let at = below_heading columns proposed in
                   let opened = match heading with
+                    | Some (Endnote note) -> endnote_strip grid paragraph note at (offset index) (offset i) depth
+                        |> Option.map (fun (state,cut) -> state,cut,space)
                     | Some (Shared title) -> shared_strip grid paragraph style title at (offset index) (offset i) is_last
                         |> Option.map (fun (state,cut) -> state,cut,space)
                     | Some (Heading group) ->
@@ -1877,7 +1934,7 @@ let page_search grid inputs registrations tables =
                            cut.notes = [] && cut.images = [] && relative = [] && not tab &&
                            Option.is_none remaining && Option.is_none reserved in
                          let next_columns =
-                           if not has_spans || Option.is_some heading && not is_last then columns
+                           if not has_spans || is_heading heading && not is_last then columns
                            else remember_columns grid upcoming.(source) columns action clear (cut.absolute,cut.row) after in
                          ((after,(if tab then [] else history),reserved,next_columns),row,charge,shift))) in
                   match found with
@@ -1903,6 +1960,7 @@ let page_search grid inputs registrations tables =
                 attempt (column,slot,total,bands,(if carried then pending else limits),prior,keep,room,false);
                 let allow = match heading with
                   | None -> (slot > 0 || Option.is_some room) && not keep
+                  | Some (Endnote _) -> (used > 0 || Option.is_some room) && not keep
                   | Some (Shared _) -> prior = 0 && (used > 0 || Option.is_some room)
                   | Some (Heading group) -> not turning && prior = 0 && (used > 0 || Option.is_some room) && (Option.is_some booked || group.boundary = Auto) in
                 if allow then attempt (column+1,(if adjacent then reserved_slot else 0),total,[],pending,0,false,None,false);
@@ -1965,6 +2023,33 @@ let render_column grid ordinal (before,following) foot =
   in
   lower ((grid.capacity * grid.line_step) - gap) [] foot
 
+let place_endnote grid note pairs =
+  let gap = endnote_gap grid note in
+  let anchor = Json.Object [("block_id", Json.String note.anchor_id);("offset", Json.Int note.anchor_byte)] in
+  let address n = Json.Array [Json.of_int (n/grid.columns+1);Json.of_int (n mod grid.columns)] in
+  let rec take column depth group = function
+    | ((cut,(size,_)) as entry)::rest when cut.absolute = column ->
+        take column (depth + size + gap) (entry::group) rest
+    | rest -> depth - gap,List.rev group,rest in
+  let rec place previous acc = function
+    | [] -> List.rev acc
+    | (first,_)::_ as rows ->
+      let column = first.absolute in
+      let total,group,rest = take column 0 [] rows in
+      let next = match rest with [] -> Json.Null | (cut,_)::_ -> address cut.absolute in
+      let start = if first.row + endnote_slots grid total = grid.capacity
+                  then column_depth grid - total else first.row * grid.line_step in
+      let draw (at,placed) (cut,(size,fields)) =
+        let before = if at = start then previous else Json.Null in
+        let after = if at + size = start + total then next else Json.Null in
+        let link = Json.Object [("anchor",anchor);("previous",before);("next",after)] in
+        let row = position_row ~inset:cut.shift grid column at size
+            (("measure",Json.of_int cut.available)::("endnote",link)::fields) in
+        at+size+gap,row::placed in
+      let _,finished = List.fold_left draw (start,acc) group in
+      place (address column) finished rest in
+  place Json.Null [] pairs
+
 let paginated_response grid geometry paragraphs pictures footnotes tables =
   let refuse key code range =
     Json.Object [("refusal",Json.Object [("block_id",Json.String key);("code",Json.String code);
@@ -1984,7 +2069,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
       let ordered = Option.value ~default:[] (By_id.find_opt key plates)
         |> List.stable_sort (fun a b -> compare a.offset b.offset) in
       let length = String.length paragraph.Paragraph.text.Model.source in
-      if Option.is_some heading && (length = 0 || not (fits_columns grid heading)) then
+      if is_heading heading && (length = 0 || not (fits_columns grid heading)) then
         Error (refuse key "layout.heading-does-not-fit" (0,length))
       else prepare ((key,heading,paragraph,style,ordered)::acc) rest in
   let headings = List.fold_left (fun acc (key,(group,_,_)) ->
@@ -2033,10 +2118,11 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
      | Error (_,Some id) -> refuse id "layout.table-does-not-fit" (0,0)
      | Error (index,None) ->
        let key,heading,paragraph,_,_ = sources.(index) in
-       let code = if Option.is_some heading then "layout.heading-does-not-fit" else "layout.line-does-not-fit" in
+       let code = if is_heading heading then "layout.heading-does-not-fit" else "layout.line-does-not-fit" in
        refuse key code (0,String.length paragraph.Paragraph.text.Model.source)
      | Ok groups ->
        let sharing = Array.exists (fun (_,title,_,_,_) -> shared title) sources in
+       let ends = Array.exists (fun (_,role,_,_,_) -> is_endnote role) sources in
        let render index steps =
          let key,heading,paragraph,style,_ = sources.(index) in
          let cuts = Array.of_list (List.map (fun step -> step.slice_start,step.slice_end,step.available) steps) in
@@ -2060,14 +2146,17 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
            List.map (picture step.absolute) step.images @ (main::step.tables) in
          let rows = match heading,steps with
            | None,_ -> List.concat (List.map2 row steps output.Layout.lines)
-           | Some group,first::_ ->
+           | Some (Endnote note),_ ->
+             let pairs = List.map2 (fun step line -> step,(depth line,text_fields line)) steps output.Layout.lines in
+             place_endnote grid note pairs
+           | Some ((Heading _ | Shared _) as group),first::_ ->
              let measure = if Option.is_some (spanning heading) then [("measure",Json.of_int first.available)] else [] in
              let fields = List.map (fun line ->
                depth line, text_fields line @ measure) output.Layout.lines in
              (match place_heading grid (first.absolute,first.row) group paragraph fields with
               | Some rows -> rows @ List.concat_map (fun step -> step.tables) steps
               | None -> fail "invalid heading positions")
-           | Some _,[] -> fail "missing heading" in
+           | Some (Heading _ | Shared _),[] -> fail "missing heading" in
          let tag d = Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic d)] in
          let shallow = List.for_all (fun one -> depth one <= grid.em) output.Layout.lines in
          (rows, List.map tag output.Layout.diagnostics), (heading,steps,shallow) in
@@ -2075,7 +2164,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
        let placed, reports = List.split data in
        let finish start size shallow rows =
          match start with
-         | Some first when not sharing && List.is_empty pictures && List.is_empty footnotes && List.is_empty tables && grid.orphan_lines = 1 && grid.widow_lines = 1 && shallow ->
+         | Some first when not (sharing || ends) && List.is_empty pictures && List.is_empty footnotes && List.is_empty tables && grid.orphan_lines = 1 && grid.widow_lines = 1 && shallow ->
            balance_ending grid first (advance grid first size) rows
          | Some _ | None -> rows in
        let gather (start,size,shallow,rows,protected) part (heading,cuts,fits) =
@@ -2086,7 +2175,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
              | None,first::_ -> Some (first.absolute,first.row)
              | _ -> start in
            begin_at, size+List.length eligible, shallow && fits, List.rev_append part rows,protected
-         | Some (Shared _) -> None,0,true,List.rev_append part rows,protected
+         | Some (Shared _ | Endnote _) -> None,0,true,List.rev_append part rows,protected
          | Some (Heading group) ->
            let protected,full = match group.across,cuts with
              | Some span,first::_ ->
@@ -2150,11 +2239,15 @@ let valid_marks blocks notes pictures tables =
     List.fold_left (fun acc cluster ->
       let first, _ = range_field "cluster" cluster "range" in Source_offsets.add (Int64.of_int first) acc)
       Source_offsets.empty (array_field "text" text "clusters") in
-  let anchors = List.fold_left (fun acc block ->
-    if string_field "block" block "kind" = "paragraph" then
-      By_id.add (string_field "block" block "id") (firsts (required "block" block "text")) acc
-    else acc)
-      By_id.empty blocks in
+  let anchors = List.fold_left (fun acc (key,(role,_,text)) ->
+    match role with
+    | None -> By_id.add key (firsts text) acc
+    | Some (Heading _ | Shared _) -> acc
+    | Some (Endnote note) ->
+      match By_id.find_opt note.anchor_id acc with
+      | Some seen when Source_offsets.mem note.anchor_byte seen -> acc
+      | Some _ | None -> fail "an endnote must reference the start of an earlier body cluster")
+    By_id.empty blocks in
   List.iter (fun pic ->
     match By_id.find_opt pic.paragraph_id anchors with
     | Some seen when Source_offsets.mem pic.offset seen -> ()
@@ -2318,13 +2411,15 @@ let document_response number body =
   let tables = List.map (fun table ->
     if Option.is_none plan then fail "line %d: a table requires a page" number;
     field "invalid table" (fun () -> read_table table)) (items "tables") in
-  if Option.is_none plan && List.exists (fun (_, (h, _, _)) -> Option.is_some h) paragraphs
+  if Option.is_none plan && List.exists (fun (_, (h, _, _)) -> is_heading h) paragraphs
   then fail "line %d: a block heading needs a page grid" number;
+  let ends = List.exists (fun (_, (role, _, _)) -> is_endnote role) paragraphs in
+  if Option.is_none plan && ends then fail "line %d: an endnote needs a page grid" number;
   let ids = List.map fst paragraphs @ List.map (fun (key,_,_) -> key) footnotes
     @ List.map (fun pic -> pic.picture_id) pictures @ List.map (fun item -> item.table_id) tables in
   if Block_ids.cardinal (Block_ids.of_list ids) <> List.length ids then fail "duplicate block identifier";
-  if not (List.is_empty footnotes && List.is_empty pictures && List.is_empty tables) then
-    valid_marks blocks footnotes pictures tables;
+  if ends || not (List.is_empty footnotes && List.is_empty pictures && List.is_empty tables) then
+    valid_marks paragraphs footnotes pictures tables;
   let paragraphs = List.map (fun (id,(heading,length,request)) ->
     id, (heading, length, build_block request)) paragraphs in
   let footnotes = List.map (fun (id,mark,request) ->

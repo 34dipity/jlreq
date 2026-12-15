@@ -59,7 +59,8 @@
               {"$ref": "#/$defs/paragraph"},
               {"$ref": "#/$defs/heading"},
               {"$ref": "#/$defs/runInHeading"},
-              {"$ref": "#/$defs/cutInHeading"}
+              {"$ref": "#/$defs/cutInHeading"},
+              {"$ref": "#/$defs/endnote"}
             ]
           }
         },
@@ -180,6 +181,20 @@
         "anchor": {"$ref": "#/$defs/anchor"},
         "kind": {"const": "footnote"},
         "text": {"$ref": "#/$defs/measuredText", "properties": {"source": {"minLength": 1}}}
+      }
+    },
+    "endnote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "anchor", "kind", "text"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "anchor": {"$ref": "#/$defs/anchor"},
+        "kind": {"const": "endnote"},
+        "text": {"$ref": "#/$defs/measuredText", "properties": {"source": {"minLength": 1}}},
+        "first_line_characters": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+        "continuation_indent": {"enum": [1, 2]},
+        "line_gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"}
       }
     },
     "illustration": {
@@ -339,8 +354,10 @@
         "line": {"$ref": "protocol.schema.json#/$defs/line"},
         "measure": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
         "footnote": {"$ref": "#/$defs/footnote"},
-        "interlinear_before": {"$ref": "protocol.schema.json#/$defs/positiveI32"}
-      }
+        "interlinear_before": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
+        "endnote": {"$ref": "#/$defs/placedEndnote"}
+      },
+      "dependentSchemas": {"endnote": {"required": ["measure"], "not": {"required": ["footnote"]}}}
     },
     "columnAddress": {
       "type": "array",
@@ -357,6 +374,16 @@
         "previous": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/columnAddress"}]},
         "next": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/columnAddress"}]},
         "rule": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/separator"}]}
+      }
+    },
+    "placedEndnote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["anchor", "previous", "next"],
+      "properties": {
+        "anchor": {"$ref": "#/$defs/anchor"},
+        "previous": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/columnAddress"}]},
+        "next": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/columnAddress"}]}
       }
     },
     "separator": {

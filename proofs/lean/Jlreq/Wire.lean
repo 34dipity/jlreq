@@ -2666,4 +2666,73 @@ private theorem delivery_pairs_witness :
   delivery_pairs (fun _ _ => .inr "{}") [[32],[10,123,125,10],[255]] [[32,10,123],[125],[10,255]]
     [[32,10],[123,125,10],[255]] [[32,10,123,125,10,255]] rfl rfl rfl
 
+/-- Only ordinary paragraphs supply cluster starts for endnotes. -/
+def markBlock (entry : (String × Bool × List (Nat × Nat)) × Option (String × Nat)) :
+    List (String × Nat) :=
+  if entry.2.isSome then [] else bodyMarks [entry.1]
+
+/-- Inspect the endnote anchor before adding any marks from later blocks. -/
+def endnoteTargets (seen : List (String × Nat)) :
+    List ((String × Bool × List (Nat × Nat)) × Option (String × Nat)) → Bool
+  | [] => true
+  | item :: tail =>
+    (item.2.all fun hit => decide (hit ∈ seen)) && endnoteTargets (seen ++ markBlock item) tail
+
+/-- Each accepted endnote selects a cluster start supplied strictly before the note. -/
+theorem earlier_endnotes (seen : List (String × Nat))
+    (blocks : List ((String × Bool × List (Nat × Nat)) × Option (String × Nat))) :
+    endnoteTargets seen blocks = true ↔
+      ¬ ∃ front item back hit, blocks = front ++ item :: back ∧
+        item.2 = some hit ∧ hit ∉ seen ++ front.flatMap markBlock := by
+  simp only [not_exists, not_and, Decidable.not_not]
+  induction blocks generalizing seen with
+  | nil =>
+    constructor
+    · intro _ front item back _ h
+      cases front <;> cases h
+    · intro _
+      rfl
+  | cons first rest ih =>
+    rw [endnoteTargets, Bool.and_eq_true, ih]
+    constructor
+    · rintro ⟨ok, next⟩ front item back hit split target
+      cases front with
+      | nil =>
+        simp at split
+        obtain ⟨rfl,rfl⟩ := split
+        simpa [target] using ok
+      | cons head tail =>
+        simp at split
+        obtain ⟨rfl,eq⟩ := split
+        simpa [List.append_assoc] using next tail item back hit eq target
+    · intro all
+      constructor
+      · cases target : first.2 with
+        | none => rfl
+        | some hit => simpa using all [] first rest hit rfl target
+      · intro front item back hit eq target
+        simpa [List.append_assoc] using
+          all (first :: front) item back hit (by simp [eq]) target
+
+/-- A note follows the paragraph that contains the reference. -/
+private theorem earlier_endnotes_witness :
+    endnoteTargets [] [(("p",false,[(0,3)]),none),(("n",false,[(0,3)]),some ("p",0))] = true ↔
+      ¬ ∃ front item back hit,
+        [(("p",false,[(0,3)]),none),(("n",false,[(0,3)]),some ("p",0))] = front ++ item :: back ∧
+        item.2 = some hit ∧ hit ∉ ([] : List (String × Nat)) ++ front.flatMap markBlock :=
+  earlier_endnotes [] [(("p",false,[(0,3)]),none),(("n",false,[(0,3)]),some ("p",0))]
+
+/-- An endnote never contributes an anchor even when it follows a marked body. -/
+theorem endnote_source (key : String) (heading : Bool) (spans : List (Nat × Nat))
+    (mark : Option (String × Nat)) (offset : Nat) :
+    (key,offset) ∈ markBlock ((key,heading,spans),mark) ↔
+      mark = none ∧ heading = false ∧ ∃ stop, (offset,stop) ∈ spans := by
+  cases mark <;> cases heading <;> simp [markBlock,body_targets]
+
+/-- A three-byte cluster in a note cannot become a body reference. -/
+private theorem endnote_source_witness :
+    ("n",0) ∈ markBlock (("n",false,[(0,3)]),some ("p",0)) ↔
+      some ("p",0) = none ∧ false = false ∧ ∃ stop, (0,stop) ∈ [(0,3)] :=
+  endnote_source "n" false [(0,3)] (some ("p",0)) 0
+
 end Jlreq.Wire

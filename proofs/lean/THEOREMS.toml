@@ -2937,6 +2937,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.earlier_endnotes"
+module = "Jlreq.Wire"
+statement = "(seen : List (String × Nat)) (blocks : List ((String × Bool × List (Nat × Nat)) × Option (String × Nat))) : endnoteTargets seen blocks = true ↔ ¬ ∃ front item back hit, blocks = front ++ item :: back ∧ item.2 = some hit ∧ hit ∉ seen ++ front.flatMap markBlock"
+type = "∀ (seen : List.{0} (Prod.{0, 0} String Nat)) (blocks : List.{0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)))), Iff (@Eq.{1} Bool (Jlreq.Wire.endnoteTargets seen blocks) Bool.true) (Not (@Exists.{1} (List.{0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)))) fun (front : List.{0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)))) => @Exists.{1} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat))) fun (item : Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat))) => @Exists.{1} (List.{0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)))) fun (back : List.{0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)))) => @Exists.{1} (Prod.{0, 0} String Nat) fun (hit : Prod.{0, 0} String Nat) => And (@Eq.{1} (List.{0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)))) blocks (@HAppend.hAppend.{0, 0, 0} (List.{0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)))) (List.{0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)))) (List.{0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)))) (@instHAppendOfAppend.{0} (List.{0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)))) (@List.instAppend.{0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat))))) front (@List.cons.{0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat))) item back))) (And (@Eq.{1} (Option.{0} (Prod.{0, 0} String Nat)) (@Prod.snd.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)) item) (@Option.some.{0} (Prod.{0, 0} String Nat) hit)) (Not (@Membership.mem.{0, 0} (Prod.{0, 0} String Nat) (List.{0} (Prod.{0, 0} String Nat)) (@List.instMembership.{0} (Prod.{0, 0} String Nat)) (@HAppend.hAppend.{0, 0, 0} (List.{0} (Prod.{0, 0} String Nat)) (List.{0} (Prod.{0, 0} String Nat)) (List.{0} (Prod.{0, 0} String Nat)) (@instHAppendOfAppend.{0} (List.{0} (Prod.{0, 0} String Nat)) (@List.instAppend.{0} (Prod.{0, 0} String Nat))) seen (@List.flatMap.{0, 0} (Prod.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat))) (Prod.{0, 0} String Nat) Jlreq.Wire.markBlock front)) hit)))))"
+model = "Jlreq.Wire.endnoteTargets"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.earlier_endnotes_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.endnote_source"
+module = "Jlreq.Wire"
+statement = "(key : String) (heading : Bool) (spans : List (Nat × Nat)) (mark : Option (String × Nat)) (offset : Nat) : (key,offset) ∈ markBlock ((key,heading,spans),mark) ↔ mark = none ∧ heading = false ∧ ∃ stop, (offset,stop) ∈ spans"
+type = "∀ (key : String) (heading : Bool) (spans : List.{0} (Prod.{0, 0} Nat Nat)) (mark : Option.{0} (Prod.{0, 0} String Nat)) (offset : Nat), Iff (@Membership.mem.{0, 0} (Prod.{0, 0} String Nat) (List.{0} (Prod.{0, 0} String Nat)) (@List.instMembership.{0} (Prod.{0, 0} String Nat)) (Jlreq.Wire.markBlock (@Prod.mk.{0, 0} (Prod.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)))) (Option.{0} (Prod.{0, 0} String Nat)) (@Prod.mk.{0, 0} String (Prod.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat))) key (@Prod.mk.{0, 0} Bool (List.{0} (Prod.{0, 0} Nat Nat)) heading spans)) mark)) (@Prod.mk.{0, 0} String Nat key offset)) (And (@Eq.{1} (Option.{0} (Prod.{0, 0} String Nat)) mark (@Option.none.{0} (Prod.{0, 0} String Nat))) (And (@Eq.{1} Bool heading Bool.false) (@Exists.{1} Nat fun (stop : Nat) => @Membership.mem.{0, 0} (Prod.{0, 0} Nat Nat) (List.{0} (Prod.{0, 0} Nat Nat)) (@List.instMembership.{0} (Prod.{0, 0} Nat Nat)) spans (@Prod.mk.{0, 0} Nat Nat offset stop))))"
+model = "Jlreq.Wire.markBlock"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.endnote_source_witness"
+rust = "check_anchors"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

@@ -4556,7 +4556,10 @@ mod tests {
                     "if actual.as_ref().unwrap_or(&Value::Null) != dimensions",
                     "if actual.as_ref().unwrap_or(&Value::Null) == dimensions",
                 ),
-                ("verify_link(&part, start,", "verify_link(&part, 0,"),
+                (
+                    "(start, continuation(required(fields,",
+                    "(0, continuation(required(fields,",
+                ),
                 (
                     "last.next != moved.then_some(part.at)",
                     "last.next == moved.then_some(part.at)",
@@ -6641,6 +6644,101 @@ mod tests {
                 "free = free.checked_sub(*line)?;",
             ),
         ]);
+    }
+
+    #[test]
+    fn endnotes_bind_their_format_and_earlier_body_mark() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    "1 => format = format.with_single_cell_indent()",
+                    "2 => format = format.with_single_cell_indent()",
+                ),
+                (
+                    ".with_first_line_characters(cells)",
+                    ".with_first_line_characters(1)",
+                ),
+                (
+                    "let mark = read_anchor(required(block, \"anchor\")?)?;",
+                    "let mark = (\"p\",0);",
+                ),
+                ("block.endnote.is_none()", "block.endnote.is_some()"),
+                ("if !marks.contains(&mark)", "if marks.contains(&mark)"),
+                ("if endnote.is_some() {", "if endnote.is_none() {"),
+                (
+                    "if endnote { &self.endnote } else { &self.last }",
+                    "if !endnote { &self.endnote } else { &self.last }",
+                ),
+                (
+                    "self.verify_link(&part, (start, previous), true)?;",
+                    "self.verify_link(&part, (0, previous), true)?;",
+                ),
+                (
+                    "notes.endnote.is_some_and(|part| part.next.is_some())",
+                    "notes.endnote.is_some_and(|part| part.next.is_none())",
+                ),
+                (
+                    "row.get(\"footnote\").is_some() || row.get(\"endnote\").is_some()",
+                    "row.get(\"footnote\").is_some() && row.get(\"endnote\").is_some()",
+                ),
+                (
+                    "return self.endnote(row, note, (id, at));",
+                    "return self.endnote(row, note, (\"n\", at));",
+                ),
+                (
+                    "positive_i32(row.get(\"measure\"), \"endnote measure\")?",
+                    "non_negative_i32(row.get(\"measure\"), \"endnote measure\")?",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn endnotes_keep_their_locations_and_both_links() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "return plan.with_endnote(index, note);",
+                "return plan.with_endnote(0, note);",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "address(index.checked_sub(1).and_then(|i| positions.get(i)), current)",
+                "address(index.checked_add(1).and_then(|i| positions.get(i)), current)",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "\"anchor\":{\"block_id\":target,\"offset\":offset},\"previous\":previous,\"next\":next",
+                "\"anchor\":{\"block_id\":target,\"offset\":offset},\"previous\":next,\"next\":previous",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "if block.endnote.is_some()",
+                "if block.endnote.is_none()",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn endnote_marks_come_from_the_earlier_body() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                (
+                    "if entry.2.isSome then [] else bodyMarks [entry.1]",
+                    "if entry.2.isSome then bodyMarks [entry.1] else []",
+                ),
+                (
+                    "(item.2.all fun hit => decide (hit ∈ seen))",
+                    "(item.2.all fun hit => decide (hit ∉ seen))",
+                ),
+                (
+                    "endnoteTargets (seen ++ markBlock item) tail",
+                    "endnoteTargets seen tail",
+                ),
+            ],
+        )]);
     }
 
     #[test]
