@@ -2261,7 +2261,7 @@ fn wire_document_checks_legacy_suite_rules_and_response_shapes() -> io::Result<(
 }
 
 #[test]
-fn wire_document_checks_refusal_ranges_before_recomputing() -> io::Result<()> {
+fn wire_document_checks_refusal_ranges_before_recomputing() {
     let request = json!({"writing_mode":"horizontal-tb","blocks":[],"line_extent":40});
     let mut record = document_message("refusal", "request", &request);
     record["rules"] = json!(["case"]);
@@ -2281,7 +2281,8 @@ fn wire_document_checks_refusal_ranges_before_recomputing() -> io::Result<()> {
         let valid = record.to_string();
         record["expected"]["refusal"]["range"] = json!(rejected);
         let input = format!("{valid}\n{record}\n{valid}\n");
-        let output = document_exchange("recorded-refusal", input.as_bytes())?;
+        let output =
+            document_exchange("recorded-refusal", input.as_bytes()).expect("recorded refusal");
         assert_eq!(output.status.code(), Some(2), "{code}");
         assert_eq!(utf8(&output.stdout), format!("{response}\n"), "{code}");
         assert_eq!(
@@ -2290,7 +2291,6 @@ fn wire_document_checks_refusal_ranges_before_recomputing() -> io::Result<()> {
             "{code}"
         );
     }
-    Ok(())
 }
 
 #[test]

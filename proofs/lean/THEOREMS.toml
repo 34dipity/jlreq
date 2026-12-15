@@ -3801,6 +3801,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.refusal_endpoints"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (kind : RefusalClass) (range : JsonDatum) : refusalEndpoints reader kind range = true ↔ ∃ a b : Int, range = .array [.number a,.number b] ∧ 0 ≤ a ∧ 0 ≤ b ∧ refusalSpan kind a b = true"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (kind : Jlreq.Wire.RefusalClass) (range : Jlreq.Wire.JsonDatum), Iff (@Eq.{1} Bool (Jlreq.Wire.refusalEndpoints reader kind range) Bool.true) (@Exists.{1} Int fun (a : Int) => @Exists.{1} Int fun (b : Int) => And (@Eq.{1} Jlreq.Wire.JsonDatum range (Jlreq.Wire.JsonDatum.array (@List.cons.{0} Jlreq.Wire.JsonDatum (Jlreq.Wire.JsonDatum.number a) (@List.cons.{0} Jlreq.Wire.JsonDatum (Jlreq.Wire.JsonDatum.number b) (@List.nil.{0} Jlreq.Wire.JsonDatum))))) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) a) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) b) (@Eq.{1} Bool (Jlreq.Wire.refusalSpan kind a b) Bool.true))))"
+model = "Jlreq.Wire.refusalEndpoints"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.refusal_endpoints_witness"
+rust = "validate_document_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.document_refusal"
+module = "Jlreq.Wire"
+statement = "(value : JsonDatum) : savedDocumentRefusal .rust value = savedDocumentRefusal .spec value ∧ savedDocumentRefusal .haskell value = savedDocumentRefusal .spec value ∧ savedDocumentRefusal .ocaml value = savedDocumentRefusal .spec value ∧ savedDocumentRefusal .racket value = savedDocumentRefusal .spec value"
+type = "∀ (value : Jlreq.Wire.JsonDatum), And (@Eq.{1} Bool (Jlreq.Wire.savedDocumentRefusal Jlreq.Wire.SavedReader.rust value) (Jlreq.Wire.savedDocumentRefusal Jlreq.Wire.SavedReader.spec value)) (And (@Eq.{1} Bool (Jlreq.Wire.savedDocumentRefusal Jlreq.Wire.SavedReader.haskell value) (Jlreq.Wire.savedDocumentRefusal Jlreq.Wire.SavedReader.spec value)) (And (@Eq.{1} Bool (Jlreq.Wire.savedDocumentRefusal Jlreq.Wire.SavedReader.ocaml value) (Jlreq.Wire.savedDocumentRefusal Jlreq.Wire.SavedReader.spec value)) (@Eq.{1} Bool (Jlreq.Wire.savedDocumentRefusal Jlreq.Wire.SavedReader.racket value) (Jlreq.Wire.savedDocumentRefusal Jlreq.Wire.SavedReader.spec value))))"
+model = "Jlreq.Wire.savedDocumentRefusal"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.document_refusal_witness"
+rust = "validate_document_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

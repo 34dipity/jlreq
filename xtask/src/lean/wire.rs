@@ -113,6 +113,8 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("ocaml_single_scalar", "one_char"),
         ("saved_line", "validate_line"),
         ("saved_paragraph", "validate_response"),
+        ("refusal_endpoints", "validate_document_response"),
+        ("document_refusal", "validate_document_response"),
         ("script_choice", "script_position"),
         ("script_default", "script_position"),
         ("script_edges", "place_attached_run"),
@@ -1789,9 +1791,7 @@ def racketBlank (chars : List Char) : Bool :=
 fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let production = required(tree, "crates/jlreq-conformance/src/validation.rs")?;
     primitives(production, IDENTITY)?;
-    suite_fields(model, production)?;
-    paragraph_fields(model, production)?;
-    recorded_pages(model, production)?;
+    recorded_fields(model, production)?;
     measured_fields(model, production)?;
     document_fields(model, production)?;
     primitives(production, ELEMENTS)?;
@@ -3995,6 +3995,13 @@ fn offset(value: Option<&Value>, name: &str) -> Result<usize, ValidationError> {
         .ok_or_else(|| format!("{name} must be a non-negative platform-sized integer"))?)
 }"#;
 
+fn recorded_fields(model: &Definitions, production: &str) -> Result<(), Error> {
+    suite_fields(model, production)?;
+    paragraph_fields(model, production)?;
+    recorded_pages(model, production)?;
+    document_outcome(model, production)
+}
+
 fn recorded_pages(model: &Definitions, production: &str) -> Result<(), Error> {
     for (side, grid) in [("==", "!="), ("==", "=="), ("!=", "!="), ("!=", "==")] {
         let source = RECORDED.replace("SIDE", side).replace("GRID", grid);
@@ -4571,9 +4578,89 @@ pub(crate) fn expected_grid(
         }
     }
     Ok(())
+}"#;
+
+fn document_outcome(model: &Definitions, production: &str) -> Result<(), Error> {
+    for operator in ["!=", "=="] {
+        if primitives(production, &DOCUMENT_RESPONSE.replace("HEADING", operator)).is_ok() {
+            return model.check(&DOCUMENT_REFUSAL.replace("HEADING", operator));
+        }
+    }
+    Err(Error::Unsupported("document refusal range"))
 }
 
-pub(crate) fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
+const DOCUMENT_REFUSAL: &str = r#"def refusalClass : Option JsonDatum → RefusalClass
+  | some (.text chars) =>
+    match String.ofList chars with
+    | "input.break-inside-construct" => .construct
+    | "layout.heading-does-not-fit" => .heading
+    | "layout.footnote-does-not-fit" | "layout.sidenote-does-not-fit"
+    | "layout.line-does-not-fit" => .passage
+    | "layout.illustration-does-not-fit" | "layout.table-does-not-fit"
+    | "layout.label-does-not-fit" => .object
+    | _ => .unknown
+  | _ => .unknown
+
+def refusalSpan (kind : RefusalClass) (a b : Int) : Bool :=
+  match kind with
+  | .construct => decide (a ≤ b)
+  | .heading => a == 0
+  | .passage => decide (a < b)
+  | .object => a == 0 && b == 0
+  | .unknown => false
+
+def rustPartialHeading (start : Int) : Bool :=
+  start HEADING 0
+
+def rustRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
+  decide (0 ≤ a) && decide (0 ≤ b) &&
+    match kind with
+    | .object => !decide ((a,b) ≠ (0,0))
+    | .passage => !decide (a ≥ b)
+    | .heading => !rustPartialHeading a
+    | .construct => !decide (a > b)
+    | _ => false
+
+def haskellRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
+  match kind with
+  | .object => decide ((a,b) = (0,0))
+  | _ => decide (0 ≤ a) && decide (a ≤ b) && refusalSpan kind a b
+
+def ocamlRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
+  decide (a ≥ 0) &&
+    match kind with
+    | .heading => a == 0 && decide (b ≥ 0)
+    | _ => refusalSpan kind a b
+
+def racketRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
+  decide (0 ≤ a) && decide (0 ≤ b) &&
+    match kind with
+    | .object => 0 == a && a == b
+    | _ => refusalSpan kind a b
+
+def refusalBounds (reader : SavedReader) (kind : RefusalClass) (a b : Int) : Bool :=
+  match reader with
+  | .rust => rustRefusalBounds kind a b
+  | .haskell => haskellRefusalBounds kind a b
+  | .ocaml => ocamlRefusalBounds kind a b
+  | .racket => racketRefusalBounds kind a b
+  | .spec => decide (0 ≤ a) && decide (0 ≤ b) && refusalSpan kind a b
+
+def refusalEndpoints (reader : SavedReader) (kind : RefusalClass) : SavedCheck
+  | .array [.number a,.number b] => refusalBounds reader kind a b
+  | _ => false
+
+def refusalDetail (reader : SavedReader) : SavedCheck
+  | .object fields =>
+    let kind := refusalClass (memberValue "code" fields)
+    savedRecord reader [("block_id",hasRuleText),("code",hasRuleText),
+      ("range",refusalEndpoints reader kind)] (.object fields)
+  | _ => false
+
+def savedDocumentRefusal (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("refusal",refusalDetail reader)]"#;
+
+const DOCUMENT_RESPONSE: &str = r#"pub(crate) fn validate_document_response(value: &Value) -> Result<(), ValidationError> {
     let response = object(value, "document response")?;
     if let Some(refusal) = response.get("refusal") {
         only_fields(response, &["refusal"], "document refusal")?;
@@ -4612,7 +4699,7 @@ pub(crate) fn validate_document_response(value: &Value) -> Result<(), Validation
         if body.get("code").and_then(Value::as_str) == Some("layout.heading-does-not-fit") {
             only_fields(&body, &["code", "range"], "heading refusal")?;
             let (start, _) = offset_pair(required(&body, "range")?, "heading range")?;
-            if start != 0 {
+            if start HEADING 0 {
                 return Err("partial heading refusal".into());
             }
             return Ok(());

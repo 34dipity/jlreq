@@ -6077,4 +6077,173 @@ private theorem saved_paragraph_witness :
       paragraphResult (.object [("lines".toList,.array []),("diagnostics".toList,.array [])]) :=
   saved_paragraph (.object [("lines".toList,.array []),("diagnostics".toList,.array [])])
 
+/-- A recorded refusal selects its range condition by the exact code string. -/
+inductive RefusalClass where
+  /-- A break inside a construct may refer to a single byte offset. -/
+  | construct
+  /-- A refused heading starts at the beginning of its block. -/
+  | heading
+  /-- A line or a note spans at least one byte. -/
+  | passage
+  /-- A figure, table or label has no source text. -/
+  | object
+  /-- Missing and unrecognized codes never describe a refusal. -/
+  | unknown
+
+/-- The protocol admits one input refusal and seven layout refusals. -/
+def refusalClass : Option JsonDatum → RefusalClass
+  | some (.text chars) =>
+    match String.ofList chars with
+    | "input.break-inside-construct" => .construct
+    | "layout.heading-does-not-fit" => .heading
+    | "layout.footnote-does-not-fit" | "layout.sidenote-does-not-fit"
+    | "layout.line-does-not-fit" => .passage
+    | "layout.illustration-does-not-fit" | "layout.table-does-not-fit"
+    | "layout.label-does-not-fit" => .object
+    | _ => .unknown
+  | _ => .unknown
+
+/-- The range requirement after both byte offsets have been checked. -/
+def refusalSpan (kind : RefusalClass) (a b : Int) : Bool :=
+  match kind with
+  | .construct => decide (a ≤ b)
+  | .heading => a == 0
+  | .passage => decide (a < b)
+  | .object => a == 0 && b == 0
+  | .unknown => false
+
+/-- Rust rejects a heading range that leaves out the start of the block. -/
+def rustPartialHeading (start : Int) : Bool :=
+  start != 0
+
+/-- Rust reads both offsets before checking the reason.
+The fallback reuses the ordered range of a paragraph refusal. -/
+def rustRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
+  decide (0 ≤ a) && decide (0 ≤ b) &&
+    match kind with
+    | .object => !decide ((a,b) ≠ (0,0))
+    | .passage => !decide (a ≥ b)
+    | .heading => !rustPartialHeading a
+    | .construct => !decide (a > b)
+    | _ => false
+
+/-- Haskell uses ordered offsets for text and compares the complete array for other objects. -/
+def haskellRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
+  match kind with
+  | .object => decide ((a,b) = (0,0))
+  | _ => decide (0 ≤ a) && decide (a ≤ b) && refusalSpan kind a b
+
+/-- OCaml checks the first offset once and the second inside the selected branch. -/
+def ocamlRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
+  decide (a ≥ 0) &&
+    match kind with
+    | .heading => a == 0 && decide (b ≥ 0)
+    | _ => refusalSpan kind a b
+
+/-- Racket tests the three-way equality for objects after reading two natural numbers. -/
+def racketRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
+  decide (0 ≤ a) && decide (0 ≤ b) &&
+    match kind with
+    | .object => 0 == a && a == b
+    | _ => refusalSpan kind a b
+
+/-- Dispatch a pair of integers to the selected reader. -/
+def refusalBounds (reader : SavedReader) (kind : RefusalClass) (a b : Int) : Bool :=
+  match reader with
+  | .rust => rustRefusalBounds kind a b
+  | .haskell => haskellRefusalBounds kind a b
+  | .ocaml => ocamlRefusalBounds kind a b
+  | .racket => racketRefusalBounds kind a b
+  | .spec => decide (0 ≤ a) && decide (0 ≤ b) && refusalSpan kind a b
+
+/-- A missing endpoint, a third endpoint or a non-integer invalidates the range. -/
+def refusalEndpoints (reader : SavedReader) (kind : RefusalClass) : SavedCheck
+  | .array [.number a,.number b] => refusalBounds reader kind a b
+  | _ => false
+
+/-- The endpoint checks include all sign restrictions, including the second heading endpoint. -/
+theorem refusal_endpoints (reader : SavedReader) (kind : RefusalClass) (range : JsonDatum) :
+    refusalEndpoints reader kind range = true ↔
+      ∃ a b : Int, range = .array [.number a,.number b] ∧
+        0 ≤ a ∧ 0 ≤ b ∧ refusalSpan kind a b = true := by
+  unfold refusalEndpoints
+  split
+  · next a b =>
+      have law : refusalBounds reader kind a b = true ↔
+          0 ≤ a ∧ 0 ≤ b ∧ refusalSpan kind a b = true := by
+        cases reader <;> cases kind <;>
+          simp [refusalBounds,rustRefusalBounds,rustPartialHeading,haskellRefusalBounds,
+            ocamlRefusalBounds,racketRefusalBounds,refusalSpan] <;> omega
+      rw [law]
+      constructor
+      · exact fun h => ⟨a,b,rfl,h⟩
+      · rintro ⟨x,y,eq,h⟩
+        cases eq
+        exact h
+  · next other =>
+      simp only [Bool.false_eq_true,false_iff]
+      rintro ⟨a,b,rfl,_⟩
+      exact other a b rfl
+
+/-- The full heading range starts at zero and may extend over a three-byte character. -/
+private theorem refusal_endpoints_witness :
+    refusalEndpoints .rust .heading (.array [.number 0,.number 3]) = true ↔
+      ∃ a b : Int, JsonDatum.array [.number 0,.number 3] = .array [.number a,.number b] ∧
+        0 ≤ a ∧ 0 ≤ b ∧ refusalSpan .heading a b = true :=
+  refusal_endpoints .rust .heading (.array [.number 0,.number 3])
+
+/-- The range predicate uses the code in the same three-field object as the block identifier. -/
+def refusalDetail (reader : SavedReader) : SavedCheck
+  | .object fields =>
+    let kind := refusalClass (memberValue "code" fields)
+    savedRecord reader [("block_id",hasRuleText),("code",hasRuleText),
+      ("range",refusalEndpoints reader kind)] (.object fields)
+  | _ => false
+
+/-- A refused document carries no grid, rows or diagnostics alongside the refusal. -/
+def savedDocumentRefusal (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("refusal",refusalDetail reader)]
+
+/-- Each reader accepts exactly the range selected by the code in the original record. -/
+private theorem same_detail (reader : SavedReader) : refusalDetail reader = refusalDetail .spec := by
+  have same (kind : RefusalClass) : refusalEndpoints reader kind = refusalEndpoints .spec kind := by
+    funext range
+    rw [Bool.eq_iff_iff,refusal_endpoints,refusal_endpoints]
+  funext value
+  cases value <;> try rfl
+  simp only [refusalDetail,same]
+  apply saved_fields
+  change ["block_id".toList,"code".toList,"range".toList].Nodup
+  decide
+
+/-- The record closes over a single refusal even when a layout would otherwise be valid. -/
+private theorem same_document_refusal (reader : SavedReader) :
+    savedDocumentRefusal reader = savedDocumentRefusal .spec := by
+  unfold savedDocumentRefusal
+  rw [same_detail reader]
+  funext value
+  exact saved_fields _ _ _ (by decide)
+
+/-- All four readers agree on the complete refusal, including malformed fields and unknown codes. -/
+theorem document_refusal (value : JsonDatum) :
+    savedDocumentRefusal .rust value = savedDocumentRefusal .spec value ∧
+    savedDocumentRefusal .haskell value = savedDocumentRefusal .spec value ∧
+    savedDocumentRefusal .ocaml value = savedDocumentRefusal .spec value ∧
+    savedDocumentRefusal .racket value = savedDocumentRefusal .spec value := by
+  simp only [same_document_refusal .rust,same_document_refusal .haskell,
+    same_document_refusal .ocaml,same_document_refusal .racket,and_self]
+
+/-- A table refusal has no text range. -/
+private def refusedTable : JsonDatum :=
+  .object [("refusal".toList,.object [("block_id".toList,.text "t".toList),
+    ("code".toList,.text "layout.table-does-not-fit".toList),("range".toList,.array [.number 0,.number 0])])]
+
+/-- Every reader accepts the same closed table refusal. -/
+private theorem document_refusal_witness :
+    savedDocumentRefusal .rust refusedTable = savedDocumentRefusal .spec refusedTable ∧
+    savedDocumentRefusal .haskell refusedTable = savedDocumentRefusal .spec refusedTable ∧
+    savedDocumentRefusal .ocaml refusedTable = savedDocumentRefusal .spec refusedTable ∧
+    savedDocumentRefusal .racket refusedTable = savedDocumentRefusal .spec refusedTable :=
+  document_refusal refusedTable
+
 end Jlreq.Wire
