@@ -141,12 +141,12 @@ let of_scalar (code : int) : string =
   encode buffer code;
   Buffer.contents buffer
 
-(** The single scalar [text] holds, or [None] if it holds none or more than one.
-
-    The protocol's [scalar] type -- an emphasis mark, a character tab stop's alignment character -- is a string of exactly one scalar, and the schema writes that bound in UTF-16 code units.
-    A scalar above the basic plane is two of those, so the check has to be made on scalars and not on lengths. *)
+(** Return the scalar only when a valid UTF-8 decoding consumes the entire string. *)
 let single_scalar (text : string) : int option =
-  match length text with
-  | 1 -> Some (fst (decode text 0))
-  | _ -> None
-  | exception Malformed _ -> None
+  let size = String.length text in
+  if size = 0 then None
+  else
+    let decoded = String.get_utf_8_uchar text 0 in
+    if Uchar.utf_decode_is_valid decoded && Uchar.utf_decode_length decoded = size then
+      Some (Uchar.to_int (Uchar.utf_decode_uchar decoded))
+    else None
