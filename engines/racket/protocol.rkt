@@ -449,12 +449,18 @@
                                 'x (if vertical? across inline))
                       'y (if vertical? inline start))))
 
+(: page-text-fields (-> measured-block line JsonObject))
+(define (page-text-fields block row)
+  (define prior (interlinear-before (measured-block-text block) row))
+  (define fields : JsonObject (hasheq 'block_id (measured-block-id block) 'line (line->json row)))
+  (if (positive? prior) (hash-set fields 'interlinear_before prior) fields))
+
 (: place-heading (-> page-grid Integer (U block-heading inline-title) measured-block (Listof line)
                      (Option (Pairof Integer (Listof page-row)))))
 (define (place-heading grid initial heading block rows)
   (define width (and (block-heading? heading) (block-heading-columns heading)))
   (define first (if (and (block-heading? heading) (not width)) (heading-origin grid initial heading) initial))
-  (define id (measured-block-id block))
+  (define para (measured-block-text block))
   (define capacity (page-grid-lines grid))
   (define step (page-grid-line-step grid))
   (define leading (- step (page-grid-em grid)))
@@ -463,15 +469,15 @@
         (inline-frame grid (remainder initial capacity) heading (measured-block-text block))
         (values (block-heading-span heading) 0 leading)))
   (define spare
-    (- (+ (* span step) gap) leading (for/sum : Integer ([one (in-list rows)]) (+ gap (line-block-extent one)))))
+    (- (+ (* span step) gap) leading (for/sum : Integer ([one (in-list rows)]) (+ gap (reserved-depth para one)))))
   (and (pair? rows) first (>= spare 0)
-       (andmap (lambda ([one : line]) (positive? (line-block-extent one))) rows)
+       (andmap (lambda ([one : line]) (positive? (reserved-depth para one))) rows)
        (let-values ([(placed end)
                      (for/fold ([placed : (Listof page-row) '()]
                                 [at : Integer (+ (* (remainder first capacity) step) (quotient spare 2))])
                                ([one (in-list rows)])
-                       (define depth (line-block-extent one))
-                        (define fields : JsonObject (hasheq 'block_id id 'line (line->json one)))
+                       (define depth (reserved-depth para one))
+                       (define fields (page-text-fields block one))
                         (define data : JsonObject
                           (if width
                               (hash-set fields 'measure (+ (page-grid-measure grid) (* (sub1 width) (page-grid-column-step grid))))
@@ -729,15 +735,15 @@
   (cond
     [(and (not invalid) (pair? blocks))
      (define (body-rows [block : measured-block] [result : paginated]) : (Listof page-row)
-       (define id (measured-block-id block))
        (reverse
         (for/fold ([acc : (Listof page-row) '()]) ([cut (in-list (paginated-cuts result))]
                                                   [one (in-list (paginated-lines result))])
           (define col (page-cut-column cut))
+          (define plain (page-text-fields block one))
           (define fields : JsonObject
-            (if (not (or shared? (ormap picture-wrap pictures)))
-               (hasheq 'line (line->json one) 'block_id id)
-               (hasheq 'line (line->json one) 'block_id id 'measure (page-cut-measure cut))))
+            (if (or shared? (ormap picture-wrap pictures))
+                (hash-set plain 'measure (page-cut-measure cut))
+                plain))
           (define body (position-inset-row grid col (* step (page-cut-slot cut)) em (page-cut-inset cut) fields))
           (define with-images
             (for/fold ([prior : (Listof page-row) acc]) ([image (in-list (page-cut-images cut))])
@@ -785,7 +791,7 @@
              [else
               (define eligible (filter (lambda ([cut : page-cut]) (>= (page-cut-column cut) protected)) cuts))
               (values (or first (and (pair? eligible) (at (car eligible)))) (+ size (length eligible))
-                      (and fits? (andmap (lambda ([one : line]) (<= (line-block-extent one) em)) lines))
+                      (and fits? (andmap (lambda ([one : line]) (<= (reserved-depth (measured-block-text block) one) em)) lines))
                       (append (reverse (body-rows block result)) rows) protected)])))
        (reverse (finish start count shallow? placed)))
      (define (reported [block : measured-block] [result : paginated]) : (Listof Json)

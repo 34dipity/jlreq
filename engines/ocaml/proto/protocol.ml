@@ -700,7 +700,7 @@ let json_of_line (line : Layout.line) : Json.t =
       ("inline_origin", Json.of_int line.Layout.inline_origin);
       ("block_origin", Json.of_int line.Layout.block_origin);
       ("inline_extent", Json.of_int line.Layout.inline_extent);
-      ("block_extent", Json.of_int line.Layout.block_extent);
+      ("block_extent", Json.of_int (Num.clamp_i32 (Int64.of_int line.Layout.block_extent)));
       ("clusters", Json.Array (List.map json_of_placement line.Layout.clusters));
       ("attachments", Json.Array (List.map json_of_attachment line.Layout.attachments));
       ("trims", Json.Array (List.map json_of_trim line.Layout.trims));
@@ -1516,6 +1516,9 @@ let vacancy grid used room =
 let note_depth first one =
   let depth = one.Layout.block_extent in depth + (depth+1)/2 + (if first then 2 else 0)
 
+let reserved_depth paragraph line =
+  min 2147483647 (line.Layout.block_extent - Pipeline.interlinear_before paragraph line)
+
 let shared_strip grid paragraph style (title : inline_title) (column,slot,total,bands,limits,_,_,room,_) slice_start slice_end is_last =
   let ranges = title_ranges title paragraph in
   if not (Array.exists (fun (a,b,_) -> a = slice_start && b = slice_end) ranges) then None else
@@ -1523,12 +1526,12 @@ let shared_strip grid paragraph style (title : inline_title) (column,slot,total,
   let slots,inset,gap = title_frame grid title paragraph row in
   let stop = row + slots in
   if stop > grid.capacity || vacancy grid stop room < 0 then None else
-  let lines = (Pipeline.render_measures paragraph style ranges).Layout.lines in
+  let lines = (Pipeline.render_measures {paragraph with Paragraph.on_grid = true} style ranges).Layout.lines in
   let required = List.fold_left (fun size one ->
     max size (one.Layout.inline_origin + one.Layout.inline_extent)) 0 lines
     + inset + Option.value ~default:grid.em title.clearance in
   let occupied = if title.cut then (required+grid.em-1)/grid.em*grid.em else required in
-  let depth = List.fold_left (fun sum one -> sum + gap + one.Layout.block_extent) (-gap) lines in
+  let depth = List.fold_left (fun sum one -> sum + gap + reserved_depth paragraph one) (-gap) lines in
   if occupied >= grid.measure || depth > (slots-1)*grid.line_step+grid.em then None else
   let active = if is_last then [row,stop,Some (occupied,grid.measure),true] else [] in
   let pending = List.filter (fun n -> n > total+1) limits in
@@ -2045,8 +2048,13 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
            let meta = Json.Object [("anchor",mark);("size",json_of_size pic.dimensions);("placement",Json.String side)] in
            position_row ~inset grid ordinal (at*grid.line_step) pic.dimensions.Model.block
              [("block_id",Json.String pic.picture_id);("illustration",meta)] in
+         let depth = reserved_depth paragraph in
+         let text_fields line =
+           let before = Pipeline.interlinear_before paragraph line in
+           ("block_id",Json.String key)::("line",json_of_line line)::
+             (if before > 0 then [("interlinear_before",Json.of_int before)] else []) in
          let row step line =
-           let fields = [("block_id",Json.String key);("line",json_of_line line)] @
+           let fields = text_fields line @
                (if sharing || List.exists (fun p -> Option.is_some p.wrap) pictures then [("measure",Json.of_int step.available)] else []) in
            let main = position_row ~inset:step.shift grid step.absolute (step.row*grid.line_step) grid.em fields in
            List.map (picture step.absolute) step.images @ (main::step.tables) in
@@ -2055,13 +2063,13 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
            | Some group,first::_ ->
              let measure = if Option.is_some (spanning heading) then [("measure",Json.of_int first.available)] else [] in
              let fields = List.map (fun line ->
-               line.Layout.block_extent, ("block_id",Json.String key)::("line",json_of_line line)::measure) output.Layout.lines in
+               depth line, text_fields line @ measure) output.Layout.lines in
              (match place_heading grid (first.absolute,first.row) group paragraph fields with
               | Some rows -> rows @ List.concat_map (fun step -> step.tables) steps
               | None -> fail "invalid heading positions")
            | Some _,[] -> fail "missing heading" in
          let tag d = Json.Object [("block_id",Json.String key);("diagnostic",json_of_diagnostic d)] in
-         let shallow = List.for_all (fun one -> one.Layout.block_extent <= grid.em) output.Layout.lines in
+         let shallow = List.for_all (fun one -> depth one <= grid.em) output.Layout.lines in
          (rows, List.map tag output.Layout.diagnostics), (heading,steps,shallow) in
        let data, positions = Array.mapi render groups |> Array.to_list |> List.split in
        let placed, reports = List.split data in

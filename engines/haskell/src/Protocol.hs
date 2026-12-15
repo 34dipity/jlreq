@@ -661,10 +661,18 @@ headingFirst grid start (Heading slots moveEven boundary Nothing) = do
   guard (fits first)
   pure first
 
+pageFields :: String -> Request -> Line -> [(String,Json)]
+pageFields key req one = [("block_id", StringValue key), ("line", lineJson one)] ++
+  [("interlinear_before",Number before) | before > 0]
+  where before = Core.interlinearBefore req (lineAttachments one)
+
+reservedDepth :: Request -> Line -> Unit
+reservedDepth req one = min 2147483647 (lineBlockExtent one-Core.interlinearBefore req (lineAttachments one))
+
 placeHeading :: PageGrid -> Integer -> String -> Heading -> Request -> [Line] -> Maybe [PlacedRow]
 placeHeading grid start key title req ls = do
   first <- headingFirst grid start title
-  let fields one = [("block_id", StringValue key), ("line", lineJson one)] ++
+  let fields one = pageFields key req one ++
                    [("measure",Number (spanMeasure grid width)) | Just width <- [spanning (Just title)]]
       step = lineStep grid
       cap = columnLines grid
@@ -679,7 +687,7 @@ placeHeading grid start key title req ls = do
             (x, y) = if verticalPage grid then (cap * step - leading - at - depth, inline) else (inline, at)
             values = [("page", Number (page + 1)), ("column", Number column), ("x", Number x), ("y", Number y)]
         in (first `div` cap, Object (values ++ fields one))
-      sizes = map lineBlockExtent ls
+      sizes = map (reservedDepth req) ls
       spare = slots * step - leading + gap - sum (map (+ gap) sizes)
       begin = first `mod` cap * step + spare `div` 2
       offsets = scanl (+) begin (map (+ gap) sizes)
@@ -1132,7 +1140,7 @@ pageSearch grid paragraphs figures registrations tables widows = do
     transitions index req title atoms pictures marks tabular s ((column,slot,totalLines,bands,limits,prior,keep,room,split),trail,booked,columns) ((a,b,c),steps) candidate =
       let e = Core.candidateOffset candidate
           selected = Core.slice atoms s e
-          depth = Core.measuredHeight (Core.measure req atoms selected s e True)
+          depth = Core.pageDepth req (Core.measure req atoms selected s e True)
           used = maximum (slot:[stop | (_,stop,_,_) <- bands])
           slack = max 0 (vacancy grid used room)
           carried = split || (slot == 0 && isJust room)
@@ -1252,12 +1260,12 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
                    [("block_id",StringValue (plateId pic)),("illustration",meta)]
             row (origin,acc,ds,linesSoFar) (PageCut s e col at inset width new _ parts) =
               let (next,ls,more) = Core.renderPageAt (req {requestLineExtent=width}) atoms (origin,[],[]) (s,e)
-                  fields one = [("block_id",StringValue key),("line",lineJson one)] ++
+                  fields one = pageFields key req one ++
                                [("measure",Number width) | shared || any (isJust . wrapSpec) figures]
                   body = [position col at inset (pageEm grid) (fields one) | one <- ls]
               in (next,acc ++ map (picture col) new ++ body ++ parts,ds ++ more,linesSoFar ++ ls)
             (_,placed,notes,measured) = foldl row (0,[],[],[]) steps
-            shallow = all ((<= pageEm grid) . lineBlockExtent) measured
+            shallow = all ((<= pageEm grid) . reservedDepth req) measured
             widow = [Diagnostic (Text.pack "layout.widow") Warning (Just (Range s e)) (Text.pack "3.5.4")
                     | shortFinal req steps, PageCut s e _ _ _ _ _ _ _ <- take 1 (reverse steps)]
         in do

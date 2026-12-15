@@ -338,7 +338,8 @@
         "y": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
         "line": {"$ref": "protocol.schema.json#/$defs/line"},
         "measure": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
-        "footnote": {"$ref": "#/$defs/footnote"}
+        "footnote": {"$ref": "#/$defs/footnote"},
+        "interlinear_before": {"$ref": "protocol.schema.json#/$defs/positiveI32"}
       }
     },
     "columnAddress": {

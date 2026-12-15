@@ -32,6 +32,8 @@
          compose-pages
          heading-origin
          inline-frame
+         interlinear-before
+         reserved-depth
          (struct-out marked-line)
          (struct-out table-part)
          (struct-out placed-picture)
@@ -2331,7 +2333,7 @@
   (define total (add1 (page-state-total state)))
   (define end (min (* stride total) count))
   (define cell (page-grid-em grid))
-  (define used (+ (page-state-taken state) (line-block-extent one) (if (= total 1) 0 gap)))
+  (define used (+ (page-state-taken state) (reserved-depth para one) (if (= total 1) 0 gap)))
   (define edge (max (page-state-advance state) (+ (line-inline-origin one) (line-inline-extent one))))
   (define needed (+ indent edge (or (inline-title-gap title) cell)))
   (define width (page-grid-measure grid))
@@ -2704,7 +2706,7 @@
         (define released (filter (lambda ([pic : picture]) (and (picture-wrap pic) (<= from (picture-offset pic)) (< (picture-offset pic) to))) pictures))
         (define charges (break-charges para items end (eq? kind 'discretionary)))
         (define-values (single _notes) (lay-out para style items (list span) alignment #f))
-        (define depth (line-block-extent (car single)))
+        (define depth (reserved-depth para (car single)))
         (define total (page-state-total state))
         (define pending (page-state-pending state))
         (define limits (if (zero? total) pending (cons (+ total (page-grid-widows grid)) pending)))
@@ -2821,6 +2823,23 @@
                         [current-contradictions (page-source-contradictions context)])
            (advance! state path)))
        (visit)])))
+
+(: interlinear-before (-> paragraph line Integer))
+(define (interlinear-before para row)
+  (define-values (room script)
+    (for/fold ([all : Integer 0] [kept : Integer 0])
+              ([mark (in-list (line-attachments row))])
+      (define depth (extent-block (attached-size mark)))
+      (define script?
+        (for/or : Boolean ([one (in-list (paragraph-constructs para))]
+                           [index : Natural (in-naturals)])
+          (and (= index (attached-construct mark)) (eq? (construct-kind one) 'script))))
+      (values (max all depth) (if script? (max kept depth) kept))))
+  (- room script))
+
+(: reserved-depth (-> paragraph line Integer))
+(define (reserved-depth para row)
+  (clamp-i32 (- (line-block-extent row) (interlinear-before para row))))
 
 (define current-measures : (Parameterof (Option (Immutable-HashTable Natural Positive-Integer)))
   (make-parameter #f))

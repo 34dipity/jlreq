@@ -149,7 +149,18 @@ Each paginated line adds `page`, `column`, `x`, and `y` to its block identifier 
 The point is the top left of the first character cell in the line, relative to the top left of the grid.
 Coordinates increase to the right and down.
 The line retains the paragraph coordinates of its clusters and attachments.
-Subtract the line origin before placing the contents in the cell.
+Subtract the line's block origin before positioning the contents.
+A positive `interlinear_before` reports how far the line box extends beyond the cell for ruby, emphasis dots, or an interlinear reference mark.
+An absent value means zero.
+In horizontal writing, place the upper edge of the box at `y - interlinear_before`.
+In vertical writing, place its right edge at `x + em + interlinear_before`.
+An independent script reservation stays inside the measured row.
+For a line with both four units of emphasis and three units of superscript, the field contains one.
+
+[JLReq §4.2.3](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#the_processing_of_the_reference_mark) aligns each interlinear reference mark with the inline end of its base.
+If the mark would start before the line, it starts at the line edge.
+[Figure 303](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#fig3_5_3) places marks beyond the leading edge of the first row.
+The same paragraph in continuous layout retains the centered mark and its full enclosure.
 
 A spread has an `index` and a `pages` array in reading order.
 A page has a `number`, a `side` of `left` or `right`, and a `columns` array.

@@ -39,5 +39,6 @@ val line_cost :
   start:candidate -> finish:candidate -> line_index:int -> is_last:bool -> cost
 val compose : Paragraph.t -> Style.t -> Layout.t
 
+val interlinear_before : Paragraph.t -> Layout.line -> int
 val page_depth : Paragraph.t -> Style.t -> start:int -> finish:int -> line_index:int -> is_last:bool -> int
 val render_measures : Paragraph.t -> Style.t -> (int * int * int) array -> Layout.t

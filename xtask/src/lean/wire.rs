@@ -3347,10 +3347,21 @@ fn validate_document_rows(
             if let Some(width) = row.get("measure") {
                 positive_i32(Some(width), "measure")?;
             }
+            if let Some(before) = row.get("interlinear_before") {
+                positive_i32(Some(before), "interlinear_before")?;
+            }
             only_fields(
                 row,
                 &[
-                    "block_id", "line", "page", "column", "x", "y", "footnote", "measure",
+                    "block_id",
+                    "line",
+                    "page",
+                    "column",
+                    "x",
+                    "y",
+                    "footnote",
+                    "measure",
+                    "interlinear_before",
                 ],
                 "document line",
             )?;

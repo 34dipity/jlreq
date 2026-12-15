@@ -6303,6 +6303,48 @@ mod tests {
     }
 
     #[test]
+    fn page_rows_expose_only_nonzero_interlinear_space() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                "let before = position.interlinear_before();",
+                "let before = BlockExtent::zero();",
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                "if before.is_positive() {",
+                "if !before.is_positive() {",
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine.rs",
+                "fields.insert(\"interlinear_before\".to_owned(), Value::from(before.units()));",
+                "fields.insert(\"interlinear_before\".to_owned(), Value::from(1));",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn wire_rows_check_the_optional_positive_interlinear_space() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    "positive_i32(Some(before), \"interlinear_before\")?;",
+                    "non_negative_i32(Some(before), \"interlinear_before\")?;",
+                ),
+                (
+                    "if let Some(before) = row.get(\"interlinear_before\") {",
+                    "if let Some(before) = row.get(\"interlinear\") {",
+                ),
+                (
+                    "\"measure\",\n                    \"interlinear_before\",",
+                    "\"measure\",",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

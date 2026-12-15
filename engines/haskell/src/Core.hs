@@ -2,7 +2,7 @@
 --
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 {-# LANGUAGE OverloadedStrings #-}
-module Core (layout, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, lineCost, slice) where
+module Core (layout, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, pageDepth, interlinearBefore, lineCost, slice) where
 
 import Data.List (find, minimumBy, sortOn)
 import qualified Data.Map.Strict as Map
@@ -20,6 +20,16 @@ data Measured = Measured
   , measuredHeight :: !Unit, measuredAttachments :: ![Attachment]
   , measuredValid :: !Bool
   } deriving (Eq,Show)
+
+interlinearBefore :: Request -> [Attachment] -> Unit
+interlinearBefore req marks = maximum (0:map depth marks)-maximum (0:scripts)
+  where
+    depth = sizeBlock . attachmentSize
+    indices = Map.fromList [(i,()) | (i,Script {}) <- zip [0..] (requestConstructs req)]
+    scripts = [depth a | a <- marks, Map.member (attachmentConstruct a) indices]
+
+pageDepth :: Request -> Measured -> Unit
+pageDepth req geometry = clamp32 (measuredHeight geometry-interlinearBefore req (measuredAttachments geometry))
 
 data Candidate = Candidate { candidateOffset :: !Int, candidateKind :: !BreakKind, candidateTab :: !Bool } deriving (Eq,Show)
 data Kept = Kept { keptOverrun :: !Unit, keptBadness :: !Unit, keptLines :: ![(Int,Int)] } deriving (Eq,Show)
@@ -127,7 +137,7 @@ renderWith onGrid req atoms (blockOrigin,ls,ds) (s,e) = (blockOrigin+height,ls +
           , let ends = [placementInline p+placementAdvance p | p <- measuredPlacements geometry, contains r (placementRange p)]
           , first:rest <- [ends]
           , let total = sum (map clusterAdvance (shapedClusters shape))]
-    line = Line (Range s e) (clamp32 origin) (clamp32 (sign*blockOrigin)) (clamp32 extent) (clamp32 height) placed attachments (concatMap atomTrims selected)
+    line = Line (Range s e) (clamp32 origin) (clamp32 (sign*blockOrigin)) (clamp32 extent) (if onGrid then height else clamp32 height) placed attachments (concatMap atomTrims selected)
     contradictions = [Diagnostic "layout.frame-contradicts-advance" Warning (Just (atomRange a)) "3.1.2" | a <- selected, atomClass a `elem` [1,2,5,6,7], atomFrame a == FullEm, atomRaw a <= parts (sizeInline (atomSize a)) 360]
     overfull = [Diagnostic "layout.overfull" Warning (Just (Range s e)) "3.8.1" | extent > requestLineExtent req]
 

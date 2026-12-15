@@ -4324,6 +4324,10 @@ fn position_rows(rows: &mut [Value], positions: &[PagePosition]) -> Result<(), R
         fields.insert("column".to_owned(), Value::from(position.column()));
         fields.insert("x".to_owned(), Value::from(x));
         fields.insert("y".to_owned(), Value::from(y));
+        let before = position.interlinear_before();
+        if before.is_positive() {
+            fields.insert("interlinear_before".to_owned(), Value::from(before.units()));
+        }
     }
     Ok(())
 }

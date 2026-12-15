@@ -3531,11 +3531,24 @@ let place_line (paragraph : Paragraph.t) (style : Style.t) ~(line_start : int) ~
   in
   { line; width; depth }
 
+let interlinear_before (paragraph : Paragraph.t) (line : Layout.line) =
+  let room, scripts =
+    List.fold_left (fun (all,kept) (mark : Layout.attachment) ->
+        let size = mark.Layout.attachment_size.Model.block in
+        let index = mark.Layout.attachment_construct in
+        let retained = match paragraph.Paragraph.constructs.(index).Construct.kind with
+          | Construct.Script _ -> max kept size
+          | Construct.Tate_chu_yoko | Construct.Formula | Construct.Ruby _ | Construct.Warichu
+          | Construct.Furiwake _ | Construct.Jidori _ | Construct.Emphasis_dots _
+          | Construct.Reference_mark _ -> kept in
+        max all size, retained) (0,0) line.Layout.attachments in
+  room - scripts
+
 let page_depth paragraph style ~start ~finish ~line_index ~is_last =
   let line_start = Paragraph.cluster_index_at_or_after paragraph start in
   let line_end = Paragraph.cluster_index_at_or_after paragraph finish in
   let placed = place_line paragraph style ~line_start ~line_end ~line_index ~block_origin:0L ~is_last in
-  Num.clamp_i32 placed.depth
+  Num.clamp_i32 (placed.depth -| i64 (interlinear_before paragraph placed.line))
 
 let render_measures (source : Paragraph.t) (style : Style.t) (cuts : (int * int * int) array) =
   let lines = ref [] and diagnostics = ref [] in
@@ -3562,7 +3575,10 @@ let render_measures (source : Paragraph.t) (style : Style.t) (cuts : (int * int 
     if lt (i64 paragraph.Paragraph.line_extent) width then
       diagnostics := Layout.overfull line.Layout.line_range :: !diagnostics;
     block_cursor := !block_cursor +| (if lt depth 1L then 1L else depth);
-    lines := line :: !lines
+    let reported =
+      if paragraph.Paragraph.on_grid then {line with Layout.block_extent = Int64.to_int depth}
+      else line in
+    lines := reported :: !lines
   done;
   let ordered_lines = List.rev !lines in
   let ordered_diagnostics = List.rev !diagnostics in
