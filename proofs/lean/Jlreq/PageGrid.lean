@@ -1628,4 +1628,35 @@ def futureStart (lines last col used : Nat) : Nat :=
 def keepColumn (first last start column : Nat) : Bool :=
   decide (first ≤ column) && decide (start ≤ min column last)
 
+/-- Later text cannot turn a heading back beyond the current automatic start. -/
+theorem future_start (lines last col used later row : Nat)
+    (progress : col < later ∨ (col = later ∧ used ≤ row)) :
+    futureStart lines last col used ≤ futureStart lines last later row ∧
+      futureStart lines last later row ≤ last := by
+  unfold futureStart
+  split <;> split <;> omega
+
+/-- Merging the columns past the last start and dropping earlier ones preserves the count. -/
+theorem retained_columns (first last start : Nat) (columns : List Nat)
+    (lower : first ≤ start) (upper : start ≤ last) :
+    (columns.filter (keepColumn first last start)).length =
+      (columns.filter fun column => decide (start ≤ column)).length := by
+  have same : keepColumn first last start = fun column => decide (start ≤ column) := by
+    funext col
+    apply Bool.eq_iff_iff.mpr
+    simp only [keepColumn, Bool.and_eq_true, decide_eq_true_eq]
+    omega
+  rw [same]
+
+/-- Leaving the midpoint advances the earliest possible start. -/
+private theorem future_start_witness :
+    futureStart 8 2 1 3 ≤ futureStart 8 2 1 4 ∧ futureStart 8 2 1 4 ≤ 2 :=
+  future_start 8 2 1 3 1 4 (by decide)
+
+/-- Three final columns share the same key for a three-column span on a five-column page. -/
+private theorem retained_columns_witness :
+    ([0,1,1,2,3,4].filter (keepColumn 1 2 2)).length =
+      ([0,1,1,2,3,4].filter fun column => decide (2 ≤ column)).length :=
+  retained_columns 1 2 2 [0,1,1,2,3,4] (by decide) (by decide)
+
 end Jlreq.PageGrid

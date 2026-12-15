@@ -2409,6 +2409,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.future_start"
+module = "Jlreq.PageGrid"
+statement = "(lines last col used later row : Nat) (progress : col < later ∨ (col = later ∧ used ≤ row)) : futureStart lines last col used ≤ futureStart lines last later row ∧ futureStart lines last later row ≤ last"
+type = "∀ (lines last col used later row : Nat) (progress : Or (@LT.lt.{0} Nat instLTNat col later) (And (@Eq.{1} Nat col later) (@LE.le.{0} Nat instLENat used row))), And (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.futureStart lines last col used) (Jlreq.PageGrid.futureStart lines last later row)) (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.futureStart lines last later row) last)"
+model = "Jlreq.PageGrid.futureStart"
+spec = "4.1.11"
+witness = "Jlreq.PageGrid.future_start_witness"
+rust = "window"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.retained_columns"
+module = "Jlreq.PageGrid"
+statement = "(first last start : Nat) (columns : List Nat) (lower : first ≤ start) (upper : start ≤ last) : (columns.filter (keepColumn first last start)).length = (columns.filter fun column => decide (start ≤ column)).length"
+type = "∀ (first last start : Nat) (columns : List.{0} Nat) (lower : @LE.le.{0} Nat instLENat first start) (upper : @LE.le.{0} Nat instLENat start last), @Eq.{1} Nat (@List.length.{0} Nat (@List.filter.{0} Nat (Jlreq.PageGrid.keepColumn first last start) columns)) (@List.length.{0} Nat (@List.filter.{0} Nat (fun (column : Nat) => @Decidable.decide (@LE.le.{0} Nat instLENat start column) (Nat.decLe start column)) columns))"
+model = "Jlreq.PageGrid.keepColumn"
+spec = "4.1.11"
+witness = "Jlreq.PageGrid.retained_columns_witness"
+rust = "remember"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

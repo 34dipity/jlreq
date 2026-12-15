@@ -248,6 +248,8 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "cutRows" => "row_count",
         "spanColumn" => "first_column",
         "foldLine" => "line",
+        "futureStart" => "window",
+        "keepColumn" => "remember",
         "headingFoot" => "over",
         "cutSlots" => "slots",
         "headingLeading" => "leading",
@@ -1099,6 +1101,8 @@ fn folding_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.fold_address", "foldLine"),
         ("Jlreq.PageGrid.fold_domain", "foldLine"),
         ("Jlreq.PageGrid.heading_foot", "headingFoot"),
+        ("Jlreq.PageGrid.future_start", "futureStart"),
+        ("Jlreq.PageGrid.retained_columns", "keepColumn"),
     ] {
         require("4.1.11", name, model, |en, ja| {
             en.contains("main text lines are turned back before the heading block")

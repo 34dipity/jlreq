@@ -114,15 +114,19 @@ fn folded_prefix(tree: &Tree) -> Result<(), Error> {
     for (outside, inside) in [(">=", "<"), (">", "≤")] {
         let grammar = FOLD_LINES.replace("OUTSIDE", outside);
         for (cmp, relation) in [("<", "<"), ("<=", "≤")] {
-            if primitives(source, &grammar.replace("FOOT", cmp)).is_ok() {
-                return definitions(
-                    tree,
-                    MODEL,
-                    "PageGrid",
-                    &FOLD_POSITION
-                        .replace("INSIDE", inside)
-                        .replace("FOOT", relation),
-                );
+            for (collect, member) in [(">=", "≤"), (">", "<")] {
+                let expected = grammar.replace("FOOT", cmp).replace("COLLECT", collect);
+                if primitives(source, &expected).is_ok() {
+                    return definitions(
+                        tree,
+                        MODEL,
+                        "PageGrid",
+                        &FOLD_POSITION
+                            .replace("INSIDE", inside)
+                            .replace("FOOT", relation)
+                            .replace("MEMBER", member),
+                    );
+                }
             }
         }
     }
@@ -351,7 +355,7 @@ impl SpanColumns {
         let count = self
             .movable
             .iter()
-            .filter(|&&(col, _)| col >= first)
+            .filter(|&&(col, _)| col COLLECT first)
             .try_fold(0_usize, |total, (_, amount)| total.checked_add(*amount))?;
         let fold = BodyFold {
             first: first_slot,
@@ -427,7 +431,13 @@ const FOLD_POSITION: &str = r"def foldLine (first base total columns index : Nat
   if index INSIDE total then some (first + index / rows, base + index % rows) else none
 
 def headingFoot (base total columns slots lines : Nat) : Bool :=
-  decide (base + alignPage total columns + slots FOOT lines)";
+  decide (base + alignPage total columns + slots FOOT lines)
+
+def futureStart (lines last col used : Nat) : Nat :=
+  min (if used < lines - used then col - 1 else col) last
+
+def keepColumn (first last start column : Nat) : Bool :=
+  decide (first ≤ column) && decide (start MEMBER min column last)";
 
 fn spanning_column(tree: &Tree) -> Result<(), Error> {
     let source = required(tree, "crates/jlreq-core/src/region/grid/spanning.rs")?;
