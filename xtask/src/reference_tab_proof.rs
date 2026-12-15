@@ -2984,6 +2984,110 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn ocaml_partition_changes() -> [(&'static str, &'static str); 18] {
+        [
+            (
+                "List.is_empty labels || not (List.is_empty (values leaf \"columns\"))",
+                "List.is_empty labels || List.is_empty (values leaf \"columns\")",
+            ),
+            (
+                "let index = raw item \"index\" in\n      require (index > previous",
+                "let index = raw item \"index\" in\n      require (index >= previous",
+            ),
+            (
+                "index > previous && a = cursor && a < b",
+                "index > previous && a = cursor && a <= b",
+            ),
+            ("if at = b then tail", "if at >= b then tail"),
+            (
+                "raw row \"page\" = n && raw row \"column\" = index",
+                "raw row \"page\" = n && raw row \"column\" = n",
+            ),
+            ("consume (Int64.succ at) remaining", "consume at remaining"),
+            ("(index, b, consume a rest)", "(index, a, consume a rest)"),
+            (
+                "[\"running_head\";\"page_number\"] in",
+                "[\"running_head\";\"page_label\"] in",
+            ),
+            (
+                "count leaf (3 + List.length labels)",
+                "count leaf (4 + List.length labels)",
+            ),
+            (
+                "(\"x\",signed);(\"y\",signed)] in",
+                "(\"x\",signed);(\"y\",positive)] in",
+            ),
+            ("index = Int64.div n 2L", "index = Int64.div n 3L"),
+            (
+                "(side = \"left\" || side = \"right\") && side <> previous",
+                "(side = \"left\" || side = \"right\") && side = previous",
+            ),
+            (
+                "(column n) (-1L, cursor, rest)",
+                "(column n) (0L, cursor, rest)",
+            ),
+            (
+                "(Int64.succ n, side, pos, remaining)",
+                "(n, side, pos, remaining)",
+            ),
+            (
+                "raw group \"index\" = index && pages <> []",
+                "raw group \"index\" = index && pages = []",
+            ),
+            (
+                "List.fold_left (page index) state pages",
+                "List.fold_left (page (Int64.succ index)) state pages",
+            ),
+            (
+                "List.fold_left spread (0L, (1L, \"\", 0L, rows)) spreads",
+                "List.fold_left spread (0L, (1L, \"\", 1L, rows)) spreads",
+            ),
+            (
+                "require (rest = [])\n\n  let document",
+                "require (rest <> [])\n\n  let document",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn the_typed_page_folds_keep_the_label_check_and_consume_exactly_the_group() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-partition").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("partition reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = ocaml_partition_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let label = extract("blank-label").expect("blank page check");
+        assert_eq!(label, "blank-label\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse label check");
+        let flipped = extract("blank-label").expect("reversed label");
+        assert_eq!(flipped, "blank-label\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore label");
+        let restored = extract("blank-label").expect("restored predicate");
+        assert_eq!(restored, label);
+    }
+
     #[test]
     #[ignore = "requires the pinned OCaml compiler and Lean"]
     fn the_typed_refusal_checks_the_reason_and_both_document_offsets() {
