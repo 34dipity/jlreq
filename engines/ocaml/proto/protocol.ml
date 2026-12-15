@@ -1417,7 +1417,7 @@ let remember_columns grid upcoming history plan clear (absolute,row) (col,slot,_
   | None -> {loose=[];fixed;stops}
 
 type page_state = (int * int * int * strip list * int list * int * bool * int option * bool)
-                  * (int * int * int) list * int option * column_history
+                  * (int * int * int) list * (int * int) option * column_history
 type page_cut = {
   slice_start : int;
   slice_end : int;
@@ -1655,14 +1655,14 @@ let release_tables grid columns tables blocked ((state,cut,cost) as original) =
 let enter_booking grid ((base,_,reserved,price,entries,shift) as flow) =
   match reserved with
   | None -> flow
-  | Some next ->
-    let col,slot,total,bands,limits,_,_,room,_ = base in
+  | Some (col,next) ->
+    let _,slot,total,bands,limits,_,_,room,_ = base in
     let used = List.fold_left (fun edge (_,b,_,_) -> max edge b) slot bands in
     let slack = max 0 (vacancy grid used room) in
-    (col+1,next,total,[],limits,0,false,None,true),[],None,
+    (col,next,total,[],limits,0,false,None,true),[],None,
       add_space price (slack*slack),entries,shift
 
-let place_plate grid source final flow pic =
+let place_plate grid columns source final flow pic =
   let ((column,slot,total,bands,limits,prior,keep,room,split) as state),
       trail,_,price,parts,shift = enter_booking grid flow in
   let step = grid.line_step and gap = grid.line_step-grid.em in
@@ -1692,7 +1692,13 @@ let place_plate grid source final flow pic =
       let widow = if before <> 0 && not running && short then 1_000_000_000 else 0 in
       (column+1,used-at,total,[],pending,prior,keep,None,split),[],None,
         add_space price (orphan + widow),draw column (bottom-height) "column-foot",Some at
-    | _ -> state,[],Some slots,price,draw (column+1) 0 "next-column",shift
+    | _ ->
+    let rec defer target =
+      let first = span_floor columns target in
+      if first > 0 && first+slots > grid.capacity
+      then defer (after_reserved columns target first None)
+      else state,[],Some (target,first+slots),price,draw target (first*step) "next-column",shift in
+    defer (column+1)
 
 let move_suffix ordinal shift rows =
   match shift with
@@ -1787,6 +1793,8 @@ let page_search grid inputs registrations tables =
               then begin
                 let depth = Pipeline.page_depth paragraph style ~start:(offset index) ~finish:(offset i) ~line_index ~is_last in
                 let penalty = 1_000_000_000 in
+                let reserved_column,reserved_slot = Option.value ~default:(column,0) booked in
+                let adjacent = reserved_column = column+1 in
                 let attempt proposed =
                   let at = below_heading columns proposed in
                   let opened = match heading with
@@ -1802,12 +1810,11 @@ let page_search grid inputs registrations tables =
                       let wrapped = List.filter (fun p -> Option.is_some p.wrap) pictures in
                       let line = line_strip grid wrapped at (offset index) (offset i) depth in
                       Option.bind line (release_notes grid columns marks space) in
-                  let next_slot = Option.value ~default:0 booked in
                   let found = Option.bind opened (fun (((dest,_,_,held,_,_,_,_,_) as base),cut,price) ->
                     let same = cut.absolute = column in
-                    let waiting = if same then booked else None in
-                    if not turning && ((Option.is_some waiting && dest <> column) ||
-                       (cut.absolute = column+1 && cut.row < next_slot)) then None
+                    let waiting = if cut.absolute < reserved_column then booked else None in
+                    if not turning && ((Option.is_some waiting && dest <> cut.absolute) ||
+                       (cut.absolute = reserved_column && cut.row < reserved_slot)) then None
                     else
                     let bare = Option.is_none heading && not keep && (not same || bands = []) &&
                                held = [] && cut.images = [] && cut.notes = [] in
@@ -1821,7 +1828,7 @@ let page_search grid inputs registrations tables =
                     let tab = List.exists (fun (_,item) ->
                       let byte = Int64.to_int item.mark_byte in
                       cut.slice_start <= byte && byte < cut.slice_end) tabular in
-                    let drawn = List.fold_left (place_plate grid source is_last)
+                    let drawn = List.fold_left (place_plate grid columns source is_last)
                       (base,past,waiting,price,[],None) relative in
                     let step,history,reserved,cost,entries,shift = if tab then enter_booking grid drawn else drawn in
                     let stamped = {cut with tables=List.rev entries} in
@@ -1839,8 +1846,8 @@ let page_search grid inputs registrations tables =
                   | None -> ()
                   | Some ((((_,_,_,_,unpaid,_,_,_,_),_,_,_) as state),cut,charged,shift) ->
                     let moving = if turning then is_last && cut.absolute > column else cut.absolute <> column in
-                    let skipped = max 0 (vacancy grid next_slot None) in
-                    let charged = if moving && Option.is_some booked && cut.absolute > column+1
+                    let skipped = max 0 (vacancy grid reserved_slot None) in
+                    let charged = if moving && Option.is_some booked && cut.absolute > reserved_column
                                   then add_space charged (skipped*skipped) else charged in
                     let orphan = if total > 0 && total < grid.orphan_lines then penalty else 0 in
                     let fee =
@@ -1860,8 +1867,8 @@ let page_search grid inputs registrations tables =
                   | None -> (slot > 0 || Option.is_some room) && not keep
                   | Some (Shared _) -> prior = 0 && (used > 0 || Option.is_some room)
                   | Some (Heading group) -> not turning && prior = 0 && (used > 0 || Option.is_some room) && (Option.is_some booked || group.boundary = Auto) in
-                if allow then attempt (column+1,Option.value ~default:0 booked,total,[],pending,0,false,None,false);
-                if Option.is_some booked && Option.is_none heading && (not keep || bands = []) then
+                if allow then attempt (column+1,(if adjacent then reserved_slot else 0),total,[],pending,0,false,None,false);
+                if adjacent && Option.is_none heading && (not keep || bands = []) then
                   attempt (column+2,0,total,[],pending,0,false,None,false)
               end;
               if i < last && not finish.Pipeline.candidate_mandatory then offer (i+1)

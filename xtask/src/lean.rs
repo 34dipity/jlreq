@@ -5594,6 +5594,32 @@ mod tests {
     }
 
     #[test]
+    fn picture_search_requires_the_first_opening() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "while !fits(next)",
+                "while fits(next)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "self.next_edge(next.ordinal)?",
+                "self.next_edge(at.ordinal)?",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "last < reservedRow column walls then",
+                "last ≤ reservedRow column walls then",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "firstOpening (columnRun column boundary walls) boundary last walls",
+                "firstOpening boundary boundary last walls",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

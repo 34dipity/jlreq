@@ -50,6 +50,52 @@ fn the_fold_before_a_heading_covers_each_source_line_once() {
     kani::cover!(true, "jlreq-law-reached");
 }
 
+#[kani::proof]
+#[kani::unwind(4)]
+fn a_picture_uses_the_first_column_with_enough_free_rows() {
+    use super::{PagePlan, SpanColumns};
+    use crate::region::PageGrid;
+    let plan = PagePlan::new(PageGrid::new(8, 4, 6, 8).expect("eight columns"));
+    let mut spans = SpanColumns::default();
+    spans.reserved.push((0, 7, 2));
+    spans.reserved.push((1, 4, 3));
+    let at = PageSlot {
+        ordinal: 0,
+        used: 5,
+    };
+    let depth = i32::from(kani::any::<u8>());
+    kani::assume(depth > 0 && depth <= 48);
+    let destination = spans
+        .next_fit(at, |slot| {
+            plan.relative_room(slot, None).1 >= crate::axis::block_extent(depth)
+        })
+        .expect("last column is free");
+    let (target, row) = if depth <= 24 {
+        (1, 3)
+    } else if depth <= 32 {
+        (4, 2)
+    } else {
+        (7, 0)
+    };
+    kani::assert(
+        destination.ordinal == target && destination.used == row,
+        "jlreq-law-assertion:picture-uses-first-free-run",
+    );
+    kani::cover!(
+        depth == 24 && destination.ordinal == 1,
+        "jlreq-law-branch:beside"
+    );
+    kani::cover!(
+        depth == 25 && destination.ordinal == 4,
+        "jlreq-law-branch:lower-wall"
+    );
+    kani::cover!(
+        depth == 48 && destination.ordinal == 7,
+        "jlreq-law-branch:clear-column"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
 impl super::SpanColumns {
     pub(in crate::region::page_plan) fn under_two_column_heading() -> Self {
         let mut spans = Self::default();

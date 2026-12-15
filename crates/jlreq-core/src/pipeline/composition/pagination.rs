@@ -236,7 +236,9 @@ impl Advance {
             used
         } else {
             position = IllustrationPosition::NextColumn;
-            used.next()?
+            self.state.spans.next_fit(used, |at| {
+                plan.relative_room(at, None).1 >= picture.size().block()
+            })?
         };
         let limit = if position == IllustrationPosition::NextColumn {
             plan.relative_room(at, None).0
@@ -351,6 +353,15 @@ impl Path {
 }
 
 impl State {
+    fn next_column(&self) -> Option<PageSlot> {
+        let next = self.at.next()?;
+        Some(
+            self.booked
+                .filter(|slot| slot.ordinal == next.ordinal)
+                .unwrap_or(next),
+        )
+    }
+
     fn remaining_at(&self, slot: PageSlot) -> Option<BlockExtent> {
         self.remaining.filter(|_| slot.ordinal == self.at.ordinal)
     }
@@ -422,7 +433,7 @@ impl State {
                 inline_rows: Vec::new(),
                 table_split: false,
                 remaining: self.remaining_at(strip.at),
-                booked: if moved { None } else { self.booked },
+                booked: self.booked.filter(|slot| slot.ordinal > step.at.ordinal),
                 spans: self.spans.clone(),
                 trail: if moved {
                     Vec::new()
@@ -769,10 +780,11 @@ impl Composer {
         let next = if (at.used == 0_i32 && state.remaining.is_none()) || state.keep {
             None
         } else {
-            state.booked.or_else(|| at.next())
+            state.next_column()
         };
         let beyond = state
             .booked
+            .filter(|slot| slot.ordinal.checked_sub(at.ordinal) == Some(1))
             .filter(|_| !state.keep || state.active.is_empty())
             .and_then(PageSlot::next);
         for start in [Some(at), next, beyond].into_iter().flatten() {
@@ -923,7 +935,7 @@ impl Composer {
         let first = PagePlan::reserved(state.at, &state.active);
         let next =
             if state.inline_rows.is_empty() && (first.used > 0_i32 || state.remaining.is_some()) {
-                state.booked.or_else(|| first.next())
+                state.next_column()
             } else {
                 None
             };
@@ -1041,11 +1053,7 @@ impl Composer {
         let optional = (state.booked.is_some() || heading.start() == HeadingStart::Auto)
             && state.heading.is_empty()
             && (first.used > 0_i32 || state.remaining.is_some());
-        let next = if optional {
-            state.booked.or_else(|| first.next())
-        } else {
-            None
-        };
+        let next = if optional { state.next_column() } else { None };
         for start in [Some(first), next].into_iter().flatten() {
             let start = state.spans.start(start);
             self.charge_line(work, line)?;

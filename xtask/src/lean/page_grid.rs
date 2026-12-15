@@ -230,6 +230,21 @@ impl SpanColumns {
             .min()
     }
 
+    pub(crate) fn next_fit(
+        &self,
+        at: PageSlot,
+        fits: impl Fn(PageSlot) -> bool,
+    ) -> Option<PageSlot> {
+        let mut next = self.start(at.next()?);
+        while !fits(next) {
+            next = self.start(PageSlot {
+                ordinal: self.next_edge(next.ordinal)?,
+                used: 0,
+            });
+        }
+        Some(next)
+    }
+
     pub(super) fn carry(
         &self,
         plan: &PagePlan,
@@ -477,7 +492,12 @@ def columnRun (column boundary : Nat) : List (Nat × Nat × Nat) → Nat
       (min (if column < stop then stop else boundary) (columnRun column boundary rest))
 
 def carriedNote (em gap free column depth : Nat) (walls : List (Nat × Nat × Nat)) : Option Nat :=
-  admitNote true free (span em (reservedRow column walls) gap) gap depth";
+  admitNote true free (span em (reservedRow column walls) gap) gap depth
+
+def firstOpening (column boundary last : Nat) (walls : List (Nat × Nat × Nat)) : Nat :=
+  if _h : column < boundary ∧ last < reservedRow column walls then
+    firstOpening (columnRun column boundary walls) boundary last walls
+  else column";
 
 fn spanning_column(tree: &Tree) -> Result<(), Error> {
     let source = required(tree, "crates/jlreq-core/src/region/grid/spanning.rs")?;

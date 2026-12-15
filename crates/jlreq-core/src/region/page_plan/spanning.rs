@@ -117,6 +117,21 @@ impl SpanColumns {
     }
 
     /// Skip a whole run only after an object fails in the space below its heading.
+    pub(crate) fn next_fit(
+        &self,
+        at: PageSlot,
+        fits: impl Fn(PageSlot) -> bool,
+    ) -> Option<PageSlot> {
+        let mut next = self.start(at.next()?);
+        while !fits(next) {
+            next = self.start(PageSlot {
+                ordinal: self.next_edge(next.ordinal)?,
+                used: 0,
+            });
+        }
+        Some(next)
+    }
+
     pub(super) fn carry(
         &self,
         plan: &PagePlan,

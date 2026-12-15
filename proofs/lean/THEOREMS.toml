@@ -2493,6 +2493,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.first_opening"
+module = "Jlreq.PageGrid"
+statement = "(column boundary last earlier : Nat) (walls : List (Nat × Nat × Nat)) (start : column ≤ boundary) (free : reservedRow boundary walls ≤ last) : column ≤ firstOpening column boundary last walls ∧ firstOpening column boundary last walls ≤ boundary ∧ reservedRow (firstOpening column boundary last walls) walls ≤ last ∧ (earlier < column ∨ firstOpening column boundary last walls ≤ earlier ∨ last < reservedRow earlier walls)"
+type = "∀ (column boundary last earlier : Nat) (walls : List.{0} (Prod.{0, 0} Nat (Prod.{0, 0} Nat Nat))) (start : @LE.le.{0} Nat instLENat column boundary) (free : @LE.le.{0} Nat instLENat (Jlreq.PageGrid.reservedRow boundary walls) last), And (@LE.le.{0} Nat instLENat column (Jlreq.PageGrid.firstOpening column boundary last walls)) (And (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.firstOpening column boundary last walls) boundary) (And (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.reservedRow (Jlreq.PageGrid.firstOpening column boundary last walls) walls) last) (Or (@LT.lt.{0} Nat instLTNat earlier column) (Or (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.firstOpening column boundary last walls) earlier) (@LT.lt.{0} Nat instLTNat last (Jlreq.PageGrid.reservedRow earlier walls))))))"
+model = "Jlreq.PageGrid.firstOpening"
+spec = "4.1.11"
+witness = "Jlreq.PageGrid.first_opening_witness"
+rust = "next_fit"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

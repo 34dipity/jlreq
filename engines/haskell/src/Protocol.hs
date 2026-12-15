@@ -939,7 +939,7 @@ spanStrip grid (Turn first _ base height _) (Heading slots _ _ (Just width))
         PageCut s e first row 0 (spanMeasure grid width) [] [] [])
 spanStrip _ _ _ _ _ _ = Nothing
 
-type SpreadState = (PageState,Trail,Maybe Integer)
+type SpreadState = (PageState,Trail,Maybe (Integer,Integer))
 
 plateEntry :: PageGrid -> Picture -> Integer -> Integer -> String -> PlacedRow
 plateEntry grid pic ordinal top wherePlaced =
@@ -955,14 +955,14 @@ plateEntry grid pic ordinal top wherePlaced =
 type PlateFlow = (SpreadState,Unit,[PlacedRow],Maybe Integer)
 
 enterBooking :: PageGrid -> PlateFlow -> PlateFlow
-enterBooking grid (((col,slot,total,bands,limits,_,_,room,_),_,Just next),fee,rows,shift) =
+enterBooking grid (((_,slot,total,bands,limits,_,_,room,_),_,Just (col,next)),fee,rows,shift) =
   let used = maximum (slot:[end | (_,end,_,_) <- bands])
       slack = max 0 (vacancy grid used room)
-  in (((col+1,next,total,[],limits,0,False,Nothing,True),[],Nothing),fee+slack*slack,rows,shift)
+  in (((col,next,total,[],limits,0,False,Nothing,True),[],Nothing),fee+slack*slack,rows,shift)
 enterBooking _ flow = flow
 
-placePlate :: PageGrid -> Int -> Bool -> PlateFlow -> Picture -> PlateFlow
-placePlate grid index final flow pic =
+placePlate :: PageGrid -> Columns -> Int -> Bool -> PlateFlow -> Picture -> PlateFlow
+placePlate grid columns index final flow pic =
   let (((col,slot,total,bands,limits,prior,keep,room,split),trail,_),fee,parts,shift) = enterBooking grid flow
       step = lineStep grid
       gap = step - pageEm grid
@@ -977,8 +977,12 @@ placePlate grid index final flow pic =
       enough (at,_,_) = bottom-at*step >= height
       endSlot = used + slots
       penalty = 1000000000
-      next = (((col,slot,total,bands,limits,prior,keep,room,split),[],Just slots),
-              fee,draw (col+1) 0 "next-column",shift)
+      next target =
+        let start = spanFloor columns target
+        in if start > 0 && start+slots > columnLines grid
+           then next (afterReserved columns target start Nothing)
+           else (((col,slot,total,bands,limits,prior,keep,room,split),[],Just (target,start+slots)),
+                 fee,draw target (start*step) "next-column",shift)
   in if height <= free
     then (((col,endSlot,total,[],limits,prior,keep && endSlot < columnLines grid,room,split),[],Nothing),
           fee,draw col top "after-reference",shift)
@@ -992,7 +996,7 @@ placePlate grid index final flow pic =
             widow = if before > 0 && not open && short then penalty else 0
         in (((col+1,used-at,total,[],pending,prior,keep,Nothing,split),[],Nothing),
             fee+orphan+widow,draw col (bottom-height) "column-foot",Just at)
-      _ -> next
+      _ -> next (col+1)
 
 moveSuffix :: Integer -> Maybe Integer -> [(Int,PageCut)] -> [(Int,PageCut)]
 moveSuffix _ Nothing rows = rows
@@ -1080,9 +1084,11 @@ pageSearch grid paragraphs figures registrations tables widows = do
             Just (Heading _ _ _ (Just _)) -> False
             Just (Heading _ _ boundary Nothing) -> (used > 0 || isJust room) && prior == 0 && (isJust booked || boundary == Automatic)
           here = (column,slot,totalLines,bands,if carried then pending else limits,prior,keep,room,False)
-          nextSlot = fromMaybe 0 booked
+          (reservedColumn,reservedSlot) = fromMaybe (column,0) booked
+          adjacent = reservedColumn == column+1
+          nextSlot = if adjacent then reservedSlot else 0
           attempts = here : [(col,startAt,totalLines,[],pending,0,False,Nothing,False)
-            | (col,startAt) <- [(column+1,nextSlot) | allowBreak] ++ [(column+2,0) | not (isJust title) && isJust booked && (not keep || null bands)]]
+            | (col,startAt) <- [(column+1,nextSlot) | allowBreak] ++ [(column+2,0) | not (isJust title) && adjacent && (not keep || null bands)]]
           final = e == Spacing.sourceEnd req
           turning = isJust (spanning title)
           action = title >>= \group -> turnColumns grid columns group here
@@ -1097,7 +1103,7 @@ pageSearch grid paragraphs figures registrations tables widows = do
                   else titleStrip grid req group start (s,e,depth) final
                 pure (after,one,0)
             let same = ordinal == column
-                waiting = if same then booked else Nothing
+                waiting = if ordinal < reservedColumn then booked else Nothing
                 bare = not (isJust title || keep) && (not same || null bands) && null held && null images && null notes
                 past = if bare && Just (index,s) <= lastPlate
                        then (at,index,totalLines) : (if same then trail else []) else []
@@ -1105,12 +1111,12 @@ pageSearch grid paragraphs figures registrations tables widows = do
                 relative = [p | p <- pictures, not (isJust (wrapSpec p)), not (isJust title) || final,
                                 first <= plateOffset p, plateOffset p < e]
                 tab = any (\item -> s <= tableByte item && tableByte item < e) tabular
-                drawn = foldl (placePlate grid index final) ((raw,past,waiting),price,[],Nothing) relative
+                drawn = foldl (placePlate grid columns index final) ((raw,past,waiting),price,[],Nothing) relative
                 ((step,history,reserved),cost,entries,shift) = if tab then enterBooking grid drawn else drawn
                 PageCut aStart _ _ _ _ _ _ _ _ = cut
                 stamped = PageCut aStart e ordinal at inset measure images notes (reverse entries)
             guard (turning || not (isJust waiting) || dest == ordinal)
-            guard (turning || ordinal /= column+1 || at >= nextSlot)
+            guard (turning || ordinal /= reservedColumn || at >= reservedSlot)
             pure $ do
               (target,placed,charge) <- releaseTables grid columns tabular (step,stamped,cost)
               let (_,_,_,active,_,_,_,remaining,_) = target
@@ -1125,8 +1131,8 @@ pageSearch grid paragraphs figures registrations tables widows = do
                 fee | moving && (slot > 0 || isJust room) = slack*slack+orphan
                     | carried = orphan
                     | otherwise = 0
-                extra = max 0 (vacancy grid nextSlot Nothing)
-                skipped = if moving && isJust booked && ordinal > column+1 then extra*extra else 0
+                extra = max 0 (vacancy grid reservedSlot Nothing)
+                skipped = if moving && isJust booked && ordinal > reservedColumn then extra*extra else 0
                 short = if final then penalty * toInteger (length unpaid) else 0
                 narrowed = req { requestLineExtent = measure }
                 geometry = Core.measure narrowed atoms selected s e False

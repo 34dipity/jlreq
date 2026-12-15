@@ -2076,7 +2076,7 @@
 (struct page-state ([source : Natural] [start : Natural] [column : Integer] [slot : Integer] [total : Integer]
                     [active : (Listof strip)] [pending : (Listof Integer)]
                     [taken : Integer] [advance : Integer] [keep? : Boolean] [room : (Option Integer)] [split? : Boolean]
-                    [trail : (Listof movable)] [booked : (Option Integer)] [columns : column-history]) #:transparent)
+                    [trail : (Listof movable)] [booked : (Option (Pairof Integer Integer))] [columns : column-history]) #:transparent)
 (struct page-path ([price : cost] [space : Integer] [cuts : (Listof page-cut)]) #:transparent)
 (struct ticket ([state : page-state] [price : cost] [space : Integer]) #:transparent)
 (struct paginated ([cuts : (Listof page-cut)] [lines : (Listof line)]
@@ -2230,7 +2230,7 @@
   (cond
     [booked
      (define free (max 0 (vacancy grid (reserved-end state) (page-state-room state))))
-     (cons (struct-copy page-state state [column (add1 (page-state-column state))] [slot booked]
+     (cons (struct-copy page-state state [column (car booked)] [slot (cdr booked)]
                         [booked #f] [trail '()] [room #f] [keep? #f] [split? #t] [active '()])
            (struct-copy page-cut cut [charge (+ (page-cut-charge cut) (* free free))]))]
     [else here]))
@@ -2279,7 +2279,14 @@
      (cons (struct-copy page-state state [column (add1 ordinal)] [slot (- used at)] [trail '()] [room #f] [pending pending])
            (struct-copy page-cut (draw ordinal (- bottom height) "column-foot")
                         [shift at] [charge (+ orphan widow (page-cut-charge cut))]))]
-    [else (cons (struct-copy page-state state [booked slots] [trail '()]) (draw (add1 ordinal) 0 "next-column"))]))
+    [else
+     (let defer : (Pairof page-state page-cut) ([target : Integer (add1 ordinal)])
+       (define start (span-floor state target))
+       (define end (+ start slots))
+       (if (and (positive? start) (> end (page-grid-lines grid)))
+           (defer (after-reserved state target start #f))
+           (cons (struct-copy page-state state [booked (cons target end)] [trail '()])
+                 (draw target (* start step) "next-column"))))]))
 
 (: move-suffix (-> (Listof page-cut) page-cut (Listof page-cut)))
 (define (move-suffix steps cut)
@@ -2679,6 +2686,7 @@
         (define from (item-start (vector-ref items first)))
         (define to (item-end (vector-ref items last)))
         (define booked (page-state-booked state))
+        (define adjacent? (and booked (= (car booked) (add1 (page-state-column state)))))
         (define released (filter (lambda ([pic : picture]) (and (picture-wrap pic) (<= from (picture-offset pic)) (< (picture-offset pic) to))) pictures))
         (define charges (break-charges para items end (eq? kind 'discretionary)))
         (define-values (single _notes) (lay-out para style items (list span) alignment #f))
@@ -2700,9 +2708,9 @@
             (and opened
                  (let* ([base (car opened)] [cut (cdr opened)]
                         [ordinal (page-cut-column cut)] [same? (= ordinal (page-state-column state))]
-                        [waiting (and same? booked)])
+                        [waiting (and booked (< ordinal (car booked)) booked)])
                    (and (or turn (not waiting) (= (page-state-column base) ordinal))
-                        (or turn (not (= ordinal (add1 (page-state-column state)))) (>= (page-cut-slot cut) (or booked 0)))
+                        (or turn (not booked) (not (= ordinal (car booked))) (>= (page-cut-slot cut) (cdr booked)))
                         (let ()
                           (define movable?
                             (and (not title) (not (page-state-keep? state)) (or (not same?) (null? (page-state-active state)))
@@ -2740,8 +2748,8 @@
               (if (and (or room (positive? (page-state-slot state)))
                        moves?)
                   (+ (* slack slack) orphan) (if carried? orphan 0)))
-            (define spare (max 0 (vacancy grid (or booked 0) #f)))
-            (define skipped (if (and moves? booked (> (page-cut-column cut) (add1 (page-state-column state)))) (* spare spare) 0))
+            (define spare (max 0 (vacancy grid (if booked (cdr booked) 0) #f)))
+            (define skipped (if (and moves? booked (> (page-cut-column cut) (car booked))) (* spare spare) 0))
             (define narrow (struct-copy paragraph para [line-extent (page-cut-measure cut)]))
             (define price (line-cost narrow style items first last final? alignment charges wanted held))
             (offer! after
@@ -2753,8 +2761,8 @@
                   (and (not width) (or room (positive? (reserved-end state))) (zero? (page-state-taken state))
                        (or booked (inline-title? title) (string=? (block-heading-boundary title) "auto")))
                   (and (or room (positive? (page-state-slot state))) (not (page-state-keep? state))))
-          (attempt! (page-state source first (add1 (page-state-column state)) (or booked 0) total '() limits 0 0 #f #f #f '() #f (page-state-columns state))))
-        (when (and booked (not title) (or (not (page-state-keep? state)) (null? (page-state-active state))))
+          (attempt! (page-state source first (add1 (page-state-column state)) (if (and booked adjacent?) (cdr booked) 0) total '() limits 0 0 #f #f #f '() #f (page-state-columns state))))
+        (when (and adjacent? (not title) (or (not (page-state-keep? state)) (null? (page-state-active state))))
           (attempt! (page-state source first (+ 2 (page-state-column state)) 0 total '() limits 0 0 #f #f #f '() #f (page-state-columns state)))))))
   (offer! (page-state 0 0 0 0 0 '() '() 0 0 #f #f #f '() #f clear-columns) (page-path zero-cost 0 '()))
   (let visit : (U Natural measured-table PageGroups) ()

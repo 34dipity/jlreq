@@ -1760,4 +1760,49 @@ private theorem carried_run_witness :
     carriedNote 8 0 48 2 16 [(0,3,3)] = none :=
   carried_run 8 0 48 1 16 3 2 [(0,3,3)] (by decide) (by decide) (by decide) (by decide)
 
+/-- Search only columns where a heading can change the first free row. -/
+def firstOpening (column boundary last : Nat) (walls : List (Nat × Nat × Nat)) : Nat :=
+  if _h : column < boundary ∧ last < reservedRow column walls then
+    firstOpening (columnRun column boundary walls) boundary last walls
+  else column
+termination_by boundary - column
+decreasing_by
+  have advance := (column_run column boundary column walls _h.1 (Nat.le_refl column)).1
+  omega
+
+/-- The first fitting column is unchanged by skipping equally obstructed columns. -/
+theorem first_opening (column boundary last earlier : Nat) (walls : List (Nat × Nat × Nat))
+    (start : column ≤ boundary) (free : reservedRow boundary walls ≤ last) :
+    column ≤ firstOpening column boundary last walls ∧
+    firstOpening column boundary last walls ≤ boundary ∧
+    reservedRow (firstOpening column boundary last walls) walls ≤ last ∧
+    (earlier < column ∨ firstOpening column boundary last walls ≤ earlier ∨
+      last < reservedRow earlier walls) := by
+  rw [firstOpening]
+  split
+  · rename_i blocked
+    have step := column_run column boundary column walls blocked.1 (Nat.le_refl column)
+    have ih := first_opening (columnRun column boundary walls) boundary last earlier walls step.2.1 free
+    refine ⟨by omega, ih.2.1, ih.2.2.1, ?_⟩
+    by_cases fromStart : column ≤ earlier
+    · have room := (column_run column boundary earlier walls blocked.1 fromStart).2.2
+      omega
+    · omega
+  · refine ⟨Nat.le_refl _, start, ?_, by omega⟩
+    by_cases endReached : column = boundary
+    · rw [endReached]
+      exact free
+    · omega
+termination_by boundary - column
+decreasing_by omega
+
+/-- A four-row illustration needs the less obstructed fifth column. -/
+private theorem first_opening_witness :
+    1 ≤ firstOpening 1 8 2 [(0,7,2),(1,4,3)] ∧
+    firstOpening 1 8 2 [(0,7,2),(1,4,3)] ≤ 8 ∧
+    reservedRow (firstOpening 1 8 2 [(0,7,2),(1,4,3)]) [(0,7,2),(1,4,3)] ≤ 2 ∧
+    (3 < 1 ∨ firstOpening 1 8 2 [(0,7,2),(1,4,3)] ≤ 3 ∨
+      2 < reservedRow 3 [(0,7,2),(1,4,3)]) :=
+  first_opening 1 8 2 3 [(0,7,2),(1,4,3)] (by decide) (by decide)
+
 end Jlreq.PageGrid
