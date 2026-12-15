@@ -3377,6 +3377,111 @@ mod tests {
         ]
     }
 
+    fn racket_paragraph_changes() -> [(&'static str, &'static str); 16] {
+        [
+            (
+                "(cons 'inline_extent recorded-length)",
+                "(cons 'inline_extent recorded-positive)",
+            ),
+            (
+                "(= (hash-count value) (length checks))",
+                "(<= (hash-count value) (length checks))",
+            ),
+            (
+                "(not (missing? field)) ((cdr check) field)",
+                "(not (missing? field)) ((cdr check) value)",
+            ),
+            ("(andmap check value)", "(ormap check value)"),
+            (
+                "(if (member value names) #t #f)",
+                "(if (member value names) #f #t)",
+            ),
+            (
+                "(recorded-text? value)\n  (and (string? value) (positive? (string-length value)))",
+                "(recorded-text? value)\n  (and (string? value) (> (string-length value) 1))",
+            ),
+            (
+                "(order (car value) (cadr value))",
+                "(order (cadr value) (car value))",
+            ),
+            ("(<= 0 v 2147483647)", "(<= 1 v 2147483647)"),
+            (
+                "(recorded-ordinal v) (exact-nonnegative-integer? v)",
+                "(recorded-ordinal v) (exact-integer? v)",
+            ),
+            (
+                "(cons 'block recorded-positive)",
+                "(cons 'block recorded-length)",
+            ),
+            (
+                "(cons 'origin recorded-origin)",
+                "(cons 'origin recorded-ordinal)",
+            ),
+            ("(= 1 (string-length v))", "(= 2 (string-length v))"),
+            (
+                "(recorded-range <) (recorded-range =)",
+                "(recorded-range <) (recorded-range <=)",
+            ),
+            (
+                "(recorded-choice \"before\" \"after\")",
+                "(recorded-choice \"before\" \"below\")",
+            ),
+            (
+                "(eq? v 'null) ((recorded-range <) v)",
+                "(eq? v 'null) ((recorded-range <=) v)",
+            ),
+            (
+                "(cons 'range (recorded-range <=))",
+                "(cons 'range (recorded-range <))",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler and Lean"]
+    fn the_expanded_paragraph_preserves_the_field_checks_and_line_width() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-paragraph").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("paragraph");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = racket_paragraph_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked paragraph");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore paragraph");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let width = extract("line-width").expect("width predicate");
+        assert_eq!(width, "line-width\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("exclude zero");
+        let flipped = extract("line-width").expect("positive width");
+        assert_eq!(flipped, "line-width\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore width");
+        let restored = extract("line-width").expect("restored predicate");
+        assert_eq!(restored, width);
+    }
+
     #[test]
     #[ignore = "requires the pinned Racket compiler and Lean"]
     fn the_expanded_envelope_preserves_rule_names_and_metadata_presence() {
