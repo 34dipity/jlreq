@@ -3935,6 +3935,36 @@ fn wire_document_shares_cut_in_space_at_the_column_foot_by_request() {
 }
 
 #[test]
+fn wire_document_excludes_headings_from_body_cluster_references() -> io::Result<()> {
+    let picture = "an illustration must reference the start of a body cluster";
+    let table = "a table must reference the start of a body cluster";
+    let note = "a footnote must reference the start of a body cluster";
+    for kind in ["run-in-heading", "cut-in-heading", "heading"] {
+        let mut title = one_cell("h");
+        title["kind"] = json!(kind);
+        if kind == "heading" {
+            title["line_span"] = json!(2);
+        }
+        let mut request = page_request("horizontal-tb", [8, 12, 6, 1], [4, 0]);
+        request["blocks"] = json!([title, one_cell("p")]);
+        for (p, t, n, id, reason) in [
+            ("h", "h", "h", "note", picture),
+            ("p", "h", "h", "note", table),
+            ("p", "p", "h", "note", note),
+            ("h", "h", "h", "h", "duplicate block identifier"),
+        ] {
+            request["illustrations"] = json!([{"id":"plate","anchor":{"block_id":p,"offset":0},"size":{"inline":8,"block":8}}]);
+            request["tables"] =
+                json!([{"id":"table","anchor":{"block_id":t,"offset":0},"inline":8,"rows":[8]}]);
+            request["notes"] = json!([footnote(id, n, 1)]);
+            let invalid = document_message("invalid", "request", &request);
+            check_diagnostic("title-reference", &invalid.to_string(), reason)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
