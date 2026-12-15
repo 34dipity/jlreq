@@ -123,6 +123,10 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("json_success", "parse_json"),
         ("json_answers", "parse_json"),
         ("json_delivery_pairs", "run_stream"),
+        ("request_answers", "run_stream"),
+        ("request_diagnostic", "run_stream"),
+        ("request_success", "run_stream"),
+        ("header_delivery_pairs", "run_stream"),
         ("rust_json", "parse_json"),
         ("haskell_json", "parse_json"),
         ("racket_json", "parse_json"),
@@ -851,7 +855,44 @@ fn envelope(root: &str, model: &Definitions) -> Result<(), Error> {
     Err(Error::Unsupported("request envelope"))
 }
 
-const ENVELOPE: &str = r#"def racketMismatch (expected rules : Bool) : Bool :=
+const ENVELOPE: &str = r#"def rustRecording (checks : RecordedCheck) (h : EnvelopeHeader) (answer : JsonDatum) : Bool :=
+  !((h.version == some paragraphProtocol && !checks.1 answer) ||
+    (h.version == some documentProtocol && !checks.2 (h.request.getD .null) answer))
+
+def recordedCase (checks : RecordedCheck) (h : EnvelopeHeader) (answer : JsonDatum) : Bool :=
+  if h.version == some paragraphProtocol then checks.1 answer
+  else checks.2 (h.request.getD .null) answer
+
+def racketRecording (checks : RecordedCheck) (h : EnvelopeHeader) (answer : JsonDatum) : Bool :=
+  if h.version == some documentProtocol then checks.2 (h.request.getD .null) answer
+  else checks.1 answer
+
+def lineReason (line : Nat) (reason : String) : String :=
+  "line " ++ toString line ++ ": " ++ reason
+
+def requestAnswer (issue : JsonDatum → Option Nat) (next : RequestContent) : JsonContent := fun line value =>
+  match issue value with
+  | some index => .inl ("line " ++ toString line ++ ": " ++ headerMessage index)
+  | none =>
+    let h := projectHeader (match value with | .object fields => fields | _ => [])
+    next line (h.version.getD "") (h.identifier.getD "") (h.request.getD .null)
+
+def requestSpec (checks : RecordedCheck) (next : RequestContent) : JsonContent :=
+  requestAnswer (fun value => earliest (envelopeChecks (recordedCase checks) value)) next
+
+def rustRequest (checks : RecordedCheck) : RequestContent → JsonContent :=
+  requestAnswer (envelopeIssue rustMismatch incrementalRules (rustRecording checks))
+
+def haskellRequest (checks : RecordedCheck) : RequestContent → JsonContent :=
+  requestAnswer (envelopeIssue haskellMismatch countedRules (recordedCase checks))
+
+def ocamlRequest (checks : RecordedCheck) : RequestContent → JsonContent :=
+  requestAnswer (envelopeIssue ocamlMismatch countedRules (recordedCase checks))
+
+def racketRequest (checks : RecordedCheck) : RequestContent → JsonContent :=
+  requestAnswer (envelopeIssue racketMismatch incrementalRules (racketRecording checks))
+
+def racketMismatch (expected rules : Bool) : Bool :=
   !(expected == rules)
 
 def ocamlMismatch (expected rules : Bool) : Bool :=

@@ -4988,4 +4988,189 @@ private theorem racket_envelope_witness :
       earliest (envelopeChecks (fun _ _ => true) (.object [("expected".toList,.null)])) :=
   racket_envelope (fun _ _ => true) (.object [("expected".toList,.null)])
 
+/-- Paragraph results depend only on the answer.
+A document result also depends on the grid in the original request. -/
+abbrev RecordedCheck := (JsonDatum → Bool) × (JsonDatum → JsonDatum → Bool)
+
+/-- The body reader receives the physical line number, version, identifier and original request. -/
+abbrev RequestContent := Nat → String → String → JsonDatum → String ⊕ String
+
+/-- Rust rejects a failure of either validator guarded by the corresponding protocol. -/
+def rustRecording (checks : RecordedCheck) (h : EnvelopeHeader) (answer : JsonDatum) : Bool :=
+  !((h.version == some paragraphProtocol && !checks.1 answer) ||
+    (h.version == some documentProtocol && !checks.2 (h.request.getD .null) answer))
+
+/-- Haskell and OCaml test the paragraph version before selecting the document validator. -/
+def recordedCase (checks : RecordedCheck) (h : EnvelopeHeader) (answer : JsonDatum) : Bool :=
+  if h.version == some paragraphProtocol then checks.1 answer
+  else checks.2 (h.request.getD .null) answer
+
+/-- Racket tests the document version first. -/
+def racketRecording (checks : RecordedCheck) (h : EnvelopeHeader) (answer : JsonDatum) : Bool :=
+  if h.version == some documentProtocol then checks.2 (h.request.getD .null) answer
+  else checks.1 answer
+
+/-- Add the physical line number to the first failure. -/
+def lineReason (line : Nat) (reason : String) : String :=
+  "line " ++ toString line ++ ": " ++ reason
+
+/-- Stop at a header error or pass the original fields to the request reader. -/
+def requestAnswer (issue : JsonDatum → Option Nat) (next : RequestContent) : JsonContent := fun line value =>
+  match issue value with
+  | some index => .inl ("line " ++ toString line ++ ": " ++ headerMessage index)
+  | none =>
+    let h := projectHeader (match value with | .object fields => fields | _ => [])
+    next line (h.version.getD "") (h.identifier.getD "") (h.request.getD .null)
+
+/-- Use the ordered list of protocol requirements as the reference for routing. -/
+def requestSpec (checks : RecordedCheck) (next : RequestContent) : JsonContent :=
+  requestAnswer (fun value => earliest (envelopeChecks (recordedCase checks) value)) next
+
+/-- Rust inserts each rule name and checks either guarded failure. -/
+def rustRequest (checks : RecordedCheck) : RequestContent → JsonContent :=
+  requestAnswer (envelopeIssue rustMismatch incrementalRules (rustRecording checks))
+
+/-- Haskell counts the set of names and checks the paragraph version first. -/
+def haskellRequest (checks : RecordedCheck) : RequestContent → JsonContent :=
+  requestAnswer (envelopeIssue haskellMismatch countedRules (recordedCase checks))
+
+/-- OCaml compares the distinct count after checking membership in the key list. -/
+def ocamlRequest (checks : RecordedCheck) : RequestContent → JsonContent :=
+  requestAnswer (envelopeIssue ocamlMismatch countedRules (recordedCase checks))
+
+/-- Racket inserts each label and chooses the document validator by its version flag. -/
+def racketRequest (checks : RecordedCheck) : RequestContent → JsonContent :=
+  requestAnswer (envelopeIssue racketMismatch incrementalRules (racketRecording checks))
+
+/-- The ordering of the version tests can matter only outside the supported versions.
+The version check stops the reader before it reaches a recorded response in that case. -/
+private theorem routing_priority (checks : RecordedCheck) (value : JsonDatum) :
+    earliest (envelopeChecks (rustRecording checks) value) =
+      earliest (envelopeChecks (recordedCase checks) value) ∧
+    earliest (envelopeChecks (racketRecording checks) value) =
+      earliest (envelopeChecks (recordedCase checks) value) := by
+  cases value with
+  | object fields =>
+    simp only [envelopeChecks]
+    generalize projectHeader fields = h
+    by_cases valid : [some paragraphProtocol, some documentProtocol].contains h.version = true
+    · have distinct : paragraphProtocol ≠ documentProtocol := by decide
+      have same : rustRecording checks h = recordedCase checks h ∧
+          racketRecording checks h = recordedCase checks h := by
+        simp at valid
+        rcases valid with p | p <;> constructor <;> funext answer <;>
+          simp [rustRecording,recordedCase,racketRecording,p,distinct,Ne.symm distinct]
+      simp only [headerChecks,same.1,same.2,and_self]
+    · simp only [headerChecks,Bool.eq_false_iff.mpr valid,earliest,and_self]
+  | _ => exact ⟨rfl,rfl⟩
+
+/-- The four header handlers preserve errors and dispatch with common validators and body readers. -/
+theorem request_answers (checks : RecordedCheck) (next : RequestContent) :
+    rustRequest checks next = requestSpec checks next ∧
+    haskellRequest checks next = requestSpec checks next ∧
+    ocamlRequest checks next = requestSpec checks next ∧
+    racketRequest checks next = requestSpec checks next := by
+  have rust := funext fun value => (envelope_priority (rustRecording checks) value).trans
+    (routing_priority checks value).1
+  have hs := funext (haskell_envelope (recordedCase checks))
+  have ml := funext (ocaml_envelope (recordedCase checks))
+  have rk := funext fun value => (racket_envelope (racketRecording checks) value).trans
+    (routing_priority checks value).2
+  unfold rustRequest haskellRequest ocamlRequest racketRequest requestSpec
+  rw [rust,hs,ml,rk]
+  exact ⟨rfl,rfl,rfl,rfl⟩
+
+/-- A header failure emits only the first reason, prefixed by the physical line number. -/
+theorem request_diagnostic (checks : RecordedCheck) (value : JsonDatum) (line index : Nat)
+    (failed : earliest (envelopeChecks (recordedCase checks) value) = some index) (next : RequestContent) :
+    requestSpec checks next line value = .inl (lineReason line (headerMessage index)) := by
+  simp only [requestSpec,requestAnswer,failed,lineReason]
+
+/-- Every successful dispatch preserves the accepted protocol, identifier and object, without defaults. -/
+theorem request_success (checks : RecordedCheck) (fields : List (List Char × JsonDatum))
+    (accepted : earliest (envelopeChecks (recordedCase checks) (.object fields)) = none) :
+    ∃ version name body, (projectHeader fields).version = some version ∧
+      (version = paragraphProtocol ∨ version = documentProtocol) ∧
+      (projectHeader fields).identifier = some name ∧ 0 < name.length ∧
+      (projectHeader fields).request = some (.object body) ∧
+      ∀ (next : RequestContent) (line : Nat),
+        requestSpec checks next line (.object fields) = next line version name (.object body) := by
+  have valid := (envelope_priority (recordedCase checks) (.object fields)).trans accepted
+  obtain ⟨⟨version,name,identity⟩,⟨body,request⟩,_,_⟩ :=
+    (accepted_header (recordedCase checks) (projectHeader fields)).mp valid
+  obtain ⟨versionEq,supported,_,nameEq,nonempty⟩ := (identity_exact _ _ _ _ _).mp identity
+  refine ⟨version,name,body,versionEq,supported,nameEq,nonempty,request,?_⟩
+  intro next line
+  simp only [requestSpec,requestAnswer,accepted,versionEq,nameEq,request,Option.getD_some]
+
+/-- A paragraph check that accepts only objects and a document check that accepts only null. -/
+private def disjointChecks : RecordedCheck :=
+  (fun v => objectBody (some v),fun _ v => match v with | .null => true | _ => false)
+
+/-- Preserve the identifier in the result of a successful handoff. -/
+private def keepName : RequestContent := fun _ _ name _ => .inr name
+
+/-- A document header with a nonempty identifier and an object for the next reader. -/
+private def originalFields : List (List Char × JsonDatum) :=
+  [("protocol".toList,.text documentProtocol.toList),("spec".toList,.text specRevision.toList),
+   ("id".toList,.text "文".toList),("request".toList,.object [])]
+
+/-- The recorded checks can distinguish the two versions. -/
+private theorem request_answers_witness :
+    rustRequest disjointChecks keepName = requestSpec disjointChecks keepName ∧
+    haskellRequest disjointChecks keepName = requestSpec disjointChecks keepName ∧
+    ocamlRequest disjointChecks keepName = requestSpec disjointChecks keepName ∧
+    racketRequest disjointChecks keepName = requestSpec disjointChecks keepName :=
+  request_answers disjointChecks keepName
+
+/-- A number at the top level fails before any version test. -/
+private theorem request_diagnostic_witness :
+    requestSpec disjointChecks keepName 3 (.number 1) = .inl (lineReason 3 (headerMessage 0)) :=
+  request_diagnostic disjointChecks (.number 1) 3 0 rfl keepName
+
+/-- The handoff preserves the fields of an ordinary document request. -/
+private theorem request_success_witness :
+    ∃ version name body, (projectHeader originalFields).version = some version ∧
+      (version = paragraphProtocol ∨ version = documentProtocol) ∧
+      (projectHeader originalFields).identifier = some name ∧ 0 < name.length ∧
+      (projectHeader originalFields).request = some (.object body) ∧
+      ∀ (next : RequestContent) (line : Nat),
+        requestSpec disjointChecks next line (.object originalFields) = next line version name (.object body) :=
+  request_success disjointChecks originalFields (by decide)
+
+/-- All six pairs agree through the request header, for arbitrary partitions and common downstream checks. -/
+theorem header_delivery_pairs (checks : RecordedCheck) (next : RequestContent) (r h o k : List (List UInt8))
+    (hs : r.flatten = h.flatten) (ml : r.flatten = o.flatten) (rk : r.flatten = k.flatten) :
+    rustMessages (rustTree (rustRequest checks next)) r = haskellMessages (haskellTree (haskellRequest checks next)) h ∧
+    rustMessages (rustTree (rustRequest checks next)) r = ocamlMessages (ocamlTree (ocamlRequest checks next)) o ∧
+    rustMessages (rustTree (rustRequest checks next)) r = racketMessages (racketTree (racketRequest checks next)) k ∧
+    haskellMessages (haskellTree (haskellRequest checks next)) h = ocamlMessages (ocamlTree (ocamlRequest checks next)) o ∧
+    haskellMessages (haskellTree (haskellRequest checks next)) h = racketMessages (racketTree (racketRequest checks next)) k ∧
+    ocamlMessages (ocamlTree (ocamlRequest checks next)) o = racketMessages (racketTree (racketRequest checks next)) k := by
+  obtain ⟨rust,hsRequest,mlRequest,rkRequest⟩ := request_answers checks next
+  rw [rust,hsRequest,mlRequest,rkRequest]
+  exact json_delivery_pairs (requestSpec checks next) r h o k hs ml rk
+
+/-- One complete document header followed by a line feed. -/
+private def headerBytes : List UInt8 :=
+  "{\"protocol\":\"jlreq.conformance/2\",\"spec\":\"jlreq-2020-08-11+unicode-17.0.0\",\"id\":\"文\",\"request\":{}}\n".toUTF8.data.toList
+
+/-- The second line lacks its protocol and stops the stream before the invalid byte. -/
+private theorem header_delivery_pairs_witness :
+    rustMessages (rustTree (rustRequest disjointChecks keepName)) [headerBytes,[123,125,10,255]] =
+      haskellMessages (haskellTree (haskellRequest disjointChecks keepName)) [headerBytes,[123],[125,10,255]] ∧
+    rustMessages (rustTree (rustRequest disjointChecks keepName)) [headerBytes,[123,125,10,255]] =
+      ocamlMessages (ocamlTree (ocamlRequest disjointChecks keepName)) [headerBytes,[123,125],[10,255]] ∧
+    rustMessages (rustTree (rustRequest disjointChecks keepName)) [headerBytes,[123,125,10,255]] =
+      racketMessages (racketTree (racketRequest disjointChecks keepName)) [headerBytes,[123,125,10],[255]] ∧
+    haskellMessages (haskellTree (haskellRequest disjointChecks keepName)) [headerBytes,[123],[125,10,255]] =
+      ocamlMessages (ocamlTree (ocamlRequest disjointChecks keepName)) [headerBytes,[123,125],[10,255]] ∧
+    haskellMessages (haskellTree (haskellRequest disjointChecks keepName)) [headerBytes,[123],[125,10,255]] =
+      racketMessages (racketTree (racketRequest disjointChecks keepName)) [headerBytes,[123,125,10],[255]] ∧
+    ocamlMessages (ocamlTree (ocamlRequest disjointChecks keepName)) [headerBytes,[123,125],[10,255]] =
+      racketMessages (racketTree (racketRequest disjointChecks keepName)) [headerBytes,[123,125,10],[255]] :=
+  header_delivery_pairs disjointChecks keepName [headerBytes,[123,125,10,255]]
+    [headerBytes,[123],[125,10,255]] [headerBytes,[123,125],[10,255]]
+    [headerBytes,[123,125,10],[255]] rfl rfl rfl
+
 end Jlreq.Wire

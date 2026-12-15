@@ -3573,6 +3573,54 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.request_answers"
+module = "Jlreq.Wire"
+statement = "(checks : RecordedCheck) (next : RequestContent) : rustRequest checks next = requestSpec checks next ∧ haskellRequest checks next = requestSpec checks next ∧ ocamlRequest checks next = requestSpec checks next ∧ racketRequest checks next = requestSpec checks next"
+type = "∀ (checks : Jlreq.Wire.RecordedCheck) (next : Jlreq.Wire.RequestContent), And (@Eq.{1} Jlreq.Wire.JsonContent (Jlreq.Wire.rustRequest checks next) (Jlreq.Wire.requestSpec checks next)) (And (@Eq.{1} Jlreq.Wire.JsonContent (Jlreq.Wire.haskellRequest checks next) (Jlreq.Wire.requestSpec checks next)) (And (@Eq.{1} Jlreq.Wire.JsonContent (Jlreq.Wire.ocamlRequest checks next) (Jlreq.Wire.requestSpec checks next)) (@Eq.{1} Jlreq.Wire.JsonContent (Jlreq.Wire.racketRequest checks next) (Jlreq.Wire.requestSpec checks next))))"
+model = "Jlreq.Wire.requestSpec"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.request_answers_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.request_diagnostic"
+module = "Jlreq.Wire"
+statement = "(checks : RecordedCheck) (value : JsonDatum) (line index : Nat) (failed : earliest (envelopeChecks (recordedCase checks) value) = some index) (next : RequestContent) : requestSpec checks next line value = .inl (lineReason line (headerMessage index))"
+type = "∀ (checks : Jlreq.Wire.RecordedCheck) (value : Jlreq.Wire.JsonDatum) (line index : Nat) (failed : @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.earliest (Jlreq.Wire.envelopeChecks (Jlreq.Wire.recordedCase checks) value)) (@Option.some.{0} Nat index)) (next : Jlreq.Wire.RequestContent), @Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.requestSpec checks next line value) (@Sum.inl.{0, 0} String String (Jlreq.Wire.lineReason line (Jlreq.Wire.headerMessage index)))"
+model = "Jlreq.Wire.requestSpec"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.request_diagnostic_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.request_success"
+module = "Jlreq.Wire"
+statement = "(checks : RecordedCheck) (fields : List (List Char × JsonDatum)) (accepted : earliest (envelopeChecks (recordedCase checks) (.object fields)) = none) : ∃ version name body, (projectHeader fields).version = some version ∧ (version = paragraphProtocol ∨ version = documentProtocol) ∧ (projectHeader fields).identifier = some name ∧ 0 < name.length ∧ (projectHeader fields).request = some (.object body) ∧ ∀ (next : RequestContent) (line : Nat), requestSpec checks next line (.object fields) = next line version name (.object body)"
+type = "∀ (checks : Jlreq.Wire.RecordedCheck) (fields : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) (accepted : @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.earliest (Jlreq.Wire.envelopeChecks (Jlreq.Wire.recordedCase checks) (Jlreq.Wire.JsonDatum.object fields))) (@Option.none.{0} Nat)), @Exists.{1} String fun (version : String) => @Exists.{1} String fun (name : String) => @Exists.{1} (List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) fun (body : List.{0} (Prod.{0, 0} (List.{0} Char) Jlreq.Wire.JsonDatum)) => And (@Eq.{1} (Option.{0} String) (Jlreq.Wire.EnvelopeHeader.version (Jlreq.Wire.projectHeader fields)) (@Option.some.{0} String version)) (And (Or (@Eq.{1} String version Jlreq.Wire.paragraphProtocol) (@Eq.{1} String version Jlreq.Wire.documentProtocol)) (And (@Eq.{1} (Option.{0} String) (Jlreq.Wire.EnvelopeHeader.identifier (Jlreq.Wire.projectHeader fields)) (@Option.some.{0} String name)) (And (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) (String.length name)) (And (@Eq.{1} (Option.{0} Jlreq.Wire.JsonDatum) (Jlreq.Wire.EnvelopeHeader.request (Jlreq.Wire.projectHeader fields)) (@Option.some.{0} Jlreq.Wire.JsonDatum (Jlreq.Wire.JsonDatum.object body))) (∀ (next : Jlreq.Wire.RequestContent) (line : Nat), @Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.requestSpec checks next line (Jlreq.Wire.JsonDatum.object fields)) (next line version name (Jlreq.Wire.JsonDatum.object body)))))))"
+model = "Jlreq.Wire.requestSpec"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.request_success_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.header_delivery_pairs"
+module = "Jlreq.Wire"
+statement = "(checks : RecordedCheck) (next : RequestContent) (r h o k : List (List UInt8)) (hs : r.flatten = h.flatten) (ml : r.flatten = o.flatten) (rk : r.flatten = k.flatten) : rustMessages (rustTree (rustRequest checks next)) r = haskellMessages (haskellTree (haskellRequest checks next)) h ∧ rustMessages (rustTree (rustRequest checks next)) r = ocamlMessages (ocamlTree (ocamlRequest checks next)) o ∧ rustMessages (rustTree (rustRequest checks next)) r = racketMessages (racketTree (racketRequest checks next)) k ∧ haskellMessages (haskellTree (haskellRequest checks next)) h = ocamlMessages (ocamlTree (ocamlRequest checks next)) o ∧ haskellMessages (haskellTree (haskellRequest checks next)) h = racketMessages (racketTree (racketRequest checks next)) k ∧ ocamlMessages (ocamlTree (ocamlRequest checks next)) o = racketMessages (racketTree (racketRequest checks next)) k"
+type = "∀ (checks : Jlreq.Wire.RecordedCheck) (next : Jlreq.Wire.RequestContent) (r h o k : List.{0} (List.{0} UInt8)) (hs : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 h)) (ml : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 o)) (rk : @Eq.{1} (List.{0} UInt8) (@List.flatten.{0} UInt8 r) (@List.flatten.{0} UInt8 k)), And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages (Jlreq.Wire.rustTree (Jlreq.Wire.rustRequest checks next)) r) (Jlreq.Wire.haskellMessages (Jlreq.Wire.haskellTree (Jlreq.Wire.haskellRequest checks next)) h)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages (Jlreq.Wire.rustTree (Jlreq.Wire.rustRequest checks next)) r) (Jlreq.Wire.ocamlMessages (Jlreq.Wire.ocamlTree (Jlreq.Wire.ocamlRequest checks next)) o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.rustMessages (Jlreq.Wire.rustTree (Jlreq.Wire.rustRequest checks next)) r) (Jlreq.Wire.racketMessages (Jlreq.Wire.racketTree (Jlreq.Wire.racketRequest checks next)) k)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.haskellMessages (Jlreq.Wire.haskellTree (Jlreq.Wire.haskellRequest checks next)) h) (Jlreq.Wire.ocamlMessages (Jlreq.Wire.ocamlTree (Jlreq.Wire.ocamlRequest checks next)) o)) (And (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.haskellMessages (Jlreq.Wire.haskellTree (Jlreq.Wire.haskellRequest checks next)) h) (Jlreq.Wire.racketMessages (Jlreq.Wire.racketTree (Jlreq.Wire.racketRequest checks next)) k)) (@Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.ocamlMessages (Jlreq.Wire.ocamlTree (Jlreq.Wire.ocamlRequest checks next)) o) (Jlreq.Wire.racketMessages (Jlreq.Wire.racketTree (Jlreq.Wire.racketRequest checks next)) k))))))"
+model = "Jlreq.Wire.rustRequest"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.header_delivery_pairs_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
