@@ -2972,6 +2972,103 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn recorded_note_row_changes() -> [(&'static str, &'static str); 20] {
+        [
+            (
+                "if first then ruleCheck rule else rule == Null",
+                "if not first then ruleCheck rule else rule == Null",
+            ),
+            ("later == Null)", "later /= Null)"),
+            (
+                "end = isJust (lookup \"endnote\" row)",
+                "end = isJust (lookup \"footnote\" row)",
+            ),
+            (
+                "prior = if end then ending else margin",
+                "prior = if end then margin else ending",
+            ),
+            ("here /= at) margin", "here == at) margin"),
+            (
+                "maybe True (isRight . positive) interlinear",
+                "maybe True (isRight . nonNegative) interlinear",
+            ),
+            ("6 + fromEnum (isJust note)", "7 + fromEnum (isJust note)"),
+            (
+                "Set.notMember key ids && bodyOpen",
+                "Set.member key ids && bodyOpen",
+            ),
+            (
+                "(key,a) | Object cell <- clusters",
+                "(key,0*a) | Object cell <- clusters",
+            ),
+            (
+                "Set.insert key body,ids,margin,Nothing",
+                "Set.insert key body,ids,margin,ending",
+            ),
+            (
+                "first = maybe True (\\(_,_,_,here,_,_) -> here /= at) prior",
+                "first = maybe True (\\(_,_,_,here,_,_) -> here == at) prior",
+            ),
+            (
+                "bodyOpen && isJust measure",
+                "bodyOpen && not (isJust measure)",
+            ),
+            ("wasSide == side", "wasSide /= side"),
+            ("extent > 0 && x + extent", "extent >= 0 && x + extent"),
+            ("x >= edge && x+width", "x > edge && x+width"),
+            ("y + depth <= top", "y + depth < top"),
+            ("old == key ->", "old /= key ->"),
+            (
+                "after == (if first then at else Null)",
+                "after == (if first then here else Null)",
+            ),
+            ("Set.member link marks", "Set.notMember link marks"),
+            (
+                "if end then margin else piece",
+                "if end then piece else margin",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_note_rows_keep_their_marks_links_and_first_separator() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-note-row").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("note row reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = recorded_note_row_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let separator = extract("first-separator").expect("separator");
+        assert_eq!(separator, "first-separator\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse separator");
+        let flipped = extract("first-separator").expect("reversed separator");
+        assert_eq!(flipped, "first-separator\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore separator");
+        let restored = extract("first-separator").expect("restored predicate");
+        assert_eq!(restored, separator);
+    }
+
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn the_renamed_document_refusal_preserves_each_code_and_offset_test() {
