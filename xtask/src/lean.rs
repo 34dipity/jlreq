@@ -7957,6 +7957,64 @@ mod tests {
     }
 
     #[test]
+    fn recorded_endnotes_keep_their_own_anchor_range_and_continuation() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "let prior = if endnote { &self.endnote } else { &self.last };",
+                        "let prior = if endnote { &self.last } else { &self.endnote };",
+                    ),
+                    (
+                        "let moved = last.at != part.at;",
+                        "let moved = last.at == part.at;",
+                    ),
+                    ("if last.mark != part.mark", "if last.mark == part.mark"),
+                    ("|| last.end != start", "|| last.end < start"),
+                    (
+                        "|| previous != moved.then_some(last.at)",
+                        "|| previous != moved.then_some(part.at)",
+                    ),
+                    (
+                        "self.verify_link(&part, (start, previous), true)?;",
+                        "self.verify_link(&part, (start, previous), false)?;",
+                    ),
+                    (
+                        "positive_i32(row.get(\"measure\"), \"endnote measure\")?;",
+                        "non_negative_i32(row.get(\"measure\"), \"endnote measure\")?;",
+                    ),
+                    (
+                        "self.endnote.take().is_some_and(|part| part.next.is_some())",
+                        "self.endnote.take().is_some_and(|part| part.next.is_none())",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "let prior := if isEndnote then endnote else margin",
+                        "let prior := margin",
+                    ),
+                    (
+                        "let moved := last.address != part.address",
+                        "let moved := last.address == part.address",
+                    ),
+                    (
+                        "last.anchor == part.anchor && last.stop == start &&",
+                        "last.anchor == part.anchor || last.stop == start &&",
+                    ),
+                    (
+                        "previous == (if moved then some last.address else none)",
+                        "previous == (if moved then some part.address else none)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

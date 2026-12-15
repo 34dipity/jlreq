@@ -5215,6 +5215,69 @@ fn wire_document_checks_the_recorded_grid_before_blocks() -> io::Result<()> {
     check(&unreadable, &json!({}), mismatch)
 }
 
+fn checked_document_record(id: &str, request: &Value) -> io::Result<Value> {
+    let answer = document_body(id, request)?;
+    let mut record = document_message(id, "request", request);
+    record["rules"] = json!(["case"]);
+    record["expected"] = answer.clone();
+    let output = document_exchange(id, record.to_string().as_bytes())?;
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    assert!(output.stderr.is_empty());
+    let response = document_message(id, "response", &answer);
+    assert_eq!(utf8(&output.stdout), format!("{response}\n"));
+    Ok(record)
+}
+
+#[test]
+fn wire_document_rechecks_endnotes_across_columns_pages_and_footnotes() -> io::Result<()> {
+    for (mode, columns) in [("horizontal-tb", 1), ("vertical-rl", 2)] {
+        let mut page = page_request(mode, [9, 43, 2, columns], [8, 0]);
+        page["blocks"] = json!([one_cell("p"), endnote(5), one_cell("after")]);
+        let record = checked_document_record("recorded-endnote", &page)?;
+        let rows = &record["expected"]["lines"];
+        assert!(rows[1]["endnote"]["next"].is_array());
+        assert!(rows[2]["endnote"]["previous"].is_array());
+        assert_eq!(rows[5]["endnote"]["next"], Value::Null);
+        for (path, value) in [
+            ("/lines/1/endnote/anchor/offset", json!(1)),
+            ("/lines/1/endnote/next", Value::Null),
+            ("/lines/2/endnote/previous", Value::Null),
+            ("/lines/2/endnote/anchor/block_id", json!("after")),
+            ("/lines/3/line/range/0", json!(3)),
+            ("/lines/5/endnote/next", json!([4, 0])),
+            ("/lines/1/measure", json!(0)),
+            ("/lines/2/block_id", json!("p")),
+        ] {
+            let mut invalid = record.clone();
+            *invalid["expected"].pointer_mut(path).expect("field") = value;
+            check_record_failure(
+                "recorded-endnote",
+                &invalid.to_string(),
+                "invalid expected response",
+            )?;
+        }
+        let mut missing = record;
+        missing["expected"]["lines"][1]
+            .as_object_mut()
+            .expect("row")
+            .remove("measure");
+        check_record_failure(
+            "endnote-width",
+            &missing.to_string(),
+            "invalid expected response",
+        )?;
+    }
+    let mut mixed = page_request("horizontal-tb", [9, 43, 4, 2], [8, 0]);
+    mixed["blocks"] = json!([one_cell("p"), endnote(3), one_cell("after")]);
+    mixed["notes"] = json!([footnote("foot", "p", 2)]);
+    let record = checked_document_record("intervening-footnotes", &mixed)?;
+    let rows = &record["expected"]["lines"];
+    assert_eq!(rows[1]["endnote"]["next"], json!([1, 1]));
+    assert!(rows[2]["footnote"].is_object());
+    assert_eq!(rows[4]["endnote"]["previous"], json!([1, 0]));
+    Ok(())
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
