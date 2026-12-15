@@ -60,6 +60,64 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn printed_labels_hide_folios_beside_each_table_fragment() -> Result<(), FixtureError> {
+    use jlreq::{Anchor, LabelPosition::BottomOuter, PageLabels, Table};
+    let fonts = fonts()?;
+    let labels = PageLabels::try_new(8.0)?
+        .with_running_heads("節", Some("章"))?
+        .with_positions(BottomOuter, BottomOuter);
+    let table = Table::try_new(64.0, &[48.0, 64.0, 63.0])?.with_gap(0.0)?;
+    let mut book = DocumentBuilder::new("本");
+    book.paragraph("body", 0..3)?
+        .table("figures", Anchor::new("body", 0), table)?
+        .page_labels(labels);
+    let doc = book.build()?;
+    let options = LayoutOptions::for_pages(PageFormat::try_new(16.0, 4, 4, 1)?);
+    let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
+    let [first, second, last] = layout.pages() else {
+        return Err(FixtureError::Mismatch("three table pages".into()));
+    };
+    for (page, x) in [(first, 3584), (second, 0)] {
+        let head = page
+            .running_head()
+            .ok_or_else(|| FixtureError::Mismatch("missing head".into()))?;
+        ensure_eq!(page.page_number(), None);
+        ensure_eq!(head.line().bounds().as_26_6().0, x);
+    }
+    ensure_eq!(last.page_number().map(jlreq::PageLabel::text), Some("3"));
+    ensure!(jlreq::verify::inspect(&layout).is_sound());
+    let replay = jlreq::replay::read(&jlreq::replay::write(&doc, &options, &fonts))?;
+    ensure_eq!(replay.replay(&fonts)?, layout);
+    Ok(())
+}
+
+#[test]
+fn printed_labels_hide_folios_on_full_page_plates_in_either_direction() -> Result<(), FixtureError>
+{
+    use jlreq::{Anchor, Illustration, PageLabels};
+    let fonts = fonts()?;
+    let plate = Illustration::try_new(64.0, 64.0)?.with_weight(4, 1)?;
+    let mut book = DocumentBuilder::new("本");
+    book.paragraph("body", 0..3)?
+        .illustration("plate", Anchor::new("body", 0), plate)?
+        .page_labels(PageLabels::try_new(8.0)?);
+    let doc = book.build()?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let options =
+            LayoutOptions::for_pages(PageFormat::try_new(16.0, 4, 4, 1)?).with_writing_mode(mode);
+        let layout = jlreq::layout_document(&doc, &fonts, options)?;
+        let [body, plate] = layout.pages() else {
+            return Err(FixtureError::Mismatch("one body and one plate".into()));
+        };
+        ensure_eq!(body.page_number().map(jlreq::PageLabel::text), Some("1"));
+        ensure_eq!(plate.page_number(), None);
+        ensure_eq!(plate.number(), 2);
+        ensure!(jlreq::verify::inspect(&layout).is_sound());
+    }
+    Ok(())
+}
+
+#[test]
 fn spanning_headings_save_a_requested_start_and_reject_incomplete_fields()
 -> Result<(), FixtureError> {
     use jlreq::{BlockHeading, SpanningHeading};
