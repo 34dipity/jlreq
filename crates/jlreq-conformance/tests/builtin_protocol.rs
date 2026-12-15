@@ -5356,6 +5356,46 @@ fn wire_document_rechecks_a_single_margin_note_kind_across_blocks() {
 }
 
 #[test]
+fn wire_document_rechecks_the_outer_edge_of_every_sidenote() {
+    let record = recorded_sidenotes().expect("sidenotes");
+    for (index, extent) in [(2, 6), (3, 6), (4, 5)] {
+        let mut changed = record.clone();
+        assert_eq!(
+            changed["expected"]["lines"][index]["line"]["block_extent"],
+            json!(extent)
+        );
+        if index > 2 {
+            let limit = i32::MAX - extent;
+            changed["expected"]["lines"][index]["x"] = json!(limit);
+            let accepted = document_exchange("sidenote-limit", changed.to_string().as_bytes())
+                .expect("record");
+            assert_eq!(
+                accepted.status.code(),
+                Some(0),
+                "{}",
+                utf8(&accepted.stderr)
+            );
+            assert!(accepted.stderr.is_empty());
+            changed["expected"]["lines"][index]["x"] = json!(limit + 1);
+            check_record_failure(
+                "sidenote-overflow",
+                &changed.to_string(),
+                "invalid expected response",
+            )
+            .expect("edge exceeds i32");
+        }
+        let mut flat = record.clone();
+        flat["expected"]["lines"][index]["line"]["block_extent"] = json!(0);
+        check_record_failure(
+            "flat-sidenote",
+            &flat.to_string(),
+            "invalid expected response",
+        )
+        .expect("sidenote without depth");
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");

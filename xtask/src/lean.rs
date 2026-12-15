@@ -8084,6 +8084,42 @@ mod tests {
     }
 
     #[test]
+    fn every_sidenote_requires_a_positive_depth_and_representable_outer_edge() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "positive_i32(line.get(\"block_extent\"), \"sidenote depth\")?",
+                        "non_negative_i32(line.get(\"block_extent\"), \"sidenote depth\")?",
+                    ),
+                    (
+                        "x.checked_add(depth).ok_or(\"invalid sidenote position\")?",
+                        "x.saturating_add(depth)",
+                    ),
+                    (
+                        "validate_separator(required(fields, \"rule\")?, (edge, side), first)?;",
+                        "validate_separator(required(fields, \"rule\")?, (edge, side), true)?;",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "if depth == 0 then false else decide (left + depth ≤ limit)",
+                        "decide (left + depth ≤ limit)",
+                    ),
+                    (
+                        "if depth == 0 then false else decide (left + depth ≤ limit)",
+                        "if depth == 0 then false else decide (left + depth < limit)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
