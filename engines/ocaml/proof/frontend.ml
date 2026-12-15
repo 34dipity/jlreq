@@ -1302,6 +1302,20 @@ module Reader = struct
       | Set of string * form
       | Local of string * form list
       | Standard of string list * form list
+      | Exposed of Uid.t * form list
+      | Primitive of string list
+      | Closure of form list * form
+      | Function_cases of (form * form) list
+      | Options of form * form * form
+      | Alias of form * string
+      | Patterns of form list
+      | Tuple of form list
+      | Unpack of form * form * form
+      | Handle of Uid.t * form * form
+      | Failure_text of string
+      | Comparison of form * form * bool option ref
+      | Project of Path.t * string * form
+      | Output of Path.t * (string * form) list
       | Syntax_error of form list
       | Pair of form * form
       | Branch of form * form * form option
@@ -1344,15 +1358,48 @@ module Reader = struct
       | Tpat_or (a,b,None) -> alternatives a ^ alternatives b
       | _ -> refuse "reader byte alternatives differ"
 
+    let rec leaves : type k. k general_pattern -> k general_pattern list = fun p ->
+      match p.pat_desc with
+      | Tpat_or (a,b,None) -> leaves a @ leaves b
+      | _ -> [p]
+
+    let unlabeled = function None,field -> field | _ -> refuse "reader tuple labels differ"
+
+    let comparisons choice callee =
+      check (Option.is_none !choice);
+      match callee.exp_desc with
+      | Texp_ident (path,_,_) when standard path "<>" -> choice := Some true
+      | Texp_ident (path,_,_) when standard path "=" -> choice := Some false
+      | _ -> refuse "reader comparison differs"
+
     let rec bind ctx env expected (p : pattern) = match expected,p.pat_desc with
       | Name key,Tpat_var (id,_,_) -> (key,id) :: env
       | Byte c,Tpat_constant (Const_char actual) when c = actual -> env
+      | Text key,Tpat_constant (Const_string (value,_,_)) when key = value -> env
+      | Alias (inner,key),Tpat_alias (item,id,_,_,_) -> (key,id) :: bind ctx env inner item
+      | Tuple items,Tpat_tuple fields when List.length items = List.length fields ->
+          List.fold_left2 (bind ctx) env items (List.map unlabeled fields)
+      | Patterns choices,_ -> bind_choices ctx env choices (leaves p)
       | Bytes chars,_ when alternatives p = chars -> env
       | Any,Tpat_any -> env
       | Tag (key,fields),Tpat_construct (_,tag,args,None) when List.length fields = List.length args ->
           constructor ctx key tag;
           List.fold_left2 (bind ctx) env fields args
       | _ -> refuse "unexpected reader pattern"
+
+    and bind_choices ctx env choices items =
+      check (List.length choices = List.length items);
+      List.iter2 (fun wanted found -> check (bind ctx env wanted found == env)) choices items;
+      env
+
+    let case_env ctx env head branch =
+      match head with
+      | Patterns choices ->
+          let value p = match p.pat_desc with
+            | Tpat_value item -> (item :> pattern)
+            | _ -> refuse "reader pattern expects a value" in
+          bind_choices ctx env choices (List.map value (leaves branch.c_lhs))
+      | _ -> bind ctx env head (byte_case branch)
 
     let parameters ctx env args params =
       check (List.length args = List.length params);
@@ -1395,6 +1442,39 @@ module Reader = struct
           visit (Tag ("None",[])) random;
           fields items (positional args)
       | Standard (names,items),_ -> fields items (application ("Stdlib" :: names) actual)
+      | Primitive names,Texp_ident (path,_,_) -> check (resolved path ("Stdlib" :: names))
+      | Exposed (uid,items),Texp_apply (callee,args) when called uid callee ->
+          fields items (positional args)
+      | Options (missing,present,input),Texp_apply ({exp_desc=Texp_ident (path,_,_);_},
+          [(Labelled "none",Arg a);(Labelled "some",Arg b);(Nolabel,Arg c)])
+        when resolved path ["Stdlib";"Option";"fold"] ->
+          visit missing a; visit present b; visit input c
+      | Closure (args,body),_ -> function_body ctx env args body actual
+      | Function_cases choices,Texp_function ([],Tfunction_cases {cases;partial=Total;_}) ->
+          check (List.length choices = List.length cases);
+          List.iter2 (fun (head,body) branch ->
+            check (Option.is_none branch.c_guard);
+            read ctx (bind ctx env head branch.c_lhs) body branch.c_rhs) choices cases
+      | Unpack (head,rhs,body),Texp_let (Nonrecursive,[item],tail) ->
+          visit rhs item.vb_expr;
+          read ctx (bind ctx env head item.vb_pat) body tail
+      | Handle (uid,item,handler),Texp_try (body,[{c_guard=None;c_lhs=pat;c_rhs=fallback;_}],[]) ->
+          (match pat.pat_desc with
+          | Tpat_construct (_,ctor,[{pat_desc=Tpat_any;_}],None) -> check (Uid.equal uid ctor.cstr_uid)
+          | _ -> refuse "reader grid exception differs");
+          visit item body; visit handler fallback
+      | Failure_text message,_ -> diagnostic (List.assoc "fail" env) message [] actual
+      | Comparison (a,b,choice),Texp_apply (callee,args) ->
+          comparisons choice callee;
+          fields [a;b] (positional args)
+      | Project (owner,name,source),Texp_field (record,_,label) ->
+          check (label.lbl_name = name);
+          result_type owner label.lbl_res;
+          visit source record
+      | Output (owner,entries),Texp_record {fields=items;extended_expression=None;_} ->
+          result_type owner actual.exp_type;
+          check (Array.length items = List.length entries);
+          List.iter (fun (name,item) -> visit item (record_value name items)) entries
       | Syntax_error items,Texp_apply (callee,(Nolabel,Arg fmt) :: args) ->
           same env "fail" callee;
           data fmt;
@@ -1417,7 +1497,7 @@ module Reader = struct
       | _ -> refuse (Printf.sprintf "unexpected cursor expression on line %d" actual.exp_loc.Location.loc_start.Lexing.pos_lnum)
 
     and read_case ctx env (head,guard,result) branch =
-      let local = bind ctx env head (byte_case branch) in
+      let local = case_env ctx env head branch in
       (match guard,branch.c_guard with
       | None,None -> ()
       | Some expected,Some actual -> read ctx local expected actual
@@ -1603,6 +1683,157 @@ module Reader = struct
        "add_scalar",["buffer";"code"],encode_scalar;
        "read_string",["reader"],string_body]
 
+    let bindings_for definitions names =
+      List.map (fun key -> key,variable (named_binding definitions key).vb_pat) names
+
+    let inspect ctx env definitions key expression =
+      try read ctx env expression (named_binding definitions key).vb_expr
+      with Failure why -> refuse (key ^ ": " ^ why)
+
+    (** Connect each projected header field to the decoded object in the JSON module. *)
+    let members ctx bindings =
+      let env = bindings_for bindings ["member";"string_value"] in
+      let verify = inspect ctx env bindings in
+      let value = Name "value" and fields = Name "fields" and key = Name "name" in
+      let payload name item = Tag (name,[item]) in
+      let missing selected =
+        let skip tag = if tag = "Null" then Tag (tag,[]) else payload tag Any in
+        Patterns (List.map skip (List.filter ((<>) selected) ["Null";"Bool";"Int";"String";"Array";"Object"])) in
+      List.iter (fun (fn,kind) ->
+        verify fn (Function_cases [payload kind value,some value;missing kind,none]))
+        ["string_value","String";"array_value","Array";"object_value","Object"];
+      verify "is_null" (Function_cases [Tag ("Null",[]),truth;missing "Null",falsehood]);
+      let access fn args operation fallback =
+        verify fn (Closure (args,Cases (value,
+          [case (payload "Object" fields) operation;case (missing "Object") fallback]))) in
+      access "member" [key;value] (Standard (["List";"assoc_opt"],[key;fields])) none;
+      access "has" [key;value] (Standard (["List";"mem_assoc"],[key;fields])) falsehood;
+      access "names" [value] (Standard (["List";"map"],[Primitive ["fst"];fields])) empty;
+      verify "member_string" (Closure ([key;value],
+        Standard (["Option";"bind"],[Local ("member",[key;value]);Name "string_value"])))
+
+    let expected_bindings info =
+      let modules = List.filter_map (fun item -> match item.str_desc with
+        | Tstr_module {mb_id=Some id;mb_expr={mod_desc=Tmod_structure body;_};_}
+          when Ident.name id = "Expected" -> Some body
+        | _ -> None) (implementation info).str_items in
+      match modules with
+      | [body] -> List.concat_map (fun item -> match item.str_desc with
+          | Tstr_value (Nonrecursive,bindings) -> bindings
+          | _ -> []) body.str_items
+      | _ -> refuse "reader expected response module differs"
+
+    let member key args = Exposed (exported json key,args)
+    let nonempty value = binary ">" (string_length value) (Number 0)
+
+    (** Rules form a nonempty array of distinct nonempty strings. *)
+    let labels ctx definitions =
+      let env = bindings_for definitions ["string";"text"] in
+      let verify = inspect ctx env definitions in
+      let value = Name "value" and test = Name "check" and name = Name "name" in
+      verify "string" (Closure ([test;value],Options (falsehood,test,member "string_value" [value])));
+      verify "text" (Local ("string",[Closure ([name],nonempty name)]));
+      let entries = Name "labels" in
+      let length item = Standard (["List";"length"],[item]) in
+      let unique = Standard (["List";"sort_uniq"],[Primitive ["compare"];entries]) in
+      let present = some (Alias (Tag ("::",[Any;Any]),"labels")) in
+      let valid = both (Standard (["List";"for_all"],[Name "text";entries]))
+                       (eq (length unique) (length entries)) in
+      verify "rules" (Closure ([value],Cases (member "array_value" [value],
+        [case present valid;case Any falsehood])))
+
+    let suite definitions name args =
+      match (named_binding definitions name).vb_pat.pat_desc with
+      | Tpat_var (_,_,uid) -> Exposed (uid,args)
+      | _ -> refuse "reader suite function differs"
+
+    let grid_check info definitions =
+      let body = Name "body" and grid = Name "grid" and rows = Name "rows" in
+      let actual = Name "actual" and page = Name "page" and layout = Name "layout" in
+      let row = Name "row" and canonical value = member "canonical" [value] in
+      let columns = Project (type_path info "page_grid","columns",layout) in
+      let fits = Closure ([layout;row],less (suite definitions "raw" [row;Text "column"])
+                                   (Standard (["Int64";"of_int"],[columns]))) in
+      let all = Standard (["List";"for_all"],[Local ("fits",[layout]);rows]) in
+      let agreement = both (eq (canonical grid) (canonical actual))
+                           (Options (truth,Closure ([layout],all),page)) in
+      let compare_grid = Unpack (Tuple [Any;actual;page],Local ("page_geometry",[body]),
+                                  Let ("fits",fits,agreement)) in
+      Closure ([grid;rows],choose (member "has" [Text "page";body])
+               (Handle (local_invalid info,compare_grid,truth)) (member "is_null" [grid]))
+
+    let string_equal a b = Standard (["String";"equal"],[a;b])
+    let reject_unless test message =
+      when_ (Standard (["not"],[test])) (Failure_text message)
+
+    let suite_check info definitions choice =
+      let names = Name "names" and envelope = Name "envelope" in
+      let contains key = Standard (["List";"mem"],[Text key;names]) in
+      let mismatch = Comparison (contains "expected",contains "rules",choice) in
+      let pairs = Pair (member "member" [Text "rules";envelope],
+                        member "member" [Text "expected";envelope]) in
+      let labels = Name "labels" and result = Name "result" in
+      let accepted = choose (string_equal (Name "version") (Name "protocol"))
+                            (suite definitions "paragraph" [result])
+                            (suite definitions "document" [Name "matches_grid";result]) in
+      let check_case =
+        reject_unless (suite definitions "rules" [labels]) "invalid suite rules" >>
+        Let ("matches_grid",grid_check info definitions,
+             reject_unless accepted "invalid expected response") in
+      let allowed = Patterns (List.map (fun name -> Text name)
+        ["protocol";"spec";"id";"request";"expected";"rules"]) in
+      let check_name = Function_cases [allowed,unit;Any,Failure_text "unexpected envelope field"] in
+      let output = Output (type_path info "request",
+        List.map (fun key -> key,Name key) ["id";"body";"number";"version"]) in
+      Let ("names",member "names" [envelope],
+        Standard (["List";"iter"],[check_name;names]) >>
+        (when_ mismatch (Failure_text "expected and rules must occur together") >>
+        (Cases (pairs,[case (Tuple [some labels;some result]) check_case;case Any unit]) >>
+        output)))
+
+    let request_check continuation =
+      let envelope = Name "envelope" and found = Name "found" in
+      let object_of value = member "object_value" [value] in
+      let field key = member "member_string" [Text key;envelope] in
+      let supported = binary "||" (string_equal found (Name "protocol"))
+                                  (string_equal found (Name "document_protocol")) in
+      let required key test message = Cases (field key,
+        [guard (some found) test found;case Any (Failure_text message)]) in
+      let version = required "protocol" supported "unsupported protocol" in
+      let id = required "id" (nonempty found) "id must be a non-empty string" in
+      let body = Cases (member "member" [Text "request";envelope],
+        [case none (Failure_text "request is required");
+         guard (some found) (Standard (["Option";"is_some"],[object_of found])) found;
+         case (some Any) (Failure_text "request must be an object")]) in
+      when_ (Standard (["Option";"is_none"],[object_of envelope]))
+            (Failure_text "message must be an object") >>
+      Let ("version",version,
+        when_ (binary "<>" (field "spec") (some (Name "spec")))
+              (Failure_text "unsupported specification") >>
+        Let ("id",id,Let ("body",body,continuation)))
+
+    (** Read the comparison at the actual request handler reached from the byte loop. *)
+    let envelope info protocol_info =
+      let ctx = { datum = type_path info "t"; cursor = type_path info "reader"; width = None } in
+      members ctx (native_bindings info);
+      let expected = expected_bindings protocol_info in
+      labels ctx expected;
+      let bindings = native_bindings protocol_info in
+      let literals = ["protocol","jlreq.conformance/1"; "document_protocol","jlreq.conformance/2";
+                      "spec","jlreq-2020-08-11+unicode-17.0.0"] in
+      let env = bindings_for bindings ("fail" :: "page_geometry" :: List.map fst literals) in
+      List.iter (fun (key,value) -> inspect ctx env bindings key (Text value)) literals;
+      let choice = ref None in
+      let expression = request_check (suite_check protocol_info expected choice) in
+      match (named_binding bindings "request_of_json").vb_expr.exp_desc with
+      | Texp_function ([{fp_arg_label=Optional "number";fp_kind=Tparam_optional_default (at,start);_};
+                        {fp_arg_label=Nolabel;fp_kind=Tparam_pat input;_}],Tfunction_body body) ->
+          check (integer start = 1);
+          let scope = ("number",variable at) :: ("envelope",variable input) :: env in
+          read ctx scope expression body;
+          (match !choice with Some mismatch -> mismatch | None -> refuse "missing metadata guard")
+      | _ -> refuse "reader request parameters differ"
+
     let digit_width info bindings =
       let ctx = { datum = type_path info "t"; cursor = type_path info "reader"; width = None } in
       let definitions = primitive_readers @ value_readers @ string_readers in
@@ -1654,7 +1885,7 @@ module Reader = struct
         | _ -> refuse "reader JSON value differs")
     | _ -> refuse "reader syntax handler differs"
 
-  let json_order info mode =
+  let json_order info mode paired =
     let bindings = native_bindings info in
     let width = Grammar.digit_width info bindings in
     let local key = variable (named_binding bindings key).vb_pat in
@@ -1681,8 +1912,10 @@ module Reader = struct
             let order = List.map (json_guard fail number cursor) [a;b] in
             check (List.sort String.compare order = ["1";"2"]);
             (match mode with
-            | "json" when width = 20 -> print_endline (String.concat "\t" ("json" :: string_of_int limit :: order))
-            | "decimal" when limit = 127 && order = ["1";"2"] -> Printf.printf "decimal\t%d\n" width
+            | "metadata" when limit = 127 && width = 20 && order = ["1";"2"] ->
+                Printf.printf "metadata\t%d\n" (Bool.to_int paired)
+            | "json" when paired && width = 20 -> print_endline (String.concat "\t" ("json" :: string_of_int limit :: order))
+            | "decimal" when paired && limit = 127 && order = ["1";"2"] -> Printf.printf "decimal\t%d\n" width
             | _ -> refuse "reader JSON settings differ")
         | _ -> refuse "reader JSON validation sequence differs")
     | _ -> refuse "reader JSON arguments differ"
@@ -1696,7 +1929,8 @@ module Reader = struct
         | [input] -> check (references text input)
         | _ -> refuse "reader UTF-8 argument differs")
     | _ -> refuse "reader UTF-8 validation differs");
-    dispatch (annotation protocol "engines/ocaml/proto/protocol.ml");
+    let request = annotation protocol "engines/ocaml/proto/protocol.ml" in
+    dispatch request;
     let info = annotation json "engines/ocaml/proto/json.ml" in
     let fields = native_bindings info in
     match function_parts (named_binding fields "is_space") with
@@ -1704,7 +1938,7 @@ module Reader = struct
         let bytes = alphabet byte body in
         if mode <> "reader" then begin
           check (bytes = ["32";"9";"10";"13"]);
-          json_order info mode
+          json_order info mode (Grammar.envelope info request)
         end else print_endline (String.concat "\t" ("all-bytes" :: bytes))
     | _ -> refuse "reader whitespace predicate differs"
 end
@@ -1727,7 +1961,7 @@ let main () =
     ruby_helpers helper source model model_source layout layout_source
   | [_; "framing"] ->
     (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
-  | [_; ("reader" | "json" | "decimal") as mode] ->
+  | [_; ("reader" | "json" | "decimal" | "metadata") as mode] ->
     (try Reader.run mode with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
     dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"

@@ -86,6 +86,8 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
         ("header_order", "request_header"),
         ("decoded_header", "request_header"),
         ("rust_pair", "request_header"),
+        ("ocaml_pair", "request_header"),
+        ("ocaml_envelope", "request_header"),
         ("haskell_pair", "request_header"),
         ("haskell_envelope", "request_header"),
         ("envelope_priority", "request_header"),
@@ -847,7 +849,10 @@ fn envelope(root: &str, model: &Definitions) -> Result<(), Error> {
     Err(Error::Unsupported("request envelope"))
 }
 
-const ENVELOPE: &str = r#"def haskellMismatch (expected rules : Bool) : Bool :=
+const ENVELOPE: &str = r#"def ocamlMismatch (expected rules : Bool) : Bool :=
+  expected != rules
+
+def haskellMismatch (expected rules : Bool) : Bool :=
   !(expected == rules)
 
 def rustMismatch (expected rules : Bool) : Bool :=

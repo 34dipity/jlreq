@@ -4932,4 +4932,33 @@ private theorem column_capacity_witness :
     insidePage 3 2 = true ↔ 2 < 3 :=
   column_capacity 3 2
 
+/-- The typed OCaml comparison rejects unequal membership in the envelope name list. -/
+def ocamlMismatch (expected rules : Bool) : Bool :=
+  expected != rules
+
+/-- OCaml and Rust reject the same two ways to provide only one metadata field. -/
+theorem ocaml_pair (expected rules : Bool) :
+    ocamlMismatch expected rules = rustMismatch expected rules := by
+  cases expected <;> cases rules <;> decide
+
+/-- A lone rules member reaches the same error in both readers. -/
+private theorem ocaml_pair_witness :
+    ocamlMismatch false true = rustMismatch false true :=
+  ocaml_pair false true
+
+/-- The distinct label count and the paired metadata check preserve diagnostic order. -/
+theorem ocaml_envelope (recorded : EnvelopeHeader → JsonDatum → Bool) (value : JsonDatum) :
+    envelopeIssue ocamlMismatch countedRules recorded value =
+      earliest (envelopeChecks recorded value) := by
+  have pair : ocamlMismatch = rustMismatch := funext fun expected => funext (ocaml_pair expected)
+  have names : countedRules = incrementalRules :=
+    funext fun labels => (rule_readers labels).2.trans (rule_readers labels).1.symm
+  rw [pair,names,envelope_priority]
+
+/-- An object with metadata alone cannot bypass the initial identity check. -/
+private theorem ocaml_envelope_witness :
+    envelopeIssue ocamlMismatch countedRules (fun _ _ => true) (.object [("expected".toList,.null)]) =
+      earliest (envelopeChecks (fun _ _ => true) (.object [("expected".toList,.null)])) :=
+  ocaml_envelope (fun _ _ => true) (.object [("expected".toList,.null)])
+
 end Jlreq.Wire

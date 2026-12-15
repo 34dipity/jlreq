@@ -32,6 +32,7 @@ pub(crate) enum Reader {
     HaskellPair,
     OcamlJson,
     OcamlWidth,
+    OcamlPair,
     RacketJson,
     RacketWidth,
     RustJson,
@@ -42,16 +43,24 @@ pub(crate) enum Reader {
     Racket,
 }
 
+const OCAML_PAIR: (&str, &str, &str) = (
+    "metadata",
+    "def ocamlMismatch (expected rules : Bool) : Bool :=\n",
+    "theorem ocaml_pair ",
+);
+
 const HASKELL_PAIR: (&str, &str, &str) = (
     "metadata",
     "def haskellMismatch (expected rules : Bool) : Bool :=\n",
     "theorem haskell_pair ",
 );
 
-fn paired_assertion(operator: &str) -> io::Result<String> {
-    match operator {
-        "1" => Ok("  !(expected == rules)".to_owned()),
-        "0" => Ok("  !(expected != rules)".to_owned()),
+fn metadata_test(reader: Reader, operator: &str) -> io::Result<String> {
+    match (reader, operator) {
+        (Reader::HaskellPair, "1") => Ok("  !(expected == rules)".to_owned()),
+        (Reader::HaskellPair, "0") => Ok("  !(expected != rules)".to_owned()),
+        (Reader::OcamlPair, "1") => Ok("  expected != rules".to_owned()),
+        (Reader::OcamlPair, "0") => Ok("  expected == rules".to_owned()),
         _ => Err(invalid("expected one presence comparison")),
     }
 }
@@ -85,6 +94,7 @@ impl Reader {
                 "theorem ocaml_json ",
             ),
             Self::HaskellPair => HASKELL_PAIR,
+            Self::OcamlPair => OCAML_PAIR,
             Self::HaskellWidth => (
                 "decimal",
                 "def haskellWidth : Nat :=\n",
@@ -156,6 +166,7 @@ impl Reader {
             | Self::HaskellJson
             | Self::HaskellWidth
             | Self::HaskellPair
+            | Self::OcamlPair
             | Self::OcamlJson
             | Self::OcamlWidth
             | Self::RacketJson
@@ -203,7 +214,7 @@ impl Reader {
                     .map_err(|error| invalid(error.to_string()))?;
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
             },
-            Self::HaskellPair => paired_assertion(&values)?,
+            Self::HaskellPair | Self::OcamlPair => metadata_test(self, &values)?,
             Self::HaskellWidth | Self::OcamlWidth | Self::RacketWidth => {
                 let [limit] = operands.as_slice() else {
                     return Err(invalid("expected one decimal conversion limit"));
@@ -265,6 +276,7 @@ impl Reader {
             | Self::HaskellJson
             | Self::HaskellWidth
             | Self::HaskellPair
+            | Self::OcamlPair
             | Self::OcamlJson
             | Self::OcamlWidth
             | Self::RacketJson

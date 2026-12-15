@@ -2579,10 +2579,7 @@ mod tests {
                 "Json.member \"rules\" envelope, Json.member \"expected\" envelope",
                 "Json.member \"expected\" envelope, Json.member \"rules\" envelope",
             ),
-            (
-                "if not (Expected.rules labels)",
-                "if not (Expected.rules result)",
-            ),
+            ("if not (Expected.rules labels)", "if Expected.rules labels"),
             ("List.for_all text labels", "List.exists text labels"),
             ("List.sort_uniq compare labels", "List.sort compare labels"),
             ("String.length name > 0)", "String.length name > 1)"),
@@ -2697,6 +2694,10 @@ mod tests {
         assert_eq!(extract("json").expect("restored decoder"), original);
         let pair = extract("metadata").expect("field presence comparison");
         assert_eq!(pair, "metadata\t1\n");
+        let reader = crate::reader_proof::Reader::OcamlPair;
+        reader
+            .check(project, &pair, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the paired rejection");
         let test = "List.mem \"expected\" names <> List.mem \"rules\" names";
         assert_eq!(source.matches(test).count(), 1);
         write::file(
@@ -2706,9 +2707,19 @@ mod tests {
         .expect("reverse comparison");
         let flipped = extract("metadata").expect("reversed comparison");
         assert_eq!(flipped, "metadata\t0\n");
+        reader
+            .check(
+                project,
+                &flipped,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("reversing inequality must break the proof");
         write::file(&file, source.as_bytes()).expect("restore comparison");
         let restored = extract("metadata").expect("restored comparison");
         assert_eq!(restored, pair);
+        reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the restored rejection");
     }
 
     fn ocaml_number_changes() -> [(&'static str, &'static str); 15] {
