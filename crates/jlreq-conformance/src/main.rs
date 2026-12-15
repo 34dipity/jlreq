@@ -345,6 +345,46 @@ mod tests {
     }
 
     #[test]
+    fn json_syntax_has_one_diagnostic_before_keys_and_integers() {
+        let inside = format!("{}1{}", "[".repeat(127), "]".repeat(127));
+        let overflow = format!("[{inside}]");
+        assert!(parse_json(&inside).is_ok());
+        for source in [
+            "",
+            "true false",
+            "false,",
+            "n",
+            "[",
+            "{",
+            "[1,]",
+            r#"{null:0}"#,
+            r#"{"a":1,"a":2.5}!"#,
+            r#"{"a":0,"a":1e+}"#,
+            r#""\uD800""#,
+            r#""\udbff\u0000""#,
+            r#""\udc00""#,
+            r#""\u+041""#,
+            r#""\z""#,
+            "\"\u{1f}\"",
+            &overflow,
+        ] {
+            let error = parse_json(source).expect_err("incomplete or invalid text");
+            assert_eq!(
+                error.to_string(),
+                "expected one complete JSON value",
+                "{source}"
+            );
+        }
+        let escaped =
+            r#"{"a":"\ud800\udc00\uDBFF\uDFFF\"\\\/\b\f\n\r\t","b":[-0,true,false,null]}"#;
+        let decoded = parse_json(escaped).expect("paired escapes and signed zero");
+        assert_eq!(
+            decoded,
+            json!({"a":"\u{10000}\u{10ffff}\"\\/\u{8}\u{c}\n\r\t","b":[0,true,false,null]})
+        );
+    }
+
+    #[test]
     fn cli_options_have_documented_defaults_and_accept_equals_syntax() {
         let invocation = parse_invocation([
             "--verbose".to_owned(),
