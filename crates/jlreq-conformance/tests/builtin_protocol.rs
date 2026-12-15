@@ -4148,6 +4148,46 @@ fn wire_document_links_table_fragments_across_a_reserved_column() {
 }
 
 #[test]
+fn wire_document_reserves_the_heading_and_rule_before_continuing_a_note() {
+    let mut request = two_column_heading("horizontal-tb");
+    request["notes"] = json!([footnote("n", "a0", 5)]);
+    let out = document_body("note-below-heading", &request).expect("split note");
+    let lines = out["lines"].as_array().expect("lines");
+    let rows = lines
+        .iter()
+        .skip(2)
+        .map(|r| json!([r["page"], r["column"], r["y"], r["footnote"]["rule"]["y"]]))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        Value::Array(rows),
+        json!([
+            [1, 0, 42, 37],
+            [1, 1, 33, 28],
+            [1, 1, 42, null],
+            [2, 0, 33, 28],
+            [2, 0, 42, null]
+        ])
+    );
+    assert_eq!(lines[4]["footnote"]["next"], json!([2, 0]));
+    assert_eq!(lines[5]["footnote"]["previous"], json!([1, 1]));
+}
+
+#[test]
+fn wire_document_keeps_deep_note_links_across_a_reserved_column() {
+    let mut request = two_column_heading("horizontal-tb");
+    request["notes"] = json!([footnote("n", "a0", 2)]);
+    request["notes"][0]["text"]["clusters"][1]["size"] = json!({"inline":6,"block":16});
+    let out = document_body("note-beyond-heading", &request).expect("split note");
+    let lines = out["lines"].as_array().expect("lines");
+    assert_eq!(lines.len(), 4, "{out}");
+    assert_eq!(lines[2]["footnote"]["next"], json!([2, 0]));
+    assert_eq!(lines[3]["page"], 2);
+    assert_eq!(lines[3]["column"], 0);
+    assert_eq!(lines[3]["footnote"]["rule"]["y"], 22);
+    assert_eq!(lines[3]["footnote"]["previous"], json!([1, 0]));
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
