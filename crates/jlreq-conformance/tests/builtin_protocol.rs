@@ -4086,6 +4086,67 @@ fn wire_document_distinguishes_bad_span_fields_from_no_space() {
     check_document_failure("no-span", &request, "invalid block").expect("missing span");
 }
 
+fn two_column_heading(mode: &str) -> Value {
+    let mut request = page_request(mode, [8, 4, 6, 2], [0, 8]);
+    let mut heading = heading_block(3, false);
+    if let Some(fields) = heading.as_object_mut() {
+        fields.insert("column_span".into(), json!(2));
+    }
+    if let Some(fields) = request.as_object_mut() {
+        fields.insert("blocks".into(), json!([heading, one_cell("a0")]));
+    }
+    request
+}
+
+#[test]
+fn wire_document_resumes_tables_below_spanning_headings() {
+    for (mode, positions) in [
+        (
+            "horizontal-tb",
+            [(1, 0, 0, 32), (1, 1, 40, 24), (2, 0, 0, 0)],
+        ),
+        ("vertical-rl", [(1, 0, 0, 0), (1, 1, 8, 40), (2, 0, 32, 0)]),
+    ] {
+        let mut request = two_column_heading(mode);
+        request["tables"] =
+            json!([{"id":"t","anchor":{"block_id":"a0","offset":0},"inline":32,"rows":[16,16,16]}]);
+        let out = document_body("table-below-heading", &request).expect("split table");
+        let lines = out["lines"].as_array().expect("lines");
+        assert_eq!(lines.len(), 5, "{out}");
+        for ((row, (page, column, x, y)), range) in
+            lines[2..]
+                .iter()
+                .zip(positions)
+                .zip([[0, 1], [1, 2], [2, 3]])
+        {
+            assert_eq!(row["page"], page);
+            assert_eq!(row["column"], column);
+            assert_eq!(row["x"], x);
+            assert_eq!(row["y"], y);
+            assert_eq!(row["table"]["rows"], json!(range));
+        }
+        assert_eq!(lines[3]["table"]["previous"], json!([1, 0]));
+        assert_eq!(lines[3]["table"]["next"], json!([2, 0]));
+    }
+}
+
+#[test]
+fn wire_document_links_table_fragments_across_a_reserved_column() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        let mut request = two_column_heading(mode);
+        request["tables"] =
+            json!([{"id":"t","anchor":{"block_id":"a0","offset":0},"inline":32,"rows":[16,32]}]);
+        let out = document_body("table-beyond-heading", &request).expect("split table");
+        let lines = out["lines"].as_array().expect("lines");
+        assert_eq!(lines.len(), 4, "{out}");
+        assert_eq!(lines[2]["table"]["next"], json!([2, 0]));
+        assert_eq!(lines[3]["page"], 2);
+        assert_eq!(lines[3]["column"], 0);
+        assert_eq!(lines[3]["table"]["previous"], json!([1, 0]));
+        assert_eq!(lines[3]["table"]["rows"], json!([1, 2]));
+    }
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
