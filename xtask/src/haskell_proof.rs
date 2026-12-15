@@ -2122,6 +2122,63 @@ mod tests {
             .expect("reprove restored source");
     }
 
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private executable snapshot"]
+    fn record_delivery_checks_outputs_failures_and_termination() {
+        let root = shared::workspace_root().expect("workspace root");
+        let scratch = write::Scratch::empty("haskell-delivery").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let main = project.join(super::module_path("Main"));
+        let source = fs::read_to_string(&main).expect("entry point");
+        assert_eq!(
+            extract("reader").expect("resolved reader"),
+            "all-chars\t32\t9\t13\n"
+        );
+        for (before, after) in [
+            ("Nothing -> pure ()", "Nothing -> fatal \"eof\""),
+            ("input is not UTF-8", "undecodable"),
+            ("show line", "show remaining"),
+            ("remaining == 0 -> fatal", "remaining == 0 -> error"),
+            ("fatal message\n", "fatal \"unexpected\"\n"),
+            ("response ++ \"\\n\"", "\"\\n\" ++ response"),
+            ("Bytes.hPut stdout", "Bytes.hPut stderr"),
+            ("hFlush stdout", "hFlush stderr"),
+            ("remaining - 1", "0 - 1"),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&main, source.replace(before, after).as_bytes()).expect("reader change");
+            assert!(
+                extract("reader")
+                    .expect_err("unverified delivery")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&main, source.as_bytes()).expect("restore");
+        let production = extract("delivery").expect("delivery operands");
+        assert_eq!(production, "deliver\t1\t10\n");
+        for (before, after, expected) in [
+            ("remaining - 1", "remaining - 0", "deliver\t0\t10\n"),
+            (
+                "response ++ \"\\n\"",
+                "response ++ \"\\r\"",
+                "deliver\t1\t13\n",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&main, source.replace(before, after).as_bytes()).expect("alter output");
+            let altered = extract("delivery").expect("changed delivery");
+            assert_eq!(altered, expected);
+        }
+        write::file(&main, source.as_bytes()).expect("restore");
+        assert_eq!(extract("delivery").expect("restored delivery"), production);
+    }
+
     type ChunkChange = (&'static str, &'static str, Option<&'static str>);
 
     fn chunk_changes() -> [ChunkChange; 14] {
