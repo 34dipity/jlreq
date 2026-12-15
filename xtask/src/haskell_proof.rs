@@ -2972,6 +2972,97 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn recorded_grid_changes() -> [(&'static str, &'static str); 20] {
+        [
+            ("index < pageColumns page", "index <= pageColumns page"),
+            ("index >= 0 && index <", "index > 0 && index <"),
+            (
+                "page (Object row) = case lookup \"column\" row",
+                "page (Object row) = case lookup \"page\" row",
+            ),
+            ("within _ _ = False", "within _ _ = True"),
+            ("index < pageColumns page", "index < columnLines page"),
+            (
+                "index < pageColumns page\n      _ -> False",
+                "index < pageColumns page\n      _ -> True",
+            ),
+            (
+                "(lookup \"page\" body, lookup \"writing_mode\" body)",
+                "(lookup \"grid\" body, lookup \"writing_mode\" body)",
+            ),
+            (
+                "(lookup \"page\" body, lookup \"writing_mode\" body)",
+                "(lookup \"page\" body, lookup \"mode\" body)",
+            ),
+            (
+                "(Nothing, _) -> grid == Null",
+                "(Nothing, _) -> grid /= Null",
+            ),
+            (
+                "(StringValue mode)) | mode `elem` [\"horizontal-tb\", \"vertical-rl\"]",
+                "(StringValue mode)) | mode `elem` [\"horizontal-tb\"]",
+            ),
+            (
+                "case pageGeometry body mode of",
+                "case pageGeometry body \"horizontal-tb\" of",
+            ),
+            (
+                "render grid == render actual",
+                "render grid /= render actual",
+            ),
+            ("render grid == render actual", "render grid == render grid"),
+            (
+                "maybe True (\\p -> all (within p) rows)",
+                "maybe False (\\p -> all (within p) rows)",
+            ),
+            ("all (within p) rows", "any (within p) rows"),
+            ("Left _ -> validDimensions grid", "Left _ -> True"),
+            ("\n      _ -> validDimensions grid", "\n      _ -> False"),
+            (
+                "validDimensions grid = grid == Null ||",
+                "validDimensions grid = grid == Null &&",
+            ),
+            (
+                "(name, isRight . positive) | name <- [\"width\"",
+                "(name, isRight . nonNegative) | name <- [\"width\"",
+            ),
+            (
+                "(name, isRight . positive) | name <- [\"width\",\"height\",\"line_extent\"]",
+                "(name, isRight . positive) | name <- [\"width\",\"height\",\"extent\"]",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_document_checks_use_the_requested_grid_and_exclusive_column_limit() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-grid").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("grid reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = recorded_grid_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
     fn recorded_note_row_changes() -> [(&'static str, &'static str); 20] {
         [
             (
