@@ -4406,6 +4406,68 @@ fn wire_document_excludes_booked_pictures_from_spanning_headings() {
     }
 }
 
+fn bottom_labels(width: i32) -> Value {
+    let head = json!({"text":"日","size":{"inline":width,"block":6}});
+    json!({"page_number":{"inline":8,"block":6},"head_position":"bottom-outer",
+           "odd_head":head,"even_head":head})
+}
+
+fn labeled_picture(mode: &str, depth: i32) -> Value {
+    let mut request = if mode == "vertical-rl" {
+        two_column_heading(mode)
+    } else {
+        let mut single = page_request(mode, [8, 4, 6, 1], [0, 0]);
+        single["blocks"] = json!([one_cell("a0")]);
+        single
+    };
+    request["page"]["labels"] = bottom_labels(8);
+    request["illustrations"] = json!([{"id":"pic","anchor":{"block_id":"a0","offset":0},"size":{"inline":32,"block":depth}}]);
+    request
+}
+
+#[test]
+fn wire_document_hides_only_numbers_next_to_the_illustration() {
+    for (mode, depth, show, x) in [
+        ("horizontal-tb", 39, true, 4),
+        ("horizontal-tb", 40, false, 24),
+        ("vertical-rl", 24, false, 8),
+    ] {
+        let request = labeled_picture(mode, depth);
+        let out = document_body("picture-number", &request).expect("measured illustration");
+        let leaf = &out["spreads"][0]["pages"][0];
+        assert_eq!(leaf.get("page_number").is_some(), show);
+        assert_eq!(leaf["running_head"]["x"], x);
+    }
+}
+
+#[test]
+fn wire_document_hides_numbers_for_each_adjacent_table_fragment() {
+    let mut request = page_request("horizontal-tb", [8, 4, 6, 1], [0, 0]);
+    request["page"]["labels"] = bottom_labels(8);
+    request["blocks"] = json!([one_cell("a0")]);
+    request["tables"] =
+        json!([{"id":"table","anchor":{"block_id":"a0","offset":0},"inline":32,"rows":[40,48,39]}]);
+    let out = document_body("table-numbers", &request).expect("three pages");
+    for (spread, page, x) in [(0, 0, 24), (1, 0, 0)] {
+        let leaf = &out["spreads"][spread]["pages"][page];
+        assert!(leaf.get("page_number").is_none());
+        assert_eq!(leaf["running_head"]["x"], x);
+    }
+    let last = &out["spreads"][1]["pages"][1];
+    assert_eq!(last["page_number"]["text"], "3");
+    assert_eq!(last["running_head"]["x"], 4);
+}
+
+#[test]
+fn wire_document_hides_the_number_before_sizing_the_pair() {
+    let mut request = labeled_picture("horizontal-tb", 40);
+    request["page"]["labels"] = bottom_labels(32);
+    let out = document_body("long-head", &request).expect("full-width running head");
+    let leaf = &out["spreads"][0]["pages"][0];
+    assert_eq!(leaf["running_head"]["x"], 0);
+    assert!(leaf.get("page_number").is_none());
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
