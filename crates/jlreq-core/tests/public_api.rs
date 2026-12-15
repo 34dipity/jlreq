@@ -4948,6 +4948,37 @@ fn page_sequence_balances_the_previous_page_when_a_full_span_would_end_at_the_fo
     }
 }
 
+/// Columns before every possible start cannot affect the next turn.
+#[test]
+fn page_sequence_forgets_column_breaks_before_the_earliest_possible_span() {
+    use jlreq_core::{
+        BlockExtent, BlockHeading, InlineExtent, PageGrid, PagePlan, SpanningHeading,
+    };
+    let grid = PageGrid::new(1_000, 4, 8, 5)
+        .expect("five columns")
+        .with_gaps(BlockExtent::zero(), InlineExtent::from_units(500))
+        .expect("gutter");
+    let label =
+        SpanningHeading::new(BlockHeading::new(3).expect("three slots"), 3).expect("three columns");
+    let plan = PagePlan::new(grid)
+        .with_spanning_heading(32, label)
+        .expect("title");
+    let mode = WritingMode::HorizontalTb;
+    let single = spanning_sample(mode, 1, Break::mandatory).expect("body");
+    let title = spanning_sample(mode, 15, Break::allowed).expect("label");
+    let style = Style::default();
+    let mut paragraphs = vec![(&single, &style); 32];
+    paragraphs.push((&title, &style));
+    paragraphs.push((&single, &style));
+    let limits = CompositionLimits::default().with_max_search_transitions(100_000);
+    let pages = Composer::with_limits(limits)
+        .compose_page_sequence(&paragraphs, &plan)
+        .expect("share the occupied columns");
+    assert_eq!(pages[32].positions().len(), 2);
+    assert_eq!(pages[32].positions()[0].page(), 2);
+    assert_eq!(pages[33].positions()[0].origin().coordinates(), (0, 3_000));
+}
+
 #[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
