@@ -70,6 +70,7 @@ pub struct PageLabels {
     head_position: LabelPosition,
     number_position: LabelPosition,
     narrow: bool,
+    allow_adjacent: bool,
     inset: Inset,
     gap: Option<BlockExtent>,
 }
@@ -84,9 +85,17 @@ impl PageLabels {
             head_position: LabelPosition::TopOuter,
             number_position: LabelPosition::BottomOuter,
             narrow: false,
+            allow_adjacent: false,
             inset: Inset::Automatic,
             gap: None,
         }
+    }
+
+    /// Keep a number beside an illustration or table unless their boxes overlap.
+    #[must_use]
+    pub const fn allow_adjacent_numbers(mut self) -> Self {
+        self.allow_adjacent = true;
+        self
     }
 
     /// Choose each label's margin and alignment.
@@ -182,6 +191,20 @@ struct NumberEdge {
 }
 
 impl NumberEdge {
+    fn overlaps(
+        &self,
+        origin: (i32, i32),
+        size: (i32, i32),
+        band: (WideOffset<Block>, WideOffset<Block>),
+    ) -> bool {
+        let (along, across) = PagePoint::margin_offsets(origin, self.fore);
+        let (span, depth) = PagePoint::margin_extents(size, self.fore);
+        across < band.1
+            && band.0 < across.advanced_by(depth)
+            && along < self.end
+            && self.start < along.advanced_by(span)
+    }
+
     fn adjacent(&self, origin: (i32, i32), size: (i32, i32)) -> bool {
         let (along, across) = PagePoint::margin_offsets(origin, self.fore);
         let (span, depth) = PagePoint::margin_extents(size, self.fore);
@@ -309,7 +332,8 @@ impl PageGrid {
     ///
     /// Pass the writing mode and one-based page number with the same grid as the body.
     /// Each object supplies a physical top-left corner and a logical size.
-    /// Omit the number if an object reaches its grid edge and shares a positive length along it.
+    /// Omit the number on overlap.
+    /// By default, also omit it if an object reaches its grid edge and shares a positive length along it.
     /// Place the running head in the space left by the visible number under [JLReq §2.6.3](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#ways_of_arranging_running_heads_and_page_numbers).
     ///
     /// # Errors
@@ -342,10 +366,15 @@ impl PageGrid {
                 leading: across < WideOffset::zero(),
                 limit,
             };
-            if objects
-                .iter()
-                .any(|&(origin, size)| edge.adjacent(origin, Self::physical_size(mode, size)))
-            {
+            let band = (
+                across,
+                across.advanced_by(WideExtent::from_extent(number.block())),
+            );
+            if objects.iter().any(|&(origin, size)| {
+                let physical = Self::physical_size(mode, size);
+                edge.overlaps(origin, physical, band)
+                    || (!labels.allow_adjacent && edge.adjacent(origin, physical))
+            }) {
                 labels.number = None;
             }
         }

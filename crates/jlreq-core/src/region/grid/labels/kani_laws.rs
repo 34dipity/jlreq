@@ -56,6 +56,61 @@ fn outer_edges_use_exact_checked_coordinates() {
 }
 
 #[kani::proof]
+fn label_overlap_needs_positive_area_even_on_the_fore_edge() {
+    use crate::axis::{Block, Inline, WideExtent, WideOffset};
+    let label: (i32, i32) = kani::any();
+    let (w, h): (i32, i32) = kani::any();
+    let (u, v, m, n): (i32, i32, i32, i32) = kani::any();
+    let fore: bool = kani::any();
+    kani::assume(w > 0 && h > 0 && m > 0 && n > 0);
+    let right = i64::from(label.0) + i64::from(w);
+    let bottom = i64::from(label.1) + i64::from(h);
+    let edge = super::NumberEdge {
+        start: WideOffset::from_wide(i64::from(label.0)),
+        end: WideOffset::from_wide(right),
+        limit: WideOffset::zero(),
+        leading: false,
+        fore,
+    };
+    let (origin, physical) = if fore {
+        ((v, u), (n, m))
+    } else {
+        ((u, v), (m, n))
+    };
+    let band = (
+        WideOffset::from_wide(i64::from(label.1)),
+        WideOffset::from_wide(bottom),
+    );
+    let actual = edge.overlaps(origin, physical, band);
+    let far = i64::from(u) + i64::from(m);
+    let low = i64::from(v) + i64::from(n);
+    let shared_inline = WideExtent::<Inline>::from_wide(far.min(right) - i64::from(label.0.max(u)));
+    let shared_block = WideExtent::<Block>::from_wide(low.min(bottom) - i64::from(label.1.max(v)));
+    kani::assert(
+        actual == (shared_inline > WideExtent::zero() && shared_block > WideExtent::zero()),
+        "jlreq-law-assertion:shared-positive-rectangle",
+    );
+    kani::cover!(
+        fore && actual
+            && shared_inline == WideExtent::from_wide(1)
+            && shared_block == WideExtent::from_wide(1),
+        "jlreq-law-branch:one-unit-square"
+    );
+    kani::cover!(
+        !fore
+            && !actual
+            && shared_inline > WideExtent::zero()
+            && shared_block == WideExtent::zero(),
+        "jlreq-law-branch:touch-only"
+    );
+    kani::cover!(
+        actual && far > i64::from(i32::MAX),
+        "jlreq-law-branch:wide-edge"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn number_adjacency_requires_a_shared_strip_of_the_facing_edge() {
     let along: i32 = kani::any();
     let across: i32 = kani::any();

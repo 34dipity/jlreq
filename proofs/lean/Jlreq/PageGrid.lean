@@ -1968,4 +1968,36 @@ private theorem number_corner_witness :
     numberAdjacent false 48 24 32 16 40 8 8 = false :=
   number_corner false 48 24 32 16 40 8 8 (by decide)
 
+/-- Compare the label band and the measured object along and across the edge. -/
+def numberOverlap (first stop top bottom along across span depth : Int) : Bool :=
+  decide (across < bottom ∧ top < across + depth ∧ along < stop ∧ first < along + span)
+
+/-- The two half-open boxes meet in positive area, excluding side and corner contact. -/
+theorem number_overlap (first stop top bottom along across span depth : Int)
+    (height : top < bottom) (width : first < stop) (long : 0 < span) (short : 0 < depth) :
+    numberOverlap first stop top bottom along across span depth = true ↔
+      max along first < min (along + span) stop ∧ max across top < min (across + depth) bottom := by
+  simp [numberOverlap]
+  omega
+
+/-- A single unit square touches the inside of the number box. -/
+private theorem number_overlap_witness :
+    numberOverlap 24 32 60 68 17 53 8 8 = true ↔
+      max (17 : Int) 24 < min (17 + 8) 32 ∧ max (53 : Int) 60 < min (53 + 8) 68 :=
+  number_overlap 24 32 60 68 17 53 8 8 (by decide) (by decide) (by decide) (by decide)
+
+/-- A figure inside the grid cannot overlap a number outside either edge. -/
+theorem number_outside (limit first stop top bottom along across span depth : Int)
+    (near : 0 ≤ across) (far : across + depth ≤ limit)
+    (margin : bottom ≤ 0 ∨ limit ≤ top) :
+    numberOverlap first stop top bottom along across span depth = false := by
+  unfold numberOverlap
+  apply decide_eq_false
+  omega
+
+/-- A full column at the back edge leaves a flush number visible under the overlap rule. -/
+private theorem number_outside_witness :
+    numberOverlap 24 32 48 56 0 0 32 48 = false :=
+  number_outside 48 24 32 48 56 0 0 32 48 (by decide) (by decide) (by decide)
+
 end Jlreq.PageGrid

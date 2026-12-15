@@ -241,7 +241,7 @@
   (and (hash-has-key? page 'labels)
        (let ([copy (want-object "labels" (require-field page 'labels))])
          (closed! "labels" copy '(odd_head even_head page_number head_position number_position
-                                   gap inset pair_spacing))
+                                   gap inset pair_spacing number_clearance))
          (for ([name (in-list '(head_position number_position))] #:when (hash-has-key? copy name))
            (unless (member (require-field copy name)
                            '("top-outer" "top-center" "bottom-outer" "bottom-center" "fore-edge"))
@@ -252,6 +252,9 @@
          (when (and (hash-has-key? copy 'pair_spacing)
                     (not (member (require-field copy 'pair_spacing) '("double" "one-and-half"))))
            (fail-input "invalid label spacing"))
+         (when (and (hash-has-key? copy 'number_clearance)
+                    (not (member (require-field copy 'number_clearance) '("adjacent" "overlap"))))
+           (fail-input "invalid number clearance"))
          (unless (or (hash-has-key? copy 'odd_head)
                      (and (not (hash-has-key? copy 'even_head)) (hash-has-key? copy 'page_number)))
            (fail-input "missing running head"))

@@ -406,6 +406,7 @@ pub struct PageLabels {
     pub(crate) inset: LabelInset,
     pub(crate) show_numbers: bool,
     pub(crate) narrow: bool,
+    pub(crate) allow_adjacent: bool,
     pub(crate) size: Positive26_6,
     pub(crate) odd: Option<String>,
     pub(crate) even: Option<String>,
@@ -434,7 +435,15 @@ impl PageLabels {
             inset: LabelInset::Automatic,
             show_numbers: true,
             narrow: false,
+            allow_adjacent: false,
         }
+    }
+
+    /// Keep a number beside an illustration or table unless their boxes overlap.
+    #[must_use]
+    pub const fn allow_adjacent_numbers(mut self) -> Self {
+        self.allow_adjacent = true;
+        self
     }
 
     /// Select the edges for the head and the page number.
@@ -500,6 +509,9 @@ impl PageLabels {
         }
         if self.narrow {
             labels = labels.with_narrow_pair();
+        }
+        if self.allow_adjacent {
+            labels = labels.allow_adjacent_numbers();
         }
         labels
     }

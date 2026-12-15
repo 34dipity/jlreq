@@ -910,6 +910,7 @@
       (define objects (hash-ref by-page number (lambda () '())))
       (define omit?
         (and folio (pair? objects)
+             (not (equal? (hash-ref copy 'number_clearance (lambda () #f)) "overlap"))
              (let* ([only (place #f folio)]
                     [box (result-value only 'page_number)]
                     [fore? (equal? (result-value box 'writing_mode) "vertical-rl")]

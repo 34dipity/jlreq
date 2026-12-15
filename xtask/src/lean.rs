@@ -5730,13 +5730,13 @@ mod tests {
         grid_rejects(&[
             (
                 "crates/jlreq-core/src/region/grid/labels.rs",
-                "along < self.end",
-                "along <= self.end",
+                "reaches && along < self.end",
+                "reaches && along <= self.end",
             ),
             (
                 "crates/jlreq-core/src/region/grid/labels.rs",
-                "self.start < along.advanced_by(span)",
-                "self.start <= along.advanced_by(span)",
+                "self.end && self.start < along.advanced_by(span)",
+                "self.end && self.start <= along.advanced_by(span)",
             ),
             (
                 "crates/jlreq-core/src/region/grid/labels.rs",
@@ -5765,8 +5765,8 @@ mod tests {
             ),
             (
                 "proofs/lean/Jlreq/PageGrid.lean",
-                "along < stop ∧ first < along + span",
-                "along ≤ stop ∧ first < along + span",
+                "else across < limit ∧ limit ≤ across + depth) ∧\n    along < stop ∧ first < along + span",
+                "else across < limit ∧ limit ≤ across + depth) ∧\n    along ≤ stop ∧ first < along + span",
             ),
         ]);
     }
@@ -5819,6 +5819,80 @@ mod tests {
                 "crates/jlreq/src/engine/layout/labels.rs",
                 "Ok(((x, y), extent))",
                 "Ok(((y, x), extent))",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn label_overlap_uses_the_same_rule_in_saved_and_measured_pages() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/grid/labels.rs",
+                "across < band.1",
+                "across <= band.1",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/labels.rs",
+                "band.0 < across.advanced_by(depth)",
+                "band.0 <= across.advanced_by(depth)",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/labels.rs",
+                "!labels.allow_adjacent && edge.adjacent",
+                "labels.allow_adjacent && edge.adjacent",
+            ),
+            (
+                "crates/jlreq/src/pages.rs",
+                "labels = labels.allow_adjacent_numbers();",
+                "labels = labels.with_narrow_pair();",
+            ),
+            (
+                "crates/jlreq/src/replay.rs",
+                "Some(\"overlap\") => true",
+                "Some(\"overlap\") => false",
+            ),
+            (
+                "crates/jlreq/src/replay.rs",
+                "field_name(out, LabelField::NumberClearance, \"overlap\");",
+                "field_name(out, LabelField::NumberClearance, \"adjacent\");",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn number_clearance_selects_the_requested_visibility_rule() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    "Some(v) if v == \"overlap\" => true",
+                    "Some(v) if v == \"overlap\" => false",
+                ),
+                (
+                    "layout = layout.allow_adjacent_numbers();",
+                    "layout = layout.with_narrow_pair();",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
+    fn label_overlap_excludes_side_contact_in_both_axes() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/grid/labels.rs",
+                "&& along < self.end\n            && self.start",
+                "&& along <= self.end\n            && self.start",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/labels.rs",
+                "&& along < self.end\n            && self.start <",
+                "&& along < self.end\n            && self.start <=",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "top < across + depth ∧ along < stop",
+                "top < across + depth ∧ along ≤ stop",
             ),
         ]);
     }

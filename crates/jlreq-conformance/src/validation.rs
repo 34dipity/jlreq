@@ -229,6 +229,7 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
             "head_position",
             "number_position",
             "pair_spacing",
+            "number_clearance",
         ],
         "labels",
     )?;
@@ -257,6 +258,12 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
         Some(v) if v == "double" => false,
         _ => return Err("invalid label spacing".into()),
     };
+    let allow_adjacent = match labels.get("number_clearance") {
+        None => false,
+        Some(v) if v == "overlap" => true,
+        Some(v) if v == "adjacent" => false,
+        _ => return Err("invalid number clearance".into()),
+    };
     let pages = [odd, even].map(|head| {
         let mut layout = jlreq_core::PageLabels::new(head.map(|(_, size)| size), number)
             .with_positions(header, footer);
@@ -268,6 +275,9 @@ fn page_labels(data: &Value) -> Result<LabelPlan<'_>, ValidationError> {
         }
         if narrow {
             layout = layout.with_narrow_pair();
+        }
+        if allow_adjacent {
+            layout = layout.allow_adjacent_numbers();
         }
         layout
     });

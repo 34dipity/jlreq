@@ -512,7 +512,8 @@
         "number_position": {"$ref": "#/$defs/labelPosition"},
         "gap": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"},
         "inset": {"type": "boolean"},
-        "pair_spacing": {"enum": ["double", "one-and-half"]}
+        "pair_spacing": {"enum": ["double", "one-and-half"]},
+        "number_clearance": {"enum": ["adjacent", "overlap"]}
       },
       "anyOf": [{"required": ["odd_head"]}, {"required": ["page_number"]}],
       "dependentRequired": {"even_head": ["odd_head"]}

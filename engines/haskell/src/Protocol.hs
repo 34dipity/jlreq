@@ -499,11 +499,11 @@ data LabelEdge = TopOuter | TopCenter | BottomOuter | BottomCenter | ForeEdge de
 data PageCopy = PageCopy
   { oddTitle :: Maybe (String,Size), evenTitle :: Maybe (String,Size), numeralSize :: Maybe Size
   , headEdge :: LabelEdge, numberEdge :: LabelEdge, marginGap :: Maybe Unit
-  , insetLabels :: Maybe Bool, narrowPair :: Bool }
+  , insetLabels :: Maybe Bool, narrowPair :: Bool, allowAdjacent :: Bool }
 
 readPageCopy :: Json -> Either String PageCopy
 readPageCopy value = do
-  fields <- object ["odd_head","even_head","page_number","head_position","number_position","gap","inset","pair_spacing"] value
+  fields <- object ["odd_head","even_head","page_number","head_position","number_position","gap","inset","pair_spacing","number_clearance"] value
   recto <- optional "odd_head" title fields
   verso <- optional "even_head" title fields
   folio <- optional "page_number" size fields
@@ -511,6 +511,7 @@ readPageCopy value = do
   PageCopy recto verso folio <$> defaulted "head_position" TopOuter edge fields
     <*> defaulted "number_position" BottomOuter edge fields <*> optional "gap" nonNegative fields
     <*> optional "inset" flag fields <*> defaulted "pair_spacing" False spacing fields
+    <*> defaulted "number_clearance" False (enum [("adjacent",False),("overlap",True)]) fields
   where
     edge = enum [("top-outer",TopOuter),("top-center",TopCenter),("bottom-outer",BottomOuter),
                  ("bottom-center",BottomCenter),("fore-edge",ForeEdge)]
@@ -582,7 +583,7 @@ marginBoxes grid rows = Map.fromListWith (++)
   , let (w,h) = if verticalPage grid then (b,i) else (i,b) ]
 
 visibleCopy :: PageGrid -> Integer -> PageCopy -> [MarginBox] -> Maybe PageCopy
-visibleCopy grid number copy objects@(_:_) | Just (Size len _) <- numeralSize copy = do
+visibleCopy grid number copy objects@(_:_) | not (allowAdjacent copy), Just (Size len _) <- numeralSize copy = do
   only <- printLabels grid (copy { oddTitle = Nothing, evenTitle = Nothing }) number
   Object box <- lookup "page_number" only
   Number px <- lookup "x" box

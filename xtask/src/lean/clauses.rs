@@ -217,6 +217,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "leafCopy" => "label_leaf",
         "labelFrame" => "label_options",
         "numberAdjacent" => "adjacent",
+        "numberOverlap" => "overlaps",
         "bookLabels" if theorem == "Jlreq.PageGrid.unnumbered_heads" => "finish_pages",
         "bookLabels" => "document_response",
         "marginGap" | "cutMeasure" => "clearance",
@@ -1435,6 +1436,8 @@ fn label_visibility(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.label_direction", "labelFrame"),
         ("Jlreq.PageGrid.number_adjacent", "numberAdjacent"),
         ("Jlreq.PageGrid.number_corner", "numberAdjacent"),
+        ("Jlreq.PageGrid.number_overlap", "numberOverlap"),
+        ("Jlreq.PageGrid.number_outside", "numberOverlap"),
     ] {
         require("2.6.3", name, model, |en, ja| {
             ordered_passages(

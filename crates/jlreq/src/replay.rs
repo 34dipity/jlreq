@@ -476,6 +476,9 @@ fn write_labels(out: &mut String, labels: &crate::PageLabels) {
     if !labels.show_numbers {
         field_name(out, LabelField::Numbers, "hide");
     }
+    if labels.allow_adjacent {
+        field_name(out, LabelField::NumberClearance, "overlap");
+    }
     if labels.narrow {
         field_name(out, LabelField::PairSpacing, "one-and-half");
     }
@@ -1228,6 +1231,7 @@ named!(LabelField {
     NumberPosition=>"number-position",
     Numbers=>"numbers",
     PairSpacing=>"pair-spacing",
+    NumberClearance=>"number-clearance",
     Inset=>"inset",
     Gap=>"gap",
 });
@@ -2067,6 +2071,11 @@ fn read_labels(rest: &str) -> Result<crate::PageLabels, LayoutError> {
     labels.show_numbers = match fields.get(LabelField::Numbers) {
         None | Some("show") => true,
         Some("hide") => false,
+        _ => return Err(unknown_field()),
+    };
+    labels.allow_adjacent = match fields.get(LabelField::NumberClearance) {
+        None | Some("adjacent") => false,
+        Some("overlap") => true,
         _ => return Err(unknown_field()),
     };
     labels.narrow = match fields.get(LabelField::PairSpacing) {

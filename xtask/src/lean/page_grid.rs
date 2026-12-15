@@ -672,6 +672,7 @@ const FIRST_COLUMN: &str = r"def spanColumn (columns lines width column line : N
 
 fn label_axes(tree: &Tree) -> Result<(&'static str, &'static str), Error> {
     primitives(required(tree, FACADE)?, LABEL_ENTRY)?;
+    primitives(required(tree, "crates/jlreq/src/replay.rs")?, SAVED_LABELS)?;
     primitives(required(tree, "crates/jlreq/src/pages.rs")?, LABEL_CONFIG)?;
     let source = required(tree, "crates/jlreq/src/engine/layout/labels.rs")?;
     let axes = [("height", "2"), ("width", "1")];
@@ -819,6 +820,9 @@ def bookLabels (odd even : Option Nat) (number : Bool) (first : Nat) (leaves : L
 
 def labelFrame (fore : Bool) (page : Nat × Nat) : Bool × Nat :=
   (fore, if fore then page.FORE_DIMENSION else page.FLAT_DIMENSION)
+
+def numberOverlap (first stop top bottom along across span depth : Int) : Bool :=
+  decide (across < bottom ∧ top < across + depth ∧ along < stop ∧ first < along + span)
 
 def numberAdjacent (leading : Bool) (limit first stop along across span depth : Int) : Bool :=
   decide ((if leading then across ≤ 0 ∧ 0 < across + depth
@@ -4849,6 +4853,96 @@ impl LayoutEngine {
 }
 "#;
 
+const SAVED_LABELS: &str = r#"
+fn write_labels(out: &mut String, labels: &crate::PageLabels) {
+    out.push_str(RecordKind::Labels.name());
+    field_i32(out, LabelField::Size, labels.size.raw());
+    if let Some(odd) = labels.running_head(1) {
+        field_quoted(out, LabelField::Odd, odd);
+    }
+    if let Some(even) = labels.running_head(2) {
+        field_quoted(out, LabelField::Even, even);
+    }
+    if labels.positions.0 != crate::LabelPosition::TopOuter {
+        field_name(out, LabelField::HeadPosition, labels.positions.0.name());
+    }
+    if labels.positions.1 != crate::LabelPosition::BottomOuter {
+        field_name(out, LabelField::NumberPosition, labels.positions.1.name());
+    }
+    if !labels.show_numbers {
+        field_name(out, LabelField::Numbers, "hide");
+    }
+    if labels.allow_adjacent {
+        field_name(out, LabelField::NumberClearance, "overlap");
+    }
+    if labels.narrow {
+        field_name(out, LabelField::PairSpacing, "one-and-half");
+    }
+    match labels.inset {
+        crate::pages::LabelInset::Automatic => {},
+        crate::pages::LabelInset::OneEm => field_name(out, LabelField::Inset, "one-em"),
+        crate::pages::LabelInset::Flush => field_name(out, LabelField::Inset, "flush"),
+    }
+    if let Some(gap) = labels.gap {
+        field_i32(out, LabelField::Gap, crate::units::raw_block_extent(gap));
+    }
+    out.push('\n');
+}
+
+fn read_label_edge(value: &str) -> Result<crate::LabelPosition, LayoutError> {
+    use crate::LabelPosition::{BottomCenter, BottomOuter, ForeEdge, TopCenter, TopOuter};
+    [TopOuter, BottomOuter, TopCenter, BottomCenter, ForeEdge]
+        .into_iter()
+        .find(|p| p.name() == value)
+        .ok_or_else(unknown_field)
+}
+
+fn read_labels(rest: &str) -> Result<crate::PageLabels, LayoutError> {
+    let fields = fields_of::<LabelField>(rest)?;
+    let size = fields
+        .get(LabelField::Size)
+        .ok_or_else(|| malformed("page labels need a font size"))?;
+    let labels = crate::PageLabels::from_size(positive_units(size, OptionKind::FontSize)?);
+    let mut labels = match (fields.get(LabelField::Odd), fields.get(LabelField::Even)) {
+        (Some(odd), other) => labels.with_running_heads(odd, other)?,
+        (None, None) => labels,
+        (None, Some(_)) => return Err(malformed("a double running head needs both titles")),
+    };
+    if let Some(head) = fields.get(LabelField::HeadPosition) {
+        labels.positions.0 = read_label_edge(head)?;
+    }
+    if let Some(number) = fields.get(LabelField::NumberPosition) {
+        labels.positions.1 = read_label_edge(number)?;
+    }
+    labels.show_numbers = match fields.get(LabelField::Numbers) {
+        None | Some("show") => true,
+        Some("hide") => false,
+        _ => return Err(unknown_field()),
+    };
+    labels.allow_adjacent = match fields.get(LabelField::NumberClearance) {
+        None | Some("adjacent") => false,
+        Some("overlap") => true,
+        _ => return Err(unknown_field()),
+    };
+    labels.narrow = match fields.get(LabelField::PairSpacing) {
+        None | Some("double") => false,
+        Some("one-and-half") => true,
+        _ => return Err(unknown_field()),
+    };
+    labels.inset = match fields.get(LabelField::Inset) {
+        None => crate::pages::LabelInset::Automatic,
+        Some("one-em") => crate::pages::LabelInset::OneEm,
+        Some("flush") => crate::pages::LabelInset::Flush,
+        _ => return Err(unknown_field()),
+    };
+    labels.gap = fields
+        .get(LabelField::Gap)
+        .map(|v| non_negative_units(v, OptionKind::LineGap).map(crate::units::block_extent))
+        .transpose()?;
+    Ok(labels)
+}
+"#;
+
 const LABEL_CONFIG: &str = r"
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LabelInset {
@@ -4864,6 +4958,7 @@ pub struct PageLabels {
     pub(crate) inset: LabelInset,
     pub(crate) show_numbers: bool,
     pub(crate) narrow: bool,
+    pub(crate) allow_adjacent: bool,
     pub(crate) size: Positive26_6,
     pub(crate) odd: Option<String>,
     pub(crate) even: Option<String>,
@@ -4887,7 +4982,14 @@ impl PageLabels {
             inset: LabelInset::Automatic,
             show_numbers: true,
             narrow: false,
+            allow_adjacent: false,
         }
+    }
+
+    #[must_use]
+    pub const fn allow_adjacent_numbers(mut self) -> Self {
+        self.allow_adjacent = true;
+        self
     }
 
     #[must_use]
@@ -4944,6 +5046,9 @@ impl PageLabels {
         }
         if self.narrow {
             labels = labels.with_narrow_pair();
+        }
+        if self.allow_adjacent {
+            labels = labels.allow_adjacent_numbers();
         }
         labels
     }
@@ -5106,6 +5211,7 @@ pub struct PageLabels {
     head_position: LabelPosition,
     number_position: LabelPosition,
     narrow: bool,
+    allow_adjacent: bool,
     inset: Inset,
     gap: Option<BlockExtent>,
 }
@@ -5119,9 +5225,16 @@ impl PageLabels {
             head_position: LabelPosition::TopOuter,
             number_position: LabelPosition::BottomOuter,
             narrow: false,
+            allow_adjacent: false,
             inset: Inset::Automatic,
             gap: None,
         }
+    }
+
+    #[must_use]
+    pub const fn allow_adjacent_numbers(mut self) -> Self {
+        self.allow_adjacent = true;
+        self
     }
 
     #[must_use]
@@ -5199,6 +5312,20 @@ struct NumberEdge {
 }
 
 impl NumberEdge {
+    fn overlaps(
+        &self,
+        origin: (i32, i32),
+        size: (i32, i32),
+        band: (WideOffset<Block>, WideOffset<Block>),
+    ) -> bool {
+        let (along, across) = PagePoint::margin_offsets(origin, self.fore);
+        let (span, depth) = PagePoint::margin_extents(size, self.fore);
+        across < band.1
+            && band.0 < across.advanced_by(depth)
+            && along < self.end
+            && self.start < along.advanced_by(span)
+    }
+
     fn adjacent(&self, origin: (i32, i32), size: (i32, i32)) -> bool {
         let (along, across) = PagePoint::margin_offsets(origin, self.fore);
         let (span, depth) = PagePoint::margin_extents(size, self.fore);
@@ -5342,10 +5469,15 @@ impl PageGrid {
                 leading: across < WideOffset::zero(),
                 limit,
             };
-            if objects
-                .iter()
-                .any(|&(origin, size)| edge.adjacent(origin, Self::physical_size(mode, size)))
-            {
+            let band = (
+                across,
+                across.advanced_by(WideExtent::from_extent(number.block())),
+            );
+            if objects.iter().any(|&(origin, size)| {
+                let physical = Self::physical_size(mode, size);
+                edge.overlaps(origin, physical, band)
+                    || (!labels.allow_adjacent && edge.adjacent(origin, physical))
+            }) {
                 labels.number = None;
             }
         }

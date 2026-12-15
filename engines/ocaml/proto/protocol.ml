@@ -771,13 +771,14 @@ type page_copy = {
   clearance : int option;
   label_inset : bool option;
   narrow_pair : bool;
+  allow_adjacent : bool;
   odd_head : (string * Model.size) option;
   even_head : (string * Model.size) option;
   page_number : Model.size option;
 }
 
 let page_copy value =
-  closed "labels" value [ "odd_head"; "even_head"; "page_number"; "head_position"; "number_position"; "gap"; "inset"; "pair_spacing" ];
+  closed "labels" value [ "odd_head"; "even_head"; "page_number"; "head_position"; "number_position"; "gap"; "inset"; "pair_spacing"; "number_clearance" ];
   let size data =
     let result = size_of_json "label" data in
     if result.Model.inline <= 0 || result.Model.block <= 0 then fail "invalid label size";
@@ -812,7 +813,12 @@ let page_copy value =
     | Some (Some "one-and-half") -> true
     | None | Some (Some "double") -> false
     | _ -> fail "invalid pair spacing" in
-  { odd_head; even_head; page_number; head_position; number_position; clearance; label_inset; narrow_pair }
+  let allow_adjacent = match read "number_clearance" Json.string_value with
+    | Some (Some "overlap") -> true
+    | None | Some (Some "adjacent") -> false
+    | _ -> fail "invalid number clearance" in
+  { odd_head; even_head; page_number; head_position; number_position; clearance; label_inset;
+    narrow_pair; allow_adjacent }
 
 type page_grid = {
   labels : page_copy option;
@@ -2244,7 +2250,7 @@ let label_pages plan response =
             v <= edge && edge < v+b && u < start+size.Model.inline && start < u+a in
           List.exists adjacent objects in
         let numeral = match copy.page_number, By_page.find_opt number marks with
-          | Some size, Some objects when beside size objects -> None
+          | Some size, Some objects when not copy.allow_adjacent && beside size objects -> None
           | value, _ -> value in
         place head numeral
     in
