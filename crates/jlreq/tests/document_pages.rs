@@ -71,7 +71,7 @@ fn cut_in_heading_rows_and_body_rows_progress_independently() -> Result<(), Fixt
     for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
         let options = LayoutOptions::for_pages(grid).with_writing_mode(mode);
         let layout = jlreq::layout_document(&book, &fonts, options)?;
-        let [first, second, a, b, c, d] = layout.lines() else {
+        let [first, second, upper, middle, lower, full] = layout.lines() else {
             return Err(FixtureError::Mismatch(format!(
                 "ranges {:?}",
                 layout
@@ -84,10 +84,10 @@ fn cut_in_heading_rows_and_body_rows_progress_independently() -> Result<(), Fixt
         ensure_eq!(first.range(), 0..12);
         ensure_eq!(second.range(), 12..21);
         ensure_eq!(
-            [a, b, c, d].map(jlreq::TextLine::range),
+            [upper, middle, lower, full].map(jlreq::TextLine::range),
             [22..28, 28..34, 34..40, 40..52]
         );
-        let starts = [first, second, a, b, c, d].map(|line| {
+        let starts = [first, second, upper, middle, lower, full].map(|line| {
             let (x, y, _, _) = line.bounds().as_26_6();
             if mode == WritingMode::HorizontalTb {
                 x

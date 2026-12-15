@@ -378,22 +378,30 @@ fn is_paragraph_separator(layout: &TextLayout, gap: Range<usize>) -> bool {
     )
 }
 
-/// Once the lines have established a direction they never turn around.
-/// This is deliberately the weaker of the two available statements, for the reason `jlreq_core::verify` gives: no layout in the corpus witnesses two lines sharing a block origin, and an invariant with no witness is a guess.
+/// Body lines and inline heading lines advance in the same direction within a column.
+/// The first body line can start above the last line of a cut-in heading.
 fn check_progression(layout: &TextLayout, report: &mut Report) {
     let mode = layout.writing_mode();
     let mut established = 0_i32;
-    let mut previous: Option<i32> = None;
+    let mut body = None;
+    let mut heading = None;
     for (ordinal, line) in layout.lines().iter().enumerate() {
         if layout
             .column_for_line(ordinal)
             .is_some_and(|c| c.lines().start == ordinal)
         {
             established = 0_i32;
-            previous = None;
+            body = None;
+            heading = None;
         }
         let origin = block_origin(line, mode);
-        if let Some(previous) = previous {
+        let last = if shares_body_lines(layout, ordinal) {
+            &mut heading
+        } else {
+            heading = None;
+            &mut body
+        };
+        if let Some(previous) = last.replace(origin) {
             let step = raw_difference(origin, previous);
             let sign = step.signum();
             if sign != 0_i32 {
@@ -407,7 +415,6 @@ fn check_progression(layout: &TextLayout, report: &mut Report) {
                 established = sign;
             }
         }
-        previous = Some(origin);
     }
 }
 
