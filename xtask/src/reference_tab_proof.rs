@@ -3094,6 +3094,133 @@ mod tests {
             .expect("prove restored JSON order");
     }
 
+    fn racket_envelope_changes() -> [(&'static str, &'static str); 23] {
+        [
+            ("\"jlreq.conformance/1\"", "\"jlreq.conformance/8\""),
+            ("\"jlreq.conformance/2\"", "\"jlreq.conformance/1\""),
+            (
+                "\"jlreq-2020-08-11+unicode-17.0.0\"",
+                "\"jlreq-2020-08-11+unicode-16.0.0\"",
+            ),
+            (
+                "(hash-ref object name (lambda () absent))",
+                "(hash-ref object 'spec (lambda () absent))",
+            ),
+            (
+                "(list? value) (pair? value)\n       (let ([seen",
+                "(list? value) (list? value)\n       (let ([seen",
+            ),
+            (
+                "(positive? (string-length label))",
+                "(> (string-length label) 1)",
+            ),
+            (
+                "(not (hash-has-key? seen label))",
+                "(hash-has-key? seen label)",
+            ),
+            ("(hash-set! seen label #t)", "(hash-set! seen \"label\" #t)"),
+            (
+                "(member* envelope 'protocol)",
+                "(member* envelope 'version)",
+            ),
+            (
+                "(or document? (equal? version protocol))",
+                "(and document? (equal? version protocol))",
+            ),
+            ("(member* envelope 'spec)", "(member* envelope 'protocol)"),
+            ("(member* envelope 'id)", "(member* envelope 'request)"),
+            (
+                "(positive? (string-length id)))\n    (fail \"line",
+                "(> (string-length id) 1))\n    (fail \"line",
+            ),
+            (
+                "(member* envelope 'request)",
+                "(member* envelope 'expected)",
+            ),
+            (
+                "\"line ~a: request is required\"",
+                "\"line ~a: missing request\"",
+            ),
+            ("(hash-keys envelope)", "(hash-keys body)"),
+            (
+                "protocol spec id request expected rules",
+                "protocol spec id request expected extra",
+            ),
+            (
+                "(hash-has-key? envelope 'expected)",
+                "(hash-has-key? envelope 'request)",
+            ),
+            (
+                "(suite-rules? (hash-ref envelope 'rules))",
+                "(suite-rules? (hash-ref envelope 'expected))",
+            ),
+            (
+                "(suite-document? body expected)",
+                "(suite-document? body body)",
+            ),
+            ("(suite-response? expected)", "(suite-response? body)"),
+            (
+                "(document-request id body number)",
+                "(wire-request id body number)",
+            ),
+            (
+                "(wire-request id body number)",
+                "(wire-request id envelope number)",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler and Lean"]
+    fn the_expanded_envelope_preserves_rule_names_and_metadata_presence() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-envelope").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("envelope");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in racket_envelope_changes() {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked envelope");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore envelope");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let pair = extract("metadata").expect("field presence comparison");
+        assert_eq!(pair, "metadata\t1\n");
+        let test = "(unless (equal? expected? (hash-has-key? envelope 'rules))";
+        assert_eq!(source.matches(test).count(), 1);
+        write::file(
+            &file,
+            source
+                .replace(test, &test.replace("unless", "when"))
+                .as_bytes(),
+        )
+        .expect("reverse assertion");
+        let flipped = extract("metadata").expect("reversed assertion");
+        assert_eq!(flipped, "metadata\t0\n");
+        write::file(&file, source.as_bytes()).expect("restore assertion");
+        let restored = extract("metadata").expect("restored assertion");
+        assert_eq!(restored, pair);
+    }
+
     fn racket_scalar_changes() -> [(&'static str, &'static str); 13] {
         [
             ("(<= (- end start) 20)", "(<= (- end start) 19)"),
