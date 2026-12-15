@@ -1933,4 +1933,39 @@ private theorem retry_page_witness :
     (retryPage 2 true = 2 + 1 ↔ true = false) :=
   retry_page 2 true
 
+/-- Test the grid edge and the label interval after projection onto the facing margin. -/
+def numberAdjacent (leading : Bool) (limit first stop along across span depth : Int) : Bool :=
+  decide ((if leading then across ≤ 0 ∧ 0 < across + depth
+           else across < limit ∧ limit ≤ across + depth) ∧
+    along < stop ∧ first < along + span)
+
+/-- Adjacency means the object includes an edge unit and shares a positive interval. -/
+theorem number_adjacent (leading : Bool) (limit first stop along across span depth : Int)
+    (length : 0 < span) (label : first < stop) :
+    numberAdjacent leading limit first stop along across span depth = true ↔
+      across ≤ (if leading then 0 else limit - 1) ∧
+      (if leading then 0 else limit - 1) < across + depth ∧
+      max along first < min (along + span) stop := by
+  cases leading <;> simp [numberAdjacent] <;> omega
+
+/-- Only one unit of the figure faces the bottom number. -/
+private theorem number_adjacent_witness :
+    numberAdjacent false 48 24 32 17 40 8 8 = true ↔
+      (40 : Int) ≤ 48 - 1 ∧ (48 : Int) - 1 < 40 + 8 ∧
+      max (17 : Int) 24 < min (17 + 8) 32 :=
+  number_adjacent false 48 24 32 17 40 8 8 (by decide) (by decide)
+
+/-- Corner contact alone leaves a visible number. -/
+theorem number_corner (leading : Bool) (limit first stop along across span depth : Int)
+    (corner : along + span = first ∨ stop = along) :
+    numberAdjacent leading limit first stop along across span depth = false := by
+  unfold numberAdjacent
+  apply decide_eq_false
+  omega
+
+/-- The figure ends at the beginning of the bottom number. -/
+private theorem number_corner_witness :
+    numberAdjacent false 48 24 32 16 40 8 8 = false :=
+  number_corner false 48 24 32 16 40 8 8 (by decide)
+
 end Jlreq.PageGrid

@@ -284,8 +284,12 @@ impl PageGrid {
     /// Physical width and height of the grid in the given writing mode.
     #[must_use]
     pub const fn dimensions(self, mode: WritingMode) -> (i32, i32) {
-        let inline = self.size.inline().units();
-        let block = self.size.block().units();
+        Self::physical_size(mode, self.size)
+    }
+
+    const fn physical_size(mode: WritingMode, size: Size) -> (i32, i32) {
+        let inline = size.inline().units();
+        let block = size.block().units();
         match mode {
             WritingMode::HorizontalTb => (inline, block),
             WritingMode::VerticalRl => (block, inline),

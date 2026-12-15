@@ -181,9 +181,9 @@ reason = "The square constructor assigns one isotropic caller value to both axes
 
 [[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
-item = "PageGrid::dimensions"
+item = "PageGrid::physical_size"
 uses = 2
-reason = "The public page dimensions report physical width and height in caller units after selecting the writing mode."
+reason = "Grid dimensions and object bounds share the conversion to physical width and height in caller units."
 
 [[site]]
 file = "crates/jlreq-core/src/model.rs"

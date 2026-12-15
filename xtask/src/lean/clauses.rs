@@ -216,6 +216,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "foreEdge" => "fore_edge",
         "leafCopy" => "label_leaf",
         "labelFrame" => "label_options",
+        "numberAdjacent" => "adjacent",
         "bookLabels" if theorem == "Jlreq.PageGrid.unnumbered_heads" => "finish_pages",
         "bookLabels" => "document_response",
         "marginGap" | "cutMeasure" => "clearance",
@@ -1432,6 +1433,8 @@ fn label_visibility(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.blank_leaves", "bookLabels"),
         ("Jlreq.PageGrid.unnumbered_heads", "bookLabels"),
         ("Jlreq.PageGrid.label_direction", "labelFrame"),
+        ("Jlreq.PageGrid.number_adjacent", "numberAdjacent"),
+        ("Jlreq.PageGrid.number_corner", "numberAdjacent"),
     ] {
         require("2.6.3", name, model, |en, ja| {
             ordered_passages(
@@ -1462,6 +1465,10 @@ fn label_visibility(mut require: impl FnMut(&str, &str, &str, Premise)) {
                     (
                         "Pages on which page numbers should be hidden",
                         "ノンブルを表示しないページ",
+                    ),
+                    (
+                        "a table is positioned adjacent to the page number",
+                        "ノンブルの配置領域が，図版などと重なったページ",
                     ),
                     ("Blank pages.", "白ページ"),
                     (
@@ -1758,6 +1765,18 @@ mod tests {
     }
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
+        (
+            "2.6.3",
+            0,
+            "a table is positioned adjacent to the page number",
+            "a table is positioned away from the page number",
+        ),
+        (
+            "2.6.3",
+            1,
+            "ノンブルの配置領域が，図版などと重なったページ",
+            "ノンブルの配置領域が，図版などと離れたページ",
+        ),
         (
             "4.1.11",
             0,

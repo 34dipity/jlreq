@@ -820,6 +820,11 @@ def bookLabels (odd even : Option Nat) (number : Bool) (first : Nat) (leaves : L
 def labelFrame (fore : Bool) (page : Nat × Nat) : Bool × Nat :=
   (fore, if fore then page.FORE_DIMENSION else page.FLAT_DIMENSION)
 
+def numberAdjacent (leading : Bool) (limit first stop along across span depth : Int) : Bool :=
+  decide ((if leading then across ≤ 0 ∧ 0 < across + depth
+           else across < limit ∧ limit ≤ across + depth) ∧
+    along < stop ∧ first < along + span)
+
 def marginGap (vertical : Bool) (em : Nat) (specified : Option Nat) : Option Nat :=
   match specified with
   | none => some (if vertical then em else em + (em + 1) / 2)
@@ -5111,6 +5116,28 @@ impl PageLabelPositions {
     }
 }
 
+struct NumberEdge {
+    start: WideOffset<Inline>,
+    end: WideOffset<Inline>,
+    limit: WideOffset<Block>,
+    fore: bool,
+    leading: bool,
+}
+
+impl NumberEdge {
+    fn adjacent(&self, origin: (i32, i32), size: (i32, i32)) -> bool {
+        let (along, across) = PagePoint::margin_offsets(origin, self.fore);
+        let (span, depth) = PagePoint::margin_extents(size, self.fore);
+        let last = across.advanced_by(depth);
+        let reaches = if self.leading {
+            across <= WideOffset::zero() && last > WideOffset::zero()
+        } else {
+            across < self.limit && last >= self.limit
+        };
+        reaches && along < self.end && self.start < along.advanced_by(span)
+    }
+}
+
 struct Margins {
     inline: InlineExtent,
     block: BlockExtent,
@@ -5212,6 +5239,43 @@ impl PageGrid {
     ) -> Result<PageLabelPositions, PageError> {
         self.label_positions(mode, page, labels)
             .ok_or(PageError::LabelDoesNotFit)
+    }
+
+    pub fn place_labels_around(
+        self,
+        (mode, page): (WritingMode, usize),
+        mut labels: PageLabels,
+        objects: &[((i32, i32), Size)],
+    ) -> Result<PageLabelPositions, PageError> {
+        if let Some(number) = labels.number
+            && !objects.is_empty()
+        {
+            let only = PageLabels {
+                head: None,
+                ..labels
+            };
+            let point = self
+                .place_labels(mode, page, only)?
+                .page_number()
+                .ok_or(PageError::LabelDoesNotFit)?;
+            let fore = labels.number_position == LabelPosition::ForeEdge;
+            let (start, across) = PagePoint::margin_offsets(point.coordinates(), fore);
+            let (_, limit) = PagePoint::margin_offsets(self.dimensions(mode), fore);
+            let edge = NumberEdge {
+                start,
+                end: start.advanced_by(WideExtent::from_extent(number.inline())),
+                fore,
+                leading: across < WideOffset::zero(),
+                limit,
+            };
+            if objects
+                .iter()
+                .any(|&(origin, size)| edge.adjacent(origin, Self::physical_size(mode, size)))
+            {
+                labels.number = None;
+            }
+        }
+        self.place_labels(mode, page, labels)
     }
 
     fn label_positions(
@@ -5385,6 +5449,32 @@ impl PagePoint {
         }
     }
 
+    pub(crate) fn margin_offsets(
+        (horizontal, vertical): (i32, i32),
+        fore: bool,
+    ) -> (WideOffset<Inline>, WideOffset<Block>) {
+        let (along, across) = if fore {
+            (vertical, horizontal)
+        } else {
+            (horizontal, vertical)
+        };
+        (
+            WideOffset::from_wide(i64::from(along)),
+            WideOffset::from_wide(i64::from(across)),
+        )
+    }
+
+    pub(crate) fn margin_extents(
+        dimensions: (i32, i32),
+        fore: bool,
+    ) -> (WideExtent<Inline>, WideExtent<Block>) {
+        let (along, across) = Self::margin_offsets(dimensions, fore);
+        (
+            WideOffset::zero().extent_to(along),
+            WideOffset::zero().extent_to(across),
+        )
+    }
+
     #[must_use]
     pub const fn coordinates(self) -> (i32, i32) {
         self.coordinates
@@ -5512,8 +5602,12 @@ impl PageGrid {
     }
     #[must_use]
     pub const fn dimensions(self, mode: WritingMode) -> (i32, i32) {
-        let inline = self.size.inline().units();
-        let block = self.size.block().units();
+        Self::physical_size(mode, self.size)
+    }
+
+    const fn physical_size(mode: WritingMode, size: Size) -> (i32, i32) {
+        let inline = size.inline().units();
+        let block = size.block().units();
         match mode {
             WritingMode::HorizontalTb => (inline, block),
             WritingMode::VerticalRl => (block, inline),

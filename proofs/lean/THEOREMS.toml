@@ -2565,6 +2565,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.number_adjacent"
+module = "Jlreq.PageGrid"
+statement = "(leading : Bool) (limit first stop along across span depth : Int) (length : 0 < span) (label : first < stop) : numberAdjacent leading limit first stop along across span depth = true ↔ across ≤ (if leading then 0 else limit - 1) ∧ (if leading then 0 else limit - 1) < across + depth ∧ max along first < min (along + span) stop"
+type = "∀ (leading : Bool) (limit first stop along across span depth : Int) (length : @LT.lt.{0} Int Int.instLTInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) span) (label : @LT.lt.{0} Int Int.instLTInt first stop), Iff (@Eq.{1} Bool (Jlreq.PageGrid.numberAdjacent leading limit first stop along across span depth) Bool.true) (And (@LE.le.{0} Int Int.instLEInt across (@ite.{1} Int (@Eq.{1} Bool leading Bool.true) (instDecidableEqBool leading Bool.true) (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) limit (@OfNat.ofNat.{0} Int (nat_lit 1) (@instOfNat (nat_lit 1)))))) (And (@LT.lt.{0} Int Int.instLTInt (@ite.{1} Int (@Eq.{1} Bool leading Bool.true) (instDecidableEqBool leading Bool.true) (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) limit (@OfNat.ofNat.{0} Int (nat_lit 1) (@instOfNat (nat_lit 1))))) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) across depth)) (@LT.lt.{0} Int Int.instLTInt (@Max.max.{0} Int Int.instMax along first) (@Min.min.{0} Int Int.instMin (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) along span) stop))))"
+model = "Jlreq.PageGrid.numberAdjacent"
+spec = "2.6.3"
+witness = "Jlreq.PageGrid.number_adjacent_witness"
+rust = "adjacent"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.number_corner"
+module = "Jlreq.PageGrid"
+statement = "(leading : Bool) (limit first stop along across span depth : Int) (corner : along + span = first ∨ stop = along) : numberAdjacent leading limit first stop along across span depth = false"
+type = "∀ (leading : Bool) (limit first stop along across span depth : Int) (corner : Or (@Eq.{1} Int (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) along span) first) (@Eq.{1} Int stop along)), @Eq.{1} Bool (Jlreq.PageGrid.numberAdjacent leading limit first stop along across span depth) Bool.false"
+model = "Jlreq.PageGrid.numberAdjacent"
+spec = "2.6.3"
+witness = "Jlreq.PageGrid.number_corner_witness"
+rust = "adjacent"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

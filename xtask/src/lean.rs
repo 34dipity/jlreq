@@ -5726,6 +5726,52 @@ mod tests {
     }
 
     #[test]
+    fn numbers_require_actual_adjacency_on_the_facing_edge() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/grid/labels.rs",
+                "along < self.end",
+                "along <= self.end",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/labels.rs",
+                "self.start < along.advanced_by(span)",
+                "self.start <= along.advanced_by(span)",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/labels.rs",
+                "across < self.limit && last >= self.limit",
+                "across < self.limit && last > self.limit",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/labels.rs",
+                "across <= WideOffset::zero() && last > WideOffset::zero()",
+                "across < WideOffset::zero() && last > WideOffset::zero()",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/labels.rs",
+                "end: start.advanced_by(WideExtent::from_extent(number.inline()))",
+                "end: start",
+            ),
+            (
+                "crates/jlreq-core/src/axis.rs",
+                "let (along, across) = if fore",
+                "let (along, across) = if !fore",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid.rs",
+                "Self::physical_size(mode, self.size)",
+                "Self::physical_size(WritingMode::HorizontalTb, self.size)",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "along < stop ∧ first < along + span",
+                "along ≤ stop ∧ first < along + span",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

@@ -538,6 +538,32 @@ impl PagePoint {
         }
     }
 
+    pub(crate) fn margin_offsets(
+        (horizontal, vertical): (i32, i32),
+        fore: bool,
+    ) -> (WideOffset<Inline>, WideOffset<Block>) {
+        let (along, across) = if fore {
+            (vertical, horizontal)
+        } else {
+            (horizontal, vertical)
+        };
+        (
+            WideOffset::from_wide(i64::from(along)),
+            WideOffset::from_wide(i64::from(across)),
+        )
+    }
+
+    pub(crate) fn margin_extents(
+        dimensions: (i32, i32),
+        fore: bool,
+    ) -> (WideExtent<Inline>, WideExtent<Block>) {
+        let (along, across) = Self::margin_offsets(dimensions, fore);
+        (
+            WideOffset::zero().extent_to(along),
+            WideOffset::zero().extent_to(across),
+        )
+    }
+
     /// Horizontal and downward displacements in caller units.
     #[must_use]
     pub const fn coordinates(self) -> (i32, i32) {

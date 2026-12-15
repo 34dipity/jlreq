@@ -8,7 +8,8 @@
 
 use super::PageGrid;
 use crate::axis::{
-    BlockExtent, BlockOffset, InlineExtent, InlineOffset, PagePoint, block_extent, inline_extent,
+    Block, BlockExtent, BlockOffset, Inline, InlineExtent, InlineOffset, PagePoint, WideExtent,
+    WideOffset, block_extent, inline_extent,
 };
 use crate::model::{Size, WritingMode};
 use crate::region::PageError;
@@ -172,6 +173,28 @@ impl PageLabelPositions {
     }
 }
 
+struct NumberEdge {
+    start: WideOffset<Inline>,
+    end: WideOffset<Inline>,
+    limit: WideOffset<Block>,
+    fore: bool,
+    leading: bool,
+}
+
+impl NumberEdge {
+    fn adjacent(&self, origin: (i32, i32), size: (i32, i32)) -> bool {
+        let (along, across) = PagePoint::margin_offsets(origin, self.fore);
+        let (span, depth) = PagePoint::margin_extents(size, self.fore);
+        let last = across.advanced_by(depth);
+        let reaches = if self.leading {
+            across <= WideOffset::zero() && last > WideOffset::zero()
+        } else {
+            across < self.limit && last >= self.limit
+        };
+        reaches && along < self.end && self.start < along.advanced_by(span)
+    }
+}
+
 struct Margins {
     inline: InlineExtent,
     block: BlockExtent,
@@ -280,6 +303,53 @@ impl PageGrid {
     ) -> Result<PageLabelPositions, PageError> {
         self.label_positions(mode, page, labels)
             .ok_or(PageError::LabelDoesNotFit)
+    }
+
+    /// Position labels next to measured illustrations and table fragments on a physical page.
+    ///
+    /// Pass the writing mode and one-based page number with the same grid as the body.
+    /// Each object supplies a physical top-left corner and a logical size.
+    /// Omit the number if an object reaches its grid edge and shares a positive length along it.
+    /// Place the running head in the space left by the visible number under [JLReq §2.6.3](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#ways_of_arranging_running_heads_and_page_numbers).
+    ///
+    /// # Errors
+    ///
+    /// Return the same placement errors as [`Self::place_labels`].
+    pub fn place_labels_around(
+        self,
+        (mode, page): (WritingMode, usize),
+        mut labels: PageLabels,
+        objects: &[((i32, i32), Size)],
+    ) -> Result<PageLabelPositions, PageError> {
+        if let Some(number) = labels.number
+            && !objects.is_empty()
+        {
+            let only = PageLabels {
+                head: None,
+                ..labels
+            };
+            let point = self
+                .place_labels(mode, page, only)?
+                .page_number()
+                .ok_or(PageError::LabelDoesNotFit)?;
+            let fore = labels.number_position == LabelPosition::ForeEdge;
+            let (start, across) = PagePoint::margin_offsets(point.coordinates(), fore);
+            let (_, limit) = PagePoint::margin_offsets(self.dimensions(mode), fore);
+            let edge = NumberEdge {
+                start,
+                end: start.advanced_by(WideExtent::from_extent(number.inline())),
+                fore,
+                leading: across < WideOffset::zero(),
+                limit,
+            };
+            if objects
+                .iter()
+                .any(|&(origin, size)| edge.adjacent(origin, Self::physical_size(mode, size)))
+            {
+                labels.number = None;
+            }
+        }
+        self.place_labels(mode, page, labels)
     }
 
     fn label_positions(

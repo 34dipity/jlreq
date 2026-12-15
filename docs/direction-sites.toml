@@ -181,7 +181,7 @@ names = 2
 
 [[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
-item = "PageGrid::dimensions"
+item = "PageGrid::physical_size"
 kind = "mapping"
 rule = "2.3.1"
 names = 2

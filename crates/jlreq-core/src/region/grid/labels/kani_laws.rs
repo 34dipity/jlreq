@@ -56,6 +56,54 @@ fn outer_edges_use_exact_checked_coordinates() {
 }
 
 #[kani::proof]
+fn number_adjacency_requires_a_shared_strip_of_the_facing_edge() {
+    let along: i32 = kani::any();
+    let across: i32 = kani::any();
+    let span: i32 = kani::any();
+    let depth: i32 = kani::any();
+    let limit: i32 = kani::any();
+    let start: i32 = kani::any();
+    let end: i32 = kani::any();
+    let leading: bool = kani::any();
+    let fore: bool = kani::any();
+    kani::assume(span > 0 && depth > 0 && limit > 0 && start >= 0 && start < end);
+    let edge = super::NumberEdge {
+        start: crate::axis::WideOffset::from_wide(i64::from(start)),
+        end: crate::axis::WideOffset::from_wide(i64::from(end)),
+        limit: crate::axis::WideOffset::from_wide(i64::from(limit)),
+        leading,
+        fore,
+    };
+    let (origin, dimensions) = if fore {
+        ((across, along), (depth, span))
+    } else {
+        ((along, across), (span, depth))
+    };
+    let actual = edge.adjacent(origin, dimensions);
+    let far = i64::from(along) + i64::from(span);
+    let facing = if leading { 0 } else { limit - 1 };
+    let intersects = i64::from(start.max(along)) < i64::from(end).min(far);
+    let reaches = across <= facing && i64::from(facing) < i64::from(across) + i64::from(depth);
+    kani::assert(
+        actual == (intersects && reaches),
+        "jlreq-law-assertion:face-and-interval-both-matter",
+    );
+    kani::cover!(fore && leading && actual, "jlreq-law-branch:left-margin");
+    kani::cover!(fore && !leading && actual, "jlreq-law-branch:right-margin");
+    kani::cover!(!fore && leading && actual, "jlreq-law-branch:top-margin");
+    kani::cover!(
+        !fore && !leading && actual,
+        "jlreq-law-branch:bottom-margin"
+    );
+    kani::cover!(
+        far == i64::from(start) && reaches && !actual,
+        "jlreq-law-branch:corner"
+    );
+    kani::cover!(intersects && !reaches && !actual, "jlreq-law-branch:inside");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn joined_labels_keep_the_number_closest_to_the_edge() {
     use super::LabelPosition::TopOuter;
     let narrow: bool = kani::any();
