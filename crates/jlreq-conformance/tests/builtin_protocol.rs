@@ -4577,6 +4577,36 @@ fn wire_document_checks_label_exception_lists_before_composition() {
 }
 
 #[test]
+fn wire_document_requires_four_ascii_hex_digits_after_each_unicode_escape() -> io::Result<()> {
+    for escape in [
+        r"\u+041",
+        r"\u-000",
+        r"\u#x41",
+        r"\u#b11",
+        r"\u#e41",
+        r"\u2/01",
+        r"\u1+0i",
+        r"\u1@00",
+        r"\u００４１",
+        r"\uD800\u+DC0",
+    ] {
+        let message = empty_request(escape.as_bytes());
+        let line = utf8(&message);
+        check_record_failure("hex-escape", line.trim_end(), "invalid JSON")?;
+    }
+    for line in [r#"{"a":1,"a":2,"\u+041":0}"#, r#"{"\u#x41":1.0}"#] {
+        check_record_failure("hex-key", line, "invalid JSON")?;
+    }
+    let message = empty_request(br"\u0041\u00Af\uD83d\udE00\uFFFF");
+    let output = document_exchange("hex-case", &message)?;
+    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+    let response = parse_json(&utf8(&output.stdout)).expect("decoded scalars");
+    assert_eq!(response["id"], "A\u{af}😀\u{ffff}");
+    assert!(output.stderr.is_empty());
+    Ok(())
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");

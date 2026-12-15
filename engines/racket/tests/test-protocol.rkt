@@ -100,6 +100,11 @@
                 (hasheq 'advance 1000))
   (check-true (integer? (json-ref (want-object (parse-json "{\"advance\":1000}")) 'advance)))
   (check-equal? (line-of (hasheq 'z 0 'a 1)) "{\"a\":1,\"z\":0}")
+  (check-equal? (parse-json "\"\\u0041\\u00Af\\uD83d\\udE00\\uffff\"") "A\u00af\U0001f600\uffff")
+  (for ([token (in-list '("+041" "-000" "#x41" "#b11" "2/01" "1+0i" "#e41" "1@00" "００４１"))])
+    (check-exn #rx"line 7: invalid JSON"
+               (lambda () (parse-json (string-append "\"\\u" token "\"") 7))))
+
   (check-equal? (parse-json "\"\\uD834\\uDD1E\"") "𝄞")
   (check-exn exn:fail? (lambda () (parse-json "{\"a\":1,\"a\":2}")))
   (check-exn exn:fail? (lambda () (parse-json "1.0")))
