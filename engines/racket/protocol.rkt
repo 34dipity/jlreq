@@ -323,12 +323,15 @@
         [else
          (define line (result-value row 'line))
          (define measure? (hash-has-key? fields 'measure))
+         (define before? (hash-has-key? fields 'interlinear_before))
          (define end? (hash-has-key? fields 'endnote))
          (define prior (if end? ending margin))
          (define body-open? (or (not margin) (not (equal? (note-part-at margin) at))))
          (define note? (or end? (hash-has-key? fields 'footnote) (hash-has-key? fields 'sidenote)))
-         (result-count row (+ (if measure? 7 6) (if note? 1 0)))
-         (check-record (and (recorded-line line) (or (not measure?) (recorded-positive (result-value row 'measure)))))
+         (result-count row (+ (if measure? 7 6) (if note? 1 0) (if before? 1 0)))
+         (check-record (and (recorded-line line)
+                            (or (not measure?) (recorded-positive (result-value row 'measure)))
+                            (or (not before?) (recorded-positive (result-value row 'interlinear_before)))))
          (cond
            [note?
             (when end? (check-record (and measure? body-open?)))

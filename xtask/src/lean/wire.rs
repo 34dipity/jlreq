@@ -99,6 +99,7 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("note_continuation", "verify_link"),
         ("note_channels", "verify_link"),
         ("note_origin", "verify_link"),
+        ("recorded_length", "validate_document_rows"),
         ("token_range", "number_syntax"),
         ("token_zero", "read_number"),
         ("number_priority", "parse_json"),
@@ -3633,7 +3634,12 @@ fn recorded_pages(model: &Definitions, production: &str) -> Result<(), Error> {
 }
 
 const LEAVES: &str =
-    "def recordedContinuation (last part : NotePart) (start : Nat) (previous : Option (Nat × Nat)) : Bool :=
+    "def recordedLength : Option JsonDatum → Bool
+  | none => true
+  | some (.number value) => (positiveUnit (some value)).isSome
+  | _ => false
+
+def recordedContinuation (last part : NotePart) (start : Nat) (previous : Option (Nat × Nat)) : Bool :=
   let moved := last.address MOVED part.address
   last.anchor == part.anchor && last.stop == start &&
     last.next == (if moved then some part.address else none) &&

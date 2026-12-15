@@ -5297,7 +5297,7 @@ fn wire_document_rechecks_interlinear_space_in_paginated_rows() {
         for value in [
             json!(0),
             json!(-1),
-            json!(2147483648_i64),
+            json!(2_147_483_648_i64),
             Value::Null,
             json!("1"),
             json!(true),

@@ -269,8 +269,11 @@ recordedRow state@(marks,body,ids,margin,ending) (Object row) = do
           prior = if end then ending else margin
           bodyOpen = maybe True (\(_,_,_,here,_) -> here /= at) margin
           measure = lookup "measure" row
+          interlinear = lookup "interlinear_before" row
       guard (suiteLine field && maybe True (isRight . positive) measure &&
-             length row == 6 + fromEnum (isJust note) + fromEnum (isJust measure))
+             maybe True (isRight . positive) interlinear &&
+             length row == 6 + fromEnum (isJust note) + fromEnum (isJust measure) +
+                           fromEnum (isJust interlinear))
       case note of
         Nothing -> do
           guard (Set.notMember key ids && bodyOpen && closedPart ending)

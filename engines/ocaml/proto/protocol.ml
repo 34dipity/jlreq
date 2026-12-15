@@ -214,10 +214,12 @@ module Expected = struct
     | None, None ->
         let data = field row "line" in
         require (line data);
-        let width = match Json.member "measure" row with
-          | Some measure -> require (positive measure); 1
+        let optional_length field_name = match Json.member field_name row with
+          | Some value -> require (positive value); 1
           | None -> 0
         in
+        let width = optional_length "measure" in
+        let extra = width + optional_length "interlinear_before" in
         let elsewhere = Option.fold ~none:true ~some:(fun p -> p.at <> here) in
         let is_endnote = Json.has "endnote" row and side = Json.has "sidenote" row in
         let prior = if is_endnote then ending else margin in
@@ -225,12 +227,12 @@ module Expected = struct
         let kind = if is_endnote then "endnote" else if side then "sidenote" else "footnote" in
         (match Json.member kind row with
         | None ->
-            count row (6 + width);
+            count row (6 + extra);
             require (elsewhere margin && closed_part ending && not (Keys.mem key ids));
             let add set cluster = Marks.add (key, fst (pair cluster "range")) set in
             (List.fold_left add marks (values data "clusters"), Keys.add key body, ids, margin, None)
         | Some note ->
-            count row (7 + width);
+            count row (7 + extra);
             count note (if is_endnote then 3 else 4);
             let target = field note "anchor" in
             let before = field note "previous" and after = field note "next" in

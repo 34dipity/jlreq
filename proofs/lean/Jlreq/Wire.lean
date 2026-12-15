@@ -4812,4 +4812,26 @@ private theorem note_origin_witness :
         trailingEndnote.name ∉ markedParagraph.notes ∧ trailingEndnote.anchor ∈ markedParagraph.marks :=
   note_origin none trailingEndnote 0 none markedParagraph (by simp)
 
+/-- Read either optional length on a paginated text line. -/
+def recordedLength : Option JsonDatum → Bool
+  | none => true
+  | some (.number value) => (positiveUnit (some value)).isSome
+  | _ => false
+
+/-- Only absence or a positive signed 32-bit integer passes the recorded length check. -/
+theorem recorded_length (field : Option JsonDatum) :
+    recordedLength field = true ↔ field = none ∨
+      ∃ n : Int, field = some (.number n) ∧ 0 < n ∧ n ≤ 2147483647 := by
+  cases field with
+  | none => simp [recordedLength]
+  | some item =>
+    cases item <;> simp [recordedLength, positiveUnit]
+    split <;> simp <;> omega
+
+/-- Three units of ruby space are present on the first line. -/
+private theorem recorded_length_witness :
+    recordedLength (some (.number 3)) = true ↔ some (JsonDatum.number 3) = none ∨
+      ∃ n : Int, some (JsonDatum.number 3) = some (.number n) ∧ 0 < n ∧ n ≤ 2147483647 :=
+  recorded_length (some (.number 3))
+
 end Jlreq.Wire
