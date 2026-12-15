@@ -2195,6 +2195,8 @@ mod tests {
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn the_renamed_envelope_checks_the_complete_json_before_its_fields() {
+        use crate::reader_proof::{Outcome, Reader};
+
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("haskell-json").expect("fixture");
         let project = scratch.path();
@@ -2204,7 +2206,11 @@ mod tests {
         let extract = || super::checked(project, "./frontend", &[libdir.trim(), "load", "json"]);
         let file = project.join(super::module_path("Protocol"));
         let source = fs::read_to_string(&file).expect("message handler");
+        let reader = Reader::HaskellJson;
         let original = extract().expect("JSON guards in the executable");
+        reader
+            .check(project, &original, Outcome::Accepted)
+            .expect("prove JSON checks");
         assert_eq!(original, "json\t127\t1\t2\n");
         for (before, after) in [
             (
@@ -2255,10 +2261,16 @@ mod tests {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change decision");
             let altered = extract().expect("changed JSON checks");
+            reader
+                .check(project, &altered, Outcome::Counterexample)
+                .expect("changed JSON order");
             assert_eq!(altered, expected);
         }
         write::file(&file, source.as_bytes()).expect("restore");
         let restored = extract().expect("restored checks");
+        reader
+            .check(project, &restored, Outcome::Accepted)
+            .expect("prove restored JSON checks");
         assert_eq!(restored, original);
     }
 

@@ -7241,6 +7241,32 @@ mod tests {
     }
 
     #[test]
+    fn json_diagnostics_keep_the_checked_message_and_gate_order() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                (
+                    "if seen.keys.any repeated then",
+                    "if seen.keys.all repeated then",
+                ),
+                (
+                    "decide (seen.depth ≤ code.limit)",
+                    "decide (seen.depth < code.limit)",
+                ),
+                (
+                    "match jsonTest seen code.first with",
+                    "match jsonTest seen code.second with",
+                ),
+                ("if seen.outside then some", "if !seen.outside then some"),
+                (
+                    "decide (seen.depth ≤ 127)) seen.keys seen.outside",
+                    "decide (seen.depth < 127)) seen.keys seen.outside",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

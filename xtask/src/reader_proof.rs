@@ -27,6 +27,7 @@ pub(crate) enum Reader {
     Haskell,
     HaskellChunks,
     HaskellDelivery,
+    HaskellJson,
     Ocaml,
     OcamlLoop,
     RacketLoop,
@@ -37,6 +38,11 @@ pub(crate) enum Reader {
 impl Reader {
     fn definition(self) -> (&'static str, &'static str, &'static str) {
         match self {
+            Self::HaskellJson => (
+                "json",
+                "def haskellJson : JsonOrder :=\n",
+                "theorem haskell_json ",
+            ),
             Self::HaskellDelivery => (
                 "deliver",
                 "def haskellDelivery : Delivery :=\n",
@@ -91,9 +97,11 @@ impl Reader {
             Self::Haskell | Self::Racket if char::from_u32(number).is_some() => {
                 Ok(format!("Char.ofNat {number}"))
             },
-            Self::HaskellChunks | Self::OcamlLoop | Self::RacketLoop | Self::HaskellDelivery => {
-                Ok(field.to_owned())
-            },
+            Self::HaskellChunks
+            | Self::OcamlLoop
+            | Self::RacketLoop
+            | Self::HaskellDelivery
+            | Self::HaskellJson => Ok(field.to_owned()),
             Self::RacketHex if char::from_u32(number).is_some() => Ok(field.to_owned()),
             Self::Ocaml if u8::try_from(number).is_ok() => Ok(field.to_owned()),
             Self::Haskell | Self::Ocaml | Self::Racket | Self::RacketHex => {
@@ -136,6 +144,17 @@ impl Reader {
                     .map_err(|error| invalid(error.to_string()))?;
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
             },
+            Self::HaskellJson => {
+                let [limit, first, second] = operands.as_slice() else {
+                    return Err(invalid("expected a depth limit and two JSON guards"));
+                };
+                let order = match (first.as_str(), second.as_str()) {
+                    ("1", "2") => ".keys, .integers",
+                    ("2", "1") => ".integers, .keys",
+                    _ => return Err(invalid("expected one key and one integer guard")),
+                };
+                format!("  ⟨{limit}, {order}⟩")
+            },
             Self::HaskellDelivery => {
                 let [debit, end] = operands.as_slice() else {
                     return Err(invalid("expected a charge and response terminator"));
@@ -177,6 +196,7 @@ impl Reader {
             },
             Self::Haskell
             | Self::HaskellDelivery
+            | Self::HaskellJson
             | Self::OcamlLoop
             | Self::RacketLoop
             | Self::RacketHex => report.contains("is false"),

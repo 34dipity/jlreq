@@ -45,8 +45,8 @@ main = do
   arguments <- getArgs
   case arguments of
     [libdir, output] -> runGhc (Just libdir) (extract output Nothing)
-    [libdir, output, mode] | mode `elem` ["reader","framing","delivery"] -> runGhc (Just libdir) (extract output (Just mode))
-    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery]"
+    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json"] -> runGhc (Just libdir) (extract output (Just mode))
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json]"
 
 extract :: FilePath -> Maybe String -> Ghc ()
 extract output readInput = do
@@ -72,7 +72,13 @@ extract output readInput = do
   loaded <- load LoadAllTargets
   case loaded of Failed -> liftIO (fail "production module load failed"); Succeeded -> pure ()
   case readInput of
-    Just mode -> selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader mode
+    Just mode -> do
+      selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader mode
+      case mode of
+        "json" -> do
+          group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
+          liftIO (either (fail . ("reader: " ++)) putStrLn (jsonChecks group))
+        _ -> pure ()
     Nothing -> extractClassification modelGroup summaries
 
 -- | Read the blank guard in the successful decoding branch of the executable.
@@ -115,9 +121,84 @@ reader mode entry = do
           _ -> Left "expected the record read as the first loop action"
   liftIO $ case checked of
     Left reason -> fail ("reader: " ++ reason)
+    Right _ | mode == "json" -> pure ()
     Right _ | mode == "framing" -> either (fail . ("reader: " ++)) putStrLn (chunkReader entry)
     Right (_,debit,end) | mode == "delivery" -> putStrLn ("deliver\t" ++ debit ++ "\t" ++ show end)
     Right (alphabet,_,_) -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
+
+-- | Follow the caller's line and payload into the checks on the single complete parse.
+jsonChecks :: HsGroup GhcRn -> Either String String
+jsonChecks group = do
+  (guardArgs,guardBody) <- functionBodyNamed group "Protocol.ensure" 2
+  case guardArgs of
+    [test,message] -> expectRead "guard" guardBody
+      (Primitive "GHC.Internal.Control.Monad.unless"
+        [variable test,Primitive "GHC.Internal.Data.Either.Left" [variable message]])
+    _ -> Left "unexpected validation helper"
+  (caller,handler) <- functionBodyNamed group "Protocol.respondWith" 3
+  case (caller,readerStatements handler) of
+    ([_compose,line,input],[BindStmt _ (L _ (TuplePat _ fields Boxed)) decoder,LastStmt {}])
+      | length fields == 3 -> do
+          _ <- traverse patternVariable fields
+          expectRead "envelope caller" decoder (Primitive "Protocol.decodeEnvelope" [variable line,variable input])
+    _ -> Left "missing envelope dispatch"
+  (args,body) <- functionBodyNamed group "Protocol.decodeEnvelope" 2
+  case (args,readerStatements body) of
+    ([line,input], LetStmt _ (HsValBinds _ (XValBindsLR (NValBinds bindings []))) :
+      BindStmt _ payload parse : BodyStmt _ first _ _ : BodyStmt _ second _ _ :
+      BindStmt _ _ envelope : _)
+      | [FunBind {fun_id=diagnose,fun_matches=MG _ local}] <- [v | (_,vs) <- bindings,L _ v <- vs]
+      , [L _ Match {m_pats=parameters,m_grhss=message}] <- unLoc local
+      , [reason] <- unLoc parameters
+      , HsCase _ record _ <- stripExpression (unLoc envelope) -> do
+          argument <- patternVariable reason
+          let append a b = Primitive "GHC.Internal.Base.++" [a,b]
+              shown = Primitive "GHC.Internal.Show.show" [variable line]
+              rendered = append (Message "line ") (append shown (append (Message ": ") (variable argument)))
+          format <- unguarded message
+          expectRead "numbered diagnostic" format rendered
+          value <- patternVariable payload
+          expectRead "envelope value" record (variable value)
+          limit <- jsonResult (unLoc diagnose) input parse
+          order <- traverse (jsonGuard (unLoc diagnose) value) [first,second]
+          unless (sort order == ["1","2"]) (Left "missing JSON guard")
+          pure ("json\t" ++ limit ++ concatMap ('\t':) order)
+    _ -> Left "unsupported JSON validation sequence"
+
+jsonGuard :: Name -> Name -> LHsExpr GhcRn -> Either String String
+jsonGuard diagnose value expression = do
+  guard <- readTerm expression
+  let matches name message = guard == Primitive "Protocol.ensure"
+        [Primitive name [variable value], Bound diagnose [Message message]]
+  if matches "Protocol.uniqueKeys" "object key appears more than once" then pure "1"
+  else if matches "Protocol.integerValues" "expected a protocol integer" then pure "2"
+  else Left "unsupported JSON check or diagnostic"
+
+jsonResult :: Name -> Name -> LHsExpr GhcRn -> Either String String
+jsonResult diagnose input parse = case stripExpression (unLoc parse) of
+  HsCase _ readInput (MG _ alternatives)
+    | [L _ Match {m_pats=unique,m_grhss=success},L _ Match {m_pats=other,m_grhss=failure}] <- unLoc alternatives
+    , [L _ (ListPat _ [L _ (TuplePat _ [result,L _ (LitPat _ (HsString _ rest))] Boxed)])] <- unLoc unique
+    , null (unpackFS rest), [L _ (WildPat _)] <- unLoc other -> do
+        parsed <- patternVariable result
+        good <- unguarded success
+        bad <- unguarded failure
+        expectRead "complete parse" good (Primitive "GHC.Internal.Data.Either.Right" [variable parsed])
+        expectRead "syntax failure" bad (Primitive "GHC.Internal.Data.Either.Left" [Bound diagnose [Message "invalid JSON"]])
+        readTerm readInput >>= jsonLimit input
+  _ -> Left "the reader must accept only one complete parse"
+
+jsonLimit :: Name -> ReadTerm -> Either String String
+jsonLimit input program =
+  let pre = "GHC.Internal.Text.ParserCombinators.ReadP."
+      spaces = Primitive "Protocol.spaces" []
+      before a b = Primitive "GHC.Internal.Base.<*" [a,b]
+      padded bound = Primitive "GHC.Internal.Base.*>" [spaces, Primitive "Protocol.json" [bound]]
+      whole bound = before (before (padded bound) spaces) (Primitive (pre ++ "eof") [])
+  in case program of
+    Primitive _ [Primitive _ [Primitive _ [Primitive _ [_,Primitive _ [Decimal depth]],_],_],_]
+      | program == Primitive (pre ++ "readP_to_S") [whole (Decimal depth),variable input] -> Right depth
+    _ -> Left "the reader must consume the entire string"
 
 readerStatements :: LHsExpr GhcRn -> [StmtLR GhcRn GhcRn (LHsExpr GhcRn)]
 readerStatements body = case stripExpression (unLoc body) of

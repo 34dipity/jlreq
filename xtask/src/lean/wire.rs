@@ -82,6 +82,7 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
         ("token_range", "number_syntax"),
         ("token_zero", "check_numbers"),
         ("number_priority", "parse_json"),
+        ("haskell_json", "parse_json"),
         ("repeated_exact", "visit_map"),
         ("key_scope", "parse_json"),
         ("syntax_first", "parse_json"),
@@ -4308,6 +4309,7 @@ def earliest : List Bool → Option Nat
   | true :: tail => (earliest tail).map Nat.succ"#;
 
 fn decoded_keys(tree: &Tree) -> Result<(), Error> {
+    definitions(tree, MODEL, "Wire", JSON_CHECKS)?;
     let parse =
         |text: &str| syntax::parse_file(text).map_err(|error| Error::Syntax(error.to_string()));
     let production = parse(required(tree, JSON)?)?;
@@ -4322,6 +4324,31 @@ fn decoded_keys(tree: &Tree) -> Result<(), Error> {
     }
     Err(Error::Unsupported("JSON reader, numbers or key check"))
 }
+
+const JSON_CHECKS: &str = r#"def jsonTest (seen : JsonFacts) : JsonTest → Option String
+  | .keys => if seen.keys.any repeated then some "object key appears more than once" else none
+  | .integers => if seen.outside then some "expected a protocol integer" else none
+
+def jsonChecks (code : JsonOrder) (seen : JsonFacts) (line : Nat)
+    (next : String ⊕ String) : String ⊕ String :=
+  let fail := fun s => Sum.inl ("line " ++ toString line ++ ": " ++ s)
+  if seen.complete && decide (seen.depth ≤ code.limit) then
+    match jsonTest seen code.first with
+    | some message => fail message
+    | none =>
+      match jsonTest seen code.second with
+      | some message => fail message
+      | none => next
+  else fail "invalid JSON"
+
+def jsonLine (seen : JsonFacts) (line : Nat) (next : String ⊕ String) : String ⊕ String :=
+  let status := numberStatus (seen.complete && decide (seen.depth ≤ 127)) seen.keys seen.outside
+  let lead := "line " ++ toString line ++ ": "
+  match status with
+  | none => next
+  | some 0 => .inl (lead ++ "invalid JSON")
+  | some 1 => .inl (lead ++ "object key appears more than once")
+  | some _ => .inl (lead ++ "expected a protocol integer")"#;
 
 const NUMBERS: &str = "def integerToken (negative : Bool) (magnitude : Nat) (fraction power : Bool) : Option Int :=
   if fraction || power then none

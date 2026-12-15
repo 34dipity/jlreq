@@ -2842,4 +2842,83 @@ private theorem saved_sidenote_witness :
       some "p" = (if true then some "p" else none) ∧ some 0 = some 0 :=
   saved_sidenote false none none none (some "p") (some 0) true "p" 0
 
+/-- Facts about one decoded text, including checks delayed until the whole text parses. -/
+structure JsonFacts where
+  /-- Syntax and end-of-input success without applying a depth bound. -/
+  complete : Bool
+  /-- Maximum number of simultaneously open objects and arrays. -/
+  depth : Nat
+  /-- The decoded member names in each object. -/
+  keys : List (List (List Char))
+  /-- At least one number fails the protocol integer check. -/
+  outside : Bool
+
+/-- The two checks a complete JSON value must pass. -/
+inductive JsonTest where
+  /-- Decoded keys must be distinct within each object. -/
+  | keys
+  /-- Numbers must be signed 64-bit integers in decimal notation. -/
+  | integers
+  deriving DecidableEq
+
+/-- Operands recovered from a reader, in execution order. -/
+structure JsonOrder where
+  /-- Maximum number of open containers. -/
+  limit : Nat
+  /-- Check run after syntax validation. -/
+  first : JsonTest
+  /-- Check run before inspecting the envelope. -/
+  second : JsonTest
+
+/-- Select the diagnostic belonging to one failing guard. -/
+def jsonTest (seen : JsonFacts) : JsonTest → Option String
+  | .keys => if seen.keys.any repeated then some "object key appears more than once" else none
+  | .integers => if seen.outside then some "expected a protocol integer" else none
+
+/-- Run the two resolved checks only if a single parse consumes the entire input. -/
+def jsonChecks (code : JsonOrder) (seen : JsonFacts) (line : Nat)
+    (next : String ⊕ String) : String ⊕ String :=
+  let fail := fun s => Sum.inl ("line " ++ toString line ++ ": " ++ s)
+  if seen.complete && decide (seen.depth ≤ code.limit) then
+    match jsonTest seen code.first with
+    | some message => fail message
+    | none =>
+      match jsonTest seen code.second with
+      | some message => fail message
+      | none => next
+  else fail "invalid JSON"
+
+/-- Apply the diagnostic table to the specified syntax, key and integer priorities. -/
+def jsonLine (seen : JsonFacts) (line : Nat) (next : String ⊕ String) : String ⊕ String :=
+  let status := numberStatus (seen.complete && decide (seen.depth ≤ 127)) seen.keys seen.outside
+  let lead := "line " ++ toString line ++ ": "
+  match status with
+  | none => next
+  | some 0 => .inl (lead ++ "invalid JSON")
+  | some 1 => .inl (lead ++ "object key appears more than once")
+  | some _ => .inl (lead ++ "expected a protocol integer")
+
+/-- Both guards run in the specified order after checking the depth and syntax. -/
+private theorem ordered_json (code : JsonOrder) (seen : JsonFacts) (line : Nat) (next : String ⊕ String)
+    (depth : code.limit = 127) (first : code.first = .keys) (second : code.second = .integers) :
+    jsonChecks code seen line next = jsonLine seen line next := by
+  simp only [jsonChecks, jsonLine, numberStatus, jsonFault, depth, first, second, jsonTest]
+  cases seen.complete && decide (seen.depth ≤ 127) <;> cases seen.keys.any repeated <;>
+    cases seen.outside <;> rfl
+
+/-- The parse limit and the two guards extracted from the Haskell reader. -/
+def haskellJson : JsonOrder :=
+  ⟨127, .keys, .integers⟩
+
+/-- The Haskell reader selects the specified error or passes the envelope result through. -/
+theorem haskell_json (seen : JsonFacts) (line : Nat) (next : String ⊕ String) :
+    jsonChecks haskellJson seen line next = jsonLine seen line next := by
+  exact ordered_json haskellJson seen line next (by decide) (by decide) (by decide)
+
+/-- A repeated name has priority over an exponent at the allowed depth. -/
+private theorem haskell_json_witness :
+    jsonChecks haskellJson ⟨true,127,[[[],[]]],true⟩ 3 (.inr "{}") =
+      jsonLine ⟨true,127,[[[],[]]],true⟩ 3 (.inr "{}") :=
+  haskell_json ⟨true,127,[[[],[]]],true⟩ 3 (.inr "{}")
+
 end Jlreq.Wire
