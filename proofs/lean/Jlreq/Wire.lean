@@ -2484,4 +2484,109 @@ private theorem racket_messages_witness :
       readStream (send (fun _ _ => .inr "{}")) [[32],[10,123],[125,10,255]] :=
   racket_messages (fun _ _ => .inr "{}") [[32],[10,123],[125,10,255]]
 
+/-- Upper bounds of the three accepted ranges in the expanded Racket digit decoder. -/
+structure Alphabet where
+  /-- Last decimal digit. -/
+  decimal : Nat
+  /-- Last uppercase hexadecimal letter. -/
+  upper : Nat
+  /-- Last lowercase hexadecimal letter. -/
+  lower : Nat
+
+/-- The inclusive tests on the scalar passed to the decoder. -/
+def racketAlphabet : Alphabet :=
+  ⟨57, 70, 102⟩
+
+/-- Evaluate the three arithmetic branches on an arbitrary input character. -/
+def racketDigit (c : Nat) : Option Nat :=
+  if 48 ≤ c ∧ c ≤ racketAlphabet.decimal then some (c - 48)
+  else if 65 ≤ c ∧ c ≤ racketAlphabet.upper then some (10 + (c - 65))
+  else if 97 ≤ c ∧ c ≤ racketAlphabet.lower then some (10 + (c - 97))
+  else none
+
+/-- RFC 8259 section 7 accepts exactly three contiguous ranges, with two spellings for 10 through 15. -/
+theorem racket_digit (c n : Nat) :
+    racketDigit c = some n ↔
+      (n < 10 ∧ c = 48 + n) ∨ (10 ≤ n ∧ n < 16 ∧ (c = 55 + n ∨ c = 87 + n)) := by
+  have bounds : racketAlphabet.decimal = 57 ∧ racketAlphabet.upper = 70 ∧
+      racketAlphabet.lower = 102 := by decide
+  simp only [racketDigit, bounds.1, bounds.2.1, bounds.2.2]
+  split <;> grind
+
+/-- A lowercase letter at the upper boundary. -/
+private theorem racket_digit_witness :
+    racketDigit 102 = some 15 ↔
+      (15 < 10 ∧ 102 = 48 + 15) ∨ (10 ≤ 15 ∧ 15 < 16 ∧ (102 = 55 + 15 ∨ 102 = 87 + 15)) :=
+  racket_digit 102 15
+
+/-- Parse a run of digits from left to right, failing at the first invalid character. -/
+def scanDigits : Nat → List Nat → Option Nat
+  | acc, [] => some acc
+  | acc, c :: rest => do
+    let digit ← racketDigit c
+    scanDigits (acc * 16 + digit) rest
+
+/-- The four characters after the Unicode escape marker, excluding the suffix. -/
+def readHex4 (input : List Nat) : Option Nat :=
+  if input.length < 4 then none else scanDigits 0 (input.take 4)
+
+/-- All four digits contribute to the code unit, independently of the suffix. -/
+theorem hex4_value (a b c d i j k l : Nat) (tail : List Nat)
+    (first : racketDigit a = some i) (second : racketDigit b = some j)
+    (third : racketDigit c = some k) (fourth : racketDigit d = some l) :
+    readHex4 (a :: b :: c :: d :: tail) = some (4096 * i + 256 * j + 16 * k + l) ∧
+    4096 * i + 256 * j + 16 * k + l < 65536 := by
+  have hi := (racket_digit a i).mp first
+  have hj := (racket_digit b j).mp second
+  have hk := (racket_digit c k).mp third
+  have hl := (racket_digit d l).mp fourth
+  unfold readHex4
+  rw [ite_eq_right (by simp), show (a :: b :: c :: d :: tail).take 4 = [a,b,c,d] from rfl]
+  simp [scanDigits, first, second, third, fourth]
+  omega
+
+/-- A four-digit uppercase code unit followed by punctuation. -/
+private theorem hex4_value_witness :
+    readHex4 [65,66,67,68,34] = some (4096 * 10 + 256 * 11 + 16 * 12 + 13) ∧
+    4096 * 10 + 256 * 11 + 16 * 12 + 13 < 65536 :=
+  hex4_value 65 66 67 68 10 11 12 13 [34] (by decide) (by decide) (by decide) (by decide)
+
+/-- The accepted alphabet excludes signs, alternate radices, and non-ASCII digits. -/
+private theorem scan_letters (acc : Nat) (input : List Nat) :
+    (scanDigits acc input).isSome = true ↔
+      ∀ c ∈ input, (48 ≤ c ∧ c ≤ 57) ∨ (65 ≤ c ∧ c ≤ 70) ∨ (97 ≤ c ∧ c ≤ 102) := by
+  induction input generalizing acc with
+  | nil => simp [scanDigits]
+  | cons c tail ih =>
+    cases digit : racketDigit c with
+    | none =>
+      have absent : ¬((48 ≤ c ∧ c ≤ 57) ∨ (65 ≤ c ∧ c ≤ 70) ∨ (97 ≤ c ∧ c ≤ 102)) := by
+        have decimal := racket_digit c (c - 48)
+        have upper := racket_digit c (c - 55)
+        have lower := racket_digit c (c - 87)
+        simp only [digit, reduceCtorEq, false_iff] at decimal upper lower
+        grind
+      simp [scanDigits, digit, absent]
+    | some n =>
+      have accepted := (racket_digit c n).mp digit
+      have head : (48 ≤ c ∧ c ≤ 57) ∨ (65 ≤ c ∧ c ≤ 70) ∨ (97 ≤ c ∧ c ≤ 102) := by omega
+      simp [scanDigits, digit, head, ih]
+
+/-- A Unicode escape needs four ASCII hexadecimal digits before surrogate pairing. -/
+theorem hex4_exact (input : List Nat) :
+    (readHex4 input).isSome = true ↔ 4 ≤ input.length ∧
+      (input.take 4).all (fun c => decide ((48 ≤ c ∧ c ≤ 57) ∨ (65 ≤ c ∧ c ≤ 70) ∨ (97 ≤ c ∧ c ≤ 102))) = true := by
+  unfold readHex4
+  split
+  · rename_i short
+    simp [Nat.not_le.mpr short]
+  · rename_i enough
+    simp [Nat.le_of_not_lt enough, scan_letters, List.all_eq_true]
+
+/-- All three ranges followed by a sign outside the code unit. -/
+private theorem hex4_exact_witness :
+    (readHex4 [48,65,97,57,43]).isSome = true ↔ 4 ≤ [48,65,97,57,43].length ∧
+      ([48,65,97,57,43].take 4).all (fun c => decide ((48 ≤ c ∧ c ≤ 57) ∨ (65 ≤ c ∧ c ≤ 70) ∨ (97 ≤ c ∧ c ≤ 102))) = true :=
+  hex4_exact [48,65,97,57,43]
+
 end Jlreq.Wire

@@ -42,6 +42,9 @@ The [byte budget decision](../adr/report-the-first-byte-over-budget.md) explains
 
 Check the [syntax of the complete line](../adr/check-json-syntax-before-object-keys.md) before reporting a repeated key.
 The limit is 127 nested arrays and objects combined.
+After `\u`, read exactly four ASCII hexadecimal digits as [RFC 8259 §7](https://www.rfc-editor.org/rfc/rfc8259.html#section-7) requires.
+Accept `A` through `F` in either case.
+A sign, radix prefix, or decimal separator makes the escape invalid.
 Pair surrogate escapes and compare keys within each object after decoding escapes.
 On line 3, report `jlreq: line 3: invalid JSON` for a syntax error.
 For a repeated key in a complete text, report `jlreq: line 3: object key appears more than once`.

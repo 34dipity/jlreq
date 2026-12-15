@@ -4599,10 +4599,17 @@ fn wire_document_requires_four_ascii_hex_digits_after_each_unicode_escape() -> i
     }
     let message = empty_request(br"\u0041\u00Af\uD83d\udE00\uFFFF");
     let output = document_exchange("hex-case", &message)?;
-    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-    let response = parse_json(&utf8(&output.stdout)).expect("decoded scalars");
-    assert_eq!(response["id"], "A\u{af}😀\u{ffff}");
-    assert!(output.stderr.is_empty());
+    if !output.status.success() || !output.stderr.is_empty() {
+        return Err(io::Error::other(format!(
+            "valid escape refused: {output:?}"
+        )));
+    }
+    let response = parse_json(&utf8(&output.stdout)).map_err(io::Error::other)?;
+    if response.get("id") != Some(&json!("A\u{af}😀\u{ffff}")) {
+        return Err(io::Error::other(format!(
+            "wrong decoded identifier: {response}"
+        )));
+    }
     Ok(())
 }
 

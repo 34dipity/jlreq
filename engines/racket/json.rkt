@@ -43,15 +43,23 @@
 (define (json-blank? text)
   (= (skip-whitespace text 0) (string-length text)))
 
+(: hex-digit (-> Char Integer))
+(define (hex-digit character)
+  (cond
+    [(char<=? #\0 character #\9) (- (char->integer character) (char->integer #\0))]
+    [(char<=? #\A character #\F) (+ 10 (- (char->integer character) (char->integer #\A)))]
+    [(char<=? #\a character #\f) (+ 10 (- (char->integer character) (char->integer #\a)))]
+    [else (fail "a Unicode escape needs four hexadecimal digits")]))
+
 (: hex4 (-> String Natural Integer))
 (define (hex4 text start)
   (define end (+ start 4))
   (when (> end (string-length text))
     (fail "an incomplete Unicode escape appears at byte ~a" start))
-  (define number (string->number (substring text start end) 16))
-  (unless (exact-integer? number)
-    (fail "an invalid Unicode escape appears at byte ~a" start))
-  number)
+  (let loop : Integer ([at : Natural start] [value : Integer 0])
+    (if (= at end)
+        value
+        (loop (add1 at) (+ (* 16 value) (hex-digit (string-ref text at)))))))
 
 (: escaped-character (-> String Natural (Values Char Natural)))
 (define (escaped-character text at)

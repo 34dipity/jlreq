@@ -2721,6 +2721,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.racket_digit"
+module = "Jlreq.Wire"
+statement = "(c n : Nat) : racketDigit c = some n ↔ (n < 10 ∧ c = 48 + n) ∨ (10 ≤ n ∧ n < 16 ∧ (c = 55 + n ∨ c = 87 + n))"
+type = "∀ (c n : Nat), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.Wire.racketDigit c) (@Option.some.{0} Nat n)) (Or (And (@LT.lt.{0} Nat instLTNat n (@OfNat.ofNat.{0} Nat (nat_lit 10) (instOfNatNat (nat_lit 10)))) (@Eq.{1} Nat c (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@OfNat.ofNat.{0} Nat (nat_lit 48) (instOfNatNat (nat_lit 48))) n))) (And (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 10) (instOfNatNat (nat_lit 10))) n) (And (@LT.lt.{0} Nat instLTNat n (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16)))) (Or (@Eq.{1} Nat c (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@OfNat.ofNat.{0} Nat (nat_lit 55) (instOfNatNat (nat_lit 55))) n)) (@Eq.{1} Nat c (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@OfNat.ofNat.{0} Nat (nat_lit 87) (instOfNatNat (nat_lit 87))) n))))))"
+model = "Jlreq.Wire.racketDigit"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.racket_digit_witness"
+rust = "none"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.hex4_value"
+module = "Jlreq.Wire"
+statement = "(a b c d i j k l : Nat) (tail : List Nat) (first : racketDigit a = some i) (second : racketDigit b = some j) (third : racketDigit c = some k) (fourth : racketDigit d = some l) : readHex4 (a :: b :: c :: d :: tail) = some (4096 * i + 256 * j + 16 * k + l) ∧ 4096 * i + 256 * j + 16 * k + l < 65536"
+type = "∀ (a b c d i j k l : Nat) (tail : List.{0} Nat) (first : @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.racketDigit a) (@Option.some.{0} Nat i)) (second : @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.racketDigit b) (@Option.some.{0} Nat j)) (third : @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.racketDigit c) (@Option.some.{0} Nat k)) (fourth : @Eq.{1} (Option.{0} Nat) (Jlreq.Wire.racketDigit d) (@Option.some.{0} Nat l)), And (@Eq.{1} (Option.{0} Nat) (Jlreq.Wire.readHex4 (@List.cons.{0} Nat a (@List.cons.{0} Nat b (@List.cons.{0} Nat c (@List.cons.{0} Nat d tail))))) (@Option.some.{0} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 4096) (instOfNatNat (nat_lit 4096))) i) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 256) (instOfNatNat (nat_lit 256))) j)) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16))) k)) l))) (@LT.lt.{0} Nat instLTNat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 4096) (instOfNatNat (nat_lit 4096))) i) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 256) (instOfNatNat (nat_lit 256))) j)) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@OfNat.ofNat.{0} Nat (nat_lit 16) (instOfNatNat (nat_lit 16))) k)) l) (@OfNat.ofNat.{0} Nat (nat_lit 65536) (instOfNatNat (nat_lit 65536))))"
+model = "Jlreq.Wire.readHex4"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.hex4_value_witness"
+rust = "none"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.hex4_exact"
+module = "Jlreq.Wire"
+statement = "(input : List Nat) : (readHex4 input).isSome = true ↔ 4 ≤ input.length ∧ (input.take 4).all (fun c => decide ((48 ≤ c ∧ c ≤ 57) ∨ (65 ≤ c ∧ c ≤ 70) ∨ (97 ≤ c ∧ c ≤ 102))) = true"
+type = "∀ (input : List.{0} Nat), Iff (@Eq.{1} Bool (@Option.isSome.{0} Nat (Jlreq.Wire.readHex4 input)) Bool.true) (And (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) (@List.length.{0} Nat input)) (@Eq.{1} Bool (@List.all.{0} Nat (@List.take.{0} Nat (@OfNat.ofNat.{0} Nat (nat_lit 4) (instOfNatNat (nat_lit 4))) input) fun (c : Nat) => @Decidable.decide (Or (And (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 48) (instOfNatNat (nat_lit 48))) c) (@LE.le.{0} Nat instLENat c (@OfNat.ofNat.{0} Nat (nat_lit 57) (instOfNatNat (nat_lit 57))))) (Or (And (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 65) (instOfNatNat (nat_lit 65))) c) (@LE.le.{0} Nat instLENat c (@OfNat.ofNat.{0} Nat (nat_lit 70) (instOfNatNat (nat_lit 70))))) (And (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 97) (instOfNatNat (nat_lit 97))) c) (@LE.le.{0} Nat instLENat c (@OfNat.ofNat.{0} Nat (nat_lit 102) (instOfNatNat (nat_lit 102))))))) (@instDecidableOr (And (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 48) (instOfNatNat (nat_lit 48))) c) (@LE.le.{0} Nat instLENat c (@OfNat.ofNat.{0} Nat (nat_lit 57) (instOfNatNat (nat_lit 57))))) (Or (And (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 65) (instOfNatNat (nat_lit 65))) c) (@LE.le.{0} Nat instLENat c (@OfNat.ofNat.{0} Nat (nat_lit 70) (instOfNatNat (nat_lit 70))))) (And (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 97) (instOfNatNat (nat_lit 97))) c) (@LE.le.{0} Nat instLENat c (@OfNat.ofNat.{0} Nat (nat_lit 102) (instOfNatNat (nat_lit 102)))))) (@instDecidableAnd (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 48) (instOfNatNat (nat_lit 48))) c) (@LE.le.{0} Nat instLENat c (@OfNat.ofNat.{0} Nat (nat_lit 57) (instOfNatNat (nat_lit 57)))) (Nat.decLe (@OfNat.ofNat.{0} Nat (nat_lit 48) (instOfNatNat (nat_lit 48))) c) (Nat.decLe c (@OfNat.ofNat.{0} Nat (nat_lit 57) (instOfNatNat (nat_lit 57))))) (@instDecidableOr (And (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 65) (instOfNatNat (nat_lit 65))) c) (@LE.le.{0} Nat instLENat c (@OfNat.ofNat.{0} Nat (nat_lit 70) (instOfNatNat (nat_lit 70))))) (And (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 97) (instOfNatNat (nat_lit 97))) c) (@LE.le.{0} Nat instLENat c (@OfNat.ofNat.{0} Nat (nat_lit 102) (instOfNatNat (nat_lit 102))))) (@instDecidableAnd (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 65) (instOfNatNat (nat_lit 65))) c) (@LE.le.{0} Nat instLENat c (@OfNat.ofNat.{0} Nat (nat_lit 70) (instOfNatNat (nat_lit 70)))) (Nat.decLe (@OfNat.ofNat.{0} Nat (nat_lit 65) (instOfNatNat (nat_lit 65))) c) (Nat.decLe c (@OfNat.ofNat.{0} Nat (nat_lit 70) (instOfNatNat (nat_lit 70))))) (@instDecidableAnd (@LE.le.{0} Nat instLENat (@OfNat.ofNat.{0} Nat (nat_lit 97) (instOfNatNat (nat_lit 97))) c) (@LE.le.{0} Nat instLENat c (@OfNat.ofNat.{0} Nat (nat_lit 102) (instOfNatNat (nat_lit 102)))) (Nat.decLe (@OfNat.ofNat.{0} Nat (nat_lit 97) (instOfNatNat (nat_lit 97))) c) (Nat.decLe c (@OfNat.ofNat.{0} Nat (nat_lit 102) (instOfNatNat (nat_lit 102)))))))) Bool.true))"
+model = "Jlreq.Wire.readHex4"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.hex4_exact_witness"
+rust = "none"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
