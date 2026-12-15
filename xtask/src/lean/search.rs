@@ -1209,12 +1209,12 @@ impl Composer {
                 continue;
             };
             work.paragraph.line_extent = measure;
-            let (placed, _, _) = self.place_line(
+            let (placed, _, depth) = self.place_line(
                 &work.preparation(row),
                 WideOffset::zero(),
                 &mut Trace::off(),
             )?;
-            let Some(metrics) = InlineHeading::metrics(&placed) else {
+            let Some(metrics) = InlineHeading::metrics(&placed, depth.reserved) else {
                 continue;
             };
             let mut rows = state.inline_rows.clone();

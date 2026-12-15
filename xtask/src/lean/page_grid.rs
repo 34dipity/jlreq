@@ -2422,11 +2422,14 @@ impl InlineHeading {
         })
     }
 
-    pub(crate) fn metrics(line: &Line) -> Option<(InlineExtent, BlockExtent)> {
+    pub(crate) fn metrics(
+        line: &Line,
+        reserved: BlockExtent,
+    ) -> Option<(InlineExtent, BlockExtent)> {
         let advance = InlineOffset::zero()
             .extent_to(line.inline_origin())
             .checked_add(line.inline_extent())?;
-        Some((advance, line.block_extent()))
+        Some((advance, reserved))
     }
 
     pub const fn with_gap(mut self, gap: InlineExtent) -> Result<Self, InputError> {
