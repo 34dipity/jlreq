@@ -6728,10 +6728,15 @@ def savedFlag : SavedCheck
 def rustMissingRule (leading : Bool) : Bool :=
   !leading
 
+/-- Haskell requires the leading edge on every fragment. -/
+def haskellRule (leading : Bool) : Bool :=
+  leading
+
 /-- Test the flag by the selected implementation. -/
 def leadingRule (reader : SavedReader) (leading : Bool) : Bool :=
   match reader with
   | .rust => !rustMissingRule leading
+  | .haskell => haskellRule leading
   | _ => leading
 
 /-- A missing leading rule invalidates even an interior fragment. -/

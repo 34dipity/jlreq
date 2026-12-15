@@ -45,8 +45,8 @@ main = do
   arguments <- getArgs
   case arguments of
     [libdir, output] -> runGhc (Just libdir) (extract output Nothing)
-    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label"] -> runGhc (Just libdir) (extract output (Just mode))
-    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata|line-width|heading-start|empty-spreads|blank-label]"
+    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule"] -> runGhc (Just libdir) (extract output (Just mode))
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata|line-width|heading-start|empty-spreads|blank-label|leading-rule]"
 
 extract :: FilePath -> Maybe String -> Ghc ()
 extract output readInput = do
@@ -75,7 +75,7 @@ extract output readInput = do
     Just mode -> do
       selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader mode
       case mode of
-        _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label"] -> do
+        _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
           liftIO (either (fail . ("reader: " ++)) putStrLn (jsonChecks mode group))
         _ -> pure ()
@@ -121,7 +121,7 @@ reader mode entry = do
           _ -> Left "expected the record read as the first loop action"
   liftIO $ case checked of
     Left reason -> fail ("reader: " ++ reason)
-    Right _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label"] -> pure ()
+    Right _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads","blank-label","leading-rule"] -> pure ()
     Right _ | mode == "framing" -> either (fail . ("reader: " ++)) putStrLn (chunkReader entry)
     Right (_,debit,end) | mode == "delivery" -> putStrLn ("deliver\t" ++ debit ++ "\t" ++ show end)
     Right (alphabet,_,_) -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
@@ -135,6 +135,7 @@ jsonChecks mode group = do
   lower <- recordedParagraph group
   (heading,empty) <- documentResult group
   label <- recordedPartition group
+  leading <- recordedObjects group
   width <- numberWidth group
   jsonTraversal group "Protocol.uniqueKeys"
   jsonTraversal group "Protocol.integerValues"
@@ -173,6 +174,8 @@ jsonChecks mode group = do
           order <- traverse (jsonGuard (unLoc diagnose) value) [first,second]
           unless (sort order == ["1","2"]) (Left "missing JSON guard")
           case (mode,lower) of
+            ("leading-rule","0") | label == "0", empty == "0", heading == "0", presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("leading-rule\t" ++ leading)
+            _ | leading /= "0" -> Left "changed leading rule"
             ("blank-label","0") | empty == "0", heading == "0", presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("blank-label\t" ++ label)
             _ | label /= "0" -> Left "changed blank label check"
             ("empty-spreads","0") | heading == "0", presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("empty-spreads\t" ++ empty)
@@ -536,6 +539,140 @@ recordedAttachment group = do
           expectRead "recorded attachment" result (protocolTerm "exactFields" [members,variable (unLoc value)])
         _ -> Left "unexpected symbol predicate"
     _ -> Left "missing attachment object"
+
+-- | Retain both independent ordinals of a continuation and the null case.
+recordedAddress :: HsGroup GhcRn -> Either String ()
+recordedAddress group = case [unLoc cases | (name,MG _ cases) <- functions group,
+                                           qualified name == "Protocol.suiteAddress"] of
+  [[L _ Match {m_pats=absent,m_grhss=yes},L _ Match {m_pats=pair,m_grhss=rhs},
+    L _ Match {m_pats=others,m_grhss=no}]]
+    | [L _ ConPat {pat_con=ctor,pat_args=PrefixCon []}] <- unLoc absent
+    , qualified (unWithUserRdr (unLoc ctor)) == "Protocol.Null"
+    , [item] <- unLoc pair, [L _ (WildPat _)] <- unLoc others -> do
+        empty <- unguarded yes
+        expectRead "absent link" empty (readBoolean True)
+        fallback <- unguarded no
+        expectRead "address fallback" fallback (readBoolean False)
+        fields <- constructorField "Protocol.Array" item
+        case unLoc fields of
+          ListPat _ [a,b] -> do
+            p <- pageVariable a
+            c <- pageVariable b
+            valid <- unguarded rhs
+            let ordinal value = protocolTerm "suiteOrdinal" [value]
+            expectRead "continuation address" valid (pageBoth (ordinal p) (ordinal c))
+          _ -> Left "expected an address pair"
+  _ -> Left "unexpected address clauses"
+
+-- | Keep the two link lookups and the Boolean pattern local to the table being checked.
+fragmentChecks :: Name -> HsLocalBinds GhcRn -> Either String (ReadTerm,ReadTerm,ReadTerm)
+fragmentChecks fields local = do
+  (boolean,patterns,yes) <- foldEquation local "boolean" (readBoolean False)
+  case patterns of
+    [flag] -> do
+      value <- constructorField "Protocol.Boolean" flag
+      case unLoc value of
+        WildPat _ -> expectRead "Boolean field" yes (readBoolean True)
+        _ -> Left "expected both Boolean values"
+    _ -> Left "unexpected Boolean arity"
+  (other,args,prior) <- documentHelper local "other"
+  (trailing,params,later) <- documentHelper local "trailing"
+  unless (null args && null params) (Left "unexpected link parameters")
+  let none = Primitive "GHC.Internal.Maybe.Just" [recordedName "Null"]
+  expectRead "table predecessor" prior (comparisonTerm "/=" [envelopeMember fields "previous",none])
+  expectRead "table successor" later (pageEq (envelopeMember fields "next") none)
+  pure (variable boolean,variable other,variable trailing)
+
+-- | Extract the polarity of the leading rule from the renamed equality section.
+recordedTable :: HsGroup GhcRn -> Either String String
+recordedTable group = do
+  (patterns,rhs) <- recordedEquation group "suiteTable" 1 (readBoolean False)
+  body <- unguarded rhs
+  case (patterns,stripExpression (unLoc body)) of
+    ([L _ (AsPat _ value object)],HsLet _ local result) -> do
+      fields <- pageObject object
+      (boolean,other,trailing) <- fragmentChecks fields local
+      let a = readParameter 0
+          b = readParameter 1
+          range = pageBoth (comparisonTerm "<" [a,b]) (pageEq (comparisonTerm ">" [a,Decimal "0"]) other)
+          valid = protocolTerm "orderedOffsets" [ReadLambda 2 range]
+          link = recordedName "suiteAddress"
+          flag required = ReadSection (protocolTerm "Boolean" [readBoolean required])
+          table wanted = recordedObject
+            [("anchor",recordedName "suiteMark"),("size",recordedMeasure (recordedName "size")),
+             ("rows",valid),("previous",link),("next",link),("caption",Branch other (flag False) boolean),
+             ("header",boolean),("leading_rule",flag wanted),("trailing_rule",Branch trailing (flag True) boolean)]
+            [variable (unLoc value)]
+      actual <- readTerm result
+      if actual == table True then pure "0"
+        else if actual == table False then pure "1"
+        else Left "unexpected table fragment checks"
+    _ -> Left "missing table field checks"
+
+-- | The object alternatives leave both note channels and all collected marks alone.
+objectCases :: (ReadTerm,Name) -> LHsExpr GhcRn -> Either String ()
+objectCases (state,row) expression = do
+  arms <- envelopeCase (ReadPair (envelopeMember row "illustration") (envelopeMember row "table")) expression
+  case arms of
+    [(L _ (TuplePat _ [plate,L _ (WildPat _)] Boxed),picture),
+     (L _ (TuplePat _ [L _ (WildPat _),table] Boxed),fragment),
+     (L _ (WildPat _),other)] -> do
+       check "suitePicture" plate picture
+       check "suiteTable" table fragment
+       text <- unguarded other
+       case readerStatements text of
+         BindStmt _ _ line : _ -> expectRead "text alternative" line (envelopeMember row "line")
+         _ -> Left "missing text alternative"
+    _ -> Left "unexpected object alternatives"
+  where
+    check name pattern rhs = do
+      field <- constructorField "GHC.Internal.Maybe.Just" pattern >>= pageVariable
+      let count = pageEq (pageLength (variable row)) (Decimal "6")
+          test = pageGuard (pageBoth count (protocolTerm name [field]))
+      result <- unguarded rhs
+      expectRead name result (readThen test (readPure state))
+
+-- | Preserve both nonnegative page coordinates before selecting the object kind.
+objectRows :: HsGroup GhcRn -> Either String ()
+objectRows group = do
+  (patterns,rhs) <- recordedEquation group "recordedRow" 2 (Primitive "GHC.Internal.Maybe.Nothing" [])
+  body <- unguarded rhs
+  case (patterns,readerStatements body) of
+    ([L _ (AsPat _ state _),object],
+     [BindStmt _ name target,BindStmt _ page pageField,BindStmt _ col columnField,
+      BindStmt _ y yField,BodyStmt _ check _ _,LetStmt _ local,LastStmt _ select _ _]) -> do
+        row <- pageObject object
+        key <- constructorField "Protocol.StringValue" name >>= pageVariable
+        p <- pageVariable page
+        c <- pageVariable col
+        top <- constructorField "Protocol.Number" y >>= pageVariable
+        expectRead "row name" target (envelopeMember row "block_id")
+        expectRead "row page" pageField (envelopeMember row "page")
+        expectRead "row column" columnField (envelopeMember row "column")
+        expectRead "row origin" yField (envelopeMember row "y")
+        let depth = protocolTerm "nonNegative" [protocolTerm "Number" [top]]
+            yOk = Primitive "GHC.Internal.Data.Either.isRight" [depth]
+            xOk = Primitive "GHC.Internal.Data.Maybe.maybe" [readBoolean False,recordedLength,envelopeMember row "x"]
+        expectRead "object row" check (pageGuard (pageBoth (pageNot (pageNull key)) (pageBoth yOk xOk)))
+        helpers <- parserBindings local
+        case helpers of
+          [(_,[],address)] -> expectRead "row address" address (protocolTerm "Array" [ReadList [p,c]])
+          _ -> Left "unexpected row address"
+        objectCases (variable (unLoc state),row) select
+    _ -> Left "unexpected row prelude"
+
+-- | Read the constructors used by the two object alternatives of the row fold.
+recordedObjects :: HsGroup GhcRn -> Either String String
+recordedObjects group = do
+  objectRows group
+  recordedAddress group
+  (_,mark) <- functionBodyNamed group "Protocol.suiteMark" 0
+  expectRead "anchor" mark (recordedObject [("block_id",recordedName "hasText"),("offset",recordedNumber)] [])
+  (_,picture) <- functionBodyNamed group "Protocol.suitePicture" 0
+  let places = recordedChoice ["after-reference","column-foot","next-column","inline-start","inline-end"]
+  expectRead "picture" picture (recordedObject
+    [("anchor",recordedName "suiteMark"),("size",recordedMeasure (recordedName "size")),("placement",places)] [])
+  recordedTable group
 
 -- | Keep the exact binder of each local fold and the final wildcard equation.
 type FoldEquation = (Name,[LPat GhcRn],LHsExpr GhcRn)
@@ -1615,6 +1752,14 @@ readWithin scope value
         , expressionName resolved == expressionName operator ->
             case expressionName operator of
               Just op | op == eqName, Just n <- classInteger literal, classInteger operand == Just n -> pure (Delimiter n)
+              Just op | op == eqName -> do
+                before <- nested literal
+                after <- nested operand
+                unless (before == after) (Left "expanded Boolean section differs")
+                case before of
+                  Primitive "Protocol.Boolean" [b] | b == readBoolean True || b == readBoolean False ->
+                    pure (ReadSection before)
+                  _ -> Left "expected a section over a Boolean field"
               Just op | qualified op == "GHC.Internal.Data.Foldable.elem" -> do
                 before <- nested literal
                 after <- nested operand

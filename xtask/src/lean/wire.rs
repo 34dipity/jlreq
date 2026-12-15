@@ -4493,9 +4493,13 @@ def savedFlag : SavedCheck
 def rustMissingRule (leading : Bool) : Bool :=
   NEGATEleading
 
+def haskellRule (leading : Bool) : Bool :=
+  leading
+
 def leadingRule (reader : SavedReader) (leading : Bool) : Bool :=
   match reader with
   | .rust => !rustMissingRule leading
+  | .haskell => haskellRule leading
   | _ => leading
 
 def firstFragment (reader : SavedReader) (first : Bool) (a : Int) : Bool :=

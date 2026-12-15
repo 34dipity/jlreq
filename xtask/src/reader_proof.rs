@@ -34,6 +34,7 @@ pub(crate) enum Reader {
     HaskellHeading,
     HaskellSpreads,
     HaskellLabel,
+    HaskellLeading,
     OcamlJson,
     OcamlWidth,
     OcamlPair,
@@ -153,6 +154,12 @@ const RACKET_LINE: (&str, &str, &str) = (
     "private theorem same_width ",
 );
 
+const HASKELL_LEADING: (&str, &str, &str) = (
+    "leading-rule",
+    "def haskellRule (leading : Bool) : Bool :=\n",
+    "private theorem same_leading ",
+);
+
 const HASKELL_LABEL: (&str, &str, &str) = (
     "blank-label",
     "def haskellPrinted (blank : Bool) : Bool :=\n",
@@ -200,6 +207,14 @@ fn symbol_test(value: &str) -> io::Result<String> {
         "0" => Ok("  width == size".to_owned()),
         "1" => Ok("  width != size".to_owned()),
         _ => Err(invalid("expected one symbol length comparison")),
+    }
+}
+
+fn leading_test(value: &str) -> io::Result<String> {
+    match value {
+        "0" => Ok("  leading".to_owned()),
+        "1" => Ok("  !leading".to_owned()),
+        _ => Err(invalid("expected one leading rule")),
     }
 }
 
@@ -258,6 +273,7 @@ impl Reader {
             Self::HaskellHeading => HASKELL_HEADING,
             Self::HaskellSpreads => HASKELL_SPREADS,
             Self::HaskellLabel => HASKELL_LABEL,
+            Self::HaskellLeading => HASKELL_LEADING,
             Self::OcamlPair => OCAML_PAIR,
             Self::OcamlLine => OCAML_LINE,
             Self::OcamlHeading => OCAML_HEADING,
@@ -333,6 +349,7 @@ impl Reader {
             | Self::HaskellWidth
             | Self::HaskellPair
             | Self::HaskellLabel
+            | Self::HaskellLeading
             | Self::HaskellLine
             | Self::HaskellHeading
             | Self::HaskellSpreads
@@ -406,6 +423,7 @@ impl Reader {
                 spread_test(&values)?
             },
             Self::HaskellLabel | Self::RacketLabel | Self::OcamlLabel => label_test(&values)?,
+            Self::HaskellLeading => leading_test(&values)?,
             Self::OcamlSymbol => symbol_test(&values)?,
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values)?,
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values)?,
@@ -483,6 +501,7 @@ impl Reader {
             | Self::HaskellWidth
             | Self::HaskellPair
             | Self::HaskellLabel
+            | Self::HaskellLeading
             | Self::OcamlPair
             | Self::OcamlLabel
             | Self::RacketPair
