@@ -7572,6 +7572,17 @@ mod tests {
     }
 
     #[test]
+    fn the_haskell_reader_counts_only_decimal_digits() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[(
+                "def haskellWidth : Nat :=\n  19",
+                "def haskellWidth : Nat :=\n  18",
+            )],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

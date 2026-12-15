@@ -2192,6 +2192,146 @@ mod tests {
             .expect("prove restored delivery");
     }
 
+    fn json_number_changes() -> [(&'static str, &'static str); 15] {
+        [
+            ("length digits > 19", "length digits > 18"),
+            ("not whole || length digits", "whole || length digits"),
+            (
+                "pure (OtherNumber literal) else do",
+                "pure (Number 0) else do",
+            ),
+            (
+                "n * 10 + toInteger (ord c - ord '0')",
+                "n * 16 + toInteger (ord c - ord '0')",
+            ),
+            (
+                "value = if negative then negate magnitude else magnitude",
+                "value = if negative then magnitude else negate magnitude",
+            ),
+            (
+                "< (-9223372036854775808) || value",
+                "<= (-9223372036854775808) || value",
+            ),
+            (
+                "value > 9223372036854775807\n          then OtherNumber",
+                "value >= 9223372036854775807\n          then OtherNumber",
+            ),
+            (
+                "digit c = c >= '0' && c <= '9'",
+                "digit c = c >= '0' && c <= '8'",
+            ),
+            (
+                "(char '-' >> pure True) <++ pure False",
+                "(char '-' >> pure False) <++ pure True",
+            ),
+            ("(char '0' >> pure \"0\")", "(char '0' >> pure \"1\")"),
+            (
+                "satisfy (\\c -> c >= '1' && c <= '9')",
+                "satisfy (\\c -> c >= '1' && c < '9')",
+            ),
+            ("char '.' >> munch1 digit", "char '.' >> munch digit"),
+            ("c == 'e' || c == 'E'", "c == 'e' || c == 'e'"),
+            ("c == '+' || c == '-'", "c == '+' || c == '+'"),
+            ("not (fraction || power)", "not (fraction && power)"),
+        ]
+    }
+
+    fn json_value_changes() -> [(&'static str, &'static str); 10] {
+        [
+            (
+                "spaces = () <$ munch (`elem` \" \\t\\r\\n\")",
+                "spaces = () <$ munch (`elem` \" \\t\\r\\n\\f\")",
+            ),
+            ("token parser = parser <* spaces", "token parser = parser"),
+            (
+                "json depth = token (objectParser depth",
+                "json depth = token (objectParser 5",
+            ),
+            ("<++ numberParser <++", "<++ (char '-' *> numberParser) <++"),
+            (
+                "string \"true\" >> pure (Boolean True)",
+                "string \"true\" >> pure (Boolean False)",
+            ),
+            ("objectParser 0 = pfail", "objectParser 0 = pure Null"),
+            (
+                "fields <- sepBy field (token (char ','))",
+                "fields <- sepBy field (token (char ';'))",
+            ),
+            ("value <- json (depth - 1)", "value <- json depth"),
+            (
+                "Array <$> between (token (char '[')) (char ']')",
+                "Array <$> between (token (char '[')) (char '}')",
+            ),
+            ("sepBy (json (depth - 1))", "sepBy (json depth)"),
+        ]
+    }
+
+    fn json_string_changes() -> [(&'static str, &'static str); 11] {
+        [
+            (
+                "quoted = between (char '\\x22')",
+                "quoted = between (char '\\x21')",
+            ),
+            ("ord c >= 32 && scalar c", "ord c >= 31 && scalar c"),
+            ("char 'b' >> pure '\\b'", "char 'b' >> pure '\\f'"),
+            ("char 'u' *> unicode", "char 'U' *> unicode"),
+            (
+                "first >= 0xd800 && first <= 0xdbff",
+                "first > 0xd800 && first <= 0xdbff",
+            ),
+            (
+                "second >= 0xdc00 && second <= 0xdfff",
+                "second >= 0xdc00 && second < 0xdfff",
+            ),
+            ("(first - 0xd800) * 1024", "(first - 0xd800) * 1023"),
+            (
+                "first >= 0xdc00 && first <= 0xdfff",
+                "first > 0xdc00 && first <= 0xdfff",
+            ),
+            (
+                "count 4 (satisfy isHexDigit)",
+                "count 3 (satisfy isHexDigit)",
+            ),
+            ("n * 16 + digitToInt c", "n * 10 + digitToInt c"),
+            ("scalar c = ord c < 0xd800", "scalar c = ord c <= 0xd800"),
+        ]
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn the_renamed_parsers_preserve_json_productions_and_integer_bounds() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-grammar").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("message handler");
+        let original = extract("json").expect("JSON grammar in the executable");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in json_number_changes()
+            .into_iter()
+            .chain(json_value_changes())
+            .chain(json_string_changes())
+        {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change parser");
+            assert!(
+                extract("json")
+                    .expect_err("unchecked grammar")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore grammar");
+        assert_eq!(extract("json").expect("restored grammar"), original);
+        let program = extract("decimal").expect("integer digit limit");
+        assert_eq!(program, "decimal\t19\n");
+    }
+
     fn json_traversal_changes() -> [(&'static str, &'static str); 9] {
         [
             (
