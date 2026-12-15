@@ -2085,6 +2085,16 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq/src/engine/layout.rs",
+            "pages.with_inline_heading(measured.len(), title)?",
+            "pages.with_inline_heading(index, title)?",
+        ),
+        (
+            "crates/jlreq/src/engine/layout.rs",
+            "block.and_then(crate::DocumentBlock::inline_heading)",
+            "block.and_then(crate::DocumentBlock::heading)",
+        ),
+        (
             "crates/jlreq-conformance/src/footnotes.rs",
             "plan.with_inline_heading(index, title)",
             "plan.with_inline_heading(0, title)",

@@ -54,6 +54,7 @@ items = [
   "IllustrationSide",
   "InlineConstruct",
   "InlineExtent",
+  "InlineHeading",
   "LabelPosition",
   "LayoutContext",
   "LayoutEngine",

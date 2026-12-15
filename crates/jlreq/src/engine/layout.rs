@@ -539,6 +539,9 @@ impl LayoutEngine {
             if let Some(title) = block.and_then(crate::DocumentBlock::heading) {
                 pages = pages.with_heading(measured.len(), title)?;
             }
+            if let Some(title) = block.and_then(crate::DocumentBlock::inline_heading) {
+                pages = pages.with_inline_heading(measured.len(), title)?;
+            }
             let anchor = block.and_then(crate::DocumentBlock::footnote);
             let mut plan =
                 plan_paragraph(state.document, options, ParagraphSite { index, segment })?;

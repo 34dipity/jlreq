@@ -494,12 +494,21 @@ fn same_page(layout: &TextLayout, a: usize, b: usize) -> bool {
         == layout.page_for_line(b).map(crate::Page::number)
 }
 
+fn shares_body_lines(layout: &TextLayout, index: usize) -> bool {
+    !layout.pages().is_empty()
+        && layout
+            .block_for_line(index)
+            .and_then(crate::DocumentBlock::inline_heading)
+            .is_some()
+}
+
 fn cells_overlap(layout: &TextLayout, (a, left): (usize, Rect), (b, right): (usize, Rect)) -> bool {
     if !same_page(layout, a, b) {
         return false;
     }
     if layout.column_for_line(a).map(crate::PageColumn::index)
         == layout.column_for_line(b).map(crate::PageColumn::index)
+        && shares_body_lines(layout, a) == shares_body_lines(layout, b)
     {
         return overlaps_block(layout.writing_mode(), left, right);
     }

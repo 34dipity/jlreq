@@ -741,6 +741,7 @@ impl InlineConstruct<'_> {
 pub(crate) enum BlockRole {
     Body,
     Heading(crate::BlockHeading),
+    Inline(crate::InlineHeading),
     Footnote(Anchor),
 }
 
@@ -758,7 +759,16 @@ impl DocumentBlock {
     pub const fn heading(&self) -> Option<crate::BlockHeading> {
         match self.role {
             BlockRole::Heading(title) => Some(title),
-            BlockRole::Body | BlockRole::Footnote(_) => None,
+            BlockRole::Body | BlockRole::Inline(_) | BlockRole::Footnote(_) => None,
+        }
+    }
+
+    /// A run-in or cut-in heading sharing the start of the following paragraph.
+    #[must_use]
+    pub const fn inline_heading(&self) -> Option<crate::InlineHeading> {
+        match self.role {
+            BlockRole::Inline(title) => Some(title),
+            BlockRole::Body | BlockRole::Heading(_) | BlockRole::Footnote(_) => None,
         }
     }
 
@@ -767,7 +777,7 @@ impl DocumentBlock {
     pub const fn footnote(&self) -> Option<&Anchor> {
         match &self.role {
             BlockRole::Footnote(anchor) => Some(anchor),
-            BlockRole::Body | BlockRole::Heading(_) => None,
+            BlockRole::Body | BlockRole::Heading(_) | BlockRole::Inline(_) => None,
         }
     }
 
@@ -1133,6 +1143,25 @@ impl DocumentBuilder {
             id: id.into(),
             range,
             role: BlockRole::Heading(heading),
+        })
+    }
+
+    /// Place a run-in or cut-in heading beside the following body paragraph on pages.
+    /// Continuous layout keeps the two paragraphs separate.
+    ///
+    /// # Errors
+    ///
+    /// Applies the same name and range checks as [`Self::paragraph`].
+    pub fn inline_heading(
+        &mut self,
+        id: impl Into<String>,
+        range: Range<usize>,
+        heading: crate::InlineHeading,
+    ) -> Result<&mut Self, LayoutError> {
+        self.block(DocumentBlock {
+            id: id.into(),
+            range,
+            role: BlockRole::Inline(heading),
         })
     }
 

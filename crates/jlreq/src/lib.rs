@@ -37,7 +37,7 @@ pub use jlreq_core as core;
 pub use jlreq_core::style;
 pub use jlreq_core::{
     BlockExtent, BlockHeading, HeadingStart, IllustrationPosition, IllustrationSide, InlineExtent,
-    LabelPosition, Style, StyleBuilder, StyleError, TrimSide,
+    InlineHeading, LabelPosition, Style, StyleBuilder, StyleError, TrimSide,
 };
 
 mod document;

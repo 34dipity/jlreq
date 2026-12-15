@@ -100,11 +100,12 @@ fn inline_headings_share_the_body_grid_and_keep_independent_sources() -> Result<
             ensure_eq!(
                 layout
                     .hit_test_on_page(1, point)
-                    .map(|hit| hit.byte_offset()),
+                    .map(jlreq::HitTest::byte_offset),
                 Some(7)
             );
             ensure_eq!(layout.selection_rects_on_page(1, 0..13).len(), 2);
-            ensure!(jlreq::verify::inspect(&layout).is_sound());
+            let report = jlreq::verify::inspect(&layout);
+            ensure!(report.is_sound(), "{report}");
         }
     }
     Ok(())
