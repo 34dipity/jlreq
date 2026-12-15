@@ -7660,6 +7660,75 @@ mod tests {
     }
 
     #[test]
+    fn prefix_readers_leave_the_first_non_numeric_character_for_the_caller() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                (
+                    "if retry then some (false,input) else none",
+                    "if retry then some (false,[]) else none",
+                ),
+                (
+                    "optionalDigits retry input (fractionalPart input)",
+                    "optionalDigits false input (fractionalPart input)",
+                ),
+                (
+                    "| '+' :: rest | '-' :: rest => rest",
+                    "| '+' :: rest | '-' :: rest => []",
+                ),
+                (
+                    "let tail ← afterDigits (powerDigits rest)",
+                    "let tail ← afterDigits rest",
+                ),
+                (
+                    "optionalDigits retry input (powerBody input)",
+                    "optionalDigits true input (powerBody input)",
+                ),
+                (
+                    "let (whole,rest) ← integerPart body",
+                    "let (whole,rest) ← integerPart input",
+                ),
+                (
+                    "let (point,tail) ← pointPrefix retry rest",
+                    "let (point,tail) ← pointPrefix retry []",
+                ),
+                (
+                    "let (power,suffix) ← powerPrefix retry tail",
+                    "let (power,suffix) ← powerPrefix retry rest",
+                ),
+                (
+                    "boundedInteger limit signed minus whole point power",
+                    "boundedInteger limit signed minus whole point false",
+                ),
+                (
+                    "let (item,rest) ← numberPrefix retry limit signed token",
+                    "let (item,rest) ← numberPrefix retry limit signed []",
+                ),
+                (
+                    "if rest.isEmpty then some item else none",
+                    "if rest.isEmpty then none else some item",
+                ),
+                (
+                    "if (rest.takeWhile numberChar).isEmpty then some (item,rest) else none",
+                    "if rest.isEmpty then some (item,rest) else none",
+                ),
+                (
+                    "scanText (cursorToken true haskellWidth false) haskellJson.limit input",
+                    "scanText (cursorToken false haskellWidth false) haskellJson.limit input",
+                ),
+                (
+                    "parseWith (cursorToken false ocamlWidth true) ocamlJson (usingValue .null answer)",
+                    "parseWith (cursorToken true ocamlWidth true) ocamlJson (usingValue .null answer)",
+                ),
+                (
+                    "parseWith (cursorToken false racketWidth true) racketJson (usingValue (.number 0) answer)",
+                    "parseWith (cursorToken true racketWidth true) racketJson (usingValue (.number 0) answer)",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
