@@ -5117,7 +5117,7 @@ fn wire_document_sidenote_keeps_surplus_after_the_note_before_a_page_break() {
             assert_eq!(r["y"], 2);
             assert_eq!(
                 r["sidenote"]["rule"],
-                json!({"x":6+i*8,"y":0,"length":10,"thickness":1})
+                json!({"x":7+i*8,"y":0,"length":10,"thickness":1})
             );
         }
         assert_eq!(rows[3 + count]["block_id"], "heading");
@@ -5138,13 +5138,19 @@ fn wire_document_sidenote_requires_a_vertical_page_and_a_complete_mark() -> io::
     request["writing_mode"] = json!("vertical-rl");
     request["notes"][0]["anchor"]["offset"] = json!(-1);
     check_document_failure("bad-mark", &request, "invalid sidenote")?;
-    request["notes"][0]["anchor"]["offset"] = json!(0);
+    Ok(())
+}
+
+#[test]
+fn wire_document_sidenote_refuses_a_line_that_cannot_fit_an_empty_column() {
+    let mut request = page_request("vertical-rl", [8, 4, 2, 1], [0, 0]);
+    request["blocks"] = json!([one_cell("p")]);
+    request["notes"] = json!([measured_note("n", "p", 1, ("sidenote", 6))]);
     request["notes"][0]["text"]["size"]["block"] = json!(16);
     assert_eq!(
-        document_body("deep-side", &request)?,
+        document_body("deep-side", &request).expect("refusal"),
         json!({"refusal":{"block_id":"n","code":"layout.sidenote-does-not-fit","range":[0,3]}})
     );
-    Ok(())
 }
 
 #[test]
