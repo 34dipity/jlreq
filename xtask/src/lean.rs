@@ -6128,6 +6128,72 @@ mod tests {
         wire_rejects(DIAGNOSTIC_CHANGES);
     }
 
+    const READER_REWRITES: &[(&str, &[(&str, &str)])] = &[(
+        "proofs/lean/Jlreq/Wire.lean",
+        &[
+            (
+                "else if 200000 - s.messages + 1 ≤ 200000 then printReply answer s chars",
+                "else if 200000 - s.messages + 1 < 200000 then printReply answer s chars",
+            ),
+            (
+                "deliverParts (rustRecord answer) ⟨268435456",
+                "deliverParts (rustRecord answer) ⟨268435455",
+            ),
+            (
+                "if lf then respond charged else charged",
+                "if lf then charged else respond charged",
+            ),
+            (
+                "let last := if s.error.isSome || s.bytes.isEmpty then s else respond s",
+                "let last := if s.bytes.isEmpty then s else respond s",
+            ),
+            (
+                "(buffer.next bytes false).payload",
+                "(buffer.next bytes true).payload",
+            ),
+            (
+                "if b = 10 then ([], true) :: recordParts rest",
+                "if b = 13 then ([], true) :: recordParts rest",
+            ),
+            (
+                "(json.toUTF8.data.toList ++ [10])",
+                "(json.toUTF8.data.toList ++ [13])",
+            ),
+            ("s.messages - code.charge", "s.messages + code.charge"),
+            (
+                "deliverParts (haskellRecord answer) ⟨268435456",
+                "deliverParts (haskellRecord answer) ⟨268435455",
+            ),
+            (
+                "byteMessages ocamlLoop (ocamlRecord answer)",
+                "byteMessages racketLoop (ocamlRecord answer)",
+            ),
+            (
+                "byteMessages racketLoop (racketRecord answer)",
+                "byteMessages racketLoop (ocamlRecord answer)",
+            ),
+            (
+                "then respond { s with stream := s.stream + 1 }",
+                "then respond { s with stream := s.stream + 2 }",
+            ),
+            (
+                "if alphabet.contains c then skipChars",
+                "if !alphabet.contains c then skipChars",
+            ),
+            ("then some (10 + (c - 97))", "then some (11 + (c - 97))"),
+            (
+                "scanDigits (acc * 16 + digit) rest",
+                "scanDigits (acc * 15 + digit) rest",
+            ),
+            ("scanDigits 0 (input.take 4)", "scanDigits 0 (input.take 3)"),
+        ],
+    )];
+
+    #[test]
+    fn native_reader_models_retain_their_calls_and_constants() {
+        wire_rejects(READER_REWRITES);
+    }
+
     #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
