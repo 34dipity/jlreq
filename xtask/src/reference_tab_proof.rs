@@ -2720,6 +2720,27 @@ mod tests {
         assert_eq!(extract("json").expect("restored program"), original);
         let program = extract("decimal").expect("digit conversion bound");
         assert_eq!(program, "decimal\t20\n");
+        let reader = crate::reader_proof::Reader::RacketWidth;
+        reader
+            .check(project, &program, crate::reader_proof::Outcome::Accepted)
+            .expect("prove decimal conversion");
+        let (before, after) = racket_scalar_changes()[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reduce token width");
+        let short = extract("decimal").expect("changed token width");
+        assert_eq!(short, "decimal\t19\n");
+        reader
+            .check(
+                project,
+                &short,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("minimum integer no longer fits");
+        write::file(&file, source.as_bytes()).expect("restore width");
+        let restored = extract("decimal").expect("restored token width");
+        assert_eq!(restored, program);
+        reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove restored token bound");
     }
 
     fn racket_frame_controls() -> [FramingChange; 9] {

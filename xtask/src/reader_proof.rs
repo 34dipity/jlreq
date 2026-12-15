@@ -30,6 +30,7 @@ pub(crate) enum Reader {
     HaskellJson,
     OcamlJson,
     RacketJson,
+    RacketWidth,
     RustJson,
     Ocaml,
     OcamlLoop,
@@ -45,6 +46,11 @@ impl Reader {
                 "json",
                 "def rustJson : JsonOrder :=\n",
                 "theorem rust_json ",
+            ),
+            Self::RacketWidth => (
+                "decimal",
+                "def racketWidth : Nat :=\n",
+                "theorem racket_decimal ",
             ),
             Self::RacketJson => (
                 "json",
@@ -122,6 +128,7 @@ impl Reader {
             | Self::HaskellJson
             | Self::OcamlJson
             | Self::RacketJson
+            | Self::RacketWidth
             | Self::RustJson => Ok(field.to_owned()),
             Self::RacketHex if char::from_u32(number).is_some() => Ok(field.to_owned()),
             Self::Ocaml if u8::try_from(number).is_ok() => Ok(field.to_owned()),
@@ -164,6 +171,12 @@ impl Reader {
                     .parse::<u8>()
                     .map_err(|error| invalid(error.to_string()))?;
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
+            },
+            Self::RacketWidth => {
+                let [limit] = operands.as_slice() else {
+                    return Err(invalid("expected one signed token width"));
+                };
+                format!("  {limit}")
             },
             Self::HaskellJson | Self::OcamlJson | Self::RacketJson | Self::RustJson => {
                 let [limit, first, second] = operands.as_slice() else {
@@ -220,6 +233,7 @@ impl Reader {
             | Self::HaskellJson
             | Self::OcamlJson
             | Self::RacketJson
+            | Self::RacketWidth
             | Self::RustJson
             | Self::OcamlLoop
             | Self::RacketLoop

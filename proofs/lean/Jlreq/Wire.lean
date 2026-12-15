@@ -3621,4 +3621,142 @@ private theorem json_delivery_pairs_witness :
   json_delivery_pairs (fun _ _ => .inr "{}") [[32],[10,123,125,10],[255]] [[32,10,123],[125],[10,255]]
     [[32,10],[123,125,10],[255]] [[32,10,123,125,10,255]] rfl rfl rfl
 
+/-- A magnitude accumulates decimal digits from left to right. -/
+def decimalMagnitude (digits : List Char) : Nat :=
+  digits.foldl (fun n c => 10 * n + (c.toNat - 48)) 0
+
+/-- Reading more digits multiplies a nonnegative prefix by at least the corresponding power of ten. -/
+private theorem lower_digits (digits : List Char) (n : Nat) :
+    10 ^ digits.length * n ≤ digits.foldl (fun a c => 10 * a + (c.toNat - 48)) n := by
+  induction digits generalizing n with
+  | nil => simp
+  | cons c tail ih =>
+    rw [List.length_cons, Nat.pow_succ, Nat.mul_assoc, List.foldl_cons]
+    exact Nat.le_trans (Nat.mul_le_mul_left _ (Nat.le_add_right _ _)) (ih _)
+
+/-- A decimal digit other than zero contributes at least one. -/
+private theorem positive_head {c : Char} (digit : c.isDigit) (nz : c ≠ '0') :
+    1 ≤ c.toNat - 48 := by
+  have lo : '0'.toNat = 48 := by decide
+  simp only [Char.isDigit,Bool.and_eq_true,decide_eq_true_eq] at digit
+  have ge : '0'.toNat ≤ c.toNat := digit.1
+  have eq : c.toNat ≠ '0'.toNat := by
+    intro h
+    exact nz (Char.toNat_inj.mp h)
+  omega
+
+/-- A nonzero leading digit grows past both signed endpoints after nineteen further digits. -/
+private theorem long_magnitude (c : Char) (tail : List Char) (pos : 1 ≤ c.toNat - 48)
+    (long : 19 ≤ tail.length) :
+    9223372036854775808 < decimalMagnitude (c :: tail) := by
+  simp only [decimalMagnitude,List.foldl_cons,Nat.mul_zero,Nat.zero_add]
+  have power : 10 ^ 19 ≤ 10 ^ tail.length := Nat.pow_le_pow_right (by decide) long
+  have bound := Nat.mul_le_mul power pos
+  rw [Nat.mul_one] at bound
+  exact Nat.lt_of_lt_of_le (by decide : 9223372036854775808 < 10 ^ 19)
+    (Nat.le_trans bound (lower_digits _ _))
+
+/-- A syntactically valid integer part that fits either signed endpoint has at most 19 digits. -/
+private theorem digit_limit (input whole rest : List Char) (ok : integerPart input = some (whole,rest))
+    (fit : decimalMagnitude whole ≤ 9223372036854775808) : whole.length ≤ 19 := by
+  cases input with
+  | nil => contradiction
+  | cons c tail =>
+    by_cases zero : c = '0'
+    · subst c
+      simp [integerPart] at ok
+      obtain ⟨rfl,rfl⟩ := ok
+      decide
+    · have parts : integerPart (c :: tail) = (do
+          let suffix ← afterDigits (c :: tail)
+          return ((c :: tail).takeWhile Char.isDigit, suffix)) := by
+        unfold integerPart
+        split
+        · rename_i eq
+          exact (zero (List.cons.inj eq).1).elim
+        · rfl
+      rw [parts] at ok
+      by_cases digit : c.isDigit = true
+      · simp [afterDigits,digit] at ok
+        obtain ⟨rfl,rfl⟩ := ok
+        apply Nat.le_of_not_gt
+        intro beyond
+        rw [List.length_cons] at beyond
+        exact (Nat.not_lt_of_ge fit) (long_magnitude c _ (positive_head digit zero) (by omega))
+      · simp [afterDigits,digit] at ok
+
+/-- A native scanner may restrict the number of characters passed to integer conversion. -/
+def boundedInteger (limit : Nat) (countSign negative : Bool) (whole : List Char)
+    (fraction power : Bool) : Option Int :=
+  if fraction || power then none
+  else if whole.length + (if countSign && negative then 1 else 0) ≤ limit then
+    let n := decimalMagnitude whole
+    let z := if negative then -(n : Int) else (n : Int)
+    if -9223372036854775808 ≤ z ∧ z ≤ 9223372036854775807 then some z else none
+  else none
+
+/-- Valid signed integers survive either of the two length tests. -/
+private theorem cap_exact (limit : Nat) (countSign negative : Bool) (source whole rest : List Char)
+    (fraction power : Bool) (ok : integerPart source = some (whole,rest))
+    (enough : (if countSign then 20 else 19) ≤ limit) :
+    boundedInteger limit countSign negative whole fraction power =
+      integerToken negative (decimalMagnitude whole) fraction power := by
+  let n := decimalMagnitude whole
+  let z := if negative then -(n : Int) else (n : Int)
+  have exactRange : (-9223372036854775808 ≤ z ∧ z ≤ 9223372036854775807) ↔
+      n < 9223372036854775808 ∨ (negative ∧ n = 9223372036854775808) := by
+    cases negative <;> simp [z] <;> omega
+  dsimp only [z,n] at exactRange
+  unfold boundedInteger integerToken
+  split
+  · rfl
+  · simp only [exactRange]
+    by_cases fit : decimalMagnitude whole < 9223372036854775808 ∨ (negative ∧ decimalMagnitude whole = 9223372036854775808)
+    · have short := digit_limit source whole rest ok (by omega)
+      have size : whole.length + (if countSign && negative then 1 else 0) ≤ limit := by
+        cases countSign <;> cases negative <;> simp at * <;> omega
+      rw [ite_eq_left size]
+    · simp only [fit, ite_false, ite_self]
+
+/-- Classify a complete decimal candidate using a reader's own conversion bound. -/
+def nativeDecimal (limit : Nat) (signed : Bool) (token : List Char) : Option JsonItem := do
+  let (minus,digits) := match token with
+    | '-' :: rest => (true,rest)
+    | _ => (false,token)
+  let (whole,rest) ← integerPart digits
+  let (hasPoint,rest) ← fractionalPart rest
+  let hasPower ← exponentPart rest
+  match boundedInteger limit signed minus whole hasPoint hasPower with
+  | some n => return jsonLeaf (.number n)
+  | none => return ⟨.otherNumber, 0, [], true⟩
+
+/-- A length check cannot change syntax, the decoded number, or a delayed range failure. -/
+private theorem native_decimal (limit : Nat) (signed : Bool) (enough : (if signed then 20 else 19) ≤ limit) :
+    nativeDecimal limit signed = decimalToken := by
+  funext token
+  unfold nativeDecimal decimalToken
+  generalize (match token with | '-' :: rest => (true,rest) | _ => (false,token)) = parts
+  obtain ⟨minus,digits⟩ := parts
+  dsimp only [bind]
+  cases first : integerPart digits with
+  | none => rfl
+  | some pair =>
+    obtain ⟨whole,rest⟩ := pair
+    have equivalent := fun point power => cap_exact limit signed minus digits whole rest point power first enough
+    simp only [Option.bind,equivalent,decimalMagnitude]
+
+/-- The maximum token width passed to decimal conversion in the expanded Racket expression. -/
+def racketWidth : Nat :=
+  20
+
+/-- Counting the minus sign still admits both 64-bit endpoints and rejects non-integer forms. -/
+theorem racket_decimal (token : List Char) :
+    nativeDecimal racketWidth true token = decimalToken token := by
+  exact congrFun (native_decimal racketWidth true (by decide)) token
+
+/-- The twenty characters of the minimum signed value exercise the complete width. -/
+private theorem racket_decimal_witness :
+    nativeDecimal racketWidth true "-9223372036854775808".toList = decimalToken "-9223372036854775808".toList :=
+  racket_decimal "-9223372036854775808".toList
+
 end Jlreq.Wire

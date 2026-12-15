@@ -87,6 +87,7 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("token_range", "number_syntax"),
         ("token_zero", "read_number"),
         ("number_priority", "parse_json"),
+        ("racket_decimal", "parse_json"),
         ("json_traversals", "parse_json"),
         ("checked_tree", "parse_json"),
         ("json_success", "parse_json"),
@@ -4399,7 +4400,33 @@ fn decoded_keys(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     model.check(&KEYS.replace("MATCHED", code.matched))
 }
 
-const JSON_READER_MODEL: &str = r#"def keyCount : List (List Char) → Nat
+const JSON_READER_MODEL: &str = r#"def decimalMagnitude (digits : List Char) : Nat :=
+  digits.foldl (fun n c => 10 * n + (c.toNat - 48)) 0
+
+def boundedInteger (limit : Nat) (countSign negative : Bool) (whole : List Char)
+    (fraction power : Bool) : Option Int :=
+  if fraction || power then none
+  else if whole.length + (if countSign && negative then 1 else 0) ≤ limit then
+    let n := decimalMagnitude whole
+    let z := if negative then -(n : Int) else (n : Int)
+    if -9223372036854775808 ≤ z ∧ z ≤ 9223372036854775807 then some z else none
+  else none
+
+def nativeDecimal (limit : Nat) (signed : Bool) (token : List Char) : Option JsonItem := do
+  let (minus,digits) := match token with
+    | '-' :: rest => (true,rest)
+    | _ => (false,token)
+  let (whole,rest) ← integerPart digits
+  let (hasPoint,rest) ← fractionalPart rest
+  let hasPower ← exponentPart rest
+  match boundedInteger limit signed minus whole hasPoint hasPower with
+  | some n => return jsonLeaf (.number n)
+  | none => return ⟨.otherNumber, 0, [], true⟩
+
+def racketWidth : Nat :=
+  20
+
+def keyCount : List (List Char) → Nat
   | [] => 0
   | name :: rest => if name ∈ rest then keyCount rest else keyCount rest + 1
 

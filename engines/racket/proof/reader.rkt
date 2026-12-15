@@ -51,6 +51,14 @@
        (define-values (rank form) (json-guard root actual))
        (hash-set! limits role rank)
        (visit actual form)]
+      [(list 'signature type)
+       (match (nodes actual)
+         [(list head declaration scope)
+          (unless (and (builtin? head #'base:quote-syntax)
+                       (equal? (syntax->datum declaration) type)
+                       (eq? (syntax-e scope) '#:local))
+            (reject 'declaration))]
+         [_ (reject 'declaration)])]
       [(list 'datum value)
        (match (nodes actual)
          [(list head literal)
@@ -296,7 +304,7 @@
   (printf "byte-loop\t~a\t~a\t~a\n"
           (hash-ref limits 'total) (hash-ref limits 'delimiter) (hash-ref limits 'limit)))
 
-(: hex-alphabet (-> Node Void))
+(: hex-alphabet (-> Node (List Natural Natural Natural)))
 (define (hex-alphabet root)
   (define limits : Operands (make-hasheq))
   (: interval (-> Char Symbol Any Any))
@@ -327,8 +335,7 @@
                           (app (local hex-digit) (app ,#'base:string-ref text at))))))))
                    loop)
                   start (literal 0)))))
-  (printf "hex-digits\t~a\t~a\t~a\n"
-          (hash-ref limits 'decimal) (hash-ref limits 'upper) (hash-ref limits 'lower)))
+  (list (hash-ref limits 'decimal) (hash-ref limits 'upper) (hash-ref limits 'lower)))
 
 (: side-effect (-> Any Any Any))
 (define (side-effect action body)
@@ -467,6 +474,75 @@
              ((line count) (app read line count))))
          limits))
 
+;;; Check literal length, contents, the original value, and the first unread character.
+(: literal-reader (-> Node Void))
+(define (literal-reader root)
+  (check root json-path (cdr (definition root 'consume-literal))
+         `(,#'base:#%plain-lambda (text start word value)
+            (,#'base:let-values (((end) (app ,#'base:+ start (app ,#'unsafe-string-length word))))
+             (,#'base:if
+              (,#'base:if (app ,#'base:<= end (app ,#'unsafe-string-length text))
+               (app ,#'base:string=? (app ,#'base:substring text start end) word) (literal #f))
+              (app ,#'base:void)
+              (,#'base:let-values () (app (local fail) (literal "an invalid JSON value appears at byte ~a") start)))
+             (app ,#'base:values value end)))))
+
+;;; Require at least one ASCII digit, then stop at the first non-digit.
+(: digit-reader (-> Node Void))
+(define (digit-reader root)
+  (check root json-path (cdr (definition root 'digit?))
+         `(,#'base:#%plain-lambda (ch) (app ,#'base:char<=? (literal #\0) ch (literal #\9))))
+  (check root json-path (cdr (definition root 'digits-end))
+         `(,#'base:#%plain-lambda (text start)
+            (app (,#'base:letrec-values
+                  (((loop)
+                    (,#'base:#%plain-lambda (at)
+                     (,#'base:if
+                      (,#'base:if (app ,#'base:< at (app ,#'unsafe-string-length text))
+                       (app (local digit?) (app ,#'base:string-ref text at)) (literal #f))
+                      (,#'base:let-values () (app loop (app ,#'unsafe-fx+ at (literal 1))))
+                      (,#'base:if (app ,#'base:= at start)
+                       (,#'base:let-values () (app (local fail) (literal "expected a digit")))
+                       (,#'base:let-values () at)))))) loop)
+                 start))))
+
+;;; Follow the sign, integer, fraction, and exponent through the delayed integer check.
+(: number-reader (-> Node Operands Void))
+(define (number-reader root limits)
+  (define positions
+    `((() (,#'base:begin (signature (:-internal at? (Natural (Listof Char) -> Boolean))) (app ,#'base:values)))
+      ((at?)
+       (,#'base:#%plain-lambda (index choices)
+        (,#'base:if (app ,#'base:< index (app ,#'unsafe-string-length text))
+         (,#'base:if (app ,#'base:memv (app ,#'base:string-ref text index) choices) (literal #t) (literal #f))
+         (literal #f))))
+      ((first) (,#'base:if (app at? start (datum (#\-))) (app ,#'base:add1 start) start))
+      ((whole) (,#'base:if (app at? first (datum (#\0))) (app ,#'base:add1 first)
+                (app (local digits-end) text first)))
+      ((fraction) (,#'base:if (app at? whole (datum (#\.)))
+                   (app (local digits-end) text (app ,#'base:add1 whole)) whole))
+      ((end) (,#'base:if (app at? fraction (datum (#\e #\E)))
+              (,#'base:let-values (((sign) (app ,#'base:add1 fraction)))
+               (app (local digits-end) text
+                    (,#'base:if (app at? sign (datum (#\+ #\-))) (app ,#'base:add1 sign) sign)))
+              fraction))))
+  (define number
+    `((n) (,#'base:if (app ,#'base:= end whole)
+           (,#'base:if (app ,#'base:<= (app ,#'base:- end start) (natural width))
+            (app ,#'base:string->number (app ,#'base:substring text start end) (literal 10))
+            (literal #f))
+           (literal #f))))
+  (define result
+    `(,#'base:if
+       (,#'base:if (app ,#'base:exact-integer? n)
+        (app ,#'base:<= (literal -9223372036854775808) n (literal 9223372036854775807)) (literal #f))
+       (,#'base:let-values () (app ,#'base:values n end))
+       (,#'base:let-values () (app (local outside-integers?) (literal #t))
+        (app ,#'base:values (literal 0) end))))
+  (check root json-path (cdr (definition root 'parse-number))
+         `(,#'base:#%plain-lambda (text start) (,#'base:letrec-values (,@positions ,number) ,result))
+         limits))
+
 (: value-reader (-> Node Operands Void))
 (define (value-reader root limits)
   (define number
@@ -579,7 +655,7 @@
   (decode root)
   (match (vector->list (current-command-line-arguments))
     [(list "framing") (framing root)]
-    [(list (and mode (or "unicode" "json")))
+    [(list (and mode (or "unicode" "json" "decimal")))
      (define limits : Operands (make-hasheq))
      (define json (expanded json-path))
      (formatting json json-path)
@@ -590,6 +666,16 @@
      (object-reader json)
      (strings json)
      (escaped json)
+     (unless (equal? (map char->integer (characters json)) '(32 9 10 13)) (reject 'space))
+     (for ([name (in-list '(repeated-name? outside-integers?))])
+       (check json json-path (cdr (definition json name)) `(app ,#'base:make-parameter (literal #f))))
+     (literal-reader json)
+     (digit-reader json)
+     (number-reader json limits)
+     (define hex (hex-alphabet json))
+     (define width (hash-ref limits 'width))
+     (unless (or (equal? mode "unicode") (equal? hex '(57 70 102))) (reject 'hex))
+     (unless (or (equal? mode "decimal") (= width 20)) (reject 'width))
      (define depth (hash-ref limits 'depth))
      (define first (hash-ref limits 'first))
      (define second (hash-ref limits 'second))
@@ -598,7 +684,9 @@
        [(equal? mode "json") (printf "json\t~a\t~a\t~a\n" depth first second)]
        [else
         (unless (and (= depth 127) (= first 1)) (reject 'json-order))
-        (hex-alphabet json)])]
+        (if (equal? mode "decimal")
+            (printf "decimal\t~a\n" width)
+            (printf "hex-digits\t~a\t~a\t~a\n" (car hex) (cadr hex) (caddr hex)))])]
     [(list)
      (define json (expanded json-path))
      (formatting json json-path)
