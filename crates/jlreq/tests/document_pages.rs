@@ -60,6 +60,49 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn headings_use_their_own_depth_for_vertical_and_horizontal_cells() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let page = PageFormat::try_new(16.0, 4, 3, 1)?.with_gaps(0.0, 0.0)?;
+    let mut builder = DocumentBuilder::new("見\n文");
+    builder
+        .heading(
+            "title",
+            0..3,
+            jlreq::BlockHeading::new(1).map_err(jlreq::LayoutError::from)?,
+        )?
+        .span(0..3, jlreq::SpanStyle::plain().with_font_size(8.0)?)?;
+    let text = builder.build()?;
+    for (mode, expected, probe) in [
+        (WritingMode::VerticalRl, (2304, 0, 512, 512), (40.0, 4.0)),
+        (WritingMode::HorizontalTb, (0, 256, 512, 512), (4.0, 8.0)),
+    ] {
+        let options = LayoutOptions::for_pages(page).with_writing_mode(mode);
+        let result = jlreq::layout_document(&text, &fonts, options)?;
+        let [title, _] = result.lines() else {
+            return Err(FixtureError::Mismatch("heading and body".into()));
+        };
+        ensure_eq!(
+            title.glyphs().first().map(|g| g.cell_bounds().as_26_6()),
+            Some(expected)
+        );
+        ensure_eq!(
+            result
+                .selection_rects_on_page(1, 0..3)
+                .first()
+                .map(|r| r.as_26_6()),
+            Some(expected)
+        );
+        ensure!(
+            result
+                .hit_test_on_page(1, Point::try_new(probe.0, probe.1)?)
+                .is_some_and(jlreq::HitTest::is_inside)
+        );
+        ensure!(jlreq::verify::inspect(&result).is_sound());
+    }
+    Ok(())
+}
+
+#[test]
 fn page_marks_keep_base_cells_and_selection_on_the_grid() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let format = PageFormat::try_new(16.0, 4, 2, 1)?.with_gaps(8.0, 0.0)?;
