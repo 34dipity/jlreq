@@ -3729,6 +3729,66 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.saved_fields"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (checks : List (String × SavedCheck)) (value : JsonDatum) (distinct : (savedNames checks).Nodup) : savedRecord reader checks value = countedRecord checks value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (checks : List.{0} (Prod.{0, 0} String Jlreq.Wire.SavedCheck)) (value : Jlreq.Wire.JsonDatum) (distinct : @List.Nodup.{0} (List.{0} Char) (Jlreq.Wire.savedNames checks)), @Eq.{1} Bool (Jlreq.Wire.savedRecord reader checks value) (Jlreq.Wire.countedRecord checks value)"
+model = "Jlreq.Wire.savedRecord"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.saved_fields_witness"
+rust = "only_fields"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_offsets"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (kind : SavedRange) (value : JsonDatum) : savedRange reader kind value = true ↔ ∃ a b : Int, value = .array [.number a, .number b] ∧ 0 ≤ a ∧ 0 ≤ b ∧ savedOrder kind a b = true"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (kind : Jlreq.Wire.SavedRange) (value : Jlreq.Wire.JsonDatum), Iff (@Eq.{1} Bool (Jlreq.Wire.savedRange reader kind value) Bool.true) (@Exists.{1} Int fun (a : Int) => @Exists.{1} Int fun (b : Int) => And (@Eq.{1} Jlreq.Wire.JsonDatum value (Jlreq.Wire.JsonDatum.array (@List.cons.{0} Jlreq.Wire.JsonDatum (Jlreq.Wire.JsonDatum.number a) (@List.cons.{0} Jlreq.Wire.JsonDatum (Jlreq.Wire.JsonDatum.number b) (@List.nil.{0} Jlreq.Wire.JsonDatum))))) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) a) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) b) (@Eq.{1} Bool (Jlreq.Wire.savedOrder kind a b) Bool.true))))"
+model = "Jlreq.Wire.savedRange"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.saved_offsets_witness"
+rust = "offset_pair"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_units"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (kind : SavedMeasure) (value : JsonDatum) : savedMeasure reader kind value = true ↔ ∃ z : Int, value = .number z ∧ measureMinimum kind ≤ z ∧ z ≤ 2147483647"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (kind : Jlreq.Wire.SavedMeasure) (value : Jlreq.Wire.JsonDatum), Iff (@Eq.{1} Bool (Jlreq.Wire.savedMeasure reader kind value) Bool.true) (@Exists.{1} Int fun (z : Int) => And (@Eq.{1} Jlreq.Wire.JsonDatum value (Jlreq.Wire.JsonDatum.number z)) (And (@LE.le.{0} Int Int.instLEInt (Jlreq.Wire.measureMinimum kind) z) (@LE.le.{0} Int Int.instLEInt z (@OfNat.ofNat.{0} Int (nat_lit 2147483647) (@instOfNat (nat_lit 2147483647))))))"
+model = "Jlreq.Wire.savedMeasure"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.saved_units_witness"
+rust = "i32_value"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_line"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (value : JsonDatum) : savedLine reader value = savedLine .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.savedLine reader value) (Jlreq.Wire.savedLine Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.savedLine"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.saved_line_witness"
+rust = "validate_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_paragraph"
+module = "Jlreq.Wire"
+statement = "(value : JsonDatum) : savedParagraph .rust value = paragraphResult value ∧ savedParagraph .haskell value = paragraphResult value ∧ savedParagraph .ocaml value = paragraphResult value ∧ savedParagraph .racket value = paragraphResult value"
+type = "∀ (value : Jlreq.Wire.JsonDatum), And (@Eq.{1} Bool (Jlreq.Wire.savedParagraph Jlreq.Wire.SavedReader.rust value) (Jlreq.Wire.paragraphResult value)) (And (@Eq.{1} Bool (Jlreq.Wire.savedParagraph Jlreq.Wire.SavedReader.haskell value) (Jlreq.Wire.paragraphResult value)) (And (@Eq.{1} Bool (Jlreq.Wire.savedParagraph Jlreq.Wire.SavedReader.ocaml value) (Jlreq.Wire.paragraphResult value)) (@Eq.{1} Bool (Jlreq.Wire.savedParagraph Jlreq.Wire.SavedReader.racket value) (Jlreq.Wire.paragraphResult value))))"
+model = "Jlreq.Wire.savedParagraph"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.saved_paragraph_witness"
+rust = "validate_response"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

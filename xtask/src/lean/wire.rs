@@ -107,6 +107,11 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("occupied_columns", "validate_columns"),
         ("column_capacity", "expected_grid"),
         ("token_range", "number_syntax"),
+        ("saved_fields", "only_fields"),
+        ("saved_offsets", "offset_pair"),
+        ("saved_units", "i32_value"),
+        ("saved_line", "validate_line"),
+        ("saved_paragraph", "validate_response"),
         ("script_choice", "script_position"),
         ("script_default", "script_position"),
         ("script_edges", "place_attached_run"),
@@ -1784,6 +1789,7 @@ fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let production = required(tree, "crates/jlreq-conformance/src/validation.rs")?;
     primitives(production, IDENTITY)?;
     suite_fields(model, production)?;
+    paragraph_fields(model, production)?;
     recorded_pages(model, production)?;
     measured_fields(model, production)?;
     document_fields(model, production)?;
@@ -4634,6 +4640,283 @@ pub(crate) fn validate_document_response(value: &Value) -> Result<(), Validation
     }
     Ok(())
 }"#;
+
+fn paragraph_fields(model: &Definitions, production: &str) -> Result<(), Error> {
+    for (function, domain) in [
+        ("non_negative_i32", ".extent"),
+        ("i32_value", ".coordinate"),
+    ] {
+        if primitives(production, &LINE_CHECKS.replace("WIDTH", function)).is_ok() {
+            return model.check(&PARAGRAPH_RESULT.replace("WIDTH", domain));
+        }
+    }
+    Err(Error::Unsupported("recorded line validation"))
+}
+
+const LINE_CHECKS: &str = r#"fn validate_line(value: &Value) -> Result<(), ValidationError> {
+    let line = object(value, "line")?;
+    only_fields(
+        line,
+        &[
+            "range",
+            "inline_origin",
+            "block_origin",
+            "inline_extent",
+            "block_extent",
+            "clusters",
+            "attachments",
+            "trims",
+        ],
+        "line",
+    )?;
+    range(required(line, "range")?, "line range")?;
+    i32_value(line.get("inline_origin"), "line inline_origin")?;
+    i32_value(line.get("block_origin"), "line block_origin")?;
+    WIDTH(line.get("inline_extent"), "line inline_extent")?;
+    non_negative_i32(line.get("block_extent"), "line block_extent")?;
+    for placement in array(required(line, "clusters")?, "line clusters")? {
+        validate_placement(placement)?;
+    }
+    for attachment in array(required(line, "attachments")?, "line attachments")? {
+        validate_attachment(attachment)?;
+    }
+    for trim in array(required(line, "trims")?, "line trims")? {
+        validate_trim(trim)?;
+    }
+    Ok(())
+}
+
+/// One conditional space a line took out of a caller's advance (§3.1.2, ADR 0017).
+///
+/// Every field is checked the way every other integer that crosses this protocol is: the amount is a non-negative `i32` in the caller's own units, and the side is one of the two §3.1.2 states.
+/// `rule` is the sentence the amount rests on, which `xtask conform`'s own `check_trims` holds to §3.1.2 or a Table 1 cell of that amount with that referent.
+fn validate_trim(value: &Value) -> Result<(), ValidationError> {
+    let trim = object(value, "trim")?;
+    only_fields(trim, &["cluster", "amount", "side", "rule"], "trim")?;
+    offset(trim.get("cluster"), "trim cluster")?;
+    non_negative_i32(trim.get("amount"), "trim amount")?;
+    let side = string(trim.get("side"), "trim side")?;
+    if side != "before" && side != "after" {
+        return Err(format!("unknown trim side {side:?}").into());
+    }
+    let rule = string(trim.get("rule"), "trim rule")?;
+    if rule.is_empty() {
+        return Err("trim rule is empty".into());
+    }
+    Ok(())
+}
+
+fn validate_placement(value: &Value) -> Result<(), ValidationError> {
+    let placement = object(value, "cluster placement")?;
+    only_fields(
+        placement,
+        &[
+            "origin",
+            "range",
+            "inline",
+            "block",
+            "advance",
+            "size",
+            "frame",
+            "writing_mode",
+            "transform",
+        ],
+        "cluster placement",
+    )?;
+    let origin = object(required(placement, "origin")?, "placement origin")?;
+    if origin.len() != 1 || !(origin.contains_key("cluster") || origin.contains_key("construct")) {
+        return Err("placement origin needs exactly one cluster or construct ordinal".into());
+    }
+    let ordinal = origin.get("cluster").or_else(|| origin.get("construct"));
+    offset(ordinal, "placement origin ordinal")?;
+    range(required(placement, "range")?, "placement range")?;
+    i32_value(placement.get("inline"), "placement inline")?;
+    i32_value(placement.get("block"), "placement block")?;
+    non_negative_i32(placement.get("advance"), "placement advance")?;
+    validate_size(required(placement, "size")?)?;
+    frame(placement.get("frame"))?;
+    writing_mode(placement.get("writing_mode"))?;
+    transform(placement.get("transform"))?;
+    Ok(())
+}
+
+fn transform(value: Option<&Value>) -> Result<&str, ValidationError> {
+    enum_string(
+        value,
+        "transform",
+        &["identity", "rotate-clockwise", "tate-chu-yoko"],
+    )
+}"#;
+
+const PARAGRAPH_RESULT: &str = r#"def savedNames (checks : List (String × SavedCheck)) : List (List Char) :=
+  checks.map fun check => check.1.toList
+
+def savedMembers (checks : List (String × SavedCheck)) (fields : List (List Char × JsonDatum)) : Bool :=
+  checks.all fun entry => ((memberValue entry.1 fields).map entry.2).getD false
+
+def countedRecord (checks : List (String × SavedCheck)) : SavedCheck
+  | .object fields => decide (fields.length = checks.length) && savedMembers checks fields
+  | _ => false
+
+def allowedRecord (checks : List (String × SavedCheck)) : SavedCheck
+  | .object fields =>
+    decide (fields.map Prod.fst).Nodup &&
+    fields.all (fun field => (savedNames checks).contains field.1) && savedMembers checks fields
+  | _ => false
+
+def savedRecord (reader : SavedReader) (checks : List (String × SavedCheck)) : SavedCheck :=
+  match reader with
+  | .rust => allowedRecord checks
+  | _ => countedRecord checks
+
+def savedOrder (kind : SavedRange) (a b : Int) : Bool :=
+  match kind with
+  | .run => decide (a < b)
+  | .point => decide (a = b)
+  | .refusal => decide (a ≤ b)
+
+def savedBounds (reader : SavedReader) (kind : SavedRange) (a b : Int) : Bool :=
+  match reader with
+  | .rust =>
+    decide (0 ≤ a) && decide (0 ≤ b) &&
+    match kind with
+    | .run => !decide (a ≥ b)
+    | .point => !decide (a ≠ b)
+    | .refusal => !decide (a > b)
+  | .haskell => decide (0 ≤ a) && decide (a ≤ b) && savedOrder kind a b
+  | .ocaml => decide (a ≥ 0) && savedOrder kind a b
+  | .racket | .spec => decide (0 ≤ a) && decide (0 ≤ b) && savedOrder kind a b
+
+def savedRange (reader : SavedReader) (kind : SavedRange) : SavedCheck
+  | .array [.number a,.number b] => savedBounds reader kind a b
+  | _ => false
+
+def measureMinimum : SavedMeasure → Int
+  | .coordinate => -2147483648
+  | .extent => 0
+  | .dimension => 1
+
+def savedMeasure (reader : SavedReader) (kind : SavedMeasure) : SavedCheck
+  | .number z =>
+    match reader with
+    | .rust =>
+      decide (-2147483648 ≤ z ∧ z ≤ 2147483647) &&
+      match kind with
+      | .coordinate => true
+      | .extent => !decide (z < 0)
+      | .dimension => !decide (z ≤ 0)
+    | .ocaml => decide (z ≥ measureMinimum kind) && decide (z ≤ 2147483647)
+    | _ => decide (measureMinimum kind ≤ z) && decide (z ≤ 2147483647)
+  | _ => false
+
+def savedItems (check : SavedCheck) : SavedCheck
+  | .array items => items.all check
+  | _ => false
+
+def savedChoice (choices : List String) : SavedCheck
+  | .text chars => choices.contains (String.ofList chars)
+  | _ => false
+
+def savedOrdinal : SavedCheck
+  | .number z => decide (0 ≤ z)
+  | _ => false
+
+def savedScalar : SavedCheck
+  | .text [_] => true
+  | _ => false
+
+def savedNull : SavedCheck
+  | .null => true
+  | _ => false
+
+def savedSize (reader : SavedReader) : SavedCheck :=
+  savedRecord (match reader with | .haskell => .rust | other => other)
+    [("inline",savedMeasure reader .dimension),("block",savedMeasure reader .dimension)]
+
+def savedFrame : SavedReader → SavedCheck
+  | .racket => savedChoice ["full-em","half-em","proportional"]
+  | _ => savedChoice ["full-em","proportional","half-em"]
+
+def savedPlacement (reader : SavedReader) : List (String × SavedCheck) :=
+  [("inline",savedMeasure reader .coordinate),("block",savedMeasure reader .coordinate),
+   ("advance",savedMeasure reader .extent),("size",savedSize reader),
+   ("writing_mode",savedChoice ["horizontal-tb","vertical-rl"]),
+   ("transform",savedChoice ["identity","rotate-clockwise","tate-chu-yoko"])]
+
+def rustOrigin : SavedCheck
+  | .object fields =>
+    let cluster := memberValue "cluster" fields
+    let construct := memberValue "construct" fields
+    !(decide (fields.length ≠ 1) || !(cluster.isSome || construct.isSome)) &&
+      (((cluster.orElse fun _ => construct).map savedOrdinal).getD false)
+  | _ => false
+
+def savedOrigin (reader : SavedReader) : SavedCheck :=
+  match reader with
+  | .rust => rustOrigin
+  | _ => fun value => countedRecord [("cluster",savedOrdinal)] value ||
+           countedRecord [("construct",savedOrdinal)] value
+
+def savedCluster (reader : SavedReader) : SavedCheck :=
+  savedRecord reader
+    ([("origin",savedOrigin reader),("range",savedRange reader .run),("frame",savedFrame reader)] ++
+      savedPlacement reader)
+
+def savedSymbol (reader : SavedReader) (shaped : Bool) : SavedCheck :=
+  match reader with
+  | .rust | .ocaml => if shaped then savedNull else savedScalar
+  | _ => fun value => savedNull value || savedScalar value
+
+def savedAttachment (reader : SavedReader) (value : JsonDatum) : Bool :=
+  match value with
+  | .object fields =>
+    let shaped := ((memberValue "symbol" fields).map savedNull).getD false
+    savedRecord reader
+      ([("construct",savedOrdinal),("symbol",savedSymbol reader shaped),
+        ("range",savedRange reader (if shaped then .run else .point))] ++ savedPlacement reader) value
+  | _ => false
+
+def savedTrim (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("cluster",savedOrdinal),("amount",savedMeasure reader .extent),
+    ("side",savedChoice ["before","after"]),("rule",hasRuleText)]
+
+def savedWidth : SavedReader → SavedCheck
+  | .rust => savedMeasure .rust WIDTH
+  | reader => savedMeasure reader .extent
+
+def savedLine (reader : SavedReader) : SavedCheck :=
+  savedRecord reader
+    [("range",savedRange reader .run),("inline_origin",savedMeasure reader .coordinate),
+     ("block_origin",savedMeasure reader .coordinate),("inline_extent",savedWidth reader),
+     ("block_extent",savedMeasure reader .extent),("clusters",savedItems (savedCluster reader)),
+     ("attachments",savedItems (savedAttachment reader)),("trims",savedItems (savedTrim reader))]
+
+def savedDiagnostic (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("code",hasRuleText),("severity",savedChoice ["info","warning","error"]),
+    ("range",fun value => savedNull value || savedRange reader .run value),("jlreq",hasRuleText)]
+
+def savedRefusal (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("code",savedChoice ["input.break-inside-construct"]),
+    ("range",savedRange reader .refusal)]
+
+def refusedRecord (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("refusal",savedRefusal reader)]
+
+def composedRecord (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("lines",savedItems (savedLine reader)),("diagnostics",savedItems (savedDiagnostic reader))]
+
+def hasRefusal : SavedCheck
+  | .object fields => (memberValue "refusal" fields).isSome
+  | _ => false
+
+def paragraphResult (value : JsonDatum) : Bool :=
+  composedRecord .spec value || refusedRecord .spec value
+
+def savedParagraph (reader : SavedReader) (value : JsonDatum) : Bool :=
+  match reader with
+  | .rust => if hasRefusal value then refusedRecord reader value else composedRecord reader value
+  | .ocaml => refusedRecord reader value || composedRecord reader value
+  | _ => composedRecord reader value || refusedRecord reader value"#;
 
 fn suite_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     for (guard, predicate) in [

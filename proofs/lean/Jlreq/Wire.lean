@@ -5471,4 +5471,548 @@ private theorem script_edges_witness :
     scriptOrigin false false 0 400 1000 300 = 0 + ((400 : Int) - 300) :=
   script_edges false 0 400 1000 300
 
+/-- Select the predicate used for recorded values after JSON decoding. -/
+inductive SavedReader where
+  /-- The reference shape. -/
+  | spec
+  /-- Rust checks for unknown keys and fails on the first missing field. -/
+  | rust
+  /-- Haskell counts members and checks the lower bound on the first offset. -/
+  | haskell
+  /-- OCaml checks the order against the lower bound on the first offset. -/
+  | ocaml
+  /-- Racket checks both offsets before comparing them. -/
+  | racket
+
+/-- The first invalid recorded field yields a single failure at the protocol boundary. -/
+abbrev SavedCheck := JsonDatum → Bool
+
+/-- Convert the field names to the decoded keys used by the JSON reader. -/
+def savedNames (checks : List (String × SavedCheck)) : List (List Char) :=
+  checks.map fun check => check.1.toList
+
+/-- Every listed member must be present and pass its own check, even if null is allowed. -/
+def savedMembers (checks : List (String × SavedCheck)) (fields : List (List Char × JsonDatum)) : Bool :=
+  checks.all fun entry => ((memberValue entry.1 fields).map entry.2).getD false
+
+/-- The three counting readers require exactly as many members as there are checks. -/
+def countedRecord (checks : List (String × SavedCheck)) : SavedCheck
+  | .object fields => decide (fields.length = checks.length) && savedMembers checks fields
+  | _ => false
+
+/-- Rust reads a map with unique keys and rejects every name outside its allowed list. -/
+def allowedRecord (checks : List (String × SavedCheck)) : SavedCheck
+  | .object fields =>
+    decide (fields.map Prod.fst).Nodup &&
+    fields.all (fun field => (savedNames checks).contains field.1) && savedMembers checks fields
+  | _ => false
+
+/-- Use the record check of the selected reader. -/
+def savedRecord (reader : SavedReader) (checks : List (String × SavedCheck)) : SavedCheck :=
+  match reader with
+  | .rust => allowedRecord checks
+  | _ => countedRecord checks
+
+/-- Erase the required keys in turn.
+With equal lengths, no extra occurrence can remain. -/
+private theorem same_keys (names keys : List (List Char)) (distinct : names.Nodup)
+    (present : names ⊆ keys) (size : names.length = keys.length) :
+    keys.Perm names := by
+  induction names generalizing keys with
+  | nil => cases keys <;> simp_all
+  | cons name rest ih =>
+    rw [List.nodup_cons] at distinct
+    rw [List.cons_subset] at present
+    apply (List.perm_cons_erase present.1).trans
+    apply List.Perm.cons
+    apply ih _ distinct.2
+    · intro key found
+      have ne : key ≠ name := fun eq => distinct.1 (eq ▸ found)
+      exact (List.mem_erase_of_ne ne).mpr (present.2 found)
+    · rw [List.length_erase_of_mem present.1,← size]
+      simp
+
+/-- A successful lookup names an actual field, even before ruling out duplicates. -/
+private theorem found_key (name : String) (fields : List (List Char × JsonDatum)) (v : JsonDatum)
+    (hit : memberValue name fields = some v) : name.toList ∈ fields.map Prod.fst := by
+  induction fields with
+  | nil => simp [memberValue] at hit
+  | cons head rest ih =>
+    obtain ⟨key,item⟩ := head
+    rw [memberValue] at hit
+    split at hit
+    · next eq => simp [eq]
+    · exact List.mem_cons_of_mem _ (ih hit)
+
+/-- Passing every member check includes all required keys. -/
+private theorem required_keys (checks : List (String × SavedCheck)) (fields : List (List Char × JsonDatum))
+    (valid : savedMembers checks fields = true) : savedNames checks ⊆ fields.map Prod.fst := by
+  intro key found
+  obtain ⟨entry,present,rfl⟩ := List.mem_map.mp found
+  have checked := List.all_eq_true.mp valid entry present
+  cases hit : memberValue entry.1 fields with
+  | none => simp [hit] at checked
+  | some v => exact found_key _ _ _ hit
+
+/-- Requiring every key and rejecting unexpected names agrees with counting and testing every key. -/
+theorem saved_fields (reader : SavedReader) (checks : List (String × SavedCheck)) (value : JsonDatum)
+    (distinct : (savedNames checks).Nodup) :
+    savedRecord reader checks value = countedRecord checks value := by
+  cases reader <;> try rfl
+  cases value <;> try rfl
+  rename_i fields
+  by_cases present : savedMembers checks fields = true
+  · have sub := required_keys checks fields present
+    apply Bool.eq_iff_iff.mpr
+    simp only [savedRecord,allowedRecord,countedRecord,present,Bool.and_true,Bool.and_eq_true,decide_eq_true_eq,
+      List.all_eq_true,List.contains_iff_mem]
+    constructor
+    · rintro ⟨unique,closed⟩
+      have reverse : fields.map Prod.fst ⊆ savedNames checks := by
+        intro key occurs
+        obtain ⟨field,member,rfl⟩ := List.mem_map.mp occurs
+        exact closed field member
+      have lower := distinct.length_le_of_subset sub
+      have upper := unique.length_le_of_subset reverse
+      simp only [savedNames,List.length_map] at lower upper
+      omega
+    · intro size
+      have perm := same_keys _ _ distinct sub (by simp [savedNames,size])
+      exact ⟨perm.nodup_iff.mpr distinct,fun field h => perm.subset (List.mem_map_of_mem h)⟩
+  · simp [allowedRecord,countedRecord,savedRecord,present]
+
+/-- An explicit null still occupies its own key. -/
+private theorem saved_fields_witness :
+    savedRecord .rust [("x",fun _ => true)] (.object [("x".toList,.null)]) =
+      countedRecord [("x",fun _ => true)] (.object [("x".toList,.null)]) :=
+  saved_fields .rust [("x",fun _ => true)] (.object [("x".toList,.null)]) (by decide)
+
+/-- A nonempty run, a repeated mark at one offset, or a refusal that may be empty. -/
+inductive SavedRange where
+  /-- A line, cluster, annotation or diagnostic that covers text. -/
+  | run
+  /-- A repeated symbol that consumes no shaped text. -/
+  | point
+  /-- A refusal that preserves endpoint order. -/
+  | refusal
+
+/-- Compare the two offsets in a recorded range. -/
+def savedOrder (kind : SavedRange) (a b : Int) : Bool :=
+  match kind with
+  | .run => decide (a < b)
+  | .point => decide (a = b)
+  | .refusal => decide (a ≤ b)
+
+/-- Compare decoded offsets, which already lie in the signed protocol domain.
+Rust checks both conversions to the platform index type before rejecting the wrong order. -/
+def savedBounds (reader : SavedReader) (kind : SavedRange) (a b : Int) : Bool :=
+  match reader with
+  | .rust =>
+    decide (0 ≤ a) && decide (0 ≤ b) &&
+    match kind with
+    | .run => !decide (a ≥ b)
+    | .point => !decide (a ≠ b)
+    | .refusal => !decide (a > b)
+  | .haskell => decide (0 ≤ a) && decide (a ≤ b) && savedOrder kind a b
+  | .ocaml => decide (a ≥ 0) && savedOrder kind a b
+  | .racket | .spec => decide (0 ≤ a) && decide (0 ≤ b) && savedOrder kind a b
+
+/-- A range contains exactly two integer tokens. -/
+def savedRange (reader : SavedReader) (kind : SavedRange) : SavedCheck
+  | .array [.number a,.number b] => savedBounds reader kind a b
+  | _ => false
+
+/-- Coordinate and length domains of recorded lines and placements. -/
+inductive SavedMeasure where
+  /-- An origin can be negative. -/
+  | coordinate
+  /-- An advance or extent can be zero. -/
+  | extent
+  /-- A character size has two positive dimensions. -/
+  | dimension
+
+/-- The common upper bound is the largest signed 32-bit integer. -/
+def measureMinimum : SavedMeasure → Int
+  | .coordinate => -2147483648
+  | .extent => 0
+  | .dimension => 1
+
+/-- Rust narrows to a signed unit before checking the lower bound for lengths or sizes. -/
+def savedMeasure (reader : SavedReader) (kind : SavedMeasure) : SavedCheck
+  | .number z =>
+    match reader with
+    | .rust =>
+      decide (-2147483648 ≤ z ∧ z ≤ 2147483647) &&
+      match kind with
+      | .coordinate => true
+      | .extent => !decide (z < 0)
+      | .dimension => !decide (z ≤ 0)
+    | .ocaml => decide (z ≥ measureMinimum kind) && decide (z ≤ 2147483647)
+    | _ => decide (measureMinimum kind ≤ z) && decide (z ≤ 2147483647)
+  | _ => false
+
+/-- All three relations imply a nonnegative second offset when the first is nonnegative. -/
+theorem saved_offsets (reader : SavedReader) (kind : SavedRange) (value : JsonDatum) :
+    savedRange reader kind value = true ↔
+      ∃ a b : Int, value = .array [.number a, .number b] ∧
+        0 ≤ a ∧ 0 ≤ b ∧ savedOrder kind a b = true := by
+  unfold savedRange
+  split
+  · next a b =>
+      have law : savedBounds reader kind a b = true ↔ 0 ≤ a ∧ 0 ≤ b ∧ savedOrder kind a b = true := by
+        cases reader <;> cases kind <;> simp [savedBounds,savedOrder] <;> omega
+      rw [law]
+      constructor
+      · exact fun h => ⟨a,b,rfl,h⟩
+      · rintro ⟨x,y,eq,h⟩
+        cases eq
+        exact h
+  · next other =>
+      simp only [Bool.false_eq_true,false_iff]
+      rintro ⟨a,b,rfl,_⟩
+      exact other a b rfl
+
+/-- A repeated mark may use an empty range at offset zero. -/
+private theorem saved_offsets_witness :
+    savedRange .ocaml .point (.array [.number 0,.number 0]) = true ↔
+      ∃ a b : Int, JsonDatum.array [.number 0,.number 0] = .array [.number a,.number b] ∧
+        0 ≤ a ∧ 0 ≤ b ∧ savedOrder .point a b = true :=
+  saved_offsets .ocaml .point (.array [.number 0,.number 0])
+
+/-- Narrowing before the sign check accepts exactly the specified interval. -/
+theorem saved_units (reader : SavedReader) (kind : SavedMeasure) (value : JsonDatum) :
+    savedMeasure reader kind value = true ↔
+      ∃ z : Int, value = .number z ∧ measureMinimum kind ≤ z ∧ z ≤ 2147483647 := by
+  cases value with
+  | number z =>
+    cases reader <;> cases kind <;> simp [savedMeasure,measureMinimum] <;>
+      first | omega | exact fun _ => decide_eq_true_iff
+  | _ => simp [savedMeasure]
+
+/-- A zero character dimension fails even though it fits in an integer. -/
+private theorem saved_units_witness :
+    savedMeasure .rust .dimension (.number 0) = true ↔
+      ∃ z : Int, JsonDatum.number 0 = .number z ∧ measureMinimum .dimension ≤ z ∧ z ≤ 2147483647 :=
+  saved_units .rust .dimension (.number 0)
+
+/-- Preserve the array order while checking each element. -/
+def savedItems (check : SavedCheck) : SavedCheck
+  | .array items => items.all check
+  | _ => false
+
+/-- Enumerations compare the entire string. -/
+def savedChoice (choices : List String) : SavedCheck
+  | .text chars => choices.contains (String.ofList chars)
+  | _ => false
+
+/-- Ordinals use nonnegative signed protocol integers on the supported 64-bit targets. -/
+def savedOrdinal : SavedCheck
+  | .number z => decide (0 ≤ z)
+  | _ => false
+
+/-- A symbol is one decoded scalar, including a supplementary character. -/
+def savedScalar : SavedCheck
+  | .text [_] => true
+  | _ => false
+
+/-- The protocol distinguishes explicit null from a missing key. -/
+def savedNull : SavedCheck
+  | .null => true
+  | _ => false
+
+/-- Haskell reads sizes with its request object parser, which also forbids unknown fields. -/
+def savedSize (reader : SavedReader) : SavedCheck :=
+  savedRecord (match reader with | .haskell => .rust | other => other)
+    [("inline",savedMeasure reader .dimension),("block",savedMeasure reader .dimension)]
+
+/-- The Racket reader tests the half-em name before proportional. -/
+def savedFrame : SavedReader → SavedCheck
+  | .racket => savedChoice ["full-em","half-em","proportional"]
+  | _ => savedChoice ["full-em","proportional","half-em"]
+
+/-- These field checks occur in both a base cluster and an attachment. -/
+def savedPlacement (reader : SavedReader) : List (String × SavedCheck) :=
+  [("inline",savedMeasure reader .coordinate),("block",savedMeasure reader .coordinate),
+   ("advance",savedMeasure reader .extent),("size",savedSize reader),
+   ("writing_mode",savedChoice ["horizontal-tb","vertical-rl"]),
+   ("transform",savedChoice ["identity","rotate-clockwise","tate-chu-yoko"])]
+
+/-- Rust tries the cluster ordinal before the construct ordinal. -/
+def rustOrigin : SavedCheck
+  | .object fields =>
+    let cluster := memberValue "cluster" fields
+    let construct := memberValue "construct" fields
+    !(decide (fields.length ≠ 1) || !(cluster.isSome || construct.isSome)) &&
+      (((cluster.orElse fun _ => construct).map savedOrdinal).getD false)
+  | _ => false
+
+/-- The other readers check the two singleton records separately. -/
+def savedOrigin (reader : SavedReader) : SavedCheck :=
+  match reader with
+  | .rust => rustOrigin
+  | _ => fun value => countedRecord [("cluster",savedOrdinal)] value ||
+           countedRecord [("construct",savedOrdinal)] value
+
+/-- A recorded cluster identifies its origin and always consumes a nonempty range. -/
+def savedCluster (reader : SavedReader) : SavedCheck :=
+  savedRecord reader
+    ([("origin",savedOrigin reader),("range",savedRange reader .run),("frame",savedFrame reader)] ++
+      savedPlacement reader)
+
+/-- A null symbol selects a shaped annotation and a scalar selects a repeated mark. -/
+def savedSymbol (reader : SavedReader) (shaped : Bool) : SavedCheck :=
+  match reader with
+  | .rust | .ocaml => if shaped then savedNull else savedScalar
+  | _ => fun value => savedNull value || savedScalar value
+
+/-- Read the symbol first so the range predicate depends on the actual recorded value. -/
+def savedAttachment (reader : SavedReader) (value : JsonDatum) : Bool :=
+  match value with
+  | .object fields =>
+    let shaped := ((memberValue "symbol" fields).map savedNull).getD false
+    savedRecord reader
+      ([("construct",savedOrdinal),("symbol",savedSymbol reader shaped),
+        ("range",savedRange reader (if shaped then .run else .point))] ++ savedPlacement reader) value
+  | _ => false
+
+/-- A trim needs an ordinal, a nonnegative amount, a known side and a nonempty rule name. -/
+def savedTrim (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("cluster",savedOrdinal),("amount",savedMeasure reader .extent),
+    ("side",savedChoice ["before","after"]),("rule",hasRuleText)]
+
+/-- Read the Rust width check separately from the other line dimensions. -/
+def savedWidth : SavedReader → SavedCheck
+  | .rust => savedMeasure .rust .extent
+  | reader => savedMeasure reader .extent
+
+/-- Read all dimensions and all three lists of items from a recorded line. -/
+def savedLine (reader : SavedReader) : SavedCheck :=
+  savedRecord reader
+    [("range",savedRange reader .run),("inline_origin",savedMeasure reader .coordinate),
+     ("block_origin",savedMeasure reader .coordinate),("inline_extent",savedWidth reader),
+     ("block_extent",savedMeasure reader .extent),("clusters",savedItems (savedCluster reader)),
+     ("attachments",savedItems (savedAttachment reader)),("trims",savedItems (savedTrim reader))]
+
+/-- The interval characterization removes the representation of the integer check. -/
+private theorem same_measure (reader : SavedReader) (kind : SavedMeasure) :
+    savedMeasure reader kind = savedMeasure .spec kind := by
+  funext value
+  rw [Bool.eq_iff_iff,saved_units,saved_units]
+
+/-- Each range relation has the same two-token domain. -/
+private theorem same_range (reader : SavedReader) (kind : SavedRange) :
+    savedRange reader kind = savedRange .spec kind := by
+  funext value
+  rw [Bool.eq_iff_iff,saved_offsets,saved_offsets]
+
+/-- Either spelling of the field check requires both dimensions. -/
+private theorem same_size (reader : SavedReader) : savedSize reader = savedSize .spec := by
+  unfold savedSize
+  rw [same_measure reader]
+  funext value
+  exact saved_fields _ _ _ (by decide)
+
+/-- Permuting the last two alternatives preserves membership. -/
+private theorem same_frame (reader : SavedReader) : savedFrame reader = savedFrame .spec := by
+  cases reader <;> try rfl
+  funext value
+  cases value <;> try rfl
+  simp [savedFrame,savedChoice,Bool.or_comm]
+
+/-- The six shared placement checks have the same domains. -/
+private theorem same_placement (reader : SavedReader) : savedPlacement reader = savedPlacement .spec := by
+  unfold savedPlacement
+  rw [same_measure reader,same_measure reader .extent,same_size reader]
+
+/-- A singleton map cannot provide both ordinals. -/
+private theorem same_origin (reader : SavedReader) : savedOrigin reader = savedOrigin .spec := by
+  cases reader <;> try rfl
+  funext value
+  cases value <;> try rfl
+  rename_i fields
+  cases fields with
+  | nil => rfl
+  | cons head rest =>
+    obtain ⟨key,v⟩ := head
+    cases rest with
+    | nil =>
+      by_cases c : key = "cluster".toList
+      · subst key
+        simp [savedOrigin,rustOrigin,countedRecord,savedMembers,memberValue]
+      · by_cases d : key = "construct".toList
+        · subst key
+          simp [savedOrigin,rustOrigin,countedRecord,savedMembers,memberValue]
+        · simp at c d
+          simp [savedOrigin,rustOrigin,countedRecord,savedMembers,memberValue,c,d]
+    | cons h t => simp [savedOrigin,rustOrigin,countedRecord]
+
+/-- Normalize the placement first and then discharge the distinct key requirement. -/
+private theorem same_cluster (reader : SavedReader) : savedCluster reader = savedCluster .spec := by
+  unfold savedCluster
+  rw [same_placement reader,same_frame reader,same_origin reader,same_range reader]
+  funext value
+  exact saved_fields _ _ _ (by decide)
+
+/-- Checking just the selected mark type and allowing either type agree on the same member. -/
+private theorem same_symbol (reader : SavedReader) (mark : Option JsonDatum) :
+    (mark.map (savedSymbol reader ((mark.map savedNull).getD false))).getD false =
+      (mark.map (savedSymbol .spec ((mark.map savedNull).getD false))).getD false := by
+  cases mark with
+  | none => rfl
+  | some value => cases reader <;> cases value <;> rfl
+
+/-- The range is selected by the very symbol that must satisfy the scalar or null check. -/
+private theorem same_attachment (reader : SavedReader) : savedAttachment reader = savedAttachment .spec := by
+  funext value
+  cases value <;> try rfl
+  rename_i fields
+  simp only [savedAttachment,same_placement reader,same_range reader]
+  rw [saved_fields reader _ _ (by simp only [savedNames,savedPlacement,List.map_cons,
+    List.map_nil,List.cons_append,List.nil_append]; decide)]
+  simp only [savedRecord,countedRecord,savedMembers,List.cons_append,List.length_cons,
+    List.all_cons,same_symbol reader]
+
+/-- The trim side must match one of the two exact names. -/
+private theorem same_trim (reader : SavedReader) : savedTrim reader = savedTrim .spec := by
+  unfold savedTrim
+  rw [same_measure reader]
+  funext value
+  exact saved_fields _ _ _ (by decide)
+
+/-- The inline extent uses the same lower bound as the block extent. -/
+private theorem same_width (reader : SavedReader) : savedWidth reader = savedWidth .spec := by
+  cases reader <;> simp only [savedWidth] <;> apply same_measure
+
+/-- Line checks agree for every element of each list, including invalid records. -/
+theorem saved_line (reader : SavedReader) (value : JsonDatum) :
+    savedLine reader value = savedLine .spec value := by
+  unfold savedLine
+  rw [same_range reader,same_width reader,same_measure reader,same_measure reader .extent,same_cluster reader,
+    same_attachment reader,same_trim reader]
+  exact saved_fields _ _ _ (by decide)
+
+/-- Omitting the placement arrays cannot yield a line. -/
+private theorem saved_line_witness :
+    savedLine .rust (.object [("range".toList,.array [.number 0,.number 1])]) =
+      savedLine .spec (.object [("range".toList,.array [.number 0,.number 1])]) :=
+  saved_line .rust (.object [("range".toList,.array [.number 0,.number 1])])
+
+/-- A diagnostic carries a required, possibly null range. -/
+def savedDiagnostic (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("code",hasRuleText),("severity",savedChoice ["info","warning","error"]),
+    ("range",fun value => savedNull value || savedRange reader .run value),("jlreq",hasRuleText)]
+
+/-- The first protocol has just one recorded refusal code. -/
+def savedRefusal (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("code",savedChoice ["input.break-inside-construct"]),
+    ("range",savedRange reader .refusal)]
+
+/-- A refusal occupies the whole reply object. -/
+def refusedRecord (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("refusal",savedRefusal reader)]
+
+/-- A composed paragraph contains exactly the recorded lines and diagnostics. -/
+def composedRecord (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("lines",savedItems (savedLine reader)),("diagnostics",savedItems (savedDiagnostic reader))]
+
+/-- Presence of the key, even with a null value, selects the Rust refusal branch. -/
+def hasRefusal : SavedCheck
+  | .object fields => (memberValue "refusal" fields).isSome
+  | _ => false
+
+/-- A recorded paragraph describes a complete composition or an input refusal. -/
+def paragraphResult (value : JsonDatum) : Bool :=
+  composedRecord .spec value || refusedRecord .spec value
+
+/-- Rust dispatches by key and the three other readers try the two closed alternatives. -/
+def savedParagraph (reader : SavedReader) (value : JsonDatum) : Bool :=
+  match reader with
+  | .rust => if hasRefusal value then refusedRecord reader value else composedRecord reader value
+  | .ocaml => refusedRecord reader value || composedRecord reader value
+  | _ => composedRecord reader value || refusedRecord reader value
+
+/-- The optional range value does not make the field itself optional. -/
+private theorem same_diagnostic (reader : SavedReader) :
+    savedDiagnostic reader = savedDiagnostic .spec := by
+  unfold savedDiagnostic
+  rw [same_range reader]
+  funext value
+  exact saved_fields _ _ _ (by decide)
+
+/-- A refusal passes the same order check for all four readers. -/
+private theorem same_refusal (reader : SavedReader) : savedRefusal reader = savedRefusal .spec := by
+  unfold savedRefusal
+  rw [same_range reader]
+  funext value
+  exact saved_fields _ _ _ (by decide)
+
+/-- A refusal object contains just the code and the range inside a single field. -/
+private theorem same_refused_record (reader : SavedReader) :
+    refusedRecord reader = refusedRecord .spec := by
+  unfold refusedRecord
+  rw [same_refusal reader]
+  funext value
+  exact saved_fields _ _ _ (by decide)
+
+/-- Testing every line and diagnostic preserves agreement. -/
+private theorem same_composed_record (reader : SavedReader) :
+    composedRecord reader = composedRecord .spec := by
+  unfold composedRecord
+  rw [funext (saved_line reader),same_diagnostic reader]
+  funext value
+  exact saved_fields _ _ _ (by decide)
+
+/-- A composed record cannot contain the refusal discriminator as an extra field. -/
+private theorem refusal_excludes_lines (value : JsonDatum) (has : hasRefusal value = true) :
+    composedRecord .rust value = false := by
+  cases value <;> try rfl
+  rename_i fields
+  obtain ⟨item,hit⟩ := Option.isSome_iff_exists.mp has
+  obtain ⟨field,mem,eq⟩ := List.mem_map.mp (found_key "refusal" fields item hit)
+  simp only [composedRecord,savedRecord,allowedRecord]
+  apply Bool.eq_false_iff.mpr
+  intro holds
+  have only := (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp holds).1).2
+  have allowed := List.all_eq_true.mp only field mem
+  simp [eq,savedNames] at allowed
+
+/-- Without the discriminator the required refusal field cannot be read. -/
+private theorem missing_refusal (value : JsonDatum) (absent : hasRefusal value = false) :
+    refusedRecord .spec value = false := by
+  cases value <;> try rfl
+  rename_i fields
+  have miss : memberValue "refusal" fields = none := by simpa [hasRefusal] using absent
+  simp [refusedRecord,savedRecord,countedRecord,savedMembers,miss]
+
+/-- Dispatch on field presence, refusal first and composition first accept the same records. -/
+theorem saved_paragraph (value : JsonDatum) :
+    savedParagraph .rust value = paragraphResult value ∧
+    savedParagraph .haskell value = paragraphResult value ∧
+    savedParagraph .ocaml value = paragraphResult value ∧
+    savedParagraph .racket value = paragraphResult value := by
+  have rust : savedParagraph .rust value = paragraphResult value := by
+    cases present : hasRefusal value with
+    | true =>
+      have gone := refusal_excludes_lines value present
+      rw [same_composed_record] at gone
+      simp [savedParagraph,paragraphResult,present,gone,same_refused_record .rust]
+    | false =>
+      simp [savedParagraph,paragraphResult,present,missing_refusal value present,same_composed_record .rust]
+  refine ⟨rust,?_,?_,?_⟩ <;>
+    simp only [savedParagraph,paragraphResult,same_composed_record .haskell,same_composed_record .ocaml,
+      same_composed_record .racket,same_refused_record .haskell,same_refused_record .ocaml,
+      same_refused_record .racket,Bool.or_comm]
+
+/-- Both empty arrays form an accepted paragraph. -/
+private theorem saved_paragraph_witness :
+    savedParagraph .rust (.object [("lines".toList,.array []),("diagnostics".toList,.array [])]) =
+      paragraphResult (.object [("lines".toList,.array []),("diagnostics".toList,.array [])]) ∧
+    savedParagraph .haskell (.object [("lines".toList,.array []),("diagnostics".toList,.array [])]) =
+      paragraphResult (.object [("lines".toList,.array []),("diagnostics".toList,.array [])]) ∧
+    savedParagraph .ocaml (.object [("lines".toList,.array []),("diagnostics".toList,.array [])]) =
+      paragraphResult (.object [("lines".toList,.array []),("diagnostics".toList,.array [])]) ∧
+    savedParagraph .racket (.object [("lines".toList,.array []),("diagnostics".toList,.array [])]) =
+      paragraphResult (.object [("lines".toList,.array []),("diagnostics".toList,.array [])]) :=
+  saved_paragraph (.object [("lines".toList,.array []),("diagnostics".toList,.array [])])
+
 end Jlreq.Wire
