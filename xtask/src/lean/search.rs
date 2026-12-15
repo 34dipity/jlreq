@@ -1316,13 +1316,21 @@ impl Composer {
             self.charge_transitions(state.heading.len())?;
             let mut depths = state.heading.clone();
             depths.push(work.paragraph.text.size().block());
-            let Some((initial, _)) = work.plan.heading_space(head, start, &depths) else {
+            let Some((initial, _)) =
+                state
+                    .spans
+                    .ordinary_heading(work.plan, head, (start, &depths))
+            else {
                 continue;
             };
             work.paragraph.line_extent = initial.measure;
             let measured = self.page_depth(work, line)?;
             *depths.last_mut().ok_or_else(invalid)? = measured;
-            let Some((mut strip, positions)) = work.plan.heading_space(head, start, &depths) else {
+            let Some((mut strip, positions)) =
+                state
+                    .spans
+                    .ordinary_heading(work.plan, head, (start, &depths))
+            else {
                 continue;
             };
 

@@ -1536,11 +1536,17 @@ let span_strip grid group span turn (col,slot,total,_,limits,prior,_,room,_) sli
     let cut = {slice_start;slice_end;absolute;row;shift=0;available=span_width grid span;images=[];notes=[];tables=[]} in
     Some (state,cut)
 
-let title_strip grid group (column,slot,total,bands,limits,prior,_,room,_) slice_start slice_end depth is_last =
+let title_strip grid columns group (column,slot,total,bands,limits,prior,_,room,_) slice_start slice_end depth is_last =
   let used = List.fold_left (fun edge (_,b,_,_) -> max b edge) slot bands in
   match heading_first grid (column,used) group with
   | None -> None
-  | Some (absolute,row) ->
+  | Some initial ->
+    let rec available (col,start) =
+      let edge = span_floor columns col in
+      if edge <= start then col,start
+      else if group.boundary = Auto && edge+group.slots < grid.capacity then col,edge
+      else available (after_reserved columns col edge None,0) in
+    let absolute,row = available initial in
     let taken = prior + depth + grid.line_step - grid.em in
     let retained = if absolute = column then room else None in
     if depth <= 0 || taken > group.slots * grid.line_step ||
@@ -1804,7 +1810,7 @@ let page_search grid inputs registrations tables =
                         |> Option.map (fun (state,cut) -> state,cut,space)
                     | Some (Heading group) ->
                         (match group.across with
-                         | None -> title_strip grid group at (offset index) (offset i) depth is_last
+                         | None -> title_strip grid columns group at (offset index) (offset i) depth is_last
                          | Some span -> Option.bind action (fun turn ->
                            span_strip grid group span turn proposed (offset index) (offset i) depth is_last))
                         |> Option.map (fun (state,cut) -> state,cut,space)

@@ -2473,8 +2473,17 @@
   (define step (page-grid-line-step grid))
   (define capacity (page-grid-lines grid))
   (define initial (+ (* (page-state-column state) capacity) (reserved-end state)))
-  (define first (heading-origin grid initial heading))
   (define held (block-heading-span heading))
+  (define (available [start : Integer]) : Integer
+    (define col (quotient start capacity))
+    (define edge (span-floor state col))
+    (cond
+      [(<= edge (remainder start capacity)) start]
+      [(and (string=? (block-heading-boundary heading) "auto") (< (+ edge held) capacity))
+       (+ (* col capacity) edge)]
+      [else (available (* (after-reserved state col edge #f) capacity))]))
+  (define landing (heading-origin grid initial heading))
+  (define first (and landing (available landing)))
   (define used (+ (page-state-taken state) depth (- step (page-grid-em grid))))
   (and first (positive? depth) (<= used (* step held))
        (let* ([column (quotient first capacity)]

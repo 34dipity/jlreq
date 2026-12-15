@@ -5654,6 +5654,37 @@ mod tests {
     }
 
     #[test]
+    fn the_heading_after_a_span_must_leave_room() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "let mut first = self.start(placed.0.at);",
+                "let mut first = placed.0.at;",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "heading.start() != HeadingStart::Auto",
+                "heading.start() == HeadingStart::Auto",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "heading.line_span() >= plan.grid.lines_per_column()",
+                "heading.line_span() > plan.grid.lines_per_column()",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "if automatic then lines - slots - 1 else 0",
+                "if automatic then lines - slots else 0",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "firstOpening column boundary (headingLimit lines slots automatic) walls",
+                "firstOpening column boundary (headingLimit lines slots true) walls",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

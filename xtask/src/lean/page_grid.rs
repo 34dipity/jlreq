@@ -230,6 +230,30 @@ impl SpanColumns {
             .min()
     }
 
+    pub(crate) fn ordinary_heading(
+        &self,
+        plan: &PagePlan,
+        head: (super::BlockHeading, WritingMode),
+        (start, depths): (PageSlot, &[crate::axis::BlockExtent]),
+    ) -> Option<(super::LineSpace, Vec<super::PagePosition>)> {
+        let placed = plan.heading_space(head, start, depths)?;
+        let mut first = self.start(placed.0.at);
+        if first == placed.0.at {
+            return Some(placed);
+        }
+        let (heading, _) = head;
+        while first.used > 0_i32
+            && (heading.start() != HeadingStart::Auto
+                || heading.line_span() >= plan.grid.lines_per_column().checked_sub(first.used)?)
+        {
+            first = self.start(PageSlot {
+                ordinal: self.next_edge(first.ordinal)?,
+                used: 0,
+            });
+        }
+        plan.heading_space(head, first, depths)
+    }
+
     pub(crate) fn suffix(
         &self,
         plan: &PagePlan,
@@ -508,7 +532,14 @@ def carriedNote (em gap free column depth : Nat) (walls : List (Nat × Nat × Na
 def firstOpening (column boundary last : Nat) (walls : List (Nat × Nat × Nat)) : Nat :=
   if _h : column < boundary ∧ last < reservedRow column walls then
     firstOpening (columnRun column boundary walls) boundary last walls
-  else column";
+  else column
+
+def headingLimit (lines slots : Nat) (automatic : Bool) : Nat :=
+  if automatic then lines - slots - 1 else 0
+
+def headingColumn (column boundary lines slots : Nat) (automatic : Bool)
+    (walls : List (Nat × Nat × Nat)) : Nat :=
+  firstOpening column boundary (headingLimit lines slots automatic) walls";
 
 fn spanning_column(tree: &Tree) -> Result<(), Error> {
     let source = required(tree, "crates/jlreq-core/src/region/grid/spanning.rs")?;

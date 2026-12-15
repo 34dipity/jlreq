@@ -744,15 +744,20 @@ sharedStrip grid req title@(InlineTitle cut clearance _ _) (column,slot,total,ba
   pure ((column,at,total+1,open,filter (> total+1) limits,if final then 0 else taken,final,room,False),
         PageCut s e column at 0 (pageMeasure grid) [] [] [])
 
-titleStrip :: PageGrid -> Request -> Heading -> PageState -> (Int,Int,Unit) -> Bool -> Maybe (PageState,PageCut)
-titleStrip grid req (Shared details) state spanInfo final = sharedStrip grid req details state spanInfo final
-titleStrip grid _ title@(Heading slots _ _ _) (column,slot,total,bands,limits,prior,_,room,_) (s,e,depth) final = do
+titleStrip :: PageGrid -> Columns -> Request -> Heading -> PageState -> (Int,Int,Unit) -> Bool -> Maybe (PageState,PageCut)
+titleStrip grid _ req (Shared details) state spanInfo final = sharedStrip grid req details state spanInfo final
+titleStrip grid columns _ title@(Heading slots _ boundary _) (column,slot,total,bands,limits,prior,_,room,_) (s,e,depth) final = do
   let cap = columnLines grid
       used = maximum (slot:[end | (_,end,_,_) <- bands])
       taken = prior + depth + lineStep grid - pageEm grid
   first <- headingFirst grid (column*cap+used) title
   guard (depth > 0 && taken <= slots*lineStep grid)
-  let (ordinal,at) = first `divMod` cap
+  let available (col,row)
+        | edge <= row = (col,row)
+        | boundary == Automatic && edge+slots < cap = (col,edge)
+        | otherwise = available (afterReserved columns col edge Nothing,0)
+        where edge = spanFloor columns col
+      (ordinal,at) = available (first `divMod` cap)
       stop = if final then at+slots else at
       retained = if ordinal == column then room else Nothing
   guard (not (isJust retained) || vacancy grid (at+slots) retained > 0)
@@ -1101,7 +1106,7 @@ pageSearch grid paragraphs figures registrations tables widows = do
                 (after,one) <- if turning then do
                   turn <- action
                   spanStrip grid turn group here (s,e,depth) final
-                  else titleStrip grid req group start (s,e,depth) final
+                  else titleStrip grid columns req group start (s,e,depth) final
                 pure (after,one,0)
             let same = ordinal == column
                 waiting = if ordinal < reservedColumn then booked else Nothing

@@ -51,6 +51,50 @@ fn the_fold_before_a_heading_covers_each_source_line_once() {
 }
 
 #[kani::proof]
+#[kani::unwind(4)]
+fn a_moved_heading_clears_the_existing_span() {
+    use super::{HeadingStart, PagePlan, SpanColumns, WritingMode};
+    use crate::axis::block_extent;
+    use crate::region::{BlockHeading, PageGrid};
+    let plan = PagePlan::new(PageGrid::new(8, 4, 6, 4).expect("four columns"));
+    let mut spans = SpanColumns::default();
+    spans.reserved.push((0, 3, 3));
+    let forced: bool = kani::any();
+    let boundary = if forced {
+        HeadingStart::Column
+    } else {
+        HeadingStart::Auto
+    };
+    let size = i32::from(kani::any::<u8>());
+    kani::assume(size > 0 && size < 6);
+    let head = BlockHeading::new(size)
+        .expect("positive")
+        .with_start(boundary);
+    let mode = if kani::any::<bool>() {
+        WritingMode::VerticalRl
+    } else {
+        WritingMode::HorizontalTb
+    };
+    let start = PageSlot {
+        ordinal: 0,
+        used: 5,
+    };
+    let (strip, _) = spans
+        .ordinary_heading(&plan, (head, mode), (start, &[block_extent(8)]))
+        .expect("free column");
+    let retained = !forced && size < 3;
+    let (column, row) = if retained { (1, 3) } else { (3, 0) };
+    kani::assert(
+        strip.at.ordinal == column && strip.at.used == row && strip.after.used == row + size,
+        "jlreq-law-assertion:heading-uses-first-legal-row",
+    );
+    kani::cover!(size == 2 && retained, "jlreq-law-branch:one-line-left");
+    kani::cover!(size == 3 && !forced, "jlreq-law-branch:move-from-foot");
+    kani::cover!(size == 2 && forced, "jlreq-law-branch:require-new-column");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn a_shift_preserves_the_offset_below_the_next_heading() {
     let first: i32 = kani::any();
     let slot: i32 = kani::any();

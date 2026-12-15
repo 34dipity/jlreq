@@ -173,6 +173,13 @@ rule = "2.6.1"
 names = 1
 
 [[site]]
+file = "crates/jlreq-core/src/region/page_plan/spanning/kani_laws.rs"
+item = "a_moved_heading_clears_the_existing_span"
+kind = "mapping"
+rule = "4.1.11"
+names = 2
+
+[[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
 item = "PageGrid::dimensions"
 kind = "mapping"

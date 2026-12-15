@@ -1833,4 +1833,59 @@ private theorem shifted_reference_witness :
     ((shiftedSlot 0 3 3 6).2 ≤ 6 ↔ 3 + 6 ≤ 6 + 3) :=
   shifted_reference 0 3 3 4 6 6 (by decide) (by decide)
 
+/-- Last usable starting row below other headings when the top is occupied. -/
+def headingLimit (lines slots : Nat) (automatic : Bool) : Nat :=
+  if automatic then lines - slots - 1 else 0
+
+/-- A moved heading starts at a free top or leaves at least one row below its block. -/
+theorem heading_limit (lines slots floor : Nat) (automatic : Bool)
+    (possible : slots < lines) :
+    (floor ≤ headingLimit lines slots automatic ↔
+      floor = 0 ∨ (automatic = true ∧ floor + slots < lines)) ∧
+    (headingLimit lines slots automatic + slots < lines) := by
+  cases automatic <;> simp [headingLimit] <;> omega
+
+/-- Two rows fit below three occupied rows on a six-row page. -/
+private theorem heading_limit_witness :
+    (3 ≤ headingLimit 6 2 true ↔ 3 = 0 ∨ (true = true ∧ 3 + 2 < 6)) ∧
+    headingLimit 6 2 true + 2 < 6 :=
+  heading_limit 6 2 3 true (by decide)
+
+/-- Target column when a moved block meets a spanning heading at its destination. -/
+def headingColumn (column boundary lines slots : Nat) (automatic : Bool)
+    (walls : List (Nat × Nat × Nat)) : Nat :=
+  firstOpening column boundary (headingLimit lines slots automatic) walls
+
+/-- The destination has room and the search passes no legal column. -/
+theorem heading_column (column boundary lines slots earlier : Nat) (automatic : Bool)
+    (walls : List (Nat × Nat × Nat)) (start : column ≤ boundary)
+    (possible : slots < lines) (free : reservedRow boundary walls = 0) :
+    column ≤ headingColumn column boundary lines slots automatic walls ∧
+    headingColumn column boundary lines slots automatic walls ≤ boundary ∧
+    reservedRow (headingColumn column boundary lines slots automatic walls) walls + slots < lines ∧
+    (automatic = true ∨ reservedRow (headingColumn column boundary lines slots automatic walls) walls = 0) ∧
+    (earlier < column ∨ headingColumn column boundary lines slots automatic walls ≤ earlier ∨
+      (0 < reservedRow earlier walls ∧
+        (automatic = false ∨ lines ≤ reservedRow earlier walls + slots))) := by
+  unfold headingColumn
+  have placement := first_opening column boundary (headingLimit lines slots automatic) earlier
+    walls start (by omega)
+  obtain ⟨first, last, fits, skipped⟩ := placement
+  refine ⟨first, last, ?_, ?_, ?_⟩
+  · have room := (heading_limit lines slots 0 automatic possible).2
+    omega
+  · cases automatic <;> simp [headingLimit] at fits ⊢
+    exact fits
+  · cases automatic <;> simp [headingLimit] at skipped ⊢ <;> omega
+
+/-- A forced start passes the second occupied column. -/
+private theorem heading_column_witness :
+    1 ≤ headingColumn 1 3 6 2 false [(0,3,3)] ∧
+    headingColumn 1 3 6 2 false [(0,3,3)] ≤ 3 ∧
+    reservedRow (headingColumn 1 3 6 2 false [(0,3,3)]) [(0,3,3)] + 2 < 6 ∧
+    (false = true ∨ reservedRow (headingColumn 1 3 6 2 false [(0,3,3)]) [(0,3,3)] = 0) ∧
+    (2 < 1 ∨ headingColumn 1 3 6 2 false [(0,3,3)] ≤ 2 ∨
+      (0 < reservedRow 2 [(0,3,3)] ∧ (false = false ∨ 6 ≤ reservedRow 2 [(0,3,3)] + 2))) :=
+  heading_column 1 3 6 2 2 false [(0,3,3)] (by decide) (by decide) (by decide)
+
 end Jlreq.PageGrid

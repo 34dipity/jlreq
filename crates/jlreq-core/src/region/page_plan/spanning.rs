@@ -117,6 +117,30 @@ impl SpanColumns {
     }
 
     /// Skip a whole run only after an object fails in the space below its heading.
+    pub(crate) fn ordinary_heading(
+        &self,
+        plan: &PagePlan,
+        head: (super::BlockHeading, WritingMode),
+        (start, depths): (PageSlot, &[crate::axis::BlockExtent]),
+    ) -> Option<(super::LineSpace, Vec<super::PagePosition>)> {
+        let placed = plan.heading_space(head, start, depths)?;
+        let mut first = self.start(placed.0.at);
+        if first == placed.0.at {
+            return Some(placed);
+        }
+        let (heading, _) = head;
+        while first.used > 0_i32
+            && (heading.start() != HeadingStart::Auto
+                || heading.line_span() >= plan.grid.lines_per_column().checked_sub(first.used)?)
+        {
+            first = self.start(PageSlot {
+                ordinal: self.next_edge(first.ordinal)?,
+                used: 0,
+            });
+        }
+        plan.heading_space(head, first, depths)
+    }
+
     pub(crate) fn suffix(
         &self,
         plan: &PagePlan,

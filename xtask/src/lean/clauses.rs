@@ -255,6 +255,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "reservedRow" => "start",
         "columnRun" => "next_edge",
         "firstOpening" => "next_fit",
+        "headingLimit" | "headingColumn" => "ordinary_heading",
         "headingFoot" => "over",
         "cutSlots" => "slots",
         "headingLeading" => "leading",
@@ -1111,6 +1112,8 @@ fn folding_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.reserved_row", "reservedRow"),
         ("Jlreq.PageGrid.column_run", "columnRun"),
         ("Jlreq.PageGrid.first_opening", "firstOpening"),
+        ("Jlreq.PageGrid.heading_limit", "headingLimit"),
+        ("Jlreq.PageGrid.heading_column", "headingColumn"),
     ] {
         require("4.1.11", name, model, |en, ja| {
             en.contains("main text lines are turned back before the heading block")
