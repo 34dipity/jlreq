@@ -2268,7 +2268,7 @@ exported = true
 name = "Jlreq.PageGrid.cut_fit"
 module = "Jlreq.PageGrid"
 statement = "(compact : Bool) (rows slot capacity : Nat) : slot + cutSlots compact rows (capacity - slot) ≤ capacity ↔ slot + 3 ≤ capacity ∨ (slot + 2 = capacity ∧ (rows = 1 ∨ compact = true ∧ rows = 2))"
-type = ""
+type = "∀ (compact : Bool) (rows slot capacity : Nat), Iff (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) slot (Jlreq.PageGrid.cutSlots compact rows (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) capacity slot))) capacity) (Or (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) slot (@OfNat.ofNat.{0} Nat (nat_lit 3) (instOfNatNat (nat_lit 3)))) capacity) (And (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) slot (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2)))) capacity) (Or (@Eq.{1} Nat rows (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (And (@Eq.{1} Bool compact Bool.true) (@Eq.{1} Nat rows (@OfNat.ofNat.{0} Nat (nat_lit 2) (instOfNatNat (nat_lit 2))))))))"
 model = "Jlreq.PageGrid.cutSlots"
 spec = "4.1.10"
 witness = "Jlreq.PageGrid.cut_fit_witness"

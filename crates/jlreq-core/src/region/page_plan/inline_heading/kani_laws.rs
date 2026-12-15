@@ -80,7 +80,7 @@ fn cut_in_rounding_reserves_the_least_number_of_whole_cells() {
     let shape = super::InlineShape {
         heading: InlineHeading::cut_in(),
         cell: block_extent(16),
-        slots: 3,
+        rows: 2,
     };
     let actual = shape.clearance(inline_extent(18), inline_extent(title), inline_extent(252));
     let reserved = ((title + 44) / 18) * 18;
@@ -109,6 +109,46 @@ fn cut_in_rounding_reserves_the_least_number_of_whole_cells() {
     kani::cover!(
         title == 208 && actual.is_none(),
         "jlreq-law-branch:cut-in-no-room"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+fn the_optional_cut_in_exception_uses_exactly_two_free_slots() {
+    let rows: usize = kani::any();
+    let remaining: i32 = kani::any();
+    let short: bool = kani::any();
+    let title = InlineHeading::cut_in();
+    let configured = if short {
+        title.with_compact_foot().expect("cut-in")
+    } else {
+        title
+    };
+    let span = configured.slots(rows, remaining);
+    kani::assert(
+        (span <= remaining)
+            == (remaining >= 3 || (remaining == 2 && (rows == 1 || short && rows == 2))),
+        "jlreq-law-assertion:cut-in-fit",
+    );
+    kani::assert(
+        (span == 2) == (rows == 1 || (rows == 2 && short && remaining == 2)),
+        "jlreq-law-assertion:compact-exception",
+    );
+    kani::cover!(
+        span == 2 && remaining == 2 && rows == 2,
+        "jlreq-law-branch:compact"
+    );
+    kani::cover!(
+        span == 3 && remaining == 2 && rows == 2,
+        "jlreq-law-branch:move"
+    );
+    kani::cover!(
+        span == 3 && remaining == 3 && rows == 2 && short,
+        "jlreq-law-branch:regular"
+    );
+    kani::cover!(
+        span == 3 && remaining == 2 && rows == 3 && short,
+        "jlreq-law-branch:too-many-rows"
     );
     kani::cover!(true, "jlreq-law-reached");
 }

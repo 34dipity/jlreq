@@ -246,6 +246,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "closingHeight" => "closing_height",
         "runInLine" => "prefix",
         "cutRows" => "row_count",
+        "cutSlots" => "slots",
         "headingLeading" => "leading",
         "headingFits" => "fits",
         "dimensions" => "dimensions",
@@ -1050,6 +1051,7 @@ const GRID_PROGRESSION: [(&str, &str); 4] = [
 fn cut_in_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for (name, model) in [
         ("Jlreq.PageGrid.cut_partition", "cutRows"),
+        ("Jlreq.PageGrid.cut_fit", "cutSlots"),
         ("Jlreq.PageGrid.cut_clearance", "cutMeasure"),
     ] {
         require("4.1.10", name, model, |en, ja| {
@@ -1065,6 +1067,8 @@ fn cut_in_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
                 && ja.contains("3行取りの中央に配置し")
                 && en.contains("One cut-in heading is not set across two pages or two columns.")
                 && ja.contains("2つの段にまたがって配置してはならない")
+                && en.contains("only two lines of kihon-hanmen are left for the heading")
+                && ja.contains("2行分の領域で配置する方法もある")
         });
     }
 }

@@ -1505,4 +1505,24 @@ private theorem cut_clearance_witness :
       cutMeasure 18 80 < (18 + 1) / 2 + 80 + 2 * 18 :=
   cut_clearance 18 80 (by decide)
 
+/-- At the column foot the optional exception applies only to two heading lines. -/
+def cutSlots (compact : Bool) (rows remaining : Nat) : Nat :=
+  if rows = 1 ∨ (compact = true ∧ rows = 2 ∧ remaining = 2) then 2 else 3
+
+/-- Either every reserved slot remains in the column or the entire group must move. -/
+theorem cut_fit (compact : Bool) (rows slot capacity : Nat) :
+    slot + cutSlots compact rows (capacity - slot) ≤ capacity ↔
+      slot + 3 ≤ capacity ∨
+      (slot + 2 = capacity ∧ (rows = 1 ∨ compact = true ∧ rows = 2)) := by
+  unfold cutSlots
+  by_cases enabled : compact = true
+  · split <;> simp_all <;> omega
+  · split <;> simp_all <;> omega
+
+/-- Two heading lines can occupy the last two slots with the exception enabled. -/
+private theorem cut_fit_witness :
+    2 + cutSlots true 2 (4 - 2) ≤ 4 ↔
+      2 + 3 ≤ 4 ∨ (2 + 2 = 4 ∧ (2 = 1 ∨ true = true ∧ 2 = 2)) :=
+  cut_fit true 2 2 4
+
 end Jlreq.PageGrid

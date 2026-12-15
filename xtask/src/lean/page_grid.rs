@@ -267,6 +267,9 @@ def marginOrigin (left top : Bool) (width height inset gap advance depth : Nat) 
 def spreadSide (vertical : Bool) (page : Nat) : Nat × Bool :=
   (page / 2, if vertical then decide (page % 2 = 1) else decide (page % 2 = 0))
 
+def cutSlots (compact : Bool) (rows remaining : Nat) : Nat :=
+  if rows = 1 ∨ (compact = true ∧ rows = 2 ∧ remaining = 2) then 2 else 3
+
 def cutRows (count : Nat) : Nat :=
   if count ≤ 6 then 1 else if count ≤ CUT_LAST then 2 else 3
 
@@ -1280,6 +1283,8 @@ const INLINE_LINES: &str = r#"
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InlineHeading {
     cut: bool,
+    compact: bool,
+    spacing: Option<(InlineExtent, BlockExtent)>,
     gap: Option<InlineExtent>,
 }
 
@@ -1288,6 +1293,8 @@ impl InlineHeading {
     pub const fn run_in() -> Self {
         Self {
             cut: false,
+            compact: false,
+            spacing: None,
             gap: None,
         }
     }
@@ -1296,6 +1303,8 @@ impl InlineHeading {
     pub const fn cut_in() -> Self {
         Self {
             cut: true,
+            compact: false,
+            spacing: None,
             gap: None,
         }
     }
@@ -1303,6 +1312,54 @@ impl InlineHeading {
     #[must_use]
     pub const fn is_cut_in(self) -> bool {
         self.cut
+    }
+
+    pub const fn with_compact_foot(mut self) -> Result<Self, InputError> {
+        if !self.cut {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "only a cut-in heading can occupy multiple slots",
+            ));
+        }
+        self.compact = true;
+        Ok(self)
+    }
+
+    #[must_use]
+    pub const fn uses_compact_foot(self) -> bool {
+        self.compact
+    }
+
+    pub const fn with_cut_in_spacing(
+        mut self,
+        indent: InlineExtent,
+        line_gap: BlockExtent,
+    ) -> Result<Self, InputError> {
+        if !self.cut || indent.is_negative() || line_gap.is_negative() {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "a cut-in heading needs a nonnegative indent and line gap",
+            ));
+        }
+        self.spacing = Some((indent, line_gap));
+        Ok(self)
+    }
+
+    #[must_use]
+    pub const fn cut_in_spacing(self) -> Option<(InlineExtent, BlockExtent)> {
+        self.spacing
+    }
+
+    const fn slots(self, rows: usize, remaining: i32) -> i32 {
+        if !self.cut {
+            1_i32
+        } else if rows == 1 || (self.compact && rows == 2 && remaining == 2_i32) {
+            2_i32
+        } else {
+            3_i32
+        }
     }
 
     const fn row_count(self, count: usize) -> usize {
@@ -1321,16 +1378,9 @@ impl InlineHeading {
         if range.end != range.start.checked_add(per_row)?.min(count) || range.is_empty() {
             return None;
         }
-        let slots = if !self.cut {
-            1_i32
-        } else if rows == 1 {
-            2_i32
-        } else {
-            3_i32
-        };
         Some(InlineShape {
             heading: self,
-            slots,
+            rows,
             cell: text.size().block(),
         })
     }
@@ -1373,7 +1423,7 @@ impl InlineHeading {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct InlineShape {
     heading: InlineHeading,
-    slots: i32,
+    rows: usize,
     cell: BlockExtent,
 }
 
@@ -1392,12 +1442,16 @@ impl InlineShape {
                 BlockExtent::zero(),
             ));
         }
-        let indent = em.half_rounded_up();
+        let (indent, gap) = heading.spacing.unwrap_or_else(|| {
+            (
+                em.half_rounded_up(),
+                self.cell.half_rounded_up().half_rounded_up(),
+            )
+        });
         let start = indent.checked_add(advance)?;
         let required = heading.prefix(em, start, measure)?;
         let cells = required.covering_cells(em, InlineExtent::zero())?;
         let occupied = em.grid_span(cells, InlineExtent::zero())?;
-        let gap = self.cell.half_rounded_up().half_rounded_up();
         (occupied < measure).then_some((occupied, indent, gap))
     }
 }
@@ -1443,7 +1497,9 @@ impl PagePlan {
         rows: &[(InlineExtent, BlockExtent)],
     ) -> Option<(LineSpace, Vec<PagePosition>)> {
         let (shape, mode) = head;
-        let room = block_extent(self.grid.em()).grid_span(shape.slots, self.grid.line_gap())?;
+        let remaining = self.grid.lines_per_column().checked_sub(at.used)?;
+        let slots = shape.heading.slots(shape.rows, remaining);
+        let room = block_extent(self.grid.em()).grid_span(slots, self.grid.line_gap())?;
         let (end, measure) = self.fit(at, room)?;
         let advance = rows.iter().map(|row| row.0).max()?;
         let (occupied, indent, gap) =

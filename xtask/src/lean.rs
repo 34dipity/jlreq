@@ -2085,6 +2085,31 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            INLINE_HEADING,
+            "rows == 2 && remaining == 2_i32",
+            "rows == 2 && remaining == 3_i32",
+        ),
+        (
+            INLINE_HEADING,
+            "self.compact && rows == 2",
+            "self.compact || rows == 2",
+        ),
+        (
+            INLINE_HEADING,
+            "self.spacing = Some((indent, line_gap));",
+            "self.spacing = None;",
+        ),
+        (
+            INLINE_HEADING,
+            "shape.heading.slots(shape.rows, remaining)",
+            "shape.heading.slots(shape.rows, 0)",
+        ),
+        (
+            MODEL,
+            "compact = true ∧ rows = 2 ∧ remaining = 2",
+            "compact = true ∧ rows = 2 ∧ remaining = 3",
+        ),
+        (
             MODEL,
             "if count ≤ 6 then 1 else if count ≤ 20 then 2 else 3",
             "if count ≤ 6 then 1 else if count ≤ 21 then 2 else 3",
@@ -2103,11 +2128,7 @@ mod tests {
             "range.start",
         ),
         (INLINE_HEADING, "if rows == 1", "if rows == 2"),
-        (
-            INLINE_HEADING,
-            "let indent = em.half_rounded_up();",
-            "let indent = em;",
-        ),
+        (INLINE_HEADING, "em.half_rounded_up()", "em"),
         (
             INLINE_HEADING,
             "self.cell.half_rounded_up().half_rounded_up()",
