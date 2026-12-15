@@ -5459,12 +5459,13 @@ impl BlockHeading {
 
     fn leading(self, grid: PageGrid, lines: &[BlockExtent]) -> Option<BlockExtent> {
         let mut free = block_extent(grid.em).grid_span(self.span, grid.line_gap)?;
-        let (first, rest) = lines.split_first()?;
+        let (first, mut rest) = lines.split_first()?;
         if !first.is_positive() {
             return None;
         }
         free = free.checked_sub(*first)?;
-        for line in rest {
+        while let Some((line, tail)) = rest.split_first() {
+            rest = tail;
             if !line.is_positive() || free.is_negative() {
                 return None;
             }

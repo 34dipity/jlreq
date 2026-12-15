@@ -6628,6 +6628,22 @@ mod tests {
     }
 
     #[test]
+    fn heading_leading_consumes_every_remaining_line() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/grid/cursor.rs",
+                "rest = tail;",
+                "rest = &[];",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/cursor.rs",
+                "free = free.checked_sub(grid.line_gap)?.checked_sub(*line)?;",
+                "free = free.checked_sub(*line)?;",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
