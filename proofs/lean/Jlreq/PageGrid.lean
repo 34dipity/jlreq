@@ -1716,4 +1716,8 @@ private theorem column_run_witness :
         reservedRow 3 [(0,7,2),(1,4,3)] = reservedRow 1 [(0,7,2),(1,4,3)]) :=
   column_run 1 8 3 [(0,7,2),(1,4,3)] (by decide) (by decide)
 
+/-- Try a carried note with a fresh separator under the active headings. -/
+def carriedNote (em gap free column depth : Nat) (walls : List (Nat × Nat × Nat)) : Option Nat :=
+  admitNote true free (span em (reservedRow column walls) gap) gap depth
+
 end Jlreq.PageGrid

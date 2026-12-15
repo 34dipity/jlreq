@@ -5548,6 +5548,52 @@ mod tests {
     }
 
     #[test]
+    fn carried_notes_require_a_fresh_separator_below_each_heading() {
+        grid_rejects(&[
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "admitNote true free (span em (reservedRow column walls) gap) gap depth",
+                "admitNote false free (span em (reservedRow column walls) gap) gap depth",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "span em (reservedRow column walls) gap",
+                "span em 0 gap",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "(reservedRow column walls) gap) gap depth",
+                "(reservedRow column walls) 0) gap depth",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "out.at.used == 0_i32 && out.remaining.is_none()",
+                "out.at.used != 0_i32 && out.remaining.is_none()",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "spans.carry(self, out.at, out.remaining)?",
+                "spans.carry(self, out.at, None)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "out.slack = out.slack.checked_add(cost)?;",
+                "out.slack = cost;",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "out.remaining = Some(left);",
+                "out.remaining = Some(before);",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "self.insert_note_line(&mut out, (position, line), spans)?;",
+                "self.insert_note_line(&mut out, (position, line), &SpanColumns::default())?;",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
