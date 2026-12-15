@@ -13,6 +13,7 @@ type widow = No_widow | Minimum_clusters of int
 type t = {
   text : Model.shaped_text;
   line_extent : int;
+  on_grid : bool;
   breaks : break_opportunity array;
   constructs : Construct.t array;
   tab_stops : tab_stop array;

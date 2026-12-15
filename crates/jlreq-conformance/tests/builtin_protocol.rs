@@ -4616,19 +4616,29 @@ fn wire_document_requires_four_ascii_hex_digits_after_each_unicode_escape() -> i
 fn page_mark(mode: &str, start: usize, end: usize, count: usize) -> Value {
     let mut request = page_request(mode, [8, 5, 4, 1], [4, 0]);
     let mut block = wrap_paragraph(3);
-    let clusters = (0..count)
-        .map(|i| json!({"range":[3*i,3*i+3],"advance":3}))
+    let source = "※".repeat(count);
+    let starts = source.char_indices().map(|(i, _)| i);
+    let clusters = starts
+        .clone()
+        .zip(starts.skip(1).chain([source.len()]))
+        .map(|(a, b)| json!({"range":[a,b],"advance":3}))
         .collect::<Vec<_>>();
-    let annotation = json!({"source":"※".repeat(count),"size":{"inline":3,"block":3},"frame":"full-em","clusters":clusters});
-    block["text"]["breaks"] = json!([]);
-    block["text"]["constructs"] =
-        json!([{"kind":"reference-mark","range":[start,end],"annotation":annotation}]);
-    request["blocks"] = json!([block]);
+    let annotation = json!({"source":source,"size":{"inline":3,"block":3},"frame":"full-em","clusters":clusters});
+    if let Some(text) = block.get_mut("text").and_then(Value::as_object_mut) {
+        text.insert("breaks".into(), json!([]));
+        text.insert(
+            "constructs".into(),
+            json!([{"kind":"reference-mark","range":[start,end],"annotation":annotation}]),
+        );
+    }
+    if let Some(fields) = request.as_object_mut() {
+        fields.insert("blocks".into(), json!([block]));
+    }
     request
 }
 
 #[test]
-fn wire_document_aligns_interlinear_marks_inside_the_line() -> io::Result<()> {
+fn wire_document_aligns_interlinear_marks_inside_the_line() {
     for mode in ["horizontal-tb", "vertical-rl"] {
         for (range, count, alignment, indent, origin) in [
             (0..6, 1, "justify", 0, 13),
@@ -4641,7 +4651,7 @@ fn wire_document_aligns_interlinear_marks_inside_the_line() -> io::Result<()> {
             let mut request = page_mark(mode, range.start, range.end, count);
             request["blocks"][0]["text"]["alignment"] = json!(alignment);
             request["blocks"][0]["text"]["first_line_indent"] = json!(indent);
-            let body = document_body("page-mark", &request)?;
+            let body = document_body("page-mark", &request).expect("aligned page mark");
             let marks = &body["lines"][0]["line"]["attachments"];
             for i in 0..count {
                 assert_eq!(
@@ -4652,7 +4662,6 @@ fn wire_document_aligns_interlinear_marks_inside_the_line() -> io::Result<()> {
             }
         }
     }
-    Ok(())
 }
 
 #[test]

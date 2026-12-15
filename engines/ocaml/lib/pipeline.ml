@@ -2457,14 +2457,14 @@ let ornamented_attachments (paragraph : Paragraph.t) ~(line_start : int) ~(line_
     (fun construct_ordinal (construct : Construct.t) ->
       let annotation =
         match construct.Construct.kind with
-        | Construct.Script { annotation } | Construct.Reference_mark { annotation } ->
-          Some annotation
+        | Construct.Script { annotation } -> Some (annotation, false)
+        | Construct.Reference_mark { annotation } -> Some (annotation, paragraph.Paragraph.on_grid)
         | Construct.Ruby _ | Construct.Tate_chu_yoko | Construct.Warichu | Construct.Formula
         | Construct.Emphasis_dots _ | Construct.Furiwake _ | Construct.Jidori _ -> None
       in
       match annotation with
       | None -> ()
-      | Some text ->
+      | Some (text, align_end) ->
         let first, last = construct.Construct.range in
         let low = max line_start (Paragraph.cluster_index_at_or_after paragraph first) in
         let high = min line_end (Paragraph.cluster_index_at_or_after paragraph last) in
@@ -2478,7 +2478,11 @@ let ornamented_attachments (paragraph : Paragraph.t) ~(line_start : int) ~(line_
               (fun total (cluster : Model.cluster) -> total +| i64 cluster.advance)
               0L text.Model.clusters
           in
-          let start = inlines.(low - line_start) +| Num.div_trunc (base -| reading) 2L in
+          let start =
+            if align_end then
+              Int64.max 0L (inlines.(high - 1 - line_start) +| i64 advances.(high - 1 - line_start) -| reading)
+            else inlines.(low - line_start) +| Num.div_trunc (base -| reading) 2L
+          in
           let cursor = ref start in
           Array.iter
             (fun (cluster : Model.cluster) ->

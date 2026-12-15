@@ -2037,7 +2037,7 @@ let paginated_response grid geometry paragraphs pictures footnotes tables =
        let render index steps =
          let key,heading,paragraph,style,_ = sources.(index) in
          let cuts = Array.of_list (List.map (fun step -> step.slice_start,step.slice_end,step.available) steps) in
-         let output = Pipeline.render_measures paragraph style cuts in
+         let output = Pipeline.render_measures {paragraph with Paragraph.on_grid = true} style cuts in
          let picture ordinal (pic,at) =
            let side,_,_ = Option.value ~default:("inline-start",None,9) pic.wrap in
            let inset = if String.equal side "inline-start" then 0 else grid.measure - pic.dimensions.Model.inline in

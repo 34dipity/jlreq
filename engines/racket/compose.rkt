@@ -3016,14 +3016,20 @@
           (for/fold ([sum : Integer 0]) ([step : Natural (in-range span)]
                                          #:when (< (+ offset step) count))
             (chk+ sum (vector-ref designed (+ offset step))))))
+    (define end-aligned?
+      (and (current-measures)
+           (for/or : Boolean ([structure : construct (in-list (paragraph-constructs para))]
+                              [index : Natural (in-naturals)])
+             (and (= index (attachment-construct found)) (eq? (construct-kind structure) 'reference-mark)))))
     (define start
-      (if (zero? span)
-          (attachment-offset found)
-          (chk+ (div-trunc (chk- across (attachment-whole found)) 2) (attachment-offset found))))
+      (cond
+        [(zero? span) cursor]
+        [end-aligned? (max 0 (chk- (chk+ cursor across) (attachment-whole found)))]
+        [else (chk+ cursor (div-trunc (chk- across (attachment-whole found)) 2))]))
     (attached (attachment-construct found)
               (attachment-start found)
               (attachment-end found)
-              (chk+ cursor start)
+              (chk+ start (attachment-offset found))
               (if vertical?
                   (chk+ block-origin (extent-block size))
                   (chk- block-origin (extent-block size)))

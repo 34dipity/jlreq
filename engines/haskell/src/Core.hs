@@ -2,7 +2,7 @@
 --
 -- SPDX-License-Identifier: MIT OR Apache-2.0
 {-# LANGUAGE OverloadedStrings #-}
-module Core (layout, Candidate (..), choices, renderAt, measure, measuredHeight, lineCost, slice) where
+module Core (layout, Candidate (..), choices, renderAt, renderPageAt, measure, measuredHeight, lineCost, slice) where
 
 import Data.List (find, minimumBy, sortOn)
 import qualified Data.Map.Strict as Map
@@ -96,7 +96,13 @@ choices req atoms = filter permitted candidates
           _ -> False
 
 renderAt :: Request -> [Atom] -> (Unit,[Line],[Diagnostic]) -> (Int,Int) -> (Unit,[Line],[Diagnostic])
-renderAt req atoms (blockOrigin,ls,ds) (s,e) = (blockOrigin+height,ls ++ [line],ds ++ contradictions ++ overfull)
+renderAt = renderWith False
+
+renderPageAt :: Request -> [Atom] -> (Unit,[Line],[Diagnostic]) -> (Int,Int) -> (Unit,[Line],[Diagnostic])
+renderPageAt = renderWith True
+
+renderWith :: Bool -> Request -> [Atom] -> (Unit,[Line],[Diagnostic]) -> (Int,Int) -> (Unit,[Line],[Diagnostic])
+renderWith onGrid req atoms (blockOrigin,ls,ds) (s,e) = (blockOrigin+height,ls ++ [line],ds ++ contradictions ++ overfull)
   where
     selected = slice atoms s e
     geometry = measure req atoms selected s e True
@@ -106,7 +112,21 @@ renderAt req atoms (blockOrigin,ls,ds) (s,e) = (blockOrigin+height,ls ++ [line],
     origin = case requestAlignment req of Center -> delta `quot` 2; End -> delta; _ -> 0
     sign = if requestWritingMode req == VerticalRl then -1 else 1
     placed = map (place sign origin blockOrigin) (measuredPlacements geometry)
-    attachments = map (attach sign origin blockOrigin) (measuredAttachments geometry)
+    marks = measuredAttachments geometry
+    attachments = map (attach sign origin blockOrigin . align) marks
+    align a = case Map.lookup (attachmentConstruct a) displacements of
+      Just d -> a { attachmentInline=attachmentInline a+d }
+      Nothing -> a
+    starts = Map.fromListWith min [(attachmentConstruct a,attachmentInline a) | a <- marks]
+    displacements
+      | not onGrid = Map.empty
+      | otherwise = Map.fromList
+          [(i,max (-origin) (foldl max first rest-total)-start)
+          | (i,ReferenceMark r shape) <- zip [0..] (requestConstructs req)
+          , Just start <- [Map.lookup i starts]
+          , let ends = [placementInline p+placementAdvance p | p <- measuredPlacements geometry, contains r (placementRange p)]
+          , first:rest <- [ends]
+          , let total = sum (map clusterAdvance (shapedClusters shape))]
     line = Line (Range s e) (clamp32 origin) (clamp32 (sign*blockOrigin)) (clamp32 extent) (clamp32 height) placed attachments (concatMap atomTrims selected)
     contradictions = [Diagnostic "layout.frame-contradicts-advance" Warning (Just (atomRange a)) "3.1.2" | a <- selected, atomClass a `elem` [1,2,5,6,7], atomFrame a == FullEm, atomRaw a <= parts (sizeInline (atomSize a)) 360]
     overfull = [Diagnostic "layout.overfull" Warning (Just (Range s e)) "3.8.1" | extent > requestLineExtent req]

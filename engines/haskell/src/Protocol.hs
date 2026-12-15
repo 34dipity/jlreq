@@ -1251,7 +1251,7 @@ paginatedResponse compose grid geometry paragraphs figures footnotes tables =
               in position col at (if side == "inline-start" then 0 else pageMeasure grid-breadth) depth
                    [("block_id",StringValue (plateId pic)),("illustration",meta)]
             row (origin,acc,ds,linesSoFar) (PageCut s e col at inset width new _ parts) =
-              let (next,ls,more) = Core.renderAt (req {requestLineExtent=width}) atoms (origin,[],[]) (s,e)
+              let (next,ls,more) = Core.renderPageAt (req {requestLineExtent=width}) atoms (origin,[],[]) (s,e)
                   fields one = [("block_id",StringValue key),("line",lineJson one)] ++
                                [("measure",Number width) | shared || any (isJust . wrapSpec) figures]
                   body = [position col at inset (pageEm grid) (fields one) | one <- ls]

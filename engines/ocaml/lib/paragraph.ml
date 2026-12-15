@@ -42,6 +42,7 @@ type widow =
 type t = {
   text : Model.shaped_text;
   line_extent : int;
+  on_grid : bool;
   breaks : break_opportunity array;
   constructs : Construct.t array;
   tab_stops : tab_stop array;
@@ -353,6 +354,7 @@ let build ~(text : Model.shaped_text) ~(line_extent : int)
   {
     text;
     line_extent;
+    on_grid = false;
     breaks = Array.of_list breaks;
     constructs;
     tab_stops = Array.of_list tab_stops;
