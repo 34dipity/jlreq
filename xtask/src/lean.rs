@@ -3777,18 +3777,21 @@ mod tests {
             "plan.relative_space(bottom, row.slot) >= picture.size().block()",
             "plan.relative_space(bottom, row.slot) > picture.size().block()",
         ),
-        ("self.shift = Some(row.slot);", "self.shift = None;"),
         (
-            "used.used.checked_sub(row.slot)?",
-            "used.used.checked_add(row.slot)?",
+            "self.shift = Some((row.slot, floor));",
+            "self.shift = None;",
+        ),
+        (
+            "self.state.spans.suffix(plan, used, row.slot)?",
+            "self.state.spans.suffix(plan, used, 0)?",
         ),
         (
             "s.at.ordinal == source && s.at.used >= first",
             "s.at.ordinal == source && s.at.used > first",
         ),
         (
-            "step.at.used.checked_sub(first)?",
-            "step.at.used.checked_add(first)?",
+            "step.at.shifted(first, floor)?",
+            "step.at.shifted(first, 0)?",
         ),
         (
             "self.state.booked = Some(after)",
@@ -5615,6 +5618,37 @@ mod tests {
                 "proofs/lean/Jlreq/PageGrid.lean",
                 "firstOpening (columnRun column boundary walls) boundary last walls",
                 "firstOpening boundary boundary last walls",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn a_shift_requires_the_destination_floor_and_room() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/page_plan.rs",
+                "let offset = self.used.checked_sub(first)?;",
+                "let offset = self.used.checked_add(first)?;",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan.rs",
+                "floor.checked_add(offset)?",
+                "floor.checked_sub(offset)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "let floor = self.start(at.next()?).used;",
+                "let floor = at.next()?.used;",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "after.used <= plan.grid.lines_per_column()",
+                "after.used < plan.grid.lines_per_column()",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "floor + (slot - first)",
+                "floor + slot + first",
             ),
         ]);
     }

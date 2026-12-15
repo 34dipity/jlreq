@@ -1682,16 +1682,18 @@ let place_plate grid columns source final flow pic =
     let after = used+slots in
     (column,after,total,[],limits,prior,keep && after < grid.capacity,room,split),[],None,
       price,draw column top "after-reference",shift
-  else match List.find_opt (fun (at,_,_) -> height <= bottom-at*step) trail with
-    | Some (at,i,before) when free*pic.outside >= (height-free)*pic.inside ->
+  else
+    let floor = span_floor columns (column+1) in
+    match List.find_opt (fun (at,_,_) -> height <= bottom-at*step) trail with
+    | Some (at,i,before) when free*pic.outside >= (height-free)*pic.inside && floor+used-at <= grid.capacity ->
       let running = i = source && not final in
       let short = List.length (List.filter (fun (n,j,_) -> j = i && n >= at) trail) < grid.widow_lines in
       let until = before + grid.widow_lines in
       let pending = if before <> 0 && running && until > total then until::limits else limits in
       let orphan = if before <> 0 && before < grid.orphan_lines then 1_000_000_000 else 0 in
       let widow = if before <> 0 && not running && short then 1_000_000_000 else 0 in
-      (column+1,used-at,total,[],pending,prior,keep,None,split),[],None,
-        add_space price (orphan + widow),draw column (bottom-height) "column-foot",Some at
+      (column+1,floor+used-at,total,[],pending,prior,keep,None,split),[],None,
+        add_space price (orphan + widow),draw column (bottom-height) "column-foot",Some (at,floor)
     | _ ->
     let rec defer target =
       let first = span_floor columns target in
@@ -1703,10 +1705,10 @@ let place_plate grid columns source final flow pic =
 let move_suffix ordinal shift rows =
   match shift with
   | None -> rows
-  | Some at ->
+  | Some (at,floor) ->
     List.map (fun (i,cut) ->
       if cut.absolute = ordinal && cut.row >= at then
-        i,{cut with absolute=ordinal+1;row=cut.row-at}
+        i,{cut with absolute=ordinal+1;row=floor+cut.row-at}
       else i,cut) rows
 
 let page_search grid inputs registrations tables =

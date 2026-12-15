@@ -117,6 +117,17 @@ impl SpanColumns {
     }
 
     /// Skip a whole run only after an object fails in the space below its heading.
+    pub(crate) fn suffix(
+        &self,
+        plan: &PagePlan,
+        at: PageSlot,
+        first: i32,
+    ) -> Option<(i32, PageSlot)> {
+        let floor = self.start(at.next()?).used;
+        let after = at.shifted(first, floor)?;
+        (after.used <= plan.grid.lines_per_column()).then_some((floor, after))
+    }
+
     pub(crate) fn next_fit(
         &self,
         at: PageSlot,

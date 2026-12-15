@@ -238,6 +238,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "pictureRoom" => "relative_space",
         "pictureStream" => "collect",
         "displacedSlot" => "extend",
+        "shiftedSlot" => "shifted",
         "reserveNotes" => "reserve_notes",
         "carriedNote" => "insert_note_line",
         "admitNote" => "note_room",
@@ -1307,6 +1308,7 @@ fn illustration_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.picture_registration", "pictureStream"),
         ("Jlreq.PageGrid.picture_count", "pictureStream"),
         ("Jlreq.PageGrid.shifted_suffix", "displacedSlot"),
+        ("Jlreq.PageGrid.shifted_reference", "shiftedSlot"),
     ] {
         require("4.3.5", name, model, |en, ja| {
             ordered_passages(

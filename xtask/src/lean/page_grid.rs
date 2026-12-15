@@ -230,6 +230,17 @@ impl SpanColumns {
             .min()
     }
 
+    pub(crate) fn suffix(
+        &self,
+        plan: &PagePlan,
+        at: PageSlot,
+        first: i32,
+    ) -> Option<(i32, PageSlot)> {
+        let floor = self.start(at.next()?).used;
+        let after = at.shifted(first, floor)?;
+        (after.used <= plan.grid.lines_per_column()).then_some((floor, after))
+    }
+
     pub(crate) fn next_fit(
         &self,
         at: PageSlot,
@@ -875,6 +886,9 @@ def pictureRoom (edge em gap limit slot : Nat) : Nat :=
 
 def displacedSlot (column first slot : Nat) : Nat × Nat :=
   (column + 1, slot - first)
+
+def shiftedSlot (column first floor slot : Nat) : Nat × Nat :=
+  (column + 1, floor + (slot - first))
 
 def movableOrigin (edge depth : Nat) (origins : List Nat) : Option Nat :=
   origins.find? (fun start => decide (start + depth ≤ edge))
@@ -1665,6 +1679,14 @@ impl PageSlot {
         Some(Self {
             ordinal: self.ordinal.checked_add(1)?,
             used: 0,
+        })
+    }
+
+    pub(crate) fn shifted(self, first: i32, floor: i32) -> Option<Self> {
+        let offset = self.used.checked_sub(first)?;
+        Some(Self {
+            used: floor.checked_add(offset)?,
+            ..self.next()?
         })
     }
 }

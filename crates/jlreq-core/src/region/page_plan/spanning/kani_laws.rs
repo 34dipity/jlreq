@@ -51,6 +51,49 @@ fn the_fold_before_a_heading_covers_each_source_line_once() {
 }
 
 #[kani::proof]
+fn a_shift_preserves_the_offset_below_the_next_heading() {
+    let first: i32 = kani::any();
+    let slot: i32 = kani::any();
+    let floor: i32 = kani::any();
+    let ordinal: usize = kani::any();
+    kani::assume(first >= 0 && slot >= first && floor >= 0);
+    let at = PageSlot {
+        ordinal,
+        used: slot,
+    };
+    let moved = at.shifted(first, floor);
+    let target = i64::from(floor) + i64::from(slot) - i64::from(first);
+    let fits = ordinal < usize::MAX && target <= i64::from(i32::MAX);
+    kani::assert(
+        moved.is_some() == fits,
+        "jlreq-law-assertion:shift-rejects-exactly-unrepresentable-destinations",
+    );
+    if let Some(row) = moved {
+        kani::assert(
+            row.ordinal == ordinal + 1 && i64::from(row.used) == target,
+            "jlreq-law-assertion:shift-preserves-offset-below-reservation",
+        );
+        kani::cover!(
+            floor > 0 && slot == first && row.used == floor,
+            "jlreq-law-branch:first-displaced-row"
+        );
+        kani::cover!(
+            floor > 0 && row.used > floor,
+            "jlreq-law-branch:later-displaced-row"
+        );
+    }
+    kani::cover!(
+        target > i64::from(i32::MAX) && moved.is_none(),
+        "jlreq-law-branch:no-row-wrap"
+    );
+    kani::cover!(
+        ordinal == usize::MAX && moved.is_none(),
+        "jlreq-law-branch:no-column-wrap"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(4)]
 fn a_picture_uses_the_first_column_with_enough_free_rows() {
     use super::{PagePlan, SpanColumns};

@@ -952,7 +952,7 @@ plateEntry grid pic ordinal top wherePlaced =
   in (ordinal,Object [("page",Number (page+1)),("column",Number col),("x",Number x),("y",Number y),
                        ("block_id",StringValue (plateId pic)),("illustration",meta)])
 
-type PlateFlow = (SpreadState,Unit,[PlacedRow],Maybe Integer)
+type PlateFlow = (SpreadState,Unit,[PlacedRow],Maybe (Integer,Integer))
 
 enterBooking :: PageGrid -> PlateFlow -> PlateFlow
 enterBooking grid (((_,slot,total,bands,limits,_,_,room,_),_,Just (col,next)),fee,rows,shift) =
@@ -977,6 +977,7 @@ placePlate grid columns index final flow pic =
       enough (at,_,_) = bottom-at*step >= height
       endSlot = used + slots
       penalty = 1000000000
+      floorSlot = spanFloor columns (col+1)
       next target =
         let start = spanFloor columns target
         in if start > 0 && start+slots > columnLines grid
@@ -987,22 +988,22 @@ placePlate grid columns index final flow pic =
     then (((col,endSlot,total,[],limits,prior,keep && endSlot < columnLines grid,room,split),[],Nothing),
           fee,draw col top "after-reference",shift)
     else case filter enough trail of
-      (at,source,before):_ | moves ->
+      (at,source,before):_ | moves && floorSlot+used-at <= columnLines grid ->
         let short = length [() | (n,i,_) <- trail, n >= at, i == source] < widowLines grid
             open = source == index && not final
             untilLine = before + widowLines grid
             pending = [untilLine | before > 0 && open && untilLine > total] ++ limits
             orphan = if before > 0 && before < orphanLines grid then penalty else 0
             widow = if before > 0 && not open && short then penalty else 0
-        in (((col+1,used-at,total,[],pending,prior,keep,Nothing,split),[],Nothing),
-            fee+orphan+widow,draw col (bottom-height) "column-foot",Just at)
+        in (((col+1,floorSlot+used-at,total,[],pending,prior,keep,Nothing,split),[],Nothing),
+            fee+orphan+widow,draw col (bottom-height) "column-foot",Just (at,floorSlot))
       _ -> next (col+1)
 
-moveSuffix :: Integer -> Maybe Integer -> [(Int,PageCut)] -> [(Int,PageCut)]
+moveSuffix :: Integer -> Maybe (Integer,Integer) -> [(Int,PageCut)] -> [(Int,PageCut)]
 moveSuffix _ Nothing rows = rows
-moveSuffix ordinal (Just start) rows =
+moveSuffix ordinal (Just (start,floorSlot)) rows =
   let relocate (i,PageCut s e col at x w pics notes entries)
-        | col == ordinal && at >= start = (i,PageCut s e (col+1) (at-start) x w pics notes entries)
+        | col == ordinal && at >= start = (i,PageCut s e (col+1) (floorSlot+at-start) x w pics notes entries)
       relocate item = item
   in map relocate rows
 

@@ -91,7 +91,7 @@ struct Work<'a> {
 struct Advance {
     state: State,
     step: Step,
-    shift: Option<i32>,
+    shift: Option<(i32, i32)>,
     fold: Option<BodyFold>,
     cost: SearchCost,
     space: u128,
@@ -217,16 +217,17 @@ impl Advance {
                 .rev()
                 .copied()
                 .find(|row| plan.relative_space(bottom, row.slot) >= picture.size().block())
+                .and_then(|row| {
+                    let (floor, after) = self.state.spans.suffix(plan, used, row.slot)?;
+                    Some((row, floor, after))
+                })
         } else {
             None
         };
-        let at = if let Some(row) = first {
+        let at = if let Some((row, floor, after)) = first {
             self.split_cost(plan, row)?;
-            self.shift = Some(row.slot);
-            self.state.at = PageSlot {
-                used: used.used.checked_sub(row.slot)?,
-                ..used.next()?
-            };
+            self.shift = Some((row.slot, floor));
+            self.state.at = after;
             self.state.remaining = None;
             PageSlot {
                 used: row.slot,
@@ -303,18 +304,14 @@ impl Path {
             }
         }
         steps.push(edge.step.clone());
-        if let Some(first) = edge.shift {
+        if let Some((first, floor)) = edge.shift {
             let source = edge.step.at.ordinal;
             for step in steps
                 .iter_mut()
                 .rev()
                 .take_while(|s| s.at.ordinal == source && s.at.used >= first)
             {
-                let start = step.at.used.checked_sub(first)?;
-                step.at = PageSlot {
-                    used: start,
-                    ..step.at.next()?
-                };
+                step.at = step.at.shifted(first, floor)?;
             }
         }
         Some(Self {

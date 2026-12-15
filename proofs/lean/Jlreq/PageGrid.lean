@@ -1805,4 +1805,32 @@ private theorem first_opening_witness :
       2 < reservedRow 3 [(0,7,2),(1,4,3)]) :=
   first_opening 1 8 2 3 [(0,7,2),(1,4,3)] (by decide) (by decide)
 
+/-- Translate the suffix to the first free row below any spanning heading. -/
+def shiftedSlot (column first floor slot : Nat) : Nat × Nat :=
+  (column + 1, floor + (slot - first))
+
+/-- Translation keeps row offsets and fits precisely when the whole suffix fits. -/
+theorem shifted_reference (column first floor slot stop limit : Nat)
+    (after : first ≤ slot) (before : slot < stop) :
+    shiftedSlot column first floor first = (column + 1, floor) ∧
+    shiftedSlot column first 0 slot = displacedSlot column first slot ∧
+    (shiftedSlot column first floor slot).1 = column + 1 ∧
+    (shiftedSlot column first floor slot).2 + first = floor + slot ∧
+    floor ≤ (shiftedSlot column first floor slot).2 ∧
+    (shiftedSlot column first floor slot).2 < (shiftedSlot column first floor stop).2 ∧
+    ((shiftedSlot column first floor stop).2 ≤ limit ↔ floor + stop ≤ limit + first) := by
+  simp [shiftedSlot, displacedSlot]
+  omega
+
+/-- The three displaced rows fit below the three reserved rows. -/
+private theorem shifted_reference_witness :
+    shiftedSlot 0 3 3 3 = (1, 3) ∧
+    shiftedSlot 0 3 0 4 = displacedSlot 0 3 4 ∧
+    (shiftedSlot 0 3 3 4).1 = 1 ∧
+    (shiftedSlot 0 3 3 4).2 + 3 = 3 + 4 ∧
+    3 ≤ (shiftedSlot 0 3 3 4).2 ∧
+    (shiftedSlot 0 3 3 4).2 < (shiftedSlot 0 3 3 6).2 ∧
+    ((shiftedSlot 0 3 3 6).2 ≤ 6 ↔ 3 + 6 ≤ 6 + 3) :=
+  shifted_reference 0 3 3 4 6 6 (by decide) (by decide)
+
 end Jlreq.PageGrid

@@ -2066,7 +2066,7 @@
 (struct page-cut ([source : Natural] [span : BreakRange] [column : Integer] [slot : Integer] [inset : Integer]
                   [measure : Positive-Integer] [images : Images]
                   [notes : (Listof (Pairof Integer marked-line))] [tables : (Listof table-part)] [charge : Integer]
-                  [plates : (Listof placed-picture)] [shift : (Option Integer)]) #:transparent)
+                  [plates : (Listof placed-picture)] [shift : (Option (Pairof Integer Integer))]) #:transparent)
 (struct span-area ([start : Integer] [end : Integer] [stop : Integer]) #:transparent)
 (define-type ColumnCounts (Listof (Pairof Integer Integer)))
 (struct column-history ([loose : ColumnCounts] [fixed : (Option (Pairof Integer Integer))]
@@ -2253,6 +2253,7 @@
   (define (draw [col : Integer] [at : Integer] [label : String]) : page-cut
     (define row (placed-picture pic col at label))
     (struct-copy page-cut cut [plates (append (page-cut-plates cut) (list row))]))
+  (define floor-slot (span-floor state (add1 ordinal)))
   (define first
     (and (>= (* free (picture-outside pic)) (* (- height free) (picture-inside pic)))
          (findf (lambda ([row : movable]) (>= (- bottom (* step (movable-slot row))) height)) trail)))
@@ -2263,7 +2264,7 @@
      (cons (struct-copy page-state state [slot after] [active '()] [trail '()]
                         [keep? (and (page-state-keep? state) (< after (page-grid-lines grid)))])
            (draw ordinal (+ (* step used) (quotient extra 2)) "after-reference"))]
-    [first
+    [(and first (<= (+ floor-slot (- used (movable-slot first))) (page-grid-lines grid)))
      (define at (movable-slot first))
      (define prior (movable-lines first))
      (define index (movable-source first))
@@ -2276,9 +2277,9 @@
      (define pending (if (and open? (> prior 0) (> until (page-state-total state))) (cons until limits) limits))
      (define orphan (if (< 0 prior (page-grid-orphans grid)) 1000000000 0))
      (define widow (if (and (positive? prior) (not open?) short?) 1000000000 0))
-     (cons (struct-copy page-state state [column (add1 ordinal)] [slot (- used at)] [trail '()] [room #f] [pending pending])
+     (cons (struct-copy page-state state [column (add1 ordinal)] [slot (+ floor-slot (- used at))] [trail '()] [room #f] [pending pending])
            (struct-copy page-cut (draw ordinal (- bottom height) "column-foot")
-                        [shift at] [charge (+ orphan widow (page-cut-charge cut))]))]
+                        [shift (cons at floor-slot)] [charge (+ orphan widow (page-cut-charge cut))]))]
     [else
      (let defer : (Pairof page-state page-cut) ([target : Integer (add1 ordinal)])
        (define start (span-floor state target))
@@ -2294,8 +2295,8 @@
   (define rows (append steps (list cut)))
   (if shift
       (for/list : (Listof page-cut) ([row (in-list rows)])
-        (if (and (= (page-cut-column row) (page-cut-column cut)) (>= (page-cut-slot row) shift))
-            (struct-copy page-cut row [column (add1 (page-cut-column row))] [slot (- (page-cut-slot row) shift)])
+        (if (and (= (page-cut-column row) (page-cut-column cut)) (>= (page-cut-slot row) (car shift)))
+            (struct-copy page-cut row [column (add1 (page-cut-column row))] [slot (+ (cdr shift) (- (page-cut-slot row) (car shift)))])
             row))
       rows))
 

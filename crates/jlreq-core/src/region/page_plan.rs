@@ -188,6 +188,14 @@ impl PageSlot {
             used: 0,
         })
     }
+
+    pub(crate) fn shifted(self, first: i32, floor: i32) -> Option<Self> {
+        let offset = self.used.checked_sub(first)?;
+        Some(Self {
+            used: floor.checked_add(offset)?,
+            ..self.next()?
+        })
+    }
 }
 
 impl PagePlan {
