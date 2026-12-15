@@ -2972,6 +2972,166 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn page_geometry_changes() -> [(&'static str, &'static str); 34] {
+        [
+            (
+                "if mode == \"vertical-rl\" then (block, inline) else (inline, block)",
+                "if mode == \"vertical-rl\" then (inline, block) else (inline, block)",
+            ),
+            (
+                "countCells * cell + (countCells - 1) * gap",
+                "countCells * cell + countCells * gap",
+            ),
+            (
+                "ensure (extent <= 2147483647)",
+                "ensure (extent < 2147483647)",
+            ),
+            (
+                "documentField \"invalid page\" $",
+                "documentField \"invalid page em\" $",
+            ),
+            (
+                "\"orphan_minimum_lines\", \"widow_minimum_lines\",\"labels\"",
+                "\"orphan_minimum_lines\", \"widow_minimum_lines\",\"labels\",\"other\"",
+            ),
+            ("\"invalid page \" ++ name", "\"invalid page \" ++ \"em\""),
+            (
+                "field \"characters_per_line\" positive",
+                "field \"characters_per_line\" nonNegative",
+            ),
+            (
+                "field \"column_gap\" nonNegative",
+                "field \"column_gap\" positive",
+            ),
+            (
+                "measure <- gridSpan em characters 0",
+                "measure <- gridSpan em characters 1",
+            ),
+            (
+                "inline <- gridSpan measure columns columnGap",
+                "inline <- gridSpan measure linesPerColumn lineGap",
+            ),
+            (
+                "block <- gridSpan em linesPerColumn lineGap",
+                "block <- gridSpan em columns columnGap",
+            ),
+            (
+                "defaulted key 1 smallPositive fields",
+                "defaulted key 2 smallPositive fields",
+            ),
+            ("integer 1 65535 value", "integer 1 65536 value"),
+            (
+                "orphans <- limit \"orphan_minimum_lines\"",
+                "orphans <- limit \"widow_minimum_lines\"",
+            ),
+            (
+                "documentField \"invalid page labels\" (optional \"labels\" readPageCopy fields)",
+                "documentField \"invalid page labels\" (optional \"label\" readPageCopy fields)",
+            ),
+            (
+                "(\"height\", Number height), (\"line_extent\", Number measure)",
+                "(\"height\", Number width), (\"line_extent\", Number measure)",
+            ),
+            (
+                "PageGrid (mode == \"vertical-rl\") columns linesPerColumn",
+                "PageGrid (mode == \"vertical-rl\") linesPerColumn columns",
+            ),
+            (
+                "(measure + columnGap) (em + lineGap)",
+                "(measure + lineGap) (em + columnGap)",
+            ),
+            (
+                "em measure orphans widows copy",
+                "em measure widows orphans copy",
+            ),
+            (
+                "pure (measure, grid, Just settings)",
+                "pure (em, grid, Just settings)",
+            ),
+            (
+                "(isJust recto || (not (isJust verso) && isJust folio))",
+                "(isJust recto || isJust folio)",
+            ),
+            (
+                "\"omit_heads_on\",\"omit_numbers_on\",\"bottom_center_numbers_on\"",
+                "\"omit_heads_on\",\"omit_numbers_on\",\"center_numbers_on\"",
+            ),
+            ("\"even_head\" title fields", "\"odd_head\" title fields"),
+            (
+                "BottomOuter edge fields <*> optional \"gap\" nonNegative fields",
+                "BottomOuter edge fields <*> optional \"gap\" positive fields",
+            ),
+            (
+                "defaulted \"head_position\" TopOuter edge fields",
+                "defaulted \"head_position\" BottomOuter edge fields",
+            ),
+            ("(\"one-and-half\",True)", "(\"one-and-half\",False)"),
+            ("(\"overlap\",True)", "(\"overlap\",False)"),
+            (
+                "defaulted \"omit_numbers_on\" Set.empty leaves fields",
+                "defaulted \"omit_heads_on\" Set.empty leaves fields",
+            ),
+            (
+                "physical <- array positive item",
+                "physical <- array nonNegative item",
+            ),
+            (
+                "Set.size chosen == length physical",
+                "Set.size chosen <= length physical",
+            ),
+            ("(\"fore-edge\",ForeEdge)", "(\"fore-edge\",TopCenter)"),
+            ("flag _ = Left \"invalid inset\"", "flag _ = Right False"),
+            (
+                "ensure (not (null text)) \"empty running head\"",
+                "ensure (null text) \"empty running head\"",
+            ),
+            (
+                "extent <- required \"size\" size fields",
+                "extent <- required \"text\" size fields",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn renamed_page_geometry_tracks_the_two_axes_paragraph_limits_and_running_heads() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-page-geometry").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("page geometry");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = page_geometry_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes())
+                .expect("change page reader");
+            assert!(
+                extract("json")
+                    .expect_err("unverified page geometry")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore page reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let direction = extract("page-direction").expect("axes");
+        assert_eq!(direction, "page-direction\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse axes");
+        let flipped = extract("page-direction").expect("reversed axes");
+        assert_eq!(flipped, "page-direction\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore axes");
+        let restored = extract("page-direction").expect("restored axes");
+        assert_eq!(restored, direction);
+    }
+
     fn recorded_grid_changes() -> [(&'static str, &'static str); 20] {
         [
             ("index < pageColumns page", "index <= pageColumns page"),

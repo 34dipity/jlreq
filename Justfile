@@ -726,6 +726,7 @@ haskell-reader-proof:
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_document_refusal_preserves_each_code_and_offset_test -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_note_rows_keep_their_marks_links_and_first_separator -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::renamed_document_checks_use_the_requested_grid_and_exclusive_column_limit -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib haskell_proof::tests::renamed_page_geometry_tracks_the_two_axes_paragraph_limits_and_running_heads -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_object_rows_bind_the_table_rules_and_picture_placement -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_page_folds_preserve_labels_and_the_unplaced_suffix -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_continuous_result_preserves_the_empty_spread_check -- --ignored --exact --nocapture
