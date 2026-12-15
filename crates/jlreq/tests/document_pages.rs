@@ -60,6 +60,57 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn inline_headings_share_the_body_grid_and_keep_independent_sources() -> Result<(), FixtureError> {
+    use jlreq::InlineHeading;
+    let fonts = fonts()?;
+    let page = PageFormat::try_new(16.0, 8, 4, 1)?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        for (heading, start, cross, inline, tap) in [
+            (InlineHeading::run_in(), 0, 0, 3072, 50.0),
+            (InlineHeading::cut_in(), 512, 512, 4096, 66.0),
+        ] {
+            let mut builder = DocumentBuilder::new("題目\n本文");
+            builder
+                .inline_heading("title", 0..6, heading)?
+                .paragraph("body", 7..13)?;
+            let document = builder.build()?;
+            let options = LayoutOptions::for_pages(page).with_writing_mode(mode);
+            let layout = jlreq::layout_document(&document, &fonts, options)?;
+            ensure_eq!(
+                layout
+                    .block_for_line(0)
+                    .and_then(jlreq::DocumentBlock::inline_heading),
+                Some(heading)
+            );
+            let [title, body] = layout.lines() else {
+                return Err(FixtureError::Mismatch("missing shared lines".into()));
+            };
+            let t = title.bounds().as_26_6();
+            let b = body.bounds().as_26_6();
+            let point = if mode == WritingMode::HorizontalTb {
+                ensure_eq!((t.0, t.1), (start, cross));
+                ensure_eq!((b.0, b.1), (inline, 0));
+                Point::try_new(tap, 4.0)?
+            } else {
+                let title_x = if heading.is_cut_in() { 2560 } else { 3072 };
+                ensure_eq!((t.0, t.1), (title_x, start));
+                ensure_eq!((b.0, b.1), (3072, inline));
+                Point::try_new(60.0, tap)?
+            };
+            ensure_eq!(
+                layout
+                    .hit_test_on_page(1, point)
+                    .map(|hit| hit.byte_offset()),
+                Some(7)
+            );
+            ensure_eq!(layout.selection_rects_on_page(1, 0..13).len(), 2);
+            ensure!(jlreq::verify::inspect(&layout).is_sound());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn relative_illustrations_keep_pages_without_text() -> Result<(), FixtureError> {
     use jlreq::{Anchor, Illustration, IllustrationPosition, PageLabels};
     let fonts = fonts()?;
