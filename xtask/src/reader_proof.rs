@@ -30,6 +30,7 @@ pub(crate) enum Reader {
     Ocaml,
     OcamlLoop,
     RacketLoop,
+    RacketHex,
     Racket,
 }
 
@@ -50,6 +51,11 @@ impl Reader {
                 "all-chars",
                 "def haskellBlank (chars : List Char) : Bool :=\n",
                 "theorem haskell_blank ",
+            ),
+            Self::RacketHex => (
+                "hex-digits",
+                "def racketAlphabet : Alphabet :=\n",
+                "theorem racket_digit ",
             ),
             Self::Racket => (
                 "skip-chars",
@@ -88,8 +94,9 @@ impl Reader {
             Self::HaskellChunks | Self::OcamlLoop | Self::RacketLoop | Self::HaskellDelivery => {
                 Ok(field.to_owned())
             },
+            Self::RacketHex if char::from_u32(number).is_some() => Ok(field.to_owned()),
             Self::Ocaml if u8::try_from(number).is_ok() => Ok(field.to_owned()),
-            Self::Haskell | Self::Ocaml | Self::Racket => {
+            Self::Haskell | Self::Ocaml | Self::Racket | Self::RacketHex => {
                 Err(invalid("invalid character in reader program"))
             },
         }
@@ -138,6 +145,12 @@ impl Reader {
                 format!("  ⟨{debit}, Char.ofNat {end}⟩")
             },
             Self::Haskell => format!("  chars.all [{values}].contains"),
+            Self::RacketHex => {
+                let [decimal, upper, lower] = operands.as_slice() else {
+                    return Err(invalid("expected three hexadecimal range endpoints"));
+                };
+                format!("  ⟨{decimal}, {upper}, {lower}⟩")
+            },
             Self::Racket => format!("  decide (skipChars [{values}] chars 0 = chars.length)"),
             Self::OcamlLoop | Self::RacketLoop => {
                 let [total, delimiter, limit] = operands.as_slice() else {
@@ -162,9 +175,11 @@ impl Reader {
                     && report.contains("UInt8.toNat 9")
                     && report.contains("Char.ofNat 12")
             },
-            Self::Haskell | Self::HaskellDelivery | Self::OcamlLoop | Self::RacketLoop => {
-                report.contains("is false")
-            },
+            Self::Haskell
+            | Self::HaskellDelivery
+            | Self::OcamlLoop
+            | Self::RacketLoop
+            | Self::RacketHex => report.contains("is false"),
             Self::Ocaml => {
                 report.contains("unsolved goals")
                     && report.contains("x = 12")

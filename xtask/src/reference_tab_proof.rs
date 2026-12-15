@@ -2392,6 +2392,8 @@ mod tests {
     #[test]
     #[ignore = "requires the pinned Racket compiler and Lean"]
     fn the_expanded_json_reader_rejects_non_hexadecimal_escapes() {
+        use crate::reader_proof::{Outcome, Reader};
+
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("racket-escapes").expect("fixture");
         let project = scratch.path();
@@ -2408,6 +2410,11 @@ mod tests {
         let extract = || super::checked(project, "racket", &[frontend, "unicode"]);
         let original = extract().expect("expanded escape decoder");
         assert_eq!(original, "hex-digits\t57\t70\t102\n");
+        let reader = Reader::RacketHex;
+        super::prepare_lean(project).expect("pinned Lean");
+        reader
+            .check(project, &original, Outcome::Accepted)
+            .expect("valid alphabet");
         for (before, after, expected) in escape_changes() {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("alter decoder");
@@ -2415,6 +2422,9 @@ mod tests {
                 Some(program) => {
                     let altered = extract().expect("changed alphabet");
                     assert_eq!(altered, program);
+                    reader
+                        .check(project, &altered, Outcome::Counterexample)
+                        .expect("rejected digit range");
                 },
                 None => assert!(
                     extract()
@@ -2428,6 +2438,9 @@ mod tests {
         write::file(&file, source.as_bytes()).expect("restore");
         let restored = extract().expect("restored decoder");
         assert_eq!(restored, original);
+        reader
+            .check(project, &restored, Outcome::Accepted)
+            .expect("restored alphabet");
     }
 
     fn racket_frame_controls() -> [FramingChange; 9] {

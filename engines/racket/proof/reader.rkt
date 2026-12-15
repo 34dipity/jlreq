@@ -4,8 +4,8 @@
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
 (require (only-in '#%kernel [exn:fail kernel-failure] [apply kernel-apply])
-         racket/match racket/list (only-in '#%paramz break-enabled-key) (prefix-in base: racket/base)
-         (only-in racket/unsafe/ops unsafe-fx+ unsafe-fx= unsafe-string-length)
+         racket/match racket/list (only-in '#%paramz break-enabled-key parameterization-key extend-parameterization) (prefix-in base: racket/base)
+         (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length)
          "frontend.rkt")
 
 (define main-path "engines/racket/main.rkt")
@@ -40,6 +40,18 @@
           (visit rest tail)]
          [_ (reject 'rest)])]
       [(list 'literal value) (unless (quoted? actual value) (reject pattern))]
+      [(list 'scalar (? symbol? role))
+       (match (nodes actual)
+         [(list head value)
+          (define ch (syntax-e value))
+          (unless (and (builtin? head #'base:quote) (char? ch)) (reject role))
+          (hash-set! limits role (char->integer ch))]
+         [_ (reject role)])]
+      [(list 'datum value)
+       (match (nodes actual)
+         [(list head literal)
+          (unless (and (builtin? head #'base:quote) (equal? (syntax->datum literal) value)) (reject 'constant))]
+         [_ (reject 'constant)])]
       [(list 'natural (? symbol? role))
        (match (nodes actual)
          [(list head value)
@@ -280,6 +292,266 @@
   (printf "byte-loop\t~a\t~a\t~a\n"
           (hash-ref limits 'total) (hash-ref limits 'delimiter) (hash-ref limits 'limit)))
 
+(: hex-alphabet (-> Node Void))
+(define (hex-alphabet root)
+  (define limits : Operands (make-hasheq))
+  (: interval (-> Char Symbol Any Any))
+  (define (interval first last otherwise)
+    (define delta
+      `(app ,#'unsafe-fx- (app ,#'base:char->integer character) (app ,#'base:char->integer (literal ,first))))
+    `(,#'base:if (app ,#'base:char<=? (literal ,first) character (scalar ,last))
+       (,#'base:let-values () ,(if (char=? first #\0) delta `(app ,#'base:+ (literal 10) ,delta)))
+       ,otherwise))
+  (define invalid `(,#'base:let-values () (app (local fail) (literal "a Unicode escape needs four hexadecimal digits"))))
+  (check root json-path (cdr (definition root 'hex-digit))
+         `(,#'base:#%plain-lambda (character)
+            ,(interval #\0 'decimal (interval #\A 'upper (interval #\a 'lower invalid))))
+         limits)
+  (check root json-path (cdr (definition root 'hex4))
+         `(,#'base:#%plain-lambda (text start)
+            (,#'base:let-values (((end) (app ,#'base:+ start (literal 4))))
+             (,#'base:if (app ,#'base:> end (app ,#'unsafe-string-length text))
+              (,#'base:let-values ()
+               (app (local fail) (literal "an incomplete Unicode escape appears at byte ~a") start))
+              (app ,#'base:void))
+             (app (,#'base:letrec-values
+                   (((loop)
+                     (,#'base:#%plain-lambda (at value)
+                      (,#'base:if (app ,#'base:= at end) value
+                       (app loop (app ,#'base:add1 at)
+                         (app ,#'base:+ (app ,#'base:* (literal 16) value)
+                          (app (local hex-digit) (app ,#'base:string-ref text at))))))))
+                   loop)
+                  start (literal 0)))))
+  (printf "hex-digits\t~a\t~a\t~a\n"
+          (hash-ref limits 'decimal) (hash-ref limits 'upper) (hash-ref limits 'lower)))
+
+(: side-effect (-> Any Any Any))
+(define (side-effect action body)
+  `(,#'base:let-values ((() (,#'base:begin ,action (app ,#'base:values)))) ,body))
+
+(: selection (-> Char Any Any Any))
+(define (selection key body rest)
+  `(,#'base:if (app ,#'base:equal? tag (literal ,key)) (,#'base:let-values () ,body) ,rest))
+
+(: escape-branch (-> Any))
+(define (escape-branch)
+  (define next-unit
+    `(,#'base:if
+       (,#'base:if (app ,#'base:<= (app ,#'base:+ next (literal 6)) (app ,#'unsafe-string-length text))
+        (,#'base:if (app ,#'base:char=? (app ,#'base:string-ref text next) (literal #\\))
+         (app ,#'base:char=? (app ,#'base:string-ref text (app ,#'base:add1 next)) (literal #\u))
+         (literal #f))
+        (literal #f))
+       (app ,#'base:void)
+       (,#'base:let-values ()
+        (app (local fail) (literal "a high surrogate at byte ~a has no low surrogate") at))))
+  (define paired
+    `(,#'base:let-values (((second) (app (local hex4) text (app ,#'base:+ next (literal 2)))))
+       (,#'base:if (app ,#'base:<= (literal 56320) second (literal 57343))
+        (app ,#'base:void)
+        (,#'base:let-values ()
+         (app (local fail) (literal "a high surrogate at byte ~a has an invalid low surrogate") at)))
+       (app ,#'base:values
+        (app ,#'base:integer->char
+         (app ,#'base:+ (literal 65536)
+          (app ,#'base:* (app ,#'base:- first (literal 55296)) (literal 1024))
+          (app ,#'base:- second (literal 56320))))
+        (app ,#'base:+ next (literal 6)))))
+  `(,#'base:let-values (((first) (app (local hex4) text (app ,#'unsafe-fx+ at (literal 1)))))
+     (,#'base:let-values (((next) (app ,#'unsafe-fx+ at (literal 5))))
+      (,#'base:if (app ,#'base:<= (literal 55296) first (literal 56319))
+       (,#'base:let-values () ,(side-effect next-unit paired))
+       (,#'base:if (app ,#'base:<= (literal 56320) first (literal 57343))
+        (,#'base:let-values () (app (local fail) (literal "an unpaired low surrogate appears at byte ~a") at))
+        (,#'base:let-values () (app ,#'base:values (app ,#'base:integer->char first) next)))))))
+
+(: escaped (-> Node Void))
+(define (escaped root)
+  (define cases
+    (for/fold ([rest : Any (selection #\u (escape-branch)
+                            `(,#'base:let-values ()
+                              (app (local fail) (literal "an invalid JSON escape appears at byte ~a") at)))])
+              ([key (in-list '(#\t #\r #\n #\f #\b #\/ #\\ #\"))]
+               [output (in-list '(#\tab #\return #\newline #\page #\backspace #\/ #\\ #\"))])
+      (selection key `(app ,#'base:values (literal ,output) (app ,#'unsafe-fx+ at (literal 1))) rest)))
+  (check root json-path (cdr (definition root 'escaped-character))
+         `(,#'base:#%plain-lambda (text at)
+            (,#'base:if (app ,#'base:>= at (app ,#'unsafe-string-length text))
+             (,#'base:let-values () (app (local fail) (literal "a JSON string ends in a backslash")))
+             (app ,#'base:void))
+            (,#'base:let-values (((tag) (app ,#'base:string-ref text at))) ,cases))))
+
+(: strings (-> Node Void))
+(define (strings root)
+  (define bounds
+    `(,#'base:if (app ,#'base:>= at (app ,#'unsafe-string-length text))
+       (,#'base:let-values () (app (local fail) (literal "an unterminated JSON string starts at byte ~a") start))
+       (app ,#'base:void)))
+  (define character
+    `(,#'base:let-values (((ch) (app ,#'base:string-ref text at)))
+       (,#'base:if (app ,#'base:char=? ch (literal #\"))
+        (,#'base:let-values ()
+         (app ,#'base:values (app ,#'base:list->string (app ,#'base:reverse chars))
+          (app ,#'unsafe-fx+ at (literal 1))))
+        (,#'base:if (app ,#'base:char=? ch (literal #\\))
+         (,#'base:let-values ()
+          (,#'base:let-values (((decoded next) (app (local escaped-character) text (app ,#'unsafe-fx+ at (literal 1)))))
+           (app loop next (app ,#'base:cons decoded chars))))
+         (,#'base:if (app ,#'base:char<? ch (literal #\space))
+          (,#'base:let-values ()
+           (app (local fail) (literal "an unescaped control character appears at byte ~a") at))
+          (,#'base:let-values ()
+           (app loop (app ,#'unsafe-fx+ at (literal 1)) (app ,#'base:cons ch chars))))))))
+  (check root json-path (cdr (definition root 'parse-string))
+         `(,#'base:#%plain-lambda (text start)
+            (,#'base:if (,#'base:if (app ,#'base:< start (app ,#'unsafe-string-length text))
+                         (app ,#'base:char=? (app ,#'base:string-ref text start) (literal #\"))
+                         (literal #f))
+             (app ,#'base:void)
+             (,#'base:let-values () (app (local fail) (literal "a JSON string was expected at byte ~a") start)))
+            (app (,#'base:letrec-values
+                  (((loop) (,#'base:#%plain-lambda (at chars) ,(side-effect bounds character)))) loop)
+                 (app ,#'unsafe-fx+ start (literal 1)) (literal ())))))
+
+;;; Keep syntax errors ahead of duplicate keys and protocol integer failures.
+(: json-parser (-> Node Void))
+(define (json-parser root)
+  (define read-value
+    `(,#'base:let-values (((value next) (app (local parse-value) text (literal 0) (literal 0))))
+       (,#'base:if (app ,#'base:= (app (local skip-whitespace) text next) (app ,#'base:string-length text))
+        (app ,#'base:void)
+        (,#'base:let-values () (app (local fail) (literal "trailing text"))))
+       value))
+  (define parse (handled #'base:exn:fail? '(app (local fail) (literal "line ~a: invalid JSON") number) read-value))
+  (: diagnose (-> Symbol String Any))
+  (define (diagnose condition message)
+    `(,#'base:if (app (local ,condition))
+       (,#'base:let-values () (app (local fail) (literal ,message) number))
+       (app ,#'base:void)))
+  (define context
+    `(,#'base:with-continuation-mark ,#'parameterization-key
+       (app ,#'extend-parameterization (app ,#'base:continuation-mark-set-first (literal #f) ,#'parameterization-key)
+        (local repeated-name?) (literal #f) (local outside-integers?) (literal #f))
+       (,#'base:let-values ()
+        (,#'base:let-values (((result) ,parse))
+         ,(diagnose 'repeated-name? "line ~a: object key appears more than once")
+         ,(diagnose 'outside-integers? "line ~a: expected a protocol integer")
+         result))))
+  (check root json-path (cdr (definition root 'parse-json))
+         `(,#'base:let-values
+            (((read)
+              (,#'base:#%plain-lambda (source index)
+               (,#'base:let-values (((text) source))
+                (,#'base:let-values (((number) (,#'base:if (literal #f) (literal 1) index)))
+                 (,#'base:let-values () ,context))))))
+            (,#'base:case-lambda
+             ((payload) (app read payload (literal 1)))
+             ((line count) (app read line count))))))
+
+(: value-reader (-> Node Void))
+(define (value-reader root)
+  (define number
+    `(,#'base:let-values ()
+       (,#'base:if
+        (,#'base:let-values (((minus) (app ,#'base:char=? (app ,#'base:string-ref text at) (literal #\-))))
+         (,#'base:if minus minus (app (local digit?) (app ,#'base:string-ref text at))))
+        (app (local parse-number) text at)
+        (app (local fail) (literal "an invalid JSON value appears at byte ~a") at))))
+  (define scalars
+    (selection #\t '(app (local consume-literal) text at (literal "true") (literal #t))
+     (selection #\f '(app (local consume-literal) text at (literal "false") (literal #f))
+      (selection #\n '(app (local consume-literal) text at (literal "null") (literal null)) number))))
+  (define choices
+    (selection #\" '(app (local parse-string) text at)
+     (selection #\[ `(app (local parse-array) text at (app ,#'base:add1 depth))
+      (selection #\{ `(app (local parse-object) text at (app ,#'base:add1 depth)) scalars))))
+  (check root json-path (cdr (definition root 'parse-value))
+         `(,#'base:#%plain-lambda (text start depth)
+            (,#'base:let-values (((at) (app (local skip-whitespace) text start)))
+             (,#'base:if (app ,#'base:>= at (app ,#'unsafe-string-length text))
+              (,#'base:let-values () (app (local fail) (literal "a JSON value was expected")))
+              (app ,#'base:void))
+             (,#'base:if (,#'base:if (app ,#'base:= depth (literal 127))
+                            (app ,#'base:memv (app ,#'base:string-ref text at) (datum (#\[ #\{))) (literal #f))
+              (,#'base:let-values () (app (local fail) (literal "too many nested objects or arrays")))
+              (app ,#'base:void))
+             (,#'base:let-values (((tag) (app ,#'base:string-ref text at))) ,choices)))))
+
+(: collection-limit (-> String Symbol Any))
+(define (collection-limit message index)
+  `(,#'base:if (app ,#'base:>= ,index (app ,#'unsafe-string-length text))
+     (,#'base:let-values () (app (local fail) (literal ,message) start))
+     (app ,#'base:void)))
+
+(: collection-reader (-> Node Symbol Char Any Any String String Any Void))
+(define (collection-reader root name closing seed finish unfinished comma body)
+  (define empty
+    `(,#'base:if empty?
+       (app ,#'base:values ,finish (app ,#'unsafe-fx+ at (literal 1)))
+       (app (local fail) (literal ,comma) at)))
+  (check root json-path (cdr (definition root name))
+         `(,#'base:#%plain-lambda (text start depth)
+            (app (,#'base:letrec-values
+                  (((loop)
+                    (,#'base:#%plain-lambda (at items empty?)
+                     ,(collection-limit unfinished 'at)
+                     (,#'base:if (app ,#'base:char=? (app ,#'base:string-ref text at) (literal ,closing))
+                      ,empty ,body))))
+                  loop)
+                 (app (local skip-whitespace) text (app ,#'base:add1 start)) ,seed (literal #t)))))
+
+(: separator (-> Char String Any Any Any))
+(define (separator closing invalid finish more)
+  (define done `(app ,#'base:values ,finish (app ,#'unsafe-fx+ separator (literal 1))))
+  (define again
+    `(app loop (app (local skip-whitespace) text (app ,#'unsafe-fx+ separator (literal 1))) ,more (literal #f)))
+  (define bad `(,#'base:let-values () (app (local fail) (literal ,invalid) separator)))
+  `(,#'base:let-values (((tag) (app ,#'base:string-ref text separator)))
+     ,(selection closing done (selection #\, again bad))))
+
+(: array-reader (-> Node Void))
+(define (array-reader root)
+  (define unfinished "an unterminated JSON array starts at byte ~a")
+  (define more `(app ,#'base:cons value items))
+  (define end
+    (separator #\] "a JSON array expects `,` or `]` at byte ~a" `(app ,#'base:reverse ,more) more))
+  (collection-reader root 'parse-array #\] '(datum ()) `(app ,#'base:reverse items)
+                     unfinished "a JSON array has a trailing comma at byte ~a"
+                     `(,#'base:let-values (((value next) (app (local parse-value) text at depth)))
+                        (,#'base:let-values (((separator) (app (local skip-whitespace) text next)))
+                         ,(collection-limit unfinished 'separator) ,end))))
+
+(: object-reader (-> Node Void))
+(define (object-reader root)
+  (define unfinished "an unterminated JSON object starts at byte ~a")
+  (define duplicate
+    `(,#'base:if (app ,#'base:hash-has-key? items key)
+       (,#'base:let-values () (app (local repeated-name?) (literal #t))) (app ,#'base:void)))
+  (define colon
+    `(,#'base:if
+       (,#'base:if (app ,#'base:< colon (app ,#'unsafe-string-length text))
+        (app ,#'base:char=? (app ,#'base:string-ref text colon) (literal #\:)) (literal #f))
+       (app ,#'base:void)
+       (,#'base:let-values () (app (local fail) (literal "a JSON object expects `:` at byte ~a") colon))))
+  (define end
+    `(,#'base:let-values (((extended) (app ,#'base:hash-set items key value)))
+       ,(separator #\} "a JSON object expects `,` or `}` at byte ~a" 'extended 'extended)))
+  (define entry
+    `(,#'base:let-values
+       (((value next) (app (local parse-value) text
+                       (app (local skip-whitespace) text (app ,#'unsafe-fx+ colon (literal 1))) depth)))
+       (,#'base:let-values (((separator) (app (local skip-whitespace) text next)))
+        ,(side-effect (collection-limit unfinished 'separator) end))))
+  (define field
+    `(,#'base:let-values (((colon) (app (local skip-whitespace) text after-key)))
+       ,(side-effect colon entry)))
+  (collection-reader root 'parse-object #\} `(app ,#'base:hasheq) 'items
+                     unfinished "a JSON object has a trailing comma at byte ~a"
+                     `(,#'base:let-values (((key-text after-key) (app (local parse-string) text at)))
+                        (,#'base:let-values (((key) (app ,#'base:string->symbol key-text)))
+                         ,(side-effect duplicate field)))))
+
 (module+ main
   (define root (expanded main-path))
   (entry root)
@@ -288,6 +560,17 @@
   (decode root)
   (match (vector->list (current-command-line-arguments))
     [(list "framing") (framing root)]
+    [(list "unicode")
+     (define json (expanded json-path))
+     (formatting json json-path)
+     (dispatch (expanded protocol-path))
+     (json-parser json)
+     (value-reader json)
+     (array-reader json)
+     (object-reader json)
+     (strings json)
+     (escaped json)
+     (hex-alphabet json)]
     [(list)
      (define json (expanded json-path))
      (formatting json json-path)
