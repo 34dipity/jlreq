@@ -3674,6 +3674,35 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        ("plan.endnote(i).is_none()", "plan.endnote(i).is_some()"),
+        (
+            "plan.endnote_measure(note, cell, state.lines > 0)",
+            "plan.endnote_measure(note, cell, false)",
+        ),
+        (
+            "state.endnote.unwrap_or((current, BlockExtent::zero()))",
+            "(current, BlockExtent::zero())",
+        ),
+        (
+            "plan.endnote_space(note, (at, previous), (measure, inset, depth))",
+            "plan.endnote_space(note, (at, previous), (inset, measure, depth))",
+        ),
+        (
+            "edge.state.endnote = Some((at, total))",
+            "edge.state.endnote = None",
+        ),
+        (
+            "rows.push((step.at, step.inset, depth.reserved))",
+            "rows.push((step.at, InlineExtent::zero(), depth.reserved))",
+        ),
+        (
+            "endnote_positions(note, mode, &rows)",
+            "endnote_positions(note, mode, &[])",
+        ),
+        (
+            "*pos = at.with_interlinear(pos.interlinear_before());",
+            "*pos = at;",
+        ),
         (
             "InlineHeading::metrics(\n                placed.inline_origin(),\n                placed.inline_extent(),\n                depth.reserved,",
             "InlineHeading::metrics(\n                placed.inline_origin(),\n                placed.inline_extent(),\n                placed.block_extent(),",
@@ -3962,8 +3991,8 @@ mod tests {
             "let next = (index, 0);",
         ),
         (
-            "lines: 0,\n            pending: Vec::new(),",
-            "lines: self.lines,\n            pending: Vec::new(),",
+            "lines: 0,\n            endnote: None,\n            pending: Vec::new(),",
+            "lines: self.lines,\n            endnote: None,\n            pending: Vec::new(),",
         ),
         (
             "queue.extend([(cost, space, next, dest)])",
@@ -4016,8 +4045,12 @@ mod tests {
             "if bought.steps.len() != path.steps.len()",
         ),
         (
-            "let depth = self.page_depth(work, line)?;",
-            "let depth = block_extent(1);",
+            "let depth = self.page_depth(work, line)?;\n            let active =",
+            "let depth = block_extent(1);\n            let active =",
+        ),
+        (
+            "let depth = self.page_depth(work, line)?;\n        let current =",
+            "let depth = block_extent(1);\n        let current =",
         ),
         (
             "work.paragraph.line_extent = step.measure;",
@@ -6462,6 +6495,67 @@ mod tests {
                 "proofs/lean/Jlreq/PageGrid.lean",
                 "span < first ∨ first ≤ extra then",
                 "span < first ∨ first < extra then",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn endnote_fragments_follow_the_column_and_keep_the_body_gap() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "self.endnotes.insert(index, note).is_some()",
+                "self.endnotes.insert(index, note).is_none()",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "if !previous.is_positive()",
+                "if previous.is_positive()",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                ".checked_add(note.line_gap(self.grid))?",
+                ".checked_add(BlockExtent::zero())?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "self.fit(at, total)?",
+                "self.fit(at, depth)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "measure.checked_add(inset)? > available",
+                "measure.checked_add(inset)? >= available",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "at.used.checked_add(count)? == self.grid.lines_per_column()",
+                "at.used.checked_add(count)? < self.grid.lines_per_column()",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "room.checked_sub(total)?",
+                "room",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "rows.chunk_by(|a, b| a.0 == b.0)",
+                "rows.chunk_by(|a, b| a.0 != b.0)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "cursor.inset_line(start, depth, inset)?",
+                "cursor.inset_line(start, depth, InlineExtent::zero())?",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "if last then (free, 0) else (0, free)",
+                "if last then (0, free) else (free, 0)",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "span em (coveringLines total em gap) gap - total",
+                "span em (coveringLines total em gap) gap",
             ),
         ]);
     }

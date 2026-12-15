@@ -1354,6 +1354,10 @@ def endnoteLine (span first cell : Nat) (later single : Bool) : Option (Nat × N
   if cell = 0 ∨ span < first ∨ first ≤ extra then none
   else some (first - extra, span - (first - extra))
 
+def endnoteSlack (last : Bool) (total em gap : Nat) : Nat × Nat :=
+  let free := span em (coveringLines total em gap) gap - total
+  if last then (free, 0) else (0, free)
+
 def noteMeasure (available cell : Nat) : Option (Nat × Nat) :=
   if cell = 0 ∨ available < cell then none
   else some (available - available % cell, available % cell)
@@ -2457,6 +2461,102 @@ impl Endnote {
         Some((length, grid.line_extent().checked_sub(length)?))
     }
 }
+impl PagePlan {
+    pub fn with_endnote(mut self, index: usize, note: Endnote) -> Result<Self, InputError> {
+        if self.heading(index).is_some()
+            || self.inline_heading(index).is_some()
+            || self.endnotes.insert(index, note).is_some()
+        {
+            return Err(InputError::new(
+                InputErrorCode::CrossingConstructs,
+                None,
+                "an endnote needs a separate paragraph",
+            ));
+        }
+        Ok(self)
+    }
+    pub(crate) fn endnote(&self, index: usize) -> Option<Endnote> {
+        self.endnotes.get(&index).copied()
+    }
+    pub(crate) fn endnote_measure(
+        &self,
+        note: Endnote,
+        cell: InlineExtent,
+        continuation: bool,
+    ) -> Option<(InlineExtent, InlineExtent)> {
+        note.measure(self.grid, cell, continuation)
+    }
+    fn extend_note(
+        &self,
+        note: Endnote,
+        previous: BlockExtent,
+        depth: BlockExtent,
+    ) -> Option<BlockExtent> {
+        if !previous.is_positive() {
+            return Some(depth);
+        }
+        previous
+            .checked_add(note.line_gap(self.grid))?
+            .checked_add(depth)
+    }
+    pub(crate) fn endnote_space(
+        &self,
+        note: Endnote,
+        band: (PageSlot, BlockExtent),
+        row: (InlineExtent, InlineExtent, BlockExtent),
+    ) -> Option<(LineSpace, BlockExtent)> {
+        let (at, previous) = band;
+        let (measure, inset, depth) = row;
+        let total = self.extend_note(note, previous, depth)?;
+        let (after, available) = self.fit(at, total)?;
+        if measure.checked_add(inset)? > available {
+            return None;
+        }
+        let strip = LineSpace {
+            at,
+            after,
+            inset,
+            measure,
+            active: Vec::new(),
+            released: Vec::new(),
+        };
+        Some((strip, total))
+    }
+    fn note_origin(&self, at: PageSlot, total: BlockExtent) -> Option<BlockOffset> {
+        let em = block_extent(self.grid.em());
+        let gap = self.grid.line_gap();
+        let first = em.grid_origin(at.used, self.grid.lines_per_column(), gap)?;
+        let count = total.covering_cells(em, gap)?;
+        if at.used.checked_add(count)? == self.grid.lines_per_column() {
+            let room = em.grid_span(count, gap)?;
+            return Some(first.advanced_by(room.checked_sub(total)?));
+        }
+        Some(first)
+    }
+    pub(crate) fn endnote_positions(
+        &self,
+        note: Endnote,
+        mode: WritingMode,
+        rows: &[(PageSlot, InlineExtent, BlockExtent)],
+    ) -> Option<Vec<PagePosition>> {
+        let mut positions = Vec::with_capacity(rows.len());
+        for group in rows.chunk_by(|a, b| a.0 == b.0) {
+            let at = group.first()?.0;
+            let total = group.iter().try_fold(BlockExtent::zero(), |used, r| {
+                self.extend_note(note, used, r.2)
+            })?;
+            let cursor = PageCursor::resume(self.grid, mode, at);
+            let mut start = self.note_origin(at, total)?;
+            for &(_, inset, depth) in group {
+                positions.push(cursor.inset_line(start, depth, inset)?);
+                start = start
+                    .advanced_by(depth)
+                    .advanced_by(note.line_gap(self.grid));
+            }
+        }
+        Some(positions)
+    }
+}
 "#;
 
 const INLINE_LINES: &str = r#"
@@ -2644,7 +2744,8 @@ impl PagePlan {
         index: usize,
         heading: InlineHeading,
     ) -> Result<Self, InputError> {
-        if self.headings.contains_key(&index)
+        if self.endnotes.contains_key(&index)
+            || self.headings.contains_key(&index)
             || self.inline_headings.insert(index, heading).is_some()
         {
             return Err(InputError::new(
@@ -2663,7 +2764,10 @@ impl PagePlan {
     pub(crate) fn unpaired(&self, source: impl Fn(usize) -> Option<WritingMode>) -> Option<usize> {
         self.inline_headings.keys().copied().find(|&index| {
             let body = index.checked_add(1).and_then(|next| {
-                if self.headings.contains_key(&next) || self.inline_headings.contains_key(&next) {
+                if self.headings.contains_key(&next)
+                    || self.inline_headings.contains_key(&next)
+                    || self.endnotes.contains_key(&next)
+                {
                     return None;
                 }
                 source(next)
@@ -3995,6 +4099,7 @@ impl PagePlan {
             notes: Vec::new(),
             relative: Vec::new(),
             tables: Vec::new(),
+            endnotes: BTreeMap::new(),
             headings: BTreeMap::new(),
             spans: BTreeMap::new(),
             inline_headings: BTreeMap::new(),
@@ -4024,6 +4129,7 @@ impl PagePlan {
             || (self.orphan, self.widow) != (1, 1)
             || !self.bands.is_empty()
             || !self.inline_headings.is_empty()
+            || !self.endnotes.is_empty()
             || !self.illustrations.is_empty()
             || !self.relative.is_empty()
             || !self.notes.is_empty()
@@ -4970,14 +5076,31 @@ fn illustration(
 }
 "#;
 
-const HEADING_PLAN: &str = r"
+const HEADING_PLAN: &str = r#"
 impl PagePlan {
+    pub fn with_heading(mut self, index: usize, heading: BlockHeading) -> Result<Self, InputError> {
+        if self.endnotes.contains_key(&index)
+            || self.inline_headings.contains_key(&index)
+            || self.headings.insert(index, heading).is_some()
+        {
+            return Err(InputError::new(
+                InputErrorCode::CrossingConstructs,
+                None,
+                "a paragraph already has a heading reservation",
+            ));
+        }
+        Ok(self)
+    }
+
     pub(crate) fn heading(&self, index: usize) -> Option<BlockHeading> {
         self.headings.get(&index).copied()
     }
 
     pub(crate) fn valid_headings(&self, nonempty: impl Fn(usize) -> bool) -> bool {
-        self.headings.keys().all(|index| nonempty(*index))
+        self.headings
+            .keys()
+            .chain(self.endnotes.keys())
+            .all(|index| nonempty(*index))
             && self
                 .illustrations
                 .iter()
@@ -5052,7 +5175,7 @@ impl PagePlan {
         n.checked_mul(BREAK_PENALTY)
     }
 }
-";
+"#;
 
 const HEADING: &str = r"
 impl PageCursor {
@@ -5196,7 +5319,7 @@ impl PageCursor {
         self.inset_line(first, size, InlineExtent::zero())
     }
 
-    fn inset_line(
+    pub(in crate::region) fn inset_line(
         self,
         first: BlockOffset,
         size: BlockExtent,

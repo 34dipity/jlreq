@@ -2224,4 +2224,41 @@ private theorem endnote_room_witness :
       7 = 0 ∨ 387 < 14 ∨ 14 ≤ (if true then (if false then 7 else 7 + 7) else 0) :=
   endnote_room 387 14 7 true false
 
+/-- Put the unused part of the reservation before a final fragment or after an interior fragment. -/
+def endnoteSlack (last : Bool) (total em gap : Nat) : Nat × Nat :=
+  let free := span em (coveringLines total em gap) gap - total
+  if last then (free, 0) else (0, free)
+
+/-- The text and the two spaces exhaust the smallest whole reservation. -/
+theorem endnote_reservation (last : Bool) (total em gap : Nat)
+    (positive : 0 < total) (cell : 0 < em) :
+    (endnoteSlack last total em gap).1 + total + (endnoteSlack last total em gap).2 =
+      span em (coveringLines total em gap) gap ∧
+    span em (coveringLines total em gap - 1) gap < total := by
+  have enough := (covers_exactly total em gap (coveringLines total em gap) positive cell).mp (by omega)
+  have lower := (covers_exactly total em gap (coveringLines total em gap - 1) positive cell).mpr
+  have rows : 0 < coveringLines total em gap := Nat.succ_pos _
+  cases last <;> simp only [endnoteSlack, Bool.false_eq_true, ↓reduceIte] <;> omega
+
+/-- Two 7-point lines with a 4-point gap fit in two body rows. -/
+private theorem endnote_reservation_witness :
+    (endnoteSlack true 18 9 8).1 + 18 + (endnoteSlack true 18 9 8).2 =
+      span 9 (coveringLines 18 9 8) 8 ∧
+    span 9 (coveringLines 18 9 8 - 1) 8 < 18 :=
+  endnote_reservation true 18 9 8 (by decide) (by decide)
+
+/-- Moving an endnote to the column foot transfers all spare space to the gap before it. -/
+theorem endnote_edges (total em gap : Nat) :
+    (endnoteSlack false total em gap).1 = 0 ∧
+    (endnoteSlack true total em gap).2 = 0 ∧
+    (endnoteSlack true total em gap).1 = (endnoteSlack false total em gap).2 := by
+  simp [endnoteSlack]
+
+/-- Figure 250 exchanges the two gaps at the column boundary. -/
+private theorem endnote_edges_witness :
+    (endnoteSlack false 18 9 8).1 = 0 ∧
+    (endnoteSlack true 18 9 8).2 = 0 ∧
+    (endnoteSlack true 18 9 8).1 = (endnoteSlack false 18 9 8).2 :=
+  endnote_edges 18 9 8
+
 end Jlreq.PageGrid

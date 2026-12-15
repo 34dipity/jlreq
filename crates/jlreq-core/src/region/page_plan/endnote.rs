@@ -4,9 +4,12 @@
 
 //! Endnote measures for [JLReq §4.2.4](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_endnotes_in_vertical_writing_mode_or_horizontal_writing_mode).
 
-use super::PageGrid;
+use super::{LineSpace, PageCursor, PageGrid, PagePlan, PagePosition, PageSlot};
 use crate::axis::{BlockExtent, InlineExtent, inline_extent};
+use crate::axis::{BlockOffset, block_extent};
+use crate::model::WritingMode;
 use crate::model::{InputError, InputErrorCode};
+use alloc::vec::Vec;
 
 #[cfg(kani)]
 mod kani_laws;
@@ -121,5 +124,112 @@ impl Endnote {
             return None;
         }
         Some((length, grid.line_extent().checked_sub(length)?))
+    }
+}
+
+impl PagePlan {
+    /// Mark an existing paragraph as an endnote in reading order.
+    ///
+    /// # Errors
+    /// Returns an input error if the paragraph already has a heading or endnote role.
+    pub fn with_endnote(mut self, index: usize, note: Endnote) -> Result<Self, InputError> {
+        if self.heading(index).is_some()
+            || self.inline_heading(index).is_some()
+            || self.endnotes.insert(index, note).is_some()
+        {
+            return Err(InputError::new(
+                InputErrorCode::CrossingConstructs,
+                None,
+                "an endnote needs a separate paragraph",
+            ));
+        }
+        Ok(self)
+    }
+
+    pub(crate) fn endnote(&self, index: usize) -> Option<Endnote> {
+        self.endnotes.get(&index).copied()
+    }
+
+    pub(crate) fn endnote_measure(
+        &self,
+        note: Endnote,
+        cell: InlineExtent,
+        continuation: bool,
+    ) -> Option<(InlineExtent, InlineExtent)> {
+        note.measure(self.grid, cell, continuation)
+    }
+
+    fn extend_note(
+        &self,
+        note: Endnote,
+        previous: BlockExtent,
+        depth: BlockExtent,
+    ) -> Option<BlockExtent> {
+        if !previous.is_positive() {
+            return Some(depth);
+        }
+        previous
+            .checked_add(note.line_gap(self.grid))?
+            .checked_add(depth)
+    }
+
+    pub(crate) fn endnote_space(
+        &self,
+        note: Endnote,
+        band: (PageSlot, BlockExtent),
+        row: (InlineExtent, InlineExtent, BlockExtent),
+    ) -> Option<(LineSpace, BlockExtent)> {
+        let (at, previous) = band;
+        let (measure, inset, depth) = row;
+        let total = self.extend_note(note, previous, depth)?;
+        let (after, available) = self.fit(at, total)?;
+        if measure.checked_add(inset)? > available {
+            return None;
+        }
+        let strip = LineSpace {
+            at,
+            after,
+            inset,
+            measure,
+            active: Vec::new(),
+            released: Vec::new(),
+        };
+        Some((strip, total))
+    }
+
+    fn note_origin(&self, at: PageSlot, total: BlockExtent) -> Option<BlockOffset> {
+        let em = block_extent(self.grid.em());
+        let gap = self.grid.line_gap();
+        let first = em.grid_origin(at.used, self.grid.lines_per_column(), gap)?;
+        let count = total.covering_cells(em, gap)?;
+        if at.used.checked_add(count)? == self.grid.lines_per_column() {
+            let room = em.grid_span(count, gap)?;
+            return Some(first.advanced_by(room.checked_sub(total)?));
+        }
+        Some(first)
+    }
+
+    pub(crate) fn endnote_positions(
+        &self,
+        note: Endnote,
+        mode: WritingMode,
+        rows: &[(PageSlot, InlineExtent, BlockExtent)],
+    ) -> Option<Vec<PagePosition>> {
+        let mut positions = Vec::with_capacity(rows.len());
+        for group in rows.chunk_by(|a, b| a.0 == b.0) {
+            let at = group.first()?.0;
+            let total = group.iter().try_fold(BlockExtent::zero(), |used, r| {
+                self.extend_note(note, used, r.2)
+            })?;
+            let cursor = PageCursor::resume(self.grid, mode, at);
+            let mut start = self.note_origin(at, total)?;
+            for &(_, inset, depth) in group {
+                positions.push(cursor.inset_line(start, depth, inset)?);
+                start = start
+                    .advanced_by(depth)
+                    .advanced_by(note.line_gap(self.grid));
+            }
+        }
+        Some(positions)
     }
 }

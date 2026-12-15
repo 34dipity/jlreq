@@ -46,6 +46,7 @@ pub struct PagePlan {
     notes: Vec<footnotes::Note>,
     relative: Vec<relative::Relative>,
     tables: Vec<tables::Table>,
+    endnotes: BTreeMap<usize, Endnote>,
     headings: BTreeMap<usize, BlockHeading>,
     spans: BTreeMap<usize, SpanningHeading>,
     inline_headings: BTreeMap<usize, InlineHeading>,
@@ -211,6 +212,7 @@ impl PagePlan {
             notes: Vec::new(),
             relative: Vec::new(),
             tables: Vec::new(),
+            endnotes: BTreeMap::new(),
             headings: BTreeMap::new(),
             spans: BTreeMap::new(),
             inline_headings: BTreeMap::new(),
@@ -226,6 +228,7 @@ impl PagePlan {
             || (self.orphan, self.widow) != (1, 1)
             || !self.bands.is_empty()
             || !self.inline_headings.is_empty()
+            || !self.endnotes.is_empty()
             || !self.illustrations.is_empty()
             || !self.relative.is_empty()
             || !self.notes.is_empty()
@@ -305,7 +308,8 @@ impl PagePlan {
     ///
     /// A paragraph can have only one heading reservation.
     pub fn with_heading(mut self, index: usize, heading: BlockHeading) -> Result<Self, InputError> {
-        if self.inline_headings.contains_key(&index)
+        if self.endnotes.contains_key(&index)
+            || self.inline_headings.contains_key(&index)
             || self.headings.insert(index, heading).is_some()
         {
             return Err(InputError::new(
@@ -322,7 +326,10 @@ impl PagePlan {
     }
 
     pub(crate) fn valid_headings(&self, nonempty: impl Fn(usize) -> bool) -> bool {
-        self.headings.keys().all(|index| nonempty(*index))
+        self.headings
+            .keys()
+            .chain(self.endnotes.keys())
+            .all(|index| nonempty(*index))
             && self
                 .illustrations
                 .iter()

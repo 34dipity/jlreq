@@ -327,7 +327,7 @@ impl PageCursor {
         self.inset_line(first, size, InlineExtent::zero())
     }
 
-    fn inset_line(
+    pub(in crate::region) fn inset_line(
         self,
         first: BlockOffset,
         size: BlockExtent,

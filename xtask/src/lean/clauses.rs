@@ -230,6 +230,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "markedSlot" => "at_page_point",
         "endnoteFirst" => "first_line",
         "endnoteLine" => "measure",
+        "endnoteSlack" => "note_origin",
         "afterTable" => "insert",
         "tableHeader" => "includes_header",
         "tableCount" => "fragment",
@@ -1352,7 +1353,58 @@ fn illustration_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn endnote_spacing(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "4.2.4",
+        "Jlreq.PageGrid.endnote_reservation",
+        "endnoteSlack",
+        |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "minimum size of line gaps between the endnote and the base text",
+                        "後注とその前後に配置する本文との最小の行間",
+                    ),
+                    (
+                        "increase of the line gap after the endnote",
+                        "後注の後ろを増やして処理する",
+                    ),
+                    ("line gap before the endnote is increased", "後注の前にとる"),
+                ],
+            )
+        },
+    );
+    require(
+        "4.5.3",
+        "Jlreq.PageGrid.endnote_edges",
+        "endnoteSlack",
+        |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "the adjustment is done between the endnote and the main text just after the endnote",
+                        "後注とその後ろにくる本文の間",
+                    ),
+                    (
+                        "when endnotes are only set at the very end of the hanmen or the column",
+                        "版面又は段の末尾にだけ後注を配置する場合",
+                    ),
+                    (
+                        "the adjustment is done between the endnote and the main text before the endnote",
+                        "後注とその前にくる本文の間",
+                    ),
+                ],
+            )
+        },
+    );
+}
+
 fn endnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    endnote_spacing(&mut require);
     for (name, model) in [
         ("Jlreq.PageGrid.endnote_cells", "endnoteFirst"),
         ("Jlreq.PageGrid.endnote_indent", "endnoteLine"),
@@ -1919,6 +1971,20 @@ mod tests {
     }
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
+        (
+            "4.5.3",
+            0,
+            "the adjustment is done between the endnote and the main text just after the endnote",
+            "the leading gap",
+        ),
+        ("4.5.3", 1, "後注とその前にくる本文の間", "本文に重ねる"),
+        (
+            "4.2.4",
+            0,
+            "minimum size of line gaps between the endnote and the base text",
+            "the leading gap",
+        ),
+        ("4.2.4", 1, "後注の前にとる", "本文に重ねる"),
         (
             "4.2.4",
             0,

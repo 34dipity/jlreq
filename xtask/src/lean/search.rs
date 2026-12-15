@@ -648,6 +648,7 @@ impl State {
     fn next_paragraph(self) -> Self {
         Self {
             lines: 0,
+            endnote: None,
             pending: Vec::new(),
             table_split: false,
             ..self
@@ -708,6 +709,7 @@ impl State {
                 at: strip.after,
                 keep: strip.active.iter().any(|band| band.is_heading()),
                 active: strip.active,
+                endnote: None,
                 heading: Vec::new(),
                 inline_rows: Vec::new(),
                 table_split: false,
@@ -865,7 +867,7 @@ impl Composer {
         let body = |i: usize| {
             paragraphs
                 .get(i)
-                .filter(|_| plan.inline_heading(i).is_none())
+                .filter(|_| plan.inline_heading(i).is_none() && plan.endnote(i).is_none())
         };
         let source = |i| body(i).map(|(p, _)| (&p.text, p.writing_mode));
         plan.check_notes(source)?;
@@ -1025,6 +1027,9 @@ impl Composer {
         state: &State,
         line: CandidateLine,
     ) -> Result<Vec<Advance>, PageError> {
+        if let Some(note) = work.plan.endnote(work.index) {
+            return self.endnote_candidates(work, state, (line, note));
+        }
         if let Some(heading) = work.plan.inline_heading(work.index) {
             return self.inline_candidates(work, state, (line, heading));
         }
@@ -1176,6 +1181,47 @@ impl Composer {
         edge.state.remaining = notes.remaining;
         edge.step.notes = notes.placed;
         Ok(())
+    }
+
+    fn endnote_candidates(
+        &mut self,
+        work: &mut Work<'_>,
+        state: &State,
+        (line, note): (CandidateLine, Endnote),
+    ) -> Result<Vec<Advance>, PageError> {
+        let plan = work.plan;
+        let mut out = Vec::new();
+        let cell = work.paragraph.text.size().inline();
+        let Some((measure, inset)) = plan.endnote_measure(note, cell, state.lines > 0) else {
+            return Ok(out);
+        };
+        work.paragraph.line_extent = measure;
+        let depth = self.page_depth(work, line)?;
+        let current = PagePlan::reserved(state.at, &state.active);
+        let first = state.endnote.unwrap_or((current, BlockExtent::zero()));
+        let next = if state.keep || (current.used == 0_i32 && state.remaining.is_none()) {
+            None
+        } else {
+            state.next_column().map(|at| (at, BlockExtent::zero()))
+        };
+        for (start, previous) in [Some(first), next].into_iter().flatten() {
+            let at = state.spans.start(start);
+            self.charge_line(work, line)?;
+            let Some((strip, total)) =
+                plan.endnote_space(note, (at, previous), (measure, inset, depth))
+            else {
+                continue;
+            };
+            if !plan.above_notes(strip.after, state.remaining_at(at), false) {
+                continue;
+            }
+            let mut edge = self.price_slot(work, state, (line, strip))?;
+            edge.state.endnote = Some((at, total));
+            edge.state.trail.clear();
+            edge.track_columns(plan, false)?;
+            out.push(edge);
+        }
+        Ok(out)
     }
 
     fn inline_candidates(
@@ -1432,6 +1478,8 @@ impl Composer {
         };
         let mut cursor = WideOffset::<Block>::zero();
         let mode = work.paragraph.writing_mode;
+        let endnote = work.plan.endnote(work.index);
+        let mut rows = Vec::new();
         for step in steps {
             result.first.get_or_insert((mode, step.at));
             work.paragraph.line_extent = step.measure;
@@ -1467,6 +1515,9 @@ impl Composer {
             }
             cursor = cursor.advanced_by(depth.full);
             result.max_reserved = result.max_reserved.max(depth.reserved);
+            if endnote.is_some() {
+                rows.push((step.at, step.inset, depth.reserved));
+            }
             result.layout.lines.push(line);
             result.measures.push(step.measure);
             result
@@ -1480,6 +1531,15 @@ impl Composer {
                     *cell = cell.with_interlinear(row.interlinear_before());
                 }
                 result.positions = group;
+            }
+        }
+        if let Some(note) = endnote {
+            let group = work
+                .plan
+                .endnote_positions(note, mode, &rows)
+                .ok_or(PageError::NoPlacement)?;
+            for (pos, at) in result.positions.iter_mut().zip(group) {
+                *pos = at.with_interlinear(pos.interlinear_before());
             }
         }
         add_widow_diagnostic(&work.paragraph, &mut result.layout);

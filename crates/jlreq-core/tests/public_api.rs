@@ -5135,22 +5135,23 @@ fn page_sequence_sets_a_marked_heading_on_the_body_grid() {
     }
 }
 
-fn endnote_text(mode: WritingMode, cells: usize, size: i32) -> Paragraph {
+fn endnote_text(
+    mode: WritingMode,
+    cells: usize,
+    size: i32,
+) -> Result<Paragraph, jlreq_core::InputError> {
     let text = "注".repeat(cells);
     let clusters = text_support::characters(&text)
         .map(|(r, _)| Cluster::new(r, jlreq_core::InlineExtent::from_units(size)));
-    let shaped = ShapedText::new(
-        &text,
-        Size::square(size).expect("cell"),
-        Frame::FullEm,
-        clusters,
-    )
-    .expect("note text");
+    let shaped = ShapedText::new(&text, Size::square(size)?, Frame::FullEm, clusters)?;
     Paragraph::builder(shaped, jlreq_core::InlineExtent::from_units(387))
         .writing_mode(mode)
-        .breaks((1..cells).map(|i| Break::mandatory(i * 3)))
+        .breaks(
+            text_support::characters(&text)
+                .skip(1)
+                .map(|(range, _)| Break::mandatory(range.start)),
+        )
         .build()
-        .expect("paragraph")
 }
 
 #[test]
@@ -5159,8 +5160,8 @@ fn page_sequence_packs_endnote_lines_and_preserves_the_body_pitch() {
     let style = Style::default();
     let mut composer = Composer::new();
     for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
-        let body = endnote_text(mode, 1, 9);
-        let note = endnote_text(mode, 2, 7);
+        let body = endnote_text(mode, 1, 9).expect("body");
+        let note = endnote_text(mode, 2, 7).expect("note");
         let blocks = [(&body, &style), (&note, &style), (&body, &style)];
         for (lines, shift) in [(4, 0), (3, 8)] {
             let grid = PageGrid::new(9, 43, lines, 1)

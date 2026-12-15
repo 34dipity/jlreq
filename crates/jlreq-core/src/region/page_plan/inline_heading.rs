@@ -221,7 +221,8 @@ impl PagePlan {
         index: usize,
         heading: InlineHeading,
     ) -> Result<Self, InputError> {
-        if self.headings.contains_key(&index)
+        if self.endnotes.contains_key(&index)
+            || self.headings.contains_key(&index)
             || self.inline_headings.insert(index, heading).is_some()
         {
             return Err(InputError::new(
@@ -240,7 +241,10 @@ impl PagePlan {
     pub(crate) fn unpaired(&self, source: impl Fn(usize) -> Option<WritingMode>) -> Option<usize> {
         self.inline_headings.keys().copied().find(|&index| {
             let body = index.checked_add(1).and_then(|next| {
-                if self.headings.contains_key(&next) || self.inline_headings.contains_key(&next) {
+                if self.headings.contains_key(&next)
+                    || self.inline_headings.contains_key(&next)
+                    || self.endnotes.contains_key(&next)
+                {
                     return None;
                 }
                 source(next)
