@@ -2248,6 +2248,32 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires the pinned Racket compiler"]
+    fn line_depth_uses_the_expanded_paragraph_and_maximum() {
+        let root = shared::workspace_root().expect("root");
+        let program = super::checked(
+            &root,
+            "racket",
+            &["engines/racket/proof/frontend.rkt", "line-depth"],
+        )
+        .expect("expanded line depth");
+        assert_eq!(program, "depth\tparagraph\tmax\n");
+    }
+
+    #[test]
+    fn line_depth_has_a_kernel_statement_and_two_native_controls() {
+        let theorem = "ReferenceTabs.racket_line_depth";
+        assert!(THEOREMS.contains(&theorem));
+        assert_eq!(
+            super::MUTATIONS
+                .iter()
+                .filter(|control| control.4 == "racket_line_depth")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
     fn annotation_inventory_requires_every_option_and_grouping_case() {
         let mut report = String::new();
         for state in ["ordinary", "tcy"] {
