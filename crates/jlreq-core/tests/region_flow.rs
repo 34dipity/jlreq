@@ -47,6 +47,50 @@ fn page_grid_uses_only_the_intervening_gaps_on_each_axis() -> Result<(), Fixture
 }
 
 #[test]
+fn endnote_lengths_keep_whole_cells_and_align_both_rows() -> Result<(), FixtureError> {
+    use jlreq_core::Endnote;
+    let em = InlineExtent::from_units;
+    let grid = PageGrid::new(9, 43, 20, 1)?.with_gaps(block(8), em(0))?;
+    let note = Endnote::new();
+    ensure_eq!(note.measure(grid, em(7), false), Some((em(371), em(16))));
+    ensure_eq!(note.measure(grid, em(7), true), Some((em(357), em(30))));
+    ensure_eq!(note.line_gap(grid), block(4));
+    let shorter = note
+        .with_first_line_characters(52)?
+        .with_single_cell_indent()
+        .with_line_gap(block(3))?;
+    ensure_eq!(shorter.measure(grid, em(7), false), Some((em(364), em(23))));
+    ensure_eq!(shorter.measure(grid, em(7), true), Some((em(357), em(30))));
+    ensure_eq!(shorter.line_gap(grid), block(3));
+    let tie = PageGrid::new(5, 5, 1, 1)?;
+    ensure_eq!(note.measure(tie, em(6), false), Some((em(12), em(13))));
+    for cell in [-1, 0, 388] {
+        ensure_eq!(note.measure(grid, em(cell), false), None);
+    }
+    for count in [-1, 0] {
+        ensure!(note.with_first_line_characters(count).is_err());
+    }
+    ensure!(note.with_line_gap(block(-1)).is_err());
+    ensure_eq!(
+        note.with_first_line_characters(56)?
+            .measure(grid, em(7), false),
+        None
+    );
+    ensure_eq!(
+        note.with_first_line_characters(i32::MAX)?
+            .measure(grid, em(7), false),
+        None
+    );
+    let narrow = PageGrid::new(i32::MAX, 1, 1, 1)?;
+    ensure_eq!(
+        note.measure(narrow, em(i32::MAX), false),
+        Some((em(i32::MAX), em(0)))
+    );
+    ensure_eq!(note.measure(narrow, em(i32::MAX), true), None);
+    Ok(())
+}
+
+#[test]
 fn page_grid_allows_a_number_beside_a_figure_until_their_boxes_overlap() -> Result<(), FixtureError>
 {
     use jlreq_core::{PageLabels, Size};
