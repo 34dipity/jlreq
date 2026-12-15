@@ -2451,6 +2451,197 @@ mod tests {
             .expect("restored alphabet");
     }
 
+    fn typed_json_reader(project: &std::path::Path, mode: &str) -> std::io::Result<String> {
+        super::checked(
+            project,
+            "dune",
+            &[
+                "build",
+                "--root",
+                ".",
+                "--build-dir",
+                "build",
+                "-j",
+                "2",
+                "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt",
+                "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt",
+            ],
+        )
+        .expect("compile the JSON reader");
+        super::checked(project, "./frontend", &[mode])
+    }
+
+    fn ocaml_number_changes() -> [(&'static str, &'static str); 15] {
+        [
+            ("stop - start <= 20 then", "stop - start <= 19 then"),
+            ("reader.at = stop && stop", "reader.at >= stop && stop"),
+            (
+                "String.sub reader.text start (stop - start)",
+                "String.sub reader.text start (stop - start - 1)",
+            ),
+            ("reader.outside <- true", "reader.outside <- false"),
+            (
+                "Some value -> Int value",
+                "Some value -> Int (Int64.succ value)",
+            ),
+            ("c >= '0' && c <= '9'", "c >= '0' && c < '9'"),
+            ("reader.at = start then fail", "reader.at < start then fail"),
+            (
+                "if peek reader = Some '-' then",
+                "if peek reader = Some '+' then",
+            ),
+            (
+                "if peek reader = Some '0' then",
+                "if peek reader = Some '1' then",
+            ),
+            (
+                "if peek reader = Some '.' then",
+                "if peek reader = Some ',' then",
+            ),
+            ("Some ('e' | 'E') ->", "Some ('e' | 'F') ->"),
+            ("Some ('-' | '+') -> advance", "Some ('-' | '*') -> advance"),
+            (
+                "reader.at + width <= String.length",
+                "reader.at + width < String.length",
+            ),
+            (
+                "(String.sub reader.text reader.at width) word",
+                "(String.sub reader.text reader.at width) (String.uppercase_ascii word)",
+            ),
+            (
+                "reader.at <- reader.at + width;",
+                "reader.at <- reader.at + width - 1;",
+            ),
+        ]
+    }
+
+    fn ocaml_value_changes() -> [(&'static str, &'static str); 18] {
+        [
+            (
+                "reader.at < String.length reader.text then Some",
+                "reader.at <= String.length reader.text then Some",
+            ),
+            ("reader.at <- reader.at + 1", "reader.at <- reader.at + 2"),
+            (
+                "Some character -> is_space character",
+                "Some character -> not (is_space character)",
+            ),
+            (
+                "Some found when found = character",
+                "Some found when found <> character",
+            ),
+            (
+                "Some ('{' | '[') when depth = 0",
+                "Some ('{' | '[') when depth = 1",
+            ),
+            ("read_object reader (depth - 1)", "read_object reader depth"),
+            ("read_array reader (depth - 1)", "read_array reader depth"),
+            (
+                "literal reader \"true\" (Bool true)",
+                "literal reader \"true\" (Bool false)",
+            ),
+            ("Some ('-' | '0' .. '9')", "Some ('-' | '0' .. '8')"),
+            (
+                "read_value reader depth :: !items",
+                "read_value reader (depth + 1) :: !items",
+            ),
+            (
+                "Array (List.rev !items)",
+                "Array (List.rev (List.rev !items))",
+            ),
+            ("Hashtbl.mem names name then", "Hashtbl.mem names \"\" then"),
+            ("reader.repeated <- true", "reader.repeated <- false"),
+            ("Hashtbl.add names name ()", "Hashtbl.add names \"\" ()"),
+            ("expect reader ':';", "expect reader ';';"),
+            (
+                "let value = read_value reader depth in",
+                "let value = read_value reader (depth + 1) in",
+            ),
+            (
+                "fields := (name, value) :: !fields",
+                "fields := (name, value) :: []",
+            ),
+            (
+                "Object (List.rev !fields)",
+                "Object (List.rev (List.rev !fields))",
+            ),
+        ]
+    }
+
+    fn ocaml_string_changes() -> [(&'static str, &'static str); 16] {
+        [
+            ("expect reader '\"';", "expect reader '!';"),
+            ("value <= Char.code '9' then", "value < Char.code '9' then"),
+            ("value <= Char.code 'f' then", "value < Char.code 'f' then"),
+            ("value <= Char.code 'F' then", "value < Char.code 'F' then"),
+            ("(a lsl 12) lor (b lsl 8)", "(a lsl 11) lor (b lsl 8)"),
+            ("code < 0x80 then", "code <= 0x80 then"),
+            ("0xC0 lor (code lsr 6)", "0xC0 lor (code lsr 7)"),
+            ("0xE0 lor (code lsr 12)", "0xE0 lor (code lsr 11)"),
+            ("0xF0 lor (code lsr 18)", "0xF0 lor (code lsr 17)"),
+            (
+                "'f' -> Buffer.add_char buffer '\\012'",
+                "'f' -> Buffer.add_char buffer '\\013'",
+            ),
+            (
+                "first >= 0xD800 && first <= 0xDBFF",
+                "first >= 0xD800 && first < 0xDBFF",
+            ),
+            (
+                "second < 0xDC00 || second > 0xDFFF",
+                "second <= 0xDC00 || second > 0xDFFF",
+            ),
+            ("((first - 0xD800) lsl 10)", "((first - 0xD800) lsl 11)"),
+            (
+                "first >= 0xDC00 && first <= 0xDFFF",
+                "first > 0xDC00 && first <= 0xDFFF",
+            ),
+            (
+                "Char.code character < 0x20 then",
+                "Char.code character <= 0x20 then",
+            ),
+            (
+                "Buffer.add_char buffer character;\n      advance reader",
+                "Buffer.add_char buffer 'x';\n      advance reader",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn the_typed_cursor_checks_every_value_and_decimal_conversion() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-grammar").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        super::prepare_ocaml(project).expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let file = project.join("engines/ocaml/proto/json.ml");
+        let source = fs::read_to_string(&file).expect("reader");
+        let extract = |mode| typed_json_reader(project, mode);
+        let original = extract("json").expect("typed JSON parser");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in ocaml_number_changes()
+            .into_iter()
+            .chain(ocaml_value_changes())
+            .chain(ocaml_string_changes())
+        {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change parser");
+            assert!(
+                extract("json")
+                    .expect_err("unchecked grammar")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore grammar");
+        assert_eq!(extract("json").expect("restored grammar"), original);
+        let program = extract("decimal").expect("integer token limit");
+        assert_eq!(program, "decimal\t20\n");
+    }
+
     fn ocaml_json_changes() -> [(&'static str, &'static str); 11] {
         [
             ("text; at = 0; repeated", "text; at = 1; repeated"),
@@ -2498,25 +2689,7 @@ mod tests {
         super::prepare_lean(project).expect("pinned Lean");
         let file = project.join("engines/ocaml/proto/json.ml");
         let source = fs::read_to_string(&file).expect("reader");
-        let extract = || {
-            super::checked(
-                project,
-                "dune",
-                &[
-                    "build",
-                    "--root",
-                    ".",
-                    "--build-dir",
-                    "build",
-                    "-j",
-                    "2",
-                    "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt",
-                    "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt",
-                ],
-            )
-            .expect("compile the JSON reader");
-            super::checked(project, "./frontend", &["json"])
-        };
+        let extract = || typed_json_reader(project, "json");
         let original = extract().expect("resolved checks in the JSON parser");
         let reader = Reader::OcamlJson;
         reader

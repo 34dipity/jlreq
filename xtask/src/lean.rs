@@ -7583,6 +7583,17 @@ mod tests {
     }
 
     #[test]
+    fn the_ocaml_integer_check_counts_bytes_before_conversion() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[(
+                "def ocamlWidth : Nat :=\n  20",
+                "def ocamlWidth : Nat :=\n  19",
+            )],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
