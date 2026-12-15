@@ -2557,9 +2557,31 @@ mod tests {
             .expect("prove restored JSON order");
     }
 
+    fn racket_json_changes() -> [(&'static str, &'static str); 9] {
+        [
+            ("[repeated-name? #f]", "[repeated-name? #t]"),
+            ("(parse-value text 0 0)", "(parse-value text 0 1)"),
+            (
+                "(= (skip-whitespace text next)",
+                "(<= (skip-whitespace text next)",
+            ),
+            ("(when (repeated-name?)", "(when (outside-integers?)"),
+            (
+                "(when (outside-integers?)",
+                "(when (not (outside-integers?))",
+            ),
+            ("invalid JSON\" number", "invalid JSON\" 1"),
+            ("a protocol integer\" number", "a protocol integer\" 1"),
+            ("appears more than once\" number", "repeats\" number"),
+            ("    result))", "    (list result)))"),
+        ]
+    }
+
     #[test]
     #[ignore = "requires the pinned Racket compiler and Lean"]
     fn the_expanded_parser_preserves_json_error_priority() {
+        use crate::reader_proof::{Outcome, Reader};
+
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("racket-json").expect("fixture");
         let project = scratch.path();
@@ -2576,24 +2598,12 @@ mod tests {
         super::prepare_lean(project).expect("pinned Lean");
         let extract = || super::checked(project, "racket", &[frontend, "json"]);
         let original = extract().expect("expanded JSON checks");
+        let reader = Reader::RacketJson;
+        reader
+            .check(project, &original, Outcome::Accepted)
+            .expect("prove JSON order");
         assert_eq!(original, "json\t127\t1\t2\n");
-        for (before, after) in [
-            ("[repeated-name? #f]", "[repeated-name? #t]"),
-            ("(parse-value text 0 0)", "(parse-value text 0 1)"),
-            (
-                "(= (skip-whitespace text next)",
-                "(<= (skip-whitespace text next)",
-            ),
-            ("(when (repeated-name?)", "(when (outside-integers?)"),
-            (
-                "(when (outside-integers?)",
-                "(when (not (outside-integers?))",
-            ),
-            ("invalid JSON\" number", "invalid JSON\" 1"),
-            ("a protocol integer\" number", "a protocol integer\" 1"),
-            ("appears more than once\" number", "repeats\" number"),
-            ("    result))", "    (list result)))"),
-        ] {
+        for (before, after) in racket_json_changes() {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change guard");
             assert!(
@@ -2619,10 +2629,16 @@ mod tests {
                 .expect("change JSON order");
             let altered = extract().expect("changed JSON guard");
             assert_eq!(altered, expected);
+            reader
+                .check(project, &altered, Outcome::Counterexample)
+                .expect("detect JSON change");
         }
         write::file(&file, source.as_bytes()).expect("restore");
         let restored = extract().expect("restored checks");
         assert_eq!(restored, original);
+        reader
+            .check(project, &restored, Outcome::Accepted)
+            .expect("prove restored JSON order");
     }
 
     fn racket_frame_controls() -> [FramingChange; 9] {

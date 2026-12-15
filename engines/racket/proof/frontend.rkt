@@ -78,7 +78,7 @@
 
 (: refuse (-> String Nothing))
 
-(define (refuse message) (error 'reference-tab-proof message))
+(define (refuse message) (error 'reference-tab-proof "~a" message))
 
 (: source-expression (-> Any Void))
 (define (source-expression expression)

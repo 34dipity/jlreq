@@ -2936,4 +2936,19 @@ private theorem ocaml_json_witness :
       jsonLine ⟨false,1,[[[],[]]],true⟩ 2 (.inr "{}") :=
   ocaml_json ⟨false,1,[[[],[]]],true⟩ 2 (.inr "{}")
 
+/-- The parse limit and the two guards extracted from the Racket reader. -/
+def racketJson : JsonOrder :=
+  ⟨127, .keys, .integers⟩
+
+/-- The Racket reader selects the specified error or passes the envelope result through. -/
+theorem racket_json (seen : JsonFacts) (line : Nat) (next : String ⊕ String) :
+    jsonChecks racketJson seen line next = jsonLine seen line next := by
+  exact ordered_json racketJson seen line next (by decide) (by decide) (by decide)
+
+/-- An exponent on its own is outside the integer domain. -/
+private theorem racket_json_witness :
+    jsonChecks racketJson ⟨true,0,[],true⟩ 1 (.inr "{}") =
+      jsonLine ⟨true,0,[],true⟩ 1 (.inr "{}") :=
+  racket_json ⟨true,0,[],true⟩ 1 (.inr "{}")
+
 end Jlreq.Wire

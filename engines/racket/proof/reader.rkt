@@ -47,6 +47,10 @@
           (unless (and (builtin? head #'base:quote) (char? ch)) (reject role))
           (hash-set! limits role (char->integer ch))]
          [_ (reject role)])]
+      [(list 'json-guard (? symbol? role))
+       (define-values (rank form) (json-guard root actual))
+       (hash-set! limits role rank)
+       (visit actual form)]
       [(list 'datum value)
        (match (nodes actual)
          [(list head literal)
@@ -414,9 +418,27 @@
                   (((loop) (,#'base:#%plain-lambda (at chars) ,(side-effect bounds character)))) loop)
                  (app ,#'unsafe-fx+ start (literal 1)) (literal ())))))
 
-;;; Keep syntax errors ahead of duplicate keys and protocol integer failures.
-(: json-parser (-> Node Void))
-(define (json-parser root)
+;;; Read the flag by its binding and check the diagnostic associated with it.
+(: json-guard (-> Node Node (Values Natural Any)))
+(define (json-guard root form)
+  (: diagnose (-> Symbol String Any))
+  (define (diagnose condition message)
+    `(,#'base:if (app (local ,condition))
+       (,#'base:let-values () (app (local fail) (literal ,message) number))
+       (app ,#'base:void)))
+  (match (nodes form)
+    [(list _ (app nodes (list _ test)) _ _)
+     (cond
+       [(builtin? test (car (definition root 'repeated-name?)))
+        (values 1 (diagnose 'repeated-name? "line ~a: object key appears more than once"))]
+       [(builtin? test (car (definition root 'outside-integers?)))
+        (values 2 (diagnose 'outside-integers? "line ~a: expected a protocol integer"))]
+       [else (reject 'json-flag)])]
+    [_ (reject 'json-guard)]))
+
+;;; Keep syntax errors ahead of the two checks on complete texts.
+(: json-parser (-> Node Operands Void))
+(define (json-parser root limits)
   (define read-value
     `(,#'base:let-values (((value next) (app (local parse-value) text (literal 0) (literal 0))))
        (,#'base:if (app ,#'base:= (app (local skip-whitespace) text next) (app ,#'base:string-length text))
@@ -424,19 +446,14 @@
         (,#'base:let-values () (app (local fail) (literal "trailing text"))))
        value))
   (define parse (handled #'base:exn:fail? '(app (local fail) (literal "line ~a: invalid JSON") number) read-value))
-  (: diagnose (-> Symbol String Any))
-  (define (diagnose condition message)
-    `(,#'base:if (app (local ,condition))
-       (,#'base:let-values () (app (local fail) (literal ,message) number))
-       (app ,#'base:void)))
   (define context
     `(,#'base:with-continuation-mark ,#'parameterization-key
        (app ,#'extend-parameterization (app ,#'base:continuation-mark-set-first (literal #f) ,#'parameterization-key)
         (local repeated-name?) (literal #f) (local outside-integers?) (literal #f))
        (,#'base:let-values ()
         (,#'base:let-values (((result) ,parse))
-         ,(diagnose 'repeated-name? "line ~a: object key appears more than once")
-         ,(diagnose 'outside-integers? "line ~a: expected a protocol integer")
+         (json-guard first)
+         (json-guard second)
          result))))
   (check root json-path (cdr (definition root 'parse-json))
          `(,#'base:let-values
@@ -447,10 +464,11 @@
                  (,#'base:let-values () ,context))))))
             (,#'base:case-lambda
              ((payload) (app read payload (literal 1)))
-             ((line count) (app read line count))))))
+             ((line count) (app read line count))))
+         limits))
 
-(: value-reader (-> Node Void))
-(define (value-reader root)
+(: value-reader (-> Node Operands Void))
+(define (value-reader root limits)
   (define number
     `(,#'base:let-values ()
        (,#'base:if
@@ -472,11 +490,12 @@
              (,#'base:if (app ,#'base:>= at (app ,#'unsafe-string-length text))
               (,#'base:let-values () (app (local fail) (literal "a JSON value was expected")))
               (app ,#'base:void))
-             (,#'base:if (,#'base:if (app ,#'base:= depth (literal 127))
+             (,#'base:if (,#'base:if (app ,#'base:= depth (natural depth))
                             (app ,#'base:memv (app ,#'base:string-ref text at) (datum (#\[ #\{))) (literal #f))
               (,#'base:let-values () (app (local fail) (literal "too many nested objects or arrays")))
               (app ,#'base:void))
-             (,#'base:let-values (((tag) (app ,#'base:string-ref text at))) ,choices)))))
+             (,#'base:let-values (((tag) (app ,#'base:string-ref text at))) ,choices)))
+         limits))
 
 (: collection-limit (-> String Symbol Any))
 (define (collection-limit message index)
@@ -560,17 +579,26 @@
   (decode root)
   (match (vector->list (current-command-line-arguments))
     [(list "framing") (framing root)]
-    [(list "unicode")
+    [(list (and mode (or "unicode" "json")))
+     (define limits : Operands (make-hasheq))
      (define json (expanded json-path))
      (formatting json json-path)
      (dispatch (expanded protocol-path))
-     (json-parser json)
-     (value-reader json)
+     (json-parser json limits)
+     (value-reader json limits)
      (array-reader json)
      (object-reader json)
      (strings json)
      (escaped json)
-     (hex-alphabet json)]
+     (define depth (hash-ref limits 'depth))
+     (define first (hash-ref limits 'first))
+     (define second (hash-ref limits 'second))
+     (unless (or (and (= first 1) (= second 2)) (and (= first 2) (= second 1))) (reject 'guards))
+     (cond
+       [(equal? mode "json") (printf "json\t~a\t~a\t~a\n" depth first second)]
+       [else
+        (unless (and (= depth 127) (= first 1)) (reject 'json-order))
+        (hex-alphabet json)])]
     [(list)
      (define json (expanded json-path))
      (formatting json json-path)
