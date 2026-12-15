@@ -202,7 +202,9 @@ module Expected = struct
 
   type part = { key : string; anchor : Marks.elt; last : int64; at : Json.t; after : Json.t }
 
-  let record_row (marks, body, ids, prior as state) row =
+  let closed_part = Option.fold ~none:true ~some:(fun part -> Json.is_null part.after)
+
+  let record_row (marks, body, ids, margin, ending as state) row =
     let key = name row "block_id" in
     let here = Json.Array [ field row "page"; field row "column" ] in
     require (String.length key > 0 && length (field row "x") && length (field row "y"));
@@ -216,33 +218,40 @@ module Expected = struct
           | Some measure -> require (positive measure); 1
           | None -> 0
         in
-        let moved = Option.fold ~none:true ~some:(fun p -> p.at <> here) prior in
-        let side = Json.has "sidenote" row in
-        (match Json.member (if side then "sidenote" else "footnote") row with
+        let elsewhere = Option.fold ~none:true ~some:(fun p -> p.at <> here) in
+        let is_endnote = Json.has "endnote" row and side = Json.has "sidenote" row in
+        let prior = if is_endnote then ending else margin in
+        let moved = elsewhere prior in
+        let kind = if is_endnote then "endnote" else if side then "sidenote" else "footnote" in
+        (match Json.member kind row with
         | None ->
             count row (6 + width);
-            require (moved && not (Keys.mem key ids));
+            require (elsewhere margin && closed_part ending && not (Keys.mem key ids));
             let add set cluster = Marks.add (key, fst (pair cluster "range")) set in
-            (List.fold_left add marks (values data "clusters"), Keys.add key body, ids, prior)
+            (List.fold_left add marks (values data "clusters"), Keys.add key body, ids, margin, None)
         | Some note ->
             count row (7 + width);
-            count note 4;
-            let target = field note "anchor" and rule = field note "rule" in
+            count note (if is_endnote then 3 else 4);
+            let target = field note "anchor" in
             let before = field note "previous" and after = field note "next" in
             let first, last = pair data "range" in
             require (mark target && continuation before && continuation after);
             let anchor = (name target "block_id", raw target "offset") in
-            require (if moved then separator side row data rule else Json.is_null rule);
+            (if is_endnote then require (width = 1 && elsewhere margin)
+             else
+               let rule = field note "rule" in
+               require (if moved then separator side row data rule else Json.is_null rule));
             (match prior with
             | Some p when String.equal p.key key ->
                 require (p.anchor = anchor && p.last = first
                          && p.after = (if moved then here else Json.Null)
                          && before = (if moved then p.at else Json.Null))
             | _ ->
-                require (Option.fold ~none:true ~some:(fun p -> Json.is_null p.after) prior
+                require (closed_part prior
                          && first = 0L && Json.is_null before && Marks.mem anchor marks
                          && not (Keys.mem key body || Keys.mem key ids)));
-            (marks, body, Keys.add key ids, Some { key; anchor; last; at = here; after }))
+            let piece = Some { key; anchor; last; at = here; after } in
+            (marks, body, Keys.add key ids, (if is_endnote then margin else piece), (if is_endnote then piece else ending)))
 
   let partition spreads rows =
     let column n (index, cursor, rest) item =
@@ -296,10 +305,10 @@ module Expected = struct
           else (
             require (record [ ("width", positive); ("height", positive); ("line_extent", positive) ] grid);
             partition spreads rows;
-            let _, _, _, prior =
-              List.fold_left record_row (Marks.empty, Keys.empty, Keys.empty, None) rows
+            let _, _, _, margin, ending =
+              List.fold_left record_row (Marks.empty, Keys.empty, Keys.empty, None, None) rows
             in
-            Option.fold ~none:true ~some:(fun p -> Json.is_null p.after) prior)
+            closed_part margin && closed_part ending)
     with Bad_record -> false
 end
 

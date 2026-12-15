@@ -276,17 +276,18 @@
 (: record-note (-> Json Json Json (Option note-part) note-part))
 (define (record-note row line at prior)
   (define side? (and (json-object? row) (hash-has-key? row 'sidenote)))
-  (define note (result-value row (if side? 'sidenote 'footnote)))
-  (result-count note 4)
+  (define end? (hash-has-key? (result-object row) 'endnote))
+  (define note (result-value row (cond [end? 'endnote] [side? 'sidenote] [else 'footnote])))
+  (result-count note (if end? 3 4))
   (define-values (a b) (result-bounds line 'range))
   (define mark (result-value note 'anchor))
   (define back (result-value note 'previous))
   (define next (result-value note 'next))
-  (define rule (result-value note 'rule))
+  (define rule (if end? 'null (result-value note 'rule)))
   (define key (result-label row))
   (define moved? (not (and prior (equal? (note-part-at prior) at))))
   (check-record (and (recorded-anchor mark) (recorded-address back) (recorded-address next)))
-  (if moved?
+  (if (and moved? (not end?))
       (check-record
        (and ((recorded-fields (cons 'x recorded-length) (cons 'y recorded-length)
                               (cons 'length recorded-positive) (cons 'thickness recorded-positive)) rule)
@@ -306,8 +307,8 @@
 (define (record-rows rows)
   (define marks : (Mutable-HashTable (Pairof String Natural) Boolean) (make-hash))
   (define ids : (Mutable-HashTable String Symbol) (make-hash))
-  (define last
-    (for/fold ([prior : (Option note-part) #f]) ([row (in-list rows)])
+  (define-values (final-margin final-endnote)
+    (for/fold ([margin : (Option note-part) #f] [ending : (Option note-part) #f]) ([row (in-list rows)])
       (define fields (result-object row))
       (define id (result-label row))
       (define at (list (result-index row 'page) (result-index row 'column)))
@@ -315,34 +316,39 @@
       (cond
         [(hash-has-key? fields 'illustration)
          (result-count row 6)
-         (check-record (recorded-picture (result-value row 'illustration))) prior]
+         (check-record (recorded-picture (result-value row 'illustration))) (values margin ending)]
         [(hash-has-key? fields 'table)
          (result-count row 6)
-         (check-record (recorded-table (result-value row 'table))) prior]
+         (check-record (recorded-table (result-value row 'table))) (values margin ending)]
         [else
          (define line (result-value row 'line))
          (define measure? (hash-has-key? fields 'measure))
-         (define note? (or (hash-has-key? fields 'footnote) (hash-has-key? fields 'sidenote)))
+         (define end? (hash-has-key? fields 'endnote))
+         (define prior (if end? ending margin))
+         (define body-open? (or (not margin) (not (equal? (note-part-at margin) at))))
+         (define note? (or end? (hash-has-key? fields 'footnote) (hash-has-key? fields 'sidenote)))
          (result-count row (+ (if measure? 7 6) (if note? 1 0)))
          (check-record (and (recorded-line line) (or (not measure?) (recorded-positive (result-value row 'measure)))))
          (cond
            [note?
+            (when end? (check-record (and measure? body-open?)))
             (define part (record-note row line at prior))
             (define mark (note-part-mark part))
             (unless (and prior (equal? (note-part-id prior) id))
               (check-record (and (not (hash-has-key? ids id))
                                  (hash-has-key? marks (cons (result-label mark) (result-index mark 'offset)))))
               (hash-set! ids id 'footnote))
-            part]
+            (if end? (values margin part) (values part ending))]
            [else
-            (check-record (and (not (eq? (hash-ref ids id (lambda () 'body)) 'footnote))
-                               (or (not prior) (not (equal? (note-part-at prior) at)))))
+            (check-record (and (not (eq? (hash-ref ids id (lambda () 'body)) 'footnote)) body-open?
+                               (or (not ending) (eq? 'null (note-part-next ending)))))
             (hash-set! ids id 'body)
             (for ([item (in-list (result-array line 'clusters))])
               (define-values (a _end) (result-bounds item 'range))
               (hash-set! marks (cons id a) #t))
-            prior])])))
-  (check-record (or (not last) (eq? 'null (note-part-next last)))))
+            (values margin #f)])])))
+  (for ([part (in-list (list final-margin final-endnote))])
+    (check-record (or (not part) (eq? 'null (note-part-next part))))))
 
 (: result-geometry (-> (Option page-grid) Json))
 (define (result-geometry grid)

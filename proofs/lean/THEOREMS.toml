@@ -3429,6 +3429,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.note_continuation"
+module = "Jlreq.Wire"
+statement = "(last part : NotePart) (start : Nat) (previous : Option (Nat × Nat)) : recordedContinuation last part start previous = true ↔ last.anchor = part.anchor ∧ last.stop = start ∧ last.next = link last.address part.address ∧ previous = link part.address last.address"
+type = "∀ (last part : Jlreq.Wire.NotePart) (start : Nat) (previous : Option.{0} (Prod.{0, 0} Nat Nat)), Iff (@Eq.{1} Bool (Jlreq.Wire.recordedContinuation last part start previous) Bool.true) (And (@Eq.{1} (Prod.{0, 0} String Nat) (Jlreq.Wire.NotePart.anchor last) (Jlreq.Wire.NotePart.anchor part)) (And (@Eq.{1} Nat (Jlreq.Wire.NotePart.stop last) start) (And (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.Wire.NotePart.next last) (Jlreq.Wire.link (Jlreq.Wire.NotePart.address last) (Jlreq.Wire.NotePart.address part))) (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) previous (Jlreq.Wire.link (Jlreq.Wire.NotePart.address part) (Jlreq.Wire.NotePart.address last))))))"
+model = "Jlreq.Wire.recordedContinuation"
+spec = "docs/design/conformance.md#endnotes"
+witness = "Jlreq.Wire.note_continuation_witness"
+rust = "verify_link"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_channels"
+module = "Jlreq.Wire"
+statement = "(endnote margin : Option NotePart) (part : NotePart) (start : Nat) (previous : Option (Nat × Nat)) (seen : NoteSources) : checkNoteLink true endnote margin part start previous seen = checkNoteLink true endnote none part start previous seen ∧ checkNoteLink false endnote margin part start previous seen = checkNoteLink false none margin part start previous seen ∧ checkNoteLink true endnote margin part start previous seen = checkNoteLink false margin endnote part start previous seen"
+type = "∀ (endnote margin : Option.{0} Jlreq.Wire.NotePart) (part : Jlreq.Wire.NotePart) (start : Nat) (previous : Option.{0} (Prod.{0, 0} Nat Nat)) (seen : Jlreq.Wire.NoteSources), And (@Eq.{1} Bool (Jlreq.Wire.checkNoteLink Bool.true endnote margin part start previous seen) (Jlreq.Wire.checkNoteLink Bool.true endnote (@Option.none.{0} Jlreq.Wire.NotePart) part start previous seen)) (And (@Eq.{1} Bool (Jlreq.Wire.checkNoteLink Bool.false endnote margin part start previous seen) (Jlreq.Wire.checkNoteLink Bool.false (@Option.none.{0} Jlreq.Wire.NotePart) margin part start previous seen)) (@Eq.{1} Bool (Jlreq.Wire.checkNoteLink Bool.true endnote margin part start previous seen) (Jlreq.Wire.checkNoteLink Bool.false margin endnote part start previous seen)))"
+model = "Jlreq.Wire.checkNoteLink"
+spec = "docs/design/conformance.md#endnotes"
+witness = "Jlreq.Wire.note_channels_witness"
+rust = "verify_link"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.note_origin"
+module = "Jlreq.Wire"
+statement = "(prior : Option NotePart) (part : NotePart) (start : Nat) (previous : Option (Nat × Nat)) (seen : NoteSources) (different : prior.map NotePart.name ≠ some part.name) : checkNoteLink true prior none part start previous seen = true ↔ prior.bind NotePart.next = none ∧ start = 0 ∧ previous = none ∧ part.name ∉ seen.body ∧ part.name ∉ seen.notes ∧ part.anchor ∈ seen.marks"
+type = "∀ (prior : Option.{0} Jlreq.Wire.NotePart) (part : Jlreq.Wire.NotePart) (start : Nat) (previous : Option.{0} (Prod.{0, 0} Nat Nat)) (seen : Jlreq.Wire.NoteSources) (different : @Ne.{1} (Option.{0} String) (@Option.map.{0, 0} Jlreq.Wire.NotePart String Jlreq.Wire.NotePart.name prior) (@Option.some.{0} String (Jlreq.Wire.NotePart.name part))), Iff (@Eq.{1} Bool (Jlreq.Wire.checkNoteLink Bool.true prior (@Option.none.{0} Jlreq.Wire.NotePart) part start previous seen) Bool.true) (And (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (@Option.bind.{0, 0} Jlreq.Wire.NotePart (Prod.{0, 0} Nat Nat) prior Jlreq.Wire.NotePart.next) (@Option.none.{0} (Prod.{0, 0} Nat Nat))) (And (@Eq.{1} Nat start (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (And (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) previous (@Option.none.{0} (Prod.{0, 0} Nat Nat))) (And (Not (@Membership.mem.{0, 0} String (List.{0} String) (@List.instMembership.{0} String) (Jlreq.Wire.NoteSources.body seen) (Jlreq.Wire.NotePart.name part))) (And (Not (@Membership.mem.{0, 0} String (List.{0} String) (@List.instMembership.{0} String) (Jlreq.Wire.NoteSources.notes seen) (Jlreq.Wire.NotePart.name part))) (@Membership.mem.{0, 0} (Prod.{0, 0} String Nat) (List.{0} (Prod.{0, 0} String Nat)) (@List.instMembership.{0} (Prod.{0, 0} String Nat)) (Jlreq.Wire.NoteSources.marks seen) (Jlreq.Wire.NotePart.anchor part)))))))"
+model = "Jlreq.Wire.checkNoteLink"
+spec = "docs/design/conformance.md#endnotes"
+witness = "Jlreq.Wire.note_origin_witness"
+rust = "verify_link"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

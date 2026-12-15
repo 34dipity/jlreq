@@ -5218,22 +5218,28 @@ fn wire_document_checks_the_recorded_grid_before_blocks() -> io::Result<()> {
 fn checked_document_record(id: &str, request: &Value) -> io::Result<Value> {
     let answer = document_body(id, request)?;
     let mut record = document_message(id, "request", request);
-    record["rules"] = json!(["case"]);
-    record["expected"] = answer.clone();
+    let fields = record
+        .as_object_mut()
+        .ok_or_else(|| io::Error::other("missing envelope"))?;
+    fields.insert("rules".into(), json!(["case"]));
+    fields.insert("expected".into(), answer.clone());
     let output = document_exchange(id, record.to_string().as_bytes())?;
-    assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
-    assert!(output.stderr.is_empty());
+    if !output.status.success() || !output.stderr.is_empty() {
+        return Err(io::Error::other(utf8(&output.stderr).into_owned()));
+    }
     let response = document_message(id, "response", &answer);
-    assert_eq!(utf8(&output.stdout), format!("{response}\n"));
+    if utf8(&output.stdout) != format!("{response}\n") {
+        return Err(io::Error::other("recorded response differs from layout"));
+    }
     Ok(record)
 }
 
 #[test]
-fn wire_document_rechecks_endnotes_across_columns_pages_and_footnotes() -> io::Result<()> {
+fn wire_document_rechecks_endnotes_across_columns_pages_and_footnotes() {
     for (mode, columns) in [("horizontal-tb", 1), ("vertical-rl", 2)] {
         let mut page = page_request(mode, [9, 43, 2, columns], [8, 0]);
         page["blocks"] = json!([one_cell("p"), endnote(5), one_cell("after")]);
-        let record = checked_document_record("recorded-endnote", &page)?;
+        let record = checked_document_record("recorded-endnote", &page).expect("endnote");
         let rows = &record["expected"]["lines"];
         assert!(rows[1]["endnote"]["next"].is_array());
         assert!(rows[2]["endnote"]["previous"].is_array());
@@ -5254,7 +5260,8 @@ fn wire_document_rechecks_endnotes_across_columns_pages_and_footnotes() -> io::R
                 "recorded-endnote",
                 &invalid.to_string(),
                 "invalid expected response",
-            )?;
+            )
+            .expect(path);
         }
         let mut missing = record;
         missing["expected"]["lines"][1]
@@ -5265,17 +5272,17 @@ fn wire_document_rechecks_endnotes_across_columns_pages_and_footnotes() -> io::R
             "endnote-width",
             &missing.to_string(),
             "invalid expected response",
-        )?;
+        )
+        .expect("missing endnote width");
     }
     let mut mixed = page_request("horizontal-tb", [9, 43, 4, 2], [8, 0]);
     mixed["blocks"] = json!([one_cell("p"), endnote(3), one_cell("after")]);
     mixed["notes"] = json!([footnote("foot", "p", 2)]);
-    let record = checked_document_record("intervening-footnotes", &mixed)?;
+    let record = checked_document_record("intervening-footnotes", &mixed).expect("both notes");
     let rows = &record["expected"]["lines"];
     assert_eq!(rows[1]["endnote"]["next"], json!([1, 1]));
     assert!(rows[2]["footnote"].is_object());
     assert_eq!(rows[4]["endnote"]["previous"], json!([1, 0]));
-    Ok(())
 }
 
 #[test]

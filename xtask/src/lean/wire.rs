@@ -96,6 +96,9 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
 
 const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
     &[
+        ("note_continuation", "verify_link"),
+        ("note_channels", "verify_link"),
+        ("note_origin", "verify_link"),
         ("token_range", "number_syntax"),
         ("token_zero", "read_number"),
         ("number_priority", "parse_json"),
@@ -3619,15 +3622,37 @@ fn offset(value: Option<&Value>, name: &str) -> Result<usize, ValidationError> {
 fn recorded_pages(model: &Definitions, production: &str) -> Result<(), Error> {
     for (side, grid) in [("==", "!="), ("==", "=="), ("!=", "!="), ("!=", "==")] {
         let source = RECORDED.replace("SIDE", side).replace("GRID", grid);
-        if primitives(production, &source).is_ok() {
-            return model.check(&LEAVES.replace("SIDE", side).replace("GRID", grid));
+        for moved in ["!=", "=="] {
+            if primitives(production, &source.replace("MOVED", moved)).is_ok() {
+                let leaves = LEAVES.replace("SIDE", side).replace("GRID", grid);
+                return model.check(&leaves.replace("MOVED", moved));
+            }
         }
     }
     Err(Error::Unsupported("recorded document placement"))
 }
 
 const LEAVES: &str =
-    "def recordedGrid (shape : Bool) (requested recorded : Option (Option GridSize)) : Bool :=
+    "def recordedContinuation (last part : NotePart) (start : Nat) (previous : Option (Nat × Nat)) : Bool :=
+  let moved := last.address MOVED part.address
+  last.anchor == part.anchor && last.stop == start &&
+    last.next == (if moved then some part.address else none) &&
+    previous == (if moved then some last.address else none)
+
+def firstNoteLine (part : NotePart) (start : Nat) (previous : Option (Nat × Nat)) (seen : NoteSources) : Bool :=
+  start == 0 && previous.isNone && !seen.body.contains part.name &&
+    !seen.notes.contains part.name && seen.marks.contains part.anchor
+
+def checkNoteLink (isEndnote : Bool) (endnote margin : Option NotePart)
+    (part : NotePart) (start : Nat) (previous : Option (Nat × Nat)) (seen : NoteSources) : Bool :=
+  let prior := if isEndnote then endnote else margin
+  match prior with
+  | some last =>
+    if last.name == part.name then recordedContinuation last part start previous
+    else last.next.isNone && firstNoteLine part start previous seen
+  | none => firstNoteLine part start previous seen
+
+def recordedGrid (shape : Bool) (requested recorded : Option (Option GridSize)) : Bool :=
   if !shape then false
   else match requested with
   | none => true
@@ -3898,7 +3923,7 @@ impl<'a> Footnotes<'a> {
         let prior = if endnote { &self.endnote } else { &self.last };
         if let Some(last) = prior {
             if last.id == part.id {
-                let moved = last.at != part.at;
+                let moved = last.at MOVED part.at;
                 if last.mark != part.mark
                     || last.end != start
                     || last.next != moved.then_some(part.at)

@@ -212,8 +212,8 @@ recordedLayout :: [Json] -> [Json] -> Maybe ()
 recordedLayout spreads rows = do
   (_,_,_,rest) <- foldM spreadPart (1,Null,0,rows) (zip [0..] spreads)
   guard (null rest)
-  (_,_,_,prior) <- foldM recordedRow (Set.empty,Set.empty,Set.empty,Nothing) rows
-  guard (maybe True (\(_,_,_,_,later) -> later == Null) prior)
+  (_,_,_,margin,ending) <- foldM recordedRow (Set.empty,Set.empty,Set.empty,Nothing,Nothing) rows
+  guard (closedPart margin && closedPart ending)
   where
     spreadPart state (i,Object fields) = do
       Array pages <- lookup "pages" fields
@@ -245,10 +245,13 @@ recordedLayout spreads rows = do
 
 type SuiteMark = (String,Integer)
 type SuitePart = (String,SuiteMark,Integer,Json,Json)
-type SuiteNotes = (Set.Set SuiteMark,Set.Set String,Set.Set String,Maybe SuitePart)
+type SuiteNotes = (Set.Set SuiteMark,Set.Set String,Set.Set String,Maybe SuitePart,Maybe SuitePart)
+
+closedPart :: Maybe SuitePart -> Bool
+closedPart = maybe True (\(_,_,_,_,later) -> later == Null)
 
 recordedRow :: SuiteNotes -> Json -> Maybe SuiteNotes
-recordedRow state@(marks,body,ids,prior) (Object row) = do
+recordedRow state@(marks,body,ids,margin,ending) (Object row) = do
   StringValue key <- lookup "block_id" row
   page <- lookup "page" row
   col <- lookup "column" row
@@ -260,17 +263,20 @@ recordedRow state@(marks,body,ids,prior) (Object row) = do
     (_,Just table) -> guard (length row == 6 && suiteTable table) >> pure state
     _ -> do
       field@(Object line) <- lookup "line" row
-      let side = isJust (lookup "sidenote" row)
-          note = lookup (if side then "sidenote" else "footnote") row
+      let end = isJust (lookup "endnote" row)
+          side = isJust (lookup "sidenote" row)
+          note = lookup (if end then "endnote" else if side then "sidenote" else "footnote") row
+          prior = if end then ending else margin
+          bodyOpen = maybe True (\(_,_,_,here,_) -> here /= at) margin
           measure = lookup "measure" row
       guard (suiteLine field && maybe True (isRight . positive) measure &&
              length row == 6 + fromEnum (isJust note) + fromEnum (isJust measure))
       case note of
         Nothing -> do
-          guard (Set.notMember key ids && maybe True (\(_,_,_,here,_) -> here /= at) prior)
+          guard (Set.notMember key ids && bodyOpen && closedPart ending)
           Array clusters <- lookup "clusters" line
           let starts = [(key,a) | Object cell <- clusters, Just (Array [Number a,_]) <- [lookup "range" cell]]
-          pure (Set.union marks (Set.fromList starts),Set.insert key body,ids,prior)
+          pure (Set.union marks (Set.fromList starts),Set.insert key body,ids,margin,Nothing)
         Just (Object fields) -> do
           Array [Number a,Number b] <- lookup "range" line
           mark@(Object anchor) <- lookup "anchor" fields
@@ -278,21 +284,24 @@ recordedRow state@(marks,body,ids,prior) (Object row) = do
           Number byte <- lookup "offset" anchor
           before <- lookup "previous" fields
           later <- lookup "next" fields
-          rule <- lookup "rule" fields
           let link = (target,byte)
               first = maybe True (\(_,_,_,here,_) -> here /= at) prior
-          Number x <- lookup "x" row
-          Number extent <- lookup "block_extent" line
-          let ruleCheck = if side then recordedSideRule (x+extent) else recordedRule top
-          guard (length fields == 4 && suiteMark mark && suiteAddress before && suiteAddress later &&
-                 (if first then ruleCheck rule else rule == Null))
+          guard (suiteMark mark && suiteAddress before && suiteAddress later)
+          if end then guard (length fields == 3 && bodyOpen && isJust measure)
+          else do
+            rule <- lookup "rule" fields
+            Number x <- lookup "x" row
+            Number extent <- lookup "block_extent" line
+            let ruleCheck = if side then recordedSideRule (x+extent) else recordedRule top
+            guard (length fields == 4 && (if first then ruleCheck rule else rule == Null))
           case prior of
-            Just (old,ref,end,here,after) | old == key ->
-              guard (ref == link && end == a && after == (if first then at else Null) &&
+            Just (old,ref,stop,here,after) | old == key ->
+              guard (ref == link && stop == a && after == (if first then at else Null) &&
                      before == (if first then here else Null))
-            _ -> guard (maybe True (\(_,_,_,_,after) -> after == Null) prior && a == 0 && before == Null &&
+            _ -> guard (closedPart prior && a == 0 && before == Null &&
                         Set.notMember key body && Set.notMember key ids && Set.member link marks)
-          pure (marks,body,Set.insert key ids,Just (key,link,b,at,later))
+          let piece = Just (key,link,b,at,later)
+          pure (marks,body,Set.insert key ids,if end then margin else piece,if end then piece else ending)
         _ -> Nothing
 recordedRow _ _ = Nothing
 

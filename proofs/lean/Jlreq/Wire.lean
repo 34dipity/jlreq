@@ -4697,4 +4697,119 @@ private theorem haskell_envelope_witness :
       earliest (envelopeChecks (fun _ _ => true) (.object [("expected".toList,.null)])) :=
   haskell_envelope (fun _ _ => true) (.object [("expected".toList,.null)])
 
+/-- The data retained from the most recent line in one sequence of recorded notes. -/
+structure NotePart where
+  /-- Document block identifier. -/
+  name : String
+  /-- Source block and byte offset. -/
+  anchor : String × Nat
+  /-- End of the source byte range. -/
+  stop : Nat
+  /-- Current page and column. -/
+  address : Nat × Nat
+  /-- Destination of a continuation on another page or column. -/
+  next : Option (Nat × Nat)
+
+/-- Names and source positions seen in the preceding rows. -/
+structure NoteSources where
+  /-- Names previously used by body rows. -/
+  body : List String
+  /-- Names used by either kind of note sequence. -/
+  notes : List String
+  /-- Earlier body cluster starts. -/
+  marks : List (String × Nat)
+
+/-- Consecutive fragments must share the mark, touch in the source and agree on both links. -/
+def recordedContinuation (last part : NotePart) (start : Nat) (previous : Option (Nat × Nat)) : Bool :=
+  let moved := last.address != part.address
+  last.anchor == part.anchor && last.stop == start &&
+    last.next == (if moved then some part.address else none) &&
+    previous == (if moved then some last.address else none)
+
+/-- Start a fresh note only at byte zero with an earlier body mark and no incoming link. -/
+def firstNoteLine (part : NotePart) (start : Nat) (previous : Option (Nat × Nat)) (seen : NoteSources) : Bool :=
+  start == 0 && previous.isNone && !seen.body.contains part.name &&
+    !seen.notes.contains part.name && seen.marks.contains part.anchor
+
+/-- Intervening footnote rows leave the pending endnote link intact. -/
+def checkNoteLink (isEndnote : Bool) (endnote margin : Option NotePart)
+    (part : NotePart) (start : Nat) (previous : Option (Nat × Nat)) (seen : NoteSources) : Bool :=
+  let prior := if isEndnote then endnote else margin
+  match prior with
+  | some last =>
+    if last.name == part.name then recordedContinuation last part start previous
+    else last.next.isNone && firstNoteLine part start previous seen
+  | none => firstNoteLine part start previous seen
+
+/-- The address comparison requires reciprocal links exactly at a change of column or page. -/
+theorem note_continuation (last part : NotePart) (start : Nat) (previous : Option (Nat × Nat)) :
+    recordedContinuation last part start previous = true ↔
+      last.anchor = part.anchor ∧ last.stop = start ∧ last.next = link last.address part.address ∧
+        previous = link part.address last.address := by
+  by_cases same : last.address = part.address
+  · simp [recordedContinuation,link,same,and_assoc]
+  · simp [recordedContinuation,link,same,Ne.symm same,and_assoc]
+
+/-- Endnotes and marginal notes have separate predecessors but share the same link policy. -/
+theorem note_channels (endnote margin : Option NotePart) (part : NotePart)
+    (start : Nat) (previous : Option (Nat × Nat)) (seen : NoteSources) :
+    checkNoteLink true endnote margin part start previous seen =
+      checkNoteLink true endnote none part start previous seen ∧
+    checkNoteLink false endnote margin part start previous seen =
+      checkNoteLink false none margin part start previous seen ∧
+    checkNoteLink true endnote margin part start previous seen =
+      checkNoteLink false margin endnote part start previous seen := by
+  exact ⟨rfl,rfl,rfl⟩
+
+/-- An earlier note of a different name must be closed before a fresh identifier can start. -/
+theorem note_origin (prior : Option NotePart) (part : NotePart) (start : Nat)
+    (previous : Option (Nat × Nat)) (seen : NoteSources)
+    (different : prior.map NotePart.name ≠ some part.name) :
+    checkNoteLink true prior none part start previous seen = true ↔
+      prior.bind NotePart.next = none ∧ start = 0 ∧ previous = none ∧
+        part.name ∉ seen.body ∧ part.name ∉ seen.notes ∧ part.anchor ∈ seen.marks := by
+  cases prior with
+  | none => simp [checkNoteLink,firstNoteLine,and_assoc]
+  | some last =>
+    have other : last.name ≠ part.name := by simpa using different
+    simp [checkNoteLink,firstNoteLine,other,and_assoc]
+
+/-- The first piece of an endnote that crosses into column one. -/
+private def trailingEndnote : NotePart := ⟨"n",("p",0),3,(1,0),some (1,1)⟩
+
+/-- The continuation of the endnote after a footnote at the bottom of column zero. -/
+private def leadingEndnote : NotePart := ⟨"n",("p",0),6,(1,1),none⟩
+
+/-- The intervening footnote has already ended. -/
+private def bottomFootnote : NotePart := ⟨"f",("p",0),3,(1,0),none⟩
+
+/-- A paragraph with a single valid anchor. -/
+private def markedParagraph : NoteSources := ⟨["p"],[],[("p",0)]⟩
+
+/-- A split after one UTF-8 character produces both addresses. -/
+private theorem note_continuation_witness :
+    recordedContinuation trailingEndnote leadingEndnote 3 (some (1,0)) = true ↔
+      trailingEndnote.anchor = leadingEndnote.anchor ∧ trailingEndnote.stop = 3 ∧
+      trailingEndnote.next = link trailingEndnote.address leadingEndnote.address ∧
+      some (1,0) = link leadingEndnote.address trailingEndnote.address :=
+  note_continuation trailingEndnote leadingEndnote 3 (some (1,0))
+
+/-- Interleaving two kinds of notes does not change the predecessor of either. -/
+private theorem note_channels_witness :
+    checkNoteLink true (some trailingEndnote) (some bottomFootnote) leadingEndnote 3 (some (1,0)) markedParagraph =
+      checkNoteLink true (some trailingEndnote) none leadingEndnote 3 (some (1,0)) markedParagraph ∧
+    checkNoteLink false (some trailingEndnote) (some bottomFootnote) leadingEndnote 3 (some (1,0)) markedParagraph =
+      checkNoteLink false none (some bottomFootnote) leadingEndnote 3 (some (1,0)) markedParagraph ∧
+    checkNoteLink true (some trailingEndnote) (some bottomFootnote) leadingEndnote 3 (some (1,0)) markedParagraph =
+      checkNoteLink false (some bottomFootnote) (some trailingEndnote) leadingEndnote 3 (some (1,0)) markedParagraph :=
+  note_channels (some trailingEndnote) (some bottomFootnote) leadingEndnote 3 (some (1,0)) markedParagraph
+
+/-- The endnote starts on the first cluster of a body paragraph. -/
+private theorem note_origin_witness :
+    checkNoteLink true none none trailingEndnote 0 none markedParagraph = true ↔
+      (none : Option NotePart).bind NotePart.next = none ∧ (0 : Nat) = 0 ∧
+      (none : Option (Nat × Nat)) = none ∧ trailingEndnote.name ∉ markedParagraph.body ∧
+        trailingEndnote.name ∉ markedParagraph.notes ∧ trailingEndnote.anchor ∈ markedParagraph.marks :=
+  note_origin none trailingEndnote 0 none markedParagraph (by simp)
+
 end Jlreq.Wire
