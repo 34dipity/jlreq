@@ -2101,6 +2101,51 @@ mod tests {
             .expect("reprove restored source");
     }
 
+    fn racket_delivery_changes() -> [ReaderChange; 7] {
+        let json = "engines/racket/json.rkt";
+        let protocol = "engines/racket/protocol.rkt";
+        let main = "engines/racket/main.rkt";
+        [
+            (
+                protocol,
+                "(write-char #\\newline out)",
+                "(write-char #\\return out)",
+                None,
+            ),
+            (
+                protocol,
+                "(write-json envelope out)",
+                "(write-json envelope (current-output-port))",
+                None,
+            ),
+            (
+                protocol,
+                "(write-char #\\newline out)",
+                "(write-char #\\newline (current-output-port))",
+                None,
+            ),
+            (
+                protocol,
+                "(apply format template arguments)",
+                "(apply format (string-append template \"!\") arguments)",
+                None,
+            ),
+            (
+                json,
+                "(apply format template arguments)",
+                "(apply format (string-append template \"!\") arguments)",
+                None,
+            ),
+            (
+                main,
+                "(eprintf \"jlreq: ~a\\n\" message)",
+                "(printf \"jlreq: ~a\\n\" message)",
+                None,
+            ),
+            (main, "(exit 2)", "(exit 0)", None),
+        ]
+    }
+
     fn racket_reader_changes() -> [ReaderChange; 8] {
         let json = "engines/racket/json.rkt";
         let protocol = "engines/racket/protocol.rkt";
@@ -2169,7 +2214,10 @@ mod tests {
         reader
             .check(project, &native, crate::reader_proof::Outcome::Accepted)
             .expect("prove production");
-        for (path, before, after, expected) in racket_reader_changes() {
+        for (path, before, after, expected) in racket_delivery_changes()
+            .into_iter()
+            .chain(racket_reader_changes())
+        {
             let file = project.join(path);
             let original = fs::read_to_string(&file).expect("native source");
             assert_eq!(original.matches(before).count(), 1, "{before}");
