@@ -34,6 +34,7 @@ pub(crate) enum Reader {
     OcamlJson,
     OcamlWidth,
     OcamlPair,
+    OcamlLine,
     RacketJson,
     RacketWidth,
     RacketPair,
@@ -61,6 +62,12 @@ const RACKET_PAIR: (&str, &str, &str) = (
     "metadata",
     "def racketMismatch (expected rules : Bool) : Bool :=\n",
     "theorem racket_pair ",
+);
+
+const OCAML_LINE: (&str, &str, &str) = (
+    "line-width",
+    "def ocamlInlineExtent : SavedMeasure :=\n",
+    "private theorem same_width ",
 );
 
 const HASKELL_LINE: (&str, &str, &str) = (
@@ -124,6 +131,7 @@ impl Reader {
             Self::HaskellPair => HASKELL_PAIR,
             Self::HaskellLine => HASKELL_LINE,
             Self::OcamlPair => OCAML_PAIR,
+            Self::OcamlLine => OCAML_LINE,
             Self::RacketPair => RACKET_PAIR,
             Self::HaskellWidth => HASKELL_WIDTH,
             Self::HaskellJson => (
@@ -194,6 +202,7 @@ impl Reader {
             | Self::HaskellPair
             | Self::HaskellLine
             | Self::OcamlPair
+            | Self::OcamlLine
             | Self::RacketPair
             | Self::OcamlJson
             | Self::OcamlWidth
@@ -247,7 +256,7 @@ impl Reader {
                     .map_err(|error| invalid(error.to_string()))?;
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
             },
-            Self::HaskellLine => extent_test(&values)?,
+            Self::HaskellLine | Self::OcamlLine => extent_test(&values)?,
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values)?,
             Self::HaskellWidth | Self::OcamlWidth | Self::RacketWidth => {
                 let [limit] = operands.as_slice() else {
@@ -297,7 +306,7 @@ impl Reader {
 
     fn counterexample(self, report: &str) -> bool {
         match self {
-            Self::HaskellLine => {
+            Self::HaskellLine | Self::OcamlLine => {
                 report.contains("SavedMeasure.dimension")
                     && report.contains("SavedMeasure.extent")
                     && report.contains("same_measure")

@@ -4883,9 +4883,13 @@ def savedTrim (reader : SavedReader) : SavedCheck :=
 def haskellInlineExtent : SavedMeasure :=
   .extent
 
+def ocamlInlineExtent : SavedMeasure :=
+  .extent
+
 def savedWidth : SavedReader → SavedCheck
   | .rust => savedMeasure .rust WIDTH
   | .haskell => savedMeasure .haskell haskellInlineExtent
+  | .ocaml => savedMeasure .ocaml ocamlInlineExtent
   | reader => savedMeasure reader .extent
 
 def savedLine (reader : SavedReader) : SavedCheck :=

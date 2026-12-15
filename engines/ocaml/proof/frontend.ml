@@ -1297,6 +1297,9 @@ module Reader = struct
       | Tag of string * form list
       | Number of int
       | Width
+      | Wide of int64
+      | Extent of bool option ref
+      | External of Uid.t
       | Text of string
       | Get of string
       | Set of string * form
@@ -1431,6 +1434,13 @@ module Reader = struct
       | Name key,_ -> same env key actual
       | Byte c,Texp_constant (Const_char d) -> check (c = d)
       | Number n,Texp_constant (Const_int m) -> check (n = m)
+      | Wide n,Texp_constant (Const_int64 m) -> check (n = m)
+      | External uid,_ -> check (called uid actual)
+      | Extent lower,Texp_ident _ ->
+          check (Option.is_none !lower);
+          let positive = references (List.assoc "positive" env) actual in
+          check (positive || references (List.assoc "length" env) actual);
+          lower := Some positive
       | Width,Texp_constant (Const_int n) when n >= 0 && Option.is_none ctx.width -> ctx.width <- Some n
       | Text word,Texp_constant (Const_string (found,_,_)) -> check (word = found)
       | Tag (key,items),Texp_construct (_,tag,args) -> constructor ctx key tag; fields items args
@@ -1701,7 +1711,7 @@ module Reader = struct
         Patterns (List.map skip (List.filter ((<>) selected) ["Null";"Bool";"Int";"String";"Array";"Object"])) in
       List.iter (fun (fn,kind) ->
         verify fn (Function_cases [payload kind value,some value;missing kind,none]))
-        ["string_value","String";"array_value","Array";"object_value","Object"];
+        ["string_value","String";"array_value","Array";"object_value","Object";"integer_value","Int"];
       verify "is_null" (Function_cases [Tag ("Null",[]),truth;missing "Null",falsehood]);
       let access fn args operation fallback =
         verify fn (Closure (args,Cases (value,
@@ -1741,6 +1751,92 @@ module Reader = struct
                        (eq (length unique) (length entries)) in
       verify "rules" (Closure ([value],Cases (member "array_value" [value],
         [case present valid;case Any falsehood])))
+
+let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest])) items tail
+    let named name value = Pair (Text name,value)
+    let schema fields = entries (List.map (fun (name,value) -> named name value) fields) empty
+    let closed fields args = Local ("record",schema fields :: args)
+    let permitted names = Local ("choice",[entries (List.map (fun s -> Text s) names) empty])
+    let offsets op = Local ("offsets",[Primitive [op]])
+
+    (** Resolve the member lookup and the integer alternatives before checking a record. *)
+    let record_readers verify =
+      let fields = Name "fields" and values = Name "values" and json_value = Name "json" in
+      let key = Name "key" and test = Name "check" and value = Name "value" in
+      let count xs = Standard (["List";"length"],[xs]) in
+      let find = Standard (["List";"assoc_opt"],[key;values]) in
+      let each = Closure ([Tuple [key;test]],Options (falsehood,test,find)) in
+      let checked = both (eq (count fields) (count values)) (Standard (["List";"for_all"],[each;fields])) in
+      verify "record" (Closure ([fields;json_value],Cases (member "object_value" [json_value],
+        [case none falsehood;case (some values) checked])));
+      verify "items" (Closure ([test;value],Options (falsehood,Standard (["List";"for_all"],[test]),
+        member "array_value" [value])));
+      let names = Name "names" and name = Name "name" in
+      verify "choice" (Closure ([names],Local ("string",[Closure ([name],Standard (["List";"mem"],[name;names]))])));
+      let first = Name "first" and last = Name "last" and start = Name "start" and stop = Name "stop" in
+      let integers = Pair (member "integer_value" [first],member "integer_value" [last]) in
+      let bounds = both (binary ">=" start (Wide 0L)) (Local ("check",[start;stop])) in
+      let pair = Cases (integers,[case (Tuple [some start;some stop]) bounds;case Any falsehood]) in
+      verify "offsets" (Closure ([test;value],Cases (member "array_value" [value],
+        [case (some (entries [first;last] empty)) pair;case Any falsehood])));
+      verify "number" (Closure ([test;value],Options (falsehood,test,member "integer_value" [value])));
+      let n = Name "n" and low = Name "low" and str = Name "str" in
+      verify "ordinal" (Local ("number",[Closure ([n],binary ">=" n (Wide 0L))]));
+      let symbol = Exposed (exported utf8 "single_scalar",[str]) in
+      verify "scalar" (Local ("string",[Closure ([str],Standard (["Option";"is_some"],[symbol]))]));
+      verify "units" (Closure ([low],Local ("number",[Closure ([n],range n low (Wide 2147483647L))])));
+      List.iter (fun (name,minimum) -> verify name (Local ("units",[Wide minimum])))
+        ["signed",-2147483648L;"length",0L;"positive",1L]
+
+(** Match the shared placement and use the same mark lookup for the range and symbol. *)
+    let recorded_placements verify =
+      let ordinal = Name "ordinal" and signed = Name "signed" and positive = Name "positive" in
+      let value = Name "value" and placement = Name "placement" in
+      verify "size" (closed ["inline",positive;"block",positive] []);
+      verify "placement" (schema
+        ["inline",signed;"block",signed;"advance",Name "length";"size",Name "size";
+         "writing_mode",permitted ["horizontal-tb";"vertical-rl"];
+         "transform",permitted ["identity";"rotate-clockwise";"tate-chu-yoko"]]);
+      let origin name = closed [name,ordinal] [value] in
+      verify "origin" (Closure ([value],binary "||" (origin "cluster") (origin "construct")));
+      let frame = permitted ["full-em";"proportional";"half-em"] in
+      let cluster = [named "origin" (Name "origin");named "range" (offsets "<");named "frame" frame] in
+      verify "cluster" (Local ("record",[entries cluster placement]));
+      let mark = Name "mark" and span = Name "span" and symbol = Name "symbol" in
+      let selected = Cases (member "member" [Text "symbol";value],
+        [guard (some mark) (member "is_null" [mark]) (Pair (offsets "<",External (exported json "is_null")));
+         case Any (Pair (offsets "=",Name "scalar"))]) in
+      let extra = [named "construct" ordinal;named "symbol" symbol;named "range" span] in
+      verify "attachment" (Closure ([value],Unpack (Tuple [span;symbol],selected,
+        Local ("record",[entries extra placement;value]))))
+
+    (** Retain the resolved inline extent predicate for substitution into the line theorem. *)
+    let paragraph ctx definitions =
+      let bindings = ["record";"string";"text";"items";"choice";"offsets";"number";"ordinal";"scalar";
+                      "units";"signed";"length";"positive";"size";"placement";"origin";"cluster";
+                      "attachment";"trim";"line";"diagnostic"] in
+      let verify = inspect ctx (bindings_for definitions bindings) definitions in
+      record_readers verify;
+      recorded_placements verify;
+      let value = Name "value" and length = Name "length" and signed = Name "signed" in
+      let label = Name "text" and field = Name "field" and refusal = Name "refusal" in
+      let items name = Local ("items",[Name name]) in
+      verify "trim" (closed ["cluster",Name "ordinal";"amount",length;
+        "side",permitted ["before";"after"];"rule",label] []);
+      let lower = ref None in
+      verify "line" (closed
+        ["range",offsets "<";"inline_origin",signed;"block_origin",signed;
+         "inline_extent",Extent lower;"block_extent",length;"clusters",items "cluster";
+         "attachments",items "attachment";"trims",items "trim"] []);
+      let optional = binary "||" (member "is_null" [field]) (Local ("offsets",[Primitive ["<"];field])) in
+      verify "diagnostic" (closed
+        ["code",label;"severity",permitted ["info";"warning";"error"];
+         "range",Closure ([field],optional);"jlreq",label] []);
+      let reason = closed ["code",permitted ["input.break-inside-construct"];"range",offsets "<="] [] in
+      let accepted = closed ["lines",items "line";"diagnostics",items "diagnostic"] [value] in
+      verify "paragraph" (Closure ([value],Let ("refusal",reason,
+        binary "||" (closed ["refusal",refusal] [value]) accepted)));
+      match !lower with Some positive -> positive | None -> refuse "missing line width"
 
     let suite definitions name args =
       match (named_binding definitions name).vb_pat.pat_desc with
@@ -1818,6 +1914,7 @@ module Reader = struct
       members ctx (native_bindings info);
       let expected = expected_bindings protocol_info in
       labels ctx expected;
+      let positive = paragraph ctx expected in
       let bindings = native_bindings protocol_info in
       let literals = ["protocol","jlreq.conformance/1"; "document_protocol","jlreq.conformance/2";
                       "spec","jlreq-2020-08-11+unicode-17.0.0"] in
@@ -1831,7 +1928,7 @@ module Reader = struct
           check (integer start = 1);
           let scope = ("number",variable at) :: ("envelope",variable input) :: env in
           read ctx scope expression body;
-          (match !choice with Some mismatch -> mismatch | None -> refuse "missing metadata guard")
+          (match !choice with Some mismatch -> mismatch,positive | None -> refuse "missing metadata guard")
       | _ -> refuse "reader request parameters differ"
 
     let digit_width info bindings =
@@ -1885,7 +1982,7 @@ module Reader = struct
         | _ -> refuse "reader JSON value differs")
     | _ -> refuse "reader syntax handler differs"
 
-  let json_order info mode paired =
+  let json_order info mode (paired,positive) =
     let bindings = native_bindings info in
     let width = Grammar.digit_width info bindings in
     let local key = variable (named_binding bindings key).vb_pat in
@@ -1912,6 +2009,9 @@ module Reader = struct
             let order = List.map (json_guard fail number cursor) [a;b] in
             check (List.sort String.compare order = ["1";"2"]);
             (match mode with
+            | "line-width" when paired && limit = 127 && width = 20 && order = ["1";"2"] ->
+                Printf.printf "line-width\t%d\n" (Bool.to_int positive)
+            | _ when positive -> refuse "reader line width differs"
             | "metadata" when limit = 127 && width = 20 && order = ["1";"2"] ->
                 Printf.printf "metadata\t%d\n" (Bool.to_int paired)
             | "json" when paired && width = 20 -> print_endline (String.concat "\t" ("json" :: string_of_int limit :: order))
@@ -1961,7 +2061,7 @@ let main () =
     ruby_helpers helper source model model_source layout layout_source
   | [_; "framing"] ->
     (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
-  | [_; ("reader" | "json" | "decimal" | "metadata") as mode] ->
+  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width") as mode] ->
     (try Reader.run mode with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
     dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"
