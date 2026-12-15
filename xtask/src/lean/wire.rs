@@ -916,7 +916,236 @@ def close (answer : Handler) (s : Reader) : List (List UInt8) × List UInt8 × N
 
 def readStream (answer : Handler) (chunks : List (List UInt8)) :
     List (List UInt8) × List UInt8 × Nat :=
-  close answer (chunks.foldl (feed answer) ⟨268435456, 200000, 1, [], [], none⟩)"#;
+  close answer (chunks.foldl (feed answer) ⟨268435456, 200000, 1, [], [], none⟩)
+
+def remaining (s : Reader) : Reader :=
+  { s with stream := 268435456 - s.stream }
+
+def countedStep (program : ByteLoop) (answer : Handler) (s : Reader) (byte : UInt8) : Reader :=
+  if s.error.isSome then s
+  else if s.stream = program.total then stop s "input exceeds the 268435456 byte total limit"
+  else if byte = program.delimiter then dispatch answer { s with stream := s.stream + 1 }
+  else if s.bytes.length = program.limit then stop s "input message exceeds the 1048576 byte line limit"
+  else { s with stream := s.stream + 1, bytes := byte :: s.bytes }
+
+def countedInput (program : ByteLoop) (answer : Handler) (chunks : List (List UInt8)) : Reader :=
+  chunks.foldl (fun s part => part.foldl (countedStep program answer) s) ⟨0, 200000, 1, [], [], none⟩
+
+def ocamlLoop : ByteLoop :=
+  ⟨268435456, 10, 1048576⟩
+
+def racketLoop : ByteLoop :=
+  ⟨268435456, 10, 1048576⟩
+
+def haskellLoop : ChunkLoop :=
+  ⟨16384, 10, 1048576, 268435456, false⟩
+
+def haskellCharge (program : ChunkLoop) (total size added : Nat) (delimiter : Bool) : Capacity :=
+  let count := size + added
+  let used := total + count + (if delimiter then 1 else 0)
+  if count > program.limit ∧ (if program.ties then total + program.limit ≤ program.total
+      else total + program.limit < program.total) then .inl true
+  else if used > program.total then .inl false
+  else .inr (program.limit - count, program.total - used)
+
+def rawPart (part : Part) : List UInt8 := part.1 ++ if part.2 then [10] else []
+
+def recordParts : List UInt8 → List Part
+  | [] => []
+  | b :: rest =>
+    if b = 10 then ([], true) :: recordParts rest else
+    match recordParts rest with
+    | [] => [([b], false)]
+    | (bytes, last) :: tail => (b :: bytes, last) :: tail
+
+def gather (pieces : List (List UInt8)) : List UInt8 := pieces.reverse.flatten
+
+def rustCharge (s : Reader) (n : Nat) (lf : Bool) : Capacity :=
+  charge (.inr (1048576 - s.bytes.length, s.stream)) n (if lf then 1 else 0)
+
+def overflow (s : Reader) (line : Bool) : Transcript :=
+  (s.replies.reverse, diagnostic (if line then "input message exceeds the 1048576 byte line limit"
+    else "input exceeds the 268435456 byte total limit"), 2)
+
+def afterPart (answer : Handler) (s : Reader) (bytes : List UInt8) (lf : Bool) (stream : Nat) : Reader :=
+  let next := { s with stream, bytes := bytes.reverse }
+  if lf then dispatch answer next else next
+
+def Buffer.payload : Buffer → List UInt8
+  | .vector bytes => bytes
+  | .pieces parts => gather parts
+
+def Buffer.next (buffer : Buffer) (bytes : List UInt8) (lf : Bool) : Buffer :=
+  match buffer with
+  | .vector old => .vector (if lf then [] else old ++ bytes)
+  | .pieces parts => .pieces (if lf then [] else bytes :: parts)
+
+def Buffer.finish (buffer : Buffer) (bytes : List UInt8) : List UInt8 :=
+  (buffer.next bytes false).payload
+
+def Buffer.check (buffer : Buffer) (s : Reader) (n : Nat) (lf : Bool) : Capacity :=
+  match buffer with
+  | .vector _ => rustCharge s n lf
+  | .pieces _ =>
+    haskellCharge haskellLoop (268435456 - (s.stream + s.bytes.length)) s.bytes.length n lf
+
+def readParts (answer : Handler) (s : Reader) (buffer : Buffer) : List Part → Transcript
+  | [] => close answer { s with bytes := buffer.payload.reverse }
+  | (bytes,lf) :: tail =>
+    if s.error.isSome then close answer s else
+    match buffer.check s bytes.length lf with
+    | .inl err => overflow s err
+    | .inr (_, budget) =>
+      let next := afterPart answer s (buffer.finish bytes) lf budget
+      readParts answer next (buffer.next bytes lf) tail
+
+def rustInput (answer : Handler) (chunks : List (List UInt8)) : Transcript :=
+  readParts answer ⟨268435456,200000,1,[],[],none⟩ (.vector []) (chunks.flatMap recordParts)
+
+def haskellInput (answer : Handler) (chunks : List (List UInt8)) : Transcript :=
+  readParts answer ⟨268435456,200000,1,[],[],none⟩ (.pieces []) (chunks.flatMap recordParts)
+
+def ocamlInput (answer : Handler) (chunks : List (List UInt8)) : Transcript :=
+  close answer (remaining (countedInput ocamlLoop answer chunks))
+
+def racketInput (answer : Handler) (chunks : List (List UInt8)) : Transcript :=
+  close answer (remaining (countedInput racketLoop answer chunks))
+
+def send (answer : Content) : Handler := fun number input =>
+  match answer number input with
+  | .inl message => .inl (diagnostic message)
+  | .inr response => .inr (response.toUTF8.data.toList ++ [10])
+
+def haskellDelivery : Delivery :=
+  ⟨1, Char.ofNat 10⟩
+
+def writeReply (code : Delivery) (answer : Content) (s : Reader) (chars : List Char) : Reader :=
+  match answer s.number chars with
+  | .inl message => stop s message
+  | .inr response =>
+    let bytes := (response ++ String.singleton code.last).toUTF8.data.toList
+    { s with
+      number := s.number + 1
+      bytes := []
+      messages := s.messages - code.charge
+      replies := bytes :: s.replies }
+
+def haskellRecord (answer : Content) (s : Reader) : Reader :=
+  match decode s.bytes.reverse.toByteArray with
+  | none => stop s ("line " ++ toString s.number ++ ": input is not UTF-8")
+  | some text =>
+    if haskellBlank text then { s with number := s.number + 1, bytes := [] }
+    else if s.messages = 0 then stop s "input exceeds the 200000 message limit"
+    else writeReply haskellDelivery answer s text
+
+def endWith (respond : Reader → Reader) (s : Reader) : Transcript :=
+  let last := if s.error.isSome || s.bytes.isEmpty then s else respond s
+  match last.error with
+  | none => (last.replies.reverse, [], 0)
+  | some failure => (last.replies.reverse, failure, 2)
+
+def deliverParts (respond : Reader → Reader) (s : Reader) (buffer : Buffer) : List Part → Transcript
+  | [] => endWith respond { s with bytes := buffer.payload.reverse }
+  | (bytes,lf) :: rest =>
+    if s.error.isSome then endWith respond s else
+    match buffer.check s bytes.length lf with
+    | .inl err => overflow s err
+    | .inr (_, budget) =>
+      let charged := { s with bytes := (buffer.finish bytes).reverse, stream := budget }
+      deliverParts respond (if lf then respond charged else charged) (buffer.next bytes lf) rest
+
+def haskellMessages (answer : Content) (chunks : List (List UInt8)) : Transcript :=
+  deliverParts (haskellRecord answer) ⟨268435456,200000,1,[],[],none⟩ (.pieces []) (chunks.flatMap recordParts)
+
+def printReply (answer : Content) (s : Reader) (chars : List Char) : Reader :=
+  match answer s.number chars with
+  | .inl reason => stop s reason
+  | .inr json =>
+    { s with
+      messages := s.messages - 1
+      number := s.number + 1
+      bytes := []
+      replies := (json.toUTF8.data.toList ++ [10]) :: s.replies }
+
+def ocamlRecord (answer : Content) (s : Reader) : Reader :=
+  let line := s.bytes.reverse
+  match decode line.toByteArray with
+  | none => stop s ("line " ++ toString s.number ++ ": input is not UTF-8")
+  | some chars =>
+    if ocamlBlank line then { s with bytes := [], number := s.number + 1 }
+    else if s.messages = 0 then stop s "input exceeds the 200000 message limit"
+    else printReply answer s chars
+
+def readByte (program : ByteLoop) (respond : Reader → Reader) (s : Reader) (byte : UInt8) : Reader :=
+  if s.error.isSome then s
+  else if s.stream = program.total then stop s "input exceeds the 268435456 byte total limit"
+  else if byte = program.delimiter then respond { s with stream := s.stream + 1 }
+  else if s.bytes.length = program.limit then stop s "input message exceeds the 1048576 byte line limit"
+  else { s with stream := s.stream + 1, bytes := byte :: s.bytes }
+
+def byteMessages (program : ByteLoop) (respond : Reader → Reader)
+    (chunks : List (List UInt8)) : Transcript :=
+  let state := chunks.foldl (fun s part => part.foldl (readByte program respond) s)
+    ⟨0, 200000, 1, [], [], none⟩
+  endWith respond (remaining state)
+
+def ocamlMessages (answer : Content) : List (List UInt8) → Transcript :=
+  byteMessages ocamlLoop (ocamlRecord answer)
+
+def racketRecord (answer : Content) (s : Reader) : Reader :=
+  match decode s.bytes.reverse.toByteArray with
+  | none => stop s ("line " ++ toString s.number ++ ": input is not UTF-8")
+  | some chars =>
+    if racketBlank chars then { s with bytes := [], number := s.number + 1 }
+    else if 200000 - s.messages = 200000 then stop s "input exceeds the 200000 message limit"
+    else printReply answer s chars
+
+def racketMessages (answer : Content) : List (List UInt8) → Transcript :=
+  byteMessages racketLoop (racketRecord answer)
+
+def rustRecord (answer : Content) (s : Reader) : Reader :=
+  let line := s.bytes.reverse
+  match decode line.toByteArray with
+  | none => stop s ("line " ++ toString s.number ++ ": input is not UTF-8")
+  | some chars =>
+    if blank line then { s with bytes := [], number := s.number + 1 }
+    else if 200000 - s.messages + 1 ≤ 200000 then printReply answer s chars
+    else stop s "input exceeds the 200000 message limit"
+
+def rustMessages (answer : Content) (chunks : List (List UInt8)) : Transcript :=
+  deliverParts (rustRecord answer) ⟨268435456,200000,1,[],[],none⟩ (.vector []) (chunks.flatMap recordParts)
+
+def racketAlphabet : Alphabet :=
+  ⟨57, 70, 102⟩
+
+def racketDigit (c : Nat) : Option Nat :=
+  if 48 ≤ c ∧ c ≤ racketAlphabet.decimal then some (c - 48)
+  else if 65 ≤ c ∧ c ≤ racketAlphabet.upper then some (10 + (c - 65))
+  else if 97 ≤ c ∧ c ≤ racketAlphabet.lower then some (10 + (c - 97))
+  else none
+
+def scanDigits : Nat → List Nat → Option Nat
+  | acc, [] => some acc
+  | acc, c :: rest => do
+    let digit ← racketDigit c
+    scanDigits (acc * 16 + digit) rest
+
+def readHex4 (input : List Nat) : Option Nat :=
+  if input.length < 4 then none else scanDigits 0 (input.take 4)
+
+def haskellBlank (chars : List Char) : Bool :=
+  chars.all [Char.ofNat 32, Char.ofNat 9, Char.ofNat 13].contains
+
+def ocamlBlank (bytes : List UInt8) : Bool :=
+  bytes.all [32, 9, 10, 13].contains
+
+def skipChars (alphabet : List Char) : List Char → Nat → Nat
+  | [], index => index
+  | c :: cs, index =>
+    if alphabet.contains c then skipChars alphabet cs (index + 1) else index
+
+def racketBlank (chars : List Char) : Bool :=
+  decide (skipChars [Char.ofNat 32, Char.ofNat 9, Char.ofNat 10, Char.ofNat 13] chars 0 = chars.length)"#;
 
 fn request_fields(tree: &Tree) -> Result<(), Error> {
     let production = required(tree, "crates/jlreq-conformance/src/validation.rs")?;
