@@ -228,6 +228,8 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "lineOrigin" => "line_origin",
         "onPage" => "on_page",
         "markedSlot" => "at_page_point",
+        "endnoteFirst" => "first_line",
+        "endnoteLine" => "measure",
         "afterTable" => "insert",
         "tableHeader" => "includes_header",
         "tableCount" => "fragment",
@@ -1350,6 +1352,47 @@ fn illustration_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn endnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.endnote_cells", "endnoteFirst"),
+        ("Jlreq.PageGrid.endnote_indent", "endnoteLine"),
+        ("Jlreq.PageGrid.endnote_room", "endnoteLine"),
+    ] {
+        require("4.2.4", name, model, |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "indent length should be around two characters sizes",
+                        "字下げは，基本版面の文字サイズの2倍くらい",
+                    ),
+                    (
+                        "integer-based number of times the endnote character size",
+                        "後注の行長は，後注の文字サイズの整数倍",
+                    ),
+                    (
+                        "bottom edge of the kihon-hanmen or column area",
+                        "版面又は段の領域の下端（縦組）又は右端（横組）",
+                    ),
+                    (
+                        "16 point = 387 point − 7 point × 53 characters",
+                        "16ポイント＝387ポイント－7ポイント×53字",
+                    ),
+                    (
+                        "23 point = 387 point − 7 point × 52 characters",
+                        "23ポイント＝387ポイント－7ポイント×52字",
+                    ),
+                    (
+                        "one or two full-width character sizes longer than the first line",
+                        "1行目より，後注の文字サイズの2倍又は全角",
+                    ),
+                ],
+            )
+        });
+    }
+}
+
 fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for (name, model) in [
         ("Jlreq.PageGrid.carry_first", "notePrefix"),
@@ -1824,6 +1867,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     line_spacing(&mut require);
     illustration_rules(&mut require);
     dividable_table_rules(&mut require);
+    endnote_rules(&mut require);
     footnote_rules(&mut require);
     heading_rules(&mut require);
     line_rules(&mut require);
@@ -1875,6 +1919,30 @@ mod tests {
     }
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
+        (
+            "4.2.4",
+            0,
+            "integer-based number of times the endnote character size",
+            "fractions of a cell",
+        ),
+        (
+            "4.2.4",
+            1,
+            "16ポイント＝387ポイント－7ポイント×53字",
+            "18ポイント＝387ポイント－7ポイント×53字",
+        ),
+        (
+            "4.2.4",
+            0,
+            "one or two full-width character sizes longer than the first line",
+            "three cells longer",
+        ),
+        (
+            "4.2.4",
+            1,
+            "1行目より，後注の文字サイズの2倍又は全角",
+            "3倍とする",
+        ),
         (
             "4.5.1",
             0,

@@ -6391,6 +6391,82 @@ mod tests {
     }
 
     #[test]
+    fn endnote_rows_preserve_the_edge_and_the_selected_indent() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "if count <= 0_i32",
+                "if count < 0_i32",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "self.single = true",
+                "self.single = false",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "grid.line_gap().half_rounded_up()",
+                "grid.line_gap()",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                ".checked_sub(body)?.checked_sub(body)?",
+                ".checked_sub(body)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "if available < cell",
+                "if available > cell",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "if spare > cell.checked_sub(spare)?",
+                "if spare >= cell.checked_sub(spare)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "upper <= grid.line_extent()",
+                "upper < grid.line_extent()",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "if length > grid.line_extent()",
+                "if length >= grid.line_extent()",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "if !self.single",
+                "if self.single",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/endnote.rs",
+                "grid.line_extent().checked_sub(length)?",
+                "grid.line_extent()",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "let target := span - body - body\n  if target",
+                "let target := span - body\n  if target",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "if spare > cell - spare",
+                "if spare >= cell - spare",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "if single then cell else cell + cell) else 0\n  if cell",
+                "if single then cell else cell) else 0\n  if cell",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "span < first ∨ first ≤ extra then",
+                "span < first ∨ first < extra then",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

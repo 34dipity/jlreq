@@ -16,6 +16,8 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::ops::Range;
 
+mod endnote;
+pub use endnote::Endnote;
 mod footnotes;
 mod inline_heading;
 pub use inline_heading::InlineHeading;

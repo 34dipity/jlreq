@@ -2152,4 +2152,76 @@ private theorem interlinear_edge_witness :
     24 + 16 < (onPage true 16 (markedSlot true 8 (24, 0)) (0, 0) (0, 0)).1 :=
   interlinear_edge true 16 8 (24, 0) (0, 0) (by decide)
 
+/-- Round toward the closer whole endnote cell and prefer the larger indent on a tie. -/
+def endnoteFirst (span body cell : Nat) : Nat :=
+  let target := span - body - body
+  if target < cell then cell else
+  let spare := target % cell
+  let lower := target - spare
+  if spare > cell - spare ∧ lower + cell ≤ span then lower + cell else lower
+
+/-- Shorten later lines while preserving the end of the first line. -/
+def endnoteLine (span first cell : Nat) (later single : Bool) : Option (Nat × Nat) :=
+  let extra := if later then (if single then cell else cell + cell) else 0
+  if cell = 0 ∨ span < first ∨ first ≤ extra then none
+  else some (first - extra, span - (first - extra))
+
+/-- The first endnote measure fits a positive whole number of cells. -/
+theorem endnote_cells (span body cell : Nat) (positive : 0 < cell) (fits : cell ≤ span) :
+    cell ≤ endnoteFirst span body cell ∧ endnoteFirst span body cell ≤ span ∧
+      cell ∣ endnoteFirst span body cell := by
+  let target := span - body - body
+  have decompose := Nat.div_add_mod target cell
+  have small := Nat.mod_lt target positive
+  have bound : target ≤ span := by unfold target; omega
+  unfold endnoteFirst
+  by_cases narrow : target < cell
+  · unfold target at narrow
+    simp [narrow, fits]
+  have full := Nat.mul_le_mul_left cell (Nat.div_pos (Nat.le_of_not_lt narrow) positive)
+  rw [Nat.mul_one] at full
+  unfold target at narrow decompose small bound full
+  simp only [narrow, ↓reduceIte]
+  split
+  · refine ⟨by omega, by omega, target / cell + 1, ?_⟩
+    rw [Nat.mul_succ]
+    unfold target
+    omega
+  · exact ⟨by omega, by omega, target / cell, by unfold target; omega⟩
+
+/-- The first line in Figure 249 has 53 cells. -/
+private theorem endnote_cells_witness :
+    7 ≤ endnoteFirst 387 9 7 ∧ endnoteFirst 387 9 7 ≤ 387 ∧ 7 ∣ endnoteFirst 387 9 7 :=
+  endnote_cells 387 9 7 (by decide) (by decide)
+
+/-- Continuing the note keeps the last cell flush with the edge of the column. -/
+theorem endnote_indent (span first cell extra : Nat) (single : Bool)
+    (indent : extra = if single then cell else cell + cell)
+    (positive : 0 < cell) (room : extra < first) (fits : first ≤ span) :
+    endnoteLine span first cell true single = some (first - extra, span - first + extra) ∧
+      first - extra + (span - first + extra) = span := by
+  unfold endnoteLine
+  simp only [↓reduceIte, ← indent]
+  rw [ite_eq_right (by omega)]
+  have length : span - (first - extra) = span - first + extra := by omega
+  exact ⟨by rw [length], by omega⟩
+
+/-- A 52-cell note can continue with one additional cell of indent. -/
+private theorem endnote_indent_witness :
+    endnoteLine 387 364 7 true true = some (364 - 7, 387 - 364 + 7) ∧
+      364 - 7 + (387 - 364 + 7) = 387 :=
+  endnote_indent 387 364 7 7 true rfl (by decide) (by decide) (by decide)
+
+/-- Reject a measure that cannot retain one cell after indentation. -/
+theorem endnote_room (span first cell : Nat) (later single : Bool) :
+    endnoteLine span first cell later single = none ↔
+      cell = 0 ∨ span < first ∨ first ≤ (if later then (if single then cell else cell + cell) else 0) := by
+  cases later <;> cases single <;> simp [endnoteLine] <;> omega
+
+/-- Two cells of indent leave no text on a two-cell continuation. -/
+private theorem endnote_room_witness :
+    endnoteLine 387 14 7 true false = none ↔
+      7 = 0 ∨ 387 < 14 ∨ 14 ≤ (if true then (if false then 7 else 7 + 7) else 0) :=
+  endnote_room 387 14 7 true false
+
 end Jlreq.PageGrid

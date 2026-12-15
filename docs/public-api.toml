@@ -131,6 +131,7 @@ items = [
   "CoordinateTransform",
   "Diagnostic",
   "DividableTable",
+  "Endnote",
   "Flow",
   "FlowLine",
   "FootnoteLine",

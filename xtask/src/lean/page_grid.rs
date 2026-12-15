@@ -30,10 +30,7 @@ const DOCUMENT: &str = "crates/jlreq-conformance/src/footnotes.rs";
 const FACADE: &str = "crates/jlreq/src/engine/layout.rs";
 const MODEL: &str = "proofs/lean/Jlreq/PageGrid.lean";
 
-pub(super) fn check(tree: &Tree) -> Result<(), Error> {
-    if !tree.paths.contains(ROOT) && !tree.paths.contains(MODEL) {
-        return Ok(());
-    }
+fn page_modules(tree: &Tree) -> Result<(), Error> {
     for (file, module) in [
         (ROOT, "region"),
         (FACADE, "footnotes"),
@@ -47,6 +44,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         (PLAN, "footnotes"),
         (PLAN, "wrapping"),
         (PLAN, "inline_heading"),
+        (PLAN, "endnote"),
         (PLAN, "spanning"),
         (PLAN, "relative"),
         (GRID, "cursor"),
@@ -60,6 +58,14 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         smt::core_module_link(required(tree, file)?, module)
             .map_err(|error| Error::Syntax(error.to_string()))?;
     }
+    Ok(())
+}
+
+pub(super) fn check(tree: &Tree) -> Result<(), Error> {
+    if !tree.paths.contains(ROOT) && !tree.paths.contains(MODEL) {
+        return Ok(());
+    }
+    page_modules(tree)?;
     primitives(required(tree, GRID)?, GEOMETRY)?;
     primitives(required(tree, CURSOR)?, HEADING)?;
     primitives(required(tree, PLAN)?, HEADING_PLAN)?;
@@ -69,6 +75,10 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
     primitives(required(tree, PLAN)?, LINE_PLAN)?;
     primitives(required(tree, PLAN)?, BREAK_COST)?;
     primitives(required(tree, PLAN)?, CLOSING)?;
+    primitives(
+        required(tree, "crates/jlreq-core/src/region/page_plan/endnote.rs")?,
+        ENDNOTE,
+    )?;
     primitives(required(tree, PLAN)?, BLANK_LINES)?;
     primitives(required(tree, FOOTNOTES)?, NOTES)?;
     primitives(required(tree, FIGURE)?, ILLUSTRATION)?;
@@ -1332,6 +1342,18 @@ def pageStart (first : Nat) (recto : Option Bool) : Nat :=
 def closingHeight (total columns reserved : Nat) : Nat :=
   max (alignPage total columns) (reserved + 1)
 
+def endnoteFirst (span body cell : Nat) : Nat :=
+  let target := span - body - body
+  if target < cell then cell else
+  let spare := target % cell
+  let lower := target - spare
+  if spare > cell - spare ∧ lower + cell ≤ span then lower + cell else lower
+
+def endnoteLine (span first cell : Nat) (later single : Bool) : Option (Nat × Nat) :=
+  let extra := if later then (if single then cell else cell + cell) else 0
+  if cell = 0 ∨ span < first ∨ first ≤ extra then none
+  else some (first - extra, span - (first - extra))
+
 def noteMeasure (available cell : Nat) : Option (Nat × Nat) :=
   if cell = 0 ∨ available < cell then none
   else some (available - available % cell, available % cell)
@@ -2342,6 +2364,100 @@ impl PagePlan {
     }
 }
 ";
+
+const ENDNOTE: &str = r#"
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub struct Endnote {
+    first: Option<i32>,
+    single: bool,
+    gap: Option<BlockExtent>,
+}
+impl Endnote {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            first: None,
+            single: false,
+            gap: None,
+        }
+    }
+    pub const fn with_first_line_characters(mut self, count: i32) -> Result<Self, InputError> {
+        if count <= 0_i32 {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "an endnote line requires a positive cell count",
+            ));
+        }
+        self.first = Some(count);
+        Ok(self)
+    }
+    #[must_use]
+    pub const fn with_single_cell_indent(mut self) -> Self {
+        self.single = true;
+        self
+    }
+    pub const fn with_line_gap(mut self, gap: BlockExtent) -> Result<Self, InputError> {
+        if gap.is_negative() {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "an endnote needs a nonnegative line gap",
+            ));
+        }
+        self.gap = Some(gap);
+        Ok(self)
+    }
+    #[must_use]
+    pub fn line_gap(self, grid: PageGrid) -> BlockExtent {
+        self.gap
+            .unwrap_or_else(|| grid.line_gap().half_rounded_up())
+    }
+    fn first_line(self, grid: PageGrid, cell: InlineExtent) -> Option<InlineExtent> {
+        if let Some(count) = self.first {
+            return cell.grid_span(count, InlineExtent::zero());
+        }
+        let body = inline_extent(grid.em());
+        let available = grid.line_extent().checked_sub(body)?.checked_sub(body)?;
+        if available < cell {
+            return Some(cell);
+        }
+        let (lower, spare) = available.whole_cells(cell)?;
+        if spare > cell.checked_sub(spare)?
+            && let Some(upper) = lower.checked_add(cell)
+            && upper <= grid.line_extent()
+        {
+            return Some(upper);
+        }
+        Some(lower)
+    }
+    #[must_use]
+    pub fn measure(
+        self,
+        grid: PageGrid,
+        cell: InlineExtent,
+        continuation: bool,
+    ) -> Option<(InlineExtent, InlineExtent)> {
+        if !cell.is_positive() {
+            return None;
+        }
+        let mut length = self.first_line(grid, cell)?;
+        if length > grid.line_extent() {
+            return None;
+        }
+        if continuation {
+            length = length.checked_sub(cell)?;
+            if !self.single {
+                length = length.checked_sub(cell)?;
+            }
+        }
+        if !length.is_positive() {
+            return None;
+        }
+        Some((length, grid.line_extent().checked_sub(length)?))
+    }
+}
+"#;
 
 const INLINE_LINES: &str = r#"
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

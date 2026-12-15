@@ -2865,6 +2865,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.endnote_cells"
+module = "Jlreq.PageGrid"
+statement = "(span body cell : Nat) (positive : 0 < cell) (fits : cell ≤ span) : cell ≤ endnoteFirst span body cell ∧ endnoteFirst span body cell ≤ span ∧ cell ∣ endnoteFirst span body cell"
+type = "∀ (span body cell : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) cell) (fits : @LE.le.{0} Nat instLENat cell span), And (@LE.le.{0} Nat instLENat cell (Jlreq.PageGrid.endnoteFirst span body cell)) (And (@LE.le.{0} Nat instLENat (Jlreq.PageGrid.endnoteFirst span body cell) span) (@Dvd.dvd.{0} Nat Nat.instDvd cell (Jlreq.PageGrid.endnoteFirst span body cell)))"
+model = "Jlreq.PageGrid.endnoteFirst"
+spec = "4.2.4"
+witness = "Jlreq.PageGrid.endnote_cells_witness"
+rust = "first_line"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.endnote_indent"
+module = "Jlreq.PageGrid"
+statement = "(span first cell extra : Nat) (single : Bool) (indent : extra = if single then cell else cell + cell) (positive : 0 < cell) (room : extra < first) (fits : first ≤ span) : endnoteLine span first cell true single = some (first - extra, span - first + extra) ∧ first - extra + (span - first + extra) = span"
+type = "∀ (span first cell extra : Nat) (single : Bool) (indent : @Eq.{1} Nat extra (@ite.{1} Nat (@Eq.{1} Bool single Bool.true) (instDecidableEqBool single Bool.true) cell (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) cell cell))) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) cell) (room : @LT.lt.{0} Nat instLTNat extra first) (fits : @LE.le.{0} Nat instLENat first span), And (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.endnoteLine span first cell Bool.true single) (@Option.some.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) first extra) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) span first) extra)))) (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) first extra) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) span first) extra)) span)"
+model = "Jlreq.PageGrid.endnoteLine"
+spec = "4.2.4"
+witness = "Jlreq.PageGrid.endnote_indent_witness"
+rust = "measure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.endnote_room"
+module = "Jlreq.PageGrid"
+statement = "(span first cell : Nat) (later single : Bool) : endnoteLine span first cell later single = none ↔ cell = 0 ∨ span < first ∨ first ≤ (if later then (if single then cell else cell + cell) else 0)"
+type = "∀ (span first cell : Nat) (later single : Bool), Iff (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.endnoteLine span first cell later single) (@Option.none.{0} (Prod.{0, 0} Nat Nat))) (Or (@Eq.{1} Nat cell (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (Or (@LT.lt.{0} Nat instLTNat span first) (@LE.le.{0} Nat instLENat first (@ite.{1} Nat (@Eq.{1} Bool later Bool.true) (instDecidableEqBool later Bool.true) (@ite.{1} Nat (@Eq.{1} Bool single Bool.true) (instDecidableEqBool single Bool.true) cell (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) cell cell)) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))))))"
+model = "Jlreq.PageGrid.endnoteLine"
+spec = "4.2.4"
+witness = "Jlreq.PageGrid.endnote_room_witness"
+rust = "measure"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
