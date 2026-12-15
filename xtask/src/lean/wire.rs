@@ -91,6 +91,8 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("ocaml_decimal", "parse_json"),
         ("racket_decimal", "parse_json"),
         ("json_traversals", "parse_json"),
+        ("valid_numbers", "parse_json"),
+        ("reader_answers", "parse_json"),
         ("checked_tree", "parse_json"),
         ("json_success", "parse_json"),
         ("json_answers", "parse_json"),
@@ -4402,7 +4404,35 @@ fn decoded_keys(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     model.check(&KEYS.replace("MATCHED", code.matched))
 }
 
-const JSON_READER_MODEL: &str = r#"def ocamlWidth : Nat :=
+const JSON_READER_MODEL: &str = r#"def scanText (convert : List Char → Option JsonItem) (limit : Nat) (input : List Char) : Option JsonItem := do
+  let token ← jsonValue convert limit input
+  if (jsonSpace token.rest).isEmpty then some token.value else none
+
+def parseWith (convert : List Char → Option JsonItem) (order : JsonOrder) (answer : JsonContent) : Content := fun line input =>
+  match scanText convert order.limit input with
+  | none => jsonChecks order ⟨false,0,[],false⟩ line (.inl "")
+  | some item =>
+    jsonChecks order ⟨true,item.depth,item.scopes,item.outside⟩ line (answer line item.value)
+
+def nativeValue (fallback : JsonDatum) : JsonDatum → JsonDatum
+  | .object fields => .object (fields.map fun entry => (entry.1,nativeValue fallback entry.2))
+  | .array items => .array (items.map (nativeValue fallback))
+  | .otherNumber => fallback
+  | value => value
+
+def usingValue (fallback : JsonDatum) (answer : JsonContent) : JsonContent := fun line value =>
+  answer line (nativeValue fallback value)
+
+def rustTree (answer : JsonContent) : Content :=
+  parseWith decimalToken rustJson (usingValue .null answer)
+
+def ocamlTree (answer : JsonContent) : Content :=
+  parseWith (nativeDecimal ocamlWidth true) ocamlJson (usingValue .null answer)
+
+def racketTree (answer : JsonContent) : Content :=
+  parseWith (nativeDecimal racketWidth true) racketJson (usingValue (.number 0) answer)
+
+def ocamlWidth : Nat :=
   20
 
 def haskellWidth : Nat :=
@@ -4461,7 +4491,7 @@ def haskellTest (value : JsonDatum) : JsonTest → Option String
 
 def haskellTree (answer : JsonContent) : Content := fun line input =>
   let fail := fun s => Sum.inl ("line " ++ toString line ++ ": " ++ s)
-  match jsonText haskellJson.limit input with
+  match scanText (nativeDecimal haskellWidth false) haskellJson.limit input with
   | none => fail "invalid JSON"
   | some item =>
     match haskellTest item.value haskellJson.first with
@@ -4589,10 +4619,10 @@ def decimalToken (token : List Char) : Option JsonItem := do
   | some n => return jsonLeaf (.number n)
   | none => return ⟨.otherNumber,0,[],true⟩
 
-def jsonNumber : JsonScan JsonItem
+def jsonNumber (convert : List Char → Option JsonItem) : JsonScan JsonItem
   | [] => none
   | c :: tail => do
-    let num ← decimalToken (c :: tail.takeWhile numberChar)
+    let num ← convert (c :: tail.takeWhile numberChar)
     return ⟨num, tail.dropWhile numberChar, Nat.lt_succ_of_le (dropped_length tail numberChar)⟩
 
 def jsonKeyword (word : List Char) (value : JsonDatum) : JsonScan JsonItem := fun input =>
@@ -4646,7 +4676,7 @@ def jsonObject (scan : JsonScan JsonItem) : JsonScan JsonItem := fun input => do
   let value := jsonGroup (.object entries) [fields.value.map Prod.fst] (fields.value.map Prod.snd)
   return ⟨value,fields.rest,Nat.lt_trans fields.shorter start.shorter⟩
 
-def jsonAtom : JsonScan JsonItem := fun input =>
+def jsonAtom (convert : List Char → Option JsonItem) : JsonScan JsonItem := fun input =>
   match input.head? with
   | some 'n' => jsonKeyword "null".toList .null input
   | some 't' => jsonKeyword "true".toList (.truth true) input
@@ -4654,25 +4684,21 @@ def jsonAtom : JsonScan JsonItem := fun input =>
   | some '"' => do
     let token ← jsonString input
     return ⟨jsonLeaf (.text token.value),token.rest,token.shorter⟩
-  | _ => jsonNumber input
+  | _ => jsonNumber convert input
 
-def jsonValue : Nat → JsonScan JsonItem
-  | 0 => skipJsonSpace jsonAtom
+def jsonValue (convert : List Char → Option JsonItem) : Nat → JsonScan JsonItem
+  | 0 => skipJsonSpace (jsonAtom convert)
   | depth + 1 => skipJsonSpace fun input =>
     match input.head? with
-    | some '[' => jsonArray (jsonValue depth) input
-    | some '{' => jsonObject (jsonValue depth) input
-    | _ => jsonAtom input
+    | some '[' => jsonArray (jsonValue convert depth) input
+    | some '{' => jsonObject (jsonValue convert depth) input
+    | _ => jsonAtom convert input
 
-def jsonText (limit : Nat) (input : List Char) : Option JsonItem := do
-  let token ← jsonValue limit input
-  if (jsonSpace token.rest).isEmpty then some token.value else none
+def jsonText (limit : Nat) (input : List Char) : Option JsonItem :=
+  scanText decimalToken limit input
 
-def parsedJson (order : JsonOrder) (answer : JsonContent) : Content := fun line input =>
-  match jsonText order.limit input with
-  | none => jsonChecks order ⟨false,0,[],false⟩ line (.inl "")
-  | some item =>
-    jsonChecks order ⟨true,item.depth,item.scopes,item.outside⟩ line (answer line item.value)
+def parsedJson (order : JsonOrder) (answer : JsonContent) : Content :=
+  parseWith decimalToken order answer
 
 def jsonResponse (answer : JsonContent) : Content := fun line input =>
   match jsonText 127 input with

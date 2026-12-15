@@ -7446,14 +7446,17 @@ mod tests {
         wire_rejects(&[(
             "proofs/lean/Jlreq/Wire.lean",
             &[
-                ("jsonText order.limit input", "jsonText order.limit []"),
+                (
+                    "scanText convert order.limit input",
+                    "scanText convert order.limit []",
+                ),
                 (
                     "match jsonText 127 input with",
                     "match jsonText 0 input with",
                 ),
                 (
-                    "let token ← jsonValue limit input",
-                    "let token ← jsonValue 127 input",
+                    "let token ← jsonValue convert limit input",
+                    "let token ← jsonValue convert 127 input",
                 ),
                 ("if (jsonSpace token.rest).isEmpty then", "if true then"),
                 ("let lo := second.value", "let lo := hi"),
@@ -7466,8 +7469,8 @@ mod tests {
                 ("names ++ items.flatMap JsonItem.scopes", "names"),
                 ("items.any JsonItem.outside", "items.all JsonItem.outside"),
                 (
-                    "jsonArray (jsonValue depth) input",
-                    "jsonArray jsonAtom input",
+                    "jsonArray (jsonValue convert depth) input",
+                    "jsonArray (jsonAtom convert) input",
                 ),
                 (
                     "let following ← jsonMembers close scan tail",
@@ -7519,8 +7522,8 @@ mod tests {
                     "if !integerValues value then none",
                 ),
                 (
-                    "match jsonText haskellJson.limit input with",
-                    "match jsonText haskellJson.limit [] with",
+                    "match scanText (nativeDecimal haskellWidth false) haskellJson.limit input with",
+                    "match scanText (nativeDecimal haskellWidth false) haskellJson.limit [] with",
                 ),
                 (
                     "match haskellTest item.value haskellJson.second with",

@@ -3146,11 +3146,177 @@ def decimalToken (token : List Char) : Option JsonItem := do
   | some n => return jsonLeaf (.number n)
   | none => return ⟨.otherNumber,0,[],true⟩
 
+/-- A magnitude accumulates decimal digits from left to right. -/
+def decimalMagnitude (digits : List Char) : Nat :=
+  digits.foldl (fun n c => 10 * n + (c.toNat - 48)) 0
+
+/-- Reading more digits multiplies a nonnegative prefix by at least the corresponding power of ten. -/
+private theorem lower_digits (digits : List Char) (n : Nat) :
+    10 ^ digits.length * n ≤ digits.foldl (fun a c => 10 * a + (c.toNat - 48)) n := by
+  induction digits generalizing n with
+  | nil => simp
+  | cons c tail ih =>
+    rw [List.length_cons, Nat.pow_succ, Nat.mul_assoc, List.foldl_cons]
+    exact Nat.le_trans (Nat.mul_le_mul_left _ (Nat.le_add_right _ _)) (ih _)
+
+/-- A decimal digit other than zero contributes at least one. -/
+private theorem positive_head {c : Char} (digit : c.isDigit) (nz : c ≠ '0') :
+    1 ≤ c.toNat - 48 := by
+  have lo : '0'.toNat = 48 := by decide
+  simp only [Char.isDigit,Bool.and_eq_true,decide_eq_true_eq] at digit
+  have ge : '0'.toNat ≤ c.toNat := digit.1
+  have eq : c.toNat ≠ '0'.toNat := by
+    intro h
+    exact nz (Char.toNat_inj.mp h)
+  omega
+
+/-- A nonzero leading digit grows past both signed endpoints after nineteen further digits. -/
+private theorem long_magnitude (c : Char) (tail : List Char) (pos : 1 ≤ c.toNat - 48)
+    (long : 19 ≤ tail.length) :
+    9223372036854775808 < decimalMagnitude (c :: tail) := by
+  simp only [decimalMagnitude,List.foldl_cons,Nat.mul_zero,Nat.zero_add]
+  have power : 10 ^ 19 ≤ 10 ^ tail.length := Nat.pow_le_pow_right (by decide) long
+  have bound := Nat.mul_le_mul power pos
+  rw [Nat.mul_one] at bound
+  exact Nat.lt_of_lt_of_le (by decide : 9223372036854775808 < 10 ^ 19)
+    (Nat.le_trans bound (lower_digits _ _))
+
+/-- A syntactically valid integer part that fits either signed endpoint has at most 19 digits. -/
+private theorem digit_limit (input whole rest : List Char) (ok : integerPart input = some (whole,rest))
+    (fit : decimalMagnitude whole ≤ 9223372036854775808) : whole.length ≤ 19 := by
+  cases input with
+  | nil => contradiction
+  | cons c tail =>
+    by_cases zero : c = '0'
+    · subst c
+      simp [integerPart] at ok
+      obtain ⟨rfl,rfl⟩ := ok
+      decide
+    · have parts : integerPart (c :: tail) = (do
+          let suffix ← afterDigits (c :: tail)
+          return ((c :: tail).takeWhile Char.isDigit, suffix)) := by
+        unfold integerPart
+        split
+        · rename_i eq
+          exact (zero (List.cons.inj eq).1).elim
+        · rfl
+      rw [parts] at ok
+      by_cases digit : c.isDigit = true
+      · simp [afterDigits,digit] at ok
+        obtain ⟨rfl,rfl⟩ := ok
+        apply Nat.le_of_not_gt
+        intro beyond
+        rw [List.length_cons] at beyond
+        exact (Nat.not_lt_of_ge fit) (long_magnitude c _ (positive_head digit zero) (by omega))
+      · simp [afterDigits,digit] at ok
+
+/-- A native scanner may restrict the number of characters passed to integer conversion. -/
+def boundedInteger (limit : Nat) (countSign negative : Bool) (whole : List Char)
+    (fraction power : Bool) : Option Int :=
+  if fraction || power then none
+  else if whole.length + (if countSign && negative then 1 else 0) ≤ limit then
+    let n := decimalMagnitude whole
+    let z := if negative then -(n : Int) else (n : Int)
+    if -9223372036854775808 ≤ z ∧ z ≤ 9223372036854775807 then some z else none
+  else none
+
+/-- Valid signed integers survive either of the two length tests. -/
+private theorem cap_exact (limit : Nat) (countSign negative : Bool) (source whole rest : List Char)
+    (fraction power : Bool) (ok : integerPart source = some (whole,rest))
+    (enough : (if countSign then 20 else 19) ≤ limit) :
+    boundedInteger limit countSign negative whole fraction power =
+      integerToken negative (decimalMagnitude whole) fraction power := by
+  let n := decimalMagnitude whole
+  let z := if negative then -(n : Int) else (n : Int)
+  have exactRange : (-9223372036854775808 ≤ z ∧ z ≤ 9223372036854775807) ↔
+      n < 9223372036854775808 ∨ (negative ∧ n = 9223372036854775808) := by
+    cases negative <;> simp [z] <;> omega
+  dsimp only [z,n] at exactRange
+  unfold boundedInteger integerToken
+  split
+  · rfl
+  · simp only [exactRange]
+    by_cases fit : decimalMagnitude whole < 9223372036854775808 ∨ (negative ∧ decimalMagnitude whole = 9223372036854775808)
+    · have short := digit_limit source whole rest ok (by omega)
+      have size : whole.length + (if countSign && negative then 1 else 0) ≤ limit := by
+        cases countSign <;> cases negative <;> simp at * <;> omega
+      rw [ite_eq_left size]
+    · simp only [fit, ite_false, ite_self]
+
+/-- Classify a complete decimal candidate using a reader's own conversion bound. -/
+def nativeDecimal (limit : Nat) (signed : Bool) (token : List Char) : Option JsonItem := do
+  let (minus,digits) := match token with
+    | '-' :: rest => (true,rest)
+    | _ => (false,token)
+  let (whole,rest) ← integerPart digits
+  let (hasPoint,rest) ← fractionalPart rest
+  let hasPower ← exponentPart rest
+  match boundedInteger limit signed minus whole hasPoint hasPower with
+  | some n => return jsonLeaf (.number n)
+  | none => return ⟨.otherNumber, 0, [], true⟩
+
+/-- A length check cannot change syntax, the decoded number, or a delayed range failure. -/
+private theorem native_decimal (limit : Nat) (signed : Bool) (enough : (if signed then 20 else 19) ≤ limit) :
+    nativeDecimal limit signed = decimalToken := by
+  funext token
+  unfold nativeDecimal decimalToken
+  generalize (match token with | '-' :: rest => (true,rest) | _ => (false,token)) = parts
+  obtain ⟨minus,digits⟩ := parts
+  dsimp only [bind]
+  cases first : integerPart digits with
+  | none => rfl
+  | some pair =>
+    obtain ⟨whole,rest⟩ := pair
+    have equivalent := fun point power => cap_exact limit signed minus digits whole rest point power first enough
+    simp only [Option.bind,equivalent,decimalMagnitude]
+
+/-- The maximum token width passed to decimal conversion in the expanded Racket expression. -/
+def racketWidth : Nat :=
+  20
+
+/-- Counting the minus sign still admits both 64-bit endpoints and rejects non-integer forms. -/
+theorem racket_decimal (token : List Char) :
+    nativeDecimal racketWidth true token = decimalToken token := by
+  exact congrFun (native_decimal racketWidth true (by decide)) token
+
+/-- The twenty characters of the minimum signed value exercise the complete width. -/
+private theorem racket_decimal_witness :
+    nativeDecimal racketWidth true "-9223372036854775808".toList = decimalToken "-9223372036854775808".toList :=
+  racket_decimal "-9223372036854775808".toList
+
+/-- The GHC expression measures the integer part without its optional minus sign. -/
+def haskellWidth : Nat :=
+  19
+
+/-- Counting digits alone accepts exactly the protocol integers among decimal tokens. -/
+theorem haskell_decimal (token : List Char) :
+    nativeDecimal haskellWidth false token = decimalToken token := by
+  exact congrFun (native_decimal haskellWidth false (by decide)) token
+
+/-- A negative value may use nineteen digits in addition to the sign. -/
+private theorem haskell_decimal_witness :
+    nativeDecimal haskellWidth false "-9223372036854775808".toList = decimalToken "-9223372036854775808".toList :=
+  haskell_decimal "-9223372036854775808".toList
+
+/-- The byte cursor counts the optional sign in the substring passed to Int64. -/
+def ocamlWidth : Nat :=
+  20
+
+/-- Counting ASCII bytes of the signed token preserves the exact integer and range status. -/
+theorem ocaml_decimal (token : List Char) :
+    nativeDecimal ocamlWidth true token = decimalToken token := by
+  exact congrFun (native_decimal ocamlWidth true (by decide)) token
+
+/-- The signed minimum spans the entire conversion window. -/
+private theorem ocaml_decimal_witness :
+    nativeDecimal ocamlWidth true "-9223372036854775808".toList = decimalToken "-9223372036854775808".toList :=
+  ocaml_decimal "-9223372036854775808".toList
+
 /-- Read the whole decimal candidate, retaining any following delimiter. -/
-def jsonNumber : JsonScan JsonItem
+def jsonNumber (convert : List Char → Option JsonItem) : JsonScan JsonItem
   | [] => none
   | c :: tail => do
-    let num ← decimalToken (c :: tail.takeWhile numberChar)
+    let num ← convert (c :: tail.takeWhile numberChar)
     return ⟨num, tail.dropWhile numberChar, Nat.lt_succ_of_le (dropped_length tail numberChar)⟩
 
 /-- A nonempty keyword consumes exactly its spelling. -/
@@ -3213,7 +3379,7 @@ def jsonObject (scan : JsonScan JsonItem) : JsonScan JsonItem := fun input => do
   return ⟨value,fields.rest,Nat.lt_trans fields.shorter start.shorter⟩
 
 /-- A value at the nesting limit must be a literal, a string, or a number. -/
-def jsonAtom : JsonScan JsonItem := fun input =>
+def jsonAtom (convert : List Char → Option JsonItem) : JsonScan JsonItem := fun input =>
   match input.head? with
   | some 'n' => jsonKeyword "null".toList .null input
   | some 't' => jsonKeyword "true".toList (.truth true) input
@@ -3221,31 +3387,39 @@ def jsonAtom : JsonScan JsonItem := fun input =>
   | some '"' => do
     let token ← jsonString input
     return ⟨jsonLeaf (.text token.value),token.rest,token.shorter⟩
-  | _ => jsonNumber input
+  | _ => jsonNumber convert input
 
 /-- Spend the nesting budget only when an array or object opens. -/
-def jsonValue : Nat → JsonScan JsonItem
-  | 0 => skipJsonSpace jsonAtom
+def jsonValue (convert : List Char → Option JsonItem) : Nat → JsonScan JsonItem
+  | 0 => skipJsonSpace (jsonAtom convert)
   | depth + 1 => skipJsonSpace fun input =>
     match input.head? with
-    | some '[' => jsonArray (jsonValue depth) input
-    | some '{' => jsonObject (jsonValue depth) input
-    | _ => jsonAtom input
+    | some '[' => jsonArray (jsonValue convert depth) input
+    | some '{' => jsonObject (jsonValue convert depth) input
+    | _ => jsonAtom convert input
 
 /-- Require exactly one value and permit only JSON whitespace after it. -/
-def jsonText (limit : Nat) (input : List Char) : Option JsonItem := do
-  let token ← jsonValue limit input
+def scanText (convert : List Char → Option JsonItem) (limit : Nat) (input : List Char) : Option JsonItem := do
+  let token ← jsonValue convert limit input
   if (jsonSpace token.rest).isEmpty then some token.value else none
+
+/-- The reference grammar converts a number after scanning its entire candidate. -/
+def jsonText (limit : Nat) (input : List Char) : Option JsonItem :=
+  scanText decimalToken limit input
 
 /-- A continuation for an envelope that has already passed JSON validation. -/
 abbrev JsonContent := Nat → JsonDatum → String ⊕ String
 
 /-- Inspect the decoded record, including empty and incomplete values, before any envelope check. -/
-def parsedJson (order : JsonOrder) (answer : JsonContent) : Content := fun line input =>
-  match jsonText order.limit input with
+def parseWith (convert : List Char → Option JsonItem) (order : JsonOrder) (answer : JsonContent) : Content := fun line input =>
+  match scanText convert order.limit input with
   | none => jsonChecks order ⟨false,0,[],false⟩ line (.inl "")
   | some item =>
     jsonChecks order ⟨true,item.depth,item.scopes,item.outside⟩ line (answer line item.value)
+
+/-- Use the reference number grammar with the selected checking order. -/
+def parsedJson (order : JsonOrder) (answer : JsonContent) : Content :=
+  parseWith decimalToken order answer
 
 /-- Apply the specified diagnostic priorities to one complete JSON text. -/
 def jsonResponse (answer : JsonContent) : Content := fun line input =>
@@ -3259,8 +3433,8 @@ private theorem json_response_of_guard (order : JsonOrder) (answer : JsonContent
     (law : ∀ seen line result, jsonChecks order seen line result = jsonLine seen line result) :
     parsedJson order answer = jsonResponse answer := by
   funext line input
-  simp only [parsedJson, jsonResponse, limit]
-  cases jsonText 127 input with
+  simp only [parsedJson, parseWith, jsonText, jsonResponse, limit]
+  cases scanText decimalToken 127 input with
   | none => rw [law]; simp [jsonLine,numberStatus,jsonFault,String.append_assoc]
   | some item => exact law _ _ _
 
@@ -3487,7 +3661,7 @@ private theorem decimal_guards (limit : Nat) (chars : List Char) (item : JsonIte
   split at ok <;> cases ok <;> simp [recordsGuards, jsonLeaf, uniqueKeys, integerValues]
 
 /-- Parsing the numeric candidate records precisely the status of the resulting value. -/
-private theorem number_guards (limit : Nat) : scanPreserves jsonNumber (recordsGuards limit) := by
+private theorem number_guards (limit : Nat) : scanPreserves (jsonNumber decimalToken) (recordsGuards limit) := by
   intro input token success
   cases input with
   | nil => contradiction
@@ -3507,7 +3681,7 @@ private theorem keyword_guards (limit : Nat) (word : List Char) (value : JsonDat
   · contradiction
 
 /-- Every scalar case preserves the recursive checks. -/
-private theorem atom_guards (limit : Nat) : scanPreserves jsonAtom (recordsGuards limit) := by
+private theorem atom_guards (limit : Nat) : scanPreserves (jsonAtom decimalToken) (recordsGuards limit) := by
   intro input token success
   unfold jsonAtom at success
   split at success
@@ -3520,7 +3694,7 @@ private theorem atom_guards (limit : Nat) : scanPreserves jsonAtom (recordsGuard
   · exact number_guards limit input token success
 
 /-- Peeling one enclosing container reduces the remaining nesting budget. -/
-private theorem value_guards (limit : Nat) : scanPreserves (jsonValue limit) (recordsGuards limit) := by
+private theorem value_guards (limit : Nat) : scanPreserves (jsonValue decimalToken limit) (recordsGuards limit) := by
   induction limit with
   | zero => exact skip_preserves (atom_guards 0)
   | succ depth ih =>
@@ -3539,7 +3713,7 @@ theorem json_traversals (limit : Nat) (input : List Char) (item : JsonItem)
     item.depth ≤ limit ∧
     (uniqueKeys item.value = true ↔ item.scopes.any repeated = false) ∧
     (integerValues item.value = true ↔ item.outside = false) := by
-  simp only [jsonText,bind,Option.bind_eq_some_iff] at parsed
+  simp only [jsonText,scanText,bind,Option.bind_eq_some_iff] at parsed
   obtain ⟨token,h,parsed⟩ := parsed
   split at parsed
   · cases parsed
@@ -3561,7 +3735,7 @@ def haskellTest (value : JsonDatum) : JsonTest → Option String
 /-- The Haskell handler tests the returned tree only after the entire record parses. -/
 def haskellTree (answer : JsonContent) : Content := fun line input =>
   let fail := fun s => Sum.inl ("line " ++ toString line ++ ": " ++ s)
-  match jsonText haskellJson.limit input with
+  match scanText (nativeDecimal haskellWidth false) haskellJson.limit input with
   | none => fail "invalid JSON"
   | some item =>
     match haskellTest item.value haskellJson.first with
@@ -3585,7 +3759,9 @@ private theorem guard_from_tree (item : JsonItem) (ok : recordsGuards haskellJso
 theorem checked_tree (answer : JsonContent) :
     haskellTree answer = parsedJson haskellJson answer := by
   funext line input
-  unfold haskellTree parsedJson
+  unfold haskellTree parsedJson parseWith
+  have same : scanText decimalToken = jsonText := rfl
+  rw [funext haskell_decimal,same]
   cases parse : jsonText haskellJson.limit input with
   | none => rfl
   | some item =>
@@ -3597,194 +3773,144 @@ private theorem checked_tree_witness :
     haskellTree (fun _ _ => .inl "expected object") = parsedJson haskellJson (fun _ _ => .inl "expected object") :=
   checked_tree (fun _ _ => .inl "expected object")
 
+/-- Rust and OCaml store null for a delayed range failure, while Racket stores zero. -/
+def nativeValue (fallback : JsonDatum) : JsonDatum → JsonDatum
+  | .object fields => .object (fields.map fun entry => (entry.1,nativeValue fallback entry.2))
+  | .array items => .array (items.map (nativeValue fallback))
+  | .otherNumber => fallback
+  | value => value
+decreasing_by
+  all_goals simp_wf
+  · have bound := List.sizeOf_lt_of_mem (by assumption : entry ∈ fields)
+    cases entry
+    simp at *
+    omega
+  · have bound := List.sizeOf_lt_of_mem (by assumption : _ ∈ items)
+    omega
+
+/-- A transformation fixing each entry preserves the ordered list. -/
+private theorem same_entries {α : Type} (f : α → α) (items : List α)
+    (fixed : ∀ x ∈ items, f x = x) : items.map f = items := by
+  induction items with
+  | nil => rfl
+  | cons first rest ih =>
+    rw [List.map_cons, fixed first (by simp), ih (fun x h => fixed x (by simp [h]))]
+
+/-- A successful integer traversal leaves no placeholder anywhere in the decoded tree. -/
+theorem valid_numbers (fallback value : JsonDatum) (ok : integerValues value = true) :
+    nativeValue fallback value = value := by
+  cases value with
+  | object fields =>
+    have every : ∀ p ∈ fields, integerValues p.2 = true := by
+      simpa [integerValues, List.all_eq_true] using ok
+    rw [nativeValue]
+    apply congrArg JsonDatum.object
+    apply same_entries
+    intro p h
+    exact congrArg (Prod.mk p.1) (valid_numbers fallback p.2 (every p h))
+  | array items =>
+    have every : ∀ x ∈ items, integerValues x = true := by
+      simpa [integerValues, List.all_eq_true] using ok
+    rw [nativeValue]
+    apply congrArg JsonDatum.array
+    exact same_entries _ _ (fun x h => valid_numbers fallback x (every x h))
+  | otherNumber => simp [integerValues] at ok
+  | _ => simp [nativeValue]
+termination_by sizeOf value
+decreasing_by
+  all_goals simp_wf
+  · subst value
+    have bound := List.sizeOf_lt_of_mem (by assumption : x ∈ items)
+    simp
+    omega
+  · subst value
+    have bound := List.sizeOf_lt_of_mem (by assumption : p ∈ fields)
+    cases p
+    simp at bound ⊢
+    omega
+
+/-- A signed zero within an array needs no substitution. -/
+private theorem valid_numbers_witness :
+    nativeValue .null (.array [.number 0]) = .array [.number 0] :=
+  valid_numbers .null (.array [.number 0]) (by simp [integerValues])
+
+/-- Supply the value representation of an incremental reader to the envelope handler. -/
+def usingValue (fallback : JsonDatum) (answer : JsonContent) : JsonContent := fun line value =>
+  answer line (nativeValue fallback value)
+
+/-- Rust checks the complete token and puts null in place of an unrepresentable number. -/
+def rustTree (answer : JsonContent) : Content :=
+  parseWith decimalToken rustJson (usingValue .null answer)
+
+/-- OCaml counts the sign in the byte slice converted to Int64. -/
+def ocamlTree (answer : JsonContent) : Content :=
+  parseWith (nativeDecimal ocamlWidth true) ocamlJson (usingValue .null answer)
+
+/-- Racket counts signed token characters and substitutes zero before checking the flag. -/
+def racketTree (answer : JsonContent) : Content :=
+  parseWith (nativeDecimal racketWidth true) racketJson (usingValue (.number 0) answer)
+
+/-- Range failure prevents every later observation of the substituted tree. -/
+private theorem hidden_value (fallback : JsonDatum) (answer : JsonContent) :
+    jsonResponse (usingValue fallback answer) = jsonResponse answer := by
+  funext line input
+  unfold jsonResponse
+  cases parse : jsonText 127 input with
+  | none => rfl
+  | some item =>
+    by_cases invalid : item.outside = true
+    · by_cases depth : item.depth ≤ 127 <;> by_cases duplicate : item.scopes.any repeated = true <;>
+        simp [jsonLine, numberStatus, jsonFault, invalid, depth, duplicate]
+    · have good := (json_traversals 127 input item parse).2.2.mpr (by simpa using invalid)
+      simp only [usingValue, valid_numbers fallback item.value good]
+
+/-- The three incremental checks and the completed Haskell tree produce the same guarded answer. -/
+theorem reader_answers (answer : JsonContent) :
+    rustTree answer = jsonResponse answer ∧
+    haskellTree answer = jsonResponse answer ∧
+    ocamlTree answer = jsonResponse answer ∧
+    racketTree answer = jsonResponse answer := by
+  have nulls := json_answers (usingValue .null answer)
+  have zeroes := json_answers (usingValue (.number 0) answer)
+  rw [hidden_value] at nulls zeroes
+  unfold rustTree ocamlTree racketTree
+  rw [funext ocaml_decimal, funext racket_decimal, checked_tree]
+  exact ⟨nulls.1, (json_answers answer).2.1, nulls.2.2.1, zeroes.2.2.2⟩
+
+/-- A handler distinguishing null from zero cannot see a rejected number. -/
+private theorem reader_answers_witness :
+    rustTree (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") =
+      jsonResponse (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") ∧
+    haskellTree (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") =
+      jsonResponse (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") ∧
+    ocamlTree (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") =
+      jsonResponse (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") ∧
+    racketTree (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") =
+      jsonResponse (fun _ v => match v with | .null => .inr "0" | _ => .inr "1") :=
+  reader_answers (fun _ v => match v with | .null => .inr "0" | _ => .inr "1")
+
 /-- Every partition has the same transcript through JSON parsing for a common envelope handler. -/
 theorem json_delivery_pairs (answer : JsonContent) (r h o k : List (List UInt8))
     (hs : r.flatten = h.flatten) (ml : r.flatten = o.flatten) (rk : r.flatten = k.flatten) :
-    rustMessages (parsedJson rustJson answer) r = haskellMessages (haskellTree answer) h ∧
-    rustMessages (parsedJson rustJson answer) r = ocamlMessages (parsedJson ocamlJson answer) o ∧
-    rustMessages (parsedJson rustJson answer) r = racketMessages (parsedJson racketJson answer) k ∧
-    haskellMessages (haskellTree answer) h = ocamlMessages (parsedJson ocamlJson answer) o ∧
-    haskellMessages (haskellTree answer) h = racketMessages (parsedJson racketJson answer) k ∧
-    ocamlMessages (parsedJson ocamlJson answer) o = racketMessages (parsedJson racketJson answer) k := by
-  obtain ⟨rust,hsReader,mlReader,rkReader⟩ := json_answers answer
-  rw [checked_tree, rust, hsReader, mlReader, rkReader]
+    rustMessages (rustTree answer) r = haskellMessages (haskellTree answer) h ∧
+    rustMessages (rustTree answer) r = ocamlMessages (ocamlTree answer) o ∧
+    rustMessages (rustTree answer) r = racketMessages (racketTree answer) k ∧
+    haskellMessages (haskellTree answer) h = ocamlMessages (ocamlTree answer) o ∧
+    haskellMessages (haskellTree answer) h = racketMessages (racketTree answer) k ∧
+    ocamlMessages (ocamlTree answer) o = racketMessages (racketTree answer) k := by
+  obtain ⟨rust,hsReader,mlReader,rkReader⟩ := reader_answers answer
+  rw [rust, hsReader, mlReader, rkReader]
   exact delivery_pairs (jsonResponse answer) r h o k hs ml rk
 
 /-- The four executables receive independent reads of the same two records and final invalid byte. -/
 private theorem json_delivery_pairs_witness :
-    rustMessages (parsedJson rustJson (fun _ _ => .inr "{}")) [[32],[10,123,125,10],[255]] = haskellMessages (haskellTree (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] ∧
-    rustMessages (parsedJson rustJson (fun _ _ => .inr "{}")) [[32],[10,123,125,10],[255]] = ocamlMessages (parsedJson ocamlJson (fun _ _ => .inr "{}")) [[32,10],[123,125,10],[255]] ∧
-    rustMessages (parsedJson rustJson (fun _ _ => .inr "{}")) [[32],[10,123,125,10],[255]] = racketMessages (parsedJson racketJson (fun _ _ => .inr "{}")) [[32,10,123,125,10,255]] ∧
-    haskellMessages (haskellTree (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] = ocamlMessages (parsedJson ocamlJson (fun _ _ => .inr "{}")) [[32,10],[123,125,10],[255]] ∧
-    haskellMessages (haskellTree (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] = racketMessages (parsedJson racketJson (fun _ _ => .inr "{}")) [[32,10,123,125,10,255]] ∧
-    ocamlMessages (parsedJson ocamlJson (fun _ _ => .inr "{}")) [[32,10],[123,125,10],[255]] = racketMessages (parsedJson racketJson (fun _ _ => .inr "{}")) [[32,10,123,125,10,255]] :=
+    rustMessages (rustTree (fun _ _ => .inr "{}")) [[32],[10,123,125,10],[255]] = haskellMessages (haskellTree (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] ∧
+    rustMessages (rustTree (fun _ _ => .inr "{}")) [[32],[10,123,125,10],[255]] = ocamlMessages (ocamlTree (fun _ _ => .inr "{}")) [[32,10],[123,125,10],[255]] ∧
+    rustMessages (rustTree (fun _ _ => .inr "{}")) [[32],[10,123,125,10],[255]] = racketMessages (racketTree (fun _ _ => .inr "{}")) [[32,10,123,125,10,255]] ∧
+    haskellMessages (haskellTree (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] = ocamlMessages (ocamlTree (fun _ _ => .inr "{}")) [[32,10],[123,125,10],[255]] ∧
+    haskellMessages (haskellTree (fun _ _ => .inr "{}")) [[32,10,123],[125],[10,255]] = racketMessages (racketTree (fun _ _ => .inr "{}")) [[32,10,123,125,10,255]] ∧
+    ocamlMessages (ocamlTree (fun _ _ => .inr "{}")) [[32,10],[123,125,10],[255]] = racketMessages (racketTree (fun _ _ => .inr "{}")) [[32,10,123,125,10,255]] :=
   json_delivery_pairs (fun _ _ => .inr "{}") [[32],[10,123,125,10],[255]] [[32,10,123],[125],[10,255]]
     [[32,10],[123,125,10],[255]] [[32,10,123,125,10,255]] rfl rfl rfl
-
-/-- A magnitude accumulates decimal digits from left to right. -/
-def decimalMagnitude (digits : List Char) : Nat :=
-  digits.foldl (fun n c => 10 * n + (c.toNat - 48)) 0
-
-/-- Reading more digits multiplies a nonnegative prefix by at least the corresponding power of ten. -/
-private theorem lower_digits (digits : List Char) (n : Nat) :
-    10 ^ digits.length * n ≤ digits.foldl (fun a c => 10 * a + (c.toNat - 48)) n := by
-  induction digits generalizing n with
-  | nil => simp
-  | cons c tail ih =>
-    rw [List.length_cons, Nat.pow_succ, Nat.mul_assoc, List.foldl_cons]
-    exact Nat.le_trans (Nat.mul_le_mul_left _ (Nat.le_add_right _ _)) (ih _)
-
-/-- A decimal digit other than zero contributes at least one. -/
-private theorem positive_head {c : Char} (digit : c.isDigit) (nz : c ≠ '0') :
-    1 ≤ c.toNat - 48 := by
-  have lo : '0'.toNat = 48 := by decide
-  simp only [Char.isDigit,Bool.and_eq_true,decide_eq_true_eq] at digit
-  have ge : '0'.toNat ≤ c.toNat := digit.1
-  have eq : c.toNat ≠ '0'.toNat := by
-    intro h
-    exact nz (Char.toNat_inj.mp h)
-  omega
-
-/-- A nonzero leading digit grows past both signed endpoints after nineteen further digits. -/
-private theorem long_magnitude (c : Char) (tail : List Char) (pos : 1 ≤ c.toNat - 48)
-    (long : 19 ≤ tail.length) :
-    9223372036854775808 < decimalMagnitude (c :: tail) := by
-  simp only [decimalMagnitude,List.foldl_cons,Nat.mul_zero,Nat.zero_add]
-  have power : 10 ^ 19 ≤ 10 ^ tail.length := Nat.pow_le_pow_right (by decide) long
-  have bound := Nat.mul_le_mul power pos
-  rw [Nat.mul_one] at bound
-  exact Nat.lt_of_lt_of_le (by decide : 9223372036854775808 < 10 ^ 19)
-    (Nat.le_trans bound (lower_digits _ _))
-
-/-- A syntactically valid integer part that fits either signed endpoint has at most 19 digits. -/
-private theorem digit_limit (input whole rest : List Char) (ok : integerPart input = some (whole,rest))
-    (fit : decimalMagnitude whole ≤ 9223372036854775808) : whole.length ≤ 19 := by
-  cases input with
-  | nil => contradiction
-  | cons c tail =>
-    by_cases zero : c = '0'
-    · subst c
-      simp [integerPart] at ok
-      obtain ⟨rfl,rfl⟩ := ok
-      decide
-    · have parts : integerPart (c :: tail) = (do
-          let suffix ← afterDigits (c :: tail)
-          return ((c :: tail).takeWhile Char.isDigit, suffix)) := by
-        unfold integerPart
-        split
-        · rename_i eq
-          exact (zero (List.cons.inj eq).1).elim
-        · rfl
-      rw [parts] at ok
-      by_cases digit : c.isDigit = true
-      · simp [afterDigits,digit] at ok
-        obtain ⟨rfl,rfl⟩ := ok
-        apply Nat.le_of_not_gt
-        intro beyond
-        rw [List.length_cons] at beyond
-        exact (Nat.not_lt_of_ge fit) (long_magnitude c _ (positive_head digit zero) (by omega))
-      · simp [afterDigits,digit] at ok
-
-/-- A native scanner may restrict the number of characters passed to integer conversion. -/
-def boundedInteger (limit : Nat) (countSign negative : Bool) (whole : List Char)
-    (fraction power : Bool) : Option Int :=
-  if fraction || power then none
-  else if whole.length + (if countSign && negative then 1 else 0) ≤ limit then
-    let n := decimalMagnitude whole
-    let z := if negative then -(n : Int) else (n : Int)
-    if -9223372036854775808 ≤ z ∧ z ≤ 9223372036854775807 then some z else none
-  else none
-
-/-- Valid signed integers survive either of the two length tests. -/
-private theorem cap_exact (limit : Nat) (countSign negative : Bool) (source whole rest : List Char)
-    (fraction power : Bool) (ok : integerPart source = some (whole,rest))
-    (enough : (if countSign then 20 else 19) ≤ limit) :
-    boundedInteger limit countSign negative whole fraction power =
-      integerToken negative (decimalMagnitude whole) fraction power := by
-  let n := decimalMagnitude whole
-  let z := if negative then -(n : Int) else (n : Int)
-  have exactRange : (-9223372036854775808 ≤ z ∧ z ≤ 9223372036854775807) ↔
-      n < 9223372036854775808 ∨ (negative ∧ n = 9223372036854775808) := by
-    cases negative <;> simp [z] <;> omega
-  dsimp only [z,n] at exactRange
-  unfold boundedInteger integerToken
-  split
-  · rfl
-  · simp only [exactRange]
-    by_cases fit : decimalMagnitude whole < 9223372036854775808 ∨ (negative ∧ decimalMagnitude whole = 9223372036854775808)
-    · have short := digit_limit source whole rest ok (by omega)
-      have size : whole.length + (if countSign && negative then 1 else 0) ≤ limit := by
-        cases countSign <;> cases negative <;> simp at * <;> omega
-      rw [ite_eq_left size]
-    · simp only [fit, ite_false, ite_self]
-
-/-- Classify a complete decimal candidate using a reader's own conversion bound. -/
-def nativeDecimal (limit : Nat) (signed : Bool) (token : List Char) : Option JsonItem := do
-  let (minus,digits) := match token with
-    | '-' :: rest => (true,rest)
-    | _ => (false,token)
-  let (whole,rest) ← integerPart digits
-  let (hasPoint,rest) ← fractionalPart rest
-  let hasPower ← exponentPart rest
-  match boundedInteger limit signed minus whole hasPoint hasPower with
-  | some n => return jsonLeaf (.number n)
-  | none => return ⟨.otherNumber, 0, [], true⟩
-
-/-- A length check cannot change syntax, the decoded number, or a delayed range failure. -/
-private theorem native_decimal (limit : Nat) (signed : Bool) (enough : (if signed then 20 else 19) ≤ limit) :
-    nativeDecimal limit signed = decimalToken := by
-  funext token
-  unfold nativeDecimal decimalToken
-  generalize (match token with | '-' :: rest => (true,rest) | _ => (false,token)) = parts
-  obtain ⟨minus,digits⟩ := parts
-  dsimp only [bind]
-  cases first : integerPart digits with
-  | none => rfl
-  | some pair =>
-    obtain ⟨whole,rest⟩ := pair
-    have equivalent := fun point power => cap_exact limit signed minus digits whole rest point power first enough
-    simp only [Option.bind,equivalent,decimalMagnitude]
-
-/-- The maximum token width passed to decimal conversion in the expanded Racket expression. -/
-def racketWidth : Nat :=
-  20
-
-/-- Counting the minus sign still admits both 64-bit endpoints and rejects non-integer forms. -/
-theorem racket_decimal (token : List Char) :
-    nativeDecimal racketWidth true token = decimalToken token := by
-  exact congrFun (native_decimal racketWidth true (by decide)) token
-
-/-- The twenty characters of the minimum signed value exercise the complete width. -/
-private theorem racket_decimal_witness :
-    nativeDecimal racketWidth true "-9223372036854775808".toList = decimalToken "-9223372036854775808".toList :=
-  racket_decimal "-9223372036854775808".toList
-
-/-- The GHC expression measures the integer part without its optional minus sign. -/
-def haskellWidth : Nat :=
-  19
-
-/-- Counting digits alone accepts exactly the protocol integers among decimal tokens. -/
-theorem haskell_decimal (token : List Char) :
-    nativeDecimal haskellWidth false token = decimalToken token := by
-  exact congrFun (native_decimal haskellWidth false (by decide)) token
-
-/-- A negative value may use nineteen digits in addition to the sign. -/
-private theorem haskell_decimal_witness :
-    nativeDecimal haskellWidth false "-9223372036854775808".toList = decimalToken "-9223372036854775808".toList :=
-  haskell_decimal "-9223372036854775808".toList
-
-/-- The byte cursor counts the optional sign in the substring passed to Int64. -/
-def ocamlWidth : Nat :=
-  20
-
-/-- Counting ASCII bytes of the signed token preserves the exact integer and range status. -/
-theorem ocaml_decimal (token : List Char) :
-    nativeDecimal ocamlWidth true token = decimalToken token := by
-  exact congrFun (native_decimal ocamlWidth true (by decide)) token
-
-/-- The signed minimum spans the entire conversion window. -/
-private theorem ocaml_decimal_witness :
-    nativeDecimal ocamlWidth true "-9223372036854775808".toList = decimalToken "-9223372036854775808".toList :=
-  ocaml_decimal "-9223372036854775808".toList
 
 end Jlreq.Wire
