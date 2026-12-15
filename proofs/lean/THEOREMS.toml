@@ -3477,6 +3477,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.margin_notes"
+module = "Jlreq.Wire"
+statement = "(placed : Bool) (rest : List Bool) : recordedMargins none (placed :: rest) = true ↔ rest ⊆ [placed]"
+type = "∀ (placed : Bool) (rest : List.{0} Bool), Iff (@Eq.{1} Bool (Jlreq.Wire.recordedMargins (@Option.none.{0} Bool) (@List.cons.{0} Bool placed rest)) Bool.true) (@HasSubset.Subset.{0} (List.{0} Bool) (@List.instHasSubset.{0} Bool) rest (@List.cons.{0} Bool placed (@List.nil.{0} Bool)))"
+model = "Jlreq.Wire.recordedMargins"
+spec = "docs/design/conformance.md#vertical-sidenotes"
+witness = "Jlreq.Wire.margin_notes_witness"
+rust = "record"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

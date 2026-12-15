@@ -100,6 +100,7 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("note_channels", "verify_link"),
         ("note_origin", "verify_link"),
         ("recorded_length", "validate_document_rows"),
+        ("margin_notes", "record"),
         ("token_range", "number_syntax"),
         ("token_zero", "read_number"),
         ("number_priority", "parse_json"),
@@ -3623,10 +3624,11 @@ fn offset(value: Option<&Value>, name: &str) -> Result<usize, ValidationError> {
 fn recorded_pages(model: &Definitions, production: &str) -> Result<(), Error> {
     for (side, grid) in [("==", "!="), ("==", "=="), ("!=", "!="), ("!=", "==")] {
         let source = RECORDED.replace("SIDE", side).replace("GRID", grid);
-        for moved in ["!=", "=="] {
-            if primitives(production, &source.replace("MOVED", moved)).is_ok() {
+        for (moved, kind) in [("!=", "!="), ("==", "!="), ("!=", "=="), ("==", "==")] {
+            let candidate = source.replace("MOVED", moved).replace("MIXED", kind);
+            if primitives(production, &candidate).is_ok() {
                 let leaves = LEAVES.replace("SIDE", side).replace("GRID", grid);
-                return model.check(&leaves.replace("MOVED", moved));
+                return model.check(&leaves.replace("MOVED", moved).replace("MIXED", kind));
             }
         }
     }
@@ -3634,7 +3636,13 @@ fn recorded_pages(model: &Definitions, production: &str) -> Result<(), Error> {
 }
 
 const LEAVES: &str =
-    "def recordedLength : Option JsonDatum → Bool
+    "def recordedMargins (previous : Option Bool) : List Bool → Bool
+  | [] => true
+  | kind :: rest =>
+    if previous.any (fun seen => seen MIXED kind) then false
+    else recordedMargins (some kind) rest
+
+def recordedLength : Option JsonDatum → Bool
   | none => true
   | some (.number value) => (positiveUnit (some value)).isSome
   | _ => false
@@ -4008,7 +4016,7 @@ impl<'a> Footnotes<'a> {
             || self
                 .note_kind
                 .replace(kind)
-                .is_some_and(|previous| previous != kind)
+                .is_some_and(|previous| previous MIXED kind)
         {
             return Err("mixed footnotes and sidenotes".into());
         }

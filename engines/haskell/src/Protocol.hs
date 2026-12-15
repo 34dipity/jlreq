@@ -244,11 +244,11 @@ recordedLayout spreads rows = do
     columnPart _ _ _ = Nothing
 
 type SuiteMark = (String,Integer)
-type SuitePart = (String,SuiteMark,Integer,Json,Json)
+type SuitePart = (String,SuiteMark,Integer,Json,Json,Bool)
 type SuiteNotes = (Set.Set SuiteMark,Set.Set String,Set.Set String,Maybe SuitePart,Maybe SuitePart)
 
 closedPart :: Maybe SuitePart -> Bool
-closedPart = maybe True (\(_,_,_,_,later) -> later == Null)
+closedPart = maybe True (\(_,_,_,_,later,_) -> later == Null)
 
 recordedRow :: SuiteNotes -> Json -> Maybe SuiteNotes
 recordedRow state@(marks,body,ids,margin,ending) (Object row) = do
@@ -267,7 +267,7 @@ recordedRow state@(marks,body,ids,margin,ending) (Object row) = do
           side = isJust (lookup "sidenote" row)
           note = lookup (if end then "endnote" else if side then "sidenote" else "footnote") row
           prior = if end then ending else margin
-          bodyOpen = maybe True (\(_,_,_,here,_) -> here /= at) margin
+          bodyOpen = maybe True (\(_,_,_,here,_,_) -> here /= at) margin
           measure = lookup "measure" row
           interlinear = lookup "interlinear_before" row
       guard (suiteLine field && maybe True (isRight . positive) measure &&
@@ -288,22 +288,23 @@ recordedRow state@(marks,body,ids,margin,ending) (Object row) = do
           before <- lookup "previous" fields
           later <- lookup "next" fields
           let link = (target,byte)
-              first = maybe True (\(_,_,_,here,_) -> here /= at) prior
+              first = maybe True (\(_,_,_,here,_,_) -> here /= at) prior
           guard (suiteMark mark && suiteAddress before && suiteAddress later)
           if end then guard (length fields == 3 && bodyOpen && isJust measure)
           else do
+            guard (maybe True (\(_,_,_,_,_,wasSide) -> wasSide == side) margin)
             rule <- lookup "rule" fields
             Number x <- lookup "x" row
             Number extent <- lookup "block_extent" line
             let ruleCheck = if side then recordedSideRule (x+extent) else recordedRule top
             guard (length fields == 4 && (if first then ruleCheck rule else rule == Null))
           case prior of
-            Just (old,ref,stop,here,after) | old == key ->
+            Just (old,ref,stop,here,after,_) | old == key ->
               guard (ref == link && stop == a && after == (if first then at else Null) &&
                      before == (if first then here else Null))
             _ -> guard (closedPart prior && a == 0 && before == Null &&
                         Set.notMember key body && Set.notMember key ids && Set.member link marks)
-          let piece = Just (key,link,b,at,later)
+          let piece = Just (key,link,b,at,later,side)
           pure (marks,body,Set.insert key ids,if end then margin else piece,if end then piece else ending)
         _ -> Nothing
 recordedRow _ _ = Nothing

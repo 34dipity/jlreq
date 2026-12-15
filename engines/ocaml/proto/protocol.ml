@@ -200,7 +200,7 @@ module Expected = struct
     let compare = compare
   end)
 
-  type part = { key : string; anchor : Marks.elt; last : int64; at : Json.t; after : Json.t }
+  type part = { key : string; anchor : Marks.elt; last : int64; at : Json.t; after : Json.t; side : bool }
 
   let closed_part = Option.fold ~none:true ~some:(fun part -> Json.is_null part.after)
 
@@ -242,6 +242,7 @@ module Expected = struct
             (if is_endnote then require (width = 1 && elsewhere margin)
              else
                let rule = field note "rule" in
+               require (Option.fold ~none:true ~some:(fun p -> Bool.equal p.side side) margin);
                require (if moved then separator side row data rule else Json.is_null rule));
             (match prior with
             | Some p when String.equal p.key key ->
@@ -252,7 +253,7 @@ module Expected = struct
                 require (closed_part prior
                          && first = 0L && Json.is_null before && Marks.mem anchor marks
                          && not (Keys.mem key body || Keys.mem key ids)));
-            let piece = Some { key; anchor; last; at = here; after } in
+            let piece = Some { key; anchor; last; at = here; after; side } in
             (marks, body, Keys.add key ids, (if is_endnote then margin else piece), (if is_endnote then piece else ending)))
 
   let partition spreads rows =

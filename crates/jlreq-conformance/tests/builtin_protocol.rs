@@ -5313,19 +5313,28 @@ fn wire_document_rechecks_interlinear_space_in_paginated_rows() {
     }
 }
 
-fn recorded_sidenotes() -> Value {
+fn recorded_sidenotes() -> io::Result<Value> {
     let mut page = page_request("vertical-rl", [8, 4, 6, 2], [1, 8]);
-    page["blocks"] = json!([one_cell("body"), one_cell("after")]);
-    page["notes"] = json!([
-        measured_note("local", "after", 1, ("sidenote", 5)),
-        measured_note("n", "body", 2, ("sidenote", 6))
-    ]);
-    checked_document_record("recorded-sidenotes", &page).expect("sidenotes")
+    let fields = page
+        .as_object_mut()
+        .ok_or_else(|| io::Error::other("missing page request"))?;
+    fields.insert(
+        "blocks".into(),
+        json!([one_cell("body"), one_cell("after")]),
+    );
+    fields.insert(
+        "notes".into(),
+        json!([
+            measured_note("local", "after", 1, ("sidenote", 5)),
+            measured_note("n", "body", 2, ("sidenote", 6))
+        ]),
+    );
+    checked_document_record("recorded-sidenotes", &page)
 }
 
 #[test]
 fn wire_document_rechecks_a_single_margin_note_kind_across_blocks() {
-    let record = recorded_sidenotes();
+    let record = recorded_sidenotes().expect("sidenotes");
     let rows = &record["expected"]["lines"];
     assert!(rows[2]["sidenote"]["rule"].is_object());
     assert_eq!(rows[3]["block_id"], "n");

@@ -4834,4 +4834,30 @@ private theorem recorded_length_witness :
       ∃ n : Int, some (JsonDatum.number 3) = some (.number n) ∧ 0 < n ∧ n ≤ 2147483647 :=
   recorded_length (some (.number 3))
 
+/-- Track the kind of the last margin note through every change of page or column. -/
+def recordedMargins (previous : Option Bool) : List Bool → Bool
+  | [] => true
+  | kind :: rest =>
+    if previous.any (fun seen => seen != kind) then false
+    else recordedMargins (some kind) rest
+
+/-- Every later margin note uses the same kind as the first one. -/
+theorem margin_notes (placed : Bool) (rest : List Bool) :
+    recordedMargins none (placed :: rest) = true ↔ rest ⊆ [placed] := by
+  suffices recordedMargins (some placed) rest = true ↔ ∀ kind ∈ rest, kind = placed by
+    simpa [recordedMargins, List.subset_def] using this
+  induction rest with
+  | nil => simp [recordedMargins]
+  | cons kind rest ih =>
+    by_cases h : kind = placed
+    · subst kind
+      simpa [recordedMargins] using ih
+    · simp [recordedMargins, h, Ne.symm h]
+
+/-- Two sidenote lines followed by a footnote violate the rule. -/
+private theorem margin_notes_witness :
+    recordedMargins none [true, true, false] = true ↔
+      [true, false] ⊆ [true] :=
+  margin_notes true [true, false]
+
 end Jlreq.Wire

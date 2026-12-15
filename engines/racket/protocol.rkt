@@ -271,7 +271,7 @@
         (values (add1 number) side (record-columns page number start rows)))))
   (check-record (= last (vector-length rows))))
 
-(struct note-part ([id : String] [mark : Json] [end : Natural] [at : Json] [next : Json]) #:transparent)
+(struct note-part ([id : String] [mark : Json] [end : Natural] [at : Json] [next : Json] [side : Boolean]) #:transparent)
 
 (: record-note (-> Json Json Json (Option note-part) note-part))
 (define (record-note row line at prior)
@@ -286,6 +286,7 @@
   (define rule (if end? 'null (result-value note 'rule)))
   (define key (result-label row))
   (define moved? (not (and prior (equal? (note-part-at prior) at))))
+  (check-record (or end? (not prior) (eq? (note-part-side prior) side?)))
   (check-record (and (recorded-anchor mark) (recorded-address back) (recorded-address next)))
   (if (and moved? (not end?))
       (check-record
@@ -301,7 +302,7 @@
                          (equal? (note-part-next prior) (if moved? at 'null))
                          (equal? back (if moved? (note-part-at prior) 'null))))
       (check-record (and (or (not prior) (eq? 'null (note-part-next prior))) (zero? a) (eq? back 'null))))
-  (note-part key mark b at next))
+  (note-part key mark b at next side?))
 
 (: record-rows (-> (Listof Json) Void))
 (define (record-rows rows)
