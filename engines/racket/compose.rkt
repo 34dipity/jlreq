@@ -2863,7 +2863,7 @@
          (warichu-layout para style items first last))
        (define span : Positive-Integer (max 1 (add1 (- last first))))
        (define body-depth
-         (for/fold ([most : Integer 0]) ([offset : Natural (in-range span)])
+         (for/fold ([most : Integer (extent-block (paragraph-size para))]) ([offset : Natural (in-range span)])
            (define one (vector-ref items (+ first offset)))
            (define found (hash-ref spots (+ first offset) #f))
            (max most
