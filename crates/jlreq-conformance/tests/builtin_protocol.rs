@@ -4237,6 +4237,51 @@ fn wire_document_keeps_the_note_depth_under_smaller_marked_text() {
 }
 
 #[test]
+fn wire_document_reserves_the_picture_below_the_spanning_heading() {
+    for (mode, x, y) in [("horizontal-tb", 40, 24), ("vertical-rl", 0, 40)] {
+        let mut request = two_column_heading(mode);
+        request["illustrations"] = json!([{"id":"pic","anchor":{"block_id":"a0","offset":0},"size":{"inline":32,"block":24}}]);
+        let out = document_body("reserved-picture", &request).expect("picture below heading");
+        let lines = out["lines"].as_array().expect("lines");
+        assert_eq!(lines.len(), 3);
+        let pic = &lines[2];
+        assert_eq!(pic["illustration"]["placement"], "next-column");
+        assert_eq!(pic["page"], 1);
+        assert_eq!(pic["column"], 1);
+        assert_eq!((pic["x"].clone(), pic["y"].clone()), (json!(x), json!(y)));
+    }
+}
+
+#[test]
+fn wire_document_fills_free_lines_before_a_deferred_picture() {
+    for (mode, x, axis, start) in [("horizontal-tb", 0, "y", 32), ("vertical-rl", 23, "x", 8)] {
+        let mut request = two_column_heading(mode);
+        request["blocks"]
+            .as_array_mut()
+            .expect("blocks")
+            .extend((1..=6).map(|n| one_cell(&format!("a{n}"))));
+        request["illustrations"] = json!([{"id":"pic","anchor":{"block_id":"a0","offset":0},"size":{"inline":32,"block":25}}]);
+        let out = document_body("deferred-picture", &request).expect("deferred picture");
+        let lines = out["lines"].as_array().expect("lines");
+        assert_eq!(lines.len(), 9, "{out}");
+        for (row, id) in lines[1..7].iter().zip(0..6) {
+            assert_eq!(row["block_id"], format!("a{id}"));
+            assert_eq!(row["page"], 1);
+            assert_eq!(row["column"], id / 3);
+        }
+        let pic = &lines[7];
+        assert_eq!(pic["illustration"]["placement"], "next-column");
+        assert_eq!(pic["page"], 2);
+        assert_eq!(pic["column"], 0);
+        assert_eq!(json!([pic["x"], pic["y"]]), json!([x, 0]));
+        assert_eq!(
+            json!([lines[8]["page"], lines[8]["column"], lines[8][axis]]),
+            json!([2, 0, start])
+        );
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
