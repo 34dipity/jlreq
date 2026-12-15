@@ -5154,6 +5154,33 @@ fn wire_document_sidenote_refuses_a_line_that_cannot_fit_an_empty_column() {
 }
 
 #[test]
+fn wire_document_sidenote_waits_for_a_column_with_room_after_a_table() {
+    let mut request = page_request("vertical-rl", [8, 4, 2, 1], [1, 8]);
+    let paragraph = measured_note("body", "p", 3, ("paragraph", 8));
+    request["blocks"] = json!([measured_block("p", &paragraph["text"])]);
+    request["notes"] = json!([measured_note("n", "p", 1, ("sidenote", 5))]);
+    request["tables"] = json!([{"id":"t","anchor":{"block_id":"p","offset":3},
+        "inline":20,"rows":[12,12,12,12,12,12],"gap":1}]);
+    let body = document_body("table-side", &request).expect("split table");
+    let rows = body["lines"].as_array().expect("body, table and note");
+    let note = rows
+        .iter()
+        .find(|r| r["block_id"] == "n")
+        .expect("sidenote");
+    for part in rows
+        .iter()
+        .filter(|r| r["block_id"] == "t" && r["page"] == note["page"])
+    {
+        assert!(part["x"].as_i64() > note["sidenote"]["rule"]["x"].as_i64());
+    }
+    assert_eq!(rows.len(), 10);
+    assert_eq!(
+        json!([note["page"], note["x"], note["sidenote"]["rule"]["x"]]),
+        json!([9, 0, 9])
+    );
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
