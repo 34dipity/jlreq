@@ -45,6 +45,7 @@ pub(crate) struct PlacedTables {
     pub(crate) after: PageSlot,
     pub(crate) remaining: Option<BlockExtent>,
     pub(crate) parts: Vec<(usize, TableFragment)>,
+    pub(crate) closed: Vec<PageSlot>,
     pub(crate) slack: u128,
     pub(crate) rows: usize,
 }
@@ -53,6 +54,9 @@ impl PlacedTables {
     fn advance(&mut self, plan: &PagePlan, spans: &SpanColumns) -> Option<()> {
         let (next, cost) = spans.carry(plan, self.after, self.remaining)?;
         self.slack = self.slack.checked_add(cost)?;
+        if plan.has_sidenotes() {
+            self.closed.push(self.after);
+        }
         self.after = next;
         self.remaining = None;
         Some(())
@@ -186,6 +190,7 @@ impl PagePlan {
             after: from.0,
             remaining: from.1,
             parts: Vec::new(),
+            closed: Vec::new(),
             slack: 0,
             rows: 0,
         };

@@ -1506,6 +1506,7 @@ fn sidenote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for name in [
         "Jlreq.PageGrid.sidenote_order",
         "Jlreq.PageGrid.sidenote_progress",
+        "Jlreq.PageGrid.sidenote_table",
     ] {
         require("4.2.6", name, "sideBand", |en, ja| {
             ordered_passages(

@@ -2156,10 +2156,11 @@
   (define page (quotient at columns))
   (sub1 (* columns (+ 1 page (remainder page 2)))))
 
-(: release-sides (-> page-grid (Listof marked-line) Integer Integer Boolean Boolean
+(define-type ClosedColumns (HashTable Integer Integer))
+(: release-sides (-> ClosedColumns page-grid (Listof marked-line) Integer Integer Boolean Boolean
                      page-state page-cut (Listof page-cut)
                      (Values page-state page-cut (Listof page-cut))))
-(define (release-sides grid marks from to forced? finish? state cut history)
+(define (release-sides closed grid marks from to forced? finish? state cut history)
   (define base (page-state-column state))
   (define used (reserved-end state))
   (define columns (page-grid-columns grid))
@@ -2204,7 +2205,8 @@
       ([ordinal : Integer target] [remaining : (Listof marked-line) rows] [placed : SideRows '()])
     (cond
       [(and (< ordinal base) (pair? remaining))
-       (define-values (_ next rest) (side-prefix grid ordinal 0 #f placed remaining))
+       (define height (hash-ref closed ordinal (lambda () 0)))
+       (define-values (_ next rest) (side-prefix grid ordinal height #f placed remaining))
        (visit (side-destination columns (add1 ordinal)) rest next)]
       [else
        (define-values (room next rest)
@@ -2258,9 +2260,9 @@
                (reserve pending dest (span-floor state dest) #f
                         (+ cost (* (- dest column) slack slack)) placed)])]))))
 
-(: release-tables (-> page-grid (Listof measured-table) Integer Integer (Pairof page-state page-cut)
+(: release-tables (-> ClosedColumns page-grid (Listof measured-table) Integer Integer (Pairof page-state page-cut)
                       (U measured-table (Pairof page-state page-cut))))
-(define (release-tables grid tables from to candidate)
+(define (release-tables closed grid tables from to candidate)
   (define state (car candidate))
   (define cut (cdr candidate))
   (define step (page-grid-line-step grid))
@@ -2297,6 +2299,7 @@
          (take-rows (- edge at caption header) first (if (zero? first) (measured-table-rows item) rows)))
        (define (move [used : Integer] [dest : Integer]) : Integer
          (define slack (max 0 (vacancy grid used room)))
+         (when (eq? (page-grid-mode grid) 'vertical-rl) (hash-set! closed ordinal used))
          (+ cost (* (- dest ordinal) slack slack)))
        (cond
          [(or (= end first) (>= slot (page-grid-lines grid)))
@@ -2845,6 +2848,7 @@
         (define limits (if (zero? total) pending (cons (+ total (page-grid-widows grid)) pending)))
         (define (attempt! [proposed : page-state]) : Void
           (define target (below-heading proposed))
+          (define closed : ClosedColumns (make-hash))
           (define opened
             (cond
               [note (endnote-strip grid note para target span depth final?)]
@@ -2882,7 +2886,7 @@
                           (define tables (page-source-tables context))
                           (define tab? (ormap (lambda ([t : measured-table])
                                                 (and (<= from (measured-table-offset t)) (< (measured-table-offset t) to))) tables))
-                          (release-tables grid tables from to (if tab? (enter-booking grid drawn) drawn)))))))
+                          (release-tables closed grid tables from to (if tab? (enter-booking grid drawn) drawn)))))))
           (when (measured-table? found)
             (hash-set! failed (list source first (measured-table-id found)) #t))
           (when (pair? found)
@@ -2903,7 +2907,7 @@
                      (or (string=? where "page") (string=? where "recto") (string=? where "verso")))))
             (define-values (output row earlier)
               (if side?
-                  (release-sides grid (vector-ref notes source) from to forced? (and final? (= source last-body)) after cut folded)
+                  (release-sides closed grid (vector-ref notes source) from to forced? (and final? (= source last-body)) after cut folded)
                   (values after cut folded)))
             (define orphan (if (< 0 total (page-grid-orphans grid)) 1000000000 0))
             (define fee

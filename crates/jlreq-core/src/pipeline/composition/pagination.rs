@@ -93,6 +93,7 @@ struct Work<'a> {
 
 struct Advance {
     state: State,
+    closed: Vec<PageSlot>,
     step: Step,
     shift: Option<(i32, i32)>,
     fold: Option<BodyFold>,
@@ -427,6 +428,7 @@ impl State {
             space = space.checked_add(PagePlan::widow_cost(pending.len())?)?;
         }
         Some(Advance {
+            closed: Vec::new(),
             state: Self {
                 at: strip.after,
                 keep: strip.active.iter().any(|band| band.is_heading()),
@@ -898,6 +900,7 @@ impl Composer {
             edge.state.remaining = tables.remaining;
             edge.state.active.clear();
             edge.step.tables = tables.parts;
+            edge.closed = tables.closed;
             edge.space = edge
                 .space
                 .checked_add(tables.slack)
@@ -913,7 +916,7 @@ impl Composer {
         work.plan
             .release_sidenotes(
                 &mut edge.step.notes,
-                (at, &mut edge.state.remaining),
+                (at, &mut edge.state.remaining, &edge.closed),
                 (range, &mut edge.state.sides),
             )
             .ok_or(PageError::NoPlacement)?;

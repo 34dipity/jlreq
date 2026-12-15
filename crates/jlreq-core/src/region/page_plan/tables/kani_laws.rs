@@ -27,6 +27,7 @@ fn the_table_reservation_stops_before_the_footnote_band() {
         },
         remaining: Some(block_extent(free)),
         parts: Vec::new(),
+        closed: Vec::new(),
         slack: 0,
         rows: 0,
     };

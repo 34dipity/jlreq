@@ -3916,6 +3916,7 @@ pub(crate) struct PlacedTables {
     pub(crate) after: PageSlot,
     pub(crate) remaining: Option<BlockExtent>,
     pub(crate) parts: Vec<(usize, TableFragment)>,
+    pub(crate) closed: Vec<PageSlot>,
     pub(crate) slack: u128,
     pub(crate) rows: usize,
 }
@@ -3924,6 +3925,9 @@ impl PlacedTables {
     fn advance(&mut self, plan: &PagePlan, spans: &SpanColumns) -> Option<()> {
         let (next, cost) = spans.carry(plan, self.after, self.remaining)?;
         self.slack = self.slack.checked_add(cost)?;
+        if plan.has_sidenotes() {
+            self.closed.push(self.after);
+        }
         self.after = next;
         self.remaining = None;
         Some(())
@@ -4055,6 +4059,7 @@ impl PagePlan {
             after: from.0,
             remaining: from.1,
             parts: Vec::new(),
+            closed: Vec::new(),
             slack: 0,
             rows: 0,
         };
@@ -4289,7 +4294,7 @@ impl PagePlan {
     pub(crate) fn release_sidenotes(
         &self,
         rows: &mut Vec<NoteRow>,
-        (at, remaining): (PageSlot, &mut Option<BlockExtent>),
+        (at, remaining, closed): (PageSlot, &mut Option<BlockExtent>, &[PageSlot]),
         (range, carry): (Range<(usize, usize)>, &mut Option<NoteRow>),
     ) -> Option<()> {
         let stop = self.notes.partition_point(|n| n.mark < range.end);
@@ -4310,11 +4315,16 @@ impl PagePlan {
             let next = if first.ordinal == at.ordinal {
                 self.side_prefix(rows, (first, stop), (at, remaining))?
             } else {
-                let empty = PageSlot {
+                let index = closed.partition_point(|slot| slot.ordinal < first.ordinal);
+                let used = closed
+                    .get(index)
+                    .filter(|slot| slot.ordinal == first.ordinal)
+                    .map_or(0_i32, |slot| slot.used);
+                let prior = PageSlot {
                     ordinal: first.ordinal,
-                    used: 0,
+                    used,
                 };
-                self.side_prefix(rows, (first, stop), (empty, &mut None))?
+                self.side_prefix(rows, (first, stop), (prior, &mut None))?
             };
             if next.note == stop {
                 return Some(());

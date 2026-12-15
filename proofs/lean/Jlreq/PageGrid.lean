@@ -2440,4 +2440,18 @@ private theorem sidenote_surplus_witness :
       7 + (sideEdge 7 []).2 + 1 + 10 + (if 10 = 0 then 0 else 2) = 32 :=
   sidenote_surplus 32 10 2 7 7 [] (by decide)
 
+/-- A carried note fits beside a table exactly when its separator clears the reserved rows. -/
+theorem sidenote_table (free table gap depth : Nat) (later localRows : List Nat)
+    (occupied : 0 < table) :
+    (sideBand free table gap (depth :: later) localRows).1 ≠ [] ↔
+      table + gap + noteCost true depth ≤ free := by
+  have used : table ≠ 0 := by omega
+  simp only [sideBand, List.cons_append, reserveNotes, note_clearance, used, ite_false]
+  split <;> simp_all <;> omega
+
+/-- A table filling both slots of the third page leaves no room for a five-unit note. -/
+private theorem sidenote_table_witness :
+    (sideBand 17 17 1 [5] []).1 ≠ [] ↔ 17 + 1 + noteCost true 5 ≤ 17 :=
+  sidenote_table 17 17 1 5 [] [] (by decide)
+
 end Jlreq.PageGrid

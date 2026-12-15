@@ -936,7 +936,7 @@ releaseNotes grid columns marks (state@(base,slot,total,bands,limits,_,keep,room
          in pure ((dest,next,total,active,limits,0,keep,space,dest /= base),
                   PageCut s e col at inset width images (reverse items) [],charge)
 
-releaseTables :: PageGrid -> Columns -> [Dividable] -> (PageState,PageCut,Unit) -> Either (Int,String) (PageState,PageCut,Unit)
+releaseTables :: PageGrid -> Columns -> [Dividable] -> (PageState,PageCut,Unit) -> Either (Int,String) ((PageState,PageCut,Unit),Map.Map Integer Integer)
 releaseTables grid columns tables original@(state,cut,initial) =
   let (column,slot,total,bands,limits,_,_,room,_) = state
       PageCut s e origin row inset width images notes entries = cut
@@ -947,10 +947,11 @@ releaseTables grid columns tables original@(state,cut,initial) =
       gap = step-pageEm grid
       used = maximum (slot:[end | (_,end,_,_) <- bands])
       address n = Array [Number (n `div` cols+1),Number (n `mod` cols)]
-      advance (ordinal,at,free,price,placed) =
+      advance (ordinal,at,free,price,placed,closed) =
         let slack = max 0 (vacancy grid at free)
             dest = afterReserved columns ordinal at free
-        in (dest,spanFloor columns dest,Nothing,price+(dest-ordinal)*slack*slack,placed)
+            history = if verticalPage grid then Map.insert ordinal at closed else closed
+        in (dest,spanFloor columns dest,Nothing,price+(dest-ordinal)*slack*slack,placed,history)
       link _ [] = []
       link later ((n,build):rest) =
         let previous = maybe Null (address . fst) (listToMaybe rest)
@@ -958,7 +959,7 @@ releaseTables grid columns tables original@(state,cut,initial) =
       consume space index (h:hs) | h <= space = consume (space-h) (index+1) hs
       consume space index hs = (index,space,hs)
       insert here (order,item) = maybe (Left (order,tableId item)) Right (fragment here item 0 (tableRows item))
-      fragment here@(ordinal,at,free,price,placed) item start rows =
+      fragment here@(ordinal,at,free,price,placed,closed) item start rows =
         let (page,col) = ordinal `divMod` cols
             caption = if start == 0 then tableCaption item else 0
             shown = start == 0 || everyHeader item || not (verticalPage grid) || odd page
@@ -980,14 +981,14 @@ releaseTables grid columns tables original@(state,cut,initial) =
             entry = (ordinal,\previous following -> Object
                      [("page",Number (page+1)),("column",Number col),("x",Number x),("y",Number y),
                       ("block_id",StringValue (tableId item)),("table",fields previous following)])
-            next = (ordinal,(top+depth+gap+step-1) `div` step,free,price,entry:placed)
+            next = (ordinal,(top+depth+gap+step-1) `div` step,free,price,entry:placed,closed)
         in if at >= cap || end == start then
              if at == 0 && not (isJust free) then Nothing else fragment (advance here) item start rows
            else if lastPart then Just next else fragment (advance next) item end later
-  in if null marked then Right original else do
-    (dest,after,left,fee,parts) <- foldM insert (column,used,room,initial,[]) (zip [0..] marked)
-    pure ((dest,after,total,[],limits,0,False,left,dest /= origin),
-          PageCut s e origin row inset width images notes (entries ++ reverse (link Null parts)),fee)
+  in if null marked then Right (original,Map.empty) else do
+    (dest,after,left,fee,parts,closed) <- foldM insert (column,used,room,initial,[],Map.empty) (zip [0..] marked)
+    pure (((dest,after,total,[],limits,0,False,left,dest /= origin),
+          PageCut s e origin row inset width images notes (entries ++ reverse (link Null parts)),fee),closed)
 
 type Trail = [(Integer,Int,Int)]
 -- | Track preceding unit lines and the area occupied by earlier headings on this page.
@@ -1169,9 +1170,9 @@ pageWinners paths = Map.elems (Map.fromList [(pageRank False False best,best)
 type SideQueue = Maybe (Integer,Int)
 
 -- | Collect pending marks in reading order before taking any from the new spread.
-sideLines :: PageGrid -> [(Int,Int,Row)] -> SideQueue -> (Int,Int,Int) -> Bool -> Bool
+sideLines :: Map.Map Integer Integer -> PageGrid -> [(Int,Int,Row)] -> SideQueue -> (Int,Int,Int) -> Bool -> Bool
           -> (PageState,PageCut,Unit) -> (PageState,PageCut,Unit,SideQueue,[(Integer,Unit)])
-sideLines grid marks held (source,start,end) forced done (current,cut,cost)
+sideLines closed grid marks held (source,start,end) forced done (current,cut,cost)
   | not (verticalPage grid) || null marks = (current,cut,cost,Nothing,[])
   | otherwise = visit first pending []
   where
@@ -1195,7 +1196,7 @@ sideLines grid marks held (source,start,end) forced done (current,cut,cost)
       (next,PageCut s e col at x w pics items entries,price,todo,shifts)
     visit ordinal work items
       | ordinal < base && not (null work) =
-          let (here,_,more) = fill ordinal 0 Nothing work
+          let (here,_,more) = fill ordinal (Map.findWithDefault 0 ordinal closed) Nothing work
           in visit (target (ordinal+1)) more (items ++ here)
       | otherwise =
           let (here,left,rest) = if ordinal == base || forced
@@ -1351,13 +1352,13 @@ pageSearch grid paragraphs figures registrations tables widows = do
             guard (turning || not (isJust waiting) || dest == ordinal)
             guard (turning || ordinal /= reservedColumn || at >= reservedSlot)
             pure $ do
-              (target,placed,charge) <- releaseTables grid columns tabular (step,stamped,cost)
+              ((target,placed,charge),closed) <- releaseTables grid columns tabular (step,stamped,cost)
               let (_,_,_,active,_,_,_,remaining,_) = target
                   free = body && not (isJust remaining || isJust reserved || tab) &&
                          (not same || null bands) && null active && null images && null notes && null relative
                   layout = if Map.null spans || (isJust title && not final)
                            then columns else columnHistory grid (snd <$> Map.lookupGE index spans) columns action free placed target
-                  (next,out,paid,pendingSide,offsets) = sideLines grid sideMarks side (index,s,e)
+                  (next,out,paid,pendingSide,offsets) = sideLines closed grid sideMarks side (index,s,e)
                     (final && closes index) (final && index == lastBody) (target,placed,charge)
                   (after,_,_,_,_,_,_,_,_) = target
                   (actual,_,_,_,_,_,_,_,_) = next

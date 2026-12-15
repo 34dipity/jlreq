@@ -3684,6 +3684,11 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        ("edge.closed = tables.closed;", "edge.closed.clear();"),
+        (
+            "&mut edge.state.remaining, &edge.closed",
+            "&mut edge.state.remaining, &[]",
+        ),
         (
             "HeadingStart::Page | HeadingStart::Recto | HeadingStart::Verso",
             "HeadingStart::Page",
@@ -7111,6 +7116,32 @@ mod tests {
                 "crates/jlreq-conformance/src/footnotes.rs",
                 "let code = if note.note.side {",
                 "let code = if !note.note.side {",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn sidenote_occupancy_survives_a_table_continuation() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/page_plan/tables.rs",
+                "self.closed.push(self.after);",
+                "self.closed.clear();",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "slot.ordinal < first.ordinal",
+                "slot.ordinal <= first.ordinal",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                ".filter(|slot| slot.ordinal == first.ordinal)",
+                ".filter(|slot| slot.ordinal != first.ordinal)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                ".map_or(0_i32, |slot| slot.used)",
+                ".map_or(0_i32, |_| 0_i32)",
             ),
         ]);
     }

@@ -1690,14 +1690,17 @@ let release_notes grid columns marks cost (state,cut) =
     let next,active = if dest = base then slot,bands else top,[] in
     Some ((dest,next,total,active,limits,0,keep,remaining,dest <> base),{cut with notes=List.rev placed},space)
 
+module Closed_columns = Map.Make (Int)
+
 let release_tables grid columns tables blocked ((state,cut,cost) as original) =
   let column,slot,total,bands,limits,_,_,room,_ = state in
   let used = List.fold_left (fun edge (_,b,_,_) -> max b edge) slot bands in
   let step = grid.line_step and gap = grid.line_step - grid.em in
-  let move (ordinal,at,free,charge,parts) =
+  let move (ordinal,at,free,charge,parts,closed) =
     let slack = max 0 (vacancy grid at free) in
     let dest = after_reserved columns ordinal at free in
-    dest,span_floor columns dest,None,add_columns charge slack (dest-ordinal),parts in
+    let occupied = if grid.vertical then Closed_columns.add ordinal at closed else closed in
+    dest,span_floor columns dest,None,add_columns charge slack (dest-ordinal),parts,occupied in
   let address n = Json.Array [Json.of_int ((n / grid.columns) + 1); Json.of_int (n mod grid.columns)] in
   let rec link acc following = function
     | [] -> acc
@@ -1708,7 +1711,7 @@ let release_tables grid columns tables blocked ((state,cut,cost) as original) =
     | height :: more when height <= free -> consume (free-height) (index+1) more
     | remaining -> index,free,remaining
   in
-  let rec fragment item ((ordinal,at_slot,free,charge,parts) as current) index rows =
+  let rec fragment item ((ordinal,at_slot,free,charge,parts,closed) as current) index rows =
     let first = index = 0 and page = (ordinal / grid.columns) + 1 in
     let head = first || item.every || not grid.vertical || page mod 2 = 0 in
     let at = if at_slot = 0 then 0 else at_slot * step - gap + Option.value ~default:gap item.space in
@@ -1730,7 +1733,7 @@ let release_tables grid columns tables blocked ((state,cut,cost) as original) =
         ("previous",prior previous);("next",next following)] in
       let row previous following = position_row grid ordinal at height
           [("block_id",Json.String item.table_id);("table",data previous following)] in
-      let placed = ordinal,(at+height+gap+step-1)/step,free,charge,(ordinal,row)::parts in
+      let placed = ordinal,(at+height+gap+step-1)/step,free,charge,(ordinal,row)::parts,closed in
       if last then Some placed else fragment item (move placed) finish later in
   let insert current (rank,item) =
     let offset = Int64.to_int item.mark_byte in
@@ -1739,12 +1742,12 @@ let release_tables grid columns tables blocked ((state,cut,cost) as original) =
       match fragment item here 0 item.data_rows with
       | None -> blocked rank item.table_id; None
       | Some _ as placed -> placed) in
-  match List.fold_left insert (Some (column,used,room,cost,[])) tables with
+  match List.fold_left insert (Some (column,used,room,cost,[],Closed_columns.empty)) tables with
   | None -> None
-  | Some (_,_,_,_,[]) -> Some original
-  | Some (dest,after,left,fee,parts) ->
+  | Some (_,_,_,_,[],_) -> Some (original,Closed_columns.empty)
+  | Some (dest,after,left,fee,parts,closed) ->
     let final = dest,after,total,[],limits,0,false,left,dest <> cut.absolute in
-    Some (final,{cut with tables=cut.tables @ link [] Json.Null parts},fee)
+    Some ((final,{cut with tables=cut.tables @ link [] Json.Null parts},fee),closed)
 
 let enter_booking grid ((base,_,reserved,price,entries,shift) as flow) =
   match reserved with
@@ -1806,7 +1809,7 @@ let move_suffix ordinal shift rows =
       else i,cut) rows
 
 (** Index the unplaced suffix by its first mark and destination. *)
-let collect_sides grid rows queued source forced last (state,cut,price) =
+let collect_sides closed grid rows queued source forced last (state,cut,price) =
   if not grid.vertical || Array.length rows = 0 then state,cut,price,None,[] else
   let base,slot,total,bands,limits,prior,keep,room,split = state in
   let height = List.fold_left (fun edge (_,b,_,_) -> max b edge) slot bands in
@@ -1832,7 +1835,8 @@ let collect_sides grid rows queued source forced last (state,cut,price) =
     else fill ordinal used after ((ordinal,row)::placed) (index+1) in
   let rec vacant ordinal placed index =
     if index >= stop || ordinal >= base then ordinal,placed,index else
-    let _,items,more = fill ordinal 0 None placed index in
+    let used = Option.value ~default:0 (Closed_columns.find_opt ordinal closed) in
+    let _,items,more = fill ordinal used None placed index in
     vacant (target (ordinal+1)) items more in
   let dest,placed,first = vacant dest [] first in
   let left,items,next =
@@ -2010,7 +2014,7 @@ let page_search grid inputs registrations tables =
                     let step,history,reserved,cost,entries,shift = if tab then enter_booking grid drawn else drawn in
                     let stamped = {cut with tables=List.rev entries} in
                     release_tables grid columns tabular (blocked source index) (step,stamped,cost)
-                    |> Option.map (fun (after,row,charge) ->
+                    |> Option.map (fun ((after,row,charge),closed) ->
                          let _,_,_,active,_,_,_,remaining,_ = after in
                          let clear = Option.is_none heading && (not same || bands = []) && active = [] &&
                            cut.notes = [] && cut.images = [] && relative = [] && not tab &&
@@ -2018,7 +2022,7 @@ let page_search grid inputs registrations tables =
                          let next_columns =
                            if not has_spans || is_heading heading && not is_last then columns
                            else remember_columns grid upcoming.(source) columns action clear (cut.absolute,cut.row) after in
-                         let next,output,fee,waiting,shifts = collect_sides grid side_rows queued source
+                         let next,output,fee,waiting,shifts = collect_sides closed grid side_rows queued source
                            (is_last && forced source) (is_last && Some source = last_body) (after,row,charge) in
                          let before,_,_,_,_,_,_,_,_ = after in
                          let actual,_,_,_,_,_,_,_,_ = next in

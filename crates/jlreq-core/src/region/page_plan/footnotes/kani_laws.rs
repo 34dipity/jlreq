@@ -61,6 +61,46 @@ fn surplus_after_a_sidenote_moves_the_separator_against_the_body() {
     kani::cover!(true, "jlreq-law-reached");
 }
 
+#[kani::proof]
+#[kani::unwind(3)]
+fn a_table_continuation_limits_the_pending_sidenote() {
+    let plan = two_sidenotes();
+    let mut pending = Some(NoteRow {
+        ordinal: 5,
+        note: 0,
+        row: 0,
+    });
+    let mut remaining = None;
+    let mut rows = Vec::with_capacity(1);
+    let used: i32 = kani::any();
+    kani::assume((1..=3).contains(&used));
+    let closed = [PageSlot { ordinal: 5, used }];
+    plan.release_sidenotes(
+        &mut rows,
+        (
+            PageSlot {
+                ordinal: 6,
+                used: 3,
+            },
+            &mut remaining,
+            &closed,
+        ),
+        ((0, 3)..(0, 6), &mut pending),
+    )
+    .expect("checked table columns");
+    let fits = used <= 2;
+    kani::assert(
+        remaining.is_none()
+            && rows.len() == usize::from(fits)
+            && rows.first().is_none_or(|r| r.ordinal == 5 && r.note == 0)
+            && pending.map(|r| (r.ordinal, r.note)) == (!fits).then_some((9, 0)),
+        "jlreq-law-assertion:reserve-the-table-before-a-carried-note",
+    );
+    kani::cover!(used == 2, "jlreq-law-branch:note-fits-beside-table");
+    kani::cover!(!fits, "jlreq-law-branch:table-fills-the-column");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
 fn two_sidenotes() -> PagePlan {
     let grid = PageGrid::new(8, 4, 3, 2).expect("grid");
     let mut plan = PagePlan::new(grid);
@@ -89,6 +129,7 @@ fn an_even_page_holds_the_first_mark_for_the_odd_page() {
                 used: 1,
             },
             &mut remaining,
+            &[],
         ),
         ((0, 0)..(0, 3), &mut pending),
     )
