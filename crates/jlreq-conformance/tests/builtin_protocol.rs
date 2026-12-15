@@ -4314,6 +4314,55 @@ fn wire_document_shifts_the_reference_below_the_spanning_heading() {
 }
 
 #[test]
+fn wire_document_keeps_ordinary_headings_below_a_spanning_heading() {
+    for (mode, axis, head, body) in [("horizontal-tb", "y", 28, 40), ("vertical-rl", "x", 12, 0)] {
+        for n in 1..=3 {
+            let mut request = two_column_heading(mode);
+            let blocks = request["blocks"].as_array_mut().expect("blocks");
+            blocks.extend((1..n).map(|i| one_cell(&format!("a{i}"))));
+            let mut title = heading_block(2, false);
+            title["id"] = json!("small");
+            blocks.extend([title, one_cell("following")]);
+            let out =
+                document_body("heading-below-heading", &request).expect("heading in second column");
+            let lines = out["lines"].as_array().expect("lines");
+            assert_eq!(lines.len(), n + 3);
+            for (row, at) in lines[n + 1..].iter().zip([head, body]) {
+                assert_eq!(
+                    json!([row["page"], row["column"], row[axis]]),
+                    json!([1, 1, at])
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn wire_document_skips_reserved_column_tops_for_a_heading() {
+    for (policy, slots, y) in [("auto", 3, 8), ("column", 2, 4)] {
+        let mut request = two_column_heading("horizontal-tb");
+        request["page"]["columns"] = json!(4);
+        request["blocks"][0]["column_span"] = json!(3);
+        let mut title = heading_block(slots, false);
+        title["id"] = json!("small");
+        title["break_before"] = json!(policy);
+        request["blocks"]
+            .as_array_mut()
+            .expect("blocks")
+            .extend([title, one_cell("following")]);
+        let out = document_body("column-after-heading", &request).expect("first empty column");
+        let lines = out["lines"].as_array().expect("lines");
+        assert_eq!(lines.len(), 4);
+        for (row, at) in lines[2..].iter().zip([y, 8 * slots]) {
+            assert_eq!(
+                json!([row["page"], row["column"], row["y"]]),
+                json!([1, 3, at])
+            );
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
