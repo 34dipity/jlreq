@@ -1558,4 +1558,66 @@ private theorem spanning_override_witness :
     spanColumn 5 40 3 0 0 (some 2) = some 2 ↔ 0 < 5 ∧ 0 < 40 ∧ 2 ≤ 3 ∧ 2 + 3 ≤ 5 :=
   spanning_override 5 40 3 0 0 2
 
+/-- Turn body lines in source order before a spanning heading. -/
+def foldLine (first base total columns index : Nat) : Option (Nat × Nat) :=
+  let rows := alignPage total columns
+  if index < total then some (first + index / rows, base + index % rows) else none
+
+/-- Every folded line lies above the reservation and its address recovers its source index. -/
+theorem fold_address (first base total columns index : Nat)
+    (positive : 0 < columns) (inside : index < total) :
+    (let rows := alignPage total columns
+     ∃ column line, foldLine first base total columns index = some (column,line) ∧
+       first ≤ column ∧ column < first + columns ∧ base ≤ line ∧ line < base + rows ∧
+       (column - first) * rows + (line - base) = index) := by
+  let rows := alignPage total columns
+  have space : total ≤ rows * columns := (first_unused_page total columns positive).1
+  have pos : 0 < rows := by
+    apply Classical.byContradiction
+    intro h
+    have zero : rows = 0 := by omega
+    rw [zero, Nat.zero_mul] at space
+    omega
+  rw [Nat.mul_comm] at space
+  have col := (Nat.div_lt_iff_lt_mul pos).mpr (Nat.lt_of_lt_of_le inside space)
+  have row := Nat.mod_lt index pos
+  have cover := Nat.div_add_mod index rows
+  rw [Nat.mul_comm] at cover
+  refine ⟨first + index / rows, base + index % rows, ?_, Nat.le_add_right _ _,
+    Nat.add_lt_add_left col _, Nat.le_add_right _ _, Nat.add_lt_add_left row _, ?_⟩
+  · simp [foldLine,inside,rows]
+  · simpa using cover
+
+/-- All columns leave at least one line below the heading. -/
+def headingFoot (base total columns slots lines : Nat) : Bool :=
+  decide (base + alignPage total columns + slots < lines)
+
+/-- The reserved block can end one slot before the foot but never at the foot. -/
+theorem heading_foot (base total columns slots lines : Nat) :
+    headingFoot base total columns slots lines = true ↔
+      base + alignPage total columns + slots + 1 ≤ lines := by
+  simp [headingFoot, Nat.lt_iff_add_one_le]
+
+/-- Seven lines leave only one line in the third column. -/
+private theorem fold_address_witness :
+    ∃ column line, foldLine 0 0 7 3 6 = some (column,line) ∧
+      0 ≤ column ∧ column < 0 + 3 ∧ 0 ≤ line ∧ line < 0 + alignPage 7 3 ∧
+      (column - 0) * alignPage 7 3 + (line - 0) = 6 :=
+  fold_address 0 0 7 3 6 (by decide) (by decide)
+
+/-- The last slot remains available for body text. -/
+private theorem heading_foot_witness :
+    headingFoot 0 7 3 2 6 = true ↔ 0 + alignPage 7 3 + 2 + 1 ≤ 6 :=
+  heading_foot 0 7 3 2 6
+
+/-- Only the source rows preceding the heading have a location in the folded prefix. -/
+theorem fold_domain (first base total columns index : Nat) :
+    (foldLine first base total columns index).isSome = true ↔ index < total := by
+  by_cases h : index < total <;> simp [foldLine,h]
+
+/-- The last body line in Figure 228 still has a position. -/
+private theorem fold_domain_witness :
+    (foldLine 0 0 7 3 6).isSome = true ↔ 6 < 7 :=
+  fold_domain 0 0 7 3 6
+
 end Jlreq.PageGrid

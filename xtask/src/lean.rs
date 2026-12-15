@@ -5128,6 +5128,12 @@ mod tests {
                 "self.first.used.checked_add(offset)?",
                 "offset",
             ),
+        ]);
+    }
+
+    #[test]
+    fn spanning_headings_protect_every_covered_column() {
+        grid_rejects(&[
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
                 "(first..end).contains(&at.ordinal)",

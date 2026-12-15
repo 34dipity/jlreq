@@ -247,6 +247,8 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "runInLine" => "prefix",
         "cutRows" => "row_count",
         "spanColumn" => "first_column",
+        "foldLine" => "line",
+        "headingFoot" => "over",
         "cutSlots" => "slots",
         "headingLeading" => "leading",
         "headingFits" => "fits",
@@ -1092,7 +1094,27 @@ fn span_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn folding_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.fold_address", "foldLine"),
+        ("Jlreq.PageGrid.fold_domain", "foldLine"),
+        ("Jlreq.PageGrid.heading_foot", "headingFoot"),
+    ] {
+        require("4.1.11", name, model, |en, ja| {
+            en.contains("main text lines are turned back before the heading block")
+                && en.contains("the last column has less lines")
+                && en.contains("Spanning block headings are not set at the bottom of columns")
+                && en.contains("Full spanning block headings are moved to the top of the next page")
+                && ja.contains("その前で折り返すようにする")
+                && ja.contains("最も後ろになる段を空ける")
+                && ja.contains("段の末尾に配置してはならない")
+                && ja.contains("開始する段を1段下にする")
+        });
+    }
+}
+
 fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    folding_rules(&mut require);
     span_rules(&mut require);
     cut_in_rules(&mut require);
     for (name, model) in [

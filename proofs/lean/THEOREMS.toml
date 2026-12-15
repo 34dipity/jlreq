@@ -2337,6 +2337,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.fold_address"
+module = "Jlreq.PageGrid"
+statement = "(first base total columns index : Nat) (positive : 0 < columns) (inside : index < total) : (let rows := alignPage total columns ∃ column line, foldLine first base total columns index = some (column,line) ∧ first ≤ column ∧ column < first + columns ∧ base ≤ line ∧ line < base + rows ∧ (column - first) * rows + (line - base) = index)"
+type = "∀ (first base total columns index : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) columns) (inside : @LT.lt.{0} Nat instLTNat index total), have rows : Nat := Jlreq.PageGrid.alignPage total columns; @Exists.{1} Nat fun (column : Nat) => @Exists.{1} Nat fun (line : Nat) => And (@Eq.{1} (Option.{0} (Prod.{0, 0} Nat Nat)) (Jlreq.PageGrid.foldLine first base total columns index) (@Option.some.{0} (Prod.{0, 0} Nat Nat) (@Prod.mk.{0, 0} Nat Nat column line))) (And (@LE.le.{0} Nat instLENat first column) (And (@LT.lt.{0} Nat instLTNat column (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) first columns)) (And (@LE.le.{0} Nat instLENat base line) (And (@LT.lt.{0} Nat instLTNat line (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) base rows)) (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) column first) rows) (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) line base)) index)))))"
+model = "Jlreq.PageGrid.foldLine"
+spec = "4.1.11"
+witness = "Jlreq.PageGrid.fold_address_witness"
+rust = "line"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.heading_foot"
+module = "Jlreq.PageGrid"
+statement = "(base total columns slots lines : Nat) : headingFoot base total columns slots lines = true ↔ base + alignPage total columns + slots + 1 ≤ lines"
+type = "∀ (base total columns slots lines : Nat), Iff (@Eq.{1} Bool (Jlreq.PageGrid.headingFoot base total columns slots lines) Bool.true) (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) base (Jlreq.PageGrid.alignPage total columns)) slots) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) lines)"
+model = "Jlreq.PageGrid.headingFoot"
+spec = "4.1.11"
+witness = "Jlreq.PageGrid.heading_foot_witness"
+rust = "over"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.fold_domain"
+module = "Jlreq.PageGrid"
+statement = "(first base total columns index : Nat) : (foldLine first base total columns index).isSome = true ↔ index < total"
+type = "∀ (first base total columns index : Nat), Iff (@Eq.{1} Bool (@Option.isSome.{0} (Prod.{0, 0} Nat Nat) (Jlreq.PageGrid.foldLine first base total columns index)) Bool.true) (@LT.lt.{0} Nat instLTNat index total)"
+model = "Jlreq.PageGrid.foldLine"
+spec = "4.1.11"
+witness = "Jlreq.PageGrid.fold_domain_witness"
+rust = "line"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
