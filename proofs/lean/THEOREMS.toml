@@ -2985,6 +2985,42 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.sidenote_order"
+module = "Jlreq.PageGrid"
+statement = "(free used gap : Nat) (pending fresh : List Nat) (positive : (pending ++ fresh).all (fun d => decide (0 < d)) = true) (short : free - (used + if used = 0 then 0 else gap) < bandCost true pending) : (let (here,rest) := sideBand free used gap pending fresh here.length < pending.length ∧ here ++ rest = pending ++ fresh ∧ here = pending.take here.length ∧ rest = pending.drop here.length ++ fresh)"
+type = "∀ (free used gap : Nat) (pending fresh : List.{0} Nat) (positive : @Eq.{1} Bool (@List.all.{0} Nat (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) pending fresh) fun (d : Nat) => @Decidable.decide (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) d) (Nat.decLt (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) d)) Bool.true) (short : @LT.lt.{0} Nat instLTNat (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) free (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) used (@ite.{1} Nat (@Eq.{1} Nat used (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (instDecidableEqNat used (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) gap))) (Jlreq.PageGrid.bandCost Bool.true pending)), Jlreq.PageGrid.sidenote_order.match_1.{1} (fun (x : Prod.{0, 0} (List.{0} Nat) (List.{0} Nat)) => Prop) (Jlreq.PageGrid.sideBand free used gap pending fresh) fun (here rest : List.{0} Nat) => And (@LT.lt.{0} Nat instLTNat (@List.length.{0} Nat here) (@List.length.{0} Nat pending)) (And (@Eq.{1} (List.{0} Nat) (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) here rest) (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) pending fresh)) (And (@Eq.{1} (List.{0} Nat) here (@List.take.{0} Nat (@List.length.{0} Nat here) pending)) (@Eq.{1} (List.{0} Nat) rest (@HAppend.hAppend.{0, 0, 0} (List.{0} Nat) (List.{0} Nat) (List.{0} Nat) (@instHAppendOfAppend.{0} (List.{0} Nat) (@List.instAppend.{0} Nat)) (@List.drop.{0} Nat (@List.length.{0} Nat here) pending) fresh))))"
+model = "Jlreq.PageGrid.sideBand"
+spec = "4.2.6"
+witness = "Jlreq.PageGrid.sidenote_order_witness"
+rust = "release_sidenotes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.sidenote_progress"
+module = "Jlreq.PageGrid"
+statement = "(free gap d : Nat) (rest : List Nat) (positive : (d :: rest).all (fun k => decide (0 < k)) = true) (fits : noteCost true d ≤ free) : (sideBand free 0 gap (d :: rest) []).2.length < (d :: rest).length"
+type = "∀ (free gap d : Nat) (rest : List.{0} Nat) (positive : @Eq.{1} Bool (@List.all.{0} Nat (@List.cons.{0} Nat d rest) fun (k : Nat) => @Decidable.decide (@LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) k) (Nat.decLt (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) k)) Bool.true) (fits : @LE.le.{0} Nat instLENat (Jlreq.PageGrid.noteCost Bool.true d) free), @LT.lt.{0} Nat instLTNat (@List.length.{0} Nat (@Prod.snd.{0, 0} (List.{0} Nat) (List.{0} Nat) (Jlreq.PageGrid.sideBand free (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) gap (@List.cons.{0} Nat d rest) (@List.nil.{0} Nat)))) (@List.length.{0} Nat (@List.cons.{0} Nat d rest))"
+model = "Jlreq.PageGrid.sideBand"
+spec = "4.2.6"
+witness = "Jlreq.PageGrid.sidenote_progress_witness"
+rust = "finish_sidenotes"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.sidenote_rule"
+module = "Jlreq.PageGrid"
+statement = "(depth : Nat) (later : List Nat) : (sideEdge depth later).2 + 1 = bandCost true (depth :: later) ∧ (sideEdge depth later).1 = bandCost false later ∧ (sideEdge depth []).1 = 0"
+type = "∀ (depth : Nat) (later : List.{0} Nat), And (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@Prod.snd.{0, 0} Nat Nat (Jlreq.PageGrid.sideEdge depth later)) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) (Jlreq.PageGrid.bandCost Bool.true (@List.cons.{0} Nat depth later))) (And (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat Nat (Jlreq.PageGrid.sideEdge depth later)) (Jlreq.PageGrid.bandCost Bool.false later)) (@Eq.{1} Nat (@Prod.fst.{0, 0} Nat Nat (Jlreq.PageGrid.sideEdge depth (@List.nil.{0} Nat))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))))"
+model = "Jlreq.PageGrid.sideEdge"
+spec = "4.2.6"
+witness = "Jlreq.PageGrid.sidenote_rule_witness"
+rust = "left_notes"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

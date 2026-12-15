@@ -5244,7 +5244,10 @@ fn page_sequence_collects_sidenotes_before_filling_the_last_column() {
         assert_eq!((position.page(), position.column()), (3, 1));
         assert_eq!(position.origin().coordinates(), (x, 4_500));
         assert_eq!(position.line_depth(), row.1);
-        assert_eq!(rule.map(|r| r.coordinates()), rule_x.map(|v| (v, 4_000)));
+        assert_eq!(
+            rule.map(jlreq_core::PagePoint::coordinates),
+            rule_x.map(|v| (v, 4_000))
+        );
         assert!(layout[block].footnotes().is_empty());
     }
     assert_eq!(layout[6].positions()[0].page(), 2);
@@ -5278,7 +5281,7 @@ fn page_sequence_carries_sidenotes_ahead_of_marks_on_the_following_spread() {
         .expect("successive spreads");
     let notes = layout
         .iter()
-        .flat_map(|page| page.sidenotes())
+        .flat_map(jlreq_core::PageLayout::sidenotes)
         .map(|(id, part): &(usize, FootnotePlacement)| {
             let FootnotePlacement::Note {
                 index,

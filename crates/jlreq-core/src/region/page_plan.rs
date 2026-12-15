@@ -86,6 +86,7 @@ pub struct PageLayout {
     pub(crate) first: Option<(WritingMode, PageSlot)>,
     pub(crate) tables: Vec<(usize, super::TableFragment)>,
     pub(crate) footnotes: Vec<(usize, FootnotePlacement)>,
+    pub(crate) sidenotes: Vec<(usize, FootnotePlacement)>,
     pub(crate) positions: Vec<PagePosition>,
     pub(crate) measures: Vec<InlineExtent>,
     pub(crate) illustrations: Vec<(usize, PagePosition)>,
@@ -115,6 +116,12 @@ impl PageLayout {
     #[must_use]
     pub fn tables(&self) -> &[(usize, super::TableFragment)] {
         &self.tables
+    }
+
+    /// Sidenote indices and lines for this paragraph in reference order.
+    #[must_use]
+    pub fn sidenotes(&self) -> &[(usize, FootnotePlacement)] {
+        &self.sidenotes
     }
 
     /// Footnote registration indices and placed note lines released by this paragraph.

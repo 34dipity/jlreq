@@ -7,6 +7,177 @@ use crate::axis::{block_extent, inline_extent};
 use crate::region::PageGrid;
 use alloc::vec::Vec;
 
+fn two_sidenotes() -> PagePlan {
+    let grid = PageGrid::new(8, 4, 3, 2).expect("grid");
+    let mut plan = PagePlan::new(grid);
+    let mark = |i, id| super::Note {
+        mark: (i, 0),
+        id,
+        side: true,
+        lines: alloc::vec![FootnoteLine::new(id, inline_extent(4), block_extent(4)).expect("line")],
+    };
+    plan.notes = alloc::vec![mark(0, 1), mark(1, 0)];
+    plan
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn an_even_page_holds_the_first_mark_for_the_odd_page() {
+    let plan = two_sidenotes();
+    let mut pending = None;
+    let mut remaining = None;
+    let mut rows = Vec::new();
+    plan.release_sidenotes(
+        &mut rows,
+        (
+            PageSlot {
+                ordinal: 2,
+                used: 1,
+            },
+            &mut remaining,
+        ),
+        ((0, 0)..(0, 3), &mut pending),
+    )
+    .expect("even");
+    kani::assert(
+        rows.is_empty()
+            && remaining.is_none()
+            && pending.is_some_and(|n| n.ordinal == 5 && n.note == 0),
+        "jlreq-law-assertion:wait-for-the-odd-page",
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn both_pages_release_their_sidenotes_in_reference_order() {
+    let plan = two_sidenotes();
+    let used: i32 = kani::any();
+    kani::assume((1..=3).contains(&used));
+    let mut rows = Vec::with_capacity(2);
+    let mut remaining = None;
+    let first = NoteRow {
+        ordinal: 5,
+        note: 0,
+        row: 0,
+    };
+    let next = plan
+        .side_prefix(
+            &mut rows,
+            (first, 2),
+            (PageSlot { ordinal: 5, used }, &mut remaining),
+        )
+        .expect("prefix");
+    let pending = (next.note < 2).then(|| NoteRow {
+        ordinal: plan
+            .grid
+            .sidenote_column(next.ordinal + 1)
+            .expect("following spread"),
+        ..next
+    });
+    let taken = match used {
+        1 => 2,
+        2 => 1,
+        _ => 0,
+    };
+    let room = match used {
+        1 => Some(block_extent(10)),
+        2 => Some(block_extent(16)),
+        _ => None,
+    };
+    kani::assert(
+        rows.len() == taken
+            && remaining == room
+            && pending.map(|n| (n.ordinal, n.note)) == (taken < 2).then_some((9, taken)),
+        "jlreq-law-assertion:take-the-whole-fitting-prefix",
+    );
+    kani::assert(
+        rows.iter()
+            .enumerate()
+            .all(|(index, n)| n.note == index && n.ordinal == 5 && n.row == 0),
+        "jlreq-law-assertion:pending-line-precedes-fresh-line",
+    );
+    kani::cover!(used == 1, "jlreq-law-branch:both-fit");
+    kani::cover!(used == 2, "jlreq-law-branch:one-overflows");
+    kani::cover!(used == 3, "jlreq-law-branch:both-overflow");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn a_sidenote_in_the_final_column_leaves_no_unplaced_lines() {
+    let mut plan = two_sidenotes();
+    let small = kani::any::<bool>();
+    plan.grid = PageGrid::new(8, 4, if small { 1 } else { 3 }, 2).expect("grid");
+    let mut rows = Vec::with_capacity(2);
+    let first = NoteRow {
+        ordinal: 9,
+        note: 0,
+        row: 0,
+    };
+    plan.finish_sidenotes(first, &mut rows)
+        .expect("next spread");
+    kani::assert(
+        matches!(
+            rows.as_slice(),
+            [
+                NoteRow {
+                    ordinal: 9,
+                    note: 0,
+                    row: 0
+                },
+                NoteRow {
+                    ordinal: dest,
+                    note: 1,
+                    row: 0
+                }
+            ] if *dest == if small { 13 } else { 9 }
+        ),
+        "jlreq-law-assertion:both-marks-keep-their-order",
+    );
+    kani::cover!(small, "jlreq-law-branch:second-carries-again");
+    kani::cover!(!small, "jlreq-law-branch:two-on-next-spread");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn the_next_spread_accepts_only_the_remaining_sidenote() {
+    let plan = two_sidenotes();
+    let mut rows = Vec::with_capacity(2);
+    rows.push(NoteRow {
+        ordinal: 5,
+        note: 0,
+        row: 0,
+    });
+    let first = NoteRow {
+        ordinal: plan.grid.sidenote_column(6).expect("following spread"),
+        note: 1,
+        row: 0,
+    };
+    plan.finish_sidenotes(first, &mut rows)
+        .expect("next spread");
+    kani::assert(
+        matches!(
+            rows.as_slice(),
+            [
+                NoteRow {
+                    ordinal: 5,
+                    note: 0,
+                    row: 0
+                },
+                NoteRow {
+                    ordinal: 9,
+                    note: 1,
+                    row: 0
+                }
+            ]
+        ),
+        "jlreq-law-assertion:only-the-last-mark-carries",
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
 #[kani::proof]
 #[kani::unwind(3)]
 fn note_clearance_keeps_an_exact_body_fit_and_defers_the_heading() {

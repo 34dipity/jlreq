@@ -222,6 +222,36 @@ impl Text<'_> {
 }
 
 impl PageGrid {
+    pub(in crate::region) fn left_notes(
+        self,
+        ordinal: usize,
+        lines: &[FootnoteLine],
+    ) -> Option<Vec<FootnotePlacement>> {
+        let mut position = self.position(WritingMode::VerticalRl, ordinal, 0)?;
+        let inline =
+            self.line_extent
+                .grid_origin(position.column, self.columns, self.column_gap)?;
+        let mut rows = Vec::with_capacity(lines.len());
+        let mut left = BlockOffset::zero();
+        for (index, note) in lines.iter().enumerate().rev() {
+            let (_, inset) = self.footnote_measure(note.cell)?;
+            position.origin = PagePoint::vertical(left, inline.advanced_by(inset));
+            position.line_depth = note.depth;
+            left = left
+                .advanced_by(note.depth)
+                .advanced_by(note.depth.half_rounded_up());
+            let rule = (index == 0)
+                .then(|| PagePoint::vertical(left.advanced_by(block_extent(1)), inline));
+            rows.push(FootnotePlacement::Note {
+                index,
+                position,
+                rule,
+            });
+        }
+        rows.reverse();
+        Some(rows)
+    }
+
     pub(in crate::region) fn bottom_notes(
         self,
         ordinal: usize,

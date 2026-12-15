@@ -1358,6 +1358,15 @@ def endnoteSlack (last : Bool) (total em gap : Nat) : Nat × Nat :=
   let free := span em (coveringLines total em gap) gap - total
   if last then (free, 0) else (0, free)
 
+def sideBand (free used gap : Nat) (pending fresh : List Nat) : List Nat × List Nat :=
+  let ds := pending ++ fresh
+  let n := reserveNotes true free used gap ds
+  (ds.take n, ds.drop n)
+
+def sideEdge (depth : Nat) (later : List Nat) : Nat × Nat :=
+  let x := bandCost false later
+  (x, x + depth + (depth + 1) / 2 + 1)
+
 def sideColumn (limit cols mark : Nat) : Option Nat :=
   let page := mark / cols
   let dest := (page + page % 2) * cols + (cols - 1)
@@ -3788,6 +3797,37 @@ impl PageGrid {
 "#;
 
 const NOTES: &str = r"
+impl PageGrid {
+    pub(in crate::region) fn left_notes(
+        self,
+        ordinal: usize,
+        lines: &[FootnoteLine],
+    ) -> Option<Vec<FootnotePlacement>> {
+        let mut position = self.position(WritingMode::VerticalRl, ordinal, 0)?;
+        let inline =
+            self.line_extent
+                .grid_origin(position.column, self.columns, self.column_gap)?;
+        let mut rows = Vec::with_capacity(lines.len());
+        let mut left = BlockOffset::zero();
+        for (index, note) in lines.iter().enumerate().rev() {
+            let (_, inset) = self.footnote_measure(note.cell)?;
+            position.origin = PagePoint::vertical(left, inline.advanced_by(inset));
+            position.line_depth = note.depth;
+            left = left
+                .advanced_by(note.depth)
+                .advanced_by(note.depth.half_rounded_up());
+            let rule = (index == 0)
+                .then(|| PagePoint::vertical(left.advanced_by(block_extent(1)), inline));
+            rows.push(FootnotePlacement::Note {
+                index,
+                position,
+                rule,
+            });
+        }
+        rows.reverse();
+        Some(rows)
+    }
+}
 impl FootnoteLine {
     pub(in crate::region) fn take(self, free: BlockExtent, first: bool) -> Option<BlockExtent> {
         let available = free.checked_sub(self.depth)?;
@@ -4036,26 +4076,51 @@ impl PagePlan {
 const RESERVE_NOTES: &str = r#"
 impl PagePlan {
     pub fn with_footnote(
-        mut self,
+        self,
         paragraph: usize,
         byte: usize,
         lines: &[(InlineExtent, BlockExtent)],
+    ) -> Result<Self, InputError> {
+        self.with_note((paragraph, byte), lines, false)
+    }
+
+    pub fn with_sidenote(
+        self,
+        paragraph: usize,
+        byte: usize,
+        lines: &[(InlineExtent, BlockExtent)],
+    ) -> Result<Self, InputError> {
+        self.with_note((paragraph, byte), lines, true)
+    }
+
+    fn with_note(
+        mut self,
+        mark: (usize, usize),
+        lines: &[(InlineExtent, BlockExtent)],
+        side: bool,
     ) -> Result<Self, InputError> {
         if lines.is_empty() {
             return Err(InputError::new(
                 InputErrorCode::EmptyConstruct,
                 None,
-                "a footnote requires at least one line",
+                "a note requires at least one line",
             ));
         }
-        let mark = (paragraph, byte);
         let id = self.notes.len();
         let lines = lines
             .iter()
             .map(|&(cell, depth)| FootnoteLine::new(id, cell, depth))
             .collect::<Result<_, _>>()?;
         let index = self.notes.partition_point(|n| n.mark <= mark);
-        self.notes.insert(index, Note { mark, id, lines });
+        self.notes.insert(
+            index,
+            Note {
+                mark,
+                id,
+                side,
+                lines,
+            },
+        );
         Ok(self)
     }
 
@@ -4076,7 +4141,7 @@ impl PagePlan {
             {
                 return Err(PageError::InvalidFootnoteAnchor);
             }
-            if mode != WritingMode::HorizontalTb
+            if (mode != WritingMode::HorizontalTb) != note.side
                 || !note.lines.iter().all(|line| line.fits_column(self.grid))
             {
                 return Err(PageError::NoPlacement);
@@ -4181,13 +4246,122 @@ impl PagePlan {
         Some(out)
     }
 
+    pub(crate) fn has_sidenotes(&self) -> bool {
+        self.notes.first().is_some_and(|n| n.side)
+    }
+
+    fn next_side(&self, row: NoteRow) -> Option<NoteRow> {
+        let next = row.row.checked_add(1)?;
+        if next < self.notes.get(row.note)?.lines.len() {
+            Some(NoteRow { row: next, ..row })
+        } else {
+            Some(NoteRow {
+                note: row.note.checked_add(1)?,
+                row: 0,
+                ..row
+            })
+        }
+    }
+
+    fn side_prefix(
+        &self,
+        rows: &mut Vec<NoteRow>,
+        (mut first, stop): (NoteRow, usize),
+        (at, remaining): (PageSlot, &mut Option<BlockExtent>),
+    ) -> Option<NoteRow> {
+        while first.note < stop {
+            let line = self.notes.get(first.note)?.lines.get(first.row)?;
+            let free = remaining.unwrap_or(self.grid.size().block());
+            let Some(left) = line.take(free, remaining.is_none()) else {
+                break;
+            };
+            if !self.above_notes(at, Some(left), false) {
+                break;
+            }
+            *remaining = Some(left);
+            rows.push(first);
+            first = self.next_side(first)?;
+        }
+        Some(first)
+    }
+
+    pub(crate) fn release_sidenotes(
+        &self,
+        rows: &mut Vec<NoteRow>,
+        (at, remaining): (PageSlot, &mut Option<BlockExtent>),
+        (range, carry): (Range<(usize, usize)>, &mut Option<NoteRow>),
+    ) -> Option<()> {
+        let stop = self.notes.partition_point(|n| n.mark < range.end);
+        let mut first = if let Some(waiting) = carry.take() {
+            waiting
+        } else {
+            let note = self.notes.partition_point(|n| n.mark < range.start);
+            if note == stop {
+                return Some(());
+            }
+            NoteRow {
+                ordinal: self.grid.sidenote_column(at.ordinal)?,
+                note,
+                row: 0,
+            }
+        };
+        while first.ordinal <= at.ordinal {
+            let next = if first.ordinal == at.ordinal {
+                self.side_prefix(rows, (first, stop), (at, remaining))?
+            } else {
+                let empty = PageSlot {
+                    ordinal: first.ordinal,
+                    used: 0,
+                };
+                self.side_prefix(rows, (first, stop), (empty, &mut None))?
+            };
+            if next.note == stop {
+                return Some(());
+            }
+            first = NoteRow {
+                ordinal: self.grid.sidenote_column(first.ordinal.checked_add(1)?)?,
+                ..next
+            };
+        }
+        *carry = Some(first);
+        Some(())
+    }
+
+    pub(crate) fn finish_sidenotes(
+        &self,
+        mut first: NoteRow,
+        rows: &mut Vec<NoteRow>,
+    ) -> Option<()> {
+        let full = self.grid.size().block();
+        let mut remaining = None;
+        while first.note < self.notes.len() {
+            let line = self.notes.get(first.note)?.lines.get(first.row)?;
+            let left =
+                if let Some(value) = line.take(remaining.unwrap_or(full), remaining.is_none()) {
+                    value
+                } else {
+                    first.ordinal = self.grid.sidenote_column(first.ordinal.checked_add(1)?)?;
+                    line.take(full, true)?
+                };
+            remaining = Some(left);
+            rows.push(first);
+            first = self.next_side(first)?;
+        }
+        Some(())
+    }
+
     pub(crate) fn place_notes(&self, placed: &[NoteRow], pages: &mut [PageLayout]) -> Option<()> {
         for group in placed.chunk_by(|a, b| a.ordinal == b.ordinal) {
             let lines = group
                 .iter()
                 .map(|n| self.notes.get(n.note)?.lines.get(n.row).copied())
                 .collect::<Option<Vec<_>>>()?;
-            let rows = self.grid.bottom_notes(group.first()?.ordinal, &lines)?;
+            let at = group.first()?.ordinal;
+            let rows = if self.has_sidenotes() {
+                self.grid.left_notes(at, &lines)?
+            } else {
+                self.grid.bottom_notes(at, &lines)?
+            };
             if group.len() != rows.len() {
                 return None;
             }
@@ -4196,7 +4370,13 @@ impl PagePlan {
                     return None;
                 };
                 let source = self.notes.get(address.note)?;
-                pages.get_mut(source.mark.0)?.footnotes.push((
+                let page = pages.get_mut(source.mark.0)?;
+                let notes = if source.side {
+                    &mut page.sidenotes
+                } else {
+                    &mut page.footnotes
+                };
+                notes.push((
                     source.id,
                     FootnotePlacement::Note {
                         index: address.row,

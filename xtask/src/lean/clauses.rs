@@ -253,6 +253,9 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "admitNote" => "note_room",
         "bodyLimit" => "bottom",
         "notePrefix" => "fill",
+        "sideBand" if theorem == "Jlreq.PageGrid.sidenote_progress" => "finish_sidenotes",
+        "sideBand" => "release_sidenotes",
+        "sideEdge" => "left_notes",
         "sideColumn" => "sidenote_column",
         "noteMeasure" => "footnote_measure",
         "closingHeight" => "closing_height",
@@ -1469,6 +1472,48 @@ fn sidenote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
             )
         },
     );
+    for name in [
+        "Jlreq.PageGrid.sidenote_order",
+        "Jlreq.PageGrid.sidenote_progress",
+    ] {
+        require("4.2.6", name, "sideBand", |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "the overflowed part may be inserted before the sidenotes",
+                        "入りきらない傍注部分を，直後の見開き",
+                    ),
+                    (
+                        "the next reference mark in an odd page",
+                        "次の見開きの合印に対応する傍注の前に挿入する",
+                    ),
+                ],
+            )
+        });
+    }
+    require(
+        "4.2.6",
+        "Jlreq.PageGrid.sidenote_rule",
+        "sideEdge",
+        |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "A thin line is inserted",
+                        "傍注とその前に配置する本文との間を区切るための罫線",
+                    ),
+                    (
+                        "The left side of the last line of the sidenotes is aligned to the left edge",
+                        "傍注の左端は，版面又は段の領域の最左端",
+                    ),
+                ],
+            )
+        },
+    );
 }
 
 fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
@@ -1998,6 +2043,30 @@ mod tests {
     }
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
+        (
+            "4.2.6",
+            0,
+            "the overflowed part may be inserted before",
+            "the overflowed part must follow",
+        ),
+        (
+            "4.2.6",
+            1,
+            "次の見開きの合印に対応する傍注の前に挿入する",
+            "次の見開きの合印に対応する傍注の後ろに挿入する",
+        ),
+        (
+            "4.2.6",
+            0,
+            "A thin line is inserted",
+            "A thick line is inserted",
+        ),
+        (
+            "4.2.6",
+            1,
+            "版面又は段の領域の最左端",
+            "版面又は段の領域の最右端",
+        ),
         (
             "4.2.6",
             0,

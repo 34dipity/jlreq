@@ -3674,6 +3674,19 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        ("sides: self.sides,", "sides: None,"),
+        (
+            "if block.plan.has_sidenotes() {",
+            "if !block.plan.has_sidenotes() {",
+        ),
+        (
+            "plan.finish_sidenotes(first, rows)",
+            "plan.finish_sidenotes(first, &mut Vec::new())",
+        ),
+        (
+            "if !work.plan.has_sidenotes() {",
+            "if work.plan.has_sidenotes() {",
+        ),
         ("plan.endnote(i).is_none()", "plan.endnote(i).is_some()"),
         (
             "plan.endnote_measure(note, cell, state.lines > 0)",
@@ -3998,7 +4011,14 @@ mod tests {
             "queue.extend([(cost, space, next, dest)])",
             "queue.extend([(cost, 0, next, dest)])",
         ),
-        ("(work.index, line.source_start)", "(0, line.source_start)"),
+        (
+            "let range = (work.index, line.source_start)..(work.index, line.candidate.offset);\n            let Some(strip)",
+            "let range = (0, line.source_start)..(work.index, line.candidate.offset);\n            let Some(strip)",
+        ),
+        (
+            "let line = edge.step.line;\n        let range = (work.index, line.source_start)",
+            "let line = edge.step.line;\n        let range = (0, line.source_start)",
+        ),
         (
             "step.paragraph_index == index",
             "step.paragraph_index != index",
@@ -6878,6 +6898,67 @@ mod tests {
                 "crates/jlreq-core/src/region/grid.rs",
                 ".checked_add(count.checked_sub(1)?)",
                 ".checked_add(count)",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn sidenote_lines_keep_their_depth_and_carry_at_column_edges() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/grid/footnotes.rs",
+                "PagePoint::vertical(left, inline.advanced_by(inset))",
+                "PagePoint::vertical(left, inline)",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/footnotes.rs",
+                "left.advanced_by(block_extent(1))",
+                "left.advanced_by(block_extent(2))",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/footnotes.rs",
+                "rows.reverse();",
+                "",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/footnotes.rs",
+                "position.line_depth = note.depth;",
+                "",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "(mode != WritingMode::HorizontalTb) != note.side",
+                "(mode == WritingMode::HorizontalTb) != note.side",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "while first.ordinal <= at.ordinal",
+                "while first.ordinal < at.ordinal",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "line.take(free, remaining.is_none())",
+                "line.take(free, false)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "*carry = Some(first);",
+                "*carry = None;",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "line.take(full, true)?",
+                "line.take(full, false)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "let at = group.first()?.ordinal;",
+                "let at = 0;",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "self.grid.left_notes(at, &lines)?",
+                "self.grid.bottom_notes(at, &lines)?",
             ),
         ]);
     }

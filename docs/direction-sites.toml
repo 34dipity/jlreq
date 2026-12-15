@@ -19,6 +19,13 @@ rule = "4.1.6"
 names = 2
 
 [[site]]
+file = "crates/jlreq-core/src/region/grid/footnotes.rs"
+item = "PageGrid::left_notes"
+kind = "mapping"
+rule = "4.2.6"
+names = 1
+
+[[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
 item = "PageGrid::line_origin"
 kind = "mapping"

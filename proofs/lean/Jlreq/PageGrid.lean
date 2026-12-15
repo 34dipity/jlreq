@@ -2323,4 +2323,67 @@ private theorem sidenote_column_witness :
       5 ≤ 5 ∧ 5 % 2 = 2 - 1 ∧ (5 / 2) % 2 = 0 ∧ 2 / 2 ≤ 5 / 2 ∧ 5 / 2 ≤ 2 / 2 + 1 :=
   sidenote_column 5 2 2 5 (by decide)
 
+/-- Split a spread's lines in reading order after reserving the body and its gap. -/
+def sideBand (free used gap : Nat) (pending fresh : List Nat) : List Nat × List Nat :=
+  let ds := pending ++ fresh
+  let n := reserveNotes true free used gap ds
+  (ds.take n, ds.drop n)
+
+/-- Left edges of a line and its thin separator, measured from the column's left edge. -/
+def sideEdge (depth : Nat) (later : List Nat) : Nat × Nat :=
+  let x := bandCost false later
+  (x, x + depth + (depth + 1) / 2 + 1)
+
+/-- Carry the remaining lines before taking any new mark on the following spread. -/
+theorem sidenote_order (free used gap : Nat) (pending fresh : List Nat)
+    (positive : (pending ++ fresh).all (fun d => decide (0 < d)) = true)
+    (short : free - (used + if used = 0 then 0 else gap) < bandCost true pending) :
+    (let (here,rest) := sideBand free used gap pending fresh
+     here.length < pending.length ∧ here ++ rest = pending ++ fresh ∧
+       here = pending.take here.length ∧ rest = pending.drop here.length ++ fresh) := by
+  dsimp only [sideBand]
+  rw [show reserveNotes true free used gap (pending ++ fresh) =
+      notePrefix true (free - (used + if used = 0 then 0 else gap)) (pending ++ fresh)
+    from reserved_note_prefix true free used gap (pending ++ fresh) positive]
+  obtain ⟨h, first, after⟩ := carry_first _ pending fresh short
+  simp only [List.length_take, List.length_append, Nat.min_eq_left (by omega :
+    notePrefix true (free - (used + if used = 0 then 0 else gap)) (pending ++ fresh) ≤
+    pending.length + fresh.length)]
+  exact ⟨h, List.take_append_drop _ _, first, after⟩
+
+/-- A spread with no body text makes progress whenever the next line fits. -/
+theorem sidenote_progress (free gap d : Nat) (rest : List Nat)
+    (positive : (d :: rest).all (fun k => decide (0 < k)) = true)
+    (fits : noteCost true d ≤ free) :
+    (sideBand free 0 gap (d :: rest) []).2.length < (d :: rest).length := by
+  have h := (maximal_note_prefix true free 1 (d :: rest) (by simp)).mpr
+    (by simpa [bandCost] using fits)
+  simp [sideBand,reserved_note_prefix _ _ _ _ _ positive]
+  omega
+
+/-- The separator takes one unit and the last note line ends at the left edge. -/
+theorem sidenote_rule (depth : Nat) (later : List Nat) :
+    (sideEdge depth later).2 + 1 = bandCost true (depth :: later) ∧
+    (sideEdge depth later).1 = bandCost false later ∧ (sideEdge depth []).1 = 0 := by
+  simp [sideEdge,bandCost,noteCost]
+  omega
+
+/-- Only the first pending line fits when one body line leaves 20 units. -/
+private theorem sidenote_order_witness :
+    let (here,rest) := sideBand 30 10 0 [7,7] [5]
+    here.length < [7,7].length ∧ here ++ rest = [7,7] ++ [5] ∧
+      here = [7,7].take here.length ∧ rest = [7,7].drop here.length ++ [5] :=
+  sidenote_order 30 10 0 [7,7] [5] (by decide) (by decide)
+
+/-- A 7-unit line, gap and rule fit exactly in 13 units. -/
+private theorem sidenote_progress_witness :
+    (sideBand 13 0 8 [7,7] []).2.length < [7,7].length :=
+  sidenote_progress 13 8 7 [7] (by decide) (by decide)
+
+/-- Two 7-unit lines and their separator use 24 units. -/
+private theorem sidenote_rule_witness :
+    (sideEdge 7 [7]).2 + 1 = bandCost true [7,7] ∧
+    (sideEdge 7 [7]).1 = bandCost false [7] ∧ (sideEdge 7 []).1 = 0 :=
+  sidenote_rule 7 [7]
+
 end Jlreq.PageGrid

@@ -714,6 +714,7 @@ impl State {
                 inline_rows: Vec::new(),
                 table_split: false,
                 remaining: self.remaining_at(strip.at),
+                sides: self.sides,
                 booked: self.booked.filter(|slot| slot.ordinal > step.at.ordinal),
                 spans: self.spans.clone(),
                 trail: if moved {
@@ -919,12 +920,7 @@ impl Composer {
             let layer = graph.get(&address).ok_or_else(invalid)?;
             let (index, start) = address;
             if index == work.len() {
-                return layer
-                    .values()
-                    .flatten()
-                    .min_by(|l, r| l.compare(r, Ceilings::default()))
-                    .cloned()
-                    .ok_or(PageError::NoPlacement);
+                return self.complete_path(layer, work);
             }
             let Some(path) = layer
                 .get(&state)
@@ -961,7 +957,10 @@ impl Composer {
                     .copied()
                     .ok_or_else(invalid)?
                 {
-                    for edge in self.page_placements(block, &state, line)? {
+                    for mut edge in self.page_placements(block, &state, line)? {
+                        if block.plan.has_sidenotes() {
+                            self.side_notes(block, &mut edge)?;
+                        }
                         let targets = graph.entry((index, end)).or_default();
                         let dest = targets.entry(edge.state.clone()).or_default();
                         let candidate = path.extend(&edge).ok_or(PageError::NoPlacement)?;
@@ -1080,7 +1079,9 @@ impl Composer {
                 continue;
             }
             let mut edge = self.price_slot(work, state, (line, strip))?;
-            self.attach_notes(work, occupied, &mut edge)?;
+            if !work.plan.has_sidenotes() {
+                self.attach_notes(work, occupied, &mut edge)?;
+            }
             if edge.state.booked.is_some() && edge.state.at.ordinal != start.ordinal {
                 continue;
             }
@@ -1153,6 +1154,39 @@ impl Composer {
                 .ok_or(PageError::NoPlacement)?;
         }
         Ok(true)
+    }
+
+    fn side_notes(&mut self, work: &Work<'_>, edge: &mut Advance) -> Result<(), PageError> {
+        let at = PagePlan::reserved(edge.state.at, &edge.state.active);
+        let line = edge.step.line;
+        let range = (work.index, line.source_start)..(work.index, line.candidate.offset);
+        work.plan
+            .release_sidenotes(
+                &mut edge.step.notes,
+                (at, &mut edge.state.remaining),
+                (range, &mut edge.state.sides),
+            )
+            .ok_or(PageError::NoPlacement)?;
+        self.charge_transitions(edge.step.notes.len())?;
+        Ok(())
+    }
+
+    fn complete_path(&mut self, layer: &Layer, work: &[Work<'_>]) -> Result<Path, PageError> {
+        let (state, selected) = layer
+            .iter()
+            .flat_map(|(state, paths)| paths.iter().map(move |p| (state, p)))
+            .min_by(|(_, l), (_, r)| l.compare(r, Ceilings::default()))
+            .ok_or(PageError::NoPlacement)?;
+        let mut path = selected.clone();
+        if let Some(first) = state.sides {
+            let plan = work.first().ok_or_else(invalid)?.plan;
+            let rows = &mut path.steps.last_mut().ok_or_else(invalid)?.notes;
+            let before = rows.len();
+            plan.finish_sidenotes(first, rows)
+                .ok_or(PageError::NoPlacement)?;
+            self.charge_transitions(rows.len().checked_sub(before).ok_or_else(invalid)?)?;
+        }
+        Ok(path)
     }
 
     fn attach_notes(
@@ -1474,6 +1508,7 @@ impl Composer {
             illustrations: Vec::new(),
             relative: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             tables: Vec::new(),
         };
         let mut cursor = WideOffset::<Block>::zero();
