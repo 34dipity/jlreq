@@ -6857,6 +6857,32 @@ mod tests {
     }
 
     #[test]
+    fn sidenote_ordinals_check_the_last_column_of_each_spread() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/grid.rs",
+                "let index = ordinal.checked_div(count)?;",
+                "let index = ordinal;",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid.rs",
+                "index.checked_add(index % 2)?",
+                "index.checked_add(1)? ",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid.rs",
+                "odd.checked_mul(count)?",
+                "odd.saturating_mul(count)",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid.rs",
+                ".checked_add(count.checked_sub(1)?)",
+                ".checked_add(count)",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

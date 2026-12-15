@@ -1358,6 +1358,11 @@ def endnoteSlack (last : Bool) (total em gap : Nat) : Nat × Nat :=
   let free := span em (coveringLines total em gap) gap - total
   if last then (free, 0) else (0, free)
 
+def sideColumn (limit cols mark : Nat) : Option Nat :=
+  let page := mark / cols
+  let dest := (page + page % 2) * cols + (cols - 1)
+  if 0 < cols ∧ dest ≤ limit then some dest else none
+
 def noteMeasure (available cell : Nat) : Option (Nat × Nat) :=
   if cell = 0 ∨ available < cell then none
   else some (available - available % cell, available % cell)
@@ -6839,6 +6844,15 @@ impl PageGrid {
             interlinear: BlockExtent::zero(),
             line_depth: block_extent(self.em),
         })
+    }
+    #[must_use]
+    pub fn sidenote_column(self, ordinal: usize) -> Option<usize> {
+        let Ok(count) = usize::try_from(self.columns) else {
+            return None;
+        };
+        let index = ordinal.checked_div(count)?;
+        let odd = index.checked_add(index % 2)?;
+        odd.checked_mul(count)?.checked_add(count.checked_sub(1)?)
     }
     #[must_use]
     pub fn footnote_measure(self, cell: InlineExtent) -> Option<(InlineExtent, InlineExtent)> {

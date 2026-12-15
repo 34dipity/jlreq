@@ -253,6 +253,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "admitNote" => "note_room",
         "bodyLimit" => "bottom",
         "notePrefix" => "fill",
+        "sideColumn" => "sidenote_column",
         "noteMeasure" => "footnote_measure",
         "closingHeight" => "closing_height",
         "runInLine" => "prefix",
@@ -1446,6 +1447,30 @@ fn endnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn sidenote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "4.2.6",
+        "Jlreq.PageGrid.sidenote_column",
+        "sideColumn",
+        |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "the left side of the odd page of the spread",
+                        "見開き内に付いている合印に対応する注を，奇数ページの左端",
+                    ),
+                    (
+                        "sidenotes are aligned to the left side of the lowest column",
+                        "多段組では最下段の左端にそろえて配置する",
+                    ),
+                ],
+            )
+        },
+    );
+}
+
 fn footnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for (name, model) in [
         ("Jlreq.PageGrid.carry_first", "notePrefix"),
@@ -1921,6 +1946,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
     illustration_rules(&mut require);
     dividable_table_rules(&mut require);
     endnote_rules(&mut require);
+    sidenote_rules(&mut require);
     footnote_rules(&mut require);
     heading_rules(&mut require);
     line_rules(&mut require);
@@ -1972,6 +1998,25 @@ mod tests {
     }
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
+        (
+            "4.2.6",
+            0,
+            "the left side of the odd page of the spread",
+            "the right side of the even page of the spread",
+        ),
+        ("4.2.6", 1, "奇数ページの左端", "偶数ページの右端"),
+        (
+            "4.2.6",
+            0,
+            "the left side of the lowest column",
+            "the left side of the highest column",
+        ),
+        (
+            "4.2.6",
+            1,
+            "多段組では最下段の左端",
+            "多段組では最上段の左端",
+        ),
         (
             "4.5.3",
             0,

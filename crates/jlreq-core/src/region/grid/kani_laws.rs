@@ -5,6 +5,46 @@
 use crate::axis::{InlineOffset, inline_extent};
 
 #[kani::proof]
+fn the_last_column_of_the_odd_page_contains_the_sidenotes() {
+    let single: bool = kani::any();
+    let at: usize = kani::any();
+    let grid = super::PageGrid::new(1, 1, 1, if single { 1 } else { 2 }).expect("page");
+    let distance = if single {
+        at % 2
+    } else {
+        match at % 4 {
+            0 => 1,
+            1 => 0,
+            2 => 3,
+            _ => 2,
+        }
+    };
+    let dest = grid.sidenote_column(at);
+    kani::assert(
+        dest == at.checked_add(distance),
+        "jlreq-law-assertion:checked-distance-to-last-odd-column",
+    );
+    kani::cover!(
+        single && at == 0 && dest == Some(0),
+        "jlreq-law-branch:first-page"
+    );
+    kani::cover!(
+        !single && at == 2 && dest == Some(5),
+        "jlreq-law-branch:opposite-page"
+    );
+    kani::cover!(
+        !single && at == 4 && dest == Some(5),
+        "jlreq-law-branch:same-page"
+    );
+    kani::cover!(single && dest.is_none(), "jlreq-law-branch:page-overflow");
+    kani::cover!(
+        !single && dest.is_none(),
+        "jlreq-law-branch:column-overflow"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn grid_span_agrees_with_the_wide_formula() {
     let body: i32 = kani::any();
     let count: i32 = kani::any();

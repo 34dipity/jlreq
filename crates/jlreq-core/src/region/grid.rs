@@ -171,6 +171,21 @@ impl PageGrid {
         })
     }
 
+    /// Find the last column of the odd physical page facing the mark in JLReq §4.2.6.
+    ///
+    /// Both the input and output count columns from zero across the entire document.
+    /// The opening page forms a spread by itself.
+    /// Returns `None` if the target ordinal is outside the index range.
+    #[must_use]
+    pub fn sidenote_column(self, ordinal: usize) -> Option<usize> {
+        let Ok(count) = usize::try_from(self.columns) else {
+            return None;
+        };
+        let index = ordinal.checked_div(count)?;
+        let odd = index.checked_add(index % 2)?;
+        odd.checked_mul(count)?.checked_add(count.checked_sub(1)?)
+    }
+
     /// Return the footnote line extent and its left inset for a horizontal column.
     ///
     /// JLReq §4.2.5 aligns the final whole cell with the right edge.

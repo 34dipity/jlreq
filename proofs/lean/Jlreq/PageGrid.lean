@@ -2284,4 +2284,43 @@ private theorem heading_cell_witness :
       lead ≤ 16 - 8 - lead ∧ 16 - 8 - lead ≤ lead + 1 :=
   heading_cell 16 0 8 48 0 (by decide) (by decide)
 
+/-- The last column on the odd page, counting columns and page indices from zero. -/
+def sideColumn (limit cols mark : Nat) : Option Nat :=
+  let page := mark / cols
+  let dest := (page + page % 2) * cols + (cols - 1)
+  if 0 < cols ∧ dest ≤ limit then some dest else none
+
+/-- The last column of the first odd physical page at or after the mark is unique. -/
+theorem sidenote_column (limit cols mark dest : Nat) (h : 0 < cols) :
+    sideColumn limit cols mark = some dest ↔
+      dest ≤ limit ∧ dest % cols = cols - 1 ∧ (dest / cols) % 2 = 0 ∧
+        mark / cols ≤ dest / cols ∧ dest / cols ≤ mark / cols + 1 := by
+  have small : cols - 1 < cols := by omega
+  have base : (cols - 1) / cols = 0 := Nat.div_eq_of_lt small
+  have atPage (n : Nat) : (n * cols + (cols - 1)) / cols = n := by
+    rw [Nat.add_comm, Nat.add_mul_div_right _ _ h, base, Nat.zero_add]
+  have atEnd (n : Nat) : (n * cols + (cols - 1)) % cols = cols - 1 := by
+    rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt small]
+  unfold sideColumn
+  dsimp only
+  constructor
+  · intro eq
+    split at eq
+    · rename_i ok
+      cases eq
+      rw [atPage,atEnd]
+      omega
+    · contradiction
+  · rintro ⟨fits,last,odd,lo,hi⟩
+    have page : mark / cols + mark / cols % 2 = dest / cols := by omega
+    have endpoint : dest / cols * cols + (cols - 1) = dest := by
+      rw [← last,Nat.mul_comm,Nat.add_comm,Nat.mod_add_div]
+    rw [page,endpoint,ite_eq_left ⟨h,fits⟩]
+
+/-- A reference on the second page of a two-column book leads to page three. -/
+private theorem sidenote_column_witness :
+    sideColumn 5 2 2 = some 5 ↔
+      5 ≤ 5 ∧ 5 % 2 = 2 - 1 ∧ (5 / 2) % 2 = 0 ∧ 2 / 2 ≤ 5 / 2 ∧ 5 / 2 ≤ 2 / 2 + 1 :=
+  sidenote_column 5 2 2 5 (by decide)
+
 end Jlreq.PageGrid
