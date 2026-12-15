@@ -2443,9 +2443,45 @@ mod tests {
             .expect("restored alphabet");
     }
 
+    fn ocaml_json_changes() -> [(&'static str, &'static str); 11] {
+        [
+            ("text; at = 0; repeated", "text; at = 1; repeated"),
+            (
+                "repeated = false; outside = false",
+                "repeated = true; outside = false",
+            ),
+            ("read_value reader 127", "read_value {reader with at=0} 127"),
+            (
+                "skip_space reader;\n      if reader.at",
+                "skip_space {reader with at=0};\n      if reader.at",
+            ),
+            (
+                "reader.at <> String.length text",
+                "reader.at > String.length text",
+            ),
+            ("with Invalid _ -> fail", "with _ -> fail"),
+            ("invalid JSON\" number", "invalid JSON\" 1"),
+            (
+                "if reader.repeated then",
+                "if reader.repeated || reader.outside then",
+            ),
+            ("if reader.outside then", "if not reader.outside then"),
+            (
+                "expected a protocol integer\" number",
+                "expected a number\" number",
+            ),
+            (
+                "integer\" number;\n  value",
+                "integer\" number;\n  Array [value]",
+            ),
+        ]
+    }
+
     #[test]
     #[ignore = "requires the pinned OCaml compiler and Lean"]
     fn the_typed_json_reader_reports_only_the_first_failed_check() {
+        use crate::reader_proof::{Outcome, Reader};
+
         let root = shared::workspace_root().expect("workspace");
         let scratch = write::Scratch::empty("ocaml-json").expect("fixture");
         let project = scratch.path();
@@ -2474,35 +2510,12 @@ mod tests {
             super::checked(project, "./frontend", &["json"])
         };
         let original = extract().expect("resolved checks in the JSON parser");
+        let reader = Reader::OcamlJson;
+        reader
+            .check(project, &original, Outcome::Accepted)
+            .expect("prove JSON order");
         assert_eq!(original, "json\t127\t1\t2\n");
-        for (before, after) in [
-            ("text; at = 0; repeated", "text; at = 1; repeated"),
-            (
-                "repeated = false; outside = false",
-                "repeated = true; outside = false",
-            ),
-            ("read_value reader 127", "read_value {reader with at=0} 127"),
-            (
-                "skip_space reader;\n      if reader.at",
-                "skip_space {reader with at=0};\n      if reader.at",
-            ),
-            (
-                "reader.at <> String.length text",
-                "reader.at > String.length text",
-            ),
-            ("with Invalid _ -> fail", "with _ -> fail"),
-            ("invalid JSON\" number", "invalid JSON\" 1"),
-            ("if reader.repeated then", "if reader.outside then"),
-            ("if reader.outside then", "if not reader.outside then"),
-            (
-                "expected a protocol integer\" number",
-                "expected a number\" number",
-            ),
-            (
-                "integer\" number;\n  value",
-                "integer\" number;\n  Array [value]",
-            ),
-        ] {
+        for (before, after) in ocaml_json_changes() {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("alter check");
             assert!(
@@ -2532,10 +2545,16 @@ mod tests {
                 .expect("alter guard order");
             let altered = extract().expect("changed checks");
             assert_eq!(altered, expected);
+            reader
+                .check(project, &altered, Outcome::Counterexample)
+                .expect("detect JSON change");
         }
         write::file(&file, source.as_bytes()).expect("restore");
         let restored = extract().expect("restored JSON checks");
         assert_eq!(restored, original);
+        reader
+            .check(project, &restored, Outcome::Accepted)
+            .expect("prove restored JSON order");
     }
 
     fn racket_frame_controls() -> [FramingChange; 9] {

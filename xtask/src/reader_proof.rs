@@ -28,6 +28,7 @@ pub(crate) enum Reader {
     HaskellChunks,
     HaskellDelivery,
     HaskellJson,
+    OcamlJson,
     Ocaml,
     OcamlLoop,
     RacketLoop,
@@ -38,6 +39,11 @@ pub(crate) enum Reader {
 impl Reader {
     fn definition(self) -> (&'static str, &'static str, &'static str) {
         match self {
+            Self::OcamlJson => (
+                "json",
+                "def ocamlJson : JsonOrder :=\n",
+                "theorem ocaml_json ",
+            ),
             Self::HaskellJson => (
                 "json",
                 "def haskellJson : JsonOrder :=\n",
@@ -101,7 +107,8 @@ impl Reader {
             | Self::OcamlLoop
             | Self::RacketLoop
             | Self::HaskellDelivery
-            | Self::HaskellJson => Ok(field.to_owned()),
+            | Self::HaskellJson
+            | Self::OcamlJson => Ok(field.to_owned()),
             Self::RacketHex if char::from_u32(number).is_some() => Ok(field.to_owned()),
             Self::Ocaml if u8::try_from(number).is_ok() => Ok(field.to_owned()),
             Self::Haskell | Self::Ocaml | Self::Racket | Self::RacketHex => {
@@ -144,7 +151,7 @@ impl Reader {
                     .map_err(|error| invalid(error.to_string()))?;
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
             },
-            Self::HaskellJson => {
+            Self::HaskellJson | Self::OcamlJson => {
                 let [limit, first, second] = operands.as_slice() else {
                     return Err(invalid("expected a depth limit and two JSON guards"));
                 };
@@ -197,6 +204,7 @@ impl Reader {
             Self::Haskell
             | Self::HaskellDelivery
             | Self::HaskellJson
+            | Self::OcamlJson
             | Self::OcamlLoop
             | Self::RacketLoop
             | Self::RacketHex => report.contains("is false"),

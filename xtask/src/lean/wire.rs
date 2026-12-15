@@ -83,6 +83,7 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
         ("token_zero", "check_numbers"),
         ("number_priority", "parse_json"),
         ("haskell_json", "parse_json"),
+        ("ocaml_json", "parse_json"),
         ("repeated_exact", "visit_map"),
         ("key_scope", "parse_json"),
         ("syntax_first", "parse_json"),

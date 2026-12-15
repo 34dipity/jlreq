@@ -721,6 +721,7 @@ haskell-reader-proof:
 ocaml-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_reader_tests_the_line_consumed_by_the_ocaml_entry_point -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_byte_loop_tracks_the_buffer_and_the_first_excess_byte -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_json_reader_reports_only_the_first_failed_check -- --ignored --exact --nocapture
 
 # Check the Racket reader and the hexadecimal digits in Unicode escapes.
 racket-reader-proof:

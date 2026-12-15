@@ -2921,4 +2921,19 @@ private theorem haskell_json_witness :
       jsonLine ⟨true,127,[[[],[]]],true⟩ 3 (.inr "{}") :=
   haskell_json ⟨true,127,[[[],[]]],true⟩ 3 (.inr "{}")
 
+/-- The parse limit and the two guards extracted from the OCaml reader. -/
+def ocamlJson : JsonOrder :=
+  ⟨127, .keys, .integers⟩
+
+/-- The OCaml reader selects the specified error or passes the envelope result through. -/
+theorem ocaml_json (seen : JsonFacts) (line : Nat) (next : String ⊕ String) :
+    jsonChecks ocamlJson seen line next = jsonLine seen line next := by
+  exact ordered_json ocamlJson seen line next (by decide) (by decide) (by decide)
+
+/-- A syntax error hides both flags from a partial parse. -/
+private theorem ocaml_json_witness :
+    jsonChecks ocamlJson ⟨false,1,[[[],[]]],true⟩ 2 (.inr "{}") =
+      jsonLine ⟨false,1,[[[],[]]],true⟩ 2 (.inr "{}") :=
+  ocaml_json ⟨false,1,[[[],[]]],true⟩ 2 (.inr "{}")
+
 end Jlreq.Wire

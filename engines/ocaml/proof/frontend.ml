@@ -1287,7 +1287,76 @@ module Reader = struct
     serve bindings service;
     bindings
 
-  let run () =
+  let json_guard fail number cursor test = match test.exp_desc with
+    | Texp_ifthenelse (condition,error,None) when record_field "repeated" cursor condition ->
+        diagnostic fail "line %d: object key appears more than once" [number] error;
+        "1"
+    | Texp_ifthenelse (condition,error,None) when record_field "outside" cursor condition ->
+        diagnostic fail "line %d: expected a protocol integer" [number] error;
+        "2"
+    | _ -> refuse "reader JSON guard differs"
+
+  let json_end fail text cursor end_test = match end_test.exp_desc with
+    | Texp_ifthenelse (condition,error,None) ->
+        diagnostic fail "trailing text" [] error;
+        (match application ["Stdlib";"<>"] condition with
+        | [at;size] ->
+            check (record_field "at" cursor at && references text (argument ["String";"length"] size))
+        | _ -> refuse "reader trailing input test differs")
+    | _ -> refuse "reader trailing text can pass"
+
+  let json_value info (local,fail) (text,cursor,number) item =
+    match item.exp_desc with
+    | Texp_try ({exp_desc=Texp_let (Nonrecursive,[parsed],tail);_},
+                [{c_lhs={pat_desc=Tpat_construct (_,ctor,[{pat_desc=Tpat_any;_}],None);_};
+                  c_guard=None;c_rhs=bad;_}],[]) when Uid.equal ctor.cstr_uid (local_invalid info) ->
+        diagnostic fail "line %d: invalid JSON" [number] bad;
+        (match actions tail with
+        | [space;finish;out] ->
+            check (references (variable parsed.vb_pat) out);
+            (match space.exp_desc with
+            | Texp_apply (skip,[(Nolabel,Arg input)]) ->
+                check (references (local "skip_space") skip && references cursor input)
+            | _ -> refuse "reader does not skip whitespace on its cursor");
+            json_end fail text cursor finish
+        | _ -> refuse "reader JSON suffix differs");
+        (match parsed.vb_expr.exp_desc with
+        | Texp_apply (read,[(Nolabel,Arg input); (Nolabel,Arg depth)]) ->
+            check (references (local "read_value") read && references cursor input);
+            integer depth
+        | _ -> refuse "reader JSON value differs")
+    | _ -> refuse "reader syntax handler differs"
+
+  let json_order info =
+    let bindings = native_bindings info in
+    let local key = variable (named_binding bindings key).vb_pat in
+    let fail = diagnostic_helper info bindings in
+    let parser = named_binding bindings "parse" in
+    match parser.vb_expr.exp_desc with
+    | Texp_function ([{fp_arg_label=Optional "number";fp_kind=Tparam_optional_default (at,start);_};
+                      {fp_arg_label=Nolabel;fp_kind=Tparam_pat input;_}],
+                     Tfunction_body {exp_desc=Texp_let (Nonrecursive,[state],
+                       {exp_desc=Texp_let (Nonrecursive,[item],tail);_});_}) ->
+        check (integer start = 1);
+        let cursor = variable state.vb_pat and text = variable input and number = variable at in
+        (match state.vb_expr.exp_desc with
+        | Texp_record {fields;extended_expression=None;_} ->
+            check (Array.length fields = 4 && references text (record_value "text" fields)
+                   && integer (record_value "at" fields) = 0);
+            tag "false" (record_value "repeated" fields);
+            tag "false" (record_value "outside" fields)
+        | _ -> refuse "reader JSON cursor differs");
+        let limit = json_value info (local,fail) (text,cursor,number) item.vb_expr in
+        (match actions tail with
+        | [a;b;out] ->
+            check (references (variable item.vb_pat) out);
+            let order = List.map (json_guard fail number cursor) [a;b] in
+            check (List.sort String.compare order = ["1";"2"]);
+            print_endline (String.concat "\t" ("json" :: string_of_int limit :: order))
+        | _ -> refuse "reader JSON validation sequence differs")
+    | _ -> refuse "reader JSON arguments differ"
+
+  let run guards =
     ignore (entry ());
     let decoding = native_bindings (annotation utf8 "engines/ocaml/lib/utf8.ml") in
     (match function_parts (named_binding decoding "is_valid") with
@@ -1297,9 +1366,15 @@ module Reader = struct
         | _ -> refuse "reader UTF-8 argument differs")
     | _ -> refuse "reader UTF-8 validation differs");
     dispatch (annotation protocol "engines/ocaml/proto/protocol.ml");
-    let fields = native_bindings (annotation json "engines/ocaml/proto/json.ml") in
+    let info = annotation json "engines/ocaml/proto/json.ml" in
+    let fields = native_bindings info in
     match function_parts (named_binding fields "is_space") with
-    | [byte],body -> print_endline (String.concat "\t" ("all-bytes" :: alphabet byte body))
+    | [byte],body ->
+        let bytes = alphabet byte body in
+        if guards then begin
+          check (bytes = ["32";"9";"10";"13"]);
+          json_order info
+        end else print_endline (String.concat "\t" ("all-bytes" :: bytes))
     | _ -> refuse "reader whitespace predicate differs"
 end
 
@@ -1321,8 +1396,8 @@ let main () =
     ruby_helpers helper source model model_source layout layout_source
   | [_; "framing"] ->
     (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
-  | [_; "reader"] ->
-    (try Reader.run () with Failure message -> refuse ("reader: " ^ message))
+  | [_; ("reader" | "json") as mode] ->
+    (try Reader.run (mode = "json") with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
     dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"
       "build/default/engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt"
