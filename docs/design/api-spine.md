@@ -76,6 +76,35 @@ A finished document reads back everything the builder accepted: `spans()`,
 `paragraph_styles()`, `constructs()` (as borrowed `InlineConstruct` values whose ordinals match glyph provenance), `mandatory_breaks()`, `discretionary_breaks()`, and `prohibited_breaks()`, and `SpanStyle` exposes a getter for each of its fields.
 Consumers can therefore inspect, diff, or serialize a document without a parallel data model.
 
+## Page layout and editing
+
+`LayoutOptions::for_pages` takes a `PageFormat` with the body size, characters per line, lines per column, and column count.
+`PageFormat::with_gaps` sets the line and column gaps in the same units.
+The [grid dimensions](../adr/derive-page-geometry-from-the-character-grid.md) exclude the gap after the last line and the last column.
+The page search uses the available width at each line to choose text breaks.
+
+Give a body paragraph a unique name with `DocumentBuilder::paragraph`.
+Supply its byte range in the full source, excluding the paragraph separator.
+Use `heading`, `spanning_heading`, or `inline_heading` to register a heading with its own range.
+A run-in or cut-in heading shares space with the paragraph that follows it.
+
+Use `Anchor::new` to attach a footnote, illustration, or table to a body cluster.
+Pass the name of the body paragraph and the byte offset of the cluster within the paragraph.
+A footnote has its own range in the source.
+For figures and tables, supply measured dimensions and keep the artwork and cell content for drawing.
+
+`DocumentBuilder::page_labels` accepts a `PageLabels` value.
+Count pages from one, including blank pages, when calling `omit_running_heads_on`, `omit_page_numbers_on`, or `with_bottom_center_numbers_on`.
+Read the visible labels with `Page::running_head` and `Page::page_number`.
+
+`DocumentLayout` and `TextLayout` name the same Rust type.
+Iterate over `lines_in_source_order()` to visit text by source offset even when a footnote moves to another page.
+Use `caret_page` to locate a caret by byte offset and affinity.
+Pass the page number to `hit_test_on_page` or `selection_rects_on_page` to disambiguate coordinates that recur on different pages.
+
+`replay::write_document` saves the grid, labels, and references in `jlreq.replay/2`.
+The reader also accepts continuous layouts in `jlreq.replay/1`.
+
 ## Renderer-facing results
 
 `TextLayout` owns:

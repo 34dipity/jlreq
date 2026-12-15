@@ -21,7 +21,7 @@ UTF-8 + explicit font bytes
             ▼
  caller renderer / PDF writer / game engine
 
- jlreq-conformance ── protocol-v1 black-box validation of any engine
+ jlreq-conformance ── checks engines with both protocols.
 ```
 
 The layers have different users and different compatibility surfaces:
@@ -32,7 +32,8 @@ The layers have different users and different compatibility surfaces:
 2. `jlreq-core` is the deterministic composition engine for callers that already own shaping and Unicode preprocessing.
    Its former public items and result model remain available under their new crate path and through `jlreq::core`.
 3. `jlreq-conformance` is binary-only.
-   It validates implementations through the existing `jlreq.conformance/1` NDJSON protocol and never becomes an in-process dependency of either library.
+   It checks engines through NDJSON messages.
+   Neither library depends on the runner.
 
 `xtask`, `fuzz/`, and the independent implementations under `engines/` are repository tooling rather than products.
 
@@ -94,13 +95,16 @@ Hit testing chooses the nearest line region before the nearest glyph and maps em
 Selections are emitted per visually contiguous selected run, so a bidi selection never fills an intervening unselected run.
 Paragraph block progression is derived from actual line cells plus one configured line gap rather than from the global font size.
 
-The facade cuts a finished layout along the block axis.
-`TextLayout::flow` partitions its lines into regions a caller describes — a page, a column, a text frame — choosing the breaks rather than scanning for them, so that an orphan and a widow can be bought by leaving an earlier region short.
-A region is a bounded piece of the block axis and nothing more; where the regions go is the consumer's, which is what makes columns and pages one feature.
-The search is `jlreq_core::flow`, and [ADR 0034](docs/adr/0034-the-block-axis-is-a-search-with-no-specification.md) records both its cost function and the reason the reference engines do not implement it:
-JLReq §2 and §4 are out of this library's scope, so there is no specification for a second engine to derive it from.
-This library does not design a 基本版面, place a heading, a note,
-an illustration or a table, or decide when a 改ページ falls.
+`jlreq` offers two ways to divide text across regions.
+`TextLayout::flow` assigns finished lines to regions that the caller supplies.
+The caller sets the position of each region.
+[ADR 0034](docs/adr/0034-the-block-axis-is-a-search-with-no-specification.md) explains how the search scores unused space and paragraph breaks.
+
+With `LayoutOptions::for_pages`, `layout_document` builds a `PagePlan` before the core chooses line breaks.
+The plan supplies a basic grid, heading reservations, and references to footnotes, illustrations, and tables.
+A picture can narrow the lines beside it.
+A footnote can reduce the number of lines that fit in a column.
+`jlreq` maps the selected lines to physical pages and places running heads and page numbers outside the grid.
 
 The facade does not rasterize, draw, or allocate GPU resources.
 
@@ -165,8 +169,9 @@ The 23 JLReq 2020 policy choices remain dedicated enums under `jlreq_core::style
 ## Conformance and specification identity
 
 The process protocol describes only observable input and output, not internal classes or algorithm stages.
-Every message carries `jlreq.conformance/1` and `jlreq-2020-08-11+unicode-17.0.0`.
-Moving the Rust core did not change either identifier.
+Paragraph messages use `jlreq.conformance/1`.
+Document messages use `jlreq.conformance/2`.
+Both carry the specification identifier `jlreq-2020-08-11+unicode-17.0.0`.
 Coverage and explicit classifications are held by the conformance ledger and generated checks.
 
 ## Mechanical enforcement

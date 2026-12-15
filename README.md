@@ -16,7 +16,7 @@ The 0.1.0 workspace has three deliberately separate products:
 | --- | --- |
 | `jlreq` | applications that want shaping, fallback, bidi, line breaking, and composition in one call |
 | `jlreq-core` | engines that already have shaped clusters and require dependency-free `no_std + alloc` composition |
-| `jlreq-conformance` | implementations validating protocol-v1 behavior against the black-box suite |
+| `jlreq-conformance` | implementations checking paragraph and document layout with the black-box suite |
 
 This tree is prepared up to the last reversible step before publication.
 It creates and verifies three crate archives, six target-specific conformance binary archives, checksums,
@@ -242,6 +242,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 The example ranges are illustrative; production code should derive ranges from the actual string.
 Building is atomic: invalid relationships yield `LayoutError`, and layout either returns a complete `TextLayout` or no result.
 
+## Compose pages
+
+Pass `LayoutOptions::for_pages(format)` to `layout_document` to choose line and column breaks together.
+For example, `PageFormat::try_new(8.0, 19, 40, 2)?.with_gaps(4.0, 16.0)?` gives a horizontal grid 320 units wide and 476 units high.
+Use `LayoutOptions::try_new(152.0, 8.0)?` for continuous text at the same line length.
+
+To print titles and numbers, call `DocumentBuilder::page_labels` before `build`.
+For example, `PageLabels::try_new(8.0)?.with_running_heads("節", Some("章"))?.omit_running_heads_on(&[1])?` puts a different title on each side and leaves the first page without a title.
+
+Both modes return a `DocumentLayout`.
+In page mode, iterate over `pages()` or `spreads()` to draw the result.
+See the [page layout examples](crates/jlreq/tests/document_pages.rs) for headings, footnotes, figures, tables, and editing.
+
 ## Low-level composition
 
 Applications that already shape text can depend on `jlreq-core` directly, or reach the same API through `jlreq::core`.
@@ -256,7 +269,8 @@ See the executable [`minimal`](crates/jlreq-core/examples/minimal.rs),
 ## Conformance and development
 
 `jlreq-conformance` is a binary-only NDJSON runner.
-Protocol messages retain `jlreq.conformance/1` and specification identifier `jlreq-2020-08-11+unicode-17.0.0`.
+Use `jlreq.conformance/2` for measured documents and `jlreq.conformance/1` for legacy paragraphs.
+Both protocols use the specification identifier `jlreq-2020-08-11+unicode-17.0.0`.
 The committed suite and independent reference engines are checked by [the protocol design](docs/design/conformance.md) and [generated census summary](docs/generated/conformance-summary.md).
 
 ```sh

@@ -179,6 +179,63 @@ Objects of the same kind follow their reference offsets and preserve input order
 Carried notes reserve space before the first body line in the next column.
 A refusal names the object that can't fit and replaces the entire layout.
 
+### Running heads and page numbers
+
+Use `page.labels` to place measured text outside the grid.
+Supply an `odd_head` for a single running head or add `even_head` for a different title on facing pages.
+Each head contains `text` and a positive `size` with `inline` and `block` extents.
+To print consecutive numbers, supply `page_number` as the measured size of the number box.
+Supply at least one of `odd_head` and `page_number`.
+
+The example prints `章` on even pages and `節` on odd pages.
+The first page has no title.
+The third page has a centered number below the grid.
+
+```json
+{
+  "odd_head": {"text": "節", "size": {"inline": 8, "block": 6}},
+  "even_head": {"text": "章", "size": {"inline": 8, "block": 6}},
+  "page_number": {"inline": 8, "block": 6},
+  "number_position": "top-outer",
+  "omit_heads_on": [1],
+  "bottom_center_numbers_on": [3]
+}
+```
+
+The project chooses defaults from [JLReq §2.6.1](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#positioning_of_running_heads_and_page_numbers) and [§2.6.2](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#principles_of_arrangement_of_running_heads_and_page_numbers).
+The default `head_position` is `top-outer`.
+The default `number_position` is `bottom-outer`.
+Either can use `top-center` or `bottom-center`.
+Horizontal labels have a default `gap` of one body em for vertical books and one and a half body ems for horizontal books.
+The gap must reach one em for vertical books and exceed one em for horizontal books.
+Set `inset` to `true` to move outer labels one body em inward or `false` to align them with the grid edge.
+The inset applies by default in vertical books.
+
+When the labels share an outer corner, the number sits closer to the edge.
+The default `pair_spacing` of `double` leaves twice the head's block extent between the labels.
+Use `one-and-half` to reduce the space to one and a half times the block extent.
+Round fractional gaps up to the next whole unit.
+Vertical books can place both labels along the `fore-edge` in vertical writing.
+The gap defaults to the line gap and can't be smaller.
+Leave four body ems between the top edge and the head and five between the number and the bottom edge.
+
+[JLReq §2.6.3](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#ways_of_arranging_running_heads_and_page_numbers) describes exceptions for individual pages.
+Use `omit_heads_on`, `omit_numbers_on`, and `bottom_center_numbers_on` with separate lists of distinct positive page numbers.
+Count from one and include blank pages.
+Omission takes priority over relocation.
+A blank page has neither label.
+
+The default `number_clearance` of `adjacent` follows the English recommendation.
+An illustration or table fragment obscures a number if it reaches the facing grid edge and shares a positive interval with the number along that edge.
+Corner contact leaves the number visible.
+Choose `overlap` to require a positive area of overlap as in the Japanese text.
+The engine tests the number at its intended position before reserving space for the running head.
+The [placement decision](../adr/omit-page-numbers-beside-figures-and-tables.md) explains the difference.
+
+Each visible `running_head` or `page_number` contains `text`, `size`, `writing_mode`, `x`, and `y`.
+The coordinates locate the upper left corner relative to the grid and can be negative.
+A label that doesn't fit yields `layout.label-does-not-fit` at the first block on the page.
+
 ### Block headings
 
 For a centered heading, set `kind` to `heading` and add a positive `line_span` to a measured block.
