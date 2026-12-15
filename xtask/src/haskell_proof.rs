@@ -2192,6 +2192,32 @@ mod tests {
             .expect("prove restored delivery");
     }
 
+    fn json_traversal_changes() -> [(&'static str, &'static str); 9] {
+        [
+            (
+                "length fields == Set.size (Set.fromList (map fst fields))",
+                "length fields >= Set.size (Set.fromList (map fst fields))",
+            ),
+            (
+                "Set.fromList (map fst fields)",
+                "Set.fromList (map (const \"\") fields)",
+            ),
+            ("all (uniqueKeys . snd) fields", "all (const True) fields"),
+            ("all uniqueKeys items", "any uniqueKeys items"),
+            ("uniqueKeys _ = True", "uniqueKeys _ = False"),
+            (
+                "all (integerValues . snd) fields",
+                "all (const True) fields",
+            ),
+            ("all integerValues items", "any integerValues items"),
+            (
+                "integerValues (OtherNumber _) = False",
+                "integerValues (OtherNumber _) = True",
+            ),
+            ("integerValues _ = True", "integerValues _ = False"),
+        ]
+    }
+
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn the_renamed_envelope_checks_the_complete_json_before_its_fields() {
@@ -2238,7 +2264,10 @@ mod tests {
                 "unless condition (Left message)",
                 "unless (not condition) (Left message)",
             ),
-        ] {
+        ]
+        .into_iter()
+        .chain(json_traversal_changes())
+        {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes())
                 .expect("change parse path");

@@ -7486,6 +7486,55 @@ mod tests {
     }
 
     #[test]
+    fn the_recursive_key_and_integer_checks_reach_every_child() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                (
+                    "if name ∈ rest then keyCount rest else keyCount rest + 1",
+                    "keyCount rest + 1",
+                ),
+                (
+                    "fields.length = keyCount (fields.map Prod.fst)",
+                    "fields.length ≥ keyCount (fields.map Prod.fst)",
+                ),
+                ("(fields.map fun p => uniqueKeys p.2).all id", "true"),
+                (
+                    "(items.map uniqueKeys).all id",
+                    "(items.map uniqueKeys).any id",
+                ),
+                ("(fields.map fun p => integerValues p.2).all id", "true"),
+                ("(items.map integerValues).all id", "true"),
+                ("  | .otherNumber => false", "  | .otherNumber => true"),
+                (
+                    "return ⟨.otherNumber,0,[],true⟩",
+                    "return ⟨.null,0,[],true⟩",
+                ),
+                (
+                    "if uniqueKeys value then none",
+                    "if !uniqueKeys value then none",
+                ),
+                (
+                    "if integerValues value then none",
+                    "if !integerValues value then none",
+                ),
+                (
+                    "match jsonText haskellJson.limit input with",
+                    "match jsonText haskellJson.limit [] with",
+                ),
+                (
+                    "match haskellTest item.value haskellJson.second with",
+                    "match haskellTest item.value haskellJson.first with",
+                ),
+                (
+                    "| none => answer line item.value",
+                    "| none => answer 0 item.value",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
