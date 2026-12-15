@@ -60,6 +60,61 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn replay_round_trips_inline_heading_roles_and_lengths() -> Result<(), FixtureError> {
+    use jlreq::{BlockExtent, InlineExtent, InlineHeading};
+    let fonts = fonts()?;
+    let run = InlineHeading::run_in()
+        .with_gap(InlineExtent::from_units(1))
+        .map_err(jlreq::LayoutError::from)?;
+    let cut = InlineHeading::cut_in()
+        .with_compact_foot()
+        .and_then(|h| {
+            h.with_cut_in_spacing(InlineExtent::from_units(2), BlockExtent::from_units(3))
+        })
+        .map_err(jlreq::LayoutError::from)?;
+    let grid = PageFormat::try_new(16.0, 10, 6, 1)?;
+    let options = LayoutOptions::for_pages(grid);
+    for (title, fields) in [
+        (InlineHeading::run_in(), "heading=run-in"),
+        (run, "heading=run-in gap=1"),
+        (InlineHeading::cut_in(), "heading=cut-in"),
+        (cut, "heading=cut-in indent=2 line-gap=3 compact-foot=true"),
+    ] {
+        let mut builder = DocumentBuilder::new("題\n本文");
+        builder.inline_heading("h", 0..3, title)?;
+        let doc = builder.build()?;
+        let saved = jlreq::replay::write(&doc, &options, &fonts);
+        ensure!(saved.contains(fields), "{saved}");
+        let restored = jlreq::replay::read(&saved)?;
+        ensure_eq!(restored.document(), &doc);
+        ensure_eq!(
+            restored.replay(&fonts)?,
+            jlreq::layout_document(&doc, &fonts, options.clone())?
+        );
+        for bad in [
+            "heading=other",
+            "gap=0",
+            "compact-foot=true",
+            "line-gap=0 indent=0",
+            "heading=run-in gap=-1",
+            "heading=cut-in indent=0",
+            "heading=cut-in line-gap=0",
+            "heading=cut-in compact-foot=off",
+            "heading=run-in compact-foot=true",
+            "heading=run-in indent=0 line-gap=0",
+            "heading=run-in line-span=1",
+            "heading=cut-in footnote-of=\"h\" offset=0",
+        ] {
+            ensure!(
+                jlreq::replay::read(&saved.replace(fields, bad)).is_err(),
+                "{bad}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn inline_headings_share_the_body_grid_and_keep_independent_sources() -> Result<(), FixtureError> {
     use jlreq::InlineHeading;
     let fonts = fonts()?;
