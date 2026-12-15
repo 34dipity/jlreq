@@ -60,6 +60,169 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn endnote_fragments_link_the_rendered_lines_after_a_page_break() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let options =
+        LayoutOptions::for_pages(PageFormat::try_new(9.0, 43, 2, 1)?.with_gaps(8.0, 0.0)?);
+    let mut doc = DocumentBuilder::new("本\n甲乙丙丁戊");
+    let note = jlreq::Endnote::new(jlreq::Anchor::new("body", 0))
+        .with_first_line_characters(52)?
+        .with_single_cell_indent()
+        .with_line_gap(3.0)?;
+    doc.endnote("n", 4..19, note.clone())?
+        .paragraph("body", 0..3)?
+        .span(4..19, jlreq::SpanStyle::plain().with_font_size(7.0)?)?;
+    for at in [7, 10, 13, 16] {
+        doc.mandatory_break(at)?;
+    }
+    let doc = doc.build()?;
+    ensure_eq!(
+        doc.blocks().last().and_then(jlreq::DocumentBlock::endnote),
+        Some(&note)
+    );
+    let layout = jlreq::layout_document(&doc, &fonts, options.clone())?;
+    ensure!(layout.footnotes().is_empty());
+    let [front, middle, last] = layout.endnotes() else {
+        return Err(FixtureError::Mismatch("three endnote fragments".into()));
+    };
+    ensure_eq!((front.page(), front.column(), front.lines()), (1, 0, 1..2));
+    ensure_eq!((middle.page(), middle.lines()), (2, 2..4));
+    ensure_eq!((last.page(), last.lines()), (3, 4..6));
+    ensure_eq!((front.previous(), front.next()), (None, Some(1)));
+    ensure_eq!((middle.previous(), middle.next()), (Some(0), Some(2)));
+    ensure_eq!((last.previous(), last.next()), (Some(1), None));
+    for (page, at, x, y) in [
+        (1, 4, 23.0, 19.0),
+        (2, 7, 30.0, 9.0),
+        (2, 10, 30.0, 19.0),
+        (3, 16, 30.0, 19.0),
+    ] {
+        ensure_eq!(layout.caret_page(at, jlreq::Affinity::Upstream), Some(page));
+        ensure_eq!(
+            layout
+                .hit_test_on_page(page, Point::try_new(x + 1.0, y + 2.0)?)
+                .map(|h| h.byte_offset()),
+            Some(at)
+        );
+        ensure_eq!(
+            layout
+                .selection_rects_on_page(page, at..at + 3)
+                .first()
+                .map(|r| r.as_26_6()),
+            Some((
+                if page == 1 { 1472 } else { 1920 },
+                if at == 7 { 576 } else { 1216 },
+                448,
+                448
+            ))
+        );
+    }
+    let saved = jlreq::replay::write_document(&doc, &options, &fonts);
+    ensure!(saved.contains(
+        "endnote-of=\"body\" offset=0 first-line-characters=52 continuation-indent=1 line-gap=192"
+    ));
+    let read = jlreq::replay::read(&saved)?;
+    ensure_eq!(read.document(), &doc);
+    ensure_eq!(read.replay(&fonts)?, layout);
+    let continuous = LayoutOptions::try_new(80.0, 16.0)?;
+    ensure!(
+        matches!(jlreq::layout_document(&doc,&fonts,continuous),Err(e) if e.code()=="document.requires-pages")
+    );
+    Ok(())
+}
+
+#[test]
+fn endnotes_need_an_earlier_body_cluster_and_distinct_replay_fields() -> Result<(), FixtureError> {
+    let mut doc = DocumentBuilder::new("か\u{3099}\n注\n後");
+    doc.paragraph("body", 0..6)?
+        .paragraph("n", 7..10)?
+        .paragraph("after", 11..14)?;
+    let page = PageFormat::try_new(9.0, 43, 4, 1)?;
+    let plain =
+        jlreq::replay::write_document(&doc.build()?, &LayoutOptions::for_pages(page), &fonts()?);
+    let template = "id=\"n\" endnote-of=\"body\" offset=0";
+    for extra in [
+        "first-line-characters=0",
+        "continuation-indent=3",
+        "line-gap=-1",
+        "heading=run-in",
+        "line-span=1",
+        "footnote-of=\"body\"",
+        "compact-foot=false",
+        "gap=0",
+        "indent=1",
+    ] {
+        let invalid = plain.replace("id=\"n\"", &format!("{template} {extra}"));
+        ensure!(jlreq::replay::read(&invalid).is_err(), "{extra}");
+    }
+    for fields in [
+        "endnote-of=\"body\"",
+        "first-line-characters=52",
+        "continuation-indent=1",
+        "line-gap=192",
+    ] {
+        let invalid = plain.replace("id=\"n\"", &format!("id=\"n\" {fields}"));
+        ensure!(jlreq::replay::read(&invalid).is_err(), "{fields}");
+    }
+    for (id, at) in [
+        ("body", 3),
+        ("body", 6),
+        ("n", 0),
+        ("after", 0),
+        ("missing", 0),
+    ] {
+        let mut doc = DocumentBuilder::new("か\u{3099}\n注\n後");
+        doc.paragraph("body", 0..6)?
+            .endnote("n", 7..10, jlreq::Endnote::new(jlreq::Anchor::new(id, at)))?
+            .paragraph("after", 11..14)?;
+        ensure!(matches!(doc.build(),Err(e) if e.code()=="document.invalid-anchor"));
+    }
+    Ok(())
+}
+
+#[test]
+fn endnote_replay_keeps_the_hanging_indent_in_each_writing_mode() -> Result<(), FixtureError> {
+    let fonts = fonts()?;
+    let page = PageFormat::try_new(9.0, 43, 4, 1)?.with_gaps(8.0, 0.0)?;
+    let mut doc = DocumentBuilder::new("本\n注記\n文");
+    doc.paragraph("body", 0..3)?
+        .paragraph("n", 4..10)?
+        .paragraph("after", 11..14)?
+        .span(4..10, jlreq::SpanStyle::plain().with_font_size(7.0)?)?
+        .mandatory_break(7)?;
+    let doc = doc.build()?;
+    for (mode, first, last) in [
+        (WritingMode::HorizontalTb, (16, 17), (30, 28)),
+        (WritingMode::VerticalRl, (36, 16), (25, 30)),
+    ] {
+        let options = LayoutOptions::for_pages(page).with_writing_mode(mode);
+        let plain = jlreq::replay::write_document(&doc, &options, &fonts);
+        let saved = plain.replace("id=\"n\"", "id=\"n\" endnote-of=\"body\" offset=0");
+        ensure!(saved != plain);
+        let replay = jlreq::replay::read(&saved)?;
+        let layout = replay.replay(&fonts)?;
+        let [_, one, two, _] = layout.lines() else {
+            return Err(FixtureError::Mismatch(
+                "body, two note lines and body".into(),
+            ));
+        };
+        for (line, (x, y)) in [(one, first), (two, last)] {
+            ensure_eq!(
+                line.glyphs().first().map(|g| g.cell_bounds().as_26_6()),
+                Some((x * 64, y * 64, 448, 448))
+            );
+        }
+        ensure_eq!(
+            jlreq::replay::write_document(replay.document(), &options, &fonts),
+            saved
+        );
+        let report = jlreq::verify::inspect(&layout);
+        ensure!(report.is_sound(), "{report}");
+    }
+    Ok(())
+}
+
+#[test]
 fn headings_use_their_own_depth_for_vertical_and_horizontal_cells() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let page = PageFormat::try_new(16.0, 4, 3, 1)?.with_gaps(0.0, 0.0)?;
