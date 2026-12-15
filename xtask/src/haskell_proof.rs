@@ -2353,6 +2353,156 @@ mod tests {
             .expect("prove restored digit limit");
     }
 
+    fn envelope_changes() -> [(&'static str, &'static str); 30] {
+        [
+            ("Object fields -> Right fields", "Object fields -> Right []"),
+            (
+                "(failure \"message must be an object\")",
+                "(failure \"request must be an object\")",
+            ),
+            (
+                "case lookup \"protocol\" envelope of",
+                "case lookup \"spec\" envelope of",
+            ),
+            (
+                "version `elem` [\"jlreq.conformance/1\", \"jlreq.conformance/2\"]",
+                "version `elem` [\"jlreq.conformance/1\"]",
+            ),
+            (
+                "(failure \"unsupported protocol\")",
+                "(failure \"unsupported specification\")",
+            ),
+            (
+                "Just (StringValue \"jlreq-2020-08-11+unicode-17.0.0\")",
+                "Just (StringValue \"jlreq-2020-08-11+unicode-17.0.1\")",
+            ),
+            (
+                "Just (StringValue name) | not (null name) -> Right name",
+                "Just (StringValue name) | null name -> Right name",
+            ),
+            (
+                "Nothing -> Left (failure \"request is required\")",
+                "Nothing -> Left (failure \"missing body\")",
+            ),
+            (
+                "Just request@(Object _) -> Right request",
+                "Just request@(Object _) -> Right (Array [request])",
+            ),
+            (
+                "\"id\", \"request\", \"expected\", \"rules\"",
+                "\"id\", \"request\", \"expected\", \"extra\"",
+            ),
+            ("isJust (lookup field envelope)", "isJust (lookup field [])"),
+            (
+                "carries \"expected\" == carries \"rules\"",
+                "carries \"expected\" == carries \"expected\"",
+            ),
+            (
+                "(failure \"expected and rules must occur together\")",
+                "(failure \"invalid suite rules\")",
+            ),
+            (
+                "(lookup \"rules\" envelope, lookup \"expected\" envelope)",
+                "(lookup \"expected\" envelope, lookup \"rules\" envelope)",
+            ),
+            ("ensure (suiteRules labels)", "ensure (suiteRules result)"),
+            (
+                "suiteResponse result else suiteDocument body result",
+                "suiteResponse result else suiteDocument result body",
+            ),
+            (
+                "(failure \"invalid expected response\")",
+                "(failure \"invalid response\")",
+            ),
+            (
+                "pure (protocol, identifier, body)",
+                "pure (identifier, protocol, body)",
+            ),
+            (
+                "not (null labels) && all hasText labels",
+                "not (null labels) || all hasText labels",
+            ),
+            (
+                "Set.fromList [label | StringValue label <- labels]",
+                "Set.fromList [\"\" | StringValue label <- labels]",
+            ),
+            ("== length labels", ">= length labels"),
+            (
+                "hasText (StringValue label) = not (null label)",
+                "hasText (StringValue label) = null label",
+            ),
+            ("suiteRules _ = False", "suiteRules _ = True"),
+            ("hasText _ = False", "hasText _ = True"),
+            (
+                "Just (StringValue name) | not (null name) -> Right name",
+                "Just (StringValue name) | not (null name) -> Right protocol",
+            ),
+            (
+                "let carries field = isJust (lookup field envelope)",
+                "let carries field = not (isJust (lookup field envelope))",
+            ),
+            (
+                "(version, identifier, body) <- decodeEnvelope line input",
+                "(identifier, version, body) <- decodeEnvelope line input",
+            ),
+            (
+                "encodeEnvelope version identifier <$> documentResponse compose line body",
+                "encodeEnvelope identifier version <$> documentResponse compose line body",
+            ),
+            (
+                "if version == \"jlreq.conformance/2\" then",
+                "if version == \"jlreq.conformance/1\" then",
+            ),
+            (
+                "Right (encodeResponse identifier response)",
+                "Right (encodeResponse version response)",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn the_renamed_envelope_keeps_each_field_and_dispatches_the_original_body() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-envelope").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("envelope reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in envelope_changes() {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("alter envelope");
+            assert!(
+                extract("json")
+                    .expect_err("unverified envelope")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore envelope");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let pair = extract("metadata").expect("field presence comparison");
+        assert_eq!(pair, "metadata\t1\n");
+        let test = "carries \"expected\" == carries \"rules\"";
+        assert_eq!(source.matches(test).count(), 1);
+        write::file(
+            &file,
+            source.replace(test, &test.replace("==", "/=")).as_bytes(),
+        )
+        .expect("reverse field presence");
+        let flipped = extract("metadata").expect("reversed comparison");
+        assert_eq!(flipped, "metadata\t0\n");
+        write::file(&file, source.as_bytes()).expect("restore comparison");
+        let restored = extract("metadata").expect("restored comparison");
+        assert_eq!(restored, pair);
+    }
+
     fn json_traversal_changes() -> [(&'static str, &'static str); 9] {
         [
             (

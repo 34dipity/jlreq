@@ -7946,6 +7946,17 @@ mod tests {
     }
 
     #[test]
+    fn the_haskell_metadata_guard_rejects_an_unpaired_recording() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[(
+                "def haskellMismatch (expected rules : Bool) : Bool :=\n  !(expected == rules)",
+                "def haskellMismatch (expected rules : Bool) : Bool :=\n  !(expected != rules)",
+            )],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
