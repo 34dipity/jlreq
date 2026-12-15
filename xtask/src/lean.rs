@@ -3675,6 +3675,10 @@ mod tests {
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
         (
+            "(work.paragraph.writing_mode, &edge.state.spans),",
+            "(work.paragraph.writing_mode, &SpanColumns::default()),",
+        ),
+        (
             "steps.partition_point(|step| step.paragraph_index < edge.step.paragraph_index)",
             "steps.len()",
         ),
@@ -5455,6 +5459,82 @@ mod tests {
                 "crates/jlreq/src/engine/layout/footnotes.rs",
                 ".sort_by_key(|r| (r.position.page(), r.position.column(), r.note.is_some()))",
                 ".sort_by_key(|r| (r.position.column(), r.position.page(), r.note.is_some()))",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn heading_reservations_control_each_table_continuation() {
+        grid_rejects(&[
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "start ≤ column ∧ column < stop",
+                "start ≤ column ∧ column ≤ stop",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "max height (reservedRow column rest)",
+                "min height (reservedRow column rest)",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "if column < start then start else boundary",
+                "if column ≤ start then start else boundary",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "if column < stop then stop else boundary",
+                "if column ≤ stop then stop else boundary",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "(first..end).contains(&at.ordinal)",
+                "(first..=end).contains(&at.ordinal)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "at.used = at.used.max(used);",
+                "at.used = at.used.min(used);",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "[first, end]",
+                "[end, end]",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "edge > column",
+                "edge >= column",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "remaining.is_none() && at.used > 0_i32",
+                "remaining.is_some() && at.used > 0_i32",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "self.start(PageSlot { used: 0, ..at }) == at",
+                "self.start(PageSlot { used: 0, ..at }) != at",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "cost.checked_mul(count)?",
+                "cost.checked_add(count)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "self.start(next), cost",
+                "next, cost",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/tables.rs",
+                "spans.carry(plan, self.after, self.remaining)?",
+                "spans.carry(plan, self.after, None)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/tables.rs",
+                "self.advance(plan, spans)?;\n                continue;",
+                "self.advance(plan, spans)?;\n                break;",
             ),
         ]);
     }

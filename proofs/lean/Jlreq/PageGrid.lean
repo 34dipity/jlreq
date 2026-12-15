@@ -1659,4 +1659,18 @@ private theorem retained_columns_witness :
       ([0,1,1,2,3,4].filter fun column => decide (2 ≤ column)).length :=
   retained_columns 1 2 2 [0,1,1,2,3,4] (by decide) (by decide)
 
+/-- Earliest usable row in the column below all intersecting headings. -/
+def reservedRow (column : Nat) : List (Nat × Nat × Nat) → Nat
+  | [] => 0
+  | (start,stop,height) :: rest =>
+    if start ≤ column ∧ column < stop then max height (reservedRow column rest)
+    else reservedRow column rest
+
+/-- End the run on the first later start or end edge, at the latest on the page boundary. -/
+def columnRun (column boundary : Nat) : List (Nat × Nat × Nat) → Nat
+  | [] => boundary
+  | (start,stop,_) :: rest =>
+    min (if column < start then start else boundary)
+      (min (if column < stop then stop else boundary) (columnRun column boundary rest))
+
 end Jlreq.PageGrid
