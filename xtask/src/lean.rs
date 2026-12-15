@@ -7816,6 +7816,49 @@ mod tests {
     }
 
     #[test]
+    fn envelope_lookup_preserves_distinct_decoded_names_in_any_order() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                (
+                    "if key = name.toList then some value else memberValue name rest",
+                    "if key ≠ name.toList then some value else memberValue name rest",
+                ),
+                (
+                    "then some value else memberValue name rest",
+                    "then some value else none",
+                ),
+                (
+                    "memberValue \"protocol\" fields >>= ruleString",
+                    "memberValue \"id\" fields >>= ruleString",
+                ),
+                (
+                    "memberValue \"spec\" fields >>= ruleString",
+                    "memberValue \"protocol\" fields >>= ruleString",
+                ),
+                ("memberValue \"id\" fields >>= ruleString", "none"),
+                (
+                    "memberValue \"request\" fields,",
+                    "memberValue \"id\" fields,",
+                ),
+                (
+                    "memberValue \"expected\" fields,",
+                    "memberValue \"rules\" fields,",
+                ),
+                ("memberValue \"rules\" fields,", "none,"),
+                (
+                    "fields.all (fun field => headerName field.1)",
+                    "fields.any (fun field => headerName field.1)",
+                ),
+                (
+                    "[\"protocol\",\"spec\",\"id\",\"request\",\"expected\",\"rules\"].contains (String.ofList key)",
+                    "[\"protocol\",\"spec\",\"id\",\"request\",\"expected\"].contains (String.ofList key)",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
