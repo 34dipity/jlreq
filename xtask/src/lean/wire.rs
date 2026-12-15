@@ -19,6 +19,7 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
         ("sidenote_clearance", "validate_separator"),
         ("shared_role", "read_role"),
         ("saved_endnote", "read_endnote"),
+        ("saved_sidenote", "read_role"),
         ("saved_spacing", "read_inline_heading"),
         ("saved_span", "read_heading"),
         ("positive_unit", "positive_unit"),
@@ -141,6 +142,7 @@ pub(crate) enum BlockRole {
     Spanning(crate::SpanningHeading),
     Inline(crate::InlineHeading),
     Footnote(Anchor),
+    Sidenote(Anchor),
     Endnote(crate::Endnote),
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,6 +159,7 @@ impl DocumentBlock {
             BlockRole::Spanning(span) => Some(span.heading()),
             BlockRole::Body
             | BlockRole::Inline(_)
+            | BlockRole::Sidenote(_)
             | BlockRole::Footnote(_)
             | BlockRole::Endnote(_) => None,
         }
@@ -168,6 +171,7 @@ impl DocumentBlock {
             BlockRole::Body
             | BlockRole::Heading(_)
             | BlockRole::Inline(_)
+            | BlockRole::Sidenote(_)
             | BlockRole::Footnote(_)
             | BlockRole::Endnote(_) => None,
         }
@@ -179,6 +183,7 @@ impl DocumentBlock {
             BlockRole::Body
             | BlockRole::Heading(_)
             | BlockRole::Spanning(_)
+            | BlockRole::Sidenote(_)
             | BlockRole::Footnote(_)
             | BlockRole::Endnote(_) => None,
         }
@@ -191,18 +196,38 @@ impl DocumentBlock {
             | BlockRole::Heading(_)
             | BlockRole::Spanning(_)
             | BlockRole::Inline(_)
+            | BlockRole::Sidenote(_)
             | BlockRole::Footnote(_) => None,
         }
     }
-    pub(crate) fn note_anchor(&self) -> Option<&Anchor> {
+    pub(crate) fn margin_note(&self) -> Option<(&Anchor, bool)> {
         self.footnote()
+            .map(|anchor| (anchor, false))
+            .or_else(|| self.sidenote().map(|anchor| (anchor, true)))
+    }
+    pub(crate) fn note_anchor(&self) -> Option<&Anchor> {
+        self.margin_note()
+            .map(|(anchor, _)| anchor)
             .or_else(|| self.endnote().map(crate::Endnote::anchor))
     }
     #[must_use]
     pub const fn footnote(&self) -> Option<&Anchor> {
         match &self.role {
             BlockRole::Footnote(anchor) => Some(anchor),
-            BlockRole::Endnote(_)
+            BlockRole::Sidenote(_)
+            | BlockRole::Endnote(_)
+            | BlockRole::Body
+            | BlockRole::Heading(_)
+            | BlockRole::Spanning(_)
+            | BlockRole::Inline(_) => None,
+        }
+    }
+    #[must_use]
+    pub const fn sidenote(&self) -> Option<&Anchor> {
+        match &self.role {
+            BlockRole::Sidenote(anchor) => Some(anchor),
+            BlockRole::Footnote(_)
+            | BlockRole::Endnote(_)
             | BlockRole::Body
             | BlockRole::Heading(_)
             | BlockRole::Spanning(_)
@@ -283,6 +308,18 @@ impl DocumentBuilder {
             id: id.into(),
             range,
             role: BlockRole::Footnote(anchor),
+        })
+    }
+    pub fn sidenote(
+        &mut self,
+        id: impl Into<String>,
+        range: Range<usize>,
+        anchor: Anchor,
+    ) -> Result<&mut Self, LayoutError> {
+        self.block(DocumentBlock {
+            id: id.into(),
+            range,
+            role: BlockRole::Sidenote(anchor),
         })
     }
     pub(crate) fn block(&mut self, block: DocumentBlock) -> Result<&mut Self, LayoutError> {
@@ -453,6 +490,10 @@ const SAVED_ROLES: &str = r#"fn write_records(out: &mut String, document: &Docum
             field_quoted(out, BlockField::Target, anchor.block_id());
             field_usize(out, BlockField::Offset, anchor.offset());
         }
+        if let Some(anchor) = block.sidenote() {
+            field_quoted(out, BlockField::Sidenote, anchor.block_id());
+            field_usize(out, BlockField::Offset, anchor.offset());
+        }
         if let Some(note) = block.endnote() {
             write_endnote(out, note);
         }
@@ -540,6 +581,7 @@ fn read_endnote(
     if read_heading(fields)?.is_some()
         || [
             Key::Heading,
+            Key::Sidenote,
             Key::Target,
             Key::Gap,
             Key::Indent,
@@ -549,7 +591,7 @@ fn read_endnote(
         .any(|key| fields.get(key).is_some())
     {
         return Err(malformed(
-            "an endnote cannot also be a heading or a footnote",
+            "an endnote cannot also be a heading, footnote, or sidenote",
         ));
     }
     let byte = fields
@@ -589,17 +631,20 @@ fn read_role(fields: &Fields<'_, BlockField>) -> Result<crate::document::BlockRo
         read_heading(fields)?,
         read_inline_heading(fields)?,
         fields.get(BlockField::Target),
+        fields.get(BlockField::Sidenote),
         fields.get(BlockField::Offset),
     ) {
-        (None, None, None, None) => Ok(BlockRole::Body),
-        (Some(title), None, None, None) => Ok(title),
-        (None, Some(title), None, None) => Ok(BlockRole::Inline(title)),
-        (None, None, Some(target), Some(offset)) => Ok(BlockRole::Footnote(crate::Anchor::new(
-            target,
-            number(offset)?,
-        ))),
+        (None, None, None, None, None) => Ok(BlockRole::Body),
+        (Some(title), None, None, None, None) => Ok(title),
+        (None, Some(title), None, None, None) => Ok(BlockRole::Inline(title)),
+        (None, None, None, Some(target), Some(offset)) => Ok(BlockRole::Sidenote(
+            crate::Anchor::new(target, number(offset)?),
+        )),
+        (None, None, Some(target), None, Some(offset)) => Ok(BlockRole::Footnote(
+            crate::Anchor::new(target, number(offset)?),
+        )),
         _ => Err(malformed(
-            "expected a single heading style or a footnote target with an offset",
+            "expected a single heading style or one note target with an offset",
         )),
     }
 }
@@ -717,6 +762,14 @@ const TITLE_FIELDS: &str = r"def savedEndnote (conflict : Bool) (offset : Option
         0 ≤ gap.getD 0 ∧ gap.getD 0 < 2147483648 then
       some (atByte,first,indent.getD 2,gap)
     else none
+
+def savedMargin (endFields : Bool) (block : Option Nat) (title : Option Bool)
+    (foot side : Option String) (offset : Option Nat) : Option (Bool × String × Nat) :=
+  if endFields then none else
+  match block, title, foot, side, offset with
+  | none, none, none, some target, some atByte => some (true,target,atByte)
+  | none, none, some target, none, some atByte => some (false,target,atByte)
+  | _, _, _, _, _ => none
 
 def replayRole : Option Nat → Option String → Option Nat → Option (Option Nat ⊕ String × Nat)
   | none, none, none => some (.inl none)

@@ -415,6 +415,7 @@ impl LayoutEngine {
                 blocks: Vec::new(),
                 pages: Vec::new(),
                 footnotes: Vec::new(),
+                sidenotes: Vec::new(),
                 endnotes: Vec::new(),
                 tables: Vec::new(),
                 source_order: Vec::new(),
@@ -449,6 +450,7 @@ impl LayoutEngine {
         let mut state = LayoutState {
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             pages: Vec::new(),
             illustrations: Vec::new(),
@@ -538,7 +540,7 @@ impl LayoutEngine {
             .with_blank_lines();
         for (index, segment) in segments.iter().enumerate() {
             let block = state.document.block_at(segment.content.start);
-            let anchor = block.and_then(crate::DocumentBlock::footnote);
+            let anchor = block.and_then(crate::DocumentBlock::margin_note);
             let mut plan =
                 plan_paragraph(state.document, options, ParagraphSite { index, segment })?;
             if let Some(named) = block {
@@ -1670,6 +1672,7 @@ const fn incomplete_page() -> LayoutError {
 struct LayoutState<'a> {
     tables: Vec<crate::TableFragment>,
     footnotes: Vec<crate::FootnoteFragment>,
+    sidenotes: Vec<crate::NoteFragment>,
     endnotes: Vec<crate::NoteFragment>,
     illustrations: Vec<crate::PlacedIllustration>,
     pages: Vec<crate::pages::PageBody>,
@@ -1760,7 +1763,7 @@ impl ParagraphPlan<'_> {
         {
             self.use_initial_cell(document);
         }
-        if block.footnote().is_some() {
+        if block.margin_note().is_some() {
             footnotes::set_measure(self, grid)?;
         }
         Ok(())
@@ -1940,6 +1943,7 @@ impl LayoutState<'_> {
             blocks: document.blocks.clone(),
             pages,
             footnotes: self.footnotes,
+            sidenotes: self.sidenotes,
             endnotes: self.endnotes,
             tables: self.tables,
             source_order,

@@ -3081,6 +3081,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.saved_sidenote"
+module = "Jlreq.Wire"
+statement = "(endFields : Bool) (block : Option Nat) (title : Option Bool) (foot side : Option String) (offset : Option Nat) (vertical : Bool) (key : String) (byte : Nat) : savedMargin endFields block title foot side offset = some (vertical,key,byte) ↔ endFields = false ∧ block = none ∧ title = none ∧ foot = (if vertical then none else some key) ∧ side = (if vertical then some key else none) ∧ offset = some byte"
+type = "∀ (endFields : Bool) (block : Option.{0} Nat) (title : Option.{0} Bool) (foot side : Option.{0} String) (offset : Option.{0} Nat) (vertical : Bool) (key : String) (byte : Nat), Iff (@Eq.{1} (Option.{0} (Prod.{0, 0} Bool (Prod.{0, 0} String Nat))) (Jlreq.Wire.savedMargin endFields block title foot side offset) (@Option.some.{0} (Prod.{0, 0} Bool (Prod.{0, 0} String Nat)) (@Prod.mk.{0, 0} Bool (Prod.{0, 0} String Nat) vertical (@Prod.mk.{0, 0} String Nat key byte)))) (And (@Eq.{1} Bool endFields Bool.false) (And (@Eq.{1} (Option.{0} Nat) block (@Option.none.{0} Nat)) (And (@Eq.{1} (Option.{0} Bool) title (@Option.none.{0} Bool)) (And (@Eq.{1} (Option.{0} String) foot (@ite.{1} (Option.{0} String) (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) (@Option.none.{0} String) (@Option.some.{0} String key))) (And (@Eq.{1} (Option.{0} String) side (@ite.{1} (Option.{0} String) (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) (@Option.some.{0} String key) (@Option.none.{0} String))) (@Eq.{1} (Option.{0} Nat) offset (@Option.some.{0} Nat byte)))))))"
+model = "Jlreq.Wire.savedMargin"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.saved_sidenote_witness"
+rust = "read_role"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

@@ -1748,7 +1748,7 @@ impl LayoutEngine {
             .with_blank_lines();
         for (index, segment) in segments.iter().enumerate() {
             let block = state.document.block_at(segment.content.start);
-            let anchor = block.and_then(crate::DocumentBlock::footnote);
+            let anchor = block.and_then(crate::DocumentBlock::margin_note);
             let mut plan =
                 plan_paragraph(state.document, options, ParagraphSite { index, segment })?;
             if let Some(named) = block {
@@ -1833,7 +1833,7 @@ impl ParagraphPlan<'_> {
         {
             self.use_initial_cell(document);
         }
-        if block.footnote().is_some() {
+        if block.margin_note().is_some() {
             footnotes::set_measure(self, grid)?;
         }
         Ok(())
@@ -1991,10 +1991,74 @@ fn read_image(rest: &str) -> Result<crate::document::Anchored<crate::Illustratio
 "#;
 
 const ROW_ORDER: &str = r"
+pub(super) struct Note<'a> {
+    anchor: &'a Anchor,
+    side: bool,
+    cell: Positive26_6,
+    lines: Vec<Option<TextLine>>,
+    last: Option<usize>,
+}
+
+impl LayoutEngine {
+    pub(super) fn compose_note<'a>(
+        &mut self,
+        input: ((&'a Anchor, bool), MeasuredParagraph<'_>),
+        state: &mut LayoutState<'_>,
+        trace: &mut DocumentTrace,
+    ) -> Result<Note<'a>, LayoutError> {
+        let ((anchor, side), measured) = input;
+        let cell = measured.plan.cell;
+        let rows = self.compose_fixed(measured, state, trace)?;
+        Ok(Note {
+            anchor,
+            side,
+            cell,
+            lines: rows.into_iter().map(Some).collect(),
+            last: None,
+        })
+    }
+}
+
+pub(super) fn reserve(
+    mut plan: PagePlan,
+    body: &[MeasuredParagraph<'_>],
+    notes: &[Note<'_>],
+    document: &Document,
+) -> Result<PagePlan, LayoutError> {
+    if notes.is_empty() {
+        return Ok(plan);
+    }
+    let names = body
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| {
+            let block = document.block_at(m.plan.segment.content.start)?;
+            Some((block.id(), i))
+        })
+        .collect::<BTreeMap<_, _>>();
+    for note in notes {
+        let &index = names
+            .get(note.anchor.block_id())
+            .ok_or_else(incomplete_page)?;
+        let rows = note
+            .lines
+            .iter()
+            .flatten()
+            .map(|line| (note.cell.inline_extent(), line.block_extent_fixed()))
+            .collect::<Vec<_>>();
+        plan = if note.side {
+            plan.with_sidenote(index, note.anchor.offset(), &rows)?
+        } else {
+            plan.with_footnote(index, note.anchor.offset(), &rows)?
+        };
+    }
+    Ok(plan)
+}
+
 #[derive(Clone, Copy)]
 enum Source {
     Body,
-    Footnote(usize, Option<PagePoint>),
+    Margin(usize, Option<PagePoint>),
     Endnote(usize),
 }
 
@@ -2023,7 +2087,7 @@ impl Rows {
                 source,
             });
         }
-        for &(id, placement) in layout.footnotes() {
+        for &(id, placement) in layout.footnotes().iter().chain(layout.sidenotes()) {
             let FootnotePlacement::Note {
                 index,
                 position,
@@ -2040,7 +2104,7 @@ impl Rows {
             self.0.push(Row {
                 line,
                 position,
-                source: Source::Footnote(id, rule),
+                source: Source::Margin(id, rule),
             });
         }
         Ok(())
@@ -2062,7 +2126,7 @@ impl Rows {
             (
                 r.position.page(),
                 r.position.column(),
-                matches!(r.source, Source::Footnote(..)),
+                matches!(r.source, Source::Margin(..)),
             )
         });
         let length = raw_inline_extent(grid.line_extent())
@@ -2101,14 +2165,22 @@ impl Rows {
                     (position, None),
                     index,
                 )?,
-                Source::Footnote(id, rule) => {
+                Source::Margin(id, rule) => {
                     let note = notes.get_mut(id).ok_or_else(incomplete_page)?;
                     let separator = rule.map(|p| {
                         let (x, y) = p.coordinates();
-                        Rect::from_fixed(x, y, length, 1)
+                        if note.side {
+                            Rect::from_fixed(x, y, 1, length)
+                        } else {
+                            Rect::from_fixed(x, y, length, 1)
+                        }
                     });
                     FootnoteFragment::record(
-                        &mut state.footnotes,
+                        if note.side {
+                            &mut state.sidenotes
+                        } else {
+                            &mut state.footnotes
+                        },
                         &mut note.last,
                         (position, separator),
                         index,
@@ -2154,6 +2226,7 @@ impl LayoutState<'_> {
             blocks: document.blocks.clone(),
             pages,
             footnotes: self.footnotes,
+            sidenotes: self.sidenotes,
             endnotes: self.endnotes,
             tables: self.tables,
             source_order,
@@ -2227,6 +2300,14 @@ impl NoteFragment {
 
 const CARET_INDEX: &str = r"
 impl TextLayout {
+    #[must_use]
+    pub fn sidenotes(&self) -> &[crate::NoteFragment] {
+        &self.sidenotes
+    }
+    #[must_use]
+    pub fn footnotes(&self) -> &[crate::FootnoteFragment] {
+        &self.footnotes
+    }
     pub fn lines_in_source_order(&self) -> impl Iterator<Item = &TextLine> {
         (0..self.lines.len()).filter_map(|i| {
             let index = self.source_order.get(i).copied().unwrap_or(i);
@@ -6011,6 +6092,7 @@ impl LayoutEngine {
         let mut local = LayoutState {
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             pages: Vec::new(),
             illustrations: Vec::new(),
@@ -6426,6 +6508,7 @@ impl LayoutEngine {
                 blocks: Vec::new(),
                 pages: Vec::new(),
                 footnotes: Vec::new(),
+                sidenotes: Vec::new(),
                 endnotes: Vec::new(),
                 tables: Vec::new(),
                 source_order: Vec::new(),
@@ -6460,6 +6543,7 @@ impl LayoutEngine {
         let mut state = LayoutState {
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             pages: Vec::new(),
             illustrations: Vec::new(),

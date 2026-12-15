@@ -1415,6 +1415,10 @@ fn sidenotes_keep_vertical_selection_and_replay_across_spreads() -> Result<(), F
     let saved = jlreq::replay::write(&doc, &options, &fonts);
     ensure!(saved.contains("sidenote-of=\"p\" offset=0"));
     ensure_eq!(jlreq::replay::read(&saved)?.replay(&fonts)?, layout);
+    check_sidenote_role_fields(&saved)
+}
+
+fn check_sidenote_role_fields(saved: &str) -> Result<(), FixtureError> {
     for extra in [
         "footnote-of=\"p\"",
         "endnote-of=\"p\"",

@@ -520,6 +520,10 @@ fn write_records(out: &mut String, document: &Document) {
             field_quoted(out, BlockField::Target, anchor.block_id());
             field_usize(out, BlockField::Offset, anchor.offset());
         }
+        if let Some(anchor) = block.sidenote() {
+            field_quoted(out, BlockField::Sidenote, anchor.block_id());
+            field_usize(out, BlockField::Offset, anchor.offset());
+        }
         if let Some(note) = block.endnote() {
             write_endnote(out, note);
         }
@@ -1306,6 +1310,7 @@ named!(BlockField {
     LineGap => "line-gap",
     Compact => "compact-foot",
     Target => "footnote-of",
+    Sidenote => "sidenote-of",
     Endnote => "endnote-of",
     FirstLine => "first-line-characters",
     Continuation => "continuation-indent",
@@ -2254,6 +2259,7 @@ fn read_endnote(
     if read_heading(fields)?.is_some()
         || [
             Key::Heading,
+            Key::Sidenote,
             Key::Target,
             Key::Gap,
             Key::Indent,
@@ -2263,7 +2269,7 @@ fn read_endnote(
         .any(|key| fields.get(key).is_some())
     {
         return Err(malformed(
-            "an endnote cannot also be a heading or a footnote",
+            "an endnote cannot also be a heading, footnote, or sidenote",
         ));
     }
     let byte = fields
@@ -2303,17 +2309,20 @@ fn read_role(fields: &Fields<'_, BlockField>) -> Result<crate::document::BlockRo
         read_heading(fields)?,
         read_inline_heading(fields)?,
         fields.get(BlockField::Target),
+        fields.get(BlockField::Sidenote),
         fields.get(BlockField::Offset),
     ) {
-        (None, None, None, None) => Ok(BlockRole::Body),
-        (Some(title), None, None, None) => Ok(title),
-        (None, Some(title), None, None) => Ok(BlockRole::Inline(title)),
-        (None, None, Some(target), Some(offset)) => Ok(BlockRole::Footnote(crate::Anchor::new(
-            target,
-            number(offset)?,
-        ))),
+        (None, None, None, None, None) => Ok(BlockRole::Body),
+        (Some(title), None, None, None, None) => Ok(title),
+        (None, Some(title), None, None, None) => Ok(BlockRole::Inline(title)),
+        (None, None, None, Some(target), Some(offset)) => Ok(BlockRole::Sidenote(
+            crate::Anchor::new(target, number(offset)?),
+        )),
+        (None, None, Some(target), None, Some(offset)) => Ok(BlockRole::Footnote(
+            crate::Anchor::new(target, number(offset)?),
+        )),
         _ => Err(malformed(
-            "expected a single heading style or a footnote target with an offset",
+            "expected a single heading style or one note target with an offset",
         )),
     }
 }

@@ -24,7 +24,7 @@ pub(super) fn set_measure(
             LayoutError::invalid_document(
                 jlreq_core::PageError::NoPlacement.code(),
                 Some(paragraph.segment.content.clone()),
-                "the column cannot hold a footnote character",
+                "the column cannot hold a note character",
             )
         })?;
     paragraph.line_extent = measure;
@@ -33,6 +33,7 @@ pub(super) fn set_measure(
 
 pub(super) struct Note<'a> {
     anchor: &'a Anchor,
+    side: bool,
     cell: Positive26_6,
     lines: Vec<Option<TextLine>>,
     last: Option<usize>,
@@ -41,15 +42,16 @@ pub(super) struct Note<'a> {
 impl LayoutEngine {
     pub(super) fn compose_note<'a>(
         &mut self,
-        input: (&'a Anchor, MeasuredParagraph<'_>),
+        input: ((&'a Anchor, bool), MeasuredParagraph<'_>),
         state: &mut LayoutState<'_>,
         trace: &mut DocumentTrace,
     ) -> Result<Note<'a>, LayoutError> {
-        let (anchor, measured) = input;
+        let ((anchor, side), measured) = input;
         let cell = measured.plan.cell;
         let rows = self.compose_fixed(measured, state, trace)?;
         Ok(Note {
             anchor,
+            side,
             cell,
             lines: rows.into_iter().map(Some).collect(),
             last: None,
@@ -84,7 +86,11 @@ pub(super) fn reserve(
             .flatten()
             .map(|line| (note.cell.inline_extent(), line.block_extent_fixed()))
             .collect::<Vec<_>>();
-        plan = plan.with_footnote(index, note.anchor.offset(), &rows)?;
+        plan = if note.side {
+            plan.with_sidenote(index, note.anchor.offset(), &rows)?
+        } else {
+            plan.with_footnote(index, note.anchor.offset(), &rows)?
+        };
     }
     Ok(plan)
 }
@@ -92,7 +98,7 @@ pub(super) fn reserve(
 #[derive(Clone, Copy)]
 enum Source {
     Body,
-    Footnote(usize, Option<PagePoint>),
+    Margin(usize, Option<PagePoint>),
     Endnote(usize),
 }
 
@@ -121,7 +127,7 @@ impl Rows {
                 source,
             });
         }
-        for &(id, placement) in layout.footnotes() {
+        for &(id, placement) in layout.footnotes().iter().chain(layout.sidenotes()) {
             let FootnotePlacement::Note {
                 index,
                 position,
@@ -138,7 +144,7 @@ impl Rows {
             self.0.push(Row {
                 line,
                 position,
-                source: Source::Footnote(id, rule),
+                source: Source::Margin(id, rule),
             });
         }
         Ok(())
@@ -160,7 +166,7 @@ impl Rows {
             (
                 r.position.page(),
                 r.position.column(),
-                matches!(r.source, Source::Footnote(..)),
+                matches!(r.source, Source::Margin(..)),
             )
         });
         let length = raw_inline_extent(grid.line_extent())
@@ -199,14 +205,22 @@ impl Rows {
                     (position, None),
                     index,
                 )?,
-                Source::Footnote(id, rule) => {
+                Source::Margin(id, rule) => {
                     let note = notes.get_mut(id).ok_or_else(incomplete_page)?;
                     let separator = rule.map(|p| {
                         let (x, y) = p.coordinates();
-                        Rect::from_fixed(x, y, length, 1)
+                        if note.side {
+                            Rect::from_fixed(x, y, 1, length)
+                        } else {
+                            Rect::from_fixed(x, y, length, 1)
+                        }
                     });
                     FootnoteFragment::record(
-                        &mut state.footnotes,
+                        if note.side {
+                            &mut state.sidenotes
+                        } else {
+                            &mut state.footnotes
+                        },
                         &mut note.last,
                         (position, separator),
                         index,

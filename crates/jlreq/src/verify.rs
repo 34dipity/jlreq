@@ -862,6 +862,7 @@ mod tests {
             illustrations: Vec::new(),
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),

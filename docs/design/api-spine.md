@@ -88,9 +88,9 @@ Supply its byte range in the full source, excluding the paragraph separator.
 Use `heading`, `spanning_heading`, or `inline_heading` to register a heading with its own range.
 A run-in or cut-in heading shares space with the paragraph that follows it.
 
-Use `Anchor::new` to attach a footnote, endnote, illustration, or table to a body cluster.
+Use `Anchor::new` to attach a footnote, sidenote, endnote, illustration, or table to a body cluster.
 Pass the name of the body paragraph and the byte offset of the cluster within the paragraph.
-A footnote has its own range in the source.
+Each note has its own range in the source.
 For figures and tables, supply measured dimensions and keep the artwork and cell content for drawing.
 
 Call `DocumentBuilder::endnote` with a name, a source range, and an `Endnote::new(anchor)` value.
@@ -100,7 +100,12 @@ For a 387-point line with 9-point body text and 7-point notes, the default first
 Use `with_first_line_characters(52)` for the shorter line in [JLReq §4.2.4](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_endnotes_in_vertical_writing_mode_or_horizontal_writing_mode).
 Use `with_single_cell_indent` to add one cell of indent on later lines and `with_line_gap` to choose the space between lines.
 
-`DocumentLayout::endnotes` and `DocumentLayout::footnotes` return separate lists of fragments in reading order.
+Call `DocumentBuilder::sidenote` with a name, a source range, and an anchor for a vertical page.
+The note starts at the left of the lowest column on the odd page of the spread.
+Overflow precedes local notes on the next spread.
+Before an explicit page break, the notes follow the last body line and any remaining space follows the notes.
+
+`DocumentLayout::endnotes`, `DocumentLayout::footnotes`, and `DocumentLayout::sidenotes` return separate lists of fragments in reading order.
 Each fragment gives its page, column, and range of lines.
 Follow `previous` and `next` within the same list when a note spans columns or pages.
 
@@ -114,6 +119,7 @@ Use `caret_page` to locate a caret by byte offset and affinity.
 Pass the page number to `hit_test_on_page` or `selection_rects_on_page` to disambiguate coordinates that recur on different pages.
 
 `replay::write_document` saves the grid, labels, and references in `jlreq.replay/2`.
+A block with `sidenote-of` and `offset` identifies the body cluster that refers to a vertical sidenote.
 A block record with `endnote-of` and `offset` cites an earlier body paragraph.
 Optional `first-line-characters` and `continuation-indent` count note cells.
 The `line-gap` field uses the same 26.6 fixed-point units as the page grid.

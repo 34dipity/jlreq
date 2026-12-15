@@ -198,7 +198,7 @@ impl Endnote {
 pub type FootnoteFragment = NoteFragment;
 
 /// A contiguous part of a note in one column.
-/// Links index the same slice returned by [`crate::TextLayout::footnotes`] or [`crate::TextLayout::endnotes`].
+/// Links index the same slice returned by [`crate::TextLayout::sidenotes`], [`crate::TextLayout::footnotes`], or [`crate::TextLayout::endnotes`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteFragment {
     page: usize,
@@ -240,7 +240,8 @@ impl NoteFragment {
         self.next
     }
 
-    /// Rule on the first footnote in a column, or `None` for an endnote or a later footnote.
+    /// Rule on the first footnote or sidenote in a column.
+    /// Endnotes and subsequent notes in the same column have no rule.
     #[must_use]
     pub const fn separator(&self) -> Option<Rect> {
         self.separator

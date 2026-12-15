@@ -20,7 +20,11 @@ fn footnote_rows_merge_only_in_the_same_page_and_column() {
     let place = |n| grid.position(mode, n, 0).expect("column");
     let mut links = Vec::with_capacity(2);
     let mut last = None;
-    let separator = kani::any::<bool>().then_some(Rect::from_fixed(0, 1, 4, 1));
+    let separator = kani::any::<bool>().then_some(if vertical {
+        Rect::from_fixed(0, 1, 1, 4)
+    } else {
+        Rect::from_fixed(0, 1, 4, 1)
+    });
     FootnoteFragment::record(&mut links, &mut last, (place(0), separator), 1).expect("first row");
     FootnoteFragment::record(&mut links, &mut last, (place(column), None), 2).expect("second row");
     let split = column != 0;
@@ -44,8 +48,12 @@ fn footnote_rows_merge_only_in_the_same_page_and_column() {
         "jlreq-law-branch:split-endnote"
     );
     kani::cover!(
-        separator.is_some() && split,
+        !vertical && separator.is_some() && split,
         "jlreq-law-branch:split-footnote"
+    );
+    kani::cover!(
+        vertical && separator.is_some() && column == 2,
+        "jlreq-law-branch:split-sidenote"
     );
     kani::cover!(
         vertical && separator.is_none() && column == 2,
@@ -54,6 +62,41 @@ fn footnote_rows_merge_only_in_the_same_page_and_column() {
     kani::cover!(column == 0, "jlreq-law-branch:two-rows-one-column");
     kani::cover!(column == 1, "jlreq-law-branch:continued-in-another-column");
     kani::cover!(column == 2, "jlreq-law-branch:continued-on-another-page");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn margin_note_kind_preserves_the_reference_offset() {
+    use crate::document::{Anchor, BlockRole, DocumentBlock};
+    let offset: usize = kani::any();
+    let side: bool = kani::any();
+    let anchor = Anchor::new(String::new(), offset);
+    let block = DocumentBlock {
+        id: String::new(),
+        range: 0..1,
+        role: if side {
+            BlockRole::Sidenote(anchor)
+        } else {
+            BlockRole::Footnote(anchor)
+        },
+    };
+    kani::assert(
+        block.note_anchor().map(Anchor::offset) == Some(offset)
+            && block
+                .margin_note()
+                .map(|(a, vertical)| (a.offset(), vertical))
+                == Some((offset, side))
+            && block.sidenote().is_some() == side
+            && block.footnote().is_some() != side
+            && block.endnote().is_none(),
+        "jlreq-law-assertion:one-margin-note-kind-at-the-source-offset",
+    );
+    kani::cover!(
+        side && offset > 0,
+        "jlreq-law-branch:sidenote-later-in-the-line"
+    );
+    kani::cover!(!side, "jlreq-law-branch:horizontal-margin-note");
     kani::cover!(true, "jlreq-law-reached");
 }
 

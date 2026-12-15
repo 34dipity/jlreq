@@ -165,6 +165,7 @@ impl LayoutEngine {
         let mut local = LayoutState {
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             pages: Vec::new(),
             illustrations: Vec::new(),

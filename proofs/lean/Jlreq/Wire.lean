@@ -2813,4 +2813,33 @@ private theorem sidenote_clearance_witness :
     sideSeparator 8 1 3 7 1 = true ↔ 1 + 3 ≤ 7 ∧ 7 + 1 ≤ 8 :=
   sidenote_clearance 8 1 3 7 1
 
+/-- Recover the kind and body reference of a saved margin note after reading heading fields. -/
+def savedMargin (endFields : Bool) (block : Option Nat) (title : Option Bool)
+    (foot side : Option String) (offset : Option Nat) : Option (Bool × String × Nat) :=
+  if endFields then none else
+  match block, title, foot, side, offset with
+  | none, none, none, some target, some atByte => some (true,target,atByte)
+  | none, none, some target, none, some atByte => some (false,target,atByte)
+  | _, _, _, _, _ => none
+
+/-- The two targets exclude each other and require the original byte, including zero. -/
+theorem saved_sidenote (endFields : Bool) (block : Option Nat) (title : Option Bool)
+    (foot side : Option String) (offset : Option Nat) (vertical : Bool) (key : String) (byte : Nat) :
+    savedMargin endFields block title foot side offset = some (vertical,key,byte) ↔
+      endFields = false ∧ block = none ∧ title = none ∧
+      foot = (if vertical then none else some key) ∧
+      side = (if vertical then some key else none) ∧ offset = some byte := by
+  cases endFields
+  · cases block <;> cases title <;> cases foot <;> cases side <;> cases offset <;>
+      cases vertical <;> simp [savedMargin]
+  · simp [savedMargin]
+
+/-- The first cluster can carry the vertical note. -/
+private theorem saved_sidenote_witness :
+    savedMargin false none none none (some "p") (some 0) = some (true,"p",0) ↔
+      false = false ∧ (none : Option Nat) = none ∧ (none : Option Bool) = none ∧
+      none = (if true then none else some "p") ∧
+      some "p" = (if true then some "p" else none) ∧ some 0 = some 0 :=
+  saved_sidenote false none none none (some "p") (some 0) true "p" 0
+
 end Jlreq.Wire

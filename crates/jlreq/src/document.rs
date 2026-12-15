@@ -744,6 +744,7 @@ pub(crate) enum BlockRole {
     Spanning(crate::SpanningHeading),
     Inline(crate::InlineHeading),
     Footnote(Anchor),
+    Sidenote(Anchor),
     Endnote(crate::Endnote),
 }
 
@@ -764,6 +765,7 @@ impl DocumentBlock {
             BlockRole::Spanning(span) => Some(span.heading()),
             BlockRole::Body
             | BlockRole::Inline(_)
+            | BlockRole::Sidenote(_)
             | BlockRole::Footnote(_)
             | BlockRole::Endnote(_) => None,
         }
@@ -777,6 +779,7 @@ impl DocumentBlock {
             BlockRole::Body
             | BlockRole::Heading(_)
             | BlockRole::Inline(_)
+            | BlockRole::Sidenote(_)
             | BlockRole::Footnote(_)
             | BlockRole::Endnote(_) => None,
         }
@@ -790,6 +793,7 @@ impl DocumentBlock {
             BlockRole::Body
             | BlockRole::Heading(_)
             | BlockRole::Spanning(_)
+            | BlockRole::Sidenote(_)
             | BlockRole::Footnote(_)
             | BlockRole::Endnote(_) => None,
         }
@@ -804,12 +808,20 @@ impl DocumentBlock {
             | BlockRole::Heading(_)
             | BlockRole::Spanning(_)
             | BlockRole::Inline(_)
+            | BlockRole::Sidenote(_)
             | BlockRole::Footnote(_) => None,
         }
     }
 
-    pub(crate) fn note_anchor(&self) -> Option<&Anchor> {
+    pub(crate) fn margin_note(&self) -> Option<(&Anchor, bool)> {
         self.footnote()
+            .map(|anchor| (anchor, false))
+            .or_else(|| self.sidenote().map(|anchor| (anchor, true)))
+    }
+
+    pub(crate) fn note_anchor(&self) -> Option<&Anchor> {
+        self.margin_note()
+            .map(|(anchor, _)| anchor)
             .or_else(|| self.endnote().map(crate::Endnote::anchor))
     }
 
@@ -818,7 +830,22 @@ impl DocumentBlock {
     pub const fn footnote(&self) -> Option<&Anchor> {
         match &self.role {
             BlockRole::Footnote(anchor) => Some(anchor),
-            BlockRole::Endnote(_)
+            BlockRole::Sidenote(_)
+            | BlockRole::Endnote(_)
+            | BlockRole::Body
+            | BlockRole::Heading(_)
+            | BlockRole::Spanning(_)
+            | BlockRole::Inline(_) => None,
+        }
+    }
+
+    /// The reference in the body for a vertical sidenote.
+    #[must_use]
+    pub const fn sidenote(&self) -> Option<&Anchor> {
+        match &self.role {
+            BlockRole::Sidenote(anchor) => Some(anchor),
+            BlockRole::Footnote(_)
+            | BlockRole::Endnote(_)
             | BlockRole::Body
             | BlockRole::Heading(_)
             | BlockRole::Spanning(_)
@@ -1261,7 +1288,7 @@ impl DocumentBuilder {
         })
     }
 
-    /// Identify a note paragraph and the body cluster that refers to it.
+    /// Identify a horizontal footnote and the body cluster that refers to it.
     /// The target paragraph can follow the note in the source.
     ///
     /// # Errors
@@ -1278,6 +1305,26 @@ impl DocumentBuilder {
             id: id.into(),
             range,
             role: BlockRole::Footnote(anchor),
+        })
+    }
+
+    /// Identify a vertical sidenote and the body cluster that refers to it.
+    /// The target paragraph can follow the note in the source.
+    ///
+    /// # Errors
+    ///
+    /// Applies the same name and range checks as [`Self::paragraph`].
+    /// [`Self::build`] rejects anchors outside a named body paragraph.
+    pub fn sidenote(
+        &mut self,
+        id: impl Into<String>,
+        range: Range<usize>,
+        anchor: Anchor,
+    ) -> Result<&mut Self, LayoutError> {
+        self.block(DocumentBlock {
+            id: id.into(),
+            range,
+            role: BlockRole::Sidenote(anchor),
         })
     }
 

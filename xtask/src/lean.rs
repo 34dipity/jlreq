@@ -3050,8 +3050,8 @@ mod tests {
         ),
         (
             "crates/jlreq/src/engine/layout/footnotes.rs",
-            "matches!(r.source, Source::Footnote(..))",
-            "!matches!(r.source, Source::Footnote(..))",
+            "matches!(r.source, Source::Margin(..))",
+            "!matches!(r.source, Source::Margin(..))",
         ),
         (
             "crates/jlreq/src/engine/layout/footnotes.rs",
@@ -5136,8 +5136,8 @@ mod tests {
                         "if !title.uses_compact_foot()",
                     ),
                     (
-                        "(None, Some(title), None, None)",
-                        "(None, Some(title), Some(_), None)",
+                        "(None, Some(title), None, None, None)",
+                        "(None, Some(title), Some(_), None, None)",
                     ),
                     (
                         "Some(\"run-in\") if compact.is_none()",
@@ -7142,6 +7142,100 @@ mod tests {
                 "crates/jlreq-core/src/region/page_plan/footnotes.rs",
                 ".map_or(0_i32, |slot| slot.used)",
                 ".map_or(0_i32, |_| 0_i32)",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn sidenote_records_preserve_the_kind_and_offset() {
+        wire_rejects(&[
+            (
+                "crates/jlreq/src/document.rs",
+                &[
+                    (
+                        "role: BlockRole::Sidenote(anchor),",
+                        "role: BlockRole::Footnote(anchor),",
+                    ),
+                    (
+                        "self.sidenote().map(|anchor| (anchor, true))",
+                        "self.sidenote().map(|anchor| (anchor, false))",
+                    ),
+                    (
+                        "BlockRole::Sidenote(anchor) => Some(anchor)",
+                        "BlockRole::Sidenote(_) => None",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq/src/replay.rs",
+                &[
+                    ("Key::Sidenote,\n            Key::Target,", "Key::Target,"),
+                    (
+                        "BlockField::Sidenote, anchor.block_id()",
+                        "BlockField::Target, anchor.block_id()",
+                    ),
+                    (
+                        "fields.get(BlockField::Sidenote),",
+                        "fields.get(BlockField::Target),",
+                    ),
+                    (
+                        "(None, None, None, Some(target), Some(offset)) => Ok(BlockRole::Sidenote(",
+                        "(None, None, None, Some(target), Some(offset)) => Ok(BlockRole::Footnote(",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[(
+                    "none, none, none, some target, some atByte => some (true,target,atByte)",
+                    "none, none, none, some target, some atByte => some (false,target,atByte)",
+                )],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn sidenote_layout_preserves_the_vertical_rule_and_fragment_list() {
+        grid_rejects(&[
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "block.and_then(crate::DocumentBlock::margin_note)",
+                "block.and_then(crate::DocumentBlock::footnote)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "if block.margin_note().is_some()",
+                "if block.footnote().is_some()",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "sidenotes: self.sidenotes,",
+                "sidenotes: Vec::new(),",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/footnotes.rs",
+                "plan.with_sidenote(index, note.anchor.offset(), &rows)?",
+                "plan.with_footnote(index, note.anchor.offset(), &rows)?",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/footnotes.rs",
+                "layout.footnotes().iter().chain(layout.sidenotes())",
+                "layout.footnotes().iter().chain(layout.footnotes())",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/footnotes.rs",
+                "Rect::from_fixed(x, y, 1, length)",
+                "Rect::from_fixed(x, y, length, 1)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/footnotes.rs",
+                "&mut state.sidenotes",
+                "&mut state.footnotes",
+            ),
+            (
+                "crates/jlreq/src/result.rs",
+                "&self.sidenotes",
+                "&self.footnotes",
             ),
         ]);
     }

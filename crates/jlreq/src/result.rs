@@ -1002,6 +1002,7 @@ impl EditingCell {
 pub struct TextLayout {
     pub(crate) tables: Vec<crate::TableFragment>,
     pub(crate) footnotes: Vec<crate::FootnoteFragment>,
+    pub(crate) sidenotes: Vec<crate::NoteFragment>,
     pub(crate) endnotes: Vec<crate::NoteFragment>,
     pub(crate) source_order: Vec<usize>,
     pub(crate) illustrations: Vec<crate::PlacedIllustration>,
@@ -1028,6 +1029,12 @@ impl TextLayout {
     #[must_use]
     pub fn endnotes(&self) -> &[crate::NoteFragment] {
         &self.endnotes
+    }
+
+    /// Vertical sidenotes in page and column order.
+    #[must_use]
+    pub fn sidenotes(&self) -> &[crate::NoteFragment] {
+        &self.sidenotes
     }
 
     /// Footnote fragments in page and column order.
@@ -2402,6 +2409,7 @@ mod tests {
             illustrations: Vec::new(),
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -2567,6 +2575,7 @@ mod tests {
             illustrations: Vec::new(),
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -2631,6 +2640,7 @@ mod tests {
             illustrations: Vec::new(),
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -2735,6 +2745,7 @@ mod tests {
             illustrations: Vec::new(),
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -2813,6 +2824,7 @@ mod tests {
             illustrations: Vec::new(),
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -2881,6 +2893,7 @@ mod tests {
             illustrations: Vec::new(),
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -2958,6 +2971,7 @@ mod tests {
             illustrations: Vec::new(),
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -3014,6 +3028,7 @@ mod tests {
             illustrations: Vec::new(),
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
@@ -3257,6 +3272,7 @@ mod tests {
             illustrations: Vec::new(),
             tables: Vec::new(),
             footnotes: Vec::new(),
+            sidenotes: Vec::new(),
             endnotes: Vec::new(),
             source_order: Vec::new(),
             blocks: Vec::new(),
