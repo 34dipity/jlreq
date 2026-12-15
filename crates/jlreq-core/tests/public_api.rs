@@ -5101,7 +5101,13 @@ fn a_single_page_cell_keeps_both_script_bands_outside_the_body() {
         let make = |position, range, depth| {
             Construct::script_at(
                 range,
-                shaped("※", Frame::FullEm, depth).expect("script"),
+                ShapedText::new(
+                    "※",
+                    Size::square(depth).expect("size"),
+                    Frame::FullEm,
+                    [Cluster::new(0..3, InlineExtent::from_units(depth))],
+                )
+                .expect("script"),
                 position,
             )
         };

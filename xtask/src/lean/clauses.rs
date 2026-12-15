@@ -2177,6 +2177,33 @@ mod tests {
             "1行目より，後注の文字サイズの2倍又は全角",
             "3倍とする",
         ),
+        ("4.5.1", 0, "Ornament characters", "Brackets"),
+        ("4.5.1", 1, "添え字", "括弧"),
+        (
+            "4.5.1",
+            0,
+            "the very top line of the hanmen or column area",
+            "an interior line",
+        ),
+        (
+            "4.5.1",
+            1,
+            "はみ出した部分を先頭行に接する版面又は段の領域の外側に配置する",
+            "はみ出した部分を内側に配置する",
+        ),
+        (
+            "4.5.1",
+            0,
+            "the very end line of the hanmen or column area",
+            "a middle line",
+        ),
+        (
+            "4.5.1",
+            1,
+            "はみ出した部分を末尾行に接する版面又は段の領域の外側に配置する",
+            "はみ出した部分を内側に配置する",
+        ),
+        ("4.5.1", 0, "ornamented characters", "numeric characters"),
         (
             "4.5.1",
             0,
