@@ -2884,6 +2884,92 @@ mod tests {
         ]
     }
 
+    fn ocaml_continuous_changes() -> [(&'static str, &'static str); 12] {
+        [
+            (
+                "spreads = [] && List.for_all",
+                "spreads <> [] && List.for_all",
+            ),
+            ("count value 4;", "count value 3;"),
+            (
+                "let grid = field value \"grid\" and rows = values value \"lines\"",
+                "let grid = field value \"lines\" and rows = values value \"grid\"",
+            ),
+            (
+                "let spreads = values value \"spreads\"",
+                "let spreads = values value \"lines\"",
+            ),
+            (
+                "(\"block_id\", text); (\"diagnostic\", diagnostic)",
+                "(\"block_id\", text); (\"diagnostic\", line)",
+            ),
+            (
+                "matches_grid grid rows && items message",
+                "matches_grid grid spreads && items message",
+            ),
+            (
+                "items message (field value \"diagnostics\")",
+                "items message (field value \"lines\")",
+            ),
+            (
+                "if Json.is_null grid then\n            spreads",
+                "if Json.is_null value then\n            spreads",
+            ),
+            (
+                "spreads = [] && List.for_all",
+                "spreads = [] || List.for_all",
+            ),
+            (
+                "(\"block_id\", text); (\"line\", line) ]) rows",
+                "(\"block_id\", text); (\"line\", line) ]) spreads",
+            ),
+            (
+                "(\"block_id\", text); (\"line\", line) ]) rows",
+                "(\"block_id\", text); (\"line\", diagnostic) ]) rows",
+            ),
+            ("partition spreads rows;", "partition rows spreads;"),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn the_typed_continuous_result_requires_an_empty_spread_list() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-continuous").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("continuous reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = ocaml_continuous_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let empty = extract("empty-spreads").expect("empty spread check");
+        assert_eq!(empty, "empty-spreads\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse empty");
+        let flipped = extract("empty-spreads").expect("reversed empty");
+        assert_eq!(flipped, "empty-spreads\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore empty");
+        let restored = extract("empty-spreads").expect("restored predicate");
+        assert_eq!(restored, empty);
+    }
+
     #[test]
     #[ignore = "requires the pinned OCaml compiler and Lean"]
     fn the_typed_refusal_checks_the_reason_and_both_document_offsets() {
