@@ -956,6 +956,46 @@ fn page_grid_sets_vertical_labels_on_the_fore_edge() -> Result<(), FixtureError>
     Ok(())
 }
 
+/// Figures 229 to 232 use three columns out of five.
+#[test]
+fn spanning_headings_choose_the_first_legal_column_before_balancing() -> Result<(), FixtureError> {
+    use jlreq_core::{BlockHeading, SpanningHeading};
+    let grid = PageGrid::new(8, 19, 40, 5)?.with_gaps(block(4), InlineExtent::from_units(16))?;
+    let heading = BlockHeading::new(3)?;
+    let span = SpanningHeading::new(heading, 3)?;
+    ensure_eq!(span.heading(), heading);
+    ensure_eq!(span.columns(), 3);
+    ensure_eq!(span.requested_column(), None);
+    ensure_eq!(span.measure(grid), Some(InlineExtent::from_units(488)));
+    for (column, line, start) in [
+        (0, 31, 0),
+        (1, 19, 0),
+        (1, 20, 1),
+        (1, 21, 1),
+        (3, 39, 2),
+        (4, 29, 2),
+    ] {
+        ensure_eq!(span.first_column(grid, column, line), Some(start));
+    }
+    let odd = PageGrid::new(8, 19, 41, 5)?;
+    ensure_eq!(span.first_column(odd, 2, 20), Some(1));
+    ensure_eq!(span.first_column(odd, 2, 21), Some(2));
+    let pinned = span.with_first_column(2)?;
+    ensure_eq!(pinned.requested_column(), Some(2));
+    ensure_eq!(pinned.first_column(grid, 0, 0), Some(2));
+    let full = SpanningHeading::new(heading, 5)?;
+    ensure_eq!(full.measure(grid), Some(InlineExtent::from_units(824)));
+    ensure_eq!(full.first_column(grid, 3, 25), Some(0));
+    ensure!(SpanningHeading::new(heading, 1).is_err());
+    ensure!(span.with_first_column(-1).is_err());
+    ensure_eq!(span.with_first_column(3)?.first_column(grid, 3, 20), None);
+    ensure_eq!(SpanningHeading::new(heading, 6)?.measure(grid), None);
+    for (column, line) in [(-1, 0), (5, 0), (0, -1), (0, 40)] {
+        ensure_eq!(span.first_column(grid, column, line), None);
+    }
+    Ok(())
+}
+
 fn blocks<const N: usize>(units: [i32; N]) -> [BlockExtent; N] {
     units.map(BlockExtent::from_units)
 }
