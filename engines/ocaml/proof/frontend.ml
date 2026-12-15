@@ -1323,6 +1323,7 @@ module Reader = struct
       | Handle of Uid.t * form * form
       | Failure_text of string
       | Comparison of form * form * bool option ref
+      | Column_limit of form * form * bool option ref
       | Negation of form * bool option ref
       | Recursion of string * form list * form * form
       | Project of Path.t * string * form
@@ -1378,11 +1379,11 @@ module Reader = struct
 
     let unlabeled = function None,field -> field | _ -> refuse "reader tuple labels differ"
 
-    let comparisons choice callee =
+    let comparisons (ordinary,flipped) choice callee =
       check (Option.is_none !choice);
       match callee.exp_desc with
-      | Texp_ident (path,_,_) when standard path "<>" -> choice := Some true
-      | Texp_ident (path,_,_) when standard path "=" -> choice := Some false
+      | Texp_ident (path,_,_) when standard path flipped -> choice := Some true
+      | Texp_ident (path,_,_) when standard path ordinary -> choice := Some false
       | _ -> refuse "reader comparison differs"
 
     let rec bind ctx env expected (p : pattern) = match expected,p.pat_desc with
@@ -1510,7 +1511,10 @@ module Reader = struct
           read ctx local result tail
       | Tuple items,Texp_tuple components -> fields items (List.map unlabeled components)
       | Comparison (a,b,choice),Texp_apply (callee,args) ->
-          comparisons choice callee;
+          comparisons ("=","<>") choice callee;
+          fields [a;b] (positional args)
+      | Column_limit (a,b,choice),Texp_apply (callee,args) ->
+          comparisons ("<","<=") choice callee;
           fields [a;b] (positional args)
       | Project (owner,name,source),Texp_field (record,_,label) ->
           check (label.lbl_name = name);
@@ -2278,13 +2282,14 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       | Tpat_var (_,_,uid) -> Exposed (uid,args)
       | _ -> refuse "reader suite function differs"
 
-    let grid_check info definitions =
+    let grid_check info definitions column =
       let body = Name "body" and grid = Name "grid" and rows = Name "rows" in
       let actual = Name "actual" and page = Name "page" and layout = Name "layout" in
       let row = Name "row" and canonical value = member "canonical" [value] in
       let columns = Project (type_path info "page_grid","columns",layout) in
-      let fits = Closure ([layout;row],less (suite definitions "raw" [row;Text "column"])
-                                   (Standard (["Int64";"of_int"],[columns]))) in
+      let index = suite definitions "raw" [row;Text "column"] in
+      let limit = Standard (["Int64";"of_int"],[columns]) in
+      let fits = Closure ([layout;row],Column_limit (index,limit,column)) in
       let all = Standard (["List";"for_all"],[Local ("fits",[layout]);rows]) in
       let agreement = both (eq (canonical grid) (canonical actual))
                            (Options (truth,Closure ([layout],all),page)) in
@@ -2297,7 +2302,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     let reject_unless test message =
       when_ (Standard (["not"],[test])) (Failure_text message)
 
-    let suite_check info definitions choice =
+    let suite_check info definitions (choice,column) =
       let names = Name "names" and envelope = Name "envelope" in
       let contains key = Standard (["List";"mem"],[Text key;names]) in
       let mismatch = Comparison (contains "expected",contains "rules",choice) in
@@ -2309,7 +2314,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                             (suite definitions "document" [Name "matches_grid";result]) in
       let check_case =
         reject_unless (suite definitions "rules" [labels]) "invalid suite rules" >>
-        Let ("matches_grid",grid_check info definitions,
+        Let ("matches_grid",grid_check info definitions column,
              reject_unless accepted "invalid expected response") in
       let allowed = Patterns (List.map (fun name -> Text name)
         ["protocol";"spec";"id";"request";"expected";"rules"]) in
@@ -2375,15 +2380,17 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                       "spec","jlreq-2020-08-11+unicode-17.0.0"] in
       let env = bindings_for bindings ("fail" :: "page_geometry" :: List.map fst literals) in
       List.iter (fun (key,value) -> inspect ctx env bindings key (Text value)) literals;
-      let choice = ref None in
-      let expression = request_check (suite_check protocol_info expected choice) in
+      let choice = ref None and column = ref None in
+      let expression = request_check (suite_check protocol_info expected (choice,column)) in
       match (named_binding bindings "request_of_json").vb_expr.exp_desc with
       | Texp_function ([{fp_arg_label=Optional "number";fp_kind=Tparam_optional_default (at,start);_};
                         {fp_arg_label=Nolabel;fp_kind=Tparam_pat input;_}],Tfunction_body body) ->
           check (integer start = 1);
           let scope = ("number",variable at) :: ("envelope",variable input) :: env in
           read ctx scope expression body;
-          (match !choice with Some mismatch -> mismatch,positive,unequal,reversed,spread,label,leading,separator | None -> refuse "missing metadata guard")
+          (match !choice,!column with
+          | Some mismatch,Some flipped -> mismatch,positive,unequal,reversed,spread,label,leading,separator,flipped
+          | _ -> refuse "missing metadata or column guard")
       | _ -> refuse "reader request parameters differ"
 
     let digit_width info bindings =
@@ -2437,7 +2444,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         | _ -> refuse "reader JSON value differs")
     | _ -> refuse "reader syntax handler differs"
 
-  let json_order info mode (paired,positive,unequal,reversed,spread,label,leading,separator) =
+  let json_order info mode (paired,positive,unequal,reversed,spread,label,leading,separator,column) =
     let bindings = native_bindings info in
     let width = Grammar.digit_width info bindings in
     let local key = variable (named_binding bindings key).vb_pat in
@@ -2464,6 +2471,10 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
             let order = List.map (json_guard fail number cursor) [a;b] in
             check (List.sort String.compare order = ["1";"2"]);
             (match mode with
+            | "column-limit" when paired && not positive && not unequal && not reversed && not spread
+                                 && not label && not leading && not separator && limit = 127 && width = 20 && order = ["1";"2"] ->
+                Printf.printf "column-limit\t%d\n" (Bool.to_int column)
+            | _ when column -> refuse "reader column bound differs"
             | "first-separator" when paired && not positive && not unequal && not reversed && not spread
                                     && not label && not leading && limit = 127 && width = 20 && order = ["1";"2"] ->
                 Printf.printf "first-separator\t%d\n" (Bool.to_int separator)
@@ -2538,7 +2549,7 @@ let main () =
     ruby_helpers helper source model model_source layout layout_source
   | [_; "framing"] ->
     (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
-  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound" | "heading-start" | "empty-spreads" | "blank-label" | "leading-rule" | "first-separator") as mode] ->
+  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound" | "heading-start" | "empty-spreads" | "blank-label" | "leading-rule" | "first-separator" | "column-limit") as mode] ->
     (try Reader.run mode with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
     dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"

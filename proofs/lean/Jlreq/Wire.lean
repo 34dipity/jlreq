@@ -7339,6 +7339,10 @@ def savedColumnIndex (row : JsonDatum) : Nat :=
 def haskellColumn (n count : Int) : Bool :=
   decide (n < count)
 
+/-- OCaml reads the exclusive upper bound from the requested page. -/
+def ocamlColumn (n count : Int) : Bool :=
+  decide (n < count)
+
 /-- Rust narrows the column before comparing it.
 OCaml uses a signed comparison after the partition has established the address. -/
 def fitsSavedPage (reader : SavedReader) (count : Fin 2147483648) (row : JsonDatum) : Bool :=
@@ -7346,7 +7350,7 @@ def fitsSavedPage (reader : SavedReader) (count : Fin 2147483648) (row : JsonDat
   | .number n =>
     match reader with
     | .rust => savedMeasure .rust .extent (.number n) && insidePage count.val n.toNat
-    | .ocaml => decide (n < (count.val : Int))
+    | .ocaml => ocamlColumn n (count.val : Int)
     | .haskell => decide (n ≥ 0) && haskellColumn n (count.val : Int)
     | .racket => savedOrdinal (.number n) && decide (n.toNat < count.val)
     | .spec => decide (0 ≤ n ∧ n.toNat < count.val)
@@ -7388,7 +7392,7 @@ theorem recorded_column (reader : SavedReader) (count : Fin 2147483648) (row : J
   apply Bool.eq_iff_iff.mpr
   cases reader <;>
     simp [fitsSavedPage,noteField,savedColumnIndex,noteNumber,found,readOrdinal,savedMeasure,
-      savedOrdinal,lower,insidePage,haskellColumn] <;> omega
+      savedOrdinal,lower,insidePage,ocamlColumn,haskellColumn] <;> omega
 
 /-- A picture at column zero belongs to a one-column layout. -/
 private theorem recorded_column_witness :

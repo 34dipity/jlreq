@@ -46,6 +46,7 @@ pub(crate) enum Reader {
     OcamlLabel,
     OcamlLeading,
     OcamlSeparator,
+    OcamlColumn,
     OcamlSymbol,
     RacketJson,
     RacketWidth,
@@ -110,6 +111,12 @@ const OCAML_SYMBOL: (&str, &str, &str) = (
     "symbol-bound",
     "def ocamlComplete (width size : Nat) : Bool :=\n",
     "private theorem ocaml_span ",
+);
+
+const OCAML_COLUMN: (&str, &str, &str) = (
+    "column-limit",
+    "def ocamlColumn (n count : Int) : Bool :=\n",
+    "theorem recorded_column ",
 );
 
 const OCAML_SEPARATOR: (&str, &str, &str) = (
@@ -349,6 +356,7 @@ impl Reader {
             Self::OcamlLabel => OCAML_LABEL,
             Self::OcamlLeading => OCAML_LEADING,
             Self::OcamlSeparator => OCAML_SEPARATOR,
+            Self::OcamlColumn => OCAML_COLUMN,
             Self::OcamlSymbol => OCAML_SYMBOL,
             Self::RacketPair => RACKET_PAIR,
             Self::RacketLine => RACKET_LINE,
@@ -431,6 +439,7 @@ impl Reader {
             | Self::OcamlLabel
             | Self::OcamlLeading
             | Self::OcamlSeparator
+            | Self::OcamlColumn
             | Self::OcamlLine
             | Self::OcamlHeading
             | Self::OcamlSpreads
@@ -507,7 +516,7 @@ impl Reader {
             Self::HaskellSeparator | Self::RacketSeparator | Self::OcamlSeparator => {
                 separator_test(&values)
             },
-            Self::HaskellColumn => column_test(&values),
+            Self::HaskellColumn | Self::OcamlColumn => column_test(&values),
             Self::OcamlSymbol => symbol_test(&values),
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values),
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values),
@@ -558,6 +567,7 @@ impl Reader {
     fn counterexample(self, report: &str) -> bool {
         match self {
             Self::HaskellColumn
+            | Self::OcamlColumn
             | Self::HaskellHeading
             | Self::OcamlHeading
             | Self::RacketHeading => {
