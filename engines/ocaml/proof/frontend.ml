@@ -1299,6 +1299,8 @@ module Reader = struct
       | Width
       | Wide of int64
       | Extent of bool option ref
+      | Leading of bool option ref
+      | Set_member of string * string
       | External of Uid.t
       | Text of string
       | Get of string
@@ -1440,6 +1442,12 @@ module Reader = struct
       | Wide n,Texp_constant (Const_int64 m) -> check (n = m)
       | External uid,_ -> check (called uid actual)
       | Record_error uid,Texp_construct (_,ctor,[]) -> check (Uid.equal uid ctor.cstr_uid)
+      | Set_member (key,field),Texp_ident (Path.Pdot (Path.Pident id,name),_,_) ->
+          check (name = field && Ident.same id (List.assoc key env))
+      | Leading choice,Texp_construct (_,tag,[]) ->
+          check (Option.is_none !choice && (tag.cstr_name = "true" || tag.cstr_name = "false"));
+          constructor ctx tag.cstr_name tag;
+          choice := Some (tag.cstr_name = "false")
       | Extent lower,Texp_ident _ ->
           check (Option.is_none !lower);
           let positive = references (List.assoc "positive" env) actual in
@@ -1737,6 +1745,28 @@ module Reader = struct
       verify "member_string" (Closure ([key;value],
         Standard (["Option";"bind"],[Local ("member",[key;value]);Name "string_value"])))
 
+    (** Match the two sets to the standard ordered set functor and their own key comparisons. *)
+    let ordered_set items name =
+      let projected item = match item.mod_desc with
+        | Tmod_constraint (inner,_,Tmodtype_implicit,_) -> inner.mod_desc
+        | form -> form in
+      let matches = List.filter_map (fun item -> match item.str_desc with
+        | Tstr_module {mb_id=Some id;mb_expr={mod_desc=Tmod_apply (fn,element,_);_};_}
+          when Ident.name id = name ->
+            (match projected fn with
+             | Tmod_ident (path,_) when resolved path ["Stdlib";"Set";"Make"] -> Some (id,projected element)
+             | _ -> refuse "reader set functor differs")
+        | _ -> None) items in
+      match name,matches with
+      | "Keys",[id,Tmod_ident (path,_)] when resolved path ["Stdlib";"String"] -> id
+      | "Marks",[id,Tmod_structure {str_items=[{str_desc=Tstr_type (_,[_]);_};
+          {str_desc=Tstr_value (Nonrecursive,[comparison]);_}];_}] ->
+          check (Ident.name (variable comparison.vb_pat) = "compare");
+          (match comparison.vb_expr.exp_desc with
+           | Texp_ident (path,_,_) when standard path "compare" -> id
+           | _ -> refuse "reader mark comparison differs")
+      | _ -> refuse ("reader set differs for " ^ name)
+
     let expected_bindings info =
       let modules = List.filter_map (fun item -> match item.str_desc with
         | Tstr_module {mb_id=Some id;mb_expr={mod_desc=Tmod_structure body;_};_}
@@ -1751,7 +1781,8 @@ module Reader = struct
           let bindings = List.concat_map (fun item -> match item.str_desc with
             | Tstr_value (Nonrecursive,bindings) -> bindings
             | _ -> []) body.str_items in
-          (match errors with [bad] -> bindings,bad | _ -> refuse "reader record exception differs")
+          let sets = List.map (fun name -> name,ordered_set body.str_items name) ["Keys";"Marks"] in
+          (match errors with [bad] -> bindings,bad,sets | _ -> refuse "reader record exception differs")
       | _ -> refuse "reader expected response module differs"
 
     let member key args = Exposed (exported json key,args)
@@ -1947,6 +1978,80 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           List.map2 bind fields defs @ env,body
       | _ -> refuse "reader document bindings differ"
 
+    (** The two address components are independent and only the first fragment may have a caption. *)
+    let object_helpers ctx env definitions =
+      let verify = inspect ctx env definitions in
+      let anchor = Name "mark" and size = Name "size" in
+      verify "mark" (closed ["block_id",Name "text";"offset",Name "ordinal"] []);
+      let choices = permitted ["after-reference";"column-foot";"next-column";"inline-start";"inline-end"] in
+      verify "picture" (closed ["anchor",anchor;"size",size;"placement",choices] []);
+      let zero = Wide 0L and other = Name "other" and item = Name "item" in
+      let nullable value = member "is_null" [value] in
+      let second = Closure ([Any;other],binary ">=" other zero) in
+      let pair = Local ("offsets",[second;item]) in
+      verify "continuation" (Closure ([item],binary "||" (nullable item) pair));
+      let leading = ref None and more = Name "more" and last = Name "last" in
+      let yes = Tag ("Bool",[truth]) and no = Tag ("Bool",[falsehood]) in
+      let v = Name "v" and flag = Name "flag" in
+      let test = Closure ([v],binary "||" (eq v yes) (eq v no)) in
+      let a = Name "a" and b = Name "b" in
+      let first = Closure ([a;b],both (less a b) (eq (binary ">" a zero) more)) in
+      let rule state expected =
+        let optional = binary "||" (Standard (["not"],[state])) (eq v expected) in
+        Closure ([v],both (Local ("flag",[v])) optional) in
+      let address = Name "continuation" in
+      let fields = ["anchor",anchor;"size",size;"previous",address;"next",address;
+                    "rows",Local ("offsets",[first]);"caption",rule more no;"header",flag;
+                    "leading_rule",Standard (["="],[Tag ("Bool",[Leading leading])]);
+                    "trailing_rule",rule last yes] in
+      let missing key = nullable (Local ("field",[item;Text key])) in
+      let body = Let ("more",Standard (["not"],[missing "previous"]),
+        Let ("last",missing "next",closed fields [item])) in
+      verify "fragment" (Closure ([item],Let ("flag",test,body)));
+      match !leading with Some reversed -> reversed | None -> refuse "missing table rule"
+
+    (** An object row returns the input state without adding a body mark or consuming a note. *)
+    let object_rows ctx definitions =
+      let env = bindings_for definitions ["mark";"fragment";"picture";"size";"ordinal";"choice";
+        "offsets";"continuation";"record";"field";"name";"text";"length";"count";"require";"line"] in
+      let reversed = object_helpers ctx env definitions in
+      let state = Tuple (List.map (fun key -> Name key) ["marks";"body";"ids";"margin";"ending"]) in
+      let row = Name "row" and key = Name "key" and require test = Local ("require",[test]) in
+      let field item = Local ("field",[row;Text item]) in
+      let address = Tag ("Array",[entries [field "page";field "column"] empty]) in
+      let identifier = Local ("name",[row;Text "block_id"]) in
+      let length name = Local ("length",[field name]) in
+      let valid = both (nonempty key) (both (length "x") (length "y")) in
+      let objects = Pair (member "member" [Text "table";row],member "member" [Text "illustration";row]) in
+      let branch check value =
+        Local ("count",[row;Number 6]) >> (require (Local (check,[Name value])) >> Name "state") in
+      match (named_binding definitions "record_row").vb_expr.exp_desc with
+      | Texp_function (params,Tfunction_body body) ->
+          let local = parameters ctx env [Alias (state,"state");row] params in
+          let local,tail = document_bindings ctx local ["key",identifier] body in
+          let local,tail = document_bindings ctx local ["here",address] tail in
+          (match (before ctx local (require valid) tail).exp_desc with
+           | Texp_match (input,[table;picture;text],[],Total) ->
+               read ctx local objects input;
+               read_case ctx local (case (Tuple [some (Name "table");Any]) (branch "fragment" "table")) table;
+               read_case ctx local (case (Tuple [Any;some (Name "image")]) (branch "picture" "image")) picture;
+               let local = case_env ctx local (Tuple [none;none]) text in
+               check (Option.is_none text.c_guard);
+               let local,line = document_bindings ctx local ["data",field "line"] text.c_rhs in
+               ignore (before ctx local (require (Local ("line",[Name "data"]))) line);
+               reversed
+           | _ -> refuse "reader object alternatives differ")
+      | _ -> refuse "reader row fold differs"
+
+    (** The same rows must reach the spread check and the complete object fold. *)
+    let row_fold rows =
+      let margin = Name "margin" and ending = Name "ending" in
+      let init = Tuple [Set_member ("Marks","empty");Set_member ("Keys","empty");
+                        Set_member ("Keys","empty");none;none] in
+      let fold = Standard (["List";"fold_left"],[Name "record_row";init;rows]) in
+      let closed value = Local ("closed_part",[value]) in
+      Unpack (Tuple [Any;Any;Any;margin;ending],fold,both (closed margin) (closed ending))
+
     (** Bind the record fields and extract the equality used to select an empty spread list. *)
     let continuous_rows ctx env value branch =
       let grid = Name "grid" and rows = Name "rows" and spreads = Name "spreads" in
@@ -1966,7 +2071,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           read ctx local (both (Comparison (spreads,empty,test)) lines) yes;
           let size = closed ["width",length;"height",length;"line_extent",length] [grid] in
           let pages = before ctx local (require size) no in
-          ignore (before ctx local (Local ("partition",[spreads;rows])) pages);
+          read ctx local (row_fold rows) (before ctx local (Local ("partition",[spreads;rows])) pages);
           (match !test with Some inverted -> inverted | None -> refuse "missing spread check")
       | _ -> refuse "reader continuous result differs"
 
@@ -2007,10 +2112,10 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         [case (entries [a;b] empty) (Pair (integer a,integer b));case Any stop])))
 
     (** Preserve the code groups and both offset tests, including an empty heading. *)
-    let document_refusal ctx definitions bad =
-      let env = bindings_for definitions
+    let document_refusal ctx definitions bad sets =
+      let env = sets @ bindings_for definitions
         ["text";"require";"get";"field";"values";"name";"count";"pair";"refusal";
-         "record";"diagnostic";"line";"items";"positive";"partition"] in
+         "record";"diagnostic";"line";"items";"positive";"partition";"record_row";"closed_part"] in
       let verify = inspect ctx env definitions in
       let spread_check = refusal_dispatch ctx env definitions bad in
       refusal_access verify bad;
@@ -2121,10 +2226,13 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     let envelope info protocol_info decoding =
       let ctx = { datum = type_path info "t"; cursor = type_path info "reader"; width = None } in
       members ctx (native_bindings info);
-      let expected,bad = expected_bindings protocol_info in
+      let expected,bad,sets = expected_bindings protocol_info in
       labels ctx expected;
       let positive = paragraph ctx expected in
-      let reversed,spread = document_refusal ctx expected bad in
+      let reversed,spread = document_refusal ctx expected bad sets in
+      let root = Path.Pident (Ident.create_persistent "Jlreq_proto") in
+      let datum = Path.Pdot (Path.Pdot (root,"Json"),"t") in
+      let leading = object_rows { ctx with datum } expected in
       let label = read_partition ctx expected bad in
       let unequal = symbol_bound ctx decoding in
       let bindings = native_bindings protocol_info in
@@ -2140,7 +2248,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           check (integer start = 1);
           let scope = ("number",variable at) :: ("envelope",variable input) :: env in
           read ctx scope expression body;
-          (match !choice with Some mismatch -> mismatch,positive,unequal,reversed,spread,label | None -> refuse "missing metadata guard")
+          (match !choice with Some mismatch -> mismatch,positive,unequal,reversed,spread,label,leading | None -> refuse "missing metadata guard")
       | _ -> refuse "reader request parameters differ"
 
     let digit_width info bindings =
@@ -2194,7 +2302,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         | _ -> refuse "reader JSON value differs")
     | _ -> refuse "reader syntax handler differs"
 
-  let json_order info mode (paired,positive,unequal,reversed,spread,label) =
+  let json_order info mode (paired,positive,unequal,reversed,spread,label,leading) =
     let bindings = native_bindings info in
     let width = Grammar.digit_width info bindings in
     let local key = variable (named_binding bindings key).vb_pat in
@@ -2221,6 +2329,10 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
             let order = List.map (json_guard fail number cursor) [a;b] in
             check (List.sort String.compare order = ["1";"2"]);
             (match mode with
+            | "leading-rule" when paired && not positive && not unequal && not reversed && not spread
+                                  && not label && limit = 127 && width = 20 && order = ["1";"2"] ->
+                Printf.printf "leading-rule\t%d\n" (Bool.to_int leading)
+            | _ when leading -> refuse "reader leading rule differs"
             | "blank-label" when paired && not positive && not unequal && not reversed && not spread
                                  && limit = 127 && width = 20 && order = ["1";"2"] ->
                 Printf.printf "blank-label\t%d\n" (Bool.to_int label)
@@ -2287,7 +2399,7 @@ let main () =
     ruby_helpers helper source model model_source layout layout_source
   | [_; "framing"] ->
     (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
-  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound" | "heading-start" | "empty-spreads" | "blank-label") as mode] ->
+  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound" | "heading-start" | "empty-spreads" | "blank-label" | "leading-rule") as mode] ->
     (try Reader.run mode with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
     dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"

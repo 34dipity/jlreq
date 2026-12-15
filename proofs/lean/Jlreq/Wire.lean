@@ -6732,10 +6732,15 @@ def rustMissingRule (leading : Bool) : Bool :=
 def haskellRule (leading : Bool) : Bool :=
   leading
 
+/-- OCaml requires the leading edge on every fragment. -/
+def ocamlRule (leading : Bool) : Bool :=
+  leading
+
 /-- Test the flag by the selected implementation. -/
 def leadingRule (reader : SavedReader) (leading : Bool) : Bool :=
   match reader with
   | .rust => !rustMissingRule leading
+  | .ocaml => ocamlRule leading
   | .haskell => haskellRule leading
   | _ => leading
 

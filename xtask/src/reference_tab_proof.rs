@@ -3150,8 +3150,8 @@ mod tests {
                 "(Json.member \"illustration\" row, Json.member \"table\" row)",
             ),
             (
-                "count row 6; require (fragment table)",
-                "count row 6; require (picture table)",
+                "count row 6; require (fragment table); state\n    | _, Some image -> count row 6; require (picture image)",
+                "count row 6; require (picture table); state\n    | _, Some image -> count row 6; require (fragment image)",
             ),
             (
                 "count row 6; require (picture image)",
@@ -3192,15 +3192,29 @@ mod tests {
         }
         write::file(&file, source.as_bytes()).expect("restore reader");
         assert_eq!(extract("json").expect("restored decoder"), original);
+        let leading_reader = crate::reader_proof::Reader::OcamlLeading;
         let leading = extract("leading-rule").expect("leading rule");
         assert_eq!(leading, "leading-rule\t0\n");
+        leading_reader
+            .check(project, &leading, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the leading predicate");
         let (before, after) = changes[0];
         write::file(&file, source.replace(before, after).as_bytes()).expect("reverse leading rule");
         let flipped = extract("leading-rule").expect("reversed leading");
         assert_eq!(flipped, "leading-rule\t1\n");
+        leading_reader
+            .check(
+                project,
+                &flipped,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("reject the reversed leading rule predicate");
         write::file(&file, source.as_bytes()).expect("restore leading");
         let restored = extract("leading-rule").expect("restored predicate");
         assert_eq!(restored, leading);
+        leading_reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the restored predicate");
     }
 
     #[test]
