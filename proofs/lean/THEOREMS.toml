@@ -2433,6 +2433,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.saved_span"
+module = "Jlreq.Wire"
+statement = "(height width first : Option Int) (h w : Int) (origin : Option Int) : savedSpan height width first = some (h,w,origin) ↔ height = some h ∧ width = some w ∧ first = origin ∧ 1 ≤ h ∧ h < 2147483648 ∧ 2 ≤ w ∧ w < 2147483648 ∧ 0 ≤ origin.getD 0 ∧ origin.getD 0 < 2147483648"
+type = "∀ (height width first : Option.{0} Int) (h w : Int) (origin : Option.{0} Int), Iff (@Eq.{1} (Option.{0} (Prod.{0, 0} Int (Prod.{0, 0} Int (Option.{0} Int)))) (Jlreq.Wire.savedSpan height width first) (@Option.some.{0} (Prod.{0, 0} Int (Prod.{0, 0} Int (Option.{0} Int))) (@Prod.mk.{0, 0} Int (Prod.{0, 0} Int (Option.{0} Int)) h (@Prod.mk.{0, 0} Int (Option.{0} Int) w origin)))) (And (@Eq.{1} (Option.{0} Int) height (@Option.some.{0} Int h)) (And (@Eq.{1} (Option.{0} Int) width (@Option.some.{0} Int w)) (And (@Eq.{1} (Option.{0} Int) first origin) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 1) (@instOfNat (nat_lit 1))) h) (And (@LT.lt.{0} Int Int.instLTInt h (@OfNat.ofNat.{0} Int (nat_lit 2147483648) (@instOfNat (nat_lit 2147483648)))) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 2) (@instOfNat (nat_lit 2))) w) (And (@LT.lt.{0} Int Int.instLTInt w (@OfNat.ofNat.{0} Int (nat_lit 2147483648) (@instOfNat (nat_lit 2147483648)))) (And (@LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) (@Option.getD.{0} Int origin (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))))) (@LT.lt.{0} Int Int.instLTInt (@Option.getD.{0} Int origin (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0)))) (@OfNat.ofNat.{0} Int (nat_lit 2147483648) (@instOfNat (nat_lit 2147483648))))))))))))"
+model = "Jlreq.Wire.savedSpan"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.saved_span_witness"
+rust = "read_heading"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

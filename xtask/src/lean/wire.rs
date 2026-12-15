@@ -20,6 +20,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     for (suffix, binding) in [
         ("shared_role", "read_role"),
         ("saved_spacing", "read_inline_heading"),
+        ("saved_span", "read_heading"),
         ("positive_unit", "positive_unit"),
         ("refusal_priority", "check_paragraphs"),
         ("complete_preflight", "check_paragraphs"),
@@ -323,7 +324,15 @@ def savedTitle (cut : Bool) (gap : Option Nat) (indent lineGap : Option Nat) (co
     if cut || COMPACT then some (cut,gap,none,compact.getD false) else none
   | some left, some between =>
     if cut then some (true,gap,some (left,between),compact.getD false) else none
-  | _, _ => none";
+  | _, _ => none
+
+def savedSpan (height width first : Option Int) : Option (Int × Int × Option Int) :=
+  match height,width with
+  | some h,some w =>
+    if 0 < h ∧ h < 2147483648 ∧ (columnDecision 0 (some w) first).isSome then
+      some (h,w,first)
+    else none
+  | _,_ => none";
 
 fn framing(tree: &Tree) -> Result<(), Error> {
     let reader = required(tree, TRANSPORT)?;

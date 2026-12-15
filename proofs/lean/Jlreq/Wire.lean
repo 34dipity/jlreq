@@ -2195,4 +2195,20 @@ def savedSpan (height width first : Option Int) : Option (Int × Int × Option I
     else none
   | _,_ => none
 
+/-- The saved column fields recover the original span before a grid is chosen. -/
+theorem saved_span (height width first : Option Int) (h w : Int) (origin : Option Int) :
+    savedSpan height width first = some (h,w,origin) ↔
+      height = some h ∧ width = some w ∧ first = origin ∧
+        1 ≤ h ∧ h < 2147483648 ∧ 2 ≤ w ∧ w < 2147483648 ∧
+        0 ≤ origin.getD 0 ∧ origin.getD 0 < 2147483648 := by
+  cases height <;> cases width <;> simp only [savedSpan, columnDecision] <;> grind
+
+/-- The third column of a five-column page can start a three-column heading. -/
+private theorem saved_span_witness :
+    savedSpan (some 2) (some 3) (some 2) = some (2,3,some 2) ↔
+      some (2 : Int) = some 2 ∧ some (3 : Int) = some 3 ∧ some (2 : Int) = some 2 ∧
+        (1 : Int) ≤ 2 ∧ (2 : Int) < 2147483648 ∧ (2 : Int) ≤ 3 ∧ (3 : Int) < 2147483648 ∧
+        (0 : Int) ≤ (some 2).getD 0 ∧ (some (2 : Int)).getD 0 < 2147483648 :=
+  saved_span (some 2) (some 3) (some 2) 2 3 (some 2)
+
 end Jlreq.Wire
