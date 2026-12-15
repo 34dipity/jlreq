@@ -5096,6 +5096,97 @@ mod tests {
     }
 
     #[test]
+    fn spanning_headings_turn_body_lines_and_retain_every_source_index() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "self.with_heading(index, heading.heading())?",
+                "self.with_heading(0, heading.heading())?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "self.first.used.checked_add(rows)?",
+                "self.first.used.checked_sub(rows)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "index >= self.count",
+                "index > self.count",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "index.checked_div(self.rows)?",
+                "index.checked_rem(self.rows)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "index.checked_rem(self.rows)?",
+                "index.checked_div(self.rows)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "self.first.used.checked_add(offset)?",
+                "offset",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "(first..end).contains(&at.ordinal)",
+                "(first..=end).contains(&at.ordinal)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "at.used.max(used)",
+                "at.used.min(used)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "self.movable.push(at)",
+                "self.movable.push(after)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "(after.ordinal, fold.through, after.used)",
+                "(after.ordinal, fold.through, 0)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "if fixed.ordinal > first",
+                "if fixed.ordinal < first",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "if start < through && first < end",
+                "if start <= through && first < end",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "at.ordinal < first",
+                "at.ordinal <= first",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "count.div_ceil(columns)",
+                "count / columns",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "bottom < lines",
+                "bottom <= lines",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "fold.through <= next",
+                "fold.through < next",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "next.checked_add(offset)?",
+                "page.checked_add(offset)?",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

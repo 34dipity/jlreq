@@ -9,6 +9,9 @@ use crate::model::{InputError, InputErrorCode, WritingMode};
 use crate::region::HeadingStart;
 use alloc::vec::Vec;
 
+#[cfg(kani)]
+mod kani_laws;
+
 impl PagePlan {
     /// Reserve adjacent columns for a heading at a zero-based paragraph index.
     ///
