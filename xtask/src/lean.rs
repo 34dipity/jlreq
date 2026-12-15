@@ -8015,6 +8015,42 @@ mod tests {
     }
 
     #[test]
+    fn recorded_interlinear_space_is_an_optional_positive_length() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "if let Some(before) = row.get(\"interlinear_before\") {",
+                        "if let Some(before) = row.get(\"measure\") {",
+                    ),
+                    (
+                        "positive_i32(Some(before), \"interlinear_before\")?;",
+                        "non_negative_i32(Some(before), \"interlinear_before\")?;",
+                    ),
+                    (
+                        "\"measure\",\n                    \"interlinear_before\",",
+                        "\"measure\",",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "def recordedLength : Option JsonDatum → Bool\n  | none => true",
+                        "def recordedLength : Option JsonDatum → Bool\n  | none => false",
+                    ),
+                    (
+                        "| some (.number value) => (positiveUnit (some value)).isSome",
+                        "| some (.number value) => true",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

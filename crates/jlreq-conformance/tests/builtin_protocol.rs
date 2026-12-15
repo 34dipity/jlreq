@@ -5286,6 +5286,34 @@ fn wire_document_rechecks_endnotes_across_columns_pages_and_footnotes() {
 }
 
 #[test]
+fn wire_document_rechecks_interlinear_space_in_paginated_rows() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        let page = page_mark(mode, 0, 3, 1);
+        let mut record = checked_document_record("recorded-before", &page).expect("interlinear");
+        assert_eq!(
+            record["expected"]["lines"][0]["interlinear_before"],
+            json!(3)
+        );
+        for value in [
+            json!(0),
+            json!(-1),
+            json!(2147483648_i64),
+            Value::Null,
+            json!("1"),
+            json!(true),
+        ] {
+            record["expected"]["lines"][0]["interlinear_before"] = value;
+            check_record_failure(
+                "recorded-before",
+                &record.to_string(),
+                "invalid expected response",
+            )
+            .expect("invalid interlinear space");
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
