@@ -5314,6 +5314,72 @@ fn page_sequence_carries_sidenotes_ahead_of_marks_on_the_following_spread() {
 }
 
 #[test]
+fn page_sequence_finishes_sidenotes_before_a_forced_page_or_recto() {
+    use jlreq_core::{
+        BlockExtent, BlockHeading, FootnotePlacement, HeadingStart, InlineExtent, PageGrid,
+        PagePlan,
+    };
+    let grid = PageGrid::new(1_000, 4, 2, 1).expect("grid");
+    let cell = InlineExtent::from_units;
+    let style = Style::default();
+    let line = Paragraph::builder(
+        shaped("日", Frame::FullEm, 1_000).expect("text"),
+        cell(4_000),
+    )
+    .writing_mode(WritingMode::VerticalRl)
+    .build()
+    .expect("one line");
+    let row = (cell(700), BlockExtent::from_units(600));
+    for (boundary, count, leaf) in [
+        (HeadingStart::Page, 1, 3),
+        (HeadingStart::Page, 2, 4),
+        (HeadingStart::Recto, 2, 5),
+        (HeadingStart::Verso, 2, 4),
+    ] {
+        let heading = BlockHeading::new(1).expect("one line").with_start(boundary);
+        let plan = PagePlan::new(grid)
+            .with_heading(3, heading)
+            .expect("heading")
+            .with_sidenote(2, 0, &vec![row; count])
+            .expect("last mark");
+        let layout = Composer::new()
+            .compose_page_sequence(&[(&line, &style); 5], &plan)
+            .expect("section");
+        let notes = layout[2].sidenotes();
+        assert_eq!(notes.len(), count);
+        for (i, (id, part)) in notes.iter().enumerate() {
+            let FootnotePlacement::Note {
+                index,
+                position,
+                rule,
+            } = *part
+            else {
+                panic!("expected a note line")
+            };
+            let (page, x, edge) = if i == 0 {
+                (2, 98, 999)
+            } else {
+                (3, 1_098, 1_999)
+            };
+            assert_eq!(
+                (*id, index, position.page(), position.column()),
+                (0, i, page, 0)
+            );
+            assert_eq!(position.origin().coordinates(), (x, 500));
+            assert_eq!(rule.map(|r| r.coordinates()), Some((edge, 0)));
+        }
+        assert_eq!(
+            layout
+                .iter()
+                .map(|p| p.positions()[0].page())
+                .collect::<Vec<_>>(),
+            [1, 1, 2, leaf, leaf],
+            "{boundary:?} {count}"
+        );
+    }
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
