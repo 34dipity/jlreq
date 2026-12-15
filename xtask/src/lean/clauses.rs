@@ -1693,6 +1693,18 @@ mod tests {
         (
             "4.1.10",
             0,
+            "only two lines of kihon-hanmen are left for the heading",
+            "three lines remain",
+        ),
+        (
+            "4.1.10",
+            1,
+            "2行分の領域で配置する方法もある",
+            "1行で配置する",
+        ),
+        (
+            "4.1.10",
+            0,
             "up to six characters should be one line",
             "up to seven characters should be one line",
         ),

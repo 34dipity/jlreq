@@ -4754,6 +4754,72 @@ fn page_sequence_centers_cut_in_rows_and_restores_the_full_measure() {
 }
 
 #[test]
+fn page_sequence_keeps_the_cut_in_on_one_page_and_allows_a_compact_foot() {
+    use jlreq_core::{BlockExtent, InlineExtent, InlineHeading, PageGrid, PagePlan};
+    let cell = InlineExtent::from_units;
+    let grid = PageGrid::new(1_000, 14, 4, 1)
+        .expect("page")
+        .with_gaps(BlockExtent::from_units(500), cell(0))
+        .expect("spacing");
+    let text = |s: &str| {
+        Paragraph::builder(shaped(s, Frame::FullEm, 1_000).expect("text"), cell(14_000))
+            .writing_mode(WritingMode::HorizontalTb)
+    };
+    let head = text("一二三四五六七")
+        .breaks([Break::allowed(12)])
+        .build()
+        .expect("two lines");
+    let body = text("甲乙")
+        .breaks([Break::mandatory(3)])
+        .build()
+        .expect("two body lines");
+    let style = Style::default();
+    let blocks = [(&body, &style), (&head, &style), (&body, &style)];
+    let cut = InlineHeading::cut_in();
+    let plan = |title| {
+        PagePlan::new(grid)
+            .with_inline_heading(1, title)
+            .expect("cut-in")
+    };
+    let mut composer = Composer::new();
+    let standard = composer
+        .compose_page_sequence(&blocks, &plan(cut))
+        .expect("next page");
+    assert_eq!(standard[1].positions()[0].page(), 2);
+    assert_eq!(standard[1].positions()[1].page(), 2);
+    assert_eq!(standard[2].positions()[0].page(), 2);
+    let compact = cut.with_compact_foot().expect("two rows at the foot");
+    let tight = composer
+        .compose_page_sequence(&blocks, &plan(compact))
+        .expect("same page");
+    assert_eq!(tight[1].positions()[0].page(), 1);
+    assert_eq!(tight[1].positions()[1].page(), 1);
+    assert_eq!(tight[1].positions()[0].origin().coordinates(), (500, 3_125));
+    assert_eq!(tight[1].positions()[1].origin().coordinates(), (500, 4_375));
+    assert_eq!(tight[2].measures(), [cell(8_000), cell(8_000)]);
+    assert_eq!(
+        tight[2].positions()[1].origin().coordinates(),
+        (6_000, 4_500)
+    );
+    let loose = compact
+        .with_cut_in_spacing(cell(0), BlockExtent::from_units(501))
+        .expect("explicit spacing");
+    let next = composer
+        .compose_page_sequence(&blocks, &plan(loose))
+        .expect("too tall for two");
+    assert_eq!(next[1].positions()[0].page(), 2);
+    assert_eq!(next[1].positions()[0].origin().coordinates(), (0, 749));
+    assert_eq!(next[2].measures(), [cell(9_000), cell(9_000)]);
+    cut.with_cut_in_spacing(cell(-1), BlockExtent::zero())
+        .expect_err("negative indent");
+    cut.with_cut_in_spacing(cell(0), BlockExtent::from_units(-1))
+        .expect_err("negative line gap");
+    InlineHeading::run_in()
+        .with_compact_foot()
+        .expect_err("run-in");
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
