@@ -2841,6 +2841,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.interlinear_cells"
+module = "Jlreq.PageGrid"
+statement = "(vertical : Bool) (em : Int) (before : Nat) (slot origin cell : Int × Int) : onPage vertical em (markedSlot vertical before slot) origin (if vertical then (cell.1 - before, cell.2) else (cell.1, cell.2 + before)) = onPage vertical em slot origin cell"
+type = "∀ (vertical : Bool) (em : Int) (before : Nat) (slot origin cell : Prod.{0, 0} Int Int), @Eq.{1} (Prod.{0, 0} Int Int) (Jlreq.PageGrid.onPage vertical em (Jlreq.PageGrid.markedSlot vertical before slot) origin (@ite.{1} (Prod.{0, 0} Int Int) (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) (@Prod.mk.{0, 0} Int Int (@HSub.hSub.{0, 0, 0} Int Int Int (@instHSub.{0} Int Int.instSub) (@Prod.fst.{0, 0} Int Int cell) (@Nat.cast.{0} Int instNatCastInt before)) (@Prod.snd.{0, 0} Int Int cell)) (@Prod.mk.{0, 0} Int Int (@Prod.fst.{0, 0} Int Int cell) (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@Prod.snd.{0, 0} Int Int cell) (@Nat.cast.{0} Int instNatCastInt before))))) (Jlreq.PageGrid.onPage vertical em slot origin cell)"
+model = "Jlreq.PageGrid.markedSlot"
+spec = "4.5.1"
+witness = "Jlreq.PageGrid.interlinear_cells_witness"
+rust = "at_page_point"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.interlinear_edge"
+module = "Jlreq.PageGrid"
+statement = "(vertical : Bool) (em : Int) (before : Nat) (slot origin : Int × Int) (visible : 0 < before) : if vertical then slot.1 + em < (onPage vertical em (markedSlot vertical before slot) origin origin).1 else (onPage vertical em (markedSlot vertical before slot) origin origin).2 < slot.2"
+type = "∀ (vertical : Bool) (em : Int) (before : Nat) (slot origin : Prod.{0, 0} Int Int) (visible : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) before), @ite.{1} Prop (@Eq.{1} Bool vertical Bool.true) (instDecidableEqBool vertical Bool.true) (@LT.lt.{0} Int Int.instLTInt (@HAdd.hAdd.{0, 0, 0} Int Int Int (@instHAdd.{0} Int Int.instAdd) (@Prod.fst.{0, 0} Int Int slot) em) (@Prod.fst.{0, 0} Int Int (Jlreq.PageGrid.onPage vertical em (Jlreq.PageGrid.markedSlot vertical before slot) origin origin))) (@LT.lt.{0} Int Int.instLTInt (@Prod.snd.{0, 0} Int Int (Jlreq.PageGrid.onPage vertical em (Jlreq.PageGrid.markedSlot vertical before slot) origin origin)) (@Prod.snd.{0, 0} Int Int slot))"
+model = "Jlreq.PageGrid.markedSlot"
+spec = "4.5.1"
+witness = "Jlreq.PageGrid.interlinear_edge_witness"
+rust = "at_page_point"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

@@ -38,6 +38,20 @@ impl Translation {
         Ok(Rect::from_components(x, y, r.width, r.height))
     }
 
+    fn interlinear(
+        edge: i32,
+        before: jlreq_core::BlockExtent,
+        vertical: bool,
+    ) -> Result<i32, LayoutError> {
+        let distance = crate::units::raw_block_extent(before);
+        if vertical {
+            edge.checked_add(distance)
+        } else {
+            edge.checked_sub(distance)
+        }
+        .ok_or_else(overflow)
+    }
+
     fn between(from: Fixed26_6, to: i32) -> Result<i64, LayoutError> {
         i64::from(to)
             .checked_sub(i64::from(from.raw()))
@@ -51,23 +65,33 @@ impl TextLine {
         position: jlreq_core::PagePosition,
         em: i32,
     ) -> Result<(), LayoutError> {
-        self.at_page_point(position.origin(), em)
+        self.at_page_point(position.origin(), em, position.interlinear_before())
     }
 
     pub(crate) fn at_page_point(
         &mut self,
         origin: jlreq_core::PagePoint,
         em: i32,
+        before: jlreq_core::BlockExtent,
     ) -> Result<(), LayoutError> {
         let (x, y) = origin.coordinates();
         let delta = match self.writing_mode {
-            WritingMode::HorizontalTb => Translation {
-                dx: i64::from(x),
-                dy: Translation::between(self.origin.y, y)?,
+            WritingMode::HorizontalTb => {
+                let y = Translation::interlinear(y, before, false)?;
+                Translation {
+                    dx: i64::from(x),
+                    dy: Translation::between(self.origin.y, y)?,
+                }
             },
-            WritingMode::VerticalRl => Translation {
-                dx: Translation::between(self.origin.x, x.checked_add(em).ok_or_else(overflow)?)?,
-                dy: i64::from(y),
+            WritingMode::VerticalRl => {
+                let x = Translation::interlinear(x, before, true)?;
+                Translation {
+                    dx: Translation::between(
+                        self.origin.x,
+                        x.checked_add(em).ok_or_else(overflow)?,
+                    )?,
+                    dy: i64::from(y),
+                }
             },
         };
         self.origin = delta.point(self.origin)?;

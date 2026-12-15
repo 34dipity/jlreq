@@ -2121,4 +2121,35 @@ private theorem mark_advance_witness :
     coveringLines (bandDepth 1000 400 0 0).2 1000 500 = 1 :=
   mark_advance 1000 500 400 (by decide) (by decide)
 
+/-- Translate the outer edge past the reading space without moving the body grid. -/
+def markedSlot (vertical : Bool) (before : Nat) (slot : Int × Int) : Int × Int :=
+  if vertical then (slot.1 + before, slot.2) else (slot.1, slot.2 - before)
+
+/-- Every cell displaced by an interlinear band returns to its unmarked page position. -/
+theorem interlinear_cells (vertical : Bool) (em : Int) (before : Nat) (slot origin cell : Int × Int) :
+    onPage vertical em (markedSlot vertical before slot) origin
+        (if vertical then (cell.1 - before, cell.2) else (cell.1, cell.2 + before)) =
+      onPage vertical em slot origin cell := by
+  cases vertical <;> simp [markedSlot, onPage] <;> omega
+
+/-- The first mark extends above the horizontal body or to the right of the vertical body. -/
+theorem interlinear_edge (vertical : Bool) (em : Int) (before : Nat) (slot origin : Int × Int)
+    (visible : 0 < before) :
+    if vertical then
+      slot.1 + em < (onPage vertical em (markedSlot vertical before slot) origin origin).1
+    else
+      (onPage vertical em (markedSlot vertical before slot) origin origin).2 < slot.2 := by
+  cases vertical <;> simp [markedSlot, onPage] <;> omega
+
+/-- A horizontal base stays put under a half-em mark. -/
+private theorem interlinear_cells_witness :
+    onPage false 16 (markedSlot false 8 (0, 24)) (0, 0) (16, 0 + 8) =
+      onPage false 16 (0, 24) (0, 0) (16, 0) :=
+  interlinear_cells false 16 8 (0, 24) (0, 0) (16, 0)
+
+/-- A right-hand mark extends past the edge of a vertical line. -/
+private theorem interlinear_edge_witness :
+    24 + 16 < (onPage true 16 (markedSlot true 8 (24, 0)) (0, 0) (0, 0)).1 :=
+  interlinear_edge true 16 8 (24, 0) (0, 0) (by decide)
+
 end Jlreq.PageGrid

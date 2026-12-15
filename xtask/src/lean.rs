@@ -6345,6 +6345,52 @@ mod tests {
     }
 
     #[test]
+    fn page_interlinear_coordinates_preserve_body_positions() {
+        grid_rejects(&[
+            (
+                "crates/jlreq/src/result/page_geometry.rs",
+                "position.interlinear_before()",
+                "jlreq_core::BlockExtent::zero()",
+            ),
+            (
+                "crates/jlreq/src/result/page_geometry.rs",
+                "edge.checked_add(distance)",
+                "edge.checked_sub(distance)",
+            ),
+            (
+                "crates/jlreq/src/result/page_geometry.rs",
+                "edge.checked_sub(distance)",
+                "edge.checked_add(distance)",
+            ),
+            (
+                "crates/jlreq/src/result/page_geometry.rs",
+                "interlinear(y, before, false)",
+                "interlinear(y, before, true)",
+            ),
+            (
+                "crates/jlreq/src/result/page_geometry.rs",
+                "interlinear(x, before, true)",
+                "interlinear(x, before, false)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/labels.rs",
+                "jlreq_core::BlockExtent::zero()",
+                "label.line.block_extent",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "(slot.1 + before, slot.2)",
+                "(slot.1 - before, slot.2)",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "(slot.1, slot.2 - before)",
+                "(slot.1, slot.2 + before)",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

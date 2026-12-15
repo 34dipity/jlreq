@@ -49,9 +49,11 @@ fn position(
     origin: Option<jlreq_core::PagePoint>,
 ) -> Result<Box<PageLabel>, LayoutError> {
     let depth = raw_block_extent(label.line.block_extent);
-    label
-        .line
-        .at_page_point(origin.ok_or_else(label_error)?, depth)?;
+    label.line.at_page_point(
+        origin.ok_or_else(label_error)?,
+        depth,
+        jlreq_core::BlockExtent::zero(),
+    )?;
     Ok(Box::new(label))
 }
 

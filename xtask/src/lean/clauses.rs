@@ -227,6 +227,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "bandDepth" => "from_bands",
         "lineOrigin" => "line_origin",
         "onPage" => "on_page",
+        "markedSlot" => "at_page_point",
         "afterTable" => "insert",
         "tableHeader" => "includes_header",
         "tableCount" => "fragment",
@@ -1603,11 +1604,12 @@ fn interlinear_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
             )
         },
     );
-    require(
-        "4.5.1",
-        "Jlreq.PageGrid.retained_bands",
-        "bandDepth",
-        |en, ja| {
+    for (name, model) in [
+        ("Jlreq.PageGrid.retained_bands", "bandDepth"),
+        ("Jlreq.PageGrid.interlinear_cells", "markedSlot"),
+        ("Jlreq.PageGrid.interlinear_edge", "markedSlot"),
+    ] {
+        require("4.5.1", name, model, |en, ja| {
             ordered_passages(
                 en,
                 ja,
@@ -1637,8 +1639,8 @@ fn interlinear_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
                     ),
                 ],
             )
-        },
-    );
+        });
+    }
 }
 
 fn reference_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
