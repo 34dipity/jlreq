@@ -8334,6 +8334,99 @@ mod tests {
     }
 
     #[test]
+    fn the_leading_table_rule_reaches_the_recorded_fragment_proof() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production document");
+        let file = "crates/jlreq-conformance/src/validation.rs";
+        let model = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree.text(file).expect("table flags").to_owned();
+        let terms = tree.text(model).expect("definitions").to_owned();
+        let field = "!flag(\"leading_rule\")?";
+        let predicate = "def rustMissingRule (leading : Bool) : Bool :=\n  !leading";
+        assert_eq!(source.matches(field).count(), 1);
+        tree.texts.insert(
+            file.to_owned(),
+            source.replace(field, "flag(\"leading_rule\")?"),
+        );
+        assert!(super::wire::check(&tree, &list).is_err());
+        assert_eq!(terms.matches(predicate).count(), 1);
+        tree.texts.insert(
+            model.to_owned(),
+            terms.replace(
+                predicate,
+                "def rustMissingRule (leading : Bool) : Bool :=\n  leading",
+            ),
+        );
+        super::wire::check(&tree, &list).expect("the reversed comparison must reach Lean");
+    }
+
+    #[test]
+    fn saved_table_and_illustration_checks_bind_their_fields_and_links() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "(start == 0) != previous.is_none()",
+                        "(start == 0) == previous.is_none()",
+                    ),
+                    ("(start > 0 && caption)", "(start > 0 || caption)"),
+                    (
+                        "(next.is_none() && !trailing)",
+                        "(next.is_some() && !trailing)",
+                    ),
+                    ("flag(\"header\")?;", "flag(\"caption\")?;"),
+                    (
+                        "range(required(data, \"rows\")?, \"table rows\")?",
+                        "offset_pair(required(data, \"rows\")?, \"table rows\")?",
+                    ),
+                    (
+                        "offset_pair(value, \"footnote continuation\").map(Some)",
+                        "range(value, \"footnote continuation\").map(Some)",
+                    ),
+                    ("validate_figure(figure)?;", "validate_table(figure)?;"),
+                    ("validate_table(table)?;", "validate_figure(table)?;"),
+                    (
+                        "offset(anchor.get(\"offset\"), \"anchor offset\")?;\n    enum_string(",
+                        "offset(anchor.get(\"offset\"), \"anchor offset\")? + 1;\n    enum_string(",
+                    ),
+                    (
+                        "\"inline-start\",\n            \"inline-end\",\n        ],\n    )?;\n    validate_size(required(data, \"size\")?)",
+                        "\"inline-start\",\n            \"inline\",\n        ],\n    )?;\n    validate_size(required(data, \"size\")?)",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    ("!rustMissingRule leading", "rustMissingRule leading"),
+                    ("decide (a > 0) == !first", "decide (a > 0) == first"),
+                    ("first == decide (a = 0)", "first != decide (a = 0)"),
+                    ("!last || flag", "last || flag"),
+                    (
+                        "(\"previous\",savedLink reader)",
+                        "(\"previous\",savedNull)",
+                    ),
+                    ("(\"header\",savedFlag)", "(\"header\",savedNull)"),
+                    (
+                        "\"inline-start\",\"inline-end\"",
+                        "\"inline-start\",\"after\"",
+                    ),
+                    ("(\"offset\",savedOrdinal)", "(\"offset\",savedNull)"),
+                    (
+                        "(\"illustration\",savedPicture reader)",
+                        "(\"illustration\",savedTable reader)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_blank_page_check_reaches_the_label_proof() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");
