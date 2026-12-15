@@ -45,8 +45,8 @@ main = do
   arguments <- getArgs
   case arguments of
     [libdir, output] -> runGhc (Just libdir) (extract output Nothing)
-    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata"] -> runGhc (Just libdir) (extract output (Just mode))
-    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata]"
+    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata","line-width"] -> runGhc (Just libdir) (extract output (Just mode))
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata|line-width]"
 
 extract :: FilePath -> Maybe String -> Ghc ()
 extract output readInput = do
@@ -75,7 +75,7 @@ extract output readInput = do
     Just mode -> do
       selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader mode
       case mode of
-        _ | mode `elem` ["json","decimal","metadata"] -> do
+        _ | mode `elem` ["json","decimal","metadata","line-width"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
           liftIO (either (fail . ("reader: " ++)) putStrLn (jsonChecks mode group))
         _ -> pure ()
@@ -121,7 +121,7 @@ reader mode entry = do
           _ -> Left "expected the record read as the first loop action"
   liftIO $ case checked of
     Left reason -> fail ("reader: " ++ reason)
-    Right _ | mode `elem` ["json","decimal","metadata"] -> pure ()
+    Right _ | mode `elem` ["json","decimal","metadata","line-width"] -> pure ()
     Right _ | mode == "framing" -> either (fail . ("reader: " ++)) putStrLn (chunkReader entry)
     Right (_,debit,end) | mode == "delivery" -> putStrLn ("deliver\t" ++ debit ++ "\t" ++ show end)
     Right (alphabet,_,_) -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
@@ -132,6 +132,7 @@ jsonChecks mode group = do
   valueGrammar group
   stringGrammar group
   rulePredicates group
+  lower <- recordedParagraph group
   width <- numberWidth group
   jsonTraversal group "Protocol.uniqueKeys"
   jsonTraversal group "Protocol.integerValues"
@@ -169,10 +170,11 @@ jsonChecks mode group = do
           limit <- jsonResult (unLoc diagnose) input parse
           order <- traverse (jsonGuard (unLoc diagnose) value) [first,second]
           unless (sort order == ["1","2"]) (Left "missing JSON guard")
-          case mode of
-            "metadata" | limit == "127", order == ["1","2"], width == "19" -> pure ("metadata\t" ++ presenceCode)
-            "decimal" | presenceCode == "1", limit == "127", order == ["1","2"] -> pure ("decimal\t" ++ width)
-            "json" | presenceCode == "1", width == "19" -> pure ("json\t" ++ limit ++ concatMap ('\t':) order)
+          case (mode,lower) of
+            ("line-width",_) | presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("line-width\t" ++ lower)
+            ("metadata","0") | limit == "127", order == ["1","2"], width == "19" -> pure ("metadata\t" ++ presenceCode)
+            ("decimal","0") | presenceCode == "1", limit == "127", order == ["1","2"] -> pure ("decimal\t" ++ width)
+            ("json","0") | presenceCode == "1", width == "19" -> pure ("json\t" ++ limit ++ concatMap ('\t':) order)
             _ -> Left "unexpected parser guard"
     _ -> Left "unsupported JSON validation sequence"
 
@@ -280,6 +282,293 @@ recordedFields (diagnose,fields) (version,body) expression = do
       skipped <- unguarded other
       expectRead "ordinary request" skipped (readPure (Primitive (qualified (getName unitDataCon)) []))
     _ -> Left "unexpected recording branch"
+
+-- | Recover a constructor equation and its wildcard fallback without losing the binders.
+recordedEquation :: HsGroup GhcRn -> String -> Int -> ReadTerm
+  -> Either String ([LPat GhcRn],GRHSs GhcRn (LHsExpr GhcRn))
+recordedEquation group function arity rejected =
+  case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == "Protocol." ++ function] of
+    [[L _ Match {m_pats=patterns,m_grhss=rhs},L _ Match {m_pats=others,m_grhss=fallback}]]
+      | length (unLoc patterns) == arity, length (unLoc others) == arity
+      , all wildcard (unLoc others) -> do
+          other <- unguarded fallback
+          expectRead (function ++ " fallback") other rejected
+          pure (unLoc patterns,rhs)
+    _ -> Left ("unexpected cases for " ++ function)
+  where
+    wildcard (L _ (WildPat _)) = True
+    wildcard _ = False
+
+-- | Preserve the resolved comparison in a single guarded equation.
+recordedGuard :: String -> GRHSs GhcRn (LHsExpr GhcRn) -> ReadTerm -> ReadTerm -> Either String ()
+recordedGuard label GRHSs {grhssGRHSs=alternatives,grhssLocalBinds=EmptyLocalBinds _} predicate result =
+  case NonEmpty.toList alternatives of
+    [L _ (GRHS _ [L _ (BodyStmt _ guardExpr _ _)] expression)] -> do
+      expectRead (label ++ " guard") guardExpr predicate
+      expectRead (label ++ " result") expression result
+    _ -> Left ("unsupported guard in " ++ label)
+recordedGuard label _ _ _ = Left ("unexpected local definitions in " ++ label)
+
+-- | Check the selectors of each typed field and the lookup used by the record traversal.
+recordedContainers :: HsGroup GhcRn -> Either String ()
+recordedContainers group = do
+  check "everyItem" "Array" (\test items -> foldable "all" [variable test,variable items])
+  check "oneOfNames" "StringValue" (\names label -> foldable "elem" [variable label,variable names])
+  check "exactFields" "Object" fieldsTest
+  (patterns,rhs) <- recordedEquation group "suiteOrdinal" 1 (readBoolean False)
+  case patterns of
+    [number] -> do
+      n <- constructorField "Protocol.Number" number >>= patternVariable
+      termBody <- unguarded rhs
+      expectRead "ordinal" termBody (comparisonTerm ">=" [variable n,Decimal "0"])
+    _ -> Left "missing ordinal"
+  where
+    foldable name = Primitive ("GHC.Internal.Data.Foldable." ++ name)
+    check function kind expected = do
+      (patterns,rhs) <- recordedEquation group function 2 (readBoolean False)
+      case patterns of
+        [parameter,argument] -> do
+          first <- patternVariable parameter
+          second <- constructorField ("Protocol." ++ kind) argument >>= patternVariable
+          termBody <- unguarded rhs
+          expectRead function termBody (expected first second)
+        _ -> Left ("missing arguments of " ++ function)
+    fieldsTest checks fields =
+      let len x = foldable "length" [variable x]
+          found = Primitive "GHC.Internal.List.lookup" [readParameter 0,variable fields]
+          verify = Primitive "GHC.Internal.Data.Maybe.maybe" [readBoolean False,readParameter 1,found]
+      in comparisonTerm "&&" [comparisonTerm "==" [len fields,len checks],
+                               foldable "all" [ReadPairLambda verify,variable checks]]
+
+-- | Resolve the two integer patterns and the relation supplied at the range call site.
+recordedOffsets :: HsGroup GhcRn -> Either String ()
+recordedOffsets group = do
+  (patterns,rhs) <- recordedEquation group "orderedOffsets" 2 (readBoolean False)
+  case patterns of
+    [parameter,argument] -> do
+      relation <- patternVariable parameter
+      pair <- constructorField "Protocol.Array" argument
+      case unLoc pair of
+        ListPat _ [a,b] -> do
+          start <- constructorField "Protocol.Number" a >>= patternVariable
+          stop <- constructorField "Protocol.Number" b >>= patternVariable
+          let lower = comparisonTerm "<=" [Decimal "0",variable start]
+              ordered = comparisonTerm "<=" [variable start,variable stop]
+              finalCheck = Bound relation [variable start,variable stop]
+          termBody <- unguarded rhs
+          expectRead "offset bounds" termBody (comparisonTerm "&&" [lower,comparisonTerm "&&" [ordered,finalCheck]])
+        _ -> Left "expected exactly two offsets"
+    _ -> Left "missing order relation"
+
+-- | Preserve the inclusive integer interval and the single-character requirement.
+recordedScalars :: HsGroup GhcRn -> Either String ()
+recordedScalars group = do
+  (patterns,rhs) <- recordedEquation group "integer" 3 (failure "Expected an integer within the allowed range.")
+  case patterns of
+    [lo,hi,number] -> do
+      low <- patternVariable lo
+      high <- patternVariable hi
+      value <- constructorField "Protocol.Number" number >>= patternVariable
+      let within = comparisonTerm "&&" [comparisonTerm "<=" [variable low,variable value],
+                                       comparisonTerm "<=" [variable value,variable high]]
+      recordedGuard "integer" rhs within (success value)
+    _ -> Left "missing integer bounds"
+  measure "positive" "1"
+  measure "nonNegative" "0"
+  (chars,guarded) <- recordedEquation group "scalarValue" 1 (failure "Expected one Unicode scalar.")
+  case chars of
+    [symbol] -> do
+      list <- constructorField "Protocol.StringValue" symbol
+      case unLoc list of
+        ListPat _ [item] -> do
+          c <- patternVariable item
+          recordedGuard "scalar" guarded (protocolTerm "scalar" [variable c]) (success c)
+        _ -> Left "expected one scalar"
+    _ -> Left "missing symbol"
+  where
+    failure reason = Primitive "GHC.Internal.Data.Either.Left" [Message reason]
+    success name = Primitive "GHC.Internal.Data.Either.Right" [variable name]
+    measure name low = do
+      (_,termBody) <- functionBodyNamed group ("Protocol." ++ name) 0
+      expectRead name termBody (protocolTerm "integer" [Decimal low,Decimal "2147483647"])
+
+-- | Resolve a required member or reject the lookup before invoking the field parser.
+recordedLookup :: String -> Name -> ReadTerm -> Name -> ReadTerm
+recordedLookup reason key check fields =
+  let missing = Primitive "GHC.Internal.Data.Either.Left" [baseTerm "++" [Message reason,variable key]]
+      found = Primitive "GHC.Internal.List.lookup" [variable key,variable fields]
+  in Primitive "GHC.Internal.Data.Maybe.maybe" [missing,check,found]
+
+-- | Sizes reuse the request object reader and its positive unit parser.
+recordedSize :: HsGroup GhcRn -> Either String ()
+recordedSize group = do
+  let failure = Primitive "GHC.Internal.Data.Either.Left" [Message "Expected an object."]
+  (patterns,rhs) <- recordedEquation group "object" 2 failure
+  case patterns of
+    [names,object] -> do
+      allowed <- patternVariable names
+      fields <- constructorField "Protocol.Object" object >>= patternVariable
+      let key = Primitive "GHC.Internal.Data.Tuple.fst" []
+          member = baseTerm "." [ReadSection (variable allowed),key]
+          allKeys = Primitive "GHC.Internal.Data.Foldable.all" [member,variable fields]
+      actions <- readerStatements <$> unguarded rhs
+      case actions of
+        [BodyStmt _ test _ _,LastStmt _ result _ _] -> do
+          expectRead "size keys" test (protocolTerm "ensure" [allKeys,Message "Unknown object field."])
+          expectRead "size object" result (readPure (variable fields))
+        _ -> Left "missing size object guard"
+    _ -> Left "missing allowed keys"
+  (required,lookupBody) <- functionBodyNamed group "Protocol.required" 3
+  case required of
+    [key,check,fields] -> expectRead "required field" lookupBody (recordedLookup "Missing field: " key (variable check) fields)
+    _ -> Left "missing required field"
+  (arguments,body) <- functionBodyNamed group "Protocol.size" 1
+  steps <- parserSteps body
+  case (arguments,steps) of
+    ([value],[BindStmt _ fieldPattern object,LastStmt _ result _ _]) -> do
+      fields <- patternVariable fieldPattern
+      let positive key = protocolTerm "required" [Message key,protocolTerm "positive" [],variable fields]
+          first = readMap (Primitive "Model.Size" []) (positive "inline")
+      expectRead "size members" object (protocolTerm "object" [ReadList [Message "inline",Message "block"],variable value])
+      expectRead "two positive dimensions" result (baseTerm "<*>" [first,positive "block"])
+    _ -> Left "unexpected size parser"
+
+-- | Accept a frame only through the three names in the resolved table.
+recordedFrame :: HsGroup GhcRn -> Either String ()
+recordedFrame group = do
+  let failure = Primitive "GHC.Internal.Data.Either.Left" [Message "Expected a string."]
+  (patterns,rhs) <- recordedEquation group "stringValue" 1 failure
+  case patterns of
+    [string] -> do
+      name <- constructorField "Protocol.StringValue" string >>= patternVariable
+      body <- unguarded rhs
+      expectRead "string value" body (Primitive "GHC.Internal.Data.Either.Right" [variable name])
+    _ -> Left "missing string value"
+  (arguments,body) <- functionBodyNamed group "Protocol.enum" 2
+  steps <- parserSteps body
+  case (arguments,steps) of
+    ([choices,value],[BindStmt _ key text,LastStmt _ result _ _]) -> do
+      name <- patternVariable key
+      let right = Primitive "GHC.Internal.Data.Either.Right" []
+      expectRead "enum string" text (protocolTerm "stringValue" [variable value])
+      expectRead "enum member" result (recordedLookup "Unknown enum value: " name right choices)
+    _ -> Left "unexpected enumeration parser"
+  (_,table) <- functionBodyNamed group "Protocol.frame" 0
+  let entry key constructor = ReadPair (Message key) (Primitive ("Model." ++ constructor) [])
+      frames = [entry "full-em" "FullEm",entry "proportional" "Proportional",entry "half-em" "HalfEm"]
+  expectRead "recorded frames" table (protocolTerm "enum" [ReadList frames])
+
+-- | Keep each recorded key with the predicate to which the value flows.
+predicateFields :: [(String,ReadTerm)] -> ReadTerm
+predicateFields fields = ReadList [ReadPair (Message key) check | (key,check) <- fields]
+
+recordedObject :: [(String,ReadTerm)] -> [ReadTerm] -> ReadTerm
+recordedObject fields args = protocolTerm "exactFields" (predicateFields fields : args)
+
+recordedName :: String -> ReadTerm
+recordedName name = protocolTerm name []
+
+recordedChoice :: [String] -> ReadTerm
+recordedChoice names = protocolTerm "oneOfNames" [ReadList (map Message names)]
+
+recordedItems :: String -> ReadTerm
+recordedItems name = protocolTerm "everyItem" [recordedName name]
+
+recordedOrder :: String -> ReadTerm
+recordedOrder op = protocolTerm "orderedOffsets" [comparisonTerm op []]
+
+recordedMeasure :: ReadTerm -> ReadTerm
+recordedMeasure check = baseTerm "." [Primitive "GHC.Internal.Data.Either.isRight" [],check]
+
+recordedSigned, recordedLength, recordedNumber :: ReadTerm
+recordedSigned = recordedMeasure (protocolTerm "integer" [numberTerm "negate" [Decimal "2147483648"],Decimal "2147483647"])
+recordedLength = recordedMeasure (recordedName "nonNegative")
+recordedNumber = recordedName "suiteOrdinal"
+
+-- | Check the shared field list and the singleton alternatives for the origin.
+recordedPlacement :: HsGroup GhcRn -> Either String ()
+recordedPlacement group = do
+  (_,placement) <- functionBodyNamed group "Protocol.placementFields" 0
+  expectRead "placement" placement (predicateFields
+    [("inline",recordedSigned),("block",recordedSigned),("size",recordedMeasure (recordedName "size")),
+     ("advance",recordedLength),("writing_mode",recordedChoice ["horizontal-tb","vertical-rl"]),
+     ("transform",recordedChoice ["identity","rotate-clockwise","tate-chu-yoko"])])
+  (_,cluster) <- functionBodyNamed group "Protocol.suiteCluster" 0
+  let alternative key = recordedObject [(key,recordedNumber)] [readParameter 0]
+      origin = ReadLambda 1 (comparisonTerm "||" [alternative "cluster",alternative "construct"])
+      extra = predicateFields [("origin",origin),("frame",recordedMeasure (recordedName "frame")),
+                              ("range",recordedOrder "<")]
+      fields = baseTerm "++" [extra,recordedName "placementFields"]
+  expectRead "recorded cluster" cluster (baseTerm "$" [recordedName "exactFields",fields])
+
+-- | Select the empty range only when the symbol is not the null literal.
+recordedAttachment :: HsGroup GhcRn -> Either String ()
+recordedAttachment group = do
+  (patterns,rhs) <- recordedEquation group "suiteAttachment" 1 (readBoolean False)
+  body <- unguarded rhs
+  case (patterns,stripExpression (unLoc body)) of
+    ([L _ (AsPat _ value object)],HsLet _ local result) -> do
+      fields <- constructorField "Protocol.Object" object >>= patternVariable
+      bindings <- parserBindings local
+      unless (length bindings == 2) (Left "unexpected symbol helpers")
+      repeated <- parserHelper bindings "repeatedMark"
+      symbol <- parserHelper bindings "symbolOk"
+      case (repeated,symbol) of
+        ((flag,[],test),(check,[arg],validation)) -> do
+          let none = recordedName "Null"
+              present = Primitive "GHC.Internal.Maybe.Just" [none]
+              mark = Primitive "GHC.Internal.Data.Either.isRight" [protocolTerm "scalarValue" [variable arg]]
+              valid = comparisonTerm "||" [comparisonTerm "==" [variable arg,none],mark]
+              order = Branch (variable flag) (comparisonTerm "==" []) (comparisonTerm "<" [])
+              extra = predicateFields [("construct",recordedNumber),("range",protocolTerm "orderedOffsets" [order]),
+                                      ("symbol",variable check)]
+              members = baseTerm "++" [extra,recordedName "placementFields"]
+          expectRead "symbol presence" test (comparisonTerm "/=" [envelopeMember fields "symbol",present])
+          expectRead "symbol value" validation valid
+          expectRead "recorded attachment" result (protocolTerm "exactFields" [members,variable (unLoc value)])
+        _ -> Left "unexpected symbol predicate"
+    _ -> Left "missing attachment object"
+
+-- | Check both alternatives and recover the minimum allowed inline extent.
+recordedParagraph :: HsGroup GhcRn -> Either String String
+recordedParagraph group = do
+  recordedContainers group
+  recordedOffsets group
+  recordedScalars group
+  recordedSize group
+  recordedFrame group
+  recordedPlacement group
+  recordedAttachment group
+  (_,trim) <- functionBodyNamed group "Protocol.suiteTrim" 0
+  expectRead "recorded trim" trim (recordedObject
+    [("cluster",recordedNumber),("amount",recordedLength),("side",recordedChoice ["before","after"]),
+     ("rule",recordedName "hasText")] [])
+  (_,diagnostic) <- functionBodyNamed group "Protocol.suiteDiagnostic" 0
+  let range = ReadLambda 1 (comparisonTerm "||"
+        [comparisonTerm "==" [readParameter 0,recordedName "Null"],
+         protocolTerm "orderedOffsets" [comparisonTerm "<" [],readParameter 0]])
+  expectRead "recorded diagnostic" diagnostic (recordedObject
+    [("code",recordedName "hasText"),("jlreq",recordedName "hasText"),
+     ("severity",recordedChoice ["info","warning","error"]),("range",range)] [])
+  (args,response) <- functionBodyNamed group "Protocol.suiteResponse" 1
+  case args of
+    [value] -> do
+      let success = recordedObject
+            [("lines",recordedItems "suiteLine"),("diagnostics",recordedItems "suiteDiagnostic")] [variable value]
+          refusal = recordedObject
+            [("code",recordedChoice ["input.break-inside-construct"]),("range",recordedOrder "<=")] []
+          rejected = recordedObject [("refusal",refusal)] [variable value]
+      expectRead "recorded response" response (comparisonTerm "||" [success,rejected])
+    _ -> Left "missing recorded response"
+  (_,line) <- functionBodyNamed group "Protocol.suiteLine" 0
+  actual <- readTerm line
+  let row width = recordedObject
+        [("range",recordedOrder "<"),("inline_origin",recordedSigned),("block_origin",recordedSigned),
+         ("inline_extent",width),("block_extent",recordedLength),("clusters",recordedItems "suiteCluster"),
+         ("attachments",recordedItems "suiteAttachment"),("trims",recordedItems "suiteTrim")] []
+  if actual == row recordedLength then pure "0"
+  else if actual == row (recordedMeasure (recordedName "positive")) then pure "1"
+  else Left "unsupported line checks"
 
 -- | Recover the nonempty string test and the exact set cardinality comparison.
 rulePredicates :: HsGroup GhcRn -> Either String ()
@@ -909,6 +1198,7 @@ data ReadTerm
   | Branch ReadTerm ReadTerm ReadTerm | Triple ReadTerm ReadTerm ReadTerm | Delimiter String
   | ReadChar Char | ReadPair ReadTerm ReadTerm | ReadList [ReadTerm] | ReadSection ReadTerm
   | ReadLambda Int ReadTerm | ReadParameter Int [ReadTerm] | StringItems ReadTerm
+  | ReadPairLambda ReadTerm
   deriving Eq
 
 readTerm :: LHsExpr GhcRn -> Either String ReadTerm
@@ -923,7 +1213,7 @@ readWithin scope value
   | otherwise = case body of
       HsLit _ (HsChar _ c) -> pure (ReadChar c)
       HsOverLit _ OverLit {ol_ext=OverLitRn False from,ol_val=HsIntegral literal}
-        | unLoc from == fromIntegerName, il_value literal `elem` [9223372036854775807,9223372036854775808] ->
+        | unLoc from == fromIntegerName, il_value literal `elem` [2147483648,9223372036854775807,9223372036854775808] ->
             pure (Decimal (show (il_value literal)))
       NegApp _ magnitude (SyntaxExprRn (HsVar _ minus)) ->
         apply (unWithUserRdr (unLoc minus)) <$> traverse nested [magnitude]
@@ -939,9 +1229,15 @@ readWithin scope value
       ExplicitTuple _ [Present _ a,Present _ b,Present _ c] Boxed -> Triple <$> nested a <*> nested b <*> nested c
       HsLam _ LamSingle (MG _ alternatives)
         | [L _ Match {m_pats=parameters,m_grhss=rhs}] <- unLoc alternatives -> do
-            names <- traverse patternVariable (unLoc parameters)
             expression <- unguarded rhs
-            ReadLambda (length names) <$> readWithin (names ++ scope) expression
+            case unLoc parameters of
+              [L _ (TuplePat _ [a,b] Boxed)] -> do
+                left <- patternVariable a
+                right <- patternVariable b
+                ReadPairLambda <$> readWithin (left:right:scope) expression
+              _ -> do
+                names <- traverse patternVariable (unLoc parameters)
+                ReadLambda (length names) <$> readWithin (names ++ scope) expression
       XExpr ExpandedThingRn {xrn_orig=OrigExpr original,xrn_expanded=expanded}
         | SectionR _ operator literal <- original
         , Just (section,[resolved,operand]) <- applicationView expanded
@@ -955,6 +1251,7 @@ readWithin scope value
                 unless (before == after) (Left "expanded membership section differs")
                 case before of
                   Message _ -> pure (ReadSection before)
+                  Bound _ [] -> pure (ReadSection before)
                   ReadList keys | all isKey keys -> pure (ReadSection before)
                   _ -> Left "expected a string or a list of field names"
               _ -> Left "unsupported reader section"

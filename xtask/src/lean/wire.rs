@@ -4880,8 +4880,12 @@ def savedTrim (reader : SavedReader) : SavedCheck :=
   savedRecord reader [("cluster",savedOrdinal),("amount",savedMeasure reader .extent),
     ("side",savedChoice ["before","after"]),("rule",hasRuleText)]
 
+def haskellInlineExtent : SavedMeasure :=
+  .extent
+
 def savedWidth : SavedReader → SavedCheck
   | .rust => savedMeasure .rust WIDTH
+  | .haskell => savedMeasure .haskell haskellInlineExtent
   | reader => savedMeasure reader .extent
 
 def savedLine (reader : SavedReader) : SavedCheck :=

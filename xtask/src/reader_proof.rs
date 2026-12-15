@@ -30,6 +30,7 @@ pub(crate) enum Reader {
     HaskellJson,
     HaskellWidth,
     HaskellPair,
+    HaskellLine,
     OcamlJson,
     OcamlWidth,
     OcamlPair,
@@ -61,6 +62,26 @@ const RACKET_PAIR: (&str, &str, &str) = (
     "def racketMismatch (expected rules : Bool) : Bool :=\n",
     "theorem racket_pair ",
 );
+
+const HASKELL_LINE: (&str, &str, &str) = (
+    "line-width",
+    "def haskellInlineExtent : SavedMeasure :=\n",
+    "private theorem same_width ",
+);
+
+const HASKELL_WIDTH: (&str, &str, &str) = (
+    "decimal",
+    "def haskellWidth : Nat :=\n",
+    "theorem haskell_decimal ",
+);
+
+fn extent_test(value: &str) -> io::Result<String> {
+    match value {
+        "0" => Ok("  .extent".to_owned()),
+        "1" => Ok("  .dimension".to_owned()),
+        _ => Err(invalid("expected one line width bound")),
+    }
+}
 
 fn metadata_test(reader: Reader, operator: &str) -> io::Result<String> {
     match (reader, operator) {
@@ -101,13 +122,10 @@ impl Reader {
                 "theorem ocaml_json ",
             ),
             Self::HaskellPair => HASKELL_PAIR,
+            Self::HaskellLine => HASKELL_LINE,
             Self::OcamlPair => OCAML_PAIR,
             Self::RacketPair => RACKET_PAIR,
-            Self::HaskellWidth => (
-                "decimal",
-                "def haskellWidth : Nat :=\n",
-                "theorem haskell_decimal ",
-            ),
+            Self::HaskellWidth => HASKELL_WIDTH,
             Self::HaskellJson => (
                 "json",
                 "def haskellJson : JsonOrder :=\n",
@@ -174,6 +192,7 @@ impl Reader {
             | Self::HaskellJson
             | Self::HaskellWidth
             | Self::HaskellPair
+            | Self::HaskellLine
             | Self::OcamlPair
             | Self::RacketPair
             | Self::OcamlJson
@@ -189,7 +208,7 @@ impl Reader {
         }
     }
 
-    fn expression(self, output: &str) -> io::Result<String> {
+    fn operands(self, output: &str) -> io::Result<(Vec<String>, bool)> {
         let row = output
             .strip_suffix('\n')
             .ok_or_else(|| invalid("incomplete reader program"))?;
@@ -212,6 +231,11 @@ impl Reader {
         if operands.is_empty() {
             return Err(invalid("missing reader operands"));
         }
+        Ok((operands, ties))
+    }
+
+    fn expression(self, output: &str) -> io::Result<String> {
+        let (operands, ties) = self.operands(output)?;
         let values = operands.join(", ");
         Ok(match self {
             Self::HaskellChunks => {
@@ -223,6 +247,7 @@ impl Reader {
                     .map_err(|error| invalid(error.to_string()))?;
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
             },
+            Self::HaskellLine => extent_test(&values)?,
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values)?,
             Self::HaskellWidth | Self::OcamlWidth | Self::RacketWidth => {
                 let [limit] = operands.as_slice() else {
@@ -272,6 +297,11 @@ impl Reader {
 
     fn counterexample(self, report: &str) -> bool {
         match self {
+            Self::HaskellLine => {
+                report.contains("SavedMeasure.dimension")
+                    && report.contains("SavedMeasure.extent")
+                    && report.contains("same_measure")
+            },
             Self::HaskellChunks => {
                 report.contains("is false") || report.contains("a possible counterexample")
             },
