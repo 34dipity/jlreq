@@ -5093,6 +5093,49 @@ fn page_sequence_keeps_interlinear_annotations_out_of_the_cell_advance() {
 }
 
 #[test]
+fn page_sequence_sets_a_marked_heading_on_the_body_grid() {
+    use jlreq_core::{BlockHeading, InlineExtent, InlineHeading, PageGrid, PagePlan};
+    let grid = PageGrid::new(1_000, 6, 4, 1).expect("page");
+    let style = Style::default();
+    let mut composer = Composer::new();
+    for mode in [WritingMode::VerticalRl, WritingMode::HorizontalTb] {
+        let build = |text: &str| {
+            Paragraph::builder(
+                shaped(text, Frame::FullEm, 1_000).expect("text"),
+                InlineExtent::from_units(6_000),
+            )
+            .writing_mode(mode)
+        };
+        let title = build("章題")
+            .constructs([Construct::emphasis_dots(0..6, '・')])
+            .build()
+            .expect("heading");
+        let body = build("本文").build().expect("body");
+        for (plan, kind) in [
+            PagePlan::new(grid)
+                .with_heading(0, BlockHeading::new(1).expect("one slot"))
+                .expect("block"),
+            PagePlan::new(grid)
+                .with_inline_heading(0, InlineHeading::run_in())
+                .expect("run-in"),
+        ]
+        .into_iter()
+        .zip(["block heading", "run-in heading"])
+        {
+            let pages = composer
+                .compose_page_sequence(&[(&title, &style), (&body, &style)], &plan)
+                .expect(kind);
+            let mark = pages[0].positions()[0];
+            assert_eq!(
+                mark.origin(),
+                grid.position(mode, 0, 0).expect("first").origin()
+            );
+            assert_eq!(mark.interlinear_before().units(), 500);
+        }
+    }
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
