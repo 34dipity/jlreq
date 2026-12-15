@@ -4860,4 +4860,20 @@ private theorem margin_notes_witness :
       [true, false] ⊆ [true] :=
   margin_notes true [true, false]
 
+/-- Check the outer coordinate before deciding whether this line carries a separator. -/
+def recordedSideEdge (limit left depth : Nat) : Bool :=
+  if depth == 0 then false else decide (left + depth ≤ limit)
+
+/-- Every sidenote line has positive depth and fits within the coordinate limit. -/
+theorem sidenote_edge (limit left depth : Nat) :
+    recordedSideEdge limit left depth = true ↔ 0 < depth ∧ left + depth ≤ limit := by
+  unfold recordedSideEdge
+  split <;> simp_all <;> omega
+
+/-- A continuation can reach the last coordinate exactly. -/
+private theorem sidenote_edge_witness :
+    recordedSideEdge 2147483647 2147483641 6 = true ↔
+      0 < 6 ∧ 2147483641 + 6 ≤ 2147483647 :=
+  sidenote_edge 2147483647 2147483641 6
+
 end Jlreq.Wire

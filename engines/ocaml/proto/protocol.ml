@@ -243,6 +243,9 @@ module Expected = struct
              else
                let rule = field note "rule" in
                require (Option.fold ~none:true ~some:(fun p -> Bool.equal p.side side) margin);
+               if side then
+                 require (positive (field data "block_extent") &&
+                          Int64.add (raw row "x") (raw data "block_extent") <= 2147483647L);
                require (if moved then separator side row data rule else Json.is_null rule));
             (match prior with
             | Some p when String.equal p.key key ->

@@ -296,6 +296,7 @@ recordedRow state@(marks,body,ids,margin,ending) (Object row) = do
             rule <- lookup "rule" fields
             Number x <- lookup "x" row
             Number extent <- lookup "block_extent" line
+            guard (not side || (extent > 0 && x + extent <= 2147483647))
             let ruleCheck = if side then recordedSideRule (x+extent) else recordedRule top
             guard (length fields == 4 && (if first then ruleCheck rule else rule == Null))
           case prior of

@@ -288,6 +288,9 @@
   (define moved? (not (and prior (equal? (note-part-at prior) at))))
   (check-record (or end? (not prior) (eq? (note-part-side prior) side?)))
   (check-record (and (recorded-anchor mark) (recorded-address back) (recorded-address next)))
+  (when side?
+    (define depth (result-index line 'block_extent))
+    (check-record (and (positive? depth) (<= (+ (result-index row 'x) depth) 2147483647))))
   (if (and moved? (not end?))
       (check-record
        (and ((recorded-fields (cons 'x recorded-length) (cons 'y recorded-length)

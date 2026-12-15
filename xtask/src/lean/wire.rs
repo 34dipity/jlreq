@@ -101,6 +101,7 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("note_origin", "verify_link"),
         ("recorded_length", "validate_document_rows"),
         ("margin_notes", "record"),
+        ("sidenote_edge", "record"),
         ("token_range", "number_syntax"),
         ("token_zero", "read_number"),
         ("number_priority", "parse_json"),
@@ -3636,7 +3637,10 @@ fn recorded_pages(model: &Definitions, production: &str) -> Result<(), Error> {
 }
 
 const LEAVES: &str =
-    "def recordedMargins (previous : Option Bool) : List Bool → Bool
+    "def recordedSideEdge (limit left depth : Nat) : Bool :=
+  if depth == 0 then false else decide (left + depth ≤ limit)
+
+def recordedMargins (previous : Option Bool) : List Bool → Bool
   | [] => true
   | kind :: rest =>
     if previous.any (fun seen => seen MIXED kind) then false
