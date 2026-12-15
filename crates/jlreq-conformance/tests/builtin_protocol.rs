@@ -3843,6 +3843,93 @@ fn wire_document_starts_a_heading_after_a_reserved_column() {
 }
 
 #[test]
+fn wire_document_shares_run_in_headings_with_the_last_body_line() {
+    for (mode, direction, cross) in [("horizontal-tb", "x", "y"), ("vertical-rl", "y", "x")] {
+        let mut request = page_request(mode, [8, 4, 2, 1], [4, 0]);
+        let mut title = wrap_paragraph(2);
+        title["id"] = json!("title");
+        title["kind"] = json!("run-in-heading");
+        let mut body = wrap_paragraph(5);
+        body["text"]["breaks"] = json!([{"offset":3,"kind":"mandatory"}]);
+        request["blocks"] = json!([one_cell("front"), title, body]);
+        let output = document_body("run-in-last", &request).expect("shared line");
+        let lines = output["lines"].as_array().expect("rows");
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[1]["block_id"], "title");
+        assert_eq!(lines[2]["block_id"], "p");
+        assert_eq!(lines[2]["page"], 1);
+        assert_eq!(lines[1][cross], lines[2][cross]);
+        assert_eq!(lines[2][direction], 24);
+        assert_eq!(lines[2]["measure"], 8);
+        assert_eq!(lines[2]["line"]["range"], json!([0, 3]));
+        assert_eq!(lines[3]["page"], 2);
+        assert_eq!(lines[3]["measure"], 32);
+        request["blocks"][1]["gap"] = json!(0);
+        let flush = document_body("run-in-no-gap", &request).expect("flush line");
+        assert_eq!(flush["lines"][2][direction], 16);
+        assert_eq!(flush["lines"][2]["measure"], 16);
+    }
+}
+
+#[test]
+fn wire_document_shares_cut_in_headings_with_two_or_three_body_lines() {
+    for (mode, direction, cross, first, second) in [
+        ("horizontal-tb", "x", "y", 7, 17),
+        ("vertical-rl", "y", "x", 29, 19),
+    ] {
+        let mut request = page_request(mode, [8, 16, 4, 1], [4, 0]);
+        let mut title = wrap_paragraph(7);
+        title["id"] = json!("head");
+        title["kind"] = json!("cut-in-heading");
+        let mut body = wrap_paragraph(4);
+        body["text"]["breaks"] = json!([{"offset":3,"kind":"mandatory"},{"offset":6,"kind":"mandatory"},{"offset":9,"kind":"mandatory"}]);
+        request["blocks"] = json!([title, body]);
+        let output = document_body("cut-in-three", &request).expect("three body lines");
+        let rows = output["lines"].as_array().expect("rows");
+        assert_eq!(rows.len(), 6);
+        assert_eq!(rows[0]["line"]["range"], json!([0, 12]));
+        assert_eq!(rows[1]["line"]["range"], json!([12, 21]));
+        assert_eq!(rows[0][cross], first);
+        assert_eq!(rows[1][cross], second);
+        assert_eq!(rows[0][direction], 4);
+        assert_eq!(rows[1][direction], 4);
+        for line in &rows[2..5] {
+            assert_eq!(line[direction], 48);
+            assert_eq!(line["measure"], 80);
+        }
+        assert_eq!(rows[5]["measure"], 128);
+        request["blocks"][0]["text"] = wrap_paragraph(5)["text"].clone();
+        let short = document_body("cut-in-two", &request).expect("two body lines");
+        assert_eq!(short["lines"][1]["measure"], 72);
+        assert_eq!(short["lines"][2]["measure"], 72);
+        assert_eq!(short["lines"][3]["measure"], 128);
+    }
+}
+
+#[test]
+fn wire_document_shares_cut_in_space_at_the_column_foot_by_request() {
+    let mut request = page_request("horizontal-tb", [8, 16, 4, 1], [4, 0]);
+    let mut title = wrap_paragraph(7);
+    title["id"] = json!("head");
+    title["kind"] = json!("cut-in-heading");
+    let mut body = wrap_paragraph(2);
+    body["text"]["breaks"] = json!([{"offset":3,"kind":"mandatory"}]);
+    request["blocks"] = json!([one_cell("one"), one_cell("two"), title, body]);
+    let moved = document_body("cut-in-move", &request).expect("next page");
+    assert_eq!(moved["lines"][2]["page"], 2);
+    request["blocks"][2]["compact_foot"] = json!(true);
+    request["blocks"][2]["spacing"] = json!({"indent":0,"line_gap":4});
+    let kept = document_body("cut-in-foot", &request).expect("at the foot");
+    let rows = kept["lines"].as_array().expect("lines");
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[2]["page"], 1);
+    assert_eq!(rows[2]["y"], 24);
+    assert_eq!(rows[3]["y"], 36);
+    assert_eq!(rows[4]["x"], 40);
+    assert_eq!(rows[5]["measure"], 88);
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
