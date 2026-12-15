@@ -3754,6 +3754,104 @@ mod tests {
         ]
     }
 
+    fn racket_continuous_changes() -> [(&'static str, &'static str); 12] {
+        [
+            (
+                "(and (null? spreads) (andmap",
+                "(and (not (null? spreads)) (andmap",
+            ),
+            (
+                "(result-count value 4)\n       (define grid",
+                "(result-count value 3)\n       (define grid",
+            ),
+            (
+                "(define spreads (result-array value 'spreads))",
+                "(define spreads (result-array value 'lines))",
+            ),
+            (
+                "(cons 'diagnostic recorded-diagnostic)))",
+                "(cons 'diagnostic recorded-line)))",
+            ),
+            (
+                "((recorded-items message) (result-value value 'diagnostics))",
+                "((recorded-items message) (result-value value 'lines))",
+            ),
+            (
+                "(and (equal? grid (result-geometry layout))",
+                "(and (equal? lines (result-geometry layout))",
+            ),
+            (
+                "(< (result-index row 'column) (page-grid-columns layout))",
+                "(<= (result-index row 'column) (page-grid-columns layout))",
+            ),
+            (
+                "[(eq? grid 'null)\n          (and",
+                "[(eq? value 'null)\n          (and",
+            ),
+            (
+                "(cons 'line recorded-line)) lines))]",
+                "(cons 'line recorded-line)) spreads))]",
+            ),
+            (
+                "(cons 'line recorded-line)) lines))]",
+                "(cons 'line recorded-diagnostic)) lines))]",
+            ),
+            (
+                "(record-spreads spreads lines)\n          (record-rows lines)",
+                "(record-spreads lines spreads)\n          (record-rows lines)",
+            ),
+            (
+                "(record-rows lines)\n          #t])",
+                "(record-rows spreads)\n          #t])",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler and Lean"]
+    fn the_expanded_continuous_result_checks_spreads_and_row_bindings() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-continuous").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("continuous");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = racket_continuous_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked continuous");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore continuous");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let empty = extract("empty-spreads").expect("empty spread check");
+        assert_eq!(empty, "empty-spreads\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse empty");
+        let flipped = extract("empty-spreads").expect("reversed empty");
+        assert_eq!(flipped, "empty-spreads\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore empty");
+        let restored = extract("empty-spreads").expect("restored predicate");
+        assert_eq!(restored, empty);
+    }
+
     #[test]
     #[ignore = "requires the pinned Racket compiler and Lean"]
     fn the_expanded_refusal_checks_the_exception_and_ordered_endpoints() {
