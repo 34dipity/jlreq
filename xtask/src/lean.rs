@@ -5229,6 +5229,93 @@ mod tests {
     }
 
     #[test]
+    fn span_fields_require_the_same_column_decision() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "!block.contains_key(\"column_span\") && !block.contains_key(\"first_column\")",
+                        "!block.contains_key(\"column_span\") || !block.contains_key(\"first_column\")",
+                    ),
+                    (
+                        "positive_i32(block.get(\"column_span\"), \"column_span\")?",
+                        "positive_i32(block.get(\"line_span\"), \"column_span\")?",
+                    ),
+                    (
+                        "SpanningHeading::new(heading, columns)",
+                        "SpanningHeading::new(heading, span)",
+                    ),
+                    (
+                        "if let Some(start) = block.get(\"first_column\")",
+                        "if let Some(start) = block.get(\"column_span\")",
+                    ),
+                    (
+                        ".with_first_column(non_negative_i32(Some(start), \"first_column\")?)",
+                        ".with_first_column(positive_i32(Some(start), \"first_column\")?)",
+                    ),
+                    (
+                        "Ok(Some(Heading::Spanning(spanning)))",
+                        "Ok(Some(Heading::Block(heading)))",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "if first.isSome then none else some true",
+                        "if first.isSome then some true else none",
+                    ),
+                    (
+                        "2 ≤ width ∧ width < 2147483648 ∧ 0 ≤ offset",
+                        "1 ≤ width ∧ width < 2147483648 ∧ 0 ≤ offset",
+                    ),
+                    (
+                        "0 ≤ offset ∧ offset < 2147483648",
+                        "0 < offset ∧ offset < 2147483648",
+                    ),
+                    (
+                        "decide (offset ≤ columns - width)",
+                        "decide (offset < columns - width)",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn span_fields_reach_page_search_and_refusals() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "Heading::Spanning(h) if h.measure(grid).is_none()",
+                "Heading::Spanning(h) if h.measure(grid).is_some()",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "source.is_empty() || outside",
+                "source.is_empty() && outside",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "plan.with_spanning_heading(index, title)",
+                "plan.with_heading(index, title.heading())",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "|| matches!(block.heading, Some(super::validation::Heading::Spanning(_)))",
+                "&& matches!(block.heading, Some(super::validation::Heading::Spanning(_)))",
+            ),
+            (
+                "crates/jlreq-conformance/src/footnotes.rs",
+                "return Ok(refusal(block.id, code, 0..source.len()))",
+                "return Ok(refusal(block.id, code, 0..0))",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

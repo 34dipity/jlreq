@@ -2136,4 +2136,14 @@ private theorem saved_spacing_witness :
       (true = true ∨ (some 0 = none ∧ some true = none)) :=
   saved_spacing true none (some 0) (some 0) (some true)
 
+/-- Invalid column fields stop the stream, while a valid span outside the page is a layout refusal. -/
+def columnDecision (columns : Int) (span first : Option Int) : Option Bool :=
+  match span with
+  | none => if first.isSome then none else some true
+  | some width =>
+    let offset := first.getD 0
+    if 2 ≤ width ∧ width < 2147483648 ∧ 0 ≤ offset ∧ offset < 2147483648 then
+      some (decide (offset ≤ columns - width))
+    else none
+
 end Jlreq.Wire
