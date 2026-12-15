@@ -48,6 +48,7 @@ pub(crate) enum Reader {
     RacketLine,
     RacketHeading,
     RacketSpreads,
+    RacketLabel,
     RustJson,
     Ocaml,
     OcamlLoop,
@@ -55,6 +56,12 @@ pub(crate) enum Reader {
     RacketHex,
     Racket,
 }
+
+const RACKET_JSON: (&str, &str, &str) = (
+    "json",
+    "def racketJson : JsonOrder :=\n",
+    "theorem racket_json ",
+);
 
 const OCAML_PAIR: (&str, &str, &str) = (
     "metadata",
@@ -102,6 +109,12 @@ const OCAML_LINE: (&str, &str, &str) = (
     "line-width",
     "def ocamlInlineExtent : SavedMeasure :=\n",
     "private theorem same_width ",
+);
+
+const RACKET_LABEL: (&str, &str, &str) = (
+    "blank-label",
+    "def racketPrinted (blank : Bool) : Bool :=\n",
+    "private theorem same_label ",
 );
 
 const RACKET_SPREADS: (&str, &str, &str) = (
@@ -223,11 +236,7 @@ impl Reader {
                 "theorem rust_json ",
             ),
             Self::RacketWidth => RACKET_WIDTH,
-            Self::RacketJson => (
-                "json",
-                "def racketJson : JsonOrder :=\n",
-                "theorem racket_json ",
-            ),
+            Self::RacketJson => RACKET_JSON,
             Self::OcamlWidth => OCAML_WIDTH,
             Self::OcamlJson => (
                 "json",
@@ -249,6 +258,7 @@ impl Reader {
             Self::RacketLine => RACKET_LINE,
             Self::RacketHeading => RACKET_HEADING,
             Self::RacketSpreads => RACKET_SPREADS,
+            Self::RacketLabel => RACKET_LABEL,
             Self::HaskellWidth => HASKELL_WIDTH,
             Self::HaskellJson => (
                 "json",
@@ -327,6 +337,7 @@ impl Reader {
             | Self::OcamlSpreads
             | Self::OcamlSymbol
             | Self::RacketPair
+            | Self::RacketLabel
             | Self::RacketLine
             | Self::RacketHeading
             | Self::RacketSpreads
@@ -388,7 +399,7 @@ impl Reader {
             Self::HaskellSpreads | Self::RacketSpreads | Self::OcamlSpreads => {
                 spread_test(&values)?
             },
-            Self::HaskellLabel | Self::OcamlLabel => label_test(&values)?,
+            Self::HaskellLabel | Self::RacketLabel | Self::OcamlLabel => label_test(&values)?,
             Self::OcamlSymbol => symbol_test(&values)?,
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values)?,
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values)?,
@@ -469,6 +480,7 @@ impl Reader {
             | Self::OcamlPair
             | Self::OcamlLabel
             | Self::RacketPair
+            | Self::RacketLabel
             | Self::OcamlJson
             | Self::OcamlWidth
             | Self::RacketJson

@@ -6500,10 +6500,15 @@ def haskellPrinted (blank : Bool) : Bool :=
 def ocamlPrinted (blank : Bool) : Bool :=
   !blank
 
+/-- Racket requires an occupied column when the page has a label. -/
+def racketPrinted (blank : Bool) : Bool :=
+  !blank
+
 /-- A label can appear only when the page has at least one occupied column. -/
 def printablePage (reader : SavedReader) (blank : Bool) : Bool :=
   match reader with
   | .rust => !rustBlankPage blank
+  | .racket => racketPrinted blank
   | .ocaml => ocamlPrinted blank
   | .haskell => haskellPrinted blank
   | _ => !blank

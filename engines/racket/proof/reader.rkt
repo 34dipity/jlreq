@@ -5,7 +5,7 @@
 
 (require (only-in '#%kernel [exn:fail kernel-failure] [apply kernel-apply])
          racket/match racket/list (only-in '#%paramz break-enabled-key parameterization-key extend-parameterization) (prefix-in base: racket/base)
-         (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length unsafe-car unsafe-cdr)
+         (only-in racket/unsafe/ops unsafe-fx- unsafe-fx+ unsafe-fx= unsafe-string-length unsafe-vector-length unsafe-car unsafe-cdr)
          "frontend.rkt")
 
 (define main-path "engines/racket/main.rkt")
@@ -67,6 +67,13 @@
        (unless (or length? (builtin? actual (car (definition root 'recorded-positive))))
          (reject 'line-extent))
        (hash-set! limits 'line (if length? 0 1))]
+      ['blank-label
+       (define blank?
+         (match (nodes actual)
+           [(list head op _) (and (application? head) (builtin? op #'base:null?))]
+           [_ #f]))
+       (visit actual `(app ,(if blank? #'base:null? #'base:pair?) (app (local result-array) page (literal columns))))
+       (hash-set! limits 'label (if blank? 1 0))]
       [(or 'heading-start 'empty-spreads)
        (define reversed?
          (match (nodes actual)
@@ -445,6 +452,10 @@
           `(,#'base:#%plain-lambda (item key)
              (,#'base:let-values (((field) (app (local result-value) item key)))
                (,#'base:if (app ,#'base:list? field) field ,stop))))
+  (verify 'result-index
+          `(,#'base:#%plain-lambda (item key)
+             (,#'base:let-values (((field) (app (local result-value) item key)))
+              (,#'base:if (app ,#'base:exact-nonnegative-integer? field) field ,stop))))
   (define present
     (conjunction `(app ,#'base:string? id) `(app ,#'base:positive? (app ,#'unsafe-string-length id))))
   (verify 'result-label
@@ -491,6 +502,171 @@
   `(,#'base:let-values (((code) (app (local result-value) value (literal code))))
      (,#'base:let-values (((start end) (app (local result-bounds) value (literal range))))
        ,test)))
+
+;;; Follow the exact guards that the sequence constructors expand into.
+(: sequence-guard (-> Symbol Symbol * Any))
+(define (sequence-guard checker . names)
+  `(,#'base:if (app ,#'base:variable-reference-from-unsafe? (,#'base:#%variable-reference))
+     (app ,#'base:void)
+     (,#'base:let-values () (app (external ,loop-source ,checker) ,@names))))
+
+(: loop-next (-> Boolean Any))
+(define (loop-next numbered?)
+  (define guard (conjunction loop-ready `(app ,#'base:not (literal #f))))
+  `(,#'base:begin ,(if numbered? (conjunction loop-ready guard) guard) (literal #t)))
+
+;;; Each seed, incoming state, intermediate result and recursive argument has a distinct binding.
+(: fold-items (->* (Any Symbol (Listof Symbol) (Listof Any) Any)
+                   (#:index (Option Symbol) #:when Any) Any))
+(define (fold-items sequence item state seeds body #:index [index #f] #:when [filter #f])
+  (: fresh (-> Symbol Symbol))
+  (define (fresh name) (gensym name))
+  (define items (fresh 'items))
+  (define rest (fresh 'rest))
+  (define remaining (fresh 'remaining))
+  (define loop (fresh 'loop))
+  (define pos (fresh 'pos))
+  (define start (fresh 'start))
+  (define initial (map fresh state))
+  (define updated (map fresh state))
+  (define next (map fresh state))
+  (define step
+    `(,#'base:let-values (((,@updated) (,#'base:let-values () ,body)))
+       (app ,#'base:values ,@updated)))
+  (define result
+    (if filter `(,#'base:if ,filter ,step ,(car state))
+        `(app ,#'base:values ,@state)))
+  (define stop (if filter (car state) result))
+  (define finish (if filter (car next) `(app ,#'base:values ,@next)))
+  (define values-step (if filter result step))
+  (define recur `(app ,loop ,@next ,rest ,@(if index (list `(app ,#'base:+ ,pos (literal 1))) '())))
+  (define ready (if index `(,#'base:begin ,(conjunction loop-ready '(literal #t)) (literal #t)) loop-ready))
+  (define advance
+    `(,#'base:if ,ready
+       (,#'base:let-values ()
+        (,#'base:let-values (((,@next) ,values-step))
+          (,#'base:if ,(loop-next (and index #t)) ,recur ,finish)))
+       ,stop))
+  (define iteration
+    `(,#'base:let-values (((,item) (app ,#'unsafe-car ,remaining)))
+       (,#'base:let-values (((,rest) (app ,#'unsafe-cdr ,remaining)))
+         ,(if index `(,#'base:let-values (((,index) ,pos)) ,advance) advance))))
+  (define more `(app ,#'base:pair? ,remaining))
+  (define condition (if index (conjunction more '(literal #t)) more))
+  (define function
+    `(,#'base:#%plain-lambda (,@state ,remaining ,@(if index (list pos) '()))
+       (,#'base:let-values () (,#'base:if ,condition ,iteration ,stop))))
+  (define call
+    `(app (,#'base:letrec-values (((,loop) ,function)) ,loop) ,@initial ,items ,@(if index (list start) '())))
+  (define checked (sequence-guard 'check-list items))
+  (define run
+    (if index
+        `(,#'base:let-values (((,items) ,sequence))
+           (,#'base:let-values (((,start) (literal 0)))
+            ,checked ,(sequence-guard 'check-naturals start) ,call))
+        `(,#'base:let-values (((,items) ,sequence)) ,checked ,call)))
+  (for/fold ([tail : Any run]) ([role (in-list (reverse initial))] [value (in-list (reverse seeds))])
+    (define seed (fresh role))
+    `(,#'base:let-values (((,role) (,#'base:let-values (((,seed) ,value)) ,seed))) ,tail)))
+
+;;; The range iterator tests every row that belongs to the half-open column interval.
+(: column-range (-> Any))
+(define (column-range)
+  (define address
+    `(app (local check-record)
+          ,(conjunction `(app ,#'base:= (app (local result-index) row (literal page)) number)
+                        `(app ,#'base:= (app (local result-index) row (literal column)) index))))
+  (define read
+    `(,#'base:let-values () (,#'base:let-values ()
+       (,#'base:let-values (((row) (app ,#'base:vector-ref rows i))) ,address))
+       (app ,#'base:values)))
+  (define none `(app ,#'base:values))
+  (define checked `(,#'base:let-values ((() ,read)) ,none))
+  (define go `(app iterate (app ,#'base:+ pos increment)))
+  (define step
+    `(,#'base:let-values (((i) pos))
+       (,#'base:if ,loop-ready
+         (,#'base:let-values () (,#'base:let-values ((() ,checked)) (,#'base:if ,(loop-next #f) ,go ,none)))
+         ,none)))
+  (define loop
+    `(,#'base:#%plain-lambda (pos) (,#'base:if (app ,#'base:< pos end) ,step ,none)))
+  `(,#'base:begin
+     (,#'base:let-values ()
+       (,#'base:let-values (((beginning) a))
+        (,#'base:let-values (((end) b))
+         (,#'base:let-values (((increment) (literal 1)))
+           ,(sequence-guard 'check-range 'beginning 'end 'increment)
+           (app (,#'base:letrec-values (((iterate) ,loop)) iterate) beginning)))))
+     (app ,#'base:void)))
+
+(: column-fold (-> Any))
+(define (column-fold)
+  (define bounds
+    (foldr conjunction `(app ,#'base:<= b (app ,#'unsafe-vector-length rows))
+           (list `(app ,#'base:<= lower index) `(app ,#'base:= cursor a) `(app ,#'base:< a b))))
+  (define body
+    `(,#'base:let-values (((index) (app (local result-index) column (literal index))))
+       (,#'base:let-values (((a b) (app (local result-bounds) column (literal lines))))
+         (app (local check-record) ,bounds)
+         ,(column-range)
+         (app ,#'base:values (app ,#'base:add1 index) b))))
+  (define columns '(app (local result-array) page (literal columns)))
+  (define action (side-effect '(app (local result-count) column (literal 2)) body))
+  (define fold (fold-items columns 'column '(lower cursor) '((literal 0) initial) action))
+  `(,#'base:#%plain-lambda (page number initial rows)
+     (,#'base:let-values (((unused final) ,fold)) final)))
+
+;;; Bind both optional labels to the same page that supplies the column list.
+(: page-labels (-> Any))
+(define (page-labels)
+  (define present `(app ,#'base:hash-has-key? (app (local result-object) page) key))
+  (define item `(,#'base:let-values () (app (local result-value) page key)))
+  (define body `(app ,#'base:cons ,item collected))
+  (define keys '(datum (running_head page_number)))
+  `(app ,#'base:reverse ,(fold-items keys 'key '(collected) (list #'base:null) body #:when present)))
+
+(: page-fold (-> Any))
+(define (page-fold)
+  (define label
+    (result-fields (result-field 'text '(local recorded-text?)) (result-field 'size '(local recorded-size))
+                   (result-field 'writing_mode (result-choice "vertical-rl" "horizontal-tb"))
+                   (result-field 'x '(local recorded-int)) (result-field 'y '(local recorded-int))))
+  (define count `(app (local result-count) page (app ,#'unsafe-fx+ (literal 3) (app ,#'base:length labels))))
+  (define allowed (disjunction `(app ,#'base:null? labels) 'blank-label))
+  (define valid `(app (local check-record) ,(conjunction allowed `(app ,#'base:andmap label labels))))
+  (define ordering
+    (foldr conjunction `(app ,#'base:not (app ,#'base:equal? side previous))
+           (list `(app ,#'base:= (app (local result-index) page (literal number)) number)
+                 `(app ,#'base:= (app ,#'base:quotient number (literal 2)) index)
+                 `(app ,(result-choice "left" "right") side))))
+  (define page
+    `(,#'base:let-values (((side) (app (local result-value) page (literal side))))
+       (app (local check-record) ,ordering)
+       (app ,#'base:values (app ,#'base:add1 number) side (app (local record-columns) page number start rows))))
+  (define body
+    `(,#'base:let-values (((label) ,label))
+       (,#'base:let-values (((labels) ,(page-labels))) ,(side-effect count (side-effect valid page)))))
+  (fold-items 'pages 'page '(number previous start) '(n prior cursor) body))
+
+;;; The outer fold enumerates spreads from zero and requires the last column to exhaust the rows.
+(: spread-fold (-> Any))
+(define (spread-fold)
+  (define valid
+    (conjunction `(app ,#'base:= (app (local result-index) spread (literal index)) index)
+                 `(app ,#'base:pair? pages)))
+  (define check
+    `(,#'base:let-values (((pages) (app (local result-array) spread (literal pages))))
+       (app (local check-record) ,valid)
+       ,(page-fold)))
+  (define body (side-effect '(app (local result-count) spread (literal 2)) check))
+  (define initial '((literal 1) (literal null) (literal 0)))
+  (define fold (fold-items 'spreads 'spread '(n prior cursor) initial body #:index 'index))
+  `(,#'base:#%plain-lambda (spreads lines)
+     (,#'base:letrec-values
+      ((() (,#'base:begin (signature (:-internal rows (Vectorof Json))) (app ,#'base:values)))
+       ((rows) (app ,#'base:list->vector lines))
+       ((final-number final-side last) ,fold))
+      (app (local check-record) (app ,#'base:= last (app ,#'unsafe-vector-length rows))))))
 
 (define model-path "engines/racket/model.rkt")
 
@@ -544,6 +720,8 @@
 (define (result-refusal root limits)
   (define-values (_descriptor make-error bad?) (request-record root 'bad-record #'base:struct:exn:fail '()))
   (result-access root make-error)
+  (check root protocol-path (cdr (definition root 'record-columns)) (column-fold))
+  (check root protocol-path (cdr (definition root 'record-spreads)) (spread-fold) limits)
   (define detail
     (side-effect '(app (local result-count) value (literal 3))
                  (side-effect '(app (local result-label) value) (refusal-codes))))
@@ -1194,13 +1372,15 @@
   (decode root)
   (match (vector->list (current-command-line-arguments))
     [(list "framing") (framing root)]
-    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width" "heading-start" "empty-spreads")))
+    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width" "heading-start" "empty-spreads" "blank-label")))
      (define limits : Operands (make-hasheq))
      (define json (expanded json-path))
      (formatting json json-path)
      (define protocol (expanded protocol-path))
      (dispatch protocol)
      (envelope-reader protocol json limits)
+     (define label (hash-ref limits 'label))
+     (unless (or (equal? mode "blank-label") (= label 0)) (reject 'blank-label))
      (define spread (hash-ref limits 'spread))
      (unless (or (equal? mode "empty-spreads") (= spread 0)) (reject 'empty-spreads))
      (define heading (hash-ref limits 'heading))
@@ -1234,6 +1414,7 @@
        [else
         (unless (and (= depth 127) (= first 1)) (reject 'json-order))
         (cond
+          [(equal? mode "blank-label") (printf "blank-label\t~a\n" label)]
           [(equal? mode "empty-spreads") (printf "empty-spreads\t~a\n" spread)]
           [(equal? mode "heading-start") (printf "heading-start\t~a\n" heading)]
           [(equal? mode "line-width") (printf "line-width\t~a\n" line)]

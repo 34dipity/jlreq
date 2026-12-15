@@ -4564,9 +4564,13 @@ def haskellPrinted (blank : Bool) : Bool :=
 def ocamlPrinted (blank : Bool) : Bool :=
   !blank
 
+def racketPrinted (blank : Bool) : Bool :=
+  !blank
+
 def printablePage (reader : SavedReader) (blank : Bool) : Bool :=
   match reader with
   | .rust => !rustBlankPage blank
+  | .racket => racketPrinted blank
   | .ocaml => ocamlPrinted blank
   | .haskell => haskellPrinted blank
   | _ => !blank
