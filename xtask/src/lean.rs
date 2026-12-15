@@ -8286,6 +8286,54 @@ mod tests {
     }
 
     #[test]
+    fn script_sides_require_a_document_and_a_script_construct() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "validate_text(&text, TextFormat::Document)?;",
+                        "validate_text(&text, TextFormat::Paragraph)?;",
+                    ),
+                    (
+                        "validate_text(value, TextFormat::Paragraph)",
+                        "validate_text(value, TextFormat::Document)",
+                    ),
+                    (
+                        "kind == \"script\" && matches!(format, TextFormat::Document)",
+                        "kind == \"reference-mark\" && matches!(format, TextFormat::Document)",
+                    ),
+                    (
+                        "&[\"superscript\", \"subscript\"]",
+                        "&[\"superscript\", \"lower\"]",
+                    ),
+                ],
+            ),
+            (
+                "crates/jlreq-conformance/src/sample_engine/protocol.rs",
+                &[
+                    (
+                        "None => Ok(ScriptPosition::Superscript),",
+                        "None => Ok(ScriptPosition::Subscript),",
+                    ),
+                    (
+                        "\"subscript\" => Ok(ScriptPosition::Subscript),",
+                        "\"subscript\" => Ok(ScriptPosition::Superscript),",
+                    ),
+                    ("script_position(entry)?,", "ScriptPosition::Superscript,"),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[(
+                    "some \"subscript\" => some true",
+                    "some \"subscript\" => some false",
+                )],
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

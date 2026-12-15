@@ -5452,6 +5452,89 @@ fn wire_document_rechecks_only_occupied_columns_in_reading_order() {
     }
 }
 
+fn script_request(mode: &str, position: &Value, paged: bool, mixed: bool) -> Value {
+    let mut request = page_mark(mode, 0, 3, 1);
+    let text = &mut request["blocks"][0]["text"];
+    let mut script = text["constructs"][0].clone();
+    script["kind"] = json!("script");
+    script["position"] = position.clone();
+    text["constructs"] = if mixed {
+        json!([script, {"kind":"emphasis-dots","range":[3,6],"mark":"・"}])
+    } else {
+        json!([script])
+    };
+    if paged {
+        request["page"]["lines_per_column"] = json!(2);
+        request["blocks"]
+            .as_array_mut()
+            .expect("blocks")
+            .push(one_cell("after"));
+    } else {
+        request.as_object_mut().expect("document").remove("page");
+        request["line_extent"] = json!(40);
+    }
+    request
+}
+
+#[test]
+fn wire_document_script_positions_share_the_body_cell() -> io::Result<()> {
+    for (mode, direction) in [("horizontal-tb", 1), ("vertical-rl", -1)] {
+        for paged in [false, true] {
+            for (side, mixed, before, after) in [
+                ("subscript", false, 0, 3),
+                ("superscript", false, 3, 0),
+                ("subscript", true, 4, 3),
+                ("superscript", true, 4, 0),
+            ] {
+                let request = script_request(mode, &json!(side), paged, mixed);
+                let body = document_body("script-position", &request)?;
+                let row = &body["lines"][0];
+                let line = &row["line"];
+                let base = &line["clusters"][0];
+                let marks = &line["attachments"];
+                let mark = if after > 0 { before + 8 } else { before - 3 };
+                assert_eq!(base["block"], direction * before);
+                assert_eq!(marks[0]["block"], direction * mark);
+                assert_eq!(line["block_extent"], before + 8 + after);
+                if mixed {
+                    assert_eq!(marks[1]["block"], 0);
+                }
+                if paged {
+                    let next = &body["lines"][1];
+                    assert_eq!(next["page"], 1);
+                    let (axis, coordinate) = if direction == 1 { ("y", 12) } else { ("x", 0) };
+                    assert_eq!(next[axis], coordinate);
+                }
+                if paged && before > 0 {
+                    assert_eq!(row["interlinear_before"], before);
+                } else {
+                    assert!(row.get("interlinear_before").is_none());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn wire_document_script_positions_are_closed_and_versioned() -> io::Result<()> {
+    let reason = "line 3: invalid constructs";
+    for position in [Value::Null, json!(false), json!("below"), json!(0)] {
+        let request = script_request("horizontal-tb", &position, true, false);
+        let message = document_message("script", "request", &request);
+        check_diagnostic("invalid-script-position", &message.to_string(), reason)?;
+    }
+    let mut request = script_request("vertical-rl", &json!("subscript"), false, false);
+    let mut paragraph = request["blocks"][0]["text"].clone();
+    paragraph["line_extent"] = json!(40);
+    let mut legacy = document_message("legacy-position", "request", &paragraph);
+    legacy["protocol"] = json!("jlreq.conformance/1");
+    check_diagnostic("legacy-position", &legacy.to_string(), reason)?;
+    request["blocks"][0]["text"]["constructs"][0]["kind"] = json!("reference-mark");
+    let message = document_message("mark", "request", &request);
+    check_diagnostic("mark-position", &message.to_string(), reason)
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
