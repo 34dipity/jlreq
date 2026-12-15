@@ -8334,6 +8334,94 @@ mod tests {
     }
 
     #[test]
+    fn the_blank_page_check_reaches_the_label_proof() {
+        let root = workspace_root().expect("workspace");
+        let mut tree = Tree::load(&root).expect("sources");
+        let mut errors = Vec::new();
+        let list = entries(tree.text(super::CATALOGUE).expect("catalogue"), &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+        super::wire::check(&tree, &list).expect("production document");
+        let file = "crates/jlreq-conformance/src/validation.rs";
+        let model = "proofs/lean/Jlreq/Wire.lean";
+        let source = tree.text(file).expect("page labels").to_owned();
+        let terms = tree.text(model).expect("definitions").to_owned();
+        let field = "if blank {";
+        let predicate = "def rustBlankPage (blank : Bool) : Bool :=\n  blank";
+        assert_eq!(source.matches(field).count(), 1);
+        tree.texts.insert(
+            file.to_owned(),
+            source.replace(field, &field.replace("blank", "!blank")),
+        );
+        assert!(super::wire::check(&tree, &list).is_err());
+        assert_eq!(terms.matches(predicate).count(), 1);
+        tree.texts.insert(
+            model.to_owned(),
+            terms.replace(predicate, &predicate.replace("  blank", "  !blank")),
+        );
+        super::wire::check(&tree, &list).expect("the reversed comparison must reach Lean");
+    }
+
+    #[test]
+    fn the_saved_partition_binds_the_columns_labels_and_row_cursor() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        ".get(start..end)\n            .ok_or(\"column exceeds the line array\")?",
+                        ".get(..end)\n            .ok_or(\"column exceeds the line array\")?",
+                    ),
+                    (
+                        "offset(row.get(\"column\"), \"column\")? != index",
+                        "offset(row.get(\"column\"), \"column\")? == index",
+                    ),
+                    (
+                        "validate_labels(page, columns.is_empty())?",
+                        "validate_labels(page, false)?",
+                    ),
+                    ("if cursor != lines.len() {", "if cursor > lines.len() {"),
+                    ("previous = Some(side);", "previous = None;"),
+                    (
+                        "offset(spread.get(\"index\"), \"spread index\")? != index || pages.is_empty()",
+                        "offset(spread.get(\"index\"), \"spread index\")? != index && pages.is_empty()",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        ".ocaml => takeListedRows count accepts rows",
+                        ".ocaml => some rows",
+                    ),
+                    (
+                        "(rows.take count).length == count",
+                        "(rows.take count).length != count",
+                    ),
+                    ("!rustBlankPage blank", "rustBlankPage blank"),
+                    ("recordedAddress page index", "recordedAddress index page"),
+                    (
+                        "let labels := pageLabels reader columns.isEmpty fields",
+                        "let labels := pageLabels reader false fields",
+                    ),
+                    (
+                        "!pageOutOfOrder spread number prior (actual,side)",
+                        "pageOutOfOrder spread number prior (actual,side)",
+                    ),
+                    (
+                        "spread == index && !pages.isEmpty",
+                        "spread == index || !pages.isEmpty",
+                    ),
+                    (
+                        "some (_,_,_,remaining) => remaining.isEmpty",
+                        "some (_,_,_,remaining) => !remaining.isEmpty",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn the_continuous_spread_test_reaches_the_saved_document_proof() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("sources");
