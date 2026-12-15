@@ -283,7 +283,7 @@ fn spanning_headings_keep_source_order_when_page_columns_interleave() -> Result<
     let fonts = fonts()?;
     let grid = PageFormat::try_new(16.0, 4, 8, 3)?.with_gaps(0.0, 16.0)?;
     let mut builder =
-        DocumentBuilder::new("日\n日\n日\n日\n日\n日\n日\n見出見出見出見出見出見出\n後");
+        DocumentBuilder::new("日\n日\n日\n日\n日\n日\n日\n見出し見出し見出し見出し\n後");
     builder
         .heading(
             "title",
