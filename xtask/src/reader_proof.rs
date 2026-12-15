@@ -45,6 +45,7 @@ pub(crate) enum Reader {
     RacketPair,
     RacketLine,
     RacketHeading,
+    RacketSpreads,
     RustJson,
     Ocaml,
     OcamlLoop,
@@ -93,6 +94,12 @@ const OCAML_LINE: (&str, &str, &str) = (
     "line-width",
     "def ocamlInlineExtent : SavedMeasure :=\n",
     "private theorem same_width ",
+);
+
+const RACKET_SPREADS: (&str, &str, &str) = (
+    "empty-spreads",
+    "def racketNoSpreads (empty : Bool) : Bool :=\n",
+    "theorem continuous_spreads ",
 );
 
 const RACKET_HEADING: (&str, &str, &str) = (
@@ -217,6 +224,7 @@ impl Reader {
             Self::RacketPair => RACKET_PAIR,
             Self::RacketLine => RACKET_LINE,
             Self::RacketHeading => RACKET_HEADING,
+            Self::RacketSpreads => RACKET_SPREADS,
             Self::HaskellWidth => HASKELL_WIDTH,
             Self::HaskellJson => (
                 "json",
@@ -295,6 +303,7 @@ impl Reader {
             | Self::RacketPair
             | Self::RacketLine
             | Self::RacketHeading
+            | Self::RacketSpreads
             | Self::OcamlJson
             | Self::OcamlWidth
             | Self::RacketJson
@@ -350,7 +359,9 @@ impl Reader {
             Self::HaskellHeading | Self::OcamlHeading | Self::RacketHeading => {
                 heading_test(&values)?
             },
-            Self::HaskellSpreads | Self::OcamlSpreads => spread_test(&values)?,
+            Self::HaskellSpreads | Self::RacketSpreads | Self::OcamlSpreads => {
+                spread_test(&values)?
+            },
             Self::OcamlSymbol => symbol_test(&values)?,
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values)?,
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values)?,
@@ -406,7 +417,7 @@ impl Reader {
                 report.contains("omega could not prove the goal")
                     && report.contains("a possible counterexample")
             },
-            Self::HaskellSpreads | Self::OcamlSpreads | Self::OcamlSymbol => {
+            Self::HaskellSpreads | Self::RacketSpreads | Self::OcamlSpreads | Self::OcamlSymbol => {
                 report.contains("unsolved goals") && report.contains("⊢ False")
             },
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => {

@@ -4528,9 +4528,13 @@ def haskellNoSpreads (empty : Bool) : Bool :=
 def ocamlNoSpreads (empty : Bool) : Bool :=
   empty
 
+def racketNoSpreads (empty : Bool) : Bool :=
+  empty
+
 def emptySpreads (reader : SavedReader) (empty : Bool) : Bool :=
   match reader with
   | .rust => !rustUnexpectedSpreads empty
+  | .racket => racketNoSpreads empty
   | .ocaml => ocamlNoSpreads empty
   | .haskell => haskellNoSpreads empty
   | _ => empty

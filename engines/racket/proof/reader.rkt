@@ -67,21 +67,15 @@
        (unless (or length? (builtin? actual (car (definition root 'recorded-positive))))
          (reject 'line-extent))
        (hash-set! limits 'line (if length? 0 1))]
-      ['heading-start
+      [(or 'heading-start 'empty-spreads)
        (define reversed?
          (match (nodes actual)
            [(list head op _) (and (application? head) (builtin? op #'base:not))]
            [_ #f]))
-       (define test `(app ,#'base:zero? start))
+       (define heading? (eq? pattern 'heading-start))
+       (define test (if heading? `(app ,#'base:zero? start) `(app ,#'base:null? spreads)))
        (visit actual (if reversed? `(app ,#'base:not ,test) test))
-       (hash-set! limits 'heading (if reversed? 1 0))]
-      [(list 'on-refusal present response)
-       (match (nodes actual)
-         [(list branch condition result _)
-          (visit branch #'base:if)
-          (visit condition present)
-          (visit result response)]
-         [_ (reject 'document-refusal)])]
+       (hash-set! limits (if heading? 'heading 'spread) (if reversed? 1 0))]
       [(list 'signature type)
        (match (nodes actual)
          [(list head declaration scope)
@@ -231,30 +225,35 @@
      (literal #f)))
 
 ;;; Follow the loop accumulator and every shortcut introduced by for/and.
-(: all-items (-> Symbol Symbol Any Any))
-(define (all-items sequence item body)
+(: all-items (->* (Symbol Symbol Any) (#:paired? Boolean) Any))
+(define (all-items sequence item body #:paired? [paired? #f])
+  (define ready (if paired? '(literal #t) loop-ready))
   (define step
     `(,#'base:let-values
        (((checked) (,#'base:let-values () (,#'base:let-values () ,body))))
        (app ,#'base:values checked)))
   (define continue?
     `(,#'base:if
-       (,#'base:if ,loop-ready
+       (,#'base:if ,ready
          (app ,#'base:not (app (,#'base:#%plain-lambda ignored (app ,#'base:not result)) ,item))
          (literal #f))
        (app ,#'base:not (literal #f)) (literal #f)))
+  (define advance
+    `(,#'base:if ,ready
+       (,#'base:let-values ()
+        (,#'base:let-values (((result) ,step))
+         (,#'base:if ,continue? (app loop result rest) result)))
+       prior))
+  (define head `((,item) (app ,#'unsafe-car remaining)))
+  (define tail `((rest) (app ,#'unsafe-cdr remaining)))
+  (define iteration
+    (if paired?
+        `(,#'base:let-values (,head ,tail) ,advance)
+        `(,#'base:let-values (,head) (,#'base:let-values (,tail) ,advance))))
   (define loop
     `(,#'base:#%plain-lambda (prior remaining)
        (,#'base:let-values ()
-        (,#'base:if (app ,#'base:pair? remaining)
-         (,#'base:let-values (((,item) (app ,#'unsafe-car remaining)))
-          (,#'base:let-values (((rest) (app ,#'unsafe-cdr remaining)))
-           (,#'base:if ,loop-ready
-            (,#'base:let-values ()
-             (,#'base:let-values (((result) ,step))
-              (,#'base:if ,continue? (app loop result rest) result)))
-            prior)))
-         prior))))
+        (,#'base:if (app ,#'base:pair? remaining) ,iteration prior))))
   `(,#'base:let-values (((initial) (,#'base:let-values (((seed) (literal #t))) seed)))
     (,#'base:let-values (((items) ,sequence))
      ,check-sequence
@@ -493,7 +492,54 @@
      (,#'base:let-values (((start end) (app (local result-bounds) value (literal range))))
        ,test)))
 
-;;; Match the refusal under the exception handler reached by the document version.
+(define model-path "engines/racket/model.rkt")
+
+;;; The same grid and row list must reach the request check and both layout alternatives.
+(: document-geometry (-> Any))
+(define (document-geometry)
+  (define within
+    `(app ,#'base:< (app (local result-index) row (literal column))
+          (app (external ,model-path page-grid-columns) layout)))
+  (define fits
+    `(,#'base:let-values (((absent) (app ,#'base:not layout)))
+       (,#'base:if absent absent ,(all-items 'lines 'row within #:paired? #t))))
+  (define equal `(app ,#'base:equal? grid (app (local result-geometry) layout)))
+  (define test
+    `(,#'base:let-values (((layout) (app (external ,model-path recorded-page) request)))
+       ,(conjunction equal fits)))
+  (handled #'base:exn:fail? '(literal #t) test))
+
+;;; Empty spreads select a continuous result only under a null grid.
+(: document-rows (-> Any))
+(define (document-rows)
+  (define id (result-field 'block_id '(local recorded-text?)))
+  (define message (result-fields id (result-field 'diagnostic '(local recorded-diagnostic))))
+  (define line (result-fields id (result-field 'line '(local recorded-line))))
+  (define continuous (conjunction 'empty-spreads `(app ,#'base:andmap ,line lines)))
+  (define grid-check
+    (apply result-fields
+           (for/list : (Listof Any) ([key (in-list '(width height line_extent))])
+             (result-field key '(local recorded-positive)))))
+  (define rows
+    `(,#'base:if (app ,#'base:eq? grid (literal null))
+       (,#'base:let-values () ,continuous)
+       (,#'base:let-values ()
+         (app (local check-record) (app ,grid-check grid))
+         (app (local record-spreads) spreads lines)
+         (app (local record-rows) lines)
+         (literal #t))))
+  (define fields
+    `(,#'base:let-values (((grid) (app (local result-value) value (literal grid))))
+       (,#'base:let-values (((lines) (app (local result-array) value (literal lines))))
+        (,#'base:let-values (((spreads) (app (local result-array) value (literal spreads))))
+         (,#'base:let-values (((message) ,message))
+           (app (local check-record)
+                (app (app (local recorded-items) message) (app (local result-value) value (literal diagnostics))))
+           (app (local check-record) ,(document-geometry))
+           ,rows)))))
+  `(,#'base:let-values () ,(side-effect '(app (local result-count) value (literal 4)) fields)))
+
+;;; Match both document outcomes under the exception handler reached by the document version.
 (: result-refusal (-> Node Operands Void))
 (define (result-refusal root limits)
   (define-values (_descriptor make-error bad?) (request-record root 'bad-record #'base:struct:exn:fail '()))
@@ -504,12 +550,13 @@
   (check root protocol-path (cdr (definition root 'document-refusal?))
          `(,#'base:#%plain-lambda (value) ,detail) limits)
   (define response
-    `(on-refusal (app ,#'base:hash-has-key? (app (local result-object) value) (literal refusal))
+    `(,#'base:if (app ,#'base:hash-has-key? (app (local result-object) value) (literal refusal))
        (,#'base:let-values ()
         (app (local result-count) value (literal 1))
-        (app (local document-refusal?) (app (local result-value) value (literal refusal))))))
+        (app (local document-refusal?) (app (local result-value) value (literal refusal))))
+       ,(document-rows)))
   (check root protocol-path (cdr (definition root 'suite-document?))
-         `(,#'base:#%plain-lambda (request value) ,(handled bad? '(literal #f) response))))
+         `(,#'base:#%plain-lambda (request value) ,(handled bad? '(literal #f) response)) limits))
 
 (: header-error (-> String Any))
 (define (header-error message)
@@ -695,14 +742,19 @@
 ;;; Check the expanded exception handler and the thunk that always runs under it.
 (: handled (-> Any Any Any Any))
 (define (handled predicate on-error body)
+  (define pred (gensym 'predicate))
+  (define handler (gensym 'handler))
+  (define raised (gensym 'raised))
+  (define mark (gensym 'mark))
+  (define error (gensym 'error))
   `(,#'base:let-values
-     (((predicate) ,predicate) ((handler) (,#'base:#%plain-lambda (raised) ,on-error)))
+     (((,pred) ,predicate) ((,handler) (,#'base:#%plain-lambda (,raised) ,on-error)))
      (,#'base:let-values
-      (((mark) (app ,#'base:continuation-mark-set-first (literal #f) ,#'break-enabled-key)))
-      (app (external ,handling call-handled-body) mark
-           (,#'base:#%plain-lambda (error)
-            (app (external ,handling select-handler/no-breaks) error mark
-                 (app ,#'base:list (app ,#'base:cons predicate handler))))
+      (((,mark) (app ,#'base:continuation-mark-set-first (literal #f) ,#'break-enabled-key)))
+      (app (external ,handling call-handled-body) ,mark
+           (,#'base:#%plain-lambda (,error)
+            (app (external ,handling select-handler/no-breaks) ,error ,mark
+                 (app ,#'base:list (app ,#'base:cons ,pred ,handler))))
            (,#'base:#%plain-lambda () (,#'base:let-values () ,body))))))
 
 (: decode (-> Node Void))
@@ -1142,13 +1194,15 @@
   (decode root)
   (match (vector->list (current-command-line-arguments))
     [(list "framing") (framing root)]
-    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width" "heading-start")))
+    [(list (and mode (or "unicode" "json" "decimal" "metadata" "line-width" "heading-start" "empty-spreads")))
      (define limits : Operands (make-hasheq))
      (define json (expanded json-path))
      (formatting json json-path)
      (define protocol (expanded protocol-path))
      (dispatch protocol)
      (envelope-reader protocol json limits)
+     (define spread (hash-ref limits 'spread))
+     (unless (or (equal? mode "empty-spreads") (= spread 0)) (reject 'empty-spreads))
      (define heading (hash-ref limits 'heading))
      (unless (or (equal? mode "heading-start") (= heading 0)) (reject 'heading-start))
      (define line (hash-ref limits 'line))
@@ -1180,6 +1234,7 @@
        [else
         (unless (and (= depth 127) (= first 1)) (reject 'json-order))
         (cond
+          [(equal? mode "empty-spreads") (printf "empty-spreads\t~a\n" spread)]
           [(equal? mode "heading-start") (printf "heading-start\t~a\n" heading)]
           [(equal? mode "line-width") (printf "line-width\t~a\n" line)]
           [(equal? mode "metadata") (printf "metadata\t~a\n" pair)]

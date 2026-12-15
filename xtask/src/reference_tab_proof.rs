@@ -3841,15 +3841,29 @@ mod tests {
         }
         write::file(&file, source.as_bytes()).expect("restore continuous");
         assert_eq!(extract("json").expect("restored decoder"), original);
+        let empty_reader = crate::reader_proof::Reader::RacketSpreads;
         let empty = extract("empty-spreads").expect("empty spread check");
         assert_eq!(empty, "empty-spreads\t0\n");
+        empty_reader
+            .check(project, &empty, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the empty predicate");
         let (before, after) = changes[0];
         write::file(&file, source.replace(before, after).as_bytes()).expect("reverse empty");
         let flipped = extract("empty-spreads").expect("reversed empty");
         assert_eq!(flipped, "empty-spreads\t1\n");
+        empty_reader
+            .check(
+                project,
+                &flipped,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("reject the reversed spread predicate");
         write::file(&file, source.as_bytes()).expect("restore empty");
         let restored = extract("empty-spreads").expect("restored predicate");
         assert_eq!(restored, empty);
+        empty_reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the restored predicate");
     }
 
     #[test]
