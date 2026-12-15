@@ -4522,9 +4522,13 @@ fn continuous_result(model: &Definitions, production: &str) -> Result<(), Error>
 const CONTINUOUS_RESULT: &str = r#"def rustUnexpectedSpreads (empty : Bool) : Bool :=
   NEGATEempty
 
+def haskellNoSpreads (empty : Bool) : Bool :=
+  empty
+
 def emptySpreads (reader : SavedReader) (empty : Bool) : Bool :=
   match reader with
   | .rust => !rustUnexpectedSpreads empty
+  | .haskell => haskellNoSpreads empty
   | _ => empty
 
 def savedSpreads (reader : SavedReader) : SavedCheck

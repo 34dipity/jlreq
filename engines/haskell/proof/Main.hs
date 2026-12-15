@@ -45,8 +45,8 @@ main = do
   arguments <- getArgs
   case arguments of
     [libdir, output] -> runGhc (Just libdir) (extract output Nothing)
-    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata","line-width","heading-start"] -> runGhc (Just libdir) (extract output (Just mode))
-    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata|line-width|heading-start]"
+    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal","metadata","line-width","heading-start","empty-spreads"] -> runGhc (Just libdir) (extract output (Just mode))
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal|metadata|line-width|heading-start|empty-spreads]"
 
 extract :: FilePath -> Maybe String -> Ghc ()
 extract output readInput = do
@@ -75,7 +75,7 @@ extract output readInput = do
     Just mode -> do
       selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader mode
       case mode of
-        _ | mode `elem` ["json","decimal","metadata","line-width","heading-start"] -> do
+        _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
           liftIO (either (fail . ("reader: " ++)) putStrLn (jsonChecks mode group))
         _ -> pure ()
@@ -121,7 +121,7 @@ reader mode entry = do
           _ -> Left "expected the record read as the first loop action"
   liftIO $ case checked of
     Left reason -> fail ("reader: " ++ reason)
-    Right _ | mode `elem` ["json","decimal","metadata","line-width","heading-start"] -> pure ()
+    Right _ | mode `elem` ["json","decimal","metadata","line-width","heading-start","empty-spreads"] -> pure ()
     Right _ | mode == "framing" -> either (fail . ("reader: " ++)) putStrLn (chunkReader entry)
     Right (_,debit,end) | mode == "delivery" -> putStrLn ("deliver\t" ++ debit ++ "\t" ++ show end)
     Right (alphabet,_,_) -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
@@ -133,7 +133,7 @@ jsonChecks mode group = do
   stringGrammar group
   rulePredicates group
   lower <- recordedParagraph group
-  heading <- documentRefusal group
+  (heading,empty) <- documentResult group
   width <- numberWidth group
   jsonTraversal group "Protocol.uniqueKeys"
   jsonTraversal group "Protocol.integerValues"
@@ -172,6 +172,8 @@ jsonChecks mode group = do
           order <- traverse (jsonGuard (unLoc diagnose) value) [first,second]
           unless (sort order == ["1","2"]) (Left "missing JSON guard")
           case (mode,lower) of
+            ("empty-spreads","0") | heading == "0", presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("empty-spreads\t" ++ empty)
+            _ | empty /= "0" -> Left "changed spread check"
             ("heading-start","0") | presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("heading-start\t" ++ heading)
             _ | heading /= "0" -> Left "changed heading comparison"
             ("line-width",_) | presenceCode == "1", limit == "127", order == ["1","2"], width == "19" -> pure ("line-width\t" ++ lower)
@@ -532,17 +534,65 @@ recordedAttachment group = do
         _ -> Left "unexpected symbol predicate"
     _ -> Left "missing attachment object"
 
+-- | Resolve the selected local equation without confusing a sibling with the same arity.
+documentHelper :: HsLocalBinds GhcRn -> String -> Either String ParserBinding
+documentHelper (HsValBinds _ (XValBindsLR (NValBinds bindings []))) wanted = case
+    [unLoc matches | (NonRecursive,values) <- bindings,
+      L _ FunBind {fun_id=name,fun_matches=MG _ matches} <- values, occurrence (unLoc name) == wanted] of
+  [[L _ Match {m_ctxt=FunRhs {mc_fun=name},m_pats=parameters,m_grhss=rhs}]] ->
+    (,,) (unLoc name) <$> traverse patternVariable (unLoc parameters) <*> unguarded rhs
+  _ -> Left ("missing document helper " ++ wanted)
+documentHelper _ _ = Left "unexpected document bindings"
+
+-- | Follow the three successful lookups and the empty array predicate into the selected branch.
+documentRows :: Name -> HsLocalBinds GhcRn -> LHsExpr GhcRn -> Either String String
+documentRows fields local expression = do
+  (diagnostic,args,check) <- documentHelper local "diagnostic"
+  (matches,parameters,_) <- documentHelper local "matchesGrid"
+  unless (null args && length parameters == 2) (Left "changed document helper arity")
+  let field = envelopeMember fields
+      block key test = recordedObject [("block_id",recordedName "hasText"),(key,recordedName test)] []
+  expectRead "document diagnostic" check (block "diagnostic" "suiteDiagnostic")
+  arms <- envelopeCase (Triple (field "grid") (field "lines") (field "spreads")) expression
+  case arms of
+    [(L _ (TuplePat _ [first,second,third] Boxed),success),(L _ (WildPat _),fallback)] -> do
+      let present = constructorField "GHC.Internal.Maybe.Just"
+          items pat = present pat >>= constructorField "Protocol.Array" >>= patternVariable
+      grid <- present first >>= patternVariable
+      rows <- items second
+      spreads <- items third
+      other <- unguarded fallback
+      expectRead "invalid document rows" other (readBoolean False)
+      actual <- unguarded success >>= readTerm
+      let foldable name = Primitive ("GHC.Internal.Data.Foldable." ++ name)
+          both a b = comparisonTerm "&&" [a,b]
+          count = comparisonTerm "==" [foldable "length" [variable fields],Decimal "4"]
+          diagnostics = Primitive "GHC.Internal.Data.Maybe.maybe"
+            [readBoolean False,protocolTerm "everyItem" [variable diagnostic],field "diagnostics"]
+          layout = Bound matches [variable grid,variable rows]
+          continuous = comparisonTerm "==" [variable grid,recordedName "Null"]
+          checked = foldable "all" [block "line" "suiteLine",variable rows]
+          paged = Primitive "GHC.Internal.Data.Maybe.isJust"
+            [protocolTerm "recordedLayout" [variable spreads,variable rows]]
+          expected test = both count (both diagnostics (both layout (Branch continuous (both test checked) paged)))
+          empty = foldable "null" [variable spreads]
+      case () of
+        _ | actual == expected empty -> pure "0"
+          | actual == expected (comparisonTerm "not" [empty]) -> pure "1"
+          | otherwise -> Left "unexpected document row checks"
+    _ -> Left "missing document rows"
+
 -- | A present refusal must reach the complete object predicate through the same binding.
-documentRefusal :: HsGroup GhcRn -> Either String String
-documentRefusal group = do
+documentResult :: HsGroup GhcRn -> Either String (String,String)
+documentResult group = do
   (patterns,rhs) <- recordedEquation group "suiteDocument" 2 (readBoolean False)
-  case (patterns,NonEmpty.toList (grhssGRHSs rhs)) of
+  empty <- case (patterns,NonEmpty.toList (grhssGRHSs rhs)) of
     ([input,L _ (AsPat _ value object)],[L _ (GRHS _ [] expression)]) -> do
       _ <- constructorField "Protocol.Object" input >>= patternVariable
       fields <- constructorField "Protocol.Object" object >>= patternVariable
       arms <- envelopeCase (envelopeMember fields "refusal") expression
       case arms of
-        [(found,rejection),(L _ ConPat {pat_con=ctor,pat_args=PrefixCon []},_)]
+        [(found,rejection),(L _ ConPat {pat_con=ctor,pat_args=PrefixCon []},success)]
           | qualified (unWithUserRdr (unLoc ctor)) == "GHC.Internal.Maybe.Nothing" -> do
               item <- constructorField "GHC.Internal.Maybe.Just" found
               case unLoc item of
@@ -550,12 +600,13 @@ documentRefusal group = do
                   result <- unguarded rejection
                   expectRead "document refusal" result
                     (recordedObject [("refusal",recordedName "recordedRefusal")] [variable (unLoc value)])
+                  unguarded success >>= documentRows fields (grhssLocalBinds rhs)
                 _ -> Left "restricted refusal payload"
         _ -> Left "missing refusal alternative"
     _ -> Left "missing document response"
   (args,checks) <- recordedEquation group "recordedRefusal" 1 (readBoolean False)
   body <- unguarded checks
-  case (args,stripExpression (unLoc body)) of
+  heading <- case (args,stripExpression (unLoc body)) of
     ([L _ (AsPat _ value object)],HsLet _ local result) -> do
       fields <- constructorField "Protocol.Object" object >>= patternVariable
       bindings <- parserBindings local
@@ -567,6 +618,7 @@ documentRefusal group = do
           envelopeCase (envelopeMember fields "code") choice >>= refusalRanges
         _ -> Left "unexpected refusal checks"
     _ -> Left "missing refusal object"
+  pure (heading,empty)
 
 -- | Read the string patterns, both membership guards and the rejection of unknown codes.
 refusalRanges :: [EnvelopeArm] -> Either String String

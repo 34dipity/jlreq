@@ -32,6 +32,7 @@ pub(crate) enum Reader {
     HaskellPair,
     HaskellLine,
     HaskellHeading,
+    HaskellSpreads,
     OcamlJson,
     OcamlWidth,
     OcamlPair,
@@ -99,6 +100,12 @@ const RACKET_LINE: (&str, &str, &str) = (
     "private theorem same_width ",
 );
 
+const HASKELL_SPREADS: (&str, &str, &str) = (
+    "empty-spreads",
+    "def haskellNoSpreads (empty : Bool) : Bool :=\n",
+    "theorem continuous_spreads ",
+);
+
 const HASKELL_HEADING: (&str, &str, &str) = (
     "heading-start",
     "def haskellWholeHeading (start : Int) : Bool :=\n",
@@ -134,6 +141,14 @@ fn symbol_test(value: &str) -> io::Result<String> {
         "0" => Ok("  width == size".to_owned()),
         "1" => Ok("  width != size".to_owned()),
         _ => Err(invalid("expected one symbol length comparison")),
+    }
+}
+
+fn spread_test(value: &str) -> io::Result<String> {
+    match value {
+        "0" => Ok("  empty".to_owned()),
+        "1" => Ok("  !empty".to_owned()),
+        _ => Err(invalid("expected one empty spread check")),
     }
 }
 
@@ -186,6 +201,7 @@ impl Reader {
             Self::HaskellPair => HASKELL_PAIR,
             Self::HaskellLine => HASKELL_LINE,
             Self::HaskellHeading => HASKELL_HEADING,
+            Self::HaskellSpreads => HASKELL_SPREADS,
             Self::OcamlPair => OCAML_PAIR,
             Self::OcamlLine => OCAML_LINE,
             Self::OcamlHeading => OCAML_HEADING,
@@ -262,6 +278,7 @@ impl Reader {
             | Self::HaskellPair
             | Self::HaskellLine
             | Self::HaskellHeading
+            | Self::HaskellSpreads
             | Self::OcamlPair
             | Self::OcamlLine
             | Self::OcamlHeading
@@ -324,6 +341,7 @@ impl Reader {
             Self::HaskellHeading | Self::OcamlHeading | Self::RacketHeading => {
                 heading_test(&values)?
             },
+            Self::HaskellSpreads => spread_test(&values)?,
             Self::OcamlSymbol => symbol_test(&values)?,
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values)?,
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values)?,
@@ -379,7 +397,9 @@ impl Reader {
                 report.contains("omega could not prove the goal")
                     && report.contains("a possible counterexample")
             },
-            Self::OcamlSymbol => report.contains("unsolved goals") && report.contains("⊢ False"),
+            Self::HaskellSpreads | Self::OcamlSymbol => {
+                report.contains("unsolved goals") && report.contains("⊢ False")
+            },
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => {
                 report.contains("SavedMeasure.dimension")
                     && report.contains("SavedMeasure.extent")

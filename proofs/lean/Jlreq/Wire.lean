@@ -6264,10 +6264,15 @@ private theorem document_refusal_witness :
 def rustUnexpectedSpreads (empty : Bool) : Bool :=
   !empty
 
+/-- Haskell requires an empty list of spreads for a continuous document. -/
+def haskellNoSpreads (empty : Bool) : Bool :=
+  empty
+
 /-- Each reader checks the array length after requiring an array. -/
 def emptySpreads (reader : SavedReader) (empty : Bool) : Bool :=
   match reader with
   | .rust => !rustUnexpectedSpreads empty
+  | .haskell => haskellNoSpreads empty
   | _ => empty
 
 /-- A missing array and an explicit null both fail the type check. -/
@@ -6280,7 +6285,7 @@ theorem continuous_spreads (reader : SavedReader) (value : JsonDatum) :
     savedSpreads reader value = true ↔ value = .array [] := by
   cases value <;> simp only [savedSpreads] <;> try simp
   rename_i items
-  cases reader <;> cases items <;> simp [emptySpreads,rustUnexpectedSpreads]
+  cases reader <;> cases items <;> simp [emptySpreads,haskellNoSpreads,rustUnexpectedSpreads]
 
 /-- A single spread cannot appear in a continuous layout. -/
 private theorem continuous_spreads_witness :
