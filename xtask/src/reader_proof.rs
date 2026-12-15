@@ -35,6 +35,7 @@ pub(crate) enum Reader {
     HaskellSpreads,
     HaskellLabel,
     HaskellLeading,
+    HaskellSeparator,
     OcamlJson,
     OcamlWidth,
     OcamlPair,
@@ -168,6 +169,12 @@ const RACKET_LINE: (&str, &str, &str) = (
     "private theorem same_width ",
 );
 
+const HASKELL_SEPARATOR: (&str, &str, &str) = (
+    "first-separator",
+    "def haskellSeparator (first : Bool) : Bool :=\n",
+    "private theorem same_separator ",
+);
+
 const HASKELL_LEADING: (&str, &str, &str) = (
     "leading-rule",
     "def haskellRule (leading : Bool) : Bool :=\n",
@@ -221,6 +228,22 @@ fn symbol_test(value: &str) -> io::Result<String> {
         "0" => Ok("  width == size".to_owned()),
         "1" => Ok("  width != size".to_owned()),
         _ => Err(invalid("expected one symbol length comparison")),
+    }
+}
+
+fn json_order(first: &str, second: &str) -> io::Result<&'static str> {
+    match (first, second) {
+        ("1", "2") => Ok(".keys, .integers"),
+        ("2", "1") => Ok(".integers, .keys"),
+        _ => Err(invalid("expected one key and one integer guard")),
+    }
+}
+
+fn separator_test(value: &str) -> io::Result<String> {
+    match value {
+        "0" => Ok("  first".to_owned()),
+        "1" => Ok("  !first".to_owned()),
+        _ => Err(invalid("expected one separator test")),
     }
 }
 
@@ -288,6 +311,7 @@ impl Reader {
             Self::HaskellSpreads => HASKELL_SPREADS,
             Self::HaskellLabel => HASKELL_LABEL,
             Self::HaskellLeading => HASKELL_LEADING,
+            Self::HaskellSeparator => HASKELL_SEPARATOR,
             Self::OcamlPair => OCAML_PAIR,
             Self::OcamlLine => OCAML_LINE,
             Self::OcamlHeading => OCAML_HEADING,
@@ -366,6 +390,7 @@ impl Reader {
             | Self::HaskellPair
             | Self::HaskellLabel
             | Self::HaskellLeading
+            | Self::HaskellSeparator
             | Self::HaskellLine
             | Self::HaskellHeading
             | Self::HaskellSpreads
@@ -424,7 +449,7 @@ impl Reader {
     fn expression(self, output: &str) -> io::Result<String> {
         let (operands, ties) = self.operands(output)?;
         let values = operands.join(", ");
-        Ok(match self {
+        match self {
             Self::HaskellChunks => {
                 let [request, delimiter, limit, total] = operands.as_slice() else {
                     return Err(invalid("expected chunk size, delimiter, and both limits"));
@@ -432,37 +457,34 @@ impl Reader {
                 delimiter
                     .parse::<u8>()
                     .map_err(|error| invalid(error.to_string()))?;
-                format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
+                Ok(format!(
+                    "  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩"
+                ))
             },
             Self::HaskellHeading | Self::OcamlHeading | Self::RacketHeading => {
-                heading_test(&values)?
+                heading_test(&values)
             },
-            Self::HaskellSpreads | Self::RacketSpreads | Self::OcamlSpreads => {
-                spread_test(&values)?
-            },
-            Self::HaskellLabel | Self::RacketLabel | Self::OcamlLabel => label_test(&values)?,
+            Self::HaskellSpreads | Self::RacketSpreads | Self::OcamlSpreads => spread_test(&values),
+            Self::HaskellLabel | Self::RacketLabel | Self::OcamlLabel => label_test(&values),
             Self::HaskellLeading | Self::RacketLeading | Self::OcamlLeading => {
-                leading_test(&values)?
+                leading_test(&values)
             },
-            Self::OcamlSymbol => symbol_test(&values)?,
-            Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values)?,
-            Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values)?,
+            Self::HaskellSeparator => separator_test(&values),
+            Self::OcamlSymbol => symbol_test(&values),
+            Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values),
+            Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values),
             Self::HaskellWidth | Self::OcamlWidth | Self::RacketWidth => {
                 let [limit] = operands.as_slice() else {
                     return Err(invalid("expected one decimal conversion limit"));
                 };
-                format!("  {limit}")
+                Ok(format!("  {limit}"))
             },
             Self::HaskellJson | Self::OcamlJson | Self::RacketJson | Self::RustJson => {
                 let [limit, first, second] = operands.as_slice() else {
                     return Err(invalid("expected a depth limit and two JSON guards"));
                 };
-                let order = match (first.as_str(), second.as_str()) {
-                    ("1", "2") => ".keys, .integers",
-                    ("2", "1") => ".integers, .keys",
-                    _ => return Err(invalid("expected one key and one integer guard")),
-                };
-                format!("  ⟨{limit}, {order}⟩")
+                let order = json_order(first, second)?;
+                Ok(format!("  ⟨{limit}, {order}⟩"))
             },
             Self::HaskellDelivery => {
                 let [debit, end] = operands.as_slice() else {
@@ -470,16 +492,18 @@ impl Reader {
                 };
                 let value = end.parse::<u32>().map_err(|err| invalid(err.to_string()))?;
                 char::from_u32(value).ok_or_else(|| invalid("invalid response terminator"))?;
-                format!("  ⟨{debit}, Char.ofNat {end}⟩")
+                Ok(format!("  ⟨{debit}, Char.ofNat {end}⟩"))
             },
-            Self::Haskell => format!("  chars.all [{values}].contains"),
+            Self::Haskell => Ok(format!("  chars.all [{values}].contains")),
             Self::RacketHex => {
                 let [decimal, upper, lower] = operands.as_slice() else {
                     return Err(invalid("expected three hexadecimal range endpoints"));
                 };
-                format!("  ⟨{decimal}, {upper}, {lower}⟩")
+                Ok(format!("  ⟨{decimal}, {upper}, {lower}⟩"))
             },
-            Self::Racket => format!("  decide (skipChars [{values}] chars 0 = chars.length)"),
+            Self::Racket => Ok(format!(
+                "  decide (skipChars [{values}] chars 0 = chars.length)"
+            )),
             Self::OcamlLoop | Self::RacketLoop => {
                 let [total, delimiter, limit] = operands.as_slice() else {
                     return Err(invalid("expected total, delimiter, and line bound"));
@@ -487,10 +511,10 @@ impl Reader {
                 delimiter
                     .parse::<u8>()
                     .map_err(|error| invalid(error.to_string()))?;
-                format!("  ⟨{total}, {delimiter}, {limit}⟩")
+                Ok(format!("  ⟨{total}, {delimiter}, {limit}⟩"))
             },
-            Self::Ocaml => format!("  bytes.all [{values}].contains"),
-        })
+            Self::Ocaml => Ok(format!("  bytes.all [{values}].contains")),
+        }
     }
 
     fn counterexample(self, report: &str) -> bool {
@@ -522,6 +546,7 @@ impl Reader {
             | Self::HaskellPair
             | Self::HaskellLabel
             | Self::HaskellLeading
+            | Self::HaskellSeparator
             | Self::OcamlPair
             | Self::OcamlLabel
             | Self::OcamlLeading

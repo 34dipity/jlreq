@@ -4461,9 +4461,13 @@ def noteNumber (name : String) (value : JsonDatum) : Nat :=
 def rustRepeatedSeparator (first : Bool) : Bool :=
   NEGATEfirst
 
+def haskellSeparator (first : Bool) : Bool :=
+  first
+
 def requiresSeparator (reader : SavedReader) (first : Bool) : Bool :=
   match reader with
   | .rust => !rustRepeatedSeparator first
+  | .haskell => haskellSeparator first
   | _ => first
 
 def separatorCheck (reader : SavedReader) (side : Bool) (edge x y width : Nat) : Bool :=

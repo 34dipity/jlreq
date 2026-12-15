@@ -6961,10 +6961,15 @@ def noteNumber (name : String) (value : JsonDatum) : Nat :=
 def rustRepeatedSeparator (first : Bool) : Bool :=
   !first
 
+/-- Haskell tests the separator on the first margin line of each column. -/
+def haskellSeparator (first : Bool) : Bool :=
+  first
+
 /-- The first margin note in each column carries the only separator for that column. -/
 def requiresSeparator (reader : SavedReader) (first : Bool) : Bool :=
   match reader with
   | .rust => !rustRepeatedSeparator first
+  | .haskell => haskellSeparator first
   | _ => first
 
 /-- The branch selected by each reader is the column change test. -/
