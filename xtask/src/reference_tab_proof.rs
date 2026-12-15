@@ -2809,6 +2809,120 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn ocaml_refusal_changes() -> [(&'static str, &'static str); 22] {
+        [
+            (
+                "-> first = 0L && last >= 0L",
+                "-> first <> 0L && last >= 0L",
+            ),
+            (
+                "match Json.member \"refusal\" value with",
+                "match Json.member \"lines\" value with",
+            ),
+            (
+                "Some refused -> count value 1; refusal refused",
+                "Some refused -> count value 2; refusal refused",
+            ),
+            (
+                "count value 1; refusal refused",
+                "count value 1; paragraph refused",
+            ),
+            ("with Bad_record -> false", "with Bad_record -> true"),
+            (
+                "if not condition then raise Bad_record",
+                "if condition then raise Bad_record",
+            ),
+            (
+                "Some value -> value | None -> raise Bad_record",
+                "Some value -> value | None -> failwith \"absent\"",
+            ),
+            (
+                "let field obj name = get (Json.member name obj)",
+                "let field obj name = get (Json.member (name ^ \"!\") obj)",
+            ),
+            (
+                "let values obj name = get (Json.array_value (field obj name))",
+                "let values obj name = get (Json.array_value (field obj (name ^ \"!\")))",
+            ),
+            (
+                "let name obj key = get (Json.member_string key obj)",
+                "let name obj key = get (Json.member_string (key ^ \"!\") obj)",
+            ),
+            (
+                "get (Json.integer_value a), get (Json.integer_value b)",
+                "get (Json.integer_value b), get (Json.integer_value a)",
+            ),
+            ("count item 3;", "count item 2;"),
+            ("text (field item \"block_id\")", "text (field item \"id\")"),
+            ("pair item \"range\"", "pair item \"offsets\""),
+            ("require (first >= 0L);", "require (first > 0L);"),
+            (
+                "match name item \"code\" with",
+                "match name item \"reason\" with",
+            ),
+            (
+                "\"input.break-inside-construct\" -> first <= last",
+                "\"input.break-inside-construct\" -> first < last",
+            ),
+            (
+                "\"layout.heading-does-not-fit\" -> first = 0L && last >= 0L",
+                "\"layout.heading-does-not-fit\" -> first = 0L && last > 0L",
+            ),
+            (
+                "\"layout.line-does-not-fit\" -> first < last",
+                "\"layout.line-does-not-fit\" -> first <= last",
+            ),
+            (
+                "\"layout.label-does-not-fit\" -> first = 0L && last = 0L",
+                "\"layout.label-does-not-fit\" -> first = 0L && last = 1L",
+            ),
+            ("last = 0L\n    | _ -> false", "last = 0L\n    | _ -> true"),
+            (
+                "List.length (Json.names obj) = total",
+                "List.length (Json.names obj) <= total",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn the_typed_refusal_checks_the_reason_and_both_document_offsets() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-refusal").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("refusal reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = ocaml_refusal_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let heading = extract("heading-start").expect("heading start comparison");
+        assert_eq!(heading, "heading-start\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse start");
+        let flipped = extract("heading-start").expect("reversed heading");
+        assert_eq!(flipped, "heading-start\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore heading");
+        let restored = extract("heading-start").expect("restored predicate");
+        assert_eq!(restored, heading);
+    }
+
     #[test]
     #[ignore = "requires the pinned OCaml compiler and Lean"]
     fn the_typed_paragraph_checks_each_field_and_interprets_the_width() {
