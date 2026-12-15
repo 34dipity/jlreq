@@ -160,9 +160,10 @@ suiteDocument (Object body) value@(Object result) =
     diagnostic = exactFields [("block_id",hasText), ("diagnostic",suiteDiagnostic)]
     matchesGrid grid = case (lookup "page" body, lookup "writing_mode" body) of
       (Nothing, _) -> grid == Null
-      (_, Just (StringValue mode)) -> case pageGeometry body mode of
-        Right (_, actual, _) -> render grid == render actual
-        Left _ -> validDimensions grid
+      (_, Just (StringValue mode)) | mode `elem` ["horizontal-tb", "vertical-rl"] ->
+        case pageGeometry body mode of
+          Right (_, actual, _) -> render grid == render actual
+          Left _ -> validDimensions grid
       _ -> validDimensions grid
     validDimensions grid = grid == Null ||
       exactFields [(name, isRight . positive) | name <- ["width","height","line_extent"]] grid

@@ -971,34 +971,37 @@ fn empty_document(
     Ok(input)
 }
 
+pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
+    let document = object(value, "document")?;
+    let Some(page) = document.get("page") else {
+        return empty_document(document, None);
+    };
+    let mode = input_writing_mode(document.get("writing_mode"))?;
+    let dimensions = page_grid(page)?;
+    let limits = line_minima(page)?;
+    let direction = match mode {
+        "horizontal-tb" => jlreq_core::WritingMode::HorizontalTb,
+        "vertical-rl" => jlreq_core::WritingMode::VerticalRl,
+        _ => return Err("unknown writing mode".into()),
+    };
+    empty_document(document, Some((dimensions, direction, limits)))
+}
+
 pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
     let document = document_fields(value)?;
     let mode = input_writing_mode(document.get("writing_mode"))?;
-    let (grid, measure) = match (document.get("page"), document.get("line_extent")) {
-        (Some(page), None) => {
-            let dimensions = page_grid(page)?;
-            let limits = line_minima(page)?;
-            let direction = match mode {
-                "horizontal-tb" => jlreq_core::WritingMode::HorizontalTb,
-                "vertical-rl" => jlreq_core::WritingMode::VerticalRl,
-                _ => return Err("unknown writing mode".into()),
-            };
-            (
-                Some((dimensions, direction, limits)),
-                dimensions.line_extent().units(),
-            )
-        },
-        (None, Some(width)) => (
-            None,
-            positive_i32(Some(width), "line_extent").map_err(|e| e.field("invalid line_extent"))?,
-        ),
-        _ => {
-            return Err(ValidationError::message(
-                "expected a page grid or a line extent",
-            ));
-        },
+    if document.contains_key("page") == document.contains_key("line_extent") {
+        return Err(ValidationError::message(
+            "expected a page grid or a line extent",
+        ));
+    }
+    let mut input = read_document_grid(value)?;
+    let grid = input.grid;
+    let measure = match grid {
+        Some((page, ..)) => page.line_extent().units(),
+        None => positive_i32(document.get("line_extent"), "line_extent")
+            .map_err(|e| e.field("invalid line_extent"))?,
     };
-    let mut input = empty_document(document, grid)?;
     input.blocks = required(document, "blocks")
         .and_then(|v| array(v, "blocks"))
         .map_err(|e| e.field("invalid blocks"))?

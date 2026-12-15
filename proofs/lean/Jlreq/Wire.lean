@@ -768,6 +768,48 @@ private theorem suite_priority_witness :
       (["2.4.2", "4.2.5"].all fun label => decide (0 < label.length)) = true ∧ false = false :=
   suite_priority ["2.4.2", "4.2.5"] false
 
+/-- The physical dimensions and inline measure stored in a document response. -/
+abbrev GridSize := Nat × Nat × Nat
+
+/-- The outer option marks an unreadable page or a refusal without a grid field.
+The inner option distinguishes continuous composition from measured pages. -/
+def recordedGrid (shape : Bool) (requested recorded : Option (Option GridSize)) : Bool :=
+  if !shape then false
+  else match requested with
+  | none => true
+  | some actual =>
+    match recorded with
+    | none => true
+    | some dimensions => if actual != dimensions then false else true
+
+/-- A shape failure always wins, and comparing grids requires two available results. -/
+theorem recorded_grid (shape : Bool) (requested recorded : Option (Option GridSize)) :
+    recordedGrid shape requested recorded = false ↔
+      shape = false ∨ ∃ actual shown, requested = some actual ∧ recorded = some shown ∧ actual ≠ shown := by
+  cases shape <;> cases requested <;> cases recorded <;> simp [recordedGrid]
+
+/-- A paged request cannot claim a continuous result even when blocks are missing. -/
+private theorem recorded_grid_witness :
+    recordedGrid true (some (some (32,44,32))) (some none) = false ↔
+      true = false ∨ ∃ (actual shown : Option GridSize),
+        some (some (32,44,32)) = some actual ∧ some none = some shown ∧ actual ≠ shown :=
+  recorded_grid true (some (some (32,44,32))) (some none)
+
+/-- The suite checks recorded geometry after label validation and before inspecting the blocks. -/
+theorem recorded_priority (labels : List String) (shape : Bool) (requested recorded : Option (Option GridSize)) :
+    suiteFault labels (recordedGrid shape requested recorded) = some 1 ↔
+      labels ≠ [] ∧ labels.Nodup ∧ (labels.all fun label => decide (0 < label.length)) = true ∧
+      (shape = false ∨ ∃ actual shown, requested = some actual ∧ recorded = some shown ∧ actual ≠ shown) := by
+  rw [suite_priority, recorded_grid]
+
+/-- A valid rule label lets the mismatched grid determine the diagnostic. -/
+private theorem recorded_priority_witness :
+    suiteFault ["grid"] (recordedGrid true (some (some (32,44,32))) (some none)) = some 1 ↔
+      ["grid"] ≠ [] ∧ ["grid"].Nodup ∧ (["grid"].all fun label => decide (0 < label.length)) = true ∧
+      (true = false ∨ ∃ (actual shown : Option GridSize),
+        some (some (32,44,32)) = some actual ∧ some none = some shown ∧ actual ≠ shown) :=
+  recorded_priority ["grid"] true (some (some (32,44,32))) (some none)
+
 /-- Compare the recorded spread, page number and physical side with the running cursor. -/
 def pageOutOfOrder (index next : Nat) (previous : Option Bool) (page : Nat × Bool) : Bool :=
   let (number, side) := page

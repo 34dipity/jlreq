@@ -42,6 +42,7 @@
          (struct-out wrap-setting)
          (struct-out measured-table)
          parse-document
+         recorded-page
          parse-request
          cluster-text
          cluster-size-of
@@ -275,6 +276,11 @@
          (when (hash-has-key? copy 'page_number)
            (parse-size "page number" (require-field copy 'page_number)))
          copy)))
+
+(: recorded-page (-> JsonObject (Option page-grid)))
+(define (recorded-page request)
+  (and (hash-has-key? request 'page)
+       (parse-page request (want-enum "writing_mode" (require-field request 'writing_mode) writing-modes) #f)))
 
 (: parse-page (-> JsonObject WritingMode (Option Positive-Integer) page-grid))
 (define (parse-page request mode line)

@@ -417,7 +417,7 @@ impl EnvelopeError {
 
 fn validate_recorded_document(request: &Value, expected: &Value) -> Result<(), ValidationError> {
     validation::validate_document_response(expected)?;
-    let Ok(input) = read_document(request) else {
+    let Ok(input) = validation::read_document_grid(request) else {
         return Ok(());
     };
     validation::expected_grid(input.grid, expected)

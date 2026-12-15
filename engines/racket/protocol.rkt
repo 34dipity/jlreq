@@ -366,7 +366,7 @@
        (check-record ((recorded-items message) (result-value value 'diagnostics)))
        (check-record
         (with-handlers ([exn:fail? (lambda ([_ : exn:fail]) #t)])
-          (equal? grid (result-geometry (measured-document-grid (parse-document request))))))
+          (equal? grid (result-geometry (recorded-page request)))))
        (cond
          [(eq? grid 'null)
           (and (null? spreads) (andmap (recorded-fields (cons 'block_id recorded-text?) (cons 'line recorded-line)) lines))]

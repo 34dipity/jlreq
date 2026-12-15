@@ -73,7 +73,9 @@ If the message contains only one metadata field, report `expected and rules must
 An engine accepts a complete suite case in either protocol.
 Require a nonempty array of distinct nonempty rule names or report `invalid suite rules`.
 The recorded response must follow the selected protocol.
-The document grid must match the request.
+Before reading blocks, compare the recorded grid with the grid computed from the page settings and writing mode.
+Require a null grid for a request without a page.
+If invalid page settings or an invalid writing mode prevent the calculation, check the recorded response structure before reporting request errors.
 Each row must belong to its assigned page and column.
 Each footnote must identify a body cluster and link adjacent fragments in both directions.
 Report `invalid expected response` if a check fails.
