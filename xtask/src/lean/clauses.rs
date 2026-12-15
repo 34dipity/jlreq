@@ -246,6 +246,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "closingHeight" => "closing_height",
         "runInLine" => "prefix",
         "cutRows" => "row_count",
+        "spanColumn" => "first_column",
         "cutSlots" => "slots",
         "headingLeading" => "leading",
         "headingFits" => "fits",
@@ -1073,7 +1074,26 @@ fn cut_in_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn span_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for name in [
+        "Jlreq.PageGrid.spanning_column",
+        "Jlreq.PageGrid.spanning_override",
+    ] {
+        require("4.1.11", name, "spanColumn", |en, ja| {
+            en.contains("the heading is set from the previous column")
+                && en.contains("appears before the block direction center")
+                && en.contains("If the heading block appears after the block direction center")
+                && en.contains("the heading block is set from previous columns")
+                && ja.contains("先頭の段を開始する段とする")
+                && ja.contains("例えば1/2未満の位置")
+                && ja.contains("すぐ上の段とする")
+                && ja.contains("版面の領域をはみ出した場合は，上の段にする")
+        });
+    }
+}
+
 fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    span_rules(&mut require);
     cut_in_rules(&mut require);
     for (name, model) in [
         ("Jlreq.PageGrid.first_unused_page", "alignPage"),

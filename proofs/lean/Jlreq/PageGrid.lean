@@ -1525,4 +1525,37 @@ private theorem cut_fit_witness :
       2 + 3 ≤ 4 ∨ (2 + 2 = 4 ∧ (2 = 1 ∨ true = true ∧ 2 = 2)) :=
   cut_fit true 2 2 4
 
+/-- Select the initial column in JLReq §4.1.11 before testing the foot. -/
+def spanColumn (columns lines width column line : Nat) (requested : Option Nat) : Option Nat :=
+  if column < columns ∧ line < lines ∧ 2 ≤ width ∧ requested.getD 0 + width ≤ columns then
+    let preferred := if 0 < column ∧ line < lines - line then column - 1 else column
+    some (requested.getD (min preferred (columns - width)))
+  else none
+
+/-- An automatic span retreats only before the midpoint or to fit the page. -/
+theorem spanning_column (columns lines width column line : Nat)
+    (inside : column < columns) (slot : line < lines) (legal : 2 ≤ width) (fits : width ≤ columns) :
+    (let chosen := min (if 2 * line < lines then column - 1 else column) (columns - width)
+     spanColumn columns lines width column line none = some chosen ∧
+       chosen + width ≤ columns ∧ chosen ≤ column) := by
+  simp only [spanColumn, Option.getD_none, Nat.zero_add, inside, slot, legal, fits, and_self, ite_true]
+  simp only [Option.some.injEq]
+  split <;> split <;> omega
+
+/-- A requested start is exact and rejects any span crossing the last column. -/
+theorem spanning_override (columns lines width column line first : Nat) :
+    spanColumn columns lines width column line (some first) = some first ↔
+      column < columns ∧ line < lines ∧ 2 ≤ width ∧ first + width ≤ columns := by
+  simp [spanColumn]
+
+/-- The second column retains an occurrence exactly at its midpoint. -/
+private theorem spanning_column_witness :
+    spanColumn 5 40 3 1 20 none = some 1 ∧ 1 + 3 ≤ 5 ∧ 1 ≤ 1 :=
+  spanning_column 5 40 3 1 20 (by decide) (by decide) (by decide) (by decide)
+
+/-- The rightmost starting column keeps the complete reservation on the page. -/
+private theorem spanning_override_witness :
+    spanColumn 5 40 3 0 0 (some 2) = some 2 ↔ 0 < 5 ∧ 0 < 40 ∧ 2 ≤ 3 ∧ 2 + 3 ≤ 5 :=
+  spanning_override 5 40 3 0 0 2
+
 end Jlreq.PageGrid

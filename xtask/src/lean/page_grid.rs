@@ -54,6 +54,7 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         (GRID, "footnotes"),
         (GRID, "illustration"),
         (GRID, "labels"),
+        (GRID, "spanning"),
     ] {
         smt::core_module_link(required(tree, file)?, module)
             .map_err(|error| Error::Syntax(error.to_string()))?;
@@ -102,8 +103,106 @@ pub(super) fn check(tree: &Tree) -> Result<(), Error> {
         required(tree, "crates/jlreq/src/engine/preparation.rs")?,
         SCALE,
     )?;
+    spanning_column(tree)?;
     page_coordinates(tree, edge)
 }
+
+fn spanning_column(tree: &Tree) -> Result<(), Error> {
+    let source = required(tree, "crates/jlreq-core/src/region/grid/spanning.rs")?;
+    for (comparison, relation) in [("<", "<"), ("<=", "≤")] {
+        if primitives(source, &SPANNING.replace("MIDPOINT", comparison)).is_ok() {
+            return definitions(
+                tree,
+                MODEL,
+                "PageGrid",
+                &FIRST_COLUMN.replace("MIDPOINT", relation),
+            );
+        }
+    }
+    Err(Error::Unsupported("spanning heading column"))
+}
+
+const SPANNING: &str = r#"
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SpanningHeading {
+    block: BlockHeading,
+    columns: i32,
+    requested: Option<i32>,
+}
+
+impl SpanningHeading {
+    pub const fn new(block: BlockHeading, columns: i32) -> Result<Self, InputError> {
+        if columns < 2_i32 {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "a spanning heading needs at least two columns",
+            ));
+        }
+        Ok(Self {
+            block,
+            columns,
+            requested: None,
+        })
+    }
+
+    pub const fn with_first_column(mut self, column: i32) -> Result<Self, InputError> {
+        if column < 0_i32 {
+            return Err(InputError::new(
+                InputErrorCode::InvalidSize,
+                None,
+                "a column index must be nonnegative",
+            ));
+        }
+        self.requested = Some(column);
+        Ok(self)
+    }
+
+    #[must_use]
+    pub const fn heading(self) -> BlockHeading {
+        self.block
+    }
+
+    #[must_use]
+    pub const fn columns(self) -> i32 {
+        self.columns
+    }
+
+    #[must_use]
+    pub const fn requested_column(self) -> Option<i32> {
+        self.requested
+    }
+
+    fn last_start(self, grid: PageGrid) -> Option<i32> {
+        let last = grid.columns().checked_sub(self.columns)?;
+        (self.requested.unwrap_or(0) <= last).then_some(last)
+    }
+
+    #[must_use]
+    pub fn measure(self, grid: PageGrid) -> Option<InlineExtent> {
+        self.last_start(grid)?;
+        grid.line_extent()
+            .grid_span(self.columns, grid.column_gap())
+    }
+
+    #[must_use]
+    pub fn first_column(self, grid: PageGrid, column: i32, line: i32) -> Option<i32> {
+        if !(0_i32..grid.columns()).contains(&column) || !(0_i32..grid.lines_per_column()).contains(&line) {
+            return None;
+        }
+        let last = self.last_start(grid)?;
+        let earlier = column > 0_i32 && line MIDPOINT grid.lines_per_column().checked_sub(line)?;
+        let start = column.checked_sub(i32::from(earlier))?;
+        Some(self.requested.unwrap_or_else(|| start.min(last)))
+    }
+}
+"#;
+
+const FIRST_COLUMN: &str = r"def spanColumn (columns lines width column line : Nat) (requested : Option Nat) : Option Nat :=
+  if column < columns ∧ line < lines ∧ 2 ≤ width ∧ requested.getD 0 + width ≤ columns then
+    let preferred := if 0 < column ∧ line MIDPOINT lines - line then column - 1 else column
+    some (requested.getD (min preferred (columns - width)))
+  else none";
 
 fn label_axes(tree: &Tree) -> Result<(&'static str, &'static str), Error> {
     primitives(required(tree, FACADE)?, LABEL_ENTRY)?;

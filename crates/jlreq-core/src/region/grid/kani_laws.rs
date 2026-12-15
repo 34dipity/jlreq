@@ -48,28 +48,29 @@ fn spanning_start_uses_the_strict_midpoint_and_never_exceeds_the_grid() {
 
     let columns: i32 = kani::any();
     let lines: i32 = kani::any();
-    let width: i32 = kani::any();
+    let span_count: i32 = kani::any();
     let column: i32 = kani::any();
     let line: i32 = kani::any();
-    kani::assume(columns > 0 && lines > 0 && width > 1);
+    kani::assume(columns > 0 && lines > 0 && span_count > 1);
     let page = PageGrid::new(1, 1, lines, columns).expect("positive grid");
     let block = BlockHeading::new(1).expect("one line");
-    let heading = SpanningHeading::new(block, width).expect("multiple columns");
+    let heading = SpanningHeading::new(block, span_count).expect("multiple columns");
     let at = heading.first_column(page, column, line);
-    let valid = width <= columns && 0 <= column && column < columns && 0 <= line && line < lines;
+    let valid =
+        span_count <= columns && 0 <= column && column < columns && 0 <= line && line < lines;
     kani::assert(
         at.is_some() == valid,
         "jlreq-law-assertion:heading-needs-an-interior-occurrence-and-room-for-all-columns",
     );
     if let Some(start) = at {
         let earlier = i64::from(line) * 2 < i64::from(lines);
-        let expected = (column - i32::from(column != 0 && earlier)).min(columns - width);
+        let expected = (column - i32::from(column != 0 && earlier)).min(columns - span_count);
         kani::assert(
             start == expected,
             "jlreq-law-assertion:prefer-the-previous-column-only-before-the-midpoint",
         );
         kani::assert(
-            start >= 0 && i64::from(start) + i64::from(width) <= i64::from(columns),
+            start >= 0 && i64::from(start) + i64::from(span_count) <= i64::from(columns),
             "jlreq-law-assertion:heading-stays-inside-the-grid",
         );
         kani::cover!(
@@ -87,7 +88,7 @@ fn spanning_start_uses_the_strict_midpoint_and_never_exceeds_the_grid() {
         kani::cover!(line == i32::MAX - 1, "jlreq-law-branch:wide-midpoint");
     }
     kani::cover!(
-        width > columns && at.is_none(),
+        span_count > columns && at.is_none(),
         "jlreq-law-branch:span-too-wide"
     );
     kani::cover!(true, "jlreq-law-reached");
