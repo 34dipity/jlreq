@@ -5715,6 +5715,51 @@ def savedScalar : SavedCheck
   | .text [_] => true
   | _ => false
 
+/-- The typed OCaml decoder compares the consumed byte count with the full input size. -/
+def ocamlComplete (width size : Nat) : Bool :=
+  width == size
+
+/-- A decoded JSON string contains valid scalars, so decoding its first character succeeds. -/
+def ocamlSingle : List Char → Option Char
+  | [] => none
+  | head :: rest =>
+    if ocamlComplete head.utf8Size (String.ofList (head :: rest)).utf8ByteSize then some head else none
+
+/-- OCaml requires the symbol decoder to return a scalar. -/
+def ocamlMark : SavedCheck
+  | .text chars => (ocamlSingle chars).isSome
+  | _ => false
+
+/-- The tail contributes zero bytes exactly when no scalar follows. -/
+private theorem ocaml_span (head : Char) (tail : List Char) :
+    ocamlComplete head.utf8Size (String.ofList (head :: tail)).utf8ByteSize = true ↔ tail = [] := by
+  simp [ocamlComplete,String.ofList_cons]
+
+/-- A successful OCaml decode accounts for the entire symbol, including supplementary characters. -/
+theorem ocaml_single_scalar (chars : List Char) (symbol : Char) :
+    ocamlSingle chars = some symbol ↔ chars = [symbol] := by
+  cases chars with
+  | nil => simp [ocamlSingle]
+  | cons head tail =>
+    simp only [ocamlSingle,ocaml_span]
+    split <;> simp_all
+
+/-- The supplementary character occupies four bytes and still counts as one symbol. -/
+private theorem ocaml_single_scalar_witness :
+    ocamlSingle ['𠮟'] = some '𠮟' ↔ ['𠮟'] = ['𠮟'] :=
+  ocaml_single_scalar ['𠮟'] '𠮟'
+
+/-- The guarded OCaml scalar decoder recognizes the same symbol type as the protocol. -/
+private theorem same_scalar : ocamlMark = savedScalar := by
+  funext value
+  cases value <;> try rfl
+  rename_i chars
+  cases chars with
+  | nil => rfl
+  | cons head tail =>
+    simp only [ocamlMark,ocamlSingle,ocaml_span]
+    cases tail <;> simp [savedScalar]
+
 /-- The protocol distinguishes explicit null from a missing key. -/
 def savedNull : SavedCheck
   | .null => true
@@ -5762,7 +5807,8 @@ def savedCluster (reader : SavedReader) : SavedCheck :=
 /-- A null symbol selects a shaped annotation and a scalar selects a repeated mark. -/
 def savedSymbol (reader : SavedReader) (shaped : Bool) : SavedCheck :=
   match reader with
-  | .rust | .ocaml => if shaped then savedNull else savedScalar
+  | .rust => if shaped then savedNull else savedScalar
+  | .ocaml => if shaped then savedNull else ocamlMark
   | _ => fun value => savedNull value || savedScalar value
 
 /-- Read the symbol first so the range predicate depends on the actual recorded value. -/
@@ -5869,7 +5915,8 @@ private theorem same_symbol (reader : SavedReader) (mark : Option JsonDatum) :
       (mark.map (savedSymbol .spec ((mark.map savedNull).getD false))).getD false := by
   cases mark with
   | none => rfl
-  | some value => cases reader <;> cases value <;> rfl
+  | some value =>
+    cases reader <;> simp only [savedSymbol,same_scalar] <;> cases value <;> rfl
 
 /-- The range is selected by the very symbol that must satisfy the scalar or null check. -/
 private theorem same_attachment (reader : SavedReader) : savedAttachment reader = savedAttachment .spec := by

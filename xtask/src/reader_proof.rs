@@ -35,6 +35,7 @@ pub(crate) enum Reader {
     OcamlWidth,
     OcamlPair,
     OcamlLine,
+    OcamlSymbol,
     RacketJson,
     RacketWidth,
     RacketPair,
@@ -64,6 +65,12 @@ const RACKET_PAIR: (&str, &str, &str) = (
     "theorem racket_pair ",
 );
 
+const OCAML_SYMBOL: (&str, &str, &str) = (
+    "symbol-bound",
+    "def ocamlComplete (width size : Nat) : Bool :=\n",
+    "private theorem ocaml_span ",
+);
+
 const OCAML_LINE: (&str, &str, &str) = (
     "line-width",
     "def ocamlInlineExtent : SavedMeasure :=\n",
@@ -81,6 +88,14 @@ const HASKELL_WIDTH: (&str, &str, &str) = (
     "def haskellWidth : Nat :=\n",
     "theorem haskell_decimal ",
 );
+
+fn symbol_test(value: &str) -> io::Result<String> {
+    match value {
+        "0" => Ok("  width == size".to_owned()),
+        "1" => Ok("  width != size".to_owned()),
+        _ => Err(invalid("expected one symbol length comparison")),
+    }
+}
 
 fn extent_test(value: &str) -> io::Result<String> {
     match value {
@@ -132,6 +147,7 @@ impl Reader {
             Self::HaskellLine => HASKELL_LINE,
             Self::OcamlPair => OCAML_PAIR,
             Self::OcamlLine => OCAML_LINE,
+            Self::OcamlSymbol => OCAML_SYMBOL,
             Self::RacketPair => RACKET_PAIR,
             Self::HaskellWidth => HASKELL_WIDTH,
             Self::HaskellJson => (
@@ -203,6 +219,7 @@ impl Reader {
             | Self::HaskellLine
             | Self::OcamlPair
             | Self::OcamlLine
+            | Self::OcamlSymbol
             | Self::RacketPair
             | Self::OcamlJson
             | Self::OcamlWidth
@@ -256,6 +273,7 @@ impl Reader {
                     .map_err(|error| invalid(error.to_string()))?;
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
             },
+            Self::OcamlSymbol => symbol_test(&values)?,
             Self::HaskellLine | Self::OcamlLine => extent_test(&values)?,
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values)?,
             Self::HaskellWidth | Self::OcamlWidth | Self::RacketWidth => {
@@ -306,6 +324,7 @@ impl Reader {
 
     fn counterexample(self, report: &str) -> bool {
         match self {
+            Self::OcamlSymbol => report.contains("unsolved goals") && report.contains("⊢ False"),
             Self::HaskellLine | Self::OcamlLine => {
                 report.contains("SavedMeasure.dimension")
                     && report.contains("SavedMeasure.extent")

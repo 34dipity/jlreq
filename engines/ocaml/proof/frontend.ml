@@ -1908,13 +1908,28 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
               (Failure_text "unsupported specification") >>
         Let ("id",id,Let ("body",body,continuation)))
 
+    (** Bind the validity check and the consumed byte count to the same decoded character. *)
+    let symbol_bound ctx decoding =
+      let text = Name "text" and size = Name "size" and decoded = Name "decoded" in
+      let decode = Standard (["String";"get_utf_8_uchar"],[text;Number 0]) in
+      let uchar op value = Standard (["Uchar";op],[value]) in
+      let choice = ref None in
+      let complete = Comparison (uchar "utf_decode_length" decoded,size,choice) in
+      let valid = both (uchar "utf_decode_is_valid" decoded) complete in
+      let code = uchar "to_int" (uchar "utf_decode_uchar" decoded) in
+      let nonempty = Let ("decoded",decode,choose valid (some code) none) in
+      let body = Let ("size",string_length text,choose (eq size (Number 0)) none nonempty) in
+      inspect ctx [] decoding "single_scalar" (Closure ([text],body));
+      match !choice with Some unequal -> unequal | None -> refuse "missing symbol size comparison"
+
     (** Read the comparison at the actual request handler reached from the byte loop. *)
-    let envelope info protocol_info =
+    let envelope info protocol_info decoding =
       let ctx = { datum = type_path info "t"; cursor = type_path info "reader"; width = None } in
       members ctx (native_bindings info);
       let expected = expected_bindings protocol_info in
       labels ctx expected;
       let positive = paragraph ctx expected in
+      let unequal = symbol_bound ctx decoding in
       let bindings = native_bindings protocol_info in
       let literals = ["protocol","jlreq.conformance/1"; "document_protocol","jlreq.conformance/2";
                       "spec","jlreq-2020-08-11+unicode-17.0.0"] in
@@ -1928,7 +1943,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           check (integer start = 1);
           let scope = ("number",variable at) :: ("envelope",variable input) :: env in
           read ctx scope expression body;
-          (match !choice with Some mismatch -> mismatch,positive | None -> refuse "missing metadata guard")
+          (match !choice with Some mismatch -> mismatch,positive,unequal | None -> refuse "missing metadata guard")
       | _ -> refuse "reader request parameters differ"
 
     let digit_width info bindings =
@@ -1982,7 +1997,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         | _ -> refuse "reader JSON value differs")
     | _ -> refuse "reader syntax handler differs"
 
-  let json_order info mode (paired,positive) =
+  let json_order info mode (paired,positive,unequal) =
     let bindings = native_bindings info in
     let width = Grammar.digit_width info bindings in
     let local key = variable (named_binding bindings key).vb_pat in
@@ -2009,6 +2024,9 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
             let order = List.map (json_guard fail number cursor) [a;b] in
             check (List.sort String.compare order = ["1";"2"]);
             (match mode with
+            | "symbol-bound" when paired && not positive && limit = 127 && width = 20 && order = ["1";"2"] ->
+                Printf.printf "symbol-bound\t%d\n" (Bool.to_int unequal)
+            | _ when unequal -> refuse "reader symbol length differs"
             | "line-width" when paired && limit = 127 && width = 20 && order = ["1";"2"] ->
                 Printf.printf "line-width\t%d\n" (Bool.to_int positive)
             | _ when positive -> refuse "reader line width differs"
@@ -2038,7 +2056,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         let bytes = alphabet byte body in
         if mode <> "reader" then begin
           check (bytes = ["32";"9";"10";"13"]);
-          json_order info mode (Grammar.envelope info request)
+          json_order info mode (Grammar.envelope info request decoding)
         end else print_endline (String.concat "\t" ("all-bytes" :: bytes))
     | _ -> refuse "reader whitespace predicate differs"
 end
@@ -2061,7 +2079,7 @@ let main () =
     ruby_helpers helper source model model_source layout layout_source
   | [_; "framing"] ->
     (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
-  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width") as mode] ->
+  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound") as mode] ->
     (try Reader.run mode with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
     dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"

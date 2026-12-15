@@ -110,6 +110,7 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("saved_fields", "only_fields"),
         ("saved_offsets", "offset_pair"),
         ("saved_units", "i32_value"),
+        ("ocaml_single_scalar", "one_char"),
         ("saved_line", "validate_line"),
         ("saved_paragraph", "validate_response"),
         ("script_choice", "script_position"),
@@ -4825,6 +4826,18 @@ def savedScalar : SavedCheck
   | .text [_] => true
   | _ => false
 
+def ocamlComplete (width size : Nat) : Bool :=
+  width == size
+
+def ocamlSingle : List Char → Option Char
+  | [] => none
+  | head :: rest =>
+    if ocamlComplete head.utf8Size (String.ofList (head :: rest)).utf8ByteSize then some head else none
+
+def ocamlMark : SavedCheck
+  | .text chars => (ocamlSingle chars).isSome
+  | _ => false
+
 def savedNull : SavedCheck
   | .null => true
   | _ => false
@@ -4864,7 +4877,8 @@ def savedCluster (reader : SavedReader) : SavedCheck :=
 
 def savedSymbol (reader : SavedReader) (shaped : Bool) : SavedCheck :=
   match reader with
-  | .rust | .ocaml => if shaped then savedNull else savedScalar
+  | .rust => if shaped then savedNull else savedScalar
+  | .ocaml => if shaped then savedNull else ocamlMark
   | _ => fun value => savedNull value || savedScalar value
 
 def savedAttachment (reader : SavedReader) (value : JsonDatum) : Bool :=

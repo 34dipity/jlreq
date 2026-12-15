@@ -2783,16 +2783,30 @@ mod tests {
         }
         write::file(&file, source.as_bytes()).expect("restore reader");
         assert_eq!(extract("json").expect("restored decoder"), original);
+        let bound_reader = crate::reader_proof::Reader::OcamlSymbol;
         let bound = extract("symbol-bound").expect("bound predicate");
         assert_eq!(bound, "symbol-bound\t0\n");
+        bound_reader
+            .check(project, &bound, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the bound predicate");
         let (before, after) = changes[0];
         write::file(&file, source.replace(before, after).as_bytes())
             .expect("reverse the size test");
         let flipped = extract("symbol-bound").expect("reversed bound");
         assert_eq!(flipped, "symbol-bound\t1\n");
+        bound_reader
+            .check(
+                project,
+                &flipped,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("reject the reversed size predicate");
         write::file(&file, source.as_bytes()).expect("restore bound");
         let restored = extract("symbol-bound").expect("restored predicate");
         assert_eq!(restored, bound);
+        bound_reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the restored predicate");
     }
 
     #[test]

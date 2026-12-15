@@ -3789,6 +3789,18 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.ocaml_single_scalar"
+module = "Jlreq.Wire"
+statement = "(chars : List Char) (symbol : Char) : ocamlSingle chars = some symbol ↔ chars = [symbol]"
+type = "∀ (chars : List.{0} Char) (symbol : Char), Iff (@Eq.{1} (Option.{0} Char) (Jlreq.Wire.ocamlSingle chars) (@Option.some.{0} Char symbol)) (@Eq.{1} (List.{0} Char) chars (@List.cons.{0} Char symbol (@List.nil.{0} Char)))"
+model = "Jlreq.Wire.ocamlSingle"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.ocaml_single_scalar_witness"
+rust = "one_char"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
