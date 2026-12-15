@@ -4613,6 +4613,48 @@ fn wire_document_requires_four_ascii_hex_digits_after_each_unicode_escape() -> i
     Ok(())
 }
 
+fn page_mark(mode: &str, start: usize, end: usize, count: usize) -> Value {
+    let mut request = page_request(mode, [8, 5, 4, 1], [4, 0]);
+    let mut block = wrap_paragraph(3);
+    let clusters = (0..count)
+        .map(|i| json!({"range":[3*i,3*i+3],"advance":3}))
+        .collect::<Vec<_>>();
+    let annotation = json!({"source":"※".repeat(count),"size":{"inline":3,"block":3},"frame":"full-em","clusters":clusters});
+    block["text"]["breaks"] = json!([]);
+    block["text"]["constructs"] =
+        json!([{"kind":"reference-mark","range":[start,end],"annotation":annotation}]);
+    request["blocks"] = json!([block]);
+    request
+}
+
+#[test]
+fn wire_document_aligns_interlinear_marks_inside_the_line() -> io::Result<()> {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (range, count, alignment, indent, origin) in [
+            (0..6, 1, "justify", 0, 13),
+            (3..6, 3, "start", 0, 7),
+            (0..3, 4, "start", 0, 0),
+            (0..3, 4, "start", 6, 2),
+            (0..3, 4, "center", 0, 4),
+            (0..3, 4, "end", 0, 12),
+        ] {
+            let mut request = page_mark(mode, range.start, range.end, count);
+            request["blocks"][0]["text"]["alignment"] = json!(alignment);
+            request["blocks"][0]["text"]["first_line_indent"] = json!(indent);
+            let body = document_body("page-mark", &request)?;
+            let marks = &body["lines"][0]["line"]["attachments"];
+            for i in 0..count {
+                assert_eq!(
+                    marks[i]["inline"],
+                    json!(origin + 3 * i),
+                    "{mode} {range:?} {alignment} {indent}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
