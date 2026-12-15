@@ -58,6 +58,7 @@ pub struct PagePosition {
     column: i32,
     left: bool,
     origin: PagePoint,
+    interlinear: BlockExtent,
 }
 
 impl PagePosition {
@@ -83,6 +84,19 @@ impl PagePosition {
     #[must_use]
     pub const fn is_left(self) -> bool {
         self.left
+    }
+
+    /// Distance from the annotation edge of the line box to the grid cell.
+    ///
+    /// Move up in horizontal writing or right in vertical writing by the returned distance to place the outer edge of a paragraph line at the page position.
+    #[must_use]
+    pub const fn interlinear_before(self) -> BlockExtent {
+        self.interlinear
+    }
+
+    pub(crate) const fn with_interlinear(mut self, before: BlockExtent) -> Self {
+        self.interlinear = before;
+        self
     }
 
     /// Top left of the first cell on the line.
@@ -141,6 +155,7 @@ impl PageGrid {
             column,
             left,
             origin,
+            interlinear: BlockExtent::zero(),
         })
     }
 

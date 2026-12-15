@@ -135,7 +135,11 @@ fn interlinear_marks(tree: &Tree) -> Result<(), Error> {
 }
 
 const MARK_POSITION: &str = r"def markOrigin (edge : Int) (width : Nat) : Int :=
-  PROTECT (max (-9223372036854775808) (edge SHIFT width)) 0";
+  PROTECT (max (-9223372036854775808) (edge SHIFT width)) 0
+
+def bandDepth (body annotation script mirrored : Nat) : Nat × Nat :=
+  let before := annotation - script
+  (before, min 2147483647 (body + annotation + mirrored - before))";
 
 const RENDER_MARKS: &str = r"
 impl Composer {
@@ -144,7 +148,7 @@ impl Composer {
         preparation: &LinePreparation<'_>,
         block_origin: WideOffset<Block>,
         trace: &mut Trace,
-    ) -> Result<(Line, i64, WideExtent<Block>), ComposeError> {
+    ) -> Result<(Line, i64, LineDepth), ComposeError> {
         let body = self.prepare_line_body(preparation, trace)?;
         self.finish_placed_line(preparation, PositionedLine { body, block_origin }, trace)
     }
@@ -153,7 +157,7 @@ impl Composer {
         preparation: &LinePreparation<'_>,
         positioned: PositionedLine,
         trace: &mut Trace,
-    ) -> Result<(Line, i64, WideExtent<Block>), ComposeError> {
+    ) -> Result<(Line, i64, LineDepth), ComposeError> {
         let &LinePreparation {
             paragraph,
             style,
@@ -233,12 +237,49 @@ impl Composer {
 ";
 
 const MARKS: &str = r"
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct LineDepth {
+    pub(super) full: WideExtent<Block>,
+    pub(super) before: BlockExtent,
+    pub(super) reserved: BlockExtent,
+}
+
+impl LineDepth {
+    fn from_bands(
+        body: BlockExtent,
+        annotation: BlockExtent,
+        script: BlockExtent,
+        mirrored: BlockExtent,
+    ) -> Self {
+        let full = WideExtent::from_extent(body)
+            .clamped_add(WideExtent::from_extent(annotation))
+            .clamped_add(WideExtent::from_extent(mirrored));
+        let before =
+            WideExtent::from_extent(annotation).clamped_sub(WideExtent::from_extent(script));
+        Self {
+            full,
+            before: before.narrow(),
+            reserved: full.clamped_sub(before).narrow(),
+        }
+    }
+}
+
+struct AttachmentFrame<'a> {
+    line: &'a mut Line,
+    exact_inline: &'a [WideOffset<Inline>],
+    trace: &'a mut Trace,
+    attachment_extent: BlockExtent,
+    mirrored_extent: BlockExtent,
+    script_extent: BlockExtent,
+    ruby_plans: Option<vec::IntoIter<PlannedRubyConstruct>>,
+}
+
 pub(super) fn place_attachments(
     input: AttachmentInput<'_>,
     line: &mut Line,
     construct_ordinals: &mut Vec<usize>,
     trace: &mut Trace,
-) -> Result<WideExtent<Block>, crate::ComposeError> {
+) -> Result<LineDepth, crate::ComposeError> {
     let AttachmentInput {
         input: settings,
         exact,
@@ -252,6 +293,7 @@ pub(super) fn place_attachments(
         trace,
         attachment_extent: BlockExtent::zero(),
         mirrored_extent: BlockExtent::zero(),
+        script_extent: BlockExtent::zero(),
         ruby_plans: exact.ruby.map(|ruby| ruby.constructs.into_iter()),
     };
     paragraph.collect_constructs_overlapping(context.start, context.end, construct_ordinals);
@@ -265,6 +307,7 @@ pub(super) fn place_attachments(
         line: placed_line,
         attachment_extent,
         mirrored_extent,
+        script_extent,
         ruby_plans,
         ..
     } = frame;
@@ -273,16 +316,19 @@ pub(super) fn place_attachments(
             crate::InvariantId::ClusterSourceInvalid,
         ));
     }
-    let exact_block_extent = WideExtent::from_extent(placed_line.block_extent)
-        .clamped_add(WideExtent::from_extent(attachment_extent))
-        .clamped_add(WideExtent::from_extent(mirrored_extent));
-    placed_line.block_extent = exact_block_extent.narrow();
+    let depth = LineDepth::from_bands(
+        placed_line.block_extent,
+        attachment_extent,
+        script_extent,
+        mirrored_extent,
+    );
+    placed_line.block_extent = depth.full.narrow();
     let annotation_side = match paragraph.writing_mode {
         WritingMode::HorizontalTb => WideExtent::from_extent(attachment_extent),
         WritingMode::VerticalRl => WideExtent::from_extent(attachment_extent).reflected(),
     };
     open_the_annotation_side(placed_line, exact.block_origin.advanced_by(annotation_side));
-    Ok(exact_block_extent)
+    Ok(depth)
 }
 
 #[derive(Clone, Copy)]
@@ -359,6 +405,9 @@ impl AttachmentFrame<'_> {
             self.mirrored_extent = self.mirrored_extent.max(placed);
         } else {
             self.attachment_extent = self.attachment_extent.max(placed);
+            if matches!(run.kind, OrnamentKind::Script(_)) {
+                self.script_extent = self.script_extent.max(placed);
+            }
         }
         if self.trace.wants(Categories::ORNAMENT) {
             let fact = match run.kind {
@@ -3870,11 +3919,7 @@ impl PagePlan {
         };
         if blocks.iter().any(|block| {
             block.first.is_some_and(|(writing, _)| writing != mode)
-                || block
-                    .layout
-                    .lines()
-                    .iter()
-                    .any(|line| line.block_extent() > block_extent(self.grid.em()))
+                || block.max_reserved > block_extent(self.grid.em())
         }) {
             return Some(());
         }
@@ -3900,7 +3945,9 @@ impl PagePlan {
             .filter(|p| p.page() > protected)
             .enumerate()
         {
-            *position = cursor.closing_line(index, count)?;
+            *position = cursor
+                .closing_line(index, count)?
+                .with_interlinear(position.interlinear_before());
         }
         Some(())
     }
@@ -6273,6 +6320,16 @@ impl PagePosition {
     }
 
     #[must_use]
+    pub const fn interlinear_before(self) -> BlockExtent {
+        self.interlinear
+    }
+
+    pub(crate) const fn with_interlinear(mut self, before: BlockExtent) -> Self {
+        self.interlinear = before;
+        self
+    }
+
+    #[must_use]
     pub const fn origin(self) -> PagePoint {
         self.origin
     }
@@ -6298,6 +6355,7 @@ impl PageGrid {
             column,
             left,
             origin,
+            interlinear: BlockExtent::zero(),
         })
     }
     #[must_use]

@@ -33,7 +33,7 @@ use super::cost::{
     line_shortfall, paragraph_em,
 };
 use super::placement::{
-    AttachmentInput, ExactLine, LineTabInputs, PlacedBody, PlannedRubyAttachments,
+    AttachmentInput, ExactLine, LineDepth, LineTabInputs, PlacedBody, PlannedRubyAttachments,
     RubyAttachmentsInput, RubyLineView, RubyTraceBudget, TabRecording, add_widow_diagnostic,
     break_is_legal, line_head_indent, local_orientation, measure_line, place_attachments,
     plan_ruby_attachments, record_resolved_tabs, resolve_line_tabs_from_origin, widow_penalty,
@@ -1435,7 +1435,7 @@ impl Composer {
                 });
             }
             block_cursor =
-                block_cursor.advanced_by(exact_block_extent.max(WideExtent::from_wide(1_i64)));
+                block_cursor.advanced_by(exact_block_extent.full.max(WideExtent::from_wide(1_i64)));
             layout.lines.push(line);
         }
         add_widow_diagnostic(paragraph, &mut layout);
@@ -1605,7 +1605,7 @@ impl Composer {
         preparation: &LinePreparation<'_>,
         block_origin: WideOffset<Block>,
         trace: &mut Trace,
-    ) -> Result<(Line, i64, WideExtent<Block>), ComposeError> {
+    ) -> Result<(Line, i64, LineDepth), ComposeError> {
         let body = self.prepare_line_body(preparation, trace)?;
         self.finish_placed_line(preparation, PositionedLine { body, block_origin }, trace)
     }
@@ -1615,7 +1615,7 @@ impl Composer {
         preparation: &LinePreparation<'_>,
         positioned: PositionedLine,
         trace: &mut Trace,
-    ) -> Result<(Line, i64, WideExtent<Block>), ComposeError> {
+    ) -> Result<(Line, i64, LineDepth), ComposeError> {
         let &LinePreparation {
             paragraph,
             style,

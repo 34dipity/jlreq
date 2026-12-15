@@ -2086,4 +2086,39 @@ private theorem mark_head_witness :
     markOrigin 1000 1200 = 0 ∧ 1000 < markOrigin 1000 1200 + 1200 :=
   mark_head 1000 1200 (by decide)
 
+/-- The annotation excess and the grid advance under the signed 32-bit result limit. -/
+def bandDepth (body annotation script mirrored : Nat) : Nat × Nat :=
+  let before := annotation - script
+  (before, min 2147483647 (body + annotation + mirrored - before))
+
+/-- Section 4.5.1 places only the excess beyond an existing script reservation outside the grid. -/
+theorem retained_bands (body annotation script mirrored : Nat) (included : script ≤ annotation) :
+    (bandDepth body annotation script mirrored).1 + script = annotation ∧
+    (bandDepth body annotation script mirrored).2 = min 2147483647 (body + script + mirrored) := by
+  unfold bandDepth
+  dsimp
+  omega
+
+/-- Three hundred units of the space above the base are reserved independently. -/
+private theorem retained_bands_witness :
+    (bandDepth 1000 500 300 100).1 + 300 = 500 ∧
+    (bandDepth 1000 500 300 100).2 = min 2147483647 (1000 + 300 + 100) :=
+  retained_bands 1000 500 300 100 (by decide)
+
+/-- Section 4.2.3 keeps a reference mark outside the first cell without consuming another row. -/
+theorem mark_advance (em gap mark : Nat) (positive : 0 < em) (fits : em ≤ 2147483647) :
+    (bandDepth em mark 0 0).1 = mark ∧
+    coveringLines (bandDepth em mark 0 0).2 em gap = 1 := by
+  obtain ⟨pos, depth⟩ := retained_bands em mark 0 0 (Nat.zero_le _)
+  have contained : min 2147483647 em = em := by omega
+  simp [contained] at pos depth
+  rw [depth]
+  exact ⟨pos, (single_cell em em gap positive positive).mpr (Nat.le_refl _)⟩
+
+/-- A two-fifths mark leaves the line pitch unchanged. -/
+private theorem mark_advance_witness :
+    (bandDepth 1000 400 0 0).1 = 400 ∧
+    coveringLines (bandDepth 1000 400 0 0).2 1000 500 = 1 :=
+  mark_advance 1000 500 400 (by decide) (by decide)
+
 end Jlreq.PageGrid

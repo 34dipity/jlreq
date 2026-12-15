@@ -752,12 +752,12 @@ impl Composer {
                 line.context.end,
             ));
         }
-        let (placed, _, _) = self.place_line(
+        let (_, _, depth) = self.place_line(
             &work.preparation(line),
             WideOffset::zero(),
             &mut Trace::off(),
         )?;
-        Ok(placed.block_extent())
+        Ok(depth.reserved)
     }
 
     fn page_placements(
@@ -1158,6 +1158,7 @@ impl Composer {
     ) -> Result<PageLayout, PageError> {
         let mut result = PageLayout {
             layout: Layout::empty(),
+            max_reserved: BlockExtent::zero(),
             first: None,
             positions: Vec::new(),
             measures: Vec::new(),
@@ -1201,11 +1202,20 @@ impl Composer {
                     range: Some(line.range()),
                 });
             }
-            cursor = cursor.advanced_by(depth);
+            cursor = cursor.advanced_by(depth.full);
+            result.max_reserved = result.max_reserved.max(depth.reserved);
             result.layout.lines.push(line);
             result.measures.push(step.measure);
-            result.positions.push(position);
-            if let Some(group) = step.heading {
+            result
+                .positions
+                .push(position.with_interlinear(depth.before));
+            if let Some(mut group) = step.heading {
+                if result.positions.len() != group.len() {
+                    return Err(PageError::NoPlacement);
+                }
+                for (cell, row) in group.iter_mut().zip(&result.positions) {
+                    *cell = cell.with_interlinear(row.interlinear_before());
+                }
                 result.positions = group;
             }
         }

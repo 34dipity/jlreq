@@ -69,6 +69,37 @@ fn common_prohibitions_and_word_pairs_survive_every_level() {
 }
 
 #[kani::proof]
+fn grid_advance_preserves_only_the_script_reservation() {
+    use crate::axis::{WideExtent, block_extent};
+    let (base, mark, script, mirrored) = kani::any::<(i32, i32, i32, i32)>();
+    kani::assume(base > 0 && mark >= 0 && script >= 0 && mirrored >= 0);
+    let total = mark.max(script);
+    let actual = super::LineDepth::from_bands(
+        block_extent(base),
+        block_extent(total),
+        block_extent(script),
+        block_extent(mirrored),
+    );
+    let enclosed = i64::from(base) + i64::from(total) + i64::from(mirrored);
+    let retained = i64::from(base) + i64::from(script) + i64::from(mirrored);
+    let limit = i64::from(i32::MAX);
+    kani::assert(
+        actual.full == WideExtent::from_wide(enclosed)
+            && actual.before == block_extent(total - script)
+            && i32::try_from(retained.min(limit)).map(block_extent) == Ok(actual.reserved),
+        "jlreq-law-assertion:page-annotation-space",
+    );
+    kani::cover!(mark > script && script > 0, "jlreq-law-branch:taller-mark");
+    kani::cover!(script > mark, "jlreq-law-branch:taller-script");
+    kani::cover!(
+        enclosed > limit && retained < limit,
+        "jlreq-law-branch:only-enclosure-overflows"
+    );
+    kani::cover!(retained > limit, "jlreq-law-branch:both-overflow");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn page_reference_start_matches_the_wide_end_or_zero() {
     use crate::axis::{Inline, WideExtent, WideOffset};
     let minuend = kani::any::<i64>();

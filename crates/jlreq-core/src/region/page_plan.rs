@@ -57,6 +57,7 @@ pub struct PagePlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageLayout {
     pub(crate) layout: Layout,
+    pub(crate) max_reserved: BlockExtent,
     pub(crate) first: Option<(WritingMode, PageSlot)>,
     pub(crate) tables: Vec<(usize, super::TableFragment)>,
     pub(crate) footnotes: Vec<(usize, FootnotePlacement)>,
@@ -263,11 +264,7 @@ impl PagePlan {
         };
         if blocks.iter().any(|block| {
             block.first.is_some_and(|(writing, _)| writing != mode)
-                || block
-                    .layout
-                    .lines()
-                    .iter()
-                    .any(|line| line.block_extent() > block_extent(self.grid.em()))
+                || block.max_reserved > block_extent(self.grid.em())
         }) {
             return Some(());
         }
@@ -293,7 +290,9 @@ impl PagePlan {
             .filter(|p| p.page() > protected)
             .enumerate()
         {
-            *position = cursor.closing_line(index, count)?;
+            *position = cursor
+                .closing_line(index, count)?
+                .with_interlinear(position.interlinear_before());
         }
         Some(())
     }

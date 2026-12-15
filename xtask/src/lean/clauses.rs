@@ -224,6 +224,7 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "marginGap" | "cutMeasure" => "clearance",
         "marginOrigin" => "horizontal",
         "markOrigin" => "place_attached_run",
+        "bandDepth" => "from_bands",
         "lineOrigin" => "line_origin",
         "onPage" => "on_page",
         "afterTable" => "insert",
@@ -1576,6 +1577,70 @@ fn label_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn interlinear_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    require(
+        "4.2.3",
+        "Jlreq.PageGrid.mark_advance",
+        "bandDepth",
+        |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "Reference marks do not affect the default line gap",
+                        "場合でも，その行間は変更しない",
+                    ),
+                    (
+                        "attached to the word set in the first line of the page or column",
+                        "版面又は段の先頭の行に合印中の文字",
+                    ),
+                    (
+                        "set touching the outside of the hanmen or column area",
+                        "版面の外側に接して配置する",
+                    ),
+                ],
+            )
+        },
+    );
+    require(
+        "4.5.1",
+        "Jlreq.PageGrid.retained_bands",
+        "bandDepth",
+        |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "The following objects should be set in the interlinear space",
+                        "次のような例では，行間に配置する",
+                    ),
+                    ("Ruby", "ルビ"),
+                    ("Emphasis dots", "圏点"),
+                    ("Interlinear reference marks", "行間に配置する合印"),
+                    (
+                        "these objects are set out of the hanmen or the column area",
+                        "先頭行に接する版面又は段の領域の外側に配置する",
+                    ),
+                    (
+                        "ruby, emphasis dots and sidelines at the right side",
+                        "親文字の右側に付けるルビ，圏点及び傍線",
+                    ),
+                    (
+                        "ruby and emphasis dots above the character",
+                        "親文字の上側に付けるルビ及び圏点",
+                    ),
+                    (
+                        "reference marks between lines",
+                        "縦組及び横組みにおける行間に配置する合印",
+                    ),
+                ],
+            )
+        },
+    );
+}
+
 fn reference_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for name in ["Jlreq.PageGrid.mark_end", "Jlreq.PageGrid.mark_head"] {
         require("4.2.3", name, "markOrigin", |en, ja| {
@@ -1751,6 +1816,7 @@ fn compare(prose: &Prose, entries: &[Entry]) -> Vec<String> {
         });
     }
     label_rules(&mut require);
+    interlinear_rules(&mut require);
     reference_rules(&mut require);
     page_rules(&mut require);
     line_spacing(&mut require);
@@ -1807,6 +1873,54 @@ mod tests {
     }
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
+        (
+            "4.5.1",
+            0,
+            "The following objects should be set in the interlinear space",
+            "These objects fill the column",
+        ),
+        (
+            "4.5.1",
+            1,
+            "次のような例では，行間に配置する",
+            "行中に配置する",
+        ),
+        (
+            "4.5.1",
+            0,
+            "these objects are set out of the hanmen or the column area",
+            "these objects are set in the column area",
+        ),
+        (
+            "4.5.1",
+            1,
+            "先頭行に接する版面又は段の領域の外側に配置する",
+            "版面の内側に配置する",
+        ),
+        (
+            "4.2.3",
+            0,
+            "Reference marks do not affect the default line gap",
+            "Reference marks change the default line gap",
+        ),
+        (
+            "4.2.3",
+            1,
+            "場合でも，その行間は変更しない",
+            "場合には，行間を変更する",
+        ),
+        (
+            "4.2.3",
+            0,
+            "set touching the outside of the hanmen or column area",
+            "set inside the column",
+        ),
+        (
+            "4.2.3",
+            1,
+            "版面の外側に接して配置する",
+            "版面の内側に配置する",
+        ),
         (
             "4.2.3",
             0,
