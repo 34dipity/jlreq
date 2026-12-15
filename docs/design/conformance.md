@@ -204,6 +204,22 @@ Each resulting dimension must fit a positive signed 32-bit integer.
 Only adjacent lines and adjacent columns contribute gaps.
 Vertical writing exchanges physical width and height.
 
+### Headings across columns
+
+Set `kind` to `heading` with a positive `line_span` and a `column_span` of at least two.
+The line `measure` includes the spanned columns and the gaps between them.
+To fix the start, supply a zero-based `first_column` along with `column_span`.
+A valid span outside the page returns `layout.heading-does-not-fit`.
+
+[JLReq §4.1.11](https://www.w3.org/TR/2020/NOTE-jlreq-20200811/#processing_of_column_spanning_heading) describes how to distribute body lines before a heading.
+Before the halfway point in a column, the engine tries to start one column earlier.
+At or beyond halfway it starts in the current column, subject to the last possible start on the page.
+The engine fills each affected column to the same depth while lines remain.
+For example, seven lines before a three-column heading fill three slots, three slots, and one slot.
+The next body line starts after the heading in its first column.
+The response groups lines by page and column, so a block can have rows on both sides of another block in the array.
+Use `block_id` and byte ranges to recover source order.
+
 ### Headings beside body text
 
 Use `run-in-heading` or `cut-in-heading` for a measured block immediately before a nonempty paragraph.
