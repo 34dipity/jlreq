@@ -1939,7 +1939,9 @@ let valid_marks blocks notes pictures tables =
       let first, _ = range_field "cluster" cluster "range" in Source_offsets.add (Int64.of_int first) acc)
       Source_offsets.empty (array_field "text" text "clusters") in
   let anchors = List.fold_left (fun acc block ->
-    By_id.add (string_field "block" block "id") (firsts (required "block" block "text")) acc)
+    if string_field "block" block "kind" = "paragraph" then
+      By_id.add (string_field "block" block "id") (firsts (required "block" block "text")) acc
+    else acc)
       By_id.empty blocks in
   List.iter (fun pic ->
     match By_id.find_opt pic.paragraph_id anchors with

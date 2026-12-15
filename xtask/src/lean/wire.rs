@@ -22,6 +22,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
         ("refusal_priority", "check_paragraphs"),
         ("complete_preflight", "check_paragraphs"),
         ("object_references", "check_anchors"),
+        ("body_targets", "check_anchors"),
         ("duplicate_reference", "check_anchors"),
         ("bounded_target", "check_anchors"),
         ("metric_exact", "page_grid"),
@@ -83,6 +84,10 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     request_fields(tree)?;
     paragraph(tree)?;
     decoded_keys(tree)?;
+    framing(tree)
+}
+
+fn framing(tree: &Tree) -> Result<(), Error> {
     let reader = required(tree, TRANSPORT)?;
     primitives(required(tree, ROOT)?, ENTRY)?;
     let (patterns, tests) = pattern_test(reader)?;
@@ -665,7 +670,10 @@ def objectTargets (ids : List String) (body figures tables notes : List (String 
   else some duplicateName
 
 def startsOf (key : String) (spans : List (Nat × Nat)) : List (String × Nat) :=
-  spans.map fun span => (key,span.1)"#;
+  spans.map fun span => (key,span.1)
+
+def bodyMarks (blocks : List (String × Bool × List (Nat × Nat))) : List (String × Nat) :=
+  blocks.flatMap fun block => if block.2.1 then [] else startsOf block.1 block.2.2"#;
 
 const ELEMENTS: &str = r#"fn shared_heading(block: &Map<String, Value>, cut: bool) -> Result<Heading, ValidationError> {
     use jlreq_core::{BlockExtent, InlineExtent, InlineHeading};
@@ -1278,6 +1286,9 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
     }
     let mut marks = BTreeSet::new();
     for block in &input.blocks {
+        if block.heading.is_some() {
+            continue;
+        }
         let fields = object(&block.paragraph, "text")?;
         for value in array(required(fields, "clusters")?, "clusters")? {
             let cluster = object(value, "cluster")?;

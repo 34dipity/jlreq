@@ -747,6 +747,9 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
     }
     let mut marks = BTreeSet::new();
     for block in &input.blocks {
+        if block.heading.is_some() {
+            continue;
+        }
         let fields = object(&block.paragraph, "text")?;
         for value in array(required(fields, "clusters")?, "clusters")? {
             let cluster = object(value, "cluster")?;

@@ -2065,4 +2065,30 @@ private theorem complete_preflight_witness :
       ([(.ok none : Except Nat (Option Nat))].all fun entry => entry.toOption.isSome) = true :=
   complete_preflight [.ok (some 3)] [.ok none]
 
+/-- A heading contributes an identifier but no reference targets. -/
+def bodyMarks (blocks : List (String × Bool × List (Nat × Nat))) : List (String × Nat) :=
+  blocks.flatMap fun block => if block.2.1 then [] else startsOf block.1 block.2.2
+
+/-- Every accepted mark selects a cluster start in an ordinary body paragraph. -/
+theorem body_targets (blocks : List (String × Bool × List (Nat × Nat))) (key : String) (offset : Nat) :
+    (key,offset) ∈ bodyMarks blocks ↔
+      ∃ spans, (key,false,spans) ∈ blocks ∧ ∃ stop, (offset,stop) ∈ spans := by
+  rw [bodyMarks, List.mem_flatMap]
+  constructor
+  · rintro ⟨⟨name,heading,spans⟩,mem,found⟩
+    cases heading
+    · simp [startsOf] at found
+      obtain ⟨⟨stop,hit⟩,eq⟩ := found
+      exact ⟨spans,eq ▸ mem,stop,hit⟩
+    · simp at found
+  · rintro ⟨spans,mem,stop,hit⟩
+    exact ⟨(key,false,spans),mem,by simp [startsOf]; exact ⟨stop,hit⟩⟩
+
+/-- A title and its following paragraph can have identical byte intervals. -/
+private theorem body_targets_witness :
+    ("p",0) ∈ bodyMarks [("h",true,[(0,3)]),("p",false,[(0,3)])] ↔
+      ∃ spans, ("p",false,spans) ∈ [("h",true,[(0,3)]),("p",false,[(0,3)])] ∧
+        ∃ stop, (0,stop) ∈ spans :=
+  body_targets [("h",true,[(0,3)]),("p",false,[(0,3)])] "p" 0
+
 end Jlreq.Wire

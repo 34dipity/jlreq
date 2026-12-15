@@ -365,7 +365,7 @@ documentResponse compose line input = do
     (explain "a block heading needs a page grid")
   let ids = [key | (key,_,_) <- paragraphs] ++ map noteKey footnotes ++ map plateId figures ++ map tableId tables
   ensure (length ids == Set.size (Set.fromList ids)) "duplicate block identifier"
-  let marks = Set.fromList [(key,rangeStart (clusterRange c)) | (key,_,req) <- paragraphs, c <- shapedClusters (requestText req)]
+  let marks = Set.fromList [(key,rangeStart (clusterRange c)) | (key,Nothing,req) <- paragraphs, c <- shapedClusters (requestText req)]
   ensure (all (\p -> Set.member (plateTarget p,plateOffset p) marks) figures) "an illustration must reference the start of a body cluster"
   ensure (all (\t -> Set.member (tableTarget t,tableByte t) marks) tables) "a table must reference the start of a body cluster"
   ensure (all (\n -> Set.member (noteTarget n,noteByte n) marks) footnotes) "a footnote must reference the start of a body cluster"

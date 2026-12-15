@@ -2085,6 +2085,21 @@ mod tests {
 
     const BOUNDARY_REWRITES: &[(&str, &str, &str)] = &[
         (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "plan.with_inline_heading(index, title)",
+            "plan.with_inline_heading(0, title)",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "self.shared || !self.wrapped.is_empty()",
+            "self.shared && !self.wrapped.is_empty()",
+        ),
+        (
+            "crates/jlreq-conformance/src/footnotes.rs",
+            "block.heading.is_none()",
+            "block.heading.is_some()",
+        ),
+        (
             INLINE_HEADING,
             "rows == 2 && remaining == 2_i32",
             "rows == 2 && remaining == 3_i32",
@@ -4860,6 +4875,48 @@ mod tests {
                 ),
             ],
         )]);
+    }
+
+    #[test]
+    fn headings_require_valid_spacing_and_body_marks() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "if block.heading.is_some() {",
+                        "if block.heading.is_none() {",
+                    ),
+                    (
+                        "kind == \"cut-in-heading\").map(Some)",
+                        "kind == \"run-in-heading\").map(Some)",
+                    ),
+                    (
+                        "title.with_compact_foot()",
+                        "title.with_gap(InlineExtent::from_units(0))",
+                    ),
+                    (
+                        "length(spacing, \"line_gap\")?",
+                        "length(spacing, \"indent\")?",
+                    ),
+                    (
+                        "length(spacing, \"indent\")?",
+                        "length(spacing, \"line_gap\")?",
+                    ),
+                    (
+                        ".with_gap(InlineExtent::from_units(non_negative_i32(",
+                        ".with_gap(InlineExtent::from_units(positive_i32(",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[(
+                    "if block.2.1 then [] else startsOf",
+                    "if !block.2.1 then [] else startsOf",
+                )],
+            ),
+        ]);
     }
 
     #[test]
