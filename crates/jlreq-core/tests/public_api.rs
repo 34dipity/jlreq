@@ -5338,6 +5338,8 @@ fn page_sequence_finishes_sidenotes_before_a_forced_page_or_recto() {
     ] {
         let heading = BlockHeading::new(1).expect("one line").with_start(boundary);
         let plan = PagePlan::new(grid)
+            .with_heading(0, BlockHeading::new(1).expect("opening line"))
+            .expect("keep the first two lines together")
             .with_heading(3, heading)
             .expect("heading")
             .with_sidenote(2, 0, &vec![row; count])
