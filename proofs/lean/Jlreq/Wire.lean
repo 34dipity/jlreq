@@ -7719,4 +7719,244 @@ private theorem requested_labels_witness :
     requestedLabels .ocaml numberedCopy = requestedLabels .spec numberedCopy :=
   requested_labels .ocaml numberedCopy
 
+/-- The vertical arm of the Rust direction match selects the transposed dimensions. -/
+def rustVerticalPage : Bool := true
+
+/-- A mistyped mode and an unsupported string have separate diagnostics. -/
+def pageDirection (reader : SavedReader) (request : JsonDatum) : Except String Bool :=
+  match ruleString (noteField "writing_mode" request) with
+  | none => .error "writing_mode must be a string"
+  | some "horizontal-tb" => .ok false
+  | some "vertical-rl" => .ok (match reader with | .rust => rustVerticalPage | _ => true)
+  | some _ => .error "invalid writing_mode"
+
+/-- The direction match agrees for every spelling and every nonstring value. -/
+private theorem page_direction (reader : SavedReader) (request : JsonDatum) :
+    pageDirection reader request = pageDirection .spec request := by
+  unfold pageDirection
+  split <;> cases reader <;> rfl
+
+/-- Check the page field names separately from the required scalar arguments. -/
+def pageKeys : SavedCheck
+  | .object fields =>
+    fields.all fun entry =>
+      ["em","characters_per_line","lines_per_column","columns","line_gap","column_gap",
+        "orphan_minimum_lines","widow_minimum_lines","labels"].contains (String.ofList entry.1)
+  | _ => false
+
+/-- Extract only JSON numbers.
+A negative number must reach the range check unchanged. -/
+def signedField (page : JsonDatum) (key : String) : Option Int :=
+  match noteField key page with
+  | .number n => some n
+  | _ => none
+
+/-- Read the scalar fields in order, using each language's integer bounds. -/
+def measuredMetrics (reader : SavedReader) :
+    List (Option Int × Bool × String) → Except String (List Int)
+  | [] => .ok []
+  | (value,positive,reason) :: rest =>
+    match value with
+    | none => .error reason
+    | some n =>
+      if savedMeasure reader (if positive then .dimension else .extent) (.number n) then
+        (measuredMetrics reader rest).map (n :: ·)
+      else .error reason
+
+/-- Range checks preserve the first failing scalar and the entire successful result. -/
+private theorem measured_metrics (reader : SavedReader) (fields : List (Option Int × Bool × String)) :
+    measuredMetrics reader fields = checkedMetrics fields := by
+  induction fields with
+  | nil => rfl
+  | cons entry tail ih =>
+    rcases entry with ⟨_ | n,positive,reason⟩
+    · cases positive <;> rfl
+    · rw [measuredMetrics,checkedMetrics,ih,same_measure reader]
+      cases positive <;> simp [savedMeasure,measureMinimum,readMetric,positiveUnit]
+      all_goals repeat' split
+      all_goals first | rfl | (simp_all <;> omega)
+
+/-- The Rust constructor consumes four positive integers followed by the two gaps. -/
+def pageMetrics (reader : SavedReader) (page : JsonDatum) : Except String (List Int) :=
+  let fields := pageInputs (signedField page)
+  match reader with
+  | .rust => checkedMetrics fields
+  | _ => measuredMetrics reader fields
+
+/-- Scalar validation includes the field diagnostic even on a page with several errors. -/
+theorem page_metrics (reader : SavedReader) (page : JsonDatum) :
+    pageMetrics reader page = pageMetrics .spec page := by
+  cases reader <;> simp [pageMetrics,measured_metrics]
+
+/-- A negative line gap follows the missing character count. -/
+private theorem page_metrics_witness :
+    pageMetrics .rust (.object [("em".toList,.number 8),("line_gap".toList,.number (-1))]) =
+      pageMetrics .spec (.object [("em".toList,.number 8),("line_gap".toList,.number (-1))]) :=
+  page_metrics .rust (.object [("em".toList,.number 8),("line_gap".toList,.number (-1))])
+
+/-- Rust reads the first limit from the orphan setting before looking up the widow setting. -/
+def rustOrphanField : String := "orphan_minimum_lines"
+
+/-- Narrowing followed by a zero check has the same bounds as the positive count readers. -/
+def checkedMinimum (reader : SavedReader) (n : Int) : Bool :=
+  match reader with
+  | .rust => decide (0 ≤ n ∧ n ≤ 65535) && !decide (n = 0)
+  | .ocaml => !(decide (n < 1) || decide (n > 65535))
+  | _ => decide (1 ≤ n ∧ n ≤ 65535)
+
+/-- A zero value is invalid even though conversion to an unsigned short succeeds. -/
+private theorem checked_minimum (reader : SavedReader) (n : Int) :
+    checkedMinimum reader n = checkedMinimum .spec n := by
+  apply Bool.eq_iff_iff.mpr
+  cases reader <;> simp [checkedMinimum] <;> omega
+
+/-- Only an absent limit selects one line. -/
+def lineMinimum (reader : SavedReader) : Option JsonDatum → Option Nat
+  | none => some 1
+  | some (.number n) => if checkedMinimum reader n then some n.toNat else none
+  | some _ => none
+
+/-- Fail at the first invalid line count and retain both values on success. -/
+def lineMinima (reader : SavedReader) (page : JsonDatum) : Except String (Nat × Nat) := do
+  let first := match reader with | .rust => rustOrphanField | _ => "orphan_minimum_lines"
+  let some orphan := lineMinimum reader (noteMember first page)
+    | .error "invalid page orphan_minimum_lines"
+  let some widow := lineMinimum reader (noteMember "widow_minimum_lines" page)
+    | .error "invalid page widow_minimum_lines"
+  return (orphan,widow)
+
+/-- Each reader keeps the order of the two paragraph limits and their diagnostics. -/
+theorem line_minima (reader : SavedReader) (page : JsonDatum) :
+    lineMinima reader page = lineMinima .spec page := by
+  have limit : lineMinimum reader = lineMinimum .spec := by
+    funext value
+    rcases value with _ | item
+    · rfl
+    · cases item <;> try rfl
+      simp only [lineMinimum,checked_minimum reader]
+  unfold lineMinima
+  rw [limit]
+  cases reader <;> rfl
+
+/-- The upper limit on the first field is valid and the second field is absent. -/
+private theorem line_minima_witness :
+    lineMinima .rust (.object [("orphan_minimum_lines".toList,.number 65535)]) =
+      lineMinima .spec (.object [("orphan_minimum_lines".toList,.number 65535)]) :=
+  line_minima .rust (.object [("orphan_minimum_lines".toList,.number 65535)])
+
+/-- Test the products and sum for one axis after scalar validation.
+Rust also constructs the solid grid before adding either gap. -/
+def spanAllowed (reader : SavedReader) (body count gap : Nat) : Bool :=
+  let cells := body * count
+  let spaces := gap * (count - 1)
+  match reader with
+  | .rust => decide (cells ≤ 2147483647) && decide (spaces ≤ 2147483647) &&
+      decide (cells + spaces ≤ 2147483647)
+  | .haskell => decide (count * body + (count - 1) * gap ≤ 2147483647)
+  | .ocaml => !decide (cells + spaces > 2147483647)
+  | .racket => decide (cells + (count - 1) * gap ≤ 2147483647)
+  | .spec => decide (cells + spaces ≤ 2147483647)
+
+/-- Products of nonnegative lengths cannot overflow when their sum is representable. -/
+theorem page_span (reader : SavedReader) (body count gap : Nat) :
+    spanAllowed reader body count gap =
+      decide (body * count + gap * (count - 1) ≤ 2147483647) := by
+  apply Bool.eq_iff_iff.mpr
+  cases reader <;> simp [spanAllowed,Nat.mul_comm] <;> omega
+
+/-- The solid extent fits but the interior gap makes the total too large. -/
+private theorem page_span_witness :
+    spanAllowed .rust 1073741823 2 2 =
+      decide (1073741823 * 2 + 2 * ((2 : Nat) - 1) ≤ 2147483647) :=
+  page_span .rust 1073741823 2 2
+
+/-- Compute the line extent before either axis and exchange them only for vertical text. -/
+def requestedAxes (reader : SavedReader) (vertical : Bool) (page : JsonDatum) : Option GridSize :=
+  let em := noteNumber "em" page
+  let characters := noteNumber "characters_per_line" page
+  let lines := noteNumber "lines_per_column" page
+  let columns := noteNumber "columns" page
+  let lineGap := noteNumber "line_gap" page
+  let columnGap := noteNumber "column_gap" page
+  let measure := em * characters
+  let inline := measure * columns + columnGap * (columns - 1)
+  let block := em * lines + lineGap * (lines - 1)
+  if spanAllowed reader em characters 0 && spanAllowed reader measure columns columnGap &&
+      spanAllowed reader em lines lineGap then
+    some (if vertical then (block,inline,measure) else (inline,block,measure))
+  else none
+
+/-- The checked axes agree on overflow as well as the successful physical dimensions. -/
+theorem requested_axes (reader : SavedReader) (vertical : Bool) (page : JsonDatum) :
+    requestedAxes reader vertical page = requestedAxes .spec vertical page := by
+  simp only [requestedAxes,page_span]
+
+/-- The two columns and 40 lines of JLReq §2.4.2 use an eight point character. -/
+private def twoColumnPage : JsonDatum :=
+  .object [("em".toList,.number 8),("characters_per_line".toList,.number 19),
+    ("lines_per_column".toList,.number 40),("columns".toList,.number 2),
+    ("line_gap".toList,.number 4),("column_gap".toList,.number 16)]
+
+/-- Both readers obtain a horizontal extent of 320 and a vertical extent of 476. -/
+private theorem requested_axes_witness :
+    requestedAxes .haskell false twoColumnPage = requestedAxes .spec false twoColumnPage :=
+  requested_axes .haskell false twoColumnPage
+
+/-- Decode the selected page without consulting the body of the document. -/
+def readPage (reader : SavedReader) (request page : JsonDatum) : Except String RequestedGrid := do
+  let vertical ← pageDirection reader request
+  if !pageKeys page then return ← .error "invalid page"
+  let _ ← pageMetrics reader page
+  let some size := requestedAxes reader vertical page
+    | .error "page dimension exceeds i32"
+  let _ ← lineMinima reader page
+  if !(noteMember "labels" page).all (requestedLabels reader) then
+    return ← .error "invalid page labels"
+  let columns := noteNumber "columns" page
+  if h : columns < 2147483648 then
+    return .page size ⟨columns,h⟩
+  else .error "invalid page columns"
+
+/-- An absent page selects continuous layout without reading the writing mode. -/
+def readGrid (reader : SavedReader) (request : JsonDatum) : Except String RequestedGrid :=
+  if !objectBody (some request) then .error "document must be an object" else
+  match noteMember "page" request with
+  | none => .ok .continuous
+  | some page => readPage reader request page
+
+/-- All readers obtain the same dimensions and column bound or the same first error. -/
+theorem requested_grid (reader : SavedReader) (request : JsonDatum) :
+    readGrid reader request = readGrid .spec request := by
+  have labels : requestedLabels reader = requestedLabels .spec := funext (requested_labels reader)
+  simp only [readGrid,readPage,page_direction reader,page_metrics reader,requested_axes reader,
+    line_minima reader,labels]
+
+/-- The writing direction selects whether the longer axis measures the width or the height. -/
+private def verticalRequest : JsonDatum :=
+  .object [("writing_mode".toList,.text "vertical-rl".toList),("page".toList,twoColumnPage)]
+
+/-- The page settings can be decoded before looking for the blocks. -/
+private theorem requested_grid_witness :
+    readGrid .rust verticalRequest = readGrid .spec verticalRequest :=
+  requested_grid .rust verticalRequest
+
+/-- A failed request read suppresses comparison with the request but preserves the shape check. -/
+def requestedGrid (reader : SavedReader) (request : JsonDatum) : RequestedGrid :=
+  (readGrid reader request).toOption.getD .invalid
+
+/-- Validate a recorded response directly against a request with no precomputed grid. -/
+def requestGeometry (reader : SavedReader) (request expected : JsonDatum) : Bool :=
+  savedDocument reader (requestedGrid reader request) expected
+
+/-- Refusals, continuous results and paged results agree even when the requested page is malformed. -/
+theorem request_geometry (reader : SavedReader) (request expected : JsonDatum) :
+    requestGeometry reader request expected = requestGeometry .spec request expected := by
+  unfold requestGeometry requestedGrid
+  rw [requested_grid reader,saved_document reader]
+
+/-- A refusal can be checked before the blocks of a vertical document are read. -/
+private theorem request_geometry_witness :
+    requestGeometry .racket verticalRequest refusedTable = requestGeometry .spec verticalRequest refusedTable :=
+  request_geometry .racket verticalRequest refusedTable
+
 end Jlreq.Wire

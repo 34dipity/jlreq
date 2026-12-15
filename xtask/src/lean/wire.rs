@@ -102,6 +102,12 @@ const fn request_bindings() -> &'static [(&'static str, &'static str)] {
         ("page_numbers", "label_pages"),
         ("head_combination", "empty_document"),
         ("requested_labels", "page_labels"),
+        ("page_metrics", "page_grid"),
+        ("line_minima", "line_minima"),
+        ("page_span", "grid_span"),
+        ("requested_axes", "page_grid"),
+        ("requested_grid", "read_document_grid"),
+        ("request_geometry", "expected_grid"),
     ]
 }
 
@@ -1836,6 +1842,7 @@ fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     recorded_fields(model, production)?;
     measured_fields(model, production)?;
     requested_labels(model, production)?;
+    requested_grid(model, production)?;
     document_fields(model, production)?;
     primitives(production, ELEMENTS)?;
     model.check(TARGETS)?;
@@ -2615,6 +2622,158 @@ fn empty_document(
     Ok(input)
 }"#;
 
+fn requested_grid(model: &Definitions, production: &str) -> Result<(), Error> {
+    for (mode, vertical) in [("VerticalRl", "true"), ("HorizontalTb", "false")] {
+        let grid = GRID_READER.replace("DIRECTION", mode);
+        for orphan in ["orphan_minimum_lines", "widow_minimum_lines"] {
+            if primitives(production, &grid.replace("ORPHAN_KEY", orphan)).is_ok() {
+                let page = REQUEST_GRID.replace("VERTICAL_MODE", vertical);
+                return model.check(&page.replace("ORPHAN_KEY", orphan));
+            }
+        }
+    }
+    Err(Error::Unsupported("page orientation and paragraph limits"))
+}
+
+const REQUEST_GRID: &str = r#"def rustVerticalPage : Bool := VERTICAL_MODE
+
+def pageDirection (reader : SavedReader) (request : JsonDatum) : Except String Bool :=
+  match ruleString (noteField "writing_mode" request) with
+  | none => .error "writing_mode must be a string"
+  | some "horizontal-tb" => .ok false
+  | some "vertical-rl" => .ok (match reader with | .rust => rustVerticalPage | _ => true)
+  | some _ => .error "invalid writing_mode"
+
+def pageKeys : SavedCheck
+  | .object fields =>
+    fields.all fun entry =>
+      ["em","characters_per_line","lines_per_column","columns","line_gap","column_gap",
+        "orphan_minimum_lines","widow_minimum_lines","labels"].contains (String.ofList entry.1)
+  | _ => false
+
+def signedField (page : JsonDatum) (key : String) : Option Int :=
+  match noteField key page with
+  | .number n => some n
+  | _ => none
+
+def measuredMetrics (reader : SavedReader) :
+    List (Option Int × Bool × String) → Except String (List Int)
+  | [] => .ok []
+  | (value,positive,reason) :: rest =>
+    match value with
+    | none => .error reason
+    | some n =>
+      if savedMeasure reader (if positive then .dimension else .extent) (.number n) then
+        (measuredMetrics reader rest).map (n :: ·)
+      else .error reason
+
+def pageMetrics (reader : SavedReader) (page : JsonDatum) : Except String (List Int) :=
+  let fields := pageInputs (signedField page)
+  match reader with
+  | .rust => checkedMetrics fields
+  | _ => measuredMetrics reader fields
+
+def rustOrphanField : String := "ORPHAN_KEY"
+
+def checkedMinimum (reader : SavedReader) (n : Int) : Bool :=
+  match reader with
+  | .rust => decide (0 ≤ n ∧ n ≤ 65535) && !decide (n = 0)
+  | .ocaml => !(decide (n < 1) || decide (n > 65535))
+  | _ => decide (1 ≤ n ∧ n ≤ 65535)
+
+def lineMinimum (reader : SavedReader) : Option JsonDatum → Option Nat
+  | none => some 1
+  | some (.number n) => if checkedMinimum reader n then some n.toNat else none
+  | some _ => none
+
+def lineMinima (reader : SavedReader) (page : JsonDatum) : Except String (Nat × Nat) := do
+  let first := match reader with | .rust => rustOrphanField | _ => "orphan_minimum_lines"
+  let some orphan := lineMinimum reader (noteMember first page)
+    | .error "invalid page orphan_minimum_lines"
+  let some widow := lineMinimum reader (noteMember "widow_minimum_lines" page)
+    | .error "invalid page widow_minimum_lines"
+  return (orphan,widow)
+
+def spanAllowed (reader : SavedReader) (body count gap : Nat) : Bool :=
+  let cells := body * count
+  let spaces := gap * (count - 1)
+  match reader with
+  | .rust => decide (cells ≤ 2147483647) && decide (spaces ≤ 2147483647) &&
+      decide (cells + spaces ≤ 2147483647)
+  | .haskell => decide (count * body + (count - 1) * gap ≤ 2147483647)
+  | .ocaml => !decide (cells + spaces > 2147483647)
+  | .racket => decide (cells + (count - 1) * gap ≤ 2147483647)
+  | .spec => decide (cells + spaces ≤ 2147483647)
+
+def requestedAxes (reader : SavedReader) (vertical : Bool) (page : JsonDatum) : Option GridSize :=
+  let em := noteNumber "em" page
+  let characters := noteNumber "characters_per_line" page
+  let lines := noteNumber "lines_per_column" page
+  let columns := noteNumber "columns" page
+  let lineGap := noteNumber "line_gap" page
+  let columnGap := noteNumber "column_gap" page
+  let measure := em * characters
+  let inline := measure * columns + columnGap * (columns - 1)
+  let block := em * lines + lineGap * (lines - 1)
+  if spanAllowed reader em characters 0 && spanAllowed reader measure columns columnGap &&
+      spanAllowed reader em lines lineGap then
+    some (if vertical then (block,inline,measure) else (inline,block,measure))
+  else none
+
+def readPage (reader : SavedReader) (request page : JsonDatum) : Except String RequestedGrid := do
+  let vertical ← pageDirection reader request
+  if !pageKeys page then return ← .error "invalid page"
+  let _ ← pageMetrics reader page
+  let some size := requestedAxes reader vertical page
+    | .error "page dimension exceeds i32"
+  let _ ← lineMinima reader page
+  if !(noteMember "labels" page).all (requestedLabels reader) then
+    return ← .error "invalid page labels"
+  let columns := noteNumber "columns" page
+  if h : columns < 2147483648 then
+    return .page size ⟨columns,h⟩
+  else .error "invalid page columns"
+
+def readGrid (reader : SavedReader) (request : JsonDatum) : Except String RequestedGrid :=
+  if !objectBody (some request) then .error "document must be an object" else
+  match noteMember "page" request with
+  | none => .ok .continuous
+  | some page => readPage reader request page
+
+def requestedGrid (reader : SavedReader) (request : JsonDatum) : RequestedGrid :=
+  (readGrid reader request).toOption.getD .invalid
+
+def requestGeometry (reader : SavedReader) (request expected : JsonDatum) : Bool :=
+  savedDocument reader (requestedGrid reader request) expected"#;
+
+const GRID_READER: &str = r#"fn line_minima(value: &Value) -> Result<(u16, u16), ValidationError> {
+    let minimum = |field: &str, message| {
+        value.get(field).map_or(Ok(1), |n| {
+            positive_u16(Some(n), field).map_err(|e| e.field(message))
+        })
+    };
+    Ok((
+        minimum("ORPHAN_KEY", "invalid page orphan_minimum_lines")?,
+        minimum("widow_minimum_lines", "invalid page widow_minimum_lines")?,
+    ))
+}
+
+pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
+    let document = object(value, "document")?;
+    let Some(page) = document.get("page") else {
+        return empty_document(document, None);
+    };
+    let mode = input_writing_mode(document.get("writing_mode"))?;
+    let dimensions = page_grid(page)?;
+    let limits = line_minima(page)?;
+    let direction = match mode {
+        "horizontal-tb" => jlreq_core::WritingMode::HorizontalTb,
+        "vertical-rl" => jlreq_core::WritingMode::DIRECTION,
+        _ => return Err("unknown writing mode".into()),
+    };
+    empty_document(document, Some((dimensions, direction, limits)))
+}"#;
+
 const DOCUMENT: &str = r#"fn page_grid(value: &Value) -> Result<jlreq_core::PageGrid, ValidationError> {
     let page = object(value, "page").map_err(|e| e.field("invalid page"))?;
     only_fields(
@@ -2651,18 +2810,6 @@ const DOCUMENT: &str = r#"fn page_grid(value: &Value) -> Result<jlreq_core::Page
         .map_err(|e| ValidationError::from(e.to_string()).field("page dimension exceeds i32"))
 }
 
-fn line_minima(value: &Value) -> Result<(u16, u16), ValidationError> {
-    let minimum = |field: &str, message| {
-        value.get(field).map_or(Ok(1), |n| {
-            positive_u16(Some(n), field).map_err(|e| e.field(message))
-        })
-    };
-    Ok((
-        minimum("orphan_minimum_lines", "invalid page orphan_minimum_lines")?,
-        minimum("widow_minimum_lines", "invalid page widow_minimum_lines")?,
-    ))
-}
-
 fn document_fields(value: &Value) -> Result<&Map<String, Value>, ValidationError> {
     let document = object(value, "document")?;
     only_fields(
@@ -2691,22 +2838,6 @@ fn document_items<'a>(
         None => Ok(&[]),
         Some(items) => array(items, key).map_err(|e| e.field(reason)),
     }
-}
-
-pub(crate) fn read_document_grid(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {
-    let document = object(value, "document")?;
-    let Some(page) = document.get("page") else {
-        return empty_document(document, None);
-    };
-    let mode = input_writing_mode(document.get("writing_mode"))?;
-    let dimensions = page_grid(page)?;
-    let limits = line_minima(page)?;
-    let direction = match mode {
-        "horizontal-tb" => jlreq_core::WritingMode::HorizontalTb,
-        "vertical-rl" => jlreq_core::WritingMode::VerticalRl,
-        _ => return Err("unknown writing mode".into()),
-    };
-    empty_document(document, Some((dimensions, direction, limits)))
 }
 
 pub(crate) fn read_document(value: &Value) -> Result<DocumentInput<'_>, ValidationError> {

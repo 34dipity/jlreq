@@ -4149,6 +4149,78 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.page_metrics"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (page : JsonDatum) : pageMetrics reader page = pageMetrics .spec page"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (page : Jlreq.Wire.JsonDatum), @Eq.{1} (Except.{0, 0} String (List.{0} Int)) (Jlreq.Wire.pageMetrics reader page) (Jlreq.Wire.pageMetrics Jlreq.Wire.SavedReader.spec page)"
+model = "Jlreq.Wire.pageMetrics"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_metrics_witness"
+rust = "page_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.line_minima"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (page : JsonDatum) : lineMinima reader page = lineMinima .spec page"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (page : Jlreq.Wire.JsonDatum), @Eq.{1} (Except.{0, 0} String (Prod.{0, 0} Nat Nat)) (Jlreq.Wire.lineMinima reader page) (Jlreq.Wire.lineMinima Jlreq.Wire.SavedReader.spec page)"
+model = "Jlreq.Wire.lineMinima"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.line_minima_witness"
+rust = "line_minima"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.page_span"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (body count gap : Nat) : spanAllowed reader body count gap = decide (body * count + gap * (count - 1) ≤ 2147483647)"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (body count gap : Nat), @Eq.{1} Bool (Jlreq.Wire.spanAllowed reader body count gap) (@Decidable.decide (@LE.le.{0} Nat instLENat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) body count) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) gap (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) count (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))) (Nat.decLe (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) body count) (@HMul.hMul.{0, 0, 0} Nat Nat Nat (@instHMul.{0} Nat instMulNat) gap (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) count (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))))) (@OfNat.ofNat.{0} Nat (nat_lit 2147483647) (instOfNatNat (nat_lit 2147483647)))))"
+model = "Jlreq.Wire.spanAllowed"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.page_span_witness"
+rust = "grid_span"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.requested_axes"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (vertical : Bool) (page : JsonDatum) : requestedAxes reader vertical page = requestedAxes .spec vertical page"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (vertical : Bool) (page : Jlreq.Wire.JsonDatum), @Eq.{1} (Option.{0} Jlreq.Wire.GridSize) (Jlreq.Wire.requestedAxes reader vertical page) (Jlreq.Wire.requestedAxes Jlreq.Wire.SavedReader.spec vertical page)"
+model = "Jlreq.Wire.requestedAxes"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.requested_axes_witness"
+rust = "page_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.requested_grid"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (request : JsonDatum) : readGrid reader request = readGrid .spec request"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (request : Jlreq.Wire.JsonDatum), @Eq.{1} (Except.{0, 0} String Jlreq.Wire.RequestedGrid) (Jlreq.Wire.readGrid reader request) (Jlreq.Wire.readGrid Jlreq.Wire.SavedReader.spec request)"
+model = "Jlreq.Wire.readGrid"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.requested_grid_witness"
+rust = "read_document_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.request_geometry"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (request expected : JsonDatum) : requestGeometry reader request expected = requestGeometry .spec request expected"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (request expected : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.requestGeometry reader request expected) (Jlreq.Wire.requestGeometry Jlreq.Wire.SavedReader.spec request expected)"
+model = "Jlreq.Wire.requestGeometry"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.request_geometry_witness"
+rust = "expected_grid"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
