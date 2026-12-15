@@ -68,6 +68,31 @@ fn common_prohibitions_and_word_pairs_survive_every_level() {
     kani::cover!(true, "jlreq-law-reached");
 }
 
+#[kani::proof]
+fn page_reference_start_matches_the_wide_end_or_zero() {
+    use crate::axis::{Inline, WideExtent, WideOffset};
+    let minuend = kani::any::<i64>();
+    let subtrahend = kani::any::<i64>();
+    kani::assume(subtrahend >= 0);
+    let actual = super::mark_origin(
+        WideOffset::<Inline>::from_wide(minuend),
+        WideExtent::from_wide(subtrahend),
+    );
+    let expected = (i128::from(minuend) - i128::from(subtrahend)).max(0);
+    kani::assert(
+        i64::try_from(expected).map(WideOffset::from_wide) == Ok(actual),
+        "jlreq-law-assertion:reference-end-or-line-head",
+    );
+    kani::cover!(minuend < subtrahend, "jlreq-law-branch:overhang");
+    kani::cover!(minuend == subtrahend, "jlreq-law-branch:exact");
+    kani::cover!(minuend > subtrahend, "jlreq-law-branch:inset");
+    kani::cover!(
+        minuend == i64::MIN && subtrahend > 0,
+        "jlreq-law-branch:wide-underflow"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
 fn overhang_span(
     base_body: Option<super::RubyBodyInterval>,
     reading_hull: Option<super::RubyBodyInterval>,

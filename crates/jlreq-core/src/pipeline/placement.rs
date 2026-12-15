@@ -2245,6 +2245,13 @@ struct RubyConstruct<'a> {
     ruby: &'a Ruby,
 }
 
+fn mark_origin(
+    end: WideOffset<Inline>,
+    annotation_extent: WideExtent<Inline>,
+) -> WideOffset<Inline> {
+    end.retreated_by(annotation_extent).max(WideOffset::zero())
+}
+
 fn place_attached_run(
     paragraph: &Paragraph,
     line: &mut Line,
@@ -2268,7 +2275,7 @@ fn place_attached_run(
             sum.clamped_add(WideExtent::from_extent(cluster.advance()))
         });
     let mut inline = if paragraph.on_grid && matches!(kind, OrnamentKind::Reference) {
-        end.retreated_by(annotation_extent).max(WideOffset::zero())
+        mark_origin(end, annotation_extent)
     } else {
         start.advanced_by(
             start

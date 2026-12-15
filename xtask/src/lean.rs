@@ -6237,6 +6237,15 @@ mod tests {
     }
 
     #[test]
+    fn page_reference_calls_pass_the_last_base_edge() {
+        grid_rejects(&[(
+            "crates/jlreq-core/src/pipeline/placement.rs",
+            "mark_origin(end, annotation_extent)",
+            "mark_origin(start, annotation_extent)",
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
