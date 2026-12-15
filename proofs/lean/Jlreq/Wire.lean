@@ -2951,4 +2951,19 @@ private theorem racket_json_witness :
       jsonLine ⟨true,0,[],true⟩ 1 (.inr "{}") :=
   racket_json ⟨true,0,[],true⟩ 1 (.inr "{}")
 
+/-- The parse limit and the two guards extracted from the Rust reader. -/
+def rustJson : JsonOrder :=
+  ⟨127, .keys, .integers⟩
+
+/-- The Rust reader selects the specified error or passes the envelope result through. -/
+theorem rust_json (seen : JsonFacts) (line : Nat) (next : String ⊕ String) :
+    jsonChecks rustJson seen line next = jsonLine seen line next := by
+  exact ordered_json rustJson seen line next (by decide) (by decide) (by decide)
+
+/-- A repeated key takes priority over an out-of-range value. -/
+private theorem rust_json_witness :
+    jsonChecks rustJson ⟨true,1,[[['a'],['a']]],true⟩ 3 (.inr "{}") =
+      jsonLine ⟨true,1,[[['a'],['a']]],true⟩ 3 (.inr "{}") :=
+  rust_json ⟨true,1,[[['a'],['a']]],true⟩ 3 (.inr "{}")
+
 end Jlreq.Wire

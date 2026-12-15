@@ -710,6 +710,10 @@ racket-milestone m: test-engine-racket
 racket-gate:
     just racket-milestone "$(sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' engines/racket/milestones/CURRENT)"
 
+# Check both JSON guards against the Rust syntax tree.
+rust-reader-proof:
+    cargo test --locked -p xtask --lib lean::tests::rust_json_rejects_a_different_depth_or_error_order_in_lean -- --ignored --exact --nocapture
+
 # Check the Haskell reader from the first chunk through the last response.
 haskell-reader-proof:
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_loop_tests_the_decoded_text_before_answering -- --ignored --exact --nocapture
@@ -908,7 +912,7 @@ ci: check test-ci deny haskell-gate
     @echo "local CI passed"
 
 # Run the complete verification suite with every reference toolchain present.
-local-check: ci feature-matrix verify doc examples package no-std wasm wasm-run fuzz-clippy fuzz-check coverage kani smt smt-selftest miri-check lean-gate lean-selftest-gate haskell-proof haskell-reader-proof ocaml-reader-proof racket-reader-proof reference-tab-proof semver msrv ocaml-gate racket-gate census-all mutants
+local-check: ci feature-matrix verify doc examples package no-std wasm wasm-run fuzz-clippy fuzz-check coverage kani smt smt-selftest miri-check lean-gate lean-selftest-gate haskell-proof rust-reader-proof haskell-reader-proof ocaml-reader-proof racket-reader-proof reference-tab-proof semver msrv ocaml-gate racket-gate census-all mutants
     @echo "full local checks passed"
 
 # Verify a clean candidate without publishing or tagging it.

@@ -1216,7 +1216,7 @@ type = "∀ (negative : Bool), @Eq.{1} (Option.{0} Int) (Jlreq.Wire.integerToken
 model = "Jlreq.Wire.integerToken"
 spec = "docs/design/conformance.md#versioning"
 witness = "Jlreq.Wire.token_zero_witness"
-rust = "check_numbers"
+rust = "read_number"
 vectors = "none"
 exported = true
 
@@ -3124,6 +3124,18 @@ type = "∀ (seen : Jlreq.Wire.JsonFacts) (line : Nat) (next : Sum.{0, 0} String
 model = "Jlreq.Wire.racketJson"
 spec = "docs/design/conformance.md#versioning"
 witness = "Jlreq.Wire.racket_json_witness"
+rust = "parse_json"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.rust_json"
+module = "Jlreq.Wire"
+statement = "(seen : JsonFacts) (line : Nat) (next : String ⊕ String) : jsonChecks rustJson seen line next = jsonLine seen line next"
+type = "∀ (seen : Jlreq.Wire.JsonFacts) (line : Nat) (next : Sum.{0, 0} String String), @Eq.{1} (Sum.{0, 0} String String) (Jlreq.Wire.jsonChecks Jlreq.Wire.rustJson seen line next) (Jlreq.Wire.jsonLine seen line next)"
+model = "Jlreq.Wire.rustJson"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.rust_json_witness"
 rust = "parse_json"
 vectors = "none"
 exported = true

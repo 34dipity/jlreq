@@ -367,6 +367,14 @@ fn prepare(root: &Path) -> io::Result<()> {
     prepare_lean(root)
 }
 
+#[cfg(test)]
+pub(crate) fn reader_project(root: &Path, directory: &Path) -> io::Result<()> {
+    for path in ["proofs/lean/lean-toolchain", "proofs/lean/Audit.lean"] {
+        write::file(&directory.join(path), &fs::read(root.join(path))?)?;
+    }
+    prepare_lean(directory)
+}
+
 fn prepare_lean(root: &Path) -> io::Result<()> {
     let toolchain = fs::read_to_string(root.join("proofs/lean/lean-toolchain"))?;
     if toolchain.trim() != "leanprover/lean4:v4.34.1" {

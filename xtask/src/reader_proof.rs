@@ -30,6 +30,7 @@ pub(crate) enum Reader {
     HaskellJson,
     OcamlJson,
     RacketJson,
+    RustJson,
     Ocaml,
     OcamlLoop,
     RacketLoop,
@@ -40,6 +41,11 @@ pub(crate) enum Reader {
 impl Reader {
     fn definition(self) -> (&'static str, &'static str, &'static str) {
         match self {
+            Self::RustJson => (
+                "json",
+                "def rustJson : JsonOrder :=\n",
+                "theorem rust_json ",
+            ),
             Self::RacketJson => (
                 "json",
                 "def racketJson : JsonOrder :=\n",
@@ -115,7 +121,8 @@ impl Reader {
             | Self::HaskellDelivery
             | Self::HaskellJson
             | Self::OcamlJson
-            | Self::RacketJson => Ok(field.to_owned()),
+            | Self::RacketJson
+            | Self::RustJson => Ok(field.to_owned()),
             Self::RacketHex if char::from_u32(number).is_some() => Ok(field.to_owned()),
             Self::Ocaml if u8::try_from(number).is_ok() => Ok(field.to_owned()),
             Self::Haskell | Self::Ocaml | Self::Racket | Self::RacketHex => {
@@ -158,7 +165,7 @@ impl Reader {
                     .map_err(|error| invalid(error.to_string()))?;
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
             },
-            Self::HaskellJson | Self::OcamlJson | Self::RacketJson => {
+            Self::HaskellJson | Self::OcamlJson | Self::RacketJson | Self::RustJson => {
                 let [limit, first, second] = operands.as_slice() else {
                     return Err(invalid("expected a depth limit and two JSON guards"));
                 };
@@ -213,6 +220,7 @@ impl Reader {
             | Self::HaskellJson
             | Self::OcamlJson
             | Self::RacketJson
+            | Self::RustJson
             | Self::OcamlLoop
             | Self::RacketLoop
             | Self::RacketHex => report.contains("is false"),

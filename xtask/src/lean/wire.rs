@@ -79,9 +79,15 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
         ("identity_exact", "envelope_identity"),
         ("header_priority", "request_header"),
         ("failure_index", "request_header"),
+    ]
+}
+
+const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
+    &[
         ("token_range", "number_syntax"),
-        ("token_zero", "check_numbers"),
+        ("token_zero", "read_number"),
         ("number_priority", "parse_json"),
+        ("rust_json", "parse_json"),
         ("haskell_json", "parse_json"),
         ("racket_json", "parse_json"),
         ("ocaml_json", "parse_json"),
@@ -100,7 +106,7 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
     if !tree.paths.contains(ROOT) && !tree.paths.contains(MODEL) {
         return Ok(());
     }
-    for &(suffix, binding) in bindings() {
+    for &(suffix, binding) in bindings().iter().chain(reader_bindings()) {
         let name = format!("Jlreq.Wire.{suffix}");
         if !entries
             .iter()
@@ -4310,21 +4316,90 @@ def earliest : List Bool → Option Nat
   | false :: _ => some 0
   | true :: tail => (earliest tail).map Nat.succ"#;
 
-fn decoded_keys(tree: &Tree) -> Result<(), Error> {
-    definitions(tree, MODEL, "Wire", JSON_CHECKS)?;
+struct JsonProgram {
+    depth: u8,
+    keys_first: bool,
+    limit: &'static str,
+    matched: &'static str,
+}
+
+impl JsonProgram {
+    fn order(&self) -> String {
+        let guards = if self.keys_first {
+            ".keys, .integers"
+        } else {
+            ".integers, .keys"
+        };
+        format!("def rustJson : JsonOrder :=\n  ⟨{}, {guards}⟩", self.depth)
+    }
+}
+
+fn json_depth(file: &syn::File) -> Result<u8, Error> {
+    let depth = file.items.iter().find_map(|item| {
+        let syn::Item::Const(value) = item else {
+            return None;
+        };
+        (value.ident == "MAX_NESTING").then_some(value)
+    });
+    if let Some(value) = depth
+        && let syn::Expr::Lit(literal) = value.expr.as_ref()
+        && let syn::Lit::Int(n) = &literal.lit
+    {
+        return n
+            .base10_parse()
+            .map_err(|error| Error::Syntax(error.to_string()));
+    }
+    Err(Error::Unsupported("JSON nesting bound"))
+}
+
+const KEY_GUARD: &str = "    if reader.repeated {
+        return Err(JsonFault::Keys);
+    }";
+const INTEGER_GUARD: &str = "    if reader.outside {
+        return Err(JsonFault::Integer);
+    }";
+
+fn json_program(source: &str) -> Result<JsonProgram, Error> {
     let parse =
         |text: &str| syntax::parse_file(text).map_err(|error| Error::Syntax(error.to_string()));
-    let production = parse(required(tree, JSON)?)?;
-    for (width, limit) in [("i64", "9223372036854775808"), ("i32", "2147483648")] {
-        let grammar = JSON_READER.replace("INTEGER", width);
-        for (flag, marked) in [("true", "rest.contains name"), ("false", "false")] {
-            if production == parse(&grammar.replace("FLAG", flag))? {
-                definitions(tree, MODEL, "Wire", &NUMBERS.replace("LIMIT", limit))?;
-                return definitions(tree, MODEL, "Wire", &KEYS.replace("MATCHED", marked));
+    let production = parse(source)?;
+    let depth = json_depth(&production)?;
+    let reader = JSON_READER.replace("DEPTH", &depth.to_string());
+    for (first, second, keys_first) in [
+        (KEY_GUARD, INTEGER_GUARD, true),
+        (INTEGER_GUARD, KEY_GUARD, false),
+    ] {
+        let guards = reader.replace("GUARDS", &format!("{first}\n{second}"));
+        for (width, limit) in [("i64", "9223372036854775808"), ("i32", "2147483648")] {
+            let grammar = guards.replace("INTEGER", width);
+            for (flag, matched) in [("true", "rest.contains name"), ("false", "false")] {
+                if production == parse(&grammar.replace("FLAG", flag))? {
+                    return Ok(JsonProgram {
+                        depth,
+                        keys_first,
+                        limit,
+                        matched,
+                    });
+                }
             }
         }
     }
     Err(Error::Unsupported("JSON reader, numbers or key check"))
+}
+
+#[cfg(test)]
+pub(super) fn json_report(source: &str) -> Result<String, Error> {
+    let code = json_program(source)?;
+    let sequence = if code.keys_first { "1\t2" } else { "2\t1" };
+    Ok(format!("json\t{}\t{sequence}\n", code.depth))
+}
+
+fn decoded_keys(tree: &Tree) -> Result<(), Error> {
+    let code = json_program(required(tree, JSON)?)?;
+    definitions(tree, MODEL, "Wire", JSON_CHECKS)?;
+    definitions(tree, MODEL, "Wire", &code.order())?;
+    definitions(tree, MODEL, "Wire", &NUMBERS.replace("LIMIT", code.limit))?;
+    definitions(tree, MODEL, "Wire", &KEYS.replace("MATCHED", code.matched))
 }
 
 const JSON_CHECKS: &str = r#"def jsonTest (seen : JsonFacts) : JsonTest → Option String
@@ -4374,10 +4449,11 @@ def jsonFault (complete : Bool) (objects : List (List (List Char))) : Option Boo
   else some false";
 
 const JSON_READER: &str = r#"
-use std::{cell::Cell, fmt};
+use std::{fmt, iter::Peekable, str::Chars};
 
-use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
-use serde_json::{Map, Number, Value, map::Entry};
+use serde_json::{Map, Value, map::Entry};
+
+const MAX_NESTING: u8 = DEPTH;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum JsonFault {
@@ -4398,30 +4474,30 @@ impl fmt::Display for JsonFault {
 
 impl std::error::Error for JsonFault {}
 
-impl From<serde_json::Error> for JsonFault {
-    fn from(_error: serde_json::Error) -> Self {
-        Self::Syntax
-    }
-}
-
 impl From<JsonFault> for std::io::Error {
     fn from(error: JsonFault) -> Self {
         Self::new(std::io::ErrorKind::InvalidData, error)
     }
 }
 
+struct JsonReader<'a> {
+    input: Peekable<Chars<'a>>,
+    repeated: bool,
+    outside: bool,
+}
+
 pub(crate) fn parse_json(source: &str) -> Result<Value, JsonFault> {
-    let (text, outside) = check_numbers(source);
-    let mut deserializer = serde_json::Deserializer::from_str(&text);
-    let repeated = Cell::new(false);
-    let value = StrictValue(&repeated).deserialize(&mut deserializer)?;
-    deserializer.end()?;
-    if repeated.get() {
-        return Err(JsonFault::Keys);
+    let mut reader = JsonReader {
+        input: source.chars().peekable(),
+        repeated: false,
+        outside: false,
+    };
+    let value = reader.read_value(MAX_NESTING)?;
+    reader.space();
+    if reader.input.next().is_some() {
+        return Err(JsonFault::Syntax);
     }
-    if outside {
-        return Err(JsonFault::Integer);
-    }
+GUARDS
     Ok(value)
 }
 
@@ -4461,172 +4537,155 @@ pub(super) fn number_syntax(token: &[u8]) -> bool {
     rest.is_empty()
 }
 
-fn copy_quoted(input: &mut std::iter::Peekable<std::str::Chars<'_>>, text: &mut String) {
-    text.push('"');
-    while let Some(c) = input.next() {
-        text.push(c);
-        if c == '"' {
-            break;
-        }
-        if c == '\\'
-            && let Some(escape) = input.next()
-        {
-            text.push(escape);
-        }
+impl JsonReader<'_> {
+    fn space(&mut self) {
+        while self
+            .input
+            .next_if(|ch| matches!(ch, ' ' | '\n' | '\t' | '\r'))
+            .is_some()
+        {}
     }
-}
 
-/// Keep nonintegers out of floating point conversion while checking the rest of the text.
-fn check_numbers(source: &str) -> (String, bool) {
-    let mut text = String::with_capacity(source.len());
-    let mut input = source.chars().peekable();
-    let mut token = String::new();
-    let mut outside = false;
-    while let Some(c) = input.next() {
-        match c {
-            '"' => copy_quoted(&mut input, &mut text),
-            '-' | '0'..='9' => {
-                token.clear();
-                token.push(c);
-                while let Some(next) =
-                    input.next_if(|ch| matches!(ch, '0'..='9' | '+' | '-' | '.' | 'e' | 'E'))
-                {
-                    token.push(next);
-                }
-                if token == "-0" {
-                    text.push('0');
-                } else if token.parse::<INTEGER>().is_err() && number_syntax(token.as_bytes()) {
-                    outside = true;
-                    text.push('0');
-                } else {
-                    text.push_str(&token);
-                }
-            },
-            _ => text.push(c),
+    fn expect(&mut self, ch: char) -> Result<(), JsonFault> {
+        self.input
+            .next_if_eq(&ch)
+            .map(|_| ())
+            .ok_or(JsonFault::Syntax)
+    }
+
+    fn literal(&mut self, rest: &[char], value: Value) -> Result<Value, JsonFault> {
+        rest.iter().try_for_each(|&ch| self.expect(ch))?;
+        Ok(value)
+    }
+
+    fn read_value(&mut self, depth: u8) -> Result<Value, JsonFault> {
+        self.space();
+        match self.input.next().ok_or(JsonFault::Syntax)? {
+            'n' => self.literal(&['u', 'l', 'l'], Value::Null),
+            't' => self.literal(&['r', 'u', 'e'], Value::Bool(true)),
+            'f' => self.literal(&['a', 'l', 's', 'e'], Value::Bool(false)),
+            '"' => self.string().map(Value::String),
+            '[' => self.array(depth.checked_sub(1).ok_or(JsonFault::Syntax)?),
+            '{' => self.visit_map(depth.checked_sub(1).ok_or(JsonFault::Syntax)?),
+            first @ ('-' | '0'..='9') => self.read_number(first),
+            _ => Err(JsonFault::Syntax),
         }
     }
-    (text, outside)
-}
 
-#[derive(Debug, Clone, Copy)]
-struct StrictValue<'a>(&'a Cell<bool>);
-
-impl<'de> DeserializeSeed<'de> for StrictValue<'_> {
-    type Value = Value;
-
-    fn deserialize<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        deserializer.deserialize_any(self)
-    }
-}
-
-impl<'de> Visitor<'de> for StrictValue<'_> {
-    type Value = Value;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("one JSON value without duplicate object keys")
-    }
-
-    fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
-        Ok(Value::Bool(value))
-    }
-
-    fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
-        Ok(Value::Number(Number::from(value)))
-    }
-
-    fn visit_i128<E>(self, value: i128) -> Result<Self::Value, E>
-    where
-        E: serde::de::Error,
-    {
-        Number::from_i128(value)
-            .map(Value::Number)
-            .ok_or_else(|| E::custom("integer is outside JSON's exact range"))
-    }
-
-    fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
-        Ok(Value::Number(Number::from(value)))
-    }
-
-    fn visit_u128<E>(self, value: u128) -> Result<Self::Value, E>
-    where
-        E: serde::de::Error,
-    {
-        Number::from_u128(value)
-            .map(Value::Number)
-            .ok_or_else(|| E::custom("integer is outside JSON's exact range"))
-    }
-
-    fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E>
-    where
-        E: serde::de::Error,
-    {
-        Number::from_f64(value)
-            .map(Value::Number)
-            .ok_or_else(|| E::custom("number is not finite"))
-    }
-
-    fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
-    where
-        E: serde::de::Error,
-    {
-        Ok(Value::String(value.to_owned()))
-    }
-
-    fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
-        Ok(Value::String(value))
-    }
-
-    fn visit_none<E>(self) -> Result<Self::Value, E> {
-        Ok(Value::Null)
-    }
-
-    fn visit_unit<E>(self) -> Result<Self::Value, E> {
-        Ok(Value::Null)
-    }
-
-    fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        self.deserialize(deserializer)
-    }
-
-    fn visit_newtype_struct<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        self.deserialize(deserializer)
-    }
-
-    fn visit_seq<A>(self, mut sequence: A) -> Result<Self::Value, A::Error>
-    where
-        A: SeqAccess<'de>,
-    {
+    fn array(&mut self, depth: u8) -> Result<Value, JsonFault> {
         let mut values = Vec::new();
-        while let Some(value) = sequence.next_element_seed(self)? {
-            values.push(value);
+        self.space();
+        if self.input.next_if_eq(&']').is_none() {
+            loop {
+                values.push(self.read_value(depth)?);
+                self.space();
+                if self.input.next_if_eq(&']').is_some() {
+                    break;
+                }
+                self.expect(',')?;
+            }
         }
         Ok(Value::Array(values))
     }
 
-    fn visit_map<A>(self, mut members: A) -> Result<Self::Value, A::Error>
-    where
-        A: MapAccess<'de>,
-    {
+    fn visit_map(&mut self, depth: u8) -> Result<Value, JsonFault> {
         let mut object = Map::new();
-        while let Some(name) = members.next_key::<String>()? {
-            let value = members.next_value_seed(self)?;
-            match object.entry(name) {
-                Entry::Vacant(entry) => {
-                    entry.insert(value);
-                },
-                Entry::Occupied(_) => self.0.set(FLAG),
+        self.space();
+        if self.input.next_if_eq(&'}').is_none() {
+            loop {
+                self.expect('"')?;
+                let name = self.string()?;
+                self.space();
+                self.expect(':')?;
+                let value = self.read_value(depth)?;
+                match object.entry(name) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(value);
+                    },
+                    Entry::Occupied(_) => self.repeated = FLAG,
+                }
+                self.space();
+                if self.input.next_if_eq(&'}').is_some() {
+                    break;
+                }
+                self.expect(',')?;
+                self.space();
             }
         }
         Ok(Value::Object(object))
+    }
+
+    fn read_number(&mut self, first: char) -> Result<Value, JsonFault> {
+        let mut token = String::from(first);
+        while let Some(ch) = self
+            .input
+            .next_if(|ch| matches!(ch, '0'..='9' | '+' | '-' | '.' | 'e' | 'E'))
+        {
+            token.push(ch);
+        }
+        if !number_syntax(token.as_bytes()) {
+            return Err(JsonFault::Syntax);
+        }
+        if let Ok(number) = token.parse::<INTEGER>() {
+            Ok(Value::from(number))
+        } else {
+            self.outside = true;
+            Ok(Value::Null)
+        }
+    }
+
+    fn string(&mut self) -> Result<String, JsonFault> {
+        let mut text = String::new();
+        loop {
+            match self.input.next().ok_or(JsonFault::Syntax)? {
+                '"' => return Ok(text),
+                '\\' => text.push(self.escape()?),
+                '\0'..='\u{1f}' => return Err(JsonFault::Syntax),
+                ch => text.push(ch),
+            }
+        }
+    }
+
+    fn escape(&mut self) -> Result<char, JsonFault> {
+        match self.input.next().ok_or(JsonFault::Syntax)? {
+            ch @ ('"' | '\\' | '/') => Ok(ch),
+            'b' => Ok('\u{8}'),
+            'f' => Ok('\u{c}'),
+            'n' => Ok('\n'),
+            'r' => Ok('\r'),
+            't' => Ok('\t'),
+            'u' => self.unicode_escape(),
+            _ => Err(JsonFault::Syntax),
+        }
+    }
+
+    fn hex4(&mut self) -> Result<u32, JsonFault> {
+        (0..4).try_fold(0_u32, |value, _| {
+            let digit = self
+                .input
+                .next()
+                .and_then(|ch| ch.to_digit(16))
+                .ok_or(JsonFault::Syntax)?;
+            Ok((value << 4) | digit)
+        })
+    }
+
+    fn unicode_escape(&mut self) -> Result<char, JsonFault> {
+        let unit = self.hex4()?;
+        if !(0xd800..=0xdbff).contains(&unit) {
+            return char::from_u32(unit).ok_or(JsonFault::Syntax);
+        }
+        self.expect('\\')?;
+        self.expect('u')?;
+        let low = self.hex4()?;
+        if !(0xdc00..=0xdfff).contains(&low) {
+            return Err(JsonFault::Syntax);
+        }
+        let offset = ((unit & 0x3ff) << 10) | (low & 0x3ff);
+        offset
+            .checked_add(0x1_0000)
+            .and_then(char::from_u32)
+            .ok_or(JsonFault::Syntax)
     }
 }
 "#;

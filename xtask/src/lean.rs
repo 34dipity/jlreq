@@ -4229,25 +4229,51 @@ mod tests {
         let original = tree.text(file).expect("JSON reader").to_owned();
         super::wire::check(&tree, &list).expect("production reader");
         for (before, after) in [
+            ("self.repeated = true", "self.repeated = false"),
+            ("if reader.repeated", "if !reader.repeated"),
+            ("repeated: false", "repeated: true"),
             (
-                "Entry::Occupied(_) => self.0.set(true)",
-                "Entry::Occupied(_) => self.0.set(false)",
-            ),
-            ("if repeated.get()", "if !repeated.get()"),
-            ("StrictValue(&repeated)", "StrictValue(&Cell::new(false))"),
-            (
-                "sequence.next_element_seed(self)",
-                "sequence.next_element_seed(StrictValue(&Cell::new(false)))",
+                "values.push(self.read_value(depth)?)",
+                "values.push(Value::Null)",
             ),
             (
-                "members.next_value_seed(self)",
-                "members.next_value_seed(StrictValue(&Cell::new(false)))",
+                "let value = self.read_value(depth)?",
+                "let value = Value::Null",
             ),
-            ("deserializer.end()?;", ""),
+            (
+                "reader.input.next().is_some()",
+                "reader.input.next().is_none()",
+            ),
             ("JsonFault::Keys);", "JsonFault::Integer);"),
             ("JsonFault::Integer);", "JsonFault::Keys);"),
             ("expected one complete JSON value", "only part of a value"),
             ("object key appears more than once", "invalid JSON"),
+            ("self.expect(':')?", "self.expect(',')?"),
+            ("object.entry(name)", "object.entry(String::new())"),
+            (
+                "self.array(depth.checked_sub(1)",
+                "self.array(depth.checked_sub(0)",
+            ),
+            (
+                "self.visit_map(depth.checked_sub(1)",
+                "self.visit_map(depth.checked_sub(0)",
+            ),
+            (
+                "self.literal(&['u', 'l', 'l'], Value::Null)",
+                "self.literal(&['u', 'l'], Value::Null)",
+            ),
+            (
+                "self.literal(&['r', 'u', 'e'], Value::Bool(true))",
+                "self.literal(&['r', 'u', 'e'], Value::Bool(false))",
+            ),
+            (
+                "self.literal(&['a', 'l', 's', 'e'], Value::Bool(false))",
+                "self.literal(&['a', 'l', 's'], Value::Bool(false))",
+            ),
+            (
+                "' ' | '\\n' | '\\t' | '\\r'",
+                "' ' | '\\n' | '\\t' | '\\u{3000}'",
+            ),
         ] {
             assert_eq!(original.matches(before).count(), 1, "{before}");
             tree.texts
@@ -4280,12 +4306,12 @@ mod tests {
         );
         list.insert(position, removed);
         for (before, after) in [
-            ("if outside {", "if !outside {"),
-            ("token == \"-0\"", "token == \"-1\""),
+            ("if reader.outside {", "if !reader.outside {"),
+            ("Ok(Value::from(number))", "Ok(Value::from(number.max(1)))"),
             ("token.parse::<i64>()", "token.parse::<i32>()"),
             (
-                "&& number_syntax(token.as_bytes())",
-                "|| number_syntax(token.as_bytes())",
+                "if !number_syntax(token.as_bytes())",
+                "if number_syntax(token.as_bytes())",
             ),
             ("[b'.', decimal @ ..]", "[b',', decimal @ ..]"),
             (
@@ -4293,7 +4319,12 @@ mod tests {
                 "after_digits(magnitude).is_some()",
             ),
             ("rest.len() < input.len()", "rest.len() <= input.len()"),
-            ("copy_quoted(&mut input, &mut text)", "text.push(c)"),
+            (
+                "'\"' => self.string().map(Value::String)",
+                "'\"' => self.read_number('0')",
+            ),
+            ("self.outside = true", "self.outside = false"),
+            ("token.push(ch)", "token.push('1')"),
         ] {
             assert_eq!(original.matches(before).count(), 1, "{before}");
             tree.texts
@@ -7270,6 +7301,26 @@ mod tests {
     }
 
     #[test]
+    fn json_strings_check_the_escape_alphabet_and_pair_both_surrogates() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/strict_json.rs",
+            &[
+                ("0..4", "0..3"),
+                ("ch.to_digit(16)", "ch.to_digit(17)"),
+                ("'\\0'..='\\u{1f}'", "'\\0'..='\\u{1e}'"),
+                ("'u' => self.unicode_escape()", "'u' => Ok('u')"),
+                ("self.expect('u')?", "self.expect('U')?"),
+                ("0xd800..=0xdbff", "0xd801..=0xdbff"),
+                ("0xdc00..=0xdfff", "0xdc00..=0xdffe"),
+                ("char::from_u32(unit)", "char::from_u32(0)"),
+                ("(low & 0x3ff)", "(low & 0x1ff)"),
+                (".checked_add(0x1_0000)", ".checked_add(0x2_0000)"),
+                ("text.push(self.escape()?)", "text.push('X')"),
+            ],
+        )]);
+    }
+
+    #[test]
     fn rust_json_checks_read_the_depth_and_flags_from_the_parser() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("Rust sources");
@@ -7315,6 +7366,48 @@ mod tests {
             tree.texts.insert(model.to_owned(), spec.clone());
         }
         super::wire::check(&tree, &full).expect("restored");
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Lean verifier"]
+    fn rust_json_rejects_a_different_depth_or_error_order_in_lean() {
+        use crate::reader_proof::{Outcome, Reader};
+
+        let root = workspace_root().expect("workspace");
+        let scratch = crate::write::Scratch::empty("rust-json").expect("scratch");
+        let project = scratch.path();
+        crate::reference_tab_proof::reader_project(&root, project).expect("pinned verifier");
+        let source =
+            std::fs::read_to_string(root.join("crates/jlreq-conformance/src/strict_json.rs"))
+                .expect("reader");
+        let keys = "    if reader.repeated {\n        return Err(JsonFault::Keys);\n    }";
+        let ints = "    if reader.outside {\n        return Err(JsonFault::Integer);\n    }";
+        let reader = Reader::RustJson;
+        let original = super::wire::json_report(&source).expect("Rust syntax");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        reader
+            .check(project, &original, Outcome::Accepted)
+            .expect("reader proof");
+        for (changed, expected) in [
+            (
+                source.replace("MAX_NESTING: u8 = 127", "MAX_NESTING: u8 = 126"),
+                "json\t126\t1\t2\n",
+            ),
+            (
+                source.replace(&format!("{keys}\n{ints}"), &format!("{ints}\n{keys}")),
+                "json\t127\t2\t1\n",
+            ),
+        ] {
+            let altered = super::wire::json_report(&changed).expect("changed syntax");
+            assert_eq!(altered, expected);
+            reader
+                .check(project, &altered, Outcome::Counterexample)
+                .expect("reject altered guards");
+        }
+        let restored = super::wire::json_report(&source).expect("restored syntax");
+        reader
+            .check(project, &restored, Outcome::Accepted)
+            .expect("restored proof");
     }
 
     #[test]
