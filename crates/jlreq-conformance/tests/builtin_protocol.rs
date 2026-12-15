@@ -4665,6 +4665,43 @@ fn wire_document_aligns_interlinear_marks_inside_the_line() {
 }
 
 #[test]
+fn wire_document_counts_only_ruby_overhang_in_tabbed_line_widths() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (stop, width) in [("start", 32), ("center", 28), ("end", 24)] {
+            for (kind, pages, first) in [
+                ("reference-mark", true, 28),
+                ("reference-mark", false, 30),
+                ("script", true, 30),
+                ("script", false, 30),
+            ] {
+                let mut request = page_mark(mode, 4, 7, 4);
+                if !pages {
+                    request.as_object_mut().expect("document").remove("page");
+                    request["line_extent"] = json!(40);
+                }
+                let text = &mut request["blocks"][0]["text"];
+                text["source"] = json!("日\t日");
+                text["clusters"] = json!([
+                    {"range":[0,3],"advance":8},{"range":[3,4],"advance":1},{"range":[4,7],"advance":8}
+                ]);
+                text["constructs"][0]["kind"] = json!(kind);
+                text["tab_stops"] = json!([{"position":24,"alignment":stop}]);
+                text["alignment"] = json!("end");
+                let body = document_body("tabbed-mark", &request).expect("tab and mark");
+                let line = &body["lines"][0]["line"];
+                assert_eq!(
+                    line["inline_extent"],
+                    json!(width),
+                    "{mode} {kind} {stop} {pages}"
+                );
+                assert_eq!(line["inline_origin"], json!(40 - width));
+                assert_eq!(line["attachments"][0]["inline"], json!(first));
+            }
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
