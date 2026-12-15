@@ -101,7 +101,8 @@ pub use region::{
     IllustratedRow, Illustration, IllustrationPosition, IllustrationSide, InlineHeading,
     LabelPosition, PageCursor, PageElement, PageElementKind, PageError, PageGrid,
     PageLabelPositions, PageLabels, PageLayout, PagePlan, PagePosition, PlacedElement, Region,
-    RegionPlan, RegionPlanBuilder, TableFragment, UnplacedElement, WrappedIllustration, flow,
+    RegionPlan, RegionPlanBuilder, SpanningHeading, TableFragment, UnplacedElement,
+    WrappedIllustration, flow,
 };
 pub use style::{Style, StyleBuilder, StyleError};
 

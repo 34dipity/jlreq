@@ -13,6 +13,7 @@ mod cursor;
 mod footnotes;
 mod illustration;
 mod labels;
+mod spanning;
 
 pub use cursor::{
     BlockHeading, DividableTable, HeadingStart, PageCursor, PageElement, PageElementKind,
@@ -21,6 +22,7 @@ pub use cursor::{
 pub use footnotes::{FootnoteLine, FootnotePlacement};
 pub use illustration::{IllustratedRow, Illustration, IllustrationPosition};
 pub use labels::{LabelPosition, PageLabelPositions, PageLabels};
+pub use spanning::SpanningHeading;
 
 #[cfg(kani)]
 mod kani_laws;

@@ -26,8 +26,8 @@ pub(crate) use page_plan::{LineSpace, NoteRow, PageSlot, Reservation};
 pub use grid::{
     BlockHeading, DividableTable, FootnoteLine, FootnotePlacement, HeadingStart, IllustratedRow,
     Illustration, IllustrationPosition, LabelPosition, PageCursor, PageElement, PageElementKind,
-    PageGrid, PageLabelPositions, PageLabels, PagePosition, PlacedElement, TableFragment,
-    UnplacedElement,
+    PageGrid, PageLabelPositions, PageLabels, PagePosition, PlacedElement, SpanningHeading,
+    TableFragment, UnplacedElement,
 };
 
 use alloc::vec;

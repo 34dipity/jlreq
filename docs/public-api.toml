@@ -180,6 +180,7 @@ items = [
   "Severity",
   "ShapedText",
   "Size",
+  "SpanningHeading",
   "Style",
   "StyleBuilder",
   "StyleError",
