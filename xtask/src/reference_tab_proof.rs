@@ -1930,6 +1930,60 @@ mod tests {
         Option<&'static str>,
     );
 
+    fn ocaml_delivery_changes() -> [ReaderChange; 12] {
+        let protocol = "engines/ocaml/proto/protocol.ml";
+        let main = "engines/ocaml/bin/jlreq_ocaml_engine.ml";
+        [
+            (protocol, "input is not UTF-8", "bad text", None),
+            (
+                protocol,
+                "input exceeds the 200000 message limit",
+                "over quota",
+                None,
+            ),
+            (
+                protocol,
+                "not (Utf8.is_valid line)",
+                "Utf8.is_valid line",
+                None,
+            ),
+            (
+                protocol,
+                "then fail \"line %d: input is not UTF-8\" number",
+                "then fail \"line %d: input is not UTF-8\" 0",
+                None,
+            ),
+            (
+                protocol,
+                "~number value) with Invalid message -> fail \"line %d: %s\" number message",
+                "~number value) with Invalid message -> fail \"line %d: %s\" 0 message",
+                None,
+            ),
+            (
+                protocol,
+                "fun message -> raise (Invalid message)",
+                "fun message -> raise (Invalid (message ^ \"!\"))",
+                None,
+            ),
+            (
+                main,
+                "Protocol.Invalid message -> die message",
+                "Protocol.Invalid message -> die (message ^ \"!\")",
+                None,
+            ),
+            (
+                main,
+                "Json.Invalid message -> die message",
+                "Json.Invalid message -> die (message ^ \"!\")",
+                None,
+            ),
+            (main, "prerr_endline", "print_endline", None),
+            (main, "exit 2", "exit 3", None),
+            (main, "print_char '\\n'", "print_char '\\t'", None),
+            (main, "consumed (remaining - 1)", "consumed remaining", None),
+        ]
+    }
+
     fn ocaml_reader_changes() -> [ReaderChange; 9] {
         let protocol = "engines/ocaml/proto/protocol.ml";
         let main = "engines/ocaml/bin/jlreq_ocaml_engine.ml";
@@ -2010,7 +2064,10 @@ mod tests {
         reader
             .check(project, &native, crate::reader_proof::Outcome::Accepted)
             .expect("prove production");
-        for (path, before, after, expected) in ocaml_reader_changes() {
+        for (path, before, after, expected) in ocaml_delivery_changes()
+            .into_iter()
+            .chain(ocaml_reader_changes())
+        {
             let file = project.join(path);
             let original = fs::read_to_string(&file).expect("native source");
             assert_eq!(original.matches(before).count(), 1, "{before}");
