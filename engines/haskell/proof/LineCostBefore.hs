@@ -332,5 +332,6 @@ measure req allAtoms original start end expanding = Measured annotated occupiedW
     occupiedWidth
       | any (lineTabAtom req) atoms = maximum ((width+extraWidth):readingEnds)
       | otherwise = width
-    readingEnds = [attachmentInline a+attachmentAdvance a | a <- attachments]
+    readings = Map.fromList [(i,()) | (i,Ruby {}) <- zip [0..] (requestConstructs req)]
+    readingEnds = [attachmentInline a+attachmentAdvance a | a <- attachments, Map.member (attachmentConstruct a) readings]
     height = maximum (sizeBlock (shapedSize (requestText req)) : annotationHeight : map pieceHeight pieces)
