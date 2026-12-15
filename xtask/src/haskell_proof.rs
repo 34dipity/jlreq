@@ -2630,6 +2630,99 @@ mod tests {
         ]
     }
 
+    fn recorded_continuous_changes() -> [(&'static str, &'static str); 13] {
+        [
+            ("then null spreads && all", "then not (null spreads) && all"),
+            (
+                "lookup \"grid\" result, lookup \"lines\" result, lookup \"spreads\" result",
+                "lookup \"grid\" result, lookup \"lines\" result, lookup \"lines\" result",
+            ),
+            (
+                "length result == 4 && maybe False",
+                "length result == 3 && maybe False",
+            ),
+            (
+                "maybe False (everyItem diagnostic)",
+                "maybe True (everyItem diagnostic)",
+            ),
+            (
+                "(everyItem diagnostic) (lookup \"diagnostics\" result)",
+                "(everyItem diagnostic) (lookup \"lines\" result)",
+            ),
+            (
+                "matchesGrid grid rows && if grid == Null",
+                "matchesGrid grid spreads && if grid == Null",
+            ),
+            (
+                "if grid == Null\n          then null spreads",
+                "if grid /= Null\n          then null spreads",
+            ),
+            (
+                "null spreads && all (exactFields",
+                "null spreads || all (exactFields",
+            ),
+            (
+                "(\"line\",suiteLine)]) rows",
+                "(\"line\",suiteLine)]) spreads",
+            ),
+            (
+                "(\"block_id\",hasText),(\"line\",suiteLine)",
+                "(\"block_id\",hasText),(\"line\",suiteDiagnostic)",
+            ),
+            (
+                "(\"block_id\",hasText), (\"diagnostic\",suiteDiagnostic)",
+                "(\"block_id\",hasText), (\"diagnostic\",suiteLine)",
+            ),
+            (
+                "else isJust (recordedLayout spreads rows)",
+                "else isJust (recordedLayout rows spreads)",
+            ),
+            (
+                "else isJust (recordedLayout spreads rows)\n      _ -> False",
+                "else isJust (recordedLayout spreads rows)\n      _ -> True",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn the_renamed_continuous_result_preserves_the_empty_spread_check() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-continuous").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("continuous reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = recorded_continuous_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let empty = extract("empty-spreads").expect("empty spread check");
+        assert_eq!(empty, "empty-spreads\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse empty");
+        let flipped = extract("empty-spreads").expect("reversed empty");
+        assert_eq!(flipped, "empty-spreads\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore empty");
+        let restored = extract("empty-spreads").expect("restored predicate");
+        assert_eq!(restored, empty);
+    }
+
     #[test]
     #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
     fn the_renamed_document_refusal_preserves_each_code_and_offset_test() {
