@@ -4553,17 +4553,16 @@ impl JsonReader<'_> {
             .ok_or(JsonFault::Syntax)
     }
 
-    fn literal(&mut self, rest: &[char], value: Value) -> Result<Value, JsonFault> {
-        rest.iter().try_for_each(|&ch| self.expect(ch))?;
-        Ok(value)
+    fn literal(&mut self, rest: &[char]) -> Result<(), JsonFault> {
+        rest.iter().try_for_each(|&ch| self.expect(ch))
     }
 
     fn read_value(&mut self, depth: u8) -> Result<Value, JsonFault> {
         self.space();
         match self.input.next().ok_or(JsonFault::Syntax)? {
-            'n' => self.literal(&['u', 'l', 'l'], Value::Null),
-            't' => self.literal(&['r', 'u', 'e'], Value::Bool(true)),
-            'f' => self.literal(&['a', 'l', 's', 'e'], Value::Bool(false)),
+            'n' => self.literal(&['u', 'l', 'l']).map(|()| Value::Null),
+            't' => self.literal(&['r', 'u', 'e']).map(|()| Value::Bool(true)),
+            'f' => self.literal(&['a', 'l', 's', 'e']).map(|()| Value::Bool(false)),
             '"' => self.string().map(Value::String),
             '[' => self.array(depth.checked_sub(1).ok_or(JsonFault::Syntax)?),
             '{' => self.visit_map(depth.checked_sub(1).ok_or(JsonFault::Syntax)?),

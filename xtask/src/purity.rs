@@ -130,7 +130,6 @@ const CRATE_GRAPH: &[Adjacency] = &[
         crate_name: "jlreq-conformance",
         may_depend_on: &[
             "jlreq-core",
-            "serde",
             "serde_json",
             "harfrust",
             "icu_segmenter",

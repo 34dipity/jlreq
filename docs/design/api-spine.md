@@ -207,7 +207,7 @@ A row names what a crate declares and not what those crates bring with them; the
 |---|---|
 | `jlreq-core` | nothing |
 | `jlreq` | `font-test-data`, `fontique`, `harfrust`, `icu_segmenter`, `jlreq-core`, `rwml-fonts`, `sha2`, `unicode-bidi` |
-| `jlreq-conformance` | `harfrust`, `icu_segmenter`, `jlreq-core`, `serde`, `serde_json`, `sha2`, `tokio` |
+| `jlreq-conformance` | `harfrust`, `icu_segmenter`, `jlreq-core`, `serde_json`, `sha2`, `tokio` |
 | `xtask` | `proc-macro2`, `sha2`, `syn` |
 
 `xtask` is repository tooling rather than a product, and it has a row so that the program holding the graph is held by it.

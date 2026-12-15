@@ -308,7 +308,6 @@ dependencies = [
  "harfrust",
  "icu_segmenter",
  "jlreq-core",
- "serde",
  "serde_json",
  "sha2",
  "tokio",

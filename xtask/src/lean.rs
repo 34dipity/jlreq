@@ -4259,16 +4259,16 @@ mod tests {
                 "self.visit_map(depth.checked_sub(0)",
             ),
             (
-                "self.literal(&['u', 'l', 'l'], Value::Null)",
-                "self.literal(&['u', 'l'], Value::Null)",
+                "self.literal(&['u', 'l', 'l']).map(|()| Value::Null)",
+                "self.literal(&['u', 'l']).map(|()| Value::Null)",
             ),
             (
-                "self.literal(&['r', 'u', 'e'], Value::Bool(true))",
-                "self.literal(&['r', 'u', 'e'], Value::Bool(false))",
+                "self.literal(&['r', 'u', 'e']).map(|()| Value::Bool(true))",
+                "self.literal(&['r', 'u', 'e']).map(|()| Value::Bool(false))",
             ),
             (
-                "self.literal(&['a', 'l', 's', 'e'], Value::Bool(false))",
-                "self.literal(&['a', 'l', 's'], Value::Bool(false))",
+                "literal(&['a', 'l', 's', 'e'])",
+                "literal(&['a', 'l', 's'])",
             ),
             (
                 "' ' | '\\n' | '\\t' | '\\r'",
