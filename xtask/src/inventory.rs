@@ -1658,6 +1658,95 @@ mod tests {
     /// A section whose own prose sits beside a Note, which the rendering makes a container.
     const WITH_NOTE: &str = "<p its-locale-filter-list=\"en\" lang=\"en\">Lead.</p>\n<p its-locale-filter-list=\"ja\" lang=\"ja\">導入．</p>\n<div class=\"note\" role=\"note\" id=\"n62\"><p its-locale-filter-list=\"en\" lang=\"en\">In vertical writing mode this differs.</p>\n<p its-locale-filter-list=\"ja\" lang=\"ja\">縦組では異なる．</p></div>";
 
+    fn passage_index(source: String) -> Result<String, crate::specification::SpecificationError> {
+        let derivation = crate::derive::DERIVATIONS
+            .iter()
+            .find(|entry| entry.output == "spec/derived/passages.tsv")
+            .expect("the passage index must be generated from the pinned JLReq source");
+        (derivation.read)(&[source])
+    }
+
+    #[test]
+    fn the_passage_index_retains_each_side_of_the_reading_and_its_source_lines() {
+        let root = shared::workspace_root().expect("workspace");
+        let html = std::fs::read_to_string(root.join(SNAPSHOT)).expect("snapshot");
+        let index = passage_index(html).expect("published passages");
+        let rows = index.lines().collect::<std::collections::BTreeSet<_>>();
+        for entry in [
+            "address\tkind\tanchor\tfirst\tlast\ten\tja\tfigure",
+            "4.1.11\tnote\tn219\t7973\t7976\t-\t-\t-",
+            "4.1.11\tparagraph\tn219\t7974\t7975\t7974\t7975\t-",
+            "4.4.6\tfigure\tfig3_4_15\t9995\t10003\t9999\t10000\t300",
+            "3.6.1\tenglish\tn146\t5835\t5835\t5835\t-\t-",
+            "3.6.1\tjapanese\tn146\t5836\t5836\t-\t5836\t-",
+        ] {
+            assert!(rows.contains(entry), "{entry}");
+        }
+        for (kind, count) in [
+            ("paragraph", 1297),
+            ("item", 665),
+            ("example", 23),
+            ("table", 35),
+            ("figure", 333),
+            ("note", 285),
+            ("english", 1),
+            ("japanese", 1),
+        ] {
+            assert_eq!(
+                index.matches(&format!("\t{kind}\t")).count(),
+                count,
+                "{kind}"
+            );
+        }
+        let mut paragraphs = std::collections::BTreeSet::new();
+        for line in index.lines() {
+            if let Some((address, _)) = line.split_once("\tparagraph\t")
+                && (address.starts_with("2.") || address.starts_with("4."))
+            {
+                paragraphs.insert(address);
+            }
+        }
+        assert_eq!(paragraphs.len(), 50);
+        for number in [41, 42, 275] {
+            assert!(
+                rows.iter()
+                    .any(|row| row.ends_with(&format!("\t-\t{number}")))
+            );
+        }
+    }
+
+    #[test]
+    fn passage_derivation_refuses_to_pair_across_a_missing_translation_or_container() {
+        let root = shared::workspace_root().expect("workspace");
+        let html = std::fs::read_to_string(root.join(SNAPSHOT)).expect("snapshot");
+        for (before, after) in [
+            ("<li id=\"id380\">", "<li>"),
+            ("<li id=\"id380\">", "<li id=\"id381\">"),
+            (
+                "<bdi class=\"figno\">300</bdi> <span class=\"fig-title\">",
+                "<bdi class=\"figno\">301</bdi> <span class=\"fig-title\">",
+            ),
+            (
+                "<img its-locale-filter-list=\"ja\" src=\"images_ja/img3_4_15.png\"",
+                "<img its-locale-filter-list=\"en\" src=\"images_ja/img3_4_15.png\"",
+            ),
+            (
+                "<p its-locale-filter-list=\"ja\" lang=\"ja\">段組における複数の段の領域",
+                "<p its-locale-filter-list=\"en\" lang=\"en\">段組における複数の段の領域",
+            ),
+            (
+                " Tab Setting is described in \"JIS X 4051 4.21 Tab Setting\".",
+                " Missing.",
+            ),
+        ] {
+            assert_eq!(html.matches(before).count(), 1, "{before}");
+            assert!(
+                passage_index(html.replace(before, after)).is_err(),
+                "{after}"
+            );
+        }
+    }
+
     /// Read one heading out of a fragment, with the front matter the count check expects.
     fn single(fragment: &str) -> Heading {
         let text = format!("{fragment}{FRONT_MATTER}");
