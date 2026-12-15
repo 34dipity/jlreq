@@ -63,9 +63,12 @@ impl TextLine {
     pub(crate) fn on_page(
         &mut self,
         position: jlreq_core::PagePosition,
-        em: i32,
     ) -> Result<(), LayoutError> {
-        self.at_page_point(position.origin(), em, position.interlinear_before())
+        self.at_page_point(
+            position.origin(),
+            crate::units::raw_block_extent(position.line_depth()),
+            position.interlinear_before(),
+        )
     }
 
     pub(crate) fn at_page_point(

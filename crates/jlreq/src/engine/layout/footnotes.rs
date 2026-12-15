@@ -16,21 +16,8 @@ use std::collections::BTreeMap;
 
 pub(super) fn set_measure(
     paragraph: &mut ParagraphPlan<'_>,
-    document: &Document,
     grid: PageGrid,
 ) -> Result<(), LayoutError> {
-    let start = paragraph.segment.content.start;
-    let at = document
-        .spans
-        .partition_point(|(range, _)| range.end <= start);
-    if let Some(size) = document
-        .spans
-        .get(at)
-        .filter(|(range, _)| range.contains(&start))
-        .and_then(|(_, style)| style.font_size)
-    {
-        paragraph.cell = size;
-    }
     let (measure, _) = grid
         .footnote_measure(paragraph.cell.inline_extent())
         .ok_or_else(|| {
@@ -180,7 +167,7 @@ impl Rows {
         } in self.0
         {
             let index = state.lines.len();
-            line.on_page(position, grid.em())?;
+            line.on_page(position)?;
             while objects
                 .peek()
                 .is_some_and(|t| (t.page(), t.column()) < (position.page(), position.column()))

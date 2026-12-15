@@ -1176,6 +1176,7 @@ fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
     for name in [
         "Jlreq.PageGrid.centered_heading",
+        "Jlreq.PageGrid.heading_cell",
         "Jlreq.PageGrid.heading_oversize",
         "Jlreq.PageGrid.heading_prefix",
         "Jlreq.PageGrid.heading_charge",

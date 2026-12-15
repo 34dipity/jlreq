@@ -12,6 +12,13 @@
 # The total of `names` is also xtask/ceilings/direction-sites.txt, so a new site is a number changing in a file of its own.
 
 [[site]]
+file = "crates/jlreq-core/src/region/grid/cursor/kani_laws.rs"
+item = "a_heading_keeps_its_measured_edge"
+kind = "mapping"
+rule = "4.1.6"
+names = 2
+
+[[site]]
 file = "crates/jlreq-core/src/region/grid.rs"
 item = "PageGrid::line_origin"
 kind = "mapping"

@@ -339,6 +339,7 @@ impl PageCursor {
             .line_extent
             .grid_origin(position.column, self.grid.columns, self.grid.column_gap)?
             .advanced_by(indent);
+        position.line_depth = size;
         position.origin = match self.mode {
             WritingMode::HorizontalTb => PagePoint::horizontal(inline, first),
             WritingMode::VerticalRl => {

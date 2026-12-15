@@ -1744,8 +1744,8 @@ impl LayoutEngine {
             let anchor = block.and_then(crate::DocumentBlock::footnote);
             let mut plan =
                 plan_paragraph(state.document, options, ParagraphSite { index, segment })?;
-            if anchor.is_some() {
-                footnotes::set_measure(&mut plan, state.document, format.grid)?;
+            if let Some(named) = block {
+                plan.apply_block(state.document, named, format.grid)?;
             }
             plan.record(trace);
             let source = self.measure_paragraph(state, plan, trace)?;
@@ -1805,6 +1805,41 @@ impl LayoutEngine {
         }
         Ok(())
     }
+}
+impl ParagraphPlan<'_> {
+    fn apply_block(
+        &mut self,
+        document: &Document,
+        block: &crate::DocumentBlock,
+        grid: jlreq_core::PageGrid,
+    ) -> Result<(), LayoutError> {
+        if block.heading().is_some()
+            || block.inline_heading().is_some()
+            || block.footnote().is_some()
+        {
+            self.use_initial_cell(document);
+        }
+        if block.footnote().is_some() {
+            footnotes::set_measure(self, grid)?;
+        }
+        Ok(())
+    }
+
+    fn use_initial_cell(&mut self, document: &Document) {
+        let start = self.segment.content.start;
+        let at = document
+            .spans
+            .partition_point(|(range, _)| range.end <= start);
+        if let Some(size) = document
+            .spans
+            .get(at)
+            .filter(|(range, _)| range.contains(&start))
+            .and_then(|(_, style)| style.font_size)
+        {
+            self.cell = size;
+        }
+    }
+
 }
 fn add_objects(
     mut pages: jlreq_core::PagePlan,
@@ -1992,7 +2027,7 @@ impl Rows {
         } in self.0
         {
             let index = state.lines.len();
-            line.on_page(position, grid.em())?;
+            line.on_page(position)?;
             while objects
                 .peek()
                 .is_some_and(|t| (t.page(), t.column()) < (position.page(), position.column()))
@@ -2203,9 +2238,12 @@ impl TextLine {
     pub(crate) fn on_page(
         &mut self,
         position: jlreq_core::PagePosition,
-        em: i32,
     ) -> Result<(), LayoutError> {
-        self.at_page_point(position.origin(), em, position.interlinear_before())
+        self.at_page_point(
+            position.origin(),
+            crate::units::raw_block_extent(position.line_depth()),
+            position.interlinear_before(),
+        )
     }
 
     pub(crate) fn at_page_point(
@@ -5363,6 +5401,7 @@ impl PageCursor {
             .line_extent
             .grid_origin(position.column, self.grid.columns, self.grid.column_gap)?
             .advanced_by(indent);
+        position.line_depth = size;
         position.origin = match self.mode {
             WritingMode::HorizontalTb => PagePoint::horizontal(inline, first),
             WritingMode::VerticalRl => {
@@ -6636,12 +6675,42 @@ impl PagePosition {
     }
 
     #[must_use]
+    pub const fn line_depth(self) -> BlockExtent {
+        self.line_depth
+    }
+
+    #[must_use]
     pub const fn origin(self) -> PagePoint {
         self.origin
     }
 }
 
 impl PageGrid {
+    pub(super) fn locate(
+        self,
+        mode: WritingMode,
+        at: super::PageSlot,
+        bounds: (InlineExtent, BlockExtent),
+    ) -> Option<PagePosition> {
+        let (inset, depth) = bounds;
+        let mut position = self.position(mode, at.ordinal, at.used)?;
+        let inline = self
+            .line_extent
+            .grid_origin(position.column, self.columns, self.column_gap)?
+            .advanced_by(inset);
+        let start = block_extent(self.em).grid_origin(at.used, self.lines, self.line_gap)?;
+        position.line_depth = depth;
+        position.origin = match mode {
+            WritingMode::HorizontalTb => PagePoint::horizontal(inline, start),
+            WritingMode::VerticalRl => {
+                let far = BlockOffset::zero().advanced_by(self.size.block());
+                let remaining = start.extent_to(far).checked_sub(depth)?;
+                PagePoint::vertical(BlockOffset::zero().advanced_by(remaining), inline)
+            },
+        };
+        Some(position)
+    }
+
     #[must_use]
     pub fn position(self, mode: WritingMode, ordinal: usize, line: i32) -> Option<PagePosition> {
         let Ok(count) = usize::try_from(self.columns) else {
@@ -6662,6 +6731,7 @@ impl PageGrid {
             left,
             origin,
             interlinear: BlockExtent::zero(),
+            line_depth: block_extent(self.em),
         })
     }
     #[must_use]

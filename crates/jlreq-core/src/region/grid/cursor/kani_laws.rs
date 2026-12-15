@@ -54,6 +54,42 @@ fn only_the_single_vertical_verso_can_end_with_a_heading() {
 }
 
 #[kani::proof]
+fn a_heading_keeps_its_measured_edge() {
+    let depth: i32 = kani::any();
+    kani::assume(depth > 0 && depth <= 48);
+    let vertical: bool = kani::any();
+    let mode = if vertical {
+        WritingMode::VerticalRl
+    } else {
+        WritingMode::HorizontalTb
+    };
+    let size = block_extent(depth);
+    let grid = PageGrid::new(16, 4, 3, 1)
+        .and_then(|grid| grid.with_gaps(block_extent(0), InlineExtent::zero()))
+        .expect("solid grid");
+    let heading = BlockHeading::new(3).expect("three lines");
+    let position = heading.leading(grid, &[size]).and_then(|lead| {
+        let start = crate::axis::BlockOffset::zero().advanced_by(lead);
+        PageCursor::new(grid, mode).on_line(start, size)
+    });
+    let correct = position.is_some_and(|p| {
+        let (left, top) = p.origin().coordinates();
+        let margin = (48_i64 - i64::from(depth)) >> 1;
+        let placed = if vertical {
+            i64::from(left) + i64::from(depth) == 48_i64 - margin && top == 0
+        } else {
+            left == 0 && i64::from(top) == margin
+        };
+        size == p.line_depth() && placed
+    });
+    kani::assert(correct, "jlreq-law-assertion:heading-starting-edge");
+    kani::cover!(depth == 8 && vertical, "jlreq-law-branch:smaller-title");
+    kani::cover!(depth == 25 && !vertical, "jlreq-law-branch:odd-title");
+    kani::cover!(depth == 48 && vertical, "jlreq-law-branch:full-title");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn closing_columns_have_the_smallest_height_that_fits() {
     let grid = PageGrid::new(8, 3, 4, 3).expect("three columns");
     let slot: u8 = kani::any();

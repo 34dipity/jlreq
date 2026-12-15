@@ -546,8 +546,8 @@ impl LayoutEngine {
             let anchor = block.and_then(crate::DocumentBlock::footnote);
             let mut plan =
                 plan_paragraph(state.document, options, ParagraphSite { index, segment })?;
-            if anchor.is_some() {
-                footnotes::set_measure(&mut plan, state.document, format.grid)?;
+            if let Some(named) = block {
+                plan.apply_block(state.document, named, format.grid)?;
             }
             plan.record(trace);
             let source = self.measure_paragraph(state, plan, trace)?;
@@ -1725,6 +1725,39 @@ fn plan_paragraph<'a>(
     })
 }
 impl ParagraphPlan<'_> {
+    fn apply_block(
+        &mut self,
+        document: &Document,
+        block: &crate::DocumentBlock,
+        grid: jlreq_core::PageGrid,
+    ) -> Result<(), LayoutError> {
+        if block.heading().is_some()
+            || block.inline_heading().is_some()
+            || block.footnote().is_some()
+        {
+            self.use_initial_cell(document);
+        }
+        if block.footnote().is_some() {
+            footnotes::set_measure(self, grid)?;
+        }
+        Ok(())
+    }
+
+    fn use_initial_cell(&mut self, document: &Document) {
+        let start = self.segment.content.start;
+        let at = document
+            .spans
+            .partition_point(|(range, _)| range.end <= start);
+        if let Some(size) = document
+            .spans
+            .get(at)
+            .filter(|(range, _)| range.contains(&start))
+            .and_then(|(_, style)| style.font_size)
+        {
+            self.cell = size;
+        }
+    }
+
     fn record(&self, trace: &mut DocumentTrace) {
         let Self {
             index: paragraph_index,

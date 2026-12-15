@@ -59,6 +59,7 @@ pub struct PagePosition {
     left: bool,
     origin: PagePoint,
     interlinear: BlockExtent,
+    line_depth: BlockExtent,
 }
 
 impl PagePosition {
@@ -99,6 +100,15 @@ impl PagePosition {
         self
     }
 
+    /// Depth from the left edge of a vertical text line to its starting edge.
+    ///
+    /// Grid lines use one body em.
+    /// Headings and endnotes use the reserved depth of the individual line.
+    #[must_use]
+    pub const fn line_depth(self) -> BlockExtent {
+        self.line_depth
+    }
+
     /// Top left of the first cell on the line.
     #[must_use]
     pub const fn origin(self) -> PagePoint {
@@ -120,6 +130,7 @@ impl PageGrid {
             .grid_origin(position.column, self.columns, self.column_gap)?
             .advanced_by(inset);
         let start = block_extent(self.em).grid_origin(at.used, self.lines, self.line_gap)?;
+        position.line_depth = depth;
         position.origin = match mode {
             WritingMode::HorizontalTb => PagePoint::horizontal(inline, start),
             WritingMode::VerticalRl => {
@@ -156,6 +167,7 @@ impl PageGrid {
             left,
             origin,
             interlinear: BlockExtent::zero(),
+            line_depth: block_extent(self.em),
         })
     }
 

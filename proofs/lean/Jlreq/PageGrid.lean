@@ -2261,4 +2261,27 @@ private theorem endnote_edges_witness :
     (endnoteSlack true 18 9 8).1 = (endnoteSlack false 18 9 8).2 :=
   endnote_edges 18 9 8
 
+/-- A centered vertical heading retains both margins after translation to the page. -/
+theorem heading_cell (room gap depth : Nat) (edge inline : Int)
+    (positive : 0 < depth) (fits : depth ≤ room) :
+    ∃ lead, headingLeading room gap depth [] = some lead ∧
+      onPage true depth (edge - lead - depth, inline) (0, 0) (0, 0) =
+        (edge - lead, inline) ∧
+      onPage true depth (edge - lead - depth, inline) (0, 0) (-(depth : Int), 0) =
+        (edge - room + (room - depth - lead : Nat), inline) ∧
+      lead ≤ room - depth - lead ∧ room - depth - lead ≤ lead + 1 := by
+  refine ⟨(room - depth) / 2, ?_, ?_⟩
+  · simpa using centered_heading room gap depth [] positive rfl (by simpa using fits)
+  · simp [onPage]
+    all_goals omega
+
+/-- The smaller type leaves four points to each side inside a sixteen-point reservation. -/
+private theorem heading_cell_witness :
+    ∃ lead, headingLeading 16 0 8 [] = some lead ∧
+      onPage true 8 ((48 : Int) - lead - 8, 0) (0, 0) (0, 0) = ((48 : Int) - lead, 0) ∧
+      onPage true 8 ((48 : Int) - lead - 8, 0) (0, 0) (-8, 0) =
+        ((48 : Int) - 16 + (16 - 8 - lead : Nat), 0) ∧
+      lead ≤ 16 - 8 - lead ∧ 16 - 8 - lead ≤ lead + 1 :=
+  heading_cell 16 0 8 48 0 (by decide) (by decide)
+
 end Jlreq.PageGrid

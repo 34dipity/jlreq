@@ -263,7 +263,7 @@ fn page_witnesses(found: &mut Vec<Attempt>, fonts: &FontLibrary) -> Result<(), W
         .ok_or("missing column")?;
     found.push((
         "document.page-coordinate-overflow",
-        code_of(line.on_page(position, page.grid.em())),
+        code_of(line.on_page(position)),
     ));
     found.push((
         "document.incomplete-page",

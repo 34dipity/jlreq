@@ -6587,6 +6587,47 @@ mod tests {
     }
 
     #[test]
+    fn page_headings_use_the_measured_line_depth() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/grid/cursor.rs",
+                "position.line_depth = size;",
+                "position.line_depth = block_extent(self.grid.em);",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid.rs",
+                "line_depth: block_extent(self.em),",
+                "line_depth: self.line_gap,",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid.rs",
+                "position.line_depth = depth;",
+                "position.line_depth = self.line_gap;",
+            ),
+            (
+                "crates/jlreq/src/result/page_geometry.rs",
+                "crate::units::raw_block_extent(position.line_depth())",
+                "crate::units::raw_block_extent(position.interlinear_before())",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "plan.apply_block(state.document, named, format.grid)?;",
+                "plan.use_initial_cell(state.document);",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "self.cell = size;",
+                "self.cell = self.cell;",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "|| block.inline_heading().is_some()",
+                "&& block.inline_heading().is_some()",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
