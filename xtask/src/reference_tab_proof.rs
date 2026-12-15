@@ -3217,6 +3217,99 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn ocaml_grid_changes() -> [(&'static str, &'static str); 14] {
+        [
+            (
+                "Expected.raw row \"column\" < Int64.of_int layout.columns",
+                "Expected.raw row \"column\" <= Int64.of_int layout.columns",
+            ),
+            (
+                "Expected.raw row \"column\" < Int64.of_int layout.columns",
+                "Expected.raw row \"page\" < Int64.of_int layout.columns",
+            ),
+            (
+                "Expected.raw row \"column\" < Int64.of_int layout.columns",
+                "Expected.raw row \"column\" < Int64.of_int layout.capacity",
+            ),
+            (
+                "Expected.raw row \"column\" < Int64.of_int layout.columns",
+                "Expected.raw row \"column\" > Int64.of_int layout.columns",
+            ),
+            (
+                "if Json.has \"page\" body then\n          try",
+                "if Json.has \"grid\" body then\n          try",
+            ),
+            (
+                "let _, actual, page = page_geometry body",
+                "let _, actual, page = page_geometry envelope",
+            ),
+            (
+                "Json.canonical grid = Json.canonical actual",
+                "Json.canonical grid <> Json.canonical actual",
+            ),
+            (
+                "Json.canonical grid = Json.canonical actual",
+                "Json.canonical result = Json.canonical actual",
+            ),
+            (
+                "&& Option.fold ~none:true ~some:(fun layout -> List.for_all",
+                "|| Option.fold ~none:true ~some:(fun layout -> List.for_all",
+            ),
+            (
+                "~none:true ~some:(fun layout -> List.for_all",
+                "~none:false ~some:(fun layout -> List.for_all",
+            ),
+            (
+                "List.for_all (fits layout) rows",
+                "List.exists (fits layout) rows",
+            ),
+            (
+                "with Invalid _ -> true\n        else Json.is_null grid",
+                "with Invalid _ -> false\n        else Json.is_null grid",
+            ),
+            (
+                "else Json.is_null grid\n      in",
+                "else Json.is_null body\n      in",
+            ),
+            (
+                "else Expected.document matches_grid result",
+                "else Expected.document matches_grid body",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn typed_document_checks_compare_the_saved_grid_and_limit_each_column() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-grid").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("grid reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let limit = extract("column-limit").expect("column comparison");
+        assert_eq!(limit, "column-limit\t0\n");
+        let changes = ocaml_grid_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+    }
+
     fn ocaml_note_row_changes() -> [(&'static str, &'static str); 20] {
         [
             (
