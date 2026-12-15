@@ -4439,6 +4439,118 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn racket_note_row_changes() -> [(&'static str, &'static str); 20] {
+        [
+            (
+                "(if (and moved? (not end?))",
+                "(if (and (not moved?) (not end?))",
+            ),
+            (
+                "(result-count note (if end? 3 4))",
+                "(result-count note (if end? 4 3))",
+            ),
+            (
+                "(define moved? (not (and prior (equal? (note-part-at prior) at))))",
+                "(define moved? (not (and prior (equal? (note-part-next prior) at))))",
+            ),
+            (
+                "(eq? (note-part-side prior) side?)",
+                "(eq? (note-part-side prior) (not side?))",
+            ),
+            (
+                "(positive? depth) (<= (+ (result-index row 'x) depth)",
+                "(zero? depth) (<= (+ (result-index row 'x) depth)",
+            ),
+            (
+                "(<= (+ (result-index row 'x) (result-index line 'block_extent))",
+                "(< (+ (result-index row 'x) (result-index line 'block_extent))",
+            ),
+            (
+                "(<= (+ (result-index rule 'y) (result-index rule 'thickness))",
+                "(< (+ (result-index rule 'y) (result-index rule 'thickness))",
+            ),
+            ("(= a (note-part-end prior))", "(= b (note-part-end prior))"),
+            (
+                "(equal? back (if moved? (note-part-at prior) 'null))",
+                "(equal? back (if moved? at 'null))",
+            ),
+            (
+                "(note-part key mark b at next side?)",
+                "(note-part key mark a at next side?)",
+            ),
+            (
+                "(define prior (if end? ending margin))",
+                "(define prior (if end? margin ending))",
+            ),
+            (
+                "(if note? 1 0) (if before? 1 0)",
+                "(if note? 1 0) (if before? 0 1)",
+            ),
+            (
+                "(not measure?) (recorded-positive",
+                "(not measure?) (recorded-length",
+            ),
+            ("(and measure? body-open?)", "(or measure? body-open?)"),
+            ("(not (hash-has-key? ids id))", "(hash-has-key? ids id)"),
+            ("(hash-set! ids id 'footnote)", "(hash-set! ids id 'body)"),
+            (
+                "(values margin part) (values part ending)",
+                "(values part margin) (values part ending)",
+            ),
+            ("(cons id a) #t", "(cons id _end) #t"),
+            ("(values margin #f)])", "(values margin ending)])"),
+            (
+                "(list final-margin final-endnote)",
+                "(list final-margin final-margin)",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler and Lean"]
+    fn the_expanded_note_fold_checks_its_source_marks_and_pending_links() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-note-row").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("note row");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = racket_note_row_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked note row");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore note row");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let separator = extract("first-separator").expect("separator");
+        assert_eq!(separator, "first-separator\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse separator");
+        let flipped = extract("first-separator").expect("reversed separator");
+        assert_eq!(flipped, "first-separator\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore separator");
+        let restored = extract("first-separator").expect("restored predicate");
+        assert_eq!(restored, separator);
+    }
+
     #[test]
     #[ignore = "requires the pinned Racket compiler and Lean"]
     fn the_expanded_refusal_checks_the_exception_and_ordered_endpoints() {
