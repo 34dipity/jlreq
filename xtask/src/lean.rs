@@ -7594,6 +7594,69 @@ mod tests {
     }
 
     #[test]
+    fn each_reader_keeps_its_conversion_and_placeholder_through_nested_values() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                (
+                    "let num ← convert (c :: tail.takeWhile numberChar)",
+                    "let num ← decimalToken (c :: tail.takeWhile numberChar)",
+                ),
+                (
+                    "| _ => jsonNumber convert input",
+                    "| _ => jsonNumber decimalToken input",
+                ),
+                (
+                    "| 0 => skipJsonSpace (jsonAtom convert)",
+                    "| 0 => skipJsonSpace (jsonAtom decimalToken)",
+                ),
+                (
+                    "jsonObject (jsonValue convert depth) input",
+                    "jsonObject (jsonValue decimalToken depth) input",
+                ),
+                (
+                    "| _ => jsonAtom convert input",
+                    "| _ => jsonAtom decimalToken input",
+                ),
+                (
+                    "scanText decimalToken limit input",
+                    "scanText decimalToken limit []",
+                ),
+                (
+                    "parseWith decimalToken order answer",
+                    "parseWith decimalToken rustJson answer",
+                ),
+                ("| .otherNumber => fallback", "| .otherNumber => .null"),
+                (".array (items.map (nativeValue fallback))", ".array items"),
+                (
+                    "(entry.1,nativeValue fallback entry.2)",
+                    "(entry.1,entry.2)",
+                ),
+                (
+                    "answer line (nativeValue fallback value)",
+                    "answer line fallback",
+                ),
+                (
+                    "parseWith decimalToken rustJson (usingValue .null answer)",
+                    "parseWith decimalToken rustJson (usingValue (.number 0) answer)",
+                ),
+                (
+                    "scanText (nativeDecimal haskellWidth false) haskellJson.limit input",
+                    "scanText (nativeDecimal haskellWidth true) haskellJson.limit input",
+                ),
+                (
+                    "parseWith (nativeDecimal ocamlWidth true) ocamlJson (usingValue .null answer)",
+                    "parseWith (nativeDecimal ocamlWidth false) ocamlJson (usingValue .null answer)",
+                ),
+                (
+                    "parseWith (nativeDecimal racketWidth true) racketJson (usingValue (.number 0) answer)",
+                    "parseWith (nativeDecimal racketWidth true) racketJson (usingValue .null answer)",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
