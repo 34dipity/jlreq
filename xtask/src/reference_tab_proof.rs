@@ -3984,6 +3984,103 @@ mod tests {
             .expect("prove the restored predicate");
     }
 
+    fn racket_partition_changes() -> [(&'static str, &'static str); 17] {
+        [
+            (
+                "(pair? (result-array page 'columns))",
+                "(null? (result-array page 'columns))",
+            ),
+            (
+                "(exact-nonnegative-integer? field) field (reject-record)",
+                "(and (exact-nonnegative-integer? field) (positive? field)) field (reject-record)",
+            ),
+            (
+                "(<= lower index) (= cursor a)",
+                "(< lower index) (= cursor a)",
+            ),
+            (
+                "(< a b) (<= b (vector-length rows))",
+                "(<= a b) (<= b (vector-length rows))",
+            ),
+            ("(in-range a b)", "(in-range a (sub1 b))"),
+            (
+                "(result-index row 'column) index",
+                "(result-index row 'column) number",
+            ),
+            ("(values (add1 index) b)", "(values index b)"),
+            (
+                "(result-index spread 'index) index",
+                "(result-index spread 'index) 0",
+            ),
+            ("(pair? pages)))", "(null? pages)))"),
+            ("[previous : Json prior]", "[previous : Json 'null]"),
+            ("'(running_head page_number)", "'(running_head number)"),
+            (
+                "(result-count page (+ 3 (length labels)))",
+                "(result-count page (+ 2 (length labels)))",
+            ),
+            (
+                "(cons 'x recorded-int) (cons 'y recorded-int)))",
+                "(cons 'x recorded-int) (cons 'y recorded-positive)))",
+            ),
+            ("(quotient number 2) index", "(quotient number 3) index"),
+            ("(not (equal? side previous))", "(equal? side previous)"),
+            (
+                "(record-columns page number start rows)",
+                "(record-columns page number 0 rows)",
+            ),
+            (
+                "(= last (vector-length rows))",
+                "(<= last (vector-length rows))",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler and Lean"]
+    fn the_expanded_page_folds_bind_labels_and_each_column_range() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-partition").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let file = project.join("engines/racket/protocol.rkt");
+        let source = fs::read_to_string(&file).expect("partition");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = racket_partition_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change field");
+            let failure = extract("json").expect_err("unchecked partition");
+            assert!(
+                failure
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}: {failure}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore partition");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let label = extract("blank-label").expect("blank page check");
+        assert_eq!(label, "blank-label\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reverse label check");
+        let flipped = extract("blank-label").expect("reversed label");
+        assert_eq!(flipped, "blank-label\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore label");
+        let restored = extract("blank-label").expect("restored predicate");
+        assert_eq!(restored, label);
+    }
+
     #[test]
     #[ignore = "requires the pinned Racket compiler and Lean"]
     fn the_expanded_refusal_checks_the_exception_and_ordered_endpoints() {
