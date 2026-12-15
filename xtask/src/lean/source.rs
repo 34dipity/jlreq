@@ -415,6 +415,9 @@ fn line_of(text: &str, at: usize) -> usize {
 
 /// Whether `word` holds `refused` as a run of its dot-separated components.
 fn names(word: &str, refused: &str) -> bool {
+    if !word.contains('.') {
+        return word == refused;
+    }
     let parts: Vec<&str> = word.split('.').collect();
     let wanted: Vec<&str> = refused.split('.').collect();
     parts
@@ -435,7 +438,6 @@ fn refusals(path: &str, part: Part, code: &str, words: &[Word<'_>]) -> (Vec<Stri
     let mut effects = false;
     let mut excepted = Vec::new();
     for word in words {
-        let line = line_of(code, word.start);
         for (refused, why) in REFUSED {
             if !names(word.text, refused) {
                 continue;
@@ -443,10 +445,12 @@ fn refusals(path: &str, part: Part, code: &str, words: &[Word<'_>]) -> (Vec<Stri
             if is_exception(path, code, word, refused) {
                 excepted.push(refused);
             } else {
+                let line = line_of(code, word.start);
                 findings.push(format!("{path}:{line}: `{refused}` is refused here: {why}"));
             }
         }
         if is_command(word.text) {
+            let line = line_of(code, word.start);
             findings.push(format!(
                 "{path}:{line}: `{}` is refused here: {COMMAND}",
                 word.text
@@ -456,6 +460,7 @@ fn refusals(path: &str, part: Part, code: &str, words: &[Word<'_>]) -> (Vec<Stri
             if part.effects().is_some() {
                 effects = true;
             } else {
+                let line = line_of(code, word.start);
                 findings.push(format!(
                     "{path}:{line}: `{}` performs input or output, which the library does not; only Audit.lean and the oracle may",
                     word.text
@@ -609,9 +614,11 @@ fn theorem(texts: &Texts<'_>, scopes: &[Scope], keyword: &Word<'_>, name: &Word<
 
 /// The text of every word of `words` that starts inside `span`, in order.
 fn between(words: &[Word<'_>], span: Range<usize>) -> Vec<String> {
+    let first = words.partition_point(|word| word.start < span.start);
     words
         .iter()
-        .filter(|word| span.contains(&word.start))
+        .skip(first)
+        .take_while(|word| word.start < span.end)
         .map(|word| word.text.to_owned())
         .collect()
 }

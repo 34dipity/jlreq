@@ -4,7 +4,7 @@
 
 //! Read the byte budgets before translating a chunk to the remaining capacities.
 
-use super::center::{Error, definitions, primitives, required};
+use super::center::{Definitions, Error, primitives, required};
 use super::{Entry, Tree};
 use crate::syntax;
 
@@ -120,15 +120,16 @@ pub(super) fn check(tree: &Tree, entries: &[Entry]) -> Result<(), Error> {
             return Err(Error::Missing(name));
         }
     }
-    saved_titles(tree)?;
-    document_order(tree)?;
-    request_fields(tree)?;
-    paragraph(tree)?;
-    decoded_keys(tree)?;
-    framing(tree)
+    let model = Definitions::read(tree, MODEL, "Wire")?;
+    saved_titles(tree, &model)?;
+    document_order(tree, &model)?;
+    request_fields(tree, &model)?;
+    paragraph(tree, &model)?;
+    decoded_keys(tree, &model)?;
+    framing(tree, &model)
 }
 
-fn saved_titles(tree: &Tree) -> Result<(), Error> {
+fn saved_titles(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     primitives(required(tree, "crates/jlreq/src/document.rs")?, NOTE_SOURCE)?;
     primitives(required(tree, "crates/jlreq/src/pages.rs")?, NOTE_ROLE)?;
     let source = required(tree, "crates/jlreq/src/replay.rs")?;
@@ -137,12 +138,7 @@ fn saved_titles(tree: &Tree) -> Result<(), Error> {
         ("compact.is_some()", "compact.isSome"),
     ] {
         if primitives(source, &SAVED_ROLES.replace("COMPACT", compact)).is_ok() {
-            return definitions(
-                tree,
-                MODEL,
-                "Wire",
-                &TITLE_FIELDS.replace("COMPACT", selected),
-            );
+            return model.check(&TITLE_FIELDS.replace("COMPACT", selected));
         }
     }
     Err(Error::Unsupported("replay heading and reference fields"))
@@ -815,7 +811,7 @@ def savedSpan (height width first : Option Int) : Option (Int × Int × Option I
     else none
   | _,_ => none";
 
-fn framing(tree: &Tree) -> Result<(), Error> {
+fn framing(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let reader = required(tree, TRANSPORT)?;
     primitives(required(tree, ROOT)?, ENTRY)?;
     primitives(
@@ -827,23 +823,23 @@ fn framing(tree: &Tree) -> Result<(), Error> {
     )?;
     let (patterns, tests) = pattern_test(reader)?;
     let grammar = READER.replace("PATTERNS", &patterns);
-    definitions(tree, MODEL, "Wire", &STREAM.replace("TESTS", &tests))?;
+    model.check(&STREAM.replace("TESTS", &tests))?;
     for (rust, lean) in [("<", "<"), ("<=", "≤"), (">", ">"), (">=", "≥")] {
         if primitives(reader, &grammar.replace("ORDER", rust)).is_ok() {
-            return definitions(tree, MODEL, "Wire", &CAPACITY.replace("ORDER", lean));
+            return model.check(&CAPACITY.replace("ORDER", lean));
         }
     }
     Err(Error::Unsupported("input framing or byte budgets"))
 }
 
-fn document_order(tree: &Tree) -> Result<(), Error> {
+fn document_order(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let source = required(tree, ROOT)?;
     for (scan, order) in [
         ("body.chain(notes)", "body ++ notes"),
         ("notes.chain(body)", "notes ++ body"),
     ] {
         if primitives(source, &SCAN.replace("BLOCKS", scan)).is_ok() {
-            return definitions(tree, MODEL, "Wire", &FAULT.replace("ORDER", order));
+            return model.check(&FAULT.replace("ORDER", order));
         }
     }
     Err(Error::Unsupported("paragraph validation order"))
@@ -1614,16 +1610,16 @@ def skipChars (alphabet : List Char) : List Char → Nat → Nat
 def racketBlank (chars : List Char) : Bool :=
   decide (skipChars [Char.ofNat 32, Char.ofNat 9, Char.ofNat 10, Char.ofNat 13] chars 0 = chars.length)"#;
 
-fn request_fields(tree: &Tree) -> Result<(), Error> {
+fn request_fields(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let production = required(tree, "crates/jlreq-conformance/src/validation.rs")?;
     primitives(production, IDENTITY)?;
-    suite_fields(tree, production)?;
-    recorded_pages(tree, production)?;
-    measured_fields(tree, production)?;
-    document_fields(tree, production)?;
+    suite_fields(model, production)?;
+    recorded_pages(model, production)?;
+    measured_fields(model, production)?;
+    document_fields(model, production)?;
     primitives(production, ELEMENTS)?;
-    definitions(tree, MODEL, "Wire", TARGETS)?;
-    setting_fields(tree, production)?;
+    model.check(TARGETS)?;
+    setting_fields(model, production)?;
     let core = required(tree, "crates/jlreq-core/src/lib.rs")?;
     let parsed = syntax::parse_file(core).map_err(|error| Error::Syntax(error.to_string()))?;
     let mut items = parsed.items.into_iter().filter_map(|item| {
@@ -1650,12 +1646,7 @@ fn request_fields(tree: &Tree) -> Result<(), Error> {
     {
         return Err(Error::Unsupported("conditional specification identifier"));
     }
-    definitions(
-        tree,
-        MODEL,
-        "Wire",
-        &HEADER.replace("SPEC_REVISION", &revision.value()),
-    )
+    model.check(&HEADER.replace("SPEC_REVISION", &revision.value()))
 }
 
 fn page_metric(stmt: &syn::Stmt) -> Result<(&'static str, &'static str), Error> {
@@ -1676,7 +1667,7 @@ fn page_metric(stmt: &syn::Stmt) -> Result<(&'static str, &'static str), Error> 
     Err(unsupported)
 }
 
-fn document_fields(tree: &Tree, production: &str) -> Result<(), Error> {
+fn document_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     let parsed =
         syntax::parse_file(production).map_err(|error| Error::Syntax(error.to_string()))?;
     let mut functions = parsed.items.into_iter().filter_map(|item| {
@@ -1712,7 +1703,7 @@ fn document_fields(tree: &Tree, production: &str) -> Result<(), Error> {
         projected = projected.replacen("POSITIVE_METRIC", positive, 1);
     }
     primitives(production, &grammar)?;
-    definitions(tree, MODEL, "Wire", &projected)
+    model.check(&projected)
 }
 
 const TARGETS: &str = r#"def duplicateName : String := "duplicate block identifier"
@@ -2545,11 +2536,11 @@ fn check_anchors(input: &DocumentInput<'_>) -> Result<(), ValidationError> {
     Ok(())
 }"#;
 
-fn paragraph(tree: &Tree) -> Result<(), Error> {
+fn paragraph(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let source = required(tree, "crates/jlreq-core/src/paragraph.rs")?;
     for (end, test) in [(">=", "≥"), (">", ">")] {
         if primitives(source, &BUILDER.replace("TERMINAL", end)).is_ok() {
-            return definitions(tree, MODEL, "Wire", &STOPS.replace("TERMINAL", test));
+            return model.check(&STOPS.replace("TERMINAL", test));
         }
     }
     Err(Error::Unsupported("paragraph constraints before refusals"))
@@ -2901,10 +2892,10 @@ fn refuse_breaks_inside_constructs(
     })
 }"#;
 
-fn setting_fields(tree: &Tree, production: &str) -> Result<(), Error> {
+fn setting_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     for (end, test) in [(">=", "≥"), (">", ">")] {
         if primitives(production, &SETTINGS.replace("SAFETY", end)).is_ok() {
-            return definitions(tree, MODEL, "Wire", &ENDPOINTS.replace("SAFETY", test));
+            return model.check(&ENDPOINTS.replace("SAFETY", test));
         }
     }
     Err(Error::Unsupported("paragraph settings"))
@@ -3186,10 +3177,10 @@ fn one_char(value: Option<&Value>, name: &str) -> Result<char, ValidationError> 
     }
 }"#;
 
-fn measured_fields(tree: &Tree, production: &str) -> Result<(), Error> {
+fn measured_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     for (gate, test) in [("<=", "≤"), ("<", "<")] {
         if primitives(production, &MEASURED.replace("POSITIVE", gate)).is_ok() {
-            return definitions(tree, MODEL, "Wire", &UNITS.replace("POSITIVE", test));
+            return model.check(&UNITS.replace("POSITIVE", test));
         }
     }
     Err(Error::Unsupported("measured request fields"))
@@ -3538,10 +3529,10 @@ fn offset(value: Option<&Value>, name: &str) -> Result<usize, ValidationError> {
         .ok_or_else(|| format!("{name} must be a non-negative platform-sized integer"))?)
 }"#;
 
-fn recorded_pages(tree: &Tree, production: &str) -> Result<(), Error> {
+fn recorded_pages(model: &Definitions, production: &str) -> Result<(), Error> {
     for comparison in ["==", "!="] {
         if primitives(production, &RECORDED.replace("SIDE", comparison)).is_ok() {
-            return definitions(tree, MODEL, "Wire", &LEAVES.replace("SIDE", comparison));
+            return model.check(&LEAVES.replace("SIDE", comparison));
         }
     }
     Err(Error::Unsupported("recorded document placement"))
@@ -4110,13 +4101,13 @@ pub(crate) fn validate_document_response(value: &Value) -> Result<(), Validation
     Ok(())
 }"#;
 
-fn suite_fields(tree: &Tree, production: &str) -> Result<(), Error> {
+fn suite_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     for (guard, predicate) in [
         ("!insert(rule)", "!seen.contains label"),
         ("insert(rule)", "seen.contains label"),
     ] {
         if primitives(production, &SUITE_RULES.replace("REPEATED", guard)).is_ok() {
-            return definitions(tree, MODEL, "Wire", &LABELS.replace("FRESH", predicate));
+            return model.check(&LABELS.replace("FRESH", predicate));
         }
     }
     Err(Error::Unsupported("suite metadata validation"))
@@ -4399,13 +4390,13 @@ pub(super) fn json_report(source: &str) -> Result<String, Error> {
     Ok(format!("json\t{}\t{sequence}\n", code.depth))
 }
 
-fn decoded_keys(tree: &Tree) -> Result<(), Error> {
+fn decoded_keys(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     let code = json_program(required(tree, JSON)?)?;
-    definitions(tree, MODEL, "Wire", JSON_READER_MODEL)?;
-    definitions(tree, MODEL, "Wire", JSON_CHECKS)?;
-    definitions(tree, MODEL, "Wire", &code.order())?;
-    definitions(tree, MODEL, "Wire", &NUMBERS.replace("LIMIT", code.limit))?;
-    definitions(tree, MODEL, "Wire", &KEYS.replace("MATCHED", code.matched))
+    model.check(JSON_READER_MODEL)?;
+    model.check(JSON_CHECKS)?;
+    model.check(&code.order())?;
+    model.check(&NUMBERS.replace("LIMIT", code.limit))?;
+    model.check(&KEYS.replace("MATCHED", code.matched))
 }
 
 const JSON_READER_MODEL: &str = r#"def keyCount : List (List Char) → Nat

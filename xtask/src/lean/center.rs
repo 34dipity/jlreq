@@ -188,38 +188,62 @@ pub(super) fn definitions(
     module: &str,
     projected: &str,
 ) -> Result<(), Error> {
-    let text = required(tree, path)?;
-    let reading = source::read(path, Part::Library, text);
-    let lexemes = comments::lean_lexemes(text).map_err(|error| Error::Syntax(error.to_string()))?;
-    let code = source::masked(text, &[&lexemes.documentation, &lexemes.comments]);
-    for expected in projected.split("\n\n") {
-        let name = expected
-            .split_whitespace()
-            .nth(1)
-            .ok_or(Error::Unsupported("model name"))?;
-        let qualified = format!("Jlreq.{module}.{name}");
-        let mut matches = reading
-            .definitions
-            .iter()
-            .filter(|item| item.name == qualified && !item.private);
-        let (Some(item), None) = (matches.next(), matches.next()) else {
-            return Err(Error::Missing(qualified));
-        };
-        let mut lines = code.lines().skip(
-            item.line
-                .checked_sub(1)
-                .ok_or(Error::Unsupported("declaration line"))?,
-        );
-        let first = lines.next().ok_or(Error::Unsupported("definition"))?;
-        let body = std::iter::once(first)
-            .chain(lines.take_while(|line| line.is_empty() || line.starts_with(' ')))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if body.trim_end() != expected {
-            return Err(Error::Mismatch(qualified));
-        }
+    Definitions::read(tree, path, module)?.check(projected)
+}
+
+/// Read one Lean module once for the projections compared during a single check.
+#[derive(Debug)]
+pub(super) struct Definitions {
+    prefix: String,
+    items: Vec<source::Definition>,
+    code: String,
+}
+
+impl Definitions {
+    /// Keep the declarations and the code with comments masked from the same source text.
+    pub(super) fn read(tree: &Tree, path: &str, module: &str) -> Result<Self, Error> {
+        let text = required(tree, path)?;
+        let reading = source::read(path, Part::Library, text);
+        let lexemes =
+            comments::lean_lexemes(text).map_err(|error| Error::Syntax(error.to_string()))?;
+        Ok(Self {
+            prefix: format!("Jlreq.{module}."),
+            items: reading.definitions,
+            code: source::masked(text, &[&lexemes.documentation, &lexemes.comments]),
+        })
     }
-    Ok(())
+
+    /// Require exactly one public definition for each projected expression.
+    pub(super) fn check(&self, projected: &str) -> Result<(), Error> {
+        for expected in projected.split("\n\n") {
+            let name = expected
+                .split_whitespace()
+                .nth(1)
+                .ok_or(Error::Unsupported("model name"))?;
+            let qualified = format!("{}{name}", self.prefix);
+            let mut matches = self
+                .items
+                .iter()
+                .filter(|item| item.name == qualified && !item.private);
+            let (Some(item), None) = (matches.next(), matches.next()) else {
+                return Err(Error::Missing(qualified));
+            };
+            let mut lines = self.code.lines().skip(
+                item.line
+                    .checked_sub(1)
+                    .ok_or(Error::Unsupported("declaration line"))?,
+            );
+            let first = lines.next().ok_or(Error::Unsupported("definition"))?;
+            let body = std::iter::once(first)
+                .chain(lines.take_while(|line| line.is_empty() || line.starts_with(' ')))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if body.trim_end() != expected {
+                return Err(Error::Mismatch(qualified));
+            }
+        }
+        Ok(())
+    }
 }
 
 const AXIS_OPERATIONS: &str = r"
