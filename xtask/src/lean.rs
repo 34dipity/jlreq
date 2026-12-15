@@ -5377,6 +5377,89 @@ mod tests {
     }
 
     #[test]
+    fn saved_column_spans_reject_missing_or_inverted_fields() {
+        wire_rejects(&[
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "(columnDecision 0 (some w) first).isSome",
+                        "(columnDecision 0 (some w) first).isNone",
+                    ),
+                    ("some (h,w,first)", "some (h,w,none)"),
+                ],
+            ),
+            (
+                "crates/jlreq/src/replay.rs",
+                &[
+                    (
+                        "field_i32(out, BlockField::Columns, span.columns())",
+                        "field_i32(out, BlockField::Columns, heading.line_span())",
+                    ),
+                    (
+                        "field_i32(out, BlockField::FirstColumn, start)",
+                        "field_i32(out, BlockField::FirstColumn, 0)",
+                    ),
+                    (
+                        "fields.get(BlockField::FirstColumn)",
+                        "fields.get(BlockField::Start)",
+                    ),
+                    (
+                        "fields.get(BlockField::Columns)",
+                        "fields.get(BlockField::Span)",
+                    ),
+                    (
+                        "columns.is_some() || first.is_some()",
+                        "columns.is_some() && first.is_some()",
+                    ),
+                    (
+                        "let Some(columns) = columns else {\n        if first.is_some()",
+                        "let Some(columns) = columns else {\n        if first.is_none()",
+                    ),
+                    (
+                        "crate::SpanningHeading::new(heading, number(columns)?)",
+                        "crate::SpanningHeading::new(heading, number(span)?)",
+                    ),
+                    (
+                        "title.with_first_column(number(index)?)?",
+                        "title.with_first_column(0)?",
+                    ),
+                    (
+                        "Ok(Some(BlockRole::Spanning(title)))",
+                        "Ok(Some(BlockRole::Heading(heading)))",
+                    ),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
+    fn saved_column_spans_preserve_source_and_paint_order() {
+        grid_rejects(&[
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "block.and_then(crate::DocumentBlock::spanning_heading)",
+                "block.and_then(crate::DocumentBlock::heading)",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "pages.with_spanning_heading(measured.len(), title)?",
+                "pages.with_spanning_heading(0, title)?",
+            ),
+            (
+                "crates/jlreq/src/engine/layout.rs",
+                "!self.lines.is_sorted_by_key(|line| line.range.start)",
+                "!self.footnotes.is_empty()",
+            ),
+            (
+                "crates/jlreq/src/engine/layout/footnotes.rs",
+                ".sort_by_key(|r| (r.position.page(), r.position.column(), r.note.is_some()))",
+                ".sort_by_key(|r| (r.position.column(), r.position.page(), r.note.is_some()))",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

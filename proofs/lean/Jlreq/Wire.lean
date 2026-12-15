@@ -2186,4 +2186,13 @@ private theorem span_inside_witness :
         (2 : Int) + 3 ≤ 5 :=
   span_inside 5 3 (some 2)
 
+/-- A replay span requires both counts before layout checks the page. -/
+def savedSpan (height width first : Option Int) : Option (Int × Int × Option Int) :=
+  match height,width with
+  | some h,some w =>
+    if 0 < h ∧ h < 2147483648 ∧ (columnDecision 0 (some w) first).isSome then
+      some (h,w,first)
+    else none
+  | _,_ => none
+
 end Jlreq.Wire
