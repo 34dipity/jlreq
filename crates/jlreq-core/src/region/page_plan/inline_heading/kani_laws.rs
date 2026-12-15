@@ -54,6 +54,34 @@ fn run_in_clearance_leaves_positive_body_space_without_overflow() {
 }
 
 #[kani::proof]
+fn shared_headings_keep_the_reserved_depth_and_checked_end() {
+    use crate::axis::{InlineOffset, block_extent};
+    let (prefix, title, base) = kani::any::<(i32, i32, i32)>();
+    kani::assume(prefix >= 0 && title > 0 && base > 0);
+    let start = InlineOffset::zero().advanced_by(inline_extent(prefix));
+    let answer = InlineHeading::metrics(start, inline_extent(title), block_extent(base));
+    let total = i64::from(prefix) + i64::from(title);
+    let expected = match i32::try_from(total) {
+        Ok(n) => Some((inline_extent(n), block_extent(base))),
+        Err(_) => None,
+    };
+    kani::assert(
+        answer == expected,
+        "jlreq-law-assertion:shared-heading-reservation",
+    );
+    kani::cover!(
+        prefix > 0 && answer.is_some(),
+        "jlreq-law-branch:inset-title"
+    );
+    kani::cover!(
+        prefix == 0 && answer.is_some(),
+        "jlreq-law-branch:flush-title"
+    );
+    kani::cover!(answer.is_none(), "jlreq-law-branch:overwide-title");
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 fn the_cut_in_row_count_includes_twenty_one_in_the_last_group() {
     let count: usize = kani::any();
     let rows = InlineHeading::cut_in().row_count(count);

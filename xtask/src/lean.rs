@@ -3675,8 +3675,8 @@ mod tests {
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
         (
-            "InlineHeading::metrics(&placed, depth.reserved)",
-            "InlineHeading::metrics(&placed, placed.block_extent())",
+            "InlineHeading::metrics(\n                placed.inline_origin(),\n                placed.inline_extent(),\n                depth.reserved,",
+            "InlineHeading::metrics(\n                placed.inline_origin(),\n                placed.inline_extent(),\n                placed.block_extent(),",
         ),
         ("Ok(depth.reserved)", "Ok(depth.full.narrow())"),
         (

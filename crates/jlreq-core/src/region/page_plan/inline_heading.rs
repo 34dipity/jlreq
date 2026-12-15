@@ -6,7 +6,6 @@
 
 use super::{LineSpace, PageCursor, PagePlan, PagePosition, PageSlot, Reservation};
 use crate::axis::{BlockExtent, InlineExtent, InlineOffset, block_extent, inline_extent};
-use crate::layout::Line;
 use crate::model::{InputError, InputErrorCode, ShapedText, WritingMode};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -135,12 +134,11 @@ impl InlineHeading {
     }
 
     pub(crate) fn metrics(
-        line: &Line,
+        start: InlineOffset,
+        extent: InlineExtent,
         reserved: BlockExtent,
     ) -> Option<(InlineExtent, BlockExtent)> {
-        let advance = InlineOffset::zero()
-            .extent_to(line.inline_origin())
-            .checked_add(line.inline_extent())?;
+        let advance = InlineOffset::zero().extent_to(start).checked_add(extent)?;
         Some((advance, reserved))
     }
 

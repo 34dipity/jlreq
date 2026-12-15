@@ -1214,7 +1214,11 @@ impl Composer {
                 WideOffset::zero(),
                 &mut Trace::off(),
             )?;
-            let Some(metrics) = InlineHeading::metrics(&placed, depth.reserved) else {
+            let Some(metrics) = InlineHeading::metrics(
+                placed.inline_origin(),
+                placed.inline_extent(),
+                depth.reserved,
+            ) else {
                 continue;
             };
             let mut rows = state.inline_rows.clone();
