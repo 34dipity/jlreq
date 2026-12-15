@@ -1620,4 +1620,12 @@ private theorem fold_domain_witness :
     (foldLine 0 0 7 3 6).isSome = true ↔ 6 < 7 :=
   fold_domain 0 0 7 3 6
 
+/-- Earliest automatic start and membership of a line in the compressed prefix. -/
+def futureStart (lines last col used : Nat) : Nat :=
+  min (if used < lines - used then col - 1 else col) last
+
+/-- Count a line only when its stored column reaches the chosen start. -/
+def keepColumn (first last start column : Nat) : Bool :=
+  decide (first ≤ column) && decide (start ≤ min column last)
+
 end Jlreq.PageGrid

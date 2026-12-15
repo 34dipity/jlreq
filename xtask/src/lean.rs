@@ -5316,6 +5316,67 @@ mod tests {
     }
 
     #[test]
+    fn spanning_headings_keep_only_possible_start_columns() {
+        grid_rejects(&[
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "decide (start ≤ min column last)",
+                "decide (start < min column last)",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "min (if used < lines - used then col - 1 else col) last",
+                "min (if used ≤ lines - used then col - 1 else col) last",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                ".retain(|&(column, _)| column >= first)",
+                ".retain(|&(column, _)| column > first)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "let key = ordinal.min(last);",
+                "let key = ordinal.max(last);",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "span.first_column(grid, column, line)?",
+                "span.first_column(grid, column, 0)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "if ordinal < first {",
+                "if ordinal <= first {",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "*column == key",
+                "*column != key",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "*count = count.checked_add(1)?;",
+                "*count = count.checked_add(2)?;",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "total.checked_add(*amount)",
+                "total.checked_add(1)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "plan.spans.range(index..).next()",
+                "plan.spans.range(index..).next_back()",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "span.requested_column().unwrap_or(last)",
+                "span.requested_column().unwrap_or(0)",
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
