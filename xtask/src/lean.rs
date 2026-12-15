@@ -2880,8 +2880,8 @@ mod tests {
         ),
         (
             "crates/jlreq-core/src/region/page_plan.rs",
-            "self.close_run(blocks.get_mut(start..)?)",
-            "self.close_run(blocks.get_mut(0..)?)",
+            "self.close_run(blocks.get_mut(start..)?, protected)",
+            "self.close_run(blocks.get_mut(0..)?, protected)",
         ),
         (
             "crates/jlreq-core/src/region/page_plan.rs",
@@ -5188,6 +5188,42 @@ mod tests {
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
                 "next.checked_add(offset)?",
                 "page.checked_add(offset)?",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn spanning_headings_protect_previous_reservations_when_balancing() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/page_plan.rs",
+                "s.columns() == self.grid.columns()",
+                "s.columns() != self.grid.columns()",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan.rs",
+                "slot.used == 0_i32);",
+                "slot.used != 0_i32);",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan.rs",
+                "protected = blocks.get(index)?.positions.first()?.page();",
+                "protected = 0;",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan.rs",
+                ".filter(|p| p.page() > protected)\n            .try_fold",
+                ".filter(|p| p.page() >= protected)\n            .try_fold",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan.rs",
+                ".filter(|p| p.page() > protected)\n            .enumerate()",
+                ".filter(|p| p.page() >= protected)\n            .enumerate()",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan.rs",
+                "start.ordinal < first",
+                "start.ordinal > first",
             ),
         ]);
     }

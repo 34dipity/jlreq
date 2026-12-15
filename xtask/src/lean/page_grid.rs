@@ -3201,7 +3201,6 @@ impl PagePlan {
             || (self.orphan, self.widow) != (1, 1)
             || !self.bands.is_empty()
             || !self.inline_headings.is_empty()
-            || self.has_spans()
             || !self.illustrations.is_empty()
             || !self.relative.is_empty()
             || !self.notes.is_empty()
@@ -3210,20 +3209,34 @@ impl PagePlan {
             return Some(());
         }
         let mut start = 0;
+        let mut protected = 0;
         for (&index, heading) in &self.headings {
-            if matches!(
-                heading.start(),
-                super::HeadingStart::Page | super::HeadingStart::Recto | super::HeadingStart::Verso
-            ) {
-                self.close_run(blocks.get_mut(start..index)?)?;
+            let spanning = self.spanning(index);
+            let full = spanning.is_some_and(|s| s.columns() == self.grid.columns())
+                && blocks
+                    .get(index)?
+                    .first
+                    .is_some_and(|(_, slot)| slot.used == 0_i32);
+            if full
+                || matches!(
+                    heading.start(),
+                    super::HeadingStart::Page
+                        | super::HeadingStart::Recto
+                        | super::HeadingStart::Verso
+                )
+            {
+                self.close_run(blocks.get_mut(start..index)?, protected)?;
+            }
+            if spanning.is_some() {
+                protected = blocks.get(index)?.positions.first()?.page();
             }
             start = index.checked_add(1)?;
         }
-        self.close_run(blocks.get_mut(start..)?)
+        self.close_run(blocks.get_mut(start..)?, protected)
     }
 
-    fn close_run(&self, blocks: &mut [PageLayout]) -> Option<()> {
-        let Some((mode, start)) = blocks.iter().find_map(|block| block.first) else {
+    fn close_run(&self, blocks: &mut [PageLayout], protected: usize) -> Option<()> {
+        let Some((mode, mut start)) = blocks.iter().find_map(|block| block.first) else {
             return Some(());
         };
         if blocks.iter().any(|block| {
@@ -3236,13 +3249,26 @@ impl PagePlan {
         }) {
             return Some(());
         }
-        let count = blocks.iter().try_fold(0_usize, |total, block| {
-            total.checked_add(block.positions.len())
-        })?;
+        let Ok(columns) = usize::try_from(self.grid.columns()) else {
+            return None;
+        };
+        let first = protected.checked_mul(columns)?;
+        if start.ordinal < first {
+            start = PageSlot {
+                ordinal: first,
+                used: 0,
+            };
+        }
+        let count = blocks
+            .iter()
+            .flat_map(|block| &block.positions)
+            .filter(|p| p.page() > protected)
+            .try_fold(0_usize, |n, _| n.checked_add(1))?;
         let cursor = PageCursor::resume(self.grid, mode, start);
         for (index, position) in blocks
             .iter_mut()
             .flat_map(|block| &mut block.positions)
+            .filter(|p| p.page() > protected)
             .enumerate()
         {
             *position = cursor.closing_line(index, count)?;
