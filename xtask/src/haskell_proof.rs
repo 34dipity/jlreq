@@ -2192,6 +2192,76 @@ mod tests {
             .expect("prove restored delivery");
     }
 
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn the_renamed_envelope_checks_the_complete_json_before_its_fields() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-json").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = || super::checked(project, "./frontend", &[libdir.trim(), "load", "json"]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("message handler");
+        let original = extract().expect("JSON guards in the executable");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in [
+            (
+                "decodeEnvelope line input\n  if version",
+                "decodeEnvelope 1 input\n  if version",
+            ),
+            ("json 127 <* spaces <* eof", "json 127 <* spaces"),
+            ("spaces <* eof) input", "spaces <* eof) \"{}\""),
+            (
+                "[(result, \"\")] -> Right result",
+                "[(result, \"\")] -> Right (head [result])",
+            ),
+            ("Left (failure \"invalid JSON\")", "Left \"invalid JSON\""),
+            ("ensure (uniqueKeys value)", "ensure (uniqueKeys Null)"),
+            (
+                "ensure (integerValues value)",
+                "ensure (integerValues Null)",
+            ),
+            (
+                "(failure \"expected a protocol integer\")",
+                "(failure \"expected a number\")",
+            ),
+            ("envelope <- case value of", "envelope <- case Null of"),
+            (
+                "unless condition (Left message)",
+                "unless (not condition) (Left message)",
+            ),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes())
+                .expect("change parse path");
+            assert!(
+                extract()
+                    .expect_err("unsupported guard")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        let keys = "ensure (uniqueKeys value) (failure \"object key appears more than once\")";
+        let numbers = "ensure (integerValues value) (failure \"expected a protocol integer\")";
+        let both = format!("{keys}\n  {numbers}");
+        let swapped = format!("{numbers}\n  {keys}");
+        for (before, after, expected) in [
+            ("json 127 <*", "json 126 <*", "json\t126\t1\t2\n"),
+            (both.as_str(), swapped.as_str(), "json\t127\t2\t1\n"),
+        ] {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change decision");
+            let altered = extract().expect("changed JSON checks");
+            assert_eq!(altered, expected);
+        }
+        write::file(&file, source.as_bytes()).expect("restore");
+        let restored = extract().expect("restored checks");
+        assert_eq!(restored, original);
+    }
+
     type ChunkChange = (&'static str, &'static str, Option<&'static str>);
 
     fn chunk_changes() -> [ChunkChange; 14] {
