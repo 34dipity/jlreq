@@ -2655,6 +2655,114 @@ mod tests {
         ]
     }
 
+    fn ocaml_paragraph_changes() -> [(&'static str, &'static str); 16] {
+        [
+            (
+                "(\"inline_extent\", length); (\"block_extent\", length)",
+                "(\"inline_extent\", positive); (\"block_extent\", length)",
+            ),
+            (
+                "List.length fields = List.length values",
+                "List.length fields <> List.length values",
+            ),
+            (
+                "Option.fold ~none:false ~some:check (List.assoc_opt key values)",
+                "Option.fold ~none:true ~some:check (List.assoc_opt key values)",
+            ),
+            (
+                "~some:(List.for_all check) (Json.array_value value)",
+                "~some:(List.exists check) (Json.array_value value)",
+            ),
+            (
+                "let choice names = string (fun name -> List.mem name names)",
+                "let choice names = string (fun name -> not (List.mem name names))",
+            ),
+            (
+                "start >= 0L && check start stop",
+                "start > 0L && check start stop",
+            ),
+            (
+                "let ordinal = number (fun n -> n >= 0L)",
+                "let ordinal = number (fun n -> n > 0L)",
+            ),
+            (
+                "Option.is_some (Utf8.single_scalar str)",
+                "Option.is_none (Utf8.single_scalar str)",
+            ),
+            (
+                "n >= low && n <= 2147483647L",
+                "n >= low && n < 2147483647L",
+            ),
+            (
+                "(\"inline\", positive); (\"block\", positive)",
+                "(\"inline\", positive); (\"block\", length)",
+            ),
+            (
+                "(\"advance\", length); (\"size\", size)",
+                "(\"advance\", positive); (\"size\", size)",
+            ),
+            (
+                "record [ (\"cluster\", ordinal) ] value || record",
+                "record [ (\"cluster\", ordinal) ] value && record",
+            ),
+            (
+                "| _ -> (offsets ( = ), scalar)",
+                "| _ -> (offsets ( < ), scalar)",
+            ),
+            (
+                "(\"side\", choice [ \"before\"; \"after\" ])",
+                "(\"side\", choice [ \"before\"; \"above\" ])",
+            ),
+            (
+                "Json.is_null field || offsets ( < ) field",
+                "Json.is_null field || offsets ( <= ) field",
+            ),
+            (
+                "(\"code\", choice [ \"input.break-inside-construct\" ]); (\"range\", offsets ( <= ))",
+                "(\"code\", choice [ \"input.break-inside-construct\" ]); (\"range\", offsets ( < ))",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned OCaml compiler and Lean"]
+    fn the_typed_paragraph_checks_each_field_and_interprets_the_width() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("ocaml-paragraph").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare_ocaml(project).expect("typed modules");
+        super::prepare_lean(project).expect("pinned Lean");
+        let extract = |mode| typed_json_reader(project, mode);
+        let file = project.join("engines/ocaml/proto/protocol.ml");
+        let source = fs::read_to_string(&file).expect("paragraph reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = ocaml_paragraph_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("Failure(\"reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let width = extract("line-width").expect("width predicate");
+        assert_eq!(width, "line-width\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("exclude zero");
+        let flipped = extract("line-width").expect("positive width");
+        assert_eq!(flipped, "line-width\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore width");
+        let restored = extract("line-width").expect("restored predicate");
+        assert_eq!(restored, width);
+    }
+
     #[test]
     #[ignore = "requires the pinned OCaml compiler and Lean"]
     fn the_typed_envelope_retains_member_reads_and_metadata_checks() {
