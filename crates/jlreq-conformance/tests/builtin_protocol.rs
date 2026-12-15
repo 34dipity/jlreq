@@ -4474,6 +4474,27 @@ fn wire_document_hides_the_number_before_sizing_the_pair() {
 }
 
 #[test]
+fn wire_document_applies_number_clearance_before_spacing_heads() {
+    for (mode, depth, shift) in [("horizontal-tb", 40, 4), ("vertical-rl", 24, 28)] {
+        let mut request = labeled_picture(mode, depth);
+        for (clearance, show) in [("overlap", true), ("adjacent", false)] {
+            request["page"]["labels"]["number_clearance"] = json!(clearance);
+            let out = document_body("clearance", &request).expect("number clearance");
+            let page = &out["spreads"][0]["pages"][0];
+            assert_eq!(page.get("page_number").is_some(), show);
+            if show {
+                assert_eq!(page["running_head"]["x"], shift);
+            }
+        }
+        for bad in [json!("off"), json!(true), Value::Null] {
+            request["page"]["labels"]["number_clearance"] = bad;
+            check_document_failure("bad-clearance", &request, "invalid page labels")
+                .expect("invalid choice");
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");

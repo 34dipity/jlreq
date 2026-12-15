@@ -47,6 +47,42 @@ fn page_grid_uses_only_the_intervening_gaps_on_each_axis() -> Result<(), Fixture
 }
 
 #[test]
+fn page_grid_allows_a_number_beside_a_figure_until_their_boxes_overlap() -> Result<(), FixtureError>
+{
+    use jlreq_core::{PageLabels, Size};
+    let grid = PageGrid::new(8, 4, 6, 1)?;
+    let side = Size::square(8)?;
+    let normally = PageLabels::new(None, Some(side));
+    for (x, y, show) in [
+        (24, 40, true),
+        (24, 52, true),
+        (24, 53, false),
+        (16, 60, true),
+        (17, 60, false),
+        (24, 67, false),
+        (24, 68, true),
+    ] {
+        let origins = grid
+            .place_labels_around(
+                (WritingMode::HorizontalTb, 1),
+                normally.allow_adjacent_numbers(),
+                &[((x, y), side)],
+            )
+            .map_err(|e| FixtureError::Mismatch(e.to_string()))?;
+        ensure_eq!(origins.page_number().is_some(), show);
+    }
+    let overlap = grid
+        .place_labels_around(
+            (WritingMode::HorizontalTb, 1),
+            normally,
+            &[((24, 60), side)],
+        )
+        .map_err(|e| FixtureError::Mismatch(e.to_string()))?;
+    ensure_eq!(overlap.page_number(), None);
+    Ok(())
+}
+
+#[test]
 fn page_grid_omits_a_number_only_beside_an_object_on_its_edge() -> Result<(), FixtureError> {
     use jlreq_core::{LabelPosition, PageLabels, Size};
     let grid = PageGrid::new(8, 4, 6, 1)?;
