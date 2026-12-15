@@ -3967,16 +3967,20 @@ fn wire_document_excludes_headings_from_body_cluster_references() -> io::Result<
 fn spanning_page(mode: &str, columns: i32, front: usize, after: usize) -> Value {
     let mut request = page_request(mode, [8, 4, 8, columns], [0, 8]);
     let mut title = wrap_paragraph(12);
-    title["id"] = json!("title");
-    title["kind"] = json!("heading");
-    title["line_span"] = json!(2);
-    title["column_span"] = json!(3);
+    if let Some(fields) = title.as_object_mut() {
+        fields.insert("id".into(), json!("title"));
+        fields.insert("kind".into(), json!("heading"));
+        fields.insert("line_span".into(), json!(2));
+        fields.insert("column_span".into(), json!(3));
+    }
     let blocks = (0..front)
         .map(|n| one_cell(&format!("p{n}")))
         .chain([title])
         .chain((0..after).map(|n| one_cell(&format!("a{n}"))))
         .collect::<Vec<_>>();
-    request["blocks"] = Value::Array(blocks);
+    if let Some(fields) = request.as_object_mut() {
+        fields.insert("blocks".into(), Value::Array(blocks));
+    }
     request
 }
 

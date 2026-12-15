@@ -452,7 +452,8 @@
 (: place-heading (-> page-grid Integer (U block-heading inline-title) measured-block (Listof line)
                      (Option (Pairof Integer (Listof page-row)))))
 (define (place-heading grid initial heading block rows)
-  (define first (if (block-heading? heading) (heading-origin grid initial heading) initial))
+  (define width (and (block-heading? heading) (block-heading-columns heading)))
+  (define first (if (and (block-heading? heading) (not width)) (heading-origin grid initial heading) initial))
   (define id (measured-block-id block))
   (define capacity (page-grid-lines grid))
   (define step (page-grid-line-step grid))
@@ -470,7 +471,11 @@
                                 [at : Integer (+ (* (remainder first capacity) step) (quotient spare 2))])
                                ([one (in-list rows)])
                        (define depth (line-block-extent one))
-                       (define data : JsonObject (hasheq 'block_id id 'line (line->json one)))
+                        (define fields : JsonObject (hasheq 'block_id id 'line (line->json one)))
+                        (define data : JsonObject
+                          (if width
+                              (hash-set fields 'measure (+ (page-grid-measure grid) (* (sub1 width) (page-grid-column-step grid))))
+                              fields))
                        (values (cons (position-inset-row grid (quotient first capacity) at depth inset data) placed)
                                (+ at depth gap)))])
          (cons (+ first span) (reverse placed)))))
@@ -740,9 +745,9 @@
            (balance-ending grid start (+ start count) rows)
            rows))
      (define (assemble [results : (Listof paginated)]) : (Listof page-row)
-       (define-values (start count shallow? placed)
+       (define-values (start count shallow? placed _protected)
          (for/fold ([first : (Option Integer) #f] [size : Integer 0]
-                    [fits? : Boolean #t] [rows : (Listof page-row) '()])
+                    [fits? : Boolean #t] [rows : (Listof page-row) '()] [protected : Integer 0])
                    ([block (in-list blocks)] [result (in-list results)])
            (define title (measured-block-heading block))
            (define cuts (paginated-cuts result))
@@ -752,15 +757,20 @@
               (unless (pair? cuts) (fail "missing heading"))
               (define dest (place-heading grid (at (car cuts)) title block lines))
               (unless dest (fail "invalid heading positions"))
+              (define width (and (block-heading? title) (block-heading-columns title)))
+              (define columns (page-grid-columns grid))
+              (define full? (and width (= columns width) (zero? (page-cut-slot (car cuts)))))
               (define previous
-                (if (and (block-heading? title) (member (block-heading-boundary title) '("page" "recto" "verso")))
+                (if (or full? (and (block-heading? title) (member (block-heading-boundary title) '("page" "recto" "verso"))))
                     (finish first size fits? rows) rows))
+              (define limit (if width (* columns (add1 (quotient (page-cut-column (car cuts)) columns))) protected))
               (values #f 0 #t (for/fold ([acc : (Listof page-row) (append (reverse (cdr dest)) previous)])
-                                          ([cut (in-list cuts)]) (plates cut acc)))]
+                                          ([cut (in-list cuts)]) (plates cut acc)) limit)]
              [else
-              (values (or first (and (pair? cuts) (at (car cuts)))) (+ size (length cuts))
+              (define eligible (filter (lambda ([cut : page-cut]) (>= (page-cut-column cut) protected)) cuts))
+              (values (or first (and (pair? eligible) (at (car eligible)))) (+ size (length eligible))
                       (and fits? (andmap (lambda ([one : line]) (<= (line-block-extent one) em)) lines))
-                      (append (reverse (body-rows block result)) rows))])))
+                      (append (reverse (body-rows block result)) rows) protected)])))
        (reverse (finish start count shallow? placed)))
      (define (reported [block : measured-block] [result : paginated]) : (Listof Json)
        (for/list : (Listof Json) ([d (in-list (paginated-reports result))])
@@ -769,6 +779,11 @@
        (cond
          [(pair? rest)
           (define block (car rest))
+          (define title (measured-block-heading block))
+          (define size (bytes-length (paragraph-source (measured-block-text block))))
+          (define outside?
+            (and (block-heading? title) (block-heading-columns title)
+                 (> (+ (or (block-heading-first title) 0) (or (block-heading-columns title) 0)) (page-grid-columns grid))))
           (define item
             (with-handlers ([refusal? (lambda ([e : refusal]) e)])
               (prepare-page-source block pictures tables)))
@@ -776,9 +791,9 @@
             [(refusal? item)
              (define at (refusal-offset item))
              (hasheq 'refusal (hasheq 'block_id (measured-block-id block) 'code (refusal-code item) 'range (list at at)))]
-            [(and (measured-block-heading block) (zero? (bytes-length (paragraph-source (measured-block-text block)))))
+            [(and title (or outside? (zero? size)))
              (hasheq 'refusal (hasheq 'block_id (measured-block-id block)
-                                       'code "layout.heading-does-not-fit" 'range (list 0 0)))]
+                                       'code "layout.heading-does-not-fit" 'range (list 0 size)))]
             [else (prepare (cdr rest) (cons item inputs))])]
          [else
           (define plan (prepare-notes doc grid))

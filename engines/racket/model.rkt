@@ -303,7 +303,8 @@
              (minimum 'orphan_minimum_lines) (minimum 'widow_minimum_lines)
              (measured-field line "invalid page labels" (lambda () (page-labels body)))))
 
-(struct block-heading ([span : Positive-Integer] [move-even? : Boolean] [boundary : String]) #:transparent)
+(struct block-heading ([span : Positive-Integer] [move-even? : Boolean] [boundary : String]
+                       [columns : (Option Positive-Integer)] [first : (Option Natural)]) #:transparent)
 (struct inline-title ([cut? : Boolean] [gap : (Option Natural)] [spacing : (Option (Pairof Natural Natural))]
                       [compact? : Boolean]) #:transparent)
 (struct measured-block ([id : String] [text : paragraph] [heading : (Option (U block-heading inline-title))]) #:transparent)
@@ -352,12 +353,15 @@
            (inline-title cut? (and (hash-has-key? body 'gap) (want-non-negative "gap" (require-field body 'gap)))
                          spacing compact)]
           [(equal? (require-field body 'kind) "heading")
-           (closed! "heading" body '(id kind text line_span even_page_end break_before))
+           (closed! "heading" body '(id kind text line_span column_span first_column even_page_end break_before))
            (define move (hash-ref body 'even_page_end (lambda () "keep")))
            (unless (or (equal? move "move") (equal? move "keep")) (fail-input "invalid heading option"))
            (define boundary (want-string "break_before" (hash-ref body 'break_before (lambda () "auto"))))
            (unless (member boundary '("auto" "column" "page" "recto" "verso")) (fail-input "invalid heading start"))
-           (block-heading (want-positive "line_span" (require-field body 'line_span)) (equal? move "move") boundary)]
+           (define columns (and (hash-has-key? body 'column_span) (want-positive "column_span" (require-field body 'column_span))))
+           (define first (and (hash-has-key? body 'first_column) (want-non-negative "first_column" (require-field body 'first_column))))
+           (when (or (and columns (< columns 2)) (and first (not columns))) (fail-input "invalid column span"))
+           (block-heading (want-positive "line_span" (require-field body 'line_span)) (equal? move "move") boundary columns first)]
           [else (fail-input "unknown block kind")]))))
   (define id (measured-field line "invalid block id" (lambda () (identifier body 'id))))
   (define text

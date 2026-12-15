@@ -106,8 +106,11 @@
         "text": {"$ref": "#/$defs/measuredText"},
         "line_span": {"$ref": "protocol.schema.json#/$defs/positiveI32"},
         "even_page_end": {"enum": ["keep", "move"]},
-        "break_before": {"enum": ["auto", "column", "page", "recto", "verso"]}
-      }
+        "break_before": {"enum": ["auto", "column", "page", "recto", "verso"]},
+        "column_span": {"type": "integer", "minimum": 2, "maximum": 2147483647},
+        "first_column": {"$ref": "protocol.schema.json#/$defs/nonNegativeI32"}
+      },
+      "dependentRequired": {"first_column": ["column_span"]}
     },
     "runInHeading": {
       "type": "object",

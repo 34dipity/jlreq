@@ -3821,12 +3821,17 @@ pub(super) fn paginate(input: &DocumentInput<'_>, geometry: &Value) -> Result<Va
             Err(Unanswered::Invalid(error)) => return Err(error.into()),
         };
         if let Some(heading) = block.heading {
-            if parts.0.text().source().is_empty() {
-                return Ok(refusal(block.id, "layout.heading-does-not-fit", 0..0));
+            use super::validation::Heading;
+            let source = parts.0.text().source();
+            let outside = matches!(heading, Heading::Spanning(h) if h.measure(grid).is_none());
+            if source.is_empty() || outside {
+                let code = "layout.heading-does-not-fit";
+                return Ok(refusal(block.id, code, 0..source.len()));
             }
             plan = match heading {
-                super::validation::Heading::Block(title) => plan.with_heading(index, title),
-                super::validation::Heading::Inline(title) => plan.with_inline_heading(index, title),
+                Heading::Block(title) => plan.with_heading(index, title),
+                Heading::Spanning(title) => plan.with_spanning_heading(index, title),
+                Heading::Inline(title) => plan.with_inline_heading(index, title),
             }
             .map_err(|e| e.code().as_str())?;
         }
@@ -4021,7 +4026,9 @@ impl PageRows {
                 self.count = self.count.checked_add(1).ok_or("too many illustrations")?;
             }
             let mut row = json!({"block_id":id,"line":line});
-            if (self.shared || !self.wrapped.is_empty()) && block.heading.is_none() {
+            if (self.shared || !self.wrapped.is_empty()) && block.heading.is_none()
+                || matches!(block.heading, Some(super::validation::Heading::Spanning(_)))
+            {
                 let fields = row.as_object_mut().ok_or("missing document row")?;
                 fields.insert("measure".into(), Value::from(measure.units()));
             }

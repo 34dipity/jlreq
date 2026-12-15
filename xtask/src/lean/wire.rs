@@ -947,6 +947,8 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
             "kind",
             "text",
             "line_span",
+            "column_span",
+            "first_column",
             "even_page_end",
             "break_before",
         ],
@@ -972,7 +974,18 @@ fn block_heading(block: &Map<String, Value>) -> Result<Option<Heading>, Validati
     if even_end == Some("move") {
         heading = heading.move_from_even_page();
     }
-    Ok(Some(Heading::Block(heading)))
+    if !block.contains_key("column_span") && !block.contains_key("first_column") {
+        return Ok(Some(Heading::Block(heading)));
+    }
+    let columns = positive_i32(block.get("column_span"), "column_span")?;
+    let mut spanning =
+        jlreq_core::SpanningHeading::new(heading, columns).map_err(|e| e.to_string())?;
+    if let Some(start) = block.get("first_column") {
+        spanning = spanning
+            .with_first_column(non_negative_i32(Some(start), "first_column")?)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(Some(Heading::Spanning(spanning)))
 }
 
 fn paragraph_block<'a>(
