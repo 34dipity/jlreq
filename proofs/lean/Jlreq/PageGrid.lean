@@ -1888,4 +1888,49 @@ private theorem heading_column_witness :
       (0 < reservedRow 2 [(0,3,3)] ∧ (false = false ∨ 6 ≤ reservedRow 2 [(0,3,3)] + 2))) :=
   heading_column 1 3 6 2 2 false [(0,3,3)] (by decide) (by decide) (by decide)
 
+/-- Start the fold below a pending picture only within the heading interval. -/
+def pictureFloor (base first stop column depth : Nat) : Nat :=
+  if first ≤ column ∧ column < stop then max base depth else base
+
+/-- A picture in a later column remains pending. -/
+def beyondHeading (stop column : Nat) : Bool :=
+  decide (stop ≤ column)
+
+/-- Moving past a picture never hides it or raises a disjoint heading. -/
+theorem picture_floor (base first stop column depth bound : Nat) :
+    (pictureFloor base first stop column depth ≤ bound ↔
+      base ≤ bound ∧ (column < first ∨ beyondHeading stop column = true ∨ depth ≤ bound)) ∧
+    (beyondHeading stop column = true ↔ stop ≤ column) := by
+  constructor
+  · unfold pictureFloor
+    simp only [beyondHeading, decide_eq_true_eq]
+    have tight : max base depth ≤ bound ↔ base ≤ bound ∧ depth ≤ bound := by omega
+    split <;> grind
+  · simp [beyondHeading]
+
+/-- An occupied middle column sets the heading height above the original floor. -/
+private theorem picture_floor_witness :
+    (pictureFloor 2 1 4 2 3 ≤ 3 ↔
+      2 ≤ 3 ∧ (2 < 1 ∨ beyondHeading 4 2 = true ∨ 3 ≤ 3)) ∧
+    (beyondHeading 4 2 = true ↔ 4 ≤ 2) :=
+  picture_floor 2 1 4 2 3 3
+
+/-- Advance one page or keep the requested recto or verso. -/
+def retryPage (page : Nat) (paired : Bool) : Nat :=
+  page + (if paired then 2 else 1)
+
+/-- A retry keeps parity for a prescribed side and otherwise takes the following page. -/
+theorem retry_page (page : Nat) (paired : Bool) :
+    page < retryPage page paired ∧
+    (retryPage page paired % 2 = page % 2 ↔ paired = true) ∧
+    (retryPage page paired = page + 1 ↔ paired = false) := by
+  cases paired <;> simp [retryPage] <;> omega
+
+/-- A picture on the second page defers a verso heading to the fourth page. -/
+private theorem retry_page_witness :
+    2 < retryPage 2 true ∧
+    (retryPage 2 true % 2 = 2 % 2 ↔ true = true) ∧
+    (retryPage 2 true = 2 + 1 ↔ true = false) :=
+  retry_page 2 true
+
 end Jlreq.PageGrid

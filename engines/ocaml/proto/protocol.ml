@@ -1367,7 +1367,7 @@ let after_reserved history column slot remaining =
 let below_heading history (column,slot,n,bands,limits,prior,keep,room,split) =
   column,max slot (span_floor history column),n,bands,limits,prior,keep,room,split
 
-let turn_columns grid history group (span : column_span) (column,used) =
+let turn_columns grid history booked group (span : column_span) (column,used) =
   let natural,row = heading_start grid (advance grid (column,used) 0) group.boundary in
   let local = natural mod grid.columns in
   let base = natural-local in
@@ -1383,14 +1383,19 @@ let turn_columns grid history group (span : column_span) (column,used) =
     let floor,blocked = match history.fixed with
       | Some (ordinal,at) -> (if ordinal = left then at else 0),ordinal > left
       | None -> 0,false in
-    let top = List.fold_left (fun n (a,b,stop) -> if a < limit && left < b then max n stop else n) floor history.stops in
+    let occupied = match booked with
+      | Some (col,used) when left <= col && col < limit -> max floor used
+      | _ -> floor in
+    let top = List.fold_left (fun n (a,b,stop) -> if a < limit && left < b then max n stop else n) occupied history.stops in
     let prior = List.fold_left (fun n (col,size) -> if col >= left then n+size else n) 0 history.loose in
     let height = (prior+span.breadth-1)/span.breadth in
     if blocked || top+height+group.slots >= grid.capacity ||
        (group.boundary <> Auto && (top+height > 0 || left < natural)) then None
     else Some {left;limit;top;height;prior} in
   let candidates = List.filter (fun start -> start+span.breadth <= end_page) choices in
-  List.find_map try_start (candidates @ [end_page+Option.value ~default:0 span.requested])
+  let stride = if group.boundary = Recto || group.boundary = Verso then 2*grid.columns else grid.columns in
+  let retry = base+stride+Option.value ~default:0 span.requested in
+  List.find_map try_start (candidates @ [retry;retry+stride])
 
 let remember_columns grid upcoming history plan clear (absolute,row) (col,slot,_,bands,_,_,_,_,_) =
   let first = col - col mod grid.columns in
@@ -1792,7 +1797,7 @@ let page_search grid inputs registrations tables =
             let pending = if total = 0 then limits else (total+grid.widow_lines)::limits in
             let turning = Option.is_some (spanning heading) in
             let action = match heading with
-              | Some (Heading group) -> Option.bind group.across (fun span -> turn_columns grid columns group span (column,used))
+              | Some (Heading group) -> Option.bind group.across (fun span -> turn_columns grid columns booked group span (column,used))
               | None | Some (Shared _) -> None in
             let rec offer i =
               let start = candidates.(index) and finish = candidates.(i) in
@@ -1820,7 +1825,10 @@ let page_search grid inputs registrations tables =
                       Option.bind line (release_notes grid columns marks space) in
                   let found = Option.bind opened (fun (((dest,_,_,held,_,_,_,_,_) as base),cut,price) ->
                     let same = cut.absolute = column in
-                    let waiting = if cut.absolute < reserved_column then booked else None in
+                    let waiting = match action with
+                      | Some span when not is_last || span.limit <= reserved_column -> booked
+                      | None when cut.absolute < reserved_column -> booked
+                      | _ -> None in
                     if not turning && ((Option.is_some waiting && dest <> cut.absolute) ||
                        (cut.absolute = reserved_column && cut.row < reserved_slot)) then None
                     else

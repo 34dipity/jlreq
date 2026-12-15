@@ -256,7 +256,8 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "columnRun" => "next_edge",
         "firstOpening" => "next_fit",
         "headingLimit" | "headingColumn" => "ordinary_heading",
-        "headingFoot" => "over",
+        "headingFoot" | "pictureFloor" => "over",
+        "retryPage" => "turn",
         "cutSlots" => "slots",
         "headingLeading" => "leading",
         "headingFits" => "fits",
@@ -1114,6 +1115,7 @@ fn folding_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
         ("Jlreq.PageGrid.first_opening", "firstOpening"),
         ("Jlreq.PageGrid.heading_limit", "headingLimit"),
         ("Jlreq.PageGrid.heading_column", "headingColumn"),
+        ("Jlreq.PageGrid.picture_floor", "pictureFloor"),
     ] {
         require("4.1.11", name, model, |en, ja| {
             en.contains("main text lines are turned back before the heading block")
@@ -1135,6 +1137,7 @@ fn heading_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     for (name, model) in [
         ("Jlreq.PageGrid.first_unused_page", "alignPage"),
         ("Jlreq.PageGrid.first_permitted_side", "pageStart"),
+        ("Jlreq.PageGrid.retry_page", "retryPage"),
     ] {
         require("4.1.4", name, model, |en, ja| {
             ordered_passages(

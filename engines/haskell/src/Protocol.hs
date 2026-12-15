@@ -870,8 +870,8 @@ afterSpan :: Columns -> PageState -> PageState
 afterSpan columns (col,slot,n,bands,limits,taken,keep,room,split) =
   (col,max slot (spanFloor columns col),n,bands,limits,taken,keep,room,split)
 
-turnColumns :: PageGrid -> Columns -> Heading -> PageState -> Maybe Turn
-turnColumns grid (Columns loose fixed walls) (Heading height _ policy (Just (ColumnSpan width requested)))
+turnColumns :: PageGrid -> Columns -> Maybe (Integer,Integer) -> Heading -> PageState -> Maybe Turn
+turnColumns grid (Columns loose fixed walls) booked (Heading height _ policy (Just (ColumnSpan width requested)))
             (col,slot,_,bands,_,_,_,_,_) =
   let cap = columnLines grid
       columnCount = pageColumns grid
@@ -880,6 +880,8 @@ turnColumns grid (Columns loose fixed walls) (Heading height _ policy (Just (Col
       local = natural `mod` columnCount
       base = natural-local
       limit = base+columnCount
+      stride = if policy == Recto || policy == Verso then 2*columnCount else columnCount
+      retry = base+stride+fromMaybe 0 requested
       earlier = if local > 0 && row*2 < cap then local-1 else local
       initial = if policy == NewColumn then natural else base+min earlier (columnCount-width)
       starts = case requested of
@@ -889,13 +891,14 @@ turnColumns grid (Columns loose fixed walls) (Heading height _ policy (Just (Col
         let end = first+width
             taken = sum [n | (column,n) <- loose,column >= first]
             linesAbove = (toInteger taken+width-1) `div` width
-            below = maximum (0:[h | (a,b,h) <- walls,a < end,first < b] ++ [h | Just (c,h) <- [fixed],c == first])
+            below = maximum (0:[h | (a,b,h) <- walls,a < end,first < b] ++ [h | Just (c,h) <- [fixed],c == first] ++
+                             [h | Just (c,h) <- [booked],first <= c,c < end])
             at = below+linesAbove
         in Turn first end below linesAbove taken <$ guard
               (maybe True ((<= first) . fst) fixed && at+height < cap &&
                (policy == Automatic || (at == 0 && first >= natural)))
-  in listToMaybe [turn | first <- filter (\c -> c+width <= limit) starts ++ [limit+fromMaybe 0 requested], Just turn <- [try first]]
-turnColumns _ _ _ _ = Nothing
+  in listToMaybe [turn | first <- filter (\c -> c+width <= limit) starts ++ [retry,retry+stride], Just turn <- [try first]]
+turnColumns _ _ _ _ _ = Nothing
 
 turnPrefix :: Int -> Turn -> [(Int,PageCut)] -> [(Int,PageCut)]
 turnPrefix block (Turn first _ floorAt height n) steps =
@@ -1097,7 +1100,7 @@ pageSearch grid paragraphs figures registrations tables widows = do
             | (col,startAt) <- [(column+1,nextSlot) | allowBreak] ++ [(column+2,0) | not (isJust title) && adjacent && (not keep || null bands)]]
           final = e == Spacing.sourceEnd req
           turning = isJust (spanning title)
-          action = title >>= \group -> turnColumns grid columns group here
+          action = title >>= \group -> turnColumns grid columns booked group here
           place proposed = do
             let start = afterSpan columns proposed
             (raw@(dest,_,_,held,_,_,_,_,_),cut@(PageCut _ _ ordinal at inset measure images notes _),price) <- case title of
@@ -1109,7 +1112,10 @@ pageSearch grid paragraphs figures registrations tables widows = do
                   else titleStrip grid columns req group start (s,e,depth) final
                 pure (after,one,0)
             let same = ordinal == column
-                waiting = if ordinal < reservedColumn then booked else Nothing
+                waiting = case action of
+                  Just (Turn _ lastColumn _ _ _) | not final || lastColumn <= reservedColumn -> booked
+                  Nothing | ordinal < reservedColumn -> booked
+                  _ -> Nothing
                 bare = not (isJust title || keep) && (not same || null bands) && null held && null images && null notes
                 past = if bare && Just (index,s) <= lastPlate
                        then (at,index,totalLines) : (if same then trail else []) else []

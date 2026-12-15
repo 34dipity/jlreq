@@ -1254,7 +1254,10 @@ impl Composer {
         let mode = work.paragraph.writing_mode;
         let plan = work.plan;
         let first = PagePlan::reserved(state.at, &state.active);
-        let Some(fold) = state.spans.turn(plan, (heading, mode), first) else {
+        let Some(fold) = state
+            .spans
+            .turn(plan, (heading, mode), (first, state.booked))
+        else {
             return Ok(Vec::new());
         };
         self.charge_line(work, line)?;
@@ -1283,6 +1286,7 @@ impl Composer {
         if line.is_last {
             self.charge_transitions(fold.count)?;
             edge.fold = Some(fold);
+            edge.state.booked = edge.state.booked.filter(|slot| fold.precedes(*slot));
             edge.step.heading = Some(positions);
             edge.state
                 .spans

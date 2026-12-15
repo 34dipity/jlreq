@@ -71,6 +71,10 @@ impl BodyFold {
         })
     }
 
+    pub(crate) const fn precedes(self, slot: PageSlot) -> bool {
+        self.through <= slot.ordinal
+    }
+
     pub(crate) fn line(self, index: usize) -> Option<PageSlot> {
         if index >= self.count {
             return None;
@@ -294,7 +298,12 @@ impl SpanColumns {
         Some(())
     }
 
-    fn over(&self, heading: SpanningHeading, first: usize, lines: i32) -> Option<BodyFold> {
+    fn over(
+        &self,
+        heading: SpanningHeading,
+        first: usize,
+        (lines, booked): (i32, Option<PageSlot>),
+    ) -> Option<BodyFold> {
         let Ok(columns) = usize::try_from(heading.columns()) else {
             return None;
         };
@@ -310,6 +319,9 @@ impl SpanColumns {
             if fixed.ordinal == first {
                 first_slot.used = fixed.used;
             }
+        }
+        if let Some(slot) = booked.filter(|entry| (first..through).contains(&entry.ordinal)) {
+            first_slot.used = first_slot.used.max(slot.used);
         }
         for &(start, end, used) in &self.reserved {
             if start < through && first < end {
@@ -338,7 +350,7 @@ impl SpanColumns {
         &self,
         plan: &PagePlan,
         head: (SpanningHeading, WritingMode),
-        at: PageSlot,
+        (at, booked): (PageSlot, Option<PageSlot>),
     ) -> Option<BodyFold> {
         let (heading, mode) = head;
         let grid = plan.grid;
@@ -351,7 +363,7 @@ impl SpanColumns {
             .slot();
         let column = cursor.ordinal.checked_rem(columns)?;
         let page = cursor.ordinal.checked_sub(column)?;
-        let next = page.checked_add(columns)?;
+        let page_end = page.checked_add(columns)?;
         let Ok(local) = i32::try_from(column) else {
             return None;
         };
@@ -365,6 +377,12 @@ impl SpanColumns {
         } else {
             initial
         };
+        let available = |start| {
+            let fold = self.over(heading, start, (grid.lines_per_column(), booked))?;
+            (policy == HeadingStart::Auto
+                || fold.heading()?.used == 0_i32 && start >= cursor.ordinal)
+                .then_some(fold)
+        };
         let options = [
             Some(first),
             first.checked_add(1),
@@ -374,10 +392,8 @@ impl SpanColumns {
             if explicit && start != initial {
                 continue;
             }
-            if let Some(fold) = self.over(heading, start, grid.lines_per_column())
-                && fold.through <= next
-                && (policy == HeadingStart::Auto
-                    || fold.heading()?.used == 0_i32 && start >= cursor.ordinal)
+            if let Some(fold) = available(start)
+                && fold.through <= page_end
             {
                 return Some(fold);
             }
@@ -385,6 +401,13 @@ impl SpanColumns {
         let Ok(offset) = usize::try_from(heading.requested_column().unwrap_or(0_i32)) else {
             return None;
         };
-        self.over(heading, next.checked_add(offset)?, grid.lines_per_column())
+        let stride = if matches!(policy, HeadingStart::Recto | HeadingStart::Verso) {
+            columns.checked_mul(2)?
+        } else {
+            columns
+        };
+        let next = page.checked_add(stride)?;
+        let candidate = next.checked_add(offset)?;
+        available(candidate).or_else(|| available(candidate.checked_add(stride)?))
     }
 }

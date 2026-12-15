@@ -51,6 +51,51 @@ fn the_fold_before_a_heading_covers_each_source_line_once() {
 }
 
 #[kani::proof]
+#[kani::unwind(3)]
+fn a_span_counts_only_pictures_in_its_covered_columns() {
+    use super::{SpanColumns, SpanningHeading};
+    use crate::region::BlockHeading;
+    let heading = BlockHeading::new(2).expect("two slots");
+    let title = SpanningHeading::new(heading, 3).expect("three columns");
+    let mut spans = SpanColumns::default();
+    spans.reserved.push((1, 3, 2));
+    let column = usize::from(kani::any::<u8>());
+    let depth = i32::from(kani::any::<u8>());
+    kani::assume(depth > 0 && depth <= 6);
+    let picture = PageSlot {
+        ordinal: column,
+        used: depth,
+    };
+    let fold = spans.over(title, 1, (6, Some(picture)));
+    let covers = (1..=3).contains(&column);
+    let top = if covers { depth.max(2) } else { 2 };
+    kani::assert(
+        fold.is_some() == (top + 2 < 6),
+        "jlreq-law-assertion:picture-leaves-room-for-body",
+    );
+    if let Some(turn) = fold {
+        kani::assert(
+            turn.heading().expect("zero prefix").used == top
+                && turn.precedes(picture) == (column > 3),
+            "jlreq-law-assertion:only-later-pictures-remain-pending",
+        );
+        kani::cover!(
+            column == 3 && top == 3,
+            "jlreq-law-branch:last-covered-column"
+        );
+        kani::cover!(
+            column == 4 && depth == 6,
+            "jlreq-law-branch:first-uncovered-column"
+        );
+    }
+    kani::cover!(
+        covers && depth == 4 && fold.is_none(),
+        "jlreq-law-branch:one-more-row"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
 #[kani::unwind(4)]
 fn a_moved_heading_clears_the_existing_span() {
     use super::{HeadingStart, PagePlan, SpanColumns, WritingMode};

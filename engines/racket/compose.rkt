@@ -2387,11 +2387,15 @@
   (define requested (block-heading-first heading))
   (define choices (if requested (list (+ base requested)) (list initial (add1 initial) (add1 natural))))
   (define fixed (column-history-fixed history))
+  (define booked (page-state-booked state))
+  (define stride (if (or (equal? policy "recto") (equal? policy "verso")) (* 2 columns) columns))
+  (define retry (+ base stride (or requested 0)))
   (for/or : (Option body-turn)
     ([first (in-list (append (filter (lambda ([i : Integer]) (<= (+ i width) limit)) choices)
-                             (list (+ limit (or requested 0)))))])
+                             (list retry (+ retry stride))))])
     (define end (+ first width))
-    (define floor (if (and fixed (= first (car fixed))) (cdr fixed) 0))
+    (define prior (if (and fixed (= first (car fixed))) (cdr fixed) 0))
+    (define floor (if (and booked (<= first (car booked)) (< (car booked) end)) (max prior (cdr booked)) prior))
     (define top (for/fold ([edge : Integer floor]) ([wall (in-list (column-history-walls history))])
                   (if (and (< (span-area-start wall) end) (< first (span-area-end wall))) (max edge (span-area-stop wall)) edge)))
     (define count (for/sum : Integer ([pair (in-list (column-history-loose history))] #:when (>= (car pair) first)) (cdr pair)))
@@ -2718,7 +2722,10 @@
             (and opened
                  (let* ([base (car opened)] [cut (cdr opened)]
                         [ordinal (page-cut-column cut)] [same? (= ordinal (page-state-column state))]
-                        [waiting (and booked (< ordinal (car booked)) booked)])
+                        [waiting (and booked
+                                      (if turn (or (not final?) (<= (body-turn-limit turn) (car booked)))
+                                          (< ordinal (car booked)))
+                                      booked)])
                    (and (or turn (not waiting) (= (page-state-column base) ordinal))
                         (or turn (not booked) (not (= ordinal (car booked))) (>= (page-cut-slot cut) (cdr booked)))
                         (let ()

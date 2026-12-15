@@ -5196,8 +5196,8 @@ mod tests {
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
-                "fold.through <= next",
-                "fold.through < next",
+                "fold.through <= page_end",
+                "fold.through < page_end",
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
@@ -5680,6 +5680,47 @@ mod tests {
                 "proofs/lean/Jlreq/PageGrid.lean",
                 "firstOpening column boundary (headingLimit lines slots automatic) walls",
                 "firstOpening column boundary (headingLimit lines slots true) walls",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn spanning_headings_exclude_reserved_pictures_and_keep_the_side() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "self.through <= slot.ordinal",
+                "self.through < slot.ordinal",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "(first..through).contains(&entry.ordinal)",
+                "(first..=through).contains(&entry.ordinal)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "first_slot.used.max(slot.used)",
+                "first_slot.used.min(slot.used)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "matches!(policy, HeadingStart::Recto | HeadingStart::Verso)",
+                "matches!(policy, HeadingStart::Recto)",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/spanning.rs",
+                "candidate.checked_add(stride)?",
+                "candidate.checked_add(1)?",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "if first ≤ column ∧ column < stop then max base depth",
+                "if first ≤ column ∧ column ≤ stop then max base depth",
+            ),
+            (
+                "proofs/lean/Jlreq/PageGrid.lean",
+                "page + (if paired then 2 else 1)",
+                "page + (if paired then 1 else 2)",
             ),
         ]);
     }
