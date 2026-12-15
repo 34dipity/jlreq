@@ -2697,6 +2697,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.racket_record"
+module = "Jlreq.Wire"
+statement = "(answer : Content) (s : Reader) : racketRecord answer s = dispatch (send answer) s"
+type = "∀ (answer : Jlreq.Wire.Content) (s : Jlreq.Wire.Reader), @Eq.{1} Jlreq.Wire.Reader (Jlreq.Wire.racketRecord answer s) (Jlreq.Wire.dispatch (Jlreq.Wire.send answer) s)"
+model = "Jlreq.Wire.racketRecord"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.racket_record_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.racket_messages"
+module = "Jlreq.Wire"
+statement = "(answer : Content) (chunks : List (List UInt8)) : racketMessages answer chunks = readStream (send answer) chunks"
+type = "∀ (answer : Jlreq.Wire.Content) (chunks : List.{0} (List.{0} UInt8)), @Eq.{1} Jlreq.Wire.Transcript (Jlreq.Wire.racketMessages answer chunks) (Jlreq.Wire.readStream (Jlreq.Wire.send answer) chunks)"
+model = "Jlreq.Wire.racketMessages"
+spec = "docs/design/conformance.md#versioning"
+witness = "Jlreq.Wire.racket_messages_witness"
+rust = "run_stream"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

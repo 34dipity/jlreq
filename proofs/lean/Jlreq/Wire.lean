@@ -2434,4 +2434,54 @@ private theorem ocaml_messages_witness :
       readStream (send (fun _ _ => .inr "{}")) [[32],[10,123],[125,10,255]] :=
   ocaml_messages (fun _ _ => .inr "{}") [[32],[10,123],[125,10,255]]
 
+/-- The Racket server counts responses already sent and skips empty strings. -/
+def racketRecord (answer : Content) (s : Reader) : Reader :=
+  match decode s.bytes.reverse.toByteArray with
+  | none => stop s ("line " ++ toString s.number ++ ": input is not UTF-8")
+  | some chars =>
+    if racketBlank chars then { s with bytes := [], number := s.number + 1 }
+    else if 200000 - s.messages = 200000 then stop s "input exceeds the 200000 message limit"
+    else printReply answer s chars
+
+/-- The Racket characters, message count, and response writes implement the byte contract. -/
+theorem racket_record (answer : Content) (s : Reader) :
+    racketRecord answer s = dispatch (send answer) s := by
+  unfold racketRecord dispatch
+  dsimp only
+  rw [show (⟨s.bytes.reverse.toArray⟩ : ByteArray) = s.bytes.reverse.toByteArray by apply ByteArray.ext; simp]
+  cases decoded : decode s.bytes.reverse.toByteArray with
+  | none => rfl
+  | some chars =>
+    dsimp only
+    simp only [racket_blank _ chars decoded, show 200000 - s.messages = 200000 ↔ s.messages = 0 by omega]
+    split
+    · rfl
+    split
+    · rfl
+    unfold printReply send
+    cases answer s.number chars <;> rfl
+
+/-- A blank line at the message limit. -/
+private theorem racket_record_witness :
+    racketRecord (fun _ _ => .inr "{}") ⟨2, 0, 2, [9,32], [[10]], none⟩ =
+      dispatch (send (fun _ _ => .inr "{}")) ⟨2, 0, 2, [9,32], [[10]], none⟩ :=
+  racket_record (fun _ _ => .inr "{}") ⟨2, 0, 2, [9,32], [[10]], none⟩
+
+/-- Run the expanded Racket reader with its decoded-string test. -/
+def racketMessages (answer : Content) : List (List UInt8) → Transcript :=
+  byteMessages racketLoop (racketRecord answer)
+
+/-- Racket delivery agrees with a contiguous input even when reads split a scalar. -/
+theorem racket_messages (answer : Content) (chunks : List (List UInt8)) :
+    racketMessages answer chunks = readStream (send answer) chunks := by
+  unfold racketMessages
+  rw [funext (racket_record answer)]
+  exact racket_records (send answer) chunks
+
+/-- A split after the opening brace and a malformed last record. -/
+private theorem racket_messages_witness :
+    racketMessages (fun _ _ => .inr "{}") [[32],[10,123],[125,10,255]] =
+      readStream (send (fun _ _ => .inr "{}")) [[32],[10,123],[125,10,255]] :=
+  racket_messages (fun _ _ => .inr "{}") [[32],[10,123],[125,10,255]]
+
 end Jlreq.Wire

@@ -52,6 +52,8 @@ const fn bindings() -> &'static [(&'static str, &'static str)] {
         ("haskell_record", "run_stream"),
         ("records_delivered", "run_stream"),
         ("haskell_messages", "run_stream"),
+        ("racket_record", "run_stream"),
+        ("racket_messages", "run_stream"),
         ("ocaml_record", "run_stream"),
         ("ocaml_messages", "run_stream"),
         ("haskell_charge", "account_chunk"),

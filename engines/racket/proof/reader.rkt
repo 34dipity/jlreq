@@ -3,7 +3,8 @@
 ;;
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
 
-(require racket/match racket/list (only-in '#%paramz break-enabled-key) (prefix-in base: racket/base)
+(require (only-in '#%kernel [exn:fail kernel-failure] [apply kernel-apply])
+         racket/match racket/list (only-in '#%paramz break-enabled-key) (prefix-in base: racket/base)
          (only-in racket/unsafe/ops unsafe-fx+ unsafe-fx= unsafe-string-length)
          "frontend.rkt")
 
@@ -32,6 +33,12 @@
       [(? identifier? operator)
        (unless (builtin? actual operator) (reject (syntax-e operator)))]
       ['app (unless (application? actual) (reject pattern))]
+      [(list 'variadic first tail)
+       (match (syntax-e actual)
+         [(cons (? identifier? head) (? identifier? rest))
+          (visit head first)
+          (visit rest tail)]
+         [_ (reject 'rest)])]
       [(list 'literal value) (unless (quoted? actual value) (reject pattern))]
       [(list 'natural (? symbol? role))
        (match (nodes actual)
@@ -108,8 +115,21 @@
     [(list input) (alphabet input body)]
     [_ (reject 'whitespace?)]))
 
+(: formatting (-> Node Path-String Void))
+(define (formatting root path)
+  (check root path (cdr (definition root 'fail))
+         `(,#'base:#%plain-lambda (variadic template arguments)
+            (app ,#'base:raise
+                 (app ,#'kernel-failure (app ,#'kernel-apply ,#'base:format template arguments)
+                      (app ,#'base:current-continuation-marks))))))
+
 (: dispatch (-> Node Void))
 (define (dispatch root)
+  (formatting root protocol-path)
+  (check root protocol-path (cdr (definition root 'write-response))
+         `(,#'base:#%plain-lambda (envelope out)
+            (app (external ,json-path write-json) envelope out)
+            (app ,#'base:write-char (literal #\newline) out)))
   (check root protocol-path (cdr (definition root 'line->request))
          `(,#'base:let-values
             (((submit)
@@ -220,13 +240,16 @@
      (check root main-path done `(app ,#'base:void))]
     [_ (reject 'actions)]))
 
-(: framing (-> Node Void))
-(define (framing root)
-  (define limits : Operands (make-hasheq))
+(: error-exit (-> Node Void))
+(define (error-exit root)
   (check root main-path (cdr (definition root 'die))
          `(,#'base:#%plain-lambda (message)
             (app ,#'base:eprintf (literal "jlreq: ~a\n") message)
-            (app ,#'base:exit (literal 2))))
+            (app ,#'base:exit (literal 2)))))
+
+(: framing (-> Node Void))
+(define (framing root)
+  (define limits : Operands (make-hasheq))
   (check root main-path (cdr (definition root 'read-record))
          `(,#'base:#%plain-lambda (in total)
             (,#'base:let-values (((out) (app ,#'base:open-output-bytes)))
@@ -260,13 +283,16 @@
 (module+ main
   (define root (expanded main-path))
   (entry root)
+  (error-exit root)
   (service root)
   (decode root)
   (match (vector->list (current-command-line-arguments))
     [(list "framing") (framing root)]
     [(list)
+     (define json (expanded json-path))
+     (formatting json json-path)
      (dispatch (expanded protocol-path))
      (display "skip-chars")
-     (for ([ch (in-list (characters (expanded json-path)))]) (printf "\t~a" (char->integer ch)))
+     (for ([ch (in-list (characters json))]) (printf "\t~a" (char->integer ch)))
      (newline)]
     [_ (reject 'operation)]))
