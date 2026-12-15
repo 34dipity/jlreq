@@ -1846,6 +1846,45 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         binary "||" (closed ["refusal",refusal] [value]) accepted)));
       match !lower with Some positive -> positive | None -> refuse "missing line width"
 
+    (** Read a sequence without losing the order of the checks that can raise Bad_record. *)
+    let before ctx env test item =
+      match item.exp_desc with
+      | Texp_sequence (first,next) -> read ctx env test first; next
+      | _ -> refuse "reader document sequence differs"
+
+    (** Verify simultaneous definitions in the outer scope and use their identities in the body. *)
+    let document_bindings ctx env fields item =
+      match item.exp_desc with
+      | Texp_let (Nonrecursive,defs,body) when List.length fields = List.length defs ->
+          let bind (key,expected) def =
+            read ctx env expected def.vb_expr;
+            key,variable def.vb_pat in
+          List.map2 bind fields defs @ env,body
+      | _ -> refuse "reader document bindings differ"
+
+    (** Bind the record fields and extract the equality used to select an empty spread list. *)
+    let continuous_rows ctx env value branch =
+      let grid = Name "grid" and rows = Name "rows" and spreads = Name "spreads" in
+      let field key = Local ("field",[value;Text key]) and items key = Local ("values",[value;Text key]) in
+      let record key predicate = closed ["block_id",Name "text";key,Name predicate] [] in
+      let first = before ctx env (Local ("count",[value;Number 4])) branch in
+      let local,rest = document_bindings ctx env ["grid",field "grid";"rows",items "lines"] first in
+      let local,rest = document_bindings ctx local ["spreads",items "spreads"] rest in
+      let local,rest = document_bindings ctx local ["message",record "diagnostic" "diagnostic"] rest in
+      let require test = Local ("require",[test]) in
+      let valid = both (Local ("matches_grid",[grid;rows])) (Local ("items",[Name "message";field "diagnostics"])) in
+      match (before ctx local (require valid) rest).exp_desc with
+      | Texp_ifthenelse (condition,yes,Some no) ->
+          let test = ref None and length = Name "positive" in
+          let lines = Standard (["List";"for_all"],[record "line" "line";rows]) in
+          read ctx local (member "is_null" [grid]) condition;
+          read ctx local (both (Comparison (spreads,empty,test)) lines) yes;
+          let size = closed ["width",length;"height",length;"line_extent",length] [grid] in
+          let pages = before ctx local (require size) no in
+          ignore (before ctx local (Local ("partition",[spreads;rows])) pages);
+          (match !test with Some inverted -> inverted | None -> refuse "missing spread check")
+      | _ -> refuse "reader continuous result differs"
+
     (** Match the raised exception to the handler on the document response path. *)
     let refusal_dispatch ctx env definitions bad =
       let binding = named_binding definitions "document" in
@@ -1859,9 +1898,10 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           read ctx local (member "member" [Text "refusal";value]) input;
           let response = Local ("count",[value;Number 1]) >> Local ("refusal",[refused]) in
           read_case ctx local (case (some refused) response) present;
-          ignore (case_env ctx local none missing);
+          let absent = case_env ctx local none missing in
           check (Option.is_none missing.c_guard);
-          read ctx local falsehood handler
+          read ctx local falsehood handler;
+          continuous_rows ctx absent value missing.c_rhs
       | _ -> refuse "reader refusal dispatch differs"
 
     (** Follow both integer projections and the typed record accessors used on every error path. *)
@@ -1884,9 +1924,10 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     (** Preserve the code groups and both offset tests, including an empty heading. *)
     let document_refusal ctx definitions bad =
       let env = bindings_for definitions
-        ["text";"require";"get";"field";"values";"name";"count";"pair";"refusal"] in
+        ["text";"require";"get";"field";"values";"name";"count";"pair";"refusal";
+         "record";"diagnostic";"line";"items";"positive";"partition"] in
       let verify = inspect ctx env definitions in
-      refusal_dispatch ctx env definitions bad;
+      let spread_check = refusal_dispatch ctx env definitions bad in
       refusal_access verify bad;
       let item = Name "item" and first = Name "first" and last = Name "last" in
       let compare_start = ref None and zero = Wide 0L in
@@ -1905,7 +1946,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
                                Local ("require",[binary ">=" first zero]) >> limits) in
       verify "refusal" (Closure ([item],Local ("count",[item;Number 3]) >>
         (Local ("require",[label]) >> endpoints)));
-      match !compare_start with Some reversed -> reversed | None -> refuse "missing heading comparison"
+      match !compare_start with Some reversed -> reversed,spread_check | None -> refuse "missing heading comparison"
 
     let suite definitions name args =
       match (named_binding definitions name).vb_pat.pat_desc with
@@ -1998,7 +2039,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
       let expected,bad = expected_bindings protocol_info in
       labels ctx expected;
       let positive = paragraph ctx expected in
-      let reversed = document_refusal ctx expected bad in
+      let reversed,spread = document_refusal ctx expected bad in
       let unequal = symbol_bound ctx decoding in
       let bindings = native_bindings protocol_info in
       let literals = ["protocol","jlreq.conformance/1"; "document_protocol","jlreq.conformance/2";
@@ -2013,7 +2054,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           check (integer start = 1);
           let scope = ("number",variable at) :: ("envelope",variable input) :: env in
           read ctx scope expression body;
-          (match !choice with Some mismatch -> mismatch,positive,unequal,reversed | None -> refuse "missing metadata guard")
+          (match !choice with Some mismatch -> mismatch,positive,unequal,reversed,spread | None -> refuse "missing metadata guard")
       | _ -> refuse "reader request parameters differ"
 
     let digit_width info bindings =
@@ -2067,7 +2108,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         | _ -> refuse "reader JSON value differs")
     | _ -> refuse "reader syntax handler differs"
 
-  let json_order info mode (paired,positive,unequal,reversed) =
+  let json_order info mode (paired,positive,unequal,reversed,spread) =
     let bindings = native_bindings info in
     let width = Grammar.digit_width info bindings in
     let local key = variable (named_binding bindings key).vb_pat in
@@ -2094,6 +2135,10 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
             let order = List.map (json_guard fail number cursor) [a;b] in
             check (List.sort String.compare order = ["1";"2"]);
             (match mode with
+            | "empty-spreads" when paired && not positive && not unequal && not reversed
+                                   && limit = 127 && width = 20 && order = ["1";"2"] ->
+                Printf.printf "empty-spreads\t%d\n" (Bool.to_int spread)
+            | _ when spread -> refuse "reader spread comparison differs"
             | "heading-start" when paired && not positive && not unequal && limit = 127 && width = 20 && order = ["1";"2"] ->
                 Printf.printf "heading-start\t%d\n" (Bool.to_int reversed)
             | _ when reversed -> refuse "reader heading comparison differs"
@@ -2152,7 +2197,7 @@ let main () =
     ruby_helpers helper source model model_source layout layout_source
   | [_; "framing"] ->
     (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
-  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound" | "heading-start") as mode] ->
+  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound" | "heading-start" | "empty-spreads") as mode] ->
     (try Reader.run mode with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
     dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"

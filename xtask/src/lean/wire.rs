@@ -4525,9 +4525,13 @@ const CONTINUOUS_RESULT: &str = r#"def rustUnexpectedSpreads (empty : Bool) : Bo
 def haskellNoSpreads (empty : Bool) : Bool :=
   empty
 
+def ocamlNoSpreads (empty : Bool) : Bool :=
+  empty
+
 def emptySpreads (reader : SavedReader) (empty : Bool) : Bool :=
   match reader with
   | .rust => !rustUnexpectedSpreads empty
+  | .ocaml => ocamlNoSpreads empty
   | .haskell => haskellNoSpreads empty
   | _ => empty
 

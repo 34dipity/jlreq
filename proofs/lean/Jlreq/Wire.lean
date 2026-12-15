@@ -6268,10 +6268,15 @@ def rustUnexpectedSpreads (empty : Bool) : Bool :=
 def haskellNoSpreads (empty : Bool) : Bool :=
   empty
 
+/-- OCaml requires an empty list of spreads for a continuous document. -/
+def ocamlNoSpreads (empty : Bool) : Bool :=
+  empty
+
 /-- Each reader checks the array length after requiring an array. -/
 def emptySpreads (reader : SavedReader) (empty : Bool) : Bool :=
   match reader with
   | .rust => !rustUnexpectedSpreads empty
+  | .ocaml => ocamlNoSpreads empty
   | .haskell => haskellNoSpreads empty
   | _ => empty
 
@@ -6285,7 +6290,7 @@ theorem continuous_spreads (reader : SavedReader) (value : JsonDatum) :
     savedSpreads reader value = true ↔ value = .array [] := by
   cases value <;> simp only [savedSpreads] <;> try simp
   rename_i items
-  cases reader <;> cases items <;> simp [emptySpreads,haskellNoSpreads,rustUnexpectedSpreads]
+  cases reader <;> cases items <;> simp [emptySpreads,ocamlNoSpreads,haskellNoSpreads,rustUnexpectedSpreads]
 
 /-- A single spread cannot appear in a continuous layout. -/
 private theorem continuous_spreads_witness :
