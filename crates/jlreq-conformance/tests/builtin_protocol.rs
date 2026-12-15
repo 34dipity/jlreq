@@ -4702,6 +4702,99 @@ fn wire_document_counts_only_ruby_overhang_in_tabbed_line_widths() {
 }
 
 #[test]
+fn wire_document_interlinear_marks_preserve_the_body_cells() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for (kind, before, slots) in [
+            ("reference-mark", 3, 1),
+            ("ruby", 3, 1),
+            ("emphasis-dots", 4, 1),
+            ("script", 0, 2),
+            ("mixed", 1, 2),
+        ] {
+            let mut request = page_mark(mode, 0, 3, 1);
+            let text = &mut request["blocks"][0]["text"];
+            let mut mark = text["constructs"][0].clone();
+            let dots = json!({"kind":"emphasis-dots","range":[3,6],"mark":"・"});
+            text["constructs"] = match kind {
+                "mixed" => {
+                    mark["kind"] = json!("script");
+                    json!([mark, dots])
+                },
+                "emphasis-dots" => json!([dots]),
+                "ruby" => {
+                    mark["kind"] = json!("ruby");
+                    mark["ruby_kind"] = json!("group");
+                    mark["runs"] = json!([{"base":[0,3],"annotation":[0,3]}]);
+                    json!([mark])
+                },
+                _ => {
+                    mark["kind"] = json!(kind);
+                    json!([mark])
+                },
+            };
+            request["blocks"]
+                .as_array_mut()
+                .expect("blocks")
+                .push(one_cell("after"));
+            let body = document_body("between-cells", &request).expect("interlinear marks");
+            let lines = &body["lines"];
+            let following = if mode == "horizontal-tb" {
+                &lines[1]["y"]
+            } else {
+                &lines[1]["x"]
+            };
+            let position = if mode == "horizontal-tb" {
+                12 * slots
+            } else {
+                36 - 12 * slots
+            };
+            assert_eq!(following, &json!(position), "{mode} {kind}");
+            let expected = if before > 0 {
+                json!(before)
+            } else {
+                Value::Null
+            };
+            assert_eq!(lines[0]["interlinear_before"], expected, "{mode} {kind}");
+            assert!(lines[1].get("interlinear_before").is_none());
+        }
+    }
+}
+
+#[test]
+fn wire_document_interlinear_marks_remain_visible_on_headings() {
+    for mode in ["horizontal-tb", "vertical-rl"] {
+        for kind in ["heading", "run-in-heading", "cut-in-heading"] {
+            let mut request = page_mark(mode, 0, 3, 1);
+            request["page"]["characters_per_line"] = json!(9);
+            request["blocks"][0]["kind"] = json!(kind);
+            if kind == "heading" {
+                request["blocks"][0]["line_span"] = json!(1);
+            }
+            request["blocks"]
+                .as_array_mut()
+                .expect("paragraphs")
+                .push(one_cell("after"));
+            let body = document_body("marks-on-headings", &request).expect("heading");
+            let first = &body["lines"][0];
+            assert_eq!(first["page"], 1, "{mode} {kind}");
+            assert_eq!(first["interlinear_before"], 3, "{mode} {kind}");
+            if kind != "cut-in-heading" {
+                let edge = if mode == "horizontal-tb" {
+                    json!(0)
+                } else {
+                    json!(36)
+                };
+                assert_eq!(
+                    first[if mode == "horizontal-tb" { "y" } else { "x" }],
+                    edge,
+                    "{mode} {kind}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
