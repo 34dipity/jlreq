@@ -3674,6 +3674,19 @@ mod tests {
     }
 
     const SEQUENCE_REWRITES: &[(&str, &str)] = &[
+        (
+            "HeadingStart::Page | HeadingStart::Recto | HeadingStart::Verso",
+            "HeadingStart::Page",
+        ),
+        (
+            "edge.state.sides.take(), work.index",
+            "edge.state.sides, work.index",
+        ),
+        ("if last != at {", "if last == at {"),
+        (
+            ".flat_map(|s| s.side_offsets.iter().copied())",
+            ".flat_map(|s| s.side_offsets.iter().rev().copied())",
+        ),
         ("sides: self.sides,", "sides: None,"),
         (
             "if block.plan.has_sidenotes() {",
@@ -6957,8 +6970,54 @@ mod tests {
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/footnotes.rs",
-                "self.grid.left_notes(at, &lines)?",
+                "self.grid.left_notes(at, &lines, shift)?",
                 "self.grid.bottom_notes(at, &lines)?",
+            ),
+        ]);
+    }
+
+    #[test]
+    fn sidenote_overflow_keeps_the_last_body_and_the_break_in_order() {
+        grid_rejects(&[
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "self.side_overflow(at.ordinal)?",
+                "at.ordinal.checked_add(1)?",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "self.notes.partition_point(|n| n.mark.0 <= block)",
+                "self.notes.len()",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "at != initial && next == first",
+                "at == initial && next == first",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "first.ordinal = at.ordinal;",
+                "first.ordinal = initial.ordinal;",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "self.side_space(at, free)?",
+                "BlockExtent::zero()",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "cost.checked_add(self.break_cost(at, 0, remaining)?)?",
+                "cost",
+            ),
+            (
+                "crates/jlreq-core/src/region/page_plan/footnotes.rs",
+                "self.available(at, Some(remaining))?",
+                "remaining",
+            ),
+            (
+                "crates/jlreq-core/src/region/grid/footnotes.rs",
+                "BlockOffset::zero().advanced_by(shift)",
+                "BlockOffset::zero()",
             ),
         ]);
     }

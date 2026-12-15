@@ -226,13 +226,14 @@ impl PageGrid {
         self,
         ordinal: usize,
         lines: &[FootnoteLine],
+        shift: BlockExtent,
     ) -> Option<Vec<FootnotePlacement>> {
         let mut position = self.position(WritingMode::VerticalRl, ordinal, 0)?;
         let inline =
             self.line_extent
                 .grid_origin(position.column, self.columns, self.column_gap)?;
         let mut rows = Vec::with_capacity(lines.len());
-        let mut left = BlockOffset::zero();
+        let mut left = BlockOffset::zero().advanced_by(shift);
         for (index, note) in lines.iter().enumerate().rev() {
             let (_, inset) = self.footnote_measure(note.cell)?;
             position.origin = PagePoint::vertical(left, inline.advanced_by(inset));

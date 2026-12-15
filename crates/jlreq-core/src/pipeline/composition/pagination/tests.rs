@@ -37,6 +37,7 @@ fn with_picture(at: PagePosition) -> Path {
         released: Vec::new(),
         heading: None,
         notes: Vec::new(),
+        side_offsets: Vec::new(),
         tables: Vec::new(),
         pictures: vec![(0, at, IllustrationPosition::ColumnFoot)],
     };

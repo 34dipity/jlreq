@@ -255,6 +255,8 @@ fn page_method(theorem: &str, model: &str) -> Option<&'static str> {
         "notePrefix" => "fill",
         "sideBand" if theorem == "Jlreq.PageGrid.sidenote_progress" => "finish_sidenotes",
         "sideBand" => "release_sidenotes",
+        "sideOverflow" => "side_overflow",
+        "sideSpace" => "side_space",
         "sideEdge" => "left_notes",
         "sideColumn" => "sidenote_column",
         "noteMeasure" => "footnote_measure",
@@ -1450,7 +1452,36 @@ fn endnote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
     }
 }
 
+fn section_sidenote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    for (name, model) in [
+        ("Jlreq.PageGrid.sidenote_overflow", "sideOverflow"),
+        ("Jlreq.PageGrid.sidenote_surplus", "sideSpace"),
+    ] {
+        require("4.2.6", name, model, |en, ja| {
+            ordered_passages(
+                en,
+                ja,
+                &[
+                    (
+                        "the last page of the section following the base text",
+                        "奇数ページ・偶数ページに関わらず，その部分の最終ページ",
+                    ),
+                    (
+                        "the top of the next page or the top of the first column",
+                        "はみ出しは，次ページの先頭段から配置し",
+                    ),
+                    (
+                        "the remaining space is usually inserted after the sidenote",
+                        "傍注の後ろにとる方法が多い",
+                    ),
+                ],
+            )
+        });
+    }
+}
+
 fn sidenote_rules(mut require: impl FnMut(&str, &str, &str, Premise)) {
+    section_sidenote_rules(&mut require);
     require(
         "4.2.6",
         "Jlreq.PageGrid.sidenote_column",
@@ -2043,6 +2074,27 @@ mod tests {
     }
 
     const REWRITES: &[(&str, usize, &str, &str)] = &[
+        (
+            "4.2.6",
+            0,
+            "the last page of the section",
+            "the first page of the section",
+        ),
+        (
+            "4.2.6",
+            0,
+            "the top of the next page",
+            "the foot of the next page",
+        ),
+        ("4.2.6", 0, "after the sidenote", "before the sidenote"),
+        (
+            "4.2.6",
+            1,
+            "奇数ページ・偶数ページに関わらず",
+            "奇数ページに限り",
+        ),
+        ("4.2.6", 1, "次ページの先頭段から", "次ページの最下段から"),
+        ("4.2.6", 1, "傍注の後ろにとる", "傍注の前にとる"),
         (
             "4.2.6",
             0,

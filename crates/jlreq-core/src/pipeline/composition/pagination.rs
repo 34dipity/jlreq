@@ -65,6 +65,7 @@ struct Step {
     released: Vec<Reservation>,
     heading: Option<Vec<PagePosition>>,
     notes: Vec<NoteRow>,
+    side_offsets: Vec<(usize, BlockExtent)>,
     tables: Vec<(usize, crate::region::TableFragment)>,
     pictures: Vec<(usize, PagePosition, IllustrationPosition)>,
 }
@@ -396,6 +397,7 @@ impl State {
             released: strip.released,
             heading: None,
             notes: Vec::new(),
+            side_offsets: Vec::new(),
             tables: Vec::new(),
             pictures: Vec::new(),
         };
@@ -585,6 +587,11 @@ impl Composer {
             .iter()
             .flat_map(|step| step.notes.iter().copied())
             .collect::<Vec<_>>();
+        let offsets = path
+            .steps
+            .iter()
+            .flat_map(|s| s.side_offsets.iter().copied())
+            .collect::<Vec<_>>();
         let mut steps = path.steps.into_iter().peekable();
         let mut laid = Vec::new();
         for block in &mut work {
@@ -598,7 +605,7 @@ impl Composer {
         }
         plan.close_columns(&mut laid)
             .ok_or(PageError::NoPlacement)?;
-        plan.place_notes(&notes, &mut laid)
+        plan.place_notes(&notes, &offsets, &mut laid)
             .ok_or(PageError::NoPlacement)?;
         Ok(laid)
     }
@@ -910,6 +917,31 @@ impl Composer {
                 (range, &mut edge.state.sides),
             )
             .ok_or(PageError::NoPlacement)?;
+        let next = work.index.checked_add(1).ok_or_else(invalid)?;
+        if line.is_last
+            && work.plan.heading(next).is_some_and(|h| {
+                matches!(
+                    h.start(),
+                    HeadingStart::Page | HeadingStart::Recto | HeadingStart::Verso
+                )
+            })
+        {
+            let (last, cost) = work
+                .plan
+                .end_sidenotes(
+                    (at, &mut edge.state.remaining),
+                    (edge.state.sides.take(), work.index),
+                    (&mut edge.step.notes, &mut edge.step.side_offsets),
+                )
+                .ok_or(PageError::NoPlacement)?;
+            if last != at {
+                edge.space = edge.space.checked_add(cost).ok_or_else(invalid)?;
+                edge.state.at = last;
+                edge.state.active.clear();
+                edge.state.remaining = None;
+                edge.state.trail.clear();
+            }
+        }
         self.charge_transitions(edge.step.notes.len())?;
         Ok(())
     }

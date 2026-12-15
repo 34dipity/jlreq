@@ -325,7 +325,68 @@ impl PagePlan {
         Some(())
     }
 
-    pub(crate) fn place_notes(&self, placed: &[NoteRow], pages: &mut [PageLayout]) -> Option<()> {
+    fn side_space(&self, at: PageSlot, remaining: BlockExtent) -> Option<BlockExtent> {
+        let free = self.available(at, Some(remaining))?;
+        let shift = free.checked_sub(self.occupied(at)?)?;
+        (!shift.is_negative()).then_some(shift)
+    }
+
+    fn side_overflow(&self, at: usize) -> Option<usize> {
+        let Ok(columns) = usize::try_from(self.grid.columns()) else {
+            return None;
+        };
+        at.checked_div(columns)?
+            .checked_add(1)?
+            .checked_mul(columns)
+    }
+
+    pub(crate) fn end_sidenotes(
+        &self,
+        (mut at, room): (PageSlot, &mut Option<BlockExtent>),
+        (mut pending, block): (Option<NoteRow>, usize),
+        (rows, offsets): (&mut Vec<NoteRow>, &mut Vec<(usize, BlockExtent)>),
+    ) -> Option<(PageSlot, u128)> {
+        let stop = self.notes.partition_point(|n| n.mark.0 <= block);
+        let initial = at;
+        let mut remaining = *room;
+        let mut cost = 0_u128;
+        loop {
+            if let Some(mut first) = pending {
+                first.ordinal = at.ordinal;
+                let next = self.side_prefix(rows, (first, stop), (at, &mut remaining))?;
+                if at != initial && next == first {
+                    return None;
+                }
+                pending = (next.note < stop).then_some(next);
+            }
+            if let Some(free) = remaining {
+                offsets.push((at.ordinal, self.side_space(at, free)?));
+            }
+            if at == initial && pending.is_none() {
+                *room = remaining;
+                return Some((at, 0));
+            }
+            cost = cost.checked_add(self.break_cost(at, 0, remaining)?)?;
+            if pending.is_none() {
+                at.used = self.grid.lines_per_column();
+                return Some((at, cost));
+            }
+            let ordinal = if at == initial {
+                self.side_overflow(at.ordinal)?
+            } else {
+                at.ordinal.checked_add(1)?
+            };
+            at = PageSlot { ordinal, used: 0 };
+            remaining = None;
+        }
+    }
+
+    pub(crate) fn place_notes(
+        &self,
+        placed: &[NoteRow],
+        offsets: &[(usize, BlockExtent)],
+        pages: &mut [PageLayout],
+    ) -> Option<()> {
         for group in placed.chunk_by(|a, b| a.ordinal == b.ordinal) {
             let lines = group
                 .iter()
@@ -333,7 +394,11 @@ impl PagePlan {
                 .collect::<Option<Vec<_>>>()?;
             let at = group.first()?.ordinal;
             let rows = if self.has_sidenotes() {
-                self.grid.left_notes(at, &lines)?
+                let shift = match offsets.binary_search_by_key(&at, |&(n, _)| n) {
+                    Ok(i) => offsets.get(i)?.1,
+                    Err(_) => BlockExtent::zero(),
+                };
+                self.grid.left_notes(at, &lines, shift)?
             } else {
                 self.grid.bottom_notes(at, &lines)?
             };

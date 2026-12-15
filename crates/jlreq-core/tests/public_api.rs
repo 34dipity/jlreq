@@ -5368,7 +5368,10 @@ fn page_sequence_finishes_sidenotes_before_a_forced_page_or_recto() {
                 (0, i, page, 0)
             );
             assert_eq!(position.origin().coordinates(), (x, 500));
-            assert_eq!(rule.map(|r| r.coordinates()), Some((edge, 0)));
+            assert_eq!(
+                rule.map(jlreq_core::PagePoint::coordinates),
+                Some((edge, 0))
+            );
         }
         assert_eq!(
             layout

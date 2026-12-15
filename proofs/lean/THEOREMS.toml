@@ -3021,6 +3021,30 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.PageGrid.sidenote_overflow"
+module = "Jlreq.PageGrid"
+statement = "(limit cols mark dest : Nat) (positive : 0 < cols) : sideOverflow limit cols mark = some dest ↔ dest ≤ limit ∧ dest % cols = 0 ∧ dest / cols = mark / cols + 1"
+type = "∀ (limit cols mark dest : Nat) (positive : @LT.lt.{0} Nat instLTNat (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) cols), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.sideOverflow limit cols mark) (@Option.some.{0} Nat dest)) (And (@LE.le.{0} Nat instLENat dest limit) (And (@Eq.{1} Nat (@HMod.hMod.{0, 0, 0} Nat Nat Nat (@instHMod.{0} Nat Nat.instMod) dest cols) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@Eq.{1} Nat (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) dest cols) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HDiv.hDiv.{0, 0, 0} Nat Nat Nat (@instHDiv.{0} Nat Nat.instDiv) mark cols) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))))))"
+model = "Jlreq.PageGrid.sideOverflow"
+spec = "4.2.6"
+witness = "Jlreq.PageGrid.sidenote_overflow_witness"
+rust = "side_overflow"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.PageGrid.sidenote_surplus"
+module = "Jlreq.PageGrid"
+statement = "(free used gap depth surplus : Nat) (later : List Nat) (fits : bandCost true (depth :: later) ≤ free) : sideSpace (free - bandCost true (depth :: later)) used gap = some surplus ↔ surplus + (sideEdge depth later).2 + 1 + used + (if used = 0 then 0 else gap) = free"
+type = "∀ (free used gap depth surplus : Nat) (later : List.{0} Nat) (fits : @LE.le.{0} Nat instLENat (Jlreq.PageGrid.bandCost Bool.true (@List.cons.{0} Nat depth later)) free), Iff (@Eq.{1} (Option.{0} Nat) (Jlreq.PageGrid.sideSpace (@HSub.hSub.{0, 0, 0} Nat Nat Nat (@instHSub.{0} Nat instSubNat) free (Jlreq.PageGrid.bandCost Bool.true (@List.cons.{0} Nat depth later))) used gap) (@Option.some.{0} Nat surplus)) (@Eq.{1} Nat (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) (@HAdd.hAdd.{0, 0, 0} Nat Nat Nat (@instHAdd.{0} Nat instAddNat) surplus (@Prod.snd.{0, 0} Nat Nat (Jlreq.PageGrid.sideEdge depth later))) (@OfNat.ofNat.{0} Nat (nat_lit 1) (instOfNatNat (nat_lit 1)))) used) (@ite.{1} Nat (@Eq.{1} Nat used (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (instDecidableEqNat used (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0)))) (@OfNat.ofNat.{0} Nat (nat_lit 0) (instOfNatNat (nat_lit 0))) gap)) free)"
+model = "Jlreq.PageGrid.sideSpace"
+spec = "4.2.6"
+witness = "Jlreq.PageGrid.sidenote_surplus_witness"
+rust = "side_space"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"

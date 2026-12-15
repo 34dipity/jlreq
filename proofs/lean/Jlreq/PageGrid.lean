@@ -2386,4 +2386,58 @@ private theorem sidenote_rule_witness :
     (sideEdge 7 [7]).1 = bandCost false [7] ∧ (sideEdge 7 []).1 = 0 :=
   sidenote_rule 7 [7]
 
+/-- Place a forced break's excess in the first column of the following page. -/
+def sideOverflow (limit cols mark : Nat) : Option Nat :=
+  let first := (mark / cols + 1) * cols
+  if 0 < cols ∧ first ≤ limit then some first else none
+
+/-- An overflow skips the unfilled columns, with no exception for the even page. -/
+theorem sidenote_overflow (limit cols mark dest : Nat) (positive : 0 < cols) :
+    sideOverflow limit cols mark = some dest ↔
+      dest ≤ limit ∧ dest % cols = 0 ∧ dest / cols = mark / cols + 1 := by
+  unfold sideOverflow
+  simp only [positive, true_and]
+  split
+  · rename_i fits
+    constructor
+    · intro h
+      cases Option.some.inj h
+      exact ⟨fits,Nat.mul_mod_left _ _,Nat.mul_div_cancel _ positive⟩
+    · rintro ⟨_,first,p⟩
+      have rem := Nat.div_add_mod dest cols
+      rw [first, p, Nat.mul_comm cols _, Nat.add_zero] at rem
+      exact congrArg some rem
+  · rename_i large
+    constructor
+    · simp
+    · rintro ⟨fits,first,p⟩
+      have rem := Nat.div_add_mod dest cols
+      rw [first, p, Nat.mul_comm cols _, Nat.add_zero] at rem
+      exact (large (rem ▸ fits)).elim
+
+/-- The surplus follows the notes, including in a column with no body. -/
+def sideSpace (remaining used gap : Nat) : Option Nat :=
+  let before := if used = 0 then 0 else gap
+  if used + before ≤ remaining then some (remaining - before - used) else none
+
+/-- A separator abuts the minimum gap and the final note keeps the whole surplus. -/
+theorem sidenote_surplus (free used gap depth surplus : Nat) (later : List Nat)
+    (fits : bandCost true (depth :: later) ≤ free) :
+    sideSpace (free - bandCost true (depth :: later)) used gap = some surplus ↔
+      surplus + (sideEdge depth later).2 + 1 + used + (if used = 0 then 0 else gap) = free := by
+  have edge := (sidenote_rule depth later).1
+  unfold sideSpace
+  by_cases h : used = 0 <;> simp [h] <;> omega
+
+/-- In two columns the first column on the even page sends excess to column four. -/
+private theorem sidenote_overflow_witness :
+    sideOverflow 4 2 2 = some 4 ↔ 4 ≤ 4 ∧ 4 % 2 = 0 ∧ 4 / 2 = 2 / 2 + 1 :=
+  sidenote_overflow 4 2 2 4 (by decide)
+
+/-- One body line and one note after a gap leave seven units at the left edge. -/
+private theorem sidenote_surplus_witness :
+    sideSpace (32 - bandCost true (7 :: [])) 10 2 = some 7 ↔
+      7 + (sideEdge 7 []).2 + 1 + 10 + (if 10 = 0 then 0 else 2) = 32 :=
+  sidenote_surplus 32 10 2 7 7 [] (by decide)
+
 end Jlreq.PageGrid

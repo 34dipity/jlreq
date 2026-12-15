@@ -7,6 +7,60 @@ use crate::axis::{block_extent, inline_extent};
 use crate::region::PageGrid;
 use alloc::vec::Vec;
 
+#[kani::proof]
+#[kani::unwind(2)]
+fn section_overflow_starts_in_the_first_column_of_the_following_page() {
+    let grid = PageGrid::new(8, 4, 3, 2).expect("two columns");
+    let plan = PagePlan::new(grid);
+    let index: usize = kani::any();
+    let dest = plan.side_overflow(index);
+    let last = index >= usize::MAX - 1;
+    kani::assert(
+        dest.is_none() == last
+            && dest.is_none_or(|n| n % 2 == 0 && n / 2 == index / 2 + 1 && n > index),
+        "jlreq-law-assertion:overflow-starts-on-a-fresh-page",
+    );
+    kani::cover!(last, "jlreq-law-branch:no-following-page");
+    kani::cover!(
+        index == 2 && dest == Some(4),
+        "jlreq-law-branch:skip-second-column"
+    );
+    kani::cover!(
+        index == 5 && dest == Some(6),
+        "jlreq-law-branch:odd-page-break"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
+#[kani::proof]
+#[kani::unwind(2)]
+fn surplus_after_a_sidenote_moves_the_separator_against_the_body() {
+    let grid = PageGrid::new(8, 4, 3, 2).expect("two columns");
+    let plan = PagePlan::new(grid);
+    let space: i32 = kani::any();
+    kani::assume((0..=24).contains(&space));
+    let used: i32 = kani::any();
+    kani::assume((0..=3).contains(&used));
+    let at = PageSlot { ordinal: 2, used };
+    let left = plan.side_space(at, block_extent(space));
+    let wanted = space - 8 * used;
+    kani::assert(
+        left == (wanted >= 0).then_some(block_extent(wanted)),
+        "jlreq-law-assertion:put-only-the-surplus-after-the-notes",
+    );
+    kani::cover!(wanted < 0, "jlreq-law-branch:no-space-for-notes");
+    kani::cover!(wanted == 0, "jlreq-law-branch:fits-exactly");
+    kani::cover!(
+        used == 0 && wanted > 0,
+        "jlreq-law-branch:space-after-a-note-only-column"
+    );
+    kani::cover!(
+        used > 0 && wanted > 0,
+        "jlreq-law-branch:space-after-the-body-and-notes"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}
+
 fn two_sidenotes() -> PagePlan {
     let grid = PageGrid::new(8, 4, 3, 2).expect("grid");
     let mut plan = PagePlan::new(grid);
