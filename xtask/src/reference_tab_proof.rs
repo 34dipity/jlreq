@@ -2649,6 +2649,79 @@ mod tests {
             .expect("prove restored JSON order");
     }
 
+    fn racket_scalar_changes() -> [(&'static str, &'static str); 13] {
+        [
+            ("(<= (- end start) 20)", "(<= (- end start) 19)"),
+            ("(= end whole)", "(<= whole end)"),
+            (
+                "(substring text start end) 10",
+                "(substring text start end) 16",
+            ),
+            (
+                "-9223372036854775808 n 9223372036854775807",
+                "-9223372036854775807 n 9223372036854775807",
+            ),
+            ("(outside-integers? #t)", "(outside-integers? #f)"),
+            (
+                "(define (digit? character)\n  (char<=? #\\0 character #\\9)",
+                "(define (digit? character)\n  (char<=? #\\0 character #\\8)",
+            ),
+            (
+                "(= at start) (fail \"expected a digit\")",
+                "(= at 0) (fail \"expected a digit\")",
+            ),
+            ("(at? first '(#\\0))", "(at? start '(#\\0))"),
+            ("(at? fraction '(#\\e #\\E))", "(at? fraction '(#\\e))"),
+            ("(digits-end text (add1 whole))", "(digits-end text whole)"),
+            (
+                "(string=? (substring text start end) literal)",
+                "(string=? literal literal)",
+            ),
+            ("(values value end))", "(values value start))"),
+            (
+                "(define repeated-name? : (Parameterof Boolean) (make-parameter #f))",
+                "(define repeated-name? : (Parameterof Boolean) outside-integers?)",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler and Lean"]
+    fn the_expanded_reader_preserves_json_numbers_and_literal_boundaries() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-scalars").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/json.rkt");
+        let source = fs::read_to_string(&file).expect("JSON reader");
+        super::prepare_lean(project).expect("pinned Lean");
+        let extract = |mode| super::checked(project, "racket", &[frontend, mode]);
+        let original = extract("json").expect("expanded guard program");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        for (before, after) in racket_scalar_changes() {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change scalar");
+            assert!(
+                extract("json")
+                    .expect_err("unchecked scalar")
+                    .to_string()
+                    .contains("reference-tab-proof: reader expression differs"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore");
+        assert_eq!(extract("json").expect("restored program"), original);
+        let program = extract("decimal").expect("digit conversion bound");
+        assert_eq!(program, "decimal\t20\n");
+    }
+
     fn racket_frame_controls() -> [FramingChange; 9] {
         [
             (

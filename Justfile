@@ -733,6 +733,7 @@ racket-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_byte_loop_preserves_each_record_and_counter -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_json_reader_rejects_non_hexadecimal_escapes -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_parser_preserves_json_error_priority -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_reader_preserves_json_numbers_and_literal_boundaries -- --ignored --exact --nocapture
 
 # Check the Haskell source proofs and reject the changes made by the negative controls.
 haskell-proof:

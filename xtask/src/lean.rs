@@ -7535,6 +7535,43 @@ mod tests {
     }
 
     #[test]
+    fn conversion_bounds_cover_the_sign_and_both_endpoints() {
+        wire_rejects(&[(
+            "proofs/lean/Jlreq/Wire.lean",
+            &[
+                (
+                    "def racketWidth : Nat :=\n  20",
+                    "def racketWidth : Nat :=\n  19",
+                ),
+                (
+                    "digits.foldl (fun n c => 10 * n + (c.toNat - 48)) 0",
+                    "digits.foldl (fun n c => 16 * n + (c.toNat - 48)) 0",
+                ),
+                (
+                    "else if whole.length + (if countSign && negative then 1 else 0) ≤ limit then",
+                    "else if whole.length ≤ limit then",
+                ),
+                (
+                    "let z := if negative then -(n : Int) else (n : Int)\n    if -9223372036854775808",
+                    "let z := (n : Int)\n    if -9223372036854775808",
+                ),
+                (
+                    "z ≤ 9223372036854775807 then some z",
+                    "z < 9223372036854775807 then some z",
+                ),
+                (
+                    "match boundedInteger limit signed minus whole hasPoint hasPower",
+                    "match boundedInteger limit signed minus whole false false",
+                ),
+                (
+                    "let hasPower ← exponentPart rest",
+                    "let hasPower ← exponentPart []",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
