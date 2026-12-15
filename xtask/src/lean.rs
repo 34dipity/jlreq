@@ -8334,6 +8334,43 @@ mod tests {
     }
 
     #[test]
+    fn saved_paragraphs_bind_the_placement_and_line_checks() {
+        wire_rejects(&[(
+            "crates/jlreq-conformance/src/validation.rs",
+            &[
+                (
+                    "non_negative_i32(line.get(\"inline_extent\"),",
+                    "i32_value(line.get(\"inline_extent\"),",
+                ),
+                (
+                    "if side != \"before\" && side != \"after\"",
+                    "if side != \"before\" || side != \"after\"",
+                ),
+                (
+                    "origin.len() != 1 || !(origin.contains_key",
+                    "origin.len() == 1 || !(origin.contains_key",
+                ),
+                (
+                    "\"identity\", \"rotate-clockwise\", \"tate-chu-yoko\"",
+                    "\"identity\", \"rotate-counterclockwise\", \"tate-chu-yoko\"",
+                ),
+                (
+                    "non_negative_i32(placement.get(\"advance\"),",
+                    "i32_value(placement.get(\"advance\"),",
+                ),
+                (
+                    "non_empty_string(diagnostic.get(\"jlreq\"),",
+                    "string(diagnostic.get(\"jlreq\"),",
+                ),
+                (
+                    "if value.is_empty() {\n        Err(format!(\"{name} must not be empty\").into())",
+                    "if !value.is_empty() {\n        Err(format!(\"{name} must not be empty\").into())",
+                ),
+            ],
+        )]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");
