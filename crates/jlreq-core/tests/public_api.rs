@@ -4909,6 +4909,46 @@ fn page_sequence_turns_text_before_a_spanning_heading_and_resumes_below_it() {
 }
 
 #[test]
+fn page_sequence_balances_the_previous_page_when_a_full_span_would_end_at_the_foot() {
+    use jlreq_core::{BlockHeading, HeadingStart, PageGrid, PagePlan, SpanningHeading};
+    let grid = PageGrid::new(1_000, 4, 6, 3).expect("three columns");
+    let style = Style::default();
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let front = spanning_sample(mode, 10, Break::mandatory).expect("body");
+        let label = spanning_sample(mode, 2, Break::allowed).expect("label");
+        let body = spanning_sample(mode, 1, Break::mandatory).expect("text");
+        let blocks = [(&front, &style), (&label, &style), (&body, &style)];
+        for start in [HeadingStart::Auto, HeadingStart::Page, HeadingStart::Recto] {
+            let title = SpanningHeading::new(
+                BlockHeading::new(2).expect("two slots").with_start(start),
+                3,
+            )
+            .expect("all columns");
+            let plan = PagePlan::new(grid)
+                .with_spanning_heading(1, title)
+                .expect("title");
+            let pages = Composer::new()
+                .compose_page_sequence(&blocks, &plan)
+                .expect("move title");
+            let target = if start == HeadingStart::Recto { 3 } else { 2 };
+            assert_eq!(pages[1].positions()[0].page(), target);
+            assert_eq!(pages[2].positions()[0].page(), target);
+            let columns = pages[0]
+                .positions()
+                .iter()
+                .map(|p| p.column())
+                .collect::<Vec<_>>();
+            let expected = if mode == WritingMode::HorizontalTb {
+                [0, 0, 0, 0, 1, 1, 1, 1, 2, 2]
+            } else {
+                [0, 0, 0, 0, 0, 0, 1, 1, 1, 1]
+            };
+            assert_eq!(columns, expected);
+        }
+    }
+}
+
+#[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
     let paragraph = Paragraph::builder(text, jlreq_core::InlineExtent::from_units(1_000))
