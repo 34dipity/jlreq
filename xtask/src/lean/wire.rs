@@ -121,6 +121,11 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("saved_column", "validate_columns"),
         ("saved_page", "validate_spreads"),
         ("saved_partition", "validate_spreads"),
+        ("saved_links", "continuation"),
+        ("fragment_flags", "validate_table"),
+        ("saved_table", "validate_table"),
+        ("saved_picture", "validate_figure"),
+        ("saved_object_row", "validate_document_rows"),
         ("script_choice", "script_position"),
         ("script_default", "script_position"),
         ("script_edges", "place_attached_run"),
@@ -4007,6 +4012,7 @@ fn recorded_fields(model: &Definitions, production: &str) -> Result<(), Error> {
     recorded_pages(model, production)?;
     continuous_result(model, production)?;
     page_partition(model, production)?;
+    recorded_objects(model, production)?;
     document_outcome(model, production)
 }
 
@@ -4105,46 +4111,6 @@ const RECORDED: &str = r#"fn read_anchor(value: &Value) -> Result<(&str, usize),
         non_empty_string(anchor.get("block_id"), "anchor block")?,
         offset(anchor.get("offset"), "anchor offset")?,
     ))
-}
-
-fn validate_table(value: &Value) -> Result<(), ValidationError> {
-    let data = object(value, "table")?;
-    only_fields(
-        data,
-        &[
-            "anchor",
-            "size",
-            "caption",
-            "header",
-            "rows",
-            "previous",
-            "next",
-            "leading_rule",
-            "trailing_rule",
-        ],
-        "table",
-    )?;
-    read_anchor(required(data, "anchor")?)?;
-    validate_size(required(data, "size")?)?;
-    let (start, _) = range(required(data, "rows")?, "table rows")?;
-    let previous = continuation(required(data, "previous")?)?;
-    let next = continuation(required(data, "next")?)?;
-    let flag = |name: &str| -> Result<bool, ValidationError> {
-        required(data, name)?
-            .as_bool()
-            .ok_or_else(|| "table flag must be boolean".into())
-    };
-    let caption = flag("caption")?;
-    flag("header")?;
-    let trailing = flag("trailing_rule")?;
-    if (start == 0) != previous.is_none()
-        || (start > 0 && caption)
-        || !flag("leading_rule")?
-        || (next.is_none() && !trailing)
-    {
-        return Err("inconsistent table fragment".into());
-    }
-    Ok(())
 }
 
 fn validate_figure(value: &Value) -> Result<(), ValidationError> {
@@ -4493,6 +4459,138 @@ pub(crate) fn expected_grid(
         if actual.as_ref().unwrap_or(&Value::Null) GRID dimensions {
             return Err("the expected grid differs from the request".into());
         }
+    }
+    Ok(())
+}"#;
+
+fn recorded_objects(model: &Definitions, production: &str) -> Result<(), Error> {
+    for operator in ["!", ""] {
+        if primitives(production, &TABLE_FRAGMENT.replace("NEGATE", operator)).is_ok() {
+            return model.check(&SAVED_OBJECTS.replace("NEGATE", operator));
+        }
+    }
+    Err(Error::Unsupported("the leading rule of a table fragment"))
+}
+
+const SAVED_OBJECTS: &str = r#"def savedMark (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("block_id",hasRuleText),("offset",savedOrdinal)]
+
+def savedLink (reader : SavedReader) : SavedCheck
+  | .null => true
+  | .array [a,b] =>
+    match reader with
+    | .ocaml => match a,b with
+      | .number page,.number column => decide (page ≥ 0) && decide (column ≥ 0)
+      | _,_ => false
+    | .racket => savedOrdinal a && savedOrdinal b && (savedOrdinal a && savedOrdinal b)
+    | _ => savedOrdinal a && savedOrdinal b
+  | _ => false
+
+def savedFlag : SavedCheck
+  | .truth _ => true
+  | _ => false
+
+def rustMissingRule (leading : Bool) : Bool :=
+  NEGATEleading
+
+def leadingRule (reader : SavedReader) (leading : Bool) : Bool :=
+  match reader with
+  | .rust => !rustMissingRule leading
+  | _ => leading
+
+def firstFragment (reader : SavedReader) (first : Bool) (a : Int) : Bool :=
+  match reader with
+  | .rust => !(decide (a = 0) != first)
+  | .haskell | .ocaml => decide (a > 0) == !first
+  | .racket => first == decide (a = 0)
+  | .spec => decide (a = 0) == first
+
+def trailingRule (reader : SavedReader) (last flag : Bool) : Bool :=
+  match reader with
+  | .rust => !(last && !flag)
+  | .haskell => if last then flag else true
+  | _ => !last || flag
+
+def tableFlags (reader : SavedReader) (first last caption leading trailing : Bool) (start : Int) : Bool :=
+  let allowed := match reader with
+    | .rust => !(decide (start > 0) && caption)
+    | .haskell => if !first then !caption else true
+    | _ => first || !caption
+  firstFragment reader first start && allowed && leadingRule reader leading && trailingRule reader last trailing
+
+def linkedRules (reader : SavedReader) : SavedCheck
+  | .object fields =>
+    let first := ((memberValue "previous" fields).map savedNull).getD false
+    let last := ((memberValue "next" fields).map savedNull).getD false
+    match memberValue "rows" fields, memberValue "caption" fields,
+      memberValue "leading_rule" fields, memberValue "trailing_rule" fields with
+    | some (.array [.number start,_]),some (.truth caption),some (.truth leading),some (.truth trailing) =>
+      if 0 ≤ start then tableFlags reader first last caption leading trailing start else false
+    | _,_,_,_ => false
+  | _ => false
+
+def savedTable (reader : SavedReader) (value : JsonDatum) : Bool :=
+  savedRecord reader [("anchor",savedMark reader),("size",savedSize reader),
+    ("rows",savedRange reader .run),("previous",savedLink reader),("next",savedLink reader),
+    ("caption",savedFlag),("header",savedFlag),("leading_rule",savedFlag),("trailing_rule",savedFlag)]
+    value && linkedRules reader value
+
+def savedPicture (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("anchor",savedMark reader),("size",savedSize reader),
+    ("placement",savedChoice ["after-reference","column-foot","next-column","inline-start","inline-end"])]
+
+def savedPosition (reader : SavedReader) : List (String × SavedCheck) :=
+  [("block_id",hasRuleText),("page",savedOrdinal),("column",savedOrdinal),
+   ("x",savedMeasure reader .extent),("y",savedMeasure reader .extent)]
+
+def savedPresent (name : String) : SavedCheck
+  | .object fields => (memberValue name fields).isSome
+  | _ => false
+
+def savedObjectRow (reader : SavedReader) (value : JsonDatum) : Bool :=
+  let table := savedRecord reader (("table",savedTable reader) :: savedPosition reader) value
+  let picture := savedRecord reader (("illustration",savedPicture reader) :: savedPosition reader) value
+  match reader with
+  | .haskell | .racket => if savedPresent "illustration" value then picture else table
+  | .rust | .ocaml => if savedPresent "table" value then table else picture
+  | .spec => table || picture"#;
+
+const TABLE_FRAGMENT: &str = r#"fn validate_table(value: &Value) -> Result<(), ValidationError> {
+    let data = object(value, "table")?;
+    only_fields(
+        data,
+        &[
+            "anchor",
+            "size",
+            "caption",
+            "header",
+            "rows",
+            "previous",
+            "next",
+            "leading_rule",
+            "trailing_rule",
+        ],
+        "table",
+    )?;
+    read_anchor(required(data, "anchor")?)?;
+    validate_size(required(data, "size")?)?;
+    let (start, _) = range(required(data, "rows")?, "table rows")?;
+    let previous = continuation(required(data, "previous")?)?;
+    let next = continuation(required(data, "next")?)?;
+    let flag = |name: &str| -> Result<bool, ValidationError> {
+        required(data, name)?
+            .as_bool()
+            .ok_or_else(|| "table flag must be boolean".into())
+    };
+    let caption = flag("caption")?;
+    flag("header")?;
+    let trailing = flag("trailing_rule")?;
+    if (start == 0) != previous.is_none()
+        || (start > 0 && caption)
+        || NEGATEflag("leading_rule")?
+        || (next.is_none() && !trailing)
+    {
+        return Err("inconsistent table fragment".into());
     }
     Ok(())
 }"#;

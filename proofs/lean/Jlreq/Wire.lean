@@ -6679,4 +6679,254 @@ private theorem saved_partition_witness :
     savedPartition .racket [singleSpread] [singleRow] = savedPartition .spec [singleSpread] [singleRow] :=
   saved_partition .racket [singleSpread] [singleRow]
 
+/-- A document attachment identifies the start of a cluster in the named block. -/
+def savedMark (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("block_id",hasRuleText),("offset",savedOrdinal)]
+
+/-- A mark requires two distinct keys and a nonnegative byte position. -/
+private theorem same_mark (reader : SavedReader) : savedMark reader = savedMark .spec := by
+  funext value
+  exact saved_fields reader _ value (by decide)
+
+/-- A continuation is absent or gives two independent ordinals for the page and column. -/
+def savedLink (reader : SavedReader) : SavedCheck
+  | .null => true
+  | .array [a,b] =>
+    match reader with
+    | .ocaml => match a,b with
+      | .number page,.number column => decide (page ≥ 0) && decide (column ≥ 0)
+      | _,_ => false
+    | .racket => savedOrdinal a && savedOrdinal b && (savedOrdinal a && savedOrdinal b)
+    | _ => savedOrdinal a && savedOrdinal b
+  | _ => false
+
+/-- Neither ordinal imposes a bound on the other. -/
+theorem saved_links (reader : SavedReader) (value : JsonDatum) :
+    savedLink reader value = savedLink .spec value := by
+  cases value <;> try rfl
+  rename_i entries
+  match entries with
+  | [a,b] => cases reader <;> cases a <;> cases b <;> simp [savedLink,savedOrdinal]
+  | [] | [_] | _ :: _ :: _ :: _ => rfl
+
+/-- Page three, column zero is a valid backward link. -/
+private theorem saved_links_witness :
+    savedLink .ocaml (.array [.number 3,.number 0]) = savedLink .spec (.array [.number 3,.number 0]) :=
+  saved_links .ocaml (.array [.number 3,.number 0])
+
+/-- All links use the same nullable pair, including links between note fragments. -/
+private theorem same_link (reader : SavedReader) : savedLink reader = savedLink .spec := by
+  funext value
+  exact saved_links reader value
+
+/-- Each flag must be present even when either truth value is legal. -/
+def savedFlag : SavedCheck
+  | .truth _ => true
+  | _ => false
+
+/-- Rust rejects the absence of a rule at the leading edge of any table fragment. -/
+def rustMissingRule (leading : Bool) : Bool :=
+  !leading
+
+/-- Test the flag by the selected implementation. -/
+def leadingRule (reader : SavedReader) (leading : Bool) : Bool :=
+  match reader with
+  | .rust => !rustMissingRule leading
+  | _ => leading
+
+/-- A missing leading rule invalidates even an interior fragment. -/
+private theorem same_leading (reader : SavedReader) (leading : Bool) :
+    leadingRule reader leading = leading := by
+  cases reader <;> cases leading <;> decide
+
+/-- Match the first row of the fragment against the presence of a predecessor. -/
+def firstFragment (reader : SavedReader) (first : Bool) (a : Int) : Bool :=
+  match reader with
+  | .rust => !(decide (a = 0) != first)
+  | .haskell | .ocaml => decide (a > 0) == !first
+  | .racket => first == decide (a = 0)
+  | .spec => decide (a = 0) == first
+
+/-- The final fragment always carries its trailing rule. -/
+def trailingRule (reader : SavedReader) (last flag : Bool) : Bool :=
+  match reader with
+  | .rust => !(last && !flag)
+  | .haskell => if last then flag else true
+  | _ => !last || flag
+
+/-- Only the first fragment may repeat the caption. -/
+def tableFlags (reader : SavedReader) (first last caption leading trailing : Bool) (start : Int) : Bool :=
+  let allowed := match reader with
+    | .rust => !(decide (start > 0) && caption)
+    | .haskell => if !first then !caption else true
+    | _ => first || !caption
+  firstFragment reader first start && allowed && leadingRule reader leading && trailingRule reader last trailing
+
+/-- A first row and no predecessor coincide, the caption stays first and the two edge rules are independent. -/
+theorem fragment_flags (reader : SavedReader) (first last caption leading trailing : Bool)
+    (start : Int) (nonnegative : 0 ≤ start) :
+    tableFlags reader first last caption leading trailing start =
+      ((decide (start = 0) == first) && (first || !caption) && leading && (!last || trailing)) := by
+  have more : decide (start > 0) = !decide (start = 0) := by
+    rw [Bool.eq_iff_iff,decide_eq_true_eq,Bool.not_eq_true',decide_eq_false_iff_not]
+    omega
+  unfold tableFlags
+  rw [same_leading]
+  cases reader <;> cases first <;> cases last <;>
+    simp [firstFragment,trailingRule,more] <;> grind
+
+/-- An interior fragment may omit the trailing rule even though the leading rule is mandatory. -/
+private theorem fragment_flags_witness :
+    tableFlags .rust false false false true false 2 =
+      ((decide ((2 : Int) = 0) == false) && (false || !false) && true && (!false || false)) :=
+  fragment_flags .rust false false false true false 2 (by decide)
+
+/-- Read the row interval and the flags together, after checking each member. -/
+def linkedRules (reader : SavedReader) : SavedCheck
+  | .object fields =>
+    let first := ((memberValue "previous" fields).map savedNull).getD false
+    let last := ((memberValue "next" fields).map savedNull).getD false
+    match memberValue "rows" fields, memberValue "caption" fields,
+      memberValue "leading_rule" fields, memberValue "trailing_rule" fields with
+    | some (.array [.number start,_]),some (.truth caption),some (.truth leading),some (.truth trailing) =>
+      if 0 ≤ start then tableFlags reader first last caption leading trailing start else false
+    | _,_,_,_ => false
+  | _ => false
+
+/-- The shape check and flag check reject the same malformed combinations. -/
+private theorem same_rules (reader : SavedReader) (value : JsonDatum) :
+    linkedRules reader value = linkedRules .spec value := by
+  cases value <;> try rfl
+  simp only [linkedRules]
+  split <;> try rfl
+  split <;> try rfl
+  rename_i h
+  rw [fragment_flags _ _ _ _ _ _ _ h,fragment_flags _ _ _ _ _ _ _ h]
+
+/-- A saved table carries its own size, reference, continuation addresses and four flags. -/
+def savedTable (reader : SavedReader) (value : JsonDatum) : Bool :=
+  savedRecord reader [("anchor",savedMark reader),("size",savedSize reader),
+    ("rows",savedRange reader .run),("previous",savedLink reader),("next",savedLink reader),
+    ("caption",savedFlag),("header",savedFlag),("leading_rule",savedFlag),("trailing_rule",savedFlag)]
+    value && linkedRules reader value
+
+/-- Table validation agrees for every decoded value, including incomplete fragments. -/
+theorem saved_table (reader : SavedReader) (value : JsonDatum) :
+    savedTable reader value = savedTable .spec value := by
+  unfold savedTable
+  rw [same_mark reader,same_size reader,same_range reader,same_link reader,same_rules reader]
+  exact congrArg (fun b => b && linkedRules .spec value) (saved_fields reader _ value (by decide))
+
+/-- A common reference for the picture and table examples. -/
+private def sampleAnchor : JsonDatum :=
+  .object [("block_id".toList,.text "p".toList),("offset".toList,.number 0)]
+
+/-- A square covering one cell. -/
+private def sampleSize : JsonDatum :=
+  .object [("inline".toList,.number 8),("block".toList,.number 8)]
+
+/-- The last fragment refers back to the previous page and omits its caption. -/
+private def finalFragment : JsonDatum :=
+  .object [("anchor".toList,sampleAnchor),("size".toList,sampleSize),
+    ("rows".toList,.array [.number 2,.number 3]),("previous".toList,.array [.number 3,.number 0]),
+    ("next".toList,.null),("caption".toList,.truth false),("header".toList,.truth true),
+    ("leading_rule".toList,.truth true),("trailing_rule".toList,.truth true)]
+
+/-- The flag check accepts the final fragment under either spelling. -/
+private theorem saved_table_witness : savedTable .rust finalFragment = savedTable .spec finalFragment :=
+  saved_table .rust finalFragment
+
+/-- An illustration carries a measured box and one of the five supported placements. -/
+def savedPicture (reader : SavedReader) : SavedCheck :=
+  savedRecord reader [("anchor",savedMark reader),("size",savedSize reader),
+    ("placement",savedChoice ["after-reference","column-foot","next-column","inline-start","inline-end"])]
+
+/-- The placement alternatives retain the same reference and dimensions in all four readers. -/
+theorem saved_picture (reader : SavedReader) (value : JsonDatum) :
+    savedPicture reader value = savedPicture .spec value := by
+  unfold savedPicture
+  rw [same_mark reader,same_size reader]
+  exact saved_fields reader _ value (by decide)
+
+/-- An illustration placed at the end of the inline axis. -/
+private def endPicture : JsonDatum :=
+  .object [("anchor".toList,sampleAnchor),("size".toList,sampleSize),
+    ("placement".toList,.text "inline-end".toList)]
+
+/-- The inline placement example has a measured size. -/
+private theorem saved_picture_witness :
+    savedPicture .racket endPicture = savedPicture .spec endPicture :=
+  saved_picture .racket endPicture
+
+/-- The spread partition checks the row address before the associated content. -/
+def savedPosition (reader : SavedReader) : List (String × SavedCheck) :=
+  [("block_id",hasRuleText),("page",savedOrdinal),("column",savedOrdinal),
+   ("x",savedMeasure reader .extent),("y",savedMeasure reader .extent)]
+
+/-- Both origins are nonnegative in the coordinate system of a page. -/
+private theorem same_position (reader : SavedReader) :
+    savedPosition reader = savedPosition .spec := by
+  unfold savedPosition
+  rw [same_measure reader]
+
+/-- A present member chooses a branch even when the associated data are malformed. -/
+def savedPresent (name : String) : SavedCheck
+  | .object fields => (memberValue name fields).isSome
+  | _ => false
+
+/-- A missing discriminator rules out its own branch, and its presence excludes the other branch. -/
+private theorem choose_field (name : String) (check : SavedCheck)
+    (rest other : List (String × SavedCheck)) (value : JsonDatum)
+    (unique : (savedNames other).Nodup) (outside : name.toList ∉ savedNames other) :
+    (if savedPresent name value then countedRecord ((name,check) :: rest) value else countedRecord other value) =
+      (countedRecord ((name,check) :: rest) value || countedRecord other value) := by
+  cases value <;> try rfl
+  rename_i fields
+  cases h : memberValue name fields with
+  | none => simp [countedRecord,savedPresent,savedMembers,h]
+  | some item =>
+    have excluded : countedRecord other (.object fields) = false := by
+      rw [← saved_fields .rust _ _ unique]
+      obtain ⟨field,mem,eq⟩ := List.mem_map.mp (found_key name fields item h)
+      apply Bool.eq_false_iff.mpr
+      intro holds
+      have only := (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp holds).1).2
+      have allowed := List.contains_iff_mem.mp (List.all_eq_true.mp only field mem)
+      exact outside (eq ▸ allowed)
+    simp [savedPresent,h,excluded]
+
+/-- The only extra member on an object row identifies the kind of attachment. -/
+def savedObjectRow (reader : SavedReader) (value : JsonDatum) : Bool :=
+  let table := savedRecord reader (("table",savedTable reader) :: savedPosition reader) value
+  let picture := savedRecord reader (("illustration",savedPicture reader) :: savedPosition reader) value
+  match reader with
+  | .haskell | .racket => if savedPresent "illustration" value then picture else table
+  | .rust | .ocaml => if savedPresent "table" value then table else picture
+  | .spec => table || picture
+
+/-- Visiting the two object alternatives in either order gives the same validation result. -/
+theorem saved_object_row (reader : SavedReader) (value : JsonDatum) :
+    savedObjectRow reader value = savedObjectRow .spec value := by
+  have tables : savedTable reader = savedTable .spec := funext (saved_table reader)
+  have pictures : savedPicture reader = savedPicture .spec := funext (saved_picture reader)
+  unfold savedObjectRow
+  simp only [tables,pictures,same_position reader]
+  rw [saved_fields reader _ value (by decide),saved_fields reader _ value (by decide)]
+  cases reader <;> try rfl
+  all_goals
+    first
+    | exact choose_field _ _ _ _ value (by decide) (by decide)
+    | exact (choose_field _ _ _ _ value (by decide) (by decide)).trans (Bool.or_comm _ _)
+
+/-- The illustration occupies the first column of the first page. -/
+private def pictureRow : JsonDatum :=
+  .object [("page".toList,.number 1),("column".toList,.number 0),
+    ("x".toList,.number 1),("y".toList,.number 0),("block_id".toList,.text "item".toList),
+    ("illustration".toList,endPicture)]
+
+/-- The illustration row does not need a text line. -/
+private theorem saved_object_row_witness :
+    savedObjectRow .haskell pictureRow = savedObjectRow .spec pictureRow :=
+  saved_object_row .haskell pictureRow
+
 end Jlreq.Wire

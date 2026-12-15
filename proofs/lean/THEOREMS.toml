@@ -3897,6 +3897,66 @@ vectors = "none"
 exported = true
 
 [[theorem]]
+name = "Jlreq.Wire.saved_links"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (value : JsonDatum) : savedLink reader value = savedLink .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.savedLink reader value) (Jlreq.Wire.savedLink Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.savedLink"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_links_witness"
+rust = "continuation"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.fragment_flags"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (first last caption leading trailing : Bool) (start : Int) (nonnegative : 0 ≤ start) : tableFlags reader first last caption leading trailing start = ((decide (start = 0) == first) && (first || !caption) && leading && (!last || trailing))"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (first last caption leading trailing : Bool) (start : Int) (nonnegative : @LE.le.{0} Int Int.instLEInt (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))) start), @Eq.{1} Bool (Jlreq.Wire.tableFlags reader first last caption leading trailing start) (Bool.and (Bool.and (Bool.and (@BEq.beq.{0} Bool (@instBEqOfDecidableEq.{0} Bool instDecidableEqBool) (@Decidable.decide (@Eq.{1} Int start (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0)))) (Int.instDecidableEq start (@OfNat.ofNat.{0} Int (nat_lit 0) (@instOfNat (nat_lit 0))))) first) (Bool.or first (Bool.not caption))) leading) (Bool.or (Bool.not last) trailing))"
+model = "Jlreq.Wire.tableFlags"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.fragment_flags_witness"
+rust = "validate_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_table"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (value : JsonDatum) : savedTable reader value = savedTable .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.savedTable reader value) (Jlreq.Wire.savedTable Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.savedTable"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_table_witness"
+rust = "validate_table"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_picture"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (value : JsonDatum) : savedPicture reader value = savedPicture .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.savedPicture reader value) (Jlreq.Wire.savedPicture Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.savedPicture"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_picture_witness"
+rust = "validate_figure"
+vectors = "none"
+exported = true
+
+[[theorem]]
+name = "Jlreq.Wire.saved_object_row"
+module = "Jlreq.Wire"
+statement = "(reader : SavedReader) (value : JsonDatum) : savedObjectRow reader value = savedObjectRow .spec value"
+type = "∀ (reader : Jlreq.Wire.SavedReader) (value : Jlreq.Wire.JsonDatum), @Eq.{1} Bool (Jlreq.Wire.savedObjectRow reader value) (Jlreq.Wire.savedObjectRow Jlreq.Wire.SavedReader.spec value)"
+model = "Jlreq.Wire.savedObjectRow"
+spec = "docs/design/conformance.md#measured-documents"
+witness = "Jlreq.Wire.saved_object_row_witness"
+rust = "validate_document_rows"
+vectors = "none"
+exported = true
+
+[[theorem]]
 name = "Jlreq.Contract.halfRoundedUp_ceil"
 module = "Jlreq.Contract.Basic"
 statement = "(v : Int) (h : 0 ≤ v) : v ≤ 2 * halfRoundedUp v ∧ 2 * halfRoundedUp v ≤ v + 1"
