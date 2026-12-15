@@ -722,6 +722,7 @@ haskell-reader-proof:
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_envelope_checks_the_complete_json_before_its_fields -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_parsers_preserve_json_productions_and_integer_bounds -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_envelope_keeps_each_field_and_dispatches_the_original_body -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib haskell_proof::tests::the_renamed_paragraph_checks_the_recorded_lines_and_refusals -- --ignored --exact --nocapture
 
 # Prove the OCaml byte loop and blank guard with changed limits, delimiters, and whitespace as controls.
 ocaml-reader-proof:

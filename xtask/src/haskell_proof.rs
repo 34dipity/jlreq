@@ -2525,6 +2525,103 @@ mod tests {
             .expect("prove the restored assertion");
     }
 
+    fn recorded_paragraph_changes() -> [(&'static str, &'static str); 14] {
+        [
+            (
+                "(\"inline_extent\", isRight . nonNegative)",
+                "(\"inline_extent\", isRight . positive)",
+            ),
+            (
+                "length fields == length checks",
+                "length fields /= length checks",
+            ),
+            (
+                "maybe False check (lookup key fields)",
+                "maybe True check (lookup key fields)",
+            ),
+            ("all check items", "any check items"),
+            (
+                "0 <= start && start <= stop && relation start stop",
+                "0 < start && start <= stop && relation start stop",
+            ),
+            (
+                "suiteOrdinal (Number number) = number >= 0",
+                "suiteOrdinal (Number number) = number > 0",
+            ),
+            (
+                "(\"advance\", isRight . nonNegative)",
+                "(\"advance\", isRight . positive)",
+            ),
+            (
+                "if repeatedMark then (==) else (<)",
+                "if repeatedMark then (<) else (==)",
+            ),
+            (
+                "symbol == Null || isRight (scalarValue symbol)",
+                "symbol == Null && isRight (scalarValue symbol)",
+            ),
+            (
+                "(\"side\",oneOfNames [\"before\",\"after\"])",
+                "(\"side\",oneOfNames [\"before\",\"above\"])",
+            ),
+            (
+                "(\"range\",\\value -> value == Null || orderedOffsets (<) value)",
+                "(\"range\",\\value -> value == Null || orderedOffsets (<=) value)",
+            ),
+            (
+                "(\"range\",orderedOffsets (<=)) ])] value",
+                "(\"range\",orderedOffsets (<)) ])] value",
+            ),
+            (
+                "integer low high (Number value) | low <= value && value <= high",
+                "integer low high (Number value) | low < value && value <= high",
+            ),
+            (
+                "scalarValue (StringValue [c]) | scalar c",
+                "scalarValue (StringValue (c:_)) | scalar c",
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "uses the pinned GHC frontend on a private protocol snapshot"]
+    fn the_renamed_paragraph_checks_the_recorded_lines_and_refusals() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("haskell-paragraph").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production sources");
+        super::prepare(project).expect("compiler and Lean");
+        let libdir = super::checked(project, "ghc", &["--print-libdir"]).expect("GHC library");
+        let extract = |mode| super::checked(project, "./frontend", &[libdir.trim(), "load", mode]);
+        let file = project.join(super::module_path("Protocol"));
+        let source = fs::read_to_string(&file).expect("paragraph reader");
+        let original = extract("json").expect("production decoder");
+        assert_eq!(original, "json\t127\t1\t2\n");
+        let changes = recorded_paragraph_changes();
+        for (before, after) in changes {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            assert!(
+                extract("json")
+                    .expect_err("unverified recorded predicate")
+                    .to_string()
+                    .contains("reader:"),
+                "{after}"
+            );
+        }
+        write::file(&file, source.as_bytes()).expect("restore reader");
+        assert_eq!(extract("json").expect("restored decoder"), original);
+        let width = extract("line-width").expect("width predicate");
+        assert_eq!(width, "line-width\t0\n");
+        let (before, after) = changes[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("exclude zero");
+        let flipped = extract("line-width").expect("positive width");
+        assert_eq!(flipped, "line-width\t1\n");
+        write::file(&file, source.as_bytes()).expect("restore width");
+        let restored = extract("line-width").expect("restored predicate");
+        assert_eq!(restored, width);
+    }
+
     fn json_traversal_changes() -> [(&'static str, &'static str); 9] {
         [
             (
