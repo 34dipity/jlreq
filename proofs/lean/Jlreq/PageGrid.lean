@@ -1673,4 +1673,47 @@ def columnRun (column boundary : Nat) : List (Nat × Nat × Nat) → Nat
     min (if column < start then start else boundary)
       (min (if column < stop then stop else boundary) (columnRun column boundary rest))
 
+/-- A row fits below every active heading exactly when it reaches the highest occupied edge. -/
+theorem reserved_row (column row : Nat) (walls : List (Nat × Nat × Nat)) :
+    reservedRow column walls ≤ row ↔
+      (walls.all fun w => decide (column < w.1 ∨ w.2.1 ≤ column ∨ w.2.2 ≤ row)) = true := by
+  induction walls with
+  | nil => simp [reservedRow]
+  | cons w rest ih =>
+    rcases w with ⟨a,b,h⟩
+    simp only [reservedRow, List.all_cons, Bool.and_eq_true, decide_eq_true_eq]
+    have bound (x y z : Nat) : max x y ≤ z ↔ x ≤ z ∧ y ≤ z := by omega
+    split <;> simp only [bound, ih] <;> grind
+
+/-- Skipping to a later edge never passes a column with more room. -/
+theorem column_run (column boundary here : Nat) (walls : List (Nat × Nat × Nat))
+    (page : column < boundary) (after : column ≤ here) :
+    column < columnRun column boundary walls ∧ columnRun column boundary walls ≤ boundary ∧
+      (columnRun column boundary walls ≤ here ∨
+        reservedRow here walls = reservedRow column walls) := by
+  induction walls with
+  | nil => simp [columnRun, reservedRow, page]
+  | cons w rest ih =>
+    rcases w with ⟨a,b,h⟩
+    simp only [columnRun, reservedRow]
+    split <;> split <;> refine ⟨by omega, by omega, ?_⟩
+    all_goals
+      by_cases endReached : columnRun column boundary rest ≤ here
+      · exact Or.inl (by omega)
+      rw [ih.2.2.resolve_left endReached]
+      split <;> split <;> first | exact Or.inr rfl | omega
+
+/-- The two overlapping headings leave three occupied rows in the second column. -/
+private theorem reserved_row_witness :
+    reservedRow 1 [(0,7,2),(1,4,3)] ≤ 3 ↔
+      ([(0,7,2),(1,4,3)].all fun w => decide (1 < w.1 ∨ w.2.1 ≤ 1 ∨ w.2.2 ≤ 3)) = true :=
+  reserved_row 1 3 [(0,7,2),(1,4,3)]
+
+/-- The fourth column has the same free rows as the second. -/
+private theorem column_run_witness :
+    1 < columnRun 1 8 [(0,7,2),(1,4,3)] ∧ columnRun 1 8 [(0,7,2),(1,4,3)] ≤ 8 ∧
+      (columnRun 1 8 [(0,7,2),(1,4,3)] ≤ 3 ∨
+        reservedRow 3 [(0,7,2),(1,4,3)] = reservedRow 1 [(0,7,2),(1,4,3)]) :=
+  column_run 1 8 3 [(0,7,2),(1,4,3)] (by decide) (by decide)
+
 end Jlreq.PageGrid

@@ -462,7 +462,19 @@ def futureStart (lines last col used : Nat) : Nat :=
   min (if used < lines - used then col - 1 else col) last
 
 def keepColumn (first last start column : Nat) : Bool :=
-  decide (first ≤ column) && decide (start MEMBER min column last)";
+  decide (first ≤ column) && decide (start MEMBER min column last)
+
+def reservedRow (column : Nat) : List (Nat × Nat × Nat) → Nat
+  | [] => 0
+  | (start,stop,height) :: rest =>
+    if start ≤ column ∧ column < stop then max height (reservedRow column rest)
+    else reservedRow column rest
+
+def columnRun (column boundary : Nat) : List (Nat × Nat × Nat) → Nat
+  | [] => boundary
+  | (start,stop,_) :: rest =>
+    min (if column < start then start else boundary)
+      (min (if column < stop then stop else boundary) (columnRun column boundary rest))";
 
 fn spanning_column(tree: &Tree) -> Result<(), Error> {
     let source = required(tree, "crates/jlreq-core/src/region/grid/spanning.rs")?;
