@@ -36,6 +36,7 @@ pub(crate) enum Reader {
     OcamlWidth,
     OcamlPair,
     OcamlLine,
+    OcamlHeading,
     OcamlSymbol,
     RacketJson,
     RacketWidth,
@@ -71,6 +72,12 @@ const OCAML_SYMBOL: (&str, &str, &str) = (
     "symbol-bound",
     "def ocamlComplete (width size : Nat) : Bool :=\n",
     "private theorem ocaml_span ",
+);
+
+const OCAML_HEADING: (&str, &str, &str) = (
+    "heading-start",
+    "def ocamlWholeHeading (start : Int) : Bool :=\n",
+    "theorem refusal_endpoints ",
 );
 
 const OCAML_LINE: (&str, &str, &str) = (
@@ -174,6 +181,7 @@ impl Reader {
             Self::HaskellHeading => HASKELL_HEADING,
             Self::OcamlPair => OCAML_PAIR,
             Self::OcamlLine => OCAML_LINE,
+            Self::OcamlHeading => OCAML_HEADING,
             Self::OcamlSymbol => OCAML_SYMBOL,
             Self::RacketPair => RACKET_PAIR,
             Self::RacketLine => RACKET_LINE,
@@ -248,6 +256,7 @@ impl Reader {
             | Self::HaskellHeading
             | Self::OcamlPair
             | Self::OcamlLine
+            | Self::OcamlHeading
             | Self::OcamlSymbol
             | Self::RacketPair
             | Self::RacketLine
@@ -303,7 +312,7 @@ impl Reader {
                     .map_err(|error| invalid(error.to_string()))?;
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
             },
-            Self::HaskellHeading => heading_test(&values)?,
+            Self::HaskellHeading | Self::OcamlHeading => heading_test(&values)?,
             Self::OcamlSymbol => symbol_test(&values)?,
             Self::HaskellLine | Self::OcamlLine | Self::RacketLine => extent_test(&values)?,
             Self::HaskellPair | Self::OcamlPair | Self::RacketPair => metadata_test(self, &values)?,
@@ -355,7 +364,7 @@ impl Reader {
 
     fn counterexample(self, report: &str) -> bool {
         match self {
-            Self::HaskellHeading => {
+            Self::HaskellHeading | Self::OcamlHeading => {
                 report.contains("omega could not prove the goal")
                     && report.contains("a possible counterexample")
             },

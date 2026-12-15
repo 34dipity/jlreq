@@ -4630,10 +4630,13 @@ def haskellRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
   | .heading => decide (0 ≤ a) && decide (a ≤ b) && haskellWholeHeading a
   | _ => decide (0 ≤ a) && decide (a ≤ b) && refusalSpan kind a b
 
+def ocamlWholeHeading (start : Int) : Bool :=
+  start == 0
+
 def ocamlRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=
   decide (a ≥ 0) &&
     match kind with
-    | .heading => a == 0 && decide (b ≥ 0)
+    | .heading => ocamlWholeHeading a && decide (b ≥ 0)
     | _ => refusalSpan kind a b
 
 def racketRefusalBounds (kind : RefusalClass) (a b : Int) : Bool :=

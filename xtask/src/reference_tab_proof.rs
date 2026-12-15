@@ -2825,7 +2825,7 @@ mod tests {
             ),
             (
                 "count value 1; refusal refused",
-                "count value 1; paragraph refused",
+                "count value 1; paragraph refused || refusal refused",
             ),
             ("with Bad_record -> false", "with Bad_record -> true"),
             (
@@ -2902,25 +2902,37 @@ mod tests {
         for (before, after) in changes {
             assert_eq!(source.matches(before).count(), 1, "{before}");
             write::file(&file, source.replace(before, after).as_bytes()).expect("change predicate");
+            let error = extract("json").expect_err("unverified recorded predicate");
             assert!(
-                extract("json")
-                    .expect_err("unverified recorded predicate")
-                    .to_string()
-                    .contains("Failure(\"reader:"),
-                "{after}"
+                error.to_string().contains("Failure(\"reader:"),
+                "{after}: {error}"
             );
         }
         write::file(&file, source.as_bytes()).expect("restore reader");
         assert_eq!(extract("json").expect("restored decoder"), original);
+        let heading_reader = crate::reader_proof::Reader::OcamlHeading;
         let heading = extract("heading-start").expect("heading start comparison");
         assert_eq!(heading, "heading-start\t0\n");
+        heading_reader
+            .check(project, &heading, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the heading predicate");
         let (before, after) = changes[0];
         write::file(&file, source.replace(before, after).as_bytes()).expect("reverse start");
         let flipped = extract("heading-start").expect("reversed heading");
         assert_eq!(flipped, "heading-start\t1\n");
+        heading_reader
+            .check(
+                project,
+                &flipped,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("reject the reversed heading predicate");
         write::file(&file, source.as_bytes()).expect("restore heading");
         let restored = extract("heading-start").expect("restored predicate");
         assert_eq!(restored, heading);
+        heading_reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove the restored predicate");
     }
 
     #[test]

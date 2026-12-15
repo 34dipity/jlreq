@@ -1314,6 +1314,7 @@ module Reader = struct
       | Patterns of form list
       | Tuple of form list
       | Unpack of form * form * form
+      | Record_error of Uid.t
       | Handle of Uid.t * form * form
       | Failure_text of string
       | Comparison of form * form * bool option ref
@@ -1436,6 +1437,7 @@ module Reader = struct
       | Number n,Texp_constant (Const_int m) -> check (n = m)
       | Wide n,Texp_constant (Const_int64 m) -> check (n = m)
       | External uid,_ -> check (called uid actual)
+      | Record_error uid,Texp_construct (_,ctor,[]) -> check (Uid.equal uid ctor.cstr_uid)
       | Extent lower,Texp_ident _ ->
           check (Option.is_none !lower);
           let positive = references (List.assoc "positive" env) actual in
@@ -1728,9 +1730,15 @@ module Reader = struct
           when Ident.name id = "Expected" -> Some body
         | _ -> None) (implementation info).str_items in
       match modules with
-      | [body] -> List.concat_map (fun item -> match item.str_desc with
-          | Tstr_value (Nonrecursive,bindings) -> bindings
-          | _ -> []) body.str_items
+      | [body] ->
+          let errors = List.filter_map (fun item -> match item.str_desc with
+            | Tstr_exception {tyexn_constructor=ext;_} when Ident.name ext.ext_id = "Bad_record" ->
+                Some ext.ext_type.Types.ext_uid
+            | _ -> None) body.str_items in
+          let bindings = List.concat_map (fun item -> match item.str_desc with
+            | Tstr_value (Nonrecursive,bindings) -> bindings
+            | _ -> []) body.str_items in
+          (match errors with [bad] -> bindings,bad | _ -> refuse "reader record exception differs")
       | _ -> refuse "reader expected response module differs"
 
     let member key args = Exposed (exported json key,args)
@@ -1838,6 +1846,67 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         binary "||" (closed ["refusal",refusal] [value]) accepted)));
       match !lower with Some positive -> positive | None -> refuse "missing line width"
 
+    (** Match the raised exception to the handler on the document response path. *)
+    let refusal_dispatch ctx env definitions bad =
+      let binding = named_binding definitions "document" in
+      match binding.vb_expr.exp_desc with
+      | Texp_function (params,Tfunction_body {exp_desc=Texp_try
+          ({exp_desc=Texp_match (input,[present;missing],[],Total);_},
+           [{c_guard=None;c_lhs={pat_desc=Tpat_construct (_,ctor,[],None);_};c_rhs=handler;_}],[]);_})
+        when Uid.equal ctor.cstr_uid bad ->
+          let value = Name "value" and refused = Name "refused" in
+          let local = parameters ctx env [Name "matches_grid";value] params in
+          read ctx local (member "member" [Text "refusal";value]) input;
+          let response = Local ("count",[value;Number 1]) >> Local ("refusal",[refused]) in
+          read_case ctx local (case (some refused) response) present;
+          ignore (case_env ctx local none missing);
+          check (Option.is_none missing.c_guard);
+          read ctx local falsehood handler
+      | _ -> refuse "reader refusal dispatch differs"
+
+    (** Follow both integer projections and the typed record accessors used on every error path. *)
+    let refusal_access verify bad =
+      let obj = Name "obj" and key = Name "key" and value = Name "value" and total = Name "total" in
+      let condition = Name "condition" and stop = Standard (["raise"],[Record_error bad]) in
+      let get field = Local ("get",[field]) in
+      let require test = Local ("require",[test]) in
+      verify "require" (Closure ([condition],when_ (Standard (["not"],[condition])) stop));
+      verify "get" (Function_cases [some value,value;none,stop]);
+      verify "field" (Closure ([obj;key],get (member "member" [key;obj])));
+      verify "values" (Closure ([obj;key],get (member "array_value" [Local ("field",[obj;key])])));
+      verify "name" (Closure ([obj;key],get (member "member_string" [key;obj])));
+      let keys = Standard (["List";"length"],[member "names" [obj]]) in
+      verify "count" (Closure ([obj;total],require (eq keys total)));
+      let a = Name "a" and b = Name "b" and integer n = get (member "integer_value" [n]) in
+      verify "pair" (Closure ([obj;key],Cases (Local ("values",[obj;key]),
+        [case (entries [a;b] empty) (Pair (integer a,integer b));case Any stop])))
+
+    (** Preserve the code groups and both offset tests, including an empty heading. *)
+    let document_refusal ctx definitions bad =
+      let env = bindings_for definitions
+        ["text";"require";"get";"field";"values";"name";"count";"pair";"refusal"] in
+      let verify = inspect ctx env definitions in
+      refusal_dispatch ctx env definitions bad;
+      refusal_access verify bad;
+      let item = Name "item" and first = Name "first" and last = Name "last" in
+      let compare_start = ref None and zero = Wide 0L in
+      let set names = Patterns (List.map (fun key -> Text key) names) in
+      let passage = set ["layout.footnote-does-not-fit";"layout.sidenote-does-not-fit";"layout.line-does-not-fit"] in
+      let object_code = set ["layout.table-does-not-fit";"layout.illustration-does-not-fit";"layout.label-does-not-fit"] in
+      let heading = both (Comparison (first,zero,compare_start)) (binary ">=" last zero) in
+      let limits = Cases (Local ("name",[item;Text "code"]),
+        [case (Text "input.break-inside-construct") (binary "<=" first last);
+         case (Text "layout.heading-does-not-fit") heading;
+         case passage (less first last);
+         case object_code (both (eq first zero) (eq last zero));
+         case Any falsehood]) in
+      let label = Local ("text",[Local ("field",[item;Text "block_id"])]) in
+      let endpoints = Unpack (Tuple [first;last],Local ("pair",[item;Text "range"]),
+                               Local ("require",[binary ">=" first zero]) >> limits) in
+      verify "refusal" (Closure ([item],Local ("count",[item;Number 3]) >>
+        (Local ("require",[label]) >> endpoints)));
+      match !compare_start with Some reversed -> reversed | None -> refuse "missing heading comparison"
+
     let suite definitions name args =
       match (named_binding definitions name).vb_pat.pat_desc with
       | Tpat_var (_,_,uid) -> Exposed (uid,args)
@@ -1926,9 +1995,10 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
     let envelope info protocol_info decoding =
       let ctx = { datum = type_path info "t"; cursor = type_path info "reader"; width = None } in
       members ctx (native_bindings info);
-      let expected = expected_bindings protocol_info in
+      let expected,bad = expected_bindings protocol_info in
       labels ctx expected;
       let positive = paragraph ctx expected in
+      let reversed = document_refusal ctx expected bad in
       let unequal = symbol_bound ctx decoding in
       let bindings = native_bindings protocol_info in
       let literals = ["protocol","jlreq.conformance/1"; "document_protocol","jlreq.conformance/2";
@@ -1943,7 +2013,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
           check (integer start = 1);
           let scope = ("number",variable at) :: ("envelope",variable input) :: env in
           read ctx scope expression body;
-          (match !choice with Some mismatch -> mismatch,positive,unequal | None -> refuse "missing metadata guard")
+          (match !choice with Some mismatch -> mismatch,positive,unequal,reversed | None -> refuse "missing metadata guard")
       | _ -> refuse "reader request parameters differ"
 
     let digit_width info bindings =
@@ -1997,7 +2067,7 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
         | _ -> refuse "reader JSON value differs")
     | _ -> refuse "reader syntax handler differs"
 
-  let json_order info mode (paired,positive,unequal) =
+  let json_order info mode (paired,positive,unequal,reversed) =
     let bindings = native_bindings info in
     let width = Grammar.digit_width info bindings in
     let local key = variable (named_binding bindings key).vb_pat in
@@ -2024,6 +2094,9 @@ let entries items tail = List.fold_right (fun item rest -> Tag ("::",[item;rest]
             let order = List.map (json_guard fail number cursor) [a;b] in
             check (List.sort String.compare order = ["1";"2"]);
             (match mode with
+            | "heading-start" when paired && not positive && not unequal && limit = 127 && width = 20 && order = ["1";"2"] ->
+                Printf.printf "heading-start\t%d\n" (Bool.to_int reversed)
+            | _ when reversed -> refuse "reader heading comparison differs"
             | "symbol-bound" when paired && not positive && limit = 127 && width = 20 && order = ["1";"2"] ->
                 Printf.printf "symbol-bound\t%d\n" (Bool.to_int unequal)
             | _ when unequal -> refuse "reader symbol length differs"
@@ -2079,7 +2152,7 @@ let main () =
     ruby_helpers helper source model model_source layout layout_source
   | [_; "framing"] ->
     (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
-  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound") as mode] ->
+  | [_; ("reader" | "json" | "decimal" | "metadata" | "line-width" | "symbol-bound" | "heading-start") as mode] ->
     (try Reader.run mode with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
     dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"
