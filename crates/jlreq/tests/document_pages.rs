@@ -60,6 +60,130 @@ fn the_page_format_uses_the_same_physical_units_as_text() -> Result<(), FixtureE
 }
 
 #[test]
+fn spanning_headings_save_a_requested_start_and_reject_incomplete_fields()
+-> Result<(), FixtureError> {
+    use jlreq::{BlockHeading, SpanningHeading};
+    let fonts = fonts()?;
+    let title = BlockHeading::new(2).map_err(jlreq::LayoutError::from)?;
+    let span = SpanningHeading::new(title, 2)
+        .and_then(|s| s.with_first_column(1))
+        .map_err(jlreq::LayoutError::from)?;
+    let mut builder = DocumentBuilder::new("前\n題\n後");
+    builder.spanning_heading("section", 4..7, span)?;
+    let doc = builder.build()?;
+    let grid = PageFormat::try_new(16.0, 4, 8, 3)?;
+    let options = LayoutOptions::for_pages(grid);
+    let saved = jlreq::replay::write(&doc, &options, &fonts);
+    let fields = "line-span=2 column-span=2 first-column=1";
+    ensure!(saved.contains(fields), "{saved}");
+    let bundle = jlreq::replay::read(&saved)?;
+    ensure_eq!(bundle.document(), &doc);
+    let layout = bundle.replay(&fonts)?;
+    ensure_eq!(
+        layout
+            .block_for_line(1)
+            .and_then(jlreq::DocumentBlock::heading),
+        Some(title)
+    );
+    ensure_eq!(
+        layout
+            .block_for_line(1)
+            .and_then(jlreq::DocumentBlock::spanning_heading),
+        Some(span)
+    );
+    ensure_eq!(
+        layout
+            .page_for_line(1)
+            .and_then(|p| p.columns().iter().find(|col| col.lines().contains(&1)))
+            .map(jlreq::PageColumn::index),
+        Some(1)
+    );
+    ensure!(jlreq::verify::inspect(&layout).is_sound());
+    for bad in [
+        "line-span=2 first-column=0",
+        "line-span=2 column-span=1",
+        "line-span=2 column-span=2 first-column=-1",
+        "column-span=2",
+        "heading=cut-in column-span=2",
+    ] {
+        ensure!(
+            jlreq::replay::read(&saved.replace(fields, bad)).is_err(),
+            "{bad}"
+        );
+    }
+    let outside = jlreq::replay::read(&saved.replace("first-column=1", "first-column=2"))?;
+    ensure!(outside.replay(&fonts).is_err());
+    Ok(())
+}
+
+#[test]
+fn spanning_headings_keep_source_order_when_page_columns_interleave() -> Result<(), FixtureError> {
+    use jlreq::BlockHeading;
+    let fonts = fonts()?;
+    let grid = PageFormat::try_new(16.0, 4, 8, 3)?.with_gaps(0.0, 16.0)?;
+    let mut builder =
+        DocumentBuilder::new("日\n日\n日\n日\n日\n日\n日\n見出見出見出見出見出見出\n後");
+    builder
+        .heading(
+            "title",
+            28..64,
+            BlockHeading::new(2).map_err(jlreq::LayoutError::from)?,
+        )?
+        .paragraph("after", 65..68)?;
+    let document = builder.build()?;
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let options = LayoutOptions::for_pages(grid).with_writing_mode(mode);
+        let save = jlreq::replay::write(&document, &options, &fonts);
+        let data = save.replace("line-span=2", "line-span=2 column-span=3");
+        let bundle = jlreq::replay::read(&data)?;
+        let layout = bundle.replay(&fonts)?;
+        let physical = layout
+            .lines()
+            .iter()
+            .map(|line| line.range().start)
+            .collect::<Vec<_>>();
+        ensure_eq!(physical, [0, 4, 8, 28, 65, 12, 16, 20, 24]);
+        let logical = layout
+            .lines_in_source_order()
+            .map(jlreq::TextLine::index)
+            .collect::<Vec<_>>();
+        ensure_eq!(logical, [0, 1, 2, 5, 6, 7, 8, 3, 4]);
+        for (offset, index) in [(0, 0), (12, 5), (24, 8), (28, 3), (61, 3), (65, 4)] {
+            ensure_eq!(layout.line_index_at(offset), Some(index));
+        }
+        ensure_eq!(
+            layout.block_for_line(3).map(jlreq::DocumentBlock::id),
+            Some("title")
+        );
+        let [page] = layout.pages() else {
+            return Err(FixtureError::Mismatch("missing page".into()));
+        };
+        let ranges = page
+            .columns()
+            .iter()
+            .map(jlreq::PageColumn::lines)
+            .collect::<Vec<_>>();
+        ensure_eq!(ranges, [0..5, 5..8, 8..9]);
+        let point = if mode == WritingMode::HorizontalTb {
+            Point::try_new(177.0, 60.0)?
+        } else {
+            Point::try_new(60.0, 177.0)?
+        };
+        ensure_eq!(
+            layout.hit_test_on_page(1, point).map(|h| h.byte_offset()),
+            Some(61)
+        );
+        ensure_eq!(layout.selection_rects_on_page(1, 28..64).len(), 1);
+        ensure!(jlreq::verify::inspect(&layout).is_sound());
+        ensure_eq!(
+            jlreq::replay::write(bundle.document(), &options, &fonts),
+            data
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn cut_in_heading_rows_and_body_rows_progress_independently() -> Result<(), FixtureError> {
     let fonts = fonts()?;
     let grid = PageFormat::try_new(16.0, 8, 4, 1)?;
