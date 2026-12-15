@@ -1287,6 +1287,333 @@ module Reader = struct
     serve bindings service;
     bindings
 
+  (** Compare cursor operations with resolved identifiers, including local loops and match binders. *)
+  module Grammar = struct
+    type form =
+      | Name of string
+      | Byte of char
+      | Bytes of string
+      | Any
+      | Tag of string * form list
+      | Number of int
+      | Width
+      | Text of string
+      | Get of string
+      | Set of string * form
+      | Local of string * form list
+      | Standard of string list * form list
+      | Syntax_error of form list
+      | Pair of form * form
+      | Branch of form * form * form option
+      | Loop of form * form
+      | Cases of form * (form * form option * form) list
+      | Let of string * form * form
+      | Helper of rec_flag * string * form * form
+      | Then of form * form
+
+    type context = { datum : Path.t; cursor : Path.t; mutable width : int option }
+
+    let type_path info name =
+      match List.concat_map (fun item -> match item.str_desc with
+        | Tstr_type (_,declarations) -> List.filter_map (fun d ->
+            if Ident.name d.typ_id = name then Some (Path.Pident d.typ_id) else None) declarations
+        | _ -> []) (implementation info).str_items with
+      | [path] -> path
+      | _ -> refuse "reader type is absent or ambiguous"
+
+    let result_type path typ = match Types.get_desc typ with
+      | Types.Tconstr (actual,_,_) -> check (Path.same path actual)
+      | _ -> refuse "unexpected cursor data type"
+
+    let constructor ctx name tag =
+      let expected = match name with
+        | "Some" | "None" -> Predef.path_option
+        | "true" | "false" -> Predef.path_bool
+        | "()" -> Predef.path_unit
+        | "[]" | "::" -> Predef.path_list
+        | _ -> ctx.datum in
+      check (tag.cstr_name = name);
+      result_type expected tag.cstr_res
+
+    let field ctx env name base label =
+      result_type ctx.cursor label.lbl_res;
+      check (label.lbl_name = name && references (List.assoc "reader" env) base)
+
+    let rec alternatives (p : pattern) = match p.pat_desc with
+      | Tpat_constant (Const_char c) -> String.make 1 c
+      | Tpat_or (a,b,None) -> alternatives a ^ alternatives b
+      | _ -> refuse "reader byte alternatives differ"
+
+    let rec bind ctx env expected (p : pattern) = match expected,p.pat_desc with
+      | Name key,Tpat_var (id,_,_) -> (key,id) :: env
+      | Byte c,Tpat_constant (Const_char actual) when c = actual -> env
+      | Bytes chars,_ when alternatives p = chars -> env
+      | Any,Tpat_any -> env
+      | Tag (key,fields),Tpat_construct (_,tag,args,None) when List.length fields = List.length args ->
+          constructor ctx key tag;
+          List.fold_left2 (bind ctx) env fields args
+      | _ -> refuse "unexpected reader pattern"
+
+    let parameters ctx env args params =
+      check (List.length args = List.length params);
+      List.fold_left2 (fun scope arg param -> match param.fp_arg_label,param.fp_kind with
+        | Nolabel,Tparam_pat pat -> bind ctx scope arg pat
+        | _ -> refuse "reader parameter differs") env args params
+
+    (** Internal failure messages all become the same syntax error, with no extra computation. *)
+    let rec data expr = match expr.exp_desc with
+      | Texp_constant _ -> ()
+      | Texp_construct (_,_,fields) -> List.iter data fields
+      | _ -> refuse "computed reader diagnostic"
+
+    let same env key actual =
+      match List.assoc_opt key env with
+      | Some id when references id actual -> ()
+      | _ -> refuse ("unexpected reader reference to " ^ key)
+
+    let rec read ctx env expected actual =
+      let visit = read ctx env in
+      let fields items args =
+        check (List.length items = List.length args);
+        List.iter2 visit items args in
+      let optional wanted got = match wanted,got with
+        | None,None -> ()
+        | Some first,Some second -> visit first second
+        | _ -> refuse "reader alternative differs" in
+      match expected,actual.exp_desc with
+      | Name key,_ -> same env key actual
+      | Byte c,Texp_constant (Const_char d) -> check (c = d)
+      | Number n,Texp_constant (Const_int m) -> check (n = m)
+      | Width,Texp_constant (Const_int n) when n >= 0 && Option.is_none ctx.width -> ctx.width <- Some n
+      | Text word,Texp_constant (Const_string (found,_,_)) -> check (word = found)
+      | Tag (key,items),Texp_construct (_,tag,args) -> constructor ctx key tag; fields items args
+      | Get key,Texp_field (base,_,label) -> field ctx env key base label
+      | Set (key,item),Texp_setfield (base,_,label,value) -> field ctx env key base label; visit item value
+      | Local (key,items),Texp_apply (callee,args) -> same env key callee; fields items (positional args)
+      | Standard (["Hashtbl";"create"],items),Texp_apply ({exp_desc=Texp_ident (path,_,_);_},
+          (Optional "random",Arg random) :: args) when resolved path ["Stdlib";"Hashtbl";"create"] ->
+          visit (Tag ("None",[])) random;
+          fields items (positional args)
+      | Standard (names,items),_ -> fields items (application ("Stdlib" :: names) actual)
+      | Syntax_error items,Texp_apply (callee,(Nolabel,Arg fmt) :: args) ->
+          same env "fail" callee;
+          data fmt;
+          fields items (positional args)
+      | Pair (a,b),Texp_tuple [None,x;None,y] -> visit a x; visit b y
+      | Branch (p,a,b),Texp_ifthenelse (test,yes,no) -> visit p test; visit a yes; optional b no
+      | Loop (test,action),Texp_while (condition,body) -> visit test condition; visit action body
+      | Then (first,second),Texp_sequence (x,y) -> visit first x; visit second y
+      | Cases (test,choices),Texp_match (scrutinee,branches,[],Total) ->
+          visit test scrutinee;
+          check (List.length choices = List.length branches);
+          List.iter2 (read_case ctx env) choices branches
+      | Let (key,init,body),Texp_let (Nonrecursive,[item],tail) ->
+          visit init item.vb_expr;
+          read ctx ((key,variable item.vb_pat) :: env) body tail
+      | Helper (kind,key,rhs,body),Texp_let (flag,[item],tail) when flag = kind ->
+          let local = (key,variable item.vb_pat) :: env in
+          function_body ctx (if flag = Recursive then local else env) [Tag ("()",[])] rhs item.vb_expr;
+          read ctx local body tail
+      | _ -> refuse (Printf.sprintf "unexpected cursor expression on line %d" actual.exp_loc.Location.loc_start.Lexing.pos_lnum)
+
+    and read_case ctx env (head,guard,result) branch =
+      let local = bind ctx env head (byte_case branch) in
+      (match guard,branch.c_guard with
+      | None,None -> ()
+      | Some expected,Some actual -> read ctx local expected actual
+      | _ -> refuse "reader branch guard differs");
+      read ctx local result branch.c_rhs
+
+    and function_body ctx env args expected expression = match expression.exp_desc with
+      | Texp_function (params,Tfunction_body body) ->
+          read ctx (parameters ctx env args params) expected body
+      | _ -> refuse "missing reader function"
+
+    let reader = Name "reader"
+    let at = Get "at"
+    let text = Get "text"
+    let unit = Tag ("()",[])
+    let truth = Tag ("true",[])
+    let falsehood = Tag ("false",[])
+    let some x = Tag ("Some",[x])
+    let none = Tag ("None",[])
+    let empty = Tag ("[]",[])
+    let peek = Local ("peek",[reader])
+    let advance = Local ("advance",[reader])
+    let space = Local ("skip_space",[reader])
+    let expect c = Local ("expect",[reader;Byte c])
+    let step = Local ("step",[unit])
+    let binary op left right = Standard ([op],[left;right])
+    let eq = binary "="
+    let less = binary "<"
+    let plus = binary "+"
+    let subtract = binary "-"
+    let both = binary "&&"
+    let range x lo hi = both (binary ">=" x lo) (binary "<=" x hi)
+    let case pat result = pat,None,result
+    let guard pat test result = pat,Some test,result
+    let choose p yes no = Branch (p,yes,Some no)
+    let when_ p body = Branch (p,body,None)
+    let string_length x = Standard (["String";"length"],[x])
+    let substring start width = Standard (["String";"sub"],[text;start;width])
+    let ( >> ) x y = Then (x,y)
+    let read_number =
+      let start = Name "start" and stop = Name "stop" in
+      let digits = Local ("read_digits",[reader]) in
+      let sign = Cases (peek,[case (some (Bytes "-+")) advance;case Any unit]) in
+      let power = Cases (peek,[case (some (Bytes "eE")) (advance >> (sign >> digits));case Any unit]) in
+      let whole = both (eq at stop) (binary "<=" (subtract stop start) Width) in
+      let parse = Standard (["Int64";"of_string_opt"],[substring start (subtract stop start)]) in
+      let result = Cases (Name "integer",
+        [case (some (Name "value")) (Tag ("Int",[Name "value"]));
+         case none (Set ("outside",truth) >> Tag ("Null",[]))]) in
+      Let ("start",at,
+        when_ (eq peek (some (Byte '-'))) advance >>
+        (choose (eq peek (some (Byte '0'))) advance digits >>
+          Let ("stop",at,when_ (eq peek (some (Byte '.'))) (advance >> digits) >>
+            (power >> Let ("integer",choose whole parse none,result)))))
+
+    let primitive_readers =
+      let character = Name "character" and found = Name "found" in
+      let word = Name "word" and width = Name "width" in
+      let fits = binary "<=" (plus at width) (string_length text) in
+      let equal = Standard (["String";"equal"],[substring at width;word]) in
+      let digit = range character (Byte '0') (Byte '9') in
+      ["peek",["reader"],choose (less at (string_length text))
+          (some (Standard (["String";"get"],[text;at]))) none;
+       "advance",["reader"],Set ("at",plus at (Number 1));
+       "skip_space",["reader"],Loop (Cases (peek,
+          [case (some character) (Local ("is_space",[character]));case none falsehood]),advance);
+       "expect",["reader";"character"],Cases (peek,
+          [guard (some found) (eq found character) advance;
+           case (some found) (Syntax_error [at;character;found]);case none (Syntax_error [at;character])]);
+       "literal",["reader";"word";"value"],Let ("width",string_length word,
+          choose (both fits equal) (Set ("at",plus at width) >> Name "value") (Syntax_error [at]));
+       "read_digits",["reader"],Let ("start",at,
+          Loop (Cases (peek,[guard (some character) digit truth;case Any falsehood]),advance) >>
+          when_ (eq at (Name "start")) (Syntax_error []));
+       "read_number",["reader"],read_number]
+
+    let value =
+      let depth = Name "depth" in
+      let descend name = Local (name,[reader;subtract depth (Number 1)]) in
+      let literal word v = Local ("literal",[reader;Text word;v]) in
+      space >> Cases (peek,
+        [case none (Syntax_error [at]);
+         guard (some (Bytes "{[")) (eq depth (Number 0)) (Syntax_error []);
+         case (some (Byte '{')) (descend "read_object");
+         case (some (Byte '[')) (descend "read_array");
+         case (some (Byte '"')) (Tag ("String",[Local ("read_string",[reader])]));
+         case (some (Byte 't')) (literal "true" (Tag ("Bool",[truth])));
+         case (some (Byte 'f')) (literal "false" (Tag ("Bool",[falsehood])));
+         case (some (Byte 'n')) (literal "null" (Tag ("Null",[])));
+         case (some (Bytes "-0123456789")) (Local ("read_number",[reader]));
+         case (some (Name "other")) (Syntax_error [at;Name "other"])])
+
+    let child = Local ("read_value",[reader;Name "depth"])
+    let stored = Standard (["!"],[Name "items"])
+    let push v = binary ":=" (Name "items") (Tag ("::",[v;stored]))
+
+    let field_value tail =
+      let names = Name "names" and name = Name "key" in
+      let duplicate = choose (Standard (["Hashtbl";"mem"],[names;name])) (Set ("repeated",truth))
+        (Standard (["Hashtbl";"add"],[names;name;unit])) in
+      space >> Let ("key",Local ("read_string",[reader]),
+        duplicate >> (space >> (expect ':' >> Let ("value",child,push (Pair (name,Name "value")) >> tail))))
+
+    let collection key opening closing member =
+      let finish = Cases (peek,
+        [case (some (Byte ',')) (advance >> step);case (some (Byte closing)) advance;
+         case (some (Name "other")) (Syntax_error [at;Name "other"]);case none (Syntax_error [at])]) in
+      let result = Tag (key,[Standard (["List";"rev"],[stored])]) in
+      let loop = Helper (Recursive,"step",member (space >> finish),step >> result) in
+      let populated = if key = "Object" then Let ("names",Standard (["Hashtbl";"create"],[Number 8]),loop)
+                      else loop in
+      expect opening >> (space >> choose (eq peek (some (Byte closing)))
+        (advance >> Tag (key,[empty])) (Let ("items",Standard (["ref"],[empty]),populated)))
+
+    let value_readers =
+      let args = ["reader";"depth"] in
+      ["read_value",args,value;
+       "read_array",args,collection "Array" '[' ']' (fun tail -> push child >> tail);
+       "read_object",args,collection "Object" '{' '}' field_value]
+
+    let char_code x = Standard (["Char";"code"],[x])
+    let shift_left x n = binary "lsl" x (Number n)
+    let union = binary "lor"
+    let buffer = Name "buffer"
+    let append c = Standard (["Buffer";"add_char"],[buffer;c])
+
+    let hex_unit =
+      let value = Name "value" and c = Name "character" in
+      let ordinal ch = char_code (Byte ch) in
+      let within a b = range value (ordinal a) (ordinal b) in
+      let delta first = subtract value (ordinal first) in
+      let letter first = plus (delta first) (Number 10) in
+      let error = Syntax_error [at] in
+      let decode = choose (within '0' '9') (delta '0')
+        (choose (within 'a' 'f') (letter 'a') (choose (within 'A' 'F') (letter 'A') error)) in
+      let digit = Cases (peek,[case (some c) (advance >> Let ("value",char_code c,decode));case none error]) in
+      let shift key n = shift_left (Name key) n in
+      let bits = union (union (union (shift "a" 12) (shift "b" 8)) (shift "c" 4)) (Name "d") in
+      let components = List.fold_right (fun key tail -> Let (key,Local ("digit",[unit]),tail)) ["a";"b";"c";"d"] bits in
+      Helper (Nonrecursive,"digit",digit,components)
+
+    (** Preserve the UTF-8 prefixes, shifts and continuation masks of a decoded scalar. *)
+    let encode_scalar =
+      let code = Name "code" in
+      let emit x = append (Standard (["Char";"chr"],[x])) in
+      let shift n = if n = 0 then code else binary "lsr" code (Number n) in
+      let head prefix n = emit (union (Number prefix) (shift n)) in
+      let tail n = emit (union (Number 0x80) (binary "land" (shift n) (Number 0x3f))) in
+      let last = tail 0 in
+      let two = head 0xc0 6 >> last in
+      let three = head 0xe0 12 >> (tail 6 >> last) in
+      let four = head 0xf0 18 >> (tail 12 >> (tail 6 >> last)) in
+      choose (less code (Number 0x80)) (emit code)
+        (choose (less code (Number 0x800)) two (choose (less code (Number 0x10000)) three four))
+
+    let unicode =
+      let first = Name "first" and second = Name "second" in
+      let emit code = Local ("add_scalar",[buffer;code]) in
+      let hex = Local ("hex4",[reader]) in
+      let high = range first (Number 0xd800) (Number 0xdbff) in
+      let low = range first (Number 0xdc00) (Number 0xdfff) in
+      let wrong = binary "||" (less second (Number 0xdc00)) (binary ">" second (Number 0xdfff)) in
+      let top = shift_left (subtract first (Number 0xd800)) 10 in
+      let code = plus (plus (Number 0x10000) top) (subtract second (Number 0xdc00)) in
+      let error = Syntax_error [at;first] in
+      let pair = expect '\\' >> (expect 'u' >> Let ("second",hex,when_ wrong error >> emit code)) in
+      Let ("first",hex,choose high pair (choose low error (emit first)))
+
+    let string_body =
+      let c = Name "character" and error = Syntax_error [at] in
+      let short = ['"','"';'\\','\\';'/','/';'b','\b';'f','\012';'n','\n';'r','\r';'t','\t'] in
+      let escapes = List.map (fun (label,result) -> case (Byte label) (append (Byte result))) short in
+      let escaped = Cases (c,escapes @ [case (Byte 'u') unicode;case (Name "other") (Syntax_error [at;Name "other"])]) in
+      let slash = advance >> Cases (peek,[case none error;case (some c) (advance >> (escaped >> step))]) in
+      let plain = when_ (less (char_code c) (Number 0x20)) error >> (append c >> (advance >> step)) in
+      let done_ = advance >> Standard (["Buffer";"contents"],[buffer]) in
+      let item = Cases (peek,[case none error;case (some (Byte '"')) done_;
+                             case (some (Byte '\\')) slash;case (some c) plain]) in
+      expect '"' >> Let ("buffer",Standard (["Buffer";"create"],[Number 32]),Helper (Recursive,"step",item,step))
+
+    let string_readers =
+      ["hex4",["reader"],hex_unit;
+       "add_scalar",["buffer";"code"],encode_scalar;
+       "read_string",["reader"],string_body]
+
+    let digit_width info bindings =
+      let ctx = { datum = type_path info "t"; cursor = type_path info "reader"; width = None } in
+      let definitions = primitive_readers @ value_readers @ string_readers in
+      let names = ["fail";"is_space"] @ List.map (fun (key,_,_) -> key) definitions in
+      let env = List.map (fun key -> key,variable (named_binding bindings key).vb_pat) names in
+      List.iter (fun (key,args,body) ->
+        try function_body ctx env (List.map (fun name -> Name name) args) body (named_binding bindings key).vb_expr
+        with Failure why -> refuse (key ^ ": " ^ why)) definitions;
+      match ctx.width with Some bound -> bound | None -> refuse "missing decimal conversion limit"
+  end
+
   let json_guard fail number cursor test = match test.exp_desc with
     | Texp_ifthenelse (condition,error,None) when record_field "repeated" cursor condition ->
         diagnostic fail "line %d: object key appears more than once" [number] error;
@@ -1327,8 +1654,9 @@ module Reader = struct
         | _ -> refuse "reader JSON value differs")
     | _ -> refuse "reader syntax handler differs"
 
-  let json_order info =
+  let json_order info mode =
     let bindings = native_bindings info in
+    let width = Grammar.digit_width info bindings in
     let local key = variable (named_binding bindings key).vb_pat in
     let fail = diagnostic_helper info bindings in
     let parser = named_binding bindings "parse" in
@@ -1352,11 +1680,14 @@ module Reader = struct
             check (references (variable item.vb_pat) out);
             let order = List.map (json_guard fail number cursor) [a;b] in
             check (List.sort String.compare order = ["1";"2"]);
-            print_endline (String.concat "\t" ("json" :: string_of_int limit :: order))
+            (match mode with
+            | "json" when width = 20 -> print_endline (String.concat "\t" ("json" :: string_of_int limit :: order))
+            | "decimal" when limit = 127 && order = ["1";"2"] -> Printf.printf "decimal\t%d\n" width
+            | _ -> refuse "reader JSON settings differ")
         | _ -> refuse "reader JSON validation sequence differs")
     | _ -> refuse "reader JSON arguments differ"
 
-  let run guards =
+  let run mode =
     ignore (entry ());
     let decoding = native_bindings (annotation utf8 "engines/ocaml/lib/utf8.ml") in
     (match function_parts (named_binding decoding "is_valid") with
@@ -1371,9 +1702,9 @@ module Reader = struct
     match function_parts (named_binding fields "is_space") with
     | [byte],body ->
         let bytes = alphabet byte body in
-        if guards then begin
+        if mode <> "reader" then begin
           check (bytes = ["32";"9";"10";"13"]);
-          json_order info
+          json_order info mode
         end else print_endline (String.concat "\t" ("all-bytes" :: bytes))
     | _ -> refuse "reader whitespace predicate differs"
 end
@@ -1396,8 +1727,8 @@ let main () =
     ruby_helpers helper source model model_source layout layout_source
   | [_; "framing"] ->
     (try Reader.framing (Reader.entry ()) with Failure message -> refuse ("reader: " ^ message))
-  | [_; ("reader" | "json") as mode] ->
-    (try Reader.run (mode = "json") with Failure message -> refuse ("reader: " ^ message))
+  | [_; ("reader" | "json" | "decimal") as mode] ->
+    (try Reader.run mode with Failure message -> refuse ("reader: " ^ message))
   | [_; "graph"] ->
     dependency "build/default/engines/ocaml/lib/.jlreq.objs/byte/jlreq__Pipeline.cmt"
       "build/default/engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Protocol.cmt"

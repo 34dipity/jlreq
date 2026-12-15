@@ -88,6 +88,7 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("token_zero", "read_number"),
         ("number_priority", "parse_json"),
         ("haskell_decimal", "parse_json"),
+        ("ocaml_decimal", "parse_json"),
         ("racket_decimal", "parse_json"),
         ("json_traversals", "parse_json"),
         ("checked_tree", "parse_json"),
@@ -4401,7 +4402,10 @@ fn decoded_keys(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     model.check(&KEYS.replace("MATCHED", code.matched))
 }
 
-const JSON_READER_MODEL: &str = r#"def haskellWidth : Nat :=
+const JSON_READER_MODEL: &str = r#"def ocamlWidth : Nat :=
+  20
+
+def haskellWidth : Nat :=
   19
 
 def decimalMagnitude (digits : List Char) : Nat :=

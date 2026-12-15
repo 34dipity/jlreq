@@ -2466,8 +2466,7 @@ mod tests {
                 "engines/ocaml/proto/.jlreq_proto.objs/byte/jlreq_proto__Json.cmt",
                 "engines/ocaml/lib/.jlreq.objs/byte/jlreq__Utf8.cmt",
             ],
-        )
-        .expect("compile the JSON reader");
+        )?;
         super::checked(project, "./frontend", &[mode])
     }
 
@@ -2640,6 +2639,27 @@ mod tests {
         assert_eq!(extract("json").expect("restored grammar"), original);
         let program = extract("decimal").expect("integer token limit");
         assert_eq!(program, "decimal\t20\n");
+        let reader = crate::reader_proof::Reader::OcamlWidth;
+        reader
+            .check(project, &program, crate::reader_proof::Outcome::Accepted)
+            .expect("prove decimal conversion");
+        let (before, after) = ocaml_number_changes()[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reduce token width");
+        let short = extract("decimal").expect("changed token width");
+        assert_eq!(short, "decimal\t19\n");
+        reader
+            .check(
+                project,
+                &short,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("minimum integer no longer fits");
+        write::file(&file, source.as_bytes()).expect("restore width");
+        let restored = extract("decimal").expect("restored token width");
+        assert_eq!(restored, program);
+        reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove restored token bound");
     }
 
     fn ocaml_json_changes() -> [(&'static str, &'static str); 11] {

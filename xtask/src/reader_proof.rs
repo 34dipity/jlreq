@@ -30,6 +30,7 @@ pub(crate) enum Reader {
     HaskellJson,
     HaskellWidth,
     OcamlJson,
+    OcamlWidth,
     RacketJson,
     RacketWidth,
     RustJson,
@@ -57,6 +58,11 @@ impl Reader {
                 "json",
                 "def racketJson : JsonOrder :=\n",
                 "theorem racket_json ",
+            ),
+            Self::OcamlWidth => (
+                "decimal",
+                "def ocamlWidth : Nat :=\n",
+                "theorem ocaml_decimal ",
             ),
             Self::OcamlJson => (
                 "json",
@@ -134,6 +140,7 @@ impl Reader {
             | Self::HaskellJson
             | Self::HaskellWidth
             | Self::OcamlJson
+            | Self::OcamlWidth
             | Self::RacketJson
             | Self::RacketWidth
             | Self::RustJson => Ok(field.to_owned()),
@@ -179,7 +186,7 @@ impl Reader {
                     .map_err(|error| invalid(error.to_string()))?;
                 format!("  ⟨{request}, {delimiter}, {limit}, {total}, {ties}⟩")
             },
-            Self::HaskellWidth | Self::RacketWidth => {
+            Self::HaskellWidth | Self::OcamlWidth | Self::RacketWidth => {
                 let [limit] = operands.as_slice() else {
                     return Err(invalid("expected one decimal conversion limit"));
                 };
@@ -240,6 +247,7 @@ impl Reader {
             | Self::HaskellJson
             | Self::HaskellWidth
             | Self::OcamlJson
+            | Self::OcamlWidth
             | Self::RacketJson
             | Self::RacketWidth
             | Self::RustJson

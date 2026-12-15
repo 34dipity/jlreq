@@ -3773,4 +3773,18 @@ private theorem haskell_decimal_witness :
     nativeDecimal haskellWidth false "-9223372036854775808".toList = decimalToken "-9223372036854775808".toList :=
   haskell_decimal "-9223372036854775808".toList
 
+/-- The byte cursor counts the optional sign in the substring passed to Int64. -/
+def ocamlWidth : Nat :=
+  20
+
+/-- Counting ASCII bytes of the signed token preserves the exact integer and range status. -/
+theorem ocaml_decimal (token : List Char) :
+    nativeDecimal ocamlWidth true token = decimalToken token := by
+  exact congrFun (native_decimal ocamlWidth true (by decide)) token
+
+/-- The signed minimum spans the entire conversion window. -/
+private theorem ocaml_decimal_witness :
+    nativeDecimal ocamlWidth true "-9223372036854775808".toList = decimalToken "-9223372036854775808".toList :=
+  ocaml_decimal "-9223372036854775808".toList
+
 end Jlreq.Wire
