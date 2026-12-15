@@ -23,6 +23,34 @@ const fn block(units: i32) -> BlockExtent {
     BlockExtent::from_units(units)
 }
 
+#[test]
+fn page_grid_collects_sidenotes_in_the_lowest_column_on_the_odd_page() -> Result<(), FixtureError> {
+    let grid = PageGrid::new(9, 25, 21, 2)?;
+    for (source, target) in [
+        (0, 1),
+        (1, 1),
+        (2, 5),
+        (3, 5),
+        (4, 5),
+        (5, 5),
+        (6, 9),
+        (7, 9),
+        (8, 9),
+        (9, 9),
+        (usize::MAX - 2, usize::MAX - 2),
+    ] {
+        ensure_eq!(grid.sidenote_column(source), Some(target));
+    }
+    ensure_eq!(grid.sidenote_column(usize::MAX), None);
+    let single = PageGrid::new(9, 43, 21, 1)?;
+    for (source, target) in [(0, 0), (1, 2), (2, 2), (185, 186), (186, 186)] {
+        ensure_eq!(single.sidenote_column(source), Some(target));
+    }
+    ensure_eq!(single.sidenote_column(usize::MAX - 1), Some(usize::MAX - 1));
+    ensure_eq!(single.sidenote_column(usize::MAX), None);
+    Ok(())
+}
+
 /// All four numerical examples in JLReq §2.4.2 use points as the caller unit.
 #[test]
 fn page_grid_uses_only_the_intervening_gaps_on_each_axis() -> Result<(), FixtureError> {
