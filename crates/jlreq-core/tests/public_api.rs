@@ -5135,6 +5135,73 @@ fn page_sequence_sets_a_marked_heading_on_the_body_grid() {
     }
 }
 
+fn endnote_text(mode: WritingMode, cells: usize, size: i32) -> Paragraph {
+    let text = "注".repeat(cells);
+    let clusters = text_support::characters(&text)
+        .map(|(r, _)| Cluster::new(r, jlreq_core::InlineExtent::from_units(size)));
+    let shaped = ShapedText::new(
+        &text,
+        Size::square(size).expect("cell"),
+        Frame::FullEm,
+        clusters,
+    )
+    .expect("note text");
+    Paragraph::builder(shaped, jlreq_core::InlineExtent::from_units(387))
+        .writing_mode(mode)
+        .breaks((1..cells).map(|i| Break::mandatory(i * 3)))
+        .build()
+        .expect("paragraph")
+}
+
+#[test]
+fn page_sequence_packs_endnote_lines_and_preserves_the_body_pitch() {
+    use jlreq_core::{BlockExtent, Endnote, InlineExtent, PageGrid, PagePlan};
+    let style = Style::default();
+    let mut composer = Composer::new();
+    for mode in [WritingMode::HorizontalTb, WritingMode::VerticalRl] {
+        let body = endnote_text(mode, 1, 9);
+        let note = endnote_text(mode, 2, 7);
+        let blocks = [(&body, &style), (&note, &style), (&body, &style)];
+        for (lines, shift) in [(4, 0), (3, 8)] {
+            let grid = PageGrid::new(9, 43, lines, 1)
+                .expect("grid")
+                .with_gaps(BlockExtent::from_units(8), InlineExtent::zero())
+                .expect("gap");
+            let layout = PagePlan::new(grid)
+                .with_endnote(1, Endnote::new())
+                .expect("note");
+            let pages = composer
+                .compose_page_sequence(&blocks, &layout)
+                .expect("composed");
+            assert_eq!(
+                pages[1].measures(),
+                [InlineExtent::from_units(371), InlineExtent::from_units(357)]
+            );
+            let rows = pages[1].positions();
+            assert_eq!(rows.len(), 2);
+            for (position, (start, indent)) in rows.iter().zip([(17 + shift, 16), (28 + shift, 30)])
+            {
+                let expected = if mode == WritingMode::HorizontalTb {
+                    (indent, start)
+                } else {
+                    (17 * lines - 8 - 7 - start, indent)
+                };
+                assert_eq!(position.page(), 1);
+                assert_eq!(position.origin().coordinates(), expected);
+            }
+            let after = pages[2].positions()[0];
+            let (page, slot) = if lines == 3 { (2, 0) } else { (1, 3) };
+            assert_eq!(after.page(), page);
+            assert_eq!(
+                after.origin(),
+                grid.position(mode, page - 1, slot)
+                    .expect("body slot")
+                    .origin()
+            );
+        }
+    }
+}
+
 #[test]
 fn composer_reuses_scratch_without_borrowing_the_returned_layout() {
     let text = shaped("日本", Frame::FullEm, 1_000).expect("valid reuse fixture");
