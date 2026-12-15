@@ -2330,6 +2330,27 @@ mod tests {
         assert_eq!(extract("json").expect("restored grammar"), original);
         let program = extract("decimal").expect("integer digit limit");
         assert_eq!(program, "decimal\t19\n");
+        let reader = crate::reader_proof::Reader::HaskellWidth;
+        reader
+            .check(project, &program, crate::reader_proof::Outcome::Accepted)
+            .expect("prove decimal conversion");
+        let (before, after) = json_number_changes()[0];
+        write::file(&file, source.replace(before, after).as_bytes()).expect("reduce digit limit");
+        let short = extract("decimal").expect("changed digit limit");
+        assert_eq!(short, "decimal\t18\n");
+        reader
+            .check(
+                project,
+                &short,
+                crate::reader_proof::Outcome::Counterexample,
+            )
+            .expect("minimum integer no longer fits");
+        write::file(&file, source.as_bytes()).expect("restore width");
+        let restored = extract("decimal").expect("restored digit limit");
+        assert_eq!(restored, program);
+        reader
+            .check(project, &restored, crate::reader_proof::Outcome::Accepted)
+            .expect("prove restored digit limit");
     }
 
     fn json_traversal_changes() -> [(&'static str, &'static str); 9] {

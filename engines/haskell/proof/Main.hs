@@ -5,7 +5,7 @@ module Main (main) where
 
 import Control.Monad (unless)
 import Control.Monad.IO.Class (liftIO)
-import Data.List (sort)
+import Data.List (elemIndex, sort)
 import Data.Data (Data, cast, gmapQ)
 import qualified Data.List.NonEmpty as NonEmpty
 import qualified Data.ByteString.Char8 as SourceBytes
@@ -45,8 +45,8 @@ main = do
   arguments <- getArgs
   case arguments of
     [libdir, output] -> runGhc (Just libdir) (extract output Nothing)
-    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json"] -> runGhc (Just libdir) (extract output (Just mode))
-    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json]"
+    [libdir, output, mode] | mode `elem` ["reader","framing","delivery","json","decimal"] -> runGhc (Just libdir) (extract output (Just mode))
+    _ -> fail "usage: haskell-classifier-frontend LIBDIR OUTPUT [reader|framing|delivery|json|decimal]"
 
 extract :: FilePath -> Maybe String -> Ghc ()
 extract output readInput = do
@@ -75,9 +75,9 @@ extract output readInput = do
     Just mode -> do
       selected summaries "Main" >>= parseModule >>= typecheckModule >>= renamed >>= reader mode
       case mode of
-        "json" -> do
+        _ | mode `elem` ["json","decimal"] -> do
           group <- selected summaries "Protocol" >>= parseModule >>= typecheckModule >>= renamed
-          liftIO (either (fail . ("reader: " ++)) putStrLn (jsonChecks group))
+          liftIO (either (fail . ("reader: " ++)) putStrLn (jsonChecks mode group))
         _ -> pure ()
     Nothing -> extractClassification modelGroup summaries
 
@@ -121,14 +121,17 @@ reader mode entry = do
           _ -> Left "expected the record read as the first loop action"
   liftIO $ case checked of
     Left reason -> fail ("reader: " ++ reason)
-    Right _ | mode == "json" -> pure ()
+    Right _ | mode `elem` ["json","decimal"] -> pure ()
     Right _ | mode == "framing" -> either (fail . ("reader: " ++)) putStrLn (chunkReader entry)
     Right (_,debit,end) | mode == "delivery" -> putStrLn ("deliver\t" ++ debit ++ "\t" ++ show end)
     Right (alphabet,_,_) -> putStrLn ("all-chars" ++ concatMap (('\t':) . show . fromEnum) alphabet)
 
 -- | Follow the caller's line and payload into the checks on the single complete parse.
-jsonChecks :: HsGroup GhcRn -> Either String String
-jsonChecks group = do
+jsonChecks :: String -> HsGroup GhcRn -> Either String String
+jsonChecks mode group = do
+  valueGrammar group
+  stringGrammar group
+  width <- numberWidth group
   jsonTraversal group "Protocol.uniqueKeys"
   jsonTraversal group "Protocol.integerValues"
   (guardArgs,guardBody) <- functionBodyNamed group "Protocol.ensure" 2
@@ -164,8 +167,337 @@ jsonChecks group = do
           limit <- jsonResult (unLoc diagnose) input parse
           order <- traverse (jsonGuard (unLoc diagnose) value) [first,second]
           unless (sort order == ["1","2"]) (Left "missing JSON guard")
-          pure ("json\t" ++ limit ++ concatMap ('\t':) order)
+          case mode of
+            "decimal" | limit == "127", order == ["1","2"] -> pure ("decimal\t" ++ width)
+            "json" | width == "19" -> pure ("json\t" ++ limit ++ concatMap ('\t':) order)
+            _ -> Left "unexpected parser guard"
     _ -> Left "unsupported JSON validation sequence"
+
+-- | Restrict parser sequences to the ordinary monadic bind and a single final result.
+type ParserStmt = StmtLR GhcRn GhcRn (LHsExpr GhcRn)
+
+parserSteps :: LHsExpr GhcRn -> Either String [ParserStmt]
+parserSteps body = case stripExpression (unLoc body) of
+  HsDo _ (DoExpr Nothing) statements ->
+    let steps = map unLoc (unLoc statements)
+    in if all ordinary steps then Right steps else Left "rebound parser action"
+  _ -> Left "expected a parser sequence"
+  where
+    ordinary :: ParserStmt -> Bool
+    ordinary (BindStmt XBindStmtRn {xbsrn_bindOp=SyntaxExprRn op} _ _) = case applicationView op of
+      Just (name,[]) -> qualified name == "GHC.Internal.Base.>>="
+      _ -> False
+    ordinary LetStmt {} = True
+    ordinary LastStmt {} = True
+    ordinary _ = False
+
+-- | Capture only the helpers attached to the selected equation.
+type ParserBinding = (Name,[Name],LHsExpr GhcRn)
+
+parserBindings :: HsLocalBinds GhcRn -> Either String [ParserBinding]
+parserBindings (EmptyLocalBinds _) = Right []
+parserBindings (HsValBinds _ (XValBindsLR (NValBinds bindings []))) =
+  traverse equation [v | (NonRecursive,values) <- bindings,L _ v <- values] <*
+    unless (all ((== NonRecursive) . fst) bindings) (Left "recursive parser helper")
+  where
+    equation :: HsBind GhcRn -> Either String ParserBinding
+    equation FunBind {fun_id=name,fun_matches=MG _ local}
+      | [L _ Match {m_pats=parameters,m_grhss=rhs}] <- unLoc local =
+          (,,) (unLoc name) <$> traverse patternVariable (unLoc parameters) <*> unguarded rhs
+    equation _ = Left "unsupported parser helper"
+parserBindings _ = Left "unexpected declarations in parser"
+
+parserHelper :: [ParserBinding] -> String -> Either String ParserBinding
+parserHelper helpers wanted = case [v | v@(name,_,_) <- helpers, occurrence name == wanted] of
+  [item] -> Right item
+  _ -> Left ("missing parser helper " ++ wanted)
+
+parserBody :: HsGroup GhcRn -> String -> Int -> Either String (LHsExpr GhcRn,[ParserBinding])
+parserBody group wanted count = case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == "Protocol." ++ wanted] of
+  [[L _ Match {m_pats=parameters,m_grhss=rhs}]] | null (unLoc parameters) -> do
+    expression <- directResult rhs
+    bindings <- parserBindings (grhssLocalBinds rhs)
+    unless (length bindings == count) (Left ("unexpected helpers of " ++ wanted))
+    pure (expression,bindings)
+  _ -> Left ("missing parser definition " ++ wanted)
+
+readP, protocolTerm, baseTerm, numberTerm, comparisonTerm :: String -> [ReadTerm] -> ReadTerm
+readP name = Primitive ("GHC.Internal.Text.ParserCombinators.ReadP." ++ name)
+protocolTerm name = Primitive ("Protocol." ++ name)
+baseTerm name = Primitive ("GHC.Internal.Base." ++ name)
+numberTerm name = Primitive ("GHC.Internal.Num." ++ name)
+comparisonTerm name = Primitive ("GHC.Internal.Classes." ++ name)
+
+readChar :: Char -> ReadTerm
+readChar c = readP "char" [ReadChar c]
+
+readPure :: ReadTerm -> ReadTerm
+readPure item = baseTerm "pure" [item]
+
+readBoolean :: Bool -> ReadTerm
+readBoolean flag = Primitive ("GHC.Internal.Types." ++ show flag) []
+
+readThen, readAlternative, readMap :: ReadTerm -> ReadTerm -> ReadTerm
+readThen a b = baseTerm ">>" [a,b]
+readAlternative a b = readP "<++" [a,b]
+readMap f x = Primitive "GHC.Internal.Data.Functor.<$>" [f,x]
+
+readRange :: ReadTerm -> ReadTerm -> ReadTerm -> ReadTerm
+readRange n lo hi = comparisonTerm "&&" [comparisonTerm ">=" [n,lo],comparisonTerm "<=" [n,hi]]
+
+readParameter :: Int -> ReadTerm
+readParameter n = ReadParameter n []
+
+-- | Both the exponent marker and the optional sign accept two distinct characters.
+eitherChar :: Char -> Char -> ReadTerm
+eitherChar x y =
+  let matches c = comparisonTerm "==" [readParameter 0,ReadChar c]
+  in readP "satisfy" [ReadLambda 1 (comparisonTerm "||" [matches x,matches y])]
+
+-- | Check the nonempty integer, fraction and exponent, preserving the returned whole-number flag.
+numberParts :: Name -> Name -> LHsExpr GhcRn -> Either String ()
+numberParts digit skipSign expression = do
+  steps <- parserSteps expression
+  case steps of
+    [BindStmt _ neg sign,BindStmt _ whole headDigits,BindStmt _ point fraction,BindStmt _ expn power,LastStmt _ full _ _] -> do
+      let flag action = readAlternative (readThen action (readPure (readBoolean True))) (readPure (readBoolean False))
+          one = readP "satisfy" [ReadLambda 1 (readRange (readParameter 0) (ReadChar '1') (ReadChar '9'))]
+          rest = readP "munch" [variable digit]
+          nonzero = baseTerm "<*>" [readMap (Primitive (qualified (getName consDataCon)) []) one,rest]
+          digits = readAlternative (readThen (readChar '0') (readPure (Message "0"))) nonzero
+          tailDigits = readP "munch1" [variable digit]
+          prefix = readThen (eitherChar 'e' 'E') (variable skipSign)
+      expectRead "minus sign" sign (flag (readChar '-'))
+      expectRead "integer digits" headDigits digits
+      expectRead "fraction digits" fraction (flag (readThen (readChar '.') tailDigits))
+      expectRead "exponent digits" power (flag (readThen prefix tailDigits))
+      negative <- variable <$> patternVariable neg
+      integral <- variable <$> patternVariable whole
+      fractional <- variable <$> patternVariable point
+      exponential <- variable <$> patternVariable expn
+      let isWhole = comparisonTerm "not" [comparisonTerm "||" [fractional,exponential]]
+      expectRead "decimal components" full (readPure (Triple negative integral isWhole))
+    _ -> Left "incomplete decimal parser"
+
+-- | Resolve the fold, sign and asymmetric endpoints in the successful conversion branch.
+numberRange :: (Name,Name,Name) -> LHsExpr GhcRn -> Either String ()
+numberRange (literal,negative,digits) expression = do
+  steps <- parserSteps expression
+  case steps of
+    [LetStmt _ definitions,LastStmt _ result _ _] -> do
+      local <- parserBindings definitions
+      magnitude <- parserHelper local "magnitude"
+      signed <- parserHelper local "value"
+      case (magnitude,signed) of
+        ((n,[],accumulate),(z,[],applySign)) | length local == 2 -> do
+          let ordinal c = baseTerm "ord" [c]
+              next = numberTerm "-" [ordinal (readParameter 1),ordinal (ReadChar '0')]
+              place = numberTerm "*" [readParameter 0,Decimal "10"]
+              step = numberTerm "+" [place,Primitive "GHC.Internal.Real.toInteger" [next]]
+              foldDigits = Primitive "GHC.Internal.Data.Foldable.foldl'" [ReadLambda 2 step,Decimal "0",variable digits]
+              negateTerm x = numberTerm "negate" [x]
+              below = comparisonTerm "<" [variable z,negateTerm (Decimal "9223372036854775808")]
+              above = comparisonTerm ">" [variable z,Decimal "9223372036854775807"]
+              outside = protocolTerm "OtherNumber" [variable literal]
+              integer = protocolTerm "Number" [variable z]
+          expectRead "decimal magnitude" accumulate foldDigits
+          expectRead "signed integer" applySign (Branch (variable negative) (negateTerm (variable n)) (variable n))
+          expectRead "signed range" result (readPure (Branch (comparisonTerm "||" [below,above]) outside integer))
+        _ -> Left "unexpected integer conversion"
+    _ -> Left "missing integer computation"
+
+-- | Extract the digit limit from the branch reached with the gathered token and its parsed parts.
+numberWidth :: HsGroup GhcRn -> Either String String
+numberWidth group = do
+  (expression,helpers) <- parserBody group "numberParser" 3
+  partBinding <- parserHelper helpers "parts"
+  digitBinding <- parserHelper helpers "digit"
+  signBinding <- parserHelper helpers "skipSign"
+  steps <- parserSteps expression
+  case (partBinding,digitBinding,signBinding,steps) of
+    ((parts,[],parse),(digit,[c],isDigit),(skipSign,[],sign),
+     [BindStmt _ (L _ (TuplePat _ [source,L _ (TuplePat _ [neg,wholeDigits,wholeFlag] Boxed)] Boxed)) gather,
+      LastStmt _ decision _ _]) | HsIf _ test rejected accepted <- stripExpression (unLoc decision) -> do
+        literal <- patternVariable source
+        negative <- patternVariable neg
+        digits <- patternVariable wholeDigits
+        whole <- patternVariable wholeFlag
+        let unit = readPure (Primitive (qualified (getName unitDataCon)) [])
+            skip = readAlternative (readThen (eitherChar '+' '-') unit) unit
+            size = Primitive "GHC.Internal.Data.Foldable.length" [variable digits]
+            tooLong limit = comparisonTerm "||" [comparisonTerm "not" [variable whole],comparisonTerm ">" [size,limit]]
+        expectRead "digit predicate" isDigit (readRange (variable c) (ReadChar '0') (ReadChar '9'))
+        expectRead "exponent sign" sign skip
+        numberParts digit skipSign parse
+        expectRead "number gathering" gather (readP "gather" [variable parts])
+        expectRead "non-integer" rejected (readPure (protocolTerm "OtherNumber" [variable literal]))
+        numberRange (literal,negative,digits) accepted
+        widthTest <- readTerm test
+        case widthTest of
+          Primitive _ [_,Primitive _ [_,Decimal width]] | widthTest == tooLong (Decimal width) -> Right width
+          _ -> Left "unexpected integer digit limit"
+    _ -> Left "expected the gathered number and its components"
+
+-- | A container consumes one nesting level and rejects the opening delimiter at zero.
+containerParser :: HsGroup GhcRn -> String -> Either String (Name,LHsExpr GhcRn,[ParserBinding])
+containerParser group wanted = case [unLoc ms | (name,MG _ ms) <- functions group,qualified name == "Protocol." ++ wanted] of
+  [[L _ Match {m_pats=zero,m_grhss=denied},L _ Match {m_pats=positive,m_grhss=body}]]
+    | [L _ (NPat _ (L _ OverLit {ol_ext=OverLitRn False from,ol_val=HsIntegral literal}) Nothing (SyntaxExprRn equals))] <- unLoc zero
+    , unLoc from == fromIntegerName, il_value literal == 0
+    , Just (operator,[]) <- applicationView equals, operator == eqName
+    , [arg] <- unLoc positive -> do
+        rejected <- unguarded denied
+        expectRead "container depth limit" rejected (readP "pfail" [])
+        (,,) <$> patternVariable arg <*> directResult body <*> parserBindings (grhssLocalBinds body)
+  _ -> Left ("unsupported nesting check of " ++ wanted)
+
+tokenTerm :: ReadTerm -> ReadTerm
+tokenTerm x = protocolTerm "token" [x]
+
+separated :: ReadTerm -> ReadTerm
+separated element = readP "sepBy" [element,tokenTerm (readChar ',')]
+
+descendJson :: Name -> ReadTerm
+descendJson depth = protocolTerm "json" [numberTerm "-" [variable depth,Decimal "1"]]
+
+-- | Require each field to use its own quoted key and the next nested value.
+objectFields :: Name -> LHsExpr GhcRn -> Either String ()
+objectFields depth body = do
+  steps <- parserSteps body
+  case steps of
+    [BindStmt _ k name,BindStmt _ (L _ (WildPat _)) colon,BindStmt _ v child,LastStmt _ result _ _] -> do
+      key <- variable <$> patternVariable k
+      value <- variable <$> patternVariable v
+      expectRead "object key" name (tokenTerm (protocolTerm "quoted" []))
+      expectRead "field separator" colon (tokenTerm (readChar ':'))
+      expectRead "object value" child (descendJson depth)
+      expectRead "object pair" result (readPure (ReadPair key value))
+    _ -> Left "unsupported JSON field parser"
+
+objectGrammar :: HsGroup GhcRn -> Either String ()
+objectGrammar group = do
+  (depth,body,helpers) <- containerParser group "objectParser"
+  steps <- parserSteps body
+  case (helpers,steps) of
+    ([(field,[],member)],[BindStmt _ (L _ (WildPat _)) open,BindStmt _ fields entries,
+                         BindStmt _ (L _ (WildPat _)) close,LastStmt _ result _ _]) -> do
+      items <- variable <$> patternVariable fields
+      expectRead "opening brace" open (tokenTerm (readChar '{'))
+      expectRead "object members" entries (separated (variable field))
+      expectRead "closing brace" close (readChar '}')
+      expectRead "object constructor" result (readPure (protocolTerm "Object" [items]))
+      objectFields depth member
+    _ -> Left "unsupported JSON object parser"
+
+arrayGrammar :: HsGroup GhcRn -> Either String ()
+arrayGrammar group = do
+  (depth,body,helpers) <- containerParser group "arrayParser"
+  unless (null helpers) (Left "unexpected array helper")
+  let items = readP "between" [tokenTerm (readChar '['),readChar ']',separated (descendJson depth)]
+  expectRead "array items" body (readMap (protocolTerm "Array" []) items)
+
+-- | Follow the ordered alternatives from the complete parser and after each delimiter.
+valueGrammar :: HsGroup GhcRn -> Either String ()
+valueGrammar group = do
+  (_,whitespace) <- functionBodyNamed group "Protocol.spaces" 0
+  let unit = Primitive (qualified (getName unitDataCon)) []
+      skip = readP "munch" [ReadSection (Message " \t\r\n")]
+  expectRead "JSON whitespace" whitespace (baseTerm "<$" [unit,skip])
+  (args,token) <- functionBodyNamed group "Protocol.token" 1
+  (parameters,body) <- functionBodyNamed group "Protocol.json" 1
+  case (args,parameters) of
+    ([inner],[depth]) -> do
+      expectRead "token boundary" token (baseTerm "<*" [variable inner,protocolTerm "spaces" []])
+      let container name = protocolTerm name [variable depth]
+          keyword name result = readThen (readP "string" [Message name]) (readPure result)
+          boolean flag = protocolTerm "Boolean" [readBoolean flag]
+          quoted = readMap (protocolTerm "StringValue" []) (protocolTerm "quoted" [])
+          alternatives = [container "objectParser",container "arrayParser",quoted,protocolTerm "numberParser" [],
+                          keyword "true" (boolean True),keyword "false" (boolean False)]
+          nullValue = keyword "null" (protocolTerm "Null" [])
+      expectRead "JSON alternatives" body (tokenTerm (foldr readAlternative nullValue alternatives))
+      arrayGrammar group
+      objectGrammar group
+    _ -> Left "unsupported JSON value parser"
+
+-- | The same hexadecimal reader supplies both halves of an escaped surrogate pair.
+unicodeGrammar :: Name -> LHsExpr GhcRn -> Either String ()
+unicodeGrammar hexCode body = do
+  steps <- parserSteps body
+  case steps of
+    [BindStmt _ a firstHex,LastStmt _ split _ _]
+      | HsIf _ isHigh paired single <- stripExpression (unLoc split) -> do
+          first <- variable <$> patternVariable a
+          let high n = readRange n (Decimal "55296") (Decimal "56319")
+              low n = readRange n (Decimal "56320") (Decimal "57343")
+              done n = readPure (Primitive "GHC.Internal.Char.chr" [n])
+              reject = readP "pfail" []
+          expectRead "first code unit" firstHex (variable hexCode)
+          expectRead "high surrogate" isHigh (high first)
+          expectRead "unpaired code unit" single (Branch (low first) reject (done first))
+          pair <- parserSteps paired
+          case pair of
+            [BindStmt _ (L _ (WildPat _)) mark,BindStmt _ b secondHex,LastStmt _ result _ _] -> do
+              second <- variable <$> patternVariable b
+              let top = numberTerm "*" [numberTerm "-" [first,Decimal "55296"],Decimal "1024"]
+                  base = numberTerm "+" [Decimal "65536",top]
+                  code = numberTerm "-" [numberTerm "+" [base,second],Decimal "56320"]
+              expectRead "second escape" mark (readP "string" [Message "\\u"])
+              expectRead "second code unit" secondHex (variable hexCode)
+              expectRead "paired scalar" result (Branch (low second) (done code) reject)
+            _ -> Left "missing second code unit"
+    _ -> Left "expected escaped Unicode character"
+
+hexGrammar :: LHsExpr GhcRn -> Either String ()
+hexGrammar body = do
+  let place = numberTerm "*" [readParameter 0,Decimal "16"]
+      digit = Primitive "Data.Char.digitToInt" [readParameter 1]
+      step = ReadLambda 2 (numberTerm "+" [place,digit])
+      decode = Primitive "GHC.Internal.Data.Foldable.foldl" [step,Decimal "0"]
+      one = readP "satisfy" [Primitive "GHC.Internal.Unicode.isHexDigit" []]
+  expectRead "hexadecimal digits" body (readMap decode (readP "count" [Decimal "4",one]))
+
+escapeGrammar :: Name -> LHsExpr GhcRn -> Either String ()
+escapeGrammar unicode body = do
+  let direct (x,y) = readThen (readChar x) (readPure (ReadChar y))
+      pairs = zip "\x22\\/bfnrt" "\x22\\/\b\f\n\r\t"
+      variableWidth = baseTerm "*>" [readChar 'u',variable unicode]
+      choices = map direct pairs ++ [variableWidth]
+  expectRead "escape alternatives" body (readP "choice" [ReadList choices])
+
+characterGrammar :: Name -> LHsExpr GhcRn -> Either String ()
+characterGrammar escaped body = do
+  let c = readParameter 0
+      ordinary delimiter = comparisonTerm "/=" [c,ReadChar delimiter]
+      printable = comparisonTerm ">=" [baseTerm "ord" [c],Decimal "32"]
+      valid = foldr (\a rest -> comparisonTerm "&&" [a,rest])
+              (protocolTerm "scalar" [c]) [ordinary '\x22',ordinary '\\',printable]
+      plain = readP "satisfy" [ReadLambda 1 valid]
+      escape = baseTerm "*>" [readChar '\\',variable escaped]
+  expectRead "unescaped or escaped scalar" body (readAlternative plain escape)
+
+-- | Resolve every local helper of the quoted string reached by values and object keys.
+stringGrammar :: HsGroup GhcRn -> Either String ()
+stringGrammar group = do
+  (args,scalarBody) <- functionBodyNamed group "Protocol.scalar" 1
+  case args of
+    [arg] -> do
+      let code = baseTerm "ord" [variable arg]
+          below = comparisonTerm "<" [code,Decimal "55296"]
+          above = comparisonTerm ">" [code,Decimal "57343"]
+      expectRead "scalar range" scalarBody (comparisonTerm "||" [below,above])
+    _ -> Left "missing scalar argument"
+  (body,bindings) <- parserBody group "quoted" 4
+  helpers <- traverse (parserHelper bindings) ["character","escaped","unicode","hexCode"]
+  case helpers of
+    [(character,[],item),(escaped,[],alternatives),(unicode,[],pair),(hexCode,[],hexBody)] -> do
+      let quote = readChar '\x22'
+      expectRead "quoted text" body (readP "between" [quote,quote,readP "many" [variable character]])
+      characterGrammar escaped item
+      escapeGrammar unicode alternatives
+      unicodeGrammar hexCode pair
+      hexGrammar hexBody
+    _ -> Left "unsupported quoted text parser"
 
 -- | Retain constructor order and the identity of each field or element list.
 data JsonEquation
@@ -373,28 +705,54 @@ readAlphabet member predicate = case stripExpression (unLoc predicate) of
 data ReadTerm
   = Bound Name [ReadTerm] | Primitive String [ReadTerm] | Decimal String | Message String
   | Branch ReadTerm ReadTerm ReadTerm | Triple ReadTerm ReadTerm ReadTerm | Delimiter String
+  | ReadChar Char | ReadPair ReadTerm ReadTerm | ReadList [ReadTerm] | ReadSection ReadTerm
+  | ReadLambda Int ReadTerm | ReadParameter Int [ReadTerm]
   deriving Eq
 
 readTerm :: LHsExpr GhcRn -> Either String ReadTerm
-readTerm value
+readTerm = readWithin []
+
+-- | Refer to lambda arguments by position after resolving each use to its GHC binder.
+readWithin :: [Name] -> LHsExpr GhcRn -> Either String ReadTerm
+readWithin scope value
   | Just number <- classInteger value = pure (Decimal number)
   | Just literal <- textLiteral value = pure (Message literal)
-  | Just (callee,args) <- applicationView body = apply callee <$> traverse readTerm args
+  | Just (callee,args) <- applicationView body = apply callee <$> traverse nested args
   | otherwise = case body of
-      OpApp _ lhs op rhs | Just callee <- expressionName op -> apply callee <$> traverse readTerm [lhs,rhs]
-      HsIf _ cond yes no -> Branch <$> readTerm cond <*> readTerm yes <*> readTerm no
-      ExplicitTuple _ [Present _ a,Present _ b,Present _ c] Boxed -> Triple <$> readTerm a <*> readTerm b <*> readTerm c
+      HsLit _ (HsChar _ c) -> pure (ReadChar c)
+      HsOverLit _ OverLit {ol_ext=OverLitRn False from,ol_val=HsIntegral literal}
+        | unLoc from == fromIntegerName, il_value literal `elem` [9223372036854775807,9223372036854775808] ->
+            pure (Decimal (show (il_value literal)))
+      NegApp _ magnitude (SyntaxExprRn (HsVar _ minus)) ->
+        apply (unWithUserRdr (unLoc minus)) <$> traverse nested [magnitude]
+      OpApp _ lhs op rhs | Just callee <- expressionName op -> apply callee <$> traverse nested [lhs,rhs]
+      HsIf _ cond yes no -> Branch <$> nested cond <*> nested yes <*> nested no
+      ExplicitList _ items -> ReadList <$> traverse nested items
+      ExplicitTuple _ [Present _ a,Present _ b] Boxed -> ReadPair <$> nested a <*> nested b
+      ExplicitTuple _ [Present _ a,Present _ b,Present _ c] Boxed -> Triple <$> nested a <*> nested b <*> nested c
+      HsLam _ LamSingle (MG _ alternatives)
+        | [L _ Match {m_pats=parameters,m_grhss=rhs}] <- unLoc alternatives -> do
+            names <- traverse patternVariable (unLoc parameters)
+            expression <- unguarded rhs
+            ReadLambda (length names) <$> readWithin (names ++ scope) expression
       XExpr ExpandedThingRn {xrn_orig=OrigExpr original,xrn_expanded=expanded}
         | SectionR _ operator literal <- original
-        , expressionName operator == Just eqName, Just n <- classInteger literal
-        , Just (section,[resolved,byte]) <- applicationView expanded
+        , Just (section,[resolved,operand]) <- applicationView expanded
         , samePackage section eqName, qualified section == "GHC.Internal.Prim.rightSection"
-        , expressionName resolved == Just eqName, classInteger byte == Just n -> pure (Delimiter n)
+        , expressionName resolved == expressionName operator ->
+            case expressionName operator of
+              Just op | op == eqName, Just n <- classInteger literal, classInteger operand == Just n -> pure (Delimiter n)
+              Just op | qualified op == "GHC.Internal.Data.Foldable.elem"
+                      , Just word <- textLiteral literal, textLiteral operand == Just word -> pure (ReadSection (Message word))
+              _ -> Left "unsupported reader section"
       _ -> Left "unsupported expression in the record reader"
   where
     body = stripExpression (unLoc value)
+    nested = readWithin scope
     apply callee = case nameModule_maybe callee of
-      Nothing -> Bound callee
+      Nothing -> case elemIndex callee scope of
+        Nothing -> Bound callee
+        Just index -> ReadParameter index
       Just _ -> Primitive (qualified callee)
 
 variable :: Name -> ReadTerm

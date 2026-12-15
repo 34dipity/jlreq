@@ -87,6 +87,7 @@ const fn reader_bindings() -> &'static [(&'static str, &'static str)] {
         ("token_range", "number_syntax"),
         ("token_zero", "read_number"),
         ("number_priority", "parse_json"),
+        ("haskell_decimal", "parse_json"),
         ("racket_decimal", "parse_json"),
         ("json_traversals", "parse_json"),
         ("checked_tree", "parse_json"),
@@ -4400,7 +4401,10 @@ fn decoded_keys(tree: &Tree, model: &Definitions) -> Result<(), Error> {
     model.check(&KEYS.replace("MATCHED", code.matched))
 }
 
-const JSON_READER_MODEL: &str = r#"def decimalMagnitude (digits : List Char) : Nat :=
+const JSON_READER_MODEL: &str = r#"def haskellWidth : Nat :=
+  19
+
+def decimalMagnitude (digits : List Char) : Nat :=
   digits.foldl (fun n c => 10 * n + (c.toNat - 48)) 0
 
 def boundedInteger (limit : Nat) (countSign negative : Bool) (whole : List Char)

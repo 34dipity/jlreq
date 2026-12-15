@@ -3759,4 +3759,18 @@ private theorem racket_decimal_witness :
     nativeDecimal racketWidth true "-9223372036854775808".toList = decimalToken "-9223372036854775808".toList :=
   racket_decimal "-9223372036854775808".toList
 
+/-- The GHC expression measures the integer part without its optional minus sign. -/
+def haskellWidth : Nat :=
+  19
+
+/-- Counting digits alone accepts exactly the protocol integers among decimal tokens. -/
+theorem haskell_decimal (token : List Char) :
+    nativeDecimal haskellWidth false token = decimalToken token := by
+  exact congrFun (native_decimal haskellWidth false (by decide)) token
+
+/-- A negative value may use nineteen digits in addition to the sign. -/
+private theorem haskell_decimal_witness :
+    nativeDecimal haskellWidth false "-9223372036854775808".toList = decimalToken "-9223372036854775808".toList :=
+  haskell_decimal "-9223372036854775808".toList
+
 end Jlreq.Wire
