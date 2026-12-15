@@ -721,10 +721,11 @@ ocaml-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_reader_tests_the_line_consumed_by_the_ocaml_entry_point -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_typed_byte_loop_tracks_the_buffer_and_the_first_excess_byte -- --ignored --exact --nocapture
 
-# Prove the Racket prefix scan and byte loop with changes to the operands as controls.
+# Check the Racket reader and the hexadecimal digits in Unicode escapes.
 racket-reader-proof:
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_reader_consumes_only_the_leading_whitespace_of_the_decoded_line -- --ignored --exact --nocapture
     cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_byte_loop_preserves_each_record_and_counter -- --ignored --exact --nocapture
+    cargo test --locked -p xtask --lib reference_tab_proof::tests::the_expanded_json_reader_rejects_non_hexadecimal_escapes -- --ignored --exact --nocapture
 
 # Check the Haskell source proofs and reject the changes made by the negative controls.
 haskell-proof:

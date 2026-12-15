@@ -2343,6 +2343,93 @@ mod tests {
             .expect("reprove the restored loop");
     }
 
+    fn escape_changes() -> [FramingChange; 13] {
+        [
+            (
+                "#\\0 character #\\9) (-",
+                "#\\0 character #\\:) (-",
+                Some("hex-digits\t58\t70\t102\n"),
+            ),
+            (
+                "#\\A character #\\F",
+                "#\\A character #\\E",
+                Some("hex-digits\t57\t69\t102\n"),
+            ),
+            (
+                "#\\a character #\\f",
+                "#\\a character #\\g",
+                Some("hex-digits\t57\t70\t103\n"),
+            ),
+            ("(char->integer #\\A)", "(char->integer #\\B)", None),
+            ("(* 16 value)", "(* 15 value)", None),
+            ("(define end (+ start 4))", "(define end (+ start 3))", None),
+            (
+                "(hex-digit (string-ref text at))",
+                "(hex-digit (string-ref text start))",
+                None,
+            ),
+            ("(hex4 text (add1 at))", "(hex4 text at)", None),
+            ("(hex4 text (+ next 2))", "(hex4 text next)", None),
+            (
+                "(escaped-character text (add1 at))",
+                "(escaped-character text at)",
+                None,
+            ),
+            (
+                "[(#\\\") (parse-string text at)]",
+                "[(#\\\") (parse-string text start)]",
+                None,
+            ),
+            ("(parse-value text 0 0)", "(parse-value text 1 0)", None),
+            (
+                "(parse-string text at)])",
+                "(parse-string text start)])",
+                None,
+            ),
+        ]
+    }
+
+    #[test]
+    #[ignore = "requires the pinned Racket compiler and Lean"]
+    fn the_expanded_json_reader_rejects_non_hexadecimal_escapes() {
+        let root = shared::workspace_root().expect("workspace");
+        let scratch = write::Scratch::empty("racket-escapes").expect("fixture");
+        let project = scratch.path();
+        super::snapshot(&root, project).expect("production files");
+        let frontend = "engines/racket/proof/reader.rkt";
+        super::checked(
+            project,
+            "raco",
+            &["make", frontend, "engines/racket/main.rkt"],
+        )
+        .expect("typed modules");
+        let file = project.join("engines/racket/json.rkt");
+        let source = fs::read_to_string(&file).expect("source");
+        let extract = || super::checked(project, "racket", &[frontend, "unicode"]);
+        let original = extract().expect("expanded escape decoder");
+        assert_eq!(original, "hex-digits\t57\t70\t102\n");
+        for (before, after, expected) in escape_changes() {
+            assert_eq!(source.matches(before).count(), 1, "{before}");
+            write::file(&file, source.replace(before, after).as_bytes()).expect("alter decoder");
+            match expected {
+                Some(program) => {
+                    let altered = extract().expect("changed alphabet");
+                    assert_eq!(altered, program);
+                },
+                None => assert!(
+                    extract()
+                        .expect_err("unsupported escape")
+                        .to_string()
+                        .contains("reference-tab-proof: reader expression differs"),
+                    "{after}"
+                ),
+            }
+        }
+        write::file(&file, source.as_bytes()).expect("restore");
+        let restored = extract().expect("restored decoder");
+        assert_eq!(restored, original);
+    }
+
     fn racket_frame_controls() -> [FramingChange; 9] {
         [
             (
