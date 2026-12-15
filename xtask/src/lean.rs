@@ -8120,6 +8120,49 @@ mod tests {
     }
 
     #[test]
+    fn recorded_columns_may_skip_empty_slots_but_must_partition_the_rows() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-conformance/src/validation.rs",
+                &[
+                    (
+                        "previous.is_some_and(|prior| prior >= index)",
+                        "previous.is_some_and(|prior| prior > index)",
+                    ),
+                    ("previous = Some(index);", "previous = Some(0);"),
+                    ("|| start != *cursor", "|| start == *cursor"),
+                    (
+                        "offset(row.get(\"column\"), \"column\")? != index",
+                        "offset(row.get(\"column\"), \"column\")? == index",
+                    ),
+                    (
+                        "non_negative_i32(row.get(\"column\"), \"column\")? >= page.columns()",
+                        "non_negative_i32(row.get(\"column\"), \"column\")? > page.columns()",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    (
+                        "previous.any (fun prior => decide (prior ≥ index))",
+                        "previous.any (fun prior => decide (prior > index))",
+                    ),
+                    (
+                        "recordedColumns (some index) finish stop tail",
+                        "recordedColumns none finish stop tail",
+                    ),
+                    (
+                        "occupiedColumn previous index cursor start && decide (start < finish)",
+                        "occupiedColumn previous index cursor start && decide (start ≤ finish)",
+                    ),
+                    ("!decide (index ≥ count)", "!decide (index > count)"),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn expansion_refuses_a_different_fraction_or_rounding_rule() {
         let root = workspace_root().expect("workspace");
         let mut tree = Tree::load(&root).expect("tracked sources");

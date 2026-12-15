@@ -5396,6 +5396,67 @@ fn wire_document_rechecks_the_outer_edge_of_every_sidenote() {
 }
 
 #[test]
+fn wire_document_rechecks_only_occupied_columns_in_reading_order() {
+    for columns in [2, 3] {
+        let mut page = page_request("vertical-rl", [8, 4, 2, columns], [1, 8]);
+        page["blocks"] = json!([one_cell("body")]);
+        page["notes"] = json!([measured_note("n", "body", 2, ("sidenote", 6))]);
+        let record = checked_document_record("occupied-columns", &page).expect("sparse columns");
+        let spreads = &record["expected"]["spreads"];
+        let first = &spreads[0]["pages"][0]["columns"];
+        assert_eq!(first[0]["index"], 0);
+        assert_eq!(first[1]["index"], columns - 1);
+        assert_eq!(
+            spreads[1]["pages"][1]["columns"],
+            json!([{"index":columns - 1,"lines":[2,3]}])
+        );
+        for (path, value) in [
+            ("/spreads/0/pages/0/columns/1/index", json!(0)),
+            ("/spreads/1/pages/1/columns/0/index", json!(0)),
+            ("/spreads/1/pages/1/columns/0/lines/0", json!(1)),
+            ("/spreads/1/pages/1/columns/0/lines/1", json!(2)),
+            ("/lines/2/column", json!(0)),
+            ("/lines/2/page", json!(2)),
+        ] {
+            let mut invalid = record.clone();
+            *invalid["expected"]
+                .pointer_mut(path)
+                .expect("recorded field") = value;
+            check_record_failure(
+                "sparse-partition",
+                &invalid.to_string(),
+                "invalid expected response",
+            )
+            .expect(path);
+        }
+    }
+    let mut page = page_request("vertical-rl", [8, 4, 2, 3], [1, 8]);
+    page["blocks"] = json!([one_cell("body")]);
+    page["notes"] = json!([measured_note("n", "body", 1, ("sidenote", 6))]);
+    let record = checked_document_record("occupied-gap", &page).expect("empty middle column");
+    assert_eq!(
+        record["expected"]["spreads"][0]["pages"][0]["columns"],
+        json!([
+            {"index":0,"lines":[0,1]}, {"index":2,"lines":[1,2]}
+        ])
+    );
+    for indices in [[0, 0], [2, 1], [0, 3], [1, i32::MAX], [-1, 1]] {
+        let mut invalid = record.clone();
+        let body = &mut invalid["expected"];
+        for (position, index) in indices.into_iter().enumerate() {
+            body["spreads"][0]["pages"][0]["columns"][position]["index"] = json!(index);
+            body["lines"][position]["column"] = json!(index);
+        }
+        check_record_failure(
+            "column-order",
+            &invalid.to_string(),
+            "invalid expected response",
+        )
+        .expect("columns must increase within the grid");
+    }
+}
+
+#[test]
 fn validator_reports_ideographic_space_as_invalid_json() {
     let mut validator = conformance();
     validator.arg("validate");
