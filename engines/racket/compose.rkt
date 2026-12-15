@@ -2068,7 +2068,8 @@
                   [notes : (Listof (Pairof Integer marked-line))] [tables : (Listof table-part)] [charge : Integer]
                   [plates : (Listof placed-picture)] [shift : (Option Integer)]) #:transparent)
 (struct span-area ([start : Integer] [end : Integer] [stop : Integer]) #:transparent)
-(struct column-history ([loose : (Listof Integer)] [fixed : (Option (Pairof Integer Integer))]
+(define-type ColumnCounts (Listof (Pairof Integer Integer)))
+(struct column-history ([loose : ColumnCounts] [fixed : (Option (Pairof Integer Integer))]
                         [walls : (Listof span-area)]) #:transparent)
 (define clear-columns (column-history '() #f '()))
 (struct body-turn ([left : Integer] [limit : Integer] [top : Integer] [height : Integer] [count : Integer]) #:transparent)
@@ -2368,15 +2369,28 @@
     (define floor (if (and fixed (= first (car fixed))) (cdr fixed) 0))
     (define top (for/fold ([edge : Integer floor]) ([wall (in-list (column-history-walls history))])
                   (if (and (< (span-area-start wall) end) (< first (span-area-end wall))) (max edge (span-area-stop wall)) edge)))
-    (define count (for/sum : Integer ([col (in-list (column-history-loose history))] #:break (< col first)) 1))
+    (define count (for/sum : Integer ([pair (in-list (column-history-loose history))] #:when (>= (car pair) first)) (cdr pair)))
     (define height (quotient (+ count (sub1 width)) width))
     (and (or (not fixed) (<= (car fixed) first))
          (< (+ top height (block-heading-span heading)) cap)
          (or (equal? policy "auto") (and (zero? (+ top height)) (>= first natural)))
          (body-turn first end top height count))))
 
-(: remember-columns (-> page-grid page-state page-state page-cut (Option body-turn) Boolean column-history))
-(define (remember-columns grid before after cut turn text?)
+(: count-column (-> page-grid Integer block-heading page-state ColumnCounts ColumnCounts))
+(define (count-column grid first heading state loose)
+  (define col (page-state-column state))
+  (define local (- col first))
+  (define last (- (page-grid-columns grid) (or (block-heading-columns heading) 1)))
+  (define earlier (if (< (* 2 (page-state-slot state)) (page-grid-lines grid)) (max 0 (sub1 local)) local))
+  (define lower (+ first (or (block-heading-first heading) (min earlier last))))
+  (define key (min col (+ first (or (block-heading-first heading) last))))
+  (define prior (filter (lambda ([p : (Pairof Integer Integer)]) (>= (car p) lower)) loose))
+  (cond [(< col lower) '()]
+        [(and (pair? prior) (= key (caar prior))) (cons (cons key (add1 (cdar prior))) (cdr prior))]
+        [else (cons (cons key 1) prior)]))
+
+(: remember-columns (-> page-grid (Option block-heading) page-state page-state page-cut (Option body-turn) Boolean column-history))
+(define (remember-columns grid upcoming before after cut turn text?)
   (define history (page-state-columns before))
   (define col (page-state-column after))
   (define first (- col (remainder col (page-grid-columns grid))))
@@ -2384,13 +2398,14 @@
   (define walls (filter (lambda ([area : span-area]) (> (span-area-end area) first)) (column-history-walls history)))
   (cond
     [turn (column-history '() fixed (cons (span-area (body-turn-left turn) (body-turn-limit turn) (page-state-slot after)) walls))]
+    [(not upcoming) (column-history '() #f walls)]
     [(and text? (or (not (= col (page-state-column before))) (null? (page-state-active before)))
           (null? (page-state-active after)) (not (page-state-room after)) (not (page-state-booked after))
           (null? (page-cut-images cut)) (null? (page-cut-notes cut)) (null? (page-cut-plates cut)) (null? (page-cut-tables cut))
           (= col (page-cut-column cut)) (= (page-state-slot after) (add1 (page-cut-slot cut))))
      (define prior (column-history-fixed history))
      (define loose (column-history-loose history))
-     (column-history (cons col (if (and (pair? loose) (>= (car loose) first)) loose '()))
+     (column-history (count-column grid first upcoming after loose)
                      (and prior (>= (car prior) first) prior) walls)]
     [else (column-history '() fixed walls)]))
 
@@ -2589,11 +2604,14 @@
 
 (: page-search (-> (Vectorof page-source) page-grid (Vectorof (Listof marked-line)) (Vectorof Boolean) (U Natural measured-table PageGroups)))
 (define (page-search sources grid notes retry)
-  (define spans?
-    (for/or : Boolean ([input (in-vector sources)])
-      (define group (page-source-heading input))
-      (and (block-heading? group) (block-heading-columns group) #t)))
   (define size (vector-length sources))
+  (define upcoming : (Vectorof (Option block-heading)) (make-vector size #f))
+  (define spans?
+    (for/fold ([later : (Option block-heading) #f]) ([i (in-range (sub1 size) -1 -1)])
+      (define group (page-source-heading (vector-ref sources i)))
+      (define current (if (and (block-heading? group) (block-heading-columns group)) group later))
+      (vector-set! upcoming i current)
+      current))
   (define last-plate
     (for/fold ([last : (Pairof Integer Integer) (cons -1 -1)]) ([entry (in-vector sources)] [i (in-naturals)])
       (for/fold ([mark : (Pairof Integer Integer) last]) ([pic (in-list (page-source-pictures entry))]
@@ -2698,7 +2716,7 @@
             (define next (car found))
             (define after
               (if (and spans? (or (not title) final?))
-                  (struct-copy page-state next [columns (remember-columns grid state next cut turn (not title))])
+                  (struct-copy page-state next [columns (remember-columns grid (vector-ref upcoming source) state next cut turn (not title))])
                   next))
             (define orphan (if (< 0 total (page-grid-orphans grid)) 1000000000 0))
             (define fee

@@ -839,7 +839,7 @@ releaseTables grid tables original@(state,cut,initial) =
 
 type Trail = [(Integer,Int,Int)]
 -- | Track preceding unit lines and the area occupied by earlier headings on this page.
-data Columns = Columns [Integer] (Maybe (Integer,Integer)) [(Integer,Integer,Integer)] deriving (Eq,Ord)
+data Columns = Columns [(Integer,Int)] (Maybe (Integer,Integer)) [(Integer,Integer,Integer)] deriving (Eq,Ord)
 data Turn = Turn Integer Integer Integer Integer Int
 
 afterSpan :: Columns -> PageState -> PageState
@@ -863,7 +863,7 @@ turnColumns grid (Columns loose fixed walls) (Heading height _ policy (Just (Col
         Nothing -> [initial,initial+1,natural+1]
       try first =
         let end = first+width
-            taken = length (takeWhile (>= first) loose)
+            taken = sum [n | (column,n) <- loose,column >= first]
             linesAbove = (toInteger taken+width-1) `div` width
             below = maximum (0:[h | (a,b,h) <- walls,a < end,first < b] ++ [h | Just (c,h) <- [fixed],c == first])
             at = below+linesAbove
@@ -882,17 +882,27 @@ turnPrefix block (Turn first _ floorAt height n) steps =
         in (key,PageCut s e (first+column) (floorAt+row) x w pics notes entries)
   in frozen ++ zipWith place [0..] flow ++ title
 
-columnHistory :: PageGrid -> Columns -> Maybe Turn -> Bool -> PageCut -> PageState -> Columns
-columnHistory grid (Columns loose fixed walls) action clear (PageCut _ _ ordinal at _ _ _ _ _)
+columnHistory :: PageGrid -> Maybe ColumnSpan -> Columns -> Maybe Turn -> Bool -> PageCut -> PageState -> Columns
+columnHistory grid upcoming (Columns loose fixed walls) action clear (PageCut _ _ ordinal at _ _ _ _ _)
               (col,slot,_,bands,_,_,_,_,_) =
   let start = col - col `mod` pageColumns grid
       remaining = filter (\(_,b,_) -> b > start) walls
       closed = Just (col,maximum (slot:[end | (_,end,_,_) <- bands]))
-      free = takeWhile (>= start) loose
+      track (ColumnSpan width requested) =
+        let lastStart = pageColumns grid-width
+            local = col-start
+            retreat = if local > 0 && 2*slot < columnLines grid then local-1 else local
+            lower = start+fromMaybe (min lastStart retreat) requested
+            key = min col (start+fromMaybe lastStart requested)
+            prior = takeWhile ((>= lower) . fst) loose
+        in if col < lower then [] else case prior of
+          (k,n):rest | k == key -> (k,n+1):rest
+          _ -> (key,1):prior
   in case action of
     Just (Turn first end _ _ _) -> Columns [] closed ((first,end,slot):remaining)
+    Nothing | Nothing <- upcoming -> Columns [] Nothing remaining
     Nothing | clear && ordinal == col && slot == at+1 ->
-      Columns (ordinal:free) (fixed >>= \p -> p <$ guard (fst p >= start)) remaining
+      Columns (maybe [] track upcoming) (fixed >>= \p -> p <$ guard (fst p >= start)) remaining
     Nothing -> Columns [] closed remaining
 
 spanStrip :: PageGrid -> Turn -> Heading -> PageState -> (Int,Int,Unit) -> Bool -> Maybe (PageState,PageCut)
@@ -992,7 +1002,7 @@ pageSearch grid paragraphs figures registrations tables widows = do
   where
     zero = (0,0,0)
     initial = ((0,0,0,[],[],0,False,Nothing,False),[],Nothing,Columns [] Nothing [])
-    hasSpans = any (\(_,title,_) -> isJust (spanning title)) paragraphs
+    spans = Map.mapMaybe (\(_,title,_,_,_,_,_) -> spanning title) sources
     lastPlate = maximum (Nothing:[Just (i,plateOffset p) | (i,(_,_,_,_,pics,_,_)) <- Map.toList sources,
                                             p <- pics, not (isJust (wrapSpec p))])
     records = Map.map (sortOn tableByte) (Map.fromListWith (++) [(tableTarget t,[t]) | t <- reverse tables])
@@ -1087,8 +1097,8 @@ pageSearch grid paragraphs figures registrations tables widows = do
               let (_,_,_,active,_,_,_,remaining,_) = target
                   free = not (isJust title || isJust remaining || isJust reserved || tab) &&
                          (not same || null bands) && null active && null images && null notes && null relative
-                  layout = if not hasSpans || (isJust title && not final)
-                           then columns else columnHistory grid columns action free placed target
+                  layout = if Map.null spans || (isJust title && not final)
+                           then columns else columnHistory grid (snd <$> Map.lookupGE index spans) columns action free placed target
               pure ((target,if tab then [] else history,reserved,layout),placed,charge,shift)
           advance (Left (order,key)) = Left ((index,s),order,key)
           advance (Right (target@((_,_,_,_,unpaid,_,_,_,_),_,_,_),cut@(PageCut _ _ ordinal _ _ measure _ _ _),charge,shift)) =

@@ -1350,7 +1350,7 @@ type dividable = {
 }
 
 type strip = int * int * (int * int) option * bool
-type column_history = { loose : int list; fixed : (int * int) option; stops : (int * int * int) list }
+type column_history = { loose : (int * int) list; fixed : (int * int) option; stops : (int * int * int) list }
 type fold_plan = { left : int; limit : int; top : int; height : int; prior : int }
 
 let clear_columns = { loose=[]; fixed=None; stops=[] }
@@ -1376,7 +1376,7 @@ let turn_columns grid history group (span : column_span) (column,used) =
       | Some (ordinal,at) -> (if ordinal = left then at else 0),ordinal > left
       | None -> 0,false in
     let top = List.fold_left (fun n (a,b,stop) -> if a < limit && left < b then max n stop else n) floor history.stops in
-    let prior = List.length (List.take_while (fun col -> col >= left) history.loose) in
+    let prior = List.fold_left (fun n (col,size) -> if col >= left then n+size else n) 0 history.loose in
     let height = (prior+span.breadth-1)/span.breadth in
     if blocked || top+height+group.slots >= grid.capacity ||
        (group.boundary <> Auto && (top+height > 0 || left < natural)) then None
@@ -1384,15 +1384,28 @@ let turn_columns grid history group (span : column_span) (column,used) =
   let candidates = List.filter (fun start -> start+span.breadth <= end_page) choices in
   List.find_map try_start (candidates @ [end_page+Option.value ~default:0 span.requested])
 
-let remember_columns grid history plan clear (absolute,row) (col,slot,_,bands,_,_,_,_,_) =
+let remember_columns grid upcoming history plan clear (absolute,row) (col,slot,_,bands,_,_,_,_,_) =
   let first = col - col mod grid.columns in
   let stops = List.filter (fun (_,limit,_) -> limit > first) history.stops in
   let fixed = Some (col,List.fold_left (fun used (_,b,_,_) -> max used b) slot bands) in
   match plan with
   | Some turn -> {loose=[];fixed;stops=(turn.left,turn.limit,slot)::stops}
+  | None when Option.is_none upcoming -> {clear_columns with stops}
   | None when clear && absolute = col && slot = row+1 ->
     let previous = match history.fixed with Some (k,_) when k < first -> None | other -> other in
-    {loose=col::List.take_while (fun k -> k >= first) history.loose;fixed=previous;stops}
+    let loose = match upcoming with
+      | None -> []
+      | Some span ->
+        let last = grid.columns-span.breadth in
+        let local = col-first in
+        let start = if slot*2 < grid.capacity then max 0 (local-1) else local in
+        let low = first+Option.value ~default:(min start last) span.requested in
+        let key = min col (first+Option.value ~default:last span.requested) in
+        if col < low then [] else
+          match List.take_while (fun (k,_) -> k >= low) history.loose with
+          | (k,n)::rest when k = key -> (k,n+1)::rest
+          | prior -> (key,1)::prior in
+    {loose;fixed=previous;stops}
   | None -> {loose=[];fixed;stops}
 
 type page_state = (int * int * int * strip list * int list * int * bool * int option * bool)
@@ -1679,7 +1692,14 @@ let page_search grid inputs registrations tables =
          |> List.mapi (fun index table -> index,table)) in
   let sources = Array.map (fun (_,_,paragraph,_,_) -> Pipeline.prepare_candidates paragraph) inputs in
   let count = Array.length sources in
-  let has_spans = Array.exists (fun (_,title,_,_,_) -> Option.is_some (spanning title)) inputs in
+  let upcoming = Array.make count None in
+  for i = count-1 downto 0 do
+    let _,title,_,_,_ = inputs.(i) in
+    upcoming.(i) <- match spanning title with
+      | None when i+1 < count -> upcoming.(i+1)
+      | current -> current
+  done;
+  let has_spans = count > 0 && Option.is_some upcoming.(0) in
   let last_plate = Array.mapi (fun index (_,_,_,_,pics) ->
     List.fold_left (fun start pic ->
         if Option.is_some pic.wrap then start else max start (Some (index,Int64.to_int pic.offset))) None pics)
@@ -1794,7 +1814,7 @@ let page_search grid inputs registrations tables =
                            Option.is_none remaining && Option.is_none reserved in
                          let next_columns =
                            if not has_spans || Option.is_some heading && not is_last then columns
-                           else remember_columns grid columns action clear (cut.absolute,cut.row) after in
+                           else remember_columns grid upcoming.(source) columns action clear (cut.absolute,cut.row) after in
                          ((after,(if tab then [] else history),reserved,next_columns),row,charge,shift))) in
                   match found with
                   | None -> ()
