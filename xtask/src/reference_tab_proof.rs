@@ -34,7 +34,7 @@ const RACKET_CHARACTER_DEFAULTS: &str = "def racketCharacterOffset (_ : Option I
 const RACKET_ANNOTATION_DEFAULTS: &str = "def racketAnnotationPrecedes (_ : Bool) (_ : Option Nat) (_ : Nat) : Bool := false\ndef racketGrouping (_ : Mode) (_ : GroupingKind) : Bool := false";
 const RACKET_PARALLEL_DEFAULTS: &str = "def racketI64 (_ : Int) : Bool := false\ndef racketChecked (_ : Int) : Option Int := none\ndef racketCheckedPlus (_ _ : Int) : Option Int := none\ndef racketCheckedMinus (_ _ : Int) : Option Int := none\ndef racketEnvelope (_ : Option (Int × Int)) (_ : Int) (_ : Nat) : Option (Int × Int) := none\ndef racketOrigin (_ : Int × Int) (_ : Nat) (_ : Bool) : Option Int := none\ndef racketClearance (_ _ : Int × Int) (_ : Nat × Nat) : Option (Int × Int) := none";
 const EXPOSURES: [&str; 4] = ["even", "odd", "unaffected", "whole"];
-const THEOREMS: [&str; 35] = [
+const THEOREMS: [&str; 36] = [
     "ReferenceTabs.active_maximal_padding",
     "ReferenceTabs.active_minimal_remaining",
     "ReferenceTabs.bounded",
@@ -63,6 +63,7 @@ const THEOREMS: [&str; 35] = [
     "ReferenceTabs.racket_checked_subtraction",
     "ReferenceTabs.racket_grouping",
     "ReferenceTabs.racket_i64_admission",
+    "ReferenceTabs.racket_line_depth",
     "ReferenceTabs.racket_parallel_clearance",
     "ReferenceTabs.racket_parallel_envelope",
     "ReferenceTabs.racket_parallel_origin",
@@ -71,6 +72,9 @@ const THEOREMS: [&str; 35] = [
     "ReferenceTabs.unaffected_exact",
     "ReferenceTabs.whole_exact",
 ];
+const DEPTH_DEFAULT: &str = "def racketLineDepth (_ : Nat) (_ : List Nat) : Nat := 0";
+const DEPTH_THEOREMS: [&str; 1] = ["ReferenceTabs.racket_line_depth"];
+
 const ANNOTATION_THEOREMS: [&str; 5] = [
     "ReferenceTabs.racket_annotation_equal",
     "ReferenceTabs.racket_annotation_priority",
@@ -525,6 +529,7 @@ fn native(root: &Path) -> io::Result<String> {
             RACKET_ANNOTATION_DEFAULTS,
             &annotation_order_definition(&annotation)?,
         )
+        .replace(DEPTH_DEFAULT, &depth_report(root)?)
         .replace(RACKET_PARALLEL_DEFAULTS, &parallel_definition(&parallel)?))
 }
 
@@ -1276,7 +1281,23 @@ const SOURCE_REFUSALS: [(&str, &str, &str, &str); 57] = [
     ),
 ];
 
-const MUTATIONS: [(&str, &str, &str, usize, &str, &str); 24] = [
+const MUTATIONS: [(&str, &str, &str, usize, &str, &str); 26] = [
+    (
+        "engines/racket/compose.rkt",
+        "[most : Integer (extent-block (paragraph-size para))]",
+        "[most : Integer 0]",
+        1,
+        "racket_line_depth",
+        "unsolved goals",
+    ),
+    (
+        "engines/racket/compose.rkt",
+        "(max most\n                (cond",
+        "(min most\n                (cond",
+        1,
+        "racket_line_depth",
+        "omega could not prove the goal",
+    ),
     (
         RACKET_ARITH,
         "(define i64-max 9223372036854775807)",
@@ -1664,6 +1685,48 @@ fn attachment_leaf_source(root: &Path) -> io::Result<String> {
     ))
 }
 
+fn depth_definition(report: &str) -> io::Result<String> {
+    let (parameter, operator, initial) = match report {
+        "depth\tparagraph\tmax\n" => ("em", "max", "em"),
+        "depth\tparagraph\tmin\n" => ("em", "min", "em"),
+        "depth\tzero\tmax\n" => ("_em", "max", "0"),
+        "depth\tzero\tmin\n" => ("_em", "min", "0"),
+        _ => {
+            return Err(invalid(
+                "line depth requires one resolved seed and operator",
+            ));
+        },
+    };
+    Ok(format!(
+        "def racketLineDepth ({parameter} : Nat) (cells : List Nat) : Nat := cells.foldl {operator} {initial}"
+    ))
+}
+
+fn depth_report(root: &Path) -> io::Result<String> {
+    let report = checked(
+        root,
+        "racket",
+        &["engines/racket/proof/frontend.rkt", "line-depth"],
+    )?;
+    if TEMPLATE.matches(DEPTH_DEFAULT).count() != 1 {
+        return Err(invalid("line depth template boundary differs"));
+    }
+    depth_definition(&report)
+}
+
+fn depth_leaf_source(root: &Path) -> io::Result<String> {
+    let (_, fragment) = TEMPLATE
+        .split_once(DEPTH_DEFAULT)
+        .ok_or_else(|| invalid("line depth leaf prelude differs"))?;
+    let (fragment, _) = fragment
+        .split_once("\ntheorem ocaml_attachment_order ")
+        .ok_or_else(|| invalid("line depth leaf ending differs"))?;
+    Ok(format!(
+        "import Std.Tactic\n\nnamespace ReferenceTabs\n\n{}{fragment}\nend ReferenceTabs\n",
+        depth_report(root)?
+    ))
+}
+
 fn parallel_leaf_source(root: &Path) -> io::Result<String> {
     let report = parallel_report(root)?;
     let (_, fragment) = TEMPLATE
@@ -1775,6 +1838,16 @@ fn leaf_controls(root: &Path, admitted: &str, proof: &LeafProof) -> io::Result<u
 }
 
 fn run(arguments: &[String]) -> io::Result<Vec<String>> {
+    if arguments == ["--line-depth-leaf"] {
+        leaf(&LeafProof {
+            scope: "line-depth",
+            expected: &DEPTH_THEOREMS,
+            control_count: 2,
+            render: depth_leaf_source,
+            compile: false,
+        })?;
+        return Ok(Vec::new());
+    }
     if arguments == ["--parallel-leaf"] {
         leaf(&LeafProof {
             scope: "parallel",
@@ -1807,7 +1880,7 @@ fn run(arguments: &[String]) -> io::Result<Vec<String>> {
     }
     if !arguments.is_empty() {
         return Err(invalid(
-            "reference-tab-proof accepts no arguments, --annotation-leaf, --attachment-leaf, or --parallel-leaf",
+            "reference-tab-proof accepts no arguments, --annotation-leaf, --attachment-leaf, --line-depth-leaf, or --parallel-leaf",
         ));
     }
     let source_refusal_count = SOURCE_REFUSALS
@@ -2261,6 +2334,19 @@ mod tests {
     }
 
     #[test]
+    fn line_depth_rejects_unknown_and_ambiguous_terms() {
+        for report in [
+            "",
+            "depth\tcell\tmax\n",
+            "depth\tparagraph\tplus\n",
+            "depth\tparagraph\tmax",
+            "depth\tparagraph\tmax\ndepth\tzero\tmax\n",
+        ] {
+            super::depth_definition(report).expect_err("not a single closed depth term");
+        }
+    }
+
+    #[test]
     fn line_depth_has_a_kernel_statement_and_two_native_controls() {
         let theorem = "ReferenceTabs.racket_line_depth";
         assert!(THEOREMS.contains(&theorem));
@@ -2337,6 +2423,7 @@ mod tests {
             vec![String::from("--unknown")],
             vec![String::from("--annotation-leaf"), String::from("--unknown")],
             vec![String::from("--attachment-leaf"), String::from("--unknown")],
+            vec![String::from("--line-depth-leaf"), String::from("--unknown")],
             vec![String::from("--parallel-leaf"), String::from("--unknown")],
             vec![
                 String::from("--annotation-leaf"),
@@ -2351,7 +2438,7 @@ mod tests {
                 .expect_err("unsupported arguments must refuse before proof execution");
             assert_eq!(
                 refusal.to_string(),
-                "reference-tab-proof accepts no arguments, --annotation-leaf, --attachment-leaf, or --parallel-leaf"
+                "reference-tab-proof accepts no arguments, --annotation-leaf, --attachment-leaf, --line-depth-leaf, or --parallel-leaf"
             );
         }
         assert!(THEOREMS.contains(&"ReferenceTabs.completion"));

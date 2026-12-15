@@ -2113,6 +2113,70 @@
   (annotation-grouping compose)
   (annotation-attachments compose))
 
+(: depth-seed (-> Node Node Symbol))
+(define (depth-seed rhs paragraph)
+  (define extent-layout (RecordLayout "engines/racket/model.rkt" 'extent '(inline block)))
+  (check-layout extent-layout)
+  (match (nodes rhs)
+    [(list outer bindings _loop)
+     (unless (builtin? outer #'base:let-values) (refuse "line depth fold initializer differs"))
+     (define-values (_acc initial) (one-binding bindings))
+     (define seed (shape initial (list (cons paragraph 'para)) "engines/racket/compose.rkt"))
+     (cond
+       [(equal? seed '(quote 0)) 'zero]
+       [(equal? seed (list 'unsafe-struct-ref (field-shape 'para paragraph-layout 'size)
+                           (list 'quote (field-index extent-layout 'block)))) 'paragraph]
+       [else (refuse "line depth must start from the paragraph block axis")])]
+    [_ (refuse "line depth fold bindings differ")]))
+
+(: depth-operator (-> Node Symbol))
+(define (depth-operator fold)
+  (define maxima (scan-node fold (lambda ([id : Node]) (builtin? id #'base:max))))
+  (define minima (scan-node fold (lambda ([id : Node]) (builtin? id #'base:min))))
+  (match (list (Findings-calls maxima) (Findings-calls minima))
+    [(list (list (list _acc _depth)) '()) 'max]
+    [(list '() (list (list _acc _depth))) 'min]
+    [_ (refuse "line depth must use one native binary reduction")]))
+
+(: line-depth (-> Node Void))
+(define (line-depth compose)
+  (define path "engines/racket/compose.rkt")
+  (check-layout paragraph-layout)
+  (check-layout line-layout)
+  (define-values (_identity parameters body) (function-parts compose 'lay-out))
+  (define constructor (local-structure compose 'line))
+  (define findings (scan-node body (lambda ([callee : Node]) (local-constructor? callee constructor))))
+  (match (list parameters (Findings-calls findings))
+    [(list (list para _style _items breaks _alignment _short) (list arguments))
+     (annotation-line-result body findings constructor arguments breaks)
+     (define returned (producer-binding findings (record-argument arguments line-layout 'block-extent)))
+     (match (nodes returned)
+       [(list app sum before after)
+        (unless (and (application? app) (imported? sum "engines/racket/arith.rkt" 'chk+ path)
+                     (builtin? after (car (named-producer-binding findings 'annotation-room))))
+          (refuse "returned line must add the annotation band to its body"))
+        (define reduction (producer-binding findings before))
+        (define start (depth-seed reduction para))
+        (define op (depth-operator reduction))
+        (define initial (if (eq? start 'paragraph) '(extent-block (paragraph-size para)) 0))
+        (define expected
+          `(define body-depth
+             (for/fold ([most : Integer ,initial]) ([offset : Natural (in-range span)])
+               (define one (vector-ref items (+ first offset)))
+               (define found (hash-ref spots (+ first offset) #f))
+               (,op most
+                    (cond
+                      [found
+                       (if (= (+ first offset) (spot-run found))
+                           (extent-block (paragraph-size para))
+                           0)]
+                      [else (block-room one)])))))
+        (require-source-part (source-function path 'lay-out) expected "line depth reduction differs")
+        (source-binding-origin path expected findings before)
+        (printf "depth\t~a\t~a\n" start op)]
+       [_ (refuse "line depth does not reach the constructed line")])]
+    [_ (refuse "line depth caller differs")]))
+
 (: annotation-attachments (-> Node Void))
 (define (annotation-attachments compose)
   (define path "engines/racket/compose.rkt")
@@ -2409,6 +2473,7 @@
    (ruby-main path)]
   [(list "ruby-producers") (ruby-producers)]
   [(list "character" path) (character-main path)]
+  [(list "line-depth") (line-depth (expanded "engines/racket/compose.rkt"))]
   [(list "annotation-order-leaf" path) (annotation-main path)]
   [(list "annotation-order" path) (annotation-producers) (annotation-main path)]
   [(list "character-producers") (character-producers (expanded "engines/racket/compose.rkt"))]

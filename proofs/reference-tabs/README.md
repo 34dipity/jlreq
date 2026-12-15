@@ -27,7 +27,7 @@ A typechecker refusal of an unsupported-source control is recorded, and that con
 The restored source and every semantic mutation must compile successfully, and the restored proofs and final source-identity check remain required.
 
 The [Rust gate](../../xtask/src/reference_tab_proof.rs) inserts the extracted production expressions into [ReferenceTabs.lean](ReferenceTabs.lean).
-The required inventory contains thirty-five declarations with full statements and axioms recorded in [audit.tsv](audit.tsv), with witnesses where the audited theorem requires one.
+The required inventory contains thirty-six declarations with full statements and axioms recorded in [audit.tsv](audit.tsv), with witnesses where the audited theorem requires one.
 The reservation is nonnegative and bounded by the required extent, preserves an ordinary gap that already suffices, and completes the larger of the required extent and that gap.
 When the ordinary gap is insufficient, it minimizes the remaining alignment advance over all completing integer candidates.
 The clamp, argument domains, intermediate bounds, and native integer refinement have separate obligations.
@@ -77,6 +77,11 @@ Native record type and field identities connect both operands to their actual at
 The final line record consumes the standard stable sort with that comparator and the actual shifted Ruby, ornament, and structure attachments.
 The sort preserves the original order within one construct under the pinned standard library contract.
 
+The Racket line depth theorem characterizes the largest value among the paragraph depth and any finite list of measured heights.
+The frontend resolves the initial value and the binary operation in the expanded fold used by the line constructor.
+The proof treats the measured heights as inputs.
+It leaves the measurement of each member and the addition of annotation space open.
+
 Seven Racket obligations check the actual signed 64-bit admission predicate, result-only checked addition and subtraction, and three fixed-parallel annotation geometry helpers.
 The [arithmetic frontend](../../engines/racket/proof/parallel-frontend.rkt) binds the actual literal bounds, predicate arguments, exception branch, returned result, and checked operation identities.
 Its independent signed 64-bit specification does not derive its bounds from those extracted literals.
@@ -92,6 +97,7 @@ These private helpers remain unconnected to the candidate parallel context and i
 
 `mise x -- cargo run -p xtask -- reference-tab-proof --annotation-leaf` checks exactly the five Racket helper obligations and their three actual helper mutations before caller integration.
 `mise x -- cargo run -p xtask -- reference-tab-proof --attachment-leaf` checks exactly the OCaml comparator obligation and its actual direction mutation before caller integration.
+`mise x -- cargo run -p xtask -- reference-tab-proof --line-depth-leaf` tests the line depth theorem by replacing the paragraph depth with zero and `max` with `min`.
 `mise x -- cargo run -p xtask -- reference-tab-proof --parallel-leaf` checks exactly seven arithmetic and geometry obligations and eight actual helper mutations before caller integration.
 These preflights bind actual source, model, native frontend, translator, template, and audit identities before and after verification, and make no caller claim.
 The command without arguments remains the complete required gate with every caller check, source refusal, and mutation.

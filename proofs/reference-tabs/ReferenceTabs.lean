@@ -100,6 +100,22 @@ theorem racket_annotation (mode : Mode) (frame : Frame) :
       (match mode,frame with | .vertical,.proportional => .clockwise | _,_ => .identity) := by
   cases mode <;> cases frame <;> rfl
 
+def racketLineDepth (_ : Nat) (_ : List Nat) : Nat := 0
+
+theorem racket_line_depth (em bound : Nat) (cells : List Nat) :
+    racketLineDepth em cells ≤ bound ↔
+      em ≤ bound ∧ (cells.all fun height => decide (height ≤ bound)) = true := by
+  induction cells generalizing em with
+  | nil => simp [racketLineDepth]
+  | cons cell tail ih =>
+    unfold racketLineDepth at *
+    simp only [List.foldl_cons, ih, List.all_cons, Bool.and_eq_true, decide_eq_true_eq]
+    constructor
+    · intro h
+      exact ⟨by omega, by omega, h.2⟩
+    · intro h
+      exact ⟨by omega, h.2.2⟩
+
 theorem ocaml_attachment_order (left right : Int) :
     ocamlAttachmentOrder left right = (if left < right then -1 else if left = right then 0 else 1) ∧
     (ocamlAttachmentOrder left right < 0 ↔ left < right) ∧
