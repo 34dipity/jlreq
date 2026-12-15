@@ -420,7 +420,11 @@ impl Advance {
             && self.state.booked.is_none();
         self.state
             .spans
-            .record(plan, (self.step.at, after), free)
+            .record(
+                (plan, self.step.paragraph_index),
+                (self.step.at, after),
+                free,
+            )
             .ok_or_else(invalid)
     }
 

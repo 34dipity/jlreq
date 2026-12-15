@@ -3684,8 +3684,8 @@ mod tests {
             "!self.state.active.is_empty()\n            && self.step.tables.is_empty()",
         ),
         (
-            ".record(plan, (self.step.at, after), free)",
-            ".record(plan, (self.step.at, after), false)",
+            ".record(\n                (plan, self.step.paragraph_index),\n                (self.step.at, after),\n                free,\n            )",
+            ".record(\n                (plan, self.step.paragraph_index),\n                (self.step.at, after),\n                false,\n            )",
         ),
         (
             "edge.track_columns(work.plan, active.is_empty())?;",
@@ -5146,8 +5146,8 @@ mod tests {
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
-                "self.movable.push(at)",
-                "self.movable.push(after)",
+                "self.remember(plan.grid, span, after)?",
+                "self.remember(plan.grid, span, at)?",
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
@@ -5166,8 +5166,8 @@ mod tests {
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",
-                "at.ordinal < first",
-                "at.ordinal <= first",
+                ".filter(|&&(col, _)| col >= first)",
+                ".filter(|&&(col, _)| col > first)",
             ),
             (
                 "crates/jlreq-core/src/region/page_plan/spanning.rs",

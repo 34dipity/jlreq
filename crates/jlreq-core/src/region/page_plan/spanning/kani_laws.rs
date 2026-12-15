@@ -49,3 +49,56 @@ fn the_fold_before_a_heading_covers_each_source_line_once() {
     kani::cover!(count == 0 && at.is_none(), "jlreq-law-branch:empty-prefix");
     kani::cover!(true, "jlreq-law-reached");
 }
+
+#[kani::proof]
+fn the_remaining_column_window_preserves_every_later_heading() {
+    use super::SpanColumns;
+    use crate::region::{BlockHeading, PageGrid, SpanningHeading};
+    let grid = PageGrid::new(8, 4, 8, 5).expect("five columns");
+    let heading = BlockHeading::new(2).expect("two slots");
+    let span_columns = i32::from(kani::any::<u8>());
+    let requested = i32::from(kani::any::<u8>());
+    let col = i32::from(kani::any::<u8>());
+    let line = i32::from(kani::any::<u8>());
+    let later = i32::from(kani::any::<u8>());
+    let row = i32::from(kani::any::<u8>());
+    kani::assume(
+        (2..=5).contains(&span_columns)
+            && requested + span_columns <= 5
+            && col < 5
+            && line > 0
+            && line <= 8,
+    );
+    kani::assume(later < 5 && row < 8 && (later > col || later == col && row >= line));
+    let title = SpanningHeading::new(heading, span_columns).expect("columns");
+    let span = if kani::any::<bool>() {
+        title.with_first_column(requested).expect("inside")
+    } else {
+        title
+    };
+    let at = PageSlot {
+        ordinal: usize::try_from(col + 5).expect("second page"),
+        used: line,
+    };
+    let (first, last) = SpanColumns::window(grid, span, at).expect("future starts");
+    let actual = span.first_column(grid, later, row).expect("valid location");
+    let dest = usize::try_from(actual + 5).expect("column");
+    kani::assert(
+        first <= dest && dest <= last,
+        "jlreq-law-assertion:later-turn-within-window",
+    );
+    let previous = usize::from(kani::any::<u8>());
+    kani::assume(previous >= 5 && previous <= at.ordinal);
+    let carried = previous >= first && previous.min(last) >= dest;
+    kani::assert(
+        carried == (previous >= dest),
+        "jlreq-law-assertion:column-compression-preserves-the-prefix",
+    );
+    kani::cover!(previous < first, "jlreq-law-branch:discarded-column");
+    kani::cover!(previous > last, "jlreq-law-branch:grouped-column");
+    kani::cover!(
+        first == dest && dest == last && previous == dest,
+        "jlreq-law-branch:only-start"
+    );
+    kani::cover!(true, "jlreq-law-reached");
+}

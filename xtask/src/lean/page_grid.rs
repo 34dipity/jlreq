@@ -203,7 +203,7 @@ impl BodyFold {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct SpanColumns {
-    movable: Vec<PageSlot>,
+    movable: Vec<(usize, usize)>,
     fixed: Option<PageSlot>,
     reserved: Vec<(usize, usize, i32)>,
 }
@@ -223,7 +223,11 @@ impl SpanColumns {
             return None;
         };
         let page = at.ordinal.checked_sub(at.ordinal.checked_rem(columns)?)?;
-        if self.movable.first().is_some_and(|p| p.ordinal < page) {
+        if self
+            .movable
+            .first()
+            .is_some_and(|&(column, _)| column < page)
+        {
             self.movable.clear();
         }
         self.reserved.retain(|&(_, end, _)| end > page);
@@ -231,9 +235,57 @@ impl SpanColumns {
         Some(())
     }
 
+    fn window(
+        grid: super::PageGrid,
+        span: SpanningHeading,
+        at: PageSlot,
+    ) -> Option<(usize, usize)> {
+        let Ok(columns) = usize::try_from(grid.columns()) else {
+            return None;
+        };
+        let local = at.ordinal.checked_rem(columns)?;
+        let page = at.ordinal.checked_sub(local)?;
+        let last = grid.columns().checked_sub(span.columns())?;
+        let Ok(column) = i32::try_from(local) else {
+            return None;
+        };
+        let line = at.used.min(grid.lines_per_column().checked_sub(1)?);
+        let first = span.first_column(grid, column, line)?;
+        let Ok(lower) = usize::try_from(first) else {
+            return None;
+        };
+        let Ok(upper) = usize::try_from(span.requested_column().unwrap_or(last)) else {
+            return None;
+        };
+        Some((page.checked_add(lower)?, page.checked_add(upper)?))
+    }
+
+    fn remember(
+        &mut self,
+        grid: super::PageGrid,
+        span: SpanningHeading,
+        at: PageSlot,
+    ) -> Option<()> {
+        let (first, last) = Self::window(grid, span, at)?;
+        let ordinal = at.ordinal;
+        self.movable.retain(|&(column, _)| column >= first);
+        if ordinal < first {
+            return Some(());
+        }
+        let key = ordinal.min(last);
+        if let Some((column, count)) = self.movable.last_mut()
+            && *column == key
+        {
+            *count = count.checked_add(1)?;
+        } else {
+            self.movable.push((key, 1));
+        }
+        Some(())
+    }
+
     pub(crate) fn record(
         &mut self,
-        plan: &PagePlan,
+        (plan, index): (&PagePlan, usize),
         slots: (PageSlot, PageSlot),
         unobstructed: bool,
     ) -> Option<()> {
@@ -242,12 +294,17 @@ impl SpanColumns {
         }
         let (at, after) = slots;
         self.page(plan, after)?;
+        let Some((_, &span)) = plan.spans.range(index..).next() else {
+            self.movable.clear();
+            self.fixed = None;
+            return Some(());
+        };
         if unobstructed
             && plan.bands.is_empty()
             && after.ordinal == at.ordinal
             && at.used.checked_add(1) == Some(after.used)
         {
-            self.movable.push(at);
+            self.remember(plan.grid, span, after)?;
         } else {
             self.movable.clear();
             self.fixed = Some(after);
@@ -291,8 +348,11 @@ impl SpanColumns {
                 first_slot.used = first_slot.used.max(used);
             }
         }
-        let prior = self.movable.partition_point(|at| at.ordinal < first);
-        let count = self.movable.len().checked_sub(prior)?;
+        let count = self
+            .movable
+            .iter()
+            .filter(|&&(col, _)| col >= first)
+            .try_fold(0_usize, |total, (_, amount)| total.checked_add(*amount))?;
         let fold = BodyFold {
             first: first_slot,
             through,
