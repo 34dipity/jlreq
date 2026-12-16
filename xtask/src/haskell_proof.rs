@@ -3141,6 +3141,7 @@ mod tests {
         let original = extract("json").expect("production decoder");
         assert_eq!(original, "json\t127\t1\t2\n");
         for (before, after) in [
+            ("rangeEnd . clusterRange", "rangeStart . clusterRange"),
             (
                 "previous == rangeStart r && rangeStart r < rangeEnd r",
                 "previous <= rangeStart r && rangeStart r < rangeEnd r",

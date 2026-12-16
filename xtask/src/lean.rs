@@ -4906,6 +4906,40 @@ mod tests {
     }
 
     #[test]
+    fn adjacent_appendix_keys_filter_interior_edges_and_keep_both_ends() {
+        wire_rejects(&[
+            (
+                "crates/jlreq-core/src/normalize.rs",
+                &[
+                    (
+                        "shaped_boundary && !splits_appendix_pair(&self.source, at)",
+                        "shaped_boundary && splits_appendix_pair(&self.source, at)",
+                    ),
+                    (
+                        "spec::is_pair(before, after)",
+                        "spec::is_pair(after, before)",
+                    ),
+                    (
+                        ".binary_search_by_key(&at, |cluster| cluster.range().start)\n                .is_ok();",
+                        ".binary_search_by_key(&at, |cluster| cluster.range().end)\n                .is_ok();",
+                    ),
+                ],
+            ),
+            (
+                "proofs/lean/Jlreq/Wire.lean",
+                &[
+                    ("(pieces.zip pieces.tail).map", "(pieces.zip pieces).map"),
+                    (
+                        "(pairFlags keys pieces ++ [false])",
+                        "(pairFlags keys pieces ++ [true])",
+                    ),
+                    ("!edge.2", "edge.2"),
+                ],
+            ),
+        ]);
+    }
+
+    #[test]
     fn annotation_fields_require_coverage_and_permit_empty_measurements() {
         wire_rejects(&[
             (

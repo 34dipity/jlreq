@@ -2919,6 +2919,55 @@ fn paragraph_inputs(text: &Value) -> io::Result<[Value; 2]> {
     Ok([legacy, document_message("p", "request", &document)])
 }
 
+fn measured_pair() -> Value {
+    json!({
+        "source":"\u{02e5}\u{02e9}", "size":{"inline":8,"block":8}, "frame":"proportional",
+        "clusters":[{"range":[0,2],"advance":8},{"range":[2,4],"advance":8}]
+    })
+}
+
+#[test]
+fn wire_document_keeps_separate_measurements_of_an_appendix_pair() {
+    let pair = measured_pair();
+    let mut ruby = pair.clone();
+    ruby["constructs"] = json!([{"kind":"ruby","range":[0,4],"ruby_kind":"group","annotation":pair,
+        "runs":[{"base":[0,4],"annotation":[0,4]}]}]);
+    for text in [pair, ruby] {
+        for (index, request) in paragraph_inputs(&text)
+            .expect("valid envelopes")
+            .iter()
+            .enumerate()
+        {
+            let output = document_exchange("complete-pair", format!("{request}\n").as_bytes())
+                .expect("pair responses");
+            assert_eq!(output.status.code(), Some(0), "{}", utf8(&output.stderr));
+            assert!(output.stderr.is_empty());
+            let answer = parse_json(&utf8(&output.stdout)).expect("one response");
+            let row = &answer["response"]["lines"][0];
+            let line = if index == 0 { row } else { &row["line"] };
+            assert_eq!(line["range"], json!([0, 4]));
+            assert_eq!(line["clusters"][0]["range"], json!([0, 2]));
+            assert_eq!(line["clusters"][1]["range"], json!([2, 4]));
+        }
+    }
+}
+
+#[test]
+fn wire_document_blocks_breaks_and_constructs_inside_an_appendix_pair() -> io::Result<()> {
+    let mut text = measured_pair();
+    text["breaks"] = json!([{"kind":"allowed","offset":2}]);
+    check_input_error(
+        &text,
+        "break-splits-cluster: break offsets must be shaped-cluster boundaries",
+    )?;
+    text["constructs"] = json!([{"kind":"warichu","range":[2,4]}]);
+    check_input_error(
+        &text,
+        "construct-splits-cluster: construct endpoints must be shaped-cluster boundaries",
+    )?;
+    Ok(())
+}
+
 #[test]
 fn wire_document_accepts_empty_mark_and_script_annotations() {
     let mark = json!({"source":"","size":{"inline":4,"block":4},"frame":"full-em","clusters":[]});
