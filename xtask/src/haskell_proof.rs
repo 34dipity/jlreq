@@ -4340,7 +4340,7 @@ mod tests {
             ),
             (
                 "map diagnosticJson diagnostics))]",
-                "map diagnosticJson (reverse diagnostics))]",
+                "map diagnosticJson (reverse diagnostics)))]",
             ),
             (
                 "unitJson (lineInlineOrigin line)",
